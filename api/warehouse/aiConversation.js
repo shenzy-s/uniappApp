@@ -90,6 +90,18 @@ function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
 }
 
+function normalizeList(response = {}) {
+  return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+}
+
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
+}
+
 function normalizeRoleContext(role = ROLE_CONTEXT) {
   const key = String(role?.key || role?.roleResident || role?.roleKey || ROLE_CONTEXT.key).trim() || ROLE_CONTEXT.key
   const label = String(role?.label || ROLE_LABELS[key] || ROLE_CONTEXT.label).trim()
@@ -155,12 +167,48 @@ export const warehouseAiConversationApi = {
     }
   },
 
-  async getSession(sessionId) {
+  async getSession(sessionId, roleContext = ROLE_CONTEXT) {
+    const role = normalizeRoleContext(roleContext)
+    const query = role.key ? `?roleResident=${encodeURIComponent(role.key)}` : ''
     try {
-      const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
+      const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}${query}` })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载会话失败', { state: {} })
+    }
+  },
+
+  async listProcurementTraces(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/traces${buildQuery(params)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '订单中心加载失败', { data: [] })
+    }
+  },
+
+  async listSidebarSummaries(roleContext = ROLE_CONTEXT) {
+    const role = normalizeRoleContext(roleContext)
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(role.key)}`
+      })
+      return success(Array.isArray(data) ? data : [])
+    } catch (error) {
+      return failure(error, `同步${role.label}历史会话失败`, { data: [] })
+    }
+  },
+
+  async getEventSnapshot(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/events/snapshot`
+      })
+      return success(Array.isArray(data) ? data : [])
+    } catch (error) {
+      return failure(error, '同步会话事件失败', { data: [] })
     }
   },
 
@@ -176,17 +224,88 @@ export const warehouseAiConversationApi = {
     }
   },
 
-  async sendMessage(sessionId, content, attachments = []) {
+  async sendMessage(sessionId, content, attachments = [], roleContext = ROLE_CONTEXT) {
+    const role = normalizeRoleContext(roleContext)
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
         method: 'POST',
-        data: { content, attachments },
+        data: { content, displayContent: content, attachments, activeRoleKey: role.key },
         timeout: 120000
       })
       return success(data)
     } catch (error) {
       return failure(error, '发送 AI 消息失败')
+    }
+  },
+
+  async confirmWarehouseArrival(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/warehouse/actions/confirm-arrival',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '到货确认提交失败')
+    }
+  },
+
+  async confirmWarehouseInbound(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/warehouse/actions/confirm-inbound',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '入库确认提交失败')
+    }
+  },
+
+  async confirmProcessorInbound(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/warehouse/actions/confirm-processor-inbound',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加工商入库确认提交失败')
+    }
+  },
+
+  async registerWarehouseInbound(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/warehouse/actions/register-inbound',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '入库登记提交失败')
+    }
+  },
+
+  async confirmOutsourceMaterialShipment(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/warehouse/actions/confirm-outsource-material-shipment',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '委外发货确认提交失败')
     }
   }
 }
