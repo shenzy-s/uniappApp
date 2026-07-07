@@ -68,6 +68,10 @@ function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
 }
 
+function normalizeList(response = {}) {
+  return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+}
+
 export const qualityAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
@@ -113,10 +117,34 @@ export const qualityAiConversationApi = {
 
   async getSession(sessionId) {
     try {
-      const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}?roleResident=${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载会话失败', { state: {} })
+    }
+  },
+
+  async listSidebarSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '同步品质人员历史会话失败', { data: [] })
+    }
+  },
+
+  async getEventSnapshot(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/events/snapshot`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '同步会话事件失败', { data: [] })
     }
   },
 
@@ -137,12 +165,26 @@ export const qualityAiConversationApi = {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
         method: 'POST',
-        data: { content, attachments },
+        data: { content, displayContent: content, attachments, activeRoleKey: ROLE_CONTEXT.key },
         timeout: 120000
       })
       return success(data)
     } catch (error) {
       return failure(error, '发送品质人员 AI 消息失败')
+    }
+  },
+
+  async claimQualityInspection(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/quality/actions/claim-inspection',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '领取质检任务失败')
     }
   }
 }
