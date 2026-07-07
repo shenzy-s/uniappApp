@@ -1,0 +1,72 @@
+import { API_CODE_SUCCESS } from '../../constants/app'
+import { http } from '../request'
+
+function normalizeText(value) {
+  return value == null ? '' : String(value).trim()
+}
+
+function messageText(value, fallback) {
+  const text = normalizeText(value)
+  return text.length > 0 ? text : fallback
+}
+
+function cleanQuery(params = {}) {
+  return Object.keys(params).reduce((result, key) => {
+    const value = params[key]
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      result[key] = value
+    }
+    return result
+  }, {})
+}
+
+function successResponse(response, defaults = {}) {
+  return {
+    code: response?.code ?? API_CODE_SUCCESS,
+    message: messageText(response?.msg || response?.message, 'success'),
+    ...defaults,
+    ...response,
+  }
+}
+
+function failureResponse(error, fallback, defaults = {}) {
+  return {
+    code: 500,
+    message: messageText(error?.message, fallback),
+    ...defaults,
+  }
+}
+
+async function executeRequest(executor, fallback, defaults = {}) {
+  try {
+    const response = await executor()
+    return successResponse(response, defaults)
+  } catch (error) {
+    return failureResponse(error, fallback, defaults)
+  }
+}
+
+export const designOrderApi = {
+  list(query = {}) {
+    return executeRequest(
+      () => http.get('/design/order/list', cleanQuery(query)),
+      '加载设计订单列表失败',
+      { rows: [], total: 0 }
+    )
+  },
+
+  detail(requestId) {
+    return executeRequest(
+      () => http.get(`/design/order/${encodeURIComponent(requestId)}`),
+      '加载设计订单详情失败',
+      { data: {} }
+    )
+  },
+
+  approve(requestId) {
+    return executeRequest(
+      () => http.post(`/design/order/${encodeURIComponent(requestId)}/approve`),
+      '设计订单审批通过失败'
+    )
+  },
+}

@@ -1,0 +1,615 @@
+<template>
+  <view class="page">
+    <workbench-reminder />
+    <z-paging
+      ref="paging"
+      v-model="orderRows"
+      class="page-paging"
+      bg-color="#f4f7fb"
+      :fixed="false"
+      :auto="false"
+      :default-page-size="20"
+      :refresher-enabled="true"
+      :show-refresher-when-reload="true"
+      :hide-empty-view="true"
+      loading-more-no-more-text="没有更多工单了"
+      loading-more-default-text="上拉加载更多"
+      @query="queryRows"
+    >
+      <template #top>
+        <view class="top-panel">
+          <view class="summary-card">
+            <view class="summary-main">
+              <text class="page-title">生产工单</text>
+              <text class="page-subtitle">同步电脑端生产管理生产工单，查看工序、进度、排产和质量状态</text>
+            </view>
+            <view class="summary-badge">
+              <text>{{ total || rows.length }}</text>
+              <text>单</text>
+            </view>
+          </view>
+
+          <view class="query-toolbar">
+            <uni-search-bar
+              v-model="keyword"
+              class="search-bar"
+              radius="18"
+              placeholder="搜索工单/模号/零件"
+              cancel-button="none"
+              bg-color="#ffffff"
+              @confirm="handleSearch"
+              @clear="handleSearch"
+            />
+            <button :class="filterVisible ? 'filter-btn active' : 'filter-btn'" @click="openFilter">
+              <uni-icons type="tune" size="18" :color="filterVisible ? '#2f7df6' : '#64748b'" />
+              <text>{{ filterButtonText }}</text>
+            </button>
+          </view>
+
+          <view class="quick-row">
+            <button
+              v-for="item in statusOptions"
+              :key="item.value"
+              :class="queryForm.status === item.value ? 'quick-chip active' : 'quick-chip'"
+              @click="selectStatus(item.value)"
+            >
+              {{ item.text }}
+            </button>
+          </view>
+
+          <view class="list-head">
+            <view>
+              <text class="section-title">工单列表</text>
+              <text class="section-tip">{{ listTipText }}</text>
+            </view>
+            <button v-if="canAdd" class="add-btn" @click="openForm()">
+              <uni-icons type="plusempty" size="17" color="#ffffff" />
+              <text>新增</text>
+            </button>
+          </view>
+        </view>
+      </template>
+
+      <view v-if="showEmpty" class="state-card empty-card">
+        <uni-icons type="calendar" size="32" color="#94a3b8" />
+        <text class="empty-title">暂无生产工单</text>
+        <text class="empty-desc">请调整筛选条件后重试</text>
+      </view>
+
+      <view v-else class="order-list">
+        <view v-for="(item, index) in orderRows" :key="rowKey(item, index)" class="order-card" @click="openDetail(item)">
+          <view class="order-head">
+            <view :class="statusBadgeClass(item.status)">
+              <text>{{ statusShortText(item.status) }}</text>
+            </view>
+            <view class="order-main">
+              <text class="order-title">{{ displayText(item.orderNo, '未生成工单号') }}</text>
+              <text class="order-subtitle">{{ displayText(item.moldNo, '未关联模具') }} · {{ displayText(item.partName || item.partNo, '未关联零件') }}</text>
+            </view>
+            <view :class="statusClass(item.status)">
+              <text>{{ statusText(item.status) }}</text>
+            </view>
+          </view>
+
+          <view class="metric-grid">
+            <view class="metric-item primary">
+              <text class="metric-value">{{ progressText(item.progress) }}</text>
+              <text class="metric-label">进度</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ qtyText(item.completedQuantity) }}/{{ qtyText(item.planQuantity) }}</text>
+              <text class="metric-label">完工/计划</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ displayText(item.operationName) }}</text>
+              <text class="metric-label">工序</text>
+            </view>
+          </view>
+
+          <view class="info-grid">
+            <view class="info-item">
+              <text class="info-label">计划开始</text>
+              <text class="info-value">{{ dateText(item.planStartTime) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">计划结束</text>
+              <text class="info-value">{{ dateText(item.planEndTime || item.requiredEndTime) }}</text>
+            </view>
+            <view class="info-item wide">
+              <text class="info-label">异常/冲突</text>
+              <text class="info-value">{{ abnormalText(item) }}</text>
+            </view>
+          </view>
+
+          <view class="card-foot">
+            <text class="foot-text">{{ displayText(item.processName || item.projectNo, '未维护项目/工艺') }}</text>
+            <view class="card-actions">
+              <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">详情</button>
+              <button class="primary-soft-btn mini-btn" @click.stop="goReport(item)">报工</button>
+              <button v-if="canEdit" class="primary-soft-btn mini-btn" @click.stop="openForm(item)">编辑</button>
+              <button v-if="canRemove" class="danger-soft-btn mini-btn" @click.stop="handleDelete(item)">删除</button>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view class="page-bottom-space"></view>
+    </z-paging>
+
+    <uni-popup ref="filterPopup" type="bottom" background-color="#ffffff" @change="onFilterPopupChange">
+      <view class="popup-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">筛选生产工单</text>
+            <text class="popup-subtitle">按工单、模号、零件、工序和状态筛选</text>
+          </view>
+          <button class="popup-close" @click="closeFilter">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <view class="field-grid">
+          <view class="field-block"><text class="label">工单号</text><uni-easyinput v-model="queryForm.orderNo" placeholder="请输入工单号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">模号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模号" :input-border="false" :styles="inputStyles" /></view>
+        </view>
+        <view class="field-grid">
+          <view class="field-block"><text class="label">零件号</text><uni-easyinput v-model="queryForm.partNo" placeholder="请输入零件号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">工序名称</text><uni-easyinput v-model="queryForm.operationName" placeholder="请输入工序名称" :input-border="false" :styles="inputStyles" /></view>
+        </view>
+        <view class="field-block">
+          <text class="label">状态</text>
+          <uni-data-checkbox v-model="queryForm.status" mode="button" :localdata="statusOptions" selected-color="#2f7df6" />
+        </view>
+        <view class="filter-actions">
+          <button class="ghost-btn action-btn" @click="resetFilter">重置</button>
+          <button class="primary-btn action-btn" @click="confirmFilter">确认筛选</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff" @change="onDetailPopupChange">
+      <view class="popup-panel detail-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">{{ displayText(detail.orderNo, '工单详情') }}</text>
+            <text class="popup-subtitle">{{ statusText(detail.status) }} · {{ progressText(detail.progress) }}</text>
+          </view>
+          <button class="popup-close" @click="closeDetail">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="detail-scroll">
+          <view class="detail-grid">
+            <view class="detail-item"><text>工单号</text><text>{{ displayText(detail.orderNo) }}</text></view>
+            <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
+            <view class="detail-item"><text>项目号</text><text>{{ displayText(detail.projectNo) }}</text></view>
+            <view class="detail-item"><text>模号</text><text>{{ displayText(detail.moldNo) }}</text></view>
+            <view class="detail-item"><text>模具名称</text><text>{{ displayText(detail.moldName) }}</text></view>
+            <view class="detail-item"><text>零件</text><text>{{ displayText(detail.partName || detail.partNo) }}</text></view>
+            <view class="detail-item"><text>工艺</text><text>{{ displayText(detail.processName) }}</text></view>
+            <view class="detail-item"><text>工序</text><text>{{ displayText(detail.operationName) }}</text></view>
+            <view class="detail-item"><text>计划数量</text><text>{{ qtyText(detail.planQuantity) }}</text></view>
+            <view class="detail-item"><text>完成数量</text><text>{{ qtyText(detail.completedQuantity) }}</text></view>
+            <view class="detail-item"><text>合格数量</text><text>{{ qtyText(detail.qualifiedQuantity) }}</text></view>
+            <view class="detail-item"><text>不合格数量</text><text>{{ qtyText(detail.unqualifiedQuantity) }}</text></view>
+            <view class="detail-item"><text>计划开始</text><text>{{ dateText(detail.planStartTime) }}</text></view>
+            <view class="detail-item"><text>计划结束</text><text>{{ dateText(detail.planEndTime || detail.requiredEndTime) }}</text></view>
+            <view class="detail-item"><text>实际开始</text><text>{{ dateText(detail.actualStartTime) }}</text></view>
+            <view class="detail-item"><text>实际结束</text><text>{{ dateText(detail.actualEndTime) }}</text></view>
+            <view class="detail-item wide"><text>冲突原因</text><text>{{ displayText(detail.conflictReason) }}</text></view>
+            <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
+          </view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
+          <button class="primary-soft-btn action-btn" @click="reportFromDetail">报工</button>
+          <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="formPopup" type="bottom" background-color="#ffffff" :is-mask-click="!saving">
+      <view class="popup-panel form-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">{{ form.id ? '编辑生产工单' : '新增生产工单' }}</text>
+            <text class="popup-subtitle">工单号、工序和计划数量为核心字段</text>
+          </view>
+          <button class="popup-close" :disabled="saving" @click="closeForm">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="form-scroll">
+          <view class="field-grid">
+            <view class="field-block"><text class="label required">工单号</text><uni-easyinput v-model="form.orderNo" placeholder="请输入工单号" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">项目号</text><uni-easyinput v-model="form.projectNo" placeholder="请输入项目号" :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-grid">
+            <view class="field-block"><text class="label">模号</text><uni-easyinput v-model="form.moldNo" placeholder="请输入模号" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">零件号</text><uni-easyinput v-model="form.partNo" placeholder="请输入零件号" :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-grid">
+            <view class="field-block"><text class="label">零件名称</text><uni-easyinput v-model="form.partName" placeholder="请输入零件名称" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">工序名称</text><uni-easyinput v-model="form.operationName" placeholder="请输入工序名称" :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-grid">
+            <view class="field-block"><text class="label required">计划数量</text><uni-easyinput v-model="form.planQuantity" type="digit" placeholder="请输入计划数量" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">优先级</text><uni-easyinput v-model="form.priority" type="number" placeholder="请输入优先级" :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-block">
+            <text class="label">状态</text>
+            <uni-data-checkbox v-model="form.status" mode="button" :localdata="formStatusOptions" selected-color="#2f7df6" />
+          </view>
+          <view class="field-grid">
+            <view class="field-block"><text class="label">计划开始</text><uni-easyinput v-model="form.planStartTime" placeholder="YYYY-MM-DD HH:mm" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">计划结束</text><uni-easyinput v-model="form.planEndTime" placeholder="YYYY-MM-DD HH:mm" :input-border="false" :styles="inputStyles" /></view>
+          </view>
+          <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="form.remark" type="textarea" placeholder="请输入备注" :input-border="false" :styles="inputStyles" /></view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" :disabled="saving" @click="closeForm">取消</button>
+          <button class="primary-btn action-btn" :disabled="saving" @click="submitForm">{{ saving ? '保存中...' : '保存' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+  </view>
+</template>
+
+<script setup>
+import { computed, reactive, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { workOrderApi } from '../../../api/work/workOrder'
+import { authGuard, hasAnyPermission } from '../../../router/guard'
+import { useToast } from '../../../hooks/useToast'
+
+const PAGE_SIZE = 20
+const paging = ref(null)
+const filterPopup = ref(null)
+const detailPopup = ref(null)
+const formPopup = ref(null)
+const orderRows = ref([])
+const rows = ref([])
+const total = ref(0)
+const keyword = ref('')
+const filterVisible = ref(false)
+const loading = ref(false)
+const loaded = ref(false)
+const initialized = ref(false)
+const saving = ref(false)
+const detail = ref({})
+const queryForm = reactive({ orderNo: '', moldNo: '', partNo: '', operationName: '', status: '' })
+const form = reactive(createForm())
+const toast = useToast()
+const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
+const statusOptions = [
+  { text: '全部', value: '' },
+  { text: '待开工', value: 0 },
+  { text: '进行中', value: 1 },
+  { text: '暂停', value: 2 },
+  { text: '已完成', value: 3 },
+  { text: '待质检', value: 5 },
+]
+const formStatusOptions = statusOptions.filter((item) => item.value !== '')
+const canAdd = computed(() => hasAnyPermission(['production:workOrder:add']))
+const canEdit = computed(() => hasAnyPermission(['production:workOrder:edit']))
+const canRemove = computed(() => hasAnyPermission(['production:workOrder:remove']))
+const activeFilterCount = computed(() => (hasText(keyword.value) ? 1 : 0) + (hasText(queryForm.orderNo) ? 1 : 0) + (hasText(queryForm.moldNo) ? 1 : 0) + (hasText(queryForm.partNo) ? 1 : 0) + (hasText(queryForm.operationName) ? 1 : 0) + (queryForm.status !== '' ? 1 : 0))
+const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
+const listTipText = computed(() => `共 ${total.value || rows.value.length} 个生产工单`)
+const showEmpty = computed(() => loaded.value && !loading.value && rows.value.length === 0)
+
+function createForm() {
+  return { id: '', orderNo: '', projectNo: '', moldNo: '', partNo: '', partName: '', operationName: '', planQuantity: '', priority: '', status: 0, planStartTime: '', planEndTime: '', remark: '' }
+}
+function trimText(value) { return value == null ? '' : String(value).trim() }
+function hasText(value) { return trimText(value).length > 0 }
+function displayText(value, fallback = '-') { return trimText(value) || fallback }
+function toNumber(value, fallback = 0) {
+  if (value === '' || value == null) return fallback
+  const next = Number(value)
+  return Number.isFinite(next) ? next : fallback
+}
+function qtyText(value) {
+  const num = toNumber(value, 0)
+  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+}
+function dateText(value) { if (!value) return '-'; const text = String(value).replace('T', ' '); return text.length >= 16 ? text.slice(0, 16) : text }
+function progressText(value) { return `${Math.max(0, Math.min(100, toNumber(value, 0)))}%` }
+function normalizeOrder(row = {}) {
+  return {
+    id: row.id,
+    orderNo: row.orderNo ?? row.order_no ?? '',
+    projectNo: row.projectNo ?? row.project_no ?? '',
+    scheduleNo: row.scheduleNo ?? row.schedule_no ?? '',
+    moldNo: row.moldNo ?? row.mold_no ?? '',
+    moldName: row.moldName ?? row.mold_name ?? '',
+    partNo: row.partNo ?? row.part_no ?? '',
+    partName: row.partName ?? row.part_name ?? '',
+    partQuantity: row.partQuantity ?? row.part_quantity,
+    processName: row.processName ?? row.process_name ?? '',
+    operationName: row.operationName ?? row.operation_name ?? '',
+    planQuantity: row.planQuantity ?? row.plan_quantity,
+    completedQuantity: row.completedQuantity ?? row.completed_quantity,
+    qualifiedQuantity: row.qualifiedQuantity ?? row.qualified_quantity,
+    unqualifiedQuantity: row.unqualifiedQuantity ?? row.unqualified_quantity,
+    status: row.status,
+    priority: row.priority,
+    planStartTime: row.planStartTime ?? row.plan_start_time,
+    planEndTime: row.planEndTime ?? row.plan_end_time,
+    actualStartTime: row.actualStartTime ?? row.actual_start_time,
+    actualEndTime: row.actualEndTime ?? row.actual_end_time,
+    requiredEndTime: row.requiredEndTime ?? row.required_end_time,
+    progress: row.progress,
+    conflictFlag: row.conflictFlag ?? row.conflict_flag,
+    conflictReason: row.conflictReason ?? row.conflict_reason,
+    abnormalStatus: row.abnormalStatus ?? row.abnormal_status,
+    remark: row.remark || '',
+  }
+}
+function buildPayload() {
+  return {
+    id: form.id || undefined,
+    orderNo: trimText(form.orderNo) || undefined,
+    projectNo: trimText(form.projectNo) || undefined,
+    moldNo: trimText(form.moldNo) || undefined,
+    partNo: trimText(form.partNo) || undefined,
+    partName: trimText(form.partName) || undefined,
+    operationName: trimText(form.operationName) || undefined,
+    planQuantity: hasText(form.planQuantity) ? toNumber(form.planQuantity, 0) : undefined,
+    priority: hasText(form.priority) ? toNumber(form.priority, 0) : undefined,
+    status: toNumber(form.status, 0),
+    planStartTime: trimText(form.planStartTime) || undefined,
+    planEndTime: trimText(form.planEndTime) || undefined,
+    remark: trimText(form.remark) || undefined,
+  }
+}
+function rowKey(item, index) { return item.id || item.orderNo || String(index) }
+function buildQuery(pageNo, pageSize) {
+  const query = { pageNum: pageNo, pageSize }
+  const text = trimText(keyword.value)
+  if (text) {
+    query.orderNo = text
+    query.moldNo = text
+    query.partNo = text
+  }
+  if (hasText(queryForm.orderNo)) query.orderNo = queryForm.orderNo
+  if (hasText(queryForm.moldNo)) query.moldNo = queryForm.moldNo
+  if (hasText(queryForm.partNo)) query.partNo = queryForm.partNo
+  if (hasText(queryForm.operationName)) query.operationName = queryForm.operationName
+  if (queryForm.status !== '') query.status = queryForm.status
+  return query
+}
+async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
+  if (!initialized.value) { completePaging([], 0, pageSize); return }
+  loading.value = true
+  try {
+    const response = await workOrderApi.list(buildQuery(pageNo, pageSize))
+    const pageRows = (Array.isArray(response.rows) ? response.rows : []).map(normalizeOrder)
+    total.value = Number(response.total ?? pageRows.length) || 0
+    loaded.value = true
+    completePaging(pageNo === 1 ? pageRows : [...rows.value, ...pageRows], total.value, pageSize, pageRows)
+  } catch (error) {
+    loaded.value = true
+    completePagingError(error?.message || '加载生产工单失败')
+    toast.showErrorToast(error?.message || '加载生产工单失败')
+  } finally {
+    loading.value = false
+  }
+}
+function completePaging(list, totalCount, pageSize, pageList = list) {
+  rows.value = list
+  const noMore = list.length >= totalCount || pageList.length < pageSize
+  if (paging.value?.completeByNoMore) { paging.value.completeByNoMore(pageList, noMore); return }
+  paging.value?.completeByTotal?.(pageList, totalCount)
+}
+function completePagingError(message) {
+  rows.value = []
+  total.value = 0
+  orderRows.value = []
+  paging.value?.completeByError?.(message)
+}
+function refreshList() { if (!loading.value) (paging.value?.reload ? paging.value.reload(true) : queryRows()) }
+function handleSearch() { closeFilter(); refreshList() }
+function selectStatus(value) { queryForm.status = value; refreshList() }
+function openFilter() { filterVisible.value = true; filterPopup.value?.open?.('bottom') }
+function closeFilter() { filterVisible.value = false; filterPopup.value?.close?.() }
+function onFilterPopupChange(event) { filterVisible.value = Boolean(event?.show) }
+function confirmFilter() { closeFilter(); refreshList() }
+function resetFilter() {
+  keyword.value = ''
+  Object.assign(queryForm, { orderNo: '', moldNo: '', partNo: '', operationName: '', status: '' })
+  closeFilter()
+  refreshList()
+}
+async function loadDetail(id) {
+  const response = await workOrderApi.get(id)
+  return normalizeOrder(response.data || response || {})
+}
+async function openDetail(row) {
+  try {
+    detail.value = await loadDetail(row.id)
+    detailPopup.value?.open?.('bottom')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '加载工单详情失败')
+  }
+}
+function closeDetail() { detailPopup.value?.close?.() }
+function onDetailPopupChange(event) { if (!event?.show) detail.value = {} }
+async function openForm(row) {
+  Object.assign(form, createForm())
+  if (row?.id) {
+    try {
+      Object.assign(form, await loadDetail(row.id))
+    } catch (error) {
+      Object.assign(form, normalizeOrder(row))
+    }
+  }
+  formPopup.value?.open?.('bottom')
+}
+function closeForm() { if (!saving.value) formPopup.value?.close?.() }
+function editFromDetail() {
+  const current = detail.value
+  closeDetail()
+  openForm(current)
+}
+function validateForm() {
+  if (!hasText(form.orderNo)) { toast.showToast('请输入工单号'); return false }
+  if (!hasText(form.operationName)) { toast.showToast('请输入工序名称'); return false }
+  if (toNumber(form.planQuantity, 0) <= 0) { toast.showToast('请输入大于0的计划数量'); return false }
+  return true
+}
+async function submitForm() {
+  if (saving.value || !validateForm()) return
+  saving.value = true
+  try {
+    const payload = buildPayload()
+    if (payload.id) await workOrderApi.update(payload)
+    else await workOrderApi.create(payload)
+    toast.showSuccessToast(payload.id ? '生产工单修改成功' : '生产工单新增成功')
+    formPopup.value?.close?.()
+    refreshList()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+function handleDelete(item) {
+  uni.showModal({
+    title: '删除生产工单',
+    content: `确认删除 ${displayText(item.orderNo, '该工单')}？`,
+    confirmText: '删除',
+    confirmColor: '#dc2626',
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        await workOrderApi.delete(item.id)
+        toast.showSuccessToast('删除成功')
+        refreshList()
+      } catch (error) {
+        toast.showErrorToast(error?.message || '删除失败')
+      }
+    },
+  })
+}
+function goReport(item) {
+  uni.navigateTo({ url: `/pages/work-order-report/detail?id=${encodeURIComponent(item.id)}` })
+}
+function reportFromDetail() {
+  const current = detail.value
+  closeDetail()
+  goReport(current)
+}
+function statusText(value) { return { 0: '待开工', 1: '进行中', 2: '暂停', 3: '已完成', 4: '已关闭', 5: '待质检' }[Number(value)] || '-' }
+function statusShortText(value) { return { 0: '待', 1: '进', 2: '停', 3: '完', 4: '关', 5: '检' }[Number(value)] || '单' }
+function statusClass(value) {
+  const status = Number(value)
+  if (status === 3) return 'status-pill status-success'
+  if (status === 1) return 'status-pill status-primary'
+  if (status === 2 || status === 5) return 'status-pill status-warning'
+  if (status === 4) return 'status-pill status-muted'
+  return 'status-pill status-info'
+}
+function statusBadgeClass(value) {
+  const status = Number(value)
+  if (status === 3) return 'status-badge status-badge-success'
+  if (status === 1) return 'status-badge status-badge-primary'
+  if (status === 2 || status === 5) return 'status-badge status-badge-warning'
+  if (status === 4) return 'status-badge status-badge-muted'
+  return 'status-badge status-badge-info'
+}
+function abnormalText(item = {}) {
+  if (Number(item.conflictFlag) === 1) return displayText(item.conflictReason, '存在排产冲突')
+  if (Number(item.abnormalStatus) > 0) return '存在生产异常'
+  return '无'
+}
+
+onLoad(async () => {
+  initialized.value = await authGuard(['production:workOrder:list'])
+  if (initialized.value) refreshList()
+})
+onShow(() => { if (initialized.value && loaded.value) refreshList() })
+</script>
+
+<style scoped>
+.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
+.page-paging { height:100%; }
+.top-panel { padding:20rpx 24rpx 10rpx; }
+.summary-card,.order-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
+.summary-card { padding:24rpx; display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
+.summary-main,.order-main { flex:1; min-width:0; }
+.page-title { display:block; font-size:38rpx; line-height:1.3; font-weight:900; color:#0f172a; }
+.page-subtitle { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.45; color:#64748b; }
+.summary-badge { width:96rpx; height:96rpx; border-radius:24rpx; background:#eff6ff; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#2563eb; }
+.summary-badge text:first-child { font-size:32rpx; line-height:1; font-weight:900; }
+.summary-badge text:last-child { margin-top:4rpx; font-size:21rpx; font-weight:800; }
+.query-toolbar,.quick-row,.list-head,.order-head,.metric-grid,.info-grid,.card-foot,.card-actions,.filter-actions,.form-actions,.popup-head { display:flex; }
+.query-toolbar { align-items:center; gap:14rpx; margin-top:18rpx; }
+.search-bar { flex:1; min-width:0; padding:0 !important; }
+.search-bar :deep(.uni-searchbar) { padding:0 !important; }
+.search-bar :deep(.uni-searchbar__box) { height:76rpx; border:2rpx solid #dbe5f1; box-sizing:border-box; }
+button::after { border:0; }
+.filter-btn,.quick-chip,.add-btn,.popup-close,.ghost-btn,.primary-btn,.primary-soft-btn,.danger-soft-btn { margin:0; padding:0; border:0; }
+.filter-btn { width:148rpx; height:76rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:800; color:#334155; box-sizing:border-box; }
+.filter-btn.active { background:#eff6ff; border-color:#93c5fd; color:#2f7df6; }
+.quick-row { gap:12rpx; margin-top:18rpx; overflow-x:auto; white-space:nowrap; }
+.quick-chip { flex-shrink:0; height:58rpx; padding:0 22rpx; border-radius:999rpx; background:#fff; border:2rpx solid #dbe5f1; color:#475569; font-size:23rpx; font-weight:900; }
+.quick-chip.active { background:#eff6ff; border-color:#93c5fd; color:#2563eb; }
+.list-head { margin-top:18rpx; padding:0 2rpx; align-items:center; justify-content:space-between; gap:16rpx; }
+.section-title { display:block; font-size:32rpx; line-height:1.3; font-weight:900; color:#0f172a; }
+.section-tip,.empty-desc,.popup-subtitle { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.45; color:#64748b; }
+.add-btn { width:128rpx; height:64rpx; border-radius:16rpx; background:#2563eb; display:flex; align-items:center; justify-content:center; gap:8rpx; color:#fff; font-size:24rpx; font-weight:900; }
+.order-list { padding:0 24rpx; display:flex; flex-direction:column; gap:16rpx; }
+.order-card { padding:22rpx; }
+.order-head { align-items:center; gap:12rpx; }
+.status-badge { flex-shrink:0; width:58rpx; height:58rpx; border-radius:18rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }
+.status-badge-success { background:#ecfdf5; color:#16a34a; }
+.status-badge-primary { background:#eff6ff; color:#2563eb; }
+.status-badge-warning { background:#fff7ed; color:#f97316; }
+.status-badge-muted { background:#f8fafc; color:#64748b; }
+.status-badge-info { background:#ecfeff; color:#0891b2; }
+.order-title,.popup-title,.empty-title { display:block; font-size:30rpx; line-height:1.35; font-weight:900; color:#0f172a; word-break:break-all; }
+.order-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.status-pill { flex-shrink:0; max-width:132rpx; min-height:42rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid transparent; box-sizing:border-box; }
+.status-pill text { font-size:21rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.status-success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
+.status-primary { background:#eff6ff; border-color:#bfdbfe; color:#2563eb; }
+.status-warning { background:#fff7ed; border-color:#fed7aa; color:#f97316; }
+.status-muted { background:#f8fafc; border-color:#e2e8f0; color:#64748b; }
+.status-info { background:#ecfeff; border-color:#a5f3fc; color:#0891b2; }
+.metric-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12rpx; margin-top:18rpx; }
+.metric-item { min-width:0; padding:16rpx 12rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
+.metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }
+.metric-value { display:block; font-size:25rpx; line-height:1.2; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.metric-item.primary .metric-value { color:#2563eb; }
+.metric-label { display:block; margin-top:8rpx; font-size:21rpx; color:#64748b; }
+.info-grid,.detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:18rpx; padding-top:16rpx; border-top:2rpx solid #eef2f7; }
+.info-item.wide,.detail-item.wide { grid-column:1 / -1; }
+.info-label { display:block; font-size:22rpx; font-weight:800; color:#64748b; }
+.info-value { display:block; margin-top:8rpx; font-size:24rpx; line-height:1.35; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card-foot { align-items:center; justify-content:space-between; gap:14rpx; margin-top:18rpx; }
+.card-actions { align-items:center; gap:8rpx; flex-wrap:wrap; justify-content:flex-end; }
+.foot-text { flex:1; min-width:0; color:#94a3b8; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ghost-btn,.primary-btn,.primary-soft-btn,.danger-soft-btn { height:68rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; box-sizing:border-box; }
+.ghost-btn { background:#fff; border:2rpx solid #dbe5f1; color:#334155; }
+.primary-btn { background:#2563eb; color:#fff; }
+.primary-soft-btn { background:#eff6ff; color:#2563eb; border:2rpx solid #bfdbfe; }
+.danger-soft-btn { background:#fef2f2; color:#dc2626; border:2rpx solid #fecaca; }
+.mini-btn { width:92rpx; height:56rpx; font-size:22rpx; }
+.action-btn { flex:1; }
+.empty-card { min-height:360rpx; margin:80rpx 40rpx; padding:40rpx 24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+.empty-title { margin-top:16rpx; }
+.popup-panel { max-height:88vh; padding:26rpx 24rpx calc(30rpx + env(safe-area-inset-bottom)); border-radius:28rpx 28rpx 0 0; box-sizing:border-box; }
+.popup-head { align-items:flex-start; justify-content:space-between; gap:16rpx; margin-bottom:22rpx; }
+.popup-close { width:56rpx; height:56rpx; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.field-block { margin-top:18rpx; }
+.field-grid { display:grid; grid-template-columns:1fr 1fr; gap:14rpx; }
+.label { display:block; margin-bottom:10rpx; color:#334155; font-size:24rpx; font-weight:900; }
+.label.required::after { content:' *'; color:#dc2626; }
+.filter-actions,.form-actions { gap:14rpx; margin-top:24rpx; }
+.detail-panel,.form-panel { min-height:72vh; }
+.detail-scroll,.form-scroll { max-height:60vh; }
+.detail-item { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }
+.detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
+.detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
+.page-bottom-space { height:120rpx; }
+</style>

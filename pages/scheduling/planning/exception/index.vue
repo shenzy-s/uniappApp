@@ -1,0 +1,617 @@
+<template>
+  <view class="page">
+    <z-paging
+      ref="paging"
+      v-model="exceptionRows"
+      class="page-paging"
+      bg-color="#f4f7fb"
+      :fixed="true"
+      :auto="false"
+      :default-page-size="20"
+      :refresher-enabled="true"
+      :safe-area-inset-bottom="true"
+      loading-more-no-more-text="没有更多异常"
+      loading-more-default-text="上拉加载更多异常"
+      @query="queryExceptions"
+    >
+      <view class="top-panel">
+        <view class="summary-card">
+          <view class="summary-main">
+            <text class="breadcrumb">排产管理 / 计划排产</text>
+            <text class="page-title">异常管理</text>
+            <text class="page-subtitle">同步排产异常，支持上报、处理、关闭和设备状态回填重排</text>
+          </view>
+          <view :class="activeCount > 0 ? 'state-badge danger' : 'state-badge success'">
+            <text>{{ activeCount > 0 ? `${activeCount} 项` : '已处理' }}</text>
+          </view>
+        </view>
+
+        <view class="stats-grid">
+          <view><text>待跟进</text><text>{{ activeCount }}</text></view>
+          <view><text>待处理</text><text>{{ openCount }}</text></view>
+          <view><text>处理中</text><text>{{ processingCount }}</text></view>
+          <view><text>紧急</text><text>{{ urgentCount }}</text></view>
+        </view>
+
+        <view class="toolbar-card">
+          <view class="filter-row">
+            <uni-data-select v-model="filterLevel" :localdata="levelFilterOptions" placeholder="严重程度" @change="reloadList" />
+            <uni-data-select v-model="filterType" :localdata="typeFilterOptions" placeholder="异常类型" @change="reloadList" />
+          </view>
+          <view class="action-row">
+            <button class="secondary-btn" :disabled="backfilling" @click="backfillMachineStatus">
+              {{ backfilling ? '回填中...' : '回填并重排' }}
+            </button>
+            <button class="primary-btn" @click="openReportPopup">上报异常</button>
+          </view>
+        </view>
+      </view>
+
+      <view v-for="item in exceptionRows" :key="item.id" class="exception-card" @click="openDetail(item)">
+        <view class="exception-head">
+          <view class="exception-main">
+            <text class="exception-title">#{{ item.id }} {{ typeLabel(item.type) }}</text>
+            <text class="exception-subtitle">{{ displayText(item.affected_resource, '未关联设备') }} / {{ displayText(item.worker_name, '暂无人员') }}</text>
+          </view>
+          <view class="badge-stack">
+            <text :class="['level-badge', levelClass(item.level)]">{{ levelLabel(item.level) }}</text>
+            <text :class="['status-badge', statusClass(item.status)]">{{ statusLabel(item.status) }}</text>
+          </view>
+        </view>
+        <text class="exception-desc">{{ displayText(item.description, '暂无描述') }}</text>
+        <view class="meta-grid">
+          <view><text>工单</text><text>{{ displayText(item.work_id) }}</text></view>
+          <view><text>零件</text><text>{{ displayText(item.part_id) }}</text></view>
+          <view><text>处理方式</text><text>{{ handleTypeLabel(item.handle_type) }}</text></view>
+        </view>
+        <view class="card-footer">
+          <text>{{ formatDate(item.created_at) }}</text>
+          <view class="card-actions" @click.stop>
+            <button v-if="item.status === 'open'" class="mini-btn" @click="processException(item)">处理</button>
+            <button v-if="item.status === 'processing'" class="mini-btn success" @click="closeException(item)">关闭</button>
+          </view>
+        </view>
+      </view>
+
+      <view v-if="loaded && !exceptionRows.length" class="state-card">
+        <uni-icons type="info" size="34" color="#94a3b8" />
+        <text class="empty-title">暂无异常</text>
+        <text class="empty-desc">当前筛选条件下没有待跟进异常</text>
+      </view>
+
+      <view class="page-bottom-space"></view>
+    </z-paging>
+
+    <uni-popup ref="reportPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">上报异常</text>
+            <text class="popup-subtitle">提交后进入排产异常管理队列</text>
+          </view>
+          <button class="popup-close" @click="closeReportPopup">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+
+        <view class="form-section">
+          <text class="field-label required">异常类型</text>
+          <uni-data-select v-model="form.type" :localdata="typeOptions" placeholder="选择类型" @change="onTypeChange" />
+
+          <text class="field-label required">严重程度</text>
+          <uni-data-select v-model="form.level" :localdata="levelOptions" placeholder="选择严重程度" />
+
+          <template v-if="requiresDevice">
+            <text class="field-label required">设备</text>
+            <uni-data-select v-model="form.affected_resource" :localdata="resourceOptions" placeholder="选择设备" @change="loadDeviceContext" />
+            <view v-if="showDeviceContext" class="context-card">
+              <text class="context-title">当前受影响工单</text>
+              <view v-if="deviceContextLoading" class="inline-empty">加载中...</view>
+              <view v-else-if="deviceContext?.has_active_context" class="context-grid">
+                <view><text>工单</text><text>{{ displayText(deviceContext.work_id) }}</text></view>
+                <view><text>零件</text><text>{{ displayText(deviceContext.part_id) }}</text></view>
+                <view><text>模号</text><text>{{ displayText(deviceContext.mold_no) }}</text></view>
+                <view><text>数量</text><text>{{ displayText(deviceContext.affected_qty) }}</text></view>
+              </view>
+              <text v-else class="context-empty">当前无受影响工单</text>
+            </view>
+            <text class="worker-text">人员：{{ selectedWorkerName || '-' }}</text>
+          </template>
+
+          <template v-if="requiresWorkOrder">
+            <text class="field-label required">工单</text>
+            <view class="select-row">
+              <uni-data-select v-model="form.work_id" :localdata="workOrderOptions" placeholder="选择工单" @change="onWorkOrderChange" />
+              <button class="icon-btn" @click="loadPartLinks">
+                <uni-icons type="refresh" size="18" color="#2563eb" />
+              </button>
+            </view>
+            <text class="field-label required">零件</text>
+            <uni-data-select v-model="form.part_id" :localdata="partOptions" placeholder="选择零件" />
+          </template>
+
+          <text class="field-label">处理方式</text>
+          <view class="handle-tabs">
+            <button
+              v-for="item in handleOptions"
+              :key="item.value"
+              :class="form.handle_type === item.value ? 'handle-tab active' : 'handle-tab'"
+              :disabled="requiresWorkOrder && item.value !== 'work_order_reschedule'"
+              @click="form.handle_type = item.value"
+            >
+              {{ item.text }}
+            </button>
+          </view>
+
+          <text class="field-label required">异常描述</text>
+          <textarea v-model="form.description" class="desc-input" maxlength="300" placeholder="详细描述异常情况" />
+
+          <text class="field-label">预估处理时间(小时)</text>
+          <uni-number-box v-model="form.est_hours" :min="0" :step="0.5" />
+
+          <button class="submit-btn" :disabled="saving" @click="submitException">
+            {{ saving ? '提交中...' : '提交异常' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel detail-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">异常详情 #{{ detailRecord.id || '-' }}</text>
+            <text class="popup-subtitle">{{ typeLabel(detailRecord.type) }} / {{ statusLabel(detailRecord.status) }}</text>
+          </view>
+          <button class="popup-close" @click="closeDetail">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+
+        <view class="detail-grid">
+          <view><text>严重程度</text><text>{{ levelLabel(detailRecord.level) }}</text></view>
+          <view><text>影响资源</text><text>{{ displayText(detailRecord.affected_resource) }}</text></view>
+          <view><text>人员</text><text>{{ displayText(detailRecord.worker_name) }}</text></view>
+          <view><text>责任部门</text><text>{{ displayText(detailRecord.owner_dept) }}</text></view>
+          <view><text>工单</text><text>{{ displayText(detailRecord.work_id) }}</text></view>
+          <view><text>零件</text><text>{{ displayText(detailRecord.part_id) }}</text></view>
+          <view><text>模具号</text><text>{{ displayText(detailRecord.mold_no) }}</text></view>
+          <view><text>受影响数量</text><text>{{ displayText(detailRecord.affected_qty) }}</text></view>
+          <view><text>处理方式</text><text>{{ handleTypeLabel(detailRecord.handle_type) }}</text></view>
+          <view><text>上报时间</text><text>{{ formatDate(detailRecord.created_at) }}</text></view>
+        </view>
+        <view class="desc-box">
+          <text>异常描述</text>
+          <text>{{ displayText(detailRecord.description, '暂无描述') }}</text>
+        </view>
+        <view class="desc-box">
+          <text>处理备注</text>
+          <text>{{ displayText(detailRecord.resolution, '暂无处理备注') }}</text>
+        </view>
+        <view class="timeline">
+          <text class="timeline-title">处理时间线</text>
+          <view class="timeline-row"><text></text><text>上报异常 - {{ formatDate(detailRecord.created_at) }}</text></view>
+          <view v-if="detailRecord.status !== 'open'" class="timeline-row warning"><text></text><text>开始处理 - {{ displayText(detailRecord.handler, '系统') }}</text></view>
+          <view v-if="detailRecord.status === 'closed'" class="timeline-row success"><text></text><text>异常关闭 - {{ formatDate(detailRecord.closed_at) }}</text></view>
+        </view>
+      </view>
+    </uni-popup>
+  </view>
+</template>
+
+<script setup>
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { schedulingExceptionApi } from '../../../../api/scheduling/exceptions'
+import { useToast } from '../../../../hooks/useToast'
+import { authGuard } from '../../../../router/guard'
+
+const OWNER_DEPT = '生产部'
+
+const paging = ref(null)
+const reportPopup = ref(null)
+const detailPopup = ref(null)
+const toast = useToast()
+
+const initialized = ref(false)
+const loaded = ref(false)
+const saving = ref(false)
+const backfilling = ref(false)
+const deviceContextLoading = ref(false)
+const filterLevel = ref('')
+const filterType = ref('')
+const exceptionRows = ref([])
+const resourceRows = ref([])
+const partLinks = ref([])
+const deviceContext = ref(null)
+const detailRecord = ref({})
+
+const form = ref(defaultForm())
+
+const typeOptions = [
+  { text: '机台故障', value: 'machine_fault' },
+  { text: '刀具异常', value: 'tool_broken' },
+  { text: '刀具不兼容预警', value: 'tool_incompatible' },
+  { text: '物料短缺', value: 'material_short' },
+  { text: '质量问题', value: 'quality_issue' },
+  { text: '工序延期', value: 'delay' },
+  { text: '零件报废', value: 'scrap' },
+  { text: '零件返修', value: 'rework' },
+]
+const levelOptions = [
+  { text: '紧急', value: 'urgent' },
+  { text: '重要', value: 'important' },
+  { text: '一般', value: 'normal' },
+]
+const handleOptions = [
+  { text: '人工跟进', value: 'manual_followup' },
+  { text: '自动排产', value: 'auto_schedule' },
+  { text: '工单重排', value: 'work_order_reschedule' },
+]
+const typeFilterOptions = [{ text: '全部类型', value: '' }, ...typeOptions]
+const levelFilterOptions = [{ text: '全部程度', value: '' }, ...levelOptions]
+
+const activeCount = computed(() => exceptionRows.value.length)
+const openCount = computed(() => exceptionRows.value.filter((item) => item.status === 'open').length)
+const processingCount = computed(() => exceptionRows.value.filter((item) => item.status === 'processing').length)
+const urgentCount = computed(() => exceptionRows.value.filter((item) => ['urgent', 'high', 'warning'].includes(canonicalLevel(item.level))).length)
+const requiresWorkOrder = computed(() => ['scrap', 'rework'].includes(String(form.value.type || '').trim()))
+const requiresDevice = computed(() => !requiresWorkOrder.value)
+const showDeviceContext = computed(() => form.value.type === 'machine_fault' && Boolean(form.value.affected_resource))
+const resourceOptions = computed(() => resourceRows.value.map((row) => ({
+  text: resourceLabel(row),
+  value: row.resource_id,
+})).filter((row) => row.value))
+const selectedResourceMeta = computed(() => resourceRows.value.find((row) => row.resource_id === form.value.affected_resource) || null)
+const selectedWorkerName = computed(() => String(selectedResourceMeta.value?.current_worker_name || '').trim())
+const workOrderOptions = computed(() => {
+  const seen = new Set()
+  return partLinks.value
+    .filter((row) => {
+      if (!row.work_id || seen.has(row.work_id)) return false
+      seen.add(row.work_id)
+      return true
+    })
+    .map((row) => ({ text: [row.work_id, row.mold_code, row.project_code].filter(Boolean).join(' / '), value: row.work_id }))
+})
+const partOptions = computed(() => {
+  const seen = new Set()
+  return partLinks.value
+    .filter((row) => (!form.value.work_id || row.work_id === form.value.work_id) && row.part_id)
+    .filter((row) => {
+      if (seen.has(row.part_id)) return false
+      seen.add(row.part_id)
+      return true
+    })
+    .map((row) => ({
+      text: row.part_description && row.part_description !== row.part_id ? `${row.part_id} / ${row.part_description}` : row.part_id,
+      value: row.part_id,
+    }))
+})
+
+function defaultForm() {
+  return {
+    type: '',
+    level: 'normal',
+    affected_resource: '',
+    handle_type: 'manual_followup',
+    owner_dept: OWNER_DEPT,
+    work_id: '',
+    part_id: '',
+    description: '',
+    est_hours: 0,
+  }
+}
+function displayText(value, fallback = '-') {
+  const text = String(value ?? '').trim()
+  return text || fallback
+}
+function canonicalType(value) {
+  const text = String(value || '').trim().toLowerCase()
+  return text === 'quality' ? 'quality_issue' : text
+}
+function canonicalLevel(value) {
+  const text = String(value || '').trim().toLowerCase()
+  return text === 'warning' ? 'high' : text
+}
+function typeLabel(value) {
+  return typeOptions.find((item) => item.value === canonicalType(value))?.text || displayText(value)
+}
+function levelLabel(value) {
+  const normalized = canonicalLevel(value)
+  return { urgent: '紧急', important: '重要', normal: '一般', high: '高', medium: '中', low: '低', warning: '预警' }[normalized] || displayText(value)
+}
+function statusLabel(value) {
+  return { open: '待处理', processing: '处理中', closed: '已关闭' }[value] || displayText(value)
+}
+function handleTypeLabel(value) {
+  return handleOptions.find((item) => item.value === String(value || '').trim())?.text || '人工跟进'
+}
+function levelClass(value) {
+  const level = canonicalLevel(value)
+  if (['urgent', 'high'].includes(level)) return 'danger'
+  if (['important', 'medium'].includes(level)) return 'warning'
+  return 'normal'
+}
+function statusClass(value) {
+  if (value === 'closed') return 'success'
+  if (value === 'processing') return 'warning'
+  if (value === 'open') return 'danger'
+  return 'default'
+}
+function formatDate(value) {
+  if (!value) return '-'
+  const text = String(value).replace('T', ' ')
+  return text.length > 16 ? text.slice(0, 16) : text
+}
+function resourceLabel(row = {}) {
+  const base = String(row.resource_name || row.resource_id || '').trim()
+  const description = String(row.description || '').trim()
+  const suffix = [description && description !== base ? description : '', row.category, row.machine_status].filter(Boolean).join(' / ')
+  return suffix ? `${base} (${suffix})` : base
+}
+function normalizePartLinks(rows = []) {
+  return rows.map((row) => ({
+    work_id: displayText(row.work_id, ''),
+    part_id: displayText(row.part_id, ''),
+    part_description: displayText(row.part_description, ''),
+    mold_code: displayText(row.mold_code, ''),
+    project_code: displayText(row.project_code, ''),
+  })).filter((row) => row.work_id && row.part_id)
+}
+function completePaging(rows, total) {
+  if (paging.value?.completeByTotal) {
+    paging.value.completeByTotal(rows, total)
+  } else {
+    paging.value?.complete?.(rows)
+  }
+}
+async function queryExceptions(pageNo = 1, pageSize = 20) {
+  const response = await schedulingExceptionApi.list({
+    page: pageNo,
+    page_size: pageSize,
+    active_only: 1,
+    level: filterLevel.value,
+    type: filterType.value,
+  })
+  const rows = Array.isArray(response.data?.rows) ? response.data.rows : []
+  loaded.value = true
+  completePaging(rows, Number(response.data?.total || rows.length))
+}
+function reloadList() {
+  nextTick(() => paging.value?.reload?.())
+}
+async function loadResources() {
+  const response = await schedulingExceptionApi.resources()
+  resourceRows.value = Array.isArray(response.data?.rows) ? response.data.rows : []
+}
+async function loadPartLinks() {
+  const response = await schedulingExceptionApi.partLinks({
+    page: 1,
+    page_size: 100,
+    work_id: form.value.work_id,
+    part_id: form.value.part_id,
+  })
+  partLinks.value = normalizePartLinks(response.data?.rows || [])
+}
+async function loadDeviceContext() {
+  if (!showDeviceContext.value) {
+    deviceContext.value = null
+    return
+  }
+  deviceContextLoading.value = true
+  const response = await schedulingExceptionApi.deviceContext({ resource_id: form.value.affected_resource })
+  deviceContext.value = response.data || null
+  deviceContextLoading.value = false
+}
+function onTypeChange() {
+  deviceContext.value = null
+  if (requiresWorkOrder.value) {
+    form.value.handle_type = 'work_order_reschedule'
+    form.value.affected_resource = ''
+    loadPartLinks()
+  } else {
+    form.value.work_id = ''
+    form.value.part_id = ''
+    if (form.value.handle_type === 'work_order_reschedule') form.value.handle_type = 'manual_followup'
+  }
+}
+function onWorkOrderChange() {
+  const valid = partLinks.value.some((row) => row.work_id === form.value.work_id && row.part_id === form.value.part_id)
+  if (!valid) form.value.part_id = ''
+}
+async function openReportPopup() {
+  form.value = defaultForm()
+  deviceContext.value = null
+  partLinks.value = []
+  if (!resourceRows.value.length) loadResources()
+  reportPopup.value?.open?.('bottom')
+}
+function closeReportPopup() {
+  reportPopup.value?.close?.()
+}
+function openDetail(row) {
+  detailRecord.value = row || {}
+  detailPopup.value?.open?.('bottom')
+}
+function closeDetail() {
+  detailPopup.value?.close?.()
+}
+function createSuccessMessage(payload = {}) {
+  const rescheduled = Number(payload.rescheduled_count || 0)
+  if (payload.machine_status_changed && rescheduled > 0) return `异常已上报，设备状态已同步，并自动重排 ${rescheduled} 条任务`
+  if (payload.machine_status_changed) return '异常已上报，设备状态已同步'
+  if (rescheduled > 0) return `异常已上报，已自动重排 ${rescheduled} 条任务`
+  return '异常已上报'
+}
+async function submitException() {
+  if (!form.value.type || !form.value.description || (requiresDevice.value && !form.value.affected_resource)) {
+    toast.showToast(requiresDevice.value ? '请选择设备并填写异常类型和描述' : '请填写异常类型和描述')
+    return
+  }
+  if (requiresWorkOrder.value && (!form.value.work_id || !form.value.part_id)) {
+    toast.showToast('零件报废或返修必须选择工单和零件')
+    return
+  }
+  saving.value = true
+  const response = await schedulingExceptionApi.create({
+    ...form.value,
+    owner_dept: OWNER_DEPT,
+    worker_name: selectedWorkerName.value,
+  })
+  saving.value = false
+  if (response.code !== 200 || response.data?.success === false) {
+    toast.showToast(response.data?.error || response.msg || '上报失败')
+    return
+  }
+  toast.showSuccessToast(createSuccessMessage(response.data))
+  closeReportPopup()
+  reloadList()
+}
+async function processException(row) {
+  const handleRes = await schedulingExceptionApi.handle({
+    exception_type: row.type,
+    machine_id: row.affected_resource || '',
+    part_id: row.part_id || '',
+    severity: row.level,
+    description: row.description,
+  })
+  const details = Array.isArray(handleRes.data?.action_details) ? handleRes.data.action_details : []
+  const resolution = details.length ? details.map((item) => item.description).join('; ') : '处理中'
+  const response = await schedulingExceptionApi.update({
+    id: row.id,
+    action: 'process',
+    handler: '管理员',
+    resolution,
+  })
+  if (response.code === 200) {
+    toast.showSuccessToast('已开始处理')
+    reloadList()
+  } else {
+    toast.showToast(response.msg || '处理失败')
+  }
+}
+function closeException(row) {
+  uni.showModal({
+    title: '关闭异常',
+    content: `确认关闭异常 #${row.id}？`,
+    confirmText: '关闭',
+    success: async (res) => {
+      if (!res.confirm) return
+      const response = await schedulingExceptionApi.update({ id: row.id, action: 'close' })
+      if (response.code === 200) {
+        toast.showSuccessToast('异常已关闭')
+        reloadList()
+      } else {
+        toast.showToast(response.msg || '关闭失败')
+      }
+    },
+  })
+}
+function backfillMachineStatus() {
+  uni.showModal({
+    title: '回填设备状态并重排',
+    content: '将把待处理/处理中机台故障回填到设备主状态，并重排这些设备上的未来工单。',
+    confirmText: '开始',
+    success: async (res) => {
+      if (!res.confirm) return
+      backfilling.value = true
+      const response = await schedulingExceptionApi.backfillMachineStatus({ reschedule: true })
+      backfilling.value = false
+      if (response.code === 200) {
+        toast.showSuccessToast(response.data?.message || '回填完成')
+        reloadList()
+      } else {
+        toast.showToast(response.msg || '回填失败')
+      }
+    },
+  })
+}
+
+onMounted(async () => {
+  initialized.value = await authGuard(['scheduling:smart:list', 'scheduling:preplan:query'])
+  if (initialized.value) {
+    loadResources()
+    reloadList()
+  }
+})
+onShow(() => {
+  if (initialized.value && !exceptionRows.value.length) reloadList()
+})
+</script>
+
+<style scoped>
+.page,.page-paging { min-height:100vh; background:#f4f7fb; box-sizing:border-box; }
+.top-panel { padding:20rpx 24rpx 8rpx; }
+.summary-card,.toolbar-card,.exception-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); box-sizing:border-box; }
+.summary-card { padding:24rpx; display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
+.summary-main,.exception-main { flex:1; min-width:0; }
+.breadcrumb { display:block; color:#2563eb; font-size:22rpx; font-weight:900; }
+.page-title { display:block; margin-top:8rpx; color:#020617; font-size:38rpx; line-height:1.16; font-weight:900; }
+.page-subtitle { display:block; margin-top:10rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
+.state-badge { min-width:100rpx; height:54rpx; padding:0 14rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; font-size:22rpx; font-weight:900; flex-shrink:0; }
+.state-badge.success { background:#ecfdf5; color:#16a34a; }
+.state-badge.danger { background:#fff1f2; color:#e11d48; }
+.stats-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(4,1fr); gap:10rpx; }
+.stats-grid view { min-width:0; padding:14rpx 10rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
+.stats-grid text:first-child { display:block; color:#64748b; font-size:19rpx; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stats-grid text:last-child { display:block; margin-top:7rpx; color:#0f172a; font-size:27rpx; font-weight:900; }
+.toolbar-card { margin-top:16rpx; padding:14rpx; }
+.filter-row,.action-row,.select-row { display:flex; gap:10rpx; align-items:center; }
+.filter-row > *,.select-row > *:first-child { flex:1; min-width:0; }
+.action-row { margin-top:12rpx; display:grid; grid-template-columns:1fr 1fr; }
+button::after { border:0; }
+.primary-btn,.secondary-btn,.mini-btn,.popup-close,.icon-btn,.handle-tab,.submit-btn { margin:0; padding:0; border:0; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.primary-btn,.secondary-btn,.submit-btn { height:68rpx; border-radius:16rpx; font-size:25rpx; font-weight:900; }
+.primary-btn,.submit-btn { background:#2563eb; color:#fff; }
+.secondary-btn { background:#eff6ff; color:#2563eb; border:2rpx solid #bfdbfe; }
+.exception-card { margin:16rpx 24rpx 0; padding:20rpx; }
+.exception-head,.card-footer,.popup-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.exception-title { display:block; color:#0f172a; font-size:29rpx; line-height:1.3; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.exception-subtitle,.popup-subtitle { display:block; margin-top:7rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.badge-stack { display:flex; flex-direction:column; gap:8rpx; align-items:flex-end; flex-shrink:0; }
+.level-badge,.status-badge { height:34rpx; padding:0 10rpx; border-radius:999rpx; font-size:19rpx; line-height:34rpx; font-weight:900; }
+.level-badge.danger,.status-badge.danger { background:#fff1f2; color:#e11d48; }
+.level-badge.warning,.status-badge.warning { background:#fffbeb; color:#b45309; }
+.level-badge.normal { background:#eff6ff; color:#2563eb; }
+.status-badge.success { background:#ecfdf5; color:#16a34a; }
+.exception-desc { display:block; margin-top:14rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; color:#334155; font-size:23rpx; line-height:1.45; }
+.meta-grid,.detail-grid,.context-grid { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:14rpx; }
+.meta-grid view,.detail-grid view,.context-grid view { min-width:0; padding:12rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #eef2f7; box-sizing:border-box; }
+.meta-grid text:first-child,.detail-grid text:first-child,.context-grid text:first-child { display:block; color:#64748b; font-size:19rpx; font-weight:800; }
+.meta-grid text:last-child,.detail-grid text:last-child,.context-grid text:last-child { display:block; margin-top:7rpx; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card-footer { margin-top:14rpx; align-items:center; color:#94a3b8; font-size:21rpx; }
+.card-actions { display:flex; gap:10rpx; }
+.mini-btn { min-width:88rpx; height:48rpx; padding:0 14rpx; border-radius:14rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; }
+.mini-btn.success { background:#ecfdf5; color:#16a34a; }
+.state-card { margin:16rpx 24rpx 0; min-height:260rpx; padding:24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+.empty-title { display:block; margin-top:16rpx; color:#0f172a; font-size:29rpx; font-weight:900; }
+.empty-desc { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.45; color:#64748b; }
+.page-bottom-space { height:90rpx; }
+.popup-panel { max-height:88vh; padding:26rpx 24rpx calc(30rpx + env(safe-area-inset-bottom)); border-radius:28rpx 28rpx 0 0; box-sizing:border-box; overflow:auto; }
+.popup-title { display:block; color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.25; }
+.popup-close { width:56rpx; height:56rpx; border-radius:50%; background:#f8fafc; flex-shrink:0; }
+.form-section { margin-top:18rpx; }
+.field-label { display:block; margin:18rpx 0 10rpx; color:#0f172a; font-size:24rpx; font-weight:900; }
+.field-label.required::after { content:' *'; color:#e11d48; }
+.context-card { margin-top:12rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #dbe5f1; }
+.context-title { display:block; color:#0f172a; font-size:23rpx; font-weight:900; }
+.context-empty,.worker-text,.inline-empty { display:block; margin-top:10rpx; color:#64748b; font-size:22rpx; }
+.icon-btn { width:68rpx; height:68rpx; border-radius:16rpx; background:#eff6ff; flex-shrink:0; }
+.handle-tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; }
+.handle-tab { min-height:58rpx; padding:0 8rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #dbe5f1; color:#475569; font-size:22rpx; font-weight:900; line-height:1.2; }
+.handle-tab.active { background:#2563eb; border-color:#2563eb; color:#fff; }
+.handle-tab[disabled] { opacity:.45; }
+.desc-input { width:100%; min-height:150rpx; padding:18rpx; border-radius:16rpx; border:2rpx solid #dbe5f1; background:#f8fafc; color:#0f172a; font-size:24rpx; line-height:1.5; box-sizing:border-box; }
+.submit-btn { margin-top:24rpx; width:100%; }
+.detail-panel { min-height:55vh; }
+.desc-box { margin-top:16rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; }
+.desc-box text:first-child { display:block; color:#64748b; font-size:20rpx; font-weight:900; }
+.desc-box text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:23rpx; line-height:1.5; }
+.timeline { margin-top:18rpx; }
+.timeline-title { display:block; color:#0f172a; font-size:27rpx; font-weight:900; }
+.timeline-row { display:flex; gap:12rpx; align-items:flex-start; margin-top:14rpx; color:#334155; font-size:23rpx; }
+.timeline-row text:first-child { width:18rpx; height:18rpx; margin-top:7rpx; border-radius:50%; background:#2563eb; flex-shrink:0; }
+.timeline-row.warning text:first-child { background:#f59e0b; }
+.timeline-row.success text:first-child { background:#16a34a; }
+</style>

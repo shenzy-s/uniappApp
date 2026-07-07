@@ -1,0 +1,171 @@
+/* App端部分WebView对flex/grid gap支持不稳定，统一用margin做兜底间距。 */
+
+.summary-card { gap:0 !important; }
+.summary-main { margin-right:18rpx !important; }
+
+.summary-grid,.stat-grid,.stats-grid { gap:0 !important; }
+.summary-grid > view,.stat-grid > view,.stats-grid > view { margin:0 6rpx 12rpx !important; }
+
+.query-toolbar,.quick-row,.quick-filters,.list-head { gap:0 !important; }
+.search-bar { margin-right:14rpx !important; }
+.filter-btn,.add-btn,.primary-btn,.report-fab { gap:0 !important; }
+.filter-btn text,.add-btn text,.primary-btn > text + text,.report-fab > text + text { margin-left:8rpx !important; }
+.quick-chip,.quick-filter { margin-right:12rpx !important; }
+.list-head > view { flex:1; min-width:0; margin-right:16rpx !important; }
+
+[class$="-list"] { gap:0 !important; }
+[class$="-list"] > [class$="-card"] { margin-bottom:20rpx !important; }
+[class$="-head"] { gap:0 !important; }
+
+.status-badge,.type-badge,.avatar-badge,.resource-badge,.process-badge,.order-badge,.material-badge,.warehouse-badge,.supplier-badge,.quality-badge,.price-badge,.rule-badge,.batch-badge,.record-badge,.ledger-badge,.exception-badge {
+	margin-right:12rpx !important;
+}
+
+.metric-grid { display:flex !important; gap:0 !important; }
+.metric-item { flex:1; min-width:0; margin-right:12rpx !important; }
+.metric-item:last-child { margin-right:0 !important; }
+
+.info-grid,.detail-grid,.field-grid,.detail-line-grid,.filter-field-grid,.two-col,.query-grid,.form-grid,.choice-grid,.popup-stats,.preview-detail-grid,.message-notice-grid,.notice-mini-grid {
+	gap:0 !important;
+}
+
+.info-grid > view,.detail-grid > view,.field-grid > view,.detail-line-grid > view,.filter-field-grid > view,.two-col > view,.query-grid > view,.form-grid > view,.choice-grid > view,.popup-stats > view,.preview-detail-grid > view,.message-notice-grid > view,.notice-mini-grid > view {
+	margin-bottom:12rpx !important;
+	box-sizing:border-box;
+}
+
+.field-grid,.filter-field-grid,.detail-grid,.detail-line-grid,.two-col,.query-grid,.form-grid,.choice-grid,.popup-stats,.preview-detail-grid,.message-notice-grid,.notice-mini-grid {
+	display:flex !important;
+	flex-wrap:wrap !important;
+}
+
+.field-grid > view,.filter-field-grid > view,.detail-grid > view,.detail-line-grid > view,.two-col > view,.query-grid > view,.form-grid > view,.choice-grid > view,.popup-stats > view,.preview-detail-grid > view,.message-notice-grid > view,.notice-mini-grid > view {
+	width:48%;
+	margin-right:4% !important;
+}
+
+.field-grid > view:nth-child(2n),.filter-field-grid > view:nth-child(2n),.detail-grid > view:nth-child(2n),.detail-line-grid > view:nth-child(2n),.two-col > view:nth-child(2n),.query-grid > view:nth-child(2n),.form-grid > view:nth-child(2n),.choice-grid > view:nth-child(2n),.popup-stats > view:nth-child(2n),.preview-detail-grid > view:nth-child(2n),.message-notice-grid > view:nth-child(2n),.notice-mini-grid > view:nth-child(2n) {
+	margin-right:0 !important;
+}
+
+.field-grid > .wide,.filter-field-grid > .wide,.detail-grid > .wide,.detail-line-grid > .wide,.two-col > .wide,.query-grid > .wide,.form-grid > .wide,.choice-grid > .wide,.detail-item.wide,.field-block.wide {
+	width:100% !important;
+	margin-right:0 !important;
+}
+
+.field-block,.detail-item,.filter-field,.query-field { min-width:0; }
+
+.card-foot { display:block !important; gap:0 !important; margin-top:18rpx; padding-top:16rpx; border-top:2rpx solid #eef2f7; }
+.foot-text { display:block !important; margin-bottom:12rpx !important; line-height:1.4; white-space:normal !important; word-break:break-all; }
+.card-actions { gap:0 !important; justify-content:flex-end; flex-wrap:wrap; }
+.card-actions button,.card-actions .mini-btn { margin-left:8rpx !important; margin-top:8rpx !important; }
+
+.popup-panel,.sheet,.selector-sheet,.detail-panel,.form-panel,.filter-panel,.option-panel { box-sizing:border-box; }
+.popup-head,.sheet-head,.selector-head,.panel-head,.detail-card-head,.line-head,.line-control,.option-row,.picker-query,.inventory-query,.overview-card {
+	gap:0 !important;
+}
+
+.popup-head > * + *,.sheet-head > * + *,.selector-head > * + *,.panel-head > * + *,.detail-card-head > * + *,.line-head > * + *,.line-control > * + *,.option-row > * + *,.picker-query > * + *,.inventory-query > * + *,.overview-card > * + * {
+	margin-left:14rpx !important;
+}
+
+.popup-head > view,.sheet-head > view,.selector-head > view,.panel-head > view {
+	flex:1;
+	min-width:0;
+}
+
+.popup-close,.sheet-close { flex-shrink:0; }
+
+.filter-actions,.form-actions,.confirm-actions,.popup-actions,.sheet-actions,.bottom-actions,.detail-actions,.notice-actions,.approval-actions {
+	gap:0 !important;
+}
+
+.filter-actions > * + *,.form-actions > * + *,.confirm-actions > * + *,.popup-actions > * + *,.sheet-actions > * + *,.bottom-actions > * + *,.detail-actions > * + *,.notice-actions > * + *,.approval-actions > * + * {
+	margin-left:14rpx !important;
+}
+
+.selector-search,.picker-search { margin-top:16rpx !important; }
+.selector-list > view + view,.picker-list > view + view,.option-list > view + view,.line-list > view + view,.detail-list > view + view,.notice-list > view + view,.chain-list > view + view,.flow-list > view + view {
+	margin-top:12rpx !important;
+}
+
+.selector-item,.picker-option,.option-card,.line-item,.detail-line,.notice-card,.chain-node,.chain-ledger,.flow-card,.route-line,.route-metrics,.timeline-item,.timeline-head {
+	gap:0 !important;
+}
+
+.selector-item > * + *,.picker-option > * + *,.option-card > * + *,.line-item > * + *,.detail-line > * + *,.notice-card > * + *,.chain-node > * + *,.chain-ledger > * + *,.flow-card > * + *,.route-line > * + *,.route-metrics > * + *,.timeline-item > * + *,.timeline-head > * + * {
+	margin-left:12rpx !important;
+}
+
+.tag-row,.material-meta,.message-meta,.notice-meta,.role-skill-tags,.todo-summary-items,.approval-list,.ai-widget-badges {
+	gap:0 !important;
+}
+
+.tag-row > *,.material-meta > *,.message-meta > *,.notice-meta > *,.role-skill-tags > *,.todo-summary-items > *,.approval-list > *,.ai-widget-badges > * {
+	margin-right:10rpx !important;
+	margin-bottom:10rpx !important;
+}
+
+.chat-head,.todo-summary-card,.todo-refresh,.guide-card,.queue-head,.upload-state-head,.ai-widget-head,.interaction-head,.ai-widget-section-head,.ui-action-chip,.input-bar,.composer-tools,.tech-head,.approval-head,.diagnostic-head,.head-actions {
+	gap:0 !important;
+}
+
+.chat-head > view + view,.chat-head > text + text,.todo-summary-card > view + view,.guide-card > view + view,.queue-head > view + view,.upload-state-head > view + view,.ai-widget-head > view + view,.interaction-head > view + view,.ai-widget-section-head > view + view,.ui-action-chip > view + view,.input-bar > view + view,.composer-tools > view + view,.tech-head > view + view,.approval-head > view + view,.diagnostic-head > view + view,.head-actions > view + view {
+	margin-left:12rpx !important;
+}
+
+.todo-refresh > text + text,.todo-refresh > view + view,.card-actions > button + button,.approval-actions > button + button {
+	margin-left:10rpx !important;
+}
+
+.todo-items,.queue-list,.widget-stack,.ui-action-list,.interaction-options,.tech-list {
+	gap:0 !important;
+}
+
+.todo-items > view + view,.queue-list > view + view,.widget-stack > view + view,.ui-action-list > view + view,.interaction-options > view + view,.tech-list > view + view {
+	margin-top:12rpx !important;
+}
+
+.ai-widget-card,.interaction-card,.issue-card {
+	gap:0 !important;
+}
+
+.ai-widget-card > view + view,.interaction-card > view + view,.issue-card > view + view {
+	margin-top:12rpx !important;
+}
+
+.ai-widget-title-wrap,.ui-action-body,.interaction-head > view {
+	gap:0 !important;
+}
+
+.ai-widget-title-wrap > text + text,.ui-action-body > text + text,.interaction-head > view > text + text {
+	margin-top:4rpx !important;
+}
+
+.ai-widget-stats,.interaction-summary,.metrics-panel,.upload-state-stats,.diagnostic-metrics,.people-filter-row {
+	gap:0 !important;
+}
+
+.ai-widget-stats > view,.interaction-summary > view,.metrics-panel > view,.upload-state-stats > view,.diagnostic-metrics > view,.people-filter-row > view {
+	margin:0 4rpx 8rpx !important;
+}
+
+.preview-row,.detail-row {
+	gap:0 !important;
+}
+
+.preview-row > view + view,.detail-row > view + view {
+	margin-top:8rpx !important;
+}
+
+.typing-dots {
+	gap:0 !important;
+	justify-content:space-between;
+}
+
+.list > view + view,.material-list > view + view,.abnormal-action-list > view + view {
+	margin-top:14rpx !important;
+}
+
+.exception-card { margin-bottom:16rpx !important; }
+.page-bottom-space { height:180rpx !important; }

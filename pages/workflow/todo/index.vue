@@ -1,0 +1,580 @@
+<template>
+  <view class="page">
+    <workbench-reminder />
+    <z-paging
+      ref="paging"
+      v-model="pagingRows"
+      class="page-paging"
+      bg-color="#f4f7fb"
+      :fixed="false"
+      :auto="false"
+      :default-page-size="20"
+      :refresher-enabled="true"
+      :show-refresher-when-reload="true"
+      :hide-empty-view="true"
+      loading-more-no-more-text="没有更多待办"
+      loading-more-default-text="上拉加载更多"
+      @query="queryRows"
+    >
+      <template #top>
+        <view class="top-panel">
+          <view class="summary-card">
+            <view class="summary-main">
+              <text class="page-title">我的待办</text>
+              <text class="page-subtitle">同步电脑端消息管理我的待办，集中处理流程审批任务</text>
+            </view>
+            <view class="summary-badge">
+              <text>{{ total || rows.length }}</text>
+              <text>项</text>
+            </view>
+          </view>
+
+          <view class="query-toolbar">
+            <uni-search-bar
+              v-model="keyword"
+              class="search-bar"
+              radius="18"
+              placeholder="搜索标题/单号/节点"
+              cancel-button="none"
+              bg-color="#ffffff"
+              @confirm="handleSearch"
+              @clear="handleSearch"
+            />
+            <button :class="filterVisible ? 'filter-btn active' : 'filter-btn'" @click="openFilter">
+              <uni-icons type="tune" size="18" :color="filterVisible ? '#2f7df6' : '#64748b'" />
+              <text>筛选</text>
+            </button>
+          </view>
+
+          <scroll-view scroll-x class="type-tabs" :show-scrollbar="false">
+            <view class="type-tabs-inner">
+              <view
+                v-for="item in quickTypeOptions"
+                :key="item.value"
+                :class="queryForm.businessType === item.value ? 'type-tab active' : 'type-tab'"
+                @click="selectBusinessType(item.value)"
+              >
+                <text>{{ item.text }}</text>
+              </view>
+            </view>
+          </scroll-view>
+
+          <view class="list-head">
+            <view>
+              <text class="section-title">待办列表</text>
+              <text class="section-tip">{{ listTipText }}</text>
+            </view>
+          </view>
+        </view>
+      </template>
+
+      <view v-if="showEmpty" class="state-card empty-card">
+        <uni-icons type="compose" size="34" color="#94a3b8" />
+        <text class="empty-title">暂无待办任务</text>
+        <text class="empty-desc">请调整筛选条件后重试</text>
+      </view>
+
+      <view v-else class="todo-list">
+        <view v-for="(item, index) in rows" :key="rowKey(item, index)" class="todo-card" @click="openDetail(item, 'view')">
+          <view class="todo-head">
+            <view class="todo-icon">
+              <text>办</text>
+            </view>
+            <view class="todo-main">
+              <text class="todo-title">{{ displayText(item.title || item.processName || item.businessNo, '流程待办') }}</text>
+              <text class="todo-subtitle">{{ businessTypeText(item.businessType) }} · {{ displayText(item.businessNo, '暂无单号') }}</text>
+            </view>
+            <view class="status-pill">
+              <text>待处理</text>
+            </view>
+          </view>
+
+          <view class="metric-grid">
+            <view class="metric-item primary">
+              <text class="metric-value">{{ displayText(item.nodeName || item.currentNodeName, '-') }}</text>
+              <text class="metric-label">当前节点</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ displayText(item.initiatorName || item.starterName || item.createdBy, '-') }}</text>
+              <text class="metric-label">发起人</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ dateTimeText(item.createdAt || item.createTime || item.startTime) }}</text>
+              <text class="metric-label">到达时间</text>
+            </view>
+          </view>
+
+          <view class="card-foot">
+            <text class="foot-text">{{ displayText(item.processName || item.instanceTitle || item.remark, '点击查看流程详情') }}</text>
+            <view class="card-actions">
+              <button class="ghost-btn mini-btn" @click.stop="openDetail(item, 'view')">查看</button>
+              <button class="primary-soft-btn mini-btn" @click.stop="openDetail(item, 'approve')">处理</button>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view class="page-bottom-space"></view>
+    </z-paging>
+
+    <uni-popup ref="filterPopup" type="bottom" background-color="#ffffff" @change="onFilterPopupChange">
+      <view class="popup-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">筛选待办</text>
+            <text class="popup-subtitle">按业务类型和关键词筛选我的待办</text>
+          </view>
+          <button class="popup-close" @click="closeFilter">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <view class="field-block">
+          <text class="label">关键词</text>
+          <uni-easyinput v-model="queryForm.keyword" placeholder="标题/业务单号/节点" :input-border="false" :styles="inputStyles" />
+        </view>
+        <view class="field-block">
+          <text class="label">业务类型</text>
+          <uni-data-checkbox v-model="queryForm.businessType" mode="button" :localdata="businessTypeOptions" selected-color="#2f7df6" />
+        </view>
+        <view class="filter-actions">
+          <button class="ghost-btn action-btn" @click="resetFilter">重置</button>
+          <button class="primary-btn action-btn" @click="confirmFilter">确认筛选</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel detail-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">{{ detailTitle }}</text>
+            <text class="popup-subtitle">{{ businessTypeText(detailInstance.businessType) }} · {{ displayText(detailInstance.businessNo || currentRow.businessNo) }}</text>
+          </view>
+          <button class="popup-close" @click="closeDetail">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="detail-scroll">
+          <view class="detail-grid">
+            <view class="detail-item"><text>流程名称</text><text>{{ displayText(detailInstance.processName || currentRow.processName) }}</text></view>
+            <view class="detail-item"><text>当前节点</text><text>{{ displayText(detailInstance.currentNodeName || currentRow.nodeName) }}</text></view>
+            <view class="detail-item"><text>发起人</text><text>{{ displayText(detailInstance.initiatorName || currentRow.initiatorName || currentRow.starterName) }}</text></view>
+            <view class="detail-item"><text>发起时间</text><text>{{ dateTimeText(detailInstance.startTime || currentRow.createdAt) }}</text></view>
+            <view class="detail-item wide"><text>任务标题</text><text>{{ displayText(detailInstance.title || currentRow.title) }}</text></view>
+          </view>
+
+          <view class="detail-section">
+            <view class="detail-section-head">
+              <text>审批流程</text>
+              <text>{{ timelineNodes.length }} 个节点</text>
+            </view>
+            <view v-if="!timelineNodes.length" class="empty-flow">暂无流程节点</view>
+            <view v-for="(node, index) in timelineNodes" :key="node.key || index" :class="['flow-row', flowClass(node)]">
+              <view class="flow-rail">
+                <view class="flow-dot"><text>{{ index + 1 }}</text></view>
+              </view>
+              <view class="flow-card">
+                <view class="flow-head">
+                  <text class="flow-title">{{ displayText(node.nodeName || node.node_name, '流程节点') }}</text>
+                  <text class="flow-status">{{ nodeStatusText(node.status) }}</text>
+                </view>
+                <text class="flow-people">{{ peopleText(node) }}</text>
+                <text v-if="node.actionComment || node.action_comment" class="flow-comment">{{ node.actionComment || node.action_comment }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="detail-section">
+            <view class="detail-section-head">
+              <text>审批记录</text>
+              <text>{{ records.length }} 条</text>
+            </view>
+            <view v-if="!records.length" class="empty-flow">暂无审批记录</view>
+            <view v-for="record in records" :key="record.id || `${record.nodeName}-${record.actionTime}`" class="record-row">
+              <text class="record-title">{{ displayText(record.nodeName, '审批节点') }} · {{ actionText(record.action) }}</text>
+              <text class="record-subtitle">{{ displayText(record.approverName, '-') }} · {{ dateTimeText(record.actionTime) }}</text>
+              <text v-if="record.comment" class="record-comment">{{ record.comment }}</text>
+            </view>
+          </view>
+
+          <view v-if="detailMode === 'approve'" class="detail-section action-section">
+            <view class="detail-section-head">
+              <text>审批处理</text>
+              <text>当前任务</text>
+            </view>
+            <uni-easyinput v-model="approveForm.comment" type="textarea" placeholder="请输入审批意见" :input-border="false" :styles="inputStyles" />
+          </view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
+          <button v-if="detailMode === 'approve'" class="danger-soft-btn action-btn" :disabled="saving" @click="submitApprove('reject')">驳回</button>
+          <button v-if="detailMode === 'approve'" class="primary-btn action-btn" :disabled="saving" @click="submitApprove('approve')">通过</button>
+        </view>
+      </view>
+    </uni-popup>
+  </view>
+</template>
+
+<script setup>
+import { computed, reactive, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { workflowTodoApi } from '../../../api/workflow/todo'
+import { authGuard } from '../../../router/guard'
+import { useToast } from '../../../hooks/useToast'
+
+const ACCESS_PERMISSIONS = ['workflow:todo:list', 'workflow:myTodo:list', 'workflow:list', 'workflow:process:query']
+const paging = ref(null)
+const filterPopup = ref(null)
+const detailPopup = ref(null)
+const pagingRows = ref([])
+const rows = ref([])
+const total = ref(0)
+const keyword = ref('')
+const filterVisible = ref(false)
+const loaded = ref(false)
+const initialized = ref(false)
+const saving = ref(false)
+const currentRow = ref({})
+const detailData = ref({})
+const detailMode = ref('view')
+const approveForm = reactive({ taskId: null, action: '', comment: '' })
+const queryForm = reactive({ keyword: '', businessType: '' })
+const toast = useToast()
+
+const inputStyles = {
+  backgroundColor: '#f8fafc',
+  borderColor: '#dbe5f1',
+  borderRadius: '18rpx',
+  color: '#0f172a'
+}
+
+const businessTypeOptions = [
+  { text: '全部', value: '' },
+  { text: '设计订单', value: 'design_order' },
+  { text: '采购申请', value: 'purchase_request' },
+  { text: '交期变更', value: 'delivery_change' },
+  { text: '设变申请', value: 'design_change' },
+  { text: '委外发料', value: 'entrust_material_supply_task' },
+  { text: '委外发料组', value: 'entrust_material_supply_group' }
+]
+const quickTypeOptions = businessTypeOptions
+const businessTypeMap = businessTypeOptions.reduce((result, item) => {
+  result[item.value] = item.text
+  return result
+}, {})
+
+const showEmpty = computed(() => loaded.value && rows.value.length === 0)
+const listTipText = computed(() => `共 ${total.value || rows.value.length} 条待办`)
+const detailInstance = computed(() => detailData.value.instance || detailData.value.processInstance || {})
+const timelineNodes = computed(() => detailData.value.nodes || detailData.value.nodeList || [])
+const records = computed(() => detailData.value.records || detailData.value.recordList || [])
+const detailTitle = computed(() => displayText(detailInstance.value.title || currentRow.value.title || detailInstance.value.processName, '待办详情'))
+
+function normalizeRows(res) {
+  const source = res?.rows ?? res?.data?.rows ?? res?.data?.list ?? res?.data ?? []
+  if (Array.isArray(source)) return source
+  if (Array.isArray(source?.records)) return source.records
+  if (Array.isArray(source?.list)) return source.list
+  return []
+}
+
+function resolveTotal(res, list) {
+  return Number(res?.total ?? res?.data?.total ?? res?.data?.count ?? list.length) || 0
+}
+
+function buildParams(pageNo, pageSize) {
+  const params = {
+    pageNum: pageNo,
+    pageSize,
+    businessType: queryForm.businessType
+  }
+  const word = (queryForm.keyword || keyword.value || '').trim()
+  if (word) {
+    params.keyword = word
+    params.searchValue = word
+  }
+  return params
+}
+
+async function queryRows(pageNo, pageSize) {
+  try {
+    const res = await workflowTodoApi.list(buildParams(pageNo, pageSize))
+    const list = normalizeRows(res).map((item) => normalizeTodo(item))
+    total.value = resolveTotal(res, list)
+    rows.value = pageNo === 1 ? list : rows.value.concat(list)
+    loaded.value = true
+    const noMore = total.value ? pageNo * pageSize >= total.value : list.length < pageSize
+    paging.value?.completeByNoMore(list, noMore)
+  } catch (error) {
+    loaded.value = true
+    paging.value?.complete(false)
+    toast.showErrorToast(error.message || '加载我的待办失败')
+  }
+}
+
+function normalizeTodo(item = {}) {
+  return {
+    ...item,
+    id: item.id ?? item.taskId ?? item.task_id,
+    instanceId: item.instanceId ?? item.instance_id ?? item.processInstanceId,
+    title: item.title || item.taskTitle || item.processTitle,
+    businessNo: item.businessNo ?? item.business_no,
+    businessType: item.businessType ?? item.business_type,
+    nodeName: item.nodeName ?? item.node_name ?? item.currentNodeName,
+    processName: item.processName ?? item.process_name,
+    createdAt: item.createdAt ?? item.created_at ?? item.createTime
+  }
+}
+
+function reload() {
+  paging.value?.reload()
+}
+
+function handleSearch() {
+  queryForm.keyword = keyword.value.trim()
+  reload()
+}
+
+function selectBusinessType(value) {
+  queryForm.businessType = value
+  reload()
+}
+
+function openFilter() {
+  queryForm.keyword = keyword.value
+  filterPopup.value?.open()
+}
+
+function closeFilter() {
+  filterPopup.value?.close()
+}
+
+function onFilterPopupChange(event) {
+  filterVisible.value = Boolean(event.show)
+}
+
+function confirmFilter() {
+  keyword.value = queryForm.keyword.trim()
+  closeFilter()
+  reload()
+}
+
+function resetFilter() {
+  queryForm.keyword = ''
+  queryForm.businessType = ''
+  keyword.value = ''
+  closeFilter()
+  reload()
+}
+
+async function openDetail(row, mode = 'view') {
+  const item = normalizeTodo(row)
+  currentRow.value = item
+  detailMode.value = mode
+  detailData.value = { instance: item, nodes: [], records: [] }
+  approveForm.taskId = item.id
+  approveForm.action = ''
+  approveForm.comment = ''
+  detailPopup.value?.open()
+  if (!item.instanceId) return
+  try {
+    const res = await workflowTodoApi.detail(item.instanceId)
+    detailData.value = res?.data || res || detailData.value
+  } catch (error) {
+    toast.showErrorToast(error.message || '加载待办详情失败')
+  }
+}
+
+function closeDetail() {
+  detailPopup.value?.close()
+}
+
+function submitApprove(action) {
+  if (!approveForm.taskId) return toast.showToast('未获取到待办任务')
+  uni.showModal({
+    title: action === 'approve' ? '确认通过' : '确认驳回',
+    content: action === 'approve' ? '确认通过当前待办吗？' : '确认驳回当前待办吗？',
+    confirmColor: action === 'approve' ? '#2563eb' : '#ef4444',
+    success: async (res) => {
+      if (!res.confirm) return
+      saving.value = true
+      try {
+        await workflowTodoApi.approve({
+          taskId: approveForm.taskId,
+          action,
+          comment: approveForm.comment
+        })
+        toast.showSuccessToast('处理成功')
+        closeDetail()
+        reload()
+      } catch (error) {
+        toast.showErrorToast(error.message || '审批处理失败')
+      } finally {
+        saving.value = false
+      }
+    }
+  })
+}
+
+function businessTypeText(value) {
+  return businessTypeMap[value] || value || '流程待办'
+}
+
+function dateTimeText(value) {
+  if (!value) return '-'
+  const text = String(value).replace('T', ' ')
+  return text.length > 16 ? text.slice(0, 16) : text
+}
+
+function displayText(value, fallback = '-') {
+  const text = value == null ? '' : String(value).trim()
+  return text || fallback
+}
+
+function rowKey(item, index) {
+  return item.id || item.taskId || item.instanceId || `${item.businessNo || 'todo'}-${index}`
+}
+
+function nodeStatusText(status = '') {
+  const labels = {
+    waiting: '待流转',
+    pending: '待审批',
+    approved: '已通过',
+    rejected: '已驳回',
+    completed: '已完成'
+  }
+  return labels[status] || status || '待处理'
+}
+
+function flowClass(node = {}) {
+  if (node.status === 'approved' || node.status === 'completed') return 'is-done'
+  if (node.status === 'rejected') return 'is-danger'
+  if (node.status === 'pending') return 'is-current'
+  return ''
+}
+
+function peopleText(node = {}) {
+  const people = node.pendingUsers || node.pending_users || node.approverUsers || node.approver_users || []
+  const names = Array.isArray(people) ? people.map((item) => {
+    if (typeof item === 'string') return item
+    return item.nickName || item.nick_name || item.userName || item.user_name || item.assigneeName || item.assignee_name
+  }).filter(Boolean) : []
+  const actionUser = node.actionUserName || node.action_user_name
+  if (actionUser) names.unshift(actionUser)
+  return names.length ? names.join('、') : '暂无处理人'
+}
+
+function actionText(action = '') {
+  const labels = {
+    submit: '提交',
+    approve: '通过',
+    reject: '驳回',
+    cancel: '撤销',
+    transfer: '转交'
+  }
+  return labels[action] || action || '-'
+}
+
+onLoad(async () => {
+  initialized.value = await authGuard(ACCESS_PERMISSIONS)
+  if (initialized.value) reload()
+})
+
+onShow(() => {
+  if (!initialized.value || !loaded.value) return
+  reload()
+})
+</script>
+
+<style scoped>
+.page { min-height:100vh; background:#f4f7fb; }
+.page-paging { height:100vh; }
+.top-panel { padding:24rpx 24rpx 0; box-sizing:border-box; }
+.summary-card { min-height:170rpx; padding:28rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 12rpx 28rpx rgba(15,23,42,.05); display:flex; align-items:center; box-sizing:border-box; }
+.summary-main { flex:1; min-width:0; }
+.page-title { display:block; color:#0f172a; font-size:40rpx; font-weight:900; line-height:1.2; }
+.page-subtitle { display:block; margin-top:12rpx; color:#64748b; font-size:25rpx; line-height:1.55; }
+.summary-badge { width:118rpx; height:118rpx; margin-left:20rpx; border-radius:22rpx; background:#eff6ff; display:flex; flex-direction:column; align-items:center; justify-content:center; flex-shrink:0; }
+.summary-badge text:first-child { color:#2563eb; font-size:38rpx; font-weight:900; line-height:1; }
+.summary-badge text:last-child { margin-top:8rpx; color:#2563eb; font-size:24rpx; font-weight:800; }
+.query-toolbar { margin-top:22rpx; display:flex; align-items:center; }
+.search-bar { flex:1; min-width:0; }
+.filter-btn { height:82rpx; margin:0 0 0 12rpx; padding:0 22rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.filter-btn text { margin-left:8rpx; font-size:26rpx; font-weight:900; }
+.filter-btn.active { border-color:#93c5fd; background:#eff6ff; color:#2563eb; }
+.type-tabs { width:100%; margin-top:18rpx; white-space:nowrap; }
+.type-tabs-inner { display:inline-flex; align-items:center; min-width:100%; padding:2rpx 0; box-sizing:border-box; }
+.type-tab { min-width:120rpx; height:62rpx; margin-right:12rpx; padding:0 20rpx; border-radius:31rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
+.type-tab.active { color:#fff; border-color:#2563eb; background:#2563eb; box-shadow:0 10rpx 22rpx rgba(37,99,235,.22); }
+.type-tab text { font-size:25rpx; font-weight:900; line-height:1; }
+.list-head { margin-top:20rpx; display:flex; align-items:flex-end; justify-content:space-between; }
+.section-title { display:block; color:#0f172a; font-size:34rpx; font-weight:900; }
+.section-tip { display:block; margin-top:8rpx; color:#64748b; font-size:25rpx; }
+.todo-list { padding:18rpx 24rpx 0; }
+.todo-card { margin-bottom:18rpx; padding:22rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
+.todo-head { display:flex; align-items:center; }
+.todo-icon { width:58rpx; height:58rpx; margin-right:16rpx; border-radius:14rpx; background:#fff7ed; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.todo-icon text { color:#ea580c; font-size:25rpx; font-weight:900; }
+.todo-main { flex:1; min-width:0; }
+.todo-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.todo-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.status-pill { min-width:96rpx; height:48rpx; margin-left:12rpx; padding:0 16rpx; border-radius:24rpx; background:#fff7ed; color:#ea580c; border:2rpx solid #fed7aa; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.status-pill text { font-size:22rpx; font-weight:900; }
+.metric-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(3, 1fr); }
+.metric-item { min-height:104rpx; margin-right:10rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; overflow:hidden; }
+.metric-item:last-child { margin-right:0; }
+.metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }
+.metric-value { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.metric-item.primary .metric-value { color:#2563eb; }
+.metric-label { display:block; margin-top:10rpx; color:#64748b; font-size:22rpx; }
+.card-foot { margin-top:18rpx; display:flex; align-items:center; justify-content:space-between; }
+.foot-text { flex:1; min-width:0; color:#94a3b8; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card-actions { margin-left:12rpx; display:flex; align-items:center; }
+.mini-btn { min-width:82rpx; height:54rpx; margin:0 0 0 8rpx; padding:0 16rpx; border-radius:16rpx; font-size:24rpx; font-weight:900; }
+.ghost-btn { border:2rpx solid #dbe5f1; background:#fff; color:#0f172a; }
+.primary-soft-btn { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.danger-soft-btn { border:2rpx solid #fecaca; background:#fef2f2; color:#dc2626; }
+.primary-btn { border:0; background:#2563eb; color:#fff; }
+.state-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }
+.empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
+.empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
+.page-bottom-space { height:140rpx; }
+.popup-panel { max-height:86vh; padding:28rpx; border-radius:28rpx 28rpx 0 0; background:#fff; box-sizing:border-box; }
+.popup-head { display:flex; align-items:flex-start; justify-content:space-between; }
+.popup-title { display:block; color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.3; }
+.popup-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
+.popup-close { width:56rpx; height:56rpx; margin:0 0 0 18rpx; padding:0; border:0; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.field-block { margin-top:22rpx; }
+.label { display:block; margin-bottom:12rpx; color:#334155; font-size:24rpx; font-weight:900; }
+.filter-actions,.form-actions { margin-top:26rpx; display:flex; align-items:center; }
+.action-btn { flex:1; height:76rpx; margin:0 0 0 14rpx; border-radius:18rpx; font-size:26rpx; font-weight:900; }
+.action-btn:first-child { margin-left:0; }
+.detail-panel { height:86vh; display:flex; flex-direction:column; }
+.detail-scroll { flex:1; min-height:0; margin-top:18rpx; }
+.detail-grid { display:grid; grid-template-columns:repeat(2, 1fr); }
+.detail-item { min-height:84rpx; margin:0 10rpx 10rpx 0; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
+.detail-item.wide { grid-column:1 / span 2; }
+.detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
+.detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
+.detail-section { margin-top:16rpx; padding:18rpx; border-radius:16rpx; background:#fff; border:2rpx solid #e2e8f0; }
+.detail-section-head { display:flex; align-items:center; justify-content:space-between; }
+.detail-section-head text:first-child { color:#0f172a; font-size:28rpx; font-weight:900; }
+.detail-section-head text:last-child { color:#64748b; font-size:23rpx; }
+.empty-flow { margin-top:18rpx; color:#94a3b8; font-size:24rpx; text-align:center; }
+.flow-row { margin-top:18rpx; display:flex; align-items:flex-start; }
+.flow-rail { width:52rpx; flex-shrink:0; display:flex; justify-content:center; }
+.flow-dot { width:42rpx; height:42rpx; border-radius:50%; background:#e2e8f0; color:#64748b; display:flex; align-items:center; justify-content:center; }
+.flow-dot text { font-size:21rpx; font-weight:900; }
+.flow-card { flex:1; min-width:0; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
+.flow-row.is-done .flow-dot { background:#dcfce7; color:#16a34a; }
+.flow-row.is-current .flow-dot { background:#dbeafe; color:#2563eb; }
+.flow-row.is-danger .flow-dot { background:#fee2e2; color:#dc2626; }
+.flow-head { display:flex; align-items:flex-start; justify-content:space-between; }
+.flow-title { color:#0f172a; font-size:26rpx; font-weight:900; }
+.flow-status { margin-left:12rpx; color:#2563eb; font-size:22rpx; font-weight:900; flex-shrink:0; }
+.flow-people,.flow-comment { display:block; margin-top:10rpx; color:#475569; font-size:23rpx; line-height:1.45; }
+.record-row { margin-top:14rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
+.record-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; }
+.record-subtitle,.record-comment { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
+.action-section { padding-bottom:24rpx; }
+</style>

@@ -1,0 +1,2334 @@
+﻿<template>
+  <view class="index-layout">
+    <workbench-reminder />
+    <view class="top-bar">
+      <button class="menu-trigger" @click="openMenuDrawer">
+        <uni-icons type="list" size="24" color="#0f172a" />
+      </button>
+      <view class="top-title">
+        <text>首页</text>
+        <text>{{ roleLabel }}</text>
+      </view>
+      <view class="top-spacer"></view>
+    </view>
+    <view class="index-page">
+      <dashboard-workbench embedded />
+    </view>
+
+    <view v-if="drawerVisible" class="drawer-mask" @click="closeMenuDrawer"></view>
+    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'">
+      <view class="drawer-head">
+        <view class="drawer-brand">
+          <view class="drawer-logo">
+            <text>模</text>
+          </view>
+          <view class="drawer-brand-text">
+            <text class="drawer-title">模具项目管理系统</text>
+            <text class="drawer-subtitle">菜单导航</text>
+          </view>
+        </view>
+        <button class="drawer-close" @click="closeMenuDrawer">
+          <uni-icons type="closeempty" size="24" color="#64748b" />
+        </button>
+      </view>
+      <scroll-view scroll-y class="drawer-scroll">
+        <view v-if="groupedMenus.length === 0" class="drawer-empty">
+          <text>暂无可用入口</text>
+        </view>
+        <view v-for="group in groupedMenus" :key="group.key" :class="isMenuGroupExpanded(group.key) ? 'drawer-group expanded' : 'drawer-group'">
+          <view class="drawer-group-head" @click="toggleMenuGroup(group.key)">
+            <view class="drawer-group-icon">
+              <text>{{ group.title.slice(0, 1) }}</text>
+            </view>
+            <view class="drawer-group-title">
+              <text>{{ group.title }}</text>
+              <text v-if="group.badgeText" class="count-badge">{{ group.badgeText }}</text>
+            </view>
+            <view :class="isMenuGroupExpanded(group.key) ? 'drawer-group-meta expanded' : 'drawer-group-meta'">
+              <text>{{ group.items.length }} 项</text>
+              <uni-icons :type="isMenuGroupExpanded(group.key) ? 'up' : 'down'" size="15" color="#94a3b8" />
+            </view>
+          </view>
+          <view :class="isMenuGroupExpanded(group.key) ? 'drawer-group-body expanded' : 'drawer-group-body'">
+            <template v-for="item in group.displayItems" :key="item.displayKey">
+              <view v-if="item.type === 'parent'" class="drawer-parent-item" @click="toggleMenuParent(item.key)">
+                <view class="drawer-parent-icon">
+                  <text>{{ item.name.slice(0, 1) }}</text>
+                </view>
+                <view class="drawer-item-main">
+                  <text class="drawer-item-name">{{ item.name }}</text>
+                </view>
+                <uni-icons :type="isMenuParentExpanded(item.key) ? 'up' : 'down'" size="15" color="#94a3b8" />
+              </view>
+              <view
+                v-else-if="!item.parentName || isMenuParentExpanded(item.parentKey)"
+                :class="item.parentName ? 'drawer-item nested' : 'drawer-item'"
+                @click="navigateFromDrawer(item.path)"
+              >
+                <view class="drawer-item-icon" :style="{ background: item.iconBg, color: item.iconColor }">
+                  <text>{{ item.icon }}</text>
+                </view>
+                <view class="drawer-item-main">
+                  <text class="drawer-item-name">{{ item.name }}</text>
+                  <text v-if="item.badgeText" class="drawer-item-badge">{{ item.badgeText }}</text>
+                </view>
+                <uni-icons type="right" size="15" color="#cbd5e1" />
+              </view>
+            </template>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <bottom-nav current="home" />
+  </view>
+</template>
+
+<script>
+import { computed, onMounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import BottomNav from '../../components/bottom-nav/bottom-nav.vue'
+import DashboardWorkbench from '../dashboard/workbench.vue'
+import { userApi } from '../../api/system/user'
+import { messageApi } from '../../api/system/message'
+import { workflowApplicationApi } from '../../api/workflow/application'
+import { workflowTodoApi } from '../../api/workflow/todo'
+import { useUserStore } from '../../store/user'
+import { useToast } from '../../hooks/useToast'
+import { authGuard, hasAnyPermission } from '../../router/guard'
+import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
+import pagesConfig from '../../pages.json'
+
+function toArray(value) {
+  return Array.isArray(value) ? value : []
+}
+
+function normalizeRoleKey(role) {
+  if (role == null) return ''
+  if (typeof role === 'string') return role
+  return role.roleKey || role.role_key || role.key || role.name || ''
+}
+
+const SUPPLIER_ROLE_KEY = 'supplier'
+const PROCESSOR_ROLE_KEY = 'processor'
+const ADMIN_ROLE_KEY = 'admin'
+const ALL_PERMISSION_KEY = '*:*:*'
+
+function normalizeText(value) {
+  return value == null ? '' : String(value).trim()
+}
+
+function getRouteTitle(route = {}) {
+  return normalizeText(route.meta?.title || route.menuName || route.name)
+}
+
+function normalizeMenuGroupTitle(title, route = {}) {
+  const routeName = normalizeText(route.name || route.routeName)
+  const routePath = normalizeRoutePath(route.path)
+  const normalizedTitle = normalizeText(title)
+  if (
+    routeName === 'Workflow'
+    || routePath === 'workflow'
+    || normalizedTitle === '审批管理'
+    || normalizedTitle === '审批中心'
+  ) {
+    return '消息管理'
+  }
+  return normalizedTitle
+}
+
+function normalizeRoutePath(value) {
+  return normalizeText(value).replace(/^\/+/, '').replace(/\/index$/, '')
+}
+
+function normalizePagePath(value) {
+  const text = normalizeText(value).replace(/^\/+/, '')
+  return text ? `/${text}` : ''
+}
+
+function normalizeComponentPath(value) {
+  return normalizeRoutePath(value).replace(/\/index$/, '')
+}
+
+function getRouteComponent(route = {}) {
+  return normalizeComponentPath(route.component)
+}
+
+function getRouteKey(route = {}) {
+  const title = getRouteTitle(route)
+  const component = getRouteComponent(route)
+  const path = normalizeRoutePath(route.path)
+  const routeName = normalizeText(route.routeName || route.name)
+  const query = typeof route.query === 'string' ? route.query : JSON.stringify(route.query || {})
+
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('design_user')) return 'ai:designUser'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('design_manager')) return 'ai:designManager'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_user')) return 'ai:purchaseUser'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_manager')) return 'ai:purchaseManager'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:outsourceManager'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('warehouse_user')) return 'ai:warehouseUser'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('production_planner')) return 'ai:productionPlanner'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('supplier')) return 'ai:supplier'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('processor')) return 'ai:processor'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('quality_user')) return 'ai:qualityUser'
+  if (
+    path === 'inspection-record' ||
+    routeName === 'QualityInspectionRecord' ||
+    title === '质检记录' ||
+    ((component === 'quality/inspectionTask' || component === 'quality/inspectionTask/index') && query.includes('finished'))
+  ) return 'quality:inspectionRecord'
+
+  return [
+    component,
+    path,
+    routeName,
+    title,
+  ].filter(Boolean).join('|')
+}
+
+function getRouteKeyCandidates(route = {}) {
+  const title = getRouteTitle(route)
+  const component = getRouteComponent(route)
+  const path = normalizeRoutePath(route.path)
+  const routeName = normalizeText(route.routeName || route.name)
+  return [
+    getRouteKey(route),
+    [component, path, routeName].filter(Boolean).join('|'),
+    [component, path].filter(Boolean).join('|'),
+    [path, routeName].filter(Boolean).join('|'),
+    component,
+    path,
+    routeName,
+    title,
+  ].filter(Boolean)
+}
+
+export default {
+  components: {
+    BottomNav,
+    DashboardWorkbench,
+  },
+  setup() {
+    const userStore = useUserStore()
+    const toast = useToast()
+    const routerMenus = ref([])
+    const routerMenusLoaded = ref(false)
+    const todoPendingCount = ref(0)
+    const unreadMessageCount = ref(0)
+    const applicationCount = ref(0)
+    const drawerVisible = ref(false)
+    const expandedMenuGroups = ref([])
+    const expandedMenuParents = ref([])
+
+    const userInfo = computed(() => userStore.userInfo.value || {})
+    const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeRoleKey).filter(Boolean))
+    const permissionKeys = computed(() => toArray(userInfo.value.permissions).filter(Boolean))
+    const isAdmin = computed(() => roleKeys.value.includes(ADMIN_ROLE_KEY) || permissionKeys.value.includes(ALL_PERMISSION_KEY))
+    const isSupplier = computed(() => roleKeys.value.includes(SUPPLIER_ROLE_KEY))
+    const isProcessor = computed(() => roleKeys.value.includes(PROCESSOR_ROLE_KEY))
+    const roleLabel = computed(() => {
+      if (isAdmin.value) return '管理员'
+      if (isProcessor.value) return '加工方'
+      if (isSupplier.value) return '供应商'
+      return '平台用户'
+    })
+    const menuGroups = [
+      {
+        key: 'dashboard',
+        title: '仪表盘',
+        items: [
+          {
+            name: '工作台',
+            icon: '台',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/dashboard/workbench',
+            alwaysShowInHome: true,
+            permissions: [],
+            routeKeys: [
+              'dashboard|workbench|工作台',
+              '工作台',
+            ],
+          },
+          {
+            name: '工单运营看板',
+            icon: '板',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/dashboard/visualScreen',
+            alwaysShowInHome: true,
+            permissions: ['production:visualScreen:list'],
+            routeKeys: ['production/visualScreen|production/visual-screen|visualScreen|工单运营看板|运营看板'],
+          },
+        ],
+      },
+      {
+        key: 'scheduling',
+        title: '排产管理',
+        items: [
+          {
+            name: '排产管理工作台',
+            icon: '排',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/scheduling/workbench/index',
+            permissions: [],
+            routeKeys: [
+              'scheduling/dashboard/Dashboard|scheduling/dashboard|排产工作台',
+              'scheduling/dashboard/Dashboard|Dashboard|排产工作台',
+              'scheduling/dashboard|排产工作台',
+              'scheduling/dashboard/dashboard|排产工作台',
+              'scheduling/dashboard/Dashboard|scheduling/cockpit/dashboard|工作台',
+              'scheduling/dashboard/Dashboard|cockpit/dashboard|工作台',
+              'scheduling/dashboard/Dashboard|dashboard|工作台',
+              'scheduling/cockpit/dashboard|工作台',
+              'scheduling/dashboard|dashboard|工作台',
+              'scheduling/dashboard/dashboard',
+              'scheduling/dashboard|排产管理工作台',
+              '排产工作台',
+              '排产管理工作台',
+            ],
+          },
+          {
+            name: '预排产',
+            icon: '预',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/scheduling/planning/preplan/index',
+            permissions: ['scheduling:preplan:query', 'scheduling:preplan:preview', 'scheduling:smart:list'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/SmartScheduling|SmartScheduling|预排产',
+              'scheduling/planning/preplan|preplan|Preplan|预排产',
+              'scheduling/preplan|preplan|预排产',
+              'scheduling/smart|SmartScheduling|预排产',
+              'scheduling/planning/smart|SmartScheduling|预排产',
+              '计划排产|预排产',
+              '预排产',
+            ],
+          },
+          {
+            name: '订单排程',
+            icon: '排',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/scheduling/planning/order/index',
+            permissions: ['scheduling:order:list', 'scheduling:order:query', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/OrderScheduling|OrderScheduling|订单排程',
+              'scheduling/order|OrderScheduling|订单排程',
+              'scheduling/planning/order|OrderScheduling|订单排程',
+              'scheduling/planning/order-scheduling|OrderScheduling|订单排程',
+              '计划排产|订单排程',
+              '订单排程',
+            ],
+          },
+          {
+            name: '甘特计划',
+            icon: '甘',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/scheduling/planning/gantt/index',
+            permissions: ['scheduling:machine:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/GanttChart|GanttChart|甘特计划',
+              'scheduling/gantt|GanttChart|甘特计划',
+              'scheduling/planning/gantt|GanttChart|甘特计划',
+              '计划排产|甘特计划',
+              '甘特计划',
+            ],
+          },
+          {
+            name: '机台排程',
+            icon: '机',
+            iconBg: '#f0f9ff',
+            iconColor: '#0284c7',
+            path: '/pages/scheduling/planning/machine/index',
+            permissions: ['scheduling:machine:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/MachineSchedule|MachineSchedule|机台排程',
+              'scheduling/machine-schedule|MachineSchedule|机台排程',
+              'scheduling/planning/machine-schedule|MachineSchedule|机台排程',
+              'scheduling/planning/machine|MachineSchedule|机台排程',
+              '计划排产|机台排程',
+              '机台排程',
+            ],
+          },
+          {
+            name: '排产项目进度',
+            icon: '进',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/scheduling/planning/project/index',
+            permissions: ['scheduling:projectTrace:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/project/ProjectTrace|ProjectTrace|排产项目进度',
+              'scheduling/project/ProjectTrace|ProjectTrace|项目进度',
+              'project/trace|ProjectTrace|项目进度',
+              'scheduling/project-trace|ProjectTrace|项目进度',
+              'scheduling/planning/project|ProjectTrace|项目进度',
+              '计划排产|排产项目进度',
+              '计划排产|项目进度',
+              '排产项目进度',
+              '项目进度',
+            ],
+          },
+          {
+            name: '工艺调整',
+            icon: '艺',
+            iconBg: '#f5f3ff',
+            iconColor: '#7c3aed',
+            path: '/pages/scheduling/planning/route/index',
+            permissions: ['scheduling:routeAdjustment:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/RouteAdjustment|RouteAdjustment|工艺调整',
+              'scheduling/route-adjustment|RouteAdjustment|工艺调整',
+              'scheduling/planning/route-adjustment|RouteAdjustment|工艺调整',
+              'scheduling/planning/route|RouteAdjustment|工艺调整',
+              '计划排产|工艺调整',
+              '工艺调整',
+            ],
+          },
+          {
+            name: '排产异常管理',
+            icon: '异',
+            iconBg: '#fff1f2',
+            iconColor: '#e11d48',
+            path: '/pages/scheduling/planning/exception/index',
+            permissions: ['scheduling:exception:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/ExceptionMgmt|ExceptionMgmt|排产异常管理',
+              'scheduling/center/ExceptionMgmt|ExceptionMgmt|异常管理',
+              'scheduling/center/Exception|ExceptionMgmt|排产异常管理',
+              'scheduling/exception|ExceptionMgmt|异常管理',
+              'scheduling/planning/exception|ExceptionMgmt|异常管理',
+              'scheduling/planning/exception-management|ExceptionMgmt|异常管理',
+              '计划排产|排产异常管理',
+              '计划排产|异常管理',
+              '排产异常管理',
+            ],
+          },
+          {
+            name: '紧急插单',
+            icon: '急',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/scheduling/planning/urgent/index',
+            permissions: ['scheduling:urgentOrder:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            parentName: '计划排产',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/UrgentOrder|UrgentOrder|紧急插单',
+              'scheduling/business/urgent-order|UrgentOrder|紧急插单',
+              'scheduling/urgent-order|UrgentOrder|紧急插单',
+              'scheduling/planning/urgent|UrgentOrder|紧急插单',
+              '计划排产|紧急插单',
+            ],
+          },
+          {
+            name: '设备状态',
+            icon: '设',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/scheduling/production/device-status/index',
+            permissions: ['scheduling:deviceRuntime:list', 'scheduling:deviceStatus:list', 'scheduling:machine:list'],
+            parentName: '生产现场',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/DeviceRuntimeStatus|DeviceRuntimeStatus|设备状态',
+              'scheduling/device-runtime-status|DeviceRuntimeStatus|设备状态',
+              'scheduling/device-runtime-status|deviceruntimestatus|设备状态',
+              'scheduling/production/device-status|DeviceRuntimeStatus|设备状态',
+              '生产现场|设备状态',
+              '设备状态',
+            ],
+          },
+          {
+            name: '设备报工',
+            icon: '报',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/scheduling/production/device-work-report/index',
+            permissions: ['scheduling:deviceWorkReport:list', 'scheduling:workReport:list', 'scheduling:machine:list'],
+            parentName: '生产现场',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/DeviceWorkReport|DeviceWorkReport|设备报工',
+              'scheduling/device-work-report|DeviceWorkReport|设备报工',
+              'scheduling/device-work-report|deviceworkreport|设备报工',
+              'scheduling/production/device-work-report|DeviceWorkReport|设备报工',
+              '生产现场|设备报工',
+              '设备报工',
+            ],
+          },
+          {
+            name: '排班配置',
+            icon: '班',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/scheduling/resource/worker-coverage/index',
+            permissions: ['scheduling:workerCoverage:list', 'scheduling:workerConfig:list', 'scheduling:machine:list'],
+            parentName: '资源配置',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/center/WorkerCoverageConfig|WorkerCoverageConfig|排班配置',
+              'scheduling/worker-coverage-config|WorkerCoverageConfig|排班配置',
+              'scheduling/worker-coverage-config|workercoverageconfig|排班配置',
+              'scheduling/resource/worker-coverage|WorkerCoverageConfig|排班配置',
+              '资源配置|排班配置',
+              '排班配置',
+            ],
+          },
+          {
+            name: '设备管理',
+            icon: '设',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/scheduling/resource/equipment/index',
+            permissions: ['scheduling:equipment:list', 'scheduling:machine:list'],
+            parentName: '资源配置',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'assets/equipment|EquipmentMgmt|设备管理',
+              'scheduling/assets/equipment|EquipmentMgmt|设备管理',
+              'scheduling/resource/equipment|EquipmentMgmt|设备管理',
+              'scheduling/center/EquipmentMgmt|EquipmentMgmt|设备管理',
+              '资源配置|设备管理',
+            ],
+          },
+          {
+            name: '刀具中心',
+            icon: '刀',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/scheduling/resource/tooling/index',
+            permissions: ['scheduling:tooling:list', 'scheduling:machine:list'],
+            parentName: '资源配置',
+            alwaysShowInHome: true,
+            routeKeys: [
+              'scheduling/assets/ToolingCenter|assets/tooling|刀具中心',
+              'assets/tooling|ToolingCenter|刀具中心',
+              'scheduling/assets/tooling|ToolingCenter|刀具中心',
+              'scheduling/resource/tooling|ToolingCenter|刀具中心',
+              'scheduling/center/ToolingCenter|ToolingCenter|刀具中心',
+              '资源配置|刀具中心',
+              '刀具中心',
+            ],
+          },
+        ],
+      },
+      {
+        key: 'production',
+        title: '生产管理',
+        items: [
+          {
+            name: '生产工单',
+            icon: '令',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/production/workOrder/index',
+            permissions: ['production:workOrder:list'],
+            routeKeys: ['production/workOrder|workOrder|WorkOrder|生产工单|工单管理'],
+          },
+          {
+            name: '预排产工单',
+            icon: '预',
+            iconBg: '#fff7ed',
+            iconColor: '#f97316',
+            path: '/pages/production/preplanOrder/index',
+            permissions: ['production:preplanOrder:list'],
+            routeKeys: ['production/preplanOrder|preplanOrder|PreplanOrder|预排产工单'],
+          },
+          {
+            name: '工单报工',
+            icon: '单',
+            iconBg: '#eef4ff',
+            iconColor: '#3a7afe',
+            path: '/pages/work-order-report/index',
+            permissions: WORK_ORDER_REPORT_ACCESS_PERMISSIONS,
+            routeKeys: ['production/workReport|workReport|工单报工'],
+          },
+          {
+            name: '工序报工',
+            icon: '工',
+            iconBg: '#e9f7ef',
+            iconColor: '#18a058',
+            path: '/pages/work-report/index',
+            permissions: PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS,
+            routeKeys: ['production/procedureWorkReport|procedureWorkReport|ProcedureWorkReport|工序报工'],
+          },
+        ],
+      },
+      {
+        key: 'design',
+        title: '设计管理',
+        items: [
+          {
+            name: '设计上传',
+            icon: '传',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/design/upload/index',
+            routeKeys: ['design/upload|upload|DesignUpload|设计上传'],
+            permissions: [
+              'design:upload:list',
+              'design:upload:parse',
+              'design:upload:import',
+              'design:upload:change',
+              'ai:procurementConversation:designUser',
+              'ai:procurementConversation:designManager',
+            ],
+          },
+          {
+            name: '设计订单',
+            icon: '单',
+            iconBg: '#f0f7ff',
+            iconColor: '#1677ff',
+            path: '/pages/design/order/index',
+            routeKeys: ['design/order|order|DesignOrder|设计订单'],
+            permissions: [
+              'design:order:list',
+              'design:order:approve',
+              'design:order:edit',
+              'ai:procurementConversation:designUser',
+              'ai:procurementConversation:designManager',
+            ],
+          },
+          {
+            name: '材质密度',
+            icon: '密',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/design/density/index',
+            routeKeys: ['design/density|density|DesignDensity|材质密度'],
+            permissions: [
+              'design:density:list',
+              'design:density:add',
+              'design:density:edit',
+              'design:density:remove',
+              'ai:procurementConversation:designUser',
+              'ai:procurementConversation:designManager',
+            ],
+          },
+        ],
+      },
+      {
+        key: 'exception',
+        title: '异常管理',
+        items: [
+          {
+            name: '异常上报',
+            icon: '异',
+            iconBg: '#fff1f0',
+            iconColor: '#ef5350',
+            path: '/pages/exception/index',
+            permissions: ['production:exception:list', 'exception:list'],
+            routeKeys: ['abnormal/report|report|AbnormalReport|异常上报'],
+          },
+          {
+            name: '整修单管理',
+            icon: '修',
+            iconBg: '#f5f3ff',
+            iconColor: '#7c3aed',
+            path: '/pages/exception/repair-order/index',
+            permissions: ['system:repair:list'],
+            routeKeys: ['abnormal/repair|system/repair|repair|Repair|整修单管理|整修单'],
+          },
+          {
+            name: '设变申请',
+            icon: '变',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/exception/design-change/index',
+            permissions: ['designChange:apply:list'],
+            routeKeys: ['designChange/apply|design-change|DesignChangeApply|设变申请|设计变更'],
+          },
+        ],
+      },
+      {
+        key: 'quality',
+        title: '品质管理',
+        items: [
+          {
+            name: '质检任务',
+            icon: '检',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/quality/inspectionTask/index',
+            permissions: ['quality:inspection:list'],
+            routeKeys: ['quality/inspectionTask|inspectionTask|QualityInspectionTask|质检任务'],
+            keepName: true,
+          },
+          {
+            name: '质检记录',
+            icon: '录',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/quality/inspectionRecord/index',
+            permissions: ['quality:inspection:record'],
+            routeKeys: ['quality:inspectionRecord|quality/inspectionRecord|inspection-record|inspectionRecord|QualityInspectionRecord|质检记录'],
+          },
+          {
+            name: '异常中心',
+            icon: '异',
+            iconBg: '#fff1f0',
+            iconColor: '#ef5350',
+            path: '/pages/exception/center/index',
+            permissions: ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser'],
+            routeKeys: ['production/exceptionCenter|exception-center|ProductionExceptionCenter|异常中心'],
+          },
+        ],
+      },
+      {
+        key: 'warehouse',
+        title: '仓库管理',
+        items: [
+          {
+            name: '物料管理',
+            icon: '料',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/warehouse/material/index',
+            permissions: ['system:material:list'],
+            routeKeys: ['master/material|system/material|warehouse/material|物料管理'],
+          },
+          {
+            name: '物料批次',
+            icon: '批',
+            iconBg: '#fff7ed',
+            iconColor: '#f97316',
+            path: '/pages/warehouse/batch/index',
+            permissions: ['material:batch:list'],
+            routeKeys: ['warehouse/batch|material/batch|物料批次'],
+          },
+          {
+            name: '半成品库存',
+            icon: '半',
+            iconBg: '#fff7ed',
+            iconColor: '#f97316',
+            path: '/pages/warehouse/semiFinishedInventory/index',
+            permissions: ['warehouse:partInventory:list'],
+            routeKeys: ['semiFinishedInventory|半成品库存'],
+          },
+          {
+            name: '半成品出库单',
+            icon: '出',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/warehouse/semiFinishedOutbound/index',
+            permissions: ['warehouse:partInventoryOutbound:list'],
+            routeKeys: ['partInventoryOutbound|semiFinishedOutbound|半成品出库单'],
+          },
+          {
+            name: '委外发货',
+            icon: '委',
+            iconBg: '#f0f7ff',
+            iconColor: '#1677ff',
+            path: '/pages/warehouse/outsourceDelivery/index',
+            permissions: ['warehouse:outsourceDelivery:list'],
+            routeKeys: ['warehouse/outsourceDelivery|outsourceDelivery|委外发货'],
+          },
+          {
+            name: '闲置库存',
+            icon: '闲',
+            iconBg: '#f5f0ff',
+            iconColor: '#7c3aed',
+            path: '/pages/warehouse/scrapInventory/index',
+            permissions: ['material:scrap:list'],
+            routeKeys: ['warehouse/scrapInventory|scrapInventory|闲置库存'],
+          },
+          {
+            name: '模具流水台账',
+            icon: '账',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/warehouse/moldLedger/index',
+            permissions: ['warehouse:moldLedger:list'],
+            routeKeys: ['warehouse/moldLedger|moldLedger|模具流水台账'],
+          },
+          {
+            name: '车间临时库',
+            icon: '临',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/warehouse/workshopVirtual/index',
+            permissions: [],
+            routeKeys: ['warehouse/workshopVirtual|workshopVirtual|车间临时库'],
+          },
+          {
+            name: '成品库存',
+            icon: '成',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/warehouse/finishedInventory/index',
+            permissions: ['warehouse:partInventory:list'],
+            routeKeys: ['finishedInventory|成品库存'],
+          },
+          {
+            name: '齐套检查',
+            icon: '齐',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/warehouse/materialCheck/index',
+            permissions: ['material:check:list'],
+            routeKeys: ['warehouse/materialCheck|material/check|齐套检查'],
+          },
+          {
+            name: '仓库管理',
+            icon: '仓',
+            iconBg: '#eefaf4',
+            iconColor: '#16a34a',
+            path: '/pages/warehouse/warehouse/index',
+            permissions: ['system:warehouse:list'],
+            routeKeys: ['master/warehouse|system/warehouse|warehouse/warehouse|仓库管理'],
+          },
+          {
+            name: '物料入库',
+            icon: '入',
+            iconBg: '#e8f7ff',
+            iconColor: '#2f7df6',
+            path: '/pages/material-inbound/index',
+            permissions: ['material:inbound:add', 'material:inbound:list'],
+            routeKeys: ['warehouse/materialInbound|materialInbound|物料入库'],
+          },
+          {
+            name: '物料出库',
+            hidden: true,
+            icon: '出',
+            iconBg: '#fff4e8',
+            iconColor: '#ff8f1f',
+            path: '/pages/material-outbound/index',
+            permissions: ['material:outbound:add', 'material:outbound:list'],
+            routeKeys: ['warehouse/materialOutbound|materialOutbound|物料出库'],
+          },
+        ],
+      },
+      {
+        key: 'device',
+        title: '设备管理',
+        items: [
+          {
+            name: '主资源管理',
+            icon: '资',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/equipment/overview',
+            permissions: ['system:equipment:list'],
+            routeKeys: ['device/equipment|system/equipment|equipment|Equipment|主资源管理|设备管理'],
+          },
+          {
+            name: '辅资源管理',
+            icon: '辅',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/equipment/auxiliary/index',
+            permissions: ['system:auxiliary:list'],
+            routeKeys: ['device/auxiliary|device/auxiliaryResource|system/auxiliary-resource|auxiliaryResource|AuxiliaryResource|辅资源管理'],
+          },
+          {
+            name: '工艺管理',
+            icon: '艺',
+            iconBg: '#fff7ed',
+            iconColor: '#f97316',
+            path: '/pages/equipment/operation/index',
+            permissions: ['system:operation:list'],
+            routeKeys: ['device/operation|system/operation|operation|Operation|工艺管理|工序管理'],
+          },
+          {
+            name: '工序管理',
+            icon: '序',
+            iconBg: '#f5f0ff',
+            iconColor: '#7c3aed',
+            path: '/pages/equipment/process/index',
+            permissions: ['system:process:list'],
+            routeKeys: ['device/process|system/process|process|Process|工序管理|工艺路线'],
+          },
+        ],
+      },
+      {
+        key: 'masterData',
+        title: '主数据',
+        items: [
+          {
+            name: '钢料价格',
+            icon: '价',
+            iconBg: '#fff7ed',
+            iconColor: '#d97706',
+            path: '/pages/purchase/steelPrice/index',
+            routeKeys: ['master/price/steel|steelPrice|MasterSteelPrice|钢料价格'],
+            permissions: [
+              'master:steelPrice:list',
+              'ai:procurementConversation:purchaseUser',
+              'ai:procurementConversation:purchaseManager',
+            ],
+          },
+          {
+            name: '五金价格',
+            icon: '五',
+            iconBg: '#eefaf4',
+            iconColor: '#16a34a',
+            path: '/pages/purchase/hardwarePrice/index',
+            routeKeys: ['master/price/hardware|hardwarePrice|MasterHardwarePrice|五金价格'],
+            permissions: [
+              'master:hardwarePrice:list',
+              'ai:procurementConversation:purchaseUser',
+              'ai:procurementConversation:purchaseManager',
+            ],
+          },
+          {
+            name: '供应商管理',
+            icon: '商',
+            iconBg: '#ecfeff',
+            iconColor: '#0891b2',
+            path: '/pages/master/supplier/index',
+            routeKeys: ['master/supplier|supplier|MasterSupplier|供应商管理'],
+            permissions: ['master:supplier:list'],
+          },
+          {
+            name: '拆单规则',
+            icon: '拆',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/master/splitRule/index',
+            routeKeys: ['master/splitRule|splitRule|MasterSplitRule|拆单规则'],
+            permissions: ['master:splitRule:list'],
+          },
+          {
+            name: '长条费规则',
+            icon: '长',
+            iconBg: '#fef2f2',
+            iconColor: '#dc2626',
+            path: '/pages/master/steelLongFee/index',
+            routeKeys: ['master/price/steelLongFee|steelLongFee|MasterSteelLongFee|长条费规则'],
+            permissions: ['master:steelLongFee:list'],
+          },
+          {
+            name: '供应商分组配置',
+            icon: '组',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/master/supplierSplitCategoryConfig/index',
+            routeKeys: ['master/supplierSplitCategoryConfig|supplierSplitCategoryConfig|供应商分组配置'],
+            permissions: ['master:supplierSplitCategoryConfig:list'],
+          },
+        ],
+      },
+      {
+        key: 'system',
+        title: '系统管理',
+        items: [
+          {
+            name: '用户管理',
+            icon: '用',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/system/user/index',
+            permissions: ['system:user:list'],
+            routeKeys: ['system/user|user|User|用户管理'],
+          },
+          {
+            name: '角色管理',
+            icon: '角',
+            iconBg: '#f5f0ff',
+            iconColor: '#7c3aed',
+            path: '/pages/system/role/index',
+            permissions: ['system:role:list'],
+            routeKeys: ['system/role|role|Role|角色管理'],
+          },
+          {
+            name: '菜单管理',
+            icon: '菜',
+            iconBg: '#ecfeff',
+            iconColor: '#0891b2',
+            path: '/pages/system/menu/index',
+            permissions: ['system:menu:list'],
+            routeKeys: ['system/menu|menu|Menu|菜单管理'],
+          },
+          {
+            name: '部门管理',
+            icon: '部',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/system/dept/index',
+            permissions: ['system:dept:list'],
+            routeKeys: ['system/dept|dept|Dept|部门管理'],
+          },
+        ],
+      },
+      {
+        key: 'message',
+        title: '消息管理',
+        items: [
+          {
+            name: '流程定义',
+            icon: '流',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/workflow/process-definition/index',
+            permissions: ['workflow:process:list', 'workflow:process:query', 'workflow:list', 'workflow:processDefinition:list'],
+            routeKeys: ['workflow/processDefinition|workflow/process|processDefinition|流程定义'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '我的待办',
+            icon: '办',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/workflow/todo/index',
+            permissions: ['workflow:todo:list', 'workflow:myTodo:list', 'workflow:list', 'workflow:process:query'],
+            routeKeys: ['workflow/myTodo|myTodo|MyTodo|我的待办|待办'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '消息中心',
+            icon: '消',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/message/index',
+            permissions: ['system:message:list', 'system:message:query', 'system:notice:list', 'workflow:list'],
+            routeKeys: ['message|MessageCenter|system/message|消息中心'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '我的申请',
+            icon: '申',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/workflow/application/index',
+            permissions: ['workflow:application:list', 'workflow:myApplication:list', 'workflow:list', 'workflow:process:query'],
+            routeKeys: ['workflow/myApplication|myApplication|MyApplication|我的申请|申请'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+        ],
+      },
+      {
+        key: 'dataManagement',
+        title: '数据管理',
+        items: [
+          {
+            name: '合同管理',
+            icon: '合',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/system/contract/index',
+            permissions: ['system:contract:list'],
+            routeKeys: ['system/contract|contract|Contract|合同管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '项目管理',
+            icon: '项',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/system/project/index',
+            permissions: ['system:project:list'],
+            routeKeys: ['system/project|project|Project|项目管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '模具管理',
+            icon: '模',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/system/mold/index',
+            permissions: ['system:mold:list'],
+            routeKeys: ['system/mold|mold|Mold|模具管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '零件管理',
+            icon: '零',
+            iconBg: '#eef2ff',
+            iconColor: '#4f46e5',
+            path: '/pages/system/part/index',
+            permissions: ['system:part:list'],
+            routeKeys: ['system/part|part|Part|零件管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: 'BOM管理',
+            icon: 'B',
+            iconBg: '#ecfeff',
+            iconColor: '#0891b2',
+            path: '/pages/system/bom/index',
+            permissions: ['system:bom:list'],
+            routeKeys: ['system/bom|bom|Bom|BOM管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+        ],
+      },
+      {
+        key: 'aiManagement',
+        title: 'AI 管理',
+        items: [
+          {
+            name: '设计人员AI对话',
+            icon: '设',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/design/aiConversation/index',
+            permissions: ['ai:procurementConversation:designUser'],
+            routeKeys: ['ai:designUser'],
+          },
+          {
+            name: '设计主管AI对话',
+            icon: '管',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/design/managerAiConversation/index',
+            permissions: ['ai:procurementConversation:designManager'],
+            routeKeys: ['ai:designManager'],
+          },
+          {
+            name: '采购人员AI对话',
+            icon: 'AI',
+            iconBg: '#eefaf4',
+            iconColor: '#16a34a',
+            path: '/pages/purchase/aiConversation/index',
+            permissions: ['ai:procurementConversation:purchaseUser'],
+            routeKeys: ['ai:purchaseUser'],
+          },
+          {
+            name: '采购主管AI对话',
+            icon: '管',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/purchase/managerAiConversation/index',
+            permissions: ['ai:procurementConversation:purchaseManager'],
+            routeKeys: ['ai:purchaseManager'],
+          },
+          {
+            name: '委外AI对话',
+            icon: '委',
+            iconBg: '#f0f7ff',
+            iconColor: '#1677ff',
+            path: '/pages/purchase/outsourceAiConversation/index',
+            routeKeys: ['ai:outsourceManager'],
+            permissions: [
+              'ai:procurementConversation:outsourceManager',
+              'entrust:project:list',
+              'system:outsourceOrder:list',
+              'system:outsourceBatch:list',
+              'purchase:workbench:list',
+              'purchase:request:list',
+            ],
+          },
+          {
+            name: '仓库人员AI对话',
+            icon: '仓',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/warehouse/aiConversation/index',
+            permissions: ['ai:procurementConversation:warehouseUser'],
+            routeKeys: ['ai:warehouseUser'],
+          },
+          {
+            name: '排产人员AI对话',
+            icon: '排',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/production/aiConversation/index',
+            routeKeys: ['ai:productionPlanner'],
+            permissions: [
+              'ai:procurementConversation:productionPlanner',
+              'scheduling:smart:list',
+              'scheduling:gantt:list',
+              'production:workReport:list',
+              'production:procedureWorkReport:list',
+            ],
+          },
+          {
+            name: '供应商AI对话',
+            icon: '供',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/supplier/residentAiConversation/index',
+            routeKeys: ['ai:supplier'],
+            permissions: [
+              'ai:procurementConversation:supplier',
+              'supplier:aiConversation:list',
+              'supplier:purchaseOrder:list',
+              'supplier:delivery:list',
+              'supplier:deliveryException:list',
+            ],
+            exactRoles: [SUPPLIER_ROLE_KEY],
+          },
+          {
+            name: '加工方AI对话',
+            icon: '加',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/processor/aiConversation/index',
+            routeKeys: ['ai:processor'],
+            permissions: [
+              'ai:procurementConversation:processor',
+              'entrust:processor:view',
+              'entrust:processor:order',
+              'entrust:progress:list',
+              'entrust:fulfillment:product:ship',
+              'entrust:fulfillment:material:receipt',
+            ],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+          },
+          {
+            name: '品质人员AI对话',
+            icon: '质',
+            iconBg: '#eefaf4',
+            iconColor: '#16a34a',
+            path: '/pages/quality/aiConversation/index',
+            permissions: ['ai:procurementConversation:qualityUser'],
+            routeKeys: ['ai:qualityUser'],
+          },
+        ],
+      },
+      {
+        key: 'supplier',
+        title: '采购管理',
+        items: [
+          {
+            name: '采购申请',
+            icon: '申',
+            iconBg: '#f0f7ff',
+            iconColor: '#1677ff',
+            path: '/pages/purchase/request/index',
+            routeKeys: ['purchase/request|request|采购申请'],
+            permissions: [
+              'purchase:request:list',
+              'purchase:request:query',
+              'purchase:request:detail:list',
+              'ai:procurementConversation:purchaseUser',
+              'ai:procurementConversation:purchaseManager',
+            ],
+          },
+          {
+            name: '拆单分组',
+            icon: '拆',
+            iconBg: '#fff7ed',
+            iconColor: '#d97706',
+            path: '/pages/purchase/splitGroup/index',
+            routeKeys: ['purchase/splitWorkbench|splitWorkbench|PurchaseSplitWorkbench|拆单分组'],
+            permissions: [
+              'purchase:workbench:list',
+              'purchase:request:list',
+              'ai:procurementConversation:purchaseUser',
+            ],
+          },
+          {
+            name: '收货点',
+            icon: '点',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/purchase/receiveSite/index',
+            routeKeys: ['purchase/receiveSite|receiveSite|PurchaseReceiveSite|收货点'],
+            permissions: ['purchase:receiveSite:list'],
+          },
+          {
+            name: '收货供应商',
+            icon: '供',
+            iconBg: '#f0f7ff',
+            iconColor: '#1677ff',
+            path: '/pages/purchase/receiveSitePriority/index',
+            routeKeys: ['purchase/receiveSitePriority|receiveSitePriority|PurchaseReceiveSitePriority|收货供应商'],
+            permissions: ['purchase:receiveSitePriority:list'],
+          },
+          {
+            name: '采购审批',
+            icon: '审',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/purchase/approval/index',
+            routeKeys: ['purchase/approval|approval|PurchaseApproval|采购审批'],
+            permissions: [
+              'purchase:approval:list',
+              'purchase:approval:approve',
+              'ai:procurementConversation:purchaseUser',
+              'ai:procurementConversation:purchaseManager',
+            ],
+          },
+          {
+            name: '物料商订单',
+            icon: '采',
+            iconBg: '#eef4ff',
+            iconColor: '#3a7afe',
+            path: '/pages/supplier/order/index',
+            permissions: ['supplier:purchaseOrder:list'],
+            exactRoles: [SUPPLIER_ROLE_KEY],
+            routeKeys: ['supplier/order|supplierorder|SupplierOrder|物料商订单'],
+          },
+          {
+            name: '物料商发货',
+            icon: '发',
+            iconBg: '#fff3e8',
+            iconColor: '#ff8f1f',
+            path: '/pages/purchase/supplierDelivery/index',
+            permissions: ['purchase:supplierDelivery:list'],
+            routeKeys: ['purchase/supplierDelivery|purchase/supplier-delivery|supplierDelivery|SupplierDelivery|物料商发货'],
+          },
+          {
+            name: '异常处理',
+            icon: '异',
+            iconBg: '#fff1f0',
+            iconColor: '#ef4444',
+            path: '/pages/purchase/supplierDeliveryException/index',
+            permissions: ['purchase:supplierDeliveryException:list', 'purchase:supplierDeliveryException:handle'],
+            routeKeys: [
+              'purchase/supplierDeliveryException|supplierDeliveryException|PurchaseSupplierDeliveryException|异常处理',
+              'purchase/supplier-delivery-exception|PurchaseSupplierDeliveryException|异常处理',
+            ],
+          },
+          {
+            name: '物料商入库结果',
+            icon: '库',
+            iconBg: '#eaf7ef',
+            iconColor: '#18a058',
+            path: '/pages/purchase/supplierInbound/index',
+            permissions: ['supplier:inbound:list'],
+            routeKeys: ['supplier/inbound|purchase/supplierInbound|inbound|SupplierInbound|物料商入库结果'],
+          },
+          {
+            name: '物料商发货异常',
+            icon: '异',
+            iconBg: '#fff1f0',
+            iconColor: '#ef5350',
+            path: '/pages/supplier/deliveryException/index',
+            permissions: ['supplier:deliveryException:list'],
+            exactRoles: [SUPPLIER_ROLE_KEY],
+            routeKeys: ['supplier/deliveryException|deliveryException|SupplierDeliveryException|物料商发货异常'],
+          },
+        ],
+      },
+      {
+        key: 'processor',
+        title: '委外管理',
+        items: [
+          {
+            name: '委外工作台',
+            icon: '台',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/entrust/workbench/index',
+            permissions: ['entrust:dashboard:view'],
+            routeKeys: ['entrust/workbench|outsource/workbench|委外工作台'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '项目管理',
+            icon: '项',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/entrust/project/index',
+            permissions: ['entrust:project:list'],
+            routeKeys: ['entrust/project|outsource/project|委外项目管理|项目管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '分类映射',
+            icon: '类',
+            iconBg: '#f3efff',
+            iconColor: '#7c3aed',
+            path: '/pages/entrust/categoryMapping/index',
+            permissions: ['entrust:category:mapping', 'entrust:category:mapping:query'],
+            routeKeys: ['entrust/supplier/mapping|supplier-mapping|CategoryMapping|分类映射'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '加工方工作台',
+            icon: '台',
+            iconBg: '#eef4ff',
+            iconColor: '#3a7afe',
+            path: '/pages/processor/workbench/index',
+            permissions: ['entrust:processor:view'],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/processor|processor|outsource/processor|加工方工作台'],
+          },
+          {
+            name: '报价管理',
+            icon: '价',
+            iconBg: '#fff3e8',
+            iconColor: '#ff8f1f',
+            path: '/pages/entrust/quotation/index',
+            permissions: ['entrust:quotation:list', 'entrust:processor:inquiry'],
+            routeKeys: ['entrust/quotation|entrust/processor/inquiry|processor-inquiry|outsource/inquiry|报价管理|我的询价'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '我的工单',
+            icon: '单',
+            iconBg: '#eaf7ef',
+            iconColor: '#18a058',
+            path: '/pages/entrust/myOrder/index',
+            permissions: ['entrust:processor:order'],
+            routeKeys: ['entrust/processor/order|entrust/order|outsource/order|my-order|我的工单'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '到货确认',
+            icon: '到',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/entrust/arrivalConfirm/index',
+            permissions: ['entrust:arrivalConfirm:list'],
+            routeKeys: ['entrust/arrivalConfirm|arrivalConfirm|product-receipt|entrust/fulfillment/product-receipt|到货确认|成品确认收货'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '生产进度',
+            icon: '进',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/entrust/production/index',
+            permissions: ['entrust:production:our'],
+            routeKeys: ['entrust/production|production-progress|生产进度'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '异常上报',
+            icon: '报',
+            iconBg: '#fff7ed',
+            iconColor: '#d97706',
+            path: '/pages/entrust/exceptionReport/index',
+            permissions: ['production:exception:add', 'production:exception:list', 'entrust:exception:list', 'entrust:exception:our'],
+            routeKeys: ['entrust/processor/exception|processor-exception|entrust/exception/report|outsource/exception-report|异常上报'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '异常管理',
+            icon: '异',
+            iconBg: '#fff1f0',
+            iconColor: '#dc2626',
+            path: '/pages/entrust/exception/index',
+            permissions: ['production:exception:list', 'entrust:exception:list', 'entrust:exception:our'],
+            routeKeys: ['entrust/exception|entrust/our-exception|outsource/exception|异常管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '操作日志',
+            icon: '志',
+            iconBg: '#f8fafc',
+            iconColor: '#475569',
+            path: '/pages/entrust/operationLog/index',
+            permissions: ['entrust:log:list'],
+            routeKeys: ['entrust/log|entrust/operation-log|operation-log|操作日志'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '原料收货',
+            icon: '收',
+            iconBg: '#f0f7ff',
+            iconColor: '#1677ff',
+            path: '/pages/processor/material-receipt/index',
+            permissions: ['entrust:fulfillment:material:receipt'],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/materialReceipt|outsource/materialReceipt|原料收货'],
+          },
+          {
+            name: '进度上报',
+            icon: '进',
+            iconBg: '#f1f8e9',
+            iconColor: '#4caf50',
+            path: '/pages/processor/progress/index',
+            permissions: ['entrust:progress:list'],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/progress|outsource/progress|进度上报'],
+          },
+          {
+            name: '成品发货',
+            icon: '发',
+            iconBg: '#fff1f0',
+            iconColor: '#ef5350',
+            path: '/pages/processor/product-ship/index',
+            permissions: ['entrust:fulfillment:product:ship'],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/productShip|outsource/productShip|成品发货'],
+          },
+          {
+            name: '图纸查看',
+            icon: '图',
+            iconBg: '#f5f0ff',
+            iconColor: '#7c3aed',
+            path: '/pages/processor/drawing/index',
+            permissions: ['entrust:drawing:query'],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/drawing|outsource/drawing|图纸查看'],
+          },
+        ],
+      },
+      {
+        key: 'reconcile',
+        title: '对账管理',
+        items: [
+          {
+            name: '对账单管理',
+            icon: '账',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/reconcile/statement/index',
+            permissions: [],
+            routeKeys: [
+              'reconcile/statement|statement|ReconcileStatement|对账单管理',
+              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
+              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
+              'reconcile/statement|reconcile/statement|ReconcileStatement|对账单管理',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+        ],
+      },
+    ]
+
+    function hasExactRole(requiredRoles = []) {
+      if (isAdmin.value) return true
+      const required = toArray(requiredRoles).filter(Boolean)
+      if (!required.length) {
+        return true
+      }
+      return required.some((role) => roleKeys.value.includes(role))
+    }
+
+    const menuItemByRouteKey = computed(() => {
+      const map = new Map()
+      menuGroups.forEach((group) => {
+        group.items.forEach((item) => {
+          const keys = [...(item.routeKeys || []), item.name].filter(Boolean)
+          keys.forEach((key) => {
+            map.set(key, { ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title })
+            const parts = String(key).split('|').filter(Boolean)
+            if (parts.length > 1) {
+              parts
+                .filter((part) => normalizeRoutePath(part).includes('/') || /[A-Z]/.test(part))
+                .forEach((part) => map.set(part, { ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title }))
+              map.set(parts.slice(0, 2).join('|'), { ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title })
+              map.set(parts.slice(0, 3).join('|'), { ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title })
+            }
+          })
+        })
+      })
+      return map
+    })
+
+    const registeredPagePaths = new Set(
+      toArray(pagesConfig.pages)
+        .map((page) => normalizePagePath(page.path))
+        .filter(Boolean)
+    )
+
+    const appPathAliases = new Map([
+      ['index', '/pages/dashboard/workbench'],
+      ['dashboard', '/pages/dashboard/workbench'],
+      ['dashboard/workbench', '/pages/dashboard/workbench'],
+      ['scheduling/dashboard', '/pages/scheduling/workbench/index'],
+      ['scheduling/dashboard/dashboard', '/pages/scheduling/workbench/index'],
+      ['scheduling/cockpit/dashboard', '/pages/scheduling/workbench/index'],
+      ['scheduling/center/SmartScheduling', '/pages/scheduling/planning/preplan/index'],
+      ['scheduling/center/OrderScheduling', '/pages/scheduling/planning/order/index'],
+      ['scheduling/center/GanttChart', '/pages/scheduling/planning/gantt/index'],
+      ['scheduling/center/MachineSchedule', '/pages/scheduling/planning/machine/index'],
+      ['scheduling/project/ProjectTrace', '/pages/scheduling/planning/project/index'],
+      ['scheduling/center/RouteAdjustment', '/pages/scheduling/planning/route/index'],
+      ['scheduling/center/ExceptionMgmt', '/pages/scheduling/planning/exception/index'],
+      ['scheduling/center/Exception', '/pages/scheduling/planning/exception/index'],
+      ['scheduling/center/UrgentOrder', '/pages/scheduling/planning/urgent/index'],
+      ['scheduling/center/DeviceRuntimeStatus', '/pages/scheduling/production/device-status/index'],
+      ['scheduling/device-runtime-status', '/pages/scheduling/production/device-status/index'],
+      ['scheduling/production/device-status', '/pages/scheduling/production/device-status/index'],
+      ['scheduling/center/DeviceWorkReport', '/pages/scheduling/production/device-work-report/index'],
+      ['scheduling/device-work-report', '/pages/scheduling/production/device-work-report/index'],
+      ['scheduling/production/device-work-report', '/pages/scheduling/production/device-work-report/index'],
+      ['scheduling/center/WorkerCoverageConfig', '/pages/scheduling/resource/worker-coverage/index'],
+      ['scheduling/worker-coverage-config', '/pages/scheduling/resource/worker-coverage/index'],
+      ['scheduling/resource/worker-coverage', '/pages/scheduling/resource/worker-coverage/index'],
+      ['assets/equipment', '/pages/scheduling/resource/equipment/index'],
+      ['scheduling/assets/equipment', '/pages/scheduling/resource/equipment/index'],
+      ['scheduling/resource/equipment', '/pages/scheduling/resource/equipment/index'],
+      ['scheduling/center/EquipmentMgmt', '/pages/scheduling/resource/equipment/index'],
+      ['assets/tooling', '/pages/scheduling/resource/tooling/index'],
+      ['scheduling/assets/ToolingCenter', '/pages/scheduling/resource/tooling/index'],
+      ['scheduling/assets/tooling', '/pages/scheduling/resource/tooling/index'],
+      ['scheduling/resource/tooling', '/pages/scheduling/resource/tooling/index'],
+      ['scheduling/center/ToolingCenter', '/pages/scheduling/resource/tooling/index'],
+      ['scheduling/route-adjustment', '/pages/scheduling/planning/route/index'],
+      ['scheduling/planning/route-adjustment', '/pages/scheduling/planning/route/index'],
+      ['scheduling/planning/route', '/pages/scheduling/planning/route/index'],
+      ['scheduling/exception', '/pages/scheduling/planning/exception/index'],
+      ['scheduling/planning/exception', '/pages/scheduling/planning/exception/index'],
+      ['scheduling/planning/exception-management', '/pages/scheduling/planning/exception/index'],
+      ['scheduling/business/urgent-order', '/pages/scheduling/planning/urgent/index'],
+      ['scheduling/urgent-order', '/pages/scheduling/planning/urgent/index'],
+      ['scheduling/planning/urgent', '/pages/scheduling/planning/urgent/index'],
+      ['visualScreen', '/pages/dashboard/visualScreen'],
+      ['production/visualScreen', '/pages/dashboard/visualScreen'],
+      ['workflow/myTodo', '/pages/workflow/todo/index'],
+      ['workflow/todo', '/pages/workflow/todo/index'],
+      ['workflow/myApplication', '/pages/workflow/application/index'],
+      ['workflow/application', '/pages/workflow/application/index'],
+      ['workflow/approvalMessage', '/pages/message/index'],
+      ['message/index', '/pages/message/index'],
+      ['master/material', '/pages/warehouse/material/index'],
+      ['master/warehouse', '/pages/warehouse/warehouse/index'],
+      ['master/supplier', '/pages/master/supplier/index'],
+      ['master/splitRule', '/pages/master/splitRule/index'],
+      ['master/price/steel', '/pages/purchase/steelPrice/index'],
+      ['master/price/hardware', '/pages/purchase/hardwarePrice/index'],
+      ['master/price/steelLongFee', '/pages/master/steelLongFee/index'],
+      ['system/project', '/pages/system/project/index'],
+      ['system/mold', '/pages/system/mold/index'],
+      ['system/part', '/pages/system/part/index'],
+      ['system/bom', '/pages/system/bom/index'],
+      ['system/contract', '/pages/system/contract/index'],
+      ['device/equipment', '/pages/equipment/overview'],
+      ['device/equipmentType', '/pages/equipment/overview'],
+      ['device/auxiliary', '/pages/equipment/auxiliary/index'],
+      ['device/operation', '/pages/equipment/operation/index'],
+      ['device/process', '/pages/equipment/process/index'],
+      ['abnormal/report', '/pages/exception/index'],
+      ['abnormal/repair', '/pages/exception/repair-order/index'],
+      ['designChange/apply', '/pages/exception/design-change/index'],
+      ['production/exceptionCenter', '/pages/exception/center/index'],
+      ['production/workReport', '/pages/work-order-report/index'],
+      ['production/procedureWorkReport', '/pages/work-report/index'],
+      ['quality/inspectionTask', '/pages/quality/inspectionTask/index'],
+      ['quality/inspectionRecord', '/pages/quality/inspectionRecord/index'],
+      ['purchase/plate', '/pages/purchase/request/index'],
+      ['purchase/overview', '/pages/purchase/request/index'],
+      ['purchase/priceCompare', '/pages/purchase/splitGroup/index'],
+      ['purchase/directDelivery', '/pages/purchase/supplierDelivery/index'],
+      ['purchase/deliveryPlan', '/pages/purchase/supplierDelivery/index'],
+      ['purchase/supplierDeliveryException', '/pages/purchase/supplierDeliveryException/index'],
+      ['purchase/supplier-delivery-exception', '/pages/purchase/supplierDeliveryException/index'],
+      ['purchase/arrivalConfirm', '/pages/purchase/supplierInbound/index'],
+      ['supplier/query', '/pages/supplier/order/index'],
+      ['supplier/quote', '/pages/processor/inquiry/index'],
+      ['supplier/processConfirm', '/pages/processor/progress/index'],
+      ['entrust/processor/workbench', '/pages/processor/workbench/index'],
+      ['entrust/processor/inquiry', '/pages/processor/inquiry/index'],
+      ['entrust/processor/order', '/pages/processor/order/index'],
+      ['entrust/processor/materialReceipt', '/pages/processor/material-receipt/index'],
+      ['entrust/processor/progress', '/pages/processor/progress/index'],
+      ['entrust/processor/productShip', '/pages/processor/product-ship/index'],
+      ['entrust/processor/drawing', '/pages/processor/drawing/index'],
+      ['entrust/log', '/pages/entrust/operationLog/index'],
+      ['entrust/operationLog', '/pages/entrust/operationLog/index'],
+      ['reconcile/statement', '/pages/reconcile/statement/index'],
+      ['processorReconcile', '/pages/reconcile/statement/index'],
+      ['supplierReconcile', '/pages/reconcile/statement/index'],
+      ['ai/procurementConversation', '/pages/purchase/aiConversation/index'],
+    ])
+
+    const aiRolePageMap = new Map([
+      ['design_user', '/pages/design/aiConversation/index'],
+      ['design_manager', '/pages/design/managerAiConversation/index'],
+      ['purchase_user', '/pages/purchase/aiConversation/index'],
+      ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
+      ['outsource_manager', '/pages/purchase/outsourceAiConversation/index'],
+      ['warehouse_user', '/pages/warehouse/aiConversation/index'],
+      ['production_planner', '/pages/production/aiConversation/index'],
+      ['supplier', '/pages/supplier/residentAiConversation/index'],
+      ['processor', '/pages/processor/aiConversation/index'],
+      ['quality_user', '/pages/quality/aiConversation/index'],
+    ])
+
+    const iconPalette = [
+      ['#eff6ff', '#2563eb'],
+      ['#f0fdf4', '#16a34a'],
+      ['#fff7ed', '#f97316'],
+      ['#f5f3ff', '#7c3aed'],
+      ['#fff1f0', '#ef5350'],
+      ['#ecfdf5', '#059669'],
+    ]
+
+    function getRouteQuery(route = {}) {
+      if (typeof route.query === 'string') {
+        return route.query
+      }
+      return JSON.stringify(route.query || {})
+    }
+
+    function resolveAiConversationPath(route = {}) {
+      const component = getRouteComponent(route)
+      const path = normalizeRoutePath(route.path)
+      const query = getRouteQuery(route)
+      if (component !== 'ai/procurementConversation' && !path.includes('procurement-conversation')) {
+        return ''
+      }
+      const roleResident = normalizeText(
+        query.match(/roleResident["'=\s:]+([a-zA-Z0-9_-]+)/)?.[1]
+        || path.match(/procurement-conversation\/([^/?#]+)/)?.[1]?.replace(/-/g, '_')
+      )
+      return aiRolePageMap.get(roleResident) || '/pages/purchase/aiConversation/index'
+    }
+
+    function getRoutePathCandidates(route = {}) {
+      const component = getRouteComponent(route)
+      const path = normalizeRoutePath(route.path)
+      const routeName = normalizeText(route.routeName || route.name)
+      const title = getRouteTitle(route)
+      return [
+        component,
+        path,
+        `${component}/index`,
+        `${path}/index`,
+        routeName,
+        title,
+      ].filter(Boolean)
+    }
+
+    function ensureRegisteredPath(path) {
+      const normalized = normalizePagePath(path)
+      return registeredPagePaths.has(normalized) ? normalized : ''
+    }
+
+    function resolveAppPath(route = {}, mappedItem = null) {
+      const aiPath = resolveAiConversationPath(route)
+      if (aiPath) return ensureRegisteredPath(aiPath)
+      if (mappedItem?.path) return ensureRegisteredPath(mappedItem.path)
+
+      const candidates = getRoutePathCandidates(route)
+      for (const candidate of candidates) {
+        const aliasPath = appPathAliases.get(candidate)
+        if (aliasPath && ensureRegisteredPath(aliasPath)) {
+          return ensureRegisteredPath(aliasPath)
+        }
+      }
+
+      for (const candidate of candidates) {
+        const normalized = normalizeComponentPath(candidate)
+        const directPath = ensureRegisteredPath(`/pages/${normalized}/index`) || ensureRegisteredPath(`/pages/${normalized}`)
+        if (directPath) {
+          return directPath
+        }
+      }
+      return ''
+    }
+
+    function getRouteIcon(route = {}, fallback = {}) {
+      const title = getRouteTitle(route)
+      const iconText = normalizeText(fallback.icon || title.slice(0, 1) || '菜')
+      return iconText.slice(0, 1)
+    }
+
+    function getPaletteForOrder(orderPath = []) {
+      const index = Math.abs(orderPath.reduce((sum, value) => sum + (Number(value) || 0), 0)) % iconPalette.length
+      const [iconBg, iconColor] = iconPalette[index]
+      return { iconBg, iconColor }
+    }
+
+    function createMenuItemFromRoute(route = {}, orderPath = [], parentTitle = '', parentOrderPath = []) {
+      const mappedItem = resolveMappedItem(route)
+      const appPath = resolveAppPath(route, mappedItem)
+      if (!appPath) {
+        return null
+      }
+      const routePerms = getRoutePerms(route)
+      const palette = getPaletteForOrder(orderPath)
+      return {
+        ...(mappedItem || {}),
+        ...palette,
+        iconBg: mappedItem?.iconBg || palette.iconBg,
+        iconColor: mappedItem?.iconColor || palette.iconColor,
+        icon: getRouteIcon(route, mappedItem || {}),
+        name: mappedItem?.keepName ? mappedItem.name : getRouteTitle(route) || mappedItem?.name || '未命名菜单',
+        path: appPath,
+        permissions: routePerms.length ? routePerms : mappedItem?.permissions || [],
+        parentName: mappedItem?.parentName || parentTitle || '',
+        parentOrderPath: mappedItem?.parentName ? (parentOrderPath.length ? parentOrderPath : orderPath) : [],
+        sourceRoutePath: route.path,
+        orderPath,
+      }
+    }
+
+    function getRoutePerms(route = {}) {
+      const perms = normalizeText(route.perms || route.meta?.perms || route.meta?.permission)
+      return perms ? [perms] : []
+    }
+
+    function isMenuRoute(route = {}) {
+      const type = route.menuType || route.menu_type
+      const path = normalizeRoutePath(route.path)
+      const component = getRouteComponent(route)
+      if (type === 'F') return false
+      if (route.hidden === true) return false
+      if (route.hidden === 'true') return false
+      if (route.visible === '1') return false
+      if (route.visible === 1) return false
+      if (
+        path === 'scheduling/planning/exception-center'
+        || component === 'scheduling/planning/exception-center'
+      ) return false
+      return true
+    }
+
+    function toOrderNumber(route = {}, index = 0) {
+      const value = route.orderNum ?? route.order_num ?? route.sort ?? route.meta?.orderNum
+      const parsed = Number(value)
+      return Number.isFinite(parsed) ? parsed : index
+    }
+
+    function getRouteOrderPath(route = {}, index = 0, parentPath = []) {
+      return [...parentPath, toOrderNumber(route, index), index]
+    }
+
+    function compareOrderPath(left = [], right = []) {
+      const maxLength = Math.max(left.length, right.length)
+      for (let index = 0; index < maxLength; index += 1) {
+        const leftValue = left[index] ?? Number.MAX_SAFE_INTEGER
+        const rightValue = right[index] ?? Number.MAX_SAFE_INTEGER
+        if (leftValue !== rightValue) return leftValue - rightValue
+      }
+      return 0
+    }
+
+    function createStaticOrderPath(groupIndex = 0, itemIndex = 0) {
+      return [Number.MAX_SAFE_INTEGER, groupIndex, itemIndex]
+    }
+
+    function normalizeSchedulingParentTitle(route = {}, fallback = '') {
+      const title = getRouteTitle(route)
+      const path = normalizeRoutePath(route.path)
+      const component = getRouteComponent(route)
+      const routeName = normalizeText(route.routeName || route.name)
+      const text = normalizeText(title || fallback)
+      const candidates = [path, component, routeName, text].map(normalizeText)
+      if (candidates.some((value) => /(^|\/)cockpit$|dashboard|SchedulingCockpit/i.test(value))) return '排产工作台'
+      if (candidates.some((value) => /(^|\/)planning$|SchedulingPlanning/i.test(value))) return '计划排产'
+      if (candidates.some((value) => /(^|\/)production$|SchedulingProduction/i.test(value))) return '生产现场'
+      if (candidates.some((value) => /(^|\/)resource$|assets|SchedulingResource/i.test(value))) return '资源配置'
+      if (text === '仪表盘' || text === '工作台') return '排产工作台'
+      return text
+    }
+
+    function resolveMappedItem(route = {}) {
+      const matchedKey = getRouteKeyCandidates(route).find((key) => menuItemByRouteKey.value.has(key))
+      if (matchedKey) return menuItemByRouteKey.value.get(matchedKey)
+      return null
+    }
+
+    function getMenuItemIdentity(item = {}) {
+      return item.path || `${item.sourceGroupKey || ''}:${item.name || ''}`
+    }
+
+    function pushUniqueItem(items, seenKeys, item) {
+      const key = getMenuItemIdentity(item)
+      if (seenKeys.has(key)) {
+        return
+      }
+      seenKeys.add(key)
+      items.push(item)
+    }
+
+    function buildBackendOrderIndex() {
+      const itemOrderMap = new Map()
+      const groupOrderMap = new Map()
+      const parentOrderMap = new Map()
+
+      function setMinOrder(map, key, orderPath) {
+        if (!key) return
+        const current = map.get(key)
+        if (!current || compareOrderPath(orderPath, current) < 0) {
+          map.set(key, orderPath)
+        }
+      }
+
+      function walk(routes = [], parentPath = [], parentOrderPath = []) {
+        toArray(routes)
+          .filter(isMenuRoute)
+          .map((route, index) => ({ route, index, orderPath: getRouteOrderPath(route, index, parentPath) }))
+          .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+          .forEach(({ route, orderPath }) => {
+            const mappedItem = resolveMappedItem(route)
+            if (mappedItem) {
+              setMinOrder(itemOrderMap, getMenuItemIdentity(mappedItem), orderPath)
+              setMinOrder(groupOrderMap, mappedItem.sourceGroupKey, orderPath)
+              if (mappedItem.parentName) {
+                const normalizedParentName = normalizeText(mappedItem.parentName)
+                setMinOrder(
+                  parentOrderMap,
+                  `${mappedItem.sourceGroupKey}:${normalizedParentName}`,
+                  parentOrderPath.length ? parentOrderPath : orderPath
+                )
+              }
+            }
+            walk(route.children, orderPath, orderPath)
+          })
+      }
+
+      walk(routerMenus.value)
+      return { itemOrderMap, groupOrderMap, parentOrderMap }
+    }
+
+    function buildDynamicGroup(route = {}, groupIndex = 0, routeOrderPath = getRouteOrderPath(route, groupIndex), parentTitle = '', parentOrderPath = []) {
+      const title = normalizeMenuGroupTitle(getRouteTitle(route), route)
+      const children = toArray(route.children)
+        .filter(isMenuRoute)
+        .map((child, index) => ({ route: child, index, orderPath: getRouteOrderPath(child, index, routeOrderPath) }))
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+
+      const items = []
+      const seenKeys = new Set()
+      const parentOrderMap = new Map()
+      children.forEach(({ route: child, orderPath }) => {
+        const childParentTitle = normalizeSchedulingParentTitle(child, parentTitle)
+        if (childParentTitle) {
+          parentOrderMap.set(childParentTitle, orderPath)
+        }
+        const routeItem = createMenuItemFromRoute(child, orderPath, parentTitle, parentOrderPath)
+        if (routeItem) {
+          pushUniqueItem(items, seenKeys, routeItem)
+          return
+        }
+
+        const childGroup = buildDynamicGroup(child, 0, orderPath, childParentTitle || parentTitle, orderPath)
+        childGroup.items.forEach((item) => pushUniqueItem(items, seenKeys, item))
+      })
+
+      return {
+        key: normalizeRoutePath(route.path) || title || `group-${groupIndex}`,
+        title,
+        order: toOrderNumber(route, groupIndex),
+        orderPath: routeOrderPath,
+        parentOrderMap,
+        items,
+      }
+    }
+
+    function buildStaticGroups() {
+      return menuGroups.map((group, groupIndex) => ({
+        ...group,
+        order: groupIndex,
+        orderPath: createStaticOrderPath(groupIndex),
+        items: group.items.map((item, itemIndex) => ({ ...item, orderPath: createStaticOrderPath(groupIndex, itemIndex) })),
+      }))
+    }
+
+    function buildBackendGroups() {
+      const groups = toArray(routerMenus.value)
+        .filter(isMenuRoute)
+        .map((route, index) => ({ route, index, orderPath: getRouteOrderPath(route, index) }))
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+        .map(({ route, index, orderPath }) => buildDynamicGroup(route, index, orderPath))
+        .filter((group) => group.title && group.items.length > 0)
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+      if (!groups.length) {
+        return buildStaticGroups()
+      }
+      return mergeStaticFallbackItems(groups)
+    }
+
+    function mergeStaticFallbackItems(groups = []) {
+      const backendOrderIndex = buildBackendOrderIndex()
+      const mergedGroups = groups.map((group) => ({
+        ...group,
+        items: [...group.items],
+      }))
+      const existingItemKeys = new Set(mergedGroups.flatMap((group) => group.items.map(getMenuItemIdentity)))
+      const fallbackItems = menuGroups
+        .flatMap((group, groupIndex) => group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex: groupIndex, staticItemIndex: itemIndex })))
+        .filter((item) => item.alwaysShowInHome && !existingItemKeys.has(getMenuItemIdentity(item)))
+
+      fallbackItems.forEach((item) => {
+        const targetGroup = mergedGroups.find((group) => group.key === item.sourceGroupKey || group.title === item.sourceGroupTitle)
+        const groupOrderPath = backendOrderIndex.groupOrderMap.get(item.sourceGroupKey) || createStaticOrderPath(item.staticGroupIndex)
+        const group = targetGroup || {
+          key: item.sourceGroupKey,
+          title: item.sourceGroupTitle,
+          order: menuGroups.findIndex((sourceGroup) => sourceGroup.key === item.sourceGroupKey),
+          orderPath: groupOrderPath,
+          items: [],
+        }
+        group.orderPath = group.orderPath && compareOrderPath(group.orderPath, groupOrderPath) <= 0 ? group.orderPath : groupOrderPath
+        if (!targetGroup) {
+          mergedGroups.push(group)
+        }
+        const fallbackOrderPath = backendOrderIndex.itemOrderMap.get(getMenuItemIdentity(item)) || createStaticOrderPath(item.staticGroupIndex, item.staticItemIndex)
+        const parentKey = normalizeText(item.parentName)
+        const parentOrderPath = item.parentName
+          ? (group.parentOrderMap?.get(parentKey) || backendOrderIndex.parentOrderMap.get(`${item.sourceGroupKey}:${parentKey}`) || fallbackOrderPath.slice(0, -2))
+          : []
+        pushUniqueItem(group.items, new Set(group.items.map(getMenuItemIdentity)), {
+          ...item,
+          orderPath: fallbackOrderPath,
+          parentOrderPath,
+        })
+      })
+
+      return mergedGroups
+        .map((group) => ({
+          ...group,
+          items: [...group.items].sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
+        }))
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+    }
+
+    function createDisplayItems(group = {}) {
+      const entries = []
+      const parentMap = new Map()
+      group.items.forEach((item) => {
+        const parentName = normalizeText(item.parentName)
+        if (parentName) {
+          const parentKey = `${group.key}:${parentName}`
+          if (!parentMap.has(parentKey)) {
+            const parent = {
+              type: 'parent',
+              key: parentKey,
+              displayKey: `parent:${parentKey}`,
+              name: parentName,
+              orderPath: group.parentOrderMap?.get(parentName) || (item.parentOrderPath?.length ? item.parentOrderPath : item.orderPath),
+              children: [],
+            }
+            parentMap.set(parentKey, parent)
+            entries.push(parent)
+          }
+          const parent = parentMap.get(parentKey)
+          if (compareOrderPath(item.orderPath, parent.orderPath) < 0 && !item.parentOrderPath?.length) {
+            parent.orderPath = item.orderPath
+          }
+          parent.children.push({
+            ...item,
+            parentKey,
+            displayKey: `item:${parentKey}:${item.path}:${item.name}`,
+          })
+          return
+        }
+        entries.push({
+          ...item,
+          displayKey: `item:${group.key}:${item.path}:${item.name}`,
+        })
+      })
+
+      const displayItems = []
+      entries
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+        .forEach((entry) => {
+          if (entry.type !== 'parent') {
+            displayItems.push(entry)
+            return
+          }
+          const { children, ...parentDisplay } = entry
+          displayItems.push(parentDisplay)
+          children
+            .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+            .forEach((item) => displayItems.push(item))
+        })
+      return displayItems
+    }
+
+    function isHiddenInDrawer(item = {}) {
+      return normalizePagePath(item.path) === '/pages/dashboard/workbench'
+    }
+
+    function filterVisibleItems(group) {
+      const items = group.items
+        .filter((item) => !item.hidden && !isHiddenInDrawer(item) && hasAnyPermission(item.permissions) && hasExactRole(item.exactRoles || []))
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+      const nextGroup = {
+        ...group,
+        items,
+      }
+      return {
+        ...nextGroup,
+        displayItems: createDisplayItems(nextGroup),
+      }
+    }
+
+    function formatBadgeCount(value) {
+      const count = Number(value) || 0
+      if (count <= 0) return ''
+      return count > 99 ? '99+' : String(count)
+    }
+
+    function withMenuBadges(group) {
+      const todoBadge = formatBadgeCount(todoPendingCount.value)
+      const messageBadge = formatBadgeCount(unreadMessageCount.value)
+      const applicationBadge = formatBadgeCount(applicationCount.value)
+      const groupBadge = formatBadgeCount(todoPendingCount.value + unreadMessageCount.value + applicationCount.value)
+      const normalizedGroupTitle = normalizeMenuGroupTitle(group.title, { path: group.key, name: group.key })
+      const isMessageGroup = group.key === 'message'
+        || group.sourceGroupKey === 'message'
+        || normalizedGroupTitle === '消息管理'
+        || normalizeRoutePath(group.key) === 'workflow'
+      if (!isMessageGroup) {
+        return group
+      }
+      return {
+        ...group,
+        title: normalizedGroupTitle,
+        badgeText: groupBadge,
+        items: group.items.map((item) => {
+          if (item.path === '/pages/workflow/todo/index') return { ...item, badgeText: todoBadge }
+          if (item.path === '/pages/message/index') return { ...item, badgeText: messageBadge }
+          if (item.path === '/pages/workflow/application/index') return { ...item, badgeText: applicationBadge }
+          return item
+        }),
+      }
+    }
+
+    function dedupeGroupsByPath(groups = []) {
+      const seenKeys = new Set()
+      return groups
+        .map((group) => {
+          const items = group.items.filter((item) => {
+            const key = getMenuItemIdentity(item)
+            if (seenKeys.has(key)) return false
+            seenKeys.add(key)
+            return true
+          })
+          return { ...group, items }
+        })
+        .filter((group) => group.items.length > 0)
+    }
+
+    const groupedMenus = computed(() => {
+      roleKeys.value
+      permissionKeys.value
+      routerMenusLoaded.value
+      todoPendingCount.value
+      unreadMessageCount.value
+      applicationCount.value
+      const groups = (routerMenusLoaded.value ? buildBackendGroups() : buildStaticGroups())
+        .map(filterVisibleItems)
+        .map(withMenuBadges)
+        .filter((group) => group.items.length > 0)
+      return dedupeGroupsByPath(groups)
+    })
+
+    const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
+
+    async function checkAuth() {
+      const canAccess = await authGuard()
+      if (!canAccess) return
+    }
+
+    async function loadRouterMenus() {
+      try {
+        const response = await userApi.getRouters()
+        routerMenus.value = toArray(response?.data)
+      } catch (error) {
+        console.error('Load router menus failed:', error)
+        routerMenus.value = []
+      } finally {
+        routerMenusLoaded.value = true
+        syncExpandedMenuGroups()
+      }
+    }
+
+    async function loadTodoPendingCount() {
+      if (!hasAnyPermission(['workflow:todo:list', 'workflow:myTodo:list', 'workflow:list', 'workflow:process:query'])) {
+        todoPendingCount.value = 0
+        return
+      }
+      try {
+        const response = await workflowTodoApi.list({ pageNum: 1, pageSize: 1 })
+        const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
+        todoPendingCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
+      } catch (error) {
+        console.error('Load workflow todo count failed:', error)
+        todoPendingCount.value = 0
+      }
+    }
+
+    async function loadUnreadMessageCount() {
+      if (!hasAnyPermission(['system:message:list', 'system:message:query', 'system:notice:list', 'workflow:list'])) {
+        unreadMessageCount.value = 0
+        return
+      }
+      try {
+        const response = await messageApi.list({ pageNum: 1, pageSize: 1, readStatus: 'unread' })
+        const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
+        unreadMessageCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
+      } catch (error) {
+        console.error('Load unread message count failed:', error)
+        unreadMessageCount.value = 0
+      }
+    }
+
+    async function loadApplicationCount() {
+      if (!hasAnyPermission(['workflow:application:list', 'workflow:myApplication:list', 'workflow:list', 'workflow:process:query'])) {
+        applicationCount.value = 0
+        return
+      }
+      try {
+        const response = await workflowApplicationApi.list({ pageNum: 1, pageSize: 1, status: 'pending' })
+        const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
+        applicationCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
+      } catch (error) {
+        console.error('Load workflow application count failed:', error)
+        applicationCount.value = 0
+      }
+    }
+
+    function navigateTo(path) {
+      const target = ensureRegisteredPath(path)
+      if (!target) {
+        toast.warning('该菜单暂未适配移动端页面')
+        return
+      }
+      uni.navigateTo({ url: target })
+    }
+
+    function openMenuDrawer() {
+      syncExpandedMenuGroups()
+      drawerVisible.value = true
+    }
+
+    function closeMenuDrawer() {
+      drawerVisible.value = false
+    }
+
+    function navigateFromDrawer(path) {
+      closeMenuDrawer()
+      navigateTo(path)
+    }
+
+    function isMenuGroupExpanded(groupKey) {
+      return expandedMenuGroups.value.includes(groupKey)
+    }
+
+    function isMenuParentExpanded(parentKey) {
+      return expandedMenuParents.value.includes(parentKey)
+    }
+
+    function toggleMenuGroup(groupKey) {
+      if (isMenuGroupExpanded(groupKey)) {
+        expandedMenuGroups.value = []
+        return
+      }
+      expandedMenuGroups.value = [groupKey]
+    }
+
+    function toggleMenuParent(parentKey) {
+      if (isMenuParentExpanded(parentKey)) {
+        expandedMenuParents.value = expandedMenuParents.value.filter((key) => key !== parentKey)
+        return
+      }
+      expandedMenuParents.value = [...expandedMenuParents.value, parentKey]
+    }
+
+    function syncExpandedMenuGroups() {
+      const keys = visibleGroupKeys.value
+      const current = expandedMenuGroups.value.filter((key) => keys.includes(key))
+      expandedMenuGroups.value = current.length ? [current[0]] : keys.slice(0, 1)
+      const parentKeys = groupedMenus.value.flatMap((group) => (group.displayItems || [])
+        .filter((item) => item.type === 'parent')
+        .map((item) => item.key))
+      expandedMenuParents.value = expandedMenuParents.value.filter((key) => parentKeys.includes(key))
+    }
+
+    onMounted(() => {
+      checkAuth()
+      loadRouterMenus()
+      loadTodoPendingCount()
+      loadUnreadMessageCount()
+      loadApplicationCount()
+    })
+
+    onShow(() => {
+      uni.hideTabBar()
+      loadTodoPendingCount()
+      loadUnreadMessageCount()
+      loadApplicationCount()
+    })
+
+    return {
+      groupedMenus,
+      navigateTo,
+      navigateFromDrawer,
+      openMenuDrawer,
+      closeMenuDrawer,
+      isMenuGroupExpanded,
+      isMenuParentExpanded,
+      toggleMenuGroup,
+      toggleMenuParent,
+      drawerVisible,
+      roleLabel,
+    }
+  },
+}
+</script>
+
+<style scoped>
+.index-layout { min-height: 100vh; background:#f4f7fb; }
+.top-bar { position:fixed; left:0; right:0; top:0; z-index:40; height:96rpx; padding:0 24rpx; padding-top:env(safe-area-inset-top); background:#fff; border-bottom:2rpx solid #e6ebf2; display:flex; align-items:center; box-sizing:content-box; }
+.menu-trigger,.drawer-close { width:68rpx; height:68rpx; margin:0; padding:0; border:0; border-radius:18rpx; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.top-title { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.top-title text:first-child { color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.1; }
+.top-title text:last-child { margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1; }
+.top-spacer { width:68rpx; height:68rpx; }
+.index-page { position:fixed; left:0; right:0; top:calc(96rpx + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
+.index-page :deep(.page.embedded) { height:100%; min-height:0; }
+.index-page :deep(.page.embedded .bottom-space) { height:24rpx; }
+.count-badge { flex-shrink:0; min-width:38rpx; height:30rpx; margin-left:10rpx; padding:0 10rpx; border-radius:999rpx; background:#2f7df6; color:#fff; font-size:19rpx; line-height:30rpx; font-weight:900; text-align:center; box-sizing:border-box; }
+.drawer-mask { position:fixed; left:0; right:0; top:0; bottom:0; z-index:990; background:rgba(15,23,42,.5); }
+.side-drawer { position:fixed; left:0; top:0; bottom:0; z-index:1000; width:650rpx; max-width:88vw; padding-top:env(safe-area-inset-top); background:#ffffff; box-shadow:none; transform:translateX(-110%); transition:transform .22s ease, box-shadow .22s ease; display:flex; flex-direction:column; box-sizing:border-box; }
+.side-drawer.open { transform:translateX(0); box-shadow:28rpx 0 56rpx rgba(15,23,42,.22); }
+.drawer-head { padding:28rpx 22rpx 24rpx; border-bottom:2rpx solid #eef2f7; background:#fff; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.drawer-brand { flex:1; min-width:0; display:flex; align-items:center; }
+.drawer-logo { width:68rpx; height:68rpx; margin-right:16rpx; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 12rpx 22rpx rgba(37,99,235,.2); flex-shrink:0; }
+.drawer-logo text { font-size:30rpx; font-weight:900; }
+.drawer-brand-text { min-width:0; }
+.drawer-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawer-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawer-scroll { flex:1; min-height:0; padding:16rpx 14rpx 28rpx; background:#f8fafc; box-sizing:border-box; }
+.drawer-empty { margin-top:18rpx; padding:54rpx 24rpx; border:2rpx dashed #cbd5e1; border-radius:18rpx; background:#fff; color:#64748b; font-size:25rpx; text-align:center; }
+.drawer-group { margin-bottom:10rpx; overflow:hidden; border-radius:18rpx; background:#fff; border:2rpx solid transparent; }
+.drawer-group.expanded { border-color:#dbeafe; box-shadow:0 10rpx 22rpx rgba(37,99,235,.06); }
+.drawer-group-head { min-height:84rpx; padding:0 14rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.drawer-group.expanded .drawer-group-head { background:#f8fbff; }
+.drawer-group-head:active { background:#f1f7ff; }
+.drawer-group-icon { width:48rpx; height:48rpx; margin-right:14rpx; border-radius:14rpx; background:#f1f5f9; color:#64748b; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.drawer-group.expanded .drawer-group-icon { background:#2563eb; color:#fff; }
+.drawer-group-icon text { font-size:23rpx; font-weight:900; }
+.drawer-group-title { flex:1; min-width:0; display:flex; align-items:center; }
+.drawer-group-title text:first-child { color:#1e293b; font-size:26rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawer-group-meta { margin-left:12rpx; display:flex; align-items:center; flex-shrink:0; }
+.drawer-group-meta text { height:34rpx; margin-right:8rpx; padding:0 12rpx; border-radius:999rpx; background:#f1f5f9; color:#64748b; font-size:19rpx; line-height:34rpx; font-weight:900; }
+.drawer-group-body { max-height:0; opacity:0; overflow:hidden; padding:0 10rpx 0 78rpx; background:#fff; transform:translateY(-6rpx); transition:max-height .26s ease, opacity .18s ease, padding-top .2s ease, padding-bottom .2s ease, transform .24s ease; position:relative; }
+.drawer-group-body::before { content:''; position:absolute; left:48rpx; top:8rpx; bottom:14rpx; width:2rpx; background:#dbeafe; }
+.drawer-group-body.expanded { max-height:1200rpx; opacity:1; padding-top:4rpx; padding-bottom:12rpx; transform:translateY(0); }
+.drawer-item { min-height:68rpx; padding:8rpx 10rpx; border-radius:14rpx; display:flex; align-items:center; box-sizing:border-box; position:relative; }
+.drawer-item + .drawer-item { margin-top:2rpx; }
+.drawer-item:active { background:#f1f7ff; }
+.drawer-item.nested { margin-left:28rpx; padding-left:10rpx; }
+.drawer-parent-item { min-height:68rpx; padding:8rpx 10rpx; border-radius:14rpx; display:flex; align-items:center; box-sizing:border-box; position:relative; }
+.drawer-parent-item:active { background:#f1f7ff; }
+.drawer-parent-icon { width:44rpx; height:44rpx; margin-right:12rpx; border-radius:12rpx; background:#f1f7ff; color:#2563eb; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.drawer-parent-icon text { font-size:21rpx; font-weight:900; }
+.drawer-item-icon { position:relative; width:44rpx; height:44rpx; margin-right:12rpx; border-radius:12rpx; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.drawer-item-icon text:first-child { font-size:21rpx; font-weight:900; }
+.drawer-item-main { flex:1; min-width:0; display:flex; align-items:center; }
+.drawer-item-name { min-width:0; color:#334155; font-size:24rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawer-item-badge { flex-shrink:0; min-width:36rpx; height:28rpx; margin-left:10rpx; padding:0 8rpx; border-radius:999rpx; background:#ff4d4f; color:#fff; font-size:18rpx; line-height:28rpx; font-weight:900; text-align:center; box-sizing:border-box; }
+button::after { border:none; }
+
+</style>

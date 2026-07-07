@@ -1,0 +1,166 @@
+import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+
+const ROLE_CONTEXT = {
+  key: 'supplier',
+  label: '供应商',
+  title: '供应商常驻会话'
+}
+
+function hasText(value) {
+  return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function caigouUrl(path) {
+  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
+  return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json'
+  }
+  if (hasText(token)) {
+    header['x-procurement-token'] = `Bearer ${token}`
+  }
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: caigouUrl(url),
+      method,
+      data,
+      header,
+      timeout,
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(res.data)
+          return
+        }
+        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
+        reject(new Error(String(message)))
+      },
+      fail: (error) => {
+        reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
+      }
+    })
+  })
+}
+
+function success(data, defaults = {}) {
+  return {
+    code: 200,
+    message: 'success',
+    ...defaults,
+    data
+  }
+}
+
+function failure(error, fallback, defaults = {}) {
+  return {
+    code: 500,
+    message: error?.message || fallback,
+    ...defaults
+  }
+}
+
+function normalizeState(response = {}) {
+  return response.state || response.data?.state || {}
+}
+
+export const supplierResidentAiConversationApi = {
+  roleContext: ROLE_CONTEXT,
+
+  async getResidentSession() {
+    try {
+      const data = await caigouRequest({ url: '/api/sessions/supplier-resident' })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      try {
+        const data = await caigouRequest({
+          url: `/api/sessions/role-resident/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        })
+        return success(data, { state: normalizeState(data) })
+      } catch (fallbackError) {
+        return failure(fallbackError, '加载供应商 AI 对话失败', { state: {} })
+      }
+    }
+  },
+
+  async getRoleQueueSummary() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加载供应商待办失败')
+    }
+  },
+
+  async getSession(sessionId) {
+    try {
+      const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '加载会话失败', { state: {} })
+    }
+  },
+
+  async deleteSession(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}`,
+        method: 'DELETE'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '删除会话失败')
+    }
+  },
+
+  async createSupplierExceptionSession(orderSupplierId, title) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/sessions',
+        method: 'POST',
+        data: {
+          title: title || '供应商异常咨询',
+          supplierOrderId: orderSupplierId
+        },
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '异常咨询会话创建失败', { state: {} })
+    }
+  },
+
+  async replySupplierOrder(orderSupplierId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/supplier-orders/${encodeURIComponent(orderSupplierId)}/reply`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '提交接单回复失败')
+    }
+  },
+
+  async sendMessage(sessionId, content, attachments = []) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
+        method: 'POST',
+        data: { content, attachments },
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '发送供应商 AI 消息失败', { state: {} })
+    }
+  }
+}

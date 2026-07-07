@@ -1,0 +1,126 @@
+import { ref } from 'vue'
+import { userApi } from '../api/system/user'
+import { STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
+
+export function useUserStore() {
+  const token = ref(uni.getStorageSync(STORAGE_KEY_TOKEN) || '')
+  const userInfo = ref(uni.getStorageSync(STORAGE_KEY_USER_INFO) || null)
+
+  const isLoggedIn = ref(token.value.length > 0)
+
+  function resolveProfileResponse(res) {
+    const profile = res?.data || res || null
+    const user = profile?.user || res?.user || null
+    if (user) {
+      return {
+        ...user,
+        permissions: profile.permissions || [],
+        roles: profile.roles || [],
+      }
+    }
+    return profile
+  }
+
+  async function login(credentials) {
+    try {
+      const res = await userApi.login(
+        credentials.username,
+        credentials.password,
+        credentials.code,
+        credentials.uuid
+      )
+      
+      if (res.code === 200) {
+        const tokenValue = res.token || res.access_token || res.data?.token || res.data?.access_token
+        if (!tokenValue) {
+          return false
+        }
+
+        token.value = tokenValue
+        isLoggedIn.value = true
+        
+        uni.setStorageSync(STORAGE_KEY_TOKEN, tokenValue)
+        
+        const userInfoRes = await userApi.getProfile()
+        const profile = resolveProfileResponse(userInfoRes)
+        if (userInfoRes.code === 200 && profile) {
+          userInfo.value = profile
+          uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+        }
+        
+        return true
+      }
+      return false
+    } catch (error) {
+      console.error('Login failed:', error)
+      return false
+    }
+  }
+
+  async function logout() {
+    try {
+      await userApi.logout()
+    } catch (error) {
+      console.error('Logout failed:', error)
+    } finally {
+      token.value = ''
+      userInfo.value = null
+      isLoggedIn.value = false
+      uni.removeStorageSync(STORAGE_KEY_TOKEN)
+      uni.removeStorageSync(STORAGE_KEY_USER_INFO)
+    }
+  }
+
+  async function checkLoginStatus() {
+    if (!token.value) {
+      return false
+    }
+
+    try {
+      const res = await userApi.getProfile()
+      const profile = resolveProfileResponse(res)
+      if (res.code === 200 && profile) {
+        userInfo.value = profile
+        isLoggedIn.value = true
+        uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+        return true
+      }
+      return false
+    } catch (error) {
+      console.error('Check login status failed:', error)
+      return false
+    }
+  }
+
+  async function getProfile() {
+    try {
+      const res = await userApi.getProfile()
+      const profile = resolveProfileResponse(res)
+      if (res.code === 200 && profile) {
+        userInfo.value = profile
+        uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+        return profile
+      }
+      return null
+    } catch (error) {
+      console.error('Get profile failed:', error)
+      return null
+    }
+  }
+
+  function setUserInfo(profile) {
+    userInfo.value = profile
+    uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+  }
+
+  return {
+    token,
+    userInfo,
+    isLoggedIn,
+    login,
+    logout,
+    checkLoginStatus,
+    getProfile,
+    setUserInfo
+  }
+}

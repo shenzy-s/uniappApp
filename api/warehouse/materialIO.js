@@ -1,0 +1,212 @@
+import { API_CODE_SUCCESS } from '../../constants/app'
+import { http } from '../request'
+
+function normalizeText(value) {
+  return value == null ? '' : String(value).trim()
+}
+
+function messageText(value, fallback) {
+  const text = normalizeText(value)
+  return text.length > 0 ? text : fallback
+}
+
+function success(data, message = 'success') {
+  return {
+    code: API_CODE_SUCCESS,
+    message,
+    data
+  }
+}
+
+function failure(message) {
+  return {
+    code: 500,
+    message,
+    data: null
+  }
+}
+
+export const materialIOApi = {
+  async listWarehouses(query = '', limit = 30) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      const res = await http.get('/material/mobile/warehouses', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load warehouses failed'))
+    }
+  },
+
+  async listSystemWarehouses(query = '', limit = 1000) {
+    try {
+      const params = {
+        pageNum: 1,
+        pageSize: limit
+      }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.warehouseName = keyword
+      }
+      const res = await http.get('/system/warehouse/list', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load system warehouses failed'))
+    }
+  },
+
+  async listMaterials(query = '', limit = 30) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      const res = await http.get('/material/mobile/materials', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load materials failed'))
+    }
+  },
+
+  async listPartners(query = '', limit = 30) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      const res = await http.get('/material/mobile/partners', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load partners failed'))
+    }
+  },
+
+  async listProcureSuppliers(query = '', limit = 1000) {
+    try {
+      const params = {
+        pageNum: 1,
+        pageSize: limit,
+        partnerType: 2
+      }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.keyword = keyword
+      }
+      const res = await http.get('/master/supplier/list', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load procure suppliers failed'))
+    }
+  },
+
+  async listPurchaseInboundDetails({ query = '', limit = 100, partnerId = null } = {}) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      if (partnerId != null) {
+        params.partnerId = partnerId
+      }
+      const res = await http.get('/material/mobile/purchase-inbound-details', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load purchase inbound details failed'))
+    }
+  },
+
+  async listSupplierDeliveries({ query = '', limit = 100, partnerId = null } = {}) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      if (partnerId != null) {
+        params.partnerId = partnerId
+      }
+      const res = await http.get('/material/mobile/supplier-deliveries', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load supplier deliveries failed'))
+    }
+  },
+
+  async getSupplierDeliveryDetail(deliveryId) {
+    try {
+      const res = await http.get(`/material/mobile/supplier-deliveries/${deliveryId}`)
+      return success(res?.data || res || {}, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load supplier delivery detail failed'))
+    }
+  },
+
+  async listBatches({ query = '', limit = 30, warehouse = '', materialId = null } = {}) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      const warehouseText = normalizeText(warehouse)
+      if (warehouseText.length > 0) {
+        params.warehouse = warehouseText
+      }
+      if (materialId != null) {
+        params.materialId = materialId
+      }
+      const res = await http.get('/material/mobile/batches', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load batches failed'))
+    }
+  },
+
+  async listInboundRecords(limit = 10) {
+    try {
+      const res = await http.get('/material/mobile/inbound/list', { limit })
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load inbound records failed'))
+    }
+  },
+
+  async saveInbound(payload) {
+    try {
+      const res = await http.post('/material/mobile/inbound/save', payload)
+      if (res?.success === true) {
+        return success(res, 'success')
+      }
+      return failure(messageText(res?.error || res?.message || res?.msg, 'save inbound failed'))
+    } catch (error) {
+      return failure(messageText(error?.message, 'save inbound failed'))
+    }
+  },
+
+  async listOutboundRecords(limit = 10) {
+    try {
+      const res = await http.get('/material/mobile/outbound/list', { limit })
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load outbound records failed'))
+    }
+  },
+
+  async saveOutbound(payload) {
+    try {
+      const res = await http.post('/material/mobile/outbound/save', payload)
+      if (res?.success === true) {
+        return success(res, 'success')
+      }
+      return failure(messageText(res?.error || res?.message || res?.msg, 'save outbound failed'))
+    } catch (error) {
+      return failure(messageText(error?.message, 'save outbound failed'))
+    }
+  }
+}

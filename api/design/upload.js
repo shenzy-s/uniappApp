@@ -1,0 +1,116 @@
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { http } from '../request'
+
+function normalizeText(value) {
+  return value == null ? '' : String(value).trim()
+}
+
+function messageText(value, fallback) {
+  const text = normalizeText(value)
+  return text.length > 0 ? text : fallback
+}
+
+function buildUrl(path) {
+  return path.startsWith('http') ? path : `${BASE_URL}${path}`
+}
+
+function getUploadHeader() {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  return token ? { Accept: 'application/json', Authorization: `Bearer ${token}` } : { Accept: 'application/json' }
+}
+
+function normalizeResponse(response, fallback = 'success', defaults = {}) {
+  return {
+    code: response?.code ?? API_CODE_SUCCESS,
+    message: messageText(response?.msg || response?.message, fallback),
+    ...defaults,
+    ...response,
+  }
+}
+
+function normalizeError(error, fallback, defaults = {}) {
+  return {
+    code: 500,
+    message: messageText(error?.message, fallback),
+    ...defaults,
+  }
+}
+
+function parseUploadPayload(data) {
+  if (typeof data !== 'string') return data || {}
+  try {
+    return JSON.parse(data)
+  } catch (error) {
+    return { message: data }
+  }
+}
+
+function uploadFile({ url, filePath, formData = {}, timeout = 600000 }) {
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: buildUrl(url),
+      filePath,
+      name: 'file',
+      formData,
+      header: getUploadHeader(),
+      timeout,
+      success: (res) => {
+        const statusCode = Number(res.statusCode || 0)
+        const payload = parseUploadPayload(res.data)
+        if (statusCode >= 200 && statusCode < 300) {
+          resolve(payload)
+          return
+        }
+        reject(new Error(payload?.msg || payload?.message || `上传失败 (${statusCode})`))
+      },
+      fail: (error) => {
+        reject(new Error(error?.errMsg || '文件上传失败'))
+      },
+    })
+  })
+}
+
+export const designUploadApi = {
+  async parse(filePath, sheetType) {
+    try {
+      const response = await uploadFile({
+        url: '/design/upload/parse',
+        filePath,
+        formData: { sheetType },
+      })
+      return normalizeResponse(response, '设计上传解析成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '设计上传解析失败', { data: {} })
+    }
+  },
+
+  async uploadMoldRepair(filePath) {
+    try {
+      const response = await uploadFile({
+        url: '/design/upload/mold-repair',
+        filePath,
+      })
+      return normalizeResponse(response, '修模改模处理成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '修模改模处理失败', { data: {} })
+    }
+  },
+
+  async confirmImport(data = {}) {
+    try {
+      const response = await http.post('/design/upload/confirm-import', data, { timeout: TIMEOUT })
+      return normalizeResponse(response, '设计上传提交成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '设计上传提交失败', { data: {} })
+    }
+  },
+
+  async getApprovalLaunchConfig(processCode) {
+    try {
+      const response = await http.get(`/workflow/process/${processCode}/launchConfig`)
+      return normalizeResponse(response, '审批流程读取成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '审批流程读取失败', { data: {} })
+    }
+  },
+}

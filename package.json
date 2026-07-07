@@ -1,0 +1,23 @@
+{
+  "name": "uniapp-app",
+  "version": "1.0.0",
+  "description": "**项目名称**：模具排产系统  \r **技术栈**：uni-app + Vue 3 + JavaScript  \r **目标平台**：Android、iOS、H5、小程序",
+  "main": "main.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://gitee.com/pit-rational/uniapp-app.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "echarts": "^6.1.0"
+  }
+}
