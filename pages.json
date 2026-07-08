@@ -621,6 +621,12 @@
       }
     },
     {
+      "path": "pages/entrust/inquiry/index",
+      "style": {
+        "navigationBarTitleText": "询价管理"
+      }
+    },
+    {
       "path": "pages/entrust/categoryMapping/index",
       "style": {
         "navigationBarTitleText": "分类映射"
