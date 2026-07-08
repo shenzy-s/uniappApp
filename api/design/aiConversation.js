@@ -1,4 +1,5 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { designOrderApi } from './order'
 
 const ROLE_CONTEXT = {
   key: 'design_user',
@@ -23,6 +24,8 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   }
   if (hasText(token)) {
     header['x-procurement-token'] = `Bearer ${token}`
+    header['x-erp-token'] = `Bearer ${token}`
+    header['x-erp-authorization'] = `Bearer ${token}`
   }
 
   return new Promise((resolve, reject) => {
@@ -109,6 +112,24 @@ function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
 }
 
+function normalizeList(response = {}) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.items)) return response.items
+  if (Array.isArray(response?.tasks)) return response.tasks
+  return []
+}
+
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
+}
+
 export const designAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
@@ -161,12 +182,54 @@ export const designAiConversationApi = {
     }
   },
 
+  async listProcurementRoleTodos(roleKey = ROLE_CONTEXT.key) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/role-todos?role_key=${encodeURIComponent(roleKey)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, 'ERP 业务待办读取失败', { data: [] })
+    }
+  },
+
   async getSession(sessionId) {
     try {
-      const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}?roleResident=${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载会话失败', { state: {} })
+    }
+  },
+
+  async listSidebarSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '同步设计人员历史会话失败', { data: [] })
+    }
+  },
+
+  async listDesignOrders(params = {}) {
+    try {
+      const data = await designOrderApi.list(params)
+      return success(normalizeList(data.rows || data), { total: data.total ?? normalizeList(data.rows || data).length })
+    } catch (error) {
+      return failure(error, '设计订单读取失败', { data: [], total: 0 })
+    }
+  },
+
+  async getDesignOrderDetail(requestId) {
+    try {
+      const data = await designOrderApi.detail(requestId)
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '设计订单详情读取失败', { data: {} })
     }
   },
 
@@ -187,7 +250,7 @@ export const designAiConversationApi = {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
         method: 'POST',
-        data: { content, attachments },
+        data: { content, displayContent: content, attachments, activeRoleKey: ROLE_CONTEXT.key },
         timeout: 120000
       })
       return success(data)
@@ -196,12 +259,12 @@ export const designAiConversationApi = {
     }
   },
 
-  async parseDesignUpload(sessionId, filePath, sheetType = 'hardware') {
+  async parseDesignUpload(sessionId, filePath, sheetType = 'hardware', businessType = 'new_model') {
     try {
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-upload/parse`,
         filePath,
-        formData: { sheetType },
+        formData: { sheetType, businessType },
         timeout: 120000
       })
       return success(data)

@@ -7,450 +7,474 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">设计人员 AI 对话</text>
-        <text class="chat-subtitle">新对话 / 历史会话 · 图纸上传、设计清单、采购申请跟进</text>
+        <text class="chat-title">设计人员AI对话</text>
+        <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <button class="icon-btn" @click="startNewChat">
-        <uni-icons type="plusempty" size="18" color="#2563eb" />
+    </view>
+
+    <view class="mode-tabs">
+      <button :class="modeClass('todo')" @click="openTodo">
+        <uni-icons type="checkbox" size="16" color="#334155" />
+        <text>待办事项</text>
+      </button>
+      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
+        <uni-icons type="list" size="16" color="#334155" />
+        <text>订单中心</text>
+      </button>
+      <button :class="modeClass('chat')" @click="startNewChat">
+        <uni-icons type="plusempty" size="16" color="#334155" />
+        <text>新对话</text>
       </button>
     </view>
 
-    <scroll-view
-      class="message-scroll"
-      scroll-y
-      :scroll-into-view="scrollIntoView"
-      :scroll-with-animation="true"
-    >
-      <view class="message-content-inner">
-        <view class="intro-panel">
-          <text class="entry-badge">{{ roleEntryLabel }}</text>
-          <text class="intro-title">{{ currentMode === 'resident' ? '设计人员待办事项' : '设计人员工作台' }}</text>
-          <text class="intro-desc">设计侧上传、解析和采购申请确认集中在这里。</text>
-          <view v-if="currentMode === 'chat'" class="role-skill-tags">
-            <text v-for="label in roleFeatureLabels" :key="label">{{ label }}</text>
-          </view>
-          <view v-if="currentMode === 'resident'" class="todo-summary-card">
-            <view>
-              <text class="todo-title">{{ todoSummaryTitle }}</text>
-              <text class="todo-subtitle">{{ todoSummarySubtitle }}</text>
-            </view>
-            <button class="todo-refresh" :disabled="loading" @click="refreshResidentTodo">
+    <scroll-view class="content-scroll" scroll-y :scroll-into-view="scrollIntoView" :scroll-with-animation="true">
+      <view class="content-inner">
+        <view v-if="currentMode === 'todo'" class="todo-page">
+          <view class="page-title-row">
+            <text class="view-title">设计人员待办事项</text>
+            <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
               <uni-icons type="refreshempty" size="15" color="#334155" />
-              <text>{{ loading ? '刷新中' : '刷新' }}</text>
+              <text>刷新</text>
             </button>
           </view>
-          <view v-if="currentMode === 'resident' && roleQueueItems.length" class="todo-items">
-            <view v-for="(item, index) in roleQueueItems" :key="`${item.kind || 'todo'}-${item.id || index}`" class="todo-item">
-              <text>{{ item.title || '待办事项' }}</text>
-              <text>{{ item.subtitle || item.kind || '' }}</text>
-            </view>
-          </view>
-          <view v-if="currentMode === 'resident'" class="workbench-note">
-            <text>设计人员工作台</text>
-            <text>保留通用对话能力，按当前角色边界组织回复。</text>
-          </view>
-          <view v-if="currentMode === 'chat'" class="guide-line">
-            <view class="guide-card">
-              <view class="guide-icon">
-                <uni-icons type="compose" size="17" color="#2563eb" />
+
+          <view v-if="erpTodoLoading || erpTodoError || erpTodoRows.length" class="erp-todo-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">ERP 业务待办</text>
+                <text class="panel-subtitle">{{ erpTodoLoading ? '正在读取' : erpTodoRows.length > 0 ? `${erpTodoRows.length} 项需要处理` : '暂无业务待办' }}</text>
               </view>
-              <text>你可以直接上传五金或钢料料单，也可以先输入设计说明、模号或采购需求。我会帮你整理明细，并在需要时引导你确认后提交 ERP。</text>
-            </view>
-          </view>
-          <text v-if="currentMode === 'chat'" class="ai-disclaimer">AI 可能会犯错，请核实重要信息。</text>
-        </view>
-
-        <view v-if="loading && !messages.length && currentMode === 'chat'" class="empty-state">
-          <text>加载设计人员 AI 对话中...</text>
-        </view>
-
-        <view
-          v-for="(message, index) in messages"
-          :id="`msg-${index}`"
-          :key="messageKey(message, index)"
-          :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']"
-        >
-          <view class="avatar">
-            <text>{{ message.role === 'user' ? '设' : 'AI' }}</text>
-          </view>
-          <view class="bubble-wrap">
-            <view class="message-meta">
-              <text>{{ message.role === 'user' ? '设计人员' : '设计助手' }}</text>
-              <text>{{ formatTime(message.createdAt) }}</text>
-            </view>
-            <view v-if="message.content" class="bubble">
-              <text class="message-content">{{ message.content }}</text>
-            </view>
-
-            <view v-if="shouldShowReasoningPanel(message)" class="reasoning-panel">
-              <button class="reasoning-toggle" @click="toggleReasoning(message)">
-                <uni-icons :type="message.reasoningOpen ? 'bottom' : 'right'" size="13" color="#64748b" />
-                <text>{{ message.streaming ? '执行中' : '执行轨迹' }}</text>
+              <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
               </button>
-              <text v-if="message.reasoningOpen" class="reasoning-content">{{ message.reasoningContent }}</text>
+            </view>
+            <view v-if="erpTodoError" class="state-card error">{{ erpTodoError }}</view>
+            <view v-else-if="erpTodoRows.length" class="erp-todo-list">
+              <button v-for="todo in erpTodoRows" :key="erpTodoKey(todo)" class="erp-todo-card" @click="openErpTodo(todo)">
+                <view>
+                  <text>{{ erpTodoPrimaryLabel(todo) }}</text>
+                  <text>{{ erpTodoSecondaryLabel(todo) }}</text>
+                </view>
+                <text>{{ erpTodoSideLabel(todo) }}</text>
+              </button>
+            </view>
+            <view v-else-if="erpTodoLoading" class="state-card">正在读取待办...</view>
+          </view>
+
+          <view class="agent-task-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">当前待办任务</text>
+                <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
+              </view>
+              <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
+            <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
+            <view v-else-if="!roleQueueItems.length" class="agent-empty-card">
+              <uni-icons type="list" size="19" color="#64748b" />
+              <view>
+                <text>暂无待办任务</text>
+                <text>当前没有需要处理的设计上传或图纸补充任务，设计通知请查看右上角铃铛。</text>
+              </view>
             </view>
 
-            <view v-if="message.designPreview" class="design-preview-card">
-              <view class="preview-head">
-                <view class="file-icon">
-                  <uni-icons type="paperclip" size="16" color="#2f7d68" />
+            <view v-else class="task-list">
+              <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card">
+              <view class="task-card-head">
+                <view>
+                  <view class="tag-row">
+                    <text class="tag warning">{{ taskStageText(task) }}</text>
+                    <text class="tag blue">{{ designTaskBadge(task) }}</text>
+                  </view>
+                  <text class="task-kind">设计任务</text>
+                  <text class="task-title">{{ designTaskTitle(task) }}</text>
                 </view>
-                <view class="preview-title-wrap">
-                  <text class="preview-title">{{ message.designPreview.fileName }}</text>
-                  <text class="preview-meta">{{ previewMeta(message.designPreview) }}</text>
-                </view>
-                <button class="preview-btn" @click="openPreviewPopup(message.designPreview)">
-                  预览文件
-                </button>
+                <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
               </view>
 
-              <view v-if="canSubmitDesignImport(message)" class="preview-actions">
-                <button class="confirm-btn" :disabled="workflowSubmitting" @click="submitDesignImport(message, true)">
-                  {{ workflowSubmitting ? '提交中...' : '提交申请' }}
-                </button>
-                <button class="cancel-btn" :disabled="workflowSubmitting" @click="submitDesignImport(message, false)">取消</button>
+              <view class="task-meta">
+                <view v-for="meta in designTaskMeta(task)" :key="meta.label">
+                  <text>{{ meta.label }}</text>
+                  <text>{{ meta.value }}</text>
+                </view>
               </view>
-              <text v-else class="preview-status">{{ message.designPreview.statusLabel }}</text>
+
+              <view class="task-note">
+                <text>{{ designTaskSummary(task) }}</text>
+              </view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view v-else-if="currentMode === 'orderCenter'" class="order-page">
+          <view class="order-search">
+            <uni-icons type="search" size="17" color="#2563eb" />
+            <input v-model="orderQueryDraft" confirm-type="search" placeholder="查询设计单、模号、采购申请、订单、零件" @confirm="applyOrderQuery" />
+            <button class="query-btn" :disabled="orderLoading" @click="applyOrderQuery">查询</button>
+          </view>
+
+          <view class="order-panel">
+            <view class="order-panel-head">
+              <view>
+                <text class="panel-title">设计人员订单中心</text>
+                <text class="panel-subtitle">{{ designOrderGroups.length }} 个模号分组，{{ orderRows.length }} 个单据</text>
+              </view>
+              <button class="icon-refresh" :disabled="orderLoading" @click="loadDesignOrders">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
             </view>
 
-            <view v-if="messageWidgetsToRender(message).length" class="widget-stack">
-              <view
-                v-for="(widget, widgetIndex) in messageWidgetsToRender(message)"
-                :key="widget.id || `${widget.type || 'widget'}-${widgetIndex}`"
-                :class="['ai-widget-card', widgetTypeClass(widget)]"
-              >
-                <view class="ai-widget-head">
-                  <view class="ai-widget-icon">
-                    <uni-icons type="compose" size="16" color="#2563eb" />
-                  </view>
-                  <view class="ai-widget-title-wrap">
-                    <text class="ai-widget-title">{{ widgetTitle(widget) }}</text>
-                    <text v-if="widgetSubtitle(widget)" class="ai-widget-subtitle">{{ widgetSubtitle(widget) }}</text>
-                  </view>
-                  <view v-if="widgetBadges(widget).length" class="ai-widget-badges">
-                    <text v-for="(badge, badgeIndex) in widgetBadges(widget)" :key="`${badge}-${badgeIndex}`">{{ badge }}</text>
-                  </view>
+            <view v-if="orderError" class="state-card error">{{ orderError }}</view>
+            <view v-else-if="orderLoading && !orderRows.length" class="state-card">正在加载设计订单...</view>
+            <view v-else-if="!orderRows.length" class="state-card">当前还没有可展示的设计单。</view>
+
+            <view v-else class="design-order-groups">
+              <view class="design-order-summary">
+                <uni-icons type="search" size="16" color="#64748b" />
+                <view>
+                  <text>{{ designOrderGroups.length }} 个模号分组</text>
+                  <text>{{ orderRows.length }} 个单据</text>
                 </view>
-
-                <view v-if="widgetStats(widget).length" class="ai-widget-stats">
-                  <view v-for="(stat, statIndex) in widgetStats(widget)" :key="`${widgetStatLabel(stat)}-${statIndex}`">
-                    <text>{{ widgetStatValue(stat) }}</text>
-                    <text>{{ widgetStatLabel(stat) }}</text>
-                  </view>
-                </view>
-
-                <text v-if="widgetMessage(widget)" class="ai-widget-message">{{ widgetMessage(widget) }}</text>
-
-                <view
-                  v-for="(section, sectionIndex) in widgetSections(widget)"
-                  :key="`${widgetSectionTitle(section)}-${sectionIndex}`"
-                  class="ai-widget-section"
-                >
-                  <view class="ai-widget-section-head">
-                    <text>{{ widgetSectionTitle(section) }}</text>
-                    <text v-if="widgetSectionMeta(section)">{{ widgetSectionMeta(section) }}</text>
-                  </view>
-                  <scroll-view v-if="widgetRows(section).length" class="ai-widget-table-scroll" scroll-x>
-                    <view class="ai-widget-table" :style="widgetTableStyle(section, widget)">
-                      <view class="ai-widget-row ai-widget-row-head" :style="widgetRowStyle(section, widget)">
-                        <text v-for="column in widgetColumns(section, widget)" :key="column.key">{{ column.label }}</text>
+              </view>
+              <view v-for="group in designOrderGroups" :key="group.moldNo" class="design-order-group">
+                <button class="group-head" @click="toggleMoldGroup(group.moldNo)">
+                  <uni-icons :type="expandedMolds[group.moldNo] ? 'bottom' : 'right'" size="15" color="#334155" />
+                  <text>{{ group.moldNo }}</text>
+                  <text>{{ group.rows.length }} 个设计单</text>
+                </button>
+                <view v-if="expandedMolds[group.moldNo]" class="order-list">
+                  <view v-for="row in group.rows" :key="designOrderId(row)" class="order-card">
+                    <button class="order-card-main" @click="toggleOrderDetail(row)">
+                      <view>
+                        <text>{{ designOrderNo(row) }}</text>
+                        <text>最后修改 {{ formatDateTime(designOrderUpdatedAt(row)) }}</text>
                       </view>
-                      <view
-                        v-for="(rowItem, rowIndex) in widgetDisplayRows(section, widget)"
-                        :key="rowItem.key || `widget-row-${rowIndex}`"
-                        :class="['ai-widget-row', rowItem.depth ? 'tree-row' : '']"
-                        :style="widgetRowStyle(section, widget)"
-                      >
-                        <text
-                          v-for="(column, columnIndex) in widgetColumns(section, widget)"
-                          :key="column.key"
-                          :style="columnIndex === 0 && rowItem.depth ? { paddingLeft: `${12 + rowItem.depth * 24}rpx` } : {}"
-                        >
-                          {{ cellText(rowItem.row[column.key], column.key) }}
-                        </text>
+                      <view>
+                        <text>{{ designOrderNextAction(row) }}</text>
+                        <text class="status-pill">{{ designOrderStatus(row) }}</text>
+                      </view>
+                    </button>
+
+                    <view v-if="expandedOrders[designOrderId(row)]" class="order-detail">
+                      <view v-if="orderDetailLoading[designOrderId(row)]" class="detail-empty">正在读取 ERP 明细...</view>
+                      <view v-else>
+                        <view class="detail-stats">
+                          <view>
+                            <text>业务阶段</text>
+                            <text>{{ designOrderStatus(row, orderDetails[designOrderId(row)]) }}</text>
+                          </view>
+                          <view>
+                            <text>当前审批节点</text>
+                            <text>{{ approvalNodeLabel(row, orderDetails[designOrderId(row)]) }}</text>
+                          </view>
+                          <view>
+                            <text>物料数</text>
+                            <text>{{ detailItems(orderDetails[designOrderId(row)]).length || designOrderItemCount(row) }}</text>
+                          </view>
+                        </view>
+                        <scroll-view class="table-scroll" scroll-x>
+                          <view class="detail-table">
+                            <view class="detail-row detail-head">
+                              <text>序号</text>
+                              <text>编码</text>
+                              <text>名称</text>
+                              <text>规格</text>
+                              <text>数量</text>
+                              <text>状态</text>
+                            </view>
+                            <view v-if="!detailItems(orderDetails[designOrderId(row)]).length" class="detail-empty">当前单据暂无可展示的物料明细。</view>
+                            <view v-for="(item, index) in detailItems(orderDetails[designOrderId(row)])" :key="`${designOrderId(row)}-${index}`" class="detail-row">
+                              <text>{{ displayValue(firstText(item.seq, item.lineNo, item.line_no, index + 1)) }}</text>
+                              <text>{{ displayValue(firstText(item.materialNo, item.material_no, item.code)) }}</text>
+                              <text>{{ displayValue(firstText(item.materialName, item.material_name, item.name)) }}</text>
+                              <text>{{ displayValue(firstText(item.specification, item.spec)) }}</text>
+                              <text>{{ displayValue(firstText(item.quantity, item.qty)) }}</text>
+                              <text>{{ designOrderStatus(item) }}</text>
+                            </view>
+                          </view>
+                        </scroll-view>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view v-else class="chat-page">
+          <view v-if="!messages.length && !loading" class="new-chat-home">
+            <text class="view-title">设计人员工作台</text>
+            <view class="guide-card">
+              <uni-icons type="compose" size="18" color="#2563eb" />
+              <text>支持上传五金或钢料料单，系统会解析明细，并在确认后提交设计审批。</text>
+            </view>
+            <view class="composer-card">
+              <view class="quick-action-row">
+                <button class="quick-action-btn" @click="openDesignOrderDialog">
+                  <uni-icons type="list" size="16" color="#64748b" />
+                  <text>查看设计订单</text>
+                </button>
+                <button class="quick-action-btn" @click="openDensityPage">
+                  <uni-icons type="plusempty" size="16" color="#64748b" />
+                  <text>添加新材质</text>
+                </button>
+                <button class="quick-action-btn" @click="prepareRepairUpload">
+                  <uni-icons type="upload" size="16" color="#64748b" />
+                  <text>修改图纸</text>
+                </button>
+              </view>
+              <textarea v-model="inputText" class="home-input" auto-height maxlength="-1" :show-confirm-bar="false" placeholder="上传料单后可提交设计审批，也可以输入需要查询或说明的内容..." />
+              <view class="composer-footer">
+                <view class="sheet-toggle">
+                  <button :class="designSheetType === 'hardware' ? 'active' : ''" @click="changeDesignSheetType('hardware')">五金</button>
+                  <button :class="designSheetType === 'steel' ? 'active' : ''" @click="changeDesignSheetType('steel')">钢料</button>
+                </view>
+                <view class="business-toggle">
+                  <button :class="designBusinessType === 'new_model' ? 'active' : ''" @click="changeDesignBusinessType('new_model')">新模</button>
+                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修模改模</button>
+                </view>
+                <button class="attach-btn" :disabled="sending" @click="chooseDesignFile">
+                  <uni-icons type="paperclip" size="17" color="#2563eb" />
+                </button>
+                <button class="round-send" :disabled="sending || (!inputText.trim() && !selectedFile)" @touchend.stop.prevent="sendMessage" @click.stop="sendMessage">
+                  <uni-icons type="arrow-up" size="20" color="#fff" />
+                </button>
+              </view>
+              <view v-if="selectedFile" class="file-chip">
+                <text>{{ sheetTypeLabel }} / {{ businessTypeLabel }}：{{ selectedFile.name }}</text>
+                <button @click="selectedFile = null">
+                  <uni-icons type="closeempty" size="14" color="#64748b" />
+                </button>
+              </view>
+            </view>
+            <text class="hint-text">AI 可能会出错，请核实重要信息。</text>
+          </view>
+
+          <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>
+
+          <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
+            <view class="avatar"><text>{{ message.role === 'user' ? '我' : 'AI' }}</text></view>
+            <view class="bubble-wrap">
+              <view class="message-meta">
+                <text>{{ message.role === 'user' ? '设计人员' : '设计助手' }}</text>
+                <text>{{ formatTime(message.createdAt) }}</text>
+              </view>
+              <view v-if="message.content" class="bubble">
+                <text class="message-content">{{ message.content }}</text>
+              </view>
+              <view v-if="message.widgets.length" class="widget-stack">
+                <view v-for="(widget, widgetIndex) in message.widgets" :key="widget.id || `widget-${widgetIndex}`" class="ai-result-card">
+                  <view class="ai-result-head">
+                    <view>
+                      <text class="ai-result-title">{{ widgetTitle(widget) }}</text>
+                      <text v-if="widgetSubtitle(widget)" class="ai-result-subtitle">{{ widgetSubtitle(widget) }}</text>
+                    </view>
+                    <text v-if="widgetBadge(widget)" class="ai-result-badge">{{ widgetBadge(widget) }}</text>
+                  </view>
+                  <text v-if="widgetMessage(widget)" class="ai-result-message">{{ widgetMessage(widget) }}</text>
+                  <view v-for="(section, sectionIndex) in widgetSections(widget)" :key="`section-${sectionIndex}`" class="ai-result-section">
+                    <view class="ai-result-section-head">
+                      <text>{{ widgetSectionTitle(section) }}</text>
+                      <text v-if="widgetRows(section).length">{{ widgetRows(section).length }} 条</text>
+                    </view>
+                    <scroll-view v-if="widgetRows(section).length" class="widget-table-scroll" scroll-x>
+                      <view class="widget-table" :style="widgetTableStyle(section)">
+                        <view class="widget-row widget-head" :style="widgetRowStyle(section)">
+                          <text v-for="column in widgetColumns(section)" :key="column.key">{{ column.label }}</text>
+                        </view>
+                        <view v-for="(row, rowIndex) in widgetRows(section)" :key="`row-${rowIndex}`" class="widget-row" :style="widgetRowStyle(section)">
+                          <text v-for="column in widgetColumns(section)" :key="column.key">{{ cellText(row[column.key]) }}</text>
+                        </view>
+                      </view>
+                    </scroll-view>
+                  </view>
+                </view>
+              </view>
+              <view v-if="isDesignImportInteraction(message.interaction)" class="design-upload-card">
+                <view class="design-upload-head">
+                  <view class="design-upload-icon"><uni-icons type="list" size="18" color="#3f7568" /></view>
+                  <view>
+                    <text>{{ designImportFileName(message.interaction) }}</text>
+                    <text>{{ designImportSubtitle(message.interaction) }}</text>
+                  </view>
+                  <button @tap.stop="toggleDesignImportPreview(message.interaction)" @touchend.stop.prevent="toggleDesignImportPreview(message.interaction)" @click.stop="toggleDesignImportPreview(message.interaction)">
+                    {{ isDesignImportPreviewOpen(message.interaction) ? '收起预览' : '预览文件' }}
+                  </button>
+                </view>
+                <view v-if="isDesignImportPreviewOpen(message.interaction)" class="design-upload-preview-body">
+                  <view class="design-upload-preview-stats">
+                    <view><text>{{ designImportSheetTypeLabel(message.interaction) }}</text><text>料单类型</text></view>
+                    <view><text>{{ designImportPreviewRows(message.interaction).length }}</text><text>明细行</text></view>
+                    <view><text>{{ designImportTotalQuantity(message.interaction) }}</text><text>合计数量</text></view>
+                    <view><text>{{ designImportStatusLabel(message.interaction) }}</text><text>当前状态</text></view>
+                  </view>
+                  <scroll-view v-if="designImportPreviewRows(message.interaction).length" class="design-upload-preview-table-scroll" scroll-x>
+                    <view class="widget-table" :style="designImportTableStyle(message.interaction)">
+                      <view class="widget-row widget-head" :style="designImportRowStyle(message.interaction)">
+                        <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key">{{ column.label }}</text>
+                      </view>
+                      <view v-for="(row, rowIndex) in designImportPreviewRows(message.interaction).map(designImportPreviewRow)" :key="`design-preview-${rowIndex}`" class="widget-row" :style="designImportRowStyle(message.interaction)">
+                        <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key">{{ cellText(row[column.key]) }}</text>
                       </view>
                     </view>
                   </scroll-view>
-                  <text v-else class="ai-widget-empty">{{ widgetEmptyText(section) }}</text>
+                  <text v-else class="design-upload-preview-empty">暂未识别到可预览明细</text>
                 </view>
-              </view>
-            </view>
-
-            <view v-if="getArray(message.uiActions).length" class="ui-action-list">
-              <view
-                v-for="(action, actionIndex) in getArray(message.uiActions)"
-                :key="action.id || `${action.actionType || 'action'}-${actionIndex}`"
-                :class="['ui-action-chip', uiActionClass(action), canRunUiAction(action) ? 'clickable' : '']"
-                @click="handleUiAction(action)"
-              >
-                <view class="ui-action-icon">
-                  <uni-icons type="compose" size="15" color="#2563eb" />
-                </view>
-                <view class="ui-action-body">
-                  <text class="ui-action-title">{{ uiActionLabel(action) }}</text>
-                  <text v-if="uiActionDescription(action)" class="ui-action-desc">{{ uiActionDescription(action) }}</text>
-                </view>
-              </view>
-            </view>
-
-            <view
-              v-if="shouldShowInteractionCard(message)"
-              :class="['interaction-card', interactionRiskClass(message.interaction)]"
-            >
-              <view class="interaction-head">
-                <view>
-                  <text class="interaction-title">{{ interactionTitle(message.interaction) }}</text>
-                  <text v-if="interactionMessage(message.interaction)" class="interaction-message">{{ interactionMessage(message.interaction) }}</text>
-                </view>
-                <text class="interaction-risk">{{ interactionRiskLabel(message.interaction) }}</text>
-              </view>
-              <view v-if="interactionSummaryItems(message.interaction).length" class="interaction-summary">
-                <view v-for="(item, itemIndex) in interactionSummaryItems(message.interaction)" :key="`${item.label}-${itemIndex}`">
-                  <text>{{ item.label }}</text>
-                  <text>{{ item.value }}</text>
-                </view>
-              </view>
-              <scroll-view v-if="interactionPreviewRows(message.interaction).length" class="ai-widget-table-scroll interaction-preview-scroll" scroll-x>
-                <view class="ai-widget-table" :style="interactionPreviewTableStyle(message.interaction)">
-                  <view class="ai-widget-row ai-widget-row-head" :style="interactionPreviewRowStyle(message.interaction)">
-                    <text v-for="column in interactionPreviewColumns(message.interaction)" :key="column.key">{{ column.label }}</text>
-                  </view>
-                  <view
-                    v-for="(row, rowIndex) in interactionPreviewRows(message.interaction)"
-                    :key="`interaction-row-${rowIndex}`"
-                    class="ai-widget-row"
-                    :style="interactionPreviewRowStyle(message.interaction)"
-                  >
-                    <text v-for="column in interactionPreviewColumns(message.interaction)" :key="column.key">
-                      {{ cellText(row[column.key], column.key) }}
-                    </text>
-                  </view>
-                </view>
-              </scroll-view>
-              <view v-if="interactionOptions(message.interaction).length" class="interaction-options">
-                <view v-for="(option, optionIndex) in interactionOptions(message.interaction)" :key="`${option.value}-${optionIndex}`">
-                  <text>{{ option.label }}</text>
-                  <text v-if="option.description">{{ option.description }}</text>
-                </view>
-              </view>
-              <text class="interaction-foot">该确认项已单独展示，请在 ERP 管理端完成具体操作。</text>
-            </view>
-
-            <view v-if="shouldShowMetricsPanel(message)" class="metrics-panel">
-              <view v-for="metric in metricItems(message.metrics)" :key="metric.label" class="metric-item">
-                <text>{{ metric.label }}</text>
-                <text>{{ metric.value }}</text>
               </view>
             </view>
           </view>
-        </view>
 
-        <view v-if="isAwaitingAiReply" class="message-row is-assistant typing-row">
-          <view class="avatar"><text>AI</text></view>
-          <view class="bubble-wrap">
-            <view class="message-meta">
-              <text>设计助手</text>
-              <text>正在回复</text>
-            </view>
-            <view class="bubble typing-bubble">
-              <view class="typing-dots">
-                <view class="typing-dot"></view>
-                <view class="typing-dot"></view>
-                <view class="typing-dot"></view>
+          <view v-if="isAwaitingAiReply" class="message-row is-assistant">
+            <view class="avatar"><text>AI</text></view>
+            <view class="bubble-wrap">
+              <view class="bubble typing-bubble">
+                <view class="typing-dots"><view></view><view></view><view></view></view>
               </view>
             </view>
           </view>
+          <view id="message-bottom" class="bottom-anchor"></view>
         </view>
-
-        <view id="message-bottom" class="bottom-anchor"></view>
       </view>
     </scroll-view>
 
-    <view v-if="showInputBar" class="input-bar">
+    <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
       <view class="textbox">
-        <view class="message-input-scroll">
-          <textarea
-            v-model="inputText"
-            class="message-input"
-            auto-height
-            :adjust-position="false"
-            maxlength="-1"
-            :show-confirm-bar="false"
-            confirm-type="send"
-            placeholder="可上传五金/钢料料单或修模改模图纸，也可以输入设计侧补充说明..."
-            placeholder-class="message-input-placeholder"
-          />
-        </view>
-        <view class="composer-tools">
-          <view class="design-upload-toggle">
-            <button
-              v-for="item in designUploadTypes"
-              :key="item.value"
-              :class="designSheetType === item.value ? 'upload-type active' : 'upload-type'"
-              :disabled="busy"
-              @click="selectDesignSheetType(item.value)"
-            >
-              {{ item.label }}
-            </button>
-          </view>
-          <button class="attach-btn" :disabled="busy" @click="chooseDesignUploadFile">
-            <uni-icons v-if="!uploadingFile && !choosingFile" type="paperclip" size="18" color="#334155" />
-            <uni-icons v-else type="spinner-cycle" size="18" color="#2563eb" />
-          </button>
-        </view>
+        <textarea v-model="inputText" class="message-input" auto-height :adjust-position="false" maxlength="-1" :show-confirm-bar="false" confirm-type="send" placeholder="输入设计人员相关问题..." placeholder-class="message-input-placeholder" />
       </view>
-      <button class="send-btn" :disabled="busy || !inputText.trim()" @click="sendMessage">
-        {{ sending ? '发送中' : '发送' }}
-      </button>
+      <button class="send-btn" :disabled="sending || !inputText.trim()" @touchend.stop.prevent="sendMessage" @click.stop="sendMessage">{{ sending ? '发送中' : '发送' }}</button>
     </view>
 
-    <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
-      <view class="session-drawer">
-        <view class="drawer-head">
-          <text class="drawer-title">设计人员AI对话</text>
-          <button class="icon-btn" @click="closeSessionDrawer">
-            <uni-icons type="closeempty" size="19" color="#64748b" />
-          </button>
+    <uni-popup ref="designOrderDialog" type="center" background-color="transparent">
+      <view class="dialog-panel order-dialog-panel">
+        <view class="dialog-head">
+          <text>设计人员 · 设计订单</text>
+          <button class="dialog-close" @click="closeDesignOrderDialog"><uni-icons type="closeempty" size="20" color="#64748b" /></button>
         </view>
-
-        <view class="drawer-nav">
-          <button :class="currentMode === 'resident' ? 'drawer-link active' : 'drawer-link'" @click="openResidentSession">
-            <uni-icons type="compose" size="17" color="#334155" />
-            <text>待办事项</text>
-          </button>
-          <button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat">
-            <uni-icons type="plusempty" size="17" color="#334155" />
-            <text>新对话</text>
-          </button>
-        </view>
-
-        <view class="drawer-section">
-          <view class="drawer-section-title">
-            <uni-icons type="chatbubble" size="17" color="#64748b" />
-            <text>会话</text>
+        <view class="dialog-toolbar">
+          <view class="dialog-search">
+            <uni-icons type="search" size="16" color="#64748b" />
+            <input v-model="dialogOrderQueryDraft" confirm-type="search" placeholder="搜索模具号 / 订单号" @confirm="applyDialogOrderQuery" />
           </view>
-          <scroll-view class="drawer-session-scroll" scroll-y :show-scrollbar="true">
-            <view class="drawer-session-list">
-              <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
-              <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
-                <text class="session-group-label">{{ group.label }}</text>
-                <view
-                  v-for="item in group.sessions"
-                  :key="item.sessionId"
-                  :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'"
-                  @click="openHistorySession(item)"
-                >
-                  <view class="session-item-main">
-                    <text class="session-title">{{ item.title || '设计人员对话' }}</text>
-                    <text class="session-time">{{ formatRelativeTime(item.updatedAt) }}</text>
-                  </view>
-                  <button class="session-delete" @click.stop="deleteHistorySession(item)">
-                    <uni-icons type="trash" size="16" color="#94a3b8" />
-                  </button>
-                </view>
-              </view>
-            </view>
-          </scroll-view>
+          <picker class="dialog-picker" :range="dialogOrderStatusOptions" range-key="label" :value="dialogOrderStatusIndex" @change="changeDialogOrderStatus">
+            <view>{{ dialogOrderStatusOptions[dialogOrderStatusIndex]?.label || '全部状态' }}</view>
+          </picker>
+          <button class="dialog-primary-btn" :disabled="dialogOrderLoading" @click="applyDialogOrderQuery">查询</button>
+          <button class="dialog-light-btn" :disabled="dialogOrderLoading" @click="resetDialogOrderQuery">重置</button>
+          <button class="dialog-icon-btn" :disabled="dialogOrderLoading" @click="loadDialogDesignOrders"><uni-icons type="refreshempty" size="17" color="#334155" /></button>
         </view>
-
-        <view class="drawer-foot">
-          <uni-icons type="gear" size="17" color="#64748b" />
-          <text>设置</text>
+        <scroll-view class="dialog-table-scroll" scroll-x scroll-y>
+          <view v-if="dialogOrderError" class="dialog-error">{{ dialogOrderError }}</view>
+          <view v-else class="dialog-table design-order-dialog-table">
+            <view class="dialog-table-row dialog-table-head">
+              <text>订单号</text><text>模具号</text><text>类型</text><text>物料数</text><text>来源</text><text>业务阶段</text><text>当前审批节点</text><text>金额</text><text>创建时间</text><text>操作</text>
+            </view>
+            <view v-if="dialogOrderLoading && !dialogOrderRows.length" class="dialog-empty">正在加载设计订单...</view>
+            <view v-else-if="!dialogOrderRows.length" class="dialog-empty">暂无数据</view>
+            <view v-for="row in dialogOrderRows" :key="designOrderId(row)" class="dialog-table-row">
+              <text class="link-text">{{ displayValue(firstText(row.requestNo, row.request_no, row.orderNo, row.order_no)) }}</text>
+              <text>{{ displayValue(firstText(row.moldNo, row.mold_no, row.projectNo, row.project_no)) }}</text>
+              <text>{{ displayValue(firstText(row.typeLabel, row.type_label, row.materialTypeLabel, row.material_type_label)) }}</text>
+              <text>{{ designOrderItemCount(row) }}</text>
+              <text>{{ displayValue(firstText(row.sourceLabel, row.source_label, row.source), '-') }}</text>
+              <text><text class="dialog-status">{{ designOrderStatus(row) }}</text></text>
+              <text>{{ approvalNodeLabel(row) }}</text>
+              <text>{{ displayValue(firstText(row.amount, row.totalAmount, row.total_amount)) }}</text>
+              <text>{{ formatDialogDate(designOrderUpdatedAt(row)) }}</text>
+              <text class="link-text" @click="openDialogOrderDetail(row)">详情</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="dialog-footer">
+          <text>共 {{ dialogOrderTotal }} 条</text>
         </view>
       </view>
     </uni-popup>
 
-    <uni-popup ref="previewPopup" type="bottom" background-color="#ffffff">
-      <view class="preview-popup">
-        <view class="popup-head">
-          <view class="popup-title-wrap">
-            <text class="popup-title">{{ activePreviewTitle }}</text>
-            <text class="popup-subtitle">{{ activePreview ? previewMeta(activePreview) : '' }}</text>
+    <uni-popup ref="densityDialog" type="center" background-color="transparent">
+      <view class="dialog-panel density-dialog-panel">
+        <view class="dialog-head">
+          <view>
+            <text class="dialog-kicker">设计管理</text>
+            <text>材质密度维护</text>
           </view>
-          <button class="popup-close" @click="closePreviewPopup">
-            <uni-icons type="closeempty" size="20" color="#64748b" />
-          </button>
+          <button class="dialog-close" @click="closeDensityDialog"><uni-icons type="closeempty" size="20" color="#64748b" /></button>
         </view>
-
-        <view v-if="activePreview" class="popup-stats">
-          <view>
-            <text>{{ activePreview.sheetTypeLabel }}</text>
-            <text>料单类型</text>
+        <view class="dialog-toolbar">
+          <view class="dialog-search density-search">
+            <uni-icons type="search" size="16" color="#64748b" />
+            <input v-model="densityQueryDraft" confirm-type="search" placeholder="请输入材质" @confirm="applyDensityQuery" />
           </view>
-          <view>
-            <text>{{ activePreview.rowCount }}</text>
-            <text>明细行</text>
-          </view>
-          <view>
-            <text>{{ activePreview.totalQuantityLabel || '-' }}</text>
-            <text>合计数量</text>
-          </view>
-          <view>
-            <text>{{ activePreview.statusLabel }}</text>
-            <text>当前状态</text>
-          </view>
+          <button class="dialog-primary-btn" :disabled="densityLoading" @click="applyDensityQuery">查询</button>
+          <button class="dialog-light-btn" :disabled="densityLoading" @click="resetDensityQuery">重置</button>
+          <button class="dialog-outline-btn" @click="startCreateDensity"><uni-icons type="plusempty" size="15" color="#2563eb" /><text>新增</text></button>
+          <button class="dialog-icon-btn" :disabled="densityLoading" @click="loadDensityRows"><uni-icons type="refreshempty" size="17" color="#334155" /></button>
         </view>
-
-        <scroll-view v-if="activePreview" class="popup-body" scroll-y :show-scrollbar="true">
-          <view class="popup-body-inner">
-            <view v-if="activePreview.techRequirements" class="tech-card">
-              <view class="tech-head">
-                <text>全局技术要求</text>
-                <text>
-                  {{ activePreview.techRequirements.requirements.length }} 条要求{{ activePreview.techRequirements.toleranceRows.length ? ` / ${activePreview.techRequirements.toleranceRows.length} 行公差表` : '' }}
-                </text>
-              </view>
-              <view v-if="activePreview.techRequirements.requirements.length" class="tech-list">
-                <text v-for="(item, index) in activePreview.techRequirements.requirements" :key="`req-${index}`">{{ item }}</text>
-              </view>
-              <scroll-view v-if="activePreview.techRequirements.toleranceRows.length" class="preview-table-scroll tech-table-scroll" scroll-x>
-                <view class="popup-table" :style="toleranceTableStyle(activePreview.techRequirements)">
-                  <view class="preview-row table-head" :style="toleranceRowStyle(activePreview.techRequirements)">
-                    <text v-for="column in toleranceColumns(activePreview.techRequirements)" :key="column.key">{{ column.label }}</text>
-                  </view>
-                  <view
-                    v-for="(row, rowIndex) in activePreview.techRequirements.toleranceRows"
-                    :key="`tolerance-${rowIndex}`"
-                    class="preview-row"
-                    :style="toleranceRowStyle(activePreview.techRequirements)"
-                  >
-                    <text v-for="column in toleranceColumns(activePreview.techRequirements)" :key="column.key">
-                      {{ cellText(row[column.key], column.key) }}
-                    </text>
-                  </view>
-                </view>
-              </scroll-view>
+        <view v-if="densityEditing" class="density-form">
+          <input v-model="densityForm.material" placeholder="材质" />
+          <input v-model="densityForm.density" type="digit" placeholder="密度" />
+          <button class="dialog-primary-btn" :disabled="densitySaving" @click="saveDensity">{{ densitySaving ? '保存中' : '保存' }}</button>
+          <button class="dialog-light-btn" :disabled="densitySaving" @click="cancelDensityEdit">取消</button>
+        </view>
+        <scroll-view class="dialog-table-scroll density-table-scroll" scroll-x scroll-y>
+          <view v-if="densityError" class="dialog-error">{{ densityError }}</view>
+          <view v-else class="dialog-table density-dialog-table">
+            <view class="dialog-table-row dialog-table-head">
+              <text>材质</text><text>密度</text><text>创建时间</text><text>更新时间</text><text>操作</text>
             </view>
-
-            <scroll-view v-if="activePreview.rows.length" class="preview-table-scroll" scroll-x>
-              <view class="popup-table" :style="previewTableStyle(activePreview)">
-                <view class="preview-row table-head" :style="previewRowStyle(activePreview)">
-                  <text v-for="column in activePreview.columns" :key="column.key">{{ column.label }}</text>
-                </view>
-                <view
-                  v-for="(row, rowIndex) in activePreview.rows"
-                  :key="`popup-row-${rowIndex}`"
-                  class="preview-row"
-                  :style="previewRowStyle(activePreview)"
-                >
-                  <text v-for="column in activePreview.columns" :key="column.key">
-                    {{ cellText(row[column.key], column.key) }}
-                  </text>
-                </view>
-              </view>
-            </scroll-view>
-            <text v-else class="preview-empty">暂未识别到可预览明细</text>
-
-            <text v-if="activePreview.rows.length" class="preview-more">
-              共显示 {{ activePreview.rows.length }} 行 / {{ activePreview.columns.length }} 列
-            </text>
-
-            <view v-if="previewIssues(activePreview).length" class="issue-card">
-              <text class="issue-title">解析提醒</text>
-              <text v-for="(item, index) in previewIssues(activePreview)" :key="`issue-${index}`">{{ item }}</text>
+            <view v-if="densityLoading && !densityRows.length" class="dialog-empty">正在加载材质密度...</view>
+            <view v-else-if="!densityRows.length" class="dialog-empty">暂无数据</view>
+            <view v-for="row in densityRows" :key="densityId(row)" class="dialog-table-row">
+              <text>{{ displayValue(firstText(row.material, row.materialName, row.material_name, row.name)) }}</text>
+              <text>{{ displayValue(firstText(row.density, row.value)) }}</text>
+              <text>{{ formatDialogDate(firstText(row.createTime, row.createdAt, row.created_at)) }}</text>
+              <text>{{ formatDialogDate(firstText(row.updateTime, row.updatedAt, row.updated_at)) }}</text>
+              <text class="density-actions">
+                <text class="link-text" @click="startEditDensity(row)">编辑</text>
+                <text class="danger-text" @click="removeDensity(row)">删除</text>
+              </text>
             </view>
           </view>
         </scroll-view>
+        <view class="dialog-footer">
+          <text>共 {{ densityTotal }} 条</text>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
+      <view class="session-drawer">
+        <view class="drawer-head">
+          <text class="drawer-title">设计人员</text>
+          <button class="icon-btn" @click="closeSessionDrawer">
+            <uni-icons type="closeempty" size="19" color="#64748b" />
+          </button>
+        </view>
+        <view class="drawer-nav">
+          <button :class="modeClass('todo', 'drawer-link')" @click="openTodo"><uni-icons type="checkbox" size="17" color="#334155" /><text>待办事项</text></button>
+          <button :class="modeClass('orderCenter', 'drawer-link')" @click="openOrderCenter"><uni-icons type="list" size="17" color="#334155" /><text>订单中心</text></button>
+          <button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat"><uni-icons type="plusempty" size="17" color="#334155" /><text>新对话</text></button>
+        </view>
+        <view class="drawer-section">
+          <view class="drawer-section-title"><uni-icons type="chatbubble" size="17" color="#64748b" /><text>历史记录</text></view>
+          <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
+          <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
+            <text class="session-group-title">{{ group.label }}</text>
+            <view v-for="item in group.items" :key="item.sessionId" :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'" @click="openHistorySession(item)">
+              <view class="session-item-main">
+                <text class="session-title">{{ item.title || '设计人员对话' }}</text>
+                <text class="session-time">{{ formatRelativeTime(item.updatedAt) }}</text>
+              </view>
+              <button class="session-delete" @click.stop="deleteHistorySession(item)"><uni-icons type="trash" size="16" color="#94a3b8" /></button>
+            </view>
+          </view>
+        </view>
       </view>
     </uni-popup>
   </view>
@@ -459,1760 +483,924 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../../../constants/app'
+import { API_CODE_SUCCESS } from '../../../constants/app'
 import { designAiConversationApi } from '../../../api/design/aiConversation'
+import { designDensityApi } from '../../../api/design/density'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 
 const toast = useToast()
+const currentMode = ref('todo')
 const sessionId = ref('')
-const residentSessionId = ref('')
-const currentMode = ref('resident')
-const sessionState = ref({})
-const roleProfileState = ref({})
 const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
 const sending = ref(false)
-const choosingFile = ref(false)
-const uploadingFile = ref(false)
-const workflowSubmitting = ref(false)
 const initialized = ref(false)
 const scrollIntoView = ref('')
-const localSessions = ref([])
 const sessionDrawer = ref(null)
-const previewPopup = ref(null)
-const activePreview = ref(null)
-const designSheetType = ref('hardware')
+const designOrderDialog = ref(null)
+const densityDialog = ref(null)
+const localSessions = ref([])
 const roleQueueSummary = ref(null)
-const erpContext = ref(null)
-const STORAGE_KEY_DESIGN_AI_SESSIONS = 'design_ai_conversation_sessions'
-
-const designUploadTypes = [
-  { value: 'hardware', label: '五金', accept: ['xls', 'xlsx', 'csv'] },
-  { value: 'steel', label: '钢料', accept: ['xls', 'xlsx', 'csv'] },
-  { value: 'mold_repair', label: '修模改模', accept: ['dxf'] }
+const roleQueueLoading = ref(false)
+const roleQueueError = ref('')
+const erpTodoRows = ref([])
+const erpTodoLoading = ref(false)
+const erpTodoError = ref('')
+const orderRows = ref([])
+const orderLoading = ref(false)
+const orderError = ref('')
+const orderQueryDraft = ref('')
+const orderQuery = ref('')
+const expandedMolds = ref({})
+const expandedOrders = ref({})
+const orderDetails = ref({})
+const orderDetailLoading = ref({})
+const designSheetType = ref('hardware')
+const designBusinessType = ref('new_model')
+const selectedFile = ref(null)
+const expandedDesignImportPreviews = ref({})
+const dialogOrderRows = ref([])
+const dialogOrderLoading = ref(false)
+const dialogOrderError = ref('')
+const dialogOrderQueryDraft = ref('')
+const dialogOrderQuery = ref('')
+const dialogOrderStatusIndex = ref(0)
+const dialogOrderTotal = ref(0)
+const dialogOrderStatusOptions = [
+  { label: '全部状态', value: '' },
+  { label: '审批确认', value: 'approval_pending' },
+  { label: '已驳回', value: 'rejected' },
+  { label: '拆单分组', value: 'split_group' },
+  { label: '已完成', value: 'done' }
 ]
+const densityRows = ref([])
+const densityLoading = ref(false)
+const densitySaving = ref(false)
+const densityError = ref('')
+const densityQueryDraft = ref('')
+const densityQuery = ref('')
+const densityTotal = ref(0)
+const densityEditing = ref(false)
+const densityForm = ref({ id: '', material: '', density: '' })
+const LOCAL_SESSIONS_KEY = 'design_ai_conversation_sessions'
 
-const busy = computed(() => sending.value || choosingFile.value || uploadingFile.value || workflowSubmitting.value)
-const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
-const activePreviewTitle = computed(() => activePreview.value?.fileName || '设计上传文件')
-const roleQueueItems = computed(() => getArray(roleQueueSummary.value?.items))
-const roleFeatureLabels = computed(() => {
-  const source = Object.keys(sessionState.value || {}).length ? sessionState.value : roleProfileState.value
-  const capabilities = getRecord(source?.roleCapabilities) || getRecord(source?.roleProfile?.capabilities) || {}
-  const skills = new Set(getArray(source?.allowedSkills || source?.roleProfile?.allowedSkills).map((item) => compactText(item)).filter(Boolean))
-  const labels = []
-  if (capabilities.designUpload === true || !Object.keys(capabilities).length) labels.push('设计上传')
-  if (skills.has('procurement_query')) labels.push('采购查询')
-  if (capabilities.proactiveConversation === true || !Object.keys(capabilities).length) labels.push('主动提醒')
-  return labels.length ? labels : ['设计上传']
+const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
+const todoSummary = computed(() => {
+  const items = roleQueueItems.value
+  return {
+    pending: numberValue(roleQueueSummary.value?.pending ?? roleQueueSummary.value?.pendingCount, items.filter((item) => item.status !== 'in_progress' && item.status !== 'waiting_external').length),
+    inProgress: numberValue(roleQueueSummary.value?.inProgress ?? roleQueueSummary.value?.in_progress, items.filter((item) => item.status === 'in_progress').length),
+    waitingExternal: numberValue(roleQueueSummary.value?.waitingExternal ?? roleQueueSummary.value?.waiting_external, items.filter((item) => item.status === 'waiting_external').length)
+  }
 })
-const todoSummaryTitle = computed(() => {
-  if (loading.value && currentMode.value === 'resident') return '待办读取中'
-  if (roleQueueSummary.value?.hasPending) return `${roleQueueSummary.value.pendingCount || roleQueueItems.value.length} 项待处理事项`
-  return '当前没有待处理事项'
+const designOrderGroups = computed(() => {
+  const groups = new Map()
+  orderRows.value.forEach((row) => {
+    const moldNo = displayValue(firstText(row.moldNo, row.mold_no, row.projectNo, row.project_no), '未分组')
+    if (!groups.has(moldNo)) groups.set(moldNo, [])
+    groups.get(moldNo).push(row)
+  })
+  return Array.from(groups.entries()).map(([moldNo, rows]) => ({ moldNo, rows }))
 })
-const todoSummarySubtitle = computed(() => roleQueueSummary.value?.label || designAiConversationApi.roleContext.label)
-const roleEntryLabel = computed(() => {
-  const context = getRecord(erpContext.value) || getRecord(uni.getStorageSync(STORAGE_KEY_USER_INFO)) || {}
-  const dept = getRecord(context.dept) || {}
-  const actor = compactText(context.nickName || context.nick_name || context.userName || context.username)
-  const deptName = compactText(dept.deptName || dept.dept_name || dept.name || context.departmentName || context.department)
-  const suffix = [actor, deptName].filter(Boolean).join(' · ')
-  return `ERP 设计人员入口${suffix ? ` · ${suffix}` : ''}`
-})
-const showInputBar = computed(() => currentMode.value === 'chat')
 const groupedLocalSessions = computed(() => {
   const groups = []
-  ;['今天', '昨天', '近七天', '更早'].forEach((label) => {
-    const sessions = localSessions.value.filter((item) => dateGroup(item.updatedAt) === label)
-    if (sessions.length) groups.push({ label, sessions })
+  localSessions.value.forEach((item) => {
+    const label = sessionGroupLabel(item.updatedAt)
+    let group = groups.find((entry) => entry.label === label)
+    if (!group) {
+      group = { label, items: [] }
+      groups.push(group)
+    }
+    group.items.push(item)
   })
   return groups
 })
-
-function getRecord(value) {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
-}
-
-function getArray(value) {
-  return Array.isArray(value) ? value : []
-}
-
-function displayText(value, fallback = '') {
-  const text = value === undefined || value === null ? '' : String(value).trim()
-  return text || fallback
-}
-
-function compactText(value) {
-  return displayText(value, '')
-}
-
-function firstText(records, keys) {
-  for (const record of records) {
-    const source = getRecord(record)
-    if (!source) continue
-    for (const key of keys) {
-      const text = compactText(source[key])
-      if (text) return text
-    }
-  }
-  return ''
-}
-
-function normalizeUiActions(message = {}) {
-  return getArray(message.uiActions || message.ui_actions || message.actions)
-    .map((action, index) => {
-      const record = getRecord(action)
-      if (!record) return null
-      const payload = getRecord(record.payload) || {}
-      return {
-        ...record,
-        id: compactText(record.id || record.key) || `action-${index}`,
-        title: compactText(record.title || record.label || record.name),
-        label: compactText(record.label || record.title || record.name),
-        description: compactText(record.description || record.desc || record.summary),
-        actionType: compactText(record.actionType || record.action_type || record.type),
-        prompt: compactText(record.prompt || record.question || record.content || payload.prompt || payload.question || payload.content),
-        riskLevel: compactText(record.riskLevel || record.risk_level || 'low'),
-        payload
-      }
-    })
-    .filter(Boolean)
-}
-
-function normalizeInteraction(message = {}) {
-  const raw = getRecord(message.interaction || message.interaction_request)
-  if (!raw) return null
-  return {
-    ...raw,
-    actionType: raw.actionType || raw.action_type || raw.type,
-    riskLevel: raw.riskLevel || raw.risk_level || 'low',
-    submitLabel: raw.submitLabel || raw.submit_label,
-    previewRows: getArray(raw.previewRows || raw.preview_rows),
-    tableColumns: getArray(raw.tableColumns || raw.table_columns),
-    schema: getArray(raw.schema),
-    options: getArray(raw.options),
-    values: getRecord(raw.values) || getRecord(raw.draftData) || getRecord(raw.draft_data) || {}
-  }
-}
-
-function numberLike(value) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : null
-}
-
-function normalizeMetrics(message = {}) {
-  const source = getRecord(message.metrics) || message
-  const metrics = {
-    model: compactText(source.model || source.modelVersion || source.model_version),
-    latencyMs: numberLike(source.latencyMs ?? source.latency_ms),
-    promptTokens: numberLike(source.promptTokens ?? source.prompt_tokens),
-    completionTokens: numberLike(source.completionTokens ?? source.completion_tokens),
-    totalTokens: numberLike(source.totalTokens ?? source.total_tokens),
-    finishReason: compactText(source.finishReason || source.finish_reason),
-    errorClass: compactText(source.errorClass || source.error_class)
-  }
-  return Object.values(metrics).some((value) => value !== null && value !== '') ? metrics : null
-}
-
-function normalizeMessageWidgets(message = {}) {
-  return getArray(message.widgets || message.messageWidgets || message.message_widgets || message.dataWidgets || message.data_widgets)
-    .map(normalizeWidget)
-    .filter(Boolean)
-}
-
-function normalizeWidget(widget, index = 0) {
-  const record = getRecord(widget)
-  if (!record) return null
-  const rows = getArray(record.rows)
-  const sections = getArray(record.sections).length
-    ? getArray(record.sections)
-    : rows.length
-      ? [{ title: record.title || '明细', rows, columns: record.columns, total: rows.length }]
-      : []
-  return {
-    ...record,
-    id: compactText(record.id || record.key) || `${record.type || 'widget'}-${index}`,
-    type: compactText(record.type || record.widgetType || record.widget_type),
-    title: compactText(record.title || record.name),
-    subtitle: compactText(record.subtitle || record.description),
-    message: compactText(record.message || record.summary),
-    badges: getArray(record.badges || record.tags).map((item) => compactText(item)).filter(Boolean),
-    stats: getArray(record.stats || record.metrics).map(normalizeWidgetStat).filter(Boolean),
-    sections: sections.map(normalizeWidgetSection).filter(Boolean)
-  }
-}
-
-function normalizeWidgetStat(stat) {
-  const record = getRecord(stat)
-  if (!record) return null
-  return {
-    label: compactText(record.label || record.name || record.key),
-    value: record.value ?? record.count ?? record.total ?? '-'
-  }
-}
-
-function normalizeWidgetSection(section, index = 0) {
-  const record = getRecord(section)
-  if (!record) return null
-  const rows = getArray(record.rows || record.items || record.data)
-    .map((row) => getRecord(row))
-    .filter(Boolean)
-  return {
-    ...record,
-    title: compactText(record.title || record.name) || `明细 ${index + 1}`,
-    rows,
-    columns: normalizeWidgetColumns(record.columns || record.tableColumns || record.table_columns, rows),
-    total: record.total ?? record.count ?? rows.length,
-    truncated: record.truncated === true,
-    unit: compactText(record.unit) || '项',
-    emptyText: compactText(record.emptyText || record.empty_text) || '暂无数据'
-  }
-}
-
-function normalizeWidgetColumns(columns, rows = []) {
-  const normalizedColumns = getArray(columns)
-    .map((column, index) => {
-      const record = getRecord(column)
-      if (!record) return null
-      const key = compactText(record.key || record.prop || record.field || record.name || `column_${index}`)
-      return key ? { key, label: compactText(record.label || record.title || record.name) || smartColumnLabel(key) } : null
-    })
-    .filter(Boolean)
-  if (normalizedColumns.length) return normalizedColumns
-
-  const keys = []
-  rows.forEach((row) => {
-    Object.keys(row || {}).forEach((key) => {
-      if (!keys.includes(key)) keys.push(key)
-    })
-  })
-  const preferred = [
-    'orderNo',
-    'status',
-    'supplier',
-    'requestNo',
-    'name',
-    'materialName',
-    'materialMark',
-    'specification',
-    'quantity',
-    'materialNo',
-    'moldNo',
-    'moldCode',
-    'partNo',
-    'partName',
-    'changeType',
-    'summary'
-  ]
-  return [
-    ...preferred.filter((key) => keys.includes(key)),
-    ...keys.filter((key) => !preferred.includes(key))
-  ].slice(0, 8).map((key) => ({ key, label: smartColumnLabel(key) }))
-}
-
-const MATERIAL_DETAIL_COLUMNS = [
-  { key: 'materialNo', label: '编号' },
-  { key: 'materialName', label: '名称' },
-  { key: 'materialMark', label: '材质' },
-  { key: 'specification', label: '规格' },
-  { key: 'quantity', label: '数量' }
-]
-
-function hasOwnValue(row = {}, key) {
-  return Object.prototype.hasOwnProperty.call(row, key) && row[key] !== null && row[key] !== undefined && row[key] !== ''
-}
-
-function isScrapInventoryTable(rows = [], columns = []) {
-  const firstRow = rows[0] || {}
-  const columnKeys = new Set(columns.map((column) => column.key))
-  return columnKeys.has('availableQuantity') ||
-    columnKeys.has('reservedQuantity') ||
-    columnKeys.has('usedQuantity') ||
-    hasOwnValue(firstRow, 'availableQuantity') ||
-    hasOwnValue(firstRow, 'reservedQuantity') ||
-    hasOwnValue(firstRow, 'usedQuantity')
-}
-
-function isMaterialDetailSection(rows = [], columns = []) {
-  const firstRow = rows[0] || {}
-  const columnKeys = new Set(columns.map((column) => column.key))
-  const hasMaterialIdentity = hasOwnValue(firstRow, 'materialNo') || hasOwnValue(firstRow, 'materialMark')
-  return !isScrapInventoryTable(rows, columns) &&
-    hasMaterialIdentity &&
-    columnKeys.has('materialName') &&
-    columnKeys.has('specification') &&
-    columnKeys.has('quantity')
-}
-
-function widgetType(widget = {}) {
-  return compactText(widget.type || widget.widgetType || widget.widget_type)
-}
-
-function isWarehouseInventoryWidget(widget = {}) {
-  return widgetType(widget) === 'warehouse.inventory.query'
-}
-
-function treeChildRows(row = {}) {
-  return getArray(row.children).map((item) => getRecord(item)).filter(Boolean)
-}
-
-function flattenWidgetRows(rows = [], depth = 0, path = []) {
-  const result = []
-  rows.forEach((row, index) => {
-    const currentPath = [...path, index]
-    result.push({ row, depth, key: currentPath.join('.') })
-    result.push(...flattenWidgetRows(treeChildRows(row), depth + 1, currentPath))
-  })
-  return result
-}
-
-function smartColumnLabel(key) {
-  const labels = {
-    order: '工单号',
-    orderNo: '订单号',
-    order_no: '订单号',
-    purchaseOrderNo: '采购订单',
-    workOrderNo: '工单号',
-    status: '状态',
-    statusLabel: '状态',
-    status_label: '状态',
-    supplier: '供应商',
-    supplierName: '供应商',
-    partnerName: '供应商',
-    requestNo: '采购申请',
-    request_no: '采购申请',
-    detailCount: '明细',
-    delivery: '送货',
-    arrival: '到货',
-    inbound: '入库',
-    no: '单号',
-    name: '名称',
-    materialName: '名称',
-    material_name: '名称',
-    materialNo: '物料号',
-    material_no: '物料号',
-    materialMark: '材质',
-    material_mark: '材质',
-    moldNo: '模具号',
-    mold_no: '模具号',
-    moldCode: '模具号',
-    mold_code: '模具号',
-    partNo: '零件号',
-    part_no: '零件号',
-    partName: '零件',
-    part_name: '零件',
-    changeType: '类型',
-    material: '材质',
-    specification: '规格',
-    spec: '规格',
-    quantity: '数量',
-    unit: '单位',
-    summary: '说明',
-    message: '返回信息',
-    success: '结果',
-    action: '动作',
-    created: '新增',
-    updated: '更新',
-    reused: '沿用'
-  }
-  return labels[key] || key
-}
-
-function normalizeMessage(message = {}) {
-  const normalized = {
-    id: message.id || message.message_id || '',
-    role: String(message.role || 'assistant'),
-    content: normalizeGeneratedUploadFilenames(displayText(message.content || message.assistant_message || message.message, '')),
-    createdAt: message.createdAt || message.created_at || message.timestamp || '',
-    reasoningContent: compactText(message.reasoningContent || message.reasoning_content),
-    reasoningOpen: message.streaming === true,
-    streaming: message.streaming === true,
-    metrics: normalizeMetrics(message),
-    interaction: normalizeInteraction(message),
-    uiActions: normalizeUiActions(message),
-    widgets: normalizeMessageWidgets(message),
-    previewOpen: false
-  }
-  normalized.designPreview = designUploadPreviewForMessage(normalized)
-  return normalized
-}
-
-function normalizeSessionSummary(session = {}) {
-  return {
-    sessionId: String(session.sessionId || session.session_id || ''),
-    title: session.title || '设计人员对话',
-    updatedAt: session.updatedAt || session.updated_at || new Date().toISOString(),
-    roleResidentKey: session.roleResidentKey || session.role_resident_key || null
-  }
-}
-
-function loadLocalSessions() {
-  const rows = uni.getStorageSync(STORAGE_KEY_DESIGN_AI_SESSIONS)
-  localSessions.value = (Array.isArray(rows) ? rows : [])
-    .map(normalizeSessionSummary)
-    .filter((item) => item.sessionId)
-    .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime())
-}
-
-function saveLocalSessions() {
-  uni.setStorageSync(STORAGE_KEY_DESIGN_AI_SESSIONS, localSessions.value.slice(0, 50))
-}
-
-function upsertLocalSession(session = {}) {
-  const normalized = normalizeSessionSummary(session)
-  if (!normalized.sessionId) return
-  localSessions.value = [normalized, ...localSessions.value.filter((item) => item.sessionId !== normalized.sessionId)].slice(0, 50)
-  saveLocalSessions()
-}
-
-function removeLocalSession(sessionIdValue) {
-  localSessions.value = localSessions.value.filter((item) => item.sessionId !== sessionIdValue)
-  saveLocalSessions()
-}
-
-function dateGroup(value) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '更早'
-  const start = (current) => new Date(current.getFullYear(), current.getMonth(), current.getDate()).getTime()
-  const diff = Math.floor((start(new Date()) - start(date)) / 86400000)
-  if (diff <= 0) return '今天'
-  if (diff === 1) return '昨天'
-  if (diff < 7) return '近七天'
-  return '更早'
-}
-
-function formatRelativeTime(value) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const diffMinutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000))
-  if (diffMinutes < 1) return '刚刚'
-  if (diffMinutes < 60) return `${diffMinutes} 分钟`
-  if (diffMinutes < 1440) return `${Math.floor(diffMinutes / 60)} 小时`
-  return `${Math.floor(diffMinutes / 1440)} 天`
-}
-
-function formatTime(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value).slice(0, 16)
-  const pad = (current) => String(current).padStart(2, '0')
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function applySession(payload = {}) {
-  const data = getRecord(payload.data) || {}
-  const state = getRecord(payload.state) || getRecord(data.state) || getRecord(payload) || {}
-  sessionState.value = {
-    ...state,
-    messages: getArray(state.messages).length ? state.messages : getArray(data.messages),
-    events: getArray(state.events).length ? state.events : getArray(data.events),
-    procurement_design_import: state.procurement_design_import || data.procurement_design_import
-  }
-  syncRoleProfileState(sessionState.value)
-  messages.value = getArray(sessionState.value.messages)
-    .map(normalizeMessage)
-    .filter(messageHasDisplayContent)
-  scrollBottom()
-}
-
-function applyResidentSessionState(payload = {}) {
-  const data = getRecord(payload.data) || {}
-  const state = getRecord(payload.state) || getRecord(data.state) || getRecord(payload) || {}
-  sessionState.value = {
-    ...state,
-    messages: getArray(state.messages).length ? state.messages : getArray(data.messages),
-    events: getArray(state.events).length ? state.events : getArray(data.events),
-    procurement_design_import: state.procurement_design_import || data.procurement_design_import
-  }
-  syncRoleProfileState(sessionState.value)
-  messages.value = []
-}
-
-function syncRoleProfileState(state = {}) {
-  if (state.roleProfile || state.roleCapabilities || state.allowedSkills) {
-    roleProfileState.value = {
-      roleProfile: state.roleProfile,
-      roleCapabilities: state.roleCapabilities,
-      allowedSkills: state.allowedSkills,
-      proactiveTopics: state.proactiveTopics
-    }
-  }
-}
-
-function messageHasDisplayContent(message) {
-  return Boolean(
-    message.content ||
-    message.designPreview ||
-    getArray(message.widgets).length ||
-    getArray(message.uiActions).length ||
-    message.interaction ||
-    message.reasoningContent
-  )
-}
-
-function designImportInteractionKey(interaction) {
-  const values = getRecord(interaction?.values) || {}
-  return compactText(values.idempotencyKey || values.idempotency_key)
-}
-
-function designImportStateKey(state) {
-  const record = getRecord(state) || {}
-  return compactText(record.idempotencyKey || record.idempotency_key)
-}
-
-function designUploadPreviewForMessage(message) {
-  if (message.role !== 'assistant' || message.interaction?.actionType !== 'procurement.design_import.confirm') return null
-  const key = designImportInteractionKey(message.interaction)
-  if (!key) return null
-  const previewMap = buildDesignPreviewMap()
-  return previewMap[key] || null
-}
-
-function buildDesignPreviewMap() {
-  const previews = {}
-  const addPreview = (value) => {
-    const preview = designUploadPreviewFromState(value)
-    if (!preview) return
-    previews[preview.id] = preview
-    if (preview.idempotencyKey) previews[preview.idempotencyKey] = preview
-  }
-  getArray(sessionState.value.events).forEach((event) => {
-    if (event?.type === 'workflow.procurement.design_import_parsed' || event?.type === 'workflow.procurement.design_imported') {
-      addPreview(event.payload)
-    }
-  })
-  addPreview(sessionState.value.procurement_design_import)
-  return previews
-}
-
-function textList(value) {
-  return Array.isArray(value) ? value.map((item) => compactText(item) || (typeof item === 'object' ? JSON.stringify(item) : '')).filter(Boolean) : []
-}
-
-function designUploadPreviewRowsFromState(state, parseResult) {
-  const directRows = getArray(state.previewRows || state.preview_rows)
-  if (directRows.length) return directRows
-  for (const key of ['previewRows', 'preview_rows', 'rows', 'items', 'details']) {
-    const rows = getArray(parseResult[key])
-    if (rows.length) return rows
-  }
-  const data = getRecord(parseResult.data)
-  return data ? designUploadPreviewRowsFromState(data, data) : []
-}
-
-function designUploadPreviewFromState(value) {
-  const state = getRecord(value)
-  if (!state) return null
-  const parseResult = getRecord(state.parseResult || state.parse_result) || {}
-  const rows = designUploadPreviewRowsFromState(state, parseResult)
-  const fileName = designUploadDisplayFileName(firstText([state, parseResult], [
-    'displayFileName',
-    'display_file_name',
-    'originalFilename',
-    'original_filename',
-    'fileName',
-    'file_name'
-  ]))
-  const idempotencyKey = designImportStateKey(state)
-  const parseSessionId = firstText([state, parseResult], ['parseSessionId', 'parse_session_id', 'sessionId', 'session_id'])
-  const errors = textList(state.errors || parseResult.errors)
-  const warnings = textList(state.warnings || parseResult.warnings)
-  const missingItems = textList(state.missingItems || state.missing_items || parseResult.missingItems || parseResult.missing_items)
-  const techRequirements = designUploadTechRequirementsFromState(state, parseResult, rows)
-  return {
-    id: idempotencyKey || [fileName, parseSessionId].filter(Boolean).join(':') || fileName,
-    idempotencyKey,
-    fileName,
-    sheetTypeLabel: designUploadSheetTypeDisplay(state.sheetType || state.sheet_type || parseResult.sheetType || parseResult.sheet_type),
-    statusLabel: designUploadStatusLabel(state, errors, missingItems),
-    moldCode: firstText([state, parseResult], ['moldCode', 'mold_code']),
-    rowCount: rows.length,
-    totalQuantityLabel: firstText([state, parseResult], ['totalQuantity', 'total_quantity']),
-    errorCount: errors.length,
-    warningCount: warnings.length,
-    missingCount: missingItems.length,
-    techRequirements,
-    columns: designUploadPreviewColumns(rows),
-    rows,
-    errors,
-    warnings,
-    missingItems
-  }
-}
-
-function designUploadPreviewColumns(rows) {
-  const hidden = new Set(['tech_requirements', 'techRequirements', 'technical_requirements', 'technicalRequirements'])
-  const labels = {
-    materialNo: '料号',
-    material_no: '料号',
-    materialName: '名称',
-    material_name: '名称',
-    seq: '序号',
-    item_code_full: '料号',
-    itemCodeFull: '料号',
-    item_code: '编码',
-    itemCode: '编码',
-    part_no: '零件号',
-    partNo: '零件号',
-    item_name: '名称',
-    itemName: '名称',
-    material_name: '材料名称',
-    materialName: '材料名称',
-    material_mark: '材质',
-    materialMark: '材质',
-    spec_raw: '规格',
-    specRaw: '规格',
-    specification: '规格',
-    qty: '数量',
-    quantity: '数量',
-    unit: '单位',
-    brand: '品牌',
-    drawing_name: '图纸名称',
-    drawingName: '图纸名称'
-  }
-  const preferred = [
-    'materialNo',
-    'material_no',
-    'item_code_full',
-    'itemCodeFull',
-    'item_code',
-    'itemCode',
-    'part_no',
-    'partNo',
-    'materialName',
-    'material_name',
-    'item_name',
-    'itemName',
-    'part_name',
-    'partName',
-    'specification',
-    'spec_raw',
-    'specRaw',
-    'spec',
-    'quantity',
-    'qty',
-    'unit',
-    'material_mark',
-    'materialMark',
-    'brand'
-  ]
-  const rowKeys = []
-  rows.forEach((row) => {
-    Object.keys(getRecord(row) || {}).forEach((key) => {
-      if (!rowKeys.includes(key) && !hidden.has(key)) rowKeys.push(key)
-    })
-  })
-  const ordered = [
-    ...preferred.filter((key) => rowKeys.includes(key)),
-    ...rowKeys.filter((key) => !preferred.includes(key))
-  ].slice(0, 6)
-  return ordered.map((key) => ({ key, label: labels[key] || key }))
-}
-
-function designUploadTechRequirementsFromValue(value) {
-  if (Array.isArray(value)) {
-    const requirements = designUploadRequirementLines(textList(value))
-    return requirements.length ? { requirements, toleranceRows: [] } : null
-  }
-  const record = getRecord(value)
-  if (!record) return null
-  const requirements = designUploadRequirementLines(textList(
-    record.requirements || record.technicalRequirements || record.technical_requirements || record.items
-  ))
-  const toleranceRows = getArray(record.tolerance_table || record.toleranceTable)
-  if (!requirements.length && !toleranceRows.length) return null
-  return { requirements, toleranceRows }
-}
-
-function designUploadRequirementLines(values) {
-  return values.flatMap((value) => String(value || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean))
-}
-
-function designUploadTechRequirementsFromState(state, parseResult, rows) {
-  const candidates = [
-    state.techRequirements,
-    state.tech_requirements,
-    state.technicalRequirements,
-    state.technical_requirements,
-    parseResult.techRequirements,
-    parseResult.tech_requirements,
-    parseResult.technicalRequirements,
-    parseResult.technical_requirements,
-    rows[0]?.techRequirements,
-    rows[0]?.tech_requirements,
-    rows[0]?.technicalRequirements,
-    rows[0]?.technical_requirements
-  ]
-  for (const candidate of candidates) {
-    const normalized = designUploadTechRequirementsFromValue(candidate)
-    if (normalized) return normalized
-  }
-  return null
-}
-
-function designUploadSheetTypeDisplay(value) {
-  const raw = compactText(value)
-  const lower = raw.toLowerCase()
-  if (lower.includes('steel') || raw.includes('钢')) return '钢料'
-  if (lower.includes('hardware') || raw.includes('五金')) return '五金'
-  if (lower.includes('mold_repair') || raw.includes('修模')) return '修模改模'
-  return raw || '设计料单'
-}
-
-function designUploadStatusLabel(state, errors, missingItems) {
-  const status = compactText(state.importStatus || state.import_status || state.status).toLowerCase()
-  if (status === 'imported') return '已提交'
-  if (status === 'cancelled') return '已取消'
-  if (errors.length || missingItems.length || status === 'needs_fix') return '需修正'
-  if (state.canImport === true || state.can_import === true) return '可提交'
-  return '已解析'
-}
-
-function stripGeneratedUploadPrefix(fileName) {
-  return String(fileName || '').replace(/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_/i, '')
-}
-
-function normalizeGeneratedUploadFilenames(content) {
-  return String(content || '').replace(/\b(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_([^\s，。]+?\.(?:xlsx|xls|csv|dxf))\b/gi, '$1')
-}
-
-function designUploadDisplayFileName(fileName) {
-  return stripGeneratedUploadPrefix(fileName || '设计上传文件') || '设计上传文件'
-}
-
-function previewMeta(preview) {
-  return [
-    preview.sheetTypeLabel,
-    preview.rowCount ? `${preview.rowCount} 条明细` : '',
-    preview.totalQuantityLabel ? `数量 ${preview.totalQuantityLabel}` : '',
-    preview.moldCode ? `模号 ${preview.moldCode}` : '',
-    preview.statusLabel
-  ].filter(Boolean).join(' · ')
-}
-
-function previewTableStyle(preview) {
-  return { width: `${Math.max(preview?.columns?.length || 0, 4) * 180}rpx` }
-}
-
-function previewRowStyle(preview) {
-  return { gridTemplateColumns: `repeat(${Math.max(preview?.columns?.length || 1, 1)}, minmax(0, 1fr))` }
-}
-
-function toleranceColumns(requirements) {
-  return designUploadPreviewColumns(requirements?.toleranceRows || [])
-}
-
-function toleranceTableStyle(requirements) {
-  const columns = toleranceColumns(requirements)
-  return { width: `${Math.max(columns.length, 4) * 180}rpx` }
-}
-
-function toleranceRowStyle(requirements) {
-  const columns = toleranceColumns(requirements)
-  return { gridTemplateColumns: `repeat(${Math.max(columns.length || 1, 1)}, minmax(0, 1fr))` }
-}
-
-function previewIssues(preview) {
-  return [
-    ...(preview?.errors || []),
-    ...(preview?.missingItems || []),
-    ...(preview?.warnings || [])
-  ].slice(0, 3)
-}
-
-function cellText(value, key) {
-  if (value === null || value === undefined || value === '') return '-'
-  if (typeof value === 'boolean') return value ? '是' : '否'
-  if (typeof value === 'string' || typeof value === 'number') return String(value)
-  if (Array.isArray(value)) return value.length ? value.map((item) => compactText(item) || JSON.stringify(item)).join('；') : '-'
-  if (typeof value === 'object') {
-    if (['tech_requirements', 'techRequirements'].includes(key)) return '技术要求'
-    return JSON.stringify(value)
-  }
-  return String(value)
-}
-
-function isNormalFinishReason(value) {
-  const normalized = compactText(value).toLowerCase()
-  return !normalized || ['stop', 'completed', 'complete', 'success', 'done'].includes(normalized)
-}
-
-function hasMetricWarning(metrics) {
-  return Boolean(metrics && (metrics.errorClass || !isNormalFinishReason(metrics.finishReason)))
-}
-
-function shouldShowReasoningPanel(message) {
-  return Boolean(message?.reasoningContent && (message.streaming || hasMetricWarning(message.metrics) || getArray(message.widgets).length || getArray(message.uiActions).length || message.interaction))
-}
-
-function toggleReasoning(message) {
-  message.reasoningOpen = !message.reasoningOpen
-}
-
-function shouldShowMetricsPanel(message) {
-  return hasMetricWarning(message?.metrics)
-}
-
-function metricItems(metrics = {}) {
-  const items = [
-    { label: '模型', value: metrics.model },
-    { label: '耗时', value: metrics.latencyMs ? `${metrics.latencyMs} ms` : '' },
-    { label: '输入', value: metrics.promptTokens },
-    { label: '输出', value: metrics.completionTokens },
-    { label: '合计', value: metrics.totalTokens },
-    { label: '结束', value: metrics.finishReason },
-    { label: '错误', value: metrics.errorClass }
-  ]
-  return items.filter((item) => item.value !== null && item.value !== undefined && item.value !== '')
-}
-
-function messageWidgetsToRender(message) {
-  return getArray(message.widgets).filter((widget) => {
-    if (!widget) return false
-    if (message.designPreview && widget.type === 'procurement.design_import.parse') return false
-    return true
-  })
-}
-
-function widgetTypeClass(widget) {
-  const type = compactText(widget?.type).replace(/[^A-Za-z0-9_-]+/g, '-')
-  return type ? `widget-type-${type}` : 'widget-type-default'
-}
-
-function widgetTitle(widget) {
-  return compactText(widget?.title || widget?.name) || '业务卡片'
-}
-
-function widgetSubtitle(widget) {
-  return compactText(widget?.subtitle || widget?.description)
-}
-
-function widgetMessage(widget) {
-  return compactText(widget?.message || widget?.summary)
-}
-
-function widgetBadges(widget) {
-  return getArray(widget?.badges).map((item) => compactText(item)).filter(Boolean)
-}
-
-function widgetStats(widget) {
-  return getArray(widget?.stats).filter((stat) => getRecord(stat))
-}
-
-function widgetStatLabel(stat) {
-  return compactText(stat?.label || stat?.name || stat?.key)
-}
-
-function widgetStatValue(stat) {
-  const value = stat?.value ?? stat?.count ?? stat?.total
-  return value === null || value === undefined || value === '' ? '-' : String(value)
-}
-
-function widgetSections(widget) {
-  return getArray(widget?.sections).filter((section) => getRecord(section))
-}
-
-function widgetRows(section) {
-  return getArray(section?.rows).map((row) => getRecord(row)).filter(Boolean)
-}
-
-function widgetColumns(section, widget = {}) {
-  const rows = widgetRows(section)
-  const baseColumns = normalizeWidgetColumns(section?.columns, rows)
-  const columns = isWarehouseInventoryWidget(widget)
-    ? baseColumns.filter((column) => column.key !== 'children')
-    : baseColumns
-  return isMaterialDetailSection(rows, columns) ? MATERIAL_DETAIL_COLUMNS : columns
-}
-
-function widgetDisplayRows(section, widget = {}) {
-  const rows = widgetRows(section)
-  return isWarehouseInventoryWidget(widget) && rows.some((row) => treeChildRows(row).length)
-    ? flattenWidgetRows(rows)
-    : rows.map((row, index) => ({ row, depth: 0, key: String(index) }))
-}
-
-function widgetSectionTitle(section) {
-  return compactText(section?.title || section?.name) || '明细'
-}
-
-function widgetSectionMeta(section) {
-  const rows = widgetRows(section)
-  const total = section?.total ?? rows.length
-  const unit = compactText(section?.unit) || '项'
-  if (section?.truncated) return `显示前 ${rows.length} / ${total} ${unit}`
-  if (Number(total) > rows.length) return `共 ${total} ${unit}`
-  return ''
-}
-
-function widgetEmptyText(section) {
-  return compactText(section?.emptyText || section?.empty_text) || '暂无数据'
-}
-
-function widgetTableStyle(section, widget = {}) {
-  return { width: `${Math.max(widgetColumns(section, widget).length, 4) * 176}rpx` }
-}
-
-function widgetRowStyle(section, widget = {}) {
-  return { gridTemplateColumns: `repeat(${Math.max(widgetColumns(section, widget).length || 1, 1)}, minmax(0, 1fr))` }
-}
-
-function uiActionLabel(action) {
-  return compactText(action?.title || action?.label || action?.actionType || action?.action_type) || '待处理动作'
-}
-
-function uiActionDescription(action) {
-  return compactText(action?.description || action?.desc || action?.prompt)
-}
-
-function uiActionClass(action) {
-  const risk = compactText(action?.riskLevel || action?.risk_level || 'low').toLowerCase()
-  if (risk === 'high') return 'risk-high'
-  if (risk === 'medium') return 'risk-medium'
-  return 'risk-low'
-}
-
-function uiActionPrompt(action) {
-  const payload = getRecord(action?.payload) || {}
-  return compactText(action?.prompt || action?.question || payload.prompt || payload.question || action?.title || action?.label)
-}
-
-function canRunUiAction(action) {
-  return compactText(action?.actionType || action?.action_type) === 'chat.suggested_question.send' && Boolean(uiActionPrompt(action))
-}
-
-function handleUiAction(action) {
-  if (!canRunUiAction(action) || busy.value) return
-  if (currentMode.value === 'resident') {
-    toast.showErrorToast('待办事项页不支持输入消息，请先新建对话')
-    return
-  }
-  inputText.value = uiActionPrompt(action)
-  scrollBottom()
-}
-
-function shouldShowInteractionCard(message) {
-  if (!message?.interaction || message.designPreview) return false
-  return true
-}
-
-function interactionTitle(interaction) {
-  return compactText(interaction?.title || interaction?.name) || '需要确认'
-}
-
-function interactionMessage(interaction) {
-  return compactText(interaction?.message || interaction?.description)
-}
-
-function interactionRisk(interaction) {
-  return compactText(interaction?.riskLevel || interaction?.risk_level || 'low').toLowerCase()
-}
-
-function interactionRiskClass(interaction) {
-  const risk = interactionRisk(interaction)
-  if (risk === 'high') return 'risk-high'
-  if (risk === 'medium') return 'risk-medium'
-  return 'risk-low'
-}
-
-function interactionRiskLabel(interaction) {
-  const risk = interactionRisk(interaction)
-  if (risk === 'high') return '高风险'
-  if (risk === 'medium') return '需确认'
-  return '低风险'
-}
-
-function interactionOptions(interaction) {
-  return getArray(interaction?.options).map((option, index) => {
-    const record = getRecord(option) || {}
-    return {
-      label: compactText(record.label || record.title || record.name || record.value) || `选项 ${index + 1}`,
-      value: record.value ?? record.key ?? index,
-      description: compactText(record.description || record.desc)
-    }
-  })
-}
-
-function interactionPreviewRows(interaction) {
-  return getArray(interaction?.previewRows || interaction?.preview_rows).map((row) => getRecord(row)).filter(Boolean).slice(0, 6)
-}
-
-function interactionPreviewColumns(interaction) {
-  const rows = interactionPreviewRows(interaction)
-  return normalizeWidgetColumns(interaction?.tableColumns || interaction?.table_columns, rows).slice(0, 6)
-}
-
-function interactionPreviewTableStyle(interaction) {
-  return { width: `${Math.max(interactionPreviewColumns(interaction).length, 4) * 176}rpx` }
-}
-
-function interactionPreviewRowStyle(interaction) {
-  return { gridTemplateColumns: `repeat(${Math.max(interactionPreviewColumns(interaction).length || 1, 1)}, minmax(0, 1fr))` }
-}
-
-function interactionSummaryItems(interaction) {
-  const values = getRecord(interaction?.values) || {}
-  const schema = getArray(interaction?.schema)
-  if (schema.length) {
-    return schema.slice(0, 4).map((field, index) => {
-      const record = getRecord(field) || {}
-      const key = compactText(record.name || record.prop || `field_${index}`)
-      return {
-        label: compactText(record.label || key) || `字段 ${index + 1}`,
-        value: cellText(values[key], key)
-      }
-    })
-  }
-  return Object.keys(values)
-    .filter((key) => !['idempotencyKey', 'idempotency_key'].includes(key))
-    .slice(0, 4)
-    .map((key) => ({ label: smartColumnLabel(key), value: cellText(values[key], key) }))
-}
-
-function canSubmitDesignImport(message) {
-  const preview = message.designPreview
-  if (!preview || message.interaction?.actionType !== 'procurement.design_import.confirm') return false
-  return !['已提交', '已取消', '需修正'].includes(preview.statusLabel)
-}
-
-function openPreviewPopup(preview) {
-  activePreview.value = preview
-  previewPopup.value?.open('bottom')
-}
-
-function closePreviewPopup() {
-  previewPopup.value?.close()
-}
-
-function selectDesignSheetType(value) {
-  designSheetType.value = value || 'hardware'
-}
-
-function uploadTypeByFileName(fileName) {
-  return designUploadTypeByExtension(fileExtension(fileName))
-}
-
-function uploadTypeLabel(value) {
-  return designUploadTypes.find((item) => item.value === value)?.label || '五金'
-}
-
-function uploadFileKind(value) {
-  return value === 'mold_repair' ? '图纸' : '料单'
-}
-
-function fileExtension(value) {
-  const text = compactText(value).split('?')[0].replace(/\\/g, '/')
-  const name = text.split('/').pop() || text
-  const index = name.lastIndexOf('.')
-  return index >= 0 ? name.slice(index + 1).toLowerCase() : ''
-}
-
-function designUploadTypeByExtension(extension) {
-  if (extension === 'dxf') return 'mold_repair'
-  if (['xls', 'xlsx', 'csv'].includes(extension)) {
-    return designSheetType.value === 'steel' ? 'steel' : 'hardware'
-  }
-  return designSheetType.value
-}
-
-function validateDesignUploadFile(file) {
-  const extension = fileExtension(file?.name || file?.path)
-  const type = designUploadTypeByExtension(extension)
-  const allowed = designUploadTypes.find((item) => item.value === type)?.accept || []
-  if (!extension || !allowed.includes(extension)) {
-    const allowedText = Array.from(new Set(designUploadTypes.flatMap((item) => item.accept))).join('、')
-    toast.showErrorToast(`请选择 ${allowedText} 格式文件`)
-    return false
-  }
-  return true
-}
-
-function isAndroidApp() {
-  const info = uni.getSystemInfoSync?.() || {}
-  return info.platform === 'android' && typeof plus !== 'undefined'
-}
-
-function chooseErrorMessage(error) {
-  const message = compactText(error?.errMsg || error?.message || error)
-  if (!message) return '无法打开文件选择器'
-  if (/cancel/i.test(message) || message.includes('取消')) return ''
-  return message
-}
-
-function chooseFileCompat() {
-  const type = designUploadTypes.find((item) => item.value === designSheetType.value)
-  return new Promise((resolve, reject) => {
-    if (isAndroidApp()) {
-      chooseAndroidFile().then(resolve).catch(reject)
-      return
-    }
-    const options = {
-      count: 1,
-      type: 'all',
-      extension: type?.accept || ['xls', 'xlsx', 'csv'],
-      success: resolve,
-      fail: reject
-    }
-    if (typeof uni.chooseFile === 'function') {
-      uni.chooseFile({
-        ...options,
-        fail: (error) => {
-          if (isAndroidApp()) {
-            chooseAndroidFile().then(resolve).catch(reject)
-            return
-          }
-          reject(error)
-        }
-      })
-      return
-    }
-    if (typeof uni.chooseMessageFile === 'function') {
-      uni.chooseMessageFile({
-        ...options,
-        type: 'file',
-        fail: (error) => {
-          if (isAndroidApp()) {
-            chooseAndroidFile().then(resolve).catch(reject)
-            return
-          }
-          reject(error)
-        }
-      })
-      return
-    }
-    if (isAndroidApp()) {
-      chooseAndroidFile().then(resolve).catch(reject)
-      return
-    }
-    reject(new Error('当前平台不支持选择文件'))
-  })
-}
-
-function chooseAndroidFile() {
-  return new Promise((resolve, reject) => {
-    try {
-      const main = plus.android.runtimeMainActivity()
-      const Intent = plus.android.importClass('android.content.Intent')
-      const intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-      intent.addCategory(Intent.CATEGORY_OPENABLE)
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      intent.setType('*/*')
-      main.onActivityResult = (requestCode, resultCode, data) => {
-        if (requestCode !== 8137) return
-        try {
-          if (resultCode !== -1 || !data) {
-            reject(new Error('已取消选择文件'))
-            return
-          }
-          plus.android.importClass(data)
-          const uri = data.getData()
-          if (!uri) {
-            reject(new Error('未获取到文件路径'))
-            return
-          }
-          resolveAndroidUri(uri).then(resolve).catch(reject)
-        } catch (error) {
-          reject(error)
-        }
-      }
-      main.startActivityForResult(intent, 8137)
-    } catch (error) {
-      reject(error)
-    }
-  })
-}
-
-function androidUriDisplayName(uri) {
+const isAwaitingAiReply = computed(() => sending.value && messages.value.length > 0)
+const sheetTypeLabel = computed(() => designSheetType.value === 'steel' ? '钢料' : '五金')
+const businessTypeLabel = computed(() => designBusinessType.value === 'repair_other' ? '修模改模' : '新模')
+
+function modeClass(mode, base = 'mode-tab') { return currentMode.value === mode ? `${base} active` : base }
+function normalizeList(value) { return Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : Array.isArray(value?.tasks) ? value.tasks : Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.data) ? value.data : Array.isArray(value?.data?.rows) ? value.data.rows : [] }
+function numberValue(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback }
+function firstText(...values) { for (const value of values) if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim(); return '' }
+function displayValue(value, fallback = '-') { return firstText(value) || fallback }
+function record(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
+function taskPayload(task) { const payload = record(task?.payload); return Object.keys(record(payload.design)).length ? record(payload.design) : payload }
+function taskKey(task) { return firstText(task?.id, task?.task_id, task?.source_biz_id, task?.title, Math.random()) }
+function taskStageText(task) { const s = firstText(task?.status); return s === 'in_progress' ? '处理中' : s === 'waiting_external' ? '外部等待' : s === 'done' ? '已完成' : '待处理' }
+function designTaskBadge(task) { return displayValue(firstText(taskPayload(task).stageLabel, taskPayload(task).statusLabel, taskPayload(task).status), '设计处理') }
+function designTaskTitle(task) { const p = taskPayload(task); const no = firstText(p.requestNo, p.request_no, p.designNo, p.design_no, p.moldNo, task?.source_biz_id); return no ? `设计任务：${no}` : displayValue(task?.title, '设计任务') }
+function designTaskMeta(task) { const p = taskPayload(task); return [{ label: '设计单', value: displayValue(firstText(p.requestNo, p.request_no, p.designNo)) }, { label: '模号', value: displayValue(firstText(p.moldNo, p.mold_no)) }, { label: '业务类型', value: displayValue(firstText(p.businessType, p.business_type, p.typeLabel)) }, { label: '当前阶段', value: displayValue(firstText(p.currentStageLabel, p.current_stage_label, p.stageLabel)) }] }
+function designTaskSummary(task) { return displayValue(firstText(taskPayload(task).summary, taskPayload(task).description, task?.summary), '可在订单中心查看设计单流转与物料明细。') }
+function statusLabel(value) { const text = firstText(value); const map = { pending: '待处理', design_submitted: '设计已提交', approval_pending: '待审批', approved: '已下单 / 待供应商接单', order_created: '已下单 / 待供应商接单', rejected: '已驳回' }; return map[text] || text || '-' }
+function designOrderId(row) { return firstText(row.requestId, row.request_id, row.id, row.requestNo, row.request_no) }
+function designOrderNo(row) {
+  const no = displayValue(firstText(row.requestNo, row.request_no, row.orderNo, row.order_no), '设计单')
+  const type = firstText(row.typeLabel, row.type_label, row.sourceLabel, row.source_label)
+  return type && !no.includes(type) ? `${no}（${type}）` : no
+}
+function designOrderUpdatedAt(row) { return firstText(row.updatedAt, row.updated_at, row.lastModifiedAt, row.last_modified_at, row.lastModified, row.last_modified, row.createdAt, row.created_at, row.createTime, row.create_time) }
+function designOrderStatus(row, detail = null) { return statusLabel(firstText(detail?.statusLabel, detail?.status_label, detail?.currentStatusLabel, row.statusLabel, row.status_label, row.currentStatusLabel, row.current_status_label, row.status)) }
+function designOrderNextAction(row) { return displayValue(firstText(row.nextActionLabel, row.next_action_label, row.currentStageLabel, row.current_stage_label, row.stageLabel, row.stage_label), '查看详情') }
+function designOrderItemCount(row) { return numberValue(row.itemCount ?? row.item_count ?? row.detailCount ?? row.detail_count, 0) }
+function approvalNodeLabel(row, detail = null) { return displayValue(firstText(detail?.currentApprovalNodeName, detail?.current_approval_node_name, row.currentApprovalNodeName, row.current_approval_node_name)) }
+function detailItems(detail) { return normalizeList(detail?.items).length ? normalizeList(detail.items) : normalizeList(detail?.details || detail?.materialItems) }
+
+async function loadRoleQueue() {
+  roleQueueLoading.value = true
+  roleQueueError.value = ''
   try {
-    const main = plus.android.runtimeMainActivity()
-    const resolver = main.getContentResolver()
-    plus.android.importClass(resolver)
-    const OpenableColumns = plus.android.importClass('android.provider.OpenableColumns')
-    const cursor = resolver.query(uri, null, null, null, null)
-    if (!cursor) return ''
-    plus.android.importClass(cursor)
-    try {
-      const index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-      if (index >= 0 && cursor.moveToFirst()) return compactText(cursor.getString(index))
-    } finally {
-      cursor.close()
-    }
+    const res = await designAiConversationApi.getRoleQueueSummary()
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载设计人员待办失败')
+    roleQueueSummary.value = res.data || {}
   } catch (error) {
-    return ''
+    roleQueueError.value = error?.message || '加载设计人员待办失败'
+  } finally {
+    roleQueueLoading.value = false
   }
-  return ''
 }
-
-function normalizeAndroidFileName(uri) {
-  const displayName = androidUriDisplayName(uri)
-  if (displayName) return displayName
-  const raw = compactText(uri?.getLastPathSegment?.() || uri)
-  const decoded = decodeURIComponent(raw.split('/').pop() || raw)
-  return decoded || '设计上传文件'
+async function loadErpRoleTodos() {
+  erpTodoLoading.value = true
+  erpTodoError.value = ''
+  try {
+    const res = await designAiConversationApi.listProcurementRoleTodos('design_user')
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'ERP 业务待办读取失败')
+    erpTodoRows.value = normalizeList(res.data).filter((todo) => todo.source === 'erp' && todo.todoVisible !== false)
+  } catch (error) {
+    erpTodoRows.value = []
+    erpTodoError.value = error?.message || 'ERP 业务待办读取失败'
+  } finally {
+    erpTodoLoading.value = false
+  }
 }
-
-function sanitizeCacheFileName(fileName) {
-  const normalized = stripGeneratedUploadPrefix(fileName || 'design-upload')
-  return normalized.replace(/[\\/:*?"<>|]+/g, '_') || `design-upload-${Date.now()}`
+function erpTodoKey(todo) {
+  return firstText(todo.id, todo.businessId, todo.businessNo, todo.designOrderNo, todo.moldNo, Math.random())
 }
-
-function copyAndroidUriToCache(uri, fileName) {
-  return new Promise((resolve, reject) => {
-    let inputStream
-    let outputStream
-    let inputChannel
-    let outputChannel
-    try {
-      const main = plus.android.runtimeMainActivity()
-      const resolver = main.getContentResolver()
-      plus.android.importClass(resolver)
-      inputStream = resolver.openInputStream(uri)
-      if (!inputStream) {
-        reject(new Error('无法读取所选文件'))
-        return
-      }
-      const File = plus.android.importClass('java.io.File')
-      const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
-      const cacheDir = main.getCacheDir()
-      const safeName = `${Date.now()}_${sanitizeCacheFileName(fileName)}`
-      const outFile = new File(cacheDir, safeName)
-      outputStream = new FileOutputStream(outFile)
-      try {
-        const Channels = plus.android.importClass('java.nio.channels.Channels')
-        inputChannel = Channels.newChannel(inputStream)
-        outputChannel = outputStream.getChannel()
-        let position = 0
-        let copied = outputChannel.transferFrom(inputChannel, position, 1024 * 1024)
-        while (copied > 0) {
-          position += copied
-          copied = outputChannel.transferFrom(inputChannel, position, 1024 * 1024)
-        }
-      } catch (channelError) {
-        let value = inputStream.read()
-        while (value !== -1) {
-          outputStream.write(value)
-          value = inputStream.read()
-        }
-      }
-      outputStream.flush()
-      resolve(outFile.getAbsolutePath())
-    } catch (error) {
-      reject(error)
-    } finally {
-      try { inputChannel?.close?.() } catch (error) {}
-      try { outputChannel?.close?.() } catch (error) {}
-      try { inputStream?.close?.() } catch (error) {}
-      try { outputStream?.close?.() } catch (error) {}
+function erpTodoPathLabel(todo, type) {
+  const found = normalizeList(todo.businessTreePath).find((item) => item?.type === type && firstText(item?.label))
+  return firstText(found?.label)
+}
+function erpTodoPrimaryLabel(todo) {
+  return displayValue(firstText(erpTodoPathLabel(todo, 'mold'), todo.moldNo, todo.businessNo, todo.designOrderNo, todo.title, todo.businessType), '设计待办')
+}
+function erpTodoSubtitle(todo) {
+  return [todo.subtitle, todo.businessNo ? `单号 ${todo.businessNo}` : '', todo.moldNo ? `模号 ${todo.moldNo}` : '', todo.purchaseOrderNo ? `采购单 ${todo.purchaseOrderNo}` : ''].filter(Boolean).join(' · ')
+}
+function erpTodoSecondaryLabel(todo) {
+  const primary = erpTodoPrimaryLabel(todo)
+  return [todo.title, erpTodoSubtitle(todo), todo.status, todo.stageCode].map((value) => firstText(value)).find((value) => value && value !== primary) || '待处理'
+}
+function erpTodoSideLabel(todo) {
+  if (todo.actionCode === 'resubmit_design_order' || todo.stageScope === 'design_rework') return '请补充资料后重新提交'
+  return [todo.subtitle, todo.actionCode, todo.stageCode, todo.businessType].map((value) => firstText(value)).find(Boolean) || '待处理'
+}
+function openErpTodo(todo) {
+  const requestId = firstText(todo.businessId, todo.businessNo, todo.designOrderNo, todo.id)
+  currentMode.value = 'orderCenter'
+  orderQueryDraft.value = firstText(todo.moldNo, todo.businessNo, todo.designOrderNo)
+  orderQuery.value = orderQueryDraft.value
+  closeSessionDrawer()
+  loadDesignOrders().then(() => {
+    const row = orderRows.value.find((item) => firstText(item.requestId, item.request_id, item.requestNo, item.request_no, item.id) === requestId)
+    if (row) {
+      const moldNo = displayValue(firstText(row.moldNo, row.mold_no, row.projectNo, row.project_no), '未分组')
+      expandedMolds.value = { ...expandedMolds.value, [moldNo]: true }
+      toggleOrderDetail(row)
     }
   })
 }
-
-async function resolveAndroidUri(uri) {
-  const fileName = normalizeAndroidFileName(uri)
-  const scheme = compactText(uri?.getScheme?.()).toLowerCase()
-  if (scheme === 'file') {
-    return { tempFiles: [{ path: uri.getPath(), name: fileName }] }
-  }
-  const cachedPath = await copyAndroidUriToCache(uri, fileName)
-  return { tempFiles: [{ path: cachedPath, name: fileName }] }
-}
-
-function normalizeChosenFile(result = {}) {
-  const file = result.tempFiles?.[0] || result.tempFilePaths?.[0]
-  if (typeof file === 'string') return { path: file, name: file.split(/[\\/]/).pop() || '设计上传文件' }
-  return {
-    path: file?.path || file?.tempFilePath || '',
-    name: file?.name || file?.path?.split(/[\\/]/).pop() || file?.tempFilePath?.split(/[\\/]/).pop() || '设计上传文件'
+async function loadDesignOrders() {
+  orderLoading.value = true
+  orderError.value = ''
+  try {
+    const res = await designAiConversationApi.listDesignOrders({ pageNum: 1, pageSize: orderQuery.value ? 100 : 50, keyword: orderQuery.value || null })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '设计订单读取失败')
+    orderRows.value = normalizeList(res.data)
+    if (designOrderGroups.value[0] && !Object.keys(expandedMolds.value).length) expandedMolds.value = { [designOrderGroups.value[0].moldNo]: true }
+  } catch (error) {
+    orderError.value = error?.message || '设计订单读取失败'
+  } finally {
+    orderLoading.value = false
   }
 }
+function applyOrderQuery() { orderQuery.value = orderQueryDraft.value.trim(); loadDesignOrders() }
+function toggleMoldGroup(moldNo) { expandedMolds.value = { ...expandedMolds.value, [moldNo]: !expandedMolds.value[moldNo] } }
+async function toggleOrderDetail(row) {
+  const id = designOrderId(row)
+  expandedOrders.value = { ...expandedOrders.value, [id]: !expandedOrders.value[id] }
+  if (!expandedOrders.value[id] || orderDetails.value[id]) return
+  orderDetailLoading.value = { ...orderDetailLoading.value, [id]: true }
+  const res = await designAiConversationApi.getDesignOrderDetail(id)
+  if (res.code === API_CODE_SUCCESS) orderDetails.value = { ...orderDetails.value, [id]: res.data || {} }
+  else toast.error(res.message || '设计订单详情读取失败')
+  orderDetailLoading.value = { ...orderDetailLoading.value, [id]: false }
+}
 
-async function ensureCurrentSession(title = '设计人员对话', options = {}) {
-  const applyCreatedSession = options.applyCreatedSession !== false
-  if (currentMode.value === 'chat' && sessionId.value) return sessionId.value
+function normalizeMessage(raw = {}, designImportPreviewMap = new Map()) {
+  const role = raw.role || raw.sender || raw.messageRole || 'assistant'
+  const widgets = normalizeList(raw.widgets).length ? normalizeList(raw.widgets) : normalizeList(raw.messageWidgets || raw.message_widgets || raw.dataWidgets || raw.data_widgets)
+  const metadata = record(raw.metadata || raw.meta || raw.data || raw.payload)
+  const interaction = normalizeInteraction(raw.interaction || raw.interactionRequest || raw.interaction_request || metadata.interaction || metadata.interactionRequest || metadata.interaction_request || raw)
+  const content = firstText(raw.content, raw.text, raw.displayContent)
+  if (interaction) {
+    interaction.__messageContent = content
+    const previewKey = designImportInteractionKey(interaction)
+    if (previewKey && designImportPreviewMap.has(previewKey)) interaction.__preview = designImportPreviewMap.get(previewKey)
+    if (!interaction.__preview) {
+      const widgetPreview = previewFromDesignImportWidget(widgets, interaction)
+      if (widgetPreview) interaction.__preview = widgetPreview
+    }
+  }
+  return { ...raw, role, content, createdAt: raw.createdAt || raw.created_at || raw.timestamp || new Date().toISOString(), widgets, uiActions: normalizeList(raw.uiActions || raw.ui_actions), interaction }
+}
+function messageHasDisplayContent(message) { return Boolean(message.content || message.widgets.length || message.uiActions.length || message.interaction) }
+function extractState(response = {}) { return response.state || response.data?.state || response.data || {} }
+function applySessionState(state = {}) {
+  const stateMessages = normalizeList(state.messages)
+  const previewMap = buildDesignImportPreviewMap(state)
+  messages.value = stateMessages.map((message) => normalizeMessage(message, previewMap)).filter(messageHasDisplayContent)
+  sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
+  saveLocalSession({ sessionId: sessionId.value, title: firstText(state.title, messages.value[0]?.content, '设计人员对话'), updatedAt: firstText(state.updatedAt, state.updated_at, new Date().toISOString()) })
+  scrollToBottom()
+}
+async function ensureSession(title = '设计人员对话') {
+  if (sessionId.value) return sessionId.value
   const res = await designAiConversationApi.createChatSession(title)
-  if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '创建设计人员 AI 对话失败')
-    return ''
-  }
-  sessionId.value = res.data?.session_id || ''
-  currentMode.value = 'chat'
-  roleQueueSummary.value = null
-  upsertLocalSession({
-    sessionId: sessionId.value,
-    title: res.data?.title || title,
-    updatedAt: new Date().toISOString()
-  })
-  if (applyCreatedSession) applySession(res)
+  if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '创建对话失败')
+  const state = extractState(res)
+  sessionId.value = firstText(state.id, state.sessionId, state.session_id, res.data?.id, res.data?.sessionId, res.data?.session_id)
+  if (!sessionId.value) throw new Error('创建对话失败')
+  saveLocalSession({ sessionId: sessionId.value, title, updatedAt: new Date().toISOString() })
   return sessionId.value
 }
-
-async function ensureResidentSession() {
-  const res = await designAiConversationApi.getResidentSession()
-  if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '加载设计人员 AI 对话失败')
-    return ''
-  }
-  residentSessionId.value = res.data?.session_id || residentSessionId.value
-  sessionId.value = ''
-  currentMode.value = 'resident'
-  applyResidentSessionState(res)
-  return residentSessionId.value
-}
-
-async function loadRoleQueueSummary() {
-  const res = await designAiConversationApi.getRoleQueueSummary()
-  if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '加载设计人员待办失败')
-    roleQueueSummary.value = null
-    return
-  }
-  roleQueueSummary.value = res.data || null
-}
-
-async function loadErpContext() {
-  const res = await designAiConversationApi.getErpContext()
-  if (res.code === API_CODE_SUCCESS) {
-    erpContext.value = res.data || null
-  }
-}
-
-async function refreshResidentTodo() {
-  loading.value = true
-  try {
-    await Promise.all([ensureResidentSession(), loadRoleQueueSummary(), loadErpContext()])
-  } finally {
-    loading.value = false
-  }
-}
-
-async function loadCurrentSession() {
-  const id = currentMode.value === 'resident' ? residentSessionId.value : sessionId.value
-  if (!id) return
-  const res = await designAiConversationApi.getSession(id)
-  if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '加载会话失败')
-    return
-  }
-  if (currentMode.value === 'resident') {
-    applyResidentSessionState(res)
-  } else {
-    applySession(res)
-  }
-}
-
-async function chooseDesignUploadFile() {
-  if (busy.value) return
-  let chosen
-  choosingFile.value = true
-  try {
-    chosen = normalizeChosenFile(await chooseFileCompat())
-  } catch (error) {
-    const message = chooseErrorMessage(error)
-    if (message) toast.showErrorToast(`选择文件失败：${message}`)
-    return
-  } finally {
-    choosingFile.value = false
-  }
-  if (!chosen.path) {
-    toast.showErrorToast('未选择文件')
-    return
-  }
-  if (!validateDesignUploadFile(chosen)) return
-  await uploadDesignFile(chosen)
-}
-
-async function uploadDesignFile(file) {
-  uploadingFile.value = true
-  const type = uploadTypeByFileName(file.name)
-  designSheetType.value = type
-  const title = `上传${uploadTypeLabel(type)}${uploadFileKind(type)}`
-  try {
-    const id = await ensureCurrentSession(title)
-    if (!id) return
-    const res = await designAiConversationApi.parseDesignUpload(id, file.path, type)
-    if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '设计上传失败')
-      return
-    }
-    await loadCurrentSession()
-    toast.showSuccessToast(`${uploadTypeLabel(type)}${uploadFileKind(type)}已上传`)
-  } finally {
-    uploadingFile.value = false
-  }
-}
-
-async function submitDesignImport(message, accepted) {
-  if (!canSubmitDesignImport(message) || workflowSubmitting.value) return
-  workflowSubmitting.value = true
-  try {
-    const id = sessionId.value
-    if (!id) {
-      toast.showErrorToast('当前会话不存在，请刷新后重试')
-      return
-    }
-    const payload = {
-      ...(getRecord(message.interaction?.values) || {}),
-      accepted
-    }
-    const res = await designAiConversationApi.confirmDesignImport(id, cleanPayload(payload))
-    if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '设计采购申请提交失败')
-      return
-    }
-    await loadCurrentSession()
-    toast.showSuccessToast(accepted ? '已提交采购申请' : '已取消')
-  } finally {
-    workflowSubmitting.value = false
-  }
-}
-
-function cleanPayload(payload = {}) {
-  return Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined && value !== null))
-}
-
 async function sendMessage() {
   const content = inputText.value.trim()
-  if (!content || busy.value) return
-  if (currentMode.value !== 'chat') {
-    toast.showErrorToast('待办事项页不支持输入消息，请先新建对话')
-    return
-  }
-  const shouldResetMessages = currentMode.value !== 'chat' || !sessionId.value
-  const optimisticMessage = { role: 'user', content, createdAt: new Date().toISOString() }
-  sending.value = true
+  const file = selectedFile.value
+  if ((!content && !file) || sending.value) return
   inputText.value = ''
-  messages.value = shouldResetMessages ? [optimisticMessage] : [...messages.value, optimisticMessage]
-  scrollBottom()
+  selectedFile.value = null
+  currentMode.value = 'chat'
+  const uploadLabel = `${sheetTypeLabel.value}/${businessTypeLabel.value}`
+  const userText = file ? `${uploadLabel}：${file.name}${content ? `\n${content}` : ''}` : content
+  const optimisticMessage = normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })
+  messages.value = [...messages.value, optimisticMessage]
+  const assistantCountBefore = messages.value.filter((message) => message.role === 'assistant').length
+  sending.value = true
+  scrollToBottom()
   try {
-    const id = await ensureCurrentSession(content.slice(0, 30) || '设计人员对话', { applyCreatedSession: false })
-    if (!id) return
-    const res = await designAiConversationApi.sendMessage(id, content, [])
-    if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || 'AI 回复失败')
-      return
+    await ensureSession(content.slice(0, 30) || userText.slice(0, 30) || '设计人员对话')
+    if (file) {
+      const uploadRes = await designAiConversationApi.parseDesignUpload(sessionId.value, file.path || file.tempFilePath, designSheetType.value, designBusinessType.value)
+      if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
     }
-    await loadCurrentSession()
-    if (currentMode.value === 'chat') {
-      upsertLocalSession({
-        sessionId: sessionId.value,
-        title: content.slice(0, 30) || '设计人员对话',
-        updatedAt: new Date().toISOString()
-      })
+    if (content) {
+      const res = await designAiConversationApi.sendMessage(sessionId.value, content)
+      if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '发送失败')
     }
+    const refreshed = await refreshCurrentSessionMessages(assistantCountBefore)
+    if (!refreshed && file) messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: '料单已上传，正在解析结果；请在会话卡片中核对后继续确认。', createdAt: new Date().toISOString() })]
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '发送失败')
   } finally {
     sending.value = false
+    scrollToBottom()
   }
 }
-
-function openSessionDrawer() {
-  loadLocalSessions()
-  sessionDrawer.value?.open('left')
+function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
+async function refreshCurrentSessionMessages(minAssistantCount = 0) {
+  if (!sessionId.value) return false
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt > 0) await wait(700)
+    const res = await designAiConversationApi.getSession(sessionId.value)
+    if (res.code !== API_CODE_SUCCESS) continue
+    const state = extractState(res)
+    if (!normalizeList(state.messages).length) continue
+    applySessionState(state)
+    if (messages.value.filter((message) => message.role === 'assistant').length > minAssistantCount) return true
+  }
+  return false
 }
-
-function closeSessionDrawer() {
-  sessionDrawer.value?.close()
+function changeDesignSheetType(value) { designSheetType.value = value; selectedFile.value = null }
+function changeDesignBusinessType(value) { designBusinessType.value = value }
+async function openDesignOrderDialog() {
+  designOrderDialog.value?.open?.()
+  await loadDialogDesignOrders()
 }
-
-async function openResidentSession() {
-  closeSessionDrawer()
-  await refreshResidentTodo()
-}
-
-function startNewChat() {
-  currentMode.value = 'chat'
-  sessionId.value = ''
-  roleQueueSummary.value = null
-  sessionState.value = {}
-  messages.value = []
-  inputText.value = ''
-  closeSessionDrawer()
-}
-
-async function openHistorySession(item) {
-  if (!item.sessionId) return
-  currentMode.value = 'chat'
-  roleQueueSummary.value = null
-  sessionId.value = item.sessionId
-  closeSessionDrawer()
-  loading.value = true
+function closeDesignOrderDialog() { designOrderDialog.value?.close?.() }
+async function loadDialogDesignOrders() {
+  dialogOrderLoading.value = true
+  dialogOrderError.value = ''
   try {
-    await loadCurrentSession()
-    upsertLocalSession({ ...item, updatedAt: new Date().toISOString() })
+    const status = dialogOrderStatusOptions[dialogOrderStatusIndex.value]?.value || ''
+    const res = await designAiConversationApi.listDesignOrders({
+      pageNum: 1,
+      pageSize: 20,
+      keyword: dialogOrderQuery.value || null,
+      status: status || null
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '设计订单加载失败')
+    dialogOrderRows.value = normalizeList(res.rows || res.data?.rows || res.data || res)
+    dialogOrderTotal.value = numberValue(res.total ?? res.data?.total, dialogOrderRows.value.length)
+  } catch (error) {
+    dialogOrderError.value = error?.message || '设计订单加载失败'
   } finally {
-    loading.value = false
+    dialogOrderLoading.value = false
   }
 }
-
-async function deleteHistorySession(item) {
-  if (!item.sessionId) return
-  const res = await designAiConversationApi.deleteSession(item.sessionId)
-  if (res.code !== API_CODE_SUCCESS && !String(res.message || '').includes('SESSION_NOT_FOUND')) {
-    toast.showErrorToast(res.message || '删除会话失败')
+async function applyDialogOrderQuery() {
+  dialogOrderQuery.value = dialogOrderQueryDraft.value.trim()
+  await loadDialogDesignOrders()
+}
+async function resetDialogOrderQuery() {
+  dialogOrderQueryDraft.value = ''
+  dialogOrderQuery.value = ''
+  dialogOrderStatusIndex.value = 0
+  await loadDialogDesignOrders()
+}
+async function changeDialogOrderStatus(event) {
+  dialogOrderStatusIndex.value = Number(event.detail.value || 0)
+  await loadDialogDesignOrders()
+}
+async function openDialogOrderDetail(row) {
+  const requestId = designOrderId(row)
+  if (!requestId) {
+    toast.error('设计订单缺少申请ID')
     return
   }
-  removeLocalSession(item.sessionId)
-  if (currentMode.value === 'chat' && sessionId.value === item.sessionId) startNewChat()
+  closeDesignOrderDialog()
+  currentMode.value = 'orderCenter'
+  orderQueryDraft.value = firstText(row.requestNo, row.request_no, row.orderNo, row.order_no, row.moldNo, row.mold_no)
+  orderQuery.value = orderQueryDraft.value
+  await loadDesignOrders()
 }
-
-function messageKey(message, index) {
-  return message.id || `${message.role}-${message.createdAt || index}-${index}`
+async function openDensityPage() {
+  densityDialog.value?.open?.()
+  await loadDensityRows()
 }
-
-function scrollBottom() {
-  nextTick(() => {
-    scrollIntoView.value = ''
-    nextTick(() => {
-      scrollIntoView.value = 'message-bottom'
-    })
+function closeDensityDialog() { densityDialog.value?.close?.() }
+async function loadDensityRows() {
+  densityLoading.value = true
+  densityError.value = ''
+  try {
+    const res = await designDensityApi.list({ pageNum: 1, pageSize: 10, material: densityQuery.value || null, keyword: densityQuery.value || null })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '材质密度加载失败')
+    densityRows.value = normalizeList(res.rows || res.data?.rows || res.data || res)
+    densityTotal.value = numberValue(res.total ?? res.data?.total, densityRows.value.length)
+  } catch (error) {
+    densityError.value = error?.message || '材质密度加载失败'
+  } finally {
+    densityLoading.value = false
+  }
+}
+async function applyDensityQuery() {
+  densityQuery.value = densityQueryDraft.value.trim()
+  await loadDensityRows()
+}
+async function resetDensityQuery() {
+  densityQueryDraft.value = ''
+  densityQuery.value = ''
+  await loadDensityRows()
+}
+function densityId(row) { return firstText(row.id, row.materialId, row.material_id, row.material, row.name) }
+function startCreateDensity() {
+  densityEditing.value = true
+  densityForm.value = { id: '', material: '', density: '' }
+}
+function startEditDensity(row) {
+  densityEditing.value = true
+  densityForm.value = {
+    id: densityId(row),
+    material: firstText(row.material, row.materialName, row.material_name, row.name),
+    density: firstText(row.density, row.value)
+  }
+}
+function cancelDensityEdit() {
+  densityEditing.value = false
+  densityForm.value = { id: '', material: '', density: '' }
+}
+async function saveDensity() {
+  const material = densityForm.value.material.trim()
+  const density = densityForm.value.density
+  if (!material || !density) {
+    toast.error('请填写材质和密度')
+    return
+  }
+  densitySaving.value = true
+  try {
+    const payload = { material, density: Number(density) }
+    const res = densityForm.value.id
+      ? await designDensityApi.update(densityForm.value.id, payload)
+      : await designDensityApi.add(payload)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '保存失败')
+    toast.success('保存成功')
+    cancelDensityEdit()
+    await loadDensityRows()
+  } catch (error) {
+    toast.error(error?.message || '保存失败')
+  } finally {
+    densitySaving.value = false
+  }
+}
+function removeDensity(row) {
+  const id = densityId(row)
+  if (!id) {
+    toast.error('材质记录缺少ID')
+    return
+  }
+  uni.showModal({
+    title: '删除材质',
+    content: `确认删除 ${displayValue(firstText(row.material, row.materialName, row.name))}？`,
+    success: async (res) => {
+      if (!res.confirm) return
+      const result = await designDensityApi.remove(id)
+      if (result.code !== API_CODE_SUCCESS) {
+        toast.error(result.message || '删除失败')
+        return
+      }
+      toast.success('删除成功')
+      await loadDensityRows()
+    }
   })
 }
+function prepareRepairUpload() {
+  designBusinessType.value = 'repair_other'
+  chooseDesignFile()
+}
+function chooseDesignFile() {
+  const choose = uni.chooseMessageFile || uni.chooseFile
+  if (!choose) {
+    toast.error('当前端不支持选择文件')
+    return
+  }
+  choose({ count: 1, type: 'file', success: (res) => { selectedFile.value = res.tempFiles?.[0] || null } })
+}
+
+async function openTodo() { currentMode.value = 'todo'; closeSessionDrawer(); await Promise.all([loadErpRoleTodos(), loadRoleQueue()]) }
+async function openOrderCenter() { currentMode.value = 'orderCenter'; closeSessionDrawer(); await loadDesignOrders() }
+function startNewChat() { currentMode.value = 'chat'; sessionId.value = ''; messages.value = []; inputText.value = ''; selectedFile.value = null; closeSessionDrawer() }
+async function openHistorySession(item) {
+  currentMode.value = 'chat'; sessionId.value = item.sessionId; closeSessionDrawer(); loading.value = true
+  try {
+    const res = await designAiConversationApi.getSession(item.sessionId)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
+    applySessionState(extractState(res))
+  } catch (error) { toast.error(error?.message || '加载会话失败') } finally { loading.value = false }
+}
+async function deleteHistorySession(item) {
+  const res = await designAiConversationApi.deleteSession(item.sessionId)
+  if (res.code !== API_CODE_SUCCESS) return toast.error(res.message || '删除失败')
+  localSessions.value = localSessions.value.filter((session) => session.sessionId !== item.sessionId)
+  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+}
+function openSessionDrawer() { sessionDrawer.value?.open?.() }
+function closeSessionDrawer() { sessionDrawer.value?.close?.() }
+function loadLocalSessions() { const stored = uni.getStorageSync(LOCAL_SESSIONS_KEY); localSessions.value = Array.isArray(stored) ? stored.map(normalizeSessionSummary).filter((item) => item.sessionId && !isResidentSessionSummary(item)) : []; uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value); syncSidebarSummaries() }
+async function syncSidebarSummaries() {
+  const res = await designAiConversationApi.listSidebarSummaries()
+  if (res.code !== API_CODE_SUCCESS) return
+  const remote = normalizeList(res.data).map(normalizeSessionSummary).filter((item) => item.sessionId && !isResidentSessionSummary(item))
+  localSessions.value = remote.length ? remote : []
+  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+}
+function saveLocalSession(item) { const normalized = normalizeSessionSummary(item); if (!normalized.sessionId || isResidentSessionSummary(normalized)) return; localSessions.value = [normalized, ...localSessions.value.filter((session) => session.sessionId !== normalized.sessionId && !isResidentSessionSummary(session))].slice(0, 20); uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value) }
+function normalizeSessionSummary(item = {}) {
+  const title = firstText(item.title, item.summary, item.preview, item.lastMessage, item.last_message, item.name, '设计人员对话')
+  return {
+    sessionId: firstText(item.sessionId, item.session_id, item.id, item.conversationId, item.conversation_id),
+    title: title.length > 18 ? `${title.slice(0, 18)}...` : title,
+    updatedAt: firstText(item.updatedAt, item.updated_at, item.lastMessageAt, item.last_message_at, item.createdAt, item.created_at, new Date().toISOString())
+  }
+}
+function isResidentSessionSummary(item = {}) {
+  const title = firstText(item.title, item.name)
+  const roleKey = firstText(item.roleContextKey, item.role_context_key, item.roleResident, item.role_resident)
+  return title === '设计人员常驻会话' || title.includes('常驻会话') || roleKey === 'design_user_resident'
+}
+
+function messageKey(message, index) { return firstText(message.id, message.messageId, `${message.role}-${index}`) }
+function widgetTitle(widget) { return displayValue(firstText(widget.title, widget.name, widget.label), '查询结果') }
+function widgetSubtitle(widget) { return firstText(widget.subtitle, widget.description, widget.summary) }
+function widgetBadge(widget) { return firstText(widget.badge, widget.status, widget.mode) }
+function widgetMessage(widget) { return firstText(widget.message, widget.content, widget.note) }
+function widgetSections(widget) { const sections = normalizeList(widget.sections); if (sections.length) return sections; const rows = normalizeList(widget.rows || widget.items || widget.data); return rows.length ? [{ title: firstText(widget.tableTitle, '明细'), rows, columns: widget.columns }] : [] }
+function widgetSectionTitle(section) { return displayValue(firstText(section.title, section.label, section.name), '明细') }
+function widgetRows(section) { return normalizeList(section.rows || section.items || section.data) }
+function widgetColumns(section) { const cols = normalizeList(section.columns).map((c) => ({ key: firstText(c.key, c.dataIndex, c.field, c.name), label: firstText(c.label, c.title, c.name) })).filter((c) => c.key); if (cols.length) return cols; return Object.keys(widgetRows(section)[0] || {}).slice(0, 4).map((key) => ({ key, label: key })) }
+function widgetTableStyle(section) { const count = Math.max(widgetColumns(section).length, 1); return `min-width:${Math.max(count * 150, 520)}rpx;` }
+function widgetRowStyle(section) { return `grid-template-columns: repeat(${Math.max(widgetColumns(section).length, 1)}, minmax(130rpx, 1fr));` }
+function cellText(value) { if (value === undefined || value === null || value === '') return '-'; if (typeof value === 'object') return firstText(value.label, value.name, value.title, JSON.stringify(value)); return String(value) }
+function normalizeInteraction(value) {
+  const source = record(value)
+  const actionType = firstText(source.actionType, source.action_type)
+  if (!actionType && !firstText(source.type, source.title)) return null
+  return {
+    ...source,
+    actionType,
+    values: record(source.values || source.draftData || source.draft_data)
+  }
+}
+function isDesignImportInteraction(interaction) { return firstText(interaction?.actionType, interaction?.action_type) === 'procurement.design_import.confirm' }
+function designImportValues(interaction) { return record(interaction?.__preview || interaction?.values || interaction?.draftData || interaction?.draft_data || interaction?.metadata || interaction?.data || interaction?.payload) }
+function designImportInteractionKey(interaction) {
+  const values = record(interaction?.values || interaction?.draftData || interaction?.draft_data)
+  return firstText(values.idempotencyKey, values.idempotency_key, interaction?.id)
+}
+function buildDesignImportPreviewMap(state = {}) {
+  const map = new Map()
+  const add = (source) => {
+    const preview = normalizeDesignImportPreview(source)
+    if (!preview) return
+    const keys = [preview.id, preview.idempotencyKey].filter(Boolean)
+    keys.forEach((key) => map.set(key, preview))
+  }
+  add(state.procurement_design_import || state.procurementDesignImport)
+  normalizeList(state.events || state.eventLog || state.event_log).forEach((event) => {
+    const type = firstText(event.type, event.eventType, event.event_type)
+    if (type === 'workflow.procurement.design_import_parsed' || type === 'workflow.procurement.design_imported') add(event.payload || event.data)
+  })
+  return map
+}
+function normalizeDesignImportPreview(source) {
+  const data = record(source)
+  const parseResult = record(data.parseResult || data.parse_result)
+  const rows = normalizeList(data.previewRows || data.preview_rows || parseResult.previewRows || parseResult.preview_rows || data.rows || data.items)
+  const key = firstText(data.idempotencyKey, data.idempotency_key, parseResult.idempotencyKey, parseResult.idempotency_key)
+  if (!key && !rows.length && !firstText(data.fileName, data.file_name, parseResult.fileName, parseResult.file_name)) return null
+  return {
+    id: key || firstText(data.id, data.parseSessionId, data.parse_session_id, data.fileName, data.file_name),
+    idempotencyKey: key,
+    fileName: firstText(data.displayFileName, data.display_file_name, data.originalFilename, data.original_filename, data.fileName, data.file_name, parseResult.displayFileName, parseResult.display_file_name, parseResult.originalFilename, parseResult.original_filename, parseResult.fileName, parseResult.file_name),
+    sheetType: firstText(data.sheetType, data.sheet_type, parseResult.sheetType, parseResult.sheet_type),
+    moldCode: firstText(data.moldCode, data.mold_code, parseResult.moldCode, parseResult.mold_code),
+    totalQuantity: firstText(data.totalQuantity, data.total_quantity, parseResult.totalQuantity, parseResult.total_quantity),
+    statusLabel: firstText(data.statusLabel, data.status_label, data.importStatus, data.import_status, 'parsed'),
+    previewRows: rows,
+    errors: normalizeList(data.errors || parseResult.errors),
+    warnings: normalizeList(data.warnings || parseResult.warnings),
+    missingItems: normalizeList(data.missingItems || data.missing_items || parseResult.missingItems || parseResult.missing_items)
+  }
+}
+function previewFromDesignImportWidget(widgets, interaction) {
+  const widget = normalizeList(widgets).find((item) => firstText(item.type) === 'procurement.design_import.parse')
+  if (!widget) return null
+  const section = normalizeList(widget.sections)[0] || {}
+  const rows = normalizeList(section.rows || widget.rows || widget.items)
+  return {
+    id: designImportInteractionKey(interaction),
+    idempotencyKey: designImportInteractionKey(interaction),
+    fileName: firstText(widget.title).replace(/^设计文件解析：/, ''),
+    sheetType: '',
+    moldCode: '',
+    totalQuantity: '',
+    statusLabel: firstText(normalizeList(widget.badges)[0], 'parsed'),
+    previewRows: rows,
+    errors: [],
+    warnings: [],
+    missingItems: []
+  }
+}
+function designImportTitle(interaction) { return firstText(interaction?.title, '提交设计审批') }
+function designImportFileName(interaction) {
+  const values = designImportValues(interaction)
+  const nested = firstText(
+    findFirstDeep(values, ['fileName', 'file_name', 'originalFileName', 'original_file_name', 'uploadFileName', 'upload_file_name', 'name']),
+    findFirstDeep(interaction, ['fileName', 'file_name', 'originalFileName', 'original_file_name', 'uploadFileName', 'upload_file_name', 'name'])
+  )
+  const fromContent = firstText(interaction?.__messageContent).match(/设计文件\s+(.+?)\s+已解析/)
+  return displayValue(firstText(values.fileName, values.file_name, values.originalFilename, values.original_filename, values.displayFileName, values.display_file_name, values.originalFileName, values.original_file_name, values.uploadFileName, values.upload_file_name, nested, fromContent?.[1]), '设计上传文件')
+}
+function designImportSubtitle(interaction) {
+  const values = designImportValues(interaction)
+  const sheetType = firstText(values.sheetTypeLabel, values.sheet_type_label, values.sheetType, values.sheet_type, findFirstDeep(values, ['sheetType', 'sheet_type']), findFirstDeep(interaction, ['sheetType', 'sheet_type']))
+  const type = sheetType === 'steel' || sheetType === '钢料' ? '钢料' : '五金'
+  const previewRows = designImportPreviewRows(interaction)
+  const count = firstText(values.lineCount, values.line_count, values.previewRowCount, values.preview_row_count, values.totalRows, values.total_rows, previewRows.length || '')
+  const mold = firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no, findFirstDeep(values, ['moldCode', 'mold_code', 'moldNo', 'mold_no']), findFirstDeep(interaction, ['moldCode', 'mold_code', 'moldNo', 'mold_no']))
+  return [type, count ? `${count} 条明细` : '', mold ? `模号 ${mold}` : ''].filter(Boolean).join(' · ')
+}
+function designImportPreviewKey(interaction) { return firstText(designImportInteractionKey(interaction), designImportFileName(interaction), JSON.stringify(designImportValues(interaction)).slice(0, 80)) }
+function isDesignImportPreviewOpen(interaction) { return Boolean(expandedDesignImportPreviews.value[designImportPreviewKey(interaction)]) }
+function toggleDesignImportPreview(interaction) {
+  const key = designImportPreviewKey(interaction)
+  expandedDesignImportPreviews.value = { ...expandedDesignImportPreviews.value, [key]: !expandedDesignImportPreviews.value[key] }
+}
+function designImportPreviewColumnsForRow(row = {}) {
+  const source = record(row.displayValues || row.display_values || row.values || row)
+  const preferred = ['materialNo', 'material_no', 'itemCodeFull', 'item_code_full', 'materialName', 'material_name', 'itemName', 'item_name', 'specification', 'spec_raw', 'quantity', 'qty']
+  const keys = [...preferred.filter((key) => source[key] !== undefined), ...Object.keys(source).filter((key) => !preferred.includes(key))].slice(0, 5)
+  return keys.map((key) => ({ key, label: key }))
+}
+function designImportPreviewColumns(interaction) { return designImportPreviewColumnsForRow(designImportPreviewRows(interaction)[0] || {}) }
+function designImportTableStyle(interaction) { const count = Math.max(designImportPreviewColumns(interaction).length, 1); return `min-width:${Math.max(count * 150, 620)}rpx;` }
+function designImportRowStyle(interaction) { return `grid-template-columns: repeat(${Math.max(designImportPreviewColumns(interaction).length, 1)}, minmax(130rpx, 1fr));` }
+function designImportPreviewRow(row = {}) { return record(row.displayValues || row.display_values || row.values || row) }
+function designImportPreviewRows(interaction) {
+  const values = designImportValues(interaction)
+  return normalizeList(values.previewRows || values.preview_rows || values.rows || values.items || findArrayDeep(values, ['previewRows', 'preview_rows', 'rows', 'items', 'details']) || findArrayDeep(interaction, ['previewRows', 'preview_rows', 'rows', 'items', 'details']))
+}
+function designImportSheetTypeLabel(interaction) { return designImportSubtitle(interaction).split(' · ')[0] || '五金' }
+function designImportTotalQuantity(interaction) { return displayValue(firstText(designImportValues(interaction).totalQuantity, designImportValues(interaction).total_quantity)) }
+function designImportStatusLabel(interaction) { return statusLabel(firstText(designImportValues(interaction).statusLabel, designImportValues(interaction).status_label, designImportValues(interaction).importStatus, designImportValues(interaction).import_status, 'parsed')) }
+function findFirstDeep(value, keys, depth = 5) {
+  if (!value || depth < 0) return ''
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findFirstDeep(item, keys, depth - 1)
+      if (found !== '') return found
+    }
+    return ''
+  }
+  if (typeof value !== 'object') return ''
+  for (const key of keys) {
+    if (value[key] !== undefined && value[key] !== null && String(value[key]).trim() !== '') return value[key]
+  }
+  for (const child of Object.values(value)) {
+    const found = findFirstDeep(child, keys, depth - 1)
+    if (found !== '') return found
+  }
+  return ''
+}
+function findArrayDeep(value, keys, depth = 5) {
+  if (!value || depth < 0) return []
+  if (typeof value !== 'object') return []
+  for (const key of keys) {
+    if (Array.isArray(value[key])) return value[key]
+  }
+  for (const child of Object.values(value)) {
+    const found = findArrayDeep(child, keys, depth - 1)
+    if (found.length) return found
+  }
+  return []
+}
+function formatTime(value) { if (!value) return ''; const date = new Date(value); if (Number.isNaN(date.getTime())) return String(value).slice(0, 16); return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` }
+function formatDateTime(value) {
+  const text = firstText(value).replace('T', ' ')
+  if (text) return text.replace(/\.\d+/, '').replace(/(?:Z|[+-]\d{2}:?\d{2})$/, '').slice(0, 16)
+  return '-'
+}
+function formatDialogDate(value) {
+  const text = formatDateTime(value)
+  if (text === '-') return '-'
+  return text.length >= 16 ? text.slice(5, 16) : text
+}
+function sessionGroupLabel(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '正在对话中的会话'
+  const startOfToday = new Date()
+  startOfToday.setHours(0, 0, 0, 0)
+  const startOfDate = new Date(date)
+  startOfDate.setHours(0, 0, 0, 0)
+  const diffDays = Math.floor((startOfToday.getTime() - startOfDate.getTime()) / 86400000)
+  if (diffDays <= 0) return '正在对话中的会话 · 今天'
+  if (diffDays === 1) return '正在对话中的会话 · 昨天'
+  if (diffDays < 7) return '正在对话中的会话 · 近七天'
+  return '正在对话中的会话 · 更早'
+}
+function formatRelativeTime(value) { const diff = Date.now() - new Date(value).getTime(); if (!Number.isFinite(diff)) return ''; const minute = Math.max(Math.floor(diff / 60000), 0); if (minute < 1) return '刚刚'; if (minute < 60) return `${minute} 分钟`; const hour = Math.floor(minute / 60); return hour < 24 ? `${hour} 小时` : `${Math.floor(hour / 24)} 天` }
+function scrollToBottom() { nextTick(() => { scrollIntoView.value = ''; nextTick(() => { scrollIntoView.value = 'message-bottom' }) }) }
 
 async function initPage() {
-  const ok = await authGuard(['ai:procurementConversation:designUser'])
+  const ok = await authGuard(['ai:procurementConversation:designUser'], ['design_user'])
   if (!ok) return
   initialized.value = true
   loadLocalSessions()
-  await refreshResidentTodo()
+  await openTodo()
 }
-
 onLoad(initPage)
-onShow(() => {
-  if (initialized.value) {
-    if (currentMode.value === 'resident') {
-      refreshResidentTodo()
-    } else if (sessionId.value) {
-      loadCurrentSession()
-    }
-  }
-})
+onShow(() => { if (initialized.value && currentMode.value === 'todo') { loadErpRoleTodos(); loadRoleQueue() } })
 </script>
 
 <style scoped>
-.page { height:calc(100vh - var(--window-top)); min-height:0; background:#eef2f7; display:flex; flex-direction:column; overflow:hidden; }
-.chat-head { flex:0 0 auto; gap:12rpx; padding:20rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; }
+.page { width:100vw; height:100vh; min-height:0; background:#f4f7fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
+.chat-head { flex:0 0 auto; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; }
 .chat-title-wrap { flex:1; min-width:0; }
-.chat-title { display:block; font-size:31rpx; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.chat-subtitle { display:block; margin-top:6rpx; font-size:23rpx; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.icon-btn { width:64rpx; height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
-.menu-btn { width:58rpx; height:58rpx; min-height:58rpx; margin-left:-6rpx; border-radius:14rpx; background:transparent; }
-.message-scroll { flex:1 1 0; height:0; min-height:0; box-sizing:border-box; }
-.message-content-inner { min-height:100%; padding:30rpx 0 22rpx; box-sizing:border-box; }
-.intro-panel { margin:0 32rpx 24rpx; }
-.entry-badge { display:block; width:max-content; max-width:100%; margin-bottom:8rpx; padding:5rpx 16rpx; border-radius:999rpx; background:#eaf2ff; border:1rpx solid #93c5fd; color:#1d4ed8; font-size:21rpx; font-weight:800; box-sizing:border-box; }
-.intro-title { display:block; font-size:42rpx; line-height:1.22; font-weight:900; color:#0f172a; }
-.intro-desc { display:block; margin-top:8rpx; font-size:24rpx; line-height:1.45; color:#475569; }
-.role-skill-tags { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:14rpx; }
-.role-skill-tags text { padding:5rpx 12rpx; border-radius:999rpx; background:#f8fafc; border:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; font-weight:800; }
-.todo-summary-card { margin-top:18rpx; padding:18rpx 20rpx; border:1rpx solid #d9e2ef; border-radius:14rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); }
-.todo-summary-card > view { flex:1; min-width:0; }
-.todo-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.todo-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
-.todo-refresh { flex:0 0 auto; height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; }
-.todo-refresh text { color:#334155; font-size:22rpx; }
-.todo-items { margin-top:12rpx; display:grid; gap:10rpx; }
-.todo-item { padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; }
-.todo-item text:first-child { display:block; color:#0f172a; font-size:24rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.todo-item text:last-child { display:block; margin-top:4rpx; color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.workbench-note { margin-top:12rpx; padding:16rpx; border:1rpx solid #d9e2ef; border-radius:12rpx; background:#fff; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); }
-.workbench-note text:first-child { display:block; color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; }
-.workbench-note text:last-child { display:block; margin-top:5rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
-.guide-line { margin-top:18rpx; }
-.guide-card { display:flex; align-items:flex-start; gap:12rpx; padding:16rpx 18rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eef6ff; box-sizing:border-box; }
-.guide-icon { flex:0 0 auto; width:38rpx; height:38rpx; border-radius:10rpx; background:#dbeafe; display:flex; align-items:center; justify-content:center; }
-.guide-card text { flex:1; min-width:0; color:#0f172a; font-size:24rpx; line-height:1.55; }
-.ai-disclaimer { display:block; margin-top:12rpx; color:#64748b; font-size:22rpx; line-height:1.4; text-align:center; }
-.empty-state { min-height:140rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:24rpx; }
-.message-row { display:flex; align-items:flex-start; margin-bottom:28rpx; padding:0 16rpx; }
+.chat-title { display:block; font-size:31rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-subtitle { display:block; margin-top:4rpx; font-size:22rpx; color:#64748b; }
+.icon-btn { width:60rpx; height:60rpx; min-height:60rpx; margin:0; padding:0; border:0; border-radius:14rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
+.menu-btn { background:transparent; }
+.mode-tabs { flex:0 0 auto; padding:14rpx 20rpx; background:#eef3f9; border-bottom:1rpx solid #dbe4ef; display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; }
+.mode-tab { min-width:0; height:70rpx; min-height:70rpx; margin:0; padding:0 8rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:center; gap:8rpx; }
+.mode-tab text { color:#334155; font-size:24rpx; font-weight:800; }
+.mode-tab.active { background:#dde7f3; }
+.content-scroll { flex:1 1 0; height:0; min-height:0; }
+.content-inner { width:100%; min-height:100%; padding:20rpx; box-sizing:border-box; overflow-x:hidden; }
+.page-title-row,.task-card-head,.order-panel-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; min-width:0; }
+.view-title { display:block; font-size:38rpx; line-height:1.25; font-weight:900; }
+.small-btn,.query-btn,.icon-refresh { height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; color:#334155; font-size:22rpx; font-weight:800; }
+.icon-refresh { width:58rpx; padding:0; }
+.summary-card { margin-top:18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; display:grid; grid-template-columns:repeat(3,1fr); }
+.summary-card view { min-width:0; padding:22rpx; border-right:1rpx solid #e2e8f0; }
+.summary-card view:last-child { border-right:0; }
+.summary-card text { display:block; color:#64748b; font-size:21rpx; }
+.summary-card text:last-child { margin-top:6rpx; color:#0f172a; font-size:34rpx; font-weight:900; }
+.erp-todo-panel,.agent-task-panel { margin-top:18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; }
+.panel-head { padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.panel-head > view { flex:1; min-width:0; }
+.state-card { margin-top:18rpx; padding:24rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; }
+.erp-todo-panel .state-card,.agent-task-panel .state-card { margin:14rpx; }
+.state-card.error { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
+.erp-todo-list { padding:18rpx 22rpx; display:grid; gap:12rpx; }
+.erp-todo-card { width:100%; min-height:92rpx; margin:0; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; text-align:left; box-sizing:border-box; }
+.erp-todo-card view { flex:1; min-width:0; display:grid; gap:6rpx; }
+.erp-todo-card view text:first-child { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.erp-todo-card view text:last-child { color:#64748b; font-size:21rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.erp-todo-card > text { flex:0 1 auto; max-width:42%; color:#334155; font-size:21rpx; line-height:1.35; text-align:right; word-break:break-word; }
+.agent-empty-card { margin:18rpx 22rpx; padding:18rpx; border:1rpx dashed #cbd5e1; border-radius:12rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:14rpx; }
+.agent-empty-card view { flex:1; min-width:0; display:grid; gap:5rpx; }
+.agent-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.agent-empty-card text:last-child { color:#64748b; font-size:21rpx; line-height:1.4; }
+.task-list { margin-top:18rpx; display:grid; gap:18rpx; }
+.agent-task-panel .task-list { margin:18rpx 22rpx; }
+.task-card,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
+.task-card { padding:20rpx; }
+.task-card-head { align-items:flex-start; }
+.task-card-head > view { flex:1; min-width:0; }
+.tag-row { display:flex; gap:8rpx; margin-bottom:10rpx; flex-wrap:wrap; }
+.tag { padding:4rpx 12rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
+.tag.warning { border:1rpx solid #fed7aa; color:#c2410c; background:#fff7ed; }
+.tag.blue { border:1rpx solid #bfdbfe; color:#1d4ed8; background:#eff6ff; }
+.task-title { display:block; color:#0f172a; font-size:27rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.task-kind,.task-time { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; }
+.task-time { flex:0 1 150rpx; max-width:150rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
+.task-meta { margin-top:18rpx; display:grid; grid-template-columns:1fr; border-left:1rpx solid #e2e8f0; }
+.task-meta view { min-width:0; padding:8rpx 16rpx; border-bottom:1rpx solid #e2e8f0; }
+.task-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.task-meta text:first-child { color:#64748b; font-size:20rpx; }
+.task-meta text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.task-note { margin-top:16rpx; padding:14rpx; border-radius:12rpx; background:#f8fafc; color:#64748b; font-size:22rpx; line-height:1.45; }
+.order-search { height:68rpx; min-height:68rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
+.order-search input { flex:1; min-width:0; height:64rpx; color:#0f172a; font-size:23rpx; }
+.query-btn { background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8; }
+.order-panel { margin-top:14rpx; padding:20rpx; }
+.panel-title { display:block; color:#0f172a; font-size:28rpx; font-weight:900; }
+.panel-subtitle { display:block; margin-top:4rpx; color:#64748b; font-size:21rpx; line-height:1.4; }
+.design-order-groups { margin-top:18rpx; display:grid; gap:14rpx; }
+.design-order-summary { padding:14rpx; border:1rpx solid #e2e8f0; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; }
+.design-order-summary > view { flex:1; min-width:0; display:grid; gap:3rpx; }
+.design-order-summary text:first-child { color:#0f172a; font-size:25rpx; line-height:1.35; font-weight:900; }
+.design-order-summary text:last-child { color:#64748b; font-size:21rpx; line-height:1.35; }
+.design-order-group,.order-card { border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; }
+.group-head { width:100%; min-height:64rpx; margin:0; padding:0 16rpx; border:0; border-radius:0; background:#f8fafc; display:flex; align-items:center; gap:10rpx; text-align:left; }
+.group-head text:nth-child(2) { flex:1; min-width:0; color:#0f172a; font-size:24rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.group-head text:last-child { color:#64748b; font-size:20rpx; }
+.order-list { padding:12rpx; display:grid; gap:12rpx; }
+.order-card-main { width:100%; min-height:78rpx; margin:0; padding:14rpx; border:0; border-radius:0; background:#fff; display:flex; justify-content:space-between; gap:12rpx; text-align:left; }
+.order-card-main view { min-width:0; display:grid; gap:4rpx; }
+.order-card-main view:first-child { flex:1; }
+.order-card-main text { color:#64748b; font-size:20rpx; line-height:1.35; }
+.order-card-main view:first-child text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
+.status-pill { padding:4rpx 10rpx; border-radius:999rpx; background:#eff6ff; color:#1d4ed8 !important; font-weight:900; text-align:center; }
+.order-detail { padding:0 14rpx 14rpx; }
+.detail-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8rpx; margin-bottom:12rpx; }
+.detail-stats view { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; }
+.detail-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-stats text:first-child { color:#64748b; font-size:19rpx; }
+.detail-stats text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.detail-table { min-width:720rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
+.detail-row { min-height:58rpx; display:grid; grid-template-columns:.6fr 1.1fr 1.2fr 1.1fr .8fr 1fr; border-bottom:1rpx solid #e2e8f0; }
+.detail-row text { min-width:0; padding:12rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; word-break:break-word; overflow-wrap:anywhere; }
+.detail-head { background:#f8fafc; }
+.detail-head text { color:#64748b; font-weight:900; }
+.detail-empty { padding:18rpx; color:#64748b; font-size:22rpx; }
+.new-chat-home { max-width:960rpx; margin:36rpx auto 0; }
+.guide-card { margin-top:18rpx; padding:18rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; display:flex; gap:12rpx; color:#0f172a; font-size:23rpx; line-height:1.45; }
+.composer-card { margin-top:24rpx; padding:18rpx 22rpx; min-height:210rpx; border-radius:28rpx; display:grid; gap:14rpx; }
+.quick-action-row { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }
+.quick-action-btn { width:auto; height:58rpx; min-height:58rpx; margin:0; padding:0 20rpx; border:1rpx solid #d6e2f0; border-radius:999rpx; background:linear-gradient(180deg,#ffffff 0%,#f7faff 100%); color:#334155; font-size:22rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; gap:8rpx; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
+.quick-action-btn:active { border-color:#bfdbfe; background:#eff6ff; transform:translateY(1rpx); }
+.quick-action-btn text { white-space:nowrap; }
+.home-input { width:100%; min-height:108rpx; padding-top:0; color:#334155; font-size:28rpx; line-height:1.45; }
+.composer-footer { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; justify-content:flex-start; }
+.sheet-toggle,.business-toggle { flex:0 0 auto; min-width:0; height:58rpx; padding:5rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#eef3f9; display:flex; gap:4rpx; box-sizing:border-box; }
+.sheet-toggle button,.business-toggle button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 18rpx; border:0; border-radius:999rpx; background:transparent; color:#64748b; font-size:21rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
+.business-toggle button { padding:0 16rpx; }
+.sheet-toggle button.active,.business-toggle button.active { background:#fff; color:#1d4ed8; box-shadow:0 5rpx 12rpx rgba(15,23,42,.08); }
+.attach-btn,.round-send { flex:0 0 auto; width:60rpx; height:60rpx; min-height:60rpx; margin:0; padding:0; border:0; border-radius:50%; display:flex; align-items:center; justify-content:center; }
+.attach-btn { margin-left:auto; background:#eff6ff; }
+.round-send { background:#111827; }
+.file-chip { display:flex; align-items:center; gap:8rpx; padding:10rpx 12rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; }
+.file-chip text { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.file-chip button { width:42rpx; height:42rpx; min-height:42rpx; margin:0; padding:0; border:0; background:transparent; }
+.hint-text { display:block; margin-top:18rpx; color:#64748b; font-size:21rpx; }
+.chat-page { padding-bottom:calc(104rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
+.message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
 .message-row.is-user { flex-direction:row-reverse; }
-.avatar { width:64rpx; height:64rpx; margin:0 14rpx; border-radius:50%; background:#94a3b8; display:flex; align-items:center; justify-content:center; }
+.avatar { width:62rpx; height:62rpx; margin:0 12rpx; border-radius:50%; background:#3f7568; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
 .is-user .avatar { background:#2563eb; }
-.avatar text { color:#fff; font-size:23rpx; font-weight:900; }
+.avatar text { color:#fff; font-size:22rpx; font-weight:900; }
 .bubble-wrap { max-width:74%; min-width:0; }
-.is-assistant .bubble-wrap { max-width:84%; }
 .is-user .bubble-wrap { display:flex; flex-direction:column; align-items:flex-end; }
-.message-meta { display:flex; gap:10rpx; margin-bottom:8rpx; }
-.is-user .message-meta { justify-content:flex-end; }
-.message-meta text { font-size:21rpx; color:#64748b; }
-.bubble { display:inline-block; max-width:100%; padding:19rpx 23rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; }
+.message-meta { display:flex; gap:10rpx; margin-bottom:8rpx; color:#64748b; font-size:20rpx; }
+.bubble { display:inline-block; max-width:100%; padding:18rpx 22rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; }
 .is-user .bubble { background:#2563eb; }
-.message-content { display:block; font-size:27rpx; line-height:1.55; color:#334155; white-space:pre-wrap; word-break:break-word; }
+.message-content { display:block; color:#334155; font-size:26rpx; line-height:1.55; white-space:pre-wrap; word-break:break-word; }
 .is-user .message-content { color:#fff; }
-.reasoning-panel { width:100%; margin-top:12rpx; padding:10rpx 12rpx; border:1rpx solid #e2e8f0; border-radius:12rpx; background:#f8fafc; box-sizing:border-box; }
-.reasoning-toggle { height:42rpx; min-height:42rpx; margin:0; padding:0; border:0; background:transparent; display:flex; align-items:center; justify-content:flex-start; gap:8rpx; }
-.reasoning-toggle text { color:#64748b; font-size:21rpx; font-weight:900; }
-.reasoning-content { display:block; margin-top:8rpx; color:#475569; font-size:21rpx; line-height:1.5; white-space:pre-wrap; word-break:break-word; }
-.design-preview-card { margin-top:12rpx; padding:14rpx; border-radius:16rpx; background:#fff; border:1rpx solid #dbe4ef; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
-.preview-head { display:flex; align-items:center; gap:12rpx; padding:12rpx; border-radius:12rpx; background:#f8fafc; }
-.file-icon { flex:0 0 auto; width:44rpx; height:44rpx; border-radius:12rpx; background:#e9f7f0; display:flex; align-items:center; justify-content:center; }
-.preview-title-wrap { flex:1; min-width:0; }
-.preview-title { display:block; color:#0f172a; font-size:24rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.preview-meta { display:block; margin-top:4rpx; color:#64748b; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.preview-btn { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #93c5fd; border-radius:10rpx; background:#eff6ff; color:#2563eb; font-size:21rpx; font-weight:800; }
-.alert-list { padding:10rpx 12rpx; border-radius:10rpx; margin-bottom:10rpx; }
-.alert-list text { display:block; font-size:21rpx; line-height:1.45; }
-.alert-list.danger { background:#fef2f2; color:#b91c1c; }
-.alert-list.warning { background:#fff7ed; color:#b45309; }
-.preview-table-scroll { width:100%; }
-.tech-table-scroll { margin-top:12rpx; }
-.popup-table { min-width:100%; border:1rpx solid #e2e8f0; border-radius:10rpx; overflow:hidden; box-sizing:border-box; }
-.preview-row { display:grid; gap:8rpx; padding:12rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; }
-.preview-row:last-child { border-bottom:0; }
-.preview-row text { min-width:0; color:#334155; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.preview-row.table-head { background:#f8fafc; }
-.preview-row.table-head text { color:#64748b; font-weight:900; }
-.preview-actions { display:flex; justify-content:flex-end; gap:10rpx; margin-top:12rpx; }
-.confirm-btn,.cancel-btn { height:60rpx; min-height:60rpx; margin:0; padding:0 20rpx; border-radius:12rpx; font-size:23rpx; font-weight:900; }
-.confirm-btn { border:0; background:#2f7d68; color:#fff; }
-.cancel-btn { border:1rpx solid #cbd5e1; background:#fff; color:#0f172a; }
-.preview-status { display:block; margin-top:10rpx; color:#64748b; font-size:22rpx; text-align:right; }
-.widget-stack { width:100%; margin-top:12rpx; display:grid; gap:12rpx; }
-.ai-widget-card { width:100%; min-width:0; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); box-sizing:border-box; display:grid; gap:12rpx; }
-.ai-widget-card.widget-type-procurement-order-list { padding:0; overflow:hidden; }
-.ai-widget-card.widget-type-procurement-design_mold_repair-report .ai-widget-table { width:760rpx !important; }
-.ai-widget-head { min-width:0; display:flex; align-items:flex-start; gap:10rpx; }
-.widget-type-procurement-order-list .ai-widget-head { padding:14rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; }
-.ai-widget-icon { flex:0 0 auto; width:38rpx; height:38rpx; border-radius:10rpx; background:#eaf2ff; display:flex; align-items:center; justify-content:center; }
-.ai-widget-title-wrap { flex:1; min-width:0; display:grid; gap:3rpx; }
-.ai-widget-title { display:block; color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; word-break:break-word; }
-.ai-widget-subtitle { display:block; color:#64748b; font-size:21rpx; line-height:1.4; word-break:break-word; }
-.ai-widget-badges { flex:0 1 auto; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6rpx; }
-.ai-widget-badges text { padding:3rpx 10rpx; border-radius:999rpx; background:#eff6ff; border:1rpx solid #bfdbfe; color:#2563eb; font-size:19rpx; font-weight:800; line-height:1.35; }
-.ai-widget-stats { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; }
-.ai-widget-stats view { min-width:0; padding:10rpx 8rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; text-align:center; }
-.ai-widget-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ai-widget-stats text:first-child { color:#0f172a; font-size:25rpx; line-height:1.25; font-weight:900; }
-.ai-widget-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:19rpx; }
-.ai-widget-message { display:block; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; color:#334155; font-size:22rpx; line-height:1.45; word-break:break-word; }
-.ai-widget-section { min-width:0; display:grid; gap:8rpx; }
-.widget-type-procurement-order-list .ai-widget-section { gap:0; }
-.ai-widget-section-head { display:flex; align-items:baseline; justify-content:space-between; gap:12rpx; }
-.widget-type-procurement-order-list .ai-widget-section-head { padding:12rpx 14rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; }
-.ai-widget-section-head text:first-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; }
-.ai-widget-section-head text:last-child { flex:0 0 auto; color:#64748b; font-size:20rpx; line-height:1.35; }
-.ai-widget-table-scroll { width:100%; min-width:0; }
-.ai-widget-table { min-width:100%; border:1rpx solid #e2e8f0; border-radius:10rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
-.widget-type-procurement-order-list .ai-widget-table { width:720rpx !important; border:0; border-radius:0; }
-.ai-widget-row { display:grid; min-height:58rpx; border-bottom:1rpx solid #e2e8f0; }
-.ai-widget-row:last-child { border-bottom:0; }
-.ai-widget-row text { min-width:0; padding:12rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:21rpx; line-height:1.4; word-break:break-word; }
-.ai-widget-row text:last-child { border-right:0; }
-.ai-widget-row.tree-row { background:#fbfdff; }
-.ai-widget-row.tree-row text:first-child { color:#475569; }
-.ai-widget-row-head { background:#f8fafc; }
-.ai-widget-row-head text { color:#64748b; font-size:20rpx; font-weight:900; white-space:nowrap; }
-.widget-type-procurement-order-list .ai-widget-row text { padding:14rpx 12rpx; font-size:22rpx; }
-.ai-widget-empty { display:block; padding:18rpx 12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; color:#94a3b8; font-size:22rpx; text-align:center; }
-.ui-action-list { width:100%; margin-top:12rpx; display:grid; gap:10rpx; }
-.ui-action-chip { padding:12rpx; border:1rpx solid #dbe4ef; border-radius:13rpx; background:#fff; display:flex; align-items:flex-start; gap:10rpx; box-sizing:border-box; }
-.ui-action-chip.clickable { background:#eff6ff; border-color:#bfdbfe; }
-.ui-action-chip.risk-medium { border-color:#fed7aa; background:#fff7ed; }
-.ui-action-chip.risk-high { border-color:#fecaca; background:#fef2f2; }
-.ui-action-icon { flex:0 0 auto; width:36rpx; height:36rpx; border-radius:10rpx; background:#eaf2ff; display:flex; align-items:center; justify-content:center; }
-.ui-action-body { flex:1; min-width:0; display:grid; gap:3rpx; }
-.ui-action-title { color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:900; word-break:break-word; }
-.ui-action-desc { color:#64748b; font-size:20rpx; line-height:1.4; word-break:break-word; }
-.interaction-card { width:100%; margin-top:12rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); box-sizing:border-box; display:grid; gap:12rpx; }
-.interaction-card.risk-medium { border-color:#fed7aa; background:#fffaf3; }
-.interaction-card.risk-high { border-color:#fecaca; background:#fff7f7; }
-.interaction-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
-.interaction-head > view { flex:1; min-width:0; display:grid; gap:4rpx; }
-.interaction-title { display:block; color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; word-break:break-word; }
-.interaction-message { display:block; color:#64748b; font-size:21rpx; line-height:1.45; word-break:break-word; }
-.interaction-risk { flex:0 0 auto; padding:4rpx 10rpx; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; font-weight:900; }
-.risk-medium .interaction-risk { background:#ffedd5; color:#c2410c; }
-.risk-high .interaction-risk { background:#fee2e2; color:#b91c1c; }
-.interaction-summary { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8rpx; }
-.interaction-summary view { min-width:0; padding:10rpx; border-radius:10rpx; background:#f8fafc; border:1rpx solid #e2e8f0; }
-.interaction-summary text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.interaction-summary text:first-child { color:#64748b; font-size:19rpx; }
-.interaction-summary text:last-child { margin-top:3rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
-.interaction-preview-scroll { margin-top:0; }
-.interaction-options { display:grid; gap:8rpx; }
-.interaction-options view { padding:10rpx 12rpx; border-radius:10rpx; border:1rpx solid #e2e8f0; background:#f8fafc; }
-.interaction-options text:first-child { display:block; color:#0f172a; font-size:22rpx; font-weight:900; }
-.interaction-options text:last-child { display:block; margin-top:3rpx; color:#64748b; font-size:20rpx; line-height:1.4; }
-.interaction-foot { display:block; color:#64748b; font-size:20rpx; line-height:1.4; text-align:right; }
-.metrics-panel { width:100%; margin-top:12rpx; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:12rpx; background:#fff; box-sizing:border-box; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8rpx; }
-.metric-item { min-width:0; padding:8rpx 10rpx; border-radius:10rpx; background:#f8fafc; }
-.metric-item text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.metric-item text:first-child { color:#64748b; font-size:19rpx; }
-.metric-item text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
-.typing-row { margin-bottom:24rpx; align-items:flex-start; }
-.typing-row .bubble-wrap { min-width:190rpx; }
-.typing-row .message-meta { min-height:30rpx; align-items:center; flex-wrap:nowrap; }
-.typing-row .message-meta text { flex:0 0 auto; line-height:30rpx; white-space:nowrap; }
-.typing-bubble { width:112rpx; min-width:112rpx; height:64rpx; min-height:64rpx; padding:0; display:flex; align-items:center; justify-content:center; }
-.typing-dots { width:54rpx; height:18rpx; display:flex; align-items:center; justify-content:space-between; gap:0; flex:0 0 auto; }
-.typing-dot { flex:0 0 10rpx; width:10rpx; height:10rpx; border-radius:50%; background:#94a3b8; animation:typingPulse 1.2s ease-in-out infinite; }
-.typing-dot:nth-child(2) { animation-delay:.16s; }
-.typing-dot:nth-child(3) { animation-delay:.32s; }
-@keyframes typingPulse {
-  0%,80%,100% { opacity:.35; transform:translateY(0); }
-  40% { opacity:1; transform:translateY(-5rpx); }
-}
+.widget-stack { margin-top:12rpx; display:grid; gap:10rpx; }
+.ai-result-card { width:100%; min-width:0; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-sizing:border-box; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
+.ai-result-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.ai-result-head > view { flex:1; min-width:0; }
+.ai-result-title { display:block; color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.ai-result-subtitle,.ai-result-message { display:block; margin-top:4rpx; color:#64748b; font-size:20rpx; line-height:1.4; word-break:break-word; }
+.ai-result-badge { flex:0 0 auto; padding:4rpx 12rpx; border-radius:999rpx; border:1rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:19rpx; font-weight:900; }
+.ai-result-section { margin-top:12rpx; }
+.ai-result-section-head { display:flex; align-items:center; justify-content:space-between; gap:10rpx; margin-bottom:8rpx; }
+.ai-result-section-head text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.widget-table { min-width:100%; border:1rpx solid #e2e8f0; border-radius:10rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
+.widget-row { display:grid; min-height:56rpx; border-bottom:1rpx solid #e2e8f0; }
+.widget-row text { min-width:0; padding:11rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; word-break:break-word; overflow-wrap:anywhere; }
+.widget-head { background:#f8fafc; }
+.widget-head text { color:#64748b; font-weight:900; }
+.design-upload-card { margin-top:12rpx; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fbff; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
+.design-upload-head { display:flex; align-items:center; gap:12rpx; min-width:0; }
+.design-upload-icon { flex:0 0 auto; width:52rpx; height:52rpx; border-radius:12rpx; background:#dcefe8; display:flex; align-items:center; justify-content:center; }
+.design-upload-head > view:nth-child(2) { flex:1; min-width:0; display:grid; gap:4rpx; }
+.design-upload-head > view:nth-child(2) text:first-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.design-upload-head > view:nth-child(2) text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.design-upload-head button { position:relative; z-index:2; flex:0 0 auto; min-width:116rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; color:#1d4ed8; font-size:20rpx; font-weight:900; }
+.design-upload-preview-body { margin-top:12rpx; padding-top:12rpx; border-top:1rpx solid #e2e8f0; }
+.design-upload-preview-stats { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; margin-bottom:12rpx; }
+.design-upload-preview-stats view { min-width:0; padding:10rpx 8rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; text-align:center; }
+.design-upload-preview-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.design-upload-preview-stats text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.design-upload-preview-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:18rpx; }
+.design-upload-preview-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.design-upload-preview-empty { display:block; padding:16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; }
+.typing-bubble { min-width:104rpx; }
+.typing-dots { height:18rpx; display:flex; align-items:center; gap:8rpx; }
+.typing-dots view { width:10rpx; height:10rpx; border-radius:50%; background:#94a3b8; animation:typingPulse 1.2s ease-in-out infinite; }
+.typing-dots view:nth-child(2) { animation-delay:.16s; }
+.typing-dots view:nth-child(3) { animation-delay:.32s; }
+@keyframes typingPulse { 0%,80%,100% { opacity:.35; transform:translateY(0); } 40% { opacity:1; transform:translateY(-5rpx); } }
 .bottom-anchor { height:24rpx; }
-.input-bar { flex:0 0 auto; display:flex; align-items:flex-end; gap:18rpx; padding:20rpx 26rpx calc(20rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
-.textbox { flex:1; min-width:0; min-height:40px; max-height:220px; padding:10rpx 16rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; overflow:hidden; display:flex; flex-direction:column; align-items:stretch; }
-.message-input-scroll { flex:1; min-height:24px; max-height:150px; overflow-y:auto; }
-.message-input { width:100%; height:24px; min-height:24px; padding:0; border:0; background:transparent; font-size:27rpx; line-height:24px; color:#0f172a; box-sizing:border-box; }
-.message-input-placeholder { color:#94a3b8; font-size:27rpx; line-height:24px; }
-.composer-tools { display:flex; align-items:center; justify-content:space-between; gap:14rpx; margin-top:12rpx; }
-.design-upload-toggle { flex:1; min-width:0; display:flex; align-items:center; gap:6rpx; padding:4rpx; border-radius:999rpx; background:#eef4f8; border:1rpx solid #dbe5f1; }
-.upload-type { flex:1; min-width:0; height:46rpx; min-height:46rpx; margin:0; padding:0 10rpx; border:0; border-radius:999rpx; background:transparent; color:#64748b; font-size:21rpx; font-weight:800; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
-.upload-type.active { background:#fff; color:#0f172a; box-shadow:0 3rpx 10rpx rgba(15,23,42,.08); }
-.upload-type[disabled] { opacity:.6; }
-.attach-btn { flex:0 0 auto; width:56rpx; height:56rpx; min-height:56rpx; margin:0; padding:0; border:0; border-radius:50%; background:#fff; display:flex; align-items:center; justify-content:center; }
-.send-btn { flex:0 0 auto; width:132rpx; height:40px; min-height:40px; margin:0; padding:0; border:0; border-radius:16rpx; background:#2563eb; color:#fff; font-size:27rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
-.send-btn[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }
+.input-bar { position:fixed; left:0; right:0; bottom:0; z-index:40; display:flex; align-items:flex-end; gap:18rpx; padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; box-shadow:0 -8rpx 24rpx rgba(15,23,42,.06); }
+.textbox { flex:1; min-width:0; min-height:40px; max-height:220px; padding:10rpx 16rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; overflow-y:auto; }
+.message-input { width:100%; height:24px; min-height:24px; padding:0; border:0; background:transparent; font-size:27rpx; line-height:24px; color:#0f172a; }
+.message-input-placeholder { color:#94a3b8; font-size:27rpx; }
+.send-btn { flex:0 0 auto; width:132rpx; height:40px; min-height:40px; margin:0; padding:0; border:0; border-radius:16rpx; background:#2563eb; color:#fff; font-size:27rpx; font-weight:900; }
+.send-btn[disabled],.round-send[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }
 .session-drawer { width:560rpx; max-width:82vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.dialog-panel { width:calc(100vw - 48rpx); max-width:1280rpx; max-height:86vh; border-radius:14rpx; background:#fff; overflow:hidden; box-shadow:0 26rpx 80rpx rgba(15,23,42,.22); display:flex; flex-direction:column; }
+.density-dialog-panel { max-width:980rpx; }
+.dialog-head { flex:0 0 auto; min-height:92rpx; padding:0 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.dialog-head > text,.dialog-head > view text:last-child { color:#0f172a; font-size:30rpx; line-height:1.25; font-weight:900; }
+.dialog-head > view { display:grid; gap:3rpx; }
+.dialog-kicker { color:#64748b !important; font-size:20rpx !important; font-weight:500 !important; }
+.dialog-close { width:60rpx; height:60rpx; min-height:60rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:center; }
+.dialog-toolbar { flex:0 0 auto; padding:18rpx 28rpx 10rpx; display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; box-sizing:border-box; }
+.dialog-search { flex:1 1 280rpx; height:62rpx; min-width:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; gap:10rpx; box-sizing:border-box; }
+.density-search { flex:0 1 260rpx; }
+.dialog-search input { flex:1; min-width:0; height:58rpx; color:#0f172a; font-size:22rpx; }
+.dialog-picker { flex:0 0 160rpx; height:62rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#0f172a; font-size:22rpx; line-height:62rpx; box-sizing:border-box; }
+.dialog-primary-btn,.dialog-light-btn,.dialog-outline-btn,.dialog-icon-btn { height:62rpx; min-height:62rpx; margin:0; padding:0 24rpx; border-radius:9rpx; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; gap:8rpx; }
+.dialog-primary-btn { border:0; background:#409eff; color:#fff; }
+.dialog-light-btn { border:1rpx solid #dbe4ef; background:#fff; color:#334155; }
+.dialog-outline-btn { border:1rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.dialog-icon-btn { width:62rpx; padding:0; border:1rpx solid #dbe4ef; background:#fff; }
+.dialog-table-scroll { flex:1 1 auto; min-height:260rpx; max-height:60vh; padding:0 28rpx; box-sizing:border-box; }
+.dialog-table { min-width:1240rpx; border-top:1rpx solid #e2e8f0; }
+.density-dialog-table { min-width:900rpx; }
+.dialog-table-row { min-height:74rpx; display:grid; align-items:center; border-bottom:1rpx solid #e2e8f0; }
+.design-order-dialog-table .dialog-table-row { grid-template-columns:1.4fr 1fr .7fr .7fr .8fr .95fr 1.1fr .8fr 1fr .6fr; }
+.density-dialog-table .dialog-table-row { grid-template-columns:1.15fr .8fr 1.25fr 1.25fr .9fr; }
+.dialog-table-row text { min-width:0; padding:0 14rpx; color:#334155; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.dialog-table-head { min-height:58rpx; background:#f8fafc; }
+.dialog-table-head text { color:#0f172a; font-size:21rpx; font-weight:900; }
+.dialog-status { display:inline-block; max-width:100%; padding:4rpx 12rpx !important; border-radius:999rpx; background:#eaf2ff; color:#2563eb !important; font-weight:900; }
+.link-text { color:#0052b8 !important; font-weight:900; }
+.danger-text { color:#ef4444 !important; font-weight:900; }
+.density-actions { display:flex; align-items:center; gap:18rpx; }
+.density-actions text { padding:0; }
+.dialog-empty,.dialog-error { padding:24rpx 14rpx; color:#64748b; font-size:23rpx; }
+.dialog-error { margin:0 0 18rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fef2f2; color:#b91c1c; }
+.dialog-footer { flex:0 0 auto; min-height:70rpx; padding:0 28rpx; border-top:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:flex-end; color:#334155; font-size:22rpx; box-sizing:border-box; }
+.density-form { flex:0 0 auto; margin:0 28rpx 14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }
+.density-form input { flex:1 1 180rpx; height:60rpx; min-width:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#0f172a; font-size:22rpx; box-sizing:border-box; }
 .drawer-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-title { font-size:30rpx; font-weight:900; color:#0f172a; }
 .drawer-nav { flex:0 0 auto; padding:18rpx 0; border-bottom:1rpx solid #e2e8f0; }
 .drawer-link { width:100%; height:72rpx; min-height:72rpx; margin:0 0 10rpx; padding:0 18rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:flex-start; }
-.drawer-link.active { background:#e8eef6; }
+.drawer-link.active { background:#dde7f3; }
 .drawer-link text { margin-left:12rpx; font-size:25rpx; font-weight:800; color:#334155; }
-.drawer-section { flex:1 1 0; min-height:0; padding-top:18rpx; overflow:hidden; display:flex; flex-direction:column; }
-.drawer-section-title { flex:0 0 auto; display:flex; align-items:center; padding:0 14rpx 12rpx; }
+.drawer-section { flex:1; min-height:0; padding-top:18rpx; overflow:auto; }
+.drawer-section-title { display:flex; align-items:center; padding:0 14rpx 12rpx; }
 .drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
-.drawer-session-scroll { flex:1 1 0; height:0; min-height:0; overflow:hidden; }
-.drawer-session-list { min-height:100%; padding-bottom:16rpx; box-sizing:border-box; }
 .session-empty { padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
 .session-group { margin-bottom:18rpx; }
-.session-group-label { display:block; padding:8rpx 14rpx; color:#94a3b8; font-size:21rpx; }
+.session-group-title { display:block; padding:8rpx 14rpx 10rpx; color:#94a3b8; font-size:21rpx; line-height:1.35; }
 .session-item { min-height:72rpx; padding:12rpx 10rpx 12rpx 18rpx; border-radius:14rpx; display:flex; align-items:center; background:transparent; }
 .session-item.active { background:#eaf2ff; }
 .session-item-main { flex:1; min-width:0; }
 .session-title { display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .session-time { display:block; margin-top:4rpx; color:#94a3b8; font-size:21rpx; }
 .session-delete { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
-.drawer-foot { flex:0 0 auto; height:70rpx; padding:0 14rpx; border-top:1rpx solid #e2e8f0; display:flex; align-items:center; color:#64748b; }
-.drawer-foot text { margin-left:12rpx; font-size:25rpx; font-weight:800; }
-.preview-popup { height:78vh; max-height:78vh; padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
-.popup-head { flex:0 0 auto; display:flex; align-items:flex-start; gap:16rpx; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
-.popup-title-wrap { flex:1; min-width:0; }
-.popup-title { display:block; color:#0f172a; font-size:29rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.popup-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; }
-.popup-close { flex:0 0 auto; width:58rpx; height:58rpx; min-height:58rpx; margin:0; padding:0; border:0; border-radius:50%; background:#f1f5f9; display:flex; align-items:center; justify-content:center; }
-.popup-stats { flex:0 0 auto; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10rpx; padding:18rpx 0; }
-.popup-stats view { min-width:0; padding:12rpx 8rpx; border-radius:12rpx; background:#f8fafc; text-align:center; }
-.popup-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.popup-stats text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
-.popup-stats text:last-child { margin-top:4rpx; color:#64748b; font-size:19rpx; }
-.popup-body { flex:1; min-height:0; height:0; overflow:hidden; }
-.popup-body-inner { padding-bottom:24rpx; }
-.tech-card { margin-bottom:16rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; }
-.tech-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
-.tech-head text:first-child { flex:0 0 auto; color:#0f172a; font-size:24rpx; font-weight:900; }
-.tech-head text:last-child { flex:1; min-width:0; color:#64748b; font-size:21rpx; text-align:right; }
-.tech-list { margin-top:12rpx; display:grid; gap:8rpx; }
-.tech-list text { display:block; padding:10rpx 12rpx; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; line-height:1.45; }
-.preview-more { display:block; margin-top:12rpx; color:#64748b; font-size:21rpx; text-align:right; }
-.issue-card { margin-top:16rpx; padding:16rpx; border-radius:14rpx; background:#fff7ed; border:1rpx solid #fed7aa; display:grid; gap:8rpx; }
-.issue-card text { color:#9a3412; font-size:22rpx; line-height:1.45; }
-.issue-title { color:#7c2d12 !important; font-weight:900; }
-.preview-empty { display:block; padding:30rpx 0; color:#94a3b8; font-size:24rpx; text-align:center; }
 button::after { border:0; }
+@media screen and (max-width:480px) {
+  .summary-card,.detail-stats { grid-template-columns:1fr; }
+  .summary-card view { border-right:0; border-bottom:1rpx solid #e2e8f0; }
+  .bubble-wrap { max-width:calc(100% - 88rpx); }
+}
 </style>
