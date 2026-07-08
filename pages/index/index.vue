@@ -553,6 +553,15 @@ export default {
             routeKeys: ['production/preplanOrder|preplanOrder|PreplanOrder|预排产工单'],
           },
           {
+            name: '组装校验',
+            icon: '验',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/production/assembly/index',
+            permissions: ['system:assembly:list'],
+            routeKeys: ['system/assembly|production/assembly|Assembly|组装校验'],
+          },
+          {
             name: '工单报工',
             icon: '单',
             iconBg: '#eef4ff',

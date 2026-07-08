@@ -372,6 +372,12 @@
       }
     },
     {
+      "path": "pages/production/assembly/index",
+      "style": {
+        "navigationBarTitleText": "组装校验"
+      }
+    },
+    {
       "path": "pages/warehouse/batch/index",
       "style": {
         "navigationBarTitleText": "物料批次"
