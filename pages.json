@@ -641,7 +641,7 @@
     {
       "path": "pages/entrust/myOrder/index",
       "style": {
-        "navigationBarTitleText": "我的工单"
+        "navigationBarTitleText": "委外工单"
       }
     },
     {
