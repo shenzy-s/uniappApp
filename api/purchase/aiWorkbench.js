@@ -1,4 +1,4 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -148,6 +148,16 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async listProcurementRoleTodos(roleKey = 'purchase_user') {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/role-todos${buildQuery({ role_key: roleKey })}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载 ERP 业务待办失败', { data: [] })
+    }
+  },
   async listPurchaseOrders() {
     try {
       const data = await caigouRequest({ url: '/api/procurement/purchase-orders' })
@@ -297,3 +307,4 @@ export const purchaseAiWorkbenchApi = {
     }
   }
 }
+

@@ -1,4 +1,5 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { designOrderApi } from './order'
 
 const ROLE_CONTEXT = {
   key: 'design_manager',
@@ -71,7 +72,15 @@ function normalizeState(response = {}) {
 }
 
 function normalizeList(response = {}) {
-  return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.items)) return response.data.items
+  if (Array.isArray(response?.data?.tasks)) return response.data.tasks
+  if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.items)) return response.items
+  if (Array.isArray(response?.tasks)) return response.tasks
+  return []
 }
 
 function buildQuery(params = {}) {
@@ -158,10 +167,50 @@ export const designManagerAiConversationApi = {
 
   async getSession(sessionId) {
     try {
-      const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}${buildQuery({ roleResident: ROLE_CONTEXT.key })}`
+      })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载会话失败', { state: {} })
+    }
+  },
+
+  async listSidebarSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载历史会话失败', { data: [] })
+    }
+  },
+
+  async listProcurementRoleTodos(roleKey = ROLE_CONTEXT.key) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/role-todos${buildQuery({ role_key: roleKey })}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载 ERP 业务待办失败', { data: [] })
+    }
+  },
+
+  async listDesignOrders(params = {}) {
+    try {
+      return await designOrderApi.list(params)
+    } catch (error) {
+      return failure(error, '加载设计订单失败', { data: [] })
+    }
+  },
+
+  async getDesignOrderDetail(requestId) {
+    try {
+      return await designOrderApi.detail(requestId)
+    } catch (error) {
+      return failure(error, '加载设计订单详情失败', { data: null })
     }
   },
 
