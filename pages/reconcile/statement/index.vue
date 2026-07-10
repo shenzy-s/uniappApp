@@ -21,8 +21,8 @@
         <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
-              <text class="page-title">对账单管理</text>
-              <text class="page-subtitle">同步电脑端对账管理对账单，查看账期、伙伴、金额、确认与归档状态</text>
+              <text class="page-title">{{ pageTitle }}</text>
+              <text class="page-subtitle">{{ pageSubtitle }}</text>
             </view>
             <view class="summary-badge">
               <text>{{ total || rows.length }}</text>
@@ -286,6 +286,7 @@ const loaded = ref(false)
 const filterVisible = ref(false)
 const detailLoading = ref(false)
 const bizTypeTab = ref('all')
+const entryMode = ref('')
 const detail = ref({ statement: {}, details: [] })
 const queryForm = reactive({ statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', archiveStatus: '' })
 
@@ -331,6 +332,11 @@ const isInternalUser = computed(() => hasAnyPermission(['reconcile:statement:lis
 const isSupplierUser = computed(() => !isInternalUser.value && hasAnyPermission(['supplier:reconcile:page', 'supplier:reconcile:list', 'supplier:reconcile:confirm', 'supplier:reconcile:dispute']))
 const statusOptions = computed(() => isInternalUser.value ? internalStatusOptions : supplierStatusOptions)
 const quickStatusOptions = computed(() => statusOptions.value)
+const isSupplierEntry = computed(() => entryMode.value === 'supplier')
+const pageTitle = computed(() => isSupplierEntry.value ? '供应商对账' : '对账单管理')
+const pageSubtitle = computed(() => isSupplierEntry.value
+  ? '同步采购管理供应商对账，查看账期、供应商、金额、归档和明细'
+  : '同步电脑端对账管理对账单，查看账期、伙伴、金额、确认与归档状态')
 const showEmpty = computed(() => loaded.value && !rows.value.length)
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 张对账单`)
 const summaryAmount = computed(() => rows.value.reduce((sum, item) => sum + toNumber(item.amountWithTax, 0), 0))
@@ -603,7 +609,15 @@ function trimText(value) { return value == null ? '' : String(value).trim() }
 function displayText(value, fallback = '-') { return trimText(value) || fallback }
 function rowKey(item, index) { return item.id || item.statementNo || index }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
+  entryMode.value = trimText(options.entry)
+  if (options.bizType) {
+    queryForm.bizType = trimText(options.bizType)
+    bizTypeTab.value = queryForm.bizType || 'all'
+  }
+  if (entryMode.value === 'supplier') {
+    uni.setNavigationBarTitle({ title: '供应商对账' })
+  }
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
   if (initialized.value) reload()
 })

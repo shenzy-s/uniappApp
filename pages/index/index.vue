@@ -1310,6 +1310,20 @@ export default {
             permissions: ['purchase:order:list'],
           },
           {
+            name: '供应商对账',
+            icon: '账',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/reconcile/statement/index?entry=supplier',
+            permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail'],
+            routeKeys: [
+              'reconcile/statement|supplierReconcile|SupplierReconcileStatement|供应商对账',
+              'purchase/reconcile|supplierReconcile|供应商对账',
+              'purchase/supplierReconcile|SupplierReconcileStatement|供应商对账',
+              '供应商对账',
+            ],
+          },
+          {
             name: '采购审批',
             icon: '审',
             iconBg: '#eef4ff',
@@ -1818,8 +1832,10 @@ export default {
     }
 
     function ensureRegisteredPath(path) {
-      const normalized = normalizePagePath(path)
-      return registeredPagePaths.has(normalized) ? normalized : ''
+      const [rawPath, rawQuery = ''] = normalizeText(path).split('?')
+      const normalized = normalizePagePath(rawPath)
+      if (!registeredPagePaths.has(normalized)) return ''
+      return rawQuery ? `${normalized}?${rawQuery}` : normalized
     }
 
     function resolveAppPath(route = {}, mappedItem = null) {
