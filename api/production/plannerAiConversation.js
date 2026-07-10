@@ -1,4 +1,4 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 
 const ROLE_CONTEXT = {
   key: 'production_planner',
@@ -293,6 +293,20 @@ export const productionPlannerAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '提交排产交互失败', { state: {} })
+    }
+  },
+
+  async confirmOutsourceAward(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/outsource/award/confirm`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '提交委外定标失败', { state: {} })
     }
   }
 }

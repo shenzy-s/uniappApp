@@ -219,7 +219,7 @@
     <view v-if="currentMode === 'chat'" class="input-bar">
       <view class="textbox">
         <textarea
-          v-model="inputText"
+          :value="inputText"
           class="message-input"
           auto-height
           :adjust-position="false"
@@ -227,10 +227,11 @@
           maxlength="1000"
           placeholder="可处理采购订单沟通、发货说明或异常咨询..."
           placeholder-class="message-input-placeholder"
+          @input="handleInput"
           @confirm="sendMessage"
         />
       </view>
-      <button class="circle-send" :disabled="sendDisabled" @click="sendMessage">
+      <button class="circle-send" :disabled="sendDisabled" @tap.stop.prevent="sendMessage">
         <uni-icons type="up" size="20" color="#ffffff" />
       </button>
     </view>
@@ -410,6 +411,25 @@ function normalizeList(response) {
 function normalizeSessionState(payload = {}) {
   const data = payload.data || payload
   return data.state || data.data?.state || data
+}
+
+function sessionIdFrom(payload = {}) {
+  const data = payload.data || payload
+  const state = normalizeSessionState(payload)
+  return firstText(
+    data.session_id,
+    data.sessionId,
+    data.id,
+    data.session?.session_id,
+    data.session?.sessionId,
+    data.session?.id,
+    state.session_id,
+    state.sessionId,
+    state.id,
+    state.session?.session_id,
+    state.session?.sessionId,
+    state.session?.id
+  )
 }
 
 function normalizeMessage(message = {}) {
@@ -709,13 +729,16 @@ async function loadHistory() {
 
 async function ensureChatSession() {
   if (sessionId.value) return sessionId.value
+  const pendingMessages = [...messages.value]
   const res = await supplierResidentAiConversationApi.createChatSession('供应商对话')
   if (!success(res)) throw new Error(res?.message || '创建供应商会话失败')
   const data = res.data || {}
-  sessionId.value = firstText(data.id, data.sessionId, data.session_id)
+  sessionId.value = sessionIdFrom(res)
+  if (!sessionId.value) throw new Error('创建供应商会话失败：未返回会话ID')
   activeHistoryId.value = ''
   const state = normalizeSessionState(res)
-  messages.value = getArray(state.messages || data.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+  const nextMessages = getArray(state.messages || data.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+  messages.value = nextMessages.length ? nextMessages : pendingMessages
   return sessionId.value
 }
 
@@ -764,6 +787,10 @@ async function sendMessage() {
     sending.value = false
     scrollToBottom()
   }
+}
+
+function handleInput(event) {
+  inputText.value = event?.detail?.value ?? event?.target?.value ?? ''
 }
 
 function scrollToBottom() {

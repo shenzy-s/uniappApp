@@ -226,7 +226,7 @@ export const supplierResidentAiConversationApi = {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
         method: 'POST',
-        data: { content, attachments },
+        data: { content, attachments, activeRoleKey: ROLE_CONTEXT.key },
         timeout: 120000
       })
       return success(data, { state: normalizeState(data) })

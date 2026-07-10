@@ -398,6 +398,7 @@ const initialized = ref(false)
 const firstShowHandled = ref(false)
 const submitting = ref(false)
 const queryStatus = ref('')
+const routeProjectNo = ref('')
 const currentItem = ref({})
 const quoteMode = ref('item')
 const quoteLines = ref([])
@@ -416,8 +417,11 @@ const statusOptions = [
 ]
 
 const filteredList = computed(() => {
-  if (!queryStatus.value) return rows.value
-  return rows.value.filter((item) => item.invitation_status === queryStatus.value)
+  return rows.value.filter((item) => {
+    if (queryStatus.value && item.invitation_status !== queryStatus.value) return false
+    if (!routeProjectNo.value) return true
+    return JSON.stringify(item).includes(routeProjectNo.value)
+  })
 })
 
 const previewLines = computed(() => {
@@ -798,6 +802,7 @@ function goDrawingByScope(scope) {
 function applyPendingRoute() {
   const options = pendingOptions || {}
   if (options.status) queryStatus.value = String(options.status)
+  if (options.projectNo || options.project_no) routeProjectNo.value = String(options.projectNo || options.project_no)
   displayRows.value = filteredList.value
   const routeInvitationId = options.invitationId || options.invitation_id
   if (routeInvitationId && options.action === 'quote') {
@@ -812,6 +817,7 @@ async function initPage(options = {}) {
   if (!passed) return
   pendingOptions = options || {}
   if (options.status) queryStatus.value = String(options.status)
+  if (options.projectNo || options.project_no) routeProjectNo.value = String(options.projectNo || options.project_no)
   initialized.value = true
   nextTick(refreshList)
 }
