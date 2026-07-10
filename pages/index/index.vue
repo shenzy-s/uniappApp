@@ -2201,6 +2201,31 @@ export default {
         .filter((group) => group.items.length > 0)
     }
 
+    function reorderManagementGroups(groups = []) {
+      const deviceIndex = groups.findIndex((group) => normalizeText(group.title) === '设备管理')
+      if (deviceIndex < 0) return groups
+      const picked = []
+      const rest = []
+      groups.forEach((group, index) => {
+        const title = normalizeText(group.title)
+        if (index !== deviceIndex && (title === '生产管理' || title === '排产管理')) {
+          picked.push(group)
+          return
+        }
+        rest.push(group)
+      })
+      const orderedPicked = ['生产管理', '排产管理']
+        .map((title) => picked.find((group) => normalizeText(group.title) === title))
+        .filter(Boolean)
+      const nextDeviceIndex = rest.findIndex((group) => normalizeText(group.title) === '设备管理')
+      if (!orderedPicked.length || nextDeviceIndex < 0) return rest
+      return [
+        ...rest.slice(0, nextDeviceIndex + 1),
+        ...orderedPicked,
+        ...rest.slice(nextDeviceIndex + 1),
+      ]
+    }
+
     const groupedMenus = computed(() => {
       roleKeys.value
       permissionKeys.value
@@ -2212,7 +2237,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return dedupeGroupsByPath(groups)
+      return reorderManagementGroups(dedupeGroupsByPath(groups))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
