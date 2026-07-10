@@ -95,7 +95,7 @@ import { workflowApplicationApi } from '../../api/workflow/application'
 import { workflowTodoApi } from '../../api/workflow/todo'
 import { useUserStore } from '../../store/user'
 import { useToast } from '../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../router/guard'
+import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
 import pagesConfig from '../../pages.json'
 
@@ -244,6 +244,7 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/dashboard/workbench',
             alwaysShowInHome: true,
+            forceStaticGroup: true,
             permissions: [],
             routeKeys: [
               'dashboard|workbench|工作台',
@@ -257,8 +258,31 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/dashboard/visualScreen',
             alwaysShowInHome: true,
+            forceStaticGroup: true,
             permissions: ['production:visualScreen:list'],
             routeKeys: ['production/visualScreen|production/visual-screen|visualScreen|工单运营看板|运营看板'],
+          },
+          {
+            name: '零件状态查询',
+            icon: '零',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/part-status/query/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['partStatus:query'],
+            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
+          },
+          {
+            name: '排产运营看板',
+            icon: '排',
+            iconBg: '#f5f3ff',
+            iconColor: '#7c3aed',
+            path: '/pages/scheduling/workbench/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: [],
+            routeKeys: ['scheduling/cockpit/monitor|SchedulingProductionMonitor|排产运营看板', 'scheduling/production/monitor|排产运营看板', '排产运营看板'],
           },
         ],
       },
@@ -1398,6 +1422,22 @@ export default {
             routeKeys: ['entrust/processor|processor|outsource/processor|加工方工作台'],
           },
           {
+            name: '图纸查看',
+            icon: '图',
+            iconBg: '#f5f0ff',
+            iconColor: '#7c3aed',
+            path: '/pages/processor/drawing/index',
+            permissions: ['entrust:drawing:query', 'entrust:processor:view'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: [
+              'entrust/drawing|outsource/drawing|图纸查看',
+              'entrust/processor-drawing|outsource/processor-drawing|ProcessorDrawing|图纸查看',
+              'entrust/processor/drawing|processor/drawing|图纸查看',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '报价管理',
             icon: '价',
             iconBg: '#fff3e8',
@@ -1503,16 +1543,6 @@ export default {
             permissions: ['entrust:fulfillment:product:ship'],
             exactRoles: [PROCESSOR_ROLE_KEY],
             routeKeys: ['entrust/productShip|outsource/productShip|成品发货'],
-          },
-          {
-            name: '图纸查看',
-            icon: '图',
-            iconBg: '#f5f0ff',
-            iconColor: '#7c3aed',
-            path: '/pages/processor/drawing/index',
-            permissions: ['entrust:drawing:query'],
-            exactRoles: [PROCESSOR_ROLE_KEY],
-            routeKeys: ['entrust/drawing|outsource/drawing|图纸查看'],
           },
         ],
       },
@@ -1670,6 +1700,10 @@ export default {
       ['entrust/processor/progress', '/pages/processor/progress/index'],
       ['entrust/processor/productShip', '/pages/processor/product-ship/index'],
       ['entrust/processor/drawing', '/pages/processor/drawing/index'],
+      ['entrust/processor-drawing', '/pages/processor/drawing/index'],
+      ['outsource/processor-drawing', '/pages/processor/drawing/index'],
+      ['entrust/drawing', '/pages/processor/drawing/index'],
+      ['outsource/drawing', '/pages/processor/drawing/index'],
       ['entrust/supplier', '/pages/entrust/supplier/index'],
       ['outsource/supplier', '/pages/entrust/supplier/index'],
       ['processor/supplier', '/pages/entrust/supplier/index'],
@@ -1789,6 +1823,7 @@ export default {
         return null
       }
       const routePerms = getRoutePerms(route)
+      const mappedPerms = toArray(mappedItem?.permissions).filter(Boolean)
       const palette = getPaletteForOrder(orderPath)
       return {
         ...(mappedItem || {}),
@@ -1798,7 +1833,7 @@ export default {
         icon: getRouteIcon(route, mappedItem || {}),
         name: mappedItem?.keepName ? mappedItem.name : getRouteTitle(route) || mappedItem?.name || '未命名菜单',
         path: appPath,
-        permissions: routePerms.length ? routePerms : mappedItem?.permissions || [],
+        permissions: Array.from(new Set([...routePerms, ...mappedPerms])),
         parentName: mappedItem?.parentName || parentTitle || '',
         parentOrderPath: mappedItem?.parentName ? (parentOrderPath.length ? parentOrderPath : orderPath) : [],
         sourceRoutePath: route.path,
@@ -1989,12 +2024,22 @@ export default {
         ...group,
         items: [...group.items],
       }))
-      const existingItemKeys = new Set(mergedGroups.flatMap((group) => group.items.map(getMenuItemIdentity)))
+      const existingItemKeys = new Set(
+        mergedGroups.flatMap((group) => group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity))
+      )
       const fallbackItems = menuGroups
         .flatMap((group, groupIndex) => group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex: groupIndex, staticItemIndex: itemIndex })))
-        .filter((item) => item.alwaysShowInHome && !existingItemKeys.has(getMenuItemIdentity(item)))
+        .filter((item) => item.alwaysShowInHome && (item.forceStaticGroup || !existingItemKeys.has(getMenuItemIdentity(item))))
 
       fallbackItems.forEach((item) => {
+        if (item.forceStaticGroup) {
+          const itemKey = getMenuItemIdentity(item)
+          mergedGroups.forEach((group) => {
+            if (group.key !== item.sourceGroupKey) {
+              group.items = group.items.filter((groupItem) => getMenuItemIdentity(groupItem) !== itemKey)
+            }
+          })
+        }
         const targetGroup = mergedGroups.find((group) => group.key === item.sourceGroupKey || group.title === item.sourceGroupTitle)
         const groupOrderPath = backendOrderIndex.groupOrderMap.get(item.sourceGroupKey) || createStaticOrderPath(item.staticGroupIndex)
         const group = targetGroup || {
@@ -2013,7 +2058,7 @@ export default {
         const parentOrderPath = item.parentName
           ? (group.parentOrderMap?.get(parentKey) || backendOrderIndex.parentOrderMap.get(`${item.sourceGroupKey}:${parentKey}`) || fallbackOrderPath.slice(0, -2))
           : []
-        pushUniqueItem(group.items, new Set(group.items.map(getMenuItemIdentity)), {
+        pushUniqueItem(group.items, new Set(group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity)), {
           ...item,
           orderPath: fallbackOrderPath,
           parentOrderPath,
@@ -2082,12 +2127,22 @@ export default {
     }
 
     function isHiddenInDrawer(item = {}) {
-      return normalizePagePath(item.path) === '/pages/dashboard/workbench'
+      return false
+    }
+
+    function hasMenuItemAccess(item = {}) {
+      const permissions = item.permissions || []
+      const accessRoles = item.accessRoles || []
+      return hasAnyPermission(permissions) || (toArray(accessRoles).length > 0 && hasAnyRole(accessRoles))
+    }
+
+    function canDisplayMenuItem(item = {}) {
+      return !item.hidden && !isHiddenInDrawer(item) && hasMenuItemAccess(item) && hasExactRole(item.exactRoles || [])
     }
 
     function filterVisibleItems(group) {
       const items = group.items
-        .filter((item) => !item.hidden && !isHiddenInDrawer(item) && hasAnyPermission(item.permissions) && hasExactRole(item.exactRoles || []))
+        .filter(canDisplayMenuItem)
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
       const nextGroup = {
         ...group,
@@ -2352,7 +2407,7 @@ export default {
 .drawer-group-meta text { height:34rpx; margin-right:8rpx; padding:0 12rpx; border-radius:999rpx; background:#f1f5f9; color:#64748b; font-size:19rpx; line-height:34rpx; font-weight:900; }
 .drawer-group-body { max-height:0; opacity:0; overflow:hidden; padding:0 10rpx 0 78rpx; background:#fff; transform:translateY(-6rpx); transition:max-height .26s ease, opacity .18s ease, padding-top .2s ease, padding-bottom .2s ease, transform .24s ease; position:relative; }
 .drawer-group-body::before { content:''; position:absolute; left:48rpx; top:8rpx; bottom:14rpx; width:2rpx; background:#dbeafe; }
-.drawer-group-body.expanded { max-height:1200rpx; opacity:1; padding-top:4rpx; padding-bottom:12rpx; transform:translateY(0); }
+.drawer-group-body.expanded { max-height:4200rpx; opacity:1; padding-top:4rpx; padding-bottom:12rpx; transform:translateY(0); }
 .drawer-item { min-height:68rpx; padding:8rpx 10rpx; border-radius:14rpx; display:flex; align-items:center; box-sizing:border-box; position:relative; }
 .drawer-item + .drawer-item { margin-top:2rpx; }
 .drawer-item:active { background:#f1f7ff; }

@@ -21,6 +21,12 @@
       }
     },
     {
+      "path": "pages/part-status/query/index",
+      "style": {
+        "navigationBarTitleText": "\u96f6\u4ef6\u72b6\u6001\u67e5\u8be2"
+      }
+    },
+    {
       "path": "pages/scheduling/workbench/index",
       "style": {
         "navigationBarTitleText": "排产管理工作台"

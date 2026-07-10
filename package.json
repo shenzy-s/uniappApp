@@ -19,5 +19,8 @@
   "type": "commonjs",
   "dependencies": {
     "echarts": "^6.1.0"
+  },
+  "devDependencies": {
+    "sass": "^1.101.0"
   }
 }
