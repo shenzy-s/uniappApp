@@ -240,6 +240,12 @@
       }
     },
     {
+      "path": "pages/purchase/order/index",
+      "style": {
+        "navigationBarTitleText": "采购订单"
+      }
+    },
+    {
       "path": "pages/purchase/receiveSite/index",
       "style": {
         "navigationBarTitleText": "收货点"

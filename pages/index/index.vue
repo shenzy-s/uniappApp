@@ -1301,6 +1301,15 @@ export default {
             permissions: ['purchase:receiveSitePriority:list'],
           },
           {
+            name: '采购订单',
+            icon: '订',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/purchase/order/index',
+            routeKeys: ['purchase/order|order|PurchaseOrder|采购订单'],
+            permissions: ['purchase:order:list'],
+          },
+          {
             name: '采购审批',
             icon: '审',
             iconBg: '#eef4ff',
