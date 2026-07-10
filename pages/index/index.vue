@@ -1460,6 +1460,24 @@ export default {
             forceStaticGroup: true,
           },
           {
+            name: '加工方对账',
+            icon: '账',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/reconcile/statement/index',
+            permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: [
+              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
+              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
+              'processor/reconcile|processorReconcile|加工方对账',
+              'entrust/processor/reconcile|加工方对账',
+              '加工方对账',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '到货确认',
             icon: '到',
             iconBg: '#ecfdf5',
@@ -1563,8 +1581,8 @@ export default {
               'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
               'reconcile/statement|reconcile/statement|ReconcileStatement|对账单管理',
             ],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
+            alwaysShowInHome: false,
+            forceStaticGroup: false,
           },
         ],
       },
@@ -2144,14 +2162,34 @@ export default {
       const items = group.items
         .filter(canDisplayMenuItem)
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+      const orderedItems = reorderProcessorItems(group, items)
       const nextGroup = {
         ...group,
-        items,
+        items: orderedItems,
       }
       return {
         ...nextGroup,
         displayItems: createDisplayItems(nextGroup),
       }
+    }
+
+    function reorderProcessorItems(group = {}, items = []) {
+      if (group.key !== 'processor' && normalizeText(group.title) !== '委外管理') {
+        return items
+      }
+      const next = [...items]
+      const reconcileIndex = next.findIndex((item) => normalizeText(item.name) === '加工方对账')
+      if (reconcileIndex < 0) return next
+      const reconcileItem = next.splice(reconcileIndex, 1)[0]
+      const workOrderIndex = next.findIndex((item) => ['委外工单', '我的工单'].includes(normalizeText(item.name)))
+      const materialReceiptIndex = next.findIndex((item) => normalizeText(item.name) === '原料收货')
+      const targetIndex = workOrderIndex >= 0
+        ? workOrderIndex + 1
+        : materialReceiptIndex >= 0
+          ? materialReceiptIndex
+          : next.length
+      next.splice(targetIndex, 0, reconcileItem)
+      return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1000, index) }))
     }
 
     function formatBadgeCount(value) {
@@ -2204,17 +2242,18 @@ export default {
     function reorderManagementGroups(groups = []) {
       const deviceIndex = groups.findIndex((group) => normalizeText(group.title) === '设备管理')
       if (deviceIndex < 0) return groups
+      const orderedTitles = ['生产管理', '委外管理', '排产管理']
       const picked = []
       const rest = []
       groups.forEach((group, index) => {
         const title = normalizeText(group.title)
-        if (index !== deviceIndex && (title === '生产管理' || title === '排产管理')) {
+        if (index !== deviceIndex && orderedTitles.includes(title)) {
           picked.push(group)
           return
         }
         rest.push(group)
       })
-      const orderedPicked = ['生产管理', '排产管理']
+      const orderedPicked = orderedTitles
         .map((title) => picked.find((group) => normalizeText(group.title) === title))
         .filter(Boolean)
       const nextDeviceIndex = rest.findIndex((group) => normalizeText(group.title) === '设备管理')
