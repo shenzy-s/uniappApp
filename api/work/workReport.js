@@ -1,5 +1,5 @@
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../constants/app'
-import { http, schedulingHttp } from '../request'
+import { http } from '../request'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -62,7 +62,7 @@ export const workReportApi = {
 
   async listDashboardOrders(query = {}) {
     try {
-      const res = await schedulingHttp.get('/scheduling/api/dashboard/orders/', query)
+      const res = await http.get('/scheduling/api/dashboard/orders/', query)
       const payload = res && typeof res === 'object'
         ? (res.data && typeof res.data === 'object' ? res.data : res)
         : {}
@@ -82,7 +82,7 @@ export const workReportApi = {
 
   async runDashboardOrderAction(payload) {
     try {
-      const res = await schedulingHttp.post('/scheduling/api/dashboard/order-action/', payload)
+      const res = await http.post('/scheduling/api/dashboard/order-action/', payload)
       if (res?.code == null || res.code === API_CODE_SUCCESS) {
         return success(res?.data ?? res, 'success')
       }
@@ -94,7 +94,7 @@ export const workReportApi = {
 
   async outsourceDashboardOrder(payload) {
     try {
-      const res = await schedulingHttp.post('/scheduling/api/machine-schedule/outsource/', payload)
+      const res = await http.post('/scheduling/api/machine-schedule/outsource/', payload)
       if (res?.code == null || res.code === API_CODE_SUCCESS) {
         return success(res?.data ?? res, 'success')
       }
