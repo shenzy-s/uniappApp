@@ -291,11 +291,13 @@ export default {
         title: '排产管理',
         items: [
           {
-            name: '排产管理工作台',
+            name: '排产工作台',
             icon: '排',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
             path: '/pages/scheduling/workbench/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
             permissions: [],
             routeKeys: [
               'scheduling/dashboard/Dashboard|scheduling/dashboard|排产工作台',
@@ -1265,6 +1267,18 @@ export default {
             permissions: [
               'purchase:workbench:list',
               'purchase:request:list',
+              'ai:procurementConversation:purchaseUser',
+            ],
+          },
+          {
+            name: '采购决策',
+            icon: '决',
+            iconBg: '#fef3c7',
+            iconColor: '#d97706',
+            path: '/pages/purchase/decision/index',
+            routeKeys: ['purchase/decision|decision|PurchaseDecision|采购决策'],
+            permissions: [
+              'purchase:workbench:list',
               'ai:procurementConversation:purchaseUser',
             ],
           },

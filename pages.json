@@ -234,6 +234,12 @@
       }
     },
     {
+      "path": "pages/purchase/decision/index",
+      "style": {
+        "navigationBarTitleText": "采购决策"
+      }
+    },
+    {
       "path": "pages/purchase/receiveSite/index",
       "style": {
         "navigationBarTitleText": "收货点"
