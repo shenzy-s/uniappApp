@@ -633,6 +633,12 @@
       }
     },
     {
+      "path": "pages/warehouse/inboundAllocation/index",
+      "style": {
+        "navigationBarTitleText": "入库分配"
+      }
+    },
+    {
       "path": "pages/entrust/supplier/index",
       "style": {
         "navigationBarTitleText": "加工方管理"

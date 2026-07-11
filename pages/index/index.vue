@@ -842,6 +842,17 @@ export default {
             forceStaticGroup: true,
           },
           {
+            name: '入库分配',
+            icon: '分',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/warehouse/inboundAllocation/index',
+            permissions: ['inbound:allocation:list'],
+            routeKeys: ['warehouse/inboundAllocation|inbound/allocation|inboundAllocation|入库分配'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '物料入库',
             icon: '入',
             iconBg: '#e8f7ff',
