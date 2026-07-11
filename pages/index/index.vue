@@ -831,6 +831,17 @@ export default {
             routeKeys: ['master/warehouse|system/warehouse|warehouse/warehouse|仓库管理'],
           },
           {
+            name: '入库确认',
+            icon: '入',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/material-inbound/recent',
+            permissions: ['material:inbound:list'],
+            routeKeys: ['warehouse/inbound|material/inbound|materialInboundConfirm|入库确认'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '物料入库',
             icon: '入',
             iconBg: '#e8f7ff',
