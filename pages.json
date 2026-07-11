@@ -339,6 +339,18 @@
       }
     },
     {
+      "path": "pages/design/keywordList/index",
+      "style": {
+        "navigationBarTitleText": "关键词列表"
+      }
+    },
+    {
+      "path": "pages/design/groupList/index",
+      "style": {
+        "navigationBarTitleText": "分组列表"
+      }
+    },
+    {
       "path": "pages/design/density/index",
       "style": {
         "navigationBarTitleText": "材质密度"

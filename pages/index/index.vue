@@ -612,6 +612,16 @@ export default {
         title: '设计管理',
         items: [
           {
+            name: '关键词列表', icon: '词', iconBg: '#eef4ff', iconColor: '#2563eb',
+            path: '/pages/design/keywordList/index', permissions: ['master:splitRule:list'],
+            routeKeys: ['design/keywordList|keywordList|关键词列表'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
+          {
+            name: '分组列表', icon: '组', iconBg: '#f0fdf4', iconColor: '#16a34a',
+            path: '/pages/design/groupList/index', permissions: ['master:splitRule:list'],
+            routeKeys: ['design/groupList|groupList|分组列表'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
+          {
             name: '设计上传',
             icon: '传',
             iconBg: '#eef4ff',
