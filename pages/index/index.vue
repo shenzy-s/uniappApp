@@ -1658,15 +1658,21 @@ export default {
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
             path: '/pages/reconcile/statement/index',
-            permissions: [],
+            permissions: [
+              'reconcile:statement:list',
+              'reconcile:statement:query',
+              'reconcile:statement:detail',
+              'supplier:reconcile:page',
+              'supplier:reconcile:list',
+            ],
             routeKeys: [
               'reconcile/statement|statement|ReconcileStatement|对账单管理',
               'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
               'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
               'reconcile/statement|reconcile/statement|ReconcileStatement|对账单管理',
             ],
-            alwaysShowInHome: false,
-            forceStaticGroup: false,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
           },
         ],
       },
@@ -2351,6 +2357,13 @@ export default {
       ]
     }
 
+    function moveReconcileGroupToEnd(groups = []) {
+      const reconcileGroups = groups.filter((group) => group.key === 'reconcile' || normalizeText(group.title) === '对账管理')
+      if (!reconcileGroups.length) return groups
+      const otherGroups = groups.filter((group) => group.key !== 'reconcile' && normalizeText(group.title) !== '对账管理')
+      return [...otherGroups, ...reconcileGroups]
+    }
+
     const groupedMenus = computed(() => {
       roleKeys.value
       permissionKeys.value
@@ -2362,7 +2375,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return reorderManagementGroups(dedupeGroupsByPath(groups))
+      return moveReconcileGroupToEnd(reorderManagementGroups(dedupeGroupsByPath(groups)))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
