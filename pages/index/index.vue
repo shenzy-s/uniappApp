@@ -991,6 +991,21 @@ export default {
             routeKeys: ['master/supplierSplitCategoryConfig|supplierSplitCategoryConfig|供应商分组配置'],
             permissions: ['master:supplierSplitCategoryConfig:list'],
           },
+          {
+            name: '价格审批', icon: '审', iconBg: '#fff7ed', iconColor: '#d97706',
+            path: '/pages/master/reconcilePrice/index?type=approval', permissions: ['purchase:priceApproval:list'],
+            routeKeys: ['master/priceApproval|priceApproval|价格审批'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
+          {
+            name: '供应商对账配置', icon: '对', iconBg: '#eff6ff', iconColor: '#2563eb',
+            path: '/pages/master/reconcilePrice/index?type=config', permissions: ['master:supplierReconciliationConfig:list'],
+            routeKeys: ['master/supplierReconciliationConfig|supplierReconciliationConfig|供应商对账配置'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
+          {
+            name: '委外价格本', icon: '价', iconBg: '#f0fdf4', iconColor: '#16a34a',
+            path: '/pages/master/reconcilePrice/index?type=outsource', permissions: ['master:outsourcePrice:list'],
+            routeKeys: ['master/price/outsource|outsourcePrice|委外价格本'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
         ],
       },
       {

@@ -408,6 +408,10 @@
       }
     },
     {
+      "path": "pages/master/reconcilePrice/index",
+      "style": { "navigationBarTitleText": "主数据" }
+    },
+    {
       "path": "pages/warehouse/batch/index",
       "style": {
         "navigationBarTitleText": "物料批次"
