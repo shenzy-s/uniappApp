@@ -10,6 +10,7 @@
         <text class="chat-title">设计主管AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
+      <agent-notification-bell role-resident="design_manager" />
     </view>
 
     <view class="mode-tabs">
@@ -1834,8 +1835,13 @@ async function loadDesignOrderDetail(rowOrKey, storeKey = '') {
   const res = await designManagerAiConversationApi.getDesignOrderDetail(requestId)
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '设计订单详情读取失败')
   const detail = res.data || res
-  orderDetails.value = { ...orderDetails.value, [key]: detail }
-  return detail
+  const detailRequestId = firstText(detail.requestId, detail.request_id, key)
+  const normalizedDetail = {
+    ...detail,
+    items: normalizeList(detail.items).map((item) => ({ ...item, __orderKey: key, __orderRequestId: detailRequestId }))
+  }
+  orderDetails.value = { ...orderDetails.value, [key]: normalizedDetail }
+  return normalizedDetail
 }
 async function toggleOrderDetail(row) {
   const id = designOrderId(row)
@@ -2078,13 +2084,33 @@ function idleDecisionDisplayLines(row = {}) {
   const text = idleDecisionDisplay(row)
   return text && text !== '-' ? text.split(/\n|；|;| · /).map((line) => line.trim()).filter(Boolean) : []
 }
+function idleDecisionContext(row = {}) {
+  const orderKey = firstText(row.__orderKey, row.__orderRequestId)
+  return orderKey ? orderDetails.value[orderKey] || {} : record(activeApprovalDetail.value)
+}
+function canOperateIdleDecision(row = {}) {
+  const context = idleDecisionContext(row)
+  const values = [
+    row.scrapDecisionEditable, row.scrap_decision_editable,
+    context.scrapDecisionEditable, context.scrap_decision_editable
+  ]
+  for (const value of values) {
+    const result = booleanLike(value)
+    if (result !== null) return result
+  }
+  return firstText(context.currentStageCode, context.current_stage_code) === 'approval_confirm'
+}
+function idleDecisionBlockedReason(row = {}) {
+  const context = idleDecisionContext(row)
+  return firstText(context.scrapDecisionBlockedReason, context.scrap_decision_blocked_reason, '闲置料只能在设计主管审批前选择')
+}
 function canChooseIdleMaterial(row = {}) {
   const available = booleanLike(row.scrapMatchAvailable ?? row.scrap_match_available) === true || idleCandidates(row).length > 0
   const status = idleDecisionStatus(row)
-  return available && !['active', 'used', 'skipped'].includes(status)
+  return canOperateIdleDecision(row) && available && !['active', 'used', 'skipped'].includes(status)
 }
-function canReleaseIdleMaterial(row = {}) { return ['active', 'used'].includes(idleDecisionStatus(row)) }
-function canReselectIdleMaterial(row = {}) { return idleDecisionStatus(row) === 'skipped' && idleCandidates(row).length > 0 }
+function canReleaseIdleMaterial(row = {}) { return canOperateIdleDecision(row) && idleDecisionStatus(row) === 'active' }
+function canReselectIdleMaterial(row = {}) { return canOperateIdleDecision(row) && idleDecisionStatus(row) === 'skipped' && idleCandidates(row).length > 0 }
 function numberLike(value, fallback = 0) {
   const n = Number(value)
   return Number.isFinite(n) ? n : fallback
@@ -2124,6 +2150,10 @@ function idleUsedSummary(row = {}) {
   return [no, spec, name && name !== no && name !== spec ? name : '', qty ? `数量 ${quantityText(qty)}` : ''].filter(Boolean).join(' · ')
 }
 function openIdleDecision(row = {}, orderKey = '') {
+  if (!canOperateIdleDecision(row)) {
+    toast.showErrorToast(idleDecisionBlockedReason(row))
+    return
+  }
   activeIdleOrderKey.value = orderKey
   activeIdleRow.value = row
   activeIdleCandidates.value = idleCandidates(row)
@@ -2242,6 +2272,10 @@ async function saveIdleDecision(decision, candidate = null) {
   if (idleActionLoading.value) return
   const row = activeIdleRow.value
   if (!row) return
+  if (!canOperateIdleDecision(row)) {
+    toast.showErrorToast(idleDecisionBlockedReason(row))
+    return
+  }
   const payload = { decision, matchNote: '' }
   try {
     if (decision === 'skip') {
@@ -2291,6 +2325,10 @@ async function saveIdleDecision(decision, candidate = null) {
 }
 async function releaseIdleDecision(row = activeIdleRow.value) {
   if (idleActionLoading.value || !row) return
+  if (!canReleaseIdleMaterial(row)) {
+    toast.showErrorToast(idleDecisionBlockedReason(row))
+    return
+  }
   const ok = await confirmDialog('确认释放当前明细占用的闲置料？', '释放闲置料')
   if (!ok) return
   idleActionLoading.value = true

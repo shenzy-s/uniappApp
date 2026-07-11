@@ -13,6 +13,7 @@
       <button class="icon-btn" @click="startNewChat">
         <uni-icons type="plusempty" size="18" color="#2563eb" />
       </button>
+      <agent-notification-bell role-resident="outsource_manager" />
     </view>
 
     <scroll-view

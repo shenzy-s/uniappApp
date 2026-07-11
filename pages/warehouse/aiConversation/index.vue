@@ -10,6 +10,7 @@
         <text class="chat-title">{{ pageTitle }}</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
+      <agent-notification-bell role-resident="warehouse_user" />
     </view>
 
     <view class="mode-tabs">

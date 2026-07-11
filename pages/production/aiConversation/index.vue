@@ -8,6 +8,7 @@
         <text class="chat-subtitle">新对话 / 历史会话 · 交期影响、产能冲突、生产需求</text>
       </view>
       <button class="icon-btn" @click="startNewChat"><uni-icons type="plusempty" size="18" color="#2563eb" /></button>
+      <agent-notification-bell role-resident="production_planner" />
     </view>
 
     <scroll-view class="message-scroll" scroll-y :scroll-into-view="scrollIntoView" :scroll-with-animation="true">

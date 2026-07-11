@@ -10,6 +10,7 @@
         <text class="chat-title">品质人员AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
+      <agent-notification-bell role-resident="quality_user" />
     </view>
 
     <view class="mode-tabs">

@@ -10,6 +10,7 @@
         <text class="chat-title">设计人员AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
+      <agent-notification-bell role-resident="design_user" @open="openAgentNotification" />
     </view>
 
     <view class="mode-tabs">
@@ -62,55 +63,6 @@
             <view v-else-if="erpTodoLoading" class="state-card">正在读取待办...</view>
           </view>
 
-          <view class="agent-task-panel">
-            <view class="panel-head">
-              <view>
-                <text class="panel-title">AI 通知</text>
-                <text class="panel-subtitle">{{ agentNotificationLoading ? '正在读取' : agentNotifications.length ? `${agentNotifications.length} 条未读通知` : '暂无未读通知' }}</text>
-              </view>
-              <view class="panel-actions">
-                <button v-if="agentNotifications.length" class="small-btn" :disabled="agentNotificationLoading" @click="markAllNotificationsRead">
-                  <uni-icons type="checkmarkempty" size="15" color="#334155" />
-                  <text>全读</text>
-                </button>
-                <button class="small-btn" :disabled="agentNotificationLoading" @click="loadAgentNotifications">
-                  <uni-icons type="refreshempty" size="15" color="#334155" />
-                  <text>刷新</text>
-                </button>
-              </view>
-            </view>
-            <view v-if="agentNotificationError" class="state-card error">{{ agentNotificationError }}</view>
-            <view v-else-if="agentNotificationLoading && !agentNotifications.length" class="state-card">正在读取通知...</view>
-            <view v-else-if="agentNotifications.length" class="task-list">
-              <view v-for="notification in agentNotifications" :key="agentNotificationKey(notification)" class="task-card notification-card">
-                <view class="task-card-head">
-                  <view>
-                    <view class="tag-row">
-                      <text class="tag blue">AI 通知</text>
-                      <text class="tag warning">{{ agentNotificationTypeLabel(notification) }}</text>
-                    </view>
-                    <text class="task-title">{{ agentNotificationTitle(notification) }}</text>
-                  </view>
-                  <text class="task-time">{{ formatTime(notification.createdAt || notification.created_at) }}</text>
-                </view>
-                <view class="task-note">
-                  <text>{{ agentNotificationMessage(notification) }}</text>
-                </view>
-                <view class="notification-actions">
-                  <button class="small-btn" @click="openAgentNotification(notification)">查看</button>
-                  <button class="small-btn" @click="markNotificationRead(notification)">已读</button>
-                </view>
-              </view>
-            </view>
-            <view v-else class="agent-empty-card">
-              <uni-icons type="notification" size="19" color="#64748b" />
-              <view>
-                <text>暂无 AI 通知</text>
-                <text>设计驳回、删除和跟进类消息会在这里显示。</text>
-              </view>
-            </view>
-          </view>
-
           <view v-if="roleQueuePanelVisible" class="agent-task-panel legacy-task-panel">
             <view class="panel-head">
               <view>
@@ -150,6 +102,12 @@
               </view>
               </view>
             </view>
+          </view>
+
+          <view v-if="todoEmpty" class="todo-empty-state">
+            <uni-icons type="checkbox" size="32" color="#94a3b8" />
+            <text>暂无待办事项</text>
+            <text>有新的可处理任务时会显示在这里。</text>
           </view>
         </view>
 
@@ -703,9 +661,6 @@ const roleQueueError = ref('')
 const erpTodoRows = ref([])
 const erpTodoLoading = ref(false)
 const erpTodoError = ref('')
-const agentNotifications = ref([])
-const agentNotificationLoading = ref(false)
-const agentNotificationError = ref('')
 const orderRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
@@ -765,7 +720,15 @@ const LOCAL_SESSIONS_KEY = 'design_ai_conversation_sessions'
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
 const roleQueuePanelVisible = computed(() => roleQueueLoading.value || roleQueueError.value || roleQueueItems.value.length > 0)
-const todoRefreshing = computed(() => erpTodoLoading.value || agentNotificationLoading.value || roleQueueLoading.value)
+const todoRefreshing = computed(() => erpTodoLoading.value || roleQueueLoading.value)
+const todoEmpty = computed(() => (
+  !erpTodoLoading.value &&
+  !roleQueueLoading.value &&
+  !erpTodoError.value &&
+  !roleQueueError.value &&
+  !erpTodoRows.value.length &&
+  !roleQueueItems.value.length
+))
 const todoSummary = computed(() => {
   const items = roleQueueItems.value
   return {
@@ -1158,22 +1121,8 @@ async function loadRoleQueue() {
     roleQueueLoading.value = false
   }
 }
-async function loadAgentNotifications() {
-  agentNotificationLoading.value = true
-  agentNotificationError.value = ''
-  try {
-    const res = await designAiConversationApi.listAgentNotifications({ limit: 20, roleResident: 'design_user' })
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '设计通知读取失败')
-    agentNotifications.value = normalizeList(res.data).filter((item) => !firstText(item.readAt, item.read_at))
-  } catch (error) {
-    agentNotifications.value = []
-    agentNotificationError.value = error?.message || '设计通知读取失败'
-  } finally {
-    agentNotificationLoading.value = false
-  }
-}
 async function loadTodoData() {
-  await Promise.all([loadErpRoleTodos(), loadAgentNotifications(), loadRoleQueue()])
+  await Promise.all([loadErpRoleTodos(), loadRoleQueue()])
 }
 async function loadErpRoleTodos() {
   erpTodoLoading.value = true
@@ -1225,37 +1174,9 @@ function openErpTodo(todo) {
     }
   })
 }
-function agentNotificationKey(notification) { return firstText(notification.id, notification.notificationId, notification.notification_id, notification.title, Math.random()) }
 function agentNotificationPayload(notification) { return record(notification.payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
-function agentNotificationMessage(notification) {
-  return displayValue(firstText(notification.message, agentNotificationPayload(notification).message, agentNotificationPayload(notification).summary), '有新的设计业务需要处理。')
-}
-function agentNotificationTypeLabel(notification) {
-  const type = firstText(notification.notificationType, notification.notification_type, agentNotificationPayload(notification).type)
-  const map = { rejected: '驳回', delete: '删除', deleted: '删除', follow: '跟进', follow_up: '跟进' }
-  return map[type] || type || '待处理'
-}
-async function markNotificationRead(notification) {
-  const id = firstText(notification.id, notification.notificationId, notification.notification_id)
-  if (!id) return
-  const res = await designAiConversationApi.markAgentNotificationRead(id)
-  if (res.code !== API_CODE_SUCCESS) {
-    toast.error(res.message || '通知标记已读失败')
-    return
-  }
-  agentNotifications.value = agentNotifications.value.filter((item) => agentNotificationKey(item) !== agentNotificationKey(notification))
-}
-async function markAllNotificationsRead() {
-  const res = await designAiConversationApi.markAllAgentNotificationsRead()
-  if (res.code !== API_CODE_SUCCESS) {
-    toast.error(res.message || '全部通知标记已读失败')
-    return
-  }
-  agentNotifications.value = []
-}
 async function openAgentNotification(notification) {
-  await markNotificationRead(notification)
   const payload = agentNotificationPayload(notification)
   const relatedSessionId = firstText(notification.sessionId, notification.session_id, payload.sessionId, payload.session_id)
   if (relatedSessionId) {
@@ -1324,7 +1245,15 @@ async function loadDesignOrderDetail(rowOrKey, storeKey = '') {
     const requestId = await resolveDesignOrderDetailId(rowOrKey)
     const res = await designAiConversationApi.getDesignOrderDetail(requestId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '设计订单详情读取失败')
-    orderDetails.value = { ...orderDetails.value, [key]: res.data || {} }
+    const detail = res.data || {}
+    const detailRequestId = firstText(detail.requestId, detail.request_id, key)
+    orderDetails.value = {
+      ...orderDetails.value,
+      [key]: {
+        ...detail,
+        items: normalizeList(detail.items).map((item) => ({ ...item, __orderKey: key, __orderRequestId: detailRequestId }))
+      }
+    }
   } finally {
     orderDetailLoading.value = { ...orderDetailLoading.value, [key]: false }
   }
@@ -1739,13 +1668,33 @@ function idleDecisionDisplayLines(row = {}) {
   const text = idleDecisionDisplay(row)
   return text && text !== '-' ? text.split(/\n|；|;| · /).map((line) => line.trim()).filter(Boolean) : []
 }
+function idleDecisionContext(row = {}) {
+  const orderKey = firstText(row.__orderKey, row.__orderRequestId)
+  return orderKey ? orderDetails.value[orderKey] || {} : {}
+}
+function canOperateIdleDecision(row = {}) {
+  const context = idleDecisionContext(row)
+  const values = [
+    row.scrapDecisionEditable, row.scrap_decision_editable,
+    context.scrapDecisionEditable, context.scrap_decision_editable
+  ]
+  for (const value of values) {
+    const result = booleanLike(value)
+    if (result !== null) return result
+  }
+  return firstText(context.currentStageCode, context.current_stage_code) === 'approval_confirm'
+}
+function idleDecisionBlockedReason(row = {}) {
+  const context = idleDecisionContext(row)
+  return firstText(context.scrapDecisionBlockedReason, context.scrap_decision_blocked_reason, '闲置料只能在设计主管审批前选择')
+}
 function canChooseIdleMaterial(row = {}) {
   const available = booleanLike(row.scrapMatchAvailable ?? row.scrap_match_available) === true || idleCandidates(row).length > 0
   const status = idleDecisionStatus(row)
-  return available && !['active', 'used', 'skipped'].includes(status)
+  return canOperateIdleDecision(row) && available && !['active', 'used', 'skipped'].includes(status)
 }
-function canReleaseIdleMaterial(row = {}) { return ['active', 'used'].includes(idleDecisionStatus(row)) }
-function canReselectIdleMaterial(row = {}) { return idleDecisionStatus(row) === 'skipped' && idleCandidates(row).length > 0 }
+function canReleaseIdleMaterial(row = {}) { return canOperateIdleDecision(row) && idleDecisionStatus(row) === 'active' }
+function canReselectIdleMaterial(row = {}) { return canOperateIdleDecision(row) && idleDecisionStatus(row) === 'skipped' && idleCandidates(row).length > 0 }
 function numberLike(value, fallback = 0) {
   const n = Number(value)
   return Number.isFinite(n) ? n : fallback
@@ -1785,6 +1734,10 @@ function idleUsedSummary(row = {}) {
   return [no, spec, name && name !== no && name !== spec ? name : '', qty ? `数量 ${quantityText(qty)}` : ''].filter(Boolean).join(' · ')
 }
 function openIdleDecision(row = {}, orderKey = '') {
+  if (!canOperateIdleDecision(row)) {
+    toast.showErrorToast(idleDecisionBlockedReason(row))
+    return
+  }
   activeIdleOrderKey.value = orderKey
   activeIdleRow.value = row
   activeIdleCandidates.value = idleCandidates(row)
@@ -1865,6 +1818,10 @@ async function saveIdleDecision(decision, candidate = null) {
   if (idleActionLoading.value) return
   const row = activeIdleRow.value
   if (!row) return
+  if (!canOperateIdleDecision(row)) {
+    toast.showErrorToast(idleDecisionBlockedReason(row))
+    return
+  }
   const payload = { decision, matchNote: '' }
   try {
     if (decision === 'skip') {
@@ -1914,6 +1871,10 @@ async function saveIdleDecision(decision, candidate = null) {
 }
 async function releaseIdleDecision(row = activeIdleRow.value) {
   if (idleActionLoading.value || !row) return
+  if (!canReleaseIdleMaterial(row)) {
+    toast.showErrorToast(idleDecisionBlockedReason(row))
+    return
+  }
   const ok = await confirmDialog('确认释放当前明细占用的闲置料？', '释放闲置料')
   if (!ok) return
   idleActionLoading.value = true
@@ -2665,6 +2626,9 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .agent-empty-card view { flex:1; min-width:0; display:grid; gap:5rpx; }
 .agent-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
 .agent-empty-card text:last-child { color:#64748b; font-size:21rpx; line-height:1.4; }
+.todo-empty-state { margin-top:18rpx; padding:64rpx 24rpx; border:1rpx dashed #cbd5e1; border-radius:16rpx; background:#fff; display:flex; flex-direction:column; align-items:center; gap:12rpx; text-align:center; }
+.todo-empty-state text:nth-of-type(1) { color:#334155; font-size:27rpx; font-weight:800; }
+.todo-empty-state text:nth-of-type(2) { color:#94a3b8; font-size:22rpx; }
 .task-list { margin-top:18rpx; display:grid; gap:18rpx; }
 .agent-task-panel .task-list { margin:18rpx 22rpx; }
 .task-card,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
