@@ -1201,6 +1201,15 @@ export default {
             permissions: ['ai:procurementConversation:qualityUser'],
             routeKeys: ['ai:qualityUser'],
           },
+          {
+            name: '财务人员AI对话',
+            icon: '财',
+            iconBg: '#ecfdf5',
+            iconColor: '#047857',
+            path: '/pages/finance/aiConversation/index',
+            permissions: ['ai:procurementConversation:financeUser'],
+            routeKeys: ['ai:financeUser'],
+          },
         ],
       },
       {
@@ -1666,6 +1675,7 @@ export default {
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
       ['outsource_manager', '/pages/purchase/outsourceAiConversation/index'],
+      ['finance_user', '/pages/finance/aiConversation/index'],
       ['warehouse_user', '/pages/warehouse/aiConversation/index'],
       ['production_planner', '/pages/production/aiConversation/index'],
       ['supplier', '/pages/supplier/residentAiConversation/index'],

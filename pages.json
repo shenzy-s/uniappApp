@@ -210,6 +210,15 @@
       }
     },
     {
+      "path": "pages/finance/aiConversation/index",
+      "style": {
+        "navigationBarTitleText": "财务人员AI对话",
+        "app-plus": {
+          "softinputMode": "adjustResize"
+        }
+      }
+    },
+    {
       "path": "pages/purchase/request/index",
       "style": {
         "navigationBarTitleText": "采购申请"
