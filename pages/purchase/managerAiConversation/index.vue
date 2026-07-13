@@ -168,8 +168,10 @@ function sectionRows(section = {}) { return normalizeList(section.rows || sectio
 function rowText(row) { if (typeof row !== 'object' || row === null) return String(row ?? '-'); return Object.entries(row).filter(([, value]) => value !== undefined && value !== null && typeof value !== 'object').slice(0, 5).map(([key, value]) => `${key}: ${value}`).join(' · ') || '-' }
 function detailEntries(detail = {}) { const labels = { requestNo: '申请单号', request_no: '申请单号', orderNo: '订单号', order_no: '订单号', moldNo: '模号', mold_no: '模号', supplierName: '供应商', supplier_name: '供应商', status: '状态', totalAmount: '总金额', total_amount: '总金额', expectedDate: '期望交期', expected_date: '期望交期' }; return Object.entries(record(detail)).filter(([key, value]) => value !== undefined && value !== null && value !== '' && typeof value !== 'object' && !['id', 'requestId', 'request_id', 'taskId', 'task_id'].includes(key)).slice(0, 12).map(([key, value]) => ({ key, label: labels[key] || key, value: String(value) })) }
 function goBack() { uni.navigateBack({ delta: 1 }) }
-onLoad(() => { loadApprovalInbox(); loadLocalSessions() })
-onShow(() => { if (currentMode.value === 'approval') loadApprovalInbox() })
+onLoad(() => {
+  uni.redirectTo({ url: '/pages/purchase/aiConversation/index?roleKey=purchase_manager' })
+})
+onShow(() => {})
 </script>
 
 <style scoped>

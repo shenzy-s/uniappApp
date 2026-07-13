@@ -6,7 +6,7 @@
       <button class="back-btn" @click="goBack">
         <uni-icons type="left" size="22" color="#0f172a" />
       </button>
-      <text>采购人员AI对话</text>
+      <text>{{ roleLabelText }}AI对话</text>
     </view>
 
     <view class="chat-head">
@@ -17,7 +17,7 @@
         <text class="chat-title">{{ pageTitle }}</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell role-resident="purchase_user" />
+      <agent-notification-bell :role-resident="roleKey" />
     </view>
 
     <view class="mode-tabs">
@@ -43,7 +43,44 @@
     >
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
-          <text class="view-title">采购人员待办事项</text>
+          <text class="view-title">{{ roleLabelText }}待办事项</text>
+
+          <view v-if="isPurchaseManager" class="manager-approval-panel">
+            <view class="manager-approval-head">
+              <view>
+                <text class="manager-approval-title">审批待办</text>
+                <text class="manager-approval-subtitle">{{ approvalRows.length }} 项待审批，审批结果将提交至 ERP</text>
+              </view>
+              <button class="manager-approval-refresh" :disabled="approvalLoading" @click="loadApprovalInbox">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+            <view v-if="approvalError" class="manager-approval-state error">{{ approvalError }}</view>
+            <view v-else-if="approvalLoading && !approvalRows.length" class="manager-approval-state">正在读取审批待办...</view>
+            <view v-else-if="!approvalRows.length" class="manager-approval-state empty">当前没有需要处理的审批。</view>
+            <view v-else class="manager-approval-list">
+              <button
+                v-for="row in approvalRows"
+                :key="approvalKey(row)"
+                class="manager-approval-card"
+                @click="openApprovalDetail(row)"
+              >
+                <view class="manager-approval-card-main">
+                  <view class="manager-approval-card-title">
+                    <text>{{ approvalNo(row) }}</text>
+                    <text>{{ approvalStatus(row) }}</text>
+                  </view>
+                  <text>{{ approvalTitle(row) }}</text>
+                  <view class="manager-approval-meta">
+                    <text>{{ approvalBusinessType(row) }}</text>
+                    <text v-if="approvalMoldNo(row)">模号 {{ approvalMoldNo(row) }}</text>
+                    <text v-if="approvalAmount(row)">{{ approvalAmount(row) }}</text>
+                  </view>
+                </view>
+                <uni-icons type="right" size="16" color="#94a3b8" />
+              </button>
+            </view>
+          </view>
 
           <view class="panel compact-panel">
             <view class="panel-head no-border">
@@ -52,8 +89,8 @@
                   <uni-icons type="list" size="18" color="#2563eb" />
                 </view>
                 <view>
-                  <text class="panel-title">{{ workbenchTodoCount }} 个采购待办</text>
-                  <text class="panel-subtitle">共 {{ workbenchMaterialGroupCount }} 个物料组</text>
+                  <text class="panel-title">{{ combinedPendingCount }} 个待处理 · {{ workbenchFollowupCount }} 个跟单中</text>
+                  <text class="panel-subtitle">共 {{ workbenchRequestCount }} 个采购申请</text>
                 </view>
               </view>
               <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
@@ -110,7 +147,7 @@
                       >
                         <button class="workbench-execution-row" @click="toggleTodoDetails(purchaseOrder)">
                           <text>{{ workbenchPurchaseOrderLabel(purchaseOrder, purchaseOrderIndex) }}</text>
-                          <text>申请号 {{ workbenchRowTitle(row) }}</text>
+                          <text>{{ workbenchExecutionMeta(purchaseOrder) }}</text>
                           <text>{{ workbenchRowProgress(purchaseOrder) }}</text>
                           <text :class="['status-pill', 'tone-' + workbenchRowTone(purchaseOrder)]">
                             {{ workbenchRowStatus(purchaseOrder) }}
@@ -128,7 +165,28 @@
                           </button>
                         </view>
                         <view v-if="todoDetailExpanded(purchaseOrder)" class="purchase-todo-detail-panel">
-                          <view v-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
+                          <view v-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && workbenchDetailRows(purchaseOrder).length" class="purchase-order-fulfillment-table">
+                            <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
+                              <text class="purchase-order-material-column">物料</text>
+                              <text class="purchase-order-quantity-column">总数</text>
+                              <text class="purchase-order-quantity-column">已发</text>
+                              <text class="purchase-order-quantity-column">已入</text>
+                            </view>
+                            <view
+                              v-for="(detail, detailIndex) in workbenchDetailRows(purchaseOrder)"
+                              :key="todoDetailKey(detail, detailIndex)"
+                              class="purchase-order-fulfillment-row"
+                            >
+                              <view class="purchase-order-material-cell">
+                                <text>{{ todoDetailName(detail) }}</text>
+                                <text>{{ todoDetailMaterialMeta(detail) }}</text>
+                              </view>
+                              <text class="purchase-order-quantity-column">{{ todoDetailTotalQuantity(detail) }}</text>
+                              <text class="purchase-order-quantity-column">{{ todoDetailShippedQuantity(detail) }}</text>
+                              <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
+                            </view>
+                          </view>
+                          <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
                             <view
                               v-for="(group, groupIndex) in todoDetailGroups(purchaseOrder)"
                               :key="todoDetailGroupKey(group, groupIndex)"
@@ -378,10 +436,10 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
-            <text class="view-title">采购人员工作台</text>
+            <text class="view-title">{{ roleLabelText }}工作台</text>
             <view class="guide-card">
               <uni-icons type="compose" size="18" color="#2563eb" />
-              <text>你可以直接输入采购人员相关问题，我会按当前角色职责整理查询、风险和下一步建议。</text>
+              <text>你可以直接输入{{ roleLabelText }}相关问题，我会按当前角色职责整理查询、风险和下一步建议。</text>
             </view>
             <view class="composer-card">
               <view class="quick-action-row">
@@ -424,7 +482,7 @@
             <view v-if="message.role !== 'user'" class="avatar">AI</view>
             <view class="message-main">
               <view class="message-meta">
-                <text>{{ message.role === 'user' ? '采购人员' : '采购助手' }}</text>
+                <text>{{ message.role === 'user' ? roleLabelText : '采购助手' }}</text>
                 <text>{{ formatTime(message.createdAt) }}</text>
                 <text v-if="message.role === 'user'" class="me-badge">我</text>
               </view>
@@ -474,7 +532,7 @@
           auto-height
           maxlength="-1"
           confirm-type="send"
-          placeholder="输入采购人员相关问题..."
+          :placeholder="`输入${roleLabelText}相关问题...`"
           placeholder-class="message-input-placeholder"
           @confirm="sendMessage"
         />
@@ -485,7 +543,7 @@
     <uni-popup ref="sessionDrawer" type="left">
       <view class="session-drawer">
         <view class="drawer-head">
-          <text class="drawer-title">采购人员</text>
+          <text class="drawer-title">{{ roleLabelText }}</text>
           <button class="drawer-close" @click="closeSessionDrawer">
             <uni-icons type="closeempty" size="24" color="#64748b" />
           </button>
@@ -839,6 +897,50 @@
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="approvalPopup" type="bottom">
+      <view class="manager-approval-popup">
+        <view class="manager-approval-popup-head">
+          <view>
+            <text>审批详情</text>
+            <text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text>
+          </view>
+          <button @click="closeApprovalDetail">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="manager-approval-popup-scroll">
+          <view v-if="approvalDetailLoading" class="manager-approval-state">正在读取审批详情...</view>
+          <view v-else>
+            <view v-if="approvalDetailEntries.length" class="manager-approval-detail-grid">
+              <view v-for="entry in approvalDetailEntries" :key="entry.key">
+                <text>{{ entry.label }}</text>
+                <text>{{ entry.value }}</text>
+              </view>
+            </view>
+            <view v-if="approvalDetailRows.length" class="manager-approval-detail-rows">
+              <text class="manager-approval-detail-title">明细</text>
+              <view v-for="(row, index) in approvalDetailRows.slice(0, 20)" :key="index">
+                <text>{{ approvalDetailRowText(row) }}</text>
+              </view>
+            </view>
+            <textarea
+              v-model="approvalComment"
+              class="manager-approval-comment"
+              auto-height
+              maxlength="500"
+              placeholder="审批意见（驳回时请填写）"
+            />
+          </view>
+        </scroll-view>
+        <view class="manager-approval-actions">
+          <button class="reject" :disabled="approvalDetailLoading || approvalSubmitting" @click="submitApproval('reject')">驳回</button>
+          <button class="approve" :disabled="approvalDetailLoading || approvalSubmitting" @click="submitApproval('approve')">
+            {{ approvalSubmitting ? '提交中...' : '批准' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
   </view>
 </template>
 
@@ -847,12 +949,14 @@ import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
+import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
 import { useToast } from '../../../hooks/useToast'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
 
-const ROLE_KEY = 'purchase_user'
-const ROLE_LABEL = '采购人员'
-const LOCAL_SESSIONS_KEY = 'purchase_user_ai_conversation_sessions'
+const roleKey = ref('purchase_user')
+const isPurchaseManager = computed(() => roleKey.value === 'purchase_manager')
+const roleLabelText = computed(() => isPurchaseManager.value ? '采购主管' : '采购人员')
+const localSessionsKey = computed(() => `${roleKey.value}_ai_conversation_sessions`)
 
 const traceViewOptions = [
   { label: '全部订单', value: 'all' },
@@ -906,6 +1010,7 @@ const exceptionPopup = ref(null)
 const priceApprovalPopup = ref(null)
 const quoteComparePopup = ref(null)
 const publishInquiryPopup = ref(null)
+const approvalPopup = ref(null)
 
 const statusQuery = ref('')
 const statusShipmentIndex = ref(0)
@@ -943,6 +1048,14 @@ const receiveSiteOptions = ref([])
 const receiveSiteLoading = ref(false)
 const publishInquirySubmitting = ref(false)
 const publishInquiryRefreshing = ref(false)
+const approvalStateData = ref({})
+const approvalLoading = ref(false)
+const approvalError = ref('')
+const selectedApproval = ref(null)
+const approvalDetail = ref({})
+const approvalComment = ref('')
+const approvalDetailLoading = ref(false)
+const approvalSubmitting = ref(false)
 
 const traceRows = ref([])
 const traceLoading = ref(false)
@@ -959,13 +1072,27 @@ const historyLoading = ref(false)
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
 const pageTitle = computed(() => {
-  if (currentMode.value === 'todo') return '采购人员待办事项'
-  if (currentMode.value === 'orderCenter') return '采购人员订单中心'
-  return '采购人员工作台'
+  if (currentMode.value === 'todo') return `${roleLabelText.value}待办事项`
+  if (currentMode.value === 'orderCenter') return `${roleLabelText.value}订单中心`
+  return `${roleLabelText.value}工作台`
 })
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.groupCount, 0))
+const workbenchRequestCount = computed(() => workbenchTodoCount.value)
+const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
+  group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
+)))
+const workbenchActionTodoCount = computed(() => workbenchExecutionItems.value.filter((row) => (
+  !['done', 'muted'].includes(workbenchRowTone(row))
+)).length)
+const workbenchFollowupCount = computed(() => workbenchExecutionItems.value.filter((row) => (
+  isPurchaseOrderWorkbenchRow(row) && workbenchRowTone(row) === 'done'
+)).length)
+const approvalRows = computed(() => normalizeList(approvalStateData.value.rows || approvalStateData.value.items || approvalStateData.value.tasks))
+const combinedPendingCount = computed(() => workbenchActionTodoCount.value + (isPurchaseManager.value ? approvalRows.value.length : 0))
+const approvalDetailEntries = computed(() => managerApprovalDetailEntries(approvalDetail.value))
+const approvalDetailRows = computed(() => normalizeList(approvalDetail.value.items || approvalDetail.value.rows || approvalDetail.value.details || approvalDetail.value.materials))
 const traceGroups = computed(() => groupTracesByMold(traceRows.value))
 const selectedTrace = computed(() => traceRows.value.find((item) => traceKey(item) === selectedTraceKey.value) || traceRows.value[0] || null)
 const blockerCount = computed(() => traceRows.value.filter((item) => traceDisplayState(item).actionKind === 'blocker').length)
@@ -1145,7 +1272,7 @@ function todoSubtitle(todo = {}) {
       order.description,
       todoRequestNo(todo) ? `采购申请 ${todoRequestNo(todo)}` : ''
     ),
-    '等待采购人员处理'
+    `等待${roleLabelText.value}处理`
   )
 }
 
@@ -1806,6 +1933,12 @@ function workbenchRowTone(row = {}) {
 
 function workbenchRowProgress(row = {}) {
   const status = workbenchStatusFromRow(row)
+  if (isPurchaseOrderWorkbenchRow(row)) {
+    const details = workbenchDetailRows(row)
+    const total = sumTodoDetailQuantity(details, ['quantity', 'qty', 'orderQuantity', 'order_quantity', 'totalQuantity', 'total_quantity'])
+    const shipped = sumTodoDetailQuantity(details, ['deliveryQuantity', 'delivery_quantity', 'deliveryQty', 'delivery_qty', 'deliveredQuantity', 'delivered_quantity', 'supplierDeliveryQuantity', 'supplier_delivery_quantity'])
+    return `发货 ${formatTodoQuantity(shipped)}/${formatTodoQuantity(total)}`
+  }
   const total = workbenchDetailCount(row)
   const completed = workbenchCompletedCount(row, status.tone)
   return workbenchProgressLabel(completed, total, status.tone)
@@ -1832,6 +1965,51 @@ function workbenchPurchaseOrderLabel(row = {}, index = 0) {
       'purchase_order_no'
     ])
   ), `采购订单 ${index + 1}`)
+}
+
+function workbenchExecutionDocumentNo(row = {}) {
+  return firstText(
+    row.purchaseOrderNoDisplay,
+    todoPurchaseOrderNo(row),
+    firstRecordText(workbenchSourceRecords(row), [
+      'groupNo',
+      'group_no',
+      'orderNo',
+      'order_no',
+      'externalOrderNo',
+      'external_order_no',
+      'purchaseOrderNo',
+      'purchase_order_no'
+    ])
+  )
+}
+
+function isPurchaseOrderWorkbenchRow(row = {}) {
+  const documentNo = workbenchExecutionDocumentNo(row)
+  if (/^PO\d+/i.test(documentNo)) return true
+  if (/^PG\d+/i.test(documentNo)) return false
+  const stages = workbenchSourceRecords(row)
+    .flatMap((item) => [item.stage, item.businessStage, item.business_stage, item.orderType, item.order_type])
+    .map((value) => firstText(value).toLowerCase())
+  return stages.some((value) => ['order', 'purchase', 'followup'].includes(value))
+}
+
+function workbenchExecutionMeta(row = {}) {
+  if (isPurchaseOrderWorkbenchRow(row)) {
+    return displayValue(firstRecordText(workbenchSourceRecords(row), [
+      'supplierName',
+      'supplier_name',
+      'partnerName',
+      'partner_name'
+    ]), '供应商待确认')
+  }
+  const supplierName = firstRecordText(workbenchSourceRecords(row), [
+    'supplierName',
+    'supplier_name',
+    'partnerName',
+    'partner_name'
+  ])
+  return supplierName || `申请号 ${workbenchRowTitle(row)}`
 }
 
 function workbenchPurchaseOrderIdentity(row = {}, index = 0) {
@@ -2085,6 +2263,39 @@ function todoDetailMeta(detail = {}) {
   return [...uniqueTexts([specification, materialNo]), quantity ? `数量 ${quantity}` : ''].filter(Boolean).join(' · ') || '暂无规格与数量'
 }
 
+function todoDetailMaterialMeta(detail = {}) {
+  const materialNo = firstText(detail.materialNo, detail.material_no, detail.partNo, detail.part_no, detail.itemNo, detail.item_no)
+  const specification = firstText(detail.specification, detail.spec, detail.model)
+  return uniqueTexts([materialNo, specification]).join(' / ') || '-'
+}
+
+function todoDetailQuantityValue(detail = {}, keys = []) {
+  const value = firstNumber([detail], keys)
+  return value === null ? 0 : Math.max(value, 0)
+}
+
+function sumTodoDetailQuantity(details = [], keys = []) {
+  return details.reduce((sum, detail) => sum + todoDetailQuantityValue(detail, keys), 0)
+}
+
+function formatTodoQuantity(value) {
+  const number = Number(value || 0)
+  if (!Number.isFinite(number)) return '0'
+  return Number.isInteger(number) ? String(number) : String(Number(number.toFixed(2)))
+}
+
+function todoDetailTotalQuantity(detail = {}) {
+  return formatTodoQuantity(todoDetailQuantityValue(detail, ['quantity', 'qty', 'orderQuantity', 'order_quantity', 'totalQuantity', 'total_quantity']))
+}
+
+function todoDetailShippedQuantity(detail = {}) {
+  return formatTodoQuantity(todoDetailQuantityValue(detail, ['deliveryQuantity', 'delivery_quantity', 'deliveryQty', 'delivery_qty', 'deliveredQuantity', 'delivered_quantity', 'supplierDeliveryQuantity', 'supplier_delivery_quantity']))
+}
+
+function todoDetailInboundQuantity(detail = {}) {
+  return formatTodoQuantity(todoDetailQuantityValue(detail, ['inboundQuantity', 'inbound_quantity', 'inboundQty', 'inbound_qty']))
+}
+
 function todoDetailSpecification(detail = {}) {
   return displayValue(firstText(detail.specification, detail.spec, detail.model, detail.materialNo, detail.material_no, detail.partNo, detail.part_no), '-')
 }
@@ -2282,6 +2493,7 @@ function isPendingSplitTodo(todo = {}) {
 function todoActions(todo = {}) {
   const actions = []
   actions.push({ value: 'detail', label: '明细' })
+  if (isPurchaseOrderWorkbenchRow(todo)) return actions
   if (isPendingSplitTodo(todo)) {
     if (todoRequestId(todo) || todoBuyerTaskId(todo)) {
       actions.push({ value: 'split', label: '拆单处理' })
@@ -2523,7 +2735,7 @@ function buildPriceApprovalPayload(todo = {}, selectedCandidate = null) {
   return cleanRecord({
     groupId: todoGroupId(todo) || undefined,
     supplierId: selectedCandidate?.supplierId || todoSupplierId(todo) || undefined,
-    remark: priceApprovalReason.value.trim() || '移动端采购人员 AI 对话提交价格审批',
+    remark: priceApprovalReason.value.trim() || `移动端${roleLabelText.value} AI 对话提交价格审批`,
     lines: todoPriceApprovalLines(todo, selectedCandidate)
   })
 }
@@ -3043,6 +3255,158 @@ function isSessionNotFoundError(response = {}) {
   return /SESSION_NOT_FOUND|会话不存在|会话已失效/i.test(firstText(response.message, response.detail, response.msg))
 }
 
+function approvalKey(row = {}) {
+  return firstText(row.requestId, row.request_id, row.taskId, row.task_id, row.id, row.businessNo, JSON.stringify(row))
+}
+
+function approvalNo(row = {}) {
+  return firstText(row.requestNo, row.request_no, row.businessNo, row.business_no, row.orderNo, row.order_no, row.title, '待审批单据')
+}
+
+function approvalTitle(row = {}) {
+  return firstText(row.title, row.summary, row.description, row.businessType, '采购审批')
+}
+
+function approvalStatus(row = {}) {
+  return firstText(row.statusLabel, row.status_label, row.status, row.nextActionLabel, '待审批')
+}
+
+function approvalBusinessType(row = {}) {
+  return firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.processName, '采购审批')
+}
+
+function approvalMoldNo(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code)
+}
+
+function approvalAmount(row = {}) {
+  const amount = firstText(row.amount, row.totalAmount, row.total_amount, row.price)
+  return amount ? `金额 ${amount}` : ''
+}
+
+function applyApprovalResponse(response = {}) {
+  const data = record(response.data)
+  const payload = record(data.data)
+  const state = record(response.state || data.state)
+  const approval = record(
+    data.approvalState ||
+    data.approval_state ||
+    payload.approvalState ||
+    payload.approval_state ||
+    state.approvalState ||
+    state.approval_state
+  )
+  if (Object.keys(approval).length) approvalStateData.value = approval
+  const detail = record(data.detail || data.detailWidget || payload.detail || payload.detailWidget)
+  if (Object.keys(detail).length) approvalDetail.value = detail
+}
+
+function managerApprovalDetailEntries(detail = {}) {
+  const labels = {
+    requestNo: '申请单号', request_no: '申请单号', orderNo: '订单号', order_no: '订单号',
+    moldNo: '模号', mold_no: '模号', supplierName: '供应商', supplier_name: '供应商',
+    status: '状态', totalAmount: '总金额', total_amount: '总金额',
+    expectedDate: '期望交期', expected_date: '期望交期'
+  }
+  return Object.entries(record(detail))
+    .filter(([key, value]) => value !== undefined && value !== null && value !== '' && typeof value !== 'object' && !['id', 'requestId', 'request_id', 'taskId', 'task_id'].includes(key))
+    .slice(0, 12)
+    .map(([key, value]) => ({ key, label: labels[key] || key, value: String(value) }))
+}
+
+function approvalDetailRowText(row) {
+  if (typeof row !== 'object' || row === null) return String(row ?? '-')
+  return Object.entries(row)
+    .filter(([, value]) => value !== undefined && value !== null && typeof value !== 'object')
+    .slice(0, 5)
+    .map(([key, value]) => `${key}: ${value}`)
+    .join(' · ') || '-'
+}
+
+async function loadApprovalInbox() {
+  if (!isPurchaseManager.value) return
+  approvalLoading.value = true
+  approvalError.value = ''
+  try {
+    const residentId = await ensureResidentSession()
+    if (!residentId) throw new Error('采购主管会话未加载完成')
+    const res = await purchaseManagerAiConversationApi.bootstrapApproval(residentId)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '读取审批待办失败')
+    applyApprovalResponse(res)
+  } catch (error) {
+    approvalError.value = error?.message || '读取审批待办失败'
+  } finally {
+    approvalLoading.value = false
+  }
+}
+
+async function openApprovalDetail(row = {}) {
+  const requestId = firstText(row.requestId, row.request_id, row.payload?.requestId, row.payload?.request_id)
+  if (!requestId) {
+    toast.showErrorToast('该待办缺少审批单据标识')
+    return
+  }
+  selectedApproval.value = row
+  approvalDetail.value = {}
+  approvalComment.value = ''
+  approvalDetailLoading.value = true
+  approvalPopup.value?.open('bottom')
+  try {
+    const residentId = await ensureResidentSession()
+    const res = await purchaseManagerAiConversationApi.openApprovalDetail(residentId, {
+      requestId,
+      instanceId: row.instanceId || row.instance_id,
+      taskId: row.taskId || row.task_id,
+      sourceMode: row.sourceMode || row.source_mode,
+      businessType: row.businessType || row.business_type,
+      processCode: row.processCode || row.process_code
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '读取审批详情失败')
+    applyApprovalResponse(res)
+    const data = record(res.data)
+    const state = record(res.state || data.state)
+    approvalDetail.value = record(state.detail || data.detail || record(data.data).detail || approvalDetail.value)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取审批详情失败')
+  } finally {
+    approvalDetailLoading.value = false
+  }
+}
+
+function closeApprovalDetail() {
+  approvalPopup.value?.close()
+}
+
+async function submitApproval(action) {
+  if (!selectedApproval.value || approvalSubmitting.value) return
+  if (action === 'reject' && !approvalComment.value.trim()) {
+    toast.showErrorToast('驳回时请填写审批意见')
+    return
+  }
+  approvalSubmitting.value = true
+  try {
+    const row = selectedApproval.value
+    const residentId = await ensureResidentSession()
+    const res = await purchaseManagerAiConversationApi.submitApprovalAction(residentId, {
+      action,
+      requestId: firstText(row.requestId, row.request_id),
+      taskId: firstText(row.taskId, row.task_id),
+      sourceMode: firstText(row.sourceMode, row.source_mode),
+      comment: approvalComment.value.trim() || undefined,
+      approvalVersion: firstText(approvalDetail.value.approvalVersion, approvalDetail.value.approval_version, row.approvalVersion, row.approval_version),
+      idempotencyKey: `purchase-manager-${firstText(row.requestId, row.request_id)}-${action}-${Date.now()}`
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '提交审批失败')
+    toast.showSuccessToast(action === 'approve' ? '审批已提交' : '驳回已提交')
+    closeApprovalDetail()
+    await loadApprovalInbox()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '提交审批失败')
+  } finally {
+    approvalSubmitting.value = false
+  }
+}
+
 function scrollToBottom() {
   nextTick(() => {
     scrollIntoView.value = ''
@@ -3054,9 +3418,11 @@ function scrollToBottom() {
 
 async function ensureResidentSession() {
   if (residentSessionId.value) return residentSessionId.value
-  const res = await purchaseAiWorkbenchApi.getBuyerResidentSession()
+  const res = isPurchaseManager.value
+    ? await purchaseManagerAiConversationApi.getResidentSession()
+    : await purchaseAiWorkbenchApi.getBuyerResidentSession()
   if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '加载采购人员 AI 对话失败')
+    toast.showErrorToast(res.message || `加载${roleLabelText.value} AI 对话失败`)
     return ''
   }
   residentSessionId.value = firstText(res.data?.session_id, res.data?.id, res.data?.session?.id, res.data?.session?.session_id)
@@ -3064,12 +3430,14 @@ async function ensureResidentSession() {
   return residentSessionId.value
 }
 
-async function ensureCurrentSession(title = '采购人员对话') {
+async function ensureCurrentSession(title = `${roleLabelText.value}对话`) {
   if (sessionId.value) return sessionId.value
   const pendingMessages = messages.value
-  const res = await purchaseAiWorkbenchApi.createPurchaseChatSession(title)
+  const res = isPurchaseManager.value
+    ? await purchaseManagerAiConversationApi.createChatSession(title)
+    : await purchaseAiWorkbenchApi.createPurchaseChatSession(title)
   if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '创建采购人员 AI 对话失败')
+    toast.showErrorToast(res.message || `创建${roleLabelText.value} AI 对话失败`)
     return ''
   }
   sessionId.value = firstText(res.data?.session_id, res.data?.id)
@@ -3091,7 +3459,10 @@ async function loadTodoPage() {
   todoError.value = ''
   expandedTodoDetails.value = {}
   try {
-    const rows = await loadPurchaseWorkbenchRows()
+    const [rows] = await Promise.all([
+      loadPurchaseWorkbenchRows(),
+      isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
+    ])
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false).slice(0, 80)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
   } catch (error) {
@@ -3104,7 +3475,7 @@ async function loadTodoPage() {
 }
 
 async function loadLegacyProcurementTodos() {
-  const res = await purchaseAiWorkbenchApi.listProcurementRoleTodos(ROLE_KEY)
+  const res = await purchaseAiWorkbenchApi.listProcurementRoleTodos(roleKey.value)
   if (res.code !== API_CODE_SUCCESS) return []
   return normalizeList(res.data)
 }
@@ -3177,7 +3548,7 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const res = await purchaseAiWorkbenchApi.getRoleQueueSummary(ROLE_KEY)
+    const res = await purchaseAiWorkbenchApi.getRoleQueueSummary(roleKey.value)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载当前待办任务失败')
     roleQueueItems.value = normalizeList(res.data?.items || res.data?.tasks || res.data)
     roleQueuePendingCount.value = Number(res.data?.pendingCount ?? res.data?.pending_count ?? roleQueueItems.value.length) || 0
@@ -3196,7 +3567,7 @@ async function loadTraces() {
   try {
     const res = await purchaseAiWorkbenchApi.listProcurementTraces({
       q: traceQuery.value || null,
-      role_key: ROLE_KEY,
+      role_key: roleKey.value,
       limit: traceQuery.value ? 80 : 160,
       completed_only: true,
       search_payload: false,
@@ -3223,13 +3594,13 @@ async function loadTraces() {
 function markVisibleTracesRead() {
   if (traceView.value === 'reconciled' || traceQuery.value) return
   if (!traceRows.value.some(traceUnreadForRole)) return
-  purchaseAiWorkbenchApi.markProcurementTracesRead({ role_key: ROLE_KEY })
+  purchaseAiWorkbenchApi.markProcurementTracesRead({ role_key: roleKey.value })
 }
 
 function traceUnreadForRole(trace = {}) {
   if (trace.unread === true || trace.isUnread === true || trace.is_unread === true) return true
   if (Math.max(Number(trace.unread_count || trace.unreadCount || 0) || 0, 0) > 0) return true
-  return normalizeList(trace.unreadRoles || trace.unread_roles).includes(ROLE_KEY)
+  return normalizeList(trace.unreadRoles || trace.unread_roles).includes(roleKey.value)
 }
 
 function applyTraceQuery() {
@@ -3444,6 +3815,7 @@ function traceTimeline(trace = {}) {
 
 function roleLabel(roleKey = '') {
   if (roleKey === 'purchase_user') return '采购人员处理'
+  if (roleKey === 'purchase_manager') return '采购主管处理'
   if (roleKey === 'supplier') return '供应商处理'
   if (roleKey === 'warehouse_user') return '仓库处理'
   if (roleKey === 'design_user') return '设计人员处理'
@@ -3498,21 +3870,27 @@ async function sendMessage() {
   messages.value.push({ role: 'user', content, createdAt: new Date().toISOString(), widgets: [] })
   scrollToBottom()
   try {
-    let id = await ensureCurrentSession(content.slice(0, 30) || '采购人员对话')
+    let id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
     if (!id) return
-    let res = await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: ROLE_KEY })
+    let res = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+      : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
     if (res.code !== API_CODE_SUCCESS && isSessionNotFoundError(res)) {
       sessionId.value = ''
-      id = await ensureCurrentSession(content.slice(0, 30) || '采购人员对话')
+      id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
       if (!id) return
-      res = await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: ROLE_KEY })
+      res = isPurchaseManager.value
+        ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+        : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
     }
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
-    const sessionRes = await purchaseAiWorkbenchApi.getSession(id)
+    const sessionRes = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.getSession(id)
+      : await purchaseAiWorkbenchApi.getSession(id)
     if (sessionRes.code === API_CODE_SUCCESS) applySession(sessionRes)
     upsertLocalSession({
       sessionId: id,
-      title: content.slice(0, 30) || '采购人员对话',
+      title: content.slice(0, 30) || `${roleLabelText.value}对话`,
       updatedAt: new Date().toISOString()
     })
   } catch (error) {
@@ -3791,7 +4169,7 @@ function closeSessionDrawer() {
 async function loadLocalSessions() {
   historyLoading.value = true
   try {
-    const res = await purchaseAiWorkbenchApi.listSidebarSessionSummaries(ROLE_KEY)
+    const res = await purchaseAiWorkbenchApi.listSidebarSessionSummaries(roleKey.value)
     localSessions.value = res.code === API_CODE_SUCCESS ? normalizeList(res.data).map(normalizeSessionSummary) : []
   } finally {
     historyLoading.value = false
@@ -3802,14 +4180,14 @@ function upsertLocalSession(session) {
   const normalized = normalizeSessionSummary(session)
   if (!normalized.sessionId) return
   localSessions.value = [normalized, ...localSessions.value.filter((item) => item.sessionId !== normalized.sessionId)].slice(0, 30)
-  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+  uni.setStorageSync(localSessionsKey.value, localSessions.value)
 }
 
 function normalizeSessionSummary(session = {}) {
   const updatedAt = firstText(session.updatedAt, session.updated_at, session.lastMessageAt, session.last_message_at, session.createdAt, session.created_at, new Date().toISOString())
   return {
     sessionId: firstText(session.sessionId, session.session_id, session.id),
-    title: firstText(session.title, session.name, '采购人员对话'),
+    title: firstText(session.title, session.name, `${roleLabelText.value}对话`),
     updatedAt,
     timeLabel: relativeTime(updatedAt)
   }
@@ -3858,7 +4236,9 @@ function goBack() {
   uni.navigateBack({ delta: 1, fail: () => uni.switchTab({ url: '/pages/index/index' }) })
 }
 
-onLoad(() => {
+onLoad((options = {}) => {
+  const requestedRole = firstText(options.roleKey, options.role, options.roleResident).toLowerCase()
+  roleKey.value = requestedRole === 'purchase_manager' ? 'purchase_manager' : 'purchase_user'
   loadLocalSessions()
 })
 
@@ -3979,6 +4359,122 @@ onShow(async () => {
   margin-bottom: 18rpx;
   font-size: 38rpx;
   font-weight: 900;
+}
+.manager-approval-panel {
+  width: 100%;
+  margin-bottom: 20rpx;
+  padding: 18rpx;
+  border: 1rpx solid #f3d49a;
+  border-radius: 14rpx;
+  background: #fffbeb;
+  box-sizing: border-box;
+}
+.manager-approval-head,
+.manager-approval-card,
+.manager-approval-card-title,
+.manager-approval-popup-head,
+.manager-approval-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.manager-approval-head,
+.manager-approval-card,
+.manager-approval-popup-head {
+  justify-content: space-between;
+}
+.manager-approval-head > view,
+.manager-approval-card-main,
+.manager-approval-popup-head > view {
+  flex: 1;
+  min-width: 0;
+}
+.manager-approval-title,
+.manager-approval-subtitle,
+.manager-approval-card-main > text,
+.manager-approval-popup-head text,
+.manager-approval-detail-grid text {
+  display: block;
+}
+.manager-approval-title {
+  color: #92400e;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.manager-approval-subtitle {
+  margin-top: 5rpx;
+  color: #a16207;
+  font-size: 20rpx;
+}
+.manager-approval-refresh {
+  width: 56rpx;
+  height: 56rpx;
+  min-height: 56rpx;
+  margin: 0 0 0 12rpx;
+  padding: 0;
+  border: 1rpx solid #f3d49a;
+  border-radius: 12rpx;
+  background: #fff;
+}
+.manager-approval-list {
+  margin-top: 14rpx;
+}
+.manager-approval-card {
+  width: 100%;
+  min-height: 100rpx;
+  margin: 10rpx 0 0;
+  padding: 14rpx 16rpx;
+  border: 1rpx solid #f3d49a;
+  border-radius: 12rpx;
+  background: #fff;
+  text-align: left;
+  box-sizing: border-box;
+}
+.manager-approval-card-title {
+  justify-content: space-between;
+}
+.manager-approval-card-title text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.manager-approval-card-title text:last-child {
+  margin-left: 12rpx;
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 18rpx;
+}
+.manager-approval-card-main > text {
+  margin-top: 7rpx;
+  color: #334155;
+  font-size: 21rpx;
+}
+.manager-approval-meta {
+  margin-top: 8rpx;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.manager-approval-meta text {
+  margin: 0 10rpx 4rpx 0;
+  color: #64748b;
+  font-size: 18rpx;
+}
+.manager-approval-state {
+  margin-top: 14rpx;
+  padding: 16rpx;
+  border-radius: 10rpx;
+  background: rgba(255,255,255,.72);
+  color: #64748b;
+  font-size: 21rpx;
+}
+.manager-approval-state.error {
+  color: #b91c1c;
+}
+.manager-approval-state.empty {
+  text-align: center;
 }
 .panel,
 .trace-panel,
@@ -4290,6 +4786,188 @@ onShow(async () => {
 .purchase-todo-detail-groups {
   display: grid;
   gap: 12rpx;
+}
+.purchase-order-fulfillment-table {
+  overflow: hidden;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #fff;
+}
+.purchase-order-fulfillment-row {
+  min-height: 66rpx;
+  padding: 10rpx 12rpx;
+  border-top: 1rpx solid #f1f5f9;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+}
+.purchase-order-fulfillment-row:first-child {
+  border-top: 0;
+}
+.purchase-order-fulfillment-head {
+  min-height: 54rpx;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.purchase-order-material-column {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  color: #334155;
+  font-size: 21rpx;
+  font-weight: 800;
+  text-align: left;
+}
+.purchase-order-quantity-column {
+  flex: 0 0 76rpx;
+  width: 76rpx;
+  display: block;
+  color: #334155;
+  font-size: 21rpx;
+  font-weight: 800;
+  text-align: center;
+}
+.purchase-order-material-cell {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.purchase-order-material-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.purchase-order-material-cell text:first-child {
+  display: block;
+  color: #0f172a;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.purchase-order-material-cell text:last-child {
+  display: block;
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 18rpx;
+}
+.purchase-order-material-cell text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.manager-approval-popup {
+  height: 78vh;
+  padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: #f8fafc;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.manager-approval-popup-head {
+  padding-bottom: 18rpx;
+  border-bottom: 1rpx solid #dbe4ef;
+}
+.manager-approval-popup-head text:first-child {
+  color: #0f172a;
+  font-size: 30rpx;
+  font-weight: 900;
+}
+.manager-approval-popup-head text:last-child {
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 21rpx;
+}
+.manager-approval-popup-head button {
+  width: 54rpx;
+  height: 54rpx;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #eef2f7;
+}
+.manager-approval-popup-scroll {
+  flex: 1;
+  height: 0;
+  padding: 18rpx 0;
+}
+.manager-approval-detail-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.manager-approval-detail-grid > view {
+  width: calc(50% - 8rpx);
+  margin: 0 8rpx 12rpx 0;
+  padding: 14rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #fff;
+  box-sizing: border-box;
+}
+.manager-approval-detail-grid text:first-child {
+  color: #64748b;
+  font-size: 19rpx;
+}
+.manager-approval-detail-grid text:last-child {
+  margin-top: 5rpx;
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 800;
+  word-break: break-all;
+}
+.manager-approval-detail-title {
+  display: block;
+  margin-bottom: 10rpx;
+  color: #0f172a;
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.manager-approval-detail-rows > view {
+  margin-bottom: 9rpx;
+  padding: 13rpx;
+  border-radius: 9rpx;
+  background: #fff;
+  color: #334155;
+  font-size: 20rpx;
+  line-height: 1.5;
+}
+.manager-approval-comment {
+  width: 100%;
+  min-height: 110rpx;
+  margin-top: 16rpx;
+  padding: 16rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 12rpx;
+  background: #fff;
+  font-size: 23rpx;
+  box-sizing: border-box;
+}
+.manager-approval-actions {
+  padding-top: 16rpx;
+}
+.manager-approval-actions button {
+  flex: 1;
+  height: 76rpx;
+  min-height: 76rpx;
+  margin: 0;
+  border: 0;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  font-weight: 900;
+}
+.manager-approval-actions .reject {
+  margin-right: 12rpx;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.manager-approval-actions .approve {
+  background: #2563eb;
+  color: #fff;
 }
 .purchase-todo-detail-group {
   overflow: hidden;
