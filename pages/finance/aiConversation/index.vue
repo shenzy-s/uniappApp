@@ -208,7 +208,6 @@
               <view class="message-meta">
                 <text>{{ message.role === 'user' ? '财务人员' : '财务助手' }}</text>
                 <text>{{ formatTime(message.createdAt) }}</text>
-                <text v-if="message.role === 'user'" class="me-badge">我</text>
               </view>
               <view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'">
                 <template v-if="message.flowSummary">
@@ -237,7 +236,20 @@
                   </view>
                 </template>
                 <template v-else>
-                  <text>{{ message.content }}</text>
+                  <view class="message-content">
+                    <block v-for="(block, blockIndex) in messageContentBlocks(message.content)" :key="blockIndex">
+                      <view v-if="block.type === 'bullet'" class="message-bullet">
+                        <text class="bullet-dot">•</text>
+                        <view class="message-inline">
+                          <text v-for="(part, partIndex) in block.parts" :key="partIndex" :class="part.className">{{ part.text }}</text>
+                        </view>
+                      </view>
+                      <view v-else-if="block.type === 'divider'" class="message-divider" />
+                      <view v-else class="message-paragraph">
+                        <text v-for="(part, partIndex) in block.parts" :key="partIndex" :class="part.className">{{ part.text }}</text>
+                      </view>
+                    </block>
+                  </view>
                   <view v-if="message.cards?.length" class="message-cards">
                     <button v-for="card in message.cards" :key="card.title" class="message-card" @click="handleFinanceCard(card)">
                       <uni-icons type="list" size="17" color="#2f6f5f" />
@@ -250,6 +262,7 @@
                 </template>
               </view>
             </view>
+            <view v-if="message.role === 'user'" class="avatar user-avatar">我</view>
           </view>
           <view id="bottom-anchor" class="bottom-anchor" />
         </view>
@@ -1379,6 +1392,49 @@ function messageKey(message, index) {
   return `${message.createdAt || ''}-${index}`
 }
 
+function inlineMessageParts(text = '') {
+  const source = displayText(text, '')
+  const parts = []
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g
+  let lastIndex = 0
+  let match
+  while ((match = pattern.exec(source))) {
+    if (match.index > lastIndex) {
+      parts.push({ text: source.slice(lastIndex, match.index), className: '' })
+    }
+    const token = match[0]
+    if (token.startsWith('**')) {
+      parts.push({ text: token.slice(2, -2), className: 'inline-strong' })
+    } else {
+      parts.push({ text: token.slice(1, -1), className: 'inline-code' })
+    }
+    lastIndex = pattern.lastIndex
+  }
+  if (lastIndex < source.length) {
+    parts.push({ text: source.slice(lastIndex), className: '' })
+  }
+  return parts.length ? parts : [{ text: source, className: '' }]
+}
+
+function messageContentBlocks(content = '') {
+  const lines = displayText(content, '').replace(/\r/g, '').split('\n')
+  const blocks = []
+  lines.forEach((line) => {
+    const text = line.trim()
+    if (!text) return
+    if (/^-{3,}$/.test(text)) {
+      blocks.push({ type: 'divider', parts: [] })
+      return
+    }
+    const bullet = text.match(/^[-*•]\s+(.+)$/)
+    blocks.push({
+      type: bullet ? 'bullet' : 'paragraph',
+      parts: inlineMessageParts(bullet ? bullet[1] : text)
+    })
+  })
+  return blocks.length ? blocks : [{ type: 'paragraph', parts: inlineMessageParts(content) }]
+}
+
 function formatTime(value) {
   const text = displayText(value, '').replace('T', ' ')
   const match = text.match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
@@ -1430,4 +1486,20 @@ onShow(() => {
 @media (max-width: 767px){.statement-table{min-width:1080rpx!important}.statement-table-row{grid-template-columns:70rpx 170rpx 1.35fr .9fr .9fr 1fr 96rpx!important;min-width:1080rpx!important}.statement-table-row>text,.statement-table-row>.statement-chain-link{min-height:52rpx!important;font-size:21rpx!important}.statement-chain-link{height:52rpx!important;line-height:32rpx!important}}
 .statement-preview-main{overflow:hidden!important}.statement-preview-body{overflow-x:hidden!important}.statement-preview-layout{overflow-x:hidden!important}.statement-sheet{overflow-x:auto!important;overflow-y:visible!important}.statement-table{width:100%;min-width:1120rpx!important;overflow:visible!important}.statement-table-row{width:100%;min-width:1120rpx!important}.statement-chain-side-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx;margin-bottom:14rpx;padding-bottom:12rpx;border-bottom:1rpx solid #e2e8f0}.statement-chain-side-head view{display:grid;gap:4rpx;min-width:0}.statement-chain-side-head text:first-child{font-size:26rpx;font-weight:900;color:#0f172a}.statement-chain-side-head text:last-child{font-size:22rpx;color:#64748b;word-break:break-all}.statement-chain-side-head button{width:44rpx;height:44rpx;margin:0;padding:0;border:0;background:transparent;color:#334155;font-size:34rpx;line-height:40rpx}.statement-chain-side-summary{display:grid;grid-template-columns:1fr;gap:8rpx;margin-bottom:14rpx}.statement-chain-side-summary view,.statement-chain-side-docs view{padding:12rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#f8fafc;display:grid;gap:4rpx}.statement-chain-side-summary text:first-child,.statement-chain-side-docs text:first-child,.statement-chain-side-note text:first-child{color:#64748b;font-size:20rpx}.statement-chain-side-summary text:last-child,.statement-chain-side-docs text:last-child{font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-all}.statement-chain-side-summary .danger{color:#dc2626!important}.statement-chain-side-docs{display:grid;gap:8rpx;margin-bottom:14rpx}.statement-chain-side-note{padding:14rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff1f2;display:grid;gap:6rpx}.statement-chain-side-note text:last-child{font-size:23rpx;font-weight:800;color:#b91c1c;line-height:1.5}
 @media (max-width: 767px){.statement-sheet{overflow-x:auto!important;overflow-y:visible!important}.statement-table{min-width:1080rpx!important;overflow:visible!important}.statement-table-row{min-width:1080rpx!important}.statement-preview-flow{max-height:none!important}.statement-chain-side-head text:first-child{font-size:25rpx}.statement-chain-side-head text:last-child{font-size:21rpx}}
+.message-row.user-row{flex-direction:row;justify-content:flex-end;align-items:flex-start}
+.user-row .message-main{margin-left:0;margin-right:12rpx;display:flex;flex-direction:column;align-items:flex-end}
+.user-row .message-meta{justify-content:flex-end}
+.user-avatar{flex-shrink:0;background:#2563eb}
+.me-badge{display:none!important}
+.bubble{word-break:break-word}
+.ai-bubble{border-top-left-radius:6rpx}
+.user-bubble{max-width:100%;border-top-right-radius:6rpx;box-shadow:0 8rpx 18rpx rgba(37,99,235,.18)}
+.message-content{display:grid;gap:12rpx}
+.message-paragraph,.message-inline{font-size:27rpx;line-height:1.62;color:inherit;word-break:break-word}
+.message-bullet{display:flex;align-items:flex-start;gap:10rpx}
+.bullet-dot{width:16rpx;line-height:1.62;font-size:27rpx;color:#0f172a;font-weight:900;flex-shrink:0}
+.message-inline{flex:1;min-width:0}
+.inline-strong{font-weight:900;color:#0f172a}
+.inline-code{margin:0 4rpx;padding:1rpx 8rpx;border-radius:6rpx;background:#eef2f7;color:#334155;font-family:monospace;font-size:24rpx}
+.message-divider{height:2rpx;background:#e2e8f0;margin:2rpx 0}
 </style>
