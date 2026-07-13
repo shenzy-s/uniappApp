@@ -166,6 +166,7 @@ function getRouteKey(route = {}) {
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_user')) return 'ai:purchaseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_manager')) return 'ai:purchaseManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:outsourceManager'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('general_manager')) return 'ai:generalManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('warehouse_user')) return 'ai:warehouseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('production_planner')) return 'ai:productionPlanner'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('supplier')) return 'ai:supplier'
@@ -1210,6 +1211,15 @@ export default {
             permissions: ['ai:procurementConversation:financeUser'],
             routeKeys: ['ai:financeUser'],
           },
+          {
+            name: '总经理AI对话',
+            icon: '总',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/generalManager/aiConversation/index',
+            permissions: ['ai:procurementConversation:generalManager'],
+            routeKeys: ['ai:generalManager'],
+          },
         ],
       },
       {
@@ -1676,6 +1686,7 @@ export default {
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
       ['outsource_manager', '/pages/purchase/outsourceAiConversation/index'],
       ['finance_user', '/pages/finance/aiConversation/index'],
+      ['general_manager', '/pages/generalManager/aiConversation/index'],
       ['warehouse_user', '/pages/warehouse/aiConversation/index'],
       ['production_planner', '/pages/production/aiConversation/index'],
       ['supplier', '/pages/supplier/residentAiConversation/index'],

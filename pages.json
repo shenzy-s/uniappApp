@@ -219,6 +219,15 @@
       }
     },
     {
+      "path": "pages/generalManager/aiConversation/index",
+      "style": {
+        "navigationBarTitleText": "总经理AI对话",
+        "app-plus": {
+          "softinputMode": "adjustResize"
+        }
+      }
+    },
+    {
       "path": "pages/purchase/request/index",
       "style": {
         "navigationBarTitleText": "采购申请"
