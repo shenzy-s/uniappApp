@@ -206,6 +206,26 @@
 
             <view class="detail-section">
               <view class="section-row">
+                <text class="section-label">审批状态</text>
+              </view>
+              <view class="approval-list">
+                <view class="approval-row stage">
+                  <text class="approval-label">业务阶段</text>
+                  <text class="approval-value">{{ displayText(detail.currentStageLabel || detail.currentStatusLabel) }}</text>
+                </view>
+                <view class="approval-row node">
+                  <text class="approval-label">当前审批节点</text>
+                  <text class="approval-value">{{ approvalNodeLabel(detail) }}</text>
+                </view>
+                <view class="approval-row result">
+                  <text class="approval-label">审批状态</text>
+                  <text class="approval-value">{{ displayText(detail.approvalStatus) }}</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="detail-section">
+              <view class="section-row">
                 <text class="section-label">物料状态</text>
                 <text class="section-count">{{ detail.summary.totalCount }} 项</text>
               </view>
@@ -281,6 +301,7 @@ import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { designOrderApi } from '../../../api/design/order'
 
 const PAGE_SIZE = 20
+const IDLE_DECISION_STAGE_CODE = 'approval_confirm'
 const ACCESS_PERMISSIONS = [
   'design:order:list',
   'design:order:approve',
@@ -371,6 +392,9 @@ function createEmptyDetail() {
     currentStatusLabel: '',
     currentStageCode: '',
     currentStageLabel: '',
+    currentApprovalNodeCode: '',
+    currentApprovalNodeName: '',
+    currentApprovalRoleLabel: '',
     approvalStatus: '',
     canDesignApprove: false,
     abnormalFlag: false,
@@ -418,6 +442,9 @@ function normalizeDetail(source = {}) {
     currentStatusLabel: source.currentStatusLabel ?? source.current_status_label ?? '',
     currentStageCode: source.currentStageCode ?? source.current_stage_code ?? '',
     currentStageLabel: source.currentStageLabel ?? source.current_stage_label ?? '',
+    currentApprovalNodeCode: source.currentApprovalNodeCode ?? source.current_approval_node_code ?? '',
+    currentApprovalNodeName: source.currentApprovalNodeName ?? source.current_approval_node_name ?? '',
+    currentApprovalRoleLabel: source.currentApprovalRoleLabel ?? source.current_approval_role_label ?? '',
     approvalStatus: source.approvalStatus ?? source.approval_status ?? '',
     canDesignApprove: Boolean(source.canDesignApprove ?? source.can_design_approve),
     abnormalFlag: Boolean(source.abnormalFlag ?? source.abnormal_flag),
@@ -494,6 +521,17 @@ function nodeClass(node = {}) {
   if (status === 'completed') return 'progress-node completed'
   if (status === 'current') return 'progress-node current'
   return 'progress-node'
+}
+
+function approvalNodeLabel(source = {}) {
+  const nodeName = trimText(source.currentApprovalNodeName || source.current_approval_node_name)
+  if (nodeName) return nodeName
+  const approvalStatus = trimText(source.approvalStatus || source.approval_status).toLowerCase()
+  const stageCode = trimText(source.currentStageCode || source.current_stage_code)
+  if (approvalStatus === 'pending' || stageCode === IDLE_DECISION_STAGE_CODE) {
+    return '未读取到 ERP 审批节点'
+  }
+  return '-'
 }
 
 function sizeText(item = {}) {
@@ -762,6 +800,16 @@ button::after { border:0; }
 .progress-node.completed .node-step { background:#16a34a; color:#fff; }
 .node-main text:first-child { display:block; font-size:25rpx; font-weight:900; color:#0f172a; }
 .node-main text:last-child { display:block; margin-top:4rpx; font-size:21rpx; color:#94a3b8; }
+.approval-list { margin-top:14rpx; display:flex; flex-direction:column; gap:12rpx; }
+.approval-row { min-height:72rpx; padding:12rpx 16rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.approval-row.stage { background:#eff6ff; border-color:#bfdbfe; }
+.approval-row.node { background:#f5f3ff; border-color:#ddd6fe; }
+.approval-row.result { background:#fff7ed; border-color:#fed7aa; }
+.approval-label { flex-shrink:0; color:#64748b; font-size:22rpx; font-weight:800; }
+.approval-value { min-width:0; color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; text-align:right; word-break:break-all; }
+.approval-row.stage .approval-value { color:#2563eb; }
+.approval-row.node .approval-value { color:#7c3aed; }
+.approval-row.result .approval-value { color:#ea580c; }
 .summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:14rpx; }
 .summary-pill { min-width:0; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .summary-pill text:first-child { display:block; font-size:30rpx; font-weight:900; color:#0f172a; }
@@ -777,8 +825,9 @@ button::after { border:0; }
 .idle-box { margin-top:12rpx; padding:12rpx; border-radius:14rpx; background:#f0fdf4; color:#16a34a; font-size:22rpx; line-height:1.45; display:flex; flex-direction:column; gap:4rpx; }
 .page-bottom-space { height:34rpx; }
 /* #ifdef APP-PLUS */
-.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.progress-list { gap:0; }
+.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.progress-list,.approval-list { gap:0; }
 .query-toolbar > * + *,.foot-actions > * + *,.filter-actions > * + *,.form-actions > * + *,.material-meta > * + * { margin-left:12rpx; }
 .progress-list > * + * { margin-top:12rpx; }
+.approval-list > * + * { margin-top:12rpx; }
 /* #endif */
 </style>
