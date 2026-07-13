@@ -29,6 +29,29 @@
             </view>
           </view>
 
+          <view class="dept-filter-card">
+            <view class="dept-filter-head">
+              <view class="dept-filter-title-wrap">
+                <uni-icons type="staff" size="18" color="#2563eb" />
+                <text class="dept-filter-title">青岛分公司</text>
+              </view>
+              <text class="dept-filter-current">{{ currentDeptLabel }}</text>
+            </view>
+            <scroll-view scroll-x class="dept-filter-scroll" :show-scrollbar="false">
+              <view class="dept-filter-list">
+                <button
+                  v-for="dept in quickDeptOptions"
+                  :key="String(dept.id ?? 'all')"
+                  :class="isQuickDeptActive(dept.id) ? 'dept-chip active' : 'dept-chip'"
+                  @click="selectQuickDept(dept.id)"
+                >
+                  <uni-icons v-if="isQuickDeptActive(dept.id)" type="checkmarkempty" size="14" color="#ffffff" />
+                  <text>{{ dept.shortLabel || dept.label }}</text>
+                </button>
+              </view>
+            </scroll-view>
+          </view>
+
           <view class="query-toolbar">
             <uni-search-bar
               v-model="keyword"
@@ -276,10 +299,10 @@
           </button>
         </view>
         <scroll-view scroll-y class="dept-scroll">
-          <button class="dept-row" @click="selectDept(undefined, '全部部门')">
-            <text>全部部门</text>
+          <button class="dept-row dept-root-row" @click="selectDept(filterRootDeptId)">
+            <text>{{ deptPickerTarget === 'form' ? '全部部门' : `${qingdaoDeptLabel}（全部）` }}</text>
           </button>
-          <button v-for="dept in flatDeptOptions" :key="dept.id" class="dept-row" :style="{ paddingLeft: `${24 + dept.level * 28}rpx` }" @click="selectDept(dept.id, dept.label)">
+          <button v-for="dept in pickerDeptOptions" :key="dept.id" class="dept-row" :style="{ paddingLeft: `${24 + dept.level * 28}rpx` }" @click="selectDept(dept.id)">
             <text>{{ dept.label }}</text>
           </button>
         </scroll-view>
@@ -383,13 +406,34 @@ const selectableRows = computed(() => rows.value.filter((item) => item?.userId &
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(item.userId)))
 const activeFilterCount = computed(() => {
   let count = hasText(keyword.value) ? 1 : 0
-  Object.keys(queryForm).forEach((key) => { if (hasText(queryForm[key])) count += 1 })
+  Object.keys(queryForm).forEach((key) => {
+    if (!hasText(queryForm[key])) return
+    if (key === 'deptId' && String(queryForm.deptId) === String(qingdaoDeptId.value)) return
+    count += 1
+  })
   return count
 })
 const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
-const listTipText = computed(() => `共 ${total.value || rows.value.length} 个用户`)
+const listTipText = computed(() => `${currentDeptLabel.value} · 共 ${total.value || rows.value.length} 个用户`)
 const showEmpty = computed(() => loaded.value && !loading.value && rows.value.length === 0)
 const flatDeptOptions = computed(() => flattenDept(deptOptions.value))
+const qingdaoDept = computed(() => findDeptByLabel(deptOptions.value, '青岛分公司'))
+const qingdaoDeptId = computed(() => qingdaoDept.value?.id)
+const qingdaoDeptLabel = computed(() => qingdaoDept.value?.label || '青岛分公司')
+const qingdaoChildOptions = computed(() => flattenDept(qingdaoDept.value?.children || []))
+const quickDeptOptions = computed(() => {
+  if (!qingdaoDept.value) return [{ id: undefined, label: '全部部门', shortLabel: '全部' }]
+  return [
+    { id: qingdaoDeptId.value, label: qingdaoDeptLabel.value, shortLabel: '全部' },
+    ...(qingdaoDept.value.children || []).map((item) => ({
+      id: item.id,
+      label: item.label || item.deptName || item.dept_name || '未命名部门',
+    })),
+  ]
+})
+const pickerDeptOptions = computed(() => deptPickerTarget.value === 'form' ? flatDeptOptions.value : qingdaoChildOptions.value)
+const filterRootDeptId = computed(() => deptPickerTarget.value === 'form' ? undefined : qingdaoDeptId.value)
+const currentDeptLabel = computed(() => selectedDeptName(queryForm.deptId, qingdaoDept.value ? qingdaoDeptLabel.value : '全部部门'))
 const roleCheckboxOptions = computed(() => roleOptions.value.filter((item) => String(item.status ?? '0') !== '1').map((item) => ({ text: item.roleName, value: item.roleId })))
 const postCheckboxOptions = computed(() => postOptions.value.filter((item) => String(item.status ?? '0') !== '1').map((item) => ({ text: item.postName, value: item.postId })))
 
@@ -454,6 +498,16 @@ function flattenDept(list = [], level = 0) {
   ])
 }
 
+function findDeptByLabel(list = [], target = '') {
+  for (const item of Array.isArray(list) ? list : []) {
+    const label = item.label || item.deptName || item.dept_name || ''
+    if (trimText(label) === target) return item
+    const child = findDeptByLabel(item.children || [], target)
+    if (child) return child
+  }
+  return null
+}
+
 function selectedDeptName(id, fallback) {
   if (!id) return fallback
   return flatDeptOptions.value.find((item) => String(item.id) === String(id))?.label || fallback
@@ -508,7 +562,14 @@ function openFilter() { filterVisible.value = true; filterPopup.value?.open?.('b
 function closeFilter() { filterVisible.value = false; filterPopup.value?.close?.() }
 function onFilterPopupChange(event) { filterVisible.value = Boolean(event?.show) }
 function confirmFilter() { closeFilter(); refreshList() }
-function resetFilter() { keyword.value = ''; Object.assign(queryForm, { userName: '', phonenumber: '', status: '', deptId: undefined }); closeFilter(); refreshList() }
+function resetFilter() { keyword.value = ''; Object.assign(queryForm, { userName: '', phonenumber: '', status: '', deptId: qingdaoDeptId.value }); closeFilter(); refreshList() }
+function isQuickDeptActive(id) { return String(queryForm.deptId ?? '') === String(id ?? '') }
+function selectQuickDept(id) {
+  if (isQuickDeptActive(id) || loading.value) return
+  queryForm.deptId = id
+  selectedIds.value = []
+  refreshList()
+}
 function isSelected(item = {}) { return selectedIds.value.includes(item.userId) }
 function toggleSelection(item = {}) { if (!item.userId || isAdminUser(item)) return; selectedIds.value = isSelected(item) ? selectedIds.value.filter((id) => id !== item.userId) : [...selectedIds.value, item.userId] }
 function toggleSelectAll() { const ids = selectableRows.value.map((item) => item.userId); selectedIds.value = allSelected.value ? selectedIds.value.filter((id) => !ids.includes(id)) : Array.from(new Set([...selectedIds.value, ...ids])) }
@@ -651,7 +712,10 @@ function confirmBatchDelete() {
 
 async function loadDeptTree() {
   const response = await userApi.deptTree()
-  if (response.code === API_CODE_SUCCESS) deptOptions.value = response.data || []
+  if (response.code === API_CODE_SUCCESS) {
+    deptOptions.value = response.data || []
+    if (qingdaoDeptId.value != null && queryForm.deptId == null) queryForm.deptId = qingdaoDeptId.value
+  }
 }
 
 async function initPage() {
@@ -678,6 +742,16 @@ onShow(() => { if (initialized.value && loaded.value) refreshList() })
 .summary-badge { width:96rpx; height:96rpx; border-radius:24rpx; background:#eef4ff; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#2563eb; }
 .summary-badge text:first-child { font-size:32rpx; line-height:1; font-weight:900; }
 .summary-badge text:last-child { margin-top:4rpx; font-size:21rpx; font-weight:800; }
+.dept-filter-card { margin-top:18rpx; padding:20rpx 0; background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); overflow:hidden; }
+.dept-filter-head { padding:0 20rpx 16rpx; display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
+.dept-filter-title-wrap { min-width:0; display:flex; align-items:center; gap:10rpx; }
+.dept-filter-title { color:#0f172a; font-size:27rpx; line-height:1.3; font-weight:900; }
+.dept-filter-current { max-width:300rpx; color:#64748b; font-size:22rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dept-filter-scroll { width:100%; white-space:nowrap; }
+.dept-filter-list { width:max-content; min-width:100%; padding:0 20rpx; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
+.dept-chip { flex-shrink:0; min-width:104rpx; height:62rpx; margin:0; padding:0 22rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; color:#475569; font-size:24rpx; line-height:1; font-weight:800; display:flex; align-items:center; justify-content:center; gap:6rpx; box-sizing:border-box; }
+.dept-chip::after { border:0; }
+.dept-chip.active { border-color:#2563eb; background:#2563eb; color:#fff; box-shadow:0 8rpx 18rpx rgba(37,99,235,.2); }
 .query-toolbar,.list-head,.user-head,.card-foot,.card-actions,.filter-actions,.popup-head,.form-actions,.overview-card,.batch-bar,.confirm-actions { display:flex; }
 .query-toolbar { align-items:center; gap:14rpx; margin-top:18rpx; }
 .search-bar { flex:1; min-width:0; padding:0 !important; }
@@ -748,6 +822,7 @@ button::after { border:0; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
 .dept-row { width:100%; min-height:76rpx; padding:0 24rpx; background:#fff; border-bottom:2rpx solid #eef2f7; color:#0f172a; font-size:26rpx; font-weight:800; text-align:left; display:flex; align-items:center; box-sizing:border-box; }
+.dept-root-row { color:#2563eb; background:#eff6ff; }
 .confirm-dialog { width:620rpx; padding:34rpx 30rpx 26rpx; border-radius:24rpx; background:#fff; box-sizing:border-box; }
 .confirm-title { display:block; font-size:32rpx; font-weight:900; color:#0f172a; text-align:center; }
 .confirm-desc { display:block; margin-top:18rpx; font-size:25rpx; line-height:1.5; color:#475569; text-align:center; }
