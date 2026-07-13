@@ -186,6 +186,31 @@
                               <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
                             </view>
                           </view>
+                          <view v-else-if="isQuoteWorkbenchRow(purchaseOrder)" class="mobile-quote-detail">
+                            <view v-for="candidate in todoQuoteCandidates(purchaseOrder)" :key="candidate.key" class="mobile-quote-supplier">
+                              <view class="mobile-quote-supplier-head">
+                                <view>
+                                  <text>{{ candidate.supplierName }}</text>
+                                  <text>{{ candidate.supplierCode || '-' }}</text>
+                                </view>
+                                <text>{{ candidate.priceLabel }}</text>
+                              </view>
+                              <view class="mobile-quote-summary">
+                                <text>交期 {{ formatQuoteDate(candidate.deliveryDate) }}</text>
+                                <text>共 {{ candidate.detailCount || workbenchDetailRows(purchaseOrder).length }} 条</text>
+                              </view>
+                              <view v-for="(line, lineIndex) in quoteDisplayLines(purchaseOrder, candidate)" :key="`${candidate.key}-${line.requestDetailId || lineIndex}`" class="mobile-quote-line">
+                                <view>
+                                  <text>{{ line.materialName }}</text>
+                                  <text>{{ line.specification }}</text>
+                                </view>
+                                <view>
+                                  <text>数量 {{ line.quantity }}</text>
+                                  <text>单价 {{ line.unitPrice }}</text>
+                                </view>
+                              </view>
+                            </view>
+                          </view>
                           <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
                             <view
                               v-for="(group, groupIndex) in todoDetailGroups(purchaseOrder)"
@@ -569,6 +594,22 @@
           </view>
           <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
           <view v-else-if="!localSessions.length" class="session-empty">暂无历史会话</view>
+          <template v-else>
+            <view
+              v-for="item in localSessions"
+              :key="item.sessionId"
+              :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'"
+              @click="openHistorySession(item)"
+            >
+              <view class="session-item-main">
+                <text class="session-title">{{ item.title }}</text>
+                <text class="session-time">{{ item.timeLabel }}</text>
+              </view>
+              <button class="session-delete" @click.stop="deleteHistorySession(item)">
+                <uni-icons type="trash" size="16" color="#94a3b8" />
+              </button>
+            </view>
+          </template>
         </view>
       </view>
     </uni-popup>
@@ -716,8 +757,8 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="priceApprovalPopup" type="center">
-      <view class="form-popup compact-form-popup">
+    <uni-popup ref="priceApprovalPopup" type="bottom">
+      <view class="form-popup compact-form-popup mobile-price-approval-popup">
         <view class="popup-head">
           <text>提交价格审批</text>
           <button @click="closePriceApprovalPopup">
@@ -734,7 +775,7 @@
             v-for="candidate in priceApprovalQuoteCandidates"
             :key="candidate.key"
             :class="priceApprovalSelectedQuoteKey === candidate.key ? 'quote-candidate active' : 'quote-candidate'"
-            @click="priceApprovalSelectedQuoteKey = candidate.key"
+            @click="selectPriceApprovalCandidate(candidate)"
           >
             <view>
               <text>{{ candidate.supplierName }}</text>
@@ -742,6 +783,33 @@
             </view>
             <text>{{ candidate.priceLabel }}</text>
           </button>
+        </view>
+        <view class="price-approval-route-hint">
+          <uni-icons type="person-filled" size="18" color="#2f7df6" />
+          <view>
+            <text>审批流向</text>
+            <text>由系统按总经理审批角色自动分配审批人</text>
+          </view>
+        </view>
+        <view class="mobile-price-approval-lines">
+          <text class="form-section-title">审批明细</text>
+          <view v-for="(line, index) in priceApprovalFormLines" :key="`${line.requestDetailId}-${index}`" class="mobile-price-approval-line">
+            <view class="mobile-price-approval-line-head">
+              <view>
+                <text>{{ line.materialName }}</text>
+                <text>{{ line.specification }}</text>
+              </view>
+              <text>数量 {{ line.quantity }}</text>
+            </view>
+            <view class="mobile-price-approval-reference">
+              <text>报价参考 {{ line.quotedUnitPrice }}</text>
+              <text>最低供应商 {{ line.lowestSupplierName }}</text>
+            </view>
+            <label>
+              <text>审批单价 *</text>
+              <input v-model="line.unitPriceText" type="digit" placeholder="请输入审批单价" />
+            </label>
+          </view>
         </view>
         <label class="form-field">
           <text>审批备注</text>
@@ -768,7 +836,7 @@
         </view>
         <view v-if="quoteCompareTarget" class="approval-target">
           <text>{{ todoTitle(quoteCompareTarget) }}</text>
-          <text>请选择供应商报价后提交截单比价。</text>
+          <text>{{ quoteCompareCandidates.length <= 1 ? '确认采用当前供应商报价。' : '请选择供应商报价后完成比价定标。' }}</text>
         </view>
         <view v-if="quoteCompareCandidates.length" class="quote-candidate-list">
           <button
@@ -793,7 +861,7 @@
           :disabled="quoteCompareSubmitting || !quoteCompareSelectedCandidate"
           @click="submitQuoteCompare"
         >
-          {{ quoteCompareSubmitting ? '提交中...' : '确认并提交比价' }}
+          {{ quoteCompareSubmitting ? '提交中...' : (quoteCompareCandidates.length <= 1 ? '确认报价' : '确认比价定标') }}
         </button>
       </view>
     </uni-popup>
@@ -1038,6 +1106,7 @@ const priceApprovalTarget = ref(null)
 const priceApprovalReason = ref('')
 const priceApprovalSubmitting = ref(false)
 const priceApprovalSelectedQuoteKey = ref('')
+const priceApprovalFormLines = ref([])
 const quoteCompareTarget = ref(null)
 const quoteCompareSelectedKey = ref('')
 const quoteCompareSubmitting = ref(false)
@@ -1342,6 +1411,12 @@ function todoPurchaseOrderId(todo = {}) {
     order.purchase_order_id,
     orderPayload.purchaseOrderId,
     orderPayload.purchase_order_id,
+    todo.itemKey,
+    todo.item_key,
+    payload.itemKey,
+    payload.item_key,
+    order.itemKey,
+    order.item_key,
     todo.kind === 'buyer_quote_notification' ? todo.id : ''
   )
 }
@@ -1840,20 +1915,26 @@ function workbenchStatusFromRow(row = {}) {
   if (['pending_reject_transfer', 'reject_transfer_pending', 'pending_transfer', 'manual_required', 'supplier_rejected_pending_transfer', 'supplier_rejected_pending_backend_decision', 'rejected', 'order_rejected', 'supplier_rejected', '已拒单', '拒单', '待转单', '供应商拒绝', '供应商拒单', '供应商拒单待转单'].includes(normalized)) {
     return { label: '待转单', tone: 'danger' }
   }
-  if (exactValues.includes('待提交价格审批') || exactValues.some((value) => value.includes('已报价'))) {
+  if (normalized === 'price_approval_required' || priceStatus === 'price_approval_required') {
     return { label: '待提交价格审批', tone: 'active' }
+  }
+  if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批')) {
+    return { label: '待总经理审批', tone: 'active' }
+  }
+  if (exactValues.some((value) => value.includes('已报价'))) {
+    return { label: '报价已齐，待确认报价', tone: 'active' }
   }
   if (
     ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(normalized) ||
     priceStatus === 'quote_replied' ||
     hasStateValue(['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'])
   ) {
-    return { label: '待提交价格审批', tone: 'active' }
+    return { label: '报价已齐，待确认报价', tone: 'active' }
   }
   if (
-    ['price_approval', 'price_approval_pending', 'pending_price_approval', 'price_approval_required'].includes(normalized) ||
-    ['price_approval', 'price_approval_pending', 'pending_price_approval', 'price_approval_required'].includes(priceStatus) ||
-    exactValues.some((value) => ['价格审批', '待总经理审批', '待审批'].includes(value))
+    ['price_approval'].includes(normalized) ||
+    ['price_approval'].includes(priceStatus) ||
+    exactValues.some((value) => ['价格审批', '待审批'].includes(value))
   ) {
     return { label: '待审批', tone: 'active' }
   }
@@ -1904,8 +1985,10 @@ function aggregateWorkbenchStatus(rows = []) {
   if (statuses.some((item) => item.tone === 'pending')) return { label: '待拆单', tone: 'pending' }
   if (statuses.some((item) => item.tone === 'active')) {
     const active = statuses.filter((item) => item.tone === 'active')
-    return active.find((item) => item.label === '待审批') ||
+    return active.find((item) => item.label === '待总经理审批') ||
+      active.find((item) => item.label === '待审批') ||
       active.find((item) => item.label === '待提交价格审批') ||
+      active.find((item) => item.label === '报价已齐，待确认报价') ||
       { label: '待询价', tone: 'active' }
   }
   if (statuses.some((item) => item.tone === 'success')) return { label: '待下单', tone: 'success' }
@@ -2490,9 +2573,35 @@ function isPendingSplitTodo(todo = {}) {
   return workbenchRowTone(todo) === 'pending'
 }
 
+function normalizedWorkbenchStateValues(todo = {}) {
+  return workbenchStateValues(todo).map((value) => firstText(value).toLowerCase())
+}
+
+function isQuoteWorkbenchRow(todo = {}) {
+  if (isPurchaseOrderWorkbenchRow(todo)) return false
+  const documentNo = workbenchExecutionDocumentNo(todo)
+  const states = normalizedWorkbenchStateValues(todo)
+  return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
+}
+
+function todoQuoteReadyForConfirmation(todo = {}) {
+  const states = normalizedWorkbenchStateValues(todo)
+  return states.some((value) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(value) || value.includes('已报价'))
+}
+
+function todoNeedsPriceApprovalSubmission(todo = {}) {
+  const states = normalizedWorkbenchStateValues(todo)
+  return states.includes('price_approval_required') || states.includes('需提交价格审批')
+}
+
+function todoAwaitingPriceApproval(todo = {}) {
+  const states = normalizedWorkbenchStateValues(todo)
+  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批'].includes(value))
+}
+
 function todoActions(todo = {}) {
   const actions = []
-  actions.push({ value: 'detail', label: '明细' })
+  actions.push({ value: 'detail', label: isQuoteWorkbenchRow(todo) ? '报价详情' : '明细' })
   if (isPurchaseOrderWorkbenchRow(todo)) return actions
   if (isPendingSplitTodo(todo)) {
     if (todoRequestId(todo) || todoBuyerTaskId(todo)) {
@@ -2506,9 +2615,13 @@ function todoActions(todo = {}) {
   if (quoteReminderPayload(todo)) {
     actions.push({ value: 'remind_quote', label: '提醒报价' })
   }
-  if (todoPurchaseOrderId(todo)) {
-    actions.push({ value: 'submit_quotes', label: '截单比价' })
-    actions.push({ value: 'price_approval', label: '价格审批' })
+  if (todoAwaitingPriceApproval(todo)) {
+    return actions
+  }
+  if (todoNeedsPriceApprovalSubmission(todo)) {
+    actions.push({ value: 'price_approval', label: '填写审批价' })
+  } else if (todoQuoteReadyForConfirmation(todo)) {
+    actions.push({ value: 'submit_quotes', label: todoQuoteCandidates(todo).length <= 1 ? '确认报价' : '比价定标' })
   }
   return actions
 }
@@ -2544,23 +2657,71 @@ function todoBuyerTaskId(todo = {}) {
 
 function todoQuoteCandidateSources(todo = {}) {
   const { payload, order, orderPayload, quote, erpPayload } = todoSource(todo)
+  const dispatchCandidates = uniqueRecordRows(recordArrayByKeys(workbenchSourceRecords(todo), ['dispatches']))
+    .filter((dispatch) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(firstText(dispatch.status).toLowerCase()))
+    .map((dispatch) => {
+      const reply = record(dispatch.reply)
+      const dispatchPayload = record(dispatch.payload)
+      return {
+        ...dispatchPayload,
+        ...reply,
+        ...dispatch,
+        supplierId: firstText(dispatch.supplier_id, dispatch.supplierId, dispatchPayload.supplierId),
+        supplierName: firstText(dispatch.supplier_name, dispatch.supplierName, dispatchPayload.supplierName, reply.submittedBy),
+        supplierCode: firstText(dispatch.supplier_code, dispatch.supplierCode, dispatchPayload.supplierCode),
+        linePrices: normalizeList(reply.linePrices || reply.line_prices),
+        totalPrice: firstText(reply.totalPrice, reply.total_price, reply.finalConfirmedPrice),
+        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, dispatchPayload.deliveryDate),
+        submittedAt: firstText(reply.submittedAt, dispatch.replied_at, dispatch.updated_at)
+      }
+    })
   return [
     ...normalizeList(payload.quoteResults || payload.quote_results || payload.supplierQuotes || payload.supplier_quotes || payload.quotes),
     ...normalizeList(order.quoteResults || order.quote_results || order.supplierQuotes || order.supplier_quotes || order.quotes),
     ...normalizeList(orderPayload.quoteResults || orderPayload.quote_results || orderPayload.supplierQuotes || orderPayload.supplier_quotes || orderPayload.quotes),
     ...normalizeList(erpPayload.quoteResults || erpPayload.quote_results || erpPayload.supplierQuotes || erpPayload.supplier_quotes || erpPayload.quotes),
+    ...dispatchCandidates,
     ...(Object.keys(quote).length ? [quote] : [])
   ].map(record).filter((item) => Object.keys(item).length)
 }
 
 function quoteCandidateLines(candidate = {}) {
-  return [
+  const rows = [
     ...normalizeList(candidate.linePrices),
     ...normalizeList(candidate.line_prices),
     ...normalizeList(candidate.detailsWithQuotes),
     ...normalizeList(candidate.details_with_quotes),
     ...normalizeList(candidate.details)
   ].map(record).filter((item) => Object.keys(item).length)
+  const byDetail = new Map()
+  rows.forEach((item, index) => {
+    const requestDetailId = firstText(item.requestDetailId, item.request_detail_id, item.detailId, item.detail_id, item.id)
+    const materialKey = firstText(item.materialNo, item.material_no, item.specification, item.spec, `line:${index}`)
+    const key = requestDetailId || materialKey
+    const existing = byDetail.get(key)
+    if (!existing) {
+      byDetail.set(key, item)
+      return
+    }
+    const itemHasPrice = Number(quoteLinePriceValue(item)) > 0
+    const existingHasPrice = Number(quoteLinePriceValue(existing)) > 0
+    byDetail.set(key, itemHasPrice && !existingHasPrice
+      ? { ...existing, ...item }
+      : { ...item, ...existing })
+  })
+  return Array.from(byDetail.values())
+}
+
+function quoteLinePriceValue(line = {}) {
+  return quoteNumber(firstText(
+    line.unitPrice,
+    line.unit_price,
+    line.quotedUnitPrice,
+    line.quoted_unit_price,
+    line.quotedPrice,
+    line.quoted_price,
+    line.price
+  ))
 }
 
 function quoteNumber(value) {
@@ -2582,7 +2743,7 @@ function quoteCandidatePrice(candidate = {}) {
   ))
   if (direct !== null) return direct
   const total = quoteCandidateLines(candidate).reduce((sum, line) => {
-    const price = quoteNumber(firstText(line.unitPrice, line.unit_price, line.quotedUnitPrice, line.quoted_unit_price, line.price))
+    const price = quoteLinePriceValue(line)
     const quantity = quoteNumber(firstText(line.quantity, line.qty, line.purchaseQuantity, line.purchase_quantity))
     return price === null ? sum : sum + price * (quantity === null ? 1 : quantity)
   }, 0)
@@ -2622,6 +2783,51 @@ function preferredQuoteCandidate(candidates = []) {
     if (right.price === null) return -1
     return left.price - right.price
   })[0] || null
+}
+
+function formatQuoteDate(value) {
+  const text = firstText(value)
+  if (!text) return '-'
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text.replace('T', ' ').slice(0, 10).replace(/-/g, '/')
+  const pad = (part) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`
+}
+
+function quoteDisplayLines(todo = {}, candidate = {}) {
+  const details = workbenchDetailRows(todo)
+  const detailById = new Map(details.map((detail) => [firstText(detail.requestDetailId, detail.request_detail_id, detail.id), detail]))
+  const lines = candidate.lines?.length ? candidate.lines : details
+  return lines.map((line, index) => {
+    const item = record(line)
+    const requestDetailId = firstText(item.requestDetailId, item.request_detail_id, item.detailId, item.detail_id, item.id)
+    const detail = detailById.get(requestDetailId) || details[index] || {}
+    return {
+      requestDetailId,
+      materialName: displayValue(firstText(item.materialName, item.material_name, detail.materialName, detail.material_name), '未命名物料'),
+      specification: displayValue(firstText(item.specification, item.spec, detail.specification, detail.spec, item.materialNo, detail.materialNo), '-'),
+      quantity: formatTodoQuantity(firstText(item.quantity, item.qty, detail.quantity, detail.qty, 0)),
+      unitPrice: formatTodoQuantity(firstText(item.unitPrice, item.unit_price, item.quotedUnitPrice, item.quoted_unit_price, item.quotedPrice, item.quoted_price, item.price, 0))
+    }
+  })
+}
+
+function buildPriceApprovalFormLines(todo = {}, candidate = {}) {
+  const candidateLines = quoteDisplayLines(todo, candidate)
+  return candidateLines.map((line, index) => {
+    const source = record(candidate.lines?.[index])
+    const quotedUnitPrice = firstText(source.unitPrice, source.unit_price, source.quotedUnitPrice, source.quoted_unit_price, source.quotedPrice, source.quoted_price, source.lowestUnitPrice, source.lowest_unit_price, line.unitPrice)
+    return {
+      requestDetailId: firstText(line.requestDetailId, source.requestDetailId, source.request_detail_id),
+      supplierId: firstText(source.supplierId, source.supplier_id, candidate.supplierId),
+      materialName: line.materialName,
+      specification: line.specification,
+      quantity: line.quantity,
+      quotedUnitPrice: formatTodoQuantity(quotedUnitPrice),
+      lowestSupplierName: firstText(source.lowestSupplierName, source.lowest_supplier_name, candidate.supplierName, '-'),
+      unitPriceText: quotedUnitPrice ? String(quotedUnitPrice) : ''
+    }
+  }).filter((line) => line.requestDetailId)
 }
 
 function todoActionKey(todo, action) {
@@ -2736,7 +2942,11 @@ function buildPriceApprovalPayload(todo = {}, selectedCandidate = null) {
     groupId: todoGroupId(todo) || undefined,
     supplierId: selectedCandidate?.supplierId || todoSupplierId(todo) || undefined,
     remark: priceApprovalReason.value.trim() || `移动端${roleLabelText.value} AI 对话提交价格审批`,
-    lines: todoPriceApprovalLines(todo, selectedCandidate)
+    lines: priceApprovalFormLines.value.map((line) => cleanRecord({
+      requestDetailId: numberValue(line.requestDetailId),
+      supplierId: numberValue(line.supplierId || selectedCandidate?.supplierId),
+      unitPrice: numberValue(line.unitPriceText)
+    }))
   })
 }
 
@@ -2800,11 +3010,17 @@ function openPriceApprovalPopup(todo) {
   priceApprovalReason.value = ''
   const preferred = preferredQuoteCandidate(todoQuoteCandidates(todo))
   priceApprovalSelectedQuoteKey.value = preferred?.key || ''
+  priceApprovalFormLines.value = buildPriceApprovalFormLines(todo, preferred || {})
   priceApprovalPopup.value?.open('center')
 }
 
 function closePriceApprovalPopup() {
   priceApprovalPopup.value?.close()
+}
+
+function selectPriceApprovalCandidate(candidate = {}) {
+  priceApprovalSelectedQuoteKey.value = candidate.key || ''
+  priceApprovalFormLines.value = buildPriceApprovalFormLines(priceApprovalTarget.value, candidate)
 }
 
 function openQuoteComparePopup(todo) {
@@ -2830,9 +3046,26 @@ async function submitQuoteCompare() {
   try {
     const res = await purchaseAiWorkbenchApi.submitQuotes(purchaseOrderId, buildSubmitQuotesPayload(todo, candidate))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '截单比价提交失败')
+    const updated = record(res.data)
+    const updatedPayload = record(updated.payload)
+    const priceApprovalRequired = updated.status === 'price_approval_required' || updated.businessStage === 'price_approval' || updatedPayload.priceApprovalRequired === true
     closeQuoteComparePopup()
-    toast.showSuccessToast('截单比价已提交')
-    await loadTodoPage()
+    if (priceApprovalRequired) {
+      const approvalTarget = {
+        ...todo,
+        ...updated,
+        payload: {
+          ...payloadOf(todo),
+          ...updatedPayload,
+          quoteResults: [candidate]
+        }
+      }
+      toast.showToast('报价已确认，请填写审批单价')
+      await openPriceApprovalPopup(approvalTarget)
+    } else {
+      toast.showSuccessToast(quoteCompareCandidates.value.length <= 1 ? '报价已确认' : '比价定标已提交')
+      await loadTodoPage()
+    }
   } catch (error) {
     toast.showErrorToast(error?.message || '截单比价提交失败')
   } finally {
@@ -3066,6 +3299,13 @@ async function submitPriceApprovalConfirm() {
     toast.showErrorToast('缺少采购单 ID，无法提交价格审批。')
     return
   }
+  if (!priceApprovalFormLines.value.length || priceApprovalFormLines.value.some((line) => {
+    const value = Number(line.unitPriceText)
+    return !Number.isFinite(value) || value <= 0
+  })) {
+    toast.showErrorToast('请填写所有物料的审批单价。')
+    return
+  }
   priceApprovalSubmitting.value = true
   try {
     const payload = buildPriceApprovalPayload(todo, priceApprovalSelectedQuote.value)
@@ -3246,8 +3486,11 @@ function normalizeMessage(raw = {}) {
 
 function applySession(res) {
   const data = res?.data || {}
-  sessionState.value = res?.state || data.state || {}
-  messages.value = normalizeList(data.messages || data.message_list || data.conversation?.messages).map(normalizeMessage)
+  const state = record(res?.state || data.state || data.session?.state)
+  sessionState.value = state
+  messages.value = normalizeList(
+    state.messages || data.messages || data.message_list || data.conversation?.messages
+  ).map(normalizeMessage)
   scrollToBottom()
 }
 
@@ -4169,11 +4412,52 @@ function closeSessionDrawer() {
 async function loadLocalSessions() {
   historyLoading.value = true
   try {
+    const stored = normalizeList(uni.getStorageSync(localSessionsKey.value)).map(normalizeSessionSummary)
     const res = await purchaseAiWorkbenchApi.listSidebarSessionSummaries(roleKey.value)
-    localSessions.value = res.code === API_CODE_SUCCESS ? normalizeList(res.data).map(normalizeSessionSummary) : []
+    const remote = res.code === API_CODE_SUCCESS ? normalizeList(res.data).map(normalizeSessionSummary) : []
+    const merged = [...remote, ...stored].filter((item, index, rows) => (
+      item.sessionId && rows.findIndex((row) => row.sessionId === item.sessionId) === index
+    ))
+    localSessions.value = merged
+      .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime())
+      .slice(0, 30)
+    uni.setStorageSync(localSessionsKey.value, localSessions.value)
   } finally {
     historyLoading.value = false
   }
+}
+
+async function openHistorySession(item = {}) {
+  if (!item.sessionId) return
+  closeSessionDrawer()
+  currentMode.value = 'chat'
+  loading.value = true
+  try {
+    const res = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.getSession(item.sessionId)
+      : await purchaseAiWorkbenchApi.getSession(item.sessionId)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载历史会话失败')
+    sessionId.value = item.sessionId
+    applySession(res)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '加载历史会话失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function deleteHistorySession(item = {}) {
+  if (!item.sessionId) return
+  const res = isPurchaseManager.value
+    ? await purchaseManagerAiConversationApi.deleteSession(item.sessionId)
+    : await purchaseAiWorkbenchApi.deleteSession(item.sessionId)
+  if (res.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(res.message || '删除历史会话失败')
+    return
+  }
+  localSessions.value = localSessions.value.filter((session) => session.sessionId !== item.sessionId)
+  uni.setStorageSync(localSessionsKey.value, localSessions.value)
+  if (sessionId.value === item.sessionId) startNewChat()
 }
 
 function upsertLocalSession(session) {
@@ -4184,7 +4468,7 @@ function upsertLocalSession(session) {
 }
 
 function normalizeSessionSummary(session = {}) {
-  const updatedAt = firstText(session.updatedAt, session.updated_at, session.lastMessageAt, session.last_message_at, session.createdAt, session.created_at, new Date().toISOString())
+  const updatedAt = firstText(session.lastConversationAt, session.last_conversation_at, session.lastMessageAt, session.last_message_at, session.updatedAt, session.updated_at, session.createdAt, session.created_at, new Date().toISOString())
   return {
     sessionId: firstText(session.sessionId, session.session_id, session.id),
     title: firstText(session.title, session.name, `${roleLabelText.value}对话`),
@@ -4856,6 +5140,76 @@ onShow(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.mobile-quote-detail {
+  width: 100%;
+}
+.mobile-quote-supplier {
+  margin-bottom: 12rpx;
+  overflow: hidden;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 11rpx;
+  background: #fff;
+}
+.mobile-quote-supplier-head,
+.mobile-quote-summary,
+.mobile-quote-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.mobile-quote-supplier-head {
+  padding: 14rpx;
+  background: #eff6ff;
+}
+.mobile-quote-supplier-head > view,
+.mobile-quote-line > view:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.mobile-quote-supplier-head text,
+.mobile-quote-line text {
+  display: block;
+}
+.mobile-quote-supplier-head > view text:first-child {
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.mobile-quote-supplier-head > view text:last-child,
+.mobile-quote-summary,
+.mobile-quote-line > view text:last-child {
+  color: #64748b;
+  font-size: 18rpx;
+}
+.mobile-quote-supplier-head > text {
+  margin-left: 12rpx;
+  color: #1d4ed8;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.mobile-quote-summary {
+  padding: 10rpx 14rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+}
+.mobile-quote-line {
+  padding: 12rpx 14rpx;
+  border-top: 1rpx solid #f1f5f9;
+}
+.mobile-quote-line > view:first-child text:first-child {
+  color: #0f172a;
+  font-size: 21rpx;
+  font-weight: 800;
+}
+.mobile-quote-line > view:last-child {
+  flex: 0 0 auto;
+  margin-left: 12rpx;
+  text-align: right;
+}
+.mobile-quote-line > view:last-child text:last-child {
+  color: #1d4ed8;
+  font-weight: 900;
 }
 .manager-approval-popup {
   height: 78vh;
@@ -5531,6 +5885,8 @@ onShow(async () => {
   padding: 24rpx 20rpx;
   background: #f8fafc;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
 }
 .drawer-head {
   display: flex;
@@ -5572,7 +5928,10 @@ onShow(async () => {
   background: #dbe7f6;
 }
 .drawer-section {
+  flex: 1;
+  min-height: 0;
   padding-top: 18rpx;
+  overflow-y: auto;
 }
 .drawer-section-title {
   display: flex;
@@ -5587,6 +5946,49 @@ onShow(async () => {
   color: #94a3b8;
   font-size: 24rpx;
 }
+.session-item {
+  min-height: 72rpx;
+  padding: 12rpx 10rpx 12rpx 18rpx;
+  border-radius: 14rpx;
+  display: flex;
+  align-items: center;
+}
+.session-item.active {
+  background: #eaf2ff;
+}
+.session-item-main {
+  flex: 1;
+  min-width: 0;
+}
+.session-title {
+  display: block;
+  color: #0f172a;
+  font-size: 25rpx;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-time {
+  display: block;
+  margin-top: 4rpx;
+  color: #94a3b8;
+  font-size: 21rpx;
+}
+.session-delete {
+  flex: 0 0 auto;
+  width: 54rpx;
+  height: 54rpx;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .query-popup,
 .form-popup {
   width: 640rpx;
@@ -5598,6 +6000,14 @@ onShow(async () => {
 }
 .compact-form-popup {
   width: 600rpx;
+}
+.mobile-price-approval-popup {
+  width: 100vw;
+  max-width: none;
+  max-height: 86vh;
+  overflow-y: auto;
+  border-radius: 22rpx 22rpx 0 0;
+  padding-bottom: calc(26rpx + env(safe-area-inset-bottom));
 }
 .split-workbench-popup {
   width: 100vw;
@@ -5988,6 +6398,7 @@ onShow(async () => {
 .form-grid input,
 .form-grid textarea,
 .form-field textarea,
+.mobile-price-approval-line input,
 .picker-value {
   min-height: 62rpx;
   padding: 12rpx 14rpx;
@@ -5998,6 +6409,87 @@ onShow(async () => {
   color: #0f172a;
   font-size: 24rpx;
   font-weight: 500;
+}
+.form-error-text {
+  color: #dc2626;
+  font-size: 19rpx;
+  font-weight: 500;
+}
+.price-approval-route-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  margin: 16rpx 0;
+  padding: 16rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 12rpx;
+  background: #eff6ff;
+}
+.price-approval-route-hint > view {
+  display: grid;
+  gap: 4rpx;
+}
+.price-approval-route-hint text:first-child {
+  color: #1e3a8a;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.price-approval-route-hint text:last-child {
+  color: #475569;
+  font-size: 20rpx;
+  line-height: 1.5;
+}
+.mobile-price-approval-lines {
+  margin: 16rpx 0;
+}
+.mobile-price-approval-line {
+  margin-bottom: 12rpx;
+  padding: 16rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #f8fafc;
+}
+.mobile-price-approval-line-head,
+.mobile-price-approval-reference,
+.mobile-price-approval-line label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.mobile-price-approval-line-head > view {
+  flex: 1;
+  min-width: 0;
+}
+.mobile-price-approval-line-head text,
+.mobile-price-approval-reference text,
+.mobile-price-approval-line label > text {
+  display: block;
+}
+.mobile-price-approval-line-head > view text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.mobile-price-approval-line-head > view text:last-child,
+.mobile-price-approval-line-head > text,
+.mobile-price-approval-reference {
+  color: #64748b;
+  font-size: 19rpx;
+}
+.mobile-price-approval-reference {
+  margin: 10rpx 0;
+}
+.mobile-price-approval-line label > text {
+  flex: 0 0 auto;
+  margin-right: 14rpx;
+  color: #334155;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.mobile-price-approval-line input {
+  flex: 1;
+  min-width: 0;
 }
 .form-grid textarea,
 .form-field textarea {
