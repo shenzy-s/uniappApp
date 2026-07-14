@@ -157,6 +157,34 @@ export const generalManagerAiConversationApi = {
     }
   },
 
+  async openPriceApprovalDetail(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/detail`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '总经理价格审批详情打开失败', { state: {} })
+    }
+  },
+
+  async submitPriceApprovalAction(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/action`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '总经理价格审批提交失败', { state: {} })
+    }
+  },
+
   async listArchivedStatements(params = {}) {
     try {
       const response = await reconcileStatementApi.list({

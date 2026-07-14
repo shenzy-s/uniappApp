@@ -398,8 +398,6 @@ const idleDecisionSummary = computed(() => {
   return label || `有 ${activeIdleCandidates.value.length} 条闲置料可匹配，请确认是否使用`
 })
 
-const IDLE_DECISION_STAGE_CODE = 'approval_confirm'
-
 function trimText(value) {
   return value == null ? '' : String(value).trim()
 }
