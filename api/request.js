@@ -113,9 +113,10 @@ export async function request(config) {
 
   if (pendingKey.length > 0) {
     pendingGetRequests.set(pendingKey, requestPromise)
-    requestPromise.finally(() => {
-      pendingGetRequests.delete(pendingKey)
-    })
+    requestPromise.then(
+      () => pendingGetRequests.delete(pendingKey),
+      () => pendingGetRequests.delete(pendingKey)
+    )
   }
 
   return requestPromise

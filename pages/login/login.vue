@@ -117,6 +117,13 @@
             </view>
         </view>
     </view>
+    <view v-else class="login-page login-checking-page">
+        <view class="login-checking-card">
+            <view class="checking-spinner"></view>
+            <text class="checking-title">正在校验登录状态</text>
+            <text class="checking-subtitle">如果网络或后端响应较慢，会自动回到登录页</text>
+        </view>
+    </view>
 </template>
 
 <script>
@@ -135,7 +142,7 @@ export default {
         const userStore = useUserStore();
         const toast = useToast();
         const loading = ref(false);
-        const redirectingToHome = ref(Boolean(uni.getStorageSync(STORAGE_KEY_TOKEN)));
+        const redirectingToHome = ref(false);
         const loginFormRef = ref(null);
         const captchaEnabled = ref(true);
         const captchaImg = ref("");
@@ -630,6 +637,52 @@ export default {
 
 .placeholder {
     color: var(--app-text-muted);
+}
+
+.login-checking-page {
+    justify-content: center;
+}
+
+.login-checking-card {
+    width: 100%;
+    max-width: 520rpx;
+    padding: 48rpx 36rpx;
+    border-radius: 32rpx;
+    background: rgba(255, 255, 255, 0.92);
+    border: 2rpx solid rgba(226, 232, 240, 0.9);
+    box-shadow: 0 24rpx 60rpx rgba(15, 23, 42, 0.1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.checking-spinner {
+    width: 64rpx;
+    height: 64rpx;
+    border-radius: 50%;
+    border: 6rpx solid #dbeafe;
+    border-top-color: #2f7df6;
+    animation: checking-spin 0.9s linear infinite;
+}
+
+.checking-title {
+    margin-top: 24rpx;
+    color: var(--app-text);
+    font-size: 30rpx;
+    font-weight: 700;
+}
+
+.checking-subtitle {
+    margin-top: 10rpx;
+    color: var(--app-text-secondary);
+    font-size: 24rpx;
+    text-align: center;
+    line-height: 1.5;
+}
+
+@keyframes checking-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
 }
 
 @media (max-width: 360px) {
