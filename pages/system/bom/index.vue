@@ -30,17 +30,9 @@
           </view>
 
           <view class="overview-grid">
-            <view class="overview-item">
-              <text>{{ summary.waiting }}</text>
-              <text>待采购</text>
-            </view>
-            <view class="overview-item">
-              <text>{{ summary.shortage }}</text>
-              <text>缺料</text>
-            </view>
-            <view class="overview-item">
-              <text>{{ summary.satisfied }}</text>
-              <text>已满足</text>
+            <view v-for="item in summaryCards" :key="item.label" :class="['overview-item', item.type || '']">
+              <text>{{ item.value }}</text>
+              <text>{{ item.label }}</text>
             </view>
           </view>
 
@@ -386,6 +378,7 @@ const importPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
+const allRows = ref([])
 const keyword = ref('')
 const activeView = ref('demand')
 const selectedIds = ref([])
@@ -432,11 +425,29 @@ const activeViewTitle = computed(() => viewOptions.find((item) => item.value ===
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 条${activeView.value === 'summary' ? '汇总' : activeView.value === 'purchase' ? '采购跟踪' : 'BOM'}`)
 const moldOptions = computed(() => moldRows.value.map((item) => ({ value: item.id, text: moldOptionLabel(item) })))
 const partOptions = computed(() => partRows.value.filter((item) => !form.moldId || String(item.moldId) === String(form.moldId)).map((item) => ({ value: item.id, text: partOptionLabel(item) })))
-const summary = computed(() => {
-  const waiting = rows.value.filter((item) => purchaseStatusText(item) === '待采购').length
-  const shortage = rows.value.filter((item) => Number(item.shortageQuantity || shortageText(item)) > 0).length
-  const satisfied = rows.value.filter((item) => purchaseStatusText(item) === '已满足' || purchaseStatusText(item) === '库存充足').length
-  return { waiting, shortage, satisfied }
+const summaryCards = computed(() => {
+  const list = allRows.value.length ? allRows.value : rows.value
+  if (activeView.value === 'demand') {
+    const steelCount = list.filter((item) => item.materialCategory === 'steel_plate').length
+    const hardwareCount = list.filter((item) => item.materialCategory === 'hardware_standard').length
+    const auxiliaryCount = list.filter((item) => item.materialCategory === 'auxiliary').length
+    const unboundCount = list.filter((item) => item.sourceType === 'steel_requirement' && !item.materialId).length
+    return [
+      { label: '当前物料需求数', value: list.length, type: '' },
+      { label: '钢料 / 五金', value: `${steelCount} / ${hardwareCount}`, type: 'primary' },
+      { label: '辅料需求数', value: auxiliaryCount, type: 'primary' },
+      { label: '未绑定本地钢料', value: unboundCount, type: 'danger' }
+    ]
+  }
+  const shortageItems = list.filter((item) => Number(item.shortageQuantity || item.pendingPurchaseQuantity || 0) > 0).length
+  const purchasedItems = list.filter((item) => ['已请购', '已下单', '部分到货', '已满足'].includes(purchaseStatusText(item))).length
+  const totalShortage = list.reduce((sum, item) => sum + Number(item.shortageQuantity || item.pendingPurchaseQuantity || 0), 0)
+  return [
+    { label: '当前条目数', value: list.length, type: '' },
+    { label: '缺料条目数', value: shortageItems, type: 'danger' },
+    { label: '已进入采购闭环', value: purchasedItems, type: 'primary' },
+    { label: '总缺料数量', value: roundQuantity(totalShortage), type: 'danger' }
+  ]
 })
 
 function newQuery() {
@@ -479,14 +490,21 @@ function normalizeRows(res = {}) {
 }
 
 function normalizeReportRows(res = {}, normalizer = normalizeBom) {
-  const data = res.data ?? res
-  const list = Array.isArray(res.rows) ? res.rows : Array.isArray(data?.rows) ? data.rows : Array.isArray(data?.list) ? data.list : Array.isArray(data) ? data : []
+  const list = rawRows(res)
   return list.map((item) => normalizer(item))
 }
 
+function rawRows(res = {}) {
+  const data = res.data ?? res
+  return Array.isArray(res.rows) ? res.rows : Array.isArray(data?.rows) ? data.rows : Array.isArray(data?.list) ? data.list : Array.isArray(data) ? data : []
+}
+
 function normalizeBom(src = {}) {
+  const materialCategory = normalizeProcurementCategory(src.materialCategory ?? src.material_category ?? src.category, 'hardware_standard')
   return {
     id: src.id ?? src.bomId ?? src.bom_id ?? '',
+    sourceType: src.sourceType ?? src.source_type ?? 'bom',
+    sourceId: src.sourceId ?? src.source_id ?? src.id ?? src.bomId ?? src.bom_id ?? '',
     moldId: src.moldId ?? src.mold_id ?? '',
     moldNo: src.moldNo ?? src.mold_no ?? '',
     moldName: src.moldName ?? src.mold_name ?? '',
@@ -509,14 +527,111 @@ function normalizeBom(src = {}) {
     isPurchased: src.isPurchased ?? src.is_purchased ?? 0,
     purchaseStatus: src.purchaseStatus ?? src.purchase_status ?? '',
     expectedDate: src.expectedDate ?? src.expected_date ?? '',
-    materialCategory: src.materialCategory ?? src.material_category ?? '',
-    materialCategoryLabel: src.materialCategoryLabel ?? src.material_category_label ?? '',
+    materialCategory,
+    materialCategoryLabel: src.materialCategoryLabel ?? src.material_category_label ?? labelProcurementCategory(materialCategory),
+    demandTypeLabel: src.demandTypeLabel ?? src.demand_type_label ?? '标准需求',
+    sourceLabel: src.sourceLabel ?? src.source_label ?? 'BOM',
+    requiredQuantity: src.requiredQuantity ?? src.required_quantity ?? src.quantity ?? 0,
+    requestedQuantity: src.requestedQuantity ?? src.requested_quantity ?? 0,
+    orderedQuantity: src.orderedQuantity ?? src.ordered_quantity ?? 0,
+    inboundQuantity: src.inboundQuantity ?? src.inbound_quantity ?? 0,
+    pendingPurchaseQuantity: src.pendingPurchaseQuantity ?? src.pending_purchase_quantity ?? 0,
+    allocatedQuantity: src.allocatedQuantity ?? src.allocated_quantity ?? 0,
     length: src.length ?? '',
     width: src.width ?? '',
     height: src.height ?? '',
     weight: src.weight ?? '',
     remark: src.remark ?? ''
   }
+}
+
+function normalizeRequirement(src = {}) {
+  const linkedParts = Array.isArray(src.linkedParts) ? src.linkedParts : Array.isArray(src.linked_parts) ? src.linked_parts : []
+  const firstLinkedPart = linkedParts[0] || {}
+  const materialCategory = normalizeProcurementCategory(src.materialCategory ?? src.material_category ?? src.category, 'steel_plate')
+  const quantity = src.quantity ?? src.requiredQuantity ?? src.required_quantity ?? 0
+  return {
+    id: src.id ?? '',
+    sourceType: 'steel_requirement',
+    sourceId: src.id ?? '',
+    moldId: src.moldId ?? src.mold_id ?? '',
+    moldNo: src.moldNo ?? src.mold_no ?? '',
+    moldName: src.moldName ?? src.mold_name ?? '',
+    partId: src.displayPartId ?? src.display_part_id ?? src.partId ?? src.part_id ?? firstLinkedPart.partId ?? '',
+    partNo: src.displayPartCode ?? src.display_part_code ?? src.partNo ?? src.part_no ?? firstLinkedPart.partNo ?? firstLinkedPart.sourcePartCode ?? src.boardPartCode ?? '',
+    partName: src.displayPartName ?? src.display_part_name ?? src.partName ?? src.part_name ?? firstLinkedPart.partName ?? firstLinkedPart.sourcePartName ?? src.boardPartName ?? '',
+    boardPartCode: src.boardPartCode ?? src.board_part_code ?? '',
+    materialId: src.materialId ?? src.material_id ?? '',
+    materialNo: src.materialNo ?? src.material_no ?? src.sharedGroupCode ?? src.shared_group_code ?? '',
+    bomNo: src.materialNo ?? src.material_no ?? src.sharedGroupCode ?? src.shared_group_code ?? '',
+    materialName: src.materialName ?? src.material_name ?? '',
+    specification: src.materialSpecification ?? src.material_specification ?? '',
+    quantity,
+    requiredQuantity: quantity,
+    unit: src.unit || '张',
+    stockQuantity: src.stockQuantity ?? src.stock_quantity ?? src.assignedQuantity ?? src.assigned_quantity ?? 0,
+    assignedQuantity: src.assignedQuantity ?? src.assigned_quantity ?? 0,
+    allocatedQuantity: src.allocatedQuantity ?? src.allocated_quantity ?? src.assignedQuantity ?? src.assigned_quantity ?? 0,
+    availableQuantity: src.availableQuantity ?? src.available_quantity ?? 0,
+    unassignedQuantity: src.unassignedQuantity ?? src.unassigned_quantity ?? 0,
+    shortageQuantity: src.shortageQuantity ?? src.shortage_quantity ?? 0,
+    requestedQuantity: src.requestedQuantity ?? src.requested_quantity ?? 0,
+    orderedQuantity: src.orderedQuantity ?? src.ordered_quantity ?? 0,
+    inboundQuantity: src.inboundQuantity ?? src.inbound_quantity ?? 0,
+    pendingPurchaseQuantity: src.pendingPurchaseQuantity ?? src.pending_purchase_quantity ?? 0,
+    isPurchased: src.isPurchased ?? src.is_purchased ?? 0,
+    purchaseStatus: src.purchaseStatus ?? src.purchase_status ?? '',
+    expectedDate: src.expectedDate ?? src.expected_date ?? '',
+    materialCategory,
+    materialCategoryLabel: src.materialCategoryLabel ?? src.material_category_label ?? labelProcurementCategory(materialCategory),
+    demandTypeLabel: src.demandTypeLabel ?? src.demand_type_label ?? ((src.scopeType ?? src.scope_type) === 'shared_group' ? '共料板' : '独占料'),
+    sourceLabel: '钢料需求',
+    sharedGroupCode: src.sharedGroupCode ?? src.shared_group_code ?? '',
+    scopeType: src.scopeType ?? src.scope_type ?? '',
+    length: src.length ?? '',
+    width: src.width ?? '',
+    height: src.height ?? '',
+    weight: src.weight ?? '',
+    remark: src.remark ?? ''
+  }
+}
+
+function normalizeSharedRequirementRows(list = []) {
+  const normalRows = []
+  const grouped = new Map()
+  list.forEach((row) => {
+    const scopeType = row.scopeType ?? row.scope_type ?? ''
+    if (scopeType !== 'shared_group') {
+      normalRows.push(normalizeRequirement(row))
+      return
+    }
+    const linkedParts = Array.isArray(row.linkedParts) ? row.linkedParts : Array.isArray(row.linked_parts) ? row.linked_parts : []
+    const firstLinkedPart = linkedParts[0] || {}
+    const key = [
+      row.id || '',
+      row.sourceJobId || row.source_job_id || '',
+      row.sharedGroupCode || row.shared_group_code || '',
+      row.partId || row.part_id || firstLinkedPart.partId || firstLinkedPart.id || '',
+      firstLinkedPart.partNo || firstLinkedPart.sourcePartCode || '',
+      row.boardPartCode || row.board_part_code || row.sharedGroupCode || row.shared_group_code || ''
+    ].join('|')
+    const current = grouped.get(key)
+    if (!current || scoreRequirementRow(row) > scoreRequirementRow(current)) {
+      grouped.set(key, row)
+    }
+  })
+  return normalRows.concat(Array.from(grouped.values()).map((row) => normalizeRequirement(row)))
+}
+
+function scoreRequirementRow(row = {}) {
+  return ['moldNo', 'moldName', 'boardPartName', 'materialName', 'length', 'width', 'height', 'weight'].reduce((score, key) => {
+    const value = row[key] ?? row[toSnakeKey(key)]
+    return value !== undefined && value !== null && value !== '' ? score + 1 : score
+  }, 0)
+}
+
+function toSnakeKey(value) {
+  return String(value).replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
 }
 
 function normalizeMaterialSummary(src = {}) {
@@ -584,23 +699,167 @@ function buildParams(pageNum, pageSize) {
   }
 }
 
+function buildUnifiedParams() {
+  const keywordText = String(keyword.value || '').trim()
+  return {
+    moldId: queryForm.moldId,
+    materialNo: queryForm.materialNo || keywordText,
+    materialName: queryForm.materialName,
+    purchaseStatus: queryForm.purchaseStatus
+  }
+}
+
+function cleanParams(params = {}) {
+  const next = {}
+  Object.keys(params).forEach((key) => {
+    const value = params[key]
+    if (value !== undefined && value !== null && String(value).trim() !== '') next[key] = value
+  })
+  return next
+}
+
+function includesText(value, keywordText) {
+  if (!keywordText) return true
+  return String(value ?? '').toLowerCase().includes(String(keywordText).toLowerCase())
+}
+
+function matchesDemandQuery(row = {}, params = {}) {
+  if (params.moldId && String(row.moldId ?? '') !== String(params.moldId)) return false
+  if (params.materialNo && ![row.materialNo, row.bomNo, row.sharedGroupCode, row.partNo, row.boardPartCode].some((value) => includesText(value, params.materialNo))) return false
+  if (params.materialName && ![row.materialName, row.partName].some((value) => includesText(value, params.materialName))) return false
+  if (params.purchaseStatus && purchaseStatusText(row) !== params.purchaseStatus) return false
+  return true
+}
+
+function mergeMaterialDemandRows(bomRows = [], requirementRows = []) {
+  return [
+    ...bomRows.map((row) => ({ ...normalizeBom(row), sourceType: 'bom', sourceLabel: 'BOM', demandTypeLabel: row.demandTypeLabel ?? row.demand_type_label ?? '标准需求' })),
+    ...requirementRows.map((row) => normalizeRequirement(row))
+  ]
+}
+
+function mergePurchaseStatus(list = []) {
+  if (list.some((row) => Number(row.shortageQuantity || 0) > 0 && Number(row.pendingPurchaseQuantity || 0) > 0)) return '待采购'
+  if (list.some((row) => purchaseStatusText(row) === '部分到货')) return '部分到货'
+  if (list.some((row) => purchaseStatusText(row) === '已下单' || Number(row.orderedQuantity || 0) > 0)) return '已下单'
+  if (list.some((row) => purchaseStatusText(row) === '已请购' || Number(row.requestedQuantity || 0) > 0)) return '已请购'
+  if (list.length && list.every((row) => Number(row.shortageQuantity || shortageText(row) || 0) <= 0)) return '库存充足'
+  return purchaseStatusText(list[0] || {})
+}
+
+function buildMaterialSummaryRows(list = []) {
+  const grouped = new Map()
+  list.forEach((row) => {
+    const materialNo = row.materialNo || row.bomNo || row.sharedGroupCode || '-'
+    const materialName = row.materialName || '-'
+    const specification = row.sourceType === 'steel_requirement' ? dimensionText(row) : (row.specification || '-')
+    const key = [row.materialCategory || '', materialNo, materialName, specification, row.unit || '-'].join('|')
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        materialNo,
+        bomNo: materialNo,
+        materialName,
+        specification,
+        unit: row.unit || '-',
+        materialCategory: row.materialCategory,
+        materialCategoryLabel: row.materialCategoryLabel,
+        moldSet: new Set(),
+        partSet: new Set(),
+        rows: [],
+        totalQuantity: 0,
+        stockQuantity: 0,
+        assignedQuantity: 0,
+        availableQuantity: 0,
+        unassignedQuantity: 0,
+        shortageQuantity: 0,
+        allocatedQuantity: 0
+      })
+    }
+    const item = grouped.get(key)
+    if (row.moldId || row.moldNo) item.moldSet.add(String(row.moldId || row.moldNo))
+    if (row.partId || row.partNo || row.sourceId) item.partSet.add(String(row.partId || row.partNo || row.sourceId))
+    item.rows.push(row)
+    item.totalQuantity += Number(row.quantity || row.requiredQuantity || 0)
+    item.stockQuantity += Number(row.stockQuantity || 0)
+    item.assignedQuantity += Number(row.assignedQuantity || 0)
+    item.availableQuantity += Number(row.availableQuantity || 0)
+    item.unassignedQuantity += Number(row.unassignedQuantity || 0)
+    item.shortageQuantity += Number(row.shortageQuantity || 0)
+    item.allocatedQuantity += Number(row.allocatedQuantity || 0)
+  })
+  return Array.from(grouped.values()).map((item) => ({
+    ...item,
+    id: [item.materialCategory, item.materialNo, item.specification].join('|'),
+    moldCount: item.moldSet.size,
+    bomCount: item.partSet.size,
+    totalQuantity: roundQuantity(item.totalQuantity),
+    stockQuantity: roundQuantity(item.stockQuantity),
+    assignedQuantity: roundQuantity(item.assignedQuantity),
+    availableQuantity: roundQuantity(item.availableQuantity),
+    unassignedQuantity: roundQuantity(item.unassignedQuantity),
+    shortageQuantity: roundQuantity(item.shortageQuantity),
+    allocatedQuantity: roundQuantity(item.allocatedQuantity),
+    purchaseStatus: mergePurchaseStatus(item.rows)
+  }))
+}
+
+function buildPurchaseProgressRows(list = []) {
+  return list.map((row) => {
+    const shortageQuantity = Number(row.shortageQuantity || shortageText(row) || 0)
+    const requestedQuantity = Number(row.requestedQuantity || 0)
+    const orderedQuantity = Number(row.orderedQuantity || 0)
+    const inboundQuantity = Number(row.inboundQuantity || 0)
+    const pendingPurchaseQuantity = row.pendingPurchaseQuantity !== undefined && row.pendingPurchaseQuantity !== null && row.pendingPurchaseQuantity !== ''
+      ? Number(row.pendingPurchaseQuantity || 0)
+      : Math.max(shortageQuantity - Math.max(requestedQuantity, orderedQuantity, inboundQuantity), 0)
+    return normalizePurchaseRow({
+      ...row,
+      requiredQuantity: row.quantity,
+      shortageQuantity,
+      requestedQuantity,
+      orderedQuantity,
+      inboundQuantity,
+      pendingPurchaseQuantity: roundQuantity(pendingPurchaseQuantity)
+    })
+  })
+}
+
+function paginate(list = [], pageNum = 1, pageSize = 20) {
+  const start = (Number(pageNum || 1) - 1) * Number(pageSize || 20)
+  return list.slice(start, start + Number(pageSize || 20))
+}
+
+async function loadUnifiedRows() {
+  const params = cleanParams(buildUnifiedParams())
+  const [bomRes, requirementRes] = await Promise.all([
+    bomApi.list({ ...params, pageNum: 1, pageSize: 10000 }),
+    bomApi.materialRequirementList({
+      moldId: params.moldId,
+      materialName: params.materialName,
+      sharedGroupCode: params.materialNo,
+      pageNum: 1,
+      pageSize: 10000
+    })
+  ])
+  const bomRows = normalizeRows(bomRes)
+  const requirementRows = normalizeSharedRequirementRows(rawRows(requirementRes))
+  return mergeMaterialDemandRows(bomRows, requirementRows).filter((row) => matchesDemandQuery(row, params))
+}
+
 async function queryRows(pageNum, pageSize) {
   try {
-    const params = buildParams(pageNum, pageSize)
-    const res = activeView.value === 'summary'
-      ? await bomApi.materialSummary(params)
-      : activeView.value === 'purchase'
-        ? await bomApi.purchaseProgress(params)
-        : await bomApi.list(params)
+    const demandRows = await loadUnifiedRows()
     const list = activeView.value === 'summary'
-      ? normalizeReportRows(res, normalizeMaterialSummary)
+      ? buildMaterialSummaryRows(demandRows).map((item) => normalizeMaterialSummary(item))
       : activeView.value === 'purchase'
-        ? normalizeReportRows(res, normalizePurchaseRow)
-        : normalizeRows(res)
-    total.value = Number(res.total ?? res.data?.total ?? list.length)
-    rows.value = pageNum === 1 ? list : rows.value.concat(list)
+        ? buildPurchaseProgressRows(demandRows)
+        : demandRows
+    allRows.value = list
+    total.value = list.length
+    const pageRows = paginate(list, pageNum, pageSize)
+    rows.value = pageNum === 1 ? pageRows : rows.value.concat(pageRows)
     loaded.value = true
-    paging.value?.complete(list)
+    paging.value?.complete(pageRows)
   } catch (error) {
     loaded.value = true
     paging.value?.complete(false)
@@ -610,6 +869,7 @@ async function queryRows(pageNum, pageSize) {
 
 function reload() {
   loaded.value = false
+  allRows.value = []
   selectedIds.value = []
   paging.value?.reload()
 }
@@ -857,6 +1117,44 @@ function purchaseStatusText(item = {}) {
   if (Number(item.shortageQuantity || 0) <= 0 && Number(item.stockQuantity || 0) >= Number(item.quantity || 0)) return '库存充足'
   return Number(item.isPurchased) ? '已请购' : '待采购'
 }
+function normalizeProcurementCategory(value, fallbackCategory = 'hardware_standard') {
+  const text = String(value || '').trim().toLowerCase()
+  const labels = procurementLabels()
+  if (labels[text]) return text
+  if (!text) return fallbackCategory
+  if (text.includes('辅') || text.includes('耗材') || text.includes('aux')) return 'auxiliary'
+  if (text.includes('钢') || text.includes('材') || text.includes('steel') || text.includes('plate') || text.includes('模架')) return 'steel_plate'
+  if (text.includes('五金') || text.includes('标准件') || text.includes('标准') || text.includes('hardware') || text.includes('铜') || text.includes('配件')) return 'hardware_standard'
+  if (text.includes('委外') || text.includes('outsource')) return 'outsource_supply'
+  if (text.includes('包装')) return 'packaging_material'
+  if (text.includes('项目') || text.includes('非标') || text.includes('custom')) return 'project_custom'
+  if (text.includes('模具')) return 'mold'
+  if (text.includes('试模')) return 'trial_material'
+  if (text.includes('固定资产')) return 'fixed_asset'
+  if (text.includes('办公')) return 'office_supply'
+  if (text.includes('服务')) return 'service'
+  return fallbackCategory
+}
+function procurementLabels() {
+  return {
+    project_custom: '项目非标',
+    mold: '模具',
+    hardware_standard: '五金',
+    steel_plate: '钢料',
+    trial_material: '试模料',
+    fixed_asset: '固定资产',
+    auxiliary: '辅料',
+    office_supply: '办公用品',
+    service: '服务',
+    misc: '杂项',
+    packaging_material: '包装物料',
+    outsource_supply: '委外供料'
+  }
+}
+function labelProcurementCategory(value, fallbackCategory = 'hardware_standard') {
+  const category = normalizeProcurementCategory(value, fallbackCategory)
+  return procurementLabels()[category] || category || '-'
+}
 function statusClass(status) {
   const value = status || '待采购'
   if (value === '已满足' || value === '库存充足') return 'status-pill success'
@@ -911,10 +1209,12 @@ onShow(() => {
 .summary-badge { width:118rpx; height:118rpx; margin-left:20rpx; border-radius:22rpx; background:#ecfeff; display:flex; flex-direction:column; align-items:center; justify-content:center; flex-shrink:0; }
 .summary-badge text:first-child { color:#0891b2; font-size:38rpx; font-weight:900; line-height:1; }
 .summary-badge text:last-child { margin-top:8rpx; color:#0891b2; font-size:24rpx; font-weight:800; }
-.overview-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(3, 1fr); column-gap:12rpx; }
+.overview-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(2, 1fr); gap:12rpx; }
 .overview-item { min-height:94rpx; padding:16rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
 .overview-item text:first-child { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }
 .overview-item text:last-child { display:block; margin-top:8rpx; color:#64748b; font-size:22rpx; }
+.overview-item.primary text:first-child { color:#2563eb; }
+.overview-item.danger text:first-child { color:#ef4444; }
 .view-tabs { margin-top:18rpx; padding:6rpx; border-radius:18rpx; background:#e2e8f0; display:grid; grid-template-columns:repeat(3, 1fr); box-sizing:border-box; }
 .view-tab { height:64rpx; margin:0; padding:0 8rpx; border:0 !important; border-radius:14rpx; background:transparent; color:#475569; font-size:24rpx; font-weight:900; line-height:64rpx; box-shadow:none !important; outline:none; overflow:hidden; }
 .view-tab::after { border:0 !important; display:none; }

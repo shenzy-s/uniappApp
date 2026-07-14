@@ -1,0 +1,61 @@
+Please note that in running mode, due to log output, sourcemap, and uncompressed source code, the performance and package size are not as good as release mode.
+Vite is compiled on demand, and clicking on an uncompiled page at runtime will compile first and then load, resulting in a slower display, and there is no such problem after release.
+Compiler version: 5.14（vue3）
+Compiling...
+[36m
+  vite v5.2.8[39m[32m dev server running at:
+[39m
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+[2m  [32m➜[39m  [1mNetwork[22m[2m: use [22m[1m--host[22m[2m to expose[22m
+
+  [36mready in 3509ms.[39m
+
+[32mhmr update [39m[2m/pages/system/mold/index.vue, /pages/system/bom/index.vue[22m
+[32mhmr update [39m[2m/pages/system/bom/index.vue[22m
+[32mhmr update [39m[2m/pages/system/bom/index.vue[22m
+[32mhmr update [39m[2m/pages/system/bom/index.vue?vue&type=style&index=0&scoped=e94744f7&lang.css[22m
+[32mhmr update [39m[2m/pages/system/bom/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/work-report/index.vue?vue&type=style&index=0&scoped=3dcd6e4b&lang.css, /pages/work-report/index.vue[22m
+[32mhmr update [39m[2m/pages/work-report/index.vue[22m
+[32mhmr update [39m[2m/pages/work-report/index.vue[22m
+[32mhmr update [39m[2m/pages/work-report/index.vue?vue&type=style&index=0&scoped=3dcd6e4b&lang.css[22m
+[32mhmr update [39m[2m/pages/work-report/index.vue[22m
+[32mhmr update [39m[2m/pages/work-report/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/reconcile/statement/index.vue[22m
+[32mhmr update [39m[2m/pages/reconcile/statement/index.vue[22m
+[32mhmr update [39m[2m/pages/reconcile/statement/index.vue?vue&type=style&index=0&scoped=5fcc2896&lang.css[22m
+[32mhmr update [39m[2m/pages/scheduling/workbench/index.vue[22m
+[32mhmr update [39m[2m/pages/scheduling/workbench/index.vue[22m
+[32mhmr update [39m[2m/pages/scheduling/workbench/index.vue[22m
+[32mhmr update [39m[2m/pages/scheduling/workbench/index.vue[22m
+[32mhmr update [39m[2m/pages/scheduling/workbench/index.vue[22m
+[32mhmr update [39m[2m/pages/scheduling/workbench/index.vue?vue&type=style&index=0&scoped=94446ff4&lang.css[22m
+[32mhmr update [39m[2m/pages/scheduling/workbench/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/reconcile/statement/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/material-inbound/recent.vue, /pages/material-inbound/recent.vue?vue&type=style&index=0&scoped=a624a1fe&lang.css[22m
+[32mhmr update [39m[2m/pages/material-inbound/recent.vue[22m
+[32mhmr update [39m[2m/pages/material-inbound/recent.vue[22m
+[32mhmr update [39m[2m/pages/material-inbound/recent.vue[22m
+[32mhmr update [39m[2m/pages/material-inbound/recent.vue[22m
+[32mhmr update [39m[2m/pages/material-inbound/recent.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mhmr update [39m[2m/pages/exception/repair-order/index.vue[22m
+[32mhmr update [39m[2m/pages/exception/repair-order/index.vue[22m
+[32mhmr update [39m[2m/pages/exception/repair-order/index.vue?vue&type=style&index=0&scoped=43a59416&lang.css[22m
+[32mhmr update [39m[2m/pages/exception/repair-order/index.vue[22m
+[32mhmr update [39m[2m/pages/index/index.vue[22m
+[32mpage reload [39m[2mpages/design/groupList/index.vue[22m

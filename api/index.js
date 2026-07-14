@@ -9,5 +9,6 @@ export * from './processor'
 export * from './production'
 export * from './quality'
 export * from './work'
+export * from './partStatus'
 
 export { request, http } from './request'

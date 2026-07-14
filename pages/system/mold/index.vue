@@ -188,6 +188,86 @@
           <button class="popup-close" @click="closeDetail"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
         </view>
         <scroll-view scroll-y class="detail-scroll">
+          <view class="detail-content">
+          <view class="detail-progress-card">
+            <view class="detail-section-head">
+              <view>
+                <text class="detail-section-title">模具进度</text>
+                <text class="detail-section-tip">{{ detailLoading ? '正在同步最新进度' : '同步电脑端进度状态' }}</text>
+              </view>
+              <view :class="`risk-tag ${moldRisk.type}`"><text>{{ moldRisk.text }}</text></view>
+            </view>
+            <view class="progress-main">
+              <view class="progress-number">
+                <text>{{ completionProgress }}%</text>
+                <text>完成进度</text>
+              </view>
+              <view class="progress-track"><view class="progress-fill" :style="{ width: completionProgress + '%' }"></view></view>
+            </view>
+            <view class="progress-tags">
+              <view class="mini-tag blue"><text>{{ displayStatusText(detail) }}</text></view>
+              <view class="mini-tag green"><text>{{ Number(detail.isOutsourced) === 1 ? '外协' : '自制' }}</text></view>
+            </view>
+            <view class="progress-stat-grid">
+              <view class="progress-stat"><text>计划数</text><text>{{ displayText(detail.quantity, '0') }}</text></view>
+              <view class="progress-stat"><text>完成数</text><text>{{ displayedCompletedQuantity }}</text></view>
+            </view>
+          </view>
+
+          <view class="detail-sidebar-card">
+            <view class="detail-section-head">
+              <view>
+                <text class="detail-section-title">模具侧栏</text>
+                <text class="detail-section-tip">检查、采购和入库快捷动作</text>
+              </view>
+              <view class="sidebar-actions">
+                <button class="link-btn" @click="editFromDetail">编辑</button>
+                <button class="link-btn" @click="goPurchaseTrack">采购跟踪</button>
+                <button class="link-btn" @click="goInboundAssign">入库分配</button>
+              </view>
+            </view>
+
+            <view class="check-block">
+              <view class="check-head">
+                <text class="check-title">物料齐套</text>
+                <view :class="materialComplete ? 'mini-tag green' : 'mini-tag gray'"><text>{{ materialComplete ? '已完成' : '未完成' }}</text></view>
+              </view>
+              <text class="check-line">最近检查：{{ latestMaterialCheckTime }}</text>
+              <text class="check-line">齐套率：{{ materialCheckRate }}</text>
+              <view class="check-actions">
+                <button class="small-primary-btn" :disabled="materialCheckLoading" @click="executeMaterialCheckFromDetail">{{ materialCheckLoading ? '执行中' : '执行检查' }}</button>
+                <button class="small-success-btn" @click="goBomPurchase">生成BOM物料采购</button>
+                <button class="small-warning-btn" @click="goSteelPurchase">进入钢料采购</button>
+                <button class="small-ghost-btn" @click="goMaterialCheckRecords">查看记录</button>
+              </view>
+            </view>
+
+            <view class="check-block">
+              <view class="check-head">
+                <text class="check-title">零件齐套</text>
+                <view :class="partComplete ? 'mini-tag green' : 'mini-tag gray'"><text>{{ partComplete ? '已完成' : '未完成' }}</text></view>
+              </view>
+              <text class="check-line">最近检查：{{ latestPartCheckTime }}</text>
+              <text class="check-line">齐套率：{{ partCheckRate }}</text>
+              <view class="check-actions">
+                <button class="small-primary-btn" :disabled="partCheckLoading" @click="executePartCheckFromDetail">{{ partCheckLoading ? '执行中' : '执行检查' }}</button>
+                <button class="small-ghost-btn" @click="goPartRecords">查看记录</button>
+              </view>
+            </view>
+
+            <view class="guide-block">
+              <view class="check-head">
+                <text class="check-title">推进建议</text>
+                <view class="mini-tag yellow"><text>{{ moldGuide.tag }}</text></view>
+              </view>
+              <text class="guide-title">{{ moldGuide.title }}</text>
+              <text class="guide-desc">{{ moldGuide.desc }}</text>
+              <view v-if="moldAlerts.length" class="alert-list">
+                <view v-for="item in moldAlerts" :key="item" class="alert-item"><text>{{ item }}</text></view>
+              </view>
+            </view>
+          </view>
+
           <view class="detail-grid">
             <view class="detail-item"><text>项目编号</text><text>{{ displayText(detail.projectNo) }}</text></view>
             <view class="detail-item"><text>模具编号</text><text>{{ displayText(detail.moldNo) }}</text></view>
@@ -205,6 +285,7 @@
             <view class="detail-item"><text>实际完成</text><text>{{ dateText(detail.actualEndTime) || '-' }}</text></view>
             <view class="detail-item wide"><text>外形尺寸</text><text>{{ displayText(detail.dimension) }}</text></view>
             <view class="detail-item wide"><text>描述</text><text>{{ displayText(detail.description, '暂无描述') }}</text></view>
+          </view>
           </view>
         </scroll-view>
         <view class="form-actions">
@@ -256,6 +337,10 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { moldApi } from '../../../api/system/mold'
 import { projectApi } from '../../../api/system/project'
+import { bomApi } from '../../../api/system/bom'
+import { partApi } from '../../../api/system/part'
+import { materialCheckApi } from '../../../api/warehouse/materialCheck'
+import { partCheckApi } from '../../../api/production/partCheck'
 import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 
@@ -276,7 +361,15 @@ const loaded = ref(false)
 const initialized = ref(false)
 const saving = ref(false)
 const importing = ref(false)
+const detailLoading = ref(false)
+const materialCheckLoading = ref(false)
+const partCheckLoading = ref(false)
 const detail = ref({})
+const detailParts = ref([])
+const detailBomRows = ref([])
+const detailPurchaseRows = ref([])
+const latestMaterialCheckRecord = ref(null)
+const latestPartCheckRecord = ref(null)
 const importProjectId = ref('')
 const queryForm = reactive({ projectNo: '', moldNo: '', moldName: '', status: '' })
 const form = reactive(createForm())
@@ -291,6 +384,59 @@ const listTipText = computed(() => `共 ${total.value || rows.value.length} 套�
 const selectableRows = computed(() => rows.value.filter((item) => item.id != null && item.id !== ''))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(String(item.id))))
 const projectOptions = computed(() => projectRows.value.map((item) => ({ value: item.id, text: projectOptionLabel(item) })))
+const detailStatusKey = computed(() => {
+  const item = detail.value || {}
+  if (item.status === 'completed' || Number(item.isComplete) === 1) return 'completed'
+  if (item.status === 'assembling') return 'assembling'
+  if (detailParts.value.some((part) => String(part.status || '') === 'missing_program')) return 'missing_program'
+  return normalizeStatus(item.status)
+})
+const completionProgress = computed(() => {
+  const status = detailStatusKey.value
+  const assemblyStatus = Number(detail.value?.assemblyStatus)
+  if (status === 'completed') return 100
+  if (status === 'assembling') return ({ 0: 80, 1: 88, 2: 95, 3: 72 })[assemblyStatus] || 80
+  return ({ designing: 20, missing_program: 32, machining: 55 })[status] || 0
+})
+const displayedCompletedQuantity = computed(() => {
+  const item = detail.value || {}
+  const completed = toNumber(item.completedQuantity ?? item.completed_quantity, 0) || 0
+  if (detailStatusKey.value === 'completed') return Math.max(completed, toNumber(item.quantity, 1) || 1)
+  return completed
+})
+const materialComplete = computed(() => Number(detail.value?.materialComplete ?? detail.value?.material_complete) === 1)
+const partComplete = computed(() => Number(detail.value?.partComplete ?? detail.value?.part_complete) === 1)
+const materialCheckRate = computed(() => percentText(latestMaterialCheckRecord.value?.completeRate ?? latestMaterialCheckRecord.value?.complete_rate))
+const partCheckRate = computed(() => percentText(latestPartCheckRecord.value?.completeRate ?? latestPartCheckRecord.value?.complete_rate))
+const latestMaterialCheckTime = computed(() => dateText(latestMaterialCheckRecord.value?.checkTime || latestMaterialCheckRecord.value?.check_time) || '-')
+const latestPartCheckTime = computed(() => dateText(latestPartCheckRecord.value?.checkTime || latestPartCheckRecord.value?.check_time) || '-')
+const shortageMaterialCount = computed(() => detailBomRows.value.filter((item) => Number(item.shortageQuantity ?? item.shortage_quantity ?? 0) > 0).length)
+const overduePurchaseCount = computed(() => detailPurchaseRows.value.filter((item) => item.isOverdue || item.is_overdue).length)
+const moldRisk = computed(() => {
+  if (Number(detail.value?.assemblyStatus) === 3) return { text: '异常', type: 'danger' }
+  if (overduePurchaseCount.value > 0) return { text: '逾期', type: 'danger' }
+  if (shortageMaterialCount.value > 0) return { text: '缺料', type: 'warning' }
+  if (!partComplete.value) return { text: '未齐套', type: 'warning' }
+  return { text: '正常', type: 'success' }
+})
+const moldGuide = computed(() => {
+  const status = detailStatusKey.value
+  if (Number(detail.value?.assemblyStatus) === 3) return { title: '装配异常', desc: '优先复核装配异常项，确认责任人与处理方案。', tag: '高优先级' }
+  if (shortageMaterialCount.value > 0 || !materialComplete.value) return { title: '物料齐套', desc: '先执行物料齐套检查，缺料项可生成采购需求或进入钢料采购。', tag: '待齐套' }
+  if (!partComplete.value) return { title: '零件齐套', desc: '执行零件齐套检查，确认加工、外协和入库状态。', tag: '待齐套' }
+  if (status === 'designing') return { title: '设计推进', desc: '确认图纸、BOM 和程序资料，准备进入加工。', tag: '设计中' }
+  if (status === 'machining' || status === 'missing_program') return { title: '加工跟踪', desc: '跟踪工单进度和缺失程序，及时补齐加工条件。', tag: '加工中' }
+  if (status === 'assembling') return { title: '装配推进', desc: '关注装配节点和异常反馈，完成后及时更新状态。', tag: '装配中' }
+  return { title: '已完成', desc: '模具已完成，可继续核对归档、金额和入库资料。', tag: '完成' }
+})
+const moldAlerts = computed(() => {
+  const alerts = []
+  if (shortageMaterialCount.value > 0) alerts.push(`缺料 ${shortageMaterialCount.value} 项`)
+  if (overduePurchaseCount.value > 0) alerts.push(`采购逾期 ${overduePurchaseCount.value} 项`)
+  if (!materialComplete.value) alerts.push('物料未齐套')
+  if (!partComplete.value) alerts.push('零件未齐套')
+  return alerts
+})
 
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', borderRadius: '18rpx', color: '#0f172a' }
 const moldStatusOptions = [
@@ -398,15 +544,91 @@ function closeImportPopup(force = false) { if (!force && importing.value) return
 
 async function openDetail(row) {
   detail.value = normalizeMold(row)
+  resetDetailExtras()
   detailPopup.value?.open()
   try {
     const res = await moldApi.detail(row.id)
     detail.value = normalizeMold(res?.data || res || row)
+    await loadDetailExtras(detail.value.id)
   } catch (error) {
     toast.showErrorToast(error.message || '加载模具详情失败')
   }
 }
 function closeDetail() { detailPopup.value?.close() }
+
+function resetDetailExtras() {
+  detailParts.value = []
+  detailBomRows.value = []
+  detailPurchaseRows.value = []
+  latestMaterialCheckRecord.value = null
+  latestPartCheckRecord.value = null
+}
+
+async function loadDetailExtras(moldId) {
+  if (!moldId) return
+  const moldNo = detail.value?.moldNo
+  detailLoading.value = true
+  try {
+    const [partsRes, bomRes, purchaseRes, materialCheckRes, partCheckRes] = await Promise.allSettled([
+      partApi.list({ pageNum: 1, pageSize: 1000, moldId }),
+      bomApi.list({ pageNum: 1, pageSize: 1000, moldId }),
+      bomApi.purchaseProgress({ moldId }),
+      moldNo ? materialCheckApi.listRecords({ pageNum: 1, pageSize: 1, moldNo }) : Promise.resolve({ rows: [] }),
+      moldNo ? partCheckApi.listRecords({ pageNum: 1, pageSize: 1, moldNo }) : Promise.resolve({ rows: [] })
+    ])
+    if (partsRes.status === 'fulfilled') detailParts.value = normalizeRows(partsRes.value)
+    if (bomRes.status === 'fulfilled') detailBomRows.value = normalizeRows(bomRes.value)
+    if (purchaseRes.status === 'fulfilled') detailPurchaseRows.value = normalizeRows(purchaseRes.value)
+    if (materialCheckRes.status === 'fulfilled') latestMaterialCheckRecord.value = normalizeRows(materialCheckRes.value)[0] || null
+    if (partCheckRes.status === 'fulfilled') latestPartCheckRecord.value = normalizeRows(partCheckRes.value)[0] || null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function executeMaterialCheckFromDetail() {
+  if (!detail.value?.id || materialCheckLoading.value) return
+  materialCheckLoading.value = true
+  try {
+    const res = await materialCheckApi.execute(detail.value.id)
+    if (Number(res?.code) >= 400) throw new Error(res.message || res.msg)
+    toast.showSuccessToast('物料齐套检查已执行')
+    await loadDetailExtras(detail.value.id)
+  } catch (error) {
+    toast.showErrorToast(error.message || '执行物料齐套检查失败')
+  } finally {
+    materialCheckLoading.value = false
+  }
+}
+
+async function executePartCheckFromDetail() {
+  if (!detail.value?.id || partCheckLoading.value) return
+  partCheckLoading.value = true
+  try {
+    const res = await partCheckApi.execute(detail.value.id)
+    if (Number(res?.code) >= 400) throw new Error(res.message || res.msg)
+    toast.showSuccessToast('零件齐套检查已执行')
+    await loadDetailExtras(detail.value.id)
+  } catch (error) {
+    toast.showErrorToast(error.message || '执行零件齐套检查失败')
+  } finally {
+    partCheckLoading.value = false
+  }
+}
+
+function navigateWithMold(path, extra = '') {
+  if (!detail.value?.id) return
+  const joiner = path.includes('?') ? '&' : '?'
+  uni.navigateTo({ url: `${path}${joiner}moldId=${encodeURIComponent(detail.value.id)}${extra}` })
+}
+
+function goBomPurchase() { navigateWithMold('/pages/system/bom/index') }
+function goSteelPurchase() { navigateWithMold('/pages/purchase/request/index', '&sourceMode=plate&sourceType=plate&autoOpen=1') }
+function goInboundAssign() { navigateWithMold('/pages/warehouse/material/index') }
+function goPurchaseTrack() { navigateWithMold('/pages/purchase/request/index') }
+function goMaterialCheckRecords() { navigateWithMold('/pages/warehouse/materialCheck/index') }
+function goPartRecords() { navigateWithMold('/pages/system/part/index') }
+
 function resetFormData() { Object.assign(form, createForm()) }
 async function openForm(row) {
   resetFormData()
@@ -581,6 +803,7 @@ function statusClass(status, importStatus) {
   return 'status-pill primary'
 }
 function normalizeStatus(value) {
+  if (String(value || '').toLowerCase() === 'active') return 'designing'
   if (value == null || value === '' || value === 0 || value === '0' || value === '设计中') return 'designing'
   if (value === 1 || value === '1' || value === '加工中') return 'machining'
   if (value === 2 || value === '2' || value === '组装中') return 'assembling'
@@ -588,6 +811,12 @@ function normalizeStatus(value) {
   return String(value)
 }
 function toNumber(value, fallback = '') { if (value === undefined || value === null || value === '') return fallback; const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback }
+function percentText(value) {
+  if (value === undefined || value === null || value === '') return '0%'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return String(value).includes('%') ? String(value) : '0%'
+  return `${Math.round(number)}%`
+}
 function dateText(value) { return value ? String(value).replace('T', ' ').slice(0, 10) : '' }
 function displayText(value, fallback = '-') { const text = value == null ? '' : String(value).trim(); return text || fallback }
 function rowKey(item, index) { return item.id || item.moldNo || index }
@@ -695,9 +924,52 @@ onShow(() => {
 .action-btn:first-child { margin-left:0; }
 .detail-panel,.form-panel { height:86vh; display:flex; flex-direction:column; }
 .detail-scroll,.form-scroll { flex:1; min-height:0; margin-top:18rpx; }
-.detail-grid { display:grid; grid-template-columns:repeat(2, 1fr); }
+.detail-content { display:flex; flex-direction:column; }
+.detail-grid { order:1; display:grid; grid-template-columns:repeat(2, 1fr); }
 .detail-item { min-height:84rpx; margin:0 10rpx 10rpx 0; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
 .detail-item.wide { grid-column:1 / span 2; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
+.detail-progress-card { order:2; }
+.detail-sidebar-card { order:3; }
+.detail-progress-card,.detail-sidebar-card { margin-top:18rpx; margin-bottom:0; padding:22rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
+.detail-section-head { display:flex; align-items:flex-start; justify-content:space-between; }
+.detail-section-title { display:block; color:#0f172a; font-size:29rpx; font-weight:900; line-height:1.25; }
+.detail-section-tip { display:block; margin-top:8rpx; color:#64748b; font-size:22rpx; line-height:1.35; }
+.risk-tag,.mini-tag { height:42rpx; padding:0 14rpx; border-radius:12rpx; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
+.risk-tag text,.mini-tag text { font-size:21rpx; font-weight:900; line-height:1; }
+.risk-tag.success,.mini-tag.green { background:#f0fdf4; border:2rpx solid #bbf7d0; color:#16a34a; }
+.risk-tag.warning,.mini-tag.yellow { background:#fff7ed; border:2rpx solid #fed7aa; color:#ea580c; }
+.risk-tag.danger { background:#fef2f2; border:2rpx solid #fecaca; color:#dc2626; }
+.mini-tag.blue { background:#eff6ff; border:2rpx solid #bfdbfe; color:#2563eb; }
+.mini-tag.gray { background:#f8fafc; border:2rpx solid #e2e8f0; color:#64748b; }
+.progress-main { margin-top:22rpx; }
+.progress-number { display:flex; align-items:flex-end; justify-content:space-between; }
+.progress-number text:first-child { color:#0f172a; font-size:52rpx; font-weight:900; line-height:1; }
+.progress-number text:last-child { color:#64748b; font-size:22rpx; font-weight:800; }
+.progress-track { height:18rpx; margin-top:18rpx; border-radius:9rpx; background:#eef2f7; overflow:hidden; }
+.progress-fill { height:18rpx; border-radius:9rpx; background:#2f7df6; }
+.progress-tags { margin-top:18rpx; display:flex; align-items:center; }
+.progress-tags .mini-tag { margin-right:10rpx; }
+.progress-stat-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(2, 1fr); gap:12rpx; }
+.progress-stat { min-height:82rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
+.progress-stat text:first-child { display:block; color:#64748b; font-size:21rpx; }
+.progress-stat text:last-child { display:block; margin-top:8rpx; color:#2563eb; font-size:32rpx; font-weight:900; line-height:1; }
+.sidebar-actions { margin-left:12rpx; display:flex; flex-wrap:wrap; justify-content:flex-end; }
+.link-btn { height:46rpx; margin:0 0 8rpx 8rpx; padding:0 12rpx; border:0; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:21rpx; font-weight:900; line-height:46rpx; }
+.check-block,.guide-block { margin-top:18rpx; padding:18rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
+.check-head { display:flex; align-items:center; justify-content:space-between; }
+.check-title { color:#0f172a; font-size:26rpx; font-weight:900; }
+.check-line { display:block; margin-top:12rpx; color:#64748b; font-size:23rpx; line-height:1.35; }
+.check-actions { margin-top:16rpx; display:flex; align-items:center; flex-wrap:wrap; }
+.small-primary-btn,.small-success-btn,.small-warning-btn,.small-ghost-btn { min-width:132rpx; height:54rpx; margin:0 10rpx 10rpx 0; padding:0 16rpx; border-radius:27rpx; font-size:22rpx; font-weight:900; line-height:54rpx; }
+.small-primary-btn { border:0; background:#2f7df6; color:#fff; }
+.small-success-btn { border:0; background:#22c55e; color:#fff; }
+.small-warning-btn { border:0; background:#f59e0b; color:#fff; }
+.small-ghost-btn { border:2rpx solid #dbe5f1; background:#fff; color:#334155; }
+.guide-title { display:block; margin-top:14rpx; color:#0f172a; font-size:27rpx; font-weight:900; }
+.guide-desc { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.5; }
+.alert-list { margin-top:14rpx; display:flex; flex-wrap:wrap; }
+.alert-item { margin:0 10rpx 10rpx 0; padding:8rpx 12rpx; border-radius:12rpx; background:#fff7ed; border:2rpx solid #fed7aa; color:#ea580c; }
+.alert-item text { color:#ea580c; font-size:21rpx; font-weight:900; }
 </style>

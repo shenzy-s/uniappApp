@@ -190,7 +190,7 @@ import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { BASE_URL, STORAGE_KEY_TOKEN, API_CODE_SUCCESS } from '../../../constants/app'
-import { authGuard } from '../../../router/guard'
+import { authGuard, hasAnyPermission, hasAnyRole } from '../../../router/guard'
 import { processorApi, processorDrawing3dDownloadUrl, processorDrawingDownloadUrl } from '../../../api/processor/processor'
 import { useToast } from '../../../hooks/useToast'
 import { displayText } from '../shared'
@@ -595,8 +595,13 @@ async function selectOption(item) {
 }
 
 async function initPage(options = {}) {
-  const passed = await authGuard(['entrust:drawing:query'], ['processor'])
+  const passed = await authGuard()
   if (!passed) return
+  if (!hasAnyPermission(['entrust:drawing:query', 'entrust:processor:view']) && !hasAnyRole(['processor'])) {
+    uni.showToast({ title: '无权访问该页面', icon: 'none' })
+    uni.redirectTo({ url: '/pages/index/index' })
+    return
+  }
   const projectNo = options.projectNo || options.project_no || ''
   const moldCode = options.moldCode || options.mold_code || ''
   const partCode = options.partCode || options.part_code || ''

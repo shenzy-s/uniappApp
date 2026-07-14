@@ -82,7 +82,9 @@
                                 class="captcha-image"
                                 mode="heightFix"
                             />
-                            <text v-else class="captcha-tip">加载中</text>
+                            <text v-else class="captcha-tip">{{
+                                captchaError ? "点击重试" : "加载中"
+                            }}</text>
                         </view>
                     </view>
                 </uni-forms-item>
@@ -137,6 +139,7 @@ export default {
         const loginFormRef = ref(null);
         const captchaEnabled = ref(true);
         const captchaImg = ref("");
+        const captchaError = ref(false);
         const uuid = ref("");
         const easyInputStyles = {
             color: "#1f2937",
@@ -218,13 +221,20 @@ export default {
         };
 
         const getCaptcha = async () => {
+            captchaImg.value = "";
+            captchaError.value = false;
             try {
                 const res = await userApi.getCodeImg();
                 if (res.code === 200) {
                     updateCaptchaState(res);
+                } else {
+                    captchaError.value = true;
+                    toast.showErrorToast(res.msg || res.message || "验证码加载失败");
                 }
             } catch (error) {
                 console.error("获取验证码失败:", error);
+                captchaError.value = true;
+                toast.showErrorToast(error.message || "验证码加载失败");
                 captchaImg.value = "";
             }
         };
@@ -352,6 +362,7 @@ export default {
             loginFormRef,
             captchaEnabled,
             captchaImg,
+            captchaError,
             easyInputStyles,
             form,
             formRules,

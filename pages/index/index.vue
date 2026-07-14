@@ -95,7 +95,7 @@ import { workflowApplicationApi } from '../../api/workflow/application'
 import { workflowTodoApi } from '../../api/workflow/todo'
 import { useUserStore } from '../../store/user'
 import { useToast } from '../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../router/guard'
+import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
 import pagesConfig from '../../pages.json'
 
@@ -245,6 +245,7 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/dashboard/workbench',
             alwaysShowInHome: true,
+            forceStaticGroup: true,
             permissions: [],
             routeKeys: [
               'dashboard|workbench|工作台',
@@ -258,8 +259,31 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/dashboard/visualScreen',
             alwaysShowInHome: true,
+            forceStaticGroup: true,
             permissions: ['production:visualScreen:list'],
             routeKeys: ['production/visualScreen|production/visual-screen|visualScreen|工单运营看板|运营看板'],
+          },
+          {
+            name: '零件状态查询',
+            icon: '零',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/part-status/query/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['partStatus:query'],
+            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
+          },
+          {
+            name: '排产运营看板',
+            icon: '排',
+            iconBg: '#f5f3ff',
+            iconColor: '#7c3aed',
+            path: '/pages/scheduling/workbench/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: [],
+            routeKeys: ['scheduling/cockpit/monitor|SchedulingProductionMonitor|排产运营看板', 'scheduling/production/monitor|排产运营看板', '排产运营看板'],
           },
         ],
       },
@@ -268,11 +292,13 @@ export default {
         title: '排产管理',
         items: [
           {
-            name: '排产管理工作台',
+            name: '排产工作台',
             icon: '排',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
             path: '/pages/scheduling/workbench/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
             permissions: [],
             routeKeys: [
               'scheduling/dashboard/Dashboard|scheduling/dashboard|排产工作台',
@@ -554,6 +580,15 @@ export default {
             routeKeys: ['production/preplanOrder|preplanOrder|PreplanOrder|预排产工单'],
           },
           {
+            name: '组装校验',
+            icon: '验',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/production/assembly/index',
+            permissions: ['system:assembly:list'],
+            routeKeys: ['system/assembly|production/assembly|Assembly|组装校验'],
+          },
+          {
             name: '工单报工',
             icon: '单',
             iconBg: '#eef4ff',
@@ -577,6 +612,16 @@ export default {
         key: 'design',
         title: '设计管理',
         items: [
+          {
+            name: '关键词列表', icon: '词', iconBg: '#eef4ff', iconColor: '#2563eb',
+            path: '/pages/design/keywordList/index', permissions: ['master:splitRule:list'],
+            routeKeys: ['design/keywordList|keywordList|关键词列表'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
+          {
+            name: '分组列表', icon: '组', iconBg: '#f0fdf4', iconColor: '#16a34a',
+            path: '/pages/design/groupList/index', permissions: ['master:splitRule:list'],
+            routeKeys: ['design/groupList|groupList|分组列表'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
           {
             name: '设计上传',
             icon: '传',
@@ -797,6 +842,28 @@ export default {
             routeKeys: ['master/warehouse|system/warehouse|warehouse/warehouse|仓库管理'],
           },
           {
+            name: '入库确认',
+            icon: '入',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/material-inbound/recent',
+            permissions: ['material:inbound:list'],
+            routeKeys: ['warehouse/inbound|material/inbound|materialInboundConfirm|入库确认'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '入库分配',
+            icon: '分',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/warehouse/inboundAllocation/index',
+            permissions: ['inbound:allocation:list'],
+            routeKeys: ['warehouse/inboundAllocation|inbound/allocation|inboundAllocation|入库分配'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '物料入库',
             icon: '入',
             iconBg: '#e8f7ff',
@@ -924,6 +991,21 @@ export default {
             path: '/pages/master/supplierSplitCategoryConfig/index',
             routeKeys: ['master/supplierSplitCategoryConfig|supplierSplitCategoryConfig|供应商分组配置'],
             permissions: ['master:supplierSplitCategoryConfig:list'],
+          },
+          {
+            name: '价格审批', icon: '审', iconBg: '#fff7ed', iconColor: '#d97706',
+            path: '/pages/master/reconcilePrice/index?type=approval', permissions: ['purchase:priceApproval:list'],
+            routeKeys: ['master/priceApproval|priceApproval|价格审批'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
+          {
+            name: '供应商对账配置', icon: '对', iconBg: '#eff6ff', iconColor: '#2563eb',
+            path: '/pages/master/reconcilePrice/index?type=config', permissions: ['master:supplierReconciliationConfig:list'],
+            routeKeys: ['master/supplierReconciliationConfig|supplierReconciliationConfig|供应商对账配置'], alwaysShowInHome: true, forceStaticGroup: true,
+          },
+          {
+            name: '委外价格本', icon: '价', iconBg: '#f0fdf4', iconColor: '#16a34a',
+            path: '/pages/master/reconcilePrice/index?type=outsource', permissions: ['master:outsourcePrice:list'],
+            routeKeys: ['master/price/outsource|outsourcePrice|委外价格本'], alwaysShowInHome: true, forceStaticGroup: true,
           },
         ],
       },
@@ -1255,6 +1337,18 @@ export default {
             ],
           },
           {
+            name: '采购决策',
+            icon: '决',
+            iconBg: '#fef3c7',
+            iconColor: '#d97706',
+            path: '/pages/purchase/decision/index',
+            routeKeys: ['purchase/decision|decision|PurchaseDecision|采购决策'],
+            permissions: [
+              'purchase:workbench:list',
+              'ai:procurementConversation:purchaseUser',
+            ],
+          },
+          {
             name: '收货点',
             icon: '点',
             iconBg: '#ecfdf5',
@@ -1271,6 +1365,29 @@ export default {
             path: '/pages/purchase/receiveSitePriority/index',
             routeKeys: ['purchase/receiveSitePriority|receiveSitePriority|PurchaseReceiveSitePriority|收货供应商'],
             permissions: ['purchase:receiveSitePriority:list'],
+          },
+          {
+            name: '采购订单',
+            icon: '订',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/purchase/order/index',
+            routeKeys: ['purchase/order|order|PurchaseOrder|采购订单'],
+            permissions: ['purchase:order:list'],
+          },
+          {
+            name: '供应商对账',
+            icon: '账',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/reconcile/statement/index?entry=supplier',
+            permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail'],
+            routeKeys: [
+              'reconcile/statement|supplierReconcile|SupplierReconcileStatement|供应商对账',
+              'purchase/reconcile|supplierReconcile|供应商对账',
+              'purchase/supplierReconcile|SupplierReconcileStatement|供应商对账',
+              '供应商对账',
+            ],
           },
           {
             name: '采购审批',
@@ -1365,6 +1482,17 @@ export default {
             forceStaticGroup: true,
           },
           {
+            name: '加工方管理',
+            icon: '加',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/entrust/supplier/index',
+            permissions: ['entrust:supplier:list'],
+            routeKeys: ['entrust/supplier|outsource/supplier|processor/supplier|加工方管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '询价管理',
             icon: '询',
             iconBg: '#eef4ff',
@@ -1397,6 +1525,22 @@ export default {
             routeKeys: ['entrust/processor|processor|outsource/processor|加工方工作台'],
           },
           {
+            name: '图纸查看',
+            icon: '图',
+            iconBg: '#f5f0ff',
+            iconColor: '#7c3aed',
+            path: '/pages/processor/drawing/index',
+            permissions: ['entrust:drawing:query', 'entrust:processor:view'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: [
+              'entrust/drawing|outsource/drawing|图纸查看',
+              'entrust/processor-drawing|outsource/processor-drawing|ProcessorDrawing|图纸查看',
+              'entrust/processor/drawing|processor/drawing|图纸查看',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '报价管理',
             icon: '价',
             iconBg: '#fff3e8',
@@ -1408,13 +1552,31 @@ export default {
             forceStaticGroup: true,
           },
           {
-            name: '我的工单',
+            name: '委外工单',
             icon: '单',
             iconBg: '#eaf7ef',
             iconColor: '#18a058',
             path: '/pages/entrust/myOrder/index',
-            permissions: ['entrust:processor:order'],
-            routeKeys: ['entrust/processor/order|entrust/order|outsource/order|my-order|我的工单'],
+            permissions: ['entrust:order:list'],
+            routeKeys: ['entrust/order|outsource/order|entrust/my-order|委外工单'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '加工方对账',
+            icon: '账',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/reconcile/statement/index',
+            permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: [
+              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
+              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
+              'processor/reconcile|processorReconcile|加工方对账',
+              'entrust/processor/reconcile|加工方对账',
+              '加工方对账',
+            ],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
@@ -1503,16 +1665,6 @@ export default {
             exactRoles: [PROCESSOR_ROLE_KEY],
             routeKeys: ['entrust/productShip|outsource/productShip|成品发货'],
           },
-          {
-            name: '图纸查看',
-            icon: '图',
-            iconBg: '#f5f0ff',
-            iconColor: '#7c3aed',
-            path: '/pages/processor/drawing/index',
-            permissions: ['entrust:drawing:query'],
-            exactRoles: [PROCESSOR_ROLE_KEY],
-            routeKeys: ['entrust/drawing|outsource/drawing|图纸查看'],
-          },
         ],
       },
       {
@@ -1525,7 +1677,13 @@ export default {
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
             path: '/pages/reconcile/statement/index',
-            permissions: [],
+            permissions: [
+              'reconcile:statement:list',
+              'reconcile:statement:query',
+              'reconcile:statement:detail',
+              'supplier:reconcile:page',
+              'supplier:reconcile:list',
+            ],
             routeKeys: [
               'reconcile/statement|statement|ReconcileStatement|对账单管理',
               'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
@@ -1669,8 +1827,16 @@ export default {
       ['entrust/processor/progress', '/pages/processor/progress/index'],
       ['entrust/processor/productShip', '/pages/processor/product-ship/index'],
       ['entrust/processor/drawing', '/pages/processor/drawing/index'],
+      ['entrust/processor-drawing', '/pages/processor/drawing/index'],
+      ['outsource/processor-drawing', '/pages/processor/drawing/index'],
+      ['entrust/drawing', '/pages/processor/drawing/index'],
+      ['outsource/drawing', '/pages/processor/drawing/index'],
+      ['entrust/supplier', '/pages/entrust/supplier/index'],
+      ['outsource/supplier', '/pages/entrust/supplier/index'],
+      ['processor/supplier', '/pages/entrust/supplier/index'],
       ['entrust/inquiry', '/pages/entrust/inquiry/index'],
       ['outsource/inquiry', '/pages/entrust/inquiry/index'],
+      ['Inquiry', '/pages/entrust/inquiry/index'],
       ['entrust/log', '/pages/entrust/operationLog/index'],
       ['entrust/operationLog', '/pages/entrust/operationLog/index'],
       ['reconcile/statement', '/pages/reconcile/statement/index'],
@@ -1740,8 +1906,10 @@ export default {
     }
 
     function ensureRegisteredPath(path) {
-      const normalized = normalizePagePath(path)
-      return registeredPagePaths.has(normalized) ? normalized : ''
+      const [rawPath, rawQuery = ''] = normalizeText(path).split('?')
+      const normalized = normalizePagePath(rawPath)
+      if (!registeredPagePaths.has(normalized)) return ''
+      return rawQuery ? `${normalized}?${rawQuery}` : normalized
     }
 
     function resolveAppPath(route = {}, mappedItem = null) {
@@ -1786,6 +1954,7 @@ export default {
         return null
       }
       const routePerms = getRoutePerms(route)
+      const mappedPerms = toArray(mappedItem?.permissions).filter(Boolean)
       const palette = getPaletteForOrder(orderPath)
       return {
         ...(mappedItem || {}),
@@ -1795,7 +1964,7 @@ export default {
         icon: getRouteIcon(route, mappedItem || {}),
         name: mappedItem?.keepName ? mappedItem.name : getRouteTitle(route) || mappedItem?.name || '未命名菜单',
         path: appPath,
-        permissions: routePerms.length ? routePerms : mappedItem?.permissions || [],
+        permissions: Array.from(new Set([...routePerms, ...mappedPerms])),
         parentName: mappedItem?.parentName || parentTitle || '',
         parentOrderPath: mappedItem?.parentName ? (parentOrderPath.length ? parentOrderPath : orderPath) : [],
         sourceRoutePath: route.path,
@@ -1986,12 +2155,22 @@ export default {
         ...group,
         items: [...group.items],
       }))
-      const existingItemKeys = new Set(mergedGroups.flatMap((group) => group.items.map(getMenuItemIdentity)))
+      const existingItemKeys = new Set(
+        mergedGroups.flatMap((group) => group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity))
+      )
       const fallbackItems = menuGroups
         .flatMap((group, groupIndex) => group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex: groupIndex, staticItemIndex: itemIndex })))
-        .filter((item) => item.alwaysShowInHome && !existingItemKeys.has(getMenuItemIdentity(item)))
+        .filter((item) => item.alwaysShowInHome && (item.forceStaticGroup || !existingItemKeys.has(getMenuItemIdentity(item))))
 
       fallbackItems.forEach((item) => {
+        if (item.forceStaticGroup) {
+          const itemKey = getMenuItemIdentity(item)
+          mergedGroups.forEach((group) => {
+            if (group.key !== item.sourceGroupKey) {
+              group.items = group.items.filter((groupItem) => getMenuItemIdentity(groupItem) !== itemKey)
+            }
+          })
+        }
         const targetGroup = mergedGroups.find((group) => group.key === item.sourceGroupKey || group.title === item.sourceGroupTitle)
         const groupOrderPath = backendOrderIndex.groupOrderMap.get(item.sourceGroupKey) || createStaticOrderPath(item.staticGroupIndex)
         const group = targetGroup || {
@@ -2010,7 +2189,7 @@ export default {
         const parentOrderPath = item.parentName
           ? (group.parentOrderMap?.get(parentKey) || backendOrderIndex.parentOrderMap.get(`${item.sourceGroupKey}:${parentKey}`) || fallbackOrderPath.slice(0, -2))
           : []
-        pushUniqueItem(group.items, new Set(group.items.map(getMenuItemIdentity)), {
+        pushUniqueItem(group.items, new Set(group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity)), {
           ...item,
           orderPath: fallbackOrderPath,
           parentOrderPath,
@@ -2079,21 +2258,51 @@ export default {
     }
 
     function isHiddenInDrawer(item = {}) {
-      return normalizePagePath(item.path) === '/pages/dashboard/workbench'
+      return false
+    }
+
+    function hasMenuItemAccess(item = {}) {
+      const permissions = item.permissions || []
+      const accessRoles = item.accessRoles || []
+      return hasAnyPermission(permissions) || (toArray(accessRoles).length > 0 && hasAnyRole(accessRoles))
+    }
+
+    function canDisplayMenuItem(item = {}) {
+      return !item.hidden && !isHiddenInDrawer(item) && hasMenuItemAccess(item) && hasExactRole(item.exactRoles || [])
     }
 
     function filterVisibleItems(group) {
       const items = group.items
-        .filter((item) => !item.hidden && !isHiddenInDrawer(item) && hasAnyPermission(item.permissions) && hasExactRole(item.exactRoles || []))
+        .filter(canDisplayMenuItem)
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
+      const orderedItems = reorderProcessorItems(group, items)
       const nextGroup = {
         ...group,
-        items,
+        items: orderedItems,
       }
       return {
         ...nextGroup,
         displayItems: createDisplayItems(nextGroup),
       }
+    }
+
+    function reorderProcessorItems(group = {}, items = []) {
+      if (group.key !== 'processor' && normalizeText(group.title) !== '委外管理') {
+        return items
+      }
+      const next = [...items]
+      const reconcileIndex = next.findIndex((item) => normalizeText(item.name) === '加工方对账')
+      if (reconcileIndex < 0) return next
+      const reconcileItem = next.splice(reconcileIndex, 1)[0]
+      const workOrderIndex = next.findIndex((item) => ['委外工单', '我的工单'].includes(normalizeText(item.name)))
+      const materialReceiptIndex = next.findIndex((item) => normalizeText(item.name) === '原料收货')
+      const targetIndex = workOrderIndex >= 0
+        ? workOrderIndex + 1
+        : materialReceiptIndex >= 0
+          ? materialReceiptIndex
+          : next.length
+      next.splice(targetIndex, 0, reconcileItem)
+      return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1000, index) }))
     }
 
     function formatBadgeCount(value) {
@@ -2143,6 +2352,39 @@ export default {
         .filter((group) => group.items.length > 0)
     }
 
+    function reorderManagementGroups(groups = []) {
+      const deviceIndex = groups.findIndex((group) => normalizeText(group.title) === '设备管理')
+      if (deviceIndex < 0) return groups
+      const orderedTitles = ['生产管理', '委外管理', '排产管理']
+      const picked = []
+      const rest = []
+      groups.forEach((group, index) => {
+        const title = normalizeText(group.title)
+        if (index !== deviceIndex && orderedTitles.includes(title)) {
+          picked.push(group)
+          return
+        }
+        rest.push(group)
+      })
+      const orderedPicked = orderedTitles
+        .map((title) => picked.find((group) => normalizeText(group.title) === title))
+        .filter(Boolean)
+      const nextDeviceIndex = rest.findIndex((group) => normalizeText(group.title) === '设备管理')
+      if (!orderedPicked.length || nextDeviceIndex < 0) return rest
+      return [
+        ...rest.slice(0, nextDeviceIndex + 1),
+        ...orderedPicked,
+        ...rest.slice(nextDeviceIndex + 1),
+      ]
+    }
+
+    function moveReconcileGroupToEnd(groups = []) {
+      const reconcileGroups = groups.filter((group) => group.key === 'reconcile' || normalizeText(group.title) === '对账管理')
+      if (!reconcileGroups.length) return groups
+      const otherGroups = groups.filter((group) => group.key !== 'reconcile' && normalizeText(group.title) !== '对账管理')
+      return [...otherGroups, ...reconcileGroups]
+    }
+
     const groupedMenus = computed(() => {
       roleKeys.value
       permissionKeys.value
@@ -2154,7 +2396,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return dedupeGroupsByPath(groups)
+      return moveReconcileGroupToEnd(reorderManagementGroups(dedupeGroupsByPath(groups)))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
@@ -2349,7 +2591,7 @@ export default {
 .drawer-group-meta text { height:34rpx; margin-right:8rpx; padding:0 12rpx; border-radius:999rpx; background:#f1f5f9; color:#64748b; font-size:19rpx; line-height:34rpx; font-weight:900; }
 .drawer-group-body { max-height:0; opacity:0; overflow:hidden; padding:0 10rpx 0 78rpx; background:#fff; transform:translateY(-6rpx); transition:max-height .26s ease, opacity .18s ease, padding-top .2s ease, padding-bottom .2s ease, transform .24s ease; position:relative; }
 .drawer-group-body::before { content:''; position:absolute; left:48rpx; top:8rpx; bottom:14rpx; width:2rpx; background:#dbeafe; }
-.drawer-group-body.expanded { max-height:1200rpx; opacity:1; padding-top:4rpx; padding-bottom:12rpx; transform:translateY(0); }
+.drawer-group-body.expanded { max-height:4200rpx; opacity:1; padding-top:4rpx; padding-bottom:12rpx; transform:translateY(0); }
 .drawer-item { min-height:68rpx; padding:8rpx 10rpx; border-radius:14rpx; display:flex; align-items:center; box-sizing:border-box; position:relative; }
 .drawer-item + .drawer-item { margin-top:2rpx; }
 .drawer-item:active { background:#f1f7ff; }

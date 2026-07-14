@@ -93,8 +93,8 @@
               <uni-icons v-if="isSelected(item)" type="checkmarkempty" size="15" color="#ffffff" />
             </button>
             <view class="material-main">
-              <text class="material-title">{{ displayText(item.materialName || item.boardPartName, '未命名物料') }}</text>
-              <text class="material-subtitle">{{ displayText(item.materialNo || item.boardPartCode) }} · {{ materialCategoryText(item.materialCategory) }} · {{ demandTypeText(item) }}</text>
+              <text class="material-title">{{ materialTitleText(item) }}</text>
+              <text class="material-subtitle">{{ displayText(item.materialNo || item.boardPartCode) }} · {{ item.materialCategoryLabel || materialCategoryText(item.materialCategory) }} · {{ demandTypeText(item) }}</text>
             </view>
             <view :class="item.rowType === 'requirement' ? 'status-pill status-warning' : statusClass(item.status)">
               <text>{{ item.rowType === 'requirement' ? '需求' : statusText(item.status) }}</text>
@@ -103,8 +103,8 @@
 
           <view class="metric-grid">
             <view class="metric-item primary">
-              <text class="metric-value">{{ numberText(item.stockQuantity) }}</text>
-              <text class="metric-label">库存数量</text>
+              <text class="metric-value">{{ stockQuantityText(item) }}</text>
+              <text class="metric-label">{{ stockMetricLabel(item) }}</text>
             </view>
             <view class="metric-item">
               <text class="metric-value">{{ displayText(item.unit) }}</text>
@@ -125,6 +125,10 @@
               <text class="info-label">零件号</text>
               <text class="info-value">{{ displayText(item.boardPartCode) }}</text>
             </view>
+            <view class="info-item">
+              <text class="info-label">零件名称</text>
+              <text class="info-value">{{ displayText(item.boardPartName) }}</text>
+            </view>
             <view class="info-item wide">
               <text class="info-label">规格/尺寸</text>
               <text class="info-value">{{ displayText(item.specificationDisplay || item.specification) }}</text>
@@ -132,7 +136,7 @@
           </view>
 
           <view class="card-foot">
-            <text class="foot-text">{{ displayText(item.ownershipModeLabel || item.supplierName, item.rowType === 'requirement' ? '钢料需求' : '暂无默认供应商') }}</text>
+            <text class="foot-text">{{ displayText(item.ownershipModeLabel || ownershipModeText(item.ownershipMode) || item.supplierName, item.rowType === 'requirement' ? '钢料需求' : '暂无默认供应商') }}</text>
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openRowDetail(item)">查看</button>
               <button v-if="canEdit && item.rowType !== 'requirement'" class="primary-soft-btn mini-btn" @click.stop="openForm(item)">编辑</button>
@@ -259,8 +263,8 @@
       <view class="popup-panel detail-panel">
         <view class="popup-head">
           <view class="popup-title-wrap">
-            <text class="popup-title">{{ displayText(detail.materialName || detail.boardPartName, '物料详情') }}</text>
-            <text class="popup-subtitle">{{ displayText(detail.materialNo) }} · {{ materialCategoryText(detail.materialCategory) }}</text>
+            <text class="popup-title">{{ materialTitleText(detail) }}</text>
+            <text class="popup-subtitle">{{ displayText(detail.materialNo || detail.boardPartCode) }} · {{ detail.materialCategoryLabel || materialCategoryText(detail.materialCategory) }} · {{ demandTypeText(detail) }}</text>
           </view>
           <button class="popup-close" @click="closeDetail">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -274,24 +278,25 @@
             </view>
             <view class="overview-main">
               <text class="overview-title">{{ statusText(detail.status) }}</text>
-              <text class="overview-desc">{{ detail.status === 'disabled' ? displayText(detail.disabledReason, '该物料已停用') : '该物料可参与采购、入库和出库' }}</text>
+              <text class="overview-desc">{{ detail.status === 'disabled' ? displayText(detail.disabledReason, '该物料已停用') : detailOverviewDesc(detail) }}</text>
             </view>
           </view>
 
           <view class="detail-section">
             <view class="detail-grid">
               <view class="detail-item"><text>物料编号</text><text>{{ displayText(detail.materialNo) }}</text></view>
-              <view class="detail-item"><text>材质/名称</text><text>{{ displayText(detail.materialName) }}</text></view>
-              <view class="detail-item"><text>物料种类</text><text>{{ materialCategoryText(detail.materialCategory) }}</text></view>
-              <view class="detail-item"><text>库存数量</text><text>{{ numberText(detail.stockQuantity) }} {{ displayText(detail.unit, '') }}</text></view>
+              <view class="detail-item"><text>材质/名称</text><text>{{ displayText(detail.materialName || detail.materialNo) }}</text></view>
+              <view class="detail-item"><text>物料种类</text><text>{{ detail.materialCategoryLabel || materialCategoryText(detail.materialCategory) }}</text></view>
+              <view class="detail-item"><text>{{ stockMetricLabel(detail) }}</text><text>{{ stockQuantityText(detail) }} {{ displayText(detail.unit, '') }}</text></view>
               <view class="detail-item"><text>模具号</text><text>{{ displayText(detail.moldNo) }}</text></view>
               <view class="detail-item"><text>零件号</text><text>{{ displayText(detail.boardPartCode) }}</text></view>
-              <view class="detail-item"><text>库存模式</text><text>{{ inventoryModeText(detail.inventoryMode) }}</text></view>
-              <view class="detail-item"><text>归属方式</text><text>{{ ownershipModeText(detail.ownershipMode) }}</text></view>
+              <view class="detail-item"><text>零件名称</text><text>{{ displayText(detail.boardPartName) }}</text></view>
+              <view class="detail-item"><text>库存模式</text><text>{{ detail.inventoryModeLabel || inventoryModeText(detail.inventoryMode) }}</text></view>
+              <view class="detail-item"><text>归属方式</text><text>{{ detail.ownershipModeLabel || ownershipModeText(detail.ownershipMode) }}</text></view>
             </view>
             <view class="remark-detail">
               <text>规格/尺寸</text>
-              <text>{{ displayText(detail.specification, '未设置规格') }}</text>
+              <text>{{ displayText(detail.specificationDisplay || detail.specification, '未设置规格') }}</text>
             </view>
             <view class="remark-detail">
               <text>备注</text>
@@ -733,7 +738,98 @@ function containsKeyword(values, keyword) {
   return values.filter(Boolean).some((value) => String(value).toLowerCase().includes(text))
 }
 
+function firstValue(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== '')
+}
+
+function mergeFilledRow(base = {}, patch = {}) {
+  const merged = { ...base }
+  Object.entries(patch || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      merged[key] = value
+    }
+  })
+  return merged
+}
+
+const MATERIAL_CATEGORY_LABELS = {
+  hardware_standard: '五金',
+  hardware: '五金',
+  steel_plate: '钢料',
+  steel: '钢料',
+  auxiliary: '辅料',
+  project_custom: '项目定制',
+  outsource_supply: '委外供料',
+  mold: '模具',
+  trial_material: '试模料',
+  fixed_asset: '固定资产',
+  office_supply: '办公用品',
+  service: '服务',
+  misc: '杂项',
+  packaging_material: '包装物料',
+  other: '其他',
+}
+
+const INVENTORY_MODE_LABELS = {
+  by_instance: '按实例',
+  by_material: '按物料',
+}
+
+const OWNERSHIP_MODE_LABELS = {
+  direct_assign: '直接归属',
+  allocate_after_inbound: '入库后分配',
+}
+
+function normalizeMaterialCategory(value, fallback = 'hardware_standard') {
+  const raw = trimText(value)
+  const lowered = raw.toLowerCase()
+  if (!raw) return fallback
+  if (MATERIAL_CATEGORY_LABELS[lowered]) return lowered
+  if (raw.includes('钢')) return 'steel_plate'
+  if (raw.includes('五金')) return 'hardware_standard'
+  if (raw.includes('辅')) return 'auxiliary'
+  if (raw.includes('项目')) return 'project_custom'
+  if (raw.includes('委外')) return 'outsource_supply'
+  if (raw.includes('模具')) return 'mold'
+  if (raw.includes('试模')) return 'trial_material'
+  if (raw.includes('固定资产')) return 'fixed_asset'
+  if (raw.includes('办公')) return 'office_supply'
+  if (raw.includes('服务')) return 'service'
+  if (raw.includes('包装')) return 'packaging_material'
+  return raw || fallback
+}
+
+function normalizeInventoryMode(value, materialCategory) {
+  const raw = trimText(value)
+  if (INVENTORY_MODE_LABELS[raw]) return raw
+  if (raw.includes('实例')) return 'by_instance'
+  if (raw.includes('物料')) return 'by_material'
+  return normalizeMaterialCategory(materialCategory) === 'steel_plate' ? 'by_instance' : 'by_material'
+}
+
+function normalizeOwnershipMode(value, materialCategory) {
+  const raw = trimText(value)
+  if (OWNERSHIP_MODE_LABELS[raw]) return raw
+  if (raw.includes('直接')) return 'direct_assign'
+  if (raw.includes('分配')) return 'allocate_after_inbound'
+  return normalizeMaterialCategory(materialCategory) === 'steel_plate' ? 'direct_assign' : 'allocate_after_inbound'
+}
+
+function formatSpecificationDisplay(row = {}) {
+  const specification = firstValue(row.specificationDisplay, row.specification_display, row.specification)
+  if (specification) return specification
+  const length = firstValue(row.length, row.materialLength, row.material_length)
+  const width = firstValue(row.width, row.materialWidth, row.material_width)
+  const height = firstValue(row.height, row.materialHeight, row.material_height)
+  return [length, width, height].filter((value) => value !== undefined && value !== null && value !== '').join(' * ')
+}
+
 function normalizeMaterial(row = {}) {
+  const materialCategory = normalizeMaterialCategory(firstValue(row.materialCategory, row.material_category, row.category))
+  const inventoryMode = normalizeInventoryMode(firstValue(row.inventoryMode, row.inventory_mode), materialCategory)
+  const ownershipMode = normalizeOwnershipMode(firstValue(row.ownershipMode, row.ownership_mode), materialCategory)
+  const stockQuantity = firstValue(row.stockQuantity, row.stock_quantity, 0)
+  const stockOrWeightDisplay = firstValue(row.stockOrWeightDisplay, row.stock_or_weight_display, stockQuantity)
   return {
     ...row,
     rowType: 'material',
@@ -741,17 +837,20 @@ function normalizeMaterial(row = {}) {
     moldId: row.moldId ?? row.mold_id,
     materialNo: row.materialNo ?? row.material_no,
     materialName: row.materialName ?? row.material_name,
-    materialCategory: row.materialCategory ?? row.material_category ?? row.category,
-    materialCategoryLabel: row.materialCategoryLabel ?? row.material_category_label,
+    materialCategory,
+    materialCategoryLabel: firstValue(row.materialCategoryLabel, row.material_category_label, MATERIAL_CATEGORY_LABELS[materialCategory], row.category),
     materialType: row.materialType ?? row.material_type,
-    inventoryMode: row.inventoryMode ?? row.inventory_mode,
-    ownershipModeLabel: row.ownershipModeLabel ?? row.ownership_mode_label,
-    ownershipMode: row.ownershipMode ?? row.ownership_mode,
-    specification: row.specification,
-    specificationDisplay: row.specificationDisplay ?? row.specification_display ?? row.specification,
+    inventoryMode,
+    inventoryModeLabel: firstValue(row.inventoryModeLabel, row.inventory_mode_label, INVENTORY_MODE_LABELS[inventoryMode]),
+    ownershipMode,
+    ownershipModeLabel: firstValue(row.ownershipModeLabel, row.ownership_mode_label, OWNERSHIP_MODE_LABELS[ownershipMode]),
+    specification: firstValue(row.specification, row.specificationDisplay, row.specification_display),
+    specificationDisplay: formatSpecificationDisplay(row),
     unit: row.unit,
     unitPrice: row.unitPrice ?? row.unit_price ?? 0,
-    stockQuantity: row.stockQuantity ?? row.stock_quantity ?? 0,
+    stockQuantity,
+    stockOrWeightDisplay,
+    quantityText: firstValue(row.quantityText, row.quantity_text, stockQuantity),
     safetyStock: row.safetyStock ?? row.safety_stock ?? 0,
     supplierName: row.supplierName ?? row.supplier_name,
     moldNo: row.moldNo ?? row.mold_no,
@@ -765,15 +864,17 @@ function normalizeMaterial(row = {}) {
     createdAt: row.createdAt ?? row.created_at,
     disabledReason: row.disabledReason ?? row.disabled_reason,
     status: row.status || 'active',
+    statusLabel: firstValue(row.statusLabel, row.status_label, row.status === 'disabled' ? '停用' : '启用'),
     remark: row.remark,
   }
 }
 
 function normalizeRequirement(row = {}) {
-  const length = row.length ?? row.materialLength
-  const width = row.width ?? row.materialWidth
-  const height = row.height ?? row.materialHeight
-  const specification = [length, width, height].filter((value) => value !== undefined && value !== null && value !== '').join(' * ')
+  const materialCategory = normalizeMaterialCategory(firstValue(row.materialCategory, row.material_category, 'steel_plate'), 'steel_plate')
+  const quantity = firstValue(row.quantity, row.requiredQuantity, row.required_quantity, 0)
+  const weight = firstValue(row.weight, row.stockOrWeightDisplay, row.stock_or_weight_display)
+  const stockOrWeightDisplay = firstValue(row.stockOrWeightDisplay, row.stock_or_weight_display, weight, quantity)
+  const specification = formatSpecificationDisplay(row)
   return {
     ...row,
     rowType: 'requirement',
@@ -786,17 +887,26 @@ function normalizeRequirement(row = {}) {
     boardPartName: row.boardPartName ?? row.board_part_name ?? row.partName ?? row.part_name,
     materialNo: row.materialNo ?? row.material_no,
     materialName: row.materialName ?? row.material_name,
-    materialCategory: row.materialCategory ?? row.material_category ?? 'steel_plate',
-    materialCategoryLabel: row.materialCategoryLabel ?? row.material_category_label ?? '钢料',
+    materialCategory,
+    materialCategoryLabel: firstValue(row.materialCategoryLabel, row.material_category_label, MATERIAL_CATEGORY_LABELS[materialCategory], '钢料'),
+    materialType: 'custom',
+    inventoryMode: 'by_instance',
+    inventoryModeLabel: INVENTORY_MODE_LABELS.by_instance,
+    ownershipMode: 'direct_assign',
+    ownershipModeLabel: OWNERSHIP_MODE_LABELS.direct_assign,
     scopeType: row.scopeType ?? row.scope_type,
+    scopeTypeLabel: row.scopeTypeLabel ?? row.scope_type_label,
     sharedGroupCode: row.sharedGroupCode ?? row.shared_group_code,
     sharedBoardPartCode: row.sharedBoardPartCode ?? row.shared_board_part_code,
-    specification: row.specification ?? specification,
-    specificationDisplay: row.specificationDisplay ?? row.specification_display ?? row.specification ?? specification,
-    quantity: row.quantity ?? 0,
-    stockQuantity: row.stockQuantity ?? row.stock_quantity ?? row.quantity ?? 0,
+    specification: firstValue(row.specification, specification),
+    specificationDisplay: firstValue(row.specificationDisplay, row.specification_display, row.specification, specification),
+    quantity,
+    stockQuantity: firstValue(row.stockQuantity, row.stock_quantity, quantity),
+    stockOrWeightDisplay,
+    quantityText: quantity,
+    weight,
     unitPrice: row.unitPrice ?? row.unit_price ?? 0,
-    unit: row.unit,
+    unit: row.unit ?? 'PCS',
     supplierName: row.supplierName ?? row.supplier_name,
     createdAt: row.createdAt ?? row.created_at,
     remark: row.remark,
@@ -989,20 +1099,8 @@ function pageSliceRows(rows = [], pageNo = 1, pageSize = PAGE_SIZE) {
 }
 
 function materialCategoryText(value) {
-  if (value === 'steel_plate' || value === 'steel') return '钢料'
-  if (value === 'hardware_standard' || value === 'hardware') return '五金'
-  if (value === 'auxiliary') return '辅料'
-  if (value === 'project_custom') return '项目定制'
-  if (value === 'mold') return '模具'
-  if (value === 'trial_material') return '试模料'
-  if (value === 'fixed_asset') return '固定资产'
-  if (value === 'office_supply') return '办公用品'
-  if (value === 'service') return '服务'
-  if (value === 'misc') return '杂项'
-  if (value === 'packaging_material') return '包装物料'
-  if (value === 'outsource_supply') return '委外供料'
-  if (value === 'other') return '其他'
-  return displayText(value, '未分类')
+  const normalized = normalizeMaterialCategory(value, '')
+  return MATERIAL_CATEGORY_LABELS[normalized] || displayText(value, '未分类')
 }
 
 function statusText(value) {
@@ -1018,15 +1116,39 @@ function overviewClass(value) {
 }
 
 function inventoryModeText(value) {
-  if (value === 'by_instance') return '按实例'
-  if (value === 'by_material') return '按物料'
-  return displayText(value)
+  const normalized = normalizeInventoryMode(value)
+  return INVENTORY_MODE_LABELS[normalized] || displayText(value)
 }
 
 function ownershipModeText(value) {
-  if (value === 'direct_assign') return '直接归属'
-  if (value === 'allocate_after_inbound') return '入库后分配'
-  return displayText(value)
+  const normalized = normalizeOwnershipMode(value)
+  return OWNERSHIP_MODE_LABELS[normalized] || displayText(value)
+}
+
+function materialTitleText(row = {}) {
+  return displayText(row.materialName || row.materialNo || row.boardPartName || row.boardPartCode, '物料详情')
+}
+
+function stockQuantityText(row = {}) {
+  const value = firstValue(row.stockOrWeightDisplay, row.stock_or_weight_display, row.stockQuantity, row.stock_quantity, row.quantityText, row.quantity_text, row.quantity)
+  if (value === undefined || value === null || value === '') return '-'
+  const numericValue = Number(value)
+  return Number.isFinite(numericValue) ? numberText(numericValue) : displayText(value)
+}
+
+function stockMetricLabel(row = {}) {
+  if (row.rowType === 'requirement') {
+    return row.weight !== undefined && row.weight !== null && row.weight !== '' ? '需求重量' : '需求数量'
+  }
+  if (row.materialCategory === 'steel_plate' && resolveDemandTypeValue(row) !== 'standard') {
+    return '库存/重量'
+  }
+  return '库存数量'
+}
+
+function detailOverviewDesc(row = {}) {
+  if (row.rowType === 'requirement') return '该钢料需求用于采购、入库和后续领用'
+  return '该物料可参与采购、入库和出库'
 }
 
 function rowKey(item, index) {
@@ -1365,7 +1487,7 @@ async function openDetail(row = {}) {
   if (!normalized.id) return
   const response = await warehouseMaterialApi.detail(normalized.id)
   if (response.code === API_CODE_SUCCESS && response.data) {
-    detail.value = normalizeMaterial(response.data)
+    detail.value = normalizeMaterial(mergeFilledRow(normalized, response.data))
   }
 }
 

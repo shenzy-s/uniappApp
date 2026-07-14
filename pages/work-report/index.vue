@@ -88,16 +88,54 @@
                 <text class="meta-label">面别</text>
                 <text class="meta-value">{{ item.faceDetail || '-' }}</text>
               </view>
+              <view class="option-meta-item">
+                <text class="meta-label">设备</text>
+                <text class="meta-value">{{ formatEquipment(item) }}</text>
+              </view>
+              <view class="option-meta-item">
+                <text class="meta-label">对应人员</text>
+                <text class="meta-value">{{ item.operator || '-' }}</text>
+              </view>
+              <view class="option-meta-item">
+                <text class="meta-label">单位</text>
+                <text class="meta-value">{{ item.unit || '-' }}</text>
+              </view>
+              <view class="option-meta-item">
+                <text class="meta-label">是否委外</text>
+                <text class="meta-value">{{ item.isOutsourced ? '是' : '否' }}</text>
+              </view>
+              <view class="option-meta-item">
+                <text class="meta-label">计划数</text>
+                <text class="meta-value">{{ formatQuantity(item.quantity) }}</text>
+              </view>
+              <view class="option-meta-item">
+                <text class="meta-label">已完成</text>
+                <text class="meta-value">{{ formatQuantity(item.quantityCompleted) }}</text>
+              </view>
             </view>
-            <view class="option-progress">
-              <view class="progress-info">
-                <text>计划结束</text>
-                <text :class="isOverdue(item) ? 'deadline-text overdue' : 'deadline-text'">{{ formatDateTime(item.endTime) }}</text>
+            <view class="time-grid">
+              <view class="time-item">
+                <text class="time-label">计划开始</text>
+                <text class="time-value">{{ formatDateTime(item.startTime) }}</text>
               </view>
-              <view class="progress-info right">
-                <text>进度</text>
-                <text>{{ formatPercent(item.progress) }}</text>
+              <view :class="isOverdue(item) ? 'time-item overdue' : 'time-item'">
+                <text class="time-label">计划结束</text>
+                <text class="time-value">{{ formatDateTime(item.endTime) }}</text>
               </view>
+              <view class="time-item">
+                <text class="time-label">实际开始</text>
+                <text class="time-value">{{ formatDateTime(item.actualStart) }}</text>
+              </view>
+              <view class="time-item">
+                <text class="time-label">实际结束</text>
+                <text class="time-value">{{ formatDateTime(item.actualEnd) }}</text>
+              </view>
+            </view>
+            <view class="progress-bar-row">
+              <view class="progress-track">
+                <view class="progress-fill" :style="{ width: progressWidth(item.progress) }"></view>
+              </view>
+              <text class="progress-percent">{{ formatPercent(item.progress) }}</text>
             </view>
             <view class="option-footer">
               <text class="option-entry">{{ optionEntryText(item) }}</text>
@@ -201,7 +239,9 @@ const filteredRows = computed(() => {
         item.partCode,
         item.processName,
         item.faceDetail,
-        item.scheduledResource
+        item.scheduledResource,
+        item.resourceName,
+        item.operator
       ]
       const matched = haystack.some((value) => normalizeText(value).toLowerCase().includes(keyword))
       if (!matched) return false
@@ -363,6 +403,8 @@ function normalizeOrderRow(row = {}) {
     faceDetail: resolveFaceDetail(row),
     unit: normalizeText(row.unit) || '件',
     scheduledResource: normalizeText(row.scheduledResource ?? row.scheduled_resource ?? row.resource),
+    resourceName: normalizeText(row.resourceName ?? row.resource_name),
+    operator: normalizeText(row.operator ?? row.operatorName ?? row.operator_name),
     operationplanStatus: normalizeStatus(row.operationplanStatus ?? row.operationplan_status ?? row.db_status),
     operationStatus:
       normalizeStatus(row.operationStatus ?? row.operation_status ?? row.business_status ?? row.status) ||
@@ -399,6 +441,18 @@ function formatDateTime(value) {
 
 function formatPercent(value) {
   return Number.isFinite(Number(value)) ? `${Math.round(Number(value))}%` : '-'
+}
+
+function progressWidth(value) {
+  return `${clampProgress(value)}%`
+}
+
+function formatQuantity(value) {
+  return Number.isFinite(Number(value)) ? Number(value) : '-'
+}
+
+function formatEquipment(row = {}) {
+  return normalizeText(row.scheduledResource || row.resourceName) || '-'
 }
 
 function isSameDay(left, right) {
@@ -501,15 +555,14 @@ async function queryOrders(pageNo = 1, pageSize = PAGE_SIZE) {
   try {
     const params = {
       filter: 'all',
-      page: 1,
       page_size: 1000
     }
     const keyword = normalizeText(queryParams.keyword)
     if (keyword) params.q = keyword
 
-    const res = await workReportApi.listDashboardOrders(params)
-    if (res.code === API_CODE_SUCCESS && Array.isArray(res.data?.rows)) {
-      orderRows.value = res.data.rows.map((item) => normalizeOrderRow(item))
+    const rows = await fetchAllDashboardOrders(params)
+    if (Array.isArray(rows)) {
+      orderRows.value = rows.map((item) => normalizeOrderRow(item))
       const pageRows = filteredRows.value.slice((pageNo - 1) * pageSize, pageNo * pageSize)
       completePaging(pageRows, pageNo * pageSize >= filteredRows.value.length)
       return
@@ -524,6 +577,22 @@ async function queryOrders(pageNo = 1, pageSize = PAGE_SIZE) {
   } finally {
     loading.value = false
   }
+}
+
+async function fetchAllDashboardOrders(baseParams = {}) {
+  const pageSize = Number(baseParams.page_size || baseParams.pageSize || 1000)
+  const maxPages = 20
+  const rows = []
+  for (let page = 1; page <= maxPages; page += 1) {
+    const res = await workReportApi.listDashboardOrders({ ...baseParams, page, page_size: pageSize })
+    if (res.code !== API_CODE_SUCCESS || !Array.isArray(res.data?.rows)) {
+      throw new Error(res.message || '加载失败')
+    }
+    rows.push(...res.data.rows)
+    const total = Number(res.data.total || rows.length)
+    if (res.data.rows.length < pageSize || rows.length >= total) break
+  }
+  return rows
 }
 
 function refreshList() {
@@ -877,6 +946,67 @@ onShow(() => {
   color: #dc2626;
   font-weight: 800;
 }
+.time-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+.time-item {
+  min-width: 0;
+  padding: 12rpx;
+  border-radius: 14rpx;
+  background: #f8fafc;
+  border: 2rpx solid #e5eaf2;
+}
+.time-item.overdue {
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+.time-label,
+.time-value {
+  display: block;
+}
+.time-label {
+  font-size: 20rpx;
+  color: var(--app-text-muted);
+}
+.time-value {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  line-height: 1.25;
+  font-weight: 700;
+  color: var(--app-text-secondary);
+  word-break: break-all;
+}
+.time-item.overdue .time-value {
+  color: #dc2626;
+}
+.progress-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 14rpx;
+}
+.progress-track {
+  flex: 1;
+  height: 14rpx;
+  border-radius: 999rpx;
+  background: #e5eaf2;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, #2f7df6, #16a34a);
+}
+.progress-percent {
+  width: 78rpx;
+  text-align: right;
+  color: var(--app-text-secondary);
+  font-size: 22rpx;
+  font-weight: 800;
+}
 .option-footer {
   margin-top: 16rpx;
   padding-top: 14rpx;
@@ -1023,6 +1153,26 @@ button::after {
 
 .option-progress > * + * {
   margin-left: 16rpx;
+}
+
+.time-grid {
+  gap: 0;
+}
+
+.time-grid > *:not(:nth-child(2n + 1)) {
+  margin-left: 10rpx;
+}
+
+.time-grid > *:nth-child(n + 3) {
+  margin-top: 10rpx;
+}
+
+.progress-bar-row {
+  gap: 0;
+}
+
+.progress-bar-row > * + * {
+  margin-left: 14rpx;
 }
 
 .popup-head {

@@ -41,9 +41,9 @@ function cleanQuery(query = {}) {
 }
 
 export const purchaseDecisionApi = {
-  listGroups() {
+  listGroups(query = {}) {
     return requestSafe(
-      () => http.get('/purchase/decision/list'),
+      () => http.get('/purchase/decision/list', cleanQuery(query)),
       '加载采购决策列表失败',
       { data: [] }
     )

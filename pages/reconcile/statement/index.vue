@@ -21,8 +21,8 @@
         <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
-              <text class="page-title">对账单管理</text>
-              <text class="page-subtitle">同步电脑端对账管理对账单，查看账期、伙伴、金额、确认与归档状态</text>
+              <text class="page-title">{{ pageTitle }}</text>
+              <text class="page-subtitle">{{ pageSubtitle }}</text>
             </view>
             <view class="summary-badge">
               <text>{{ total || rows.length }}</text>
@@ -84,66 +84,55 @@
         <text class="empty-desc">请调整搜索或筛选条件后重试</text>
       </view>
 
-      <view v-else class="statement-list">
-        <view v-for="(item, index) in rows" :key="rowKey(item, index)" class="statement-card" @click="openDetail(item)">
-          <view class="card-head">
-            <view :class="['statement-icon', bizTypeClass(item.bizType)]">
-              <text>{{ bizTypeShort(item.bizType) }}</text>
+      <view v-else class="statement-list table-shell">
+        <scroll-view scroll-x class="statement-table-scroll" :show-scrollbar="true">
+          <view class="statement-table">
+            <view class="table-row table-head-row">
+              <text class="table-cell no">序号</text>
+              <text class="table-cell statement-no">对账单号</text>
+              <text class="table-cell month">月份</text>
+              <text class="table-cell biz">业务类型</text>
+              <text class="table-cell partner">供应商/加工方</text>
+              <text class="table-cell mold">模具号</text>
+              <text class="table-cell num">流水数</text>
+              <text class="table-cell num">异常数</text>
+              <text class="table-cell currency">币种</text>
+              <text class="table-cell rate">税率</text>
+              <text class="table-cell money">未税金额</text>
+              <text class="table-cell money">税额</text>
+              <text class="table-cell money">价税合计</text>
+              <text class="table-cell money">调整金额</text>
+              <text class="table-cell money">开票金额</text>
+              <text class="table-cell status">状态</text>
+              <text class="table-cell archive">归档状态</text>
+              <text class="table-cell action">操作</text>
             </view>
-            <view class="card-main">
-              <text class="card-title">{{ displayText(item.statementNo, '未维护单号') }}</text>
-              <text class="card-subtitle">{{ displayText(item.partnerName) }} · {{ displayText(item.statementMonth) }}</text>
-            </view>
-            <view :class="statusClass(item.status)">
-              <text>{{ statusText(item) }}</text>
-            </view>
-          </view>
-
-          <view class="metric-grid">
-            <view class="metric-item primary">
-              <text class="metric-value">{{ amountText(item.amountWithTax) }}</text>
-              <text class="metric-label">价税合计</text>
-            </view>
-            <view class="metric-item">
-              <text class="metric-value">{{ displayText(item.ledgerCount, '0') }}</text>
-              <text class="metric-label">流水数</text>
-            </view>
-            <view class="metric-item">
-              <text class="metric-value">{{ displayText(item.exceptionCount, '0') }}</text>
-              <text class="metric-label">异常数</text>
-            </view>
-          </view>
-
-          <view class="info-grid">
-            <view class="info-item">
-              <text class="info-label">业务类型</text>
-              <text class="info-value">{{ bizTypeText(item.bizType, item.bizTypeLabel) }}</text>
-            </view>
-            <view class="info-item">
-              <text class="info-label">模具号</text>
-              <text class="info-value">{{ displayText(item.moldNo) }}</text>
-            </view>
-            <view class="info-item">
-              <text class="info-label">归档状态</text>
-              <text class="info-value">{{ archiveStatusText(item) }}</text>
-            </view>
-          </view>
-
-          <view class="amount-row">
-            <text>未税 {{ amountText(item.amountWithoutTax) }}</text>
-            <text>税额 {{ amountText(item.taxAmount) }}</text>
-            <text>调整 {{ amountText(item.adjustmentAmount) }}</text>
-          </view>
-
-          <view class="card-foot">
-            <text class="foot-text">{{ displayText(item.remark || item.createdAt, '点击查看对账明细') }}</text>
-            <view class="card-actions">
-              <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">详情</button>
-              <button v-if="canSupplierConfirm(item)" class="success-soft-btn mini-btn" @click.stop="confirmStatement(item)">确认</button>
-              <button v-if="canCancel(item)" class="danger-soft-btn mini-btn" @click.stop="cancelStatement(item)">作废</button>
+            <view v-for="(item, index) in rows" :key="rowKey(item, index)" class="table-row" @click="openDetail(item)">
+              <text class="table-cell no">{{ index + 1 }}</text>
+              <text class="table-cell statement-no link-text">{{ displayText(item.statementNo) }}</text>
+              <text class="table-cell month">{{ displayText(item.statementMonth) }}</text>
+              <text class="table-cell biz">{{ bizTypeText(item.bizType, item.bizTypeLabel) }}</text>
+              <text class="table-cell partner">{{ displayText(item.partnerName) }}</text>
+              <text class="table-cell mold">{{ displayText(item.moldNo) }}</text>
+              <text class="table-cell num">{{ displayText(item.ledgerCount, '0') }}</text>
+              <text class="table-cell num">{{ displayText(item.exceptionCount, '0') }}</text>
+              <text class="table-cell currency">{{ displayText(item.currency || '人民币') }}</text>
+              <text class="table-cell rate">{{ taxRateText(item.taxRate) }}</text>
+              <text class="table-cell money">{{ plainMoney(item.amountWithoutTax) }}</text>
+              <text class="table-cell money">{{ plainMoney(item.taxAmount) }}</text>
+              <text class="table-cell money strong">{{ plainMoney(item.amountWithTax) }}</text>
+              <text class="table-cell money">{{ plainMoney(item.adjustmentAmount) }}</text>
+              <text class="table-cell money">{{ plainMoney(templateInvoiceAmount(item)) }}</text>
+              <view class="table-cell status"><view :class="statusClass(item.status)"><text>{{ statusText(item) }}</text></view></view>
+              <text class="table-cell archive">{{ archiveStatusText(item) }}</text>
+              <view class="table-cell action action-links">
+                <text @click.stop="openDetail(item)">明细</text>
+                <text v-if="canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</text>
+                <text v-if="canCancel(item)" class="danger-link" @click.stop="cancelStatement(item)">作废</text>
+              </view>
             </view>
           </view>
-        </view>
+        </scroll-view>
       </view>
 
       <view class="page-bottom-space"></view>
@@ -205,11 +194,26 @@
             <view class="detail-item"><text>业务类型</text><text>{{ bizTypeText(detailStatement.bizType, detailStatement.bizTypeLabel) }}</text></view>
             <view class="detail-item"><text>伙伴</text><text>{{ displayText(detailStatement.partnerName) }}</text></view>
             <view class="detail-item"><text>模具号</text><text>{{ displayText(detailStatement.moldNo) }}</text></view>
+            <view class="detail-item"><text>币种</text><text>{{ displayText(detailStatement.currency || '人民币') }}</text></view>
+            <view class="detail-item"><text>税率</text><text>{{ taxRateText(detailStatement.taxRate || statementTaxRate(detailRows)) }}</text></view>
             <view class="detail-item"><text>流水数</text><text>{{ displayText(detailStatement.ledgerCount, '0') }}</text></view>
             <view class="detail-item"><text>异常数</text><text>{{ displayText(detailStatement.exceptionCount, '0') }}</text></view>
             <view class="detail-item"><text>归档</text><text>{{ archiveStatusText(detailStatement) }}</text></view>
             <view class="detail-item"><text>创建时间</text><text>{{ dateTimeText(detailStatement.createdAt) }}</text></view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detailStatement.remark, '暂无备注') }}</text></view>
+          </view>
+
+          <view v-if="isOutsourceStatement(detailStatement)" class="outsource-summary-card">
+            <view class="detail-section-head">
+              <text>加工方对账单</text>
+              <text>{{ outsourceCounterpartyName(detailStatement) }}</text>
+            </view>
+            <view class="detail-summary-grid outsource-summary-grid">
+              <view><text>零件委外合计</text><text>{{ amountText(outsourceAmount(detailRows, 'part_outsource')) }}</text></view>
+              <view><text>工序委外合计</text><text>{{ amountText(outsourceAmount(detailRows, 'process_outsource')) }}</text></view>
+              <view><text>合计金额</text><text>{{ amountText(detailStatement.amountWithTax) }}</text></view>
+              <view><text>开票金额</text><text>{{ amountText(templateInvoiceAmount(detailStatement)) }}</text></view>
+            </view>
           </view>
 
           <view class="detail-section">
@@ -223,16 +227,22 @@
               <view class="detail-row-head">
                 <view>
                   <text class="detail-row-title">{{ displayText(item.ledgerNo || item.sourceChainText, '未维护流水号') }}</text>
-                  <text class="detail-row-subtitle">{{ displayText(item.partName || item.materialName) }} · {{ displayText(item.businessActionLabel || item.businessAction) }}</text>
+                  <text class="detail-row-subtitle">{{ detailSubjectText(item) }} · {{ displayText(item.businessActionLabel || item.businessAction) }}</text>
                 </view>
                 <text class="detail-row-money">{{ amountText(item.amountWithTax) }}</text>
               </view>
               <view class="detail-row-info">
                 <text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text>
                 <text>单价 {{ amountText(item.unitPrice) }}</text>
-                <text>{{ displayText(item.purchaseTypeLabel || item.purchaseType) }}</text>
+                <text>{{ bizTypeText(item.purchaseType || item.bizType, item.purchaseTypeLabel || item.bizTypeLabel) }}</text>
               </view>
-              <text class="detail-row-chain">{{ displayText(item.sourceChainText || item.purchaseOrderNo || item.deliveryNo || item.inboundNo, '暂无来源链路') }}</text>
+              <view class="detail-row-extra">
+                <text>订单号：{{ displayText(item.outsourceOrderNo || item.purchaseOrderNo || item.deliveryNo || item.inboundNo || item.returnNo || item.ledgerNo) }}</text>
+                <text>未税：{{ amountText(item.amountWithoutTax) }}</text>
+                <text>税额：{{ amountText(item.taxAmount) }}</text>
+                <text>税率：{{ taxRateText(item.taxRate) }}</text>
+              </view>
+              <text class="detail-row-chain">{{ displayText(item.sourceChainText || item.purchaseOrderNo || item.deliveryNo || item.inboundNo || item.returnNo || item.outsourceOrderNo, '暂无来源链路') }}</text>
             </view>
           </view>
         </scroll-view>
@@ -276,6 +286,7 @@ const loaded = ref(false)
 const filterVisible = ref(false)
 const detailLoading = ref(false)
 const bizTypeTab = ref('all')
+const entryMode = ref('')
 const detail = ref({ statement: {}, details: [] })
 const queryForm = reactive({ statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', archiveStatus: '' })
 
@@ -321,6 +332,11 @@ const isInternalUser = computed(() => hasAnyPermission(['reconcile:statement:lis
 const isSupplierUser = computed(() => !isInternalUser.value && hasAnyPermission(['supplier:reconcile:page', 'supplier:reconcile:list', 'supplier:reconcile:confirm', 'supplier:reconcile:dispute']))
 const statusOptions = computed(() => isInternalUser.value ? internalStatusOptions : supplierStatusOptions)
 const quickStatusOptions = computed(() => statusOptions.value)
+const isSupplierEntry = computed(() => entryMode.value === 'supplier')
+const pageTitle = computed(() => isSupplierEntry.value ? '供应商对账' : '对账单管理')
+const pageSubtitle = computed(() => isSupplierEntry.value
+  ? '同步采购管理供应商对账，查看账期、供应商、金额、归档和明细'
+  : '同步电脑端对账管理对账单，查看账期、伙伴、金额、确认与归档状态')
 const showEmpty = computed(() => loaded.value && !rows.value.length)
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 张对账单`)
 const summaryAmount = computed(() => rows.value.reduce((sum, item) => sum + toNumber(item.amountWithTax, 0), 0))
@@ -473,6 +489,8 @@ function normalizeRow(row = {}) {
     amountWithTax: row.amountWithTax ?? row.amount_with_tax,
     adjustmentAmount: row.adjustmentAmount ?? row.adjustment_amount,
     invoiceAmount: row.invoiceAmount ?? row.invoice_amount,
+    currency: row.currency ?? row.currency_name,
+    taxRate: row.taxRate ?? row.tax_rate,
     archiveStatus: row.archiveStatus ?? row.archive_status,
     archiveStatusLabel: row.archiveStatusLabel ?? row.archive_status_label,
     archivedAt: row.archivedAt ?? row.archived_at,
@@ -490,12 +508,27 @@ function normalizeDetailRow(row = {}) {
     businessAction: row.businessAction ?? row.business_action,
     businessActionLabel: row.businessActionLabel ?? row.business_action_label,
     amountWithTax: row.amountWithTax ?? row.amount_with_tax,
+    amountWithoutTax: row.amountWithoutTax ?? row.amount_without_tax,
+    taxAmount: row.taxAmount ?? row.tax_amount,
+    taxRate: row.taxRate ?? row.tax_rate,
     unitPrice: row.unitPrice ?? row.unit_price,
+    quantity: row.quantity ?? row.qty,
+    unit: row.unit,
+    bizType: row.bizType ?? row.biz_type,
+    bizTypeLabel: row.bizTypeLabel ?? row.biz_type_label,
     purchaseType: row.purchaseType ?? row.purchase_type,
     purchaseTypeLabel: row.purchaseTypeLabel ?? row.purchase_type_label,
     purchaseOrderNo: row.purchaseOrderNo ?? row.purchase_order_no,
     deliveryNo: row.deliveryNo ?? row.delivery_no,
     inboundNo: row.inboundNo ?? row.inbound_no,
+    returnNo: row.returnNo ?? row.return_no,
+    outsourceOrderNo: row.outsourceOrderNo ?? row.outsource_order_no,
+    processName: row.processName ?? row.process_name,
+    operationName: row.operationName ?? row.operation_name,
+    partNo: row.partNo ?? row.part_no,
+    partName: row.partName ?? row.part_name,
+    materialNo: row.materialNo ?? row.material_no,
+    materialName: row.materialName ?? row.material_name,
   }
 }
 function defaultExternalBizType() { return hasAnyRole(['processor']) ? 'outsource' : '' }
@@ -529,13 +562,62 @@ function amountText(value) {
   const amount = toNumber(value, 0)
   return `¥${amount.toFixed(2)}`
 }
+function plainMoney(value) {
+  return toNumber(value, 0).toFixed(2)
+}
+function taxRateText(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return displayText(value)
+  return `${(num > 1 ? num : num * 100).toFixed(2)}%`
+}
+function templateInvoiceAmount(statement = {}) {
+  const invoiceAmount = statement.invoiceAmount ?? statement.invoice_amount
+  if (invoiceAmount !== undefined && invoiceAmount !== null && invoiceAmount !== '') return invoiceAmount
+  const baseAmount = toNumber(statement.amountWithTax, 0) - toNumber(statement.adjustmentAmount, 0)
+  return Number((baseAmount - roundingAmount(statement)).toFixed(2))
+}
+function roundingAmount(statement = {}) {
+  const baseAmount = toNumber(statement.amountWithTax, 0) - toNumber(statement.adjustmentAmount, 0)
+  return Number((baseAmount - Math.floor(baseAmount)).toFixed(2))
+}
+function statementTaxRate(list = []) {
+  const values = list
+    .map((item) => item.taxRate)
+    .filter((item) => item !== undefined && item !== null && item !== '')
+  if (!values.length) return ''
+  const first = String(values[0])
+  return values.every((item) => String(item) === first) ? values[0] : '多税率'
+}
+function isOutsourceStatement(statement = {}) {
+  return ['part_outsource', 'process_outsource', 'outsource'].includes(String(statement.bizType || '')) || String(statement.partnerName || '').includes('铂锐迪')
+}
+function outsourceCounterpartyName(statement = {}) {
+  return isInternalUser.value ? displayText(statement.partnerName) : '委托方'
+}
+function outsourceAmount(list = [], purchaseType) {
+  return list
+    .filter((item) => String(item.purchaseType || item.bizType || '') === purchaseType)
+    .reduce((sum, item) => sum + toNumber(item.amountWithTax, 0), 0)
+}
+function detailSubjectText(row = {}) {
+  return displayText(row.partName || row.partNo || row.processName || row.operationName || row.materialName || row.materialNo, '未维护对象')
+}
 function toNumber(value, fallback) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback }
 function dateTimeText(value) { return value ? String(value).replace('T', ' ').slice(0, 16) : '-' }
 function trimText(value) { return value == null ? '' : String(value).trim() }
 function displayText(value, fallback = '-') { return trimText(value) || fallback }
 function rowKey(item, index) { return item.id || item.statementNo || index }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
+  entryMode.value = trimText(options.entry)
+  if (options.bizType) {
+    queryForm.bizType = trimText(options.bizType)
+    bizTypeTab.value = queryForm.bizType || 'all'
+  }
+  if (entryMode.value === 'supplier') {
+    uni.setNavigationBarTitle({ title: '供应商对账' })
+  }
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
   if (initialized.value) reload()
 })
@@ -579,6 +661,33 @@ onShow(() => {
 .section-title { display:block; color:#0f172a; font-size:34rpx; font-weight:900; }
 .section-tip { display:block; margin-top:8rpx; color:#64748b; font-size:25rpx; }
 .statement-list { padding:18rpx 24rpx 0; }
+.table-shell { padding-bottom:8rpx; }
+.statement-table-scroll { width:100%; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
+.statement-table { min-width:2300rpx; background:#fff; }
+.table-row { min-height:72rpx; display:flex; align-items:center; border-bottom:2rpx solid #e8edf5; box-sizing:border-box; }
+.table-row:last-child { border-bottom:0; }
+.table-head-row { min-height:74rpx; background:#f8fafc; }
+.table-cell { flex-shrink:0; padding:0 14rpx; color:#334155; font-size:23rpx; line-height:1.35; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.table-head-row .table-cell { color:#0f172a; font-size:23rpx; font-weight:900; }
+.table-cell.no { width:78rpx; text-align:center; }
+.table-cell.statement-no { width:210rpx; }
+.table-cell.month { width:120rpx; }
+.table-cell.biz { width:130rpx; }
+.table-cell.partner { width:300rpx; }
+.table-cell.mold { width:150rpx; }
+.table-cell.num { width:96rpx; text-align:right; }
+.table-cell.currency { width:116rpx; }
+.table-cell.rate { width:110rpx; text-align:right; }
+.table-cell.money { width:150rpx; text-align:right; }
+.table-cell.money.strong { color:#2563eb; font-weight:900; }
+.table-cell.status { width:170rpx; display:flex; align-items:center; justify-content:center; }
+.table-cell.archive { width:130rpx; text-align:center; }
+.table-cell.action { width:180rpx; }
+.link-text { color:#2563eb; font-weight:900; }
+.action-links { display:flex; align-items:center; justify-content:center; }
+.action-links text { margin-right:14rpx; color:#2563eb; font-size:23rpx; font-weight:900; }
+.action-links text:last-child { margin-right:0; }
+.action-links .danger-link { color:#ef4444; }
 .statement-card { margin-bottom:18rpx; padding:22rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
 .card-head { display:flex; align-items:center; }
 .statement-icon { width:58rpx; height:58rpx; margin-right:16rpx; border-radius:14rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
@@ -647,6 +756,8 @@ onShow(() => {
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
 .detail-section { margin-top:18rpx; }
+.outsource-summary-card { margin-top:18rpx; padding:18rpx; border-radius:18rpx; background:#f5f3ff; border:2rpx solid #ddd6fe; box-sizing:border-box; }
+.outsource-summary-grid { margin-top:12rpx; }
 .detail-section-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:12rpx; }
 .detail-section-head text:first-child { color:#0f172a; font-size:28rpx; font-weight:900; }
 .detail-section-head text:last-child { color:#64748b; font-size:23rpx; }
@@ -658,5 +769,7 @@ onShow(() => {
 .detail-row-money { margin-left:14rpx; color:#2563eb; font-size:25rpx; font-weight:900; white-space:nowrap; }
 .detail-row-info { margin-top:12rpx; display:flex; align-items:center; justify-content:space-between; }
 .detail-row-info text { color:#64748b; font-size:22rpx; }
+.detail-row-extra { margin-top:12rpx; display:grid; grid-template-columns:repeat(2, 1fr); }
+.detail-row-extra text { margin:0 8rpx 8rpx 0; padding:10rpx; border-radius:10rpx; background:#f8fafc; color:#475569; font-size:21rpx; line-height:1.35; word-break:break-all; }
 .detail-row-chain { display:block; margin-top:12rpx; padding:12rpx; border-radius:12rpx; background:#f8fafc; color:#475569; font-size:22rpx; line-height:1.4; }
 </style>

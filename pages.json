@@ -21,6 +21,12 @@
       }
     },
     {
+      "path": "pages/part-status/query/index",
+      "style": {
+        "navigationBarTitleText": "\u96f6\u4ef6\u72b6\u6001\u67e5\u8be2"
+      }
+    },
+    {
       "path": "pages/scheduling/workbench/index",
       "style": {
         "navigationBarTitleText": "排产管理工作台"
@@ -246,6 +252,18 @@
       }
     },
     {
+      "path": "pages/purchase/decision/index",
+      "style": {
+        "navigationBarTitleText": "采购决策"
+      }
+    },
+    {
+      "path": "pages/purchase/order/index",
+      "style": {
+        "navigationBarTitleText": "采购订单"
+      }
+    },
+    {
       "path": "pages/purchase/receiveSite/index",
       "style": {
         "navigationBarTitleText": "收货点"
@@ -339,6 +357,18 @@
       }
     },
     {
+      "path": "pages/design/keywordList/index",
+      "style": {
+        "navigationBarTitleText": "关键词列表"
+      }
+    },
+    {
+      "path": "pages/design/groupList/index",
+      "style": {
+        "navigationBarTitleText": "分组列表"
+      }
+    },
+    {
       "path": "pages/design/density/index",
       "style": {
         "navigationBarTitleText": "材质密度"
@@ -388,6 +418,16 @@
       "style": {
         "navigationBarTitleText": "预排产工单"
       }
+    },
+    {
+      "path": "pages/production/assembly/index",
+      "style": {
+        "navigationBarTitleText": "组装校验"
+      }
+    },
+    {
+      "path": "pages/master/reconcilePrice/index",
+      "style": { "navigationBarTitleText": "主数据" }
     },
     {
       "path": "pages/warehouse/batch/index",
@@ -627,6 +667,18 @@
       }
     },
     {
+      "path": "pages/warehouse/inboundAllocation/index",
+      "style": {
+        "navigationBarTitleText": "入库分配"
+      }
+    },
+    {
+      "path": "pages/entrust/supplier/index",
+      "style": {
+        "navigationBarTitleText": "加工方管理"
+      }
+    },
+    {
       "path": "pages/entrust/inquiry/index",
       "style": {
         "navigationBarTitleText": "询价管理"
@@ -647,7 +699,7 @@
     {
       "path": "pages/entrust/myOrder/index",
       "style": {
-        "navigationBarTitleText": "我的工单"
+        "navigationBarTitleText": "委外工单"
       }
     },
     {
@@ -701,7 +753,7 @@
     {
       "path": "pages/material-inbound/recent",
       "style": {
-        "navigationBarTitleText": "最近入库"
+        "navigationBarTitleText": "入库确认"
       }
     },
     {
