@@ -227,7 +227,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { ganttApi } from '../../../../api/scheduling/gantt'
 import { useToast } from '../../../../hooks/useToast'
 import { authGuard } from '../../../../router/guard'
@@ -251,6 +251,8 @@ const loadError = ref('')
 const selectedPlanMold = ref('')
 const scaleNum = ref(1)
 const scaleUnit = ref('d')
+const routeContext = ref({})
+const pageStarted = ref(false)
 
 const stages = ['CNC开粗', 'CNC精铣', '大水磨', '粗磨', '精磨', '小磨床', '慢丝', '中丝', '放电加工', '普通热处理', '真空热处理', '钻床', '攻牙']
 const scaleUnits = [
@@ -595,7 +597,14 @@ async function loadPlan() {
       toast.showToast(loadError.value)
     }
     planRows.value = Array.isArray(response?.data?.plan_rows) ? response.data.plan_rows : []
-    if (!filterMold.value && planRows.value.length) {
+    const routeTarget = resolveRoutePlanContext()
+    if (routeTarget.mold) {
+      filterProject.value = routeTarget.project
+      filterMold.value = routeTarget.mold
+      selectedPlanMold.value = filterMold.value
+      selectedParts.value = []
+      await loadBars()
+    } else if (!filterMold.value && planRows.value.length) {
       const first = planRows.value[0]
       filterProject.value = trimText(first.project)
       filterMold.value = trimText(first.mold)
@@ -635,6 +644,7 @@ async function loadBars() {
     })
     allParts.value = [...partSet].sort()
     selectedParts.value = selectedParts.value.filter((part) => allParts.value.includes(part))
+    applyRoutePartContext()
     if (!selectedParts.value.length && allParts.value.length) selectedParts.value = [...allParts.value]
   } finally {
     barsLoading.value = false
@@ -707,10 +717,55 @@ function closeDetail() {
   detailPopup.value?.close?.()
 }
 
-onMounted(async () => {
+function decodeRouteValue(value) {
+  try {
+    return decodeURIComponent(String(value ?? '')).trim()
+  } catch (error) {
+    return String(value ?? '').trim()
+  }
+}
+function parseRouteContext(options = {}) {
+  return {
+    project: decodeRouteValue(options.project || options.projectNo || options.project_no),
+    mold: decodeRouteValue(options.mold || options.moldNo || options.mold_no),
+    part: decodeRouteValue(options.part || options.partNo || options.part_no || options.item),
+    keyword: decodeRouteValue(options.keyword || options.search || options.q)
+  }
+}
+function routeContextText() {
+  const ctx = routeContext.value || {}
+  return [ctx.project, ctx.mold, ctx.part, ctx.keyword].filter(Boolean).join(' ').toLowerCase()
+}
+function resolveRoutePlanContext() {
+  const ctx = routeContext.value || {}
+  const keyword = routeContextText()
+  const matched = planRows.value.find((row) => {
+    const rowText = [row.project, row.mold, row.customer, row.name, row.title].filter(Boolean).join(' ').toLowerCase()
+    return (ctx.mold && trimText(row.mold) === ctx.mold) || (keyword && rowText.includes(keyword))
+  })
+  return {
+    project: trimText(ctx.project || matched?.project || ''),
+    mold: trimText(ctx.mold || matched?.mold || '')
+  }
+}
+function applyRoutePartContext() {
+  const ctx = routeContext.value || {}
+  const part = trimText(ctx.part)
+  if (!part || !allParts.value.length) return
+  const matched = allParts.value.filter((item) => item === part || item.includes(part) || part.includes(item))
+  if (matched.length) selectedParts.value = matched
+}
+async function startPage() {
+  if (pageStarted.value) return
+  pageStarted.value = true
   initialized.value = await authGuard(['scheduling:smart:list', 'scheduling:preplan:query'])
   if (initialized.value) await loadPlan()
+}
+onLoad((options = {}) => {
+  routeContext.value = parseRouteContext(options)
+  startPage()
 })
+onMounted(startPage)
 onShow(() => {
   if (initialized.value && !planRows.value.length) loadPlan()
 })

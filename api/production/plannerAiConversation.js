@@ -1,4 +1,4 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 
 const ROLE_CONTEXT = {
   key: 'production_planner',
@@ -109,6 +109,26 @@ function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
 }
 
+function normalizeList(response = {}) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.items)) return response.data.items
+  if (Array.isArray(response?.data?.tasks)) return response.data.tasks
+  if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.items)) return response.items
+  if (Array.isArray(response?.tasks)) return response.tasks
+  return []
+}
+
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
+}
+
 export const productionPlannerAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
@@ -149,6 +169,39 @@ export const productionPlannerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '加载排产人员待办失败')
+    }
+  },
+
+  async listAgentTasks(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/tasks${buildQuery(params)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载当前待办任务失败', { data: [] })
+    }
+  },
+
+  async listSidebarSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载历史会话失败', { data: [] })
+    }
+  },
+
+  async listProductionOrders(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(ROLE_CONTEXT.key)}/production/orders${buildQuery(params)}`
+      })
+      return success(normalizeList(data), { raw: data })
+    } catch (error) {
+      return failure(error, '加载排产工单中心失败', { data: [], raw: {} })
     }
   },
 
@@ -240,6 +293,20 @@ export const productionPlannerAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '提交排产交互失败', { state: {} })
+    }
+  },
+
+  async confirmOutsourceAward(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/outsource/award/confirm`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '提交委外定标失败', { state: {} })
     }
   }
 }

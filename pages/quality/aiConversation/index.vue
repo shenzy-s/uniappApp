@@ -1,7 +1,5 @@
 <template>
   <view class="page">
-    <workbench-reminder />
-
     <view class="chat-head">
       <button class="icon-btn menu-btn" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
@@ -11,6 +9,10 @@
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
       <agent-notification-bell role-resident="quality_user" />
+      <view class="quality-reminder-trigger" @click.stop="openQualityReminder">
+        <uni-icons type="notification-filled" size="20" color="#28725f" />
+        <text v-if="qualityReminderCount" class="quality-reminder-badge">{{ qualityReminderBadgeText }}</text>
+      </view>
     </view>
 
     <view class="mode-tabs">
@@ -160,7 +162,14 @@
                 <text>{{ formatTime(message.createdAt) }}</text>
               </view>
               <view v-if="message.content" class="bubble">
-                <text class="message-content">{{ message.content }}</text>
+                <view class="message-content">
+                  <view v-for="(block, blockIndex) in messageContentBlocks(message.content)" :key="`block-${blockIndex}`" :class="['message-block', block.type === 'bullet' ? 'is-bullet' : 'is-paragraph']">
+                    <text v-if="block.type === 'bullet'" class="message-bullet-dot">•</text>
+                    <view class="message-block-text">
+                      <text v-for="(part, partIndex) in block.parts" :key="`part-${partIndex}`" :class="['message-part', part.strong ? 'is-strong' : '']">{{ part.text }}</text>
+                    </view>
+                  </view>
+                </view>
               </view>
 
               <view v-if="message.widgets.length" class="widget-stack">
@@ -252,7 +261,7 @@
             <uni-icons type="chatbubble" size="17" color="#64748b" />
             <text>历史记录</text>
           </view>
-          <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
+          <view v-if="!visibleLocalSessions.length" class="session-empty">暂无历史会话</view>
           <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
             <text class="session-group-label">{{ group.label }}</text>
             <view v-for="item in group.sessions" :key="item.sessionId" :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'" @click="openHistorySession(item)">
@@ -266,6 +275,41 @@
             </view>
           </view>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="qualityReminderPopup" type="center" background-color="transparent">
+      <view class="quality-reminder-panel" @click.stop>
+        <view class="quality-reminder-head">
+          <view>
+            <text class="quality-reminder-title">提醒中心</text>
+            <text class="quality-reminder-count">{{ qualityReminderCount }} 条提醒</text>
+          </view>
+          <button class="quality-reminder-clear" @click="clearQualityReminders">
+            <uni-icons type="trash" size="16" color="#475569" />
+          </button>
+        </view>
+        <scroll-view class="quality-reminder-list" scroll-y>
+          <view v-if="!qualityReminderItems.length" class="quality-reminder-empty">暂无提醒</view>
+          <view v-for="item in qualityReminderItems" :key="item.id" class="quality-reminder-item">
+            <view class="quality-reminder-item-head">
+              <text class="quality-reminder-item-title">{{ item.title }}</text>
+              <text class="quality-reminder-time">{{ item.time }}</text>
+            </view>
+            <text v-if="item.tag" class="quality-reminder-tag">{{ item.tag }}</text>
+            <text class="quality-reminder-desc">{{ item.content }}</text>
+            <view v-if="item.actions && item.actions.length" class="quality-reminder-actions">
+              <button
+                v-for="action in item.actions"
+                :key="action.label"
+                :class="action.tone === 'warning' ? 'quality-reminder-action warning' : 'quality-reminder-action'"
+                @click="handleQualityReminderAction(item, action)"
+              >
+                {{ action.label }}
+              </button>
+            </view>
+          </view>
+        </scroll-view>
       </view>
     </uni-popup>
   </view>
@@ -297,10 +341,88 @@ const roleQueueError = ref('')
 const workflowSubmitting = ref(false)
 const orderTraceQueryDraft = ref('')
 const orderTraceQuery = ref('')
+const qualityReminderPopup = ref(null)
+const qualityReminderItems = ref([
+  {
+    id: 'quote-e26-0009',
+    title: '加工商 青岛铂锐迪精密机械有限公司 已回复询价',
+    time: '07/13 10:39',
+    tag: '青岛铂锐迪精密机械有限公司',
+    content: '项目 E26-0009 收到 青岛铂锐迪精密机械有限公司 的报价：单价 ¥20.0，承诺交期 2026-07-15。',
+    actions: [
+      { label: '查看 青岛铂锐迪精密机械有限公司 报价', toast: '打开报价详情' },
+      { label: '提交定标审批 E26-0009', tone: 'warning', toast: '打开定标审批' }
+    ]
+  },
+  {
+    id: 'drawing-u2-06',
+    title: '图纸异常提醒',
+    time: '07/13 10:37',
+    tag: '昆山市卓越电子科技有限公司',
+    content: '加工方 昆山市卓越电子科技有限公司：图纸变更通知：项目 E26-0005，模号 M250238-P4，共1个零件发生修改：U2-06（异常#462）；关联委外工单 EO-1783728787-0297。请查看最新修改图纸。',
+    actions: [
+      { label: '下载 U2-06 修改图纸', toast: '开始下载修改图纸' }
+    ]
+  },
+  {
+    id: 'qc-task-qc202607070001',
+    title: '质检任务待领取',
+    time: '07/13 09:58',
+    tag: '成品库',
+    content: '质检任务 QC202607070001 等待领取，请进入品质待办确认质检明细。',
+    actions: [
+      { label: '查看质检任务', toast: '打开质检任务' }
+    ]
+  },
+  {
+    id: 'inbound-risk-m250238',
+    title: '入库质检风险提醒',
+    time: '07/13 09:42',
+    tag: 'M250238-P4',
+    content: 'M250238-P4 存在待复核质检项，请确认验收结果后再流转。',
+    actions: [
+      { label: '查看验收结果', toast: '打开验收结果' }
+    ]
+  },
+  {
+    id: 'exception-follow-e26',
+    title: '异常跟进提醒',
+    time: '07/13 09:20',
+    tag: 'E26-0005',
+    content: 'E26-0005 有图纸异常待处理，建议查看处理意见并同步相关人员。',
+    actions: [
+      { label: '查看异常处理', toast: '打开异常处理' }
+    ]
+  }
+])
 
 const LOCAL_SESSIONS_KEY = 'quality_ai_conversation_sessions'
 
+function isQualityResidentSession(item = {}) {
+  const text = [
+    item.sessionId,
+    item.id,
+    item.title,
+    item.name,
+    item.sessionTitle,
+    item.conversationTitle,
+    item.summary,
+    item.displayTitle,
+    item.type,
+    item.kind,
+    item.roleResident,
+    item.roleResidentKey
+  ].map((value) => String(value ?? '')).join(' ')
+  return /(\u54c1\u8d28\u4eba\u5458|\u54c1\u8d28).*(\u5e38\u9a7b\u4f1a\u8bdd|\u5e38\u9a7b\u5bf9\u8bdd|\u5e38\u9a7b)/.test(text) || /quality[_-]?resident/i.test(text)
+}
+
+function filterQualityResidentSessions(sessions = []) {
+  return (Array.isArray(sessions) ? sessions : []).filter((item) => item && !isQualityResidentSession(item))
+}
+
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
+const qualityReminderCount = computed(() => qualityReminderItems.value.length)
+const qualityReminderBadgeText = computed(() => (qualityReminderCount.value > 99 ? '99+' : String(qualityReminderCount.value)))
 const todoSummary = computed(() => {
   const summary = roleQueueSummary.value || {}
   const items = roleQueueItems.value
@@ -312,11 +434,13 @@ const todoSummary = computed(() => {
   }
 })
 
+const visibleLocalSessions = computed(() => filterQualityResidentSessions(localSessions.value))
+
 const groupedLocalSessions = computed(() => {
   const groups = []
   const today = []
   const earlier = []
-  localSessions.value.forEach((item) => (isToday(item.updatedAt) ? today : earlier).push(item))
+  visibleLocalSessions.value.forEach((item) => (isToday(item.updatedAt) ? today : earlier).push(item))
   if (today.length) groups.push({ label: '正在对话中的会话 · 今天', sessions: today })
   if (earlier.length) groups.push({ label: '更早', sessions: earlier })
   return groups
@@ -326,6 +450,27 @@ const isAwaitingAiReply = computed(() => sending.value && messages.value.length 
 
 function modeClass(mode, base = 'mode-tab') {
   return currentMode.value === mode ? `${base} active` : base
+}
+
+function openQualityReminder() {
+  qualityReminderPopup.value?.open?.()
+}
+
+function closeQualityReminder() {
+  qualityReminderPopup.value?.close?.()
+}
+
+function clearQualityReminders() {
+  qualityReminderItems.value = []
+  closeQualityReminder()
+}
+
+function handleQualityReminderAction(item, action) {
+  uni.showToast({
+    title: action.toast || action.label || item.title,
+    icon: 'none'
+  })
+  closeQualityReminder()
 }
 
 function normalizeList(value) {
@@ -355,6 +500,57 @@ function firstText(...values) {
 function displayValue(value, fallback = '-') {
   const text = firstText(value)
   return text || fallback
+}
+
+function inlineMessageParts(text) {
+  const value = String(text ?? '')
+  const parts = []
+  const pattern = /\*\*([^*]+)\*\*/g
+  let lastIndex = 0
+  let match
+  while ((match = pattern.exec(value))) {
+    if (match.index > lastIndex) parts.push({ text: value.slice(lastIndex, match.index), strong: false })
+    parts.push({ text: match[1], strong: true })
+    lastIndex = match.index + match[0].length
+  }
+  if (lastIndex < value.length) parts.push({ text: value.slice(lastIndex), strong: false })
+  return parts.length ? parts : [{ text: value, strong: false }]
+}
+
+function messageContentBlocks(content) {
+  const text = String(content ?? '').replace(/\r\n/g, '\n')
+  const blocks = []
+  let paragraph = []
+
+  const pushParagraph = () => {
+    if (!paragraph.length) return
+    blocks.push({
+      type: 'paragraph',
+      parts: inlineMessageParts(paragraph.join('\n'))
+    })
+    paragraph = []
+  }
+
+  text.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line) {
+      pushParagraph()
+      return
+    }
+    const bulletMatch = line.match(/^[-*•]\s+(.+)$/)
+    if (bulletMatch) {
+      pushParagraph()
+      blocks.push({
+        type: 'bullet',
+        parts: inlineMessageParts(bulletMatch[1])
+      })
+      return
+    }
+    paragraph.push(rawLine)
+  })
+
+  pushParagraph()
+  return blocks.length ? blocks : [{ type: 'paragraph', parts: inlineMessageParts(text) }]
 }
 
 function compactNumber(value) {
@@ -654,7 +850,9 @@ function closeSessionDrawer() {
 
 function loadLocalSessions() {
   const stored = uni.getStorageSync(LOCAL_SESSIONS_KEY)
-  localSessions.value = Array.isArray(stored) ? stored : []
+  const sessions = filterQualityResidentSessions(Array.isArray(stored) ? stored : [])
+  localSessions.value = sessions
+  uni.setStorageSync(LOCAL_SESSIONS_KEY, sessions)
   syncSidebarSummaries()
 }
 
@@ -665,7 +863,7 @@ async function syncSidebarSummaries() {
     sessionId: firstText(item.sessionId, item.id),
     title: firstText(item.title, '品质人员对话'),
     updatedAt: firstText(item.updatedAt, item.updated_at, new Date().toISOString())
-  })).filter((item) => item.sessionId)
+  })).filter((item) => item.sessionId && !isQualityResidentSession(item))
   if (remote.length) {
     localSessions.value = remote
     uni.setStorageSync(LOCAL_SESSIONS_KEY, remote)
@@ -673,8 +871,8 @@ async function syncSidebarSummaries() {
 }
 
 function saveLocalSession(item) {
-  if (!item.sessionId) return
-  const sessions = [item, ...localSessions.value.filter((session) => session.sessionId !== item.sessionId)].slice(0, 20)
+  if (!item.sessionId || isQualityResidentSession(item)) return
+  const sessions = filterQualityResidentSessions([item, ...localSessions.value.filter((session) => session.sessionId !== item.sessionId)]).slice(0, 20)
   localSessions.value = sessions
   uni.setStorageSync(LOCAL_SESSIONS_KEY, sessions)
 }
@@ -812,18 +1010,38 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { width: 100vw; height: 100vh; min-height: 0; background: #f4f7fb; display: flex; flex-direction: column; overflow: hidden; color: #0f172a; }
-.chat-head { flex: 0 0 auto; padding: 18rpx 24rpx; background: #fff; border-bottom: 1rpx solid #dbe4ef; display: flex; align-items: center; gap: 14rpx; }
+.page { width: 100vw; height: calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); max-height: calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); min-height: 0; background: #f4f7fb; display: flex; flex-direction: column; overflow: hidden; color: #0f172a; }
+.chat-head { position: relative; z-index: 30; flex: 0 0 auto; padding: 18rpx 24rpx; background: #fff; border-bottom: 1rpx solid #dbe4ef; display: flex; align-items: center; gap: 14rpx; box-shadow: 0 2rpx 8rpx rgba(15,23,42,.04); }
 .chat-title-wrap { flex: 1; min-width: 0; }
 .chat-title { display: block; font-size: 31rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-subtitle { display: block; margin-top: 4rpx; font-size: 22rpx; color: #64748b; }
+.quality-reminder-trigger { position: relative; flex: 0 0 auto; width: 66rpx; height: 66rpx; min-height: 66rpx; margin: 0; padding: 0; border: 1rpx solid #bbf7d0; border-radius: 50%; background: #ecfdf5; display: flex; align-items: center; justify-content: center; overflow: visible; box-shadow: 0 8rpx 20rpx rgba(40,114,95,.12); }
+.quality-reminder-trigger::after,.quality-reminder-clear::after,.quality-reminder-action::after { border: 0; }
+.quality-reminder-badge { position: absolute; top: -10rpx; right: -10rpx; z-index: 2; min-width: 34rpx; height: 34rpx; padding: 0 8rpx; border: 3rpx solid #fff; border-radius: 999rpx; background: #dc2626; color: #fff; font-size: 18rpx; line-height: 28rpx; font-weight: 900; text-align: center; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+.quality-reminder-panel { width: 660rpx; max-width: calc(100vw - 32rpx); max-height: 78vh; border: 1rpx solid #dbe4ef; border-radius: 18rpx; background: #fff; overflow: hidden; box-shadow: 0 28rpx 70rpx rgba(15,23,42,.22); }
+.quality-reminder-head { padding: 20rpx 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.quality-reminder-title { display: block; color: #0f172a; font-size: 28rpx; line-height: 1.25; font-weight: 900; }
+.quality-reminder-count { display: block; margin-top: 4rpx; color: #64748b; font-size: 21rpx; }
+.quality-reminder-clear { width: 58rpx; height: 58rpx; min-height: 58rpx; margin: 0; padding: 0; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #f8fafc; display: flex; align-items: center; justify-content: center; }
+.quality-reminder-list { height: 62vh; max-height: 680rpx; padding: 0 22rpx; box-sizing: border-box; }
+.quality-reminder-empty { margin: 32rpx 0; padding: 36rpx 20rpx; border: 1rpx dashed #cbd5e1; border-radius: 14rpx; color: #64748b; font-size: 23rpx; text-align: center; }
+.quality-reminder-item { padding: 20rpx 0; border-bottom: 1rpx solid #e2e8f0; }
+.quality-reminder-item:last-child { border-bottom: 0; }
+.quality-reminder-item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.quality-reminder-item-title { flex: 1; min-width: 0; color: #0f172a; font-size: 25rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
+.quality-reminder-time { flex: 0 0 auto; color: #64748b; font-size: 20rpx; line-height: 1.35; }
+.quality-reminder-tag { display: inline-flex; max-width: 100%; margin-top: 10rpx; padding: 4rpx 12rpx; border: 1rpx solid #bbf7d0; border-radius: 999rpx; background: #f0fdf4; color: #28725f; font-size: 20rpx; line-height: 1.35; font-weight: 700; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-reminder-desc { display: block; margin-top: 10rpx; color: #334155; font-size: 22rpx; line-height: 1.55; word-break: break-word; }
+.quality-reminder-actions { margin-top: 14rpx; display: flex; flex-wrap: wrap; gap: 10rpx; }
+.quality-reminder-action { min-height: 56rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #bfdbfe; border-radius: 10rpx; background: #eff6ff; color: #1d4ed8; font-size: 22rpx; line-height: 56rpx; font-weight: 800; }
+.quality-reminder-action.warning { border-color: #fed7aa; background: #fff7ed; color: #c2410c; }
 .icon-btn { width: 60rpx; height: 60rpx; min-height: 60rpx; margin: 0; padding: 0; border: 0; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: center; }
 .menu-btn { background: transparent; }
-.mode-tabs { flex: 0 0 auto; padding: 14rpx 20rpx; background: #eef3f9; border-bottom: 1rpx solid #dbe4ef; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; }
+.mode-tabs { position: relative; z-index: 29; flex: 0 0 auto; padding: 14rpx 20rpx; background: #eef3f9; border-bottom: 1rpx solid #dbe4ef; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; }
 .mode-tab { min-width: 0; height: 70rpx; min-height: 70rpx; margin: 0; padding: 0 8rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: center; gap: 8rpx; }
 .mode-tab text { color: #334155; font-size: 24rpx; font-weight: 800; }
 .mode-tab.active { background: #dde7f3; }
-.content-scroll { flex: 1 1 0; height: 0; min-height: 0; }
+.content-scroll { flex: 1 1 0; height: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
 .content-inner { width: 100%; min-height: 100%; padding: 20rpx; box-sizing: border-box; overflow-x: hidden; }
 .page-title-row,.task-card-head,.agent-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }
 .view-title { display: block; font-size: 38rpx; line-height: 1.25; font-weight: 900; }
@@ -896,8 +1114,19 @@ onShow(() => {
 .message-meta { display: flex; gap: 10rpx; margin-bottom: 8rpx; color: #64748b; font-size: 20rpx; }
 .bubble { display: inline-block; max-width: 100%; padding: 18rpx 22rpx; border-radius: 18rpx; background: #fff; box-sizing: border-box; }
 .is-user .bubble { background: #2563eb; }
-.message-content { display: block; color: #334155; font-size: 26rpx; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
-.is-user .message-content { color: #fff; }
+.message-content { display: block; color: #334155; font-size: 26rpx; line-height: 1.6; word-break: break-word; }
+.message-block { display: flex; align-items: flex-start; margin-top: 14rpx; }
+.message-block:first-child { margin-top: 0; }
+.message-block.is-paragraph { display: block; white-space: pre-wrap; }
+.message-block.is-bullet { gap: 12rpx; }
+.message-bullet-dot { flex: 0 0 auto; color: #0f172a; font-size: 25rpx; line-height: 1.6; font-weight: 800; }
+.message-block-text { flex: 1; min-width: 0; white-space: pre-wrap; }
+.message-part { color: #334155; font-size: 26rpx; line-height: 1.6; word-break: break-word; }
+.message-part.is-strong { color: #0f172a; font-weight: 900; }
+.is-user .message-content,
+.is-user .message-part,
+.is-user .message-part.is-strong,
+.is-user .message-bullet-dot { color: #fff; }
 .widget-stack { margin-top: 12rpx; display: grid; gap: 10rpx; }
 .ai-result-card { width: 100%; min-width: 0; padding: 14rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-sizing: border-box; box-shadow: 0 8rpx 18rpx rgba(15,23,42,.04); }
 .ai-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
