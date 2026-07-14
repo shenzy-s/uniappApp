@@ -263,17 +263,6 @@ export default {
             routeKeys: ['production/visualScreen|production/visual-screen|visualScreen|工单运营看板|运营看板'],
           },
           {
-            name: '零件状态查询',
-            icon: '零',
-            iconBg: '#eff6ff',
-            iconColor: '#2563eb',
-            path: '/pages/part-status/query/index',
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-            permissions: ['partStatus:query'],
-            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
-          },
-          {
             name: '排产运营看板',
             icon: '排',
             iconBg: '#f5f3ff',
@@ -1282,6 +1271,23 @@ export default {
             path: '/pages/quality/aiConversation/index',
             permissions: ['ai:procurementConversation:qualityUser'],
             routeKeys: ['ai:qualityUser'],
+          },
+        ],
+      },
+      {
+        key: 'partStatusQuery',
+        title: '零件状态查询',
+        items: [
+          {
+            name: '零件状态查询',
+            icon: '零',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/part-status/query/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['partStatus:query'],
+            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
           },
         ],
       },
@@ -2364,6 +2370,35 @@ export default {
       return [...otherGroups, ...reconcileGroups]
     }
 
+    function placePartStatusAfterAi(groups = []) {
+      const isPartStatusGroup = (group) => group.key === 'partStatusQuery' || normalizeText(group.title) === '零件状态查询'
+      const isAiGroup = (group) => group.key === 'aiManagement' || normalizeText(group.title) === 'AI 管理'
+      const isDataGroup = (group) => group.key === 'dataManagement' || normalizeText(group.title) === '数据管理'
+      const partGroup = groups.find(isPartStatusGroup)
+      if (!partGroup) return groups
+      const dataGroup = groups.find(isDataGroup)
+      const withoutSpecial = groups.filter((group) => !isPartStatusGroup(group) && !isDataGroup(group))
+      const aiIndex = withoutSpecial.findIndex(isAiGroup)
+      if (aiIndex >= 0) {
+        return [
+          ...withoutSpecial.slice(0, aiIndex + 1),
+          partGroup,
+          ...(dataGroup ? [dataGroup] : []),
+          ...withoutSpecial.slice(aiIndex + 1),
+        ]
+      }
+      if (dataGroup) {
+        const dataIndex = groups.findIndex(isDataGroup)
+        const base = groups.filter((group) => !isPartStatusGroup(group))
+        return [
+          ...base.slice(0, dataIndex),
+          partGroup,
+          ...base.slice(dataIndex),
+        ]
+      }
+      return groups
+    }
+
     const groupedMenus = computed(() => {
       roleKeys.value
       permissionKeys.value
@@ -2375,7 +2410,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(reorderManagementGroups(dedupeGroupsByPath(groups)))
+      return moveReconcileGroupToEnd(placePartStatusAfterAi(reorderManagementGroups(dedupeGroupsByPath(groups))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
