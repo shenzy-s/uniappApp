@@ -91,5 +91,32 @@
 	"uniStatistics": {
 		"enable": false
 	},
+	"h5": {
+		"devServer": {
+			"proxy": {
+				"/erp-api": {
+					"target": "http://192.168.3.99:9099",
+					"changeOrigin": true,
+					"pathRewrite": {
+						"^/erp-api": ""
+					}
+				},
+				"/scheduling-api": {
+					"target": "http://192.168.3.99:8010",
+					"changeOrigin": true,
+					"pathRewrite": {
+						"^/scheduling-api": ""
+					}
+				},
+				"/agent-api": {
+					"target": "http://192.168.3.99:19080",
+					"changeOrigin": true,
+					"pathRewrite": {
+						"^/agent-api": ""
+					}
+				}
+			}
+		}
+	},
 	"vueVersion": "3"
 }
