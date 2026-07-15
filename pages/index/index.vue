@@ -1410,6 +1410,54 @@ export default {
             routeKeys: ['purchase/supplierDelivery|purchase/supplier-delivery|supplierDelivery|SupplierDelivery|物料商发货'],
           },
           {
+            name: '采购 AI 会话',
+            menuKey: 'purchase-ai-conversation',
+            icon: 'AI',
+            iconBg: '#eefaf4',
+            iconColor: '#16a34a',
+            path: '/pages/purchase/aiConversation/index',
+            permissions: ['ai:procurementConversation:purchaseUser'],
+            routeKeys: [
+              'ai/procurementConversation|purchase_user|采购 AI 会话',
+              'ai:purchaseUser|采购AI会话|采购人员AI对话',
+              'purchase/aiConversation|PurchaseAiConversation|采购 AI 会话',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '供应商询价',
+            menuKey: 'purchase-supplier-inquiry',
+            icon: '询',
+            iconBg: '#ecfeff',
+            iconColor: '#0891b2',
+            path: '/pages/purchase/aiConversation/index?mode=resident',
+            permissions: ['ai:procurementConversation:purchaseUser'],
+            routeKeys: [
+              'purchase/supplierInquiry|supplierInquiry|SupplierInquiry|供应商询价',
+              'purchase/supplier-inquiry|SupplierInquiry|供应商询价',
+              '采购管理/供应商询价|供应商询价',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '到货列表',
+            menuKey: 'purchase-arrival-list',
+            icon: '到',
+            iconBg: '#ecfdf5',
+            iconColor: '#16a34a',
+            path: '/pages/purchase/supplierDelivery/index',
+            permissions: ['purchase:supplierDelivery:list'],
+            routeKeys: [
+              'purchase/arrivalList|arrivalList|PurchaseArrivalList|到货列表',
+              'purchase/arrival-list|PurchaseArrivalList|到货列表',
+              'purchase/supplierDelivery|supplierDelivery|到货列表',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '异常处理',
             icon: '异',
             iconBg: '#fff1f0',
@@ -1801,6 +1849,14 @@ export default {
       ['purchase/priceCompare', '/pages/purchase/splitGroup/index'],
       ['purchase/directDelivery', '/pages/purchase/supplierDelivery/index'],
       ['purchase/deliveryPlan', '/pages/purchase/supplierDelivery/index'],
+      ['purchase/supplierInquiry', '/pages/purchase/aiConversation/index?mode=resident'],
+      ['purchase/supplier-inquiry', '/pages/purchase/aiConversation/index?mode=resident'],
+      ['supplierInquiry', '/pages/purchase/aiConversation/index?mode=resident'],
+      ['SupplierInquiry', '/pages/purchase/aiConversation/index?mode=resident'],
+      ['purchase/arrivalList', '/pages/purchase/supplierDelivery/index'],
+      ['purchase/arrival-list', '/pages/purchase/supplierDelivery/index'],
+      ['arrivalList', '/pages/purchase/supplierDelivery/index'],
+      ['PurchaseArrivalList', '/pages/purchase/supplierDelivery/index'],
       ['purchase/supplierDeliveryException', '/pages/purchase/supplierDeliveryException/index'],
       ['purchase/supplier-delivery-exception', '/pages/purchase/supplierDeliveryException/index'],
       ['purchase/arrivalConfirm', '/pages/purchase/supplierInbound/index'],
@@ -2024,6 +2080,7 @@ export default {
     }
 
     function getMenuItemIdentity(item = {}) {
+      if (item.menuKey) return item.menuKey
       return item.path || `${item.sourceGroupKey || ''}:${item.name || ''}`
     }
 
@@ -2260,7 +2317,7 @@ export default {
       const items = group.items
         .filter(canDisplayMenuItem)
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-      const orderedItems = reorderProcessorItems(group, items)
+      const orderedItems = reorderSupplierItems(group, reorderProcessorItems(group, items))
       const nextGroup = {
         ...group,
         items: orderedItems,
@@ -2288,6 +2345,24 @@ export default {
           : next.length
       next.splice(targetIndex, 0, reconcileItem)
       return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1000, index) }))
+    }
+
+    function reorderSupplierItems(group = {}, items = []) {
+      if (group.key !== 'supplier' && normalizeText(group.title) !== '采购管理') {
+        return items
+      }
+      const desiredNames = ['采购 AI 会话', '供应商询价', '到货列表']
+      const next = [...items]
+      const picked = []
+      desiredNames.forEach((name) => {
+        const index = next.findIndex((item) => normalizeText(item.name) === name)
+        if (index >= 0) picked.push(next.splice(index, 1)[0])
+      })
+      if (!picked.length) return items
+      const exceptionIndex = next.findIndex((item) => normalizeText(item.name) === '异常处理')
+      const targetIndex = exceptionIndex >= 0 ? exceptionIndex : next.length
+      next.splice(targetIndex, 0, ...picked)
+      return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1001, index) }))
     }
 
     function formatBadgeCount(value) {
@@ -2340,7 +2415,7 @@ export default {
     function reorderManagementGroups(groups = []) {
       const deviceIndex = groups.findIndex((group) => normalizeText(group.title) === '设备管理')
       if (deviceIndex < 0) return groups
-      const orderedTitles = ['生产管理', '委外管理', '排产管理']
+      const orderedTitles = ['生产管理', '委外管理', '排产管理', '采购管理', '仓储管理']
       const picked = []
       const rest = []
       groups.forEach((group, index) => {
