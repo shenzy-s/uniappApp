@@ -21,7 +21,7 @@
           <view class="summary-card">
             <view class="summary-main">
               <text class="page-title">预排产工单</text>
-              <text class="page-subtitle">同步电脑端生产管理预排产工单，跟踪物料、排产决策、同步和转正式状态</text>
+              <text class="page-subtitle">对齐电脑端生产管理预排产工单，跟踪物料、排产决策、转正式和废弃状态</text>
             </view>
             <view class="summary-badge">
               <text>{{ total || rows.length }}</text>
@@ -118,10 +118,9 @@
           </view>
 
           <view class="card-foot">
-            <text class="foot-text">{{ displayText(item.schedulingDecisionSummary || item.remoteSyncMessage || item.remark, '暂无说明') }}</text>
+            <text class="foot-text">{{ displayText(item.schedulingDecisionSummary || item.remark, '暂无说明') }}</text>
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">详情</button>
-              <button v-if="canSync && canSyncOrder(item)" class="primary-soft-btn mini-btn" @click.stop="handleSync(item)">同步</button>
               <button v-if="canConvert && canConvertOrder(item)" class="primary-soft-btn mini-btn" @click.stop="handleConvert(item)">转正</button>
               <button v-if="canDiscard && canDiscardOrder(item)" class="danger-soft-btn mini-btn" @click.stop="openDiscard(item)">废弃</button>
             </view>
@@ -192,18 +191,15 @@
             <view class="detail-item"><text>计划交期</text><text>{{ dateText(detail.plannedDueTime) }}</text></view>
             <view class="detail-item"><text>预计到料</text><text>{{ dateText(detail.materialEta) }}</text></view>
             <view class="detail-item"><text>物料状态</text><text>{{ materialStatusText(detail.materialStatus) }}</text></view>
-            <view class="detail-item"><text>远端同步</text><text>{{ remoteSyncText(detail.remoteSyncStatus) }}</text></view>
             <view class="detail-item"><text>转正式工单</text><text>{{ displayText(detail.convertedWorkOrderNo) }}</text></view>
             <view class="detail-item"><text>创建时间</text><text>{{ dateText(detail.createdAt) }}</text></view>
             <view class="detail-item wide"><text>排产说明</text><text>{{ displayText(detail.schedulingDecisionSummary) }}</text></view>
-            <view class="detail-item wide"><text>同步消息</text><text>{{ displayText(detail.remoteSyncMessage) }}</text></view>
             <view class="detail-item wide"><text>废弃原因</text><text>{{ displayText(detail.discardReason) }}</text></view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
           </view>
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button v-if="canSync && canSyncOrder(detail)" class="primary-soft-btn action-btn" @click="syncFromDetail">同步</button>
           <button v-if="canConvert && canConvertOrder(detail)" class="primary-btn action-btn" @click="convertFromDetail">转正式</button>
         </view>
       </view>
@@ -263,7 +259,6 @@ const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color:
 const statusOptions = [
   { text: '全部', value: '' },
   { text: '打开', value: 'open' },
-  { text: '已同步', value: 'synced' },
   { text: '已转正', value: 'converted' },
   { text: '已废弃', value: 'discarded' },
 ]
@@ -273,7 +268,6 @@ const materialOptions = [
   { text: '在途', value: 'in_transit' },
   { text: '已到料', value: 'arrived' },
 ]
-const canSync = computed(() => hasAnyPermission(['production:preplanOrder:sync']))
 const canConvert = computed(() => hasAnyPermission(['production:preplanOrder:convert']))
 const canDiscard = computed(() => hasAnyPermission(['production:preplanOrder:discard']))
 const activeFilterCount = computed(() => Object.values(queryForm).filter((value) => hasText(value)).length + (hasText(keyword.value) ? 1 : 0))
@@ -313,8 +307,6 @@ function normalizeOrder(row = {}) {
     materialEta: row.materialEta ?? row.material_eta,
     status: row.status || '',
     convertedWorkOrderNo: row.convertedWorkOrderNo ?? row.converted_work_order_no ?? '',
-    remoteSyncStatus: row.remoteSyncStatus ?? row.remote_sync_status ?? '',
-    remoteSyncMessage: row.remoteSyncMessage ?? row.remote_sync_message ?? '',
     schedulingDecision: row.schedulingDecision ?? row.scheduling_decision ?? '',
     schedulingDecisionSummary: row.schedulingDecisionSummary ?? row.scheduling_decision_summary ?? '',
     discardReason: row.discardReason ?? row.discard_reason ?? '',
@@ -384,7 +376,6 @@ function openDetail(row) {
 }
 function closeDetail() { detailPopup.value?.close?.() }
 function onDetailPopupChange(event) { if (!event?.show) detail.value = {} }
-function canSyncOrder(row = {}) { return !['discarded', 'converted'].includes(row.status) }
 function canConvertOrder(row = {}) { return row.status !== 'converted' && row.status !== 'discarded' && !hasText(row.convertedWorkOrderNo) }
 function canDiscardOrder(row = {}) { return row.status !== 'discarded' && row.status !== 'converted' }
 async function runAction(executor, successText) {
@@ -401,9 +392,6 @@ async function runAction(executor, successText) {
   } finally {
     acting.value = false
   }
-}
-function handleSync(row) {
-  runAction(() => preplanOrderApi.sync(row.id), '同步成功')
 }
 function handleConvert(row) {
   uni.showModal({
@@ -424,25 +412,21 @@ function closeDiscard() { if (!acting.value) discardPopup.value?.close?.() }
 function confirmDiscard() {
   runAction(() => preplanOrderApi.discard(discardTarget.value.id, { reason: trimText(discardReason.value) || undefined }), '废弃成功')
 }
-function syncFromDetail() { handleSync(detail.value) }
 function convertFromDetail() { handleConvert(detail.value) }
-function statusText(value) { return { open: '打开', synced: '已同步', converted: '已转正式', discarded: '已废弃', pending: '待处理' }[value] || displayText(value) }
-function statusShortText(value) { return { open: '开', synced: '同', converted: '正', discarded: '废', pending: '待' }[value] || '预' }
+function statusText(value) { return { open: '打开', converted: '已转正式', discarded: '已废弃', pending: '待处理' }[value] || displayText(value) }
+function statusShortText(value) { return { open: '开', converted: '正', discarded: '废', pending: '待' }[value] || '预' }
 function statusClass(value) {
   if (value === 'converted') return 'status-pill status-success'
-  if (value === 'synced') return 'status-pill status-primary'
   if (value === 'discarded') return 'status-pill status-danger'
   return 'status-pill status-warning'
 }
 function statusBadgeClass(value) {
   if (value === 'converted') return 'status-badge status-badge-success'
-  if (value === 'synced') return 'status-badge status-badge-primary'
   if (value === 'discarded') return 'status-badge status-badge-danger'
   return 'status-badge status-badge-warning'
 }
 function materialStatusText(value) { return { pending_material: '待料', in_transit: '在途', arrived: '已到料', complete: '已齐套' }[value] || displayText(value) }
 function schedulingDecisionText(value) { return { internal: '厂内', outsource: '委外', mixed: '混合', blocked: '阻塞', pending: '待决策' }[value] || displayText(value, '待决策') }
-function remoteSyncText(value) { return { pending: '待同步', synced: '已同步', failed: '失败' }[value] || displayText(value) }
 
 onLoad(async () => {
   initialized.value = await authGuard(['production:preplanOrder:list'])

@@ -45,6 +45,20 @@ export const workOrderApi = {
     )
   },
 
+  async getExecutionDetail(id) {
+    return ensureSuccess(
+      await http.get(`/production/workOrder/${encodeURIComponent(id)}/execution-detail`),
+      '加载工单执行详情失败'
+    )
+  },
+
+  async getElectronicOrder(id) {
+    return ensureSuccess(
+      await http.get(`/production/workOrder/${encodeURIComponent(id)}/electronic-order`),
+      '加载电子工单失败'
+    )
+  },
+
   async create(data) {
     return ensureSuccess(
       await http.post('/production/workOrder', data),
