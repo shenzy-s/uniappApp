@@ -10,6 +10,16 @@ function messageText(value, fallback) {
   return text.length > 0 ? text : fallback
 }
 
+function cleanQuery(params = {}) {
+  return Object.keys(params || {}).reduce((result, key) => {
+    const value = params[key]
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      result[key] = value
+    }
+    return result
+  }, {})
+}
+
 function success(data, message = 'success') {
   return {
     code: API_CODE_SUCCESS,
@@ -179,7 +189,13 @@ export const materialIOApi = {
 
   async listInboundConfirmations(query = {}) {
     try {
-      const res = await http.get('/material/mobile/inbound/confirm-list', query)
+      const params = cleanQuery(query)
+      let res
+      try {
+        res = await http.get('/material/inbound/list', params)
+      } catch (error) {
+        res = await http.get('/material/mobile/inbound/confirm-list', params)
+      }
       return {
         code: res?.code ?? API_CODE_SUCCESS,
         message: messageText(res?.msg || res?.message, 'success'),

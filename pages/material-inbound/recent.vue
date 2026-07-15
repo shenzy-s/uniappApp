@@ -110,6 +110,10 @@
               <text class="info-value">{{ textOf(item.orderNo) }}</text>
             </view>
             <view class="info-item">
+              <text class="info-label">模具号</text>
+              <text class="info-value">{{ textOf(item.moldNo) }}</text>
+            </view>
+            <view class="info-item">
               <text class="info-label">入库日期</text>
               <text class="info-value">{{ dateText(item.inboundDate) }}</text>
             </view>
@@ -150,6 +154,25 @@
         </view>
 
         <view class="field-block">
+          <text class="label">供应商</text>
+          <uni-data-select
+            v-model="queryForm.partnerId"
+            :localdata="supplierOptions"
+            placeholder="请选择供应商"
+          />
+        </view>
+
+        <view class="field-block">
+          <text class="label">模具号</text>
+          <uni-easyinput
+            v-model="queryForm.moldNo"
+            placeholder="请输入模具号"
+            :input-border="false"
+            :styles="inputStyles"
+          />
+        </view>
+
+        <view class="field-block">
           <text class="label">状态</text>
           <uni-data-checkbox
             v-model="queryForm.status"
@@ -187,8 +210,12 @@
         <view class="detail-summary">
           <view class="info-item"><text class="info-label">供应商</text><text class="info-value">{{ textOf(detail.partnerName) }}</text></view>
           <view class="info-item"><text class="info-label">采购订单</text><text class="info-value">{{ textOf(detail.orderNo) }}</text></view>
+          <view class="info-item"><text class="info-label">模具号</text><text class="info-value">{{ textOf(detail.moldNo) }}</text></view>
+          <view class="info-item"><text class="info-label">入库类型</text><text class="info-value">{{ inboundTypeText(detail.inboundType) }}</text></view>
           <view class="info-item"><text class="info-label">仓库</text><text class="info-value">{{ textOf(detail.warehouse) }}</text></view>
           <view class="info-item"><text class="info-label">入库日期</text><text class="info-value">{{ dateText(detail.inboundDate) }}</text></view>
+          <view class="info-item"><text class="info-label">归属/分配</text><text class="info-value">{{ textOf(detail.assignmentStatusLabel) }}</text></view>
+          <view class="info-item"><text class="info-label">检验结果</text><text class="info-value">{{ inspectResultText(detail.inspectResult) }}</text></view>
         </view>
         <scroll-view scroll-y class="detail-scroll">
           <view v-for="(line, index) in detail.detailList" :key="line.id || index" class="detail-line">
@@ -221,6 +248,7 @@ const loaded = ref(false)
 const loading = ref(false)
 const rows = ref([])
 const allRows = ref([])
+const supplierOptions = ref([])
 const totalCount = ref(0)
 const confirmingId = ref(null)
 const detail = reactive({ detailList: [] })
@@ -228,9 +256,17 @@ const canConfirm = computed(() => hasAnyPermission(['material:inbound:edit']))
 
 const queryForm = reactive({
   inboundNo: '',
+  partnerId: '',
+  moldNo: '',
   status: '',
   inspectResult: ''
 })
+
+const inputStyles = {
+  backgroundColor: '#f8fafc',
+  borderColor: '#dbe5f1',
+  color: '#0f172a'
+}
 
 const statusOptions = [
   { text: '全部', value: '' },
@@ -255,6 +291,8 @@ const inboundTypeOptions = [
 const activeFilterCount = computed(() => {
   let count = 0
   if (trim(queryForm.inboundNo)) count += 1
+  if (queryForm.partnerId !== '') count += 1
+  if (trim(queryForm.moldNo)) count += 1
   if (queryForm.status !== '') count += 1
   if (queryForm.inspectResult !== '') count += 1
   return count
@@ -312,8 +350,10 @@ function normalizeRow(source = {}) {
     id: source.id,
     inboundNo: source.inboundNo ?? source.inbound_no ?? source.recordNo,
     orderNo: source.orderNo ?? source.order_no,
+    moldNo: source.moldNo ?? source.mold_no,
     deliveryId: supplierDeliveryIds.length === 1 ? supplierDeliveryIds[0] : source.deliveryId ?? source.delivery_id,
     deliveryNo: supplierDeliveryNos.length === 1 ? supplierDeliveryNos[0] : source.deliveryNo ?? source.delivery_no,
+    partnerId: source.partnerId ?? source.partner_id,
     partnerName: source.partnerName ?? source.partner_name,
     inboundType: source.inboundType ?? source.inbound_type ?? 1,
     totalQuantity: source.totalQuantity ?? source.total_quantity ?? 0,
@@ -367,7 +407,22 @@ function recordKey(item, index) {
   return item?.id || item?.inboundNo || String(index)
 }
 
-function openFilter() {
+async function loadSupplierOptions() {
+  if (supplierOptions.value.length) return
+  const res = await materialIOApi.listProcureSuppliers('', 1000)
+  if (res.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(res.message || '加载供应商失败')
+    return
+  }
+  supplierOptions.value = (Array.isArray(res.data) ? res.data : []).map((item) => {
+    const value = item.id ?? item.partnerId ?? item.partner_id
+    const text = item.partnerName ?? item.partner_name ?? item.supplierName ?? item.supplier_name ?? item.name
+    return { value, text: textOf(text, String(value || '')) }
+  }).filter((item) => item.value !== undefined && item.value !== null && item.text)
+}
+
+async function openFilter() {
+  await loadSupplierOptions()
   filterVisible.value = true
   filterPopup.value?.open?.('bottom')
 }
@@ -391,11 +446,14 @@ function onInspectChange(event) {
 
 function filterInboundRows(list) {
   const keyword = trim(queryForm.inboundNo).toLowerCase()
+  const moldNo = trim(queryForm.moldNo).toLowerCase()
   return list.filter((item) => {
     const matchKeyword = !keyword || trim(item.inboundNo).toLowerCase().includes(keyword)
+    const matchMold = !moldNo || trim(item.moldNo).toLowerCase().includes(moldNo)
+    const matchPartner = queryForm.partnerId === '' || String(item.partnerId || '') === String(queryForm.partnerId)
     const matchStatus = queryForm.status === '' || Number(item.status) === Number(queryForm.status)
     const matchInspect = queryForm.inspectResult === '' || Number(item.inspectResult) === Number(queryForm.inspectResult)
-    return matchKeyword && matchStatus && matchInspect
+    return matchKeyword && matchMold && matchPartner && matchStatus && matchInspect
   })
 }
 
@@ -406,6 +464,8 @@ async function queryInboundList(pageNo = 1, pageSize = PAGE_SIZE) {
       pageNum: pageNo,
       pageSize,
       inboundNo: trim(queryForm.inboundNo) || undefined,
+      partnerId: queryForm.partnerId === '' ? undefined : queryForm.partnerId,
+      moldNo: trim(queryForm.moldNo) || undefined,
       status: queryForm.status === '' ? undefined : queryForm.status,
       inspectResult: queryForm.inspectResult === '' ? undefined : queryForm.inspectResult
     })
@@ -485,6 +545,8 @@ function confirmFilter() {
 
 function resetFilter() {
   queryForm.inboundNo = ''
+  queryForm.partnerId = ''
+  queryForm.moldNo = ''
   queryForm.status = ''
   queryForm.inspectResult = ''
   closeFilter()

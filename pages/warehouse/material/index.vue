@@ -341,13 +341,51 @@
             <uni-data-checkbox v-model="form.materialCategory" mode="button" :localdata="categoryFormOptions" selected-color="#2f7df6" />
           </view>
           <view class="field-block">
+            <text class="label required">物料类型</text>
+            <uni-data-checkbox v-model="form.materialType" mode="button" :localdata="materialTypeOptions" selected-color="#2f7df6" />
+          </view>
+          <view class="field-grid">
+            <view class="field-block">
+              <text class="label required">库存模式</text>
+              <uni-data-select v-model="form.inventoryMode" :localdata="inventoryModeOptions" placeholder="请选择库存模式" />
+            </view>
+            <view class="field-block">
+              <text class="label required">归属方式</text>
+              <uni-data-select v-model="form.ownershipMode" :localdata="ownershipModeOptions" placeholder="请选择归属方式" />
+            </view>
+          </view>
+          <view class="field-block">
+            <text class="label">尺寸管控</text>
+            <uni-data-select v-model="form.dimensionControlMode" :localdata="dimensionControlModeOptions" placeholder="请选择尺寸管控" />
+          </view>
+          <view class="field-grid">
+            <view class="field-block">
+              <text class="label">绑定模具</text>
+              <uni-data-select v-model="form.moldId" :localdata="moldOptions" placeholder="请选择模具" @change="handleFormMoldChange" />
+            </view>
+            <view class="field-block">
+              <text class="label">绑定零件</text>
+              <uni-data-select v-model="form.partId" :localdata="partOptions" placeholder="请选择零件" />
+            </view>
+          </view>
+          <view class="field-grid">
+            <view class="field-block">
+              <text class="label">是否标准料</text>
+              <uni-data-checkbox v-model="form.isStandard" mode="button" :localdata="yesNoOptions" selected-color="#2f7df6" />
+            </view>
+            <view class="field-block">
+              <text class="label">密度</text>
+              <uni-easyinput v-model="form.density" type="number" placeholder="0" :input-border="false" :styles="inputStyles" />
+            </view>
+          </view>
+          <view class="field-block">
             <text class="label">规格/尺寸</text>
             <uni-easyinput v-model="form.specification" placeholder="请输入规格型号" :input-border="false" :styles="inputStyles" />
           </view>
           <view class="field-grid">
             <view class="field-block">
               <text class="label required">单位</text>
-              <uni-easyinput v-model="form.unit" placeholder="kg/件" :input-border="false" :styles="inputStyles" />
+              <uni-data-checkbox v-model="form.unit" mode="button" :localdata="unitOptions" selected-color="#2f7df6" />
             </view>
             <view class="field-block">
               <text class="label">库存数量</text>
@@ -363,6 +401,10 @@
               <text class="label">单价</text>
               <uni-easyinput v-model="form.unitPrice" type="number" placeholder="0" :input-border="false" :styles="inputStyles" />
             </view>
+          </view>
+          <view class="field-block">
+            <text class="label">默认供应商</text>
+            <uni-data-select v-model="form.supplierId" :localdata="supplierOptions" placeholder="请选择默认供应商" @change="handleDefaultSupplierChange" />
           </view>
           <view class="field-block">
             <text class="label">备注</text>
@@ -552,6 +594,7 @@ const flowRows = ref([])
 const cleanupRows = ref([])
 const moldOptions = ref([])
 const partOptions = ref([])
+const supplierOptions = ref([])
 const selectedIds = ref([])
 const total = ref(0)
 const flowTotal = ref(0)
@@ -588,6 +631,34 @@ const categoryOptions = [
   { text: '钢料', value: 'steel_plate' },
 ]
 const categoryFormOptions = categoryOptions.filter((item) => item.value)
+const materialTypeOptions = [
+  { text: '定制料基础档案', value: 'custom' },
+  { text: '标准料', value: 'standard' },
+]
+const inventoryModeOptions = [
+  { text: '按物料管理', value: 'by_material' },
+  { text: '按实例管理', value: 'by_instance' },
+]
+const ownershipModeOptions = [
+  { text: '入库后分配', value: 'allocate_after_inbound' },
+  { text: '直接归属', value: 'direct_assign' },
+]
+const dimensionControlModeOptions = [
+  { text: '尺寸 + 重量管控', value: 'size_weight' },
+  { text: '仅数量管控', value: 'quantity_only' },
+  { text: '不管控', value: 'none' },
+]
+const yesNoOptions = [
+  { text: '是', value: 1 },
+  { text: '否', value: 0 },
+]
+const unitOptions = [
+  { text: 'KG', value: 'KG' },
+  { text: 'PCS', value: 'PCS' },
+  { text: 'SET', value: 'SET' },
+  { text: 'M', value: 'M' },
+  { text: 'L', value: 'L' },
+]
 const statusOptions = [
   { text: '全部', value: '' },
   { text: '启用', value: 'active' },
@@ -672,15 +743,22 @@ function createEmptyForm() {
     materialNo: '',
     materialName: '',
     materialCategory: 'hardware_standard',
-    materialType: '',
+    materialType: 'custom',
     category: '',
     inventoryMode: 'by_material',
     ownershipMode: 'allocate_after_inbound',
+    dimensionControlMode: 'size_weight',
+    moldId: '',
+    partId: '',
+    isStandard: 1,
+    density: '',
     specification: '',
-    unit: 'kg',
+    unit: 'PCS',
     unitPrice: '',
     stockQuantity: '0',
     safetyStock: '0',
+    supplierId: '',
+    supplierName: '',
     status: 'active',
     remark: '',
   }
@@ -840,6 +918,9 @@ function normalizeMaterial(row = {}) {
     materialCategory,
     materialCategoryLabel: firstValue(row.materialCategoryLabel, row.material_category_label, MATERIAL_CATEGORY_LABELS[materialCategory], row.category),
     materialType: row.materialType ?? row.material_type,
+    dimensionControlMode: row.dimensionControlMode ?? row.dimension_control_mode ?? 'size_weight',
+    isStandard: row.isStandard ?? row.is_standard ?? 1,
+    density: row.density,
     inventoryMode,
     inventoryModeLabel: firstValue(row.inventoryModeLabel, row.inventory_mode_label, INVENTORY_MODE_LABELS[inventoryMode]),
     ownershipMode,
@@ -853,6 +934,7 @@ function normalizeMaterial(row = {}) {
     quantityText: firstValue(row.quantityText, row.quantity_text, stockQuantity),
     safetyStock: row.safetyStock ?? row.safety_stock ?? 0,
     supplierName: row.supplierName ?? row.supplier_name,
+    supplierId: row.supplierId ?? row.supplier_id,
     moldNo: row.moldNo ?? row.mold_no,
     moldName: row.moldName ?? row.mold_name,
     partId: row.partId ?? row.part_id,
@@ -1506,15 +1588,22 @@ function assignForm(row = {}) {
     materialNo: normalized.materialNo || '',
     materialName: normalized.materialName || '',
     materialCategory: normalized.materialCategory || 'hardware_standard',
-    materialType: normalized.materialType || '',
+    materialType: normalized.materialType || 'custom',
     category: normalized.category || '',
     inventoryMode: normalized.inventoryMode || 'by_material',
     ownershipMode: normalized.ownershipMode || 'allocate_after_inbound',
+    dimensionControlMode: normalized.dimensionControlMode || 'size_weight',
+    moldId: normalized.moldId || '',
+    partId: normalized.partId || '',
+    isStandard: Number(normalized.isStandard ?? 1),
+    density: String(normalized.density ?? ''),
     specification: normalized.specification || '',
-    unit: normalized.unit || 'kg',
+    unit: normalized.unit || 'PCS',
     unitPrice: String(normalized.unitPrice ?? ''),
     stockQuantity: String(normalized.stockQuantity ?? '0'),
     safetyStock: String(normalized.safetyStock ?? '0'),
+    supplierId: normalized.supplierId || '',
+    supplierName: normalized.supplierName || '',
     status: normalized.status || 'active',
     remark: normalized.remark || '',
   })
@@ -1524,7 +1613,7 @@ function resetForm() {
   Object.assign(form, createEmptyForm())
 }
 
-function openForm(row) {
+async function openForm(row) {
   if (row) {
     editingId.value = row.id
     assignForm(row)
@@ -1532,6 +1621,8 @@ function openForm(row) {
     editingId.value = null
     resetForm()
   }
+  await Promise.all([loadMoldOptions(), loadSupplierOptions()])
+  if (form.moldId) await loadPartOptions(form.moldId)
   formPopup.value?.open?.('bottom')
 }
 
@@ -1547,8 +1638,8 @@ function editFromDetail() {
 }
 
 async function submitForm() {
-  if (!hasText(form.materialNo) || !hasText(form.materialName) || !hasText(form.materialCategory) || !hasText(form.unit)) {
-    toast.showToast('请先填写物料编号、名称、种类和单位')
+  if (!hasText(form.materialNo) || !hasText(form.materialName) || !hasText(form.materialCategory) || !hasText(form.materialType) || !hasText(form.inventoryMode) || !hasText(form.ownershipMode) || !hasText(form.unit)) {
+    toast.showToast('请先填写物料编号、名称、分类、类型、库存模式、归属方式和单位')
     return
   }
   submitting.value = true
@@ -1558,6 +1649,12 @@ async function submitForm() {
       unitPrice: numberValue(form.unitPrice),
       stockQuantity: numberValue(form.stockQuantity),
       safetyStock: numberValue(form.safetyStock),
+      density: form.density === '' ? undefined : numberValue(form.density),
+      isStandard: Number(form.isStandard ?? 0),
+      moldId: form.moldId || undefined,
+      partId: form.partId || undefined,
+      supplierId: form.supplierId || undefined,
+      supplierName: form.supplierName || undefined,
     }
     const response = editingId.value ? await warehouseMaterialApi.update(payload) : await warehouseMaterialApi.add(payload)
     if (response.code !== API_CODE_SUCCESS) {
@@ -1626,6 +1723,31 @@ async function loadPartOptions(moldId) {
     return
   }
   partOptions.value = mapSelectorOptions(response.rows || [], 'part')
+}
+
+async function loadSupplierOptions() {
+  if (supplierOptions.value.length) return
+  const response = await warehouseMaterialApi.listSupplierPartnerOptions()
+  if (response.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(response.message || '加载默认供应商失败')
+    return
+  }
+  const rows = Array.isArray(response.data) ? response.data : Array.isArray(response.rows) ? response.rows : []
+  supplierOptions.value = rows.map((item) => {
+    const value = item.id ?? item.supplierId ?? item.supplier_id
+    const name = item.partnerName ?? item.partner_name ?? item.supplierName ?? item.supplier_name ?? item.name
+    return { value, text: displayText(name, String(value || '')) }
+  }).filter((item) => item.value !== undefined && item.value !== null && item.text)
+}
+
+async function handleFormMoldChange(value) {
+  form.partId = ''
+  await loadPartOptions(value)
+}
+
+function handleDefaultSupplierChange(value) {
+  const supplier = supplierOptions.value.find((item) => String(item.value) === String(value))
+  form.supplierName = supplier?.text || ''
 }
 
 async function handleSteelMoldChange(value) {
