@@ -135,6 +135,18 @@ export const partApi = {
     return ensureSuccess(await http.get(`/system/part/${encodeURIComponent(partId || '')}/nc-program-attachments`), '加载NC附件失败')
   },
 
+  async materialRequirementDetail(id) {
+    return ensureSuccess(await http.get(`/system/materialRequirement/${encodeURIComponent(id || '')}`), 'Load material requirement detail failed')
+  },
+
+  async updateMaterialRequirement(data = {}) {
+    return ensureSuccess(await http.put('/system/materialRequirement', data), 'Save material requirement failed')
+  },
+
+  async removeMaterialRequirement(id) {
+    return ensureSuccess(await http.delete(`/system/materialRequirement/${encodeURIComponent(id || '')}`), 'Delete material requirement failed')
+  },
+
   async materialRequirements(partId) {
     return ensureSuccess(await http.get(`/system/materialRequirement/part/${encodeURIComponent(partId || '')}`), 'Load material requirements failed')
     /*

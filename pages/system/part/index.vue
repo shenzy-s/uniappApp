@@ -311,7 +311,7 @@
                   </view>
                   <view class="operation-actions-mobile">
                     <button class="ghost-btn mini-btn" @click.stop="showOperationTip(op, 'detail')">详情</button>
-                    <button v-if="canEdit" class="primary-soft-btn mini-btn" @click.stop="showOperationTip(op, 'edit')">编辑</button>
+                    <button v-if="canEdit" class="primary-soft-btn mini-btn" @click.stop="showOperationTip(op, 'edit')">{{ operationEditActionText(op) }}</button>
                     <button v-if="canRemove" class="danger-soft-btn mini-btn" @click.stop="showOperationTip(op, 'delete')">删除</button>
                   </view>
                 </view>
@@ -351,6 +351,63 @@
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
           <button v-if="canEdit" class="primary-soft-btn action-btn" @click="editFromDetail">编辑</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="operationEditPopup" type="bottom" background-color="#ffffff" :is-mask-click="!operationSaving">
+      <view class="popup-panel operation-edit-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">{{ operationEditTitle }}</text>
+            <text class="popup-subtitle">{{ displayText(operationEditForm.operationNo) }} · {{ operationSupportsFaceDetail(operationEditRow) ? '按面工序' : '普通工序' }}</text>
+          </view>
+          <button class="popup-close" :disabled="operationSaving" @click="closeOperationEdit">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="operation-edit-scroll">
+          <view class="field-block">
+            <text class="label">工序名称</text>
+            <uni-easyinput v-model="operationEditForm.operationName" disabled :input-border="false" :styles="inputStyles" />
+          </view>
+          <view v-if="!operationSupportsFaceDetail(operationEditRow)" class="operation-edit-grid">
+            <view class="field-block">
+              <text class="label">工时(小时)</text>
+              <uni-easyinput v-model="operationEditForm.hours" type="digit" placeholder="请输入工时" :input-border="false" :styles="inputStyles" />
+            </view>
+            <view class="field-block">
+              <text class="label">预留时间(小时)</text>
+              <uni-easyinput v-model="operationEditForm.reserveHours" type="digit" placeholder="请输入预留时间" :input-border="false" :styles="inputStyles" />
+            </view>
+            <view class="field-block wide">
+              <text class="label">说明</text>
+              <textarea v-model="operationEditForm.description" class="operation-edit-textarea" maxlength="500" placeholder="工序说明" />
+            </view>
+          </view>
+          <view v-else class="face-edit-section">
+            <text class="face-edit-tip">该工序按面配置，移动端同步展示面明细。需要调整面别、面工时或面预留时间时，请使用电脑端“编辑面”。</text>
+            <view v-if="operationEditFaces.length" class="face-edit-list">
+              <view v-for="(face, faceIndex) in operationEditFaces" :key="face.id || face.faceCode || faceIndex" class="face-edit-card">
+                <view class="face-edit-head">
+                  <text>{{ displayText(face.faceName || face.faceCode, `面 ${faceIndex + 1}`) }}</text>
+                  <text>{{ displayText(face.faceCode) }}</text>
+                </view>
+                <view class="operation-info-grid">
+                  <view><text>面工时(小时)</text><text>{{ displayText(face.planHours) }}</text></view>
+                  <view><text>面预留(小时)</text><text>{{ displayText(face.reserveHours) }}</text></view>
+                  <view><text>需求校验</text><text>{{ yesNoText(face.requiresProgramSheet) }}</text></view>
+                  <view><text>需求编码</text><text>{{ displayText(face.programRequirementCode || face.faceCode) }}</text></view>
+                  <view class="wide"><text>备注</text><text>{{ displayText(face.remark) }}</text></view>
+                </view>
+              </view>
+            </view>
+            <view v-else class="detail-empty">当前工序尚未配置面明细</view>
+          </view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" :disabled="operationSaving" @click="closeOperationEdit">取消</button>
+          <button v-if="!operationSupportsFaceDetail(operationEditRow)" class="primary-btn action-btn" :disabled="operationSaving" @click="submitOperationEdit">{{ operationSaving ? '保存中...' : '保存' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -399,6 +456,7 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { partApi } from '../../../api/system/part'
 import { moldApi } from '../../../api/system/mold'
+import { processApi } from '../../../api/system/process'
 import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 
@@ -409,6 +467,7 @@ const filterPopup = ref(null)
 const detailPopup = ref(null)
 const formPopup = ref(null)
 const importPopup = ref(null)
+const operationEditPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -427,10 +486,13 @@ const initialized = ref(false)
 const loaded = ref(false)
 const filterVisible = ref(false)
 const saving = ref(false)
+const operationSaving = ref(false)
 const importing = ref(false)
 const exporting = ref(false)
 const exportMoldId = ref('')
 const moldRows = ref([])
+const operationEditRow = ref(null)
+const operationEditForm = reactive(newOperationEditForm())
 
 const inputStyles = {
   backgroundColor: '#f8fafc',
@@ -481,6 +543,8 @@ const progressRingStyle = computed(() => {
   const degree = percent * 3.6
   return { background: `conic-gradient(#2f7df6 0deg ${degree}deg, #eaf1fb ${degree}deg 360deg)` }
 })
+const operationEditTitle = computed(() => `${displayText(operationEditForm.operationName, '工序')}编辑`)
+const operationEditFaces = computed(() => normalizeFaceRows(operationEditRow.value))
 
 function newQuery() {
   return { moldNo: '', partNo: '', partName: '', status: '' }
@@ -508,6 +572,16 @@ function newForm() {
     height: '',
     quantity: 1,
     status: 'pending'
+  }
+}
+
+function newOperationEditForm() {
+  return {
+    operationName: '',
+    operationNo: '',
+    hours: '',
+    reserveHours: '',
+    description: ''
   }
 }
 
@@ -572,10 +646,11 @@ function normalizePart(src = {}) {
 }
 
 function normalizeOperation(src = {}, index = 0) {
-  const faceRows = Array.isArray(src.faceRows) ? src.faceRows : Array.isArray(src.faceDetails) ? src.faceDetails : []
+  const faceRows = Array.isArray(src.faces) ? src.faces : Array.isArray(src.faceRows) ? src.faceRows : Array.isArray(src.faceDetails) ? src.faceDetails : []
   const faceSummary = src.faceSummary || src.face_summary || src.faceDetail || src.face_detail || src.faceType || src.face_type || faceRows.map((item) => item.faceCode || item.faceName).filter(Boolean).join(' / ')
   return {
     id: src.id ?? src.operationId ?? src.operation_id ?? src.processOperationId ?? src.process_operation_id ?? '',
+    operationId: src.operationId ?? src.operation_id ?? src.id ?? '',
     sequence: src.sequence ?? src.sort ?? src.sortOrder ?? src.sort_order ?? index + 1,
     operationNo: src.operationNo ?? src.operation_no ?? src.processNo ?? src.process_no ?? src.code ?? '',
     operationName: src.operationName ?? src.operation_name ?? src.processName ?? src.process_name ?? src.name ?? '',
@@ -586,8 +661,39 @@ function normalizeOperation(src = {}, index = 0) {
     status: src.status ?? src.operationStatus ?? src.operation_status ?? '',
     workstation: src.workstation ?? src.workstationName ?? src.workstation_name ?? src.workCenter ?? src.work_center ?? '',
     isOutsourceable: src.isOutsourceable ?? src.is_outsourceable ?? src.isOutsourced ?? src.is_outsourced ?? src.outsourceFlag ?? src.outsource_flag ?? 0,
-    description: src.description ?? src.remark ?? src.remarks ?? ''
+    supportsFaceDetail: src.supportsFaceDetail ?? src.supports_face_detail ?? 0,
+    requiresFaceDetail: src.requiresFaceDetail ?? src.requires_face_detail ?? 0,
+    requiresProgramSheet: src.requiresProgramSheet ?? src.requires_program_sheet ?? 0,
+    programSheetType: src.programSheetType ?? src.program_sheet_type ?? '',
+    programCheckMode: src.programCheckMode ?? src.program_check_mode ?? '',
+    equipmentTypeId: src.equipmentTypeId ?? src.equipment_type_id ?? '',
+    baseHours: src.baseHours ?? src.base_hours ?? '',
+    hourFactor: src.hourFactor ?? src.hour_factor ?? '',
+    description: src.description ?? src.remark ?? src.remarks ?? '',
+    faces: faceRows.map((item, faceIndex) => normalizeFaceRow(item, faceIndex))
   }
+}
+
+function normalizeFaceRow(src = {}, index = 0) {
+  return {
+    id: src.id ?? '',
+    processOperationId: src.processOperationId ?? src.process_operation_id ?? '',
+    faceCode: src.faceCode ?? src.face_code ?? '',
+    faceName: src.faceName ?? src.face_name ?? '',
+    sequence: src.sequence ?? index + 1,
+    planHours: formatNumber(src.planHours ?? src.plan_hours ?? src.hours),
+    basePlanHours: src.basePlanHours ?? src.base_plan_hours ?? '',
+    hourFactor: src.hourFactor ?? src.hour_factor ?? '',
+    reserveHours: formatNumber(src.reserveHours ?? src.reserve_hours),
+    requiresProgramSheet: src.requiresProgramSheet ?? src.requires_program_sheet ?? 0,
+    programRequirementCode: src.programRequirementCode ?? src.program_requirement_code ?? src.faceCode ?? src.face_code ?? '',
+    remark: src.remark ?? ''
+  }
+}
+
+function normalizeFaceRows(row = {}) {
+  const rows = Array.isArray(row?.faces) ? row.faces : []
+  return rows.map((item, index) => normalizeFaceRow(item, index))
 }
 
 function normalizeMaterialRequirement(src = {}) {
@@ -981,9 +1087,124 @@ function formatNumber(value) {
   const num = Number(value)
   return Number.isFinite(num) ? num.toFixed(2) : String(value)
 }
+function operationDetailText(row = {}) {
+  return [
+    `工序编号：${displayText(row.operationNo)}`,
+    `工序名称：${displayText(row.operationName)}`,
+    `工时：${displayText(row.hours)}`,
+    `预留时间：${displayText(row.reserveHours)}`,
+    `面明细：${displayText(row.faceSummary)}`,
+    `需求校验：${displayText(row.requirementLabel)}`,
+    `工位：${displayText(row.workstation)}`,
+    `是否委外：${yesNoText(row.isOutsourceable)}`,
+    `说明：${displayText(row.description)}`
+  ].join('\n')
+}
+function operationSupportsFaceDetail(row = {}) {
+  return Number(row?.requiresFaceDetail ?? 0) === 1 || Number(row?.supportsFaceDetail ?? 0) === 1 || normalizeFaceRows(row).length > 0
+}
+function operationEditActionText(row = {}) {
+  if (!operationSupportsFaceDetail(row)) return '编辑'
+  return normalizeFaceRows(row).length ? '编辑面' : '配置面'
+}
+function resetOperationEditForm(row = {}) {
+  operationEditForm.operationName = row.operationName || ''
+  operationEditForm.operationNo = row.operationNo || ''
+  operationEditForm.hours = row.hours || ''
+  operationEditForm.reserveHours = row.reserveHours || ''
+  operationEditForm.description = row.description || ''
+}
+function openOperationEdit(row = {}) {
+  operationEditRow.value = row
+  resetOperationEditForm(row)
+  operationEditPopup.value?.open()
+}
+function closeOperationEdit() {
+  if (!operationSaving.value) operationEditPopup.value?.close()
+}
+async function submitOperationEdit() {
+  const processId = detail.value.processId
+  if (!processId) return toast.showToast('当前零件未绑定工艺路线，无法保存')
+  const target = operationEditRow.value
+  if (!target) return closeOperationEdit()
+  operationSaving.value = true
+  try {
+    const next = detailOperations.value.map((item) => item === target ? {
+      ...item,
+      hours: formatNumber(operationEditForm.hours),
+      reserveHours: formatNumber(operationEditForm.reserveHours),
+      description: operationEditForm.description || ''
+    } : item)
+    await processApi.updateOperations(processId, buildProcessOperationPayload(next))
+    toast.showSuccessToast('保存成功')
+    closeOperationEdit()
+    await loadPartDetail()
+  } catch (error) {
+    toast.showErrorToast(error.message || '保存工序失败')
+  } finally {
+    operationSaving.value = false
+  }
+}
 function showOperationTip(row, action) {
-  const actionText = action === 'edit' ? '编辑' : action === 'delete' ? '删除' : '详情'
-  toast.showToast(`${actionText}工序：${displayText(row.operationName || row.operationNo)}`)
+  if (action === 'detail') {
+    uni.showModal({ title: '工序详情', content: operationDetailText(row), showCancel: false })
+    return
+  }
+  if (action === 'delete') {
+    uni.showModal({
+      title: '删除工序',
+      content: `确认删除 ${displayText(row.operationName || row.operationNo, '当前工序')} 吗？`,
+      confirmColor: '#ef4444',
+      success: async (res) => {
+        if (!res.confirm) return
+        const processId = detail.value.processId
+        if (!processId) return toast.showToast('当前零件未绑定工艺路线，无法删除')
+        const next = detailOperations.value.filter((item) => item !== row)
+        try {
+          await processApi.updateOperations(processId, buildProcessOperationPayload(next))
+          toast.showSuccessToast('删除成功')
+          await loadPartDetail()
+        } catch (error) {
+          toast.showErrorToast(error.message || '删除工序失败')
+        }
+      }
+    })
+    return
+  }
+  openOperationEdit(row)
+}
+function buildProcessOperationPayload(operationSource = detailOperations.value) {
+  const processId = numericValue(detail.value.processId, undefined)
+  return (operationSource || []).map((operation, index) => ({
+    processId,
+    operationId: numericValue(operation.operationId ?? operation.id, undefined),
+    sequence: index + 1,
+    hours: numericValue(operation.hours, 0),
+    baseHours: numericValue(operation.baseHours, undefined),
+    hourFactor: numericValue(operation.hourFactor, undefined),
+    reserveHours: numericValue(operation.reserveHours, 0),
+    isOutsourceable: numericValue(operation.isOutsourceable, 0),
+    workstation: operation.workstation,
+    supportsFaceDetail: numericValue(operation.supportsFaceDetail, 0),
+    requiresFaceDetail: numericValue(operation.requiresFaceDetail, 0),
+    requiresProgramSheet: numericValue(operation.requiresProgramSheet, 0),
+    programSheetType: operation.programSheetType,
+    programCheckMode: operation.programCheckMode,
+    equipmentTypeId: numericValue(operation.equipmentTypeId, undefined),
+    description: operation.description,
+    faces: normalizeFaceRows(operation).map((face, faceIndex) => ({
+      faceCode: face.faceCode,
+      faceName: face.faceName || undefined,
+      sequence: faceIndex + 1,
+      planHours: numericValue(face.planHours, 0),
+      basePlanHours: numericValue(face.basePlanHours, undefined),
+      hourFactor: numericValue(face.hourFactor, undefined),
+      reserveHours: numericValue(face.reserveHours, 0),
+      requiresProgramSheet: numericValue(face.requiresProgramSheet, 0),
+      programRequirementCode: face.programRequirementCode || face.faceCode,
+      remark: face.remark
+    }))
+  })).filter((item) => item.operationId !== undefined)
 }
 function showNcAttachments() {
   if (!detailNcAttachments.value.length) {
@@ -1169,6 +1390,18 @@ onShow(() => {
 .operation-info-grid text:first-child { display:block; color:#64748b; font-size:21rpx; }
 .operation-info-grid text:last-child { display:block; margin-top:7rpx; color:#0f172a; font-size:24rpx; font-weight:800; line-height:1.35; word-break:break-all; }
 .operation-actions-mobile { margin-top:16rpx; display:flex; justify-content:flex-end; align-items:center; }
+.operation-edit-panel { height:76vh; display:flex; flex-direction:column; }
+.operation-edit-scroll { flex:1; min-height:0; margin-top:18rpx; }
+.operation-edit-grid { display:grid; grid-template-columns:repeat(2, 1fr); column-gap:12rpx; }
+.operation-edit-grid .wide { grid-column:1 / span 2; }
+.operation-edit-textarea { width:100%; min-height:150rpx; padding:18rpx; border-radius:14rpx; background:#f8fafc; color:#0f172a; font-size:26rpx; line-height:1.45; box-sizing:border-box; }
+.face-edit-section { display:flex; flex-direction:column; gap:14rpx; }
+.face-edit-tip { display:block; padding:16rpx; border-radius:14rpx; background:#fff7ed; color:#9a3412; font-size:23rpx; line-height:1.45; }
+.face-edit-list { display:flex; flex-direction:column; gap:12rpx; }
+.face-edit-card { padding:16rpx; border-radius:16rpx; border:2rpx solid #dbeafe; background:#fbfdff; box-sizing:border-box; }
+.face-edit-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.face-edit-head text:first-child { color:#0f172a; font-size:27rpx; font-weight:900; }
+.face-edit-head text:last-child { padding:6rpx 14rpx; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; }
 .detail-empty { min-height:120rpx; border-radius:16rpx; background:#f8fafc; color:#94a3b8; font-size:25rpx; display:flex; align-items:center; justify-content:center; }
 .demand-badge { margin-left:12rpx; padding:8rpx 14rpx; border-radius:999rpx; background:#fff7ed; color:#ea580c; font-size:22rpx; font-weight:900; flex-shrink:0; }
 </style>

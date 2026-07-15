@@ -39,4 +39,8 @@ export const processApi = {
   async operations(id) {
     return ensureSuccess(await http.get(`/system/process/${encodeURIComponent(id)}/operations`), '加载工艺路线失败')
   },
+
+  async updateOperations(id, data = []) {
+    return ensureSuccess(await http.put(`/system/process/${encodeURIComponent(id)}/operations`, data), 'Save process operations failed')
+  },
 }
