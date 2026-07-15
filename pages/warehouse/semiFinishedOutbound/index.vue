@@ -179,6 +179,7 @@
           <view class="detail-section">
             <view class="detail-grid">
               <view class="detail-item"><text>出库单号</text><text>{{ displayText(detail.outboundNo) }}</text></view>
+              <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
               <view class="detail-item"><text>类型</text><text>{{ outboundTypeText(detail.outboundType) }}</text></view>
               <view class="detail-item"><text>供应商</text><text>{{ displayText(detail.supplierName) }}</text></view>
               <view class="detail-item"><text>回调状态</text><text>{{ callbackText(detail.callbackStatus) }}</text></view>
@@ -203,11 +204,14 @@
                 <text class="line-title">{{ displayText(item.inventoryNo) }}</text>
                 <text class="line-qty">{{ numberText(item.quantity) }}</text>
               </view>
-              <view class="line-meta">
-                <text>{{ displayText(item.moldNo) }} / {{ displayText(item.partNo) }}</text>
-                <text>{{ displayText(item.partName) }}</text>
+              <view class="line-field-grid">
+                <view class="line-field"><text>库存编号</text><text>{{ displayText(item.inventoryNo) }}</text></view>
+                <view class="line-field"><text>模具编号</text><text>{{ displayText(item.moldNo) }}</text></view>
+                <view class="line-field"><text>零件编号</text><text>{{ displayText(item.partNo) }}</text></view>
+                <view class="line-field"><text>零件名称</text><text>{{ displayText(item.partName) }}</text></view>
+                <view class="line-field"><text>数量</text><text>{{ numberText(item.quantity) }}</text></view>
+                <view class="line-field"><text>callbackRef</text><text>{{ displayText(item.callbackRef) }}</text></view>
               </view>
-              <text class="line-callback">{{ displayText(item.callbackRef, '无 callbackRef') }}</text>
             </view>
           </view>
         </scroll-view>
@@ -446,6 +450,7 @@ function dateTimeText(value) {
 }
 
 function normalizeOutbound(row = {}) {
+  const items = row.items ?? row.detailList ?? row.detail_list ?? row.details ?? row.lines ?? []
   return {
     ...row,
     id: row.id,
@@ -459,7 +464,7 @@ function normalizeOutbound(row = {}) {
     createdAt: row.createdAt ?? row.created_at,
     confirmedAt: row.confirmedAt ?? row.confirmed_at,
     remark: row.remark,
-    items: Array.isArray(row.items) ? row.items.map(normalizeOutboundItem) : [],
+    items: Array.isArray(items) ? items.map(normalizeOutboundItem) : [],
   }
 }
 
@@ -919,6 +924,10 @@ button::after { border:0; }
 .line-qty { flex-shrink:0; font-size:26rpx; font-weight:900; color:#2563eb; }
 .line-meta { margin-top:10rpx; display:flex; flex-direction:column; gap:6rpx; color:#475569; font-size:23rpx; line-height:1.4; }
 .line-callback { display:block; margin-top:10rpx; color:#94a3b8; font-size:21rpx; word-break:break-all; }
+.line-field-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; margin-top:12rpx; }
+.line-field { min-width:0; padding:12rpx; border-radius:14rpx; background:#fff; border:2rpx solid #edf2f7; }
+.line-field text:first-child { display:block; color:#64748b; font-size:21rpx; }
+.line-field text:last-child { display:block; margin-top:6rpx; color:#0f172a; font-size:23rpx; font-weight:800; line-height:1.35; word-break:break-all; }
 .mini-empty { min-height:120rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:24rpx; text-align:center; }
 .selector-head { align-items:center; justify-content:space-between; gap:16rpx; margin-top:24rpx; padding-top:18rpx; border-top:2rpx solid #eef2f7; }
 .remove-btn { width:96rpx; height:50rpx; border-radius:14rpx; background:#fef2f2; color:#dc2626; font-size:22rpx; font-weight:900; }
