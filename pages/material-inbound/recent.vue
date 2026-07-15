@@ -216,11 +216,27 @@
           <view class="info-item"><text class="info-label">入库日期</text><text class="info-value">{{ dateText(detail.inboundDate) }}</text></view>
           <view class="info-item"><text class="info-label">归属/分配</text><text class="info-value">{{ textOf(detail.assignmentStatusLabel) }}</text></view>
           <view class="info-item"><text class="info-label">检验结果</text><text class="info-value">{{ inspectResultText(detail.inspectResult) }}</text></view>
+          <view class="info-item full-span"><text class="info-label">备注</text><text class="info-value">{{ textOf(detail.remark) }}</text></view>
         </view>
         <scroll-view scroll-y class="detail-scroll">
           <view v-for="(line, index) in detail.detailList" :key="line.id || index" class="detail-line">
-            <view class="detail-line-head"><text>{{ textOf(line.materialName || line.partName, '入库明细') }}</text><text>{{ numText(line.inboundQuantity ?? line.quantity, 3) }} {{ textOf(line.unit, '') }}</text></view>
-            <text class="detail-line-sub">{{ [line.materialNo || line.partNo, line.moldNo, line.materialMark].filter(has).join(' / ') || '-' }}</text>
+            <view class="detail-line-head">
+              <text>{{ textOf(line.materialName || line.partName, '入库明细') }}</text>
+              <text>{{ numText(line.inboundQuantity ?? line.quantity, 3) }} {{ textOf(line.unit, '') }}</text>
+            </view>
+            <view class="detail-line-grid">
+              <view class="line-field"><text>序号</text><text>{{ index + 1 }}</text></view>
+              <view class="line-field"><text>退货</text><text>{{ returnQtyText(line) }}</text></view>
+              <view class="line-field"><text>退补</text><text>{{ replacementQtyText(line) }}</text></view>
+              <view class="line-field"><text>来源</text><text>{{ sourceText(line) }}</text></view>
+              <view class="line-field"><text>发货单号</text><text>{{ textOf(line.deliveryNo || line.delivery_no) }}</text></view>
+              <view class="line-field"><text>采购单号</text><text>{{ textOf(line.orderNo || line.order_no) }}</text></view>
+              <view class="line-field"><text>物料编号</text><text>{{ textOf(line.materialNo || line.material_no || line.partNo || line.part_no) }}</text></view>
+              <view class="line-field"><text>材质</text><text>{{ textOf(line.materialMark || line.material_mark) }}</text></view>
+              <view class="line-field"><text>模具号</text><text>{{ textOf(line.moldNo || line.mold_no) }}</text></view>
+              <view class="line-field"><text>归属/分配</text><text>{{ textOf(line.assignmentStatusLabel || line.assignment_status_label) }}</text></view>
+              <view class="line-field"><text>备注</text><text>{{ textOf(line.remark) }}</text></view>
+            </view>
           </view>
           <view v-if="!detail.detailList?.length" class="empty-desc">暂无入库明细</view>
         </scroll-view>
@@ -318,6 +334,10 @@ function textOf(value, fallback = '-') {
   return has(value) ? trim(value) : fallback
 }
 
+function firstValue(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== '')
+}
+
 function optionText(options, value, fallback = '-') {
   if (value === '') return fallback
   return options.find((item) => Number(item.value) === Number(value))?.text || fallback
@@ -342,6 +362,23 @@ function dateText(value) {
   return text ? text.slice(0, 10) : '-'
 }
 
+function returnQtyText(line = {}) {
+  const value = firstValue(line.returnQuantity, line.return_quantity, line.returnQty, line.return_qty)
+  return value === undefined ? '-' : numText(value, 3)
+}
+
+function replacementQtyText(line = {}) {
+  const value = firstValue(line.replacementQuantity, line.replacement_quantity, line.replacementQty, line.replacement_qty)
+  return value === undefined ? '-' : numText(value, 3)
+}
+
+function sourceText(line = {}) {
+  if (line.processorDeliveryId || line.processor_delivery_id) return '加工商发货'
+  if (line.supplierDeliveryId || line.supplier_delivery_id) return '供应商发货'
+  if (line.orderDetailId || line.order_detail_id) return '采购订单'
+  return textOf(line.sourceType || line.source_type)
+}
+
 function normalizeRow(source = {}) {
   const detailList = Array.isArray(source.detailList ?? source.detail_list) ? (source.detailList ?? source.detail_list) : []
   const supplierDeliveryIds = [...new Set(detailList.map((item) => item.supplierDeliveryId ?? item.supplier_delivery_id).filter((item) => item != null))]
@@ -349,12 +386,12 @@ function normalizeRow(source = {}) {
   return {
     id: source.id,
     inboundNo: source.inboundNo ?? source.inbound_no ?? source.recordNo,
-    orderNo: source.orderNo ?? source.order_no,
+    orderNo: source.orderNo ?? source.order_no ?? source.purchaseOrderNo ?? source.purchase_order_no,
     moldNo: source.moldNo ?? source.mold_no,
     deliveryId: supplierDeliveryIds.length === 1 ? supplierDeliveryIds[0] : source.deliveryId ?? source.delivery_id,
     deliveryNo: supplierDeliveryNos.length === 1 ? supplierDeliveryNos[0] : source.deliveryNo ?? source.delivery_no,
     partnerId: source.partnerId ?? source.partner_id,
-    partnerName: source.partnerName ?? source.partner_name,
+    partnerName: source.partnerName ?? source.partner_name ?? source.supplierName ?? source.supplier_name ?? source.partnerId ?? source.partner_id,
     inboundType: source.inboundType ?? source.inbound_type ?? 1,
     totalQuantity: source.totalQuantity ?? source.total_quantity ?? 0,
     totalAmount: source.totalAmount ?? source.total_amount ?? 0,
@@ -362,7 +399,7 @@ function normalizeRow(source = {}) {
     assignmentStatus: source.assignmentStatus ?? source.assignment_status,
     assignmentStatusLabel: source.assignmentStatusLabel ?? source.assignment_status_label,
     inboundDate: source.inboundDate ?? source.inbound_date ?? source.recordDate,
-    warehouse: source.warehouse,
+    warehouse: source.warehouse ?? source.warehouseName ?? source.warehouse_name ?? source.inboundWarehouse ?? source.inbound_warehouse,
     inspectorName: source.inspectorName ?? source.inspector_name,
     inspectResult: source.inspectResult ?? source.inspect_result,
     remark: source.remark,
@@ -763,10 +800,15 @@ onShow(() => {
 .confirm-btn { background: #2f7df6; color: #fff; border: 2rpx solid #2f7df6; }
 .detail-panel { max-height: 82vh; }
 .detail-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; margin-top: 22rpx; }
+.full-span { grid-column: 1 / -1; }
 .detail-scroll { max-height: 48vh; margin-top: 18rpx; }
 .detail-line { padding: 18rpx 4rpx; border-bottom: 2rpx solid #edf2f7; }
 .detail-line-head { display: flex; justify-content: space-between; gap: 16rpx; font-size: 25rpx; font-weight: 700; color: #0f172a; }
 .detail-line-sub { display: block; margin-top: 8rpx; font-size: 22rpx; color: #64748b; }
+.detail-line-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; margin-top: 12rpx; }
+.line-field { min-width: 0; padding: 12rpx; border-radius: 14rpx; background: #f8fafc; border: 2rpx solid #edf2f7; }
+.line-field text:first-child { display: block; font-size: 21rpx; color: #64748b; }
+.line-field text:last-child { display: block; margin-top: 6rpx; font-size: 23rpx; font-weight: 700; color: #0f172a; word-break: break-all; }
 .state-card {
   margin: 16rpx 24rpx 0;
   min-height: 240rpx;
