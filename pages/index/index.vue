@@ -1554,7 +1554,7 @@ export default {
             icon: '账',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
-            path: '/pages/reconcile/statement/index',
+            path: '/pages/reconcile/statement/index?entry=processor',
             permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
             accessRoles: [PROCESSOR_ROLE_KEY],
             routeKeys: [
@@ -2281,10 +2281,10 @@ export default {
       const reconcileItem = next.splice(reconcileIndex, 1)[0]
       const workOrderIndex = next.findIndex((item) => ['委外工单', '我的工单'].includes(normalizeText(item.name)))
       const materialReceiptIndex = next.findIndex((item) => normalizeText(item.name) === '原料收货')
-      const targetIndex = workOrderIndex >= 0
-        ? workOrderIndex + 1
-        : materialReceiptIndex >= 0
-          ? materialReceiptIndex
+      const targetIndex = materialReceiptIndex >= 0
+        ? materialReceiptIndex
+        : workOrderIndex >= 0
+          ? workOrderIndex + 1
           : next.length
       next.splice(targetIndex, 0, reconcileItem)
       return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1000, index) }))
