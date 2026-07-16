@@ -555,7 +555,7 @@ async function exportStatement(row = {}) {
   if (!row?.id || exporting.value) return
   exporting.value = true
   try {
-    await reconcileStatementApi.downloadExport(row.id, isSupplierUser.value)
+    await reconcileStatementApi.downloadExport(row.id, isSupplierUser.value, `${row.statementNo || '对账单'}.xlsx`)
     toast.showSuccessToast('对账单已导出')
   } catch (error) {
     toast.showErrorToast(error.message || '导出对账单失败')
