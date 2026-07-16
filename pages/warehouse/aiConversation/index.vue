@@ -300,7 +300,7 @@
             <uni-icons type="chatbubble" size="17" color="#64748b" />
             <text>历史记录</text>
           </view>
-          <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
+          <view v-if="!visibleLocalSessions.length" class="session-empty">暂无历史会话</view>
           <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
             <text class="session-group-label">{{ group.label }}</text>
             <view v-for="item in group.sessions" :key="item.sessionId" :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'" @click="openHistorySession(item)">
@@ -408,6 +408,7 @@ const inventoryQuerySearched = ref(false)
 const inventoryQueryRows = ref([])
 const inventoryQueryResultTitle = ref('')
 const STORAGE_KEY_WAREHOUSE_AI_SESSIONS = 'warehouse_ai_conversation_sessions'
+const WAREHOUSE_RESIDENT_SESSION_TITLES = ['仓库人员常驻会话', '仓库人员常驻对话']
 
 const pageTitle = computed(() => {
   if (currentMode.value === 'todo') return '仓库人员待办事项'
@@ -425,7 +426,8 @@ const todoSummary = computed(() => {
     waitingExternal: Number(roleQueueSummary.value?.waitingExternalCount ?? roleQueueSummary.value?.waiting_external_count ?? items.filter((item) => compactText(item.status) === 'waiting_external').length)
   }
 })
-const groupedLocalSessions = computed(() => ['今天', '昨天', '近七天', '更早'].map((label) => ({ label, sessions: localSessions.value.filter((item) => dateGroup(item.updatedAt) === label) })).filter((group) => group.sessions.length))
+const visibleLocalSessions = computed(() => filterWarehouseHistorySessions(localSessions.value))
+const groupedLocalSessions = computed(() => ['今天', '昨天', '近七天', '更早'].map((label) => ({ label, sessions: visibleLocalSessions.value.filter((item) => dateGroup(item.updatedAt) === label) })).filter((group) => group.sessions.length))
 const orderTraceViewOptions = [
   { label: '全部订单', value: 'all' },
   { label: '活跃订单', value: 'active' },
@@ -560,17 +562,40 @@ function normalizeSessionSummary(session = {}) {
   }
 }
 
+function isWarehouseResidentSession(session = {}) {
+  const title = firstText(
+    session.title,
+    session.name,
+    session.sessionTitle,
+    session.session_title,
+    session.sessionName,
+    session.session_name,
+    session.conversationTitle,
+    session.conversation_title
+  )
+  return WAREHOUSE_RESIDENT_SESSION_TITLES.some((residentTitle) => title.includes(residentTitle))
+}
+
+function filterWarehouseHistorySessions(sessions = []) {
+  return getArray(sessions).filter((session) => !isWarehouseResidentSession(session))
+}
+
 function loadLocalSessions() {
-  localSessions.value = getArray(uni.getStorageSync(STORAGE_KEY_WAREHOUSE_AI_SESSIONS)).map(normalizeSessionSummary).filter((item) => item.sessionId)
+  const storedSessions = getArray(uni.getStorageSync(STORAGE_KEY_WAREHOUSE_AI_SESSIONS)).map(normalizeSessionSummary).filter((item) => item.sessionId)
+  localSessions.value = filterWarehouseHistorySessions(storedSessions)
+  if (localSessions.value.length !== storedSessions.length) saveLocalSessions()
   loadRemoteSessions()
 }
 async function loadRemoteSessions() {
   const res = await warehouseAiConversationApi.listSidebarSummaries()
-  if (res.code === API_CODE_SUCCESS) getArray(res.data).map(normalizeSessionSummary).filter((item) => item.sessionId).forEach(upsertLocalSession)
+  if (res.code === API_CODE_SUCCESS) filterWarehouseHistorySessions(getArray(res.data).map(normalizeSessionSummary).filter((item) => item.sessionId)).forEach(upsertLocalSession)
 }
-function saveLocalSessions() { uni.setStorageSync(STORAGE_KEY_WAREHOUSE_AI_SESSIONS, localSessions.value.slice(0, 30)) }
+function saveLocalSessions() {
+  localSessions.value = filterWarehouseHistorySessions(localSessions.value).slice(0, 30)
+  uni.setStorageSync(STORAGE_KEY_WAREHOUSE_AI_SESSIONS, localSessions.value)
+}
 function upsertLocalSession(session) {
-  if (!session.sessionId) return
+  if (!session.sessionId || isWarehouseResidentSession(session)) return
   localSessions.value = [session, ...localSessions.value.filter((item) => item.sessionId !== session.sessionId)].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 30)
   saveLocalSessions()
 }
@@ -655,7 +680,7 @@ function startNewChat() {
   scrollBottom()
 }
 async function openHistorySession(item) {
-  if (!item.sessionId) return
+  if (!item.sessionId || isWarehouseResidentSession(item)) return
   currentMode.value = 'chat'
   sessionId.value = item.sessionId
   closeSessionDrawer()
