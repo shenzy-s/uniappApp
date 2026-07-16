@@ -632,8 +632,8 @@
           </view>
         </scroll-view>
         <view class="approval-actions">
-          <button class="reject-btn" :disabled="approvalActionLoading" @click="submitApproval('reject')">驳回</button>
-          <button class="approve-btn" :disabled="approvalActionLoading" @click="submitApproval('approve')">通过</button>
+          <button class="reject-btn" :disabled="approvalActionLoading || approvalDetailLoading" @click="submitApproval('reject')">驳回</button>
+          <button class="approve-btn" :disabled="approvalActionLoading || approvalDetailLoading" @click="submitApproval('approve')">通过</button>
         </view>
       </view>
     </uni-popup>
@@ -2959,19 +2959,19 @@ async function submitApproval(action) {
       valuesMatch ? firstText(values.taskId, values.task_id) : ''
     )
     if (!requestId) throw new Error('未找到当前审批单的业务 ID，请刷新待办后重试')
-    if (!taskId) throw new Error('未找到当前审批任务 ID，请刷新待办后重试')
     const sourceMode = firstText(
       approvalSourceModeFromSource(resolvedRow),
       detailMatches ? approvalSourceModeFromSource(detail) : '',
       valuesMatch ? firstText(values.sourceMode, values.source_mode) : '',
-      'workflow'
+      taskId ? 'workflow' : 'design_order_direct'
     )
+    if (sourceMode === 'workflow' && !taskId) throw new Error('未找到当前审批任务 ID，请刷新待办后重试')
     const res = await designManagerAiConversationApi.submitApprovalAction(id, {
       action,
       comment: approvalComment.value || (action === 'reject' ? '设计主管驳回' : '设计主管通过'),
       requestNo: firstText(identity.requestNo, approvalRequestNo(resolvedRow)),
       requestId,
-      taskId,
+      ...(taskId ? { taskId } : {}),
       sourceMode,
       instanceId: firstText(approvalInstanceIdFromSource(resolvedRow), detailMatches ? approvalInstanceIdFromSource(detail) : ''),
       processCode: firstText(approvalProcessCodeFromSource(resolvedRow), detailMatches ? approvalProcessCodeFromSource(detail) : '')
@@ -3146,12 +3146,12 @@ onShow(() => {
 .order-idle-cell .approval-idle-trigger,.order-idle-cell .approval-idle-release { min-height:42rpx; height:42rpx; font-size:18rpx; padding:0 10rpx; }
 .new-chat-home { display:grid; gap:18rpx; }
 .guide-card { padding:18rpx 20rpx; border:1rpx solid #93c5fd; border-radius:8rpx; background:#eff6ff; display:flex; align-items:flex-start; gap:12rpx; color:#0f172a; font-size:24rpx; line-height:1.45; }
-.composer-card { position:relative; min-height:210rpx; padding:20rpx 22rpx; border-radius:18rpx; box-shadow:0 14rpx 30rpx rgba(15,23,42,.06); display:grid; gap:14rpx; }
-.quick-action-row { display:flex; align-items:center; gap:10rpx; margin-bottom:14rpx; }
-.quick-action-btn { width:auto; height:50rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbeafe; border-radius:999rpx; background:#f8fbff; display:flex; align-items:center; gap:8rpx; color:#2563eb; font-size:22rpx; font-weight:900; }
-.home-input { width:100%; min-height:60rpx; max-height:180rpx; padding:0; border:0; color:#0f172a; font-size:28rpx; line-height:1.55; }
+.composer-card { position:relative; min-height:292rpx; padding:22rpx 24rpx; border-radius:18rpx; box-shadow:0 14rpx 30rpx rgba(15,23,42,.06); display:grid; gap:16rpx; }
+.quick-action-row { display:flex; align-items:center; gap:10rpx; flex-wrap:wrap; }
+.quick-action-btn { width:auto; max-width:100%; height:52rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbeafe; border-radius:999rpx; background:#f8fbff; display:flex; align-items:center; gap:8rpx; color:#2563eb; font-size:22rpx; font-weight:900; }
+.home-input { width:100%; min-height:116rpx; max-height:220rpx; padding:4rpx 2rpx; border:0; color:#0f172a; font-size:28rpx; line-height:1.55; box-sizing:border-box; }
 .home-input-placeholder { color:#64748b; font-size:28rpx; }
-.composer-footer { display:flex; align-items:center; gap:10rpx; flex-wrap:wrap; }
+.composer-footer { display:flex; align-items:center; gap:10rpx; flex-wrap:wrap; padding-top:2rpx; }
 .sheet-toggle,.business-toggle { display:flex; align-items:center; gap:6rpx; padding:4rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; }
 .sheet-toggle button,.business-toggle button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 16rpx; border:0; border-radius:999rpx; background:transparent; color:#64748b; font-size:21rpx; font-weight:900; }
 .sheet-toggle button.active,.business-toggle button.active { background:#111827; color:#fff; }

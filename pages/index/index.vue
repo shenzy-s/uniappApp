@@ -1697,6 +1697,47 @@ export default {
       },
     ]
 
+    const menuGroupDisplayOrder = new Map([
+      ['device', 3],
+      ['设备管理', 3],
+      ['production', 4],
+      ['生产管理', 4],
+      ['processor', 5],
+      ['委外管理', 5],
+      ['outsource', 5],
+      ['scheduling', 6],
+      ['排产管理', 6],
+      ['supplier', 7],
+      ['purchase', 7],
+      ['采购管理', 7],
+    ])
+
+    function getMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
+      const title = normalizeMenuGroupTitle(group.title || getRouteTitle(group), group)
+      const candidates = [
+        group.key,
+        group.path,
+        group.name,
+        group.routeName,
+        title,
+        normalizeRoutePath(group.key),
+        normalizeRoutePath(group.path),
+      ].map(normalizeText).filter(Boolean)
+      const matchedOrder = candidates
+        .map((candidate) => menuGroupDisplayOrder.get(candidate))
+        .find((order) => Number.isFinite(order))
+      return matchedOrder ?? fallbackIndex
+    }
+
+    function applyMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
+      const displayOrder = getMenuGroupDisplayOrder(group, fallbackIndex)
+      return {
+        ...group,
+        order: displayOrder,
+        orderPath: [displayOrder, fallbackIndex],
+      }
+    }
+
     function hasExactRole(requiredRoles = []) {
       if (isAdmin.value) return true
       const required = toArray(requiredRoles).filter(Boolean)
@@ -2127,12 +2168,17 @@ export default {
     }
 
     function buildStaticGroups() {
-      return menuGroups.map((group, groupIndex) => ({
-        ...group,
-        order: groupIndex,
-        orderPath: createStaticOrderPath(groupIndex),
-        items: group.items.map((item, itemIndex) => ({ ...item, orderPath: createStaticOrderPath(groupIndex, itemIndex) })),
-      }))
+      return menuGroups
+        .map((group, groupIndex) => {
+          const displayOrder = getMenuGroupDisplayOrder(group, groupIndex)
+          return {
+            ...group,
+            order: displayOrder,
+            orderPath: createStaticOrderPath(displayOrder),
+            items: group.items.map((item, itemIndex) => ({ ...item, orderPath: createStaticOrderPath(displayOrder, itemIndex) })),
+          }
+        })
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
     }
 
     function buildBackendGroups() {
@@ -2142,6 +2188,7 @@ export default {
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
         .map(({ route, index, orderPath }) => buildDynamicGroup(route, index, orderPath))
         .filter((group) => group.title && group.items.length > 0)
+        .map((group, index) => applyMenuGroupDisplayOrder(group, index))
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
       if (!groups.length) {
         return buildStaticGroups()
@@ -2159,9 +2206,11 @@ export default {
         mergedGroups.flatMap((group) => group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity))
       )
       const fallbackItems = menuGroups
-        .flatMap((group, groupIndex) => group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex: groupIndex, staticItemIndex: itemIndex })))
-        .filter((item) => item.alwaysShowInHome && (item.forceStaticGroup || !existingItemKeys.has(getMenuItemIdentity(item))))
-
+        .flatMap((group, groupIndex) => {
+          const staticGroupIndex = getMenuGroupDisplayOrder(group, groupIndex)
+          return group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex, staticItemIndex: itemIndex }))
+        })
+        .filter((item) => item.alwaysShowInHome && !existingItemKeys.has(getMenuItemIdentity(item)))
       fallbackItems.forEach((item) => {
         if (item.forceStaticGroup) {
           const itemKey = getMenuItemIdentity(item)
@@ -2176,7 +2225,10 @@ export default {
         const group = targetGroup || {
           key: item.sourceGroupKey,
           title: item.sourceGroupTitle,
-          order: menuGroups.findIndex((sourceGroup) => sourceGroup.key === item.sourceGroupKey),
+          order: getMenuGroupDisplayOrder(
+            menuGroups.find((sourceGroup) => sourceGroup.key === item.sourceGroupKey),
+            menuGroups.findIndex((sourceGroup) => sourceGroup.key === item.sourceGroupKey)
+          ),
           orderPath: groupOrderPath,
           items: [],
         }
@@ -2197,10 +2249,10 @@ export default {
       })
 
       return mergedGroups
-        .map((group) => ({
+        .map((group, index) => applyMenuGroupDisplayOrder({
           ...group,
           items: [...group.items].sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
-        }))
+        }, index))
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
     }
 
