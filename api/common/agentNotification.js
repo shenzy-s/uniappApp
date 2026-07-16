@@ -54,5 +54,17 @@ export const agentNotificationApi = {
     } catch (error) {
       return failure(error, '通知标记已读失败')
     }
+  },
+
+  async markAllRead(roleResident) {
+    try {
+      const payload = await http.post('/api/ai/agent-notification/read-all', { role_resident: roleResident })
+      if (Number.isFinite(Number(payload?.code)) && Number(payload.code) !== API_CODE_SUCCESS) {
+        throw new Error(payload?.msg || payload?.message || '全部标记已读失败')
+      }
+      return success(null)
+    } catch (error) {
+      return failure(error, '全部标记已读失败')
+    }
   }
 }

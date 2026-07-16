@@ -204,12 +204,6 @@
               </view>
             </view>
           </template>
-          <view v-else class="empty-chat">
-            <text class="hero-title">有什么我能帮你的吗？</text>
-            <view class="suggestion-list">
-              <button v-for="prompt in suggestedPrompts" :key="prompt" @click="useSuggestedPrompt(prompt)">{{ prompt }}</button>
-            </view>
-          </view>
         </view>
 
         <view id="bottom-anchor" class="bottom-anchor" />

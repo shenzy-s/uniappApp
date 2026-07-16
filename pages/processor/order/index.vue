@@ -145,6 +145,8 @@ const initialized = ref(false)
 const submitting = ref(false)
 const currentOrder = ref({})
 const rejectReason = ref('')
+const routeKeyword = ref('')
+const routeTarget = ref({ orderId: '', orderNo: '', autoOpen: false, attempted: false })
 
 const stageOptions = [
   { label: '全部', value: '' },
@@ -156,9 +158,13 @@ const stageOptions = [
 ]
 
 const filteredList = computed(() => {
-  if (!stage.value) return rows.value
-  if (stage.value === 'pending_accept') return rows.value.filter(isPendingAccept)
-  return rows.value.filter((item) => item.stage === stage.value)
+  const word = routeKeyword.value.toLowerCase()
+  return rows.value.filter((item) => {
+    if (stage.value === 'pending_accept' && !isPendingAccept(item)) return false
+    if (stage.value && stage.value !== 'pending_accept' && item.stage !== stage.value) return false
+    if (!word) return true
+    return [item.id, item.order_no, item.orderNo, item.project_no, item.projectNo, item.mold_no, item.moldNo].join(' ').toLowerCase().includes(word)
+  })
 })
 const activeStageLabel = computed(() => stageOptions.find((item) => item.value === stage.value)?.label || '全部')
 const pendingCount = computed(() => rows.value.filter(isPendingAccept).length)
@@ -261,12 +267,32 @@ async function queryList() {
     displayRows.value = filteredList.value
     loaded.value = true
     completePaging(true)
+    applyRouteTarget(rows.value)
   } catch (error) {
     toast.showErrorToast(error?.message || '加载工单失败')
     completePaging(false)
   } finally {
     loading.value = false
   }
+}
+
+function applyRouteTarget(list = []) {
+  const target = routeTarget.value
+  if (!target.autoOpen || target.attempted) return
+  target.attempted = true
+  const order = list.find((item) =>
+    (target.orderId && String(item.id) === String(target.orderId)) ||
+    (target.orderNo && String(item.order_no || item.orderNo) === String(target.orderNo))
+  )
+  if (!order) { toast.showToast('未找到指定加工订单，请检查订单状态'); return }
+  stage.value = order.stage || stage.value
+  displayRows.value = filteredList.value
+  uni.showModal({
+    title: displayText(order.order_no || order.orderNo, '加工订单'),
+    content: `当前状态：${displayOrderStatus(order)}\n项目：${displayText(order.project_no || order.projectNo)}`,
+    showCancel: false,
+    confirmText: '知道了'
+  })
 }
 
 async function handleAccept(order) {
@@ -337,6 +363,8 @@ async function initPage(options = {}) {
   const passed = await authGuard(['entrust:processor:order'], ['processor'])
   if (!passed) return
   if (options.stage) stage.value = String(options.stage)
+  routeKeyword.value = trimText(options.keyword)
+  routeTarget.value = { orderId: trimText(options.orderId || options.order_id), orderNo: trimText(options.orderNo || options.order_no), autoOpen: String(options.autoOpen || options.auto_open) === '1', attempted: false }
   initialized.value = true
   nextTick(refreshList)
 }

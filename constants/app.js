@@ -1,5 +1,5 @@
 export const BASE_URL = 'http://192.168.3.56:9099'
-export const SCHEDULING_API_URL = 'http://192.168.3.56:8010'
+export const SCHEDULING_API_URL = BASE_URL
 
 function resolveCaiGouApiUrl() {
   const base = String(BASE_URL || '').trim()

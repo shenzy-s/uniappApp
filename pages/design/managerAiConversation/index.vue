@@ -261,11 +261,6 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
-            <text class="view-title">设计主管工作台</text>
-            <view class="guide-card">
-              <uni-icons type="compose" size="18" color="#2563eb" />
-              <text>你可以直接输入设计主管相关问题，也可以上传五金或钢料料单，解析后确认提交设计审批。</text>
-            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openOrderCenter">
@@ -314,7 +309,6 @@
                 </button>
               </view>
             </view>
-            <text class="risk-tip">AI 可能会出错，请核实重要信息。</text>
           </view>
 
           <view v-if="loading && !messages.length" class="state-card">加载设计主管 AI 对话中...</view>

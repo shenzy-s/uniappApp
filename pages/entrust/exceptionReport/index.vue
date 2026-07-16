@@ -583,11 +583,19 @@ function closeDetail() {
   detailPopup.value?.close()
 }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
   const passed = await authGuard(ACCESS_PERMISSIONS)
   if (!passed) return
   initialized.value = true
-  nextTick(reload)
+  if (options.keyword) keyword.value = trimText(options.keyword)
+  if (options.orderNo || options.order_no) form.relatedDocNo = trimText(options.orderNo || options.order_no)
+  if (options.projectNo || options.project_no) form.projectNo = trimText(options.projectNo || options.project_no)
+  if (options.moldCode || options.mold_code) form.moldNo = trimText(options.moldCode || options.mold_code)
+  if (options.partNo || options.part_no) form.partNo = trimText(options.partNo || options.part_no)
+  nextTick(() => {
+    reload()
+    if (String(options.autoOpen || options.auto_open) === '1') reportPopup.value?.open()
+  })
 })
 
 onShow(() => {

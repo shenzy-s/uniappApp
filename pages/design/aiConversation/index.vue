@@ -240,11 +240,6 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
-            <text class="view-title">设计人员工作台</text>
-            <view class="guide-card">
-              <uni-icons type="compose" size="18" color="#2563eb" />
-              <text>支持上传五金或钢料料单，系统会解析明细，并在确认后提交设计审批。</text>
-            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openDesignOrderDialog">
@@ -284,7 +279,6 @@
                 </button>
               </view>
             </view>
-            <text class="hint-text">AI 可能会出错，请核实重要信息。</text>
           </view>
 
           <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>

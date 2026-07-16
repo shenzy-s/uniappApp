@@ -461,11 +461,6 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
-            <text class="view-title">{{ roleLabelText }}工作台</text>
-            <view class="guide-card">
-              <uni-icons type="compose" size="18" color="#2563eb" />
-              <text>你可以直接输入{{ roleLabelText }}相关问题，我会按当前角色职责整理查询、风险和下一步建议。</text>
-            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openStatusPopup">
@@ -495,7 +490,6 @@
                 <uni-icons type="up" size="22" color="#fff" />
               </button>
             </view>
-            <text class="risk-tip">AI 可能会出错，请核实重要信息。</text>
           </view>
 
           <view

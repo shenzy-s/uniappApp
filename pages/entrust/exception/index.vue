@@ -657,9 +657,11 @@ function closeDetail() {
   detailPopup.value?.close()
 }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
   const passed = await authGuard(ACCESS_PERMISSIONS)
   if (!passed) return
+  if (options.keyword) keyword.value = String(options.keyword)
+  if (options.projectNo || options.project_no) keyword.value = String(options.projectNo || options.project_no)
   initialized.value = true
   nextTick(reload)
 })

@@ -602,7 +602,7 @@ async function initPage(options = {}) {
     uni.redirectTo({ url: '/pages/index/index' })
     return
   }
-  const projectNo = options.projectNo || options.project_no || ''
+  const projectNo = options.projectNo || options.project_no || options.keyword || ''
   const moldCode = options.moldCode || options.mold_code || ''
   const partCode = options.partCode || options.part_code || ''
   initialQuery.projectNo = projectNo

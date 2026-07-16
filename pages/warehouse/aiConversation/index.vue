@@ -168,11 +168,6 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
-            <text class="view-title">仓库人员工作台</text>
-            <view class="guide-card">
-              <uni-icons type="compose" size="18" color="#2563eb" />
-              <text>你可以直接输入仓库人员相关问题，我会按当前角色职责整理查询、风险和下一步建议。</text>
-            </view>
             <view class="composer-card">
               <button class="composer-chip-button" @click="openInventoryQuery">
                 <text class="composer-chip">库存查询</text>
@@ -182,7 +177,6 @@
                 <uni-icons type="arrow-up" size="20" color="#fff" />
               </button>
             </view>
-            <text class="hint-text">AI 可能会出错，请核实重要信息。</text>
           </view>
 
           <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>

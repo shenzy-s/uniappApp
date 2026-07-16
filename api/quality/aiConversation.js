@@ -1,10 +1,8 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { AI_ROLE_PROFILES } from '../../config/aiRoleProfiles'
+import { roleHistoryApi } from '../ai/roleHistory'
 
-const ROLE_CONTEXT = {
-  key: 'quality_user',
-  label: '品质人员',
-  title: '品质人员常驻会话'
-}
+const ROLE_CONTEXT = AI_ROLE_PROFILES.quality_user
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -127,14 +125,15 @@ export const qualityAiConversationApi = {
   },
 
   async listSidebarSummaries() {
-    try {
-      const data = await caigouRequest({
-        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
-      })
-      return success(normalizeList(data))
-    } catch (error) {
-      return failure(error, '同步品质人员历史会话失败', { data: [] })
-    }
+    return roleHistoryApi.list(ROLE_CONTEXT.key)
+  },
+
+  archiveSession(sessionId, archived = true) {
+    return roleHistoryApi.archive(sessionId, archived)
+  },
+
+  markSessionRead(sessionId) {
+    return roleHistoryApi.markRead(sessionId)
   },
 
   async getEventSnapshot(sessionId) {
@@ -185,6 +184,20 @@ export const qualityAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '领取质检任务失败')
+    }
+  },
+
+  async submitQualityInspection(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/quality/actions/submit-inspection',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '提交质检结果失败')
     }
   }
 }

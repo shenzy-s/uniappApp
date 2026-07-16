@@ -13,6 +13,7 @@
             <text class="panel-subtitle">{{ loading ? '正在读取通知' : unreadCount ? `${countLabel} 条未读通知` : '暂无未读通知' }}</text>
           </view>
           <view class="panel-head-actions">
+            <button v-if="notifications.length" class="read-all-button" :disabled="loading || Boolean(markingId)" @click="markAllRead">全部已读</button>
             <button class="refresh-button" :disabled="loading" @click="loadNotifications">
               <uni-icons type="refreshempty" size="18" color="#2563eb" />
             </button>
@@ -54,13 +55,14 @@
 
 <script setup>
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onHide, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { agentNotificationApi } from '../../api/common/agentNotification'
 
 const props = defineProps({
   roleResident: { type: String, required: true }
 })
-const emit = defineEmits(['open'])
+const emit = defineEmits(['open', 'change'])
 
 const popup = ref(null)
 const instance = getCurrentInstance()
@@ -140,6 +142,7 @@ async function markRead(notification) {
     const result = await agentNotificationApi.markRead(id)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '通知标记已读失败')
     notifications.value = notifications.value.filter((item) => notificationKey(item) !== notificationKey(notification))
+    emit('change', notifications.value)
     return true
   } catch (error) {
     errorMessage.value = error?.message || '通知标记已读失败'
@@ -150,18 +153,37 @@ async function markRead(notification) {
 }
 
 async function openNotification(notification) {
-  if (!await markRead(notification)) return
-  popup.value?.close?.()
   if (instance?.vnode?.props?.onOpen) {
-    emit('open', notification, true)
+    emit('open', notification, async (handled) => {
+      if (!handled) return false
+      const marked = await markRead(notification)
+      if (marked) popup.value?.close?.()
+      return marked
+    })
     return
   }
   uni.showModal({
     title: notificationTitle(notification),
     content: notificationMessage(notification),
     showCancel: false,
-    confirmText: '知道了'
+    confirmText: '知道了',
+    success: async (result) => { if (result.confirm) await markRead(notification) }
   })
+}
+
+async function markAllRead() {
+  if (!notifications.value.length || markingId.value) return
+  markingId.value = '__all__'
+  try {
+    const result = await agentNotificationApi.markAllRead(props.roleResident)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '全部标记已读失败')
+    notifications.value = []
+    emit('change', [])
+  } catch (error) {
+    errorMessage.value = error?.message || '全部标记已读失败'
+  } finally {
+    markingId.value = ''
+  }
 }
 
 function openPanel() {
@@ -173,14 +195,24 @@ function closePanel() {
   popup.value?.close?.()
 }
 
-onMounted(() => {
+function startPolling() {
+  stopPolling()
   void loadNotifications()
-  timer = setInterval(loadNotifications, 60000)
-})
+  timer = setInterval(loadNotifications, 10000)
+}
 
-onBeforeUnmount(() => {
+function stopPolling() {
   if (timer) clearInterval(timer)
-})
+  timer = null
+}
+
+onMounted(startPolling)
+onShow(startPolling)
+onHide(stopPolling)
+
+onBeforeUnmount(stopPolling)
+
+defineExpose({ refresh: loadNotifications, markRead })
 </script>
 
 <style scoped>
@@ -193,6 +225,7 @@ onBeforeUnmount(() => {
 .panel-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:23rpx; }
 .panel-head-actions { display:flex; align-items:center; gap:10rpx; }
 .refresh-button,.close-button { width:56rpx; height:56rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eef2f7; display:flex; align-items:center; justify-content:center; }
+.read-all-button { width:auto; height:56rpx; min-height:56rpx; margin:0; padding:0 14rpx; border:0; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:21rpx; font-weight:800; }
 .state-card { margin-top:24rpx; padding:32rpx 20rpx; border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; color:#64748b; text-align:center; font-size:25rpx; }
 .error-state { border-color:#fecaca; background:#fff1f2; color:#b91c1c; }
 .empty-state { display:flex; flex-direction:column; align-items:center; gap:12rpx; }
