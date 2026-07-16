@@ -2317,7 +2317,7 @@ export default {
       const items = group.items
         .filter(canDisplayMenuItem)
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-      const orderedItems = reorderSupplierItems(group, reorderProcessorItems(group, items))
+      const orderedItems = reorderMessageItems(group, reorderSupplierItems(group, reorderProcessorItems(group, items)))
       const nextGroup = {
         ...group,
         items: orderedItems,
@@ -2363,6 +2363,31 @@ export default {
       const targetIndex = exceptionIndex >= 0 ? exceptionIndex : next.length
       next.splice(targetIndex, 0, ...picked)
       return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1001, index) }))
+    }
+
+    function reorderMessageItems(group = {}, items = []) {
+      const normalizedGroupTitle = normalizeMenuGroupTitle(group.title, { path: group.key, name: group.key })
+      const isMessageGroup = group.key === 'message'
+        || group.sourceGroupKey === 'message'
+        || normalizedGroupTitle === '消息管理'
+        || normalizeRoutePath(group.key) === 'workflow'
+      if (!isMessageGroup) {
+        return items
+      }
+
+      const next = [...items]
+      const messageIndex = next.findIndex((item) => item.path === '/pages/message/index')
+      if (messageIndex < 0) return next
+      const [messageItem] = next.splice(messageIndex, 1)
+      const todoIndex = next.findIndex((item) => item.path === '/pages/workflow/todo/index')
+      const applicationIndex = next.findIndex((item) => item.path === '/pages/workflow/application/index')
+      const targetIndex = todoIndex >= 0
+        ? todoIndex + 1
+        : applicationIndex >= 0
+          ? applicationIndex
+          : next.length
+      next.splice(targetIndex, 0, messageItem)
+      return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1002, index) }))
     }
 
     function formatBadgeCount(value) {
