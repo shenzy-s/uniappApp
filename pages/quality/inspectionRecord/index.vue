@@ -180,12 +180,14 @@
           <view class="detail-grid">
             <view class="detail-item"><text>质检单号</text><text>{{ displayText(detail.inspectionNo) }}</text></view>
             <view class="detail-item"><text>入库单号</text><text>{{ displayText(detail.inboundNo) }}</text></view>
+            <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
             <view class="detail-item"><text>来源</text><text>{{ sourceTypeText(detail.sourceType) }}</text></view>
             <view class="detail-item"><text>仓库</text><text>{{ displayText(detail.warehouse) }}</text></view>
             <view class="detail-item"><text>质检类型</text><text>{{ inspectionTypeText(detail.inspectionType) }}</text></view>
             <view class="detail-item"><text>质检结论</text><text>{{ resultText(detail.result) }}</text></view>
             <view class="detail-item"><text>处理方式</text><text>{{ handlingActionText(detail.handlingAction) }}</text></view>
             <view class="detail-item"><text>质检人</text><text>{{ displayText(detail.inspectorName) }}</text></view>
+            <view class="detail-item"><text>领取时间</text><text>{{ dateTimeText(detail.claimedAt) }}</text></view>
             <view class="detail-item wide"><text>完成时间</text><text>{{ dateTimeText(detail.completedAt || detail.updatedAt || detail.createdAt) }}</text></view>
             <view v-if="hasText(detail.remark)" class="detail-item wide"><text>说明</text><text>{{ trimText(detail.remark) }}</text></view>
           </view>
@@ -200,14 +202,27 @@
                 <text>{{ displayText(item.materialName || item.materialNo, '物料') }}</text>
                 <text>{{ detailResultText(item) }}</text>
               </view>
-              <text class="detail-line-sub">{{ displayText(item.specification, '无规格') }} · {{ displayText(item.unit, '无单位') }}</text>
+              <view class="detail-line-meta">
+                <text>编码 {{ displayText(item.materialNo) }}</text>
+                <text>规格 {{ displayText(item.specification) }}</text>
+              </view>
+              <text class="detail-line-sub">{{ displayText(item.unit, '无单位') }}</text>
               <view class="detail-line-grid">
                 <text>入库 {{ qtyText(item.inboundQty) }}</text>
                 <text>抽检 {{ qtyText(item.sampleQty) }}</text>
                 <text>合格 {{ qtyText(item.qualifiedQty) }}</text>
                 <text>不合格 {{ qtyText(item.unqualifiedQty) }}</text>
               </view>
-              <text v-if="hasText(item.reason)" class="line-reason">原因：{{ trimText(item.reason) }}</text>
+              <view class="detail-result-block">
+                <text class="detail-result-label">处理结果</text>
+                <view class="detail-handling-tags">
+                  <text v-for="tag in detailHandlingItems(item)" :key="tag.label" :class="tag.className">{{ tag.label }}</text>
+                </view>
+              </view>
+              <view class="detail-reason-row">
+                <text>原因</text>
+                <text>{{ displayText(item.reason) }}</text>
+              </view>
               <text v-if="hasText(item.remark)" class="line-remark">备注：{{ trimText(item.remark) }}</text>
             </view>
           </view>
@@ -287,6 +302,7 @@ function normalizeTask(row = {}) {
     inspectorName: row.inspectorName ?? row.inspector_name,
     createdAt: row.createdAt ?? row.created_at,
     updatedAt: row.updatedAt ?? row.updated_at,
+    claimedAt: row.claimedAt ?? row.claimed_at,
     completedAt: row.completedAt ?? row.completed_at,
     remark: row.remark,
     details: row.details || [],
@@ -420,6 +436,24 @@ function resultText(value) { return { qualified: '合格', partial: '部分合�
 function resultShortText(value) { return { qualified: '合', partial: '部', unqualified: '退' }[value] || '记' }
 function handlingActionText(value) { return { inbound: '合格自动放行', partial: '部分放行/部分拒收退货', reject_return: '拒收退货' }[value] || '-' }
 function detailResultText(row = {}) { return resultText(row.result || detailResult(row)) }
+function detailHandlingItems(row = {}) {
+  const result = row.result || detailResult(row)
+  const qualified = qtyValue(row.qualifiedQty)
+  const unqualified = qtyValue(row.unqualifiedQty)
+  if (result === 'partial' || (qualified > 0 && unqualified > 0)) {
+    return [
+      { label: `合格入库 ${qtyText(qualified)}`, className: 'handling-tag handling-success' },
+      { label: `拒收退货 ${qtyText(unqualified)}`, className: 'handling-tag handling-danger' },
+    ]
+  }
+  if (result === 'qualified' || qualified > 0) {
+    return [{ label: `合格入库 ${qtyText(qualified)}`, className: 'handling-tag handling-success' }]
+  }
+  if (result === 'unqualified' || unqualified > 0) {
+    return [{ label: `拒收退货 ${qtyText(unqualified)}`, className: 'handling-tag handling-danger' }]
+  }
+  return [{ label: '-', className: 'handling-tag handling-muted' }]
+}
 
 onLoad(async (options = {}) => {
   initialized.value = await authGuard(['quality:inspection:record'])
@@ -511,9 +545,20 @@ button::after { border:0; }
 .detail-line { margin-top:12rpx; padding:16rpx; border-radius:16rpx; background:#fff; border:2rpx solid #e2e8f0; }
 .detail-line-head { justify-content:space-between; gap:12rpx; color:#0f172a; font-size:24rpx; font-weight:900; }
 .detail-line-head text:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-line-meta { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:10rpx; color:#64748b; font-size:22rpx; }
+.detail-line-meta text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .detail-line-sub { display:block; margin-top:8rpx; color:#64748b; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .detail-line-grid { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:12rpx; color:#475569; font-size:22rpx; }
-.line-reason { display:block; margin-top:10rpx; color:#dc2626; font-size:22rpx; }
+.detail-result-block { margin-top:12rpx; padding-top:12rpx; border-top:2rpx solid #f1f5f9; }
+.detail-result-label { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
+.detail-handling-tags { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:8rpx; }
+.handling-tag { min-height:40rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; font-size:21rpx; font-weight:900; border:2rpx solid transparent; box-sizing:border-box; }
+.handling-success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
+.handling-danger { background:#fef2f2; border-color:#fecaca; color:#dc2626; }
+.handling-muted { background:#f8fafc; border-color:#e2e8f0; color:#64748b; }
+.detail-reason-row { display:grid; grid-template-columns:88rpx 1fr; gap:10rpx; margin-top:12rpx; color:#475569; font-size:22rpx; line-height:1.45; }
+.detail-reason-row text:first-child { color:#64748b; font-weight:800; }
+.detail-reason-row text:last-child { color:#0f172a; word-break:break-all; }
 .line-remark { display:block; margin-top:8rpx; color:#475569; font-size:22rpx; }
 .page-bottom-space { height:120rpx; }
 </style>
