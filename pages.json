@@ -573,7 +573,6 @@
       "path": "pages/processor/aiConversation/index",
       "style": {
         "navigationBarTitleText": "加工方AI对话",
-        "navigationStyle": "custom",
         "app-plus": {
           "softinputMode": "adjustResize"
         }
