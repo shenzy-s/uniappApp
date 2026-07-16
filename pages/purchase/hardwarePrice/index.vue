@@ -451,6 +451,7 @@ function normalizeSupplier(item = {}) {
 }
 
 function normalizeRow(row = {}) {
+  const remark = row.remark ?? row.remarks ?? row.remarkText ?? row.remark_text ?? row.note ?? row.notes ?? row.comment ?? row.comments ?? ''
   return {
     ...row,
     id: row.id,
@@ -470,7 +471,7 @@ function normalizeRow(row = {}) {
     approvalStatus: row.approvalStatus ?? row.approval_status ?? 'approved',
     exceptionLevel: row.exceptionLevel ?? row.exception_level ?? 'normal',
     exceptionCount: row.exceptionCount ?? row.exception_count ?? 0,
-    remark: row.remark,
+    remark,
   }
 }
 
@@ -638,7 +639,10 @@ async function openEditForm(item = {}) {
     toast.showErrorToast(response.message || '加载五金价格详情失败')
     return
   }
-  const payload = normalizeRow(response.data || item)
+  const payload = normalizeRow({ ...item, ...(response.data || {}) })
+  if (!hasText(payload.remark) && hasText(item.remark)) {
+    payload.remark = item.remark
+  }
   rememberSuppliersFromRows([payload])
   resetForm({
     id: payload.id,
@@ -718,6 +722,7 @@ function validateForm() {
 }
 
 function buildPayload() {
+  const remark = trimText(form.remark)
   return {
     id: form.id || undefined,
     materialNo: trimText(form.materialNo),
@@ -734,7 +739,9 @@ function buildPayload() {
     supplierName: form.supplierName || undefined,
     effectiveStatus: form.effectiveStatus || 'active',
     approvalStatus: form.approvalStatus || 'approved',
-    remark: trimText(form.remark),
+    remark,
+    remarks: remark,
+    remarkText: remark,
   }
 }
 
