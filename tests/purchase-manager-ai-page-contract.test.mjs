@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('采购主管使用独立页面和统一正式名称', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const pages = read('pages.json')
+  const index = read('pages/index/index.vue')
+
+  assert.match(page, /<text>采购主管AI页面<\/text>/)
+  assert.doesNotMatch(page, /redirectTo\(\{ url: '\/pages\/purchase\/aiConversation/)
+  assert.match(pages, /"path": "pages\/purchase\/managerAiConversation\/index"[\s\S]*?"navigationBarTitleText": "采购主管AI页面"/)
+  assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'/)
+})
+
+test('一级模式和侧边栏只使用待办事项、订单中心、新对话', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(page, /TODO: 'todo', ORDER: 'order', CHAT: 'chat'/)
+  assert.match(page, /label: '待办事项'/)
+  assert.match(page, /label: '订单中心'/)
+  assert.match(page, /label: '新对话'/)
+  assert.doesNotMatch(page, /label: '审批待办'|label: '主管总览'/)
+})
+
+test('ERP 审批、AI 待办和订单中心使用独立接口与状态', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const api = read('api/purchase/managerAiConversation.js')
+
+  assert.match(page, /approvalLoading/)
+  assert.match(page, /aiTodoLoading/)
+  assert.match(page, /orderLoading/)
+  assert.match(page, /authoritativeApprovalRows/)
+  assert.match(page, /authoritativeAiTodos/)
+  assert.match(api, /\/api\/ai-todos\/me\?roleKey=/)
+  assert.match(api, /\/api\/erp-approvals\/me\?profile=purchase_manager/)
+  assert.match(api, /\/api\/erp-approvals\/tasks\/\$\{encodeURIComponent\(taskId\)\}/)
+  assert.match(api, /\/api\/procurement\/purchase-orders/)
+  assert.match(api, /res\.statusCode === API_CODE_TOKEN_EXPIRED/)
+  assert.match(api, /semanticCode === 'ERP_APPROVAL_UNAUTHORIZED'/)
+  assert.match(api, /redirectTo\(\{[\s\S]*?\/pages\/login\/login/)
+  assert.match(page, /Promise\.all\(\[loadApprovalInbox\(\), loadAiTodos\(\)\]\)/)
+  assert.match(page, /approvalError/)
+  assert.match(page, /aiTodoError/)
+})
+
+test('审批流程和历史使用中文结构化展示', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(page, /workflowNodeTitle\(node\)/)
+  assert.match(page, /workflowStatusLabel\(node\)/)
+  assert.match(page, /approvalRecordTitle\(record\)/)
+  assert.match(page, /approvalRecordComment\(record\)/)
+  assert.doesNotMatch(page, /\{\{ rowText\(node\) \}\}/)
+  assert.doesNotMatch(page, /\{\{ rowText\(record\) \}\}/)
+})
+
+test('审批操作必须使用 ERP taskId、版本和幂等键', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const adapter = read('api/purchase/managerAiConversationAdapter.js')
+
+  assert.match(adapter, /hasStableApprovalIdentity/)
+  assert.match(page, /approvalActions\(row\)\.length/)
+  assert.match(page, /const taskId = firstText\(row\.taskId, row\.task_id\)/)
+  assert.match(page, /taskId,/)
+  assert.match(page, /version: approvalVersion\.value/)
+  assert.match(page, /approvalIdempotencyKeys/)
+  assert.match(page, /再次提交将复用同一幂等键/)
+  assert.match(page, /hasApprovalAction\('approve'\)/)
+  assert.match(page, /hasApprovalAction\('reject'\)/)
+})
+
+test('订单中心使用稳定状态适配、分组、搜索、时间和详情', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const adapter = read('api/purchase/orderCenterAdapter.js')
+
+  assert.match(page, /orderGroupItems/)
+  assert.match(page, /orderDateFrom/)
+  assert.match(page, /orderDateTo/)
+  assert.match(page, /designOrderNo/)
+  assert.match(page, /orderDetailRows/)
+  assert.match(page, /matchingApproval\(row\)/)
+  assert.match(adapter, /purchaseOrderGroupKey/)
+  assert.doesNotMatch(adapter, /待处理|跟单中|异常|已完成/)
+})
+
+test('订单稳定状态映射不依赖展示文案', async () => {
+  const source = read('api/purchase/orderCenterAdapter.js')
+  const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+
+  assert.equal(adapter.purchaseOrderGroupKey({ status: 'shipping', statusLabel: '任意文案' }), 'tracking')
+  assert.equal(adapter.purchaseOrderGroupKey({ status: 'completed', statusLabel: '任意文案' }), 'completed')
+  assert.equal(adapter.purchaseOrderGroupKey({ status: 'route_failed', statusLabel: '任意文案' }), 'exception')
+  assert.equal(adapter.purchaseOrderGroupKey({ status: 'quote_collecting', statusLabel: '任意文案' }), 'pending')
+  assert.equal(adapter.purchaseOrderGroupKey({ status: 'quote_submitted_to_erp' }), 'tracking')
+  assert.equal(adapter.purchaseOrderGroupKey({ status: 'delivery_exception_reported' }), 'exception')
+  assert.equal(adapter.purchaseOrderGroupKey({ status: 'fully_received' }), 'completed')
+
+  const row = {
+    orderNo: 'PO-1001',
+    moldNo: 'M-2001',
+    supplierName: '供应商甲',
+    updatedAt: '2026-07-16T08:00:00+08:00'
+  }
+  assert.equal(adapter.purchaseOrderMatchesQueryAndDates(row, { keyword: 'm-2001' }), true)
+  assert.equal(adapter.purchaseOrderMatchesQueryAndDates(row, { keyword: '供应商乙' }), false)
+  assert.equal(adapter.purchaseOrderMatchesQueryAndDates(row, { dateFrom: '2026-07-16', dateTo: '2026-07-16' }), true)
+  assert.equal(adapter.purchaseOrderMatchesQueryAndDates(row, { dateFrom: '2026-07-17' }), false)
+})
+
+test('AI blocked 待办不可操作且历史会话严格按角色隔离', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const adapter = read('api/purchase/managerAiConversationAdapter.js')
+
+  assert.match(adapter, /\['blocked', 'completed', 'cancelled'\]/)
+  assert.match(adapter, /blockedBy\.type !== 'erp_approval'/)
+  assert.match(page, /filter\(isPurchaseManagerSession\)/)
+  assert.doesNotMatch(page, /!session\.roleKey \|\| session\.roleKey === 'purchase_manager'/)
+})
+
+test('聊天失败支持重试且业务状态不被聊天会话覆盖', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(page, /retrySendMessage/)
+  assert.match(page, /lastFailedContent/)
+  assert.doesNotMatch(page, /sessionState\.value = response\?\.state[\s\S]{0,300}approvalRows\.value/)
+})
+
+test('旧采购人员 URL 只向独立主管页面兼容跳转', () => {
+  const legacy = read('pages/purchase/aiConversation/index.vue')
+
+  assert.match(legacy, /requestedRole === 'purchase_manager'[\s\S]*?redirectTo\(\{ url: '\/pages\/purchase\/managerAiConversation\/index' \}\)/)
+  assert.match(legacy, /redirectingToManager = true/)
+  assert.match(legacy, /if \(redirectingToManager \|\| initialized\.value\) return/)
+})
+
+test('审批、AI 待办和会话适配器执行稳定业务契约', async () => {
+  const source = read('api/purchase/managerAiConversationAdapter.js')
+  const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+  const approval = {
+    taskId: 'task-1',
+    processInstanceId: 'instance-1',
+    businessKey: 'PR-1',
+    status: 'pending',
+    actions: ['approve', 'unknown']
+  }
+
+  assert.equal(adapter.canOpenApproval(approval), true)
+  assert.deepEqual(adapter.approvalActions(approval), ['approve'])
+  assert.equal(adapter.canOpenApproval({ ...approval, taskId: '' }), false)
+  assert.equal(adapter.canOpenApproval({ ...approval, status: 'completed' }), false)
+  assert.throws(
+    () => adapter.authoritativeApprovalRows({ source: 'erp_workflow', total: 1, rows: [] }),
+    (error) => error.code === 'ERP_APPROVAL_CONTRACT_INVALID'
+  )
+  assert.deepEqual(
+    adapter.authoritativeApprovalRows({ source: 'erp_workflow', total: 1, rows: [approval] }),
+    [approval]
+  )
+
+  const aiTodo = {
+    todoId: 'ai-1',
+    todoType: 'supplier_quote_exception',
+    title: '报价异常',
+    status: 'pending',
+    actionType: 'manual_confirm',
+    source: 'agent',
+    createdBy: 'agent',
+    createdAt: '2026-07-16T08:00:00Z',
+    updatedAt: '2026-07-16T08:01:00Z'
+  }
+  assert.deepEqual(adapter.authoritativeAiTodos({ items: [aiTodo] }), [aiTodo])
+  assert.equal(adapter.aiTodoActionable(aiTodo), true)
+  assert.equal(adapter.aiTodoActionable({ ...aiTodo, status: 'blocked' }), false)
+  assert.equal(
+    adapter.aiTodoActionable({ ...aiTodo, status: 'blocked', statusLabel: '待处理' }),
+    false
+  )
+  assert.throws(
+    () => adapter.authoritativeAiTodos({ items: [{ ...aiTodo, todoType: 'approval' }] }),
+    (error) => error.code === 'AI_TODO_CONTRACT_INVALID'
+  )
+  assert.throws(
+    () => adapter.authoritativeAiTodos({ items: [{ ...aiTodo, updatedAt: '' }] }),
+    (error) => error.code === 'AI_TODO_CONTRACT_INVALID'
+  )
+
+  const managerSession = adapter.normalizeManagerSession({
+    sessionId: 'session-1',
+    roleContextKey: 'purchase_manager'
+  })
+  assert.equal(adapter.isPurchaseManagerSession(managerSession), true)
+  assert.equal(
+    adapter.isPurchaseManagerSession(adapter.normalizeManagerSession({
+      sessionId: 'session-2',
+      roleContextKey: 'purchase_user'
+    })),
+    false
+  )
+})

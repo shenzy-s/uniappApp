@@ -1063,6 +1063,7 @@ const inputText = ref('')
 const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
+let redirectingToManager = false
 const scrollIntoView = ref('')
 
 const sessionDrawer = ref(null)
@@ -4516,12 +4517,17 @@ function goBack() {
 
 onLoad((options = {}) => {
   const requestedRole = firstText(options.roleKey, options.role, options.roleResident).toLowerCase()
-  roleKey.value = requestedRole === 'purchase_manager' ? 'purchase_manager' : 'purchase_user'
+  if (requestedRole === 'purchase_manager') {
+    redirectingToManager = true
+    uni.redirectTo({ url: '/pages/purchase/managerAiConversation/index' })
+    return
+  }
+  roleKey.value = 'purchase_user'
   loadLocalSessions()
 })
 
 onShow(async () => {
-  if (initialized.value) return
+  if (redirectingToManager || initialized.value) return
   initialized.value = true
   await loadTodoPage()
 })

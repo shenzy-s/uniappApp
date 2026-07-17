@@ -1194,7 +1194,7 @@ export default {
             routeKeys: ['ai:purchaseUser'],
           },
           {
-            name: '采购主管AI对话',
+            name: '采购主管AI页面',
             icon: '管',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',

@@ -209,7 +209,7 @@
     {
       "path": "pages/purchase/managerAiConversation/index",
       "style": {
-        "navigationBarTitleText": "采购主管AI对话",
+        "navigationBarTitleText": "采购主管AI页面",
         "app-plus": {
           "softinputMode": "adjustResize"
         }
