@@ -111,6 +111,18 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
+  async listSidebarSessionSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      const rows = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : Array.isArray(data?.items) ? data.items : []
+      return success(rows)
+    } catch (error) {
+      return failure(error, '加载采购主管历史会话失败', { data: [] })
+    }
+  },
+
   async getSession(sessionId) {
     try {
       const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })

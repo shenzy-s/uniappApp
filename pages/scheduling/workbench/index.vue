@@ -14,35 +14,26 @@
       @query="queryList"
     >
       <view class="top-space">
-          <view class="hero-card">
-            <view>
-              <view class="hero-title">排产管理工作台</view>
-              <view class="hero-desc">同步排产端仪表盘工作台，查看工序任务、工单进度与执行操作</view>
-            </view>
-            <view class="hero-count">
-              <text class="hero-count__num">{{ totalCount }}</text>
-              <text class="hero-count__unit">单</text>
-            </view>
-          </view>
-
-          <view class="range-tabs">
-            <view
-              v-for="item in rangeOptions"
-              :key="item.value"
-              :class="['range-tab', { active: timeRange === item.value }]"
-              @tap="changeTimeRange(item.value)"
-            >
-              {{ item.label }}
-            </view>
-          </view>
-
-          <view class="section-head">
-            <view>
-              <view class="section-title">工序任务</view>
+          <view class="toolbar-card">
+            <view class="toolbar-left">
+              <view class="title-row">
+                <view class="section-title">工序任务</view>
+                <view class="outsource-chip" @tap="changeOrderFilter('all')">委外</view>
+              </view>
               <view class="section-sub">包含未开始生产任务</view>
             </view>
-            <view class="mini-action" @tap="toggleProcessCards">
-              {{ showAllProcess ? '收起' : '展开' }}
+            <view class="toolbar-actions">
+              <view class="range-tabs">
+                <view
+                  v-for="item in rangeOptions"
+                  :key="item.value"
+                  :class="['range-tab', { active: timeRange === item.value }]"
+                  @tap="changeTimeRange(item.value)"
+                >
+                  {{ item.label }}
+                </view>
+              </view>
+              <view class="mini-action" @tap="refreshCurrentList">刷新</view>
             </view>
           </view>
 
@@ -62,6 +53,9 @@
                 <view class="progress-fill" :style="{ width: `${card.percent}%`, background: card.barColor }" />
               </view>
             </view>
+          </view>
+          <view class="expand-toggle" @tap="toggleProcessCards">
+            {{ showAllProcess ? '收起' : '展开更多' }}
           </view>
 
           <view class="list-header">
@@ -90,68 +84,60 @@
         <text>加载中...</text>
       </view>
 
-      <view v-if="!listLoading" class="order-card" v-for="item in orderList" :key="item.key">
-        <view class="order-main">
-          <view class="order-icon">{{ item.processShort }}</view>
-          <view class="order-title-wrap">
-            <view class="order-title">{{ item.title }}</view>
-            <view class="order-sub">{{ item.subtitle }}</view>
+      <view v-if="!listLoading" class="order-table-card">
+        <scroll-view scroll-x class="order-table-scroll" :show-scrollbar="true">
+          <view class="order-table">
+            <view class="table-row table-head-row">
+              <text class="table-cell no">序号</text>
+              <text class="table-cell work-order">工单编号</text>
+              <text class="table-cell project">项目编号</text>
+              <text class="table-cell mold">模具编号</text>
+              <text class="table-cell part">零件编号</text>
+              <text class="table-cell process">工序</text>
+              <text class="table-cell face">面别明细</text>
+              <text class="table-cell device">设备</text>
+              <text class="table-cell worker">对应人员</text>
+              <text class="table-cell time">计划开始</text>
+              <text class="table-cell time">计划结束</text>
+              <text class="table-cell time">实际开始时间</text>
+              <text class="table-cell time">实际结束时间</text>
+              <text class="table-cell unit">单位</text>
+              <text class="table-cell outsourced">是否委外</text>
+              <text class="table-cell status">状态</text>
+              <text class="table-cell qty">计划数</text>
+              <text class="table-cell action">操作</text>
+            </view>
+            <view v-for="(item, index) in orderList" :key="item.key" class="table-row" @tap="openDetail(item.raw)">
+              <text class="table-cell no">{{ index + 1 }}</text>
+              <text class="table-cell work-order link-text">{{ item.title }}</text>
+              <text class="table-cell project">{{ item.project }}</text>
+              <text class="table-cell mold">{{ item.mold }}</text>
+              <text class="table-cell part">{{ item.part }}</text>
+              <text class="table-cell process">{{ item.processLabel }}</text>
+              <text class="table-cell face">{{ item.faceDetail }}</text>
+              <text class="table-cell device">{{ item.resource }}</text>
+              <text class="table-cell worker">{{ item.worker }}</text>
+              <text class="table-cell time">{{ item.planStart }}</text>
+              <text class="table-cell time">{{ item.planEnd }}</text>
+              <text class="table-cell time">{{ item.actualStart }}</text>
+              <text class="table-cell time">{{ item.actualEnd }}</text>
+              <text class="table-cell unit">{{ item.unit }}</text>
+              <text class="table-cell outsourced">{{ item.outsourcedText }}</text>
+              <view class="table-cell status"><text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text></view>
+              <text class="table-cell qty">{{ item.quantity }}</text>
+              <view class="table-cell action action-links">
+                <text @tap.stop="openDetail(item.raw)">详情</text>
+                <text
+                  v-for="action in item.actions"
+                  :key="action.value"
+                  @tap.stop="handleAction(item.raw, action.value)"
+                >
+                  {{ action.loading ? '处理中' : action.label }}
+                </text>
+              </view>
+            </view>
           </view>
-          <view :class="['status-pill', item.statusClass]">{{ item.statusText }}</view>
-        </view>
-
-        <view class="metric-grid">
-          <view class="metric-cell active">
-            <view class="metric-value">{{ item.processLabel }}</view>
-            <view class="metric-label">工序</view>
-          </view>
-          <view class="metric-cell">
-            <view class="metric-value">{{ item.resource }}</view>
-            <view class="metric-label">设备</view>
-          </view>
-          <view class="metric-cell">
-            <view class="metric-value">{{ item.worker }}</view>
-            <view class="metric-label">人员</view>
-          </view>
-        </view>
-
-        <view class="info-grid">
-          <view>
-            <view class="info-label">项目</view>
-            <view class="info-value">{{ item.project }}</view>
-          </view>
-          <view>
-            <view class="info-label">模具</view>
-            <view class="info-value">{{ item.mold }}</view>
-          </view>
-          <view>
-            <view class="info-label">零件</view>
-            <view class="info-value">{{ item.part }}</view>
-          </view>
-          <view>
-            <view class="info-label">计划数量</view>
-            <view class="info-value">{{ item.quantity }}</view>
-          </view>
-        </view>
-
-        <view class="time-line">
-          <view>计划：{{ item.planTime }}</view>
-          <view>实际：{{ item.actualTime }}</view>
-        </view>
-
-        <view class="card-actions">
-          <button class="action-btn" size="mini" @tap="openDetail(item.raw)">详情</button>
-          <button
-            v-for="action in item.actions"
-            :key="action.value"
-            class="action-btn primary"
-            size="mini"
-            :disabled="action.loading"
-            @tap="handleAction(item.raw, action.value)"
-          >
-            {{ action.label }}
-          </button>
-        </view>
+        </scroll-view>
       </view>
       <view class="list-bottom-space"></view>
     </z-paging>
@@ -204,13 +190,9 @@ const ORDER_TABS = [
   { label: '全部', value: 'all' },
   { label: '未开始', value: 'not_started' },
   { label: '执行中', value: 'running' },
-  { label: '零件委外', value: 'part_outsourced' },
-  { label: '工序委外', value: 'process_outsourced' },
-  { label: '委外中', value: 'outsourced' },
-  { label: '可完成', value: 'finishable' },
-  { label: '已完成', value: 'completed' },
-  { label: '3天到期', value: 'due_3d' },
-  { label: '超期未完', value: 'overdue' },
+  { label: '3天内到期', value: 'due_3d' },
+  { label: '超期未完工', value: 'overdue' },
+  { label: '本月超期完成', value: 'month_overdue_done' },
   { label: '今日完成', value: 'today_done' },
   { label: '本月完成', value: 'month_done' },
 ]
@@ -346,7 +328,11 @@ export default {
     const orderTabs = ORDER_TABS
 
     const processCards = computed(() => {
-      const source = overview.value?.process_cards || {}
+      const source = overview.value?.process_cards
+        || overview.value?.processCards
+        || overview.value?.data?.process_cards
+        || overview.value?.data?.processCards
+        || {}
       const usedKeys = new Set()
       const cards = PROCESS_DEFS.map((item) => {
         const data = source[item.code] || {}
@@ -371,13 +357,14 @@ export default {
           percent: Math.max(0, Math.min(100, percent)),
         })
       })
-      const active = cards.filter((item) => item.taskCount > 0)
-      const inactive = cards.filter((item) => item.taskCount <= 0)
+      const visibleCards = cards.filter((item) => item.code !== 'QC')
+      const active = visibleCards.filter((item) => item.taskCount > 0)
+      const inactive = visibleCards.filter((item) => item.taskCount <= 0)
       return [...active, ...inactive]
     })
 
     const visibleProcessCards = computed(() => (
-      showAllProcess.value ? processCards.value : processCards.value.slice(0, 6)
+      showAllProcess.value ? processCards.value : processCards.value.slice(0, 10)
     ))
 
     const detailRows = computed(() => {
@@ -416,12 +403,19 @@ export default {
         subtitle: `${formatText(pick(row, ['project_code', 'project_no']))} · ${formatText(pick(row, ['mold_code', 'mold_no']))}`,
         processShort: processLabel.slice(0, 1) || '工',
         processLabel,
-        resource: formatText(pick(row, ['resource_id', 'resource', 'machine'])),
-        worker: formatText(pick(row, ['assigned_worker_display', 'worker', 'operator'])),
+        faceDetail: formatText(pick(row, ['face_detail', 'faceDetail', 'face', 'face_name', 'faceName'])),
+        resource: formatText(pick(row, ['resource_id', 'resource', 'machine', 'scheduled_resource', 'scheduledResource'])),
+        worker: formatText(pick(row, ['assigned_worker_display', 'worker', 'operator', 'operator_name', 'operatorName'])),
         project: formatText(pick(row, ['project_code', 'project_no'])),
         mold: formatText(pick(row, ['mold_code', 'mold_no'])),
         part: formatText(pick(row, ['part_code', 'item', 'item_code'])),
         quantity: formatText(pick(row, ['quantity', 'qty'], 0)),
+        unit: formatText(pick(row, ['unit'], '件')),
+        outsourcedText: row?.is_outsourced || row?.isOutsourced ? '是' : '否',
+        planStart: formatTime(pick(row, ['startdate', 'startTime', 'start_time', 'plan_start', 'planned_start'], '')),
+        planEnd: formatTime(pick(row, ['enddate', 'endTime', 'end_time', 'plan_end', 'planned_end'], '')),
+        actualStart: formatTime(pick(row, ['actual_start', 'actualStart'], '')),
+        actualEnd: formatTime(pick(row, ['actual_end', 'actualEnd'], '')),
         planTime: `${formatTime(pick(row, ['startdate', 'plan_start', 'planned_start'], ''))} ~ ${formatTime(pick(row, ['enddate', 'plan_end', 'planned_end'], ''))}`,
         actualTime: `${formatTime(pick(row, ['actual_start'], ''))} ~ ${formatTime(pick(row, ['actual_end'], ''))}`,
         statusText: statusText(row),
@@ -562,6 +556,7 @@ export default {
       openDetail,
       closeDetail,
       handleAction,
+      refreshCurrentList,
     }
   },
 }
@@ -579,6 +574,7 @@ export default {
 }
 
 .hero-card,
+.toolbar-card,
 .order-card,
 .detail-sheet {
   border: 1rpx solid #d9e4f2;
@@ -593,6 +589,45 @@ export default {
   justify-content: space-between;
   gap: 24rpx;
   padding: 26rpx;
+}
+
+.toolbar-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18rpx;
+  padding: 24rpx;
+}
+
+.toolbar-left {
+  min-width: 0;
+  flex: 1;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.outsource-chip {
+  flex-shrink: 0;
+  height: 44rpx;
+  padding: 0 18rpx;
+  border: 1rpx solid #2563eb;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 24rpx;
+  font-weight: 800;
+  line-height: 42rpx;
+}
+
+.toolbar-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .hero-title,
@@ -646,15 +681,15 @@ export default {
 .range-tabs {
   display: flex;
   gap: 8rpx;
-  margin-top: 22rpx;
   padding: 8rpx;
   border-radius: 999rpx;
   background: #e2e8f0;
 }
 
 .range-tab {
-  flex: 1;
+  flex-shrink: 0;
   height: 56rpx;
+  min-width: 82rpx;
   border-radius: 999rpx;
   color: #475569;
   font-size: 26rpx;
@@ -764,6 +799,13 @@ export default {
 .progress-fill {
   height: 100%;
   border-radius: 999rpx;
+}
+
+.expand-toggle {
+  padding: 20rpx 0 4rpx;
+  color: #334155;
+  font-size: 24rpx;
+  text-align: center;
 }
 
 .filter-scroll {
@@ -977,6 +1019,138 @@ export default {
   font-size: 24rpx;
   font-weight: 700;
   box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.04);
+}
+
+.order-table-card {
+  margin: 16rpx 24rpx;
+  overflow: hidden;
+  border: 1rpx solid #d9e4f2;
+  border-radius: 16rpx;
+  background: #fff;
+  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.04);
+}
+
+.order-table-scroll {
+  width: 100%;
+}
+
+.order-table {
+  min-width: 2580rpx;
+  background: #fff;
+}
+
+.table-row {
+  display: flex;
+  min-height: 76rpx;
+  align-items: center;
+  border-bottom: 1rpx solid #e5eaf2;
+}
+
+.table-row:last-child {
+  border-bottom: 0;
+}
+
+.table-head-row {
+  min-height: 78rpx;
+  background: #f8fafc;
+}
+
+.table-cell {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0 14rpx;
+  color: #334155;
+  font-size: 23rpx;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-head-row .table-cell {
+  color: #0f172a;
+  font-weight: 900;
+}
+
+.table-cell.no {
+  width: 78rpx;
+  text-align: center;
+}
+
+.table-cell.work-order {
+  width: 190rpx;
+}
+
+.table-cell.project {
+  width: 140rpx;
+}
+
+.table-cell.mold {
+  width: 150rpx;
+}
+
+.table-cell.part {
+  width: 180rpx;
+}
+
+.table-cell.process {
+  width: 130rpx;
+}
+
+.table-cell.face {
+  width: 140rpx;
+}
+
+.table-cell.device {
+  width: 130rpx;
+}
+
+.table-cell.worker {
+  width: 180rpx;
+}
+
+.table-cell.time {
+  width: 190rpx;
+}
+
+.table-cell.unit {
+  width: 80rpx;
+  text-align: center;
+}
+
+.table-cell.outsourced {
+  width: 110rpx;
+  text-align: center;
+}
+
+.table-cell.status {
+  width: 130rpx;
+}
+
+.table-cell.qty {
+  width: 110rpx;
+  text-align: center;
+}
+
+.table-cell.action {
+  width: 300rpx;
+}
+
+.link-text {
+  color: #2563eb;
+  font-weight: 900;
+}
+
+.action-links {
+  display: flex;
+  align-items: center;
+}
+
+.action-links text {
+  margin-right: 14rpx;
+  color: #2563eb;
+  font-size: 23rpx;
+  font-weight: 900;
 }
 
 .loading-dot {

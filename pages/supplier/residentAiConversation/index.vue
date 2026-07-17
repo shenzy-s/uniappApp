@@ -10,6 +10,7 @@
         <text class="chat-title">供应商AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
+      <agent-notification-bell role-resident="supplier" />
     </view>
 
     <view class="mode-tabs">
@@ -62,24 +63,14 @@
             <view v-else class="task-list">
               <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card" @click="openTask(task)">
                 <view class="task-card-head">
-                  <view>
-                    <view class="tag-row">
-                      <text class="tag warning">{{ taskStageText(task) }}</text>
-                      <text class="tag blue">{{ taskTypeText(task) }}</text>
-                    </view>
-                    <text class="task-kind">{{ firstText(task.bizTypeLabel, task.typeName, task.type_name, '供应商任务') }}</text>
-                    <text class="task-title">{{ taskTitle(task) }}</text>
-                  </view>
+                  <text :class="taskRequiresPrice(task) ? 'tag blue' : 'tag warning'">{{ taskCompactStatus(task) }}</text>
                   <text class="task-time">{{ formatTime(firstText(task.updatedAt, task.updated_at, task.createdAt, task.created_at)) }}</text>
                 </view>
-                <view class="task-meta">
-                  <view v-for="meta in taskMeta(task)" :key="meta.label">
-                    <text>{{ meta.label }}</text>
-                    <text>{{ meta.value }}</text>
-                  </view>
-                </view>
+                <text class="task-title">{{ taskOrderNumber(task) }}</text>
+                <text class="task-summary">{{ taskCompactSummary(task) }}</text>
                 <view class="task-note">
-                  <text>{{ firstText(task.summary, task.description, task.note, '等待供应商处理。') }}</text>
+                  <text>等待供应商处理</text>
+                  <uni-icons type="right" size="16" color="#64748b" />
                 </view>
               </view>
             </view>
@@ -147,6 +138,15 @@
         </view>
 
         <view v-else class="chat-page">
+          <view v-if="activeSupplierOrderId" class="active-order-bar">
+            <view>
+              <text class="active-order-label">待接单</text>
+              <text class="active-order-number">{{ orderNo(activeSupplierOrderView) }}</text>
+            </view>
+            <button class="active-order-button" :disabled="acceptanceSubmitting" @click="openActiveAcceptance">
+              查看接单信息
+            </button>
+          </view>
           <template v-if="messages.length">
             <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', isUserMessage(message) ? 'is-user' : 'is-assistant']">
               <view class="avatar"><text>{{ isUserMessage(message) ? '我' : 'AI' }}</text></view>
@@ -204,12 +204,6 @@
               </view>
             </view>
           </template>
-          <view v-else class="empty-chat">
-            <text class="hero-title">有什么我能帮你的吗？</text>
-            <view class="suggestion-list">
-              <button v-for="prompt in suggestedPrompts" :key="prompt" @click="useSuggestedPrompt(prompt)">{{ prompt }}</button>
-            </view>
-          </view>
         </view>
 
         <view id="bottom-anchor" class="bottom-anchor" />
@@ -235,6 +229,46 @@
         <uni-icons type="up" size="20" color="#ffffff" />
       </button>
     </view>
+
+    <supplier-order-acceptance-sheet
+      ref="acceptanceSheet"
+      :order="activeSupplierOrderView"
+      :details="activeSupplierOrderDetails"
+      :submitting="acceptanceSubmitting"
+      @accept="submitAiAcceptance"
+      @reject="openAiRejectDialog"
+    />
+
+    <uni-popup ref="aiRejectPopup" type="bottom" background-color="#ffffff">
+      <view class="ai-reject-panel">
+        <view class="ai-reject-head">
+          <view>
+            <text class="ai-reject-title">拒绝接单</text>
+            <text class="ai-reject-subtitle">{{ orderNo(activeSupplierOrderView) }}</text>
+          </view>
+          <button class="icon-btn" :disabled="acceptanceSubmitting" @click="closeAiRejectDialog">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view class="ai-reject-body">
+          <text class="ai-reject-label">拒绝原因</text>
+          <textarea
+            v-model="aiRejectReason"
+            class="ai-reject-input"
+            maxlength="200"
+            placeholder="请输入拒绝原因"
+            :adjust-position="false"
+            :show-confirm-bar="false"
+          />
+        </view>
+        <view class="ai-reject-actions">
+          <button class="ai-reject-cancel" :disabled="acceptanceSubmitting" @click="closeAiRejectDialog">取消</button>
+          <button class="ai-reject-confirm" :disabled="acceptanceSubmitting" @click="submitAiRejection">
+            {{ acceptanceSubmitting ? '提交中...' : '确认拒绝' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
 
     <uni-popup ref="drawerPopup" type="left" background-color="transparent">
       <view class="session-drawer">
@@ -292,6 +326,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
+import { supplierApi } from '../../../api/supplier/supplier'
 
 const API_CODE_SUCCESS = 200
 const currentMode = ref('todo')
@@ -302,6 +337,10 @@ const sessionId = ref('')
 const activeHistoryId = ref('')
 const inputText = ref('')
 const messages = ref([])
+const activeSupplierOrderId = ref('')
+const activeSupplierOrder = ref({})
+const acceptanceSubmitting = ref(false)
+const aiRejectReason = ref('')
 const sessionSummaries = ref([])
 const roleQueueItems = ref([])
 const roleQueueLoading = ref(false)
@@ -316,6 +355,8 @@ const shipmentStatus = ref('all')
 const expandedGroups = ref({})
 const scrollIntoView = ref('')
 const drawerPopup = ref(null)
+const acceptanceSheet = ref(null)
+const aiRejectPopup = ref(null)
 
 const shipmentFilters = [
   { label: '全部', value: 'all' },
@@ -367,6 +408,9 @@ const sessionGroups = computed(() => {
   if (!visible.length) return []
   return [{ label: '正在对话中的会话', sessions: visible }]
 })
+
+const activeSupplierOrderDetails = computed(() => supplierOrderDetails(activeSupplierOrder.value))
+const activeSupplierOrderView = computed(() => normalizeSupplierOrderView(activeSupplierOrder.value))
 
 function modeClass(mode) {
   return currentMode.value === mode ? 'tab active' : 'tab'
@@ -571,10 +615,24 @@ function taskKey(task) {
 }
 
 function taskStageText(task) {
-  return firstText(task.statusLabel, task.status_label, task.stageLabel, task.stage_label, '待处理')
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  return firstText(
+    task.statusLabel,
+    task.status_label,
+    task.stageLabel,
+    task.stage_label,
+    payload.statusLabel,
+    payload.status_label,
+    erpItem.statusLabel,
+    erpItem.status_label,
+    '待处理'
+  )
 }
 
 function taskTypeText(task) {
+  const payload = taskPayload(task)
+  if (payload.requiresPrice === true) return '报价'
   const type = firstText(task.taskType, task.task_type, task.sourceBizType, task.source_biz_type)
   if (type.includes('quote')) return '报价'
   if (type.includes('delivery')) return '发货'
@@ -582,15 +640,208 @@ function taskTypeText(task) {
   return '供应商'
 }
 
+function taskRequiresPrice(task) {
+  const payload = taskPayload(task)
+  if (typeof payload.requiresPrice === 'boolean') return payload.requiresPrice
+  const type = firstText(task.taskType, task.task_type, task.sourceBizType, task.source_biz_type).toLowerCase()
+  if (type.includes('quote')) return true
+  const status = firstText(task.status, payload.status, task.stage, payload.stage).toLowerCase()
+  return status.includes('quote')
+}
+
+function taskCompactStatus(task) {
+  if (taskRequiresPrice(task)) return '待报价'
+  const type = firstText(task.taskType, task.task_type, task.sourceBizType, task.source_biz_type).toLowerCase()
+  if (type.includes('delivery') || type.includes('shipment')) return '待发货'
+  return '待接单'
+}
+
+function taskOrderNumber(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const nestedOrder = getObject(payload.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const direct = firstText(
+    task.orderNo,
+    task.order_no,
+    task.purchaseOrderNo,
+    task.purchase_order_no,
+    payload.orderNo,
+    payload.order_no,
+    erpItem.orderNo,
+    erpItem.order_no,
+    nestedOrder.orderNo,
+    nestedOrder.order_no,
+    nestedPayload.orderNo,
+    nestedPayload.order_no
+  )
+  if (direct) return direct
+  const title = firstText(task.title, '供应商待办')
+  const prefix = ['接单：', '接单:', '报价：', '报价:', '发货：', '发货:'].find((item) => title.startsWith(item))
+  return prefix ? title.slice(prefix.length).trim() : title
+}
+
+function taskCompactSummary(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const nestedOrder = getObject(payload.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const requiredDate = formatDateOnly(firstText(
+    task.requiredDeliveryDate,
+    task.required_delivery_date,
+    task.expectedDate,
+    task.expected_date,
+    payload.requiredDeliveryDate,
+    payload.required_delivery_date,
+    payload.expectedDate,
+    payload.expected_date,
+    payload.deliveryDate,
+    payload.delivery_date,
+    erpItem.requiredDeliveryDate,
+    erpItem.required_delivery_date,
+    erpItem.expectedDate,
+    erpItem.expected_date,
+    erpItem.deliveryDate,
+    erpItem.delivery_date,
+    nestedOrder.expectedDate,
+    nestedOrder.expected_date,
+    nestedPayload.expectedDate,
+    nestedPayload.expected_date,
+    nestedPayload.deliveryDate,
+    nestedPayload.delivery_date
+  ))
+  const detailCandidates = [
+    payload.details,
+    payload.detailList,
+    payload.detail_list,
+    payload.groupDetails,
+    erpItem.details,
+    erpItem.detailList,
+    nestedOrder.details,
+    nestedOrder.detailList,
+    nestedPayload.details,
+    nestedPayload.detailList
+  ]
+  const detailRows = detailCandidates.find(Array.isArray)
+  const detailCountText = firstText(task.detailCount, task.detail_count, payload.detailCount, payload.detail_count)
+  const detailCountValue = detailCountText ? Number(detailCountText) : Number.NaN
+  const detailCount = detailRows ? detailRows.length : Number.isFinite(detailCountValue) ? detailCountValue : null
+  const parts = []
+  if (requiredDate) parts.push(`要求交期 ${requiredDate}`)
+  if (detailCount !== null) parts.push(`${detailCount} 条明细`)
+  return parts.join(' · ') || '点击查看订单详情'
+}
+
+function formatDateOnly(value) {
+  const text = trimText(value)
+  if (!text) return ''
+  const matched = text.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (matched) return `${matched[1]}-${matched[2]}-${matched[3]}`
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
 function taskTitle(task) {
   return firstText(task.title, task.orderNo, task.order_no, task.moldNo, task.mold_no, '供应商待办')
 }
 
-function taskMeta(task) {
+function taskPayload(task) {
+  return task?.payload && typeof task.payload === 'object' ? task.payload : {}
+}
+
+function taskErpItem(task) {
+  const payload = taskPayload(task)
+  return payload.erpExecutionItem && typeof payload.erpExecutionItem === 'object' ? payload.erpExecutionItem : {}
+}
+
+function supplierTodoOrderToTask(order = {}) {
+  const payload = getObject(order.payload)
+  const view = normalizeSupplierOrderView(order)
+  const details = supplierOrderDetails(order)
+  const status = firstText(order.status, payload.status).toLowerCase()
+  const requiresPrice = payload.requiresPrice === true || status.includes('quote')
+  const targetId = supplierOrderId(order)
+  const number = orderNo(order)
+  const detailCount = firstText(
+    order.detailCount,
+    order.detail_count,
+    order.itemCount,
+    order.item_count,
+    payload.detailCount,
+    payload.detail_count,
+    payload.itemCount,
+    payload.item_count
+  )
+  return {
+    ...order,
+    id: targetId,
+    sourceBizId: targetId,
+    taskType: requiresPrice ? 'supplier_quote' : 'supplier_order',
+    title: `${requiresPrice ? '报价' : '接单'}：${number}`,
+    updatedAt: firstText(order.updatedAt, order.updated_at, order.publishedAt, order.published_at),
+    payload: {
+      ...payload,
+      orderNo: number,
+      requiredDeliveryDate: view.requiredDeliveryDate,
+      details,
+      detailCount: details.length ? details.length : detailCount,
+      requiresPrice
+    }
+  }
+}
+
+function isSupplierTodoOrder(order = {}) {
+  const payload = getObject(order.payload)
+  const confirmStatus = order.supplierConfirmStatus ?? order.supplier_confirm_status
+  if (confirmStatus !== undefined && confirmStatus !== null && confirmStatus !== '') {
+    return Number(confirmStatus) === 0
+  }
+  const status = firstText(order.status, payload.status).toLowerCase()
   return [
-    { label: '订单', value: firstText(task.orderNo, task.order_no, task.purchaseOrderNo, task.purchase_order_no, '-') },
-    { label: '模号', value: firstText(task.moldNo, task.mold_no, task.modelNo, task.model_no, '-') },
-    { label: '说明', value: firstText(task.subtitle, task.hint, task.statusLabel, '-') }
+    'quote_pending',
+    'pending_acceptance',
+    'accept_pending',
+    'pending_supplier_acceptance',
+    'awaiting_supplier_acceptance'
+  ].includes(status)
+}
+
+function taskMeta(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  return [
+    {
+      label: '订单',
+      value: firstText(
+        task.orderNo,
+        task.order_no,
+        task.purchaseOrderNo,
+        task.purchase_order_no,
+        payload.orderNo,
+        payload.order_no,
+        erpItem.orderNo,
+        erpItem.order_no,
+        '-'
+      )
+    },
+    {
+      label: '模号',
+      value: firstText(
+        task.moldNo,
+        task.mold_no,
+        task.modelNo,
+        task.model_no,
+        payload.moldNo,
+        payload.mold_no,
+        erpItem.moldNo,
+        erpItem.mold_no,
+        '-'
+      )
+    },
+    { label: '说明', value: firstText(task.subtitle, task.hint, task.statusLabel, payload.statusLabel, erpItem.statusLabel, '-') }
   ]
 }
 
@@ -598,8 +849,64 @@ function orderKey(order) {
   return firstText(order.id, order.orderSupplierId, order.order_supplier_id, order.orderNo, order.order_no, JSON.stringify(order))
 }
 
+function supplierOrderId(order) {
+  return firstText(order.orderSupplierId, order.order_supplier_id, order.id)
+}
+
+function taskSupplierOrderId(task) {
+  const payload = taskPayload(task)
+  return firstText(
+    task.orderSupplierId,
+    task.order_supplier_id,
+    task.sourceBizId,
+    task.source_biz_id,
+    payload.orderSupplierId,
+    payload.order_supplier_id,
+    payload.supplierOrderId,
+    payload.supplier_order_id,
+    task.id
+  )
+}
+
+function taskErpOrderId(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const value = firstText(
+    task.erpOrderId,
+    task.erp_order_id,
+    payload.orderId,
+    payload.order_id,
+    payload.erpOrderId,
+    payload.erp_order_id,
+    payload.purchaseOrderErpId,
+    payload.purchase_order_erp_id,
+    erpItem.orderId,
+    erpItem.order_id,
+    task.id
+  )
+  if (/^\d+$/.test(value)) return value
+  const matched = value.match(/(?:erp-order-supplier|purchase-order|purchase_order|order):(\d+)/)
+  return matched?.[1] || ''
+}
+
 function orderNo(order) {
-  return firstText(order.orderNo, order.order_no, order.purchaseOrderNo, order.purchase_order_no, order.id, '-')
+  const nestedOrder = getObject(order.order)
+  const payload = getObject(order.payload)
+  const nestedPayload = getObject(nestedOrder.payload)
+  return firstText(
+    order.orderNo,
+    order.order_no,
+    order.purchaseOrderNo,
+    order.purchase_order_no,
+    nestedOrder.orderNo,
+    nestedOrder.order_no,
+    payload.orderNo,
+    payload.order_no,
+    nestedPayload.orderNo,
+    nestedPayload.order_no,
+    order.id,
+    '-'
+  )
 }
 
 function orderMeta(order) {
@@ -631,6 +938,61 @@ function supplierOrderShipmentStatus(order) {
   const status = firstText(order.shipmentStatus, order.shipment_status, order.deliveryStatus, order.delivery_status, order.status).toLowerCase()
   if (['shipped', 'delivered', '已发货', '已送货'].includes(status)) return 'shipped'
   return 'not_shipped'
+}
+
+function supplierOrderDetails(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const candidates = [
+    order.details,
+    order.detailList,
+    order.detail_list,
+    payload.details,
+    payload.detailList,
+    payload.detail_list,
+    nestedOrder.details,
+    nestedOrder.detailList,
+    nestedOrder.detail_list,
+    nestedPayload.details,
+    nestedPayload.detailList,
+    nestedPayload.detail_list
+  ]
+  return candidates.find(Array.isArray) || []
+}
+
+function normalizeSupplierOrderView(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  return {
+    ...nestedOrder,
+    ...order,
+    orderNo: orderNo(order),
+    requiredDeliveryDate: firstText(
+      order.requiredDeliveryDate,
+      order.required_delivery_date,
+      order.expectedDate,
+      order.expected_date,
+      payload.requiredDeliveryDate,
+      payload.required_delivery_date,
+      payload.expectedDate,
+      payload.expected_date,
+      payload.deliveryDate,
+      payload.delivery_date,
+      nestedOrder.requiredDeliveryDate,
+      nestedOrder.required_delivery_date,
+      nestedOrder.expectedDate,
+      nestedOrder.expected_date,
+      nestedPayload.requiredDeliveryDate,
+      nestedPayload.required_delivery_date,
+      nestedPayload.expectedDate,
+      nestedPayload.expected_date,
+      nestedPayload.deliveryDate,
+      nestedPayload.delivery_date
+    ),
+    statusVersion: order.statusVersion ?? order.status_version ?? payload.statusVersion ?? payload.status_version ?? nestedPayload.statusVersion ?? nestedPayload.status_version ?? 0
+  }
 }
 
 function isResidentSummary(item) {
@@ -675,22 +1037,31 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const tasksRes = await supplierResidentAiConversationApi.listAgentTasks({ role: 'supplier', roleResident: 'supplier' })
-    if (success(tasksRes)) {
-      roleQueueItems.value = normalizeList(tasksRes)
-      if (roleQueueItems.value.length) return
+    const todoRes = await supplierResidentAiConversationApi.listSupplierTodoOrders()
+    if (success(todoRes)) {
+      const todoRows = normalizeList(todoRes).filter(isSupplierTodoOrder)
+      if (todoRows.length) {
+        roleQueueItems.value = todoRows.map(supplierTodoOrderToTask)
+        return
+      }
     }
-    const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
-    if (!success(queueRes)) {
-      roleQueueItems.value = []
-      roleQueueError.value = ''
+
+    const erpRes = await supplierResidentAiConversationApi.listSupplierOrders({
+      supplierConfirmStatus: 0,
+      pageNum: 1,
+      pageSize: 200
+    })
+    if (success(erpRes)) {
+      roleQueueItems.value = normalizeList(erpRes)
+        .filter((row) => Number(row.supplierConfirmStatus ?? row.supplier_confirm_status) === 0)
+        .map(supplierTodoOrderToTask)
       return
     }
-    const data = queueRes.data || {}
-    roleQueueItems.value = normalizeList(data.items || data.tasks || data)
+    roleQueueItems.value = []
+    roleQueueError.value = todoRes?.message || erpRes?.message || '加载供应商待办失败'
   } catch (error) {
     roleQueueItems.value = []
-    roleQueueError.value = ''
+    roleQueueError.value = error?.message || '加载供应商待办失败'
   } finally {
     roleQueueLoading.value = false
   }
@@ -805,12 +1176,14 @@ function scrollToBottom() {
 function openTodo() {
   currentMode.value = 'todo'
   activeHistoryId.value = ''
+  clearActiveSupplierOrder()
   loadRoleQueue()
 }
 
 function openOrderCenter() {
   currentMode.value = 'orderCenter'
   activeHistoryId.value = ''
+  clearActiveSupplierOrder()
   loadSupplierOrders()
 }
 
@@ -818,6 +1191,7 @@ function startNewChat() {
   currentMode.value = 'chat'
   activeHistoryId.value = ''
   sessionId.value = ''
+  clearActiveSupplierOrder()
   messages.value = []
   inputText.value = ''
 }
@@ -848,6 +1222,7 @@ function closeSessionDrawer() {
 
 function openHistorySession(item) {
   closeSessionDrawer()
+  clearActiveSupplierOrder()
   openSession(item.sessionId)
 }
 
@@ -882,14 +1257,151 @@ function toggleGroup(moldNo) {
   expandedGroups.value = { ...expandedGroups.value, [moldNo]: !expandedGroups.value[moldNo] }
 }
 
+function clearActiveSupplierOrder() {
+  activeSupplierOrderId.value = ''
+  activeSupplierOrder.value = {}
+  aiRejectReason.value = ''
+}
+
+function openActiveAcceptance() {
+  if (activeSupplierOrderId.value) acceptanceSheet.value?.open?.()
+}
+
+function openAiRejectDialog() {
+  aiRejectReason.value = ''
+  aiRejectPopup.value?.open?.('bottom')
+}
+
+function closeAiRejectDialog() {
+  if (acceptanceSubmitting.value) return
+  aiRejectPopup.value?.close?.()
+}
+
+async function finishSupplierDecision(message) {
+  acceptanceSheet.value?.close?.()
+  aiRejectPopup.value?.close?.()
+  uni.showToast({ title: message, icon: 'success' })
+  clearActiveSupplierOrder()
+  await loadRoleQueue()
+}
+
+async function submitAiAcceptance(payload = {}) {
+  if (!activeSupplierOrderId.value || acceptanceSubmitting.value) return
+  acceptanceSubmitting.value = true
+  try {
+    const res = await supplierApi.acceptPurchaseOrder(activeSupplierOrderId.value, {
+      promisedDeliveryDate: payload.promisedDeliveryDate,
+      expectedVersion: activeSupplierOrderView.value.statusVersion,
+      idempotencyKey: `uniapp-ai-order-accept:${activeSupplierOrderId.value}:${Date.now()}`,
+      remark: ''
+    })
+    if (!success(res)) {
+      uni.showToast({ title: res?.message || '接单失败', icon: 'none' })
+      return
+    }
+    await finishSupplierDecision('接单成功')
+  } finally {
+    acceptanceSubmitting.value = false
+  }
+}
+
+async function submitAiRejection() {
+  const reason = trimText(aiRejectReason.value)
+  if (!reason) {
+    uni.showToast({ title: '请输入拒绝原因', icon: 'none' })
+    return
+  }
+  if (!activeSupplierOrderId.value || acceptanceSubmitting.value) return
+  acceptanceSubmitting.value = true
+  try {
+    const res = await supplierApi.rejectPurchaseOrder(activeSupplierOrderId.value, {
+      expectedVersion: activeSupplierOrderView.value.statusVersion,
+      idempotencyKey: `uniapp-ai-order-reject:${activeSupplierOrderId.value}:${Date.now()}`,
+      reason,
+      remark: reason
+    })
+    if (!success(res)) {
+      uni.showToast({ title: res?.message || '拒绝接单失败', icon: 'none' })
+      return
+    }
+    await finishSupplierDecision('已拒绝接单')
+  } finally {
+    acceptanceSubmitting.value = false
+  }
+}
+
+async function openSupplierOrderConversation(orderSupplierId, draftContent = '') {
+  const targetOrderId = trimText(orderSupplierId)
+  if (!targetOrderId || busy.value) {
+    if (!targetOrderId) uni.showToast({ title: '缺少订单标识，无法打开会话', icon: 'none' })
+    return
+  }
+
+  busy.value = true
+  uni.showLoading({ title: '正在打开会话', mask: true })
+  try {
+    const res = await supplierResidentAiConversationApi.ensureSupplierOrderSession(targetOrderId)
+    if (!success(res)) {
+      uni.showToast({ title: res?.message || '打开订单会话失败', icon: 'none' })
+      return
+    }
+    const openedSessionId = sessionIdFrom(res)
+    if (!openedSessionId) {
+      uni.showToast({ title: '打开订单会话失败：未返回会话ID', icon: 'none' })
+      return
+    }
+    const state = normalizeSessionState(res)
+    sessionId.value = openedSessionId
+    activeHistoryId.value = openedSessionId
+    messages.value = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+    inputText.value = draftContent
+    currentMode.value = 'chat'
+    scrollToBottom()
+    clearActiveSupplierOrder()
+    await loadHistory()
+  } finally {
+    uni.hideLoading()
+    busy.value = false
+  }
+}
+
+async function openSupplierAcceptanceTask(task) {
+  const targetOrderId = taskErpOrderId(task)
+  if (!targetOrderId || busy.value) {
+    if (!targetOrderId) uni.showToast({ title: '缺少订单标识，无法查看接单信息', icon: 'none' })
+    return
+  }
+
+  busy.value = true
+  uni.showLoading({ title: '加载接单信息', mask: true })
+  try {
+    const detailRes = await supplierApi.getPurchaseOrder(targetOrderId)
+    if (Number(detailRes?.code) !== API_CODE_SUCCESS) {
+      clearActiveSupplierOrder()
+      uni.showToast({ title: detailRes?.message || '加载订单详情失败', icon: 'none' })
+      return
+    }
+    activeSupplierOrderId.value = targetOrderId
+    activeSupplierOrder.value = getObject(detailRes.data)
+  } finally {
+    uni.hideLoading()
+    busy.value = false
+  }
+  if (activeSupplierOrderId.value === targetOrderId) {
+    await nextTick()
+    acceptanceSheet.value?.open?.()
+  }
+}
+
 function openOrder(order) {
-  startNewChat()
-  inputText.value = `查询供应商订单 ${orderNo(order)}`
+  return openSupplierOrderConversation(supplierOrderId(order), `查询供应商订单 ${orderNo(order)}`)
 }
 
 function openTask(task) {
-  startNewChat()
-  inputText.value = taskTitle(task)
+  if (taskRequiresPrice(task)) {
+    return openSupplierOrderConversation(taskSupplierOrderId(task), taskTitle(task))
+  }
+  return openSupplierAcceptanceTask(task)
 }
 
 async function initPage() {
@@ -919,6 +1431,10 @@ onShow(() => {
 .content-scroll { flex:1 1 0; min-height:0; height:0; }
 .content-inner { min-height:100%; padding:24rpx 20rpx 32rpx; box-sizing:border-box; }
 .chat-page { min-height:100%; padding-bottom:122rpx; box-sizing:border-box; }
+.active-order-bar { margin-bottom:20rpx; padding:18rpx 20rpx; border:1rpx solid #fdba74; border-radius:10rpx; background:#fff7ed; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.active-order-label { display:block; color:#c2410c; font-size:22rpx; font-weight:900; }
+.active-order-number { display:block; margin-top:4rpx; color:#0f172a; font-size:26rpx; font-weight:900; }
+.active-order-button { flex:0 0 auto; height:58rpx; min-height:58rpx; margin:0; padding:0 16rpx; border:0; border-radius:10rpx; background:#2563eb; color:#fff; font-size:23rpx; font-weight:800; }
 .page-title-row,.order-head-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; margin:8rpx 0 18rpx; }
 .view-title { color:#001432; font-size:36rpx; font-weight:900; line-height:1.25; }
 .small-btn,.primary-small,.query-btn { margin:0; padding:0 18rpx; height:58rpx; min-height:58rpx; border-radius:12rpx; font-size:23rpx; font-weight:900; display:flex; align-items:center; justify-content:center; gap:8rpx; box-sizing:border-box; }
@@ -936,20 +1452,20 @@ onShow(() => {
 .agent-empty-card text:last-child { margin-top:5rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
 .task-list { padding:18rpx; display:grid; gap:18rpx; }
 .task-card { padding:20rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
-.task-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.task-card-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
 .tag-row { display:flex; gap:8rpx; flex-wrap:wrap; }
 .tag { padding:4rpx 10rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
 .tag.warning { color:#c2410c; background:#fff7ed; border:1rpx solid #fdba74; }
 .tag.blue { color:#2563eb; background:#eff6ff; border:1rpx solid #bfdbfe; }
-.task-kind { display:block; margin-top:10rpx; color:#64748b; font-size:22rpx; }
-.task-title { display:block; margin-top:4rpx; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; word-break:break-all; }
+.task-title { display:block; margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; word-break:break-all; }
+.task-summary { display:block; margin-top:9rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
 .task-time { flex:0 0 auto; color:#64748b; font-size:21rpx; }
 .task-meta { margin-top:18rpx; display:grid; grid-template-columns:1fr; border-left:2rpx solid #dbe4ef; }
 .task-meta view { padding:8rpx 18rpx; border-bottom:1rpx solid #e2e8f0; }
 .task-meta text { display:block; }
 .task-meta text:first-child { color:#94a3b8; font-size:20rpx; }
 .task-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:23rpx; font-weight:900; word-break:break-word; }
-.task-note { margin-top:14rpx; padding:14rpx; border-radius:10rpx; background:#f8fafc; color:#475569; font-size:22rpx; line-height:1.45; }
+.task-note { margin-top:16rpx; padding-top:14rpx; border-top:1rpx solid #e2e8f0; color:#475569; font-size:22rpx; line-height:1.45; display:flex; align-items:center; justify-content:space-between; }
 .top-notice { margin-bottom:14rpx; color:#475569; font-size:23rpx; text-align:center; }
 .order-head-row { align-items:center; }
 .order-head-row > view:first-child { flex:1; min-width:0; }
@@ -1022,6 +1538,18 @@ onShow(() => {
 .typing-bubble { min-width:150rpx; }
 .bottom-anchor { height:30rpx; }
 .input-bar { flex:0 0 auto; display:flex; align-items:flex-end; gap:16rpx; padding:18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
+.ai-reject-panel { padding-bottom:env(safe-area-inset-bottom); background:#fff; }
+.ai-reject-head { padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; }
+.ai-reject-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }
+.ai-reject-subtitle { display:block; margin-top:5rpx; color:#64748b; font-size:23rpx; }
+.ai-reject-body { padding:24rpx; }
+.ai-reject-label { display:block; margin-bottom:12rpx; color:#334155; font-size:25rpx; font-weight:800; }
+.ai-reject-label::before { content:'*'; margin-right:5rpx; color:#ef4444; }
+.ai-reject-input { width:100%; min-height:160rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
+.ai-reject-actions { padding:18rpx 24rpx; border-top:1rpx solid #dbe4ef; display:grid; grid-template-columns:1fr 1.4fr; gap:14rpx; }
+.ai-reject-actions button { height:76rpx; min-height:76rpx; margin:0; padding:0 18rpx; border-radius:12rpx; font-size:26rpx; font-weight:900; }
+.ai-reject-cancel { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
+.ai-reject-confirm { border:0; background:#dc2626; color:#fff; }
 .textbox { flex:1; min-width:0; min-height:80rpx; padding:14rpx 18rpx; border-radius:16rpx; background:#fff; box-sizing:border-box; display:flex; align-items:center; }
 .message-input { width:100%; min-height:44rpx; max-height:150rpx; padding:0; border:0; background:transparent; color:#0f172a; font-size:26rpx; line-height:44rpx; box-sizing:border-box; }
 .message-input-placeholder { color:#94a3b8; font-size:26rpx; line-height:44rpx; }

@@ -1,5 +1,7 @@
 ﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 
+import { schedulingHttp } from '../request'
+
 const ROLE_CONTEXT = {
   key: 'production_planner',
   label: '排产人员',
@@ -129,6 +131,62 @@ function buildQuery(params = {}) {
   return query ? `?${query}` : ''
 }
 
+function cleanQuery(params = {}) {
+  const next = {}
+  Object.keys(params).forEach((key) => {
+    const value = params[key]
+    if (value !== undefined && value !== null && value !== '') next[key] = value
+  })
+  return next
+}
+
+function schedulingKeyword(params = {}) {
+  return params.keyword || params.search || params.q || ''
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    if (value === undefined || value === null) continue
+    const text = String(value).trim()
+    if (text) return text
+  }
+  return ''
+}
+
+function normalizeSchedulingAssignmentRow(row = {}, index = 0) {
+  const orderNo = firstText(row.orderNo, row.order_no, row.order, row.workOrderNo, row.work_order_no, row.workOrder, row.work_order)
+  const equipmentName = firstText(row.equipmentName, row.equipment_name, row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource)
+  const plannedStartTime = firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time)
+  const plannedEndTime = firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time)
+  const statusText = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  return {
+    ...row,
+    id: firstText(row.id, row.assignmentId, row.assignment_id, row.detailId, row.detail_id, row.workOrderId, row.work_order_id, `assignment-${index + 1}`),
+    workOrder: orderNo,
+    orderNo,
+    moldNo: firstText(row.moldNo, row.mold_no, row.mold),
+    partNo: firstText(row.partNo, row.part_no),
+    partName: firstText(row.partName, row.part_name, row.item),
+    operationName: firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation),
+    machineName: equipmentName,
+    deviceName: equipmentName,
+    planTime: [plannedStartTime, plannedEndTime].filter(Boolean).join(' ~ '),
+    startTime: plannedStartTime,
+    endTime: plannedEndTime,
+    statusLabel: statusText,
+    canUndo: row.canUndo ?? row.can_undo
+  }
+}
+
+function schedulingSuccess(response = {}, rows = [], defaults = {}) {
+  return {
+    code: response?.code ?? 200,
+    message: response?.msg || response?.message || 'success',
+    ...defaults,
+    data: rows
+  }
+}
+
 export const productionPlannerAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
@@ -175,7 +233,9 @@ export const productionPlannerAiConversationApi = {
   async listAgentTasks(params = {}) {
     try {
       const data = await caigouRequest({
-        url: `/api/tasks${buildQuery(params)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(params.roleContextKey || params.role_context_key || ROLE_CONTEXT.key)}${buildQuery({
+          itemLimit: params.itemLimit || params.limit || params.pageSize || params.page_size
+        })}`
       })
       return success(normalizeList(data))
     } catch (error) {
@@ -196,10 +256,12 @@ export const productionPlannerAiConversationApi = {
 
   async listProductionOrders(params = {}) {
     try {
-      const data = await caigouRequest({
-        url: `/api/sessions/${encodeURIComponent(ROLE_CONTEXT.key)}/production/orders${buildQuery(params)}`
-      })
-      return success(normalizeList(data), { raw: data })
+      const data = await schedulingHttp.get('/scheduling/api/scheduled-assignments/', cleanQuery({
+        keyword: schedulingKeyword(params),
+        pageSize: params.pageSize || params.page_size || params.limit || 120
+      }))
+      const rows = normalizeList(data).map(normalizeSchedulingAssignmentRow)
+      return schedulingSuccess(data, rows, { raw: data })
     } catch (error) {
       return failure(error, '加载排产工单中心失败', { data: [], raw: {} })
     }

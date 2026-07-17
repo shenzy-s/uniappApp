@@ -206,6 +206,26 @@
 
             <view class="detail-section">
               <view class="section-row">
+                <text class="section-label">审批状态</text>
+              </view>
+              <view class="approval-list">
+                <view class="approval-row stage">
+                  <text class="approval-label">业务阶段</text>
+                  <text class="approval-value">{{ displayText(detail.currentStageLabel || detail.currentStatusLabel) }}</text>
+                </view>
+                <view class="approval-row node">
+                  <text class="approval-label">当前审批节点</text>
+                  <text class="approval-value">{{ approvalNodeLabel(detail) }}</text>
+                </view>
+                <view class="approval-row result">
+                  <text class="approval-label">审批状态</text>
+                  <text class="approval-value">{{ displayText(detail.approvalStatus) }}</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="detail-section">
+              <view class="section-row">
                 <text class="section-label">物料状态</text>
                 <text class="section-count">{{ detail.summary.totalCount }} 项</text>
               </view>
@@ -255,6 +275,10 @@
                   <text>{{ item.scrapDecisionLabel }}</text>
                   <text v-if="item.purchaseQuantityAfterDeduction != null">采购余量 {{ numberText(item.purchaseQuantityAfterDeduction) }}</text>
                 </view>
+                <view v-if="canShowIdleMatch(item) || canReleaseIdleDecision(item)" class="idle-actions">
+                  <button v-if="canShowIdleMatch(item)" class="idle-action choose" :disabled="idleActionSubmitting" @click="openIdleDecision(item)">选择闲置料</button>
+                  <button v-if="canReleaseIdleDecision(item)" class="idle-action release" :disabled="idleActionSubmitting" @click="releaseIdleDecision(item)">释放闲置料</button>
+                </view>
               </view>
             </view>
           </template>
@@ -265,6 +289,36 @@
           <button v-if="canShowApproveButton" class="primary-btn action-btn" :disabled="submitting" @click="confirmApprove">
             {{ submitting ? '处理中...' : '审批通过' }}
           </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="idleDecisionPopup" type="center" background-color="transparent">
+      <view class="idle-decision-dialog">
+        <view class="idle-decision-head">
+          <view>
+            <text>闲置料选择</text>
+            <text>{{ idleDecisionSummary }}</text>
+          </view>
+          <button class="popup-close" :disabled="idleActionSubmitting" @click="closeIdleDecision">
+            <uni-icons type="closeempty" size="20" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="idle-decision-body" scroll-y>
+          <view v-for="candidate in activeIdleCandidates" :key="idleCandidateKey(candidate)" class="idle-candidate-card">
+            <text class="idle-candidate-title">{{ idleCandidateLabel(candidate) }}</text>
+            <text class="idle-candidate-detail">{{ idleCandidateDetail(candidate) }}</text>
+            <text v-if="idleCandidateNote(candidate)" class="idle-candidate-note">{{ idleCandidateNote(candidate) }}</text>
+            <view class="idle-candidate-actions">
+              <button :disabled="idleActionSubmitting" @click="saveIdleDecision('use', candidate)">使用</button>
+              <button :disabled="idleActionSubmitting" @click="saveIdleDecision('partial', candidate)">部分使用</button>
+            </view>
+          </view>
+          <view v-if="!activeIdleCandidates.length" class="mini-empty">没有可用闲置料候选</view>
+        </scroll-view>
+        <view class="idle-decision-footer">
+          <text v-if="idleActionError">{{ idleActionError }}</text>
+          <button :disabled="idleActionSubmitting" @click="saveIdleDecision('skip')">不使用闲置料</button>
         </view>
       </view>
     </uni-popup>
@@ -281,6 +335,7 @@ import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { designOrderApi } from '../../../api/design/order'
 
 const PAGE_SIZE = 20
+const IDLE_DECISION_STAGE_CODE = 'approval_confirm'
 const ACCESS_PERMISSIONS = [
   'design:order:list',
   'design:order:approve',
@@ -298,6 +353,7 @@ const toast = useToast()
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const idleDecisionPopup = ref(null)
 const filterVisible = ref(false)
 const initialized = ref(false)
 const loaded = ref(false)
@@ -308,6 +364,10 @@ const orderRows = ref([])
 const total = ref(0)
 const activeRow = ref(null)
 const routeRequestId = ref('')
+const activeIdleRow = ref(null)
+const activeIdleCandidates = ref([])
+const idleActionSubmitting = ref(false)
+const idleActionError = ref('')
 
 const queryForm = reactive({
   keyword: '',
@@ -333,6 +393,10 @@ const listTipText = computed(() => `状态：${activeStatusLabel.value}，共 ${
 const detailTitle = computed(() => displayText(detail.orderNo || activeRow.value?.orderNo, '设计订单详情'))
 const detailSubtitle = computed(() => `${displayText(detail.moldNo || activeRow.value?.moldNo)} · ${displayText(detail.currentStatusLabel || activeRow.value?.statusLabel)}`)
 const canShowApproveButton = computed(() => Boolean(detail.canDesignApprove) && canOperateDesignOrder.value)
+const idleDecisionSummary = computed(() => {
+  const label = trimText(activeIdleRow.value?.scrapDecisionLabel || activeIdleRow.value?.scrapMatchSummary)
+  return label || `有 ${activeIdleCandidates.value.length} 条闲置料可匹配，请确认是否使用`
+})
 
 function trimText(value) {
   return value == null ? '' : String(value).trim()
@@ -356,6 +420,15 @@ function numberText(value) {
   return numberValue(value).toFixed(3).replace(/\.?0+$/, '') || '0'
 }
 
+function booleanValue(value) {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  const text = trimText(value).toLowerCase()
+  if (['true', '1', 'yes', 'y'].includes(text)) return true
+  if (['false', '0', 'no', 'n'].includes(text)) return false
+  return null
+}
+
 function formatTime(value) {
   const text = trimText(value).replace('T', ' ')
   return text ? text.slice(0, 16) : '-'
@@ -371,8 +444,13 @@ function createEmptyDetail() {
     currentStatusLabel: '',
     currentStageCode: '',
     currentStageLabel: '',
+    currentApprovalNodeCode: '',
+    currentApprovalNodeName: '',
+    currentApprovalRoleLabel: '',
     approvalStatus: '',
     canDesignApprove: false,
+    scrapDecisionEditable: null,
+    scrapDecisionBlockedReason: '',
     abnormalFlag: false,
     abnormalReason: '',
     createdAt: '',
@@ -408,6 +486,7 @@ function normalizeOrder(source = {}) {
 }
 
 function normalizeDetail(source = {}) {
+  const scrapDecisionEditable = source.scrapDecisionEditable ?? source.scrap_decision_editable
   return {
     ...createEmptyDetail(),
     requestId: source.requestId ?? source.request_id,
@@ -418,8 +497,13 @@ function normalizeDetail(source = {}) {
     currentStatusLabel: source.currentStatusLabel ?? source.current_status_label ?? '',
     currentStageCode: source.currentStageCode ?? source.current_stage_code ?? '',
     currentStageLabel: source.currentStageLabel ?? source.current_stage_label ?? '',
+    currentApprovalNodeCode: source.currentApprovalNodeCode ?? source.current_approval_node_code ?? '',
+    currentApprovalNodeName: source.currentApprovalNodeName ?? source.current_approval_node_name ?? '',
+    currentApprovalRoleLabel: source.currentApprovalRoleLabel ?? source.current_approval_role_label ?? '',
     approvalStatus: source.approvalStatus ?? source.approval_status ?? '',
     canDesignApprove: Boolean(source.canDesignApprove ?? source.can_design_approve),
+    scrapDecisionEditable: booleanValue(scrapDecisionEditable),
+    scrapDecisionBlockedReason: source.scrapDecisionBlockedReason ?? source.scrap_decision_blocked_reason ?? '',
     abnormalFlag: Boolean(source.abnormalFlag ?? source.abnormal_flag),
     abnormalReason: source.abnormalReason ?? source.abnormal_reason ?? '',
     createdAt: source.createdAt ?? source.created_at ?? '',
@@ -453,9 +537,17 @@ function normalizeDetail(source = {}) {
       statusLabel: item.statusLabel ?? item.status_label ?? '',
       supplierName: item.supplierName ?? item.supplier_name ?? '',
       modifyReason: item.modifyReason ?? item.modify_reason ?? '',
+      scrapMatchAvailable: booleanValue(item.scrapMatchAvailable ?? item.scrap_match_available),
+      scrapMatchSummary: item.scrapMatchSummary ?? item.scrap_match_summary ?? '',
+      scrapMatchCandidates: item.scrapMatchCandidates ?? item.scrap_match_candidates ?? [],
+      scrapDecision: item.scrapDecision ?? item.scrap_decision ?? '',
+      scrapDecisionStatus: item.scrapDecisionStatus ?? item.scrap_decision_status ?? '',
       scrapDecisionLabel: item.scrapDecisionLabel ?? item.scrap_decision_label ?? '',
+      scrapInventoryId: item.scrapInventoryId ?? item.scrap_inventory_id,
       scrapReservedQuantity: item.scrapReservedQuantity ?? item.scrap_reserved_quantity ?? 0,
       purchaseQuantityAfterDeduction: item.purchaseQuantityAfterDeduction ?? item.purchase_quantity_after_deduction,
+      isDraftItem: booleanValue(item.isDraftItem ?? item.is_draft_item) === true,
+      detailVersion: item.detailVersion ?? item.detail_version ?? '',
     })),
   }
 }
@@ -496,9 +588,214 @@ function nodeClass(node = {}) {
   return 'progress-node'
 }
 
+function approvalNodeLabel(source = {}) {
+  const nodeName = trimText(source.currentApprovalNodeName || source.current_approval_node_name)
+  if (nodeName) return nodeName
+  const approvalStatus = trimText(source.approvalStatus || source.approval_status).toLowerCase()
+  const stageCode = trimText(source.currentStageCode || source.current_stage_code)
+  if (approvalStatus === 'pending' || stageCode === IDLE_DECISION_STAGE_CODE) {
+    return '未读取到 ERP 审批节点'
+  }
+  return '-'
+}
+
 function sizeText(item = {}) {
   const values = [item.length, item.width, item.height].map((value) => numberValue(value)).filter((value) => value > 0)
   return values.length ? values.join('x') : ''
+}
+
+function scrapCandidates(item = {}) {
+  const candidates = item.scrapMatchCandidates ?? item.scrap_match_candidates ?? []
+  return Array.isArray(candidates) ? candidates : []
+}
+
+function scrapDecisionStatus(item = {}) {
+  return trimText(item.scrapDecisionStatus ?? item.scrap_decision_status).toLowerCase()
+}
+
+function canOperateIdleDecision() {
+  if (!canOperateDesignOrder.value) return false
+  if (detail.scrapDecisionEditable !== null) return detail.scrapDecisionEditable
+  return trimText(detail.currentStageCode) === IDLE_DECISION_STAGE_CODE
+}
+
+function canShowIdleMatch(item = {}) {
+  const hasCandidate = item.scrapMatchAvailable === true || scrapCandidates(item).length > 0
+  return canOperateIdleDecision() && hasCandidate && !['active', 'skipped', 'used'].includes(scrapDecisionStatus(item))
+}
+
+function canReleaseIdleDecision(item = {}) {
+  return canOperateIdleDecision() && scrapDecisionStatus(item) === 'active'
+}
+
+function idleDecisionBlockedReason(fallback = '闲置料只能在设计主管审批前选择') {
+  return displayText(detail.scrapDecisionBlockedReason, fallback)
+}
+
+function idleCandidateKey(candidate = {}) {
+  return candidate.id ?? candidate.scrapInventoryId ?? candidate.scrap_inventory_id ?? idleCandidateLabel(candidate)
+}
+
+function idleCandidateLabel(candidate = {}) {
+  const scrapNo = displayText(candidate.scrapNo ?? candidate.scrap_no ?? candidate.scrapInventoryNo ?? candidate.scrap_inventory_no, '闲置料')
+  return `${scrapNo} / 可用 ${numberText(candidate.availableQuantity ?? candidate.available_quantity)}`
+}
+
+function idleCandidateDetail(candidate = {}) {
+  const detailParts = [
+    candidate.materialNo ?? candidate.material_no,
+    candidate.materialName ?? candidate.material_name,
+    candidate.materialMark ?? candidate.material_mark,
+    candidate.specification ?? candidate.spec ?? candidate.size,
+  ].filter(hasText)
+  return detailParts.join(' / ') || '-'
+}
+
+function idleCandidateNote(candidate = {}) {
+  return trimText(candidate.matchNote ?? candidate.match_note)
+}
+
+function openIdleDecision(item = {}) {
+  if (!canOperateIdleDecision()) {
+    toast.showErrorToast(idleDecisionBlockedReason())
+    return
+  }
+  activeIdleRow.value = item
+  activeIdleCandidates.value = scrapCandidates(item)
+  idleActionError.value = ''
+  idleDecisionPopup.value?.open?.('center')
+}
+
+function closeIdleDecision() {
+  if (!idleActionSubmitting.value) idleDecisionPopup.value?.close?.()
+}
+
+function confirmIdleAction(content, title) {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title,
+      content,
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false),
+    })
+  })
+}
+
+function promptIdleQuantity(defaultValue) {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '部分使用闲置料',
+      editable: true,
+      placeholderText: '请输入本次使用数量',
+      content: defaultValue > 0 ? String(defaultValue) : '',
+      success: (result) => resolve(result.confirm ? result.content : null),
+      fail: () => resolve(null),
+    })
+  })
+}
+
+async function saveIdleDecision(decision, candidate = null) {
+  if (idleActionSubmitting.value) return
+  const item = activeIdleRow.value
+  if (!item) return
+  if (!canOperateIdleDecision()) {
+    idleActionError.value = idleDecisionBlockedReason()
+    toast.showErrorToast(idleActionError.value)
+    return
+  }
+
+  const payload = { decision, matchNote: '' }
+  try {
+    if (decision === 'skip') {
+      const confirmed = await confirmIdleAction('确认本明细不使用闲置料，继续正常下单？', '不使用闲置料')
+      if (!confirmed) return
+      payload.matchNote = '不使用闲置料'
+    } else {
+      const selected = candidate || activeIdleCandidates.value[0]
+      const scrapInventoryId = selected?.id ?? selected?.scrapInventoryId ?? selected?.scrap_inventory_id
+      const demandQuantity = numberValue(item.quantity)
+      const availableQuantity = numberValue(selected?.availableQuantity ?? selected?.available_quantity)
+      if (!scrapInventoryId) throw new Error('闲置料候选缺少库存标识')
+      if (demandQuantity <= 0) throw new Error('明细数量必须大于 0')
+      if (availableQuantity <= 0) throw new Error('当前闲置库存可用数量不足')
+
+      let usedQuantity = demandQuantity
+      if (decision === 'partial') {
+        const suggestedQuantity = numberValue(selected?.suggestedQuantity ?? selected?.suggested_quantity)
+        const input = await promptIdleQuantity(Math.min(suggestedQuantity || availableQuantity, demandQuantity, availableQuantity))
+        if (input === null) return
+        usedQuantity = Number(input)
+        if (!Number.isFinite(usedQuantity) || usedQuantity <= 0) throw new Error('使用数量必须大于 0')
+        if (usedQuantity > demandQuantity) throw new Error('使用数量不能超过需求数量')
+        if (usedQuantity > availableQuantity) throw new Error('使用数量不能超过闲置库存可用数量')
+      } else if (availableQuantity < demandQuantity) {
+        throw new Error('闲置库存数量不足，不能完全使用')
+      }
+      payload.scrapInventoryId = scrapInventoryId
+      payload.usedQuantity = usedQuantity
+      payload.matchNote = idleCandidateNote(selected)
+    }
+
+    idleActionSubmitting.value = true
+    const response = item.isDraftItem
+      ? await designOrderApi.saveDraftItemScrapDecision(detail.requestId, item.seq, payload)
+      : await designOrderApi.saveItemScrapDecision(item.id, { ...payload, detailVersion: item.detailVersion })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '保存闲置料决策失败')
+    toast.showSuccessToast(decision === 'partial' ? '已部分使用闲置料' : decision === 'use' ? '已使用闲置料' : '已标记不使用闲置料')
+    idleDecisionPopup.value?.close?.()
+    await refreshIdleDecisionDetail('闲置料已保存，但明细刷新失败')
+  } catch (error) {
+    idleActionError.value = error?.message || '闲置料操作失败'
+    toast.showErrorToast(idleActionError.value)
+    if (idleActionError.value.includes('闲置料已锁定') || idleActionError.value.includes('设计主管已审批通过')) {
+      await refreshIdleDecisionDetail()
+    }
+  } finally {
+    idleActionSubmitting.value = false
+  }
+}
+
+async function releaseIdleDecision(item = {}) {
+  if (idleActionSubmitting.value) return
+  if (!canReleaseIdleDecision(item)) {
+    toast.showErrorToast(idleDecisionBlockedReason('闲置料只能在设计主管审批前释放'))
+    return
+  }
+  const confirmed = await confirmIdleAction('确认释放当前明细占用的闲置料？', '释放闲置料')
+  if (!confirmed) return
+
+  idleActionSubmitting.value = true
+  try {
+    const response = item.isDraftItem
+      ? await designOrderApi.releaseDraftItemScrapDecision(detail.requestId, item.seq)
+      : await designOrderApi.releaseItemScrapDecision(item.id, { detailVersion: item.detailVersion })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '释放闲置料失败')
+    toast.showSuccessToast('已释放闲置料')
+    await refreshIdleDecisionDetail('闲置料已释放，但明细刷新失败')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '释放闲置料失败')
+    if (String(error?.message || '').includes('闲置料已锁定') || String(error?.message || '').includes('设计主管已审批通过')) {
+      await refreshIdleDecisionDetail()
+    }
+  } finally {
+    idleActionSubmitting.value = false
+  }
+}
+
+async function refreshCurrentDetail() {
+  if (!detail.requestId) return
+  const response = await designOrderApi.detail(detail.requestId)
+  if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '加载设计订单详情失败')
+  resetDetail(response.data || {})
+  refreshList()
+}
+
+async function refreshIdleDecisionDetail(errorMessage = '') {
+  try {
+    await refreshCurrentDetail()
+  } catch (error) {
+    if (errorMessage) toast.showErrorToast(error?.message || errorMessage)
+  }
 }
 
 function buildQuery(pageNo, pageSize) {
@@ -762,6 +1059,16 @@ button::after { border:0; }
 .progress-node.completed .node-step { background:#16a34a; color:#fff; }
 .node-main text:first-child { display:block; font-size:25rpx; font-weight:900; color:#0f172a; }
 .node-main text:last-child { display:block; margin-top:4rpx; font-size:21rpx; color:#94a3b8; }
+.approval-list { margin-top:14rpx; display:flex; flex-direction:column; gap:12rpx; }
+.approval-row { min-height:72rpx; padding:12rpx 16rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.approval-row.stage { background:#eff6ff; border-color:#bfdbfe; }
+.approval-row.node { background:#f5f3ff; border-color:#ddd6fe; }
+.approval-row.result { background:#fff7ed; border-color:#fed7aa; }
+.approval-label { flex-shrink:0; color:#64748b; font-size:22rpx; font-weight:800; }
+.approval-value { min-width:0; color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; text-align:right; word-break:break-all; }
+.approval-row.stage .approval-value { color:#2563eb; }
+.approval-row.node .approval-value { color:#7c3aed; }
+.approval-row.result .approval-value { color:#ea580c; }
 .summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:14rpx; }
 .summary-pill { min-width:0; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .summary-pill text:first-child { display:block; font-size:30rpx; font-weight:900; color:#0f172a; }
@@ -775,10 +1082,34 @@ button::after { border:0; }
 .material-meta { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:12rpx; }
 .material-meta text { padding:7rpx 12rpx; border-radius:999rpx; background:#fff; color:#64748b; font-size:21rpx; }
 .idle-box { margin-top:12rpx; padding:12rpx; border-radius:14rpx; background:#f0fdf4; color:#16a34a; font-size:22rpx; line-height:1.45; display:flex; flex-direction:column; gap:4rpx; }
+.idle-actions { display:flex; flex-wrap:wrap; gap:10rpx; margin-top:12rpx; }
+.idle-action { width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 16rpx; border-radius:12rpx; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.idle-action.choose { border:2rpx solid #fdba74; background:#fff7ed; color:#c2410c; }
+.idle-action.release { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.idle-action[disabled] { opacity:.55; }
+.idle-decision-dialog { width:640rpx; max-width:92vw; max-height:78vh; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 80rpx rgba(15,23,42,.22); display:flex; flex-direction:column; overflow:hidden; }
+.idle-decision-head { flex:0 0 auto; padding:20rpx 20rpx 16rpx; border-bottom:2rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.idle-decision-head view { min-width:0; display:grid; gap:6rpx; }
+.idle-decision-head view text:first-child { color:#0f172a; font-size:28rpx; font-weight:900; }
+.idle-decision-head view text:last-child { color:#c2410c; font-size:21rpx; line-height:1.4; word-break:break-word; }
+.idle-decision-body { flex:1; min-height:0; max-height:56vh; padding:16rpx 20rpx; box-sizing:border-box; }
+.idle-candidate-card { padding:16rpx 0; border-bottom:2rpx solid #e2e8f0; display:grid; gap:8rpx; }
+.idle-candidate-card:last-child { border-bottom:0; }
+.idle-candidate-title { color:#0f172a; font-size:24rpx; font-weight:900; }
+.idle-candidate-detail { color:#334155; font-size:22rpx; line-height:1.45; word-break:break-word; }
+.idle-candidate-note { color:#64748b; font-size:20rpx; line-height:1.4; word-break:break-word; }
+.idle-candidate-actions { display:flex; align-items:center; justify-content:flex-end; gap:10rpx; }
+.idle-candidate-actions button,.idle-decision-footer button { width:auto; height:50rpx; min-height:50rpx; margin:0; padding:0 18rpx; border:0; border-radius:10rpx; background:#2563eb; color:#fff; font-size:22rpx; font-weight:900; }
+.idle-candidate-actions button:last-child { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.idle-decision-footer { flex:0 0 auto; padding:14rpx 20rpx 20rpx; border-top:2rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.idle-decision-footer text { flex:1; min-width:0; color:#b91c1c; font-size:20rpx; line-height:1.35; }
+.idle-decision-footer button { border:2rpx solid #cbd5e1; background:#f1f5f9; color:#334155; }
+.idle-candidate-actions button[disabled],.idle-decision-footer button[disabled] { opacity:.55; }
 .page-bottom-space { height:34rpx; }
 /* #ifdef APP-PLUS */
-.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.progress-list { gap:0; }
+.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.progress-list,.approval-list { gap:0; }
 .query-toolbar > * + *,.foot-actions > * + *,.filter-actions > * + *,.form-actions > * + *,.material-meta > * + * { margin-left:12rpx; }
 .progress-list > * + * { margin-top:12rpx; }
+.approval-list > * + * { margin-top:12rpx; }
 /* #endif */
 </style>

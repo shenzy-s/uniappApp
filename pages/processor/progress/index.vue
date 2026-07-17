@@ -395,6 +395,8 @@ const selectedParts = ref([]);
 const paging = ref(null);
 const reportPopup = ref(null);
 const batchPopup = ref(null);
+const routeTarget = ref({ orderId: "", orderNo: "", projectNo: "", moldCode: "", partNo: "", autoOpen: false, attempted: false });
+const routeKeyword = ref("");
 
 const reportForm = reactive({
     orderId: "",
@@ -432,15 +434,35 @@ async function queryProgressList() {
             completePagingError(res.message || "加载进度失败");
             return;
         }
-        const list = Array.isArray(res.data) ? res.data : [];
+        const source = Array.isArray(res.data) ? res.data : [];
+        const word = routeKeyword.value.toLowerCase();
+        const list = word ? source.filter((group) => [group.order_id, group.order_no, group.project_no, group.mold_code, ...(group.parts || []).flatMap((part) => [part.part_no, part.part_name])].join(" ").toLowerCase().includes(word)) : source;
         expandedOrders.value = list.map((group) => orderKey(group));
         syncSelectedParts(list);
         completePaging(list);
+        applyRouteTarget(list);
     } catch (error) {
         const message = error && error.message ? error.message : "加载进度失败";
         toast.showErrorToast(message);
         completePagingError(message);
     }
+}
+
+function applyRouteTarget(list = []) {
+    const target = routeTarget.value;
+    if (!target.autoOpen || target.attempted) return;
+    target.attempted = true;
+    const group = list.find((item) =>
+        (target.orderId && String(item.order_id) === target.orderId) ||
+        (target.orderNo && String(item.order_no) === target.orderNo) ||
+        (target.projectNo && String(item.project_no) === target.projectNo) ||
+        (target.moldCode && String(item.mold_code || item.mold_no) === target.moldCode)
+    );
+    if (!group) { toast.showToast("未找到指定加工进度记录，请检查订单状态"); return; }
+    const part = (group.parts || []).find((item) => target.partNo && String(item.part_no || item.partNo) === target.partNo);
+    expandedOrders.value = Array.from(new Set([...expandedOrders.value, orderKey(group)]));
+    if (part) openReport(group, part);
+    else toast.showToast("已定位到指定订单，请选择需要上报的零件");
 }
 
 function refreshList() {
@@ -707,9 +729,19 @@ async function submitBatch() {
     }
 }
 
-async function initPage() {
+async function initPage(options = {}) {
     const passed = await authGuard(["entrust:progress:list"], ["processor"]);
     pageReady.value = passed;
+    routeTarget.value = {
+        orderId: String(options.orderId || options.order_id || ""),
+        orderNo: String(options.orderNo || options.order_no || ""),
+        projectNo: String(options.projectNo || options.project_no || ""),
+        moldCode: String(options.moldCode || options.mold_code || ""),
+        partNo: String(options.partNo || options.part_no || ""),
+        autoOpen: String(options.autoOpen || options.auto_open) === "1",
+        attempted: false,
+    };
+    routeKeyword.value = String(options.keyword || "").trim();
     if (passed) refreshList();
 }
 

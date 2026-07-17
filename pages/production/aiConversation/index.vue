@@ -10,6 +10,8 @@
         <text class="chat-title">排产人员AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
+      <button class="icon-btn" @click="startNewChat"><uni-icons type="plusempty" size="18" color="#2563eb" /></button>
+      <agent-notification-bell role-resident="production_planner" />
     </view>
 
     <view class="mode-tabs">
@@ -140,12 +142,6 @@
 
         <view v-else :class="['chat-page', !messages.length && !loading ? 'is-empty-chat' : '']">
           <view v-if="!messages.length && !loading" class="new-chat-home">
-            <view class="new-chat-title-wrap">
-              <text class="new-chat-title">有什么我能帮你的吗？</text>
-              <view class="suggestion-row">
-                <button v-for="item in suggestions" :key="item" class="suggestion-chip" @click="useSuggestion(item)">{{ item }}</button>
-              </view>
-            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openWorkOrderPicker">
@@ -182,7 +178,6 @@
                 </button>
               </view>
             </view>
-            <text class="hint-text">AI 可能会出错，请核实重要信息。</text>
           </view>
 
           <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>

@@ -181,6 +181,8 @@ const confirmSubtitle = computed(() => {
   return displayText(singleForm.partNo)
 })
 const batchStatus = ref('received')
+const routeTarget = ref({ shipmentId: '', orderId: '', orderNo: '', autoOpen: false, attempted: false })
+const routeKeyword = ref('')
 
 function lineKey(line) {
   return `${line.shipmentId}-${line.id}`
@@ -266,15 +268,32 @@ async function queryData() {
         receivedCount: lines.filter((line) => !isPending(line)).length,
       })
     }
-    groups.value = result
+    const word = routeKeyword.value.toLowerCase()
+    groups.value = word ? result.filter((group) => [group.orderId, group.orderNo, ...group.lines.flatMap((line) => [line.shipmentId, line.shipmentNo, line.part_no, line.partNo])].join(' ').toLowerCase().includes(word)) : result
     loaded.value = true
     completePaging(true)
+    applyRouteTarget(groups.value)
   } catch (error) {
     toast.showErrorToast(error?.message || '加载原料收货失败')
     completePaging(false)
   } finally {
     loading.value = false
   }
+}
+
+function applyRouteTarget(list = []) {
+  const target = routeTarget.value
+  if (!target.autoOpen || target.attempted) return
+  target.attempted = true
+  const group = list.find((item) =>
+    (target.orderId && String(item.orderId) === String(target.orderId)) ||
+    (target.orderNo && String(item.orderNo) === String(target.orderNo)) ||
+    (target.shipmentId && item.lines?.some((line) => String(line.shipmentId) === String(target.shipmentId)))
+  )
+  const line = group?.lines?.find((item) => !target.shipmentId || String(item.shipmentId) === String(target.shipmentId))
+  if (!group || !line) { toast.showToast('未找到指定收料记录，请检查是否已完成收货'); return }
+  if (!isPending(line)) { toast.showToast('该收料记录已处理'); return }
+  openSingle(line)
 }
 
 function openSingle(line) {
@@ -353,10 +372,12 @@ async function submitConfirm() {
   }
 }
 
-async function initPage() {
+async function initPage(options = {}) {
   const passed = await authGuard(['entrust:fulfillment:material:receipt'], ['processor'])
   if (!passed) return
   initialized.value = true
+  routeTarget.value = { shipmentId: displayText(options.shipmentId || options.shipment_id, ''), orderId: displayText(options.orderId || options.order_id, ''), orderNo: displayText(options.orderNo || options.order_no, ''), autoOpen: String(options.autoOpen || options.auto_open) === '1', attempted: false }
+  routeKeyword.value = displayText(options.keyword, '')
   nextTick(refreshList)
 }
 
