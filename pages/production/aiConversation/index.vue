@@ -29,7 +29,14 @@
       </button>
     </view>
 
-    <scroll-view class="content-scroll" scroll-y :show-scrollbar="false" :scroll-top="contentScrollTop" :scroll-into-view="scrollIntoView" :scroll-with-animation="true">
+    <scroll-view
+      :class="['content-scroll', !contentScrollable ? 'is-static' : '']"
+      :scroll-y="contentScrollable"
+      :show-scrollbar="false"
+      :scroll-top="contentScrollTop"
+      :scroll-into-view="scrollIntoView"
+      :scroll-with-animation="contentScrollable"
+    >
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
@@ -767,6 +774,7 @@ const suggestions = [
 ]
 
 const canSend = computed(() => Boolean(inputText.value.trim() || selectedFile.value) && !sending.value)
+const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value)
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.queue || roleQueueSummary.value))
 const groupedLocalSessions = computed(() => {
   const groups = []
@@ -2086,6 +2094,7 @@ onShow(() => {
 .mode-tab text { color:#334155; font-size:24rpx; font-weight:800; }
 .mode-tab.active { background:#dde7f3; }
 .content-scroll { position:fixed; left:0; right:0; top:calc(44px + 220rpx); bottom:0; z-index:1; height:auto; min-height:0; margin-top:0; box-sizing:border-box; overflow:hidden; scrollbar-width:none; -ms-overflow-style:none; overscroll-behavior:contain; }
+.content-scroll.is-static { touch-action:none; overscroll-behavior:none; }
 .content-scroll::-webkit-scrollbar { width:0; height:0; display:none; }
 .content-inner { width:100%; min-height:100%; padding:20rpx; box-sizing:border-box; overflow-x:hidden; }
 .page-title-row,.task-card-head,.order-panel-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; min-width:0; }
