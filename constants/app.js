@@ -1,4 +1,4 @@
-export const BASE_URL = 'http://192.168.3.56:9099'
+export const BASE_URL = 'http://192.168.3.66:9099'
 export const SCHEDULING_API_URL = BASE_URL
 
 function resolveCaiGouApiUrl() {
@@ -7,7 +7,7 @@ function resolveCaiGouApiUrl() {
   if (match) {
     return `${match[1]}${match[2]}:19080`
   }
-  return 'http://192.168.3.56:19080'
+  return 'http://192.168.3.66:19080'
 }
 
 export const CAIGOU_API_URL = resolveCaiGouApiUrl()

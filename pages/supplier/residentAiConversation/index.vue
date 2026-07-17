@@ -125,12 +125,49 @@
                 <text>{{ group.orders.length }} 单</text>
               </view>
               <view v-if="expandedGroups[group.moldNo]" class="group-orders">
-                <view v-for="order in group.orders" :key="orderKey(order)" class="supplier-order-card" @click="openOrder(order)">
-                  <view>
-                    <text class="supplier-order-no">{{ orderNo(order) }}</text>
-                    <text class="supplier-order-meta">{{ orderMeta(order) }}</text>
+                <view v-for="order in group.orders" :key="orderKey(order)" class="supplier-order-card">
+                  <view class="supplier-order-summary" @click="toggleOrderDetails(order)">
+                    <uni-icons :type="expandedOrders[orderKey(order)] ? 'bottom' : 'right'" size="14" color="#475569" />
+                    <view class="supplier-order-main">
+                      <view class="supplier-order-title-row">
+                        <text class="supplier-order-no">采购订单号：{{ orderNo(order) }}</text>
+                        <text class="status-pill">{{ supplierOrderStatusText(order) }}</text>
+                      </view>
+                      <text class="supplier-order-meta">{{ orderMeta(order) }}</text>
+                    </view>
                   </view>
-                  <text class="status-pill">{{ supplierOrderStatusText(order) }}</text>
+
+                  <view class="supplier-order-actions">
+                    <button class="shipment-button" @click.stop="openShipmentRegistration(order)">
+                      <uni-icons type="paperplane" size="16" color="#ffffff" />
+                      <text>发货登记</text>
+                    </button>
+                    <button class="exception-button" :disabled="exceptionOpening" @click.stop="openExceptionConsultation(order)">
+                      <uni-icons type="info" size="16" color="#dc2626" />
+                      <text>异常咨询</text>
+                    </button>
+                  </view>
+
+                  <view v-if="expandedOrders[orderKey(order)]" class="supplier-order-detail">
+                    <view v-if="orderDetailLoading[orderKey(order)]" class="detail-state">正在加载订单明细...</view>
+                    <view v-else-if="orderDetailErrors[orderKey(order)]" class="detail-state error">{{ orderDetailErrors[orderKey(order)] }}</view>
+                    <scroll-view v-else-if="orderDetailsFor(order).length" scroll-x class="order-detail-scroll">
+                      <view class="order-detail-table">
+                        <view class="order-detail-row order-detail-head">
+                          <text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>订购数量</text>
+                        </view>
+                        <view v-for="(detail, index) in orderDetailsFor(order)" :key="detailKey(detail, index)" class="order-detail-row">
+                          <text>{{ index + 1 }}</text>
+                          <text>{{ detailMaterialNo(detail) }}</text>
+                          <text>{{ detailMaterialName(detail) }}</text>
+                          <text>{{ detailSpecification(detail) }}</text>
+                          <text>{{ detailMaterial(detail) }}</text>
+                          <text>{{ detailQuantity(detail) }}</text>
+                        </view>
+                      </view>
+                    </scroll-view>
+                    <view v-else class="detail-state">暂无订单明细。</view>
+                  </view>
                 </view>
               </view>
             </view>
@@ -353,6 +390,11 @@ const orderQueryDraft = ref('')
 const orderQuery = ref('')
 const shipmentStatus = ref('all')
 const expandedGroups = ref({})
+const expandedOrders = ref({})
+const orderDetailCache = ref({})
+const orderDetailLoading = ref({})
+const orderDetailErrors = ref({})
+const exceptionOpening = ref(false)
 const scrollIntoView = ref('')
 const drawerPopup = ref(null)
 const acceptanceSheet = ref(null)
@@ -853,6 +895,28 @@ function supplierOrderId(order) {
   return firstText(order.orderSupplierId, order.order_supplier_id, order.id)
 }
 
+function supplierOrderErpId(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const value = firstText(
+    order.purchaseOrderId,
+    order.purchase_order_id,
+    order.erpOrderId,
+    order.erp_order_id,
+    payload.purchaseOrderId,
+    payload.purchase_order_id,
+    payload.orderId,
+    payload.order_id,
+    nestedOrder.purchaseOrderId,
+    nestedOrder.purchase_order_id,
+    nestedOrder.id,
+    order.id
+  )
+  if (/^\d+$/.test(value)) return value
+  const matched = value.match(/(?:erp-order-supplier|purchase-order|purchase_order|order):(\d+)/)
+  return matched?.[1] || ''
+}
+
 function taskSupplierOrderId(task) {
   const payload = taskPayload(task)
   return firstText(
@@ -959,6 +1023,35 @@ function supplierOrderDetails(order = {}) {
     nestedPayload.detail_list
   ]
   return candidates.find(Array.isArray) || []
+}
+
+function orderDetailsFor(order) {
+  const cached = orderDetailCache.value[orderKey(order)]
+  return supplierOrderDetails(cached || order)
+}
+
+function detailKey(detail, index) {
+  return firstText(detail.id, detail.detailId, detail.detail_id, detail.materialNo, detail.material_no, index)
+}
+
+function detailMaterialNo(detail = {}) {
+  return firstText(detail.materialNo, detail.material_no, detail.itemNo, detail.item_no, detail.partNo, detail.part_no, '-')
+}
+
+function detailMaterialName(detail = {}) {
+  return firstText(detail.materialName, detail.material_name, detail.itemName, detail.item_name, detail.partName, detail.part_name, '-')
+}
+
+function detailSpecification(detail = {}) {
+  return firstText(detail.specification, detail.spec, detail.model, detail.modelNo, detail.model_no, '-')
+}
+
+function detailMaterial(detail = {}) {
+  return firstText(detail.material, detail.materialGrade, detail.material_grade, detail.grade, '-')
+}
+
+function detailQuantity(detail = {}) {
+  return firstText(detail.quantity, detail.orderQuantity, detail.order_quantity, detail.purchaseQuantity, detail.purchase_quantity, '0')
 }
 
 function normalizeSupplierOrderView(order = {}) {
@@ -1257,6 +1350,80 @@ function toggleGroup(moldNo) {
   expandedGroups.value = { ...expandedGroups.value, [moldNo]: !expandedGroups.value[moldNo] }
 }
 
+async function toggleOrderDetails(order) {
+  const key = orderKey(order)
+  const willExpand = !expandedOrders.value[key]
+  expandedOrders.value = { ...expandedOrders.value, [key]: willExpand }
+  if (!willExpand || orderDetailsFor(order).length || orderDetailLoading.value[key]) return
+
+  const erpOrderId = supplierOrderErpId(order)
+  if (!erpOrderId) {
+    orderDetailErrors.value = { ...orderDetailErrors.value, [key]: '缺少订单标识，无法加载明细。' }
+    return
+  }
+
+  orderDetailLoading.value = { ...orderDetailLoading.value, [key]: true }
+  orderDetailErrors.value = { ...orderDetailErrors.value, [key]: '' }
+  try {
+    const res = await supplierApi.getPurchaseOrder(erpOrderId)
+    if (!success(res)) {
+      orderDetailErrors.value = { ...orderDetailErrors.value, [key]: res?.message || '加载订单明细失败。' }
+      return
+    }
+    orderDetailCache.value = { ...orderDetailCache.value, [key]: getObject(res.data) }
+  } catch (error) {
+    orderDetailErrors.value = { ...orderDetailErrors.value, [key]: error?.message || '加载订单明细失败。' }
+  } finally {
+    orderDetailLoading.value = { ...orderDetailLoading.value, [key]: false }
+  }
+}
+
+function openShipmentRegistration(order) {
+  const query = [
+    'mode=create',
+    `orderId=${encodeURIComponent(supplierOrderErpId(order))}`,
+    `orderSupplierId=${encodeURIComponent(supplierOrderId(order))}`,
+    `orderNo=${encodeURIComponent(orderNo(order))}`
+  ].join('&')
+  uni.navigateTo({ url: `/pages/supplier/delivery/detail?${query}` })
+}
+
+async function openExceptionConsultation(order) {
+  const targetOrderId = supplierOrderId(order)
+  if (!targetOrderId || exceptionOpening.value) {
+    if (!targetOrderId) uni.showToast({ title: '缺少订单标识，无法发起异常咨询', icon: 'none' })
+    return
+  }
+  exceptionOpening.value = true
+  uni.showLoading({ title: '创建异常咨询', mask: true })
+  try {
+    const res = await supplierResidentAiConversationApi.createSupplierExceptionSession(
+      targetOrderId,
+      `异常咨询：${orderNo(order)}`
+    )
+    if (!success(res)) {
+      uni.showToast({ title: res?.message || '异常咨询创建失败', icon: 'none' })
+      return
+    }
+    const openedSessionId = sessionIdFrom(res)
+    if (!openedSessionId) {
+      uni.showToast({ title: '异常咨询创建失败：未返回会话ID', icon: 'none' })
+      return
+    }
+    const state = normalizeSessionState(res)
+    sessionId.value = openedSessionId
+    activeHistoryId.value = openedSessionId
+    messages.value = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+    inputText.value = `反馈订单 ${orderNo(order)} 的发货异常`
+    currentMode.value = 'chat'
+    await loadHistory()
+    scrollToBottom()
+  } finally {
+    uni.hideLoading()
+    exceptionOpening.value = false
+  }
+}
+
 function clearActiveSupplierOrder() {
   activeSupplierOrderId.value = ''
   activeSupplierOrder.value = {}
@@ -1393,10 +1560,6 @@ async function openSupplierAcceptanceTask(task) {
   }
 }
 
-function openOrder(order) {
-  return openSupplierOrderConversation(supplierOrderId(order), `查询供应商订单 ${orderNo(order)}`)
-}
-
 function openTask(task) {
   if (taskRequiresPrice(task)) {
     return openSupplierOrderConversation(taskSupplierOrderId(task), taskTitle(task))
@@ -1486,11 +1649,28 @@ onShow(() => {
 .group-head text:nth-child(2) { flex:1; min-width:0; color:#0f172a; font-size:28rpx; font-weight:900; }
 .group-head text:last-child { color:#2563eb; font-size:21rpx; }
 .group-orders { padding:0 18rpx 18rpx; display:grid; gap:12rpx; }
-.supplier-order-card { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:flex; justify-content:space-between; gap:12rpx; }
-.supplier-order-card view { flex:1; min-width:0; }
-.supplier-order-no { display:block; color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.supplier-order-card { border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; overflow:hidden; }
+.supplier-order-summary { padding:16rpx; display:flex; align-items:flex-start; gap:12rpx; }
+.supplier-order-main { flex:1; min-width:0; }
+.supplier-order-title-row { display:flex; align-items:flex-start; gap:10rpx; }
+.supplier-order-no { flex:1; min-width:0; display:block; color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .supplier-order-meta { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .status-pill { flex:0 0 auto; align-self:flex-start; padding:5rpx 12rpx; border-radius:999rpx; background:#eff6ff; border:1rpx solid #bfdbfe; color:#2563eb; font-size:20rpx; font-weight:900; }
+.supplier-order-actions { padding:0 16rpx 16rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
+.supplier-order-actions button { height:64rpx; min-height:64rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:900; }
+.shipment-button { border:1rpx solid #2f6f5f; background:#2f6f5f; color:#fff; }
+.exception-button { border:1rpx solid #fca5a5; background:#fff; color:#dc2626; }
+.supplier-order-detail { margin:0 16rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow:hidden; }
+.detail-state { padding:28rpx 16rpx; color:#64748b; font-size:22rpx; text-align:center; }
+.detail-state.error { color:#dc2626; background:#fff1f2; }
+.order-detail-scroll { width:100%; }
+.order-detail-table { width:1120rpx; }
+.order-detail-row { min-height:62rpx; display:grid; grid-template-columns:80rpx 170rpx 210rpx 250rpx 180rpx 180rpx; border-bottom:1rpx solid #dbe4ef; }
+.order-detail-row:last-child { border-bottom:0; }
+.order-detail-row text { padding:14rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.order-detail-row text:last-child { border-right:0; }
+.order-detail-head { background:#eef3f8; }
+.order-detail-head text { color:#475569; font-weight:900; }
 .empty-chat { min-height:calc(100vh - 430rpx); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:36rpx; text-align:center; }
 .hero-title { color:#001432; font-size:46rpx; line-height:1.25; font-weight:900; }
 .suggestion-list { display:flex; flex-wrap:wrap; justify-content:center; gap:16rpx; padding:0 20rpx; }
