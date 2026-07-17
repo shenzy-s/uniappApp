@@ -383,7 +383,29 @@ function completeDetailsView() {
   })
 }
 
+function resolvePromisedDeliveryDate() {
+  const directValue = trimText(
+    detailForm.value?.supplierPromisedDeliveryDate
+    ?? detailForm.value?.supplier_promised_delivery_date
+    ?? detailForm.value?.expectedDate
+    ?? detailForm.value?.expected_date
+  )
+  if (directValue) return directValue
+
+  const detailDates = detailList.value
+    .flatMap((item) => [item.latestExpectedDate, item.supplierEstFinishTime])
+    .map((value) => trimText(value).slice(0, 10))
+    .filter(Boolean)
+    .sort()
+  return detailDates[detailDates.length - 1] || ''
+}
+
 async function handleAccept() {
+  const promisedDeliveryDate = resolvePromisedDeliveryDate()
+  if (!promisedDeliveryDate) {
+    toast.showErrorToast('缺少供应商承诺交期')
+    return
+  }
   const confirmed = await new Promise((resolve) => {
     uni.showModal({
       title: '确认接单',
@@ -396,7 +418,10 @@ async function handleAccept() {
 
   submittingAccept.value = true
   try {
-    const response = await supplierApi.acceptPurchaseOrder(orderId.value, { remark: '' })
+    const response = await supplierApi.acceptPurchaseOrder(orderId.value, {
+      promisedDeliveryDate,
+      remark: '',
+    })
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '接单失败')
       return

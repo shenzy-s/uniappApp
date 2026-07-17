@@ -1473,6 +1473,7 @@ async function initPage() {
   const ok = await authGuard([
     'ai:procurementConversation:supplier',
     'supplier:aiConversation:list',
+    'supplier:quote:list',
     'supplier:purchaseOrder:list',
     'supplier:delivery:list',
     'supplier:deliveryException:list'

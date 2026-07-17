@@ -104,8 +104,24 @@
           </text>
 
           <view class="order-footer">
-            <text class="entry-text">{{ entryText(item) }}</text>
-            <uni-icons type="right" size="18" color="#2f7df6" />
+            <button class="link-btn" @click.stop="goDetail(item)">
+              <uni-icons type="eye" size="16" color="#2f7df6" />
+              <text>{{ entryText(item) }}</text>
+            </button>
+            <view class="footer-actions">
+              <button class="link-btn" :disabled="downloadingOrderId === item.id" @click.stop="downloadDetail(item)">
+                <uni-icons type="download" size="16" color="#2f7df6" />
+                <text>{{ downloadingOrderId === item.id ? '下载中' : '明细' }}</text>
+              </button>
+              <button v-if="isAcceptedOrder(item)" class="link-btn success-link" @click.stop="goDelivery(item)">
+                <uni-icons type="paperplane" size="16" color="#16a34a" />
+                <text>发货</text>
+              </button>
+              <button class="link-btn" @click.stop="goConversation(item)">
+                <uni-icons type="chat" size="16" color="#2f7df6" />
+                <text>会话</text>
+              </button>
+            </view>
           </view>
         </view>
       </view>
@@ -164,6 +180,7 @@ const loaded = ref(false)
 const loading = ref(false)
 const orderRows = ref([])
 const total = ref(0)
+const downloadingOrderId = ref('')
 
 const queryForm = reactive({
   orderNo: '',
@@ -245,6 +262,10 @@ function statusColor(value) {
 
 function entryText(item) {
   return Number(item?.supplierConfirmStatus) === 0 ? '详情 / 接单处理' : '详情 / 进度'
+}
+
+function isAcceptedOrder(item = {}) {
+  return Number(item.supplierConfirmStatus ?? item.supplier_confirm_status ?? 0) === 1
 }
 
 function orderKey(item, index) {
@@ -349,6 +370,49 @@ function goDetail(item) {
     return
   }
   uni.navigateTo({ url: `/pages/supplier/order/detail?id=${encodeURIComponent(item.id)}` })
+}
+
+async function downloadDetail(item) {
+  if (!item?.id || downloadingOrderId.value) return
+  downloadingOrderId.value = item.id
+  try {
+    const res = await supplierApi.downloadPurchaseOrderDetail(item.id)
+    const filePath = res.tempFilePath || res.filePath
+    if (!filePath) {
+      toast.showErrorToast('下载明细失败')
+      return
+    }
+    uni.openDocument({
+      filePath,
+      showMenu: true,
+      fail: () => toast.showSuccessToast('明细已下载'),
+    })
+  } catch (error) {
+    toast.showErrorToast(error?.message || '下载明细失败')
+  } finally {
+    downloadingOrderId.value = ''
+  }
+}
+
+function goDelivery(item) {
+  if (!isAcceptedOrder(item)) {
+    toast.showToast('订单接单后才能发货')
+    return
+  }
+  const query = [
+    'mode=create',
+    item?.orderNo ? `orderNo=${encodeURIComponent(item.orderNo)}` : '',
+    item?.id ? `orderId=${encodeURIComponent(item.id)}` : '',
+  ].filter(Boolean).join('&')
+  uni.navigateTo({ url: `/pages/supplier/delivery/detail?${query}` })
+}
+
+function goConversation(item) {
+  const query = [
+    item?.orderNo ? `orderNo=${encodeURIComponent(item.orderNo)}` : '',
+    item?.id ? `purchaseOrderId=${encodeURIComponent(item.id)}` : '',
+  ].filter(Boolean).join('&')
+  uni.navigateTo({ url: `/pages/supplier/residentAiConversation/index${query ? `?${query}` : ''}` })
 }
 
 onLoad(async () => {
@@ -596,9 +660,38 @@ onShow(() => {
 .order-footer {
   align-items: center;
   justify-content: space-between;
+  gap: 10rpx;
   margin-top: 16rpx;
   padding-top: 14rpx;
   border-top: 2rpx solid #edf2f7;
+}
+.footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+.link-btn {
+  min-height: 48rpx;
+  margin: 0;
+  padding: 0 8rpx;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5rpx;
+  color: #2f7df6;
+  font-size: 23rpx;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.link-btn[disabled] {
+  opacity: .55;
+}
+.success-link {
+  color: #16a34a;
 }
 .entry-text {
   font-size: 24rpx;
@@ -768,6 +861,18 @@ button::after {
 
 .filter-actions > * + * {
   margin-left: 16rpx;
+}
+
+.order-footer,
+.footer-actions,
+.link-btn {
+  gap: 0;
+}
+
+.order-footer > * + *,
+.footer-actions > * + *,
+.link-btn > * + * {
+  margin-left: 8rpx;
 }
 /* #endif */
 </style>

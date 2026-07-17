@@ -345,6 +345,7 @@ const availableDetails = ref([])
 const availableDestinationList = ref([])
 const availablePlanList = ref([])
 const selectedDestinationKey = ref('')
+const initialOrderNo = ref('')
 
 const createForm = reactive({
   logisticsNo: '',
@@ -519,6 +520,12 @@ function normalizeAvailablePlan(item = {}) {
   }
 }
 
+function matchesInitialOrder(item = {}) {
+  const orderNo = trimText(initialOrderNo.value)
+  if (!orderNo) return true
+  return trimText(item.orderNo ?? item.order_no ?? item.purchaseOrderNo ?? item.purchase_order_no) === orderNo
+}
+
 function buildDestinationKey(item = {}) {
   if (item.destinationKey) return item.destinationKey
   const receiveMode = item.receiveMode ?? ''
@@ -613,7 +620,7 @@ async function loadAvailableDetails() {
     toast.showErrorToast(response.message || '加载可发明细失败')
     return
   }
-  const rows = Array.isArray(response.rows) ? response.rows : []
+  const rows = (Array.isArray(response.rows) ? response.rows : []).filter((item) => matchesInitialOrder(item))
   availableDetails.value = rows.map((item) => normalizeAvailableDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id))))
 }
 
@@ -623,7 +630,7 @@ async function loadAvailablePlans() {
     toast.showErrorToast(response.message || '加载待发货计划失败')
     return
   }
-  const rows = Array.isArray(response.rows) ? response.rows : []
+  const rows = (Array.isArray(response.rows) ? response.rows : []).filter((item) => matchesInitialOrder(item))
   availablePlanList.value = rows.map((item) => normalizeAvailablePlan(item))
 }
 
@@ -758,6 +765,7 @@ async function initPage(options = {}) {
   if (!passed) return
   mode.value = options?.mode === 'create' ? 'create' : 'detail'
   deliveryId.value = options?.id || ''
+  initialOrderNo.value = trimText(options?.orderNo ? decodeURIComponent(options.orderNo) : '')
   if (!isCreateMode.value && !deliveryId.value) {
     toast.showErrorToast('缺少发货单ID')
     return

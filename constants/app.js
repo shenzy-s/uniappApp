@@ -1,18 +1,20 @@
 const ERP_API_URL = 'http://192.168.3.99:9099'
 const SCHEDULING_BACKEND_URL = 'http://192.168.3.99:8010'
 const CAIGOU_BACKEND_URL = 'http://192.168.3.99:19080'
+const H5_ERP_API_URL = '/erp-api'
+const H5_SCHEDULING_API_URL = '/scheduling-api'
+const H5_CAIGOU_API_URL = '/agent-api'
 
 let resolvedBaseUrl = ERP_API_URL
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL
 let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL
 
-// H5 直连局域网后端。HBuilderX 内置 dev server 偶尔不会加载 Vite 代理，
-// 使用 /erp-api 会被当成前端路由并返回 index.html，导致 getInfo/captchaImage 失败后跳登录。
-// 后端 CORS 已允许 localhost 开发源，APP/小程序等端同样使用局域网后端地址。
+// H5 uses the local dev-server proxy to avoid browser CORS during development.
+// APP and mini-program builds keep using the LAN backend addresses above.
 // #ifdef H5
-resolvedBaseUrl = ERP_API_URL
-resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL
-resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL
+resolvedBaseUrl = H5_ERP_API_URL
+resolvedSchedulingApiUrl = H5_SCHEDULING_API_URL
+resolvedCaiGouApiUrl = H5_CAIGOU_API_URL
 // #endif
 
 export const BASE_URL = resolvedBaseUrl

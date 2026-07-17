@@ -51,6 +51,11 @@ function buildRequestHeader(customHeader, authToken, csrfToken) {
 }
 
 const pendingGetRequests = new Map()
+const API_PROXY_PREFIXES = ['/erp-api', '/scheduling-api', '/agent-api']
+
+function isResolvedRequestUrl(url) {
+  return url.startsWith('http') || API_PROXY_PREFIXES.some((prefix) => url === prefix || url.startsWith(`${prefix}/`))
+}
 
 function normalizeRequestData(data) {
   if (data == null) return ''
@@ -77,7 +82,7 @@ export async function request(config) {
   const authToken = getAuthToken()
   const csrfToken = getCSRFToken()
   const requestHeader = buildRequestHeader(header, authToken, csrfToken)
-  const requestUrl = url.startsWith('http') ? url : BASE_URL + url
+  const requestUrl = isResolvedRequestUrl(url) ? url : BASE_URL + url
   const pendingKey = method === 'GET' ? buildPendingKey(method, requestUrl, data) : ''
 
   if (pendingKey.length > 0 && pendingGetRequests.has(pendingKey)) {
@@ -102,7 +107,7 @@ export async function request(config) {
           reject(new Error('Token expired'))
         } else {
           const errorMessage = res.data?.msg || res.data?.message || `Request failed (${res.statusCode})`
-          reject(new Error(`${errorMessage}: ${url.startsWith('http') ? url : BASE_URL + url}`))
+          reject(new Error(`${errorMessage}: ${requestUrl}`))
         }
       },
       fail: (err) => {
