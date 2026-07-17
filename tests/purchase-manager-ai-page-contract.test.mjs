@@ -57,6 +57,19 @@ test('审批流程和历史使用中文结构化展示', () => {
   assert.doesNotMatch(page, /\{\{ rowText\(record\) \}\}/)
 })
 
+test('审批详情通过独立弹框查看采购明细', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(page, />采购明细</)
+  assert.match(page, /@click="openPurchaseDetails"/)
+  assert.match(page, /ref="approvalMaterialPopup"/)
+  assert.match(page, /approvalMaterialSections/)
+  assert.match(page, /detailWidget/)
+  assert.match(page, /materialName/)
+  assert.match(page, /supplierName/)
+  assert.doesNotMatch(page, /<text class="detail-section-title">业务明细<\/text>/)
+})
+
 test('审批操作必须使用 ERP taskId、版本和幂等键', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const adapter = read('api/purchase/managerAiConversationAdapter.js')
