@@ -531,6 +531,8 @@ const sendDisabled = computed(() => sending.value || !trimText(inputText.value))
 const filteredOrderRows = computed(() => {
   const query = trimText(orderQuery.value).toLowerCase()
   return orderRows.value.filter((row) => {
+    // Pending supplier acceptance belongs to the todo queue, not the shipment order center.
+    if (isSupplierTodoOrder(row)) return false
     const status = supplierOrderShipmentStatus(row)
     if (shipmentStatus.value === 'not_shipped' && status === 'shipped') return false
     if (shipmentStatus.value === 'shipped' && status !== 'shipped') return false
@@ -1375,9 +1377,8 @@ async function loadSupplierOrders() {
   orderNotice.value = ''
   try {
     const res = await supplierResidentAiConversationApi.listSupplierOrders({
-      q: orderQuery.value,
-      keyword: orderQuery.value,
-      shipmentStatus: shipmentStatus.value
+      pageNum: 1,
+      pageSize: 200
     })
     if (!success(res)) {
       orderRows.value = []
