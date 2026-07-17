@@ -31,6 +31,11 @@ function failureResponse(error, fallback, defaults = {}) {
   return { code: 500, message: messageText(error?.message, fallback), ...defaults }
 }
 
+function isEmptyJsonResponseError(error) {
+  const message = normalizeText(error?.message || error?.errMsg).toLowerCase()
+  return message.includes('expecting value') || message.includes('unexpected end of json')
+}
+
 async function executeRequest(executor, fallback, defaults = {}) {
   try {
     const response = await executor()
@@ -58,10 +63,14 @@ export const inspectionApi = {
   },
 
   claim(taskId) {
-    return executeRequest(
-      () => http.put(`/quality/inspection/${encodeURIComponent(taskId)}/claim`),
-      '领取质检任务失败'
-    )
+    return executeRequest(async () => {
+      try {
+        return await http.put(`/quality/inspection/${encodeURIComponent(taskId)}/claim`)
+      } catch (error) {
+        if (isEmptyJsonResponseError(error)) return { code: API_CODE_SUCCESS, msg: '领取成功' }
+        throw error
+      }
+    }, '领取质检任务失败')
   },
 
   submit(taskId, data) {

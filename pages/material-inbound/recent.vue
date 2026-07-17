@@ -39,6 +39,26 @@
               <text class="section-tip">{{ listTipText }}</text>
             </view>
           </view>
+          <scroll-view class="action-strip" scroll-x>
+            <view class="action-row">
+              <button v-if="canAdd" class="toolbar-btn primary" @click="createInbound('normal')">
+                <uni-icons type="plusempty" size="16" color="#ffffff" />
+                <text>新增</text>
+              </button>
+              <button v-if="canAdd" class="toolbar-btn" @click="createInbound('supplier')">
+                <uni-icons type="plusempty" size="16" color="#2f7df6" />
+                <text>供应商入库</text>
+              </button>
+              <button v-if="canAdd" class="toolbar-btn warning" @click="createInbound('deliveryModify')">
+                <uni-icons type="compose" size="16" color="#d97706" />
+                <text>修改发货单</text>
+              </button>
+              <button v-if="canAdd" class="toolbar-btn" @click="createInbound('processor')">
+                <uni-icons type="plusempty" size="16" color="#2f7df6" />
+                <text>加工商入库</text>
+              </button>
+            </view>
+          </scroll-view>
         </view>
       </template>
 
@@ -130,9 +150,13 @@
           <text v-if="has(item.detailSummary)" class="record-remark">{{ trim(item.detailSummary) }}</text>
           <text v-if="has(item.remark)" class="record-remark">{{ trim(item.remark) }}</text>
           <view class="record-actions">
+            <button v-if="Number(item.status) === 0 && canEdit" class="edit-btn" @click="editInbound(item)">修改</button>
             <button class="detail-btn" @click="openDetail(item)">查看详情</button>
             <button v-if="Number(item.status) === 0 && canConfirm" class="confirm-btn" :disabled="confirmingId === item.id" @click="confirmInbound(item)">
               {{ confirmingId === item.id ? '确认中...' : '确认实物入库' }}
+            </button>
+            <button v-if="Number(item.status) === 0 && canDelete" class="delete-btn" :disabled="deletingId === item.id" @click="deleteInbound(item)">
+              {{ deletingId === item.id ? '删除中...' : '删除' }}
             </button>
           </view>
         </view>
@@ -267,8 +291,12 @@ const allRows = ref([])
 const supplierOptions = ref([])
 const totalCount = ref(0)
 const confirmingId = ref(null)
+const deletingId = ref(null)
 const detail = reactive({ detailList: [] })
+const canAdd = computed(() => hasAnyPermission(['material:inbound:add']))
+const canEdit = computed(() => hasAnyPermission(['material:inbound:edit']))
 const canConfirm = computed(() => hasAnyPermission(['material:inbound:edit']))
+const canDelete = computed(() => hasAnyPermission(['material:inbound:remove']))
 
 const queryForm = reactive({
   inboundNo: '',
@@ -532,6 +560,23 @@ async function openDetail(row) {
   detailPopup.value?.open?.('bottom')
 }
 
+function createInbound(mode = 'normal') {
+  if (mode === 'deliveryModify') {
+    toast.showToast('移动端修改发货单表单待接入，请先在电脑端处理')
+    return
+  }
+  if (mode === 'processor') {
+    toast.showToast('移动端加工商入库表单待接入，请先在电脑端处理')
+    return
+  }
+  uni.navigateTo({ url: `/pages/material-inbound/index?entry=${encodeURIComponent(mode)}` })
+}
+
+function editInbound(row = {}) {
+  if (!row.id) return
+  uni.navigateTo({ url: `/pages/material-inbound/index?mode=edit&inboundId=${encodeURIComponent(row.id)}` })
+}
+
 function confirmInbound(row) {
   uni.showModal({
     title: '确认实物入库',
@@ -556,6 +601,25 @@ function completePaging(list, total, pageSize) {
     return
   }
   paging.value?.completeByNoMore?.(list, list.length < pageSize)
+}
+
+function deleteInbound(row) {
+  if (!row.id) return
+  uni.showModal({
+    title: '删除入库确认',
+    content: `确认删除入库单 ${textOf(row.inboundNo)} 吗？删除后不可恢复。`,
+    confirmText: '删除',
+    confirmColor: '#dc2626',
+    success: async ({ confirm }) => {
+      if (!confirm) return
+      deletingId.value = row.id
+      const res = await materialIOApi.deleteInbound(row.id)
+      deletingId.value = null
+      if (res.code !== API_CODE_SUCCESS) return toast.showErrorToast(res.message || '删除入库确认失败')
+      toast.showSuccessToast(res.message || '删除成功')
+      refreshList()
+    }
+  })
 }
 
 function completePagingError(message) {
@@ -667,6 +731,55 @@ onShow(() => {
 .list-head {
   margin-top: 18rpx;
   padding: 0 2rpx;
+}
+.action-strip {
+  width: 100%;
+  margin-top: 16rpx;
+  height: 76rpx;
+  white-space: nowrap;
+}
+.action-row {
+  display: inline-flex;
+  gap: 12rpx;
+  height: 76rpx;
+  padding-right: 4rpx;
+  align-items: center;
+}
+.toolbar-btn {
+  min-width: 148rpx;
+  height: 68rpx;
+  margin: 0;
+  padding: 0 20rpx;
+  border-radius: 14rpx;
+  border: 2rpx solid #bfdbfe;
+  background: #eff6ff;
+  color: #2f7df6;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  font-size: 24rpx;
+  line-height: 1;
+  font-weight: 800;
+  white-space: nowrap;
+  vertical-align: top;
+  overflow: hidden;
+}
+.toolbar-btn text {
+  display: inline-block;
+  line-height: 1;
+  white-space: nowrap;
+}
+.toolbar-btn.primary {
+  background: #2f7df6;
+  border-color: #2f7df6;
+  color: #ffffff;
+}
+.toolbar-btn.warning {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #d97706;
 }
 .section-title {
   display: block;
@@ -794,10 +907,12 @@ onShow(() => {
   line-height: 1.5;
   color: #64748b;
 }
-.record-actions { display: flex; gap: 14rpx; margin-top: 18rpx; }
-.detail-btn, .confirm-btn { flex: 1; height: 72rpx; margin: 0; border-radius: 14rpx; font-size: 25rpx; font-weight: 700; line-height: 72rpx; }
+.record-actions { display: flex; flex-wrap: wrap; gap: 14rpx; margin-top: 18rpx; }
+.detail-btn, .confirm-btn, .edit-btn, .delete-btn { flex: 1 1 46%; min-width: 0; height: 72rpx; margin: 0; border-radius: 14rpx; font-size: 25rpx; font-weight: 700; line-height: 72rpx; }
 .detail-btn { background: #f8fafc; color: #334155; border: 2rpx solid #dbe5f1; }
+.edit-btn { background: #fff7ed; color: #d97706; border: 2rpx solid #fed7aa; }
 .confirm-btn { background: #2f7df6; color: #fff; border: 2rpx solid #2f7df6; }
+.delete-btn { background: #fef2f2; color: #dc2626; border: 2rpx solid #fecaca; }
 .detail-panel { max-height: 82vh; }
 .detail-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; margin-top: 22rpx; }
 .full-span { grid-column: 1 / -1; }

@@ -225,6 +225,24 @@ export const materialIOApi = {
     }
   },
 
+  async deleteInbound(id) {
+    try {
+      const res = await http.delete(`/material/inbound/${encodeURIComponent(id)}`)
+      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '删除成功') }
+    } catch (error) {
+      return failure(messageText(error?.message, '删除入库确认失败'))
+    }
+  },
+
+  async updateInbound(payload) {
+    try {
+      const res = await http.put('/material/inbound', payload)
+      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '修改成功'), data: res?.data || res }
+    } catch (error) {
+      return failure(messageText(error?.message, '修改入库确认失败'))
+    }
+  },
+
   async saveInbound(payload) {
     try {
       const res = await http.post('/material/mobile/inbound/save', payload)
