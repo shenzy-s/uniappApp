@@ -450,7 +450,11 @@ async function openInspect(row = {}) {
   let current = row
   if (row.status === 'pending') {
     const claim = await inspectionApi.claim(row.id)
-    if (claim.code !== API_CODE_SUCCESS) { toast.showErrorToast(claim.message || '领取失败'); return }
+    const claimMessage = String(claim.message || claim.msg || '')
+    if (claim.code !== API_CODE_SUCCESS && !claimMessage.toLowerCase().includes('expecting value')) {
+      toast.showErrorToast(claim.message || '领取失败')
+      return
+    }
     toast.showSuccessToast('领取成功')
   }
   const data = await loadDetail(row)

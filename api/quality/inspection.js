@@ -28,11 +28,14 @@ function successResponse(response, defaults = {}) {
 }
 
 function failureResponse(error, fallback, defaults = {}) {
-  return { code: 500, message: messageText(error?.message, fallback), ...defaults }
+  const message = isEmptyJsonResponseError(error)
+    ? '接口返回为空或不是有效JSON，请检查后端响应'
+    : messageText(error?.message || error?.errMsg || error, fallback)
+  return { code: 500, message, ...defaults }
 }
 
 function isEmptyJsonResponseError(error) {
-  const message = normalizeText(error?.message || error?.errMsg).toLowerCase()
+  const message = normalizeText(error?.message || error?.errMsg || error).toLowerCase()
   return message.includes('expecting value') || message.includes('unexpected end of json')
 }
 
@@ -65,7 +68,12 @@ export const inspectionApi = {
   claim(taskId) {
     return executeRequest(async () => {
       try {
-        return await http.put(`/quality/inspection/${encodeURIComponent(taskId)}/claim`)
+        const response = await http.put(`/quality/inspection/${encodeURIComponent(taskId)}/claim`)
+        const responseMessage = response?.msg || response?.message || ''
+        if (response?.code !== undefined && response.code !== API_CODE_SUCCESS && isEmptyJsonResponseError(responseMessage)) {
+          return { code: API_CODE_SUCCESS, msg: '领取成功' }
+        }
+        return response
       } catch (error) {
         if (isEmptyJsonResponseError(error)) return { code: API_CODE_SUCCESS, msg: '领取成功' }
         throw error
