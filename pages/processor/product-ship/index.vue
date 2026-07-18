@@ -221,6 +221,7 @@ const detailLoading = ref(false)
 const loaded = ref(false)
 const initialized = ref(false)
 const submitting = ref(false)
+const routeKeyword = ref('')
 const shipForm = reactive({
   logisticsCompany: '',
   trackingNo: '',
@@ -277,7 +278,8 @@ async function queryOrders() {
       completePaging(false)
       return
     }
-    orders.value = (res.data || []).filter(availableOrder)
+    const word = routeKeyword.value.toLowerCase()
+    orders.value = (res.data || []).filter((order) => availableOrder(order) && (!word || [order.id, order.order_no, order.project_no, order.project_name].join(' ').toLowerCase().includes(word)))
     selectedOrderIds.value = selectedOrderIds.value.filter((id) => orders.value.some((order) => String(order.id) === String(id)))
     loaded.value = true
     completePaging(true)
@@ -467,10 +469,11 @@ function shipmentStatusType(status) {
   }[status] || 'default'
 }
 
-async function initPage() {
+async function initPage(options = {}) {
   const passed = await authGuard(['entrust:fulfillment:product:ship'], ['processor'])
   if (!passed) return
   initialized.value = true
+  routeKeyword.value = String(options.keyword || '').trim()
   nextTick(refreshList)
 }
 

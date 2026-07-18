@@ -114,6 +114,27 @@ export const processorApi = {
     )
   },
 
+  respondFollowup(todoId, data) {
+    return executeRequest(
+      () => http.post(`/entrust/todo/${encodeURIComponent(todoId)}/respond-followup`, data),
+      'reply processor follow-up failed'
+    )
+  },
+
+  commitQuoteTime(invitationId, data) {
+    return executeRequest(
+      () => http.post(`/entrust/inquiry/invitation/${encodeURIComponent(invitationId)}/quote-time-commitment`, data),
+      'commit processor quote time failed'
+    )
+  },
+
+  syncMaterialNotifications() {
+    return executeRequest(
+      () => http.post('/entrust/todo/sync-material-notifications'),
+      'sync processor material notifications failed'
+    )
+  },
+
   listMaterialShipments(orderId) {
     return executeRequest(
       () => http.get('/entrust/fulfillment/material-shipment/list', { order_id: orderId }),

@@ -79,7 +79,7 @@
             </button>
             <view class="warehouse-main">
               <text class="warehouse-title">{{ displayText(item.warehouseName, '未命名仓库') }}</text>
-              <text class="warehouse-subtitle">{{ displayText(item.warehouseNo) }} · {{ warehouseKindText(item.warehouseKind) }} · {{ businessScopeText(item.businessScope) }}</text>
+              <text class="warehouse-subtitle">{{ displayText(item.warehouseNo) }} · {{ item.warehouseKindLabel || warehouseKindText(item.warehouseKind) }} · {{ item.businessScopeLabel || businessScopeText(item.businessScope) }}</text>
             </view>
             <view :class="statusClass(item.status)">
               <text>{{ statusText(item.status) }}</text>
@@ -88,7 +88,7 @@
 
           <view class="metric-grid">
             <view class="metric-item primary">
-              <text class="metric-value">{{ defaultInventoryText(item.defaultInventoryType) }}</text>
+              <text class="metric-value">{{ item.defaultInventoryTypeLabel || defaultInventoryText(item.defaultInventoryType) }}</text>
               <text class="metric-label">默认库存</text>
             </view>
             <view class="metric-item">
@@ -182,7 +182,7 @@
         <view class="popup-head">
           <view class="popup-title-wrap">
             <text class="popup-title">{{ displayText(detail.warehouseName, '仓库详情') }}</text>
-            <text class="popup-subtitle">{{ displayText(detail.warehouseNo) }} · {{ warehouseKindText(detail.warehouseKind) }}</text>
+            <text class="popup-subtitle">{{ displayText(detail.warehouseNo) }} · {{ detail.warehouseKindLabel || warehouseKindText(detail.warehouseKind) }}</text>
           </view>
           <button class="popup-close" @click="closeDetail">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -204,9 +204,9 @@
             <view class="detail-grid">
               <view class="detail-item"><text>仓库编号</text><text>{{ displayText(detail.warehouseNo) }}</text></view>
               <view class="detail-item"><text>仓库名称</text><text>{{ displayText(detail.warehouseName) }}</text></view>
-              <view class="detail-item"><text>库性质</text><text>{{ warehouseKindText(detail.warehouseKind) }}</text></view>
-              <view class="detail-item"><text>业务用途</text><text>{{ businessScopeText(detail.businessScope) }}</text></view>
-              <view class="detail-item"><text>默认库存</text><text>{{ defaultInventoryText(detail.defaultInventoryType) }}</text></view>
+              <view class="detail-item"><text>库性质</text><text>{{ detail.warehouseKindLabel || warehouseKindText(detail.warehouseKind) }}</text></view>
+              <view class="detail-item"><text>业务用途</text><text>{{ detail.businessScopeLabel || businessScopeText(detail.businessScope) }}</text></view>
+              <view class="detail-item"><text>默认库存</text><text>{{ detail.defaultInventoryTypeLabel || defaultInventoryText(detail.defaultInventoryType) }}</text></view>
               <view class="detail-item"><text>负责人</text><text>{{ displayText(detail.managerName) }}</text></view>
               <view class="detail-item"><text>联系电话</text><text>{{ displayText(detail.phone) }}</text></view>
               <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
@@ -474,24 +474,55 @@ function displayText(value, fallback = '-') {
   return text || fallback
 }
 
+function firstValue(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== '')
+}
+
+function mergeFilledRow(base = {}, patch = {}) {
+  const merged = { ...base }
+  Object.entries(patch || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      merged[key] = value
+    }
+  })
+  return merged
+}
+
+function numberFlag(value, fallback = 0) {
+  if (value === true) return 1
+  if (value === false) return 0
+  if (value === undefined || value === null || value === '') return fallback
+  const text = trimText(value).toLowerCase()
+  if (['true', 'yes', 'y', 'enabled', 'enable', 'active', '1'].includes(text)) return 1
+  if (['false', 'no', 'n', 'disabled', 'disable', 'inactive', '0'].includes(text)) return 0
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? numeric : fallback
+}
+
 function normalizeWarehouse(row = {}) {
+  const warehouseKind = firstValue(row.warehouseKind, row.warehouse_kind, row.kind, 'physical')
+  const businessScope = firstValue(row.businessScope, row.business_scope, row.scope, 'general')
+  const defaultInventoryType = firstValue(row.defaultInventoryType, row.default_inventory_type, row.inventoryType, row.inventory_type)
   return {
     ...row,
-    id: row.id,
-    warehouseNo: row.warehouseNo ?? row.warehouse_no,
-    warehouseName: row.warehouseName ?? row.warehouse_name,
-    warehouseType: row.warehouseType ?? row.warehouse_type ?? 1,
-    warehouseKind: row.warehouseKind ?? row.warehouse_kind ?? 'physical',
-    businessScope: row.businessScope ?? row.business_scope ?? 'general',
-    defaultInventoryType: row.defaultInventoryType ?? row.default_inventory_type,
-    locationEnabled: Number(row.locationEnabled ?? row.location_enabled ?? 1),
-    isSystem: Number(row.isSystem ?? row.is_system ?? 0),
-    location: row.location,
-    managerId: row.managerId ?? row.manager_id,
-    managerName: row.managerName ?? row.manager_name,
-    phone: row.phone,
-    status: Number(row.status ?? 1),
-    remark: row.remark,
+    id: firstValue(row.id, row.warehouseId, row.warehouse_id),
+    warehouseNo: firstValue(row.warehouseNo, row.warehouse_no, row.warehouseCode, row.warehouse_code, row.code),
+    warehouseName: firstValue(row.warehouseName, row.warehouse_name, row.name),
+    warehouseType: firstValue(row.warehouseType, row.warehouse_type, 1),
+    warehouseKind,
+    warehouseKindLabel: firstValue(row.warehouseKindLabel, row.warehouse_kind_label, warehouseKindText(warehouseKind)),
+    businessScope,
+    businessScopeLabel: firstValue(row.businessScopeLabel, row.business_scope_label, businessScopeText(businessScope)),
+    defaultInventoryType,
+    defaultInventoryTypeLabel: firstValue(row.defaultInventoryTypeLabel, row.default_inventory_type_label, defaultInventoryText(defaultInventoryType)),
+    locationEnabled: numberFlag(firstValue(row.locationEnabled, row.location_enabled, row.enableLocation, row.enable_location), 1),
+    isSystem: numberFlag(firstValue(row.isSystem, row.is_system, row.systemFlag, row.system_flag), 0),
+    location: firstValue(row.location, row.warehouseLocation, row.warehouse_location, row.address),
+    managerId: firstValue(row.managerId, row.manager_id, row.ownerId, row.owner_id, row.responsibleId, row.responsible_id),
+    managerName: firstValue(row.managerName, row.manager_name, row.ownerName, row.owner_name, row.responsibleName, row.responsible_name, row.manager),
+    phone: firstValue(row.phone, row.contactPhone, row.contact_phone, row.managerPhone, row.manager_phone),
+    status: numberFlag(firstValue(row.status, row.enabled, row.enableStatus, row.enable_status), 1),
+    remark: firstValue(row.remark, row.remarks, row.note, row.description),
   }
 }
 
@@ -724,7 +755,7 @@ async function openDetail(row = {}) {
   if (!normalized.id) return
   const response = await warehouseApi.detail(normalized.id)
   if (response.code === API_CODE_SUCCESS && response.data) {
-    detail.value = normalizeWarehouse(response.data)
+    detail.value = normalizeWarehouse(mergeFilledRow(normalized, response.data))
   }
 }
 

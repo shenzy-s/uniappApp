@@ -44,6 +44,14 @@ function queryString(params = {}) {
 }
 
 export const entrustMyOrderApi = {
+  listManagedOrders(query = {}) {
+    return executeRequest(
+      () => http.get('/entrust/inquiry/order/list', query),
+      '加载委外工单失败',
+      { rows: [], total: 0 }
+    )
+  },
+
   listOrders() {
     return executeRequest(
       () => http.get('/entrust/inquiry/order/my-orders'),

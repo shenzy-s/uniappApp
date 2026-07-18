@@ -281,6 +281,7 @@ const submitting = ref(false)
 const detail = ref({})
 const inspectTask = ref({})
 const toast = useToast()
+const routeTarget = ref({ taskId: '', inspectionNo: '', autoOpen: false, attempted: false })
 
 const queryForm = reactive({ inspectionNo: '', inboundNo: '', status: '' })
 const inspectForm = reactive({ inspectionType: 'sampling', result: 'qualified', handlingAction: 'inbound', remark: '', details: [] })
@@ -378,6 +379,7 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
     total.value = Number(response.total ?? pageRows.length) || 0
     loaded.value = true
     completePaging(pageNo === 1 ? pageRows : [...rows.value, ...pageRows], total.value, pageSize, pageRows)
+    if (pageNo === 1) await applyRouteTarget(pageRows)
   } catch (error) {
     loaded.value = true
     completePagingError(error?.message || '加载质检任务失败')
@@ -385,6 +387,18 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
   } finally {
     loading.value = false
   }
+}
+async function applyRouteTarget(list = []) {
+  const target = routeTarget.value
+  if (!target.autoOpen || target.attempted) return
+  target.attempted = true
+  const row = list.find((item) =>
+    (target.taskId && String(item.id) === String(target.taskId)) ||
+    (target.inspectionNo && String(item.inspectionNo) === String(target.inspectionNo))
+  )
+  if (!row) { toast.showToast('未找到指定质检任务，请检查任务是否已处理'); return }
+  if (canHandle.value && canInspect(row)) await openInspect(row)
+  else await openDetail(row)
 }
 function completePaging(list, totalCount, pageSize, pageList = list) {
   rows.value = list
@@ -549,6 +563,7 @@ async function submitInspect() {
     const response = await inspectionApi.submit(inspectTask.value.id, payload)
     if (response.code !== API_CODE_SUCCESS) { toast.showErrorToast(response.message || '提交质检失败'); return }
     toast.showSuccessToast('质检结果已提交')
+    uni.$emit('quality-inspection-updated', { taskId: inspectTask.value.id })
     inspectPopup.value?.close?.()
     refreshList()
   } finally {
@@ -580,6 +595,8 @@ function detailResultText(row = {}) { return resultText(row.result || detailResu
 onLoad(async (options = {}) => {
   initialized.value = await authGuard(['quality:inspection:list'])
   if (options.status) queryForm.status = options.status
+  routeTarget.value = { taskId: trimText(options.taskId || options.task_id), inspectionNo: trimText(options.inspectionNo || options.inspection_no), autoOpen: String(options.autoOpen || options.auto_open) === '1', attempted: false }
+  if (routeTarget.value.inspectionNo) queryForm.inspectionNo = routeTarget.value.inspectionNo
   if (initialized.value) refreshList()
 })
 onShow(() => { if (initialized.value && loaded.value) refreshList() })

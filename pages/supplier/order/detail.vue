@@ -85,7 +85,7 @@
           <view class="list-head">
             <view>
               <text class="section-title">订单明细</text>
-              <text class="section-tip">同步电脑端采购订单详情，点击明细更新进度</text>
+              <text class="section-tip">{{ showFulfillmentDetails ? '点击明细更新供货进度' : '核对订单物料信息' }}</text>
             </view>
           </view>
         </view>
@@ -102,76 +102,106 @@
           v-for="(item, index) in displayDetails"
           :key="detailKey(item, index)"
           class="detail-card"
-          @click="goItemDetail(item)"
+          @click="handleDetailClick(item)"
         >
-          <view class="detail-head">
-            <view class="detail-main">
-              <text class="detail-title">{{ displayText(item.materialName) }}</text>
-              <text class="detail-subtitle">{{ displayText(item.moldNo) }} / {{ displayText(item.partNo) }}</text>
+          <view v-if="!showFulfillmentDetails" class="basic-detail-grid">
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">物料号</text>
+              <text class="basic-detail-value">{{ displayText(item.partNo) }}</text>
             </view>
-            <view :class="progressClass(item)">
-              <view class="status-icon">
-                <uni-icons :type="progressIcon(item)" size="14" :color="progressColor(item)" />
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">物料名</text>
+              <text class="basic-detail-value">{{ displayText(item.materialName) }}</text>
+            </view>
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">规格</text>
+              <text class="basic-detail-value">{{ displayText(item.specification) }}</text>
+            </view>
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">数量</text>
+              <text class="basic-detail-value">{{ formatNumberText(item.quantity, 3) }}</text>
+            </view>
+          </view>
+
+          <template v-else>
+            <view class="detail-head">
+              <view class="detail-main">
+                <text class="detail-title">{{ displayText(item.materialName) }}</text>
+                <text class="detail-subtitle">{{ displayText(item.moldNo) }} / {{ displayText(item.partNo) }}</text>
               </view>
-              <text class="status-text">{{ progressBadgeText(item) }}</text>
+              <view :class="progressClass(item)">
+                <view class="status-icon">
+                  <uni-icons :type="progressIcon(item)" size="14" :color="progressColor(item)" />
+                </view>
+                <text class="status-text">{{ progressBadgeText(item) }}</text>
+              </view>
             </view>
-          </view>
 
-          <view class="metric-grid">
-            <view class="metric-item">
-              <text class="metric-value">{{ formatNumberText(item.quantity, 3) }}</text>
-              <text class="metric-label">数量</text>
+            <view class="metric-grid">
+              <view class="metric-item">
+                <text class="metric-value">{{ formatNumberText(item.quantity, 3) }}</text>
+                <text class="metric-label">数量</text>
+              </view>
+              <view class="metric-item">
+                <text class="metric-value">{{ formatNumberText(item.receivedQuantity, 3) }}</text>
+                <text class="metric-label">已入库</text>
+              </view>
+              <view class="metric-item">
+                <text class="metric-value">{{ formatNumberText(item.supplierDeliveryQuantity, 3) }}</text>
+                <text class="metric-label">已发</text>
+              </view>
+              <view class="metric-item warning">
+                <text class="metric-value">{{ formatNumberText(item.supplyRemainingQuantity, 3) }}</text>
+                <text class="metric-label">待供</text>
+              </view>
             </view>
-            <view class="metric-item">
-              <text class="metric-value">{{ formatNumberText(item.receivedQuantity, 3) }}</text>
-              <text class="metric-label">已入库</text>
-            </view>
-            <view class="metric-item">
-              <text class="metric-value">{{ formatNumberText(item.supplierDeliveryQuantity, 3) }}</text>
-              <text class="metric-label">已发</text>
-            </view>
-            <view class="metric-item warning">
-              <text class="metric-value">{{ formatNumberText(item.supplyRemainingQuantity, 3) }}</text>
-              <text class="metric-label">待供</text>
-            </view>
-          </view>
 
-          <view class="info-grid">
-            <view class="info-item">
-              <text class="info-label">规格</text>
-              <text class="info-value">{{ displayText(item.specification) }}</text>
+            <view class="info-grid">
+              <view class="info-item">
+                <text class="info-label">规格</text>
+                <text class="info-value">{{ displayText(item.specification) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">已退回</text>
+                <text class="info-value">{{ formatNumberText(item.supplierReturnQuantity, 3) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">完成度</text>
+                <text class="info-value">{{ formatPercent(item.supplierProgressPercent) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">预计完成</text>
+                <text class="info-value">{{ formatDateText(item.supplierEstFinishTime) }}</text>
+              </view>
+              <view class="info-item full">
+                <text class="info-label">最新到货</text>
+                <text class="info-value">{{ formatDateText(item.latestExpectedDate) }}</text>
+              </view>
+              <view v-if="Number(item.delayFlag) === 1" class="info-item full danger-soft">
+                <text class="info-label">延期原因</text>
+                <text class="info-value">{{ displayText(item.delayReason) }}</text>
+              </view>
             </view>
-            <view class="info-item">
-              <text class="info-label">已退回</text>
-              <text class="info-value">{{ formatNumberText(item.supplierReturnQuantity, 3) }}</text>
-            </view>
-            <view class="info-item">
-              <text class="info-label">完成度</text>
-              <text class="info-value">{{ formatPercent(item.supplierProgressPercent) }}</text>
-            </view>
-            <view class="info-item">
-              <text class="info-label">预计完成</text>
-              <text class="info-value">{{ formatDateText(item.supplierEstFinishTime) }}</text>
-            </view>
-            <view class="info-item full">
-              <text class="info-label">最新到货</text>
-              <text class="info-value">{{ formatDateText(item.latestExpectedDate) }}</text>
-            </view>
-            <view v-if="Number(item.delayFlag) === 1" class="info-item full danger-soft">
-              <text class="info-label">延期原因</text>
-              <text class="info-value">{{ displayText(item.delayReason) }}</text>
-            </view>
-          </view>
 
-          <view class="detail-footer">
-            <text class="entry-text">更新进度</text>
-            <uni-icons type="right" size="18" color="#2f7df6" />
-          </view>
+            <view class="detail-footer">
+              <text class="entry-text">更新进度</text>
+              <uni-icons type="right" size="18" color="#2f7df6" />
+            </view>
+          </template>
         </view>
       </view>
 
       <view class="page-bottom-space"></view>
     </z-paging>
+
+    <supplier-order-acceptance-sheet
+      ref="acceptanceSheet"
+      :order="detailForm"
+      :details="detailList"
+      :submitting="submittingAccept"
+      @accept="submitAccept"
+      @reject="openRejectDialog"
+    />
 
     <uni-popup ref="rejectPopup" type="bottom" background-color="#ffffff" @change="onRejectPopupChange">
       <view class="popup-panel">
@@ -229,6 +259,7 @@ import {
 
 const toast = useToast()
 const paging = ref(null)
+const acceptanceSheet = ref(null)
 const rejectPopup = ref(null)
 const loaded = ref(false)
 const loading = ref(false)
@@ -242,6 +273,7 @@ const rejectRemark = ref('')
 const submittingReject = ref(false)
 
 const showOrderActions = computed(() => Number(detailForm.value?.supplierConfirmStatus) === 0)
+const showFulfillmentDetails = computed(() => Number(detailForm.value?.supplierConfirmStatus) === 1)
 const showEmptyDetails = computed(() => loaded.value && !loading.value && detailList.value.length === 0)
 
 const easyInputStyles = {
@@ -383,25 +415,25 @@ function completeDetailsView() {
   })
 }
 
-async function handleAccept() {
-  const confirmed = await new Promise((resolve) => {
-    uni.showModal({
-      title: '确认接单',
-      content: `确认接收订单 ${displayText(detailForm.value.orderNo)} 吗？`,
-      success: (res) => resolve(Boolean(res.confirm)),
-      fail: () => resolve(false),
-    })
-  })
-  if (!confirmed) return
+function handleAccept() {
+  acceptanceSheet.value?.open?.()
+}
 
+async function submitAccept(payload = {}) {
   submittingAccept.value = true
   try {
-    const response = await supplierApi.acceptPurchaseOrder(orderId.value, { remark: '' })
+    const response = await supplierApi.acceptPurchaseOrder(orderId.value, {
+      promisedDeliveryDate: payload.promisedDeliveryDate,
+      remark: trimText(payload.remark),
+      expectedVersion: detailForm.value.statusVersion ?? detailForm.value.status_version ?? 0,
+      idempotencyKey: `uniapp-order-accept:${orderId.value}:${Date.now()}`,
+    })
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '接单失败')
       return
     }
     toast.showSuccessToast('接单成功')
+    acceptanceSheet.value?.close?.()
     await loadDetail()
   } finally {
     submittingAccept.value = false
@@ -435,7 +467,13 @@ async function submitReject() {
 
   submittingReject.value = true
   try {
-    const response = await supplierApi.rejectPurchaseOrder(orderId.value, { remark: trimText(rejectRemark.value) })
+    const reason = trimText(rejectRemark.value)
+    const response = await supplierApi.rejectPurchaseOrder(orderId.value, {
+      reason,
+      remark: reason,
+      expectedVersion: detailForm.value.statusVersion ?? detailForm.value.status_version ?? 0,
+      idempotencyKey: `uniapp-order-reject:${orderId.value}:${Date.now()}`,
+    })
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '拒绝接单失败')
       return
@@ -456,6 +494,11 @@ function goItemDetail(item) {
   uni.navigateTo({
     url: `/pages/supplier/order/item-detail?orderId=${encodeURIComponent(orderId.value)}&detailId=${encodeURIComponent(item.id)}`,
   })
+}
+
+function handleDetailClick(item) {
+  if (!showFulfillmentDetails.value) return
+  goItemDetail(item)
 }
 
 async function initPage(id) {
@@ -704,6 +747,34 @@ onShow(() => {
 .detail-card {
   padding: 22rpx;
 }
+.basic-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+}
+.basic-detail-item {
+  min-width: 0;
+  min-height: 88rpx;
+  padding: 14rpx 16rpx;
+  border: 2rpx solid #edf2f7;
+  border-radius: 14rpx;
+  background: #f8fafc;
+  box-sizing: border-box;
+}
+.basic-detail-label {
+  display: block;
+  color: #64748b;
+  font-size: 22rpx;
+}
+.basic-detail-value {
+  display: block;
+  margin-top: 6rpx;
+  color: #0f172a;
+  font-size: 25rpx;
+  line-height: 1.4;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 .detail-title {
   font-size: 29rpx;
   word-break: break-all;
@@ -922,6 +993,18 @@ button::after {
 
 .detail-list > * + * {
   margin-top: 16rpx;
+}
+
+.basic-detail-grid {
+  gap: 0;
+}
+
+.basic-detail-grid > *:not(:nth-child(2n + 1)) {
+  margin-left: 12rpx;
+}
+
+.basic-detail-grid > *:nth-child(n + 3) {
+  margin-top: 12rpx;
 }
 
 .metric-grid {

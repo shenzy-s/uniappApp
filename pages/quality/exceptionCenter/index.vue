@@ -356,6 +356,7 @@ const exceptionRows = ref([])
 const total = ref(0)
 const activeRow = ref(null)
 const detail = ref({})
+const routeTarget = ref({ exceptionId: '', autoOpen: false, attempted: false })
 
 const queryForm = reactive({
   keyword: '',
@@ -517,6 +518,7 @@ async function queryExceptions(pageNo = 1) {
     total.value = rows.length
     loaded.value = true
     completePaging(rows, true)
+    await applyRouteTarget(rows)
   } catch (error) {
     loaded.value = true
     completePagingError(error?.message || '加载异常中心失败')
@@ -524,6 +526,15 @@ async function queryExceptions(pageNo = 1) {
   } finally {
     loading.value = false
   }
+}
+
+async function applyRouteTarget(rows = []) {
+  const target = routeTarget.value
+  if (!target.autoOpen || target.attempted) return
+  target.attempted = true
+  const row = rows.find((item) => target.exceptionId && String(item.id) === String(target.exceptionId))
+  if (!row) { toast.showToast('未找到指定质量异常，请检查异常是否已关闭'); return }
+  await openDetail(row)
 }
 
 function completePaging(list, noMore) {
@@ -738,6 +749,7 @@ async function initPage(options = {}) {
   queryForm.sourceType = trimText(options.sourceType)
   queryForm.moldNo = trimText(options.moldNo)
   queryForm.partNo = trimText(options.partNo)
+  routeTarget.value = { exceptionId: trimText(options.exceptionId || options.exception_id), autoOpen: String(options.autoOpen || options.auto_open) === '1', attempted: false }
   initialized.value = true
   await nextTick()
   refreshList()

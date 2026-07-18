@@ -125,6 +125,12 @@
 
           <text v-if="has(item.detailSummary)" class="record-remark">{{ trim(item.detailSummary) }}</text>
           <text v-if="has(item.remark)" class="record-remark">{{ trim(item.remark) }}</text>
+          <view class="record-actions">
+            <button class="detail-btn" @click="openDetail(item)">查看详情</button>
+            <button v-if="Number(item.status) === 0 && canConfirm" class="confirm-btn" :disabled="confirmingId === item.id" @click="confirmInbound(item)">
+              {{ confirmingId === item.id ? '确认中...' : '确认实物入库' }}
+            </button>
+          </view>
         </view>
       </view>
 
@@ -171,6 +177,28 @@
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel detail-panel">
+        <view class="popup-head">
+          <view><text class="popup-title">入库单详情</text><text class="popup-subtitle">{{ textOf(detail.inboundNo) }}</text></view>
+          <button class="popup-close" @click="detailPopup?.close?.()"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
+        </view>
+        <view class="detail-summary">
+          <view class="info-item"><text class="info-label">供应商</text><text class="info-value">{{ textOf(detail.partnerName) }}</text></view>
+          <view class="info-item"><text class="info-label">采购订单</text><text class="info-value">{{ textOf(detail.orderNo) }}</text></view>
+          <view class="info-item"><text class="info-label">仓库</text><text class="info-value">{{ textOf(detail.warehouse) }}</text></view>
+          <view class="info-item"><text class="info-label">入库日期</text><text class="info-value">{{ dateText(detail.inboundDate) }}</text></view>
+        </view>
+        <scroll-view scroll-y class="detail-scroll">
+          <view v-for="(line, index) in detail.detailList" :key="line.id || index" class="detail-line">
+            <view class="detail-line-head"><text>{{ textOf(line.materialName || line.partName, '入库明细') }}</text><text>{{ numText(line.inboundQuantity ?? line.quantity, 3) }} {{ textOf(line.unit, '') }}</text></view>
+            <text class="detail-line-sub">{{ [line.materialNo || line.partNo, line.moldNo, line.materialMark].filter(has).join(' / ') || '-' }}</text>
+          </view>
+          <view v-if="!detail.detailList?.length" class="empty-desc">暂无入库明细</view>
+        </scroll-view>
+      </view>
+    </uni-popup>
   </view>
 </template>
 
@@ -181,18 +209,22 @@ import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { materialIOApi } from '../../api/warehouse/materialIO'
 import { useToast } from '../../hooks/useToast'
-import { authGuard } from '../../router/guard'
+import { authGuard, hasAnyPermission } from '../../router/guard'
 
 const PAGE_SIZE = 20
 const toast = useToast()
 const paging = ref(null)
 const filterPopup = ref(null)
+const detailPopup = ref(null)
 const filterVisible = ref(false)
 const loaded = ref(false)
 const loading = ref(false)
 const rows = ref([])
 const allRows = ref([])
 const totalCount = ref(0)
+const confirmingId = ref(null)
+const detail = reactive({ detailList: [] })
+const canConfirm = computed(() => hasAnyPermission(['material:inbound:edit']))
 
 const queryForm = reactive({
   inboundNo: '',
@@ -370,16 +402,21 @@ function filterInboundRows(list) {
 async function queryInboundList(pageNo = 1, pageSize = PAGE_SIZE) {
   loading.value = true
   try {
-    const res = await materialIOApi.listInboundRecords(50)
+    const res = await materialIOApi.listInboundConfirmations({
+      pageNum: pageNo,
+      pageSize,
+      inboundNo: trim(queryForm.inboundNo) || undefined,
+      status: queryForm.status === '' ? undefined : queryForm.status,
+      inspectResult: queryForm.inspectResult === '' ? undefined : queryForm.inspectResult
+    })
     if (res.code !== API_CODE_SUCCESS) {
       completePagingError(res.message || '加载入库记录失败')
       toast.showErrorToast(res.message || '加载入库记录失败')
       return
     }
-    allRows.value = (Array.isArray(res.data) ? res.data : []).map((item) => normalizeRow(item))
-    const filteredRows = filterInboundRows(allRows.value)
-    const pageRows = filteredRows.slice((pageNo - 1) * pageSize, pageNo * pageSize)
-    totalCount.value = filteredRows.length
+    const pageRows = (Array.isArray(res.rows) ? res.rows : []).map((item) => normalizeRow(item))
+    allRows.value = pageRows
+    totalCount.value = Number(res.total ?? pageRows.length)
     loaded.value = true
     completePaging(pageRows, totalCount.value, pageSize)
   } catch (error) {
@@ -389,6 +426,30 @@ async function queryInboundList(pageNo = 1, pageSize = PAGE_SIZE) {
   } finally {
     loading.value = false
   }
+}
+
+async function openDetail(row) {
+  const res = await materialIOApi.getInboundConfirmation(row.id)
+  if (res.code !== API_CODE_SUCCESS) return toast.showErrorToast(res.message || '加载入库详情失败')
+  Object.assign(detail, normalizeRow(res.data), res.data, { detailList: res.data?.detailList ?? res.data?.detail_list ?? [] })
+  detailPopup.value?.open?.('bottom')
+}
+
+function confirmInbound(row) {
+  uni.showModal({
+    title: '确认实物入库',
+    content: `确认入库单 ${textOf(row.inboundNo)} 已完成实物入库？`,
+    confirmText: '确认入库',
+    success: async ({ confirm }) => {
+      if (!confirm) return
+      confirmingId.value = row.id
+      const res = await materialIOApi.confirmInbound(row.id)
+      confirmingId.value = null
+      if (res.code !== API_CODE_SUCCESS) return toast.showErrorToast(res.message || '确认实物入库失败')
+      toast.showSuccessToast(res.message || '确认成功')
+      refreshList()
+    }
+  })
 }
 
 function completePaging(list, total, pageSize) {
@@ -434,7 +495,7 @@ onLoad(async () => {
   const passed = await authGuard(['material:inbound:list', 'supplier:inbound:list'])
   if (!passed) return
   await nextTick()
-  if (!paging.value) refreshList()
+  refreshList()
 })
 
 onShow(() => {
@@ -634,6 +695,16 @@ onShow(() => {
   line-height: 1.5;
   color: #64748b;
 }
+.record-actions { display: flex; gap: 14rpx; margin-top: 18rpx; }
+.detail-btn, .confirm-btn { flex: 1; height: 72rpx; margin: 0; border-radius: 14rpx; font-size: 25rpx; font-weight: 700; line-height: 72rpx; }
+.detail-btn { background: #f8fafc; color: #334155; border: 2rpx solid #dbe5f1; }
+.confirm-btn { background: #2f7df6; color: #fff; border: 2rpx solid #2f7df6; }
+.detail-panel { max-height: 82vh; }
+.detail-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; margin-top: 22rpx; }
+.detail-scroll { max-height: 48vh; margin-top: 18rpx; }
+.detail-line { padding: 18rpx 4rpx; border-bottom: 2rpx solid #edf2f7; }
+.detail-line-head { display: flex; justify-content: space-between; gap: 16rpx; font-size: 25rpx; font-weight: 700; color: #0f172a; }
+.detail-line-sub { display: block; margin-top: 8rpx; font-size: 22rpx; color: #64748b; }
 .state-card {
   margin: 16rpx 24rpx 0;
   min-height: 240rpx;

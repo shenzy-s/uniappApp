@@ -196,11 +196,8 @@
         <scroll-view scroll-y class="detail-scroll">
           <view class="detail-grid">
             <view class="detail-item"><text>整修单号</text><text>{{ displayText(detail.repairNo) }}</text></view>
-            <view class="detail-item"><text>对象层级</text><text>{{ targetLevelText(detail.targetLevel) }}</text></view>
             <view class="detail-item"><text>异常环节</text><text>{{ abnormalStageText(detail.abnormalStage) }}</text></view>
-            <view class="detail-item"><text>异常分类</text><text>{{ displayText(detail.abnormalType) }}</text></view>
-            <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
-            <view class="detail-item"><text>当前节点</text><text>{{ currentNodeText(detail.currentNode) }}</text></view>
+            <view class="detail-item"><text>整修等级</text><text>{{ repairLevelText(detail.repairLevel) }}</text></view>
             <view class="detail-item"><text>项目</text><text>{{ displayText(detail.projectDisplay || detail.projectNo || detail.projectName) }}</text></view>
             <view class="detail-item"><text>模具</text><text>{{ displayText(detail.moldDisplay || detail.moldNo || detail.moldName) }}</text></view>
             <view class="detail-item"><text>零件</text><text>{{ displayText(detail.partDisplay || detail.partNo || detail.partName) }}</text></view>
@@ -208,22 +205,34 @@
             <view class="detail-item"><text>责任人</text><text>{{ displayText(detail.responsibleUserName) }}</text></view>
             <view class="detail-item"><text>计划完成</text><text>{{ dateTimeText(detail.planDeadline) }}</text></view>
             <view class="detail-item wide"><text>异常描述</text><text>{{ displayText(detail.abnormalDesc, '暂无描述') }}</text></view>
-            <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark, '暂无备注') }}</text></view>
           </view>
 
-          <view class="detail-section">
+          <view class="flow-panel">
             <view class="detail-section-head">
-              <text>流程轨迹</text>
-              <text>{{ flowActions.length }} 条</text>
+              <view><text class="section-name">流程图</text><text class="flow-caption">当前分支：{{ flowBranchText }} / 当前节点：{{ currentNodeText(detail.currentNode) }}</text></view>
+              <text v-if="Number(detail.status) === 6" class="closed-flag">已关闭</text>
             </view>
-            <view v-if="!flowActions.length" class="empty-flow">暂无流程记录</view>
-            <view v-for="(item, index) in flowActions" :key="`flow-${index}`" class="flow-line">
-              <view class="flow-dot"></view>
-              <view class="flow-main">
-                <text class="flow-title">{{ actionText(item.actionCode) }} · {{ displayText(item.operatorName, '系统') }}</text>
-                <text class="flow-time">{{ dateTimeText(item.createdAt) }}</text>
-                <text v-if="item.actionContent" class="flow-note">{{ item.actionContent }}</text>
+            <scroll-view scroll-x class="flow-scroll">
+              <view class="flow-track">
+                <template v-for="(step, index) in flowSteps" :key="step.key">
+                  <view :class="`flow-step is-${step.state}`">
+                    <view class="step-number">{{ index + 1 }}</view>
+                    <view class="step-body"><text>{{ step.label }}</text><text>{{ step.note }}</text></view>
+                  </view>
+                  <view v-if="index < flowSteps.length - 1" :class="step.state === 'done' ? 'step-line active' : 'step-line'"></view>
+                </template>
               </view>
+            </scroll-view>
+          </view>
+
+          <view class="detail-section records-section">
+            <view class="detail-section-head"><text class="section-name">操作记录</text><text>{{ flowActions.length }} 条</text></view>
+            <view v-if="!flowActions.length" class="empty-flow">暂无流程记录</view>
+            <view v-for="(item, index) in flowActions" :key="`flow-${index}`" class="record-row">
+              <view class="record-head"><text>{{ actionText(item.actionCode) }}</text><text>{{ dateTimeText(item.createdAt) }}</text></view>
+              <text class="record-content">{{ displayText(item.actionContent, '无补充内容') }}</text>
+              <view class="record-meta"><text>提交人：{{ displayText(item.operatorName, '系统') }}</text><text>结果：{{ actionResultText(item) }}</text></view>
+              <text v-if="item.attachments?.length" class="record-attachment">附件 {{ item.attachments.length }} 个</text>
             </view>
           </view>
         </scroll-view>
@@ -469,8 +478,15 @@ function normalizeFlow(source = {}) {
     actionCode: item.actionCode ?? item.action_code ?? '',
     actionContent: item.actionContent ?? item.action_content ?? '',
     operatorName: item.operatorName ?? item.operator_name ?? '',
-    createdAt: item.createdAt ?? item.created_at ?? item.createTime ?? item.create_time ?? ''
+    createdAt: item.createdAt ?? item.created_at ?? item.createTime ?? item.create_time ?? '',
+    attachments: parseAttachments(item.attachments ?? item.attachmentList ?? item.attachment_list)
   }))
+}
+
+function parseAttachments(value) {
+  if (!value) return []
+  if (Array.isArray(value)) return value
+  return String(value).split(',').map((item) => item.trim()).filter(Boolean)
 }
 
 function optionFrom(item, valueKeys, labelKeys) {
@@ -517,6 +533,7 @@ function currentNodeText(value) {
 
 function actionText(value) {
   const map = {
+    create: '创建整修单',
     submit: '提交',
     approve: '审批',
     submit_plan: '方案提交',
@@ -528,6 +545,32 @@ function actionText(value) {
     close: '关闭'
   }
   return map[value] || value || '流程'
+}
+
+const flowBranchText = computed(() => `${abnormalStageText(detail.value?.abnormalStage)}流程-${repairLevelText(detail.value?.repairLevel)}`)
+
+const flowSteps = computed(() => {
+  const status = Number(detail.value?.status || 1)
+  const steps = [
+    { key: 'draft', label: '草稿', note: '填写异常信息并发起审批' },
+    { key: 'approve', label: '待审批', note: '审批通过后进入整改处理' },
+    { key: 'process', label: '整改中', note: `${abnormalStageText(detail.value?.abnormalStage)}负责人整改并上报进展` },
+    { key: 'acceptance', label: '待验收', note: '整改完成后提交验收' },
+    { key: 'complete', label: '已完成', note: '验收通过后自动完结' }
+  ]
+  const nodeIndex = steps.findIndex((item) => item.key === detail.value?.currentNode)
+  const activeIndex = status >= 1 && status <= 5 ? status - 1 : Math.max(0, nodeIndex)
+  return steps.map((item, index) => ({
+    ...item,
+    state: status === 6 ? 'closed' : index < activeIndex ? 'done' : index === activeIndex ? 'active' : 'pending'
+  }))
+})
+
+function actionResultText(item = {}) {
+  const content = String(item.actionContent || '')
+  if (/驳回|退回|不通过/.test(content)) return '未通过'
+  if (/通过|完成|提交|创建/.test(content)) return '已完成'
+  return '-'
 }
 
 function dateTimeText(value) {
@@ -994,4 +1037,29 @@ onShow(() => {
 .flow-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; }
 .flow-time { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; }
 .flow-note { display:block; margin-top:8rpx; color:#475569; font-size:23rpx; line-height:1.45; }
+.flow-panel { margin-top:18rpx; padding:20rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fff; }
+.section-name { display:block; color:#0f172a; font-size:27rpx; font-weight:900; }
+.flow-caption { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; font-weight:400; }
+.closed-flag { padding:7rpx 12rpx; border-radius:10rpx; background:#fef2f2; color:#dc2626; font-size:21rpx; }
+.flow-scroll { margin-top:18rpx; width:100%; white-space:nowrap; }
+.flow-track { display:flex; align-items:center; width:max-content; padding-bottom:6rpx; }
+.flow-step { display:flex; align-items:flex-start; width:270rpx; min-height:112rpx; padding:16rpx; border:2rpx solid #e2e8f0; border-radius:16rpx; box-sizing:border-box; background:#fff; white-space:normal; }
+.step-number { width:50rpx; height:50rpx; flex-shrink:0; border-radius:50%; background:#f1f5f9; color:#94a3b8; text-align:center; line-height:50rpx; font-size:22rpx; font-weight:800; }
+.step-body { min-width:0; margin-left:12rpx; }
+.step-body text { display:block; color:#334155; font-size:24rpx; font-weight:800; }
+.step-body text+text { margin-top:7rpx; color:#94a3b8; font-size:20rpx; line-height:1.35; font-weight:400; }
+.flow-step.is-active { border-color:#2f7df6; background:#eff6ff; }
+.flow-step.is-active .step-number,.flow-step.is-done .step-number { background:#2f7df6; color:#fff; }
+.flow-step.is-done { border-color:#bfdbfe; }
+.flow-step.is-closed { opacity:.65; }
+.step-line { width:34rpx; height:2rpx; margin:0 8rpx; background:#dbe5f1; }
+.step-line.active { background:#2f7df6; }
+.records-section { padding-bottom:4rpx; }
+.record-row { margin-top:14rpx; padding:16rpx; border:2rpx solid #edf2f7; border-radius:14rpx; background:#f8fafc; }
+.record-head,.record-meta { display:flex; justify-content:space-between; gap:12rpx; }
+.record-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
+.record-head text:last-child { color:#94a3b8; font-size:20rpx; }
+.record-content { display:block; margin-top:10rpx; color:#475569; font-size:23rpx; line-height:1.45; white-space:pre-wrap; }
+.record-meta { margin-top:12rpx; color:#64748b; font-size:21rpx; }
+.record-attachment { display:block; margin-top:10rpx; color:#2563eb; font-size:21rpx; }
 </style>

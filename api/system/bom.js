@@ -113,6 +113,10 @@ export const bomApi = {
     return ensureSuccess(await http.get('/system/bom/report/pending-purchase', sanitizeQuery(params)), '加载待采购BOM失败')
   },
 
+  async materialRequirementList(params = {}) {
+    return ensureSuccess(await http.get('/system/materialRequirement/list', sanitizeQuery(params)), '加载钢料需求失败')
+  },
+
   exportByMoldUrl(params = {}) {
     return buildUrl('/system/bom/exportByMold', params)
   },

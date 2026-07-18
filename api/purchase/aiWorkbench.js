@@ -1,4 +1,5 @@
 ﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { http } from '../request'
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -76,7 +77,107 @@ function buildQuery(params = {}) {
   return query ? `?${query}` : ''
 }
 
+function getRecordArray(value) {
+  return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : []
+}
+
+function compactScalar(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const text = String(value).trim()
+  return text || null
+}
+
+function numericScalar(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  if (!text) return null
+  const number = Number(text)
+  return Number.isFinite(number) ? number : null
+}
+
+function buyerSplitConfirmAssignments(groups = []) {
+  const assignments = getRecordArray(groups).flatMap((group, groupIndex) => {
+    const targetGroupKey = compactScalar(
+      group.targetGroupKey ||
+        group.groupKey ||
+        group.erpGroupKey ||
+        group.erpSplitGroupKey ||
+        group.erpGroupId ||
+        group.erpSplitGroupId ||
+        group.groupNo
+    )
+    if (!targetGroupKey) {
+      throw new Error(`拆单组 ${groupIndex + 1} 缺少 ERP groupKey。`)
+    }
+    const groupReceiveSiteId = numericScalar(group.receiveSiteId)
+    const groupReceiveSiteName = compactScalar(group.receiveSiteName)
+    const groupReceiveSiteType = compactScalar(group.receiveSiteType)
+    const groupReceiveAddressSnapshot = compactScalar(group.receiveAddressSnapshot)
+    return getRecordArray(group.details).map((detail, detailIndex) => {
+      const requestDetailId = numericScalar(
+        detail.requestDetailId || detail.request_detail_id || detail.detailId || detail.detail_id || detail.id
+      )
+      if (requestDetailId === null) {
+        throw new Error(`拆单组 ${groupIndex + 1} 第 ${detailIndex + 1} 条明细缺少 requestDetailId。`)
+      }
+      return {
+        requestDetailId,
+        targetGroupKey,
+        receiveSiteId: numericScalar(detail.receiveSiteId) ?? groupReceiveSiteId,
+        receiveSiteName: compactScalar(detail.receiveSiteName) ?? groupReceiveSiteName,
+        receiveSiteType: compactScalar(detail.receiveSiteType) ?? groupReceiveSiteType,
+        receiveAddressSnapshot:
+          compactScalar(detail.receiveAddressSnapshot) ??
+          groupReceiveAddressSnapshot ??
+          compactScalar(detail.receiveSiteName) ??
+          groupReceiveSiteName
+      }
+    })
+  })
+  if (!assignments.length) {
+    throw new Error('当前拆单组无法构造 ERP 发布询价明细。')
+  }
+  return assignments
+}
+
 export const purchaseAiWorkbenchApi = {
+  async queryProcurementStatus(input = {}) {
+    const query = String(input.query || '').trim()
+    const shipmentStatus = String(input.shipmentStatus || 'all').trim()
+    if (!query) {
+      return failure(new Error('请输入模具号、申请单或订单号'), '采购状态查询失败', { data: { orders: [] } })
+    }
+    const filters = { keyword: query }
+    if (shipmentStatus && shipmentStatus !== 'all') filters.deliveryStatus = shipmentStatus
+    try {
+      const response = await http.post('/api/ai/procurement/query', {
+        intent: 'list_orders',
+        scope: 'current_user',
+        question: query,
+        filters,
+        pageNum: 1,
+        pageSize: 50,
+        readOnly: true
+      })
+      if (response?.code !== undefined && Number(response.code) !== 200) {
+        throw new Error(response?.msg || response?.message || '采购状态查询失败')
+      }
+      const result = response?.data || {}
+      return success({
+        total: Number(result.total || 0),
+        orders: normalizeList(result.orders),
+        dispatches: normalizeList(result.dispatches),
+        projects: normalizeList(result.projects),
+        batches: normalizeList(result.batches),
+        hints: normalizeList(result.hints),
+        searchedSources: normalizeList(result.searchedSources)
+      })
+    } catch (error) {
+      return failure(error, '采购状态查询失败', { data: { orders: [] } })
+    }
+  },
+
   async createPurchaseChatSession(title = '采购人员AI对话') {
     try {
       const data = await caigouRequest({
@@ -86,7 +187,7 @@ export const purchaseAiWorkbenchApi = {
           title,
           roleContextKey: 'purchase_user',
           roleContextLabel: '采购人员',
-          roleContextTitle: '采购人员AI对话'
+          roleContextTitle: '采购人员长期对话'
         }
       })
       return success(data, { state: normalizeState(data) })
@@ -150,17 +251,16 @@ export const purchaseAiWorkbenchApi = {
 
   async listProcurementRoleTodos(roleKey = 'purchase_user') {
     try {
-      const data = await caigouRequest({
-        url: `/api/procurement/role-todos${buildQuery({ role_key: roleKey })}`
-      })
-      return success(normalizeList(data))
+      // 当前 management-system 已不再提供 /api/procurement/role-todos；
+      // 采购待办由采购订单执行列表和 role-queue 摘要承接，这里保留空结果兼容旧 UI。
+      return success([])
     } catch (error) {
       return failure(error, '加载 ERP 业务待办失败', { data: [] })
     }
   },
-  async listPurchaseOrders() {
+  async listPurchaseOrders(params = {}) {
     try {
-      const data = await caigouRequest({ url: '/api/procurement/purchase-orders' })
+      const data = await caigouRequest({ url: `/api/procurement/purchase-orders${buildQuery(params)}` })
       return success(normalizeList(data))
     } catch (error) {
       return failure(error, '采购订单读取失败', { data: [] })
@@ -212,17 +312,36 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async sendMessage(sessionId, content, attachments = []) {
+  async sendMessage(sessionId, content, attachments = [], options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
         method: 'POST',
-        data: { content, attachments },
+        data: {
+          content,
+          attachments,
+          activeRoleKey: options.activeRoleKey || undefined,
+          displayContent: options.displayContent || undefined
+        },
         timeout: 120000
       })
       return success(data)
     } catch (error) {
       return failure(error, '发送采购人员 AI 消息失败')
+    }
+  },
+
+  async ensurePurchaseExecutionSession(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/procurement/purchase-execution-sessions/ensure',
+        method: 'POST',
+        data: input,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '打开采购执行会话失败', { state: {} })
     }
   },
 
@@ -251,7 +370,7 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async publishInquiry(taskId, payload = {}) {
+  async publishBuyerTaskInquiry(taskId, payload = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/buyer-tasks/${encodeURIComponent(taskId)}/publish-inquiry`,
@@ -261,16 +380,34 @@ export const purchaseAiWorkbenchApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, '发布询价失败')
+      return failure(error, '采购任务拆单提交失败')
     }
   },
 
-  async submitQuotes(purchaseOrderId) {
+  async publishInquiry(requestId, payload = {}) {
+    try {
+      const response = await http.post('/purchase/workbench/split/confirm', {
+        requestId: Number(requestId),
+        assignments: buyerSplitConfirmAssignments(payload.groups),
+        autoRoute: true
+      }, {
+        timeout: 120000
+      })
+      if (response?.code !== undefined && Number(response.code) !== 200) {
+        throw new Error(response?.msg || response?.message || '拆单提交失败')
+      }
+      return success(response?.data ?? response, { message: response?.msg || response?.message || 'success' })
+    } catch (error) {
+      return failure(error, '拆单提交失败')
+    }
+  },
+
+  async submitQuotes(purchaseOrderId, payload = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/submit-quotes`,
         method: 'POST',
-        data: {},
+        data: payload,
         timeout: 120000
       })
       return success(data)
@@ -304,6 +441,20 @@ export const purchaseAiWorkbenchApi = {
       return success(data)
     } catch (error) {
       return failure(error, '提醒报价失败')
+    }
+  },
+
+  async submitProcurementExceptionReport(payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/procurement/exception-reports',
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '采购异常上报失败')
     }
   }
 }

@@ -1,10 +1,8 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { AI_ROLE_PROFILES } from '../../config/aiRoleProfiles'
+import { roleHistoryApi } from '../ai/roleHistory'
 
-const ROLE_CONTEXT = {
-  key: 'processor',
-  label: '加工方',
-  title: '加工方常驻会话'
-}
+const ROLE_CONTEXT = AI_ROLE_PROFILES.processor
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -71,7 +69,7 @@ function normalizeState(response = {}) {
 export const processorAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
-  async createChatSession(title = '加工方对话') {
+  async createChatSession(title = '加工商对话') {
     try {
       const data = await caigouRequest({
         url: '/api/sessions',
@@ -85,7 +83,7 @@ export const processorAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '创建加工方 AI 对话失败', { state: {} })
+      return failure(error, '创建加工商 AI 对话失败', { state: {} })
     }
   },
 
@@ -96,7 +94,7 @@ export const processorAiConversationApi = {
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '加载加工方 AI 对话失败', { state: {} })
+      return failure(error, '加载加工商 AI 对话失败', { state: {} })
     }
   },
 
@@ -107,7 +105,7 @@ export const processorAiConversationApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, '加载加工方待办失败')
+      return failure(error, '加载加工商待办失败')
     }
   },
 
@@ -132,6 +130,18 @@ export const processorAiConversationApi = {
     }
   },
 
+  listSidebarSummaries() {
+    return roleHistoryApi.list(ROLE_CONTEXT.key)
+  },
+
+  archiveSession(sessionId, archived = true) {
+    return roleHistoryApi.archive(sessionId, archived)
+  },
+
+  markSessionRead(sessionId) {
+    return roleHistoryApi.markRead(sessionId)
+  },
+
   async sendMessage(sessionId, content, attachments = []) {
     try {
       const data = await caigouRequest({
@@ -142,7 +152,7 @@ export const processorAiConversationApi = {
       })
       return success(data)
     } catch (error) {
-      return failure(error, '发送加工方 AI 消息失败')
+      return failure(error, '发送加工商 AI 消息失败')
     }
   }
 }

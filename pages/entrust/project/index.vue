@@ -445,8 +445,10 @@ function displayText(value, fallback = '-') { const text = value == null ? '' : 
 function rowKey(item, index) { return item.id || item.projectNo || index }
 function matchKey(item) { return `${item.group}-${item.id || item.supplierName}` }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
+  if (options.keyword) keyword.value = String(options.keyword)
+  if (options.projectNo || options.project_no) keyword.value = String(options.projectNo || options.project_no)
   if (initialized.value) reload()
 })
 onShow(() => {

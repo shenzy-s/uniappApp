@@ -138,6 +138,22 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
+  async listSupplierTodoOrders(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/supplier-orders${buildQuery({
+          scope: 'todo',
+          limit: 200,
+          includeDetails: true,
+          ...params
+        })}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载供应商实时待办失败', { data: [] })
+    }
+  },
+
   async listAgentTasks(params = {}) {
     try {
       const data = await caigouRequest({
@@ -197,13 +213,30 @@ export const supplierResidentAiConversationApi = {
         method: 'POST',
         data: {
           title: title || '供应商异常咨询',
-          supplierOrderId: orderSupplierId
+          supplierOrderId: orderSupplierId,
+          roleContextKey: ROLE_CONTEXT.key,
+          roleContextLabel: ROLE_CONTEXT.label,
+          roleContextTitle: ROLE_CONTEXT.title
         },
         timeout: 120000
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '异常咨询会话创建失败', { state: {} })
+    }
+  },
+
+  async ensureSupplierOrderSession(orderSupplierId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/supplier-orders/${encodeURIComponent(orderSupplierId)}/supplier-session`,
+        method: 'POST',
+        data: {},
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '打开供应商订单会话失败', { state: {} })
     }
   },
 

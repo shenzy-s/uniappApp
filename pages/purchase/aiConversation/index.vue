@@ -1,101 +1,6646 @@
-﻿<template>
+<template>
   <view class="page">
     <workbench-reminder />
-    <view class="top-title"><button class="back-btn" @click="goBack"><uni-icons type="left" size="22" color="#0f172a" /></button><text>采购人员AI对话</text></view>
-    <view class="chat-head"><button class="icon-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button><view class="chat-title-wrap"><text class="chat-title">{{ currentMode === 'todo' ? '采购人员待办事项' : currentMode === 'orderCenter' ? '采购人员订单中心' : '采购人员工作台' }}</text><text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text></view></view>
-    <view class="mode-tabs"><button :class="modeClass('todo')" @click="openTodo"><uni-icons type="checkbox" size="16" color="#0f172a" /><text>待办事项</text></button><button :class="modeClass('orderCenter')" @click="openOrderCenter"><uni-icons type="list" size="16" color="#0f172a" /><text>订单中心</text></button><button :class="modeClass('chat')" @click="startNewChat"><uni-icons type="plusempty" size="16" color="#0f172a" /><text>新对话</text></button></view>
-    <scroll-view class="content-scroll" scroll-y :scroll-into-view="scrollIntoView" :scroll-with-animation="true"><view class="content-inner">
-      <view v-if="currentMode === 'todo'" class="todo-page">
-        <text class="view-title">采购人员待办事项</text>
-        <view class="panel"><view class="panel-head"><view><text class="panel-title">ERP 业务待办</text><text class="panel-subtitle">{{ erpTodoRows.length }} 项需要处理</text></view><button class="small-btn" :disabled="todoLoading" @click="loadTodoPage"><uni-icons type="list" size="15" color="#334155" /><text>刷新</text></button></view><view v-if="todoError" class="state-card error">{{ todoError }}</view><view v-else-if="todoLoading && !erpTodoRows.length" class="state-card">正在读取 ERP 业务待办...</view><view v-else-if="erpTodoRows.length" class="todo-list"><button v-for="todo in erpTodoRows" :key="todoKey(todo)" class="todo-card" @click="fillTodoPrompt(todo)"><view><text>{{ todoMold(todo) }}</text><text>{{ todoSubtitle(todo) }}</text></view><text>{{ todoStatus(todo) }}</text></button></view><view v-else class="state-card">暂无 ERP 业务待办。</view></view>
-        <view class="panel compact-panel"><view class="panel-head no-border"><view class="panel-head-main"><view class="panel-icon"><uni-icons type="list" size="18" color="#2563eb" /></view><view><text class="panel-title">{{ roleQueueTitle }}</text><text class="panel-subtitle">共 {{ roleQueueItems.length }} 个物料组</text></view></view><button class="icon-refresh" :disabled="roleQueueLoading" @click="loadRoleQueue"><uni-icons type="refreshempty" size="15" color="#334155" /></button></view><view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view><view v-else class="state-card dashed">当前还没有可展示的订单、采购任务或报价。</view></view>
+
+    <view class="top-title">
+      <button class="back-btn" @click="goBack">
+        <uni-icons type="left" size="22" color="#0f172a" />
+      </button>
+      <text>{{ roleLabelText }}AI对话</text>
+    </view>
+
+    <view class="chat-head">
+      <button class="icon-btn" @click="openSessionDrawer">
+        <uni-icons type="bars" size="22" color="#334155" />
+      </button>
+      <view class="chat-title-wrap">
+        <text class="chat-title">{{ pageTitle }}</text>
+        <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <view v-else-if="currentMode === 'orderCenter'" class="order-page"><view class="order-search"><uni-icons type="search" size="17" color="#2563eb" /><input v-model="traceQueryDraft" confirm-type="search" placeholder="查询设计单、模号、采购申请、订单、零件、供应商" @confirm="applyTraceQuery" /><button class="query-btn" :disabled="traceLoading" @click="applyTraceQuery">查询</button></view><view class="trace-panel"><view class="trace-title-row"><view><text class="panel-title">订单流程追踪</text><text class="panel-subtitle">{{ traceRows.length }} 条订单记录，可按上方搜索快速定位</text></view><button class="icon-refresh" :disabled="traceLoading" @click="loadTraces"><uni-icons type="refreshempty" size="15" color="#334155" /></button></view><view class="trace-stats"><view><text>流程数</text><text>{{ traceRows.length }}</text></view><view><text>模具数</text><text>{{ traceGroups.length }}</text></view><view><text>待处理/阻塞</text><text>{{ blockerCount }}</text></view><view><text>最新状态</text><text>{{ latestTraceStatus }}</text></view></view><view v-if="traceError" class="state-card error">{{ traceError }}</view><view v-else-if="traceLoading && !traceRows.length" class="state-card">正在同步订单流程...</view><view v-else-if="!traceRows.length" class="state-card">暂无订单流程记录。</view><view v-else class="trace-body"><scroll-view class="trace-left" scroll-y><view v-for="group in traceGroups" :key="group.key" class="trace-group"><button class="trace-group-head" @click="toggleTraceGroup(group.key)"><uni-icons :type="expandedTraceGroups[group.key] ? 'bottom' : 'right'" size="15" color="#334155" /><text>{{ group.moldNo }}</text><text>{{ group.traces.length }} 条流程</text></button><view v-if="expandedTraceGroups[group.key]" class="trace-orders"><button v-for="trace in group.traces" :key="traceKey(trace)" :class="selectedTraceKey === traceKey(trace) ? 'trace-order active' : 'trace-order'" @click="selectTrace(trace)"><view><text>{{ traceOrderTitle(trace) }}</text><text>{{ traceSecondary(trace) }}</text></view><text>{{ traceStatus(trace) }}</text></button></view></view></scroll-view><view class="trace-detail"><template v-if="selectedTrace"><text class="trace-detail-label">{{ traceOrderType(selectedTrace) }}</text><text class="trace-detail-title">{{ traceOrderTitle(selectedTrace) }}</text><text class="trace-detail-status">{{ traceStatus(selectedTrace) }} {{ traceAction(selectedTrace) }}</text><view class="trace-detail-grid"><view v-for="item in traceIdentifierItems(selectedTrace)" :key="item.key"><text>{{ item.label }}</text><text>{{ item.value }}</text></view></view><text class="recent-title">最近记录</text><view class="recent-row" v-for="event in traceTimeline(selectedTrace)" :key="event.id"><text>{{ event.label }}</text><text>{{ event.actionText }}</text><text>{{ event.time }}</text></view></template></view></view></view></view>
-      <view v-else class="chat-page"><view v-if="!messages.length && !loading" class="new-chat-home"><text class="view-title">采购人员工作台</text><view class="guide-card"><uni-icons type="compose" size="18" color="#2563eb" /><text>你可以直接输入采购人员相关问题，我会按当前角色职责整理查询、风险和下一步建议。</text></view><view class="composer-card"><view class="quick-action-row"><button class="quick-action-btn" @click="openStatusPopup"><uni-icons type="search" size="15" color="#475569" /><text>采购状态查询</text></button><button class="quick-action-btn" @click="quickFill('占位按钮')"><uni-icons type="gear" size="15" color="#475569" /><text>占位按钮</text></button><button class="quick-action-btn" @click="openInventoryPopup"><uni-icons type="gear" size="15" color="#475569" /><text>库存查询</text></button></view><textarea v-model="inputText" class="home-input" auto-height maxlength="-1" confirm-type="send" placeholder="可查询采购订单、跟进供应商报价或整理异常..." placeholder-class="home-input-placeholder" @confirm="sendMessage" /><button class="round-send-btn" :disabled="!canSend" @click="sendMessage"><uni-icons type="up" size="22" color="#fff" /></button></view><text class="risk-tip">AI 可能会出错，请核实重要信息。</text></view><view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="message.role === 'user' ? 'message-row is-user' : 'message-row'"><view v-if="message.role !== 'user'" class="avatar">AI</view><view class="message-main"><view class="message-meta"><text>{{ message.role === 'user' ? '采购人员' : '采购助手' }}</text><text>{{ formatTime(message.createdAt) }}</text><text v-if="message.role === 'user'" class="me-badge">我</text></view><view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'"><text v-if="message.content" class="message-text">{{ message.content }}</text></view></view></view><view id="bottom-anchor" class="bottom-anchor" /></view>
-    </view></scroll-view>
-    <view v-if="currentMode === 'chat' && messages.length" class="input-bar"><view class="textbox"><textarea v-model="inputText" class="message-input" auto-height maxlength="-1" confirm-type="send" placeholder="输入采购人员相关问题..." placeholder-class="message-input-placeholder" @confirm="sendMessage" /></view><button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button></view>
-    <uni-popup ref="sessionDrawer" type="left"><view class="session-drawer"><view class="drawer-head"><text class="drawer-title">采购人员</text><button class="drawer-close" @click="closeSessionDrawer"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view><view class="drawer-nav"><button :class="drawerModeClass('todo')" @click="openTodo"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button><button :class="drawerModeClass('orderCenter')" @click="openOrderCenter"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button><button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button></view><view class="drawer-section"><view class="drawer-section-title"><uni-icons type="chat" size="17" color="#64748b" /><text>历史记录</text></view><view v-if="historyLoading" class="session-empty">正在读取历史...</view><view v-else-if="!localSessions.length" class="session-empty">暂无历史会话</view></view></view></uni-popup>
-    <uni-popup ref="statusPopup" type="center"><view class="query-popup"><view class="popup-head"><text>采购状态查询</text><button @click="statusPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><view class="popup-row"><input v-model="statusQuery" placeholder="输入模号、申请单或订单号" /><button @click="submitStatusQuery">查询</button></view></view></uni-popup>
-    <uni-popup ref="inventoryPopup" type="center"><view class="query-popup"><view class="popup-head"><text>库存查询</text><button @click="inventoryPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><view class="popup-row"><input v-model="inventoryQuery" placeholder="输入物料、模具号或仓库" /><button @click="submitInventoryQuery">查询</button></view></view></uni-popup>
+      <agent-notification-bell :role-resident="roleKey" />
+    </view>
+
+    <view class="mode-tabs">
+      <button :class="modeClass('todo')" @click="openTodo">
+        <uni-icons type="checkbox" size="16" color="#0f172a" />
+        <text>待办事项</text>
+      </button>
+      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
+        <uni-icons type="list" size="16" color="#0f172a" />
+        <text>订单中心</text>
+      </button>
+      <button :class="modeClass('chat')" @click="startNewChat">
+        <uni-icons type="plusempty" size="16" color="#0f172a" />
+        <text>新对话</text>
+      </button>
+    </view>
+
+    <scroll-view
+      class="content-scroll"
+      scroll-y
+      :scroll-into-view="scrollIntoView"
+      :scroll-with-animation="true"
+    >
+      <view class="content-inner">
+        <view v-if="currentMode === 'todo'" class="todo-page">
+          <text class="view-title">{{ roleLabelText }}待办事项</text>
+
+          <view v-if="isPurchaseManager" class="manager-approval-panel">
+            <view class="manager-approval-head">
+              <view>
+                <text class="manager-approval-title">审批待办</text>
+                <text class="manager-approval-subtitle">{{ approvalRows.length }} 项待审批，审批结果将提交至 ERP</text>
+              </view>
+              <button class="manager-approval-refresh" :disabled="approvalLoading" @click="loadApprovalInbox">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+            <view v-if="approvalError" class="manager-approval-state error">{{ approvalError }}</view>
+            <view v-else-if="approvalLoading && !approvalRows.length" class="manager-approval-state">正在读取审批待办...</view>
+            <view v-else-if="!approvalRows.length" class="manager-approval-state empty">当前没有需要处理的审批。</view>
+            <view v-else class="manager-approval-list">
+              <button
+                v-for="row in approvalRows"
+                :key="approvalKey(row)"
+                class="manager-approval-card"
+                @click="openApprovalDetail(row)"
+              >
+                <view class="manager-approval-card-main">
+                  <view class="manager-approval-card-title">
+                    <text>{{ approvalNo(row) }}</text>
+                    <text>{{ approvalStatus(row) }}</text>
+                  </view>
+                  <text>{{ approvalTitle(row) }}</text>
+                  <view class="manager-approval-meta">
+                    <text>{{ approvalBusinessType(row) }}</text>
+                    <text v-if="approvalMoldNo(row)">模号 {{ approvalMoldNo(row) }}</text>
+                    <text v-if="approvalAmount(row)">{{ approvalAmount(row) }}</text>
+                  </view>
+                </view>
+                <uni-icons type="right" size="16" color="#94a3b8" />
+              </button>
+            </view>
+          </view>
+
+          <view class="panel compact-panel">
+            <view class="panel-head no-border">
+              <view class="panel-head-main">
+                <view class="panel-icon">
+                  <uni-icons type="list" size="18" color="#2563eb" />
+                </view>
+                <view>
+                  <text class="panel-title">{{ combinedPendingCount }} 个待处理 · {{ workbenchFollowupCount }} 个跟单中</text>
+                  <text class="panel-subtitle">共 {{ workbenchRequestCount }} 个采购申请</text>
+                </view>
+              </view>
+              <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+
+            <view v-if="todoError" class="state-card error">{{ todoError }}</view>
+            <view v-else-if="todoLoading && !erpTodoRows.length" class="state-card">
+              正在同步采购工作台...
+            </view>
+            <view v-else-if="workbenchGroups.length" class="workbench-tree">
+              <view
+                v-for="group in workbenchGroups"
+                :key="group.key"
+                class="workbench-group"
+              >
+                <button class="workbench-group-head" @click="toggleWorkbenchGroup(group)">
+                  <uni-icons
+                    :type="workbenchGroupExpanded(group) ? 'bottom' : 'right'"
+                    size="15"
+                    color="#64748b"
+                  />
+                  <text class="workbench-group-title">{{ group.label }}</text>
+                  <text class="workbench-group-progress">{{ workbenchGroupProgress(group) }}</text>
+                  <text :class="['status-pill', 'tone-' + workbenchGroupTone(group)]">
+                    {{ workbenchGroupStatus(group) }}
+                  </text>
+                </button>
+                <view v-if="workbenchGroupExpanded(group)" class="workbench-rows">
+                  <view
+                    v-for="(row, index) in group.rows"
+                    :key="todoKey(row, index)"
+                    class="workbench-row-card"
+                  >
+                    <button class="workbench-row" @click="openOrToggleWorkbenchRow(row)">
+                      <uni-icons
+                        :type="workbenchRowExpanded(row) ? 'bottom' : 'right'"
+                        size="15"
+                        color="#64748b"
+                      />
+                      <text class="workbench-row-title">{{ workbenchRowTitle(row) }}</text>
+                      <text class="workbench-row-type">{{ row.workbenchTypeLabel || '采购' }}</text>
+                      <text class="workbench-row-progress">{{ workbenchRowProgress(row) }}</text>
+                      <text :class="['status-pill', 'tone-' + workbenchRowTone(row)]">
+                        {{ workbenchRowStatus(row) }}
+                      </text>
+                    </button>
+                    <view v-if="workbenchRowExpanded(row)" class="workbench-execution-list">
+                      <view
+                        v-for="(purchaseOrder, purchaseOrderIndex) in workbenchPurchaseOrderRows(row)"
+                        :key="todoKey(purchaseOrder, purchaseOrderIndex)"
+                        class="workbench-execution-card"
+                      >
+                        <button class="workbench-execution-row" @click="toggleTodoDetails(purchaseOrder)">
+                          <text>{{ workbenchPurchaseOrderLabel(purchaseOrder, purchaseOrderIndex) }}</text>
+                          <text>{{ workbenchExecutionMeta(purchaseOrder) }}</text>
+                          <text>{{ workbenchRowProgress(purchaseOrder) }}</text>
+                          <text :class="['status-pill', 'tone-' + workbenchRowTone(purchaseOrder)]">
+                            {{ workbenchRowStatus(purchaseOrder) }}
+                          </text>
+                        </button>
+                        <view v-if="todoActions(purchaseOrder).length" class="todo-action-row execution-actions">
+                          <button
+                            v-for="action in todoActions(purchaseOrder)"
+                            :key="action.value"
+                            :class="['todo-action-btn', { active: (action.value === 'detail' && todoDetailExpanded(purchaseOrder)) || (action.value === 'split' && todoSplitExpanded(purchaseOrder)) }]"
+                            :disabled="isTodoActionBusy(purchaseOrder, action.value)"
+                            @click.stop="handleTodoAction(purchaseOrder, action.value)"
+                          >
+                            {{ isTodoActionBusy(purchaseOrder, action.value) ? '处理中...' : action.label }}
+                          </button>
+                        </view>
+                        <view v-if="todoDetailExpanded(purchaseOrder)" class="purchase-todo-detail-panel">
+                          <view v-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && workbenchDetailRows(purchaseOrder).length" class="purchase-order-fulfillment-table">
+                            <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
+                              <text class="purchase-order-material-column">物料</text>
+                              <text class="purchase-order-quantity-column">总数</text>
+                              <text class="purchase-order-quantity-column">已发</text>
+                              <text class="purchase-order-quantity-column">已入</text>
+                            </view>
+                            <view
+                              v-for="(detail, detailIndex) in workbenchDetailRows(purchaseOrder)"
+                              :key="todoDetailKey(detail, detailIndex)"
+                              class="purchase-order-fulfillment-row"
+                            >
+                              <view class="purchase-order-material-cell">
+                                <text>{{ todoDetailName(detail) }}</text>
+                                <text>{{ todoDetailMaterialMeta(detail) }}</text>
+                              </view>
+                              <text class="purchase-order-quantity-column">{{ todoDetailTotalQuantity(detail) }}</text>
+                              <text class="purchase-order-quantity-column">{{ todoDetailShippedQuantity(detail) }}</text>
+                              <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
+                            </view>
+                          </view>
+                          <view v-else-if="isQuoteWorkbenchRow(purchaseOrder)" class="mobile-quote-detail">
+                            <view v-for="candidate in todoQuoteCandidates(purchaseOrder)" :key="candidate.key" class="mobile-quote-supplier">
+                              <view class="mobile-quote-supplier-head">
+                                <view>
+                                  <text>{{ candidate.supplierName }}</text>
+                                  <text>{{ candidate.supplierCode || '-' }}</text>
+                                </view>
+                                <text>{{ candidate.priceLabel }}</text>
+                              </view>
+                              <view class="mobile-quote-summary">
+                                <text>交期 {{ formatQuoteDate(candidate.deliveryDate) }}</text>
+                                <text>共 {{ candidate.detailCount || workbenchDetailRows(purchaseOrder).length }} 条</text>
+                              </view>
+                              <view v-for="(line, lineIndex) in quoteDisplayLines(purchaseOrder, candidate)" :key="`${candidate.key}-${line.requestDetailId || lineIndex}`" class="mobile-quote-line">
+                                <view>
+                                  <text>{{ line.materialName }}</text>
+                                  <text>{{ line.specification }}</text>
+                                </view>
+                                <view>
+                                  <text>数量 {{ line.quantity }}</text>
+                                  <text>单价 {{ line.unitPrice }}</text>
+                                </view>
+                              </view>
+                            </view>
+                          </view>
+                          <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
+                            <view
+                              v-for="(group, groupIndex) in todoDetailGroups(purchaseOrder)"
+                              :key="todoDetailGroupKey(group, groupIndex)"
+                              class="purchase-todo-detail-group"
+                            >
+                              <view class="purchase-todo-detail-group-head">
+                                <text>{{ todoDetailGroupLabel(group, groupIndex) }}</text>
+                                <text>{{ todoGroupDetails(group).length }} 条明细</text>
+                              </view>
+                              <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
+                                <view>
+                                  <text>{{ todoDetailName(detail) }}</text>
+                                  <text>{{ todoDetailMeta(detail) }}</text>
+                                </view>
+                                <view>
+                                  <text>{{ todoDetailSplitBasis(detail, group) }}</text>
+                                  <text>{{ todoDetailReceiveSite(detail, group) }}</text>
+                                </view>
+                              </view>
+                            </view>
+                          </view>
+                          <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
+                        </view>
+                        <purchase-agent-split-workbench
+                          v-if="todoSplitExpanded(purchaseOrder)"
+                          :detail-count="publishInquiryDetailCount"
+                          :expanded-groups="expandedPublishGroups"
+                          :flow-label="publishInquiryFlowLabel"
+                          :groups="publishInquiryGroups"
+                          :hint="publishInquiryPopupHint"
+                          :quote-ttl-hours="publishInquiryQuoteTtlHours"
+                          :receive-sites="receiveSiteOptions"
+                          :refreshing="publishInquiryRefreshing"
+                          :submitting="publishInquirySubmitting"
+                          @close="closePublishInquiryPopup"
+                          @download="downloadTodoDetailDrawing"
+                          @preview="previewTodoDetailDrawing"
+                          @refresh="refreshPublishSplitDetail"
+                          @select-site="handleInlineSelectSite"
+                          @submit="submitPublishInquiry"
+                          @toggle-group="handleInlineToggleGroup"
+                        />
+                      </view>
+                    </view>
+                    <view v-else-if="todoActions(row).length" class="todo-action-row">
+                      <button
+                        v-for="action in todoActions(row)"
+                        :key="action.value"
+                        :class="['todo-action-btn', { active: (action.value === 'detail' && todoDetailExpanded(row)) || (action.value === 'split' && todoSplitExpanded(row)) }]"
+                        :disabled="isTodoActionBusy(row, action.value)"
+                        @click.stop="handleTodoAction(row, action.value)"
+                      >
+                        {{ isTodoActionBusy(row, action.value) ? '处理中...' : action.label }}
+                      </button>
+                    </view>
+                    <view v-if="todoDetailExpanded(row)" class="purchase-todo-detail-panel">
+                      <view v-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
+                        <view
+                          v-for="(group, groupIndex) in todoDetailGroups(row)"
+                          :key="todoDetailGroupKey(group, groupIndex)"
+                          class="purchase-todo-detail-group"
+                        >
+                          <view class="purchase-todo-detail-group-head">
+                            <text>{{ todoDetailGroupLabel(group, groupIndex) }}</text>
+                            <text>{{ todoGroupDetails(group).length }} 条明细</text>
+                          </view>
+                          <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
+                            <view>
+                              <text>{{ todoDetailName(detail) }}</text>
+                              <text>{{ todoDetailMeta(detail) }}</text>
+                            </view>
+                            <view>
+                              <text>{{ todoDetailSplitBasis(detail, group) }}</text>
+                              <text>{{ todoDetailReceiveSite(detail, group) }}</text>
+                            </view>
+                          </view>
+                        </view>
+                      </view>
+                      <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
+                    </view>
+                    <purchase-agent-split-workbench
+                      v-if="todoSplitExpanded(row)"
+                      :detail-count="publishInquiryDetailCount"
+                      :expanded-groups="expandedPublishGroups"
+                      :flow-label="publishInquiryFlowLabel"
+                      :groups="publishInquiryGroups"
+                      :hint="publishInquiryPopupHint"
+                      :quote-ttl-hours="publishInquiryQuoteTtlHours"
+                      :receive-sites="receiveSiteOptions"
+                      :refreshing="publishInquiryRefreshing"
+                      :submitting="publishInquirySubmitting"
+                      @close="closePublishInquiryPopup"
+                      @download="downloadTodoDetailDrawing"
+                      @preview="previewTodoDetailDrawing"
+                      @refresh="refreshPublishSplitDetail"
+                      @select-site="handleInlineSelectSite"
+                      @submit="submitPublishInquiry"
+                      @toggle-group="handleInlineToggleGroup"
+                    />
+                  </view>
+                </view>
+              </view>
+            </view>
+            <view v-else class="state-card dashed">
+              当前还没有可展示的采购待办。
+            </view>
+          </view>
+        </view>
+
+        <view v-else-if="currentMode === 'orderCenter'" class="order-page">
+          <view class="order-search">
+            <uni-icons type="search" size="17" color="#2563eb" />
+            <input
+              v-model="traceQueryDraft"
+              confirm-type="search"
+              placeholder="查询设计单、模号、采购申请、订单、零件、供应商"
+              @confirm="applyTraceQuery"
+            />
+            <button class="query-btn" :disabled="traceLoading" @click="applyTraceQuery">查询</button>
+          </view>
+
+          <view class="trace-filters">
+            <view class="filter-row">
+              <button
+                v-for="option in traceViewOptions"
+                :key="option.value"
+                :class="filterChipClass(traceView, option.value)"
+                @click="setTraceView(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </view>
+            <view class="filter-row">
+              <button
+                v-for="option in traceShipmentOptions"
+                :key="option.value"
+                :class="filterChipClass(traceShipmentStatus, option.value)"
+                @click="setTraceShipmentStatus(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </view>
+          </view>
+
+          <view class="trace-panel">
+            <view class="trace-title-row">
+              <view>
+                <text class="panel-title">订单流程追踪</text>
+                <text class="panel-subtitle">{{ traceSummaryText }}</text>
+              </view>
+              <button class="icon-refresh" :disabled="traceLoading" @click="loadTraces">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+
+            <view class="trace-stats">
+              <view>
+                <text>流程数</text>
+                <text>{{ traceRows.length }}</text>
+              </view>
+              <view>
+                <text>模具数</text>
+                <text>{{ traceGroups.length }}</text>
+              </view>
+              <view>
+                <text>待处理/阻塞</text>
+                <text>{{ blockerCount }}</text>
+              </view>
+              <view>
+                <text>最新状态</text>
+                <text>{{ latestTraceStatus }}</text>
+              </view>
+            </view>
+
+            <view v-if="traceError" class="state-card error">{{ traceError }}</view>
+            <view v-else-if="traceLoading && !traceRows.length" class="state-card">
+              正在同步订单流程...
+            </view>
+            <view v-else-if="!traceRows.length" class="state-card">暂无订单流程记录。</view>
+            <view v-else class="trace-body">
+              <scroll-view class="trace-left" scroll-y>
+                <view v-for="group in traceGroups" :key="group.key" class="trace-group">
+                  <button class="trace-group-head" @click="toggleTraceGroup(group.key)">
+                    <uni-icons
+                      :type="expandedTraceGroups[group.key] ? 'bottom' : 'right'"
+                      size="15"
+                      color="#334155"
+                    />
+                    <text>{{ group.moldNo }}</text>
+                    <text>{{ group.traces.length }} 条流程</text>
+                  </button>
+                  <view v-if="expandedTraceGroups[group.key]" class="trace-orders">
+                    <view
+                      v-for="party in group.partyGroups"
+                      :key="party.key"
+                      class="trace-party"
+                    >
+                      <view class="trace-party-head">
+                        <text>{{ party.label }}</text>
+                        <text>{{ party.traces.length }} 条</text>
+                      </view>
+                      <button
+                        v-for="trace in party.traces"
+                        :key="traceKey(trace)"
+                        :class="selectedTraceKey === traceKey(trace) ? 'trace-order active' : 'trace-order'"
+                        @click="selectTrace(trace)"
+                      >
+                        <view>
+                          <text>{{ traceOrderTitle(trace) }}</text>
+                          <text>{{ traceSecondary(trace) }}</text>
+                        </view>
+                        <text>{{ traceStatus(trace) }}</text>
+                      </button>
+                    </view>
+                  </view>
+                </view>
+              </scroll-view>
+
+              <view class="trace-detail">
+                <template v-if="selectedTrace">
+                  <text class="trace-detail-label">{{ traceOrderType(selectedTrace) }}</text>
+                  <text class="trace-detail-title">{{ traceOrderTitle(selectedTrace) }}</text>
+                  <text class="trace-detail-status">
+                    {{ traceStatus(selectedTrace) }} {{ traceAction(selectedTrace) }}
+                  </text>
+                  <view class="trace-detail-grid">
+                    <view v-for="item in traceIdentifierItems(selectedTrace)" :key="item.key">
+                      <text>{{ item.label }}</text>
+                      <text>{{ item.value }}</text>
+                    </view>
+                  </view>
+                  <text class="recent-title">最近记录</text>
+                  <view
+                    v-for="event in traceTimeline(selectedTrace)"
+                    :key="event.id"
+                    class="recent-row"
+                  >
+                    <text>{{ event.label }}</text>
+                    <text>{{ event.actionText }}</text>
+                    <text>{{ event.time }}</text>
+                  </view>
+                </template>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view v-else class="chat-page">
+          <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="composer-card">
+              <view class="quick-action-row">
+                <button class="quick-action-btn" @click="openStatusPopup">
+                  <uni-icons type="search" size="15" color="#475569" />
+                  <text>采购状态查询</text>
+                </button>
+                <button class="quick-action-btn" @click="openExceptionPopup">
+                  <uni-icons type="compose" size="15" color="#475569" />
+                  <text>异常上报</text>
+                </button>
+                <button class="quick-action-btn" @click="openInventoryPopup">
+                  <uni-icons type="gear" size="15" color="#475569" />
+                  <text>库存查询</text>
+                </button>
+              </view>
+              <textarea
+                v-model="inputText"
+                class="home-input"
+                auto-height
+                maxlength="-1"
+                confirm-type="send"
+                placeholder="可查询采购订单、跟进供应商报价或整理异常..."
+                placeholder-class="home-input-placeholder"
+                @confirm="sendMessage"
+              />
+              <button class="round-send-btn" :disabled="!canSend" @click="sendMessage">
+                <uni-icons type="up" size="22" color="#fff" />
+              </button>
+            </view>
+          </view>
+
+          <view
+            v-for="(message, index) in messages"
+            :id="`msg-${index}`"
+            :key="messageKey(message, index)"
+            :class="message.role === 'user' ? 'message-row is-user' : 'message-row'"
+          >
+            <view v-if="message.role !== 'user'" class="avatar">AI</view>
+            <view class="message-main">
+              <view class="message-meta">
+                <text>{{ message.role === 'user' ? roleLabelText : '采购助手' }}</text>
+                <text>{{ formatTime(message.createdAt) }}</text>
+                <text v-if="message.role === 'user'" class="me-badge">我</text>
+              </view>
+              <view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'">
+                <text v-if="message.content" class="message-text">{{ message.content }}</text>
+                <view v-if="message.widgets.length" class="message-widgets">
+                  <view
+                    v-for="(widget, widgetIndex) in message.widgets"
+                    :key="widgetKey(widget, widgetIndex)"
+                    class="widget-card"
+                  >
+                    <view class="widget-head">
+                      <view>
+                        <text class="widget-title">{{ widgetTitle(widget) }}</text>
+                        <text v-if="widgetSubtitle(widget)" class="widget-subtitle">
+                          {{ widgetSubtitle(widget) }}
+                        </text>
+                      </view>
+                    </view>
+                    <view v-if="widgetBadges(widget).length" class="widget-badges">
+                      <text v-for="badge in widgetBadges(widget)" :key="badge">{{ badge }}</text>
+                    </view>
+                    <view v-if="widgetStats(widget).length" class="widget-stats">
+                      <view v-for="stat in widgetStats(widget)" :key="stat.label">
+                        <text>{{ stat.label }}</text>
+                        <text>{{ stat.value }}</text>
+                      </view>
+                    </view>
+                    <button class="widget-action-btn" @click="handleWidgetAction(widget)">
+                      {{ widgetActionLabel(widget) }}
+                    </button>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view id="bottom-anchor" class="bottom-anchor" />
+        </view>
+      </view>
+    </scroll-view>
+
+    <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
+      <view class="textbox">
+        <textarea
+          v-model="inputText"
+          class="message-input"
+          auto-height
+          maxlength="-1"
+          confirm-type="send"
+          :placeholder="`输入${roleLabelText}相关问题...`"
+          placeholder-class="message-input-placeholder"
+          @confirm="sendMessage"
+        />
+      </view>
+      <button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button>
+    </view>
+
+    <uni-popup ref="sessionDrawer" type="left">
+      <view class="session-drawer">
+        <view class="drawer-head">
+          <text class="drawer-title">{{ roleLabelText }}</text>
+          <button class="drawer-close" @click="closeSessionDrawer">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <view class="drawer-nav">
+          <button :class="drawerModeClass('todo')" @click="openTodo">
+            <uni-icons type="checkbox" size="17" color="#0f172a" />
+            <text>待办事项</text>
+          </button>
+          <button :class="drawerModeClass('orderCenter')" @click="openOrderCenter">
+            <uni-icons type="list" size="17" color="#0f172a" />
+            <text>订单中心</text>
+          </button>
+          <button :class="currentMode === 'chat' && !sessionId ? 'drawer-link active' : 'drawer-link'" @click="startNewChat">
+            <uni-icons type="plusempty" size="17" color="#0f172a" />
+            <text>新对话</text>
+          </button>
+        </view>
+        <view class="drawer-section">
+          <view class="drawer-section-title">
+            <uni-icons type="chat" size="17" color="#64748b" />
+            <text>历史记录</text>
+          </view>
+          <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
+          <view v-else-if="!localSessions.length" class="session-empty">暂无历史会话</view>
+          <template v-else>
+            <view
+              v-for="item in localSessions"
+              :key="item.sessionId"
+              :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'"
+              @click="openHistorySession(item)"
+            >
+              <view class="session-item-main">
+                <text class="session-title">{{ item.title }}</text>
+                <text class="session-time">{{ item.timeLabel }}</text>
+              </view>
+              <button class="session-delete" @click.stop="deleteHistorySession(item)">
+                <uni-icons type="trash" size="16" color="#94a3b8" />
+              </button>
+            </view>
+          </template>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="statusPopup" type="center">
+      <view class="query-popup status-query-popup">
+        <view class="popup-head">
+          <text>采购状态查询</text>
+          <button @click="closeStatusPopup">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view class="popup-row">
+          <input v-model="statusQuery" placeholder="输入模号、申请单或订单号" />
+          <button :disabled="statusQuerying" @click="submitStatusQuery">{{ statusQuerying ? '查询中...' : '查询' }}</button>
+        </view>
+        <view class="status-query-filters">
+          <text>发货状态</text>
+          <picker :range="statusShipmentOptions" range-key="label" :value="statusShipmentIndex" @change="onStatusShipmentChange">
+            <view class="status-query-picker">{{ selectedStatusShipment.label }}</view>
+          </picker>
+          <text v-if="statusQuerying" class="status-query-loading">查询中...</text>
+        </view>
+        <view v-if="statusQueryError" class="status-query-error">{{ statusQueryError }}</view>
+        <view v-if="statusQueryResult" class="status-query-result">
+          <view class="status-query-heading">
+            <text>采购订单状态</text>
+            <text>{{ statusQuery.trim() }}</text>
+          </view>
+          <view class="status-query-summary">
+            <view><text>关联订单</text><text>{{ statusOrderRows.length }}</text></view>
+            <view><text>已发货</text><text>{{ statusShippedCount }}</text></view>
+            <view><text>未发货</text><text>{{ statusNotShippedCount }}</text></view>
+          </view>
+          <view v-if="statusOrderRows.length" class="status-order-list">
+            <view v-for="row in statusOrderRows" :key="row.key" class="status-order-card">
+              <view class="status-order-main">
+                <text>{{ row.title }}</text>
+                <text>{{ row.typeLabel }}</text>
+              </view>
+              <view class="status-order-state">
+                <text>{{ row.shipmentLabel }}</text>
+                <text>{{ row.statusLabel }}</text>
+              </view>
+              <text v-if="row.secondaryText">{{ row.secondaryText }}</text>
+              <text v-if="row.actionText">{{ row.actionText }}</text>
+            </view>
+          </view>
+          <view v-else class="status-query-empty">未查询到该模具号、申请单或订单号下的采购订单状态。</view>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="inventoryPopup" type="center">
+      <view class="query-popup">
+        <view class="popup-head">
+          <text>库存查询</text>
+          <button @click="closeInventoryPopup">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view class="popup-row">
+          <input v-model="inventoryQuery" placeholder="输入物料、模具号或仓库" />
+          <button @click="submitInventoryQuery">查询</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="exceptionPopup" type="center">
+      <view class="form-popup">
+        <view class="popup-head">
+          <text>采购异常上报</text>
+          <button @click="closeExceptionPopup">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view class="form-grid">
+          <label>
+            <text>异常类型</text>
+            <picker
+              :range="exceptionTypeOptions"
+              range-key="label"
+              :value="exceptionTypeIndex"
+              @change="onExceptionTypeChange"
+            >
+              <view class="picker-value">{{ selectedExceptionType.label }}</view>
+            </picker>
+          </label>
+          <label>
+            <text>严重程度</text>
+            <picker
+              :range="exceptionLevelOptions"
+              range-key="label"
+              :value="exceptionLevelIndex"
+              @change="onExceptionLevelChange"
+            >
+              <view class="picker-value">{{ selectedExceptionLevel.label }}</view>
+            </picker>
+          </label>
+          <label>
+            <text>采购单号</text>
+            <input v-model="exceptionForm.purchaseOrderNo" placeholder="可选" />
+          </label>
+          <label>
+            <text>申请单号</text>
+            <input v-model="exceptionForm.requestNo" placeholder="可选" />
+          </label>
+          <label>
+            <text>项目号</text>
+            <input v-model="exceptionForm.projectNo" placeholder="可选" />
+          </label>
+          <label>
+            <text>模具号</text>
+            <input v-model="exceptionForm.moldNo" placeholder="可选" />
+          </label>
+          <label>
+            <text>零件号</text>
+            <input v-model="exceptionForm.partNo" placeholder="可选" />
+          </label>
+          <label>
+            <text>影响范围</text>
+            <input v-model="exceptionForm.affectedResource" placeholder="供应商/物料/订单" />
+          </label>
+          <label>
+            <text>影响数量</text>
+            <input v-model="exceptionForm.affectedQty" type="number" placeholder="可选" />
+          </label>
+          <label>
+            <text>单位</text>
+            <input v-model="exceptionForm.unit" placeholder="件" />
+          </label>
+          <label class="form-wide">
+            <text>异常描述</text>
+            <textarea
+              v-model="exceptionForm.description"
+              auto-height
+              maxlength="-1"
+              placeholder="描述异常现象、影响和需要跟进的事项"
+            />
+          </label>
+        </view>
+        <button class="primary-wide-btn" :disabled="exceptionSubmitting" @click="submitExceptionReport">
+          {{ exceptionSubmitting ? '提交中...' : '提交异常上报' }}
+        </button>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="priceApprovalPopup" type="bottom">
+      <view class="form-popup compact-form-popup mobile-price-approval-popup">
+        <view class="popup-head">
+          <text>提交价格审批</text>
+          <button @click="closePriceApprovalPopup">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view class="approval-target" v-if="priceApprovalTarget">
+          <text>{{ todoTitle(priceApprovalTarget) }}</text>
+          <text>{{ todoSubtitle(priceApprovalTarget) }}</text>
+        </view>
+        <view v-if="priceApprovalQuoteCandidates.length" class="quote-candidate-list compact">
+          <text class="form-section-title">选择本次审批报价</text>
+          <button
+            v-for="candidate in priceApprovalQuoteCandidates"
+            :key="candidate.key"
+            :class="priceApprovalSelectedQuoteKey === candidate.key ? 'quote-candidate active' : 'quote-candidate'"
+            @click="selectPriceApprovalCandidate(candidate)"
+          >
+            <view>
+              <text>{{ candidate.supplierName }}</text>
+              <text>{{ candidate.deliveryLabel }}</text>
+            </view>
+            <text>{{ candidate.priceLabel }}</text>
+          </button>
+        </view>
+        <view class="price-approval-route-hint">
+          <uni-icons type="person-filled" size="18" color="#2f7df6" />
+          <view>
+            <text>审批流向</text>
+            <text>由系统按总经理审批角色自动分配审批人</text>
+          </view>
+        </view>
+        <view class="mobile-price-approval-lines">
+          <text class="form-section-title">审批明细</text>
+          <view v-for="(line, index) in priceApprovalFormLines" :key="`${line.requestDetailId}-${index}`" class="mobile-price-approval-line">
+            <view class="mobile-price-approval-line-head">
+              <view>
+                <text>{{ line.materialName }}</text>
+                <text>{{ line.specification }}</text>
+              </view>
+              <text>数量 {{ line.quantity }}</text>
+            </view>
+            <view class="mobile-price-approval-reference">
+              <text>报价参考 {{ line.quotedUnitPrice }}</text>
+              <text>最低供应商 {{ line.lowestSupplierName }}</text>
+            </view>
+            <label>
+              <text>审批单价 *</text>
+              <input v-model="line.unitPriceText" type="digit" placeholder="请输入审批单价" />
+            </label>
+          </view>
+        </view>
+        <label class="form-field">
+          <text>审批备注</text>
+          <textarea
+            v-model="priceApprovalReason"
+            auto-height
+            maxlength="-1"
+            placeholder="可补充价格审批说明"
+          />
+        </label>
+        <button class="primary-wide-btn" :disabled="priceApprovalSubmitting" @click="submitPriceApprovalConfirm">
+          {{ priceApprovalSubmitting ? '提交中...' : '提交价格审批' }}
+        </button>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="quoteComparePopup" type="center">
+      <view class="form-popup quote-compare-popup">
+        <view class="popup-head">
+          <text>报价比选</text>
+          <button @click="closeQuoteComparePopup">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view v-if="quoteCompareTarget" class="approval-target">
+          <text>{{ todoTitle(quoteCompareTarget) }}</text>
+          <text>{{ quoteCompareCandidates.length <= 1 ? '确认采用当前供应商报价。' : '请选择供应商报价后完成比价定标。' }}</text>
+        </view>
+        <view v-if="quoteCompareCandidates.length" class="quote-candidate-list">
+          <button
+            v-for="candidate in quoteCompareCandidates"
+            :key="candidate.key"
+            :class="quoteCompareSelectedKey === candidate.key ? 'quote-candidate active' : 'quote-candidate'"
+            @click="quoteCompareSelectedKey = candidate.key"
+          >
+            <view>
+              <text>{{ candidate.supplierName }}</text>
+              <text>{{ candidate.deliveryLabel }}</text>
+            </view>
+            <view class="quote-candidate-price">
+              <text>{{ candidate.priceLabel }}</text>
+              <text>{{ candidate.detailCount ? `${candidate.detailCount} 条明细` : '未提供明细' }}</text>
+            </view>
+          </button>
+        </view>
+        <view v-else class="state-card dashed">当前任务未返回可比选报价，可交由管理端查看完整报价明细。</view>
+        <button
+          class="primary-wide-btn"
+          :disabled="quoteCompareSubmitting || !quoteCompareSelectedCandidate"
+          @click="submitQuoteCompare"
+        >
+          {{ quoteCompareSubmitting ? '提交中...' : (quoteCompareCandidates.length <= 1 ? '确认报价' : '确认比价定标') }}
+        </button>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="publishInquiryPopup" type="bottom">
+      <view class="form-popup split-workbench-popup">
+        <view class="popup-head split-workbench-head">
+          <view class="split-workbench-title">
+            <text>{{ publishInquiryPopupTitle }}</text>
+            <text v-if="publishInquiryIsSplitHandling" class="split-status-badge">待拆单</text>
+          </view>
+          <view class="split-head-actions">
+            <button :disabled="publishInquiryRefreshing" @click="refreshPublishSplitDetail">
+              <uni-icons type="refreshempty" size="18" color="#475569" />
+            </button>
+            <button @click="closePublishInquiryPopup">
+              <uni-icons type="closeempty" size="22" color="#64748b" />
+            </button>
+          </view>
+        </view>
+
+        <scroll-view scroll-y class="split-workbench-scroll">
+          <text class="split-workbench-hint">{{ publishInquiryPopupHint }}</text>
+
+          <view class="split-summary-grid">
+            <view><text>明细</text><text>{{ publishInquiryDetailCount }} 条</text></view>
+            <view><text>固定分组</text><text>{{ publishInquiryGroups.length }} 个</text></view>
+            <view><text>询价时效</text><text>{{ publishInquiryQuoteTtlHours }} 小时</text></view>
+            <view><text>后续流向</text><text>{{ publishInquiryFlowLabel }}</text></view>
+          </view>
+
+          <view v-if="publishInquiryGroups.length" class="split-workbench-groups">
+            <view
+              v-for="(group, index) in publishInquiryGroups"
+              :key="publishGroupKey(group, index)"
+              class="split-workbench-group"
+            >
+              <view class="split-group-head-row">
+                <button class="split-group-toggle" @click="togglePublishGroup(group, index)">
+                  <uni-icons :type="publishGroupExpanded(group, index) ? 'bottom' : 'right'" size="16" color="#475569" />
+                  <view>
+                    <text>{{ publishGroupLabel(group, index) }}</text>
+                    <text>{{ publishGroupDetailText(group) }}</text>
+                  </view>
+                </button>
+                <view class="split-receive-sites">
+                  <button
+                    v-for="site in receiveSiteOptions"
+                    :key="site.receiveSiteId"
+                    :class="publishReceiveSiteClass(group, site)"
+                    @click="selectPublishReceiveSite(index, site)"
+                  >
+                    {{ site.optionLabel }}
+                  </button>
+                </view>
+              </view>
+
+              <scroll-view v-if="publishGroupExpanded(group, index)" scroll-x class="split-detail-table-scroll">
+                <view class="split-detail-table">
+                  <view class="split-detail-table-row split-detail-table-head">
+                    <text>序号</text><text>名称</text><text>规格</text><text>数量</text><text>图纸</text><text>备注</text>
+                  </view>
+                  <view
+                    v-for="(detail, detailIndex) in todoGroupDetails(group)"
+                    :key="todoDetailKey(detail, detailIndex)"
+                    class="split-detail-table-row"
+                  >
+                    <text>{{ todoDetailIndexLabel(detail, detailIndex) }}</text>
+                    <text class="split-detail-name">{{ todoDetailName(detail) }}</text>
+                    <text>{{ todoDetailSpecification(detail) }}</text>
+                    <text>{{ todoDetailQuantity(detail) }}</text>
+                    <view class="split-drawing-cell">
+                      <text :class="todoDetailDrawingClass(detail)">{{ todoDetailDrawingLabel(detail) }}</text>
+                      <button v-if="todoDetailDrawingCanPreview(detail)" @click.stop="previewTodoDetailDrawing(detail)">
+                        <uni-icons type="eye" size="14" color="#2563eb" />
+                      </button>
+                      <button v-if="todoDetailDrawingCanDownload(detail)" @click.stop="downloadTodoDetailDrawing(detail)">
+                        <uni-icons type="download" size="14" color="#2563eb" />
+                      </button>
+                    </view>
+                    <text>{{ todoDetailRemark(detail) }}</text>
+                  </view>
+                  <view v-if="!todoGroupDetails(group).length" class="split-detail-empty">当前分组暂无明细。</view>
+                </view>
+              </scroll-view>
+            </view>
+          </view>
+          <view v-else class="state-card dashed">当前任务没有可处理的拆单分组。</view>
+          <view class="split-scroll-bottom-space" />
+        </scroll-view>
+
+        <view class="split-workbench-footer">
+          <button
+            class="primary-wide-btn"
+            :disabled="publishInquirySubmitting || !publishInquiryGroups.length"
+            @click="submitPublishInquiry"
+          >
+            <uni-icons type="paperplane" size="17" color="#ffffff" />
+            <text>{{ publishInquirySubmitting ? publishInquirySubmittingLabel : publishInquiryConfirmLabel }}</text>
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="approvalPopup" type="bottom">
+      <view class="manager-approval-popup">
+        <view class="manager-approval-popup-head">
+          <view>
+            <text>审批详情</text>
+            <text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text>
+          </view>
+          <button @click="closeApprovalDetail">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="manager-approval-popup-scroll">
+          <view v-if="approvalDetailLoading" class="manager-approval-state">正在读取审批详情...</view>
+          <view v-else>
+            <view v-if="approvalDetailEntries.length" class="manager-approval-detail-grid">
+              <view v-for="entry in approvalDetailEntries" :key="entry.key">
+                <text>{{ entry.label }}</text>
+                <text>{{ entry.value }}</text>
+              </view>
+            </view>
+            <view v-if="approvalDetailRows.length" class="manager-approval-detail-rows">
+              <text class="manager-approval-detail-title">明细</text>
+              <view v-for="(row, index) in approvalDetailRows.slice(0, 20)" :key="index">
+                <text>{{ approvalDetailRowText(row) }}</text>
+              </view>
+            </view>
+            <textarea
+              v-model="approvalComment"
+              class="manager-approval-comment"
+              auto-height
+              maxlength="500"
+              placeholder="审批意见（驳回时请填写）"
+            />
+          </view>
+        </scroll-view>
+        <view class="manager-approval-actions">
+          <button class="reject" :disabled="approvalDetailLoading || approvalSubmitting" @click="submitApproval('reject')">驳回</button>
+          <button class="approve" :disabled="approvalDetailLoading || approvalSubmitting" @click="submitApproval('approve')">
+            {{ approvalSubmitting ? '提交中...' : '批准' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
   </view>
 </template>
+
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
+import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
 import { useToast } from '../../../hooks/useToast'
+import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
+
+const roleKey = ref('purchase_user')
+const isPurchaseManager = computed(() => roleKey.value === 'purchase_manager')
+const roleLabelText = computed(() => isPurchaseManager.value ? '采购主管' : '采购人员')
+const localSessionsKey = computed(() => `${roleKey.value}_ai_conversation_sessions`)
+
+const traceViewOptions = [
+  { label: '全部订单', value: 'all' },
+  { label: '进行中', value: 'active' },
+  { label: '已完成对账', value: 'reconciled' }
+]
+const traceShipmentOptions = [
+  { label: '全部发货', value: 'all' },
+  { label: '已发货', value: 'shipped' },
+  { label: '未发货', value: 'not_shipped' }
+]
+const statusShipmentOptions = [
+  { label: '全部', value: 'all' },
+  { label: '已发货', value: 'shipped' },
+  { label: '未发货', value: 'not_shipped' }
+]
+const exceptionTypeOptions = [
+  { label: '采购交期异常', value: 'purchase_delay' },
+  { label: '供应商报价异常', value: 'purchase_quote_issue' },
+  { label: '采购质量异常', value: 'purchase_quality_issue' },
+  { label: '供应商响应异常', value: 'supplier_response_issue' },
+  { label: '物料短缺', value: 'material_short' },
+  { label: '其他采购异常', value: 'purchase_issue' }
+]
+const exceptionLevelOptions = [
+  { label: '普通', value: 'normal' },
+  { label: '紧急', value: 'urgent' },
+  { label: '严重', value: 'critical' }
+]
+const defaultBuyerReceiveSites = [
+  { receiveSiteId: 2, receiveSiteName: '江苏', receiveSiteType: 'outsource', receiveSiteTypeLabel: '委外点', receiveAddressSnapshot: '江苏' },
+  { receiveSiteId: 1, receiveSiteName: '青岛', receiveSiteType: 'factory', receiveSiteTypeLabel: '本厂', receiveAddressSnapshot: '青岛' }
+]
 const toast = useToast()
-const currentMode = ref('todo'), sessionId = ref(''), residentSessionId = ref(''), sessionState = ref({}), messages = ref([]), inputText = ref(''), loading = ref(false), sending = ref(false), initialized = ref(false), scrollIntoView = ref('')
-const sessionDrawer = ref(null), statusPopup = ref(null), inventoryPopup = ref(null), statusQuery = ref(''), inventoryQuery = ref('')
-const erpTodoRows = ref([]), todoLoading = ref(false), todoError = ref(''), roleQueueItems = ref([]), roleQueueLoading = ref(false), roleQueueError = ref('')
-const traceRows = ref([]), traceLoading = ref(false), traceError = ref(''), traceQuery = ref(''), traceQueryDraft = ref(''), expandedTraceGroups = ref({}), selectedTraceKey = ref('')
-const localSessions = ref([]), historyLoading = ref(false), LOCAL_SESSIONS_KEY = 'purchase_user_ai_conversation_sessions'
+
+const currentMode = ref('todo')
+const sessionId = ref('')
+const residentSessionId = ref('')
+const sessionState = ref({})
+const messages = ref([])
+const inputText = ref('')
+const loading = ref(false)
+const sending = ref(false)
+const initialized = ref(false)
+const scrollIntoView = ref('')
+
+const sessionDrawer = ref(null)
+const statusPopup = ref(null)
+const inventoryPopup = ref(null)
+const exceptionPopup = ref(null)
+const priceApprovalPopup = ref(null)
+const quoteComparePopup = ref(null)
+const publishInquiryPopup = ref(null)
+const approvalPopup = ref(null)
+
+const statusQuery = ref('')
+const statusShipmentIndex = ref(0)
+const statusQueryResult = ref(null)
+const statusQueryError = ref('')
+const statusQuerying = ref(false)
+const inventoryQuery = ref('')
+const exceptionTypeIndex = ref(0)
+const exceptionLevelIndex = ref(0)
+const exceptionSubmitting = ref(false)
+const exceptionForm = ref(defaultExceptionForm())
+
+const erpTodoRows = ref([])
+const todoLoading = ref(false)
+const todoError = ref('')
+const expandedWorkbenchGroups = ref({})
+const expandedWorkbenchRows = ref({})
+const expandedTodoDetails = ref({})
+const roleQueueItems = ref([])
+const roleQueuePendingCount = ref(0)
+const roleQueueLoading = ref(false)
+const roleQueueError = ref('')
+const actionBusyKey = ref('')
+const priceApprovalTarget = ref(null)
+const priceApprovalReason = ref('')
+const priceApprovalSubmitting = ref(false)
+const priceApprovalSelectedQuoteKey = ref('')
+const priceApprovalFormLines = ref([])
+const quoteCompareTarget = ref(null)
+const quoteCompareSelectedKey = ref('')
+const quoteCompareSubmitting = ref(false)
+const publishInquiryTarget = ref(null)
+const publishInquiryGroups = ref([])
+const expandedPublishGroups = ref({})
+const receiveSiteOptions = ref([])
+const receiveSiteLoading = ref(false)
+const publishInquirySubmitting = ref(false)
+const publishInquiryRefreshing = ref(false)
+const approvalStateData = ref({})
+const approvalLoading = ref(false)
+const approvalError = ref('')
+const selectedApproval = ref(null)
+const approvalDetail = ref({})
+const approvalComment = ref('')
+const approvalDetailLoading = ref(false)
+const approvalSubmitting = ref(false)
+
+const traceRows = ref([])
+const traceLoading = ref(false)
+const traceError = ref('')
+const traceQuery = ref('')
+const traceQueryDraft = ref('')
+const traceView = ref('all')
+const traceShipmentStatus = ref('all')
+const expandedTraceGroups = ref({})
+const selectedTraceKey = ref('')
+
+const localSessions = ref([])
+const historyLoading = ref(false)
+
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
-const roleQueueTitle = computed(() => roleQueueItems.value.length ? `${roleQueueItems.value.length}个采购待办` : '当前没有待处理采购待办')
+const pageTitle = computed(() => {
+  if (currentMode.value === 'todo') return `${roleLabelText.value}待办事项`
+  if (currentMode.value === 'orderCenter') return `${roleLabelText.value}订单中心`
+  return `${roleLabelText.value}工作台`
+})
+const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
+const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
+const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.groupCount, 0))
+const workbenchRequestCount = computed(() => workbenchTodoCount.value)
+const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
+  group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
+)))
+const workbenchActionTodoCount = computed(() => workbenchExecutionItems.value.filter((row) => (
+  !['done', 'muted'].includes(workbenchRowTone(row))
+)).length)
+const workbenchFollowupCount = computed(() => workbenchExecutionItems.value.filter((row) => (
+  isPurchaseOrderWorkbenchRow(row) && workbenchRowTone(row) === 'done'
+)).length)
+const approvalRows = computed(() => normalizeList(approvalStateData.value.rows || approvalStateData.value.items || approvalStateData.value.tasks))
+const combinedPendingCount = computed(() => workbenchActionTodoCount.value + (isPurchaseManager.value ? approvalRows.value.length : 0))
+const approvalDetailEntries = computed(() => managerApprovalDetailEntries(approvalDetail.value))
+const approvalDetailRows = computed(() => normalizeList(approvalDetail.value.items || approvalDetail.value.rows || approvalDetail.value.details || approvalDetail.value.materials))
 const traceGroups = computed(() => groupTracesByMold(traceRows.value))
 const selectedTrace = computed(() => traceRows.value.find((item) => traceKey(item) === selectedTraceKey.value) || traceRows.value[0] || null)
 const blockerCount = computed(() => traceRows.value.filter((item) => traceDisplayState(item).actionKind === 'blocker').length)
 const latestTraceStatus = computed(() => traceRows.value[0] ? traceStatus(traceRows.value[0]) : '-')
-function modeClass(mode) { return currentMode.value === mode ? 'mode-tab active' : 'mode-tab' }
-function drawerModeClass(mode) { return currentMode.value === mode ? 'drawer-link active' : 'drawer-link' }
-function firstText(...values) { for (const value of values) if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim(); return '' }
-function displayValue(value, fallback = '-') { return firstText(value) || fallback }
-function record(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
-function normalizeList(value) { if (Array.isArray(value)) return value; if (Array.isArray(value?.data)) return value.data; if (Array.isArray(value?.items)) return value.items; if (Array.isArray(value?.tasks)) return value.tasks; if (Array.isArray(value?.rows)) return value.rows; return [] }
-function payloadOf(row = {}) { const payload = record(row.payload); return Object.keys(payload).length ? payload : row }
-function todoKey(todo = {}) { return firstText(todo.id, todo.taskId, todo.task_id, todo.businessNo, todo.business_no, todo.requestNo, todo.request_no, JSON.stringify(todo)) }
-function todoMold(todo = {}) { const payload = payloadOf(todo); return displayValue(firstText(todo.moldNo, todo.mold_no, todo.moldCode, todo.mold_code, payload.moldNo, payload.moldCode, todo.title), '未关联模号') }
-function todoRequestNo(todo = {}) { const payload = payloadOf(todo); return firstText(todo.requestNo, todo.request_no, todo.businessNo, todo.business_no, todo.orderNo, todo.order_no, payload.requestNo, payload.businessNo, payload.orderNo) }
-function todoSubtitle(todo = {}) { return firstText(todo.subtitle, todo.summary, todo.description, `采购拆单: ${todoRequestNo(todo)}`) }
-function todoStatus(todo = {}) { const priced = firstText(todo.pricedCount, todo.priced_count, todo.effectivePriceCount, todo.effective_price_count); const unpriced = firstText(todo.unpricedCount, todo.unpriced_count, todo.noPriceCount, todo.no_price_count); if (priced || unpriced) return `有价${priced || 0} / 无价${unpriced || 0}`; return firstText(todo.statusLabel, todo.status_label, todo.nextActionLabel, todo.next_action_label, todo.status, '待拆单') }
-function normalizeMessage(raw = {}) { const meta = record(raw.metadata || raw.state); return { role: firstText(raw.role, raw.type).includes('user') ? 'user' : firstText(raw.role, raw.type, 'assistant'), content: firstText(raw.content, raw.text, raw.message), createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()), widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets) } }
-function applySession(res) { const data = res?.data || {}; sessionState.value = res?.state || data.state || {}; messages.value = normalizeList(data.messages || data.message_list || data.conversation?.messages).map(normalizeMessage); scrollToBottom() }
-function scrollToBottom() { nextTick(() => { scrollIntoView.value = ''; nextTick(() => { scrollIntoView.value = 'bottom-anchor' }) }) }
-async function ensureResidentSession() { if (residentSessionId.value) return residentSessionId.value; const res = await purchaseAiWorkbenchApi.getBuyerResidentSession(); if (res.code !== API_CODE_SUCCESS) { toast.showErrorToast(res.message || '加载采购人员 AI 对话失败'); return '' } residentSessionId.value = firstText(res.data?.session_id, res.data?.id, res.data?.session?.id, res.data?.session?.session_id); sessionState.value = res.state || res.data?.state || res.data?.session?.state || {}; return residentSessionId.value }
-async function ensureCurrentSession(title = '采购人员对话') { if (sessionId.value) return sessionId.value; const res = await purchaseAiWorkbenchApi.createPurchaseChatSession(title); if (res.code !== API_CODE_SUCCESS) { toast.showErrorToast(res.message || '创建采购人员 AI 对话失败'); return '' } sessionId.value = firstText(res.data?.session_id, res.data?.id); applySession(res); upsertLocalSession({ sessionId: sessionId.value, title: res.data?.title || title, updatedAt: new Date().toISOString() }); return sessionId.value }
-async function loadTodoPage() { await ensureResidentSession(); todoLoading.value = true; todoError.value = ''; try { const res = await purchaseAiWorkbenchApi.listProcurementRoleTodos('purchase_user'); if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'ERP 业务待办读取失败'); erpTodoRows.value = normalizeList(res.data).filter((item) => item.todoVisible !== false).slice(0, 20) } catch (error) { todoError.value = error?.message || 'ERP 业务待办读取失败'; erpTodoRows.value = [] } finally { todoLoading.value = false } await loadRoleQueue() }
-async function loadRoleQueue() { roleQueueLoading.value = true; roleQueueError.value = ''; try { const res = await purchaseAiWorkbenchApi.getRoleQueueSummary('purchase_user'); if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载当前待办任务失败'); roleQueueItems.value = normalizeList(res.data?.items || res.data?.tasks || res.data) } catch (error) { roleQueueError.value = error?.message || '加载当前待办任务失败'; roleQueueItems.value = [] } finally { roleQueueLoading.value = false } }
-async function loadTraces() { traceLoading.value = true; traceError.value = ''; try { const res = await purchaseAiWorkbenchApi.listProcurementTraces({ q: traceQuery.value || null, role_key: 'purchase_user', limit: traceQuery.value ? 20 : 200 }); if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '订单中心加载失败'); traceRows.value = normalizeList(res.data); if (!selectedTraceKey.value && traceRows.value[0]) selectedTraceKey.value = traceKey(traceRows.value[0]); const firstGroup = groupTracesByMold(traceRows.value)[0]; if (firstGroup && expandedTraceGroups.value[firstGroup.key] === undefined) expandedTraceGroups.value = { ...expandedTraceGroups.value, [firstGroup.key]: true } } catch (error) { traceError.value = error?.message || '订单中心加载失败'; traceRows.value = [] } finally { traceLoading.value = false } }
-function applyTraceQuery() { traceQuery.value = traceQueryDraft.value.trim(); selectedTraceKey.value = ''; loadTraces() }
-function groupTracesByMold(rows = []) { const groups = new Map(); rows.forEach((trace) => { const moldNo = traceMoldNo(trace); const key = `mold:${moldNo}`; const group = groups.get(key) || { key, moldNo, traces: [] }; group.traces.push(trace); groups.set(key, group) }); return Array.from(groups.values()) }
-function traceKey(trace = {}) { return firstText(trace.trace_key, trace.id, trace.key, traceOrderTitle(trace)) }
-function traceMoldNo(trace = {}) { return displayValue(firstText(trace.identifiers?.moldNo, trace.identifiers?.mold_no, trace.moldNo, trace.mold_no, trace.events?.slice?.(-1)?.[0]?.mold_no), '未关联模号') }
-function traceOrderTitle(trace = {}) { return displayValue(firstText(trace.identifiers?.orderNo, trace.identifiers?.order_no, trace.identifiers?.requestNo, trace.identifiers?.request_no, trace.orderNo, trace.requestNo, trace.trace_key), '流程单据') }
-function traceOrderType(trace = {}) { return firstText(trace.identifiers?.orderNo, trace.identifiers?.order_no) ? '订单' : firstText(trace.identifiers?.requestNo, trace.identifiers?.request_no) ? '采购申请' : '流程单据' }
-function traceSecondary(trace = {}) { const part = firstText(trace.identifiers?.partNo, trace.identifiers?.part_no); const req = firstText(trace.identifiers?.requestNo, trace.identifiers?.request_no); return [part ? `零件 ${part}` : '', req && traceOrderType(trace) === '订单' ? `申请 ${req}` : ''].filter(Boolean).join(' / ') }
-function traceEvents(trace = {}) { return Array.isArray(trace.events) ? trace.events : [] }
-function currentTraceEvent(trace = {}) { const rows = traceEvents(trace).filter((event) => !['erp_callback_pending', 'erp_callback_retry', 'erp_callback_sent'].includes(event.stage)); return rows[rows.length - 1] || traceEvents(trace)[traceEvents(trace).length - 1] || {} }
-function traceDisplayState(trace = {}) { const event = currentTraceEvent(trace); const statusLabel = firstText(event.status_label, trace.current_status_label, '状态已更新'); const blocker = firstText(event.blocker, trace.blocker); const nextAction = blocker || firstText(event.next_action, trace.next_action, roleLabel(event.responsible_role || trace.responsible_role)); return { statusLabel, actionText: nextAction, actionKind: blocker ? 'blocker' : 'next' } }
-function traceStatus(trace = {}) { return traceDisplayState(trace).statusLabel }
-function traceAction(trace = {}) { return traceDisplayState(trace).actionText }
-function traceIdentifierItems(trace = {}) { const ids = trace.identifiers || {}; return [{ key: 'mold', label: '模号', value: firstText(ids.moldNo, ids.mold_no) }, { key: 'part', label: '零件', value: firstText(ids.partNo, ids.part_no) }, { key: 'request', label: '申请', value: firstText(ids.requestNo, ids.request_no) }, { key: 'order', label: '订单', value: firstText(ids.orderNo, ids.order_no) }].filter((item) => item.value) }
-function traceTimeline(trace = {}) { const seen = new Set(); return [...traceEvents(trace)].reverse().map((event) => { const label = firstText(event.status_label); const key = `${event.stage}:${label}:${event.occurred_at}`; if (!label || seen.has(key)) return null; seen.add(key); return { id: firstText(event.id, key), label, actionText: firstText(event.blocker, event.next_action), time: formatTime(event.occurred_at) } }).filter(Boolean).slice(0, 5) }
-function roleLabel(roleKey = '') { if (roleKey === 'purchase_user') return '采购人员处理'; if (roleKey === 'supplier') return '供应商处理'; if (roleKey === 'warehouse_user') return '仓库处理'; if (roleKey === 'design_user') return '设计人员处理'; return '等待下一步' }
-function toggleTraceGroup(key) { expandedTraceGroups.value = { ...expandedTraceGroups.value, [key]: !expandedTraceGroups.value[key] } }
-function selectTrace(trace) { selectedTraceKey.value = traceKey(trace) }
-function openTodo() { closeSessionDrawer(); currentMode.value = 'todo'; sessionId.value = ''; messages.value = []; loadTodoPage() }
-function openOrderCenter() { closeSessionDrawer(); currentMode.value = 'orderCenter'; sessionId.value = ''; messages.value = []; if (!traceRows.value.length) loadTraces() }
-function startNewChat() { closeSessionDrawer(); currentMode.value = 'chat'; sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {} }
-function quickFill(text) { inputText.value = text }
-function fillTodoPrompt(todo) { currentMode.value = 'chat'; inputText.value = `${todoMold(todo)} ${todoRequestNo(todo)} 处理进度` }
-async function sendMessage() { const content = inputText.value.trim(); if (!content || sending.value) return; sending.value = true; inputText.value = ''; currentMode.value = 'chat'; if (!sessionId.value) messages.value = []; messages.value.push({ role: 'user', content, createdAt: new Date().toISOString(), widgets: [] }); scrollToBottom(); try { const id = await ensureCurrentSession(content.slice(0, 30) || '采购人员对话'); if (!id) return; const res = await purchaseAiWorkbenchApi.sendMessage(id, content); if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败'); const sessionRes = await purchaseAiWorkbenchApi.getSession(id); if (sessionRes.code === API_CODE_SUCCESS) applySession(sessionRes); upsertLocalSession({ sessionId: id, title: content.slice(0, 30) || '采购人员对话', updatedAt: new Date().toISOString() }) } catch (error) { toast.showErrorToast(error?.message || '发送失败') } finally { sending.value = false } }
-function openStatusPopup() { statusPopup.value?.open('center') }
-function openInventoryPopup() { inventoryPopup.value?.open('center') }
-function submitStatusQuery() { const q = statusQuery.value.trim(); if (q) { statusPopup.value?.close(); inputText.value = `${q} 采购状态查询`; sendMessage() } }
-function submitInventoryQuery() { const q = inventoryQuery.value.trim(); if (q) { inventoryPopup.value?.close(); inputText.value = `${q} 库存查询`; sendMessage() } }
-function openSessionDrawer() { loadLocalSessions(); sessionDrawer.value?.open('left') }
-function closeSessionDrawer() { sessionDrawer.value?.close() }
-async function loadLocalSessions() { historyLoading.value = true; try { const res = await purchaseAiWorkbenchApi.listSidebarSessionSummaries('purchase_user'); localSessions.value = res.code === API_CODE_SUCCESS ? normalizeList(res.data).map(normalizeSessionSummary) : [] } finally { historyLoading.value = false } }
-function upsertLocalSession(session) { const normalized = normalizeSessionSummary(session); if (!normalized.sessionId) return; localSessions.value = [normalized, ...localSessions.value.filter((item) => item.sessionId !== normalized.sessionId)].slice(0, 30); uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value) }
-function normalizeSessionSummary(session = {}) { const updatedAt = firstText(session.updatedAt, session.updated_at, session.lastMessageAt, session.last_message_at, session.createdAt, session.created_at, new Date().toISOString()); return { sessionId: firstText(session.sessionId, session.session_id, session.id), title: firstText(session.title, session.name, '采购人员对话'), updatedAt, timeLabel: relativeTime(updatedAt) } }
-function relativeTime(value) { const diff = Date.now() - new Date(value || Date.now()).getTime(); if (diff < 60000) return '刚刚'; if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟`; if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时`; return `${Math.floor(diff / 86400000)} 天` }
-function formatTime(value) { const text = firstText(value).replace('T', ' '); const match = text.match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/); return match ? `${match[1]}/${match[2]} ${match[3]}:${match[4]}` : text.slice(5, 16) }
-function messageKey(message, index) { return `${message.createdAt || index}-${index}` }
-function goBack() { uni.navigateBack({ delta: 1, fail: () => uni.switchTab({ url: '/pages/index/index' }) }) }
-onLoad(() => { loadLocalSessions() })
-onShow(async () => { if (initialized.value) return; initialized.value = true; await loadTodoPage() })
+const traceSummaryText = computed(() => {
+  const view = optionLabel(traceViewOptions, traceView.value)
+  const shipment = optionLabel(traceShipmentOptions, traceShipmentStatus.value)
+  return `${traceRows.value.length} 条订单记录 / ${view} / ${shipment}`
+})
+const selectedStatusShipment = computed(() => statusShipmentOptions[statusShipmentIndex.value] || statusShipmentOptions[0])
+const statusOrderRows = computed(() => normalizeList(statusQueryResult.value?.orders).map(statusOrderRow))
+const statusShippedCount = computed(() => statusOrderRows.value.filter((row) => row.shipment === 'shipped').length)
+const statusNotShippedCount = computed(() => statusOrderRows.value.length - statusShippedCount.value)
+const selectedExceptionType = computed(() => exceptionTypeOptions[exceptionTypeIndex.value] || exceptionTypeOptions[0])
+const selectedExceptionLevel = computed(() => exceptionLevelOptions[exceptionLevelIndex.value] || exceptionLevelOptions[0])
+const quoteCompareCandidates = computed(() => todoQuoteCandidates(quoteCompareTarget.value))
+const quoteCompareSelectedCandidate = computed(() => quoteCompareCandidates.value.find((item) => item.key === quoteCompareSelectedKey.value) || null)
+const priceApprovalQuoteCandidates = computed(() => todoQuoteCandidates(priceApprovalTarget.value))
+const priceApprovalSelectedQuote = computed(() => priceApprovalQuoteCandidates.value.find((item) => item.key === priceApprovalSelectedQuoteKey.value) || null)
+const publishRefreshTaskId = computed(() => todoBuyerTaskId(publishInquiryTarget.value))
+const publishInquiryIsSplitHandling = computed(() => isPendingSplitTodo(publishInquiryTarget.value))
+const publishInquiryPopupTitle = computed(() => publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
+const publishInquiryPopupHint = computed(() => publishInquiryIsSplitHandling.value
+  ? '选择每个固定分组的收货地区后提交，系统会自动进入询价或已有价直采派单。'
+  : '确认拆单分组与收货点后发布询价。')
+const publishInquiryConfirmLabel = computed(() => publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价')
+const publishInquirySubmittingLabel = computed(() => publishInquiryIsSplitHandling.value ? '提交中...' : '发布中...')
+const publishInquiryDetailCount = computed(() => {
+  const taskCount = todoTaskDetails(publishInquiryTarget.value || {}).length
+  return taskCount || publishInquiryGroups.value.reduce((sum, group) => sum + todoGroupDetails(group).length, 0)
+})
+const publishInquiryQuoteTtlHours = computed(() => {
+  const records = todoBuyerTaskRecords(publishInquiryTarget.value || {})
+  return numberValue(firstRecordText(records, ['quoteTtlHours', 'quote_ttl_hours'])) || 24
+})
+const publishInquiryFlowLabel = computed(() => {
+  const records = todoBuyerTaskRecords(publishInquiryTarget.value || {})
+  return firstRecordText(records, ['routeStatusLabel', 'route_status_label']) || (publishInquiryIsSplitHandling.value ? '确认拆单后判定' : '发布后等待报价')
+})
+
+function modeClass(mode) {
+  return currentMode.value === mode ? 'mode-tab active' : 'mode-tab'
+}
+
+function drawerModeClass(mode) {
+  return currentMode.value === mode ? 'drawer-link active' : 'drawer-link'
+}
+
+function filterChipClass(model, value) {
+  const current = model && typeof model === 'object' && 'value' in model ? model.value : model
+  return current === value ? 'filter-chip active' : 'filter-chip'
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      return String(value).trim()
+    }
+  }
+  return ''
+}
+
+function statusOrderRow(order, index) {
+  const source = record(order)
+  const deliveryStatus = firstText(source.deliveryStatus, source.delivery_status).toLowerCase()
+  const deliveredQuantity = Number(firstText(source.deliveredQuantity, source.delivered_quantity, source.supplierDeliveryQuantity) || 0)
+  const shipped = ['shipped', 'delivered', 'shipping', 'partial', 'partial_delivery'].includes(deliveryStatus) || deliveredQuantity > 0
+  const shipmentLabel = deliveryStatus === 'partial' || deliveryStatus === 'partial_delivery' || firstText(source.deliveryStatus, source.delivery_status) === '部分发货'
+    ? '部分发货'
+    : shipped ? '已发货' : '未发货'
+  const orderNo = firstText(source.orderNo, source.order_no, source.outsourceOrderNo, source.outsource_order_no, source.sourceNo, source.source_no)
+  const projectNo = firstText(source.projectNo, source.project_no, source.moldProjectNo, source.mold_project_no)
+  const moldNo = firstText(source.moldNo, source.mold_no, source.moldNos, source.mold_nos)
+  const partNo = firstText(source.partNo, source.part_no, source.partNos, source.part_nos)
+  const partName = firstText(source.partName, source.part_name, source.materialName, source.material_name, source.processName, source.operationName)
+  const statusLabel = firstText(source.statusLabel, source.status_label, source.statusText, source.status_text, source.status, '状态未识别')
+  return {
+    key: `${orderNo || projectNo || moldNo || 'row'}-${index}`,
+    title: orderNo || projectNo || moldNo || '未命名单据',
+    typeLabel: firstText(source.dataSourceLabel, source.data_source_label, source.outsourceScopeLabel, source.outsource_scope_label, '采购订单'),
+    shipment: shipped ? 'shipped' : 'not_shipped',
+    shipmentLabel,
+    statusLabel,
+    secondaryText: [moldNo ? `模号 ${moldNo}` : '', partNo ? `零件 ${partNo}` : '', partName && partName !== partNo ? partName : '', projectNo ? `项目 ${projectNo}` : ''].filter(Boolean).join(' / '),
+    actionText: [
+      firstText(source.partnerName, source.partner_name, source.supplierName, source.supplier_name) ? `对象：${firstText(source.partnerName, source.partner_name, source.supplierName, source.supplier_name)}` : '',
+      firstText(source.expectedDate, source.expected_date, source.planDeliveryDate, source.plan_delivery_date, source.requiredShipDate, source.required_ship_date) ? `交期：${firstText(source.expectedDate, source.expected_date, source.planDeliveryDate, source.plan_delivery_date, source.requiredShipDate, source.required_ship_date)}` : ''
+    ].filter(Boolean).join('；')
+  }
+}
+
+function displayValue(value, fallback = '-') {
+  return firstText(value) || fallback
+}
+
+function record(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+}
+
+function normalizeList(value) {
+  if (Array.isArray(value)) return value
+  if (Array.isArray(value?.data)) return value.data
+  if (Array.isArray(value?.items)) return value.items
+  if (Array.isArray(value?.tasks)) return value.tasks
+  if (Array.isArray(value?.rows)) return value.rows
+  if (Array.isArray(value?.stats)) return value.stats
+  return []
+}
+
+function uniqueTexts(values) {
+  const seen = new Set()
+  return values
+    .map((value) => firstText(value))
+    .filter((value) => {
+      if (!value || seen.has(value)) return false
+      seen.add(value)
+      return true
+    })
+}
+
+function payloadOf(row = {}) {
+  const payload = record(row.payload)
+  return Object.keys(payload).length ? payload : row
+}
+
+function todoSource(todo = {}) {
+  const payload = payloadOf(todo)
+  const order = record(payload.order || todo.order)
+  const orderPayload = payloadOf(order)
+  const quote = record(payload.quoteResult || payload.quote_result || todo.quoteResult || todo.quote_result)
+  const erpPayload = record(payload.erpPayload || payload.erp_payload || order.erpPayload || order.erp_payload)
+  return { payload, order, orderPayload, quote, erpPayload }
+}
+
+function todoKey(todo = {}, index = 0) {
+  const { payload, order, quote } = todoSource(todo)
+  return firstText(
+    todo.id,
+    todo.taskId,
+    todo.task_id,
+    payload.id,
+    payload.itemKey,
+    order.id,
+    quote.orderSupplierId,
+    quote.supplierId,
+    `${todo.kind || 'todo'}:${index}`
+  )
+}
+
+function todoTitle(todo = {}) {
+  const { payload, order, orderPayload } = todoSource(todo)
+  return displayValue(
+    firstText(
+      todo.title,
+      payload.title,
+      order.title,
+      orderPayload.title,
+      orderPayload.orderNo,
+      orderPayload.order_no,
+      order.orderNo,
+      order.order_no
+    ),
+    '采购待办'
+  )
+}
+
+function todoSubtitle(todo = {}) {
+  const { payload, order, orderPayload, quote } = todoSource(todo)
+  return displayValue(
+    firstText(
+      todo.subtitle,
+      payload.subtitle,
+      todo.summary,
+      payload.summary,
+      quote.supplierName ? `${quote.supplierName} 已提交报价` : '',
+      orderPayload.description,
+      order.description,
+      todoRequestNo(todo) ? `采购申请 ${todoRequestNo(todo)}` : ''
+    ),
+    `等待${roleLabelText.value}处理`
+  )
+}
+
+function todoMold(todo = {}) {
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  return firstText(
+    todo.moldNo,
+    todo.mold_no,
+    payload.moldNo,
+    payload.mold_no,
+    orderPayload.moldNo,
+    orderPayload.mold_no,
+    erpPayload.moldNo,
+    erpPayload.mold_no,
+    order.moldNo,
+    order.mold_no
+  )
+}
+
+function todoPurchaseOrderNo(todo = {}) {
+  const { payload, order, orderPayload } = todoSource(todo)
+  return firstText(
+    todo.purchaseOrderNo,
+    todo.purchase_order_no,
+    todo.orderNo,
+    todo.order_no,
+    payload.purchaseOrderNo,
+    payload.orderNo,
+    payload.order_no,
+    orderPayload.purchaseOrderNo,
+    orderPayload.orderNo,
+    orderPayload.order_no,
+    order.orderNo,
+    order.order_no
+  )
+}
+
+function todoRequestNo(todo = {}) {
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  return firstText(
+    todo.requestNo,
+    todo.request_no,
+    todo.businessNo,
+    todo.business_no,
+    payload.requestNo,
+    payload.request_no,
+    orderPayload.requestNo,
+    orderPayload.request_no,
+    erpPayload.requestNo,
+    erpPayload.request_no,
+    order.requestNo,
+    order.request_no
+  )
+}
+
+function todoPurchaseOrderId(todo = {}) {
+  const { payload, order, orderPayload } = todoSource(todo)
+  return firstText(
+    todo.purchaseOrderId,
+    todo.purchase_order_id,
+    payload.purchaseOrderId,
+    payload.purchase_order_id,
+    payload.orderId,
+    payload.order_id,
+    order.id,
+    order.purchaseOrderId,
+    order.purchase_order_id,
+    orderPayload.purchaseOrderId,
+    orderPayload.purchase_order_id,
+    todo.itemKey,
+    todo.item_key,
+    payload.itemKey,
+    payload.item_key,
+    order.itemKey,
+    order.item_key,
+    todo.kind === 'buyer_quote_notification' ? todo.id : ''
+  )
+}
+
+function todoRequestId(todo = {}) {
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  return firstText(
+    todo.requestId,
+    todo.request_id,
+    todo.externalRequestId,
+    payload.requestId,
+    payload.request_id,
+    payload.externalRequestId,
+    orderPayload.requestId,
+    orderPayload.request_id,
+    erpPayload.requestId,
+    erpPayload.request_id,
+    erpPayload.id,
+    order.externalRequestId
+  )
+}
+
+function todoGroupId(todo = {}) {
+  const { payload, quote, orderPayload } = todoSource(todo)
+  return firstText(
+    todo.groupId,
+    todo.group_id,
+    payload.groupId,
+    payload.group_id,
+    quote.groupId,
+    quote.group_id,
+    quote.inquiryGroupId,
+    quote.inquiry_group_id,
+    orderPayload.groupId,
+    orderPayload.group_id
+  )
+}
+
+function todoSupplierId(todo = {}) {
+  const { payload, quote, orderPayload } = todoSource(todo)
+  return firstText(
+    todo.supplierId,
+    todo.supplier_id,
+    payload.supplierId,
+    payload.supplier_id,
+    quote.supplierId,
+    quote.supplier_id,
+    quote.externalSupplierId,
+    quote.external_supplier_id,
+    orderPayload.supplierId,
+    orderPayload.supplier_id
+  )
+}
+
+function todoDispatchId(todo = {}) {
+  const { payload, quote } = todoSource(todo)
+  return firstText(
+    payload.dispatchId,
+    payload.dispatch_id,
+    quote.dispatchId,
+    quote.dispatch_id,
+    quote.inquiryDispatchId,
+    quote.inquiry_dispatch_id
+  )
+}
+
+function todoSupplierName(todo = {}) {
+  const { payload, quote, orderPayload } = todoSource(todo)
+  return firstText(
+    todo.supplierName,
+    todo.supplier_name,
+    payload.supplierName,
+    payload.supplier_name,
+    quote.supplierName,
+    quote.supplier_name,
+    orderPayload.supplierName,
+    orderPayload.supplier_name
+  )
+}
+
+function todoStatus(todo = {}) {
+  const { payload, order, orderPayload } = todoSource(todo)
+  if (todo.kind === 'buyer_quote_notification') return '已报价'
+  const priced = firstText(todo.pricedCount, todo.priced_count, payload.pricedCount, payload.priced_count)
+  const unpriced = firstText(todo.unpricedCount, todo.unpriced_count, payload.unpricedCount, payload.unpriced_count)
+  if (priced || unpriced) return `有价${priced || 0} / 无价${unpriced || 0}`
+  return firstText(
+    todo.statusLabel,
+    todo.status_label,
+    payload.statusLabel,
+    payload.status_label,
+    orderPayload.statusLabel,
+    orderPayload.status_label,
+    order.statusLabel,
+    order.status_label,
+    todo.status,
+    payload.status,
+    '待处理'
+  )
+}
+
+function todoBadges(todo = {}) {
+  return uniqueTexts([
+    todoMold(todo) ? `模具 ${todoMold(todo)}` : '',
+    todoPurchaseOrderNo(todo) ? `采购单 ${todoPurchaseOrderNo(todo)}` : '',
+    todoRequestNo(todo) ? `申请 ${todoRequestNo(todo)}` : '',
+    todoSupplierName(todo) ? `供应商 ${todoSupplierName(todo)}` : ''
+  ]).slice(0, 4)
+}
+
+function recordHasValues(item = {}) {
+  return Object.keys(record(item)).length > 0
+}
+
+function numericValue(value) {
+  if (value === undefined || value === null || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+function firstNumber(records = [], keys = []) {
+  for (const item of records) {
+    const source = record(item)
+    for (const key of keys) {
+      const number = numericValue(source[key])
+      if (number !== null) return number
+    }
+  }
+  return null
+}
+
+function firstPositiveNumber(records = [], keys = []) {
+  const number = firstNumber(records, keys)
+  return number !== null && number > 0 ? number : null
+}
+
+function firstRecordText(records = [], keys = []) {
+  for (const item of records) {
+    const source = record(item)
+    for (const key of keys) {
+      const text = firstText(source[key])
+      if (text) return text
+    }
+  }
+  return ''
+}
+
+function uniqueRecordRows(rows = []) {
+  const seen = new Set()
+  return rows
+    .map((item) => record(item))
+    .filter(recordHasValues)
+    .filter((item, index) => {
+      const key = firstText(
+        item.requestDetailId,
+        item.request_detail_id,
+        item.detailId,
+        item.detail_id,
+        item.id,
+        item.itemId,
+        item.item_id,
+        item.partNo,
+        item.part_no,
+        item.materialCode,
+        item.material_code,
+        `row:${index}`
+      )
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+}
+
+function workbenchSourceRecords(row = {}) {
+  const executions = workbenchExecutionRows(row)
+  if (executions.length) {
+    return executions.flatMap((item) => workbenchSourceRecords(item))
+  }
+  const { payload, order, orderPayload, erpPayload } = todoSource(row)
+  const erpProgress = record(payload.erpProgress || payload.erp_progress || order.erpProgress || order.erp_progress || erpPayload.erpProgress || erpPayload.erp_progress)
+  const erpItem = record(
+    payload.erpExecutionItem ||
+      payload.erp_execution_item ||
+      orderPayload.erpExecutionItem ||
+      orderPayload.erp_execution_item ||
+      order.erpExecutionItem ||
+      order.erp_execution_item ||
+      erpPayload.erpExecutionItem ||
+      erpPayload.erp_execution_item
+  )
+  const erpDetail = record(
+    payload.erpExecutionDetail ||
+      payload.erp_execution_detail ||
+      orderPayload.erpExecutionDetail ||
+      orderPayload.erp_execution_detail ||
+      order.erpExecutionDetail ||
+      order.erp_execution_detail ||
+      erpPayload.erpExecutionDetail ||
+      erpPayload.erp_execution_detail
+  )
+  return [row, payload, order, orderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(erpPayload.group)]
+    .filter(recordHasValues)
+}
+
+function recordArrayByKeys(records = [], keys = []) {
+  const rows = []
+  records.forEach((item) => {
+    const source = record(item)
+    keys.forEach((key) => {
+      rows.push(...normalizeList(source[key]).map((row) => record(row)).filter(recordHasValues))
+    })
+  })
+  return rows
+}
+
+function workbenchSplitGroupRecords(row = {}) {
+  const records = workbenchSourceRecords(row)
+  return uniqueRecordRows(recordArrayByKeys(records, [
+    'splitGroups',
+    'split_groups',
+    'groups',
+    'groupList',
+    'group_list',
+    'materialGroups',
+    'material_groups'
+  ]))
+}
+
+function workbenchDetailRows(row = {}) {
+  const records = workbenchSourceRecords(row)
+  const detailKeys = [
+    'details',
+    'items',
+    'rows',
+    'materialRows',
+    'material_rows',
+    'pendingDetails',
+    'pending_details',
+    'detailList',
+    'detail_list',
+    'groupDetails',
+    'group_details',
+    'requestDetails',
+    'request_details',
+    'orderDetails',
+    'order_details',
+    'deliveryDetails',
+    'delivery_details'
+  ]
+  const directRows = uniqueRecordRows(recordArrayByKeys(records, detailKeys))
+  if (directRows.length) return directRows
+  return uniqueRecordRows(recordArrayByKeys(workbenchSplitGroupRecords(row), detailKeys))
+}
+
+function workbenchMaterialLabel(source = {}, details = []) {
+  const text = firstRecordText([source, ...details], [
+    'bizType',
+    'biz_type',
+    'sheetType',
+    'sheet_type',
+    'sourceType',
+    'source_type',
+    'materialType',
+    'material_type',
+    'procurementCategory',
+    'procurement_category',
+    'materialCategory',
+    'material_category',
+    'itemCategory',
+    'item_category',
+    'categoryType',
+    'category_type',
+    'groupKey',
+    'group_key',
+    'type'
+  ])
+  if (/钢|steel|plate|sheet/i.test(text)) return '钢料'
+  if (/五金|零件|标准件|螺丝|螺钉|垫圈|轴承|hardware|standard|part|component/i.test(text)) return '五金'
+  return text || '物料'
+}
+
+function workbenchGroupCount(row = {}) {
+  const splitGroups = workbenchSplitGroupRecords(row)
+  if (splitGroups.length) {
+    return splitGroups.reduce((sum, group) => {
+      const details = uniqueRecordRows(recordArrayByKeys([group], [
+        'details',
+        'items',
+        'rows',
+        'groupDetails',
+        'group_details',
+        'splitDetails',
+        'split_details'
+      ]))
+      const materialLabels = uniqueTexts(details.map((item) => workbenchMaterialLabel(group, [item])))
+      return sum + Math.max(materialLabels.length || 1, 1)
+    }, 0)
+  }
+  const detailRows = workbenchDetailRows(row)
+  const materialLabels = uniqueTexts(detailRows.map((item) => {
+    const groupNo = firstRecordText([item], [
+      'groupNo',
+      'group_no',
+      'splitGroupNo',
+      'split_group_no',
+      'erpSplitGroupNo',
+      'erp_split_group_no'
+    ])
+    return groupNo || workbenchMaterialLabel({}, [item])
+  }))
+  if (materialLabels.length) return materialLabels.length
+  return workbenchDetailCount(row) > 0 ? 1 : 0
+}
+
+function workbenchDetailCount(row = {}) {
+  const executions = workbenchExecutionRows(row)
+  if (executions.length) {
+    return executions.reduce((sum, item) => sum + workbenchDetailCount(item), 0)
+  }
+  const records = workbenchSourceRecords(row)
+  const explicit = firstPositiveNumber(records, [
+    'detailCount',
+    'detail_count',
+    'itemCount',
+    'item_count',
+    'materialCount',
+    'material_count',
+    'totalCount',
+    'total_count',
+    'lineCount',
+    'line_count'
+  ])
+  if (explicit !== null) return explicit
+  const splitGroups = workbenchSplitGroupRecords(row)
+  const splitTotal = splitGroups.reduce((sum, group) => {
+    const groupCount = firstPositiveNumber([group], [
+      'detailCount',
+      'detail_count',
+      'itemCount',
+      'item_count',
+      'materialCount',
+      'material_count',
+      'totalCount',
+      'total_count'
+    ])
+    if (groupCount !== null) return sum + groupCount
+    return sum + uniqueRecordRows(recordArrayByKeys([group], [
+      'details',
+      'items',
+      'rows',
+      'groupDetails',
+      'group_details',
+      'splitDetails',
+      'split_details'
+    ])).length
+  }, 0)
+  if (splitTotal > 0) return splitTotal
+  return workbenchDetailRows(row).length || 1
+}
+
+function workbenchCompletedCount(row = {}, tone = '') {
+  const executions = workbenchExecutionRows(row)
+  if (executions.length) {
+    return executions.reduce((sum, item) => sum + workbenchCompletedCount(item, workbenchStatusFromRow(item).tone), 0)
+  }
+  const records = workbenchSourceRecords(row)
+  const keys = tone === 'accepting'
+    ? ['acceptedCount', 'accepted_count', 'confirmedCount', 'confirmed_count', 'completedCount', 'completed_count']
+    : ['deliveredCount', 'delivered_count', 'shippedCount', 'shipped_count', 'arrivalCount', 'arrival_count', 'receivedCount', 'received_count', 'completedCount', 'completed_count']
+  const explicit = firstNumber(records, keys)
+  if (explicit !== null) return Math.max(explicit, 0)
+  if (tone === 'accepting') {
+    return normalizeList(row.assignments || payloadOf(row).assignments).filter((item) => {
+      const status = firstText(record(item).status).toLowerCase()
+      return ['accepted', 'order_accepted', 'supplier_order_accepted', 'submitted_to_erp'].includes(status)
+    }).length
+  }
+  return 0
+}
+
+function extractMoldLabel(value) {
+  const text = firstText(value)
+  const match = text.match(/M\d{4,}(?:[.-]?P\d+)?/i)
+  return match ? match[0] : ''
+}
+
+function workbenchProjectLabel(row = {}) {
+  const records = workbenchSourceRecords(row)
+  const direct = firstRecordText(records, [
+    'moldNo',
+    'mold_no',
+    'moldCode',
+    'mold_code',
+    'mouldNo',
+    'mould_no',
+    'mouldCode',
+    'mould_code',
+    'projectNo',
+    'project_no',
+    'projectCode',
+    'project_code'
+  ])
+  const mold = extractMoldLabel(direct) || extractMoldLabel(workbenchRowTitle(row)) || extractMoldLabel(todoPurchaseOrderNo(row))
+  if (mold) return mold
+  if (direct && !/^(PO|PR|PG)\d+/i.test(direct)) return direct
+  return '未识别模具'
+}
+
+function workbenchRowTitle(row = {}) {
+  const records = workbenchSourceRecords(row)
+  return displayValue(firstRecordText(records, [
+    'requestNo',
+    'request_no',
+    'purchaseRequestNo',
+    'purchase_request_no',
+    'businessNo',
+    'business_no',
+    'orderNo',
+    'order_no',
+    'externalOrderNo',
+    'external_order_no',
+    'purchaseOrderNo',
+    'purchase_order_no',
+    'externalOrderId',
+    'external_order_id',
+    'itemKey',
+    'item_key',
+    'id'
+  ]), '当前采购待办')
+}
+
+function workbenchRowType(row = {}) {
+  const records = workbenchSourceRecords(row)
+  const raw = firstRecordText(records, [
+    'materialTypeLabel', 'material_type_label', 'materialType', 'material_type',
+    'procurementCategory', 'procurement_category', 'materialCategory', 'material_category',
+    'bizType', 'biz_type', 'categoryName', 'category_name'
+  ])
+  if (/hardware|standard|五金|标准件|零件/i.test(raw)) return '五金'
+  if (/steel|plate|sheet|钢料|板料/i.test(raw)) return '钢料'
+  return displayValue(raw || workbenchMaterialLabel(row, workbenchDetailRows(row)), '采购')
+}
+
+function workbenchStateValues(row = {}) {
+  const records = workbenchSourceRecords(row)
+  return records.flatMap((item) => [
+    item.status,
+    item.statusLabel,
+    item.status_label,
+    item.businessStage,
+    item.business_stage,
+    item.stage,
+    item.stageLabel,
+    item.stage_label,
+    item.groupStatus,
+    item.group_status,
+    item.splitStatus,
+    item.split_status,
+    item.priceStatus,
+    item.price_status,
+    item.pricingStatus,
+    item.pricing_status,
+    item.orderType,
+    item.order_type,
+    item.rejectTransferStatus,
+    item.reject_transfer_status
+  ]).map((value) => firstText(value)).filter(Boolean)
+}
+
+function workbenchStatusFromRow(row = {}) {
+  const executions = workbenchExecutionRows(row)
+  if (executions.length) return aggregateWorkbenchStatus(executions)
+  const records = workbenchSourceRecords(row)
+  const status = firstRecordText(records, ['status', 'statusLabel', 'status_label'])
+  const stage = firstRecordText(records, ['businessStage', 'business_stage', 'stage']).toLowerCase()
+  const priceStatus = firstRecordText(records, ['priceStatus', 'price_status', 'pricingStatus', 'pricing_status']).toLowerCase()
+  const pricingModes = records.flatMap((item) => [item.pricingMode, item.pricing_mode])
+    .map((value) => firstText(value).toLowerCase())
+    .filter(Boolean)
+  const values = workbenchStateValues(row)
+  const normalizedValues = values.map((value) => value.toLowerCase())
+  const normalized = firstText(status).toLowerCase()
+  const assignmentStatuses = normalizeList(row.assignments || payloadOf(row).assignments)
+    .map((item) => firstText(record(item).status).toLowerCase())
+    .filter(Boolean)
+  const hasAssignmentStatus = (targets) => assignmentStatuses.some((item) => targets.includes(item))
+  const hasStateValue = (targets) => normalizedValues.some((item) => targets.includes(item))
+  const exactValues = values.map((value) => value.trim())
+
+  if (['exception', 'exception_reported', 'supplier_exception_reported', 'purchase_exception_reported', 'delivery_exception_reported'].includes(normalized)) {
+    return { label: '跟单中', tone: 'done' }
+  }
+  if (['transferred', 'reject_transfer_ordered', 'reject_transfer_done', 'reject_transfer_completed', '已转单', '供应商拒单已转单'].includes(normalized) || hasStateValue(['transferred', 'reject_transfer_ordered', 'reject_transfer_done', 'reject_transfer_completed'])) {
+    return { label: '已转单', tone: 'danger' }
+  }
+  if (['pending_reject_transfer', 'reject_transfer_pending', 'pending_transfer', 'manual_required', 'supplier_rejected_pending_transfer', 'supplier_rejected_pending_backend_decision', 'rejected', 'order_rejected', 'supplier_rejected', '已拒单', '拒单', '待转单', '供应商拒绝', '供应商拒单', '供应商拒单待转单'].includes(normalized)) {
+    return { label: '待转单', tone: 'danger' }
+  }
+  if (normalized === 'price_approval_required' || priceStatus === 'price_approval_required') {
+    return { label: '待提交价格审批', tone: 'active' }
+  }
+  if (['price_approval_pending', 'pending_price_approval'].includes(normalized) || ['price_approval_pending', 'pending_price_approval'].includes(priceStatus) || exactValues.includes('待总经理审批')) {
+    return { label: '待总经理审批', tone: 'active' }
+  }
+  if (exactValues.some((value) => value.includes('已报价'))) {
+    return { label: '报价已齐，待确认报价', tone: 'active' }
+  }
+  if (
+    ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(normalized) ||
+    priceStatus === 'quote_replied' ||
+    hasStateValue(['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'])
+  ) {
+    return { label: '报价已齐，待确认报价', tone: 'active' }
+  }
+  if (
+    ['price_approval'].includes(normalized) ||
+    ['price_approval'].includes(priceStatus) ||
+    exactValues.some((value) => ['价格审批', '待审批'].includes(value))
+  ) {
+    return { label: '待审批', tone: 'active' }
+  }
+  if (
+    ['quote_pending', 'quote_collecting', 'published', 'awaiting_quote', 'inquiry_sent', 'requires_quote', '询价中', '待询价'].includes(normalized) ||
+    ['requires_quote', 'quote_pending', 'unpriced'].includes(priceStatus) ||
+    hasAssignmentStatus(['published', 'quote_pending'])
+  ) {
+    return { label: '待询价', tone: 'active' }
+  }
+  if (
+    ['accepted', 'order_accepted', 'supplier_order_accepted', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', 'submitted_to_erp', 'quote_submitted_to_erp', 'closed', 'completed', 'done', '已接单', '接单', '跟单中'].includes(normalized) ||
+    hasAssignmentStatus(['accepted', 'order_accepted', 'supplier_order_accepted', 'submitted_to_erp', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending'])
+  ) {
+    return { label: '跟单中', tone: 'done' }
+  }
+  if (
+    ['awaiting_supplier_acceptance', 'supplier_acceptance_published', 'accept_pending', 'pending_acceptance', 'pending_supplier_acceptance', 'awaiting_acceptance', 'waiting_supplier_acceptance', 'order_pending_acceptance', '已下单', '待接单', '待供应商接单', '待供应商确认', '待确认接单'].includes(normalized) ||
+    (stage === 'purchase' && (hasAssignmentStatus(['published', 'accept_pending', 'awaiting_supplier_acceptance', 'pending_acceptance']) || !['rejected', 'order_rejected', 'supplier_rejected'].includes(normalized)))
+  ) {
+    return { label: '待接单', tone: 'accepting' }
+  }
+  if (
+    ['pending_order', 'pending_decision', 'decision_pending', 'route_failed', 'route_partially_failed', 'awaiting_backend_order', 'quote_rejected_pending_backend_decision', 'supplier_timeout_pending_backend_decision', 'no_supplier_accepted', '待决策', '待下单'].includes(normalized)
+  ) {
+    return { label: '待下单', tone: 'success' }
+  }
+  if (['pending_split', 'split_pending', 'pending_receive_site', 'split_grouped', 'pending', 'draft', 'created'].includes(normalized) || !normalized) {
+    return { label: '待拆单', tone: 'pending' }
+  }
+  if (pricingModes.includes('hardware_quote') && ['pending_pricing_confirm'].includes(normalized)) {
+    return { label: '待审批', tone: 'active' }
+  }
+  return { label: status || '待拆单', tone: 'muted' }
+}
+
+function workbenchStatusRank(tone) {
+  return { muted: 0, pending: 1, active: 2, success: 3, accepting: 4, done: 5, danger: 6 }[tone] || 0
+}
+
+function aggregateWorkbenchStatus(rows = []) {
+  const statuses = rows.map(workbenchStatusFromRow)
+  if (!statuses.length) return { label: '暂无状态', tone: 'muted' }
+  if (statuses.some((item) => item.tone === 'danger')) {
+    const transferPending = statuses.find((item) => item.tone === 'danger' && item.label === '待转单')
+    return transferPending || { label: '已转单', tone: 'danger' }
+  }
+  if (statuses.some((item) => item.tone === 'pending')) return { label: '待拆单', tone: 'pending' }
+  if (statuses.some((item) => item.tone === 'active')) {
+    const active = statuses.filter((item) => item.tone === 'active')
+    return active.find((item) => item.label === '待总经理审批') ||
+      active.find((item) => item.label === '待审批') ||
+      active.find((item) => item.label === '待提交价格审批') ||
+      active.find((item) => item.label === '报价已齐，待确认报价') ||
+      { label: '待询价', tone: 'active' }
+  }
+  if (statuses.some((item) => item.tone === 'success')) return { label: '待下单', tone: 'success' }
+  if (statuses.some((item) => item.tone === 'accepting')) return { label: '待接单', tone: 'accepting' }
+  if (statuses.every((item) => item.tone === 'done')) return { label: '跟单中', tone: 'done' }
+  return statuses.reduce((best, item) => workbenchStatusRank(item.tone) > workbenchStatusRank(best.tone) ? item : best, statuses[0])
+}
+
+function workbenchProgressLabel(completedCount, totalCount, tone = 'done') {
+  if (tone === 'pending') return `拆单明细 ${totalCount}条`
+  if (tone === 'active') return `询价明细 ${totalCount}条`
+  if (tone === 'success') return `待下单 ${totalCount}条`
+  if (tone === 'accepting') return `接单进度 ${completedCount}/${totalCount}件`
+  if (tone === 'danger') return `转单明细 ${totalCount}条`
+  return `发货进度 ${completedCount}/${totalCount}件`
+}
+
+function workbenchRowStatus(row = {}) {
+  return workbenchStatusFromRow(row).label
+}
+
+function workbenchRowTone(row = {}) {
+  return workbenchStatusFromRow(row).tone
+}
+
+function workbenchRowProgress(row = {}) {
+  const status = workbenchStatusFromRow(row)
+  if (isPurchaseOrderWorkbenchRow(row)) {
+    const details = workbenchDetailRows(row)
+    const total = sumTodoDetailQuantity(details, ['quantity', 'qty', 'orderQuantity', 'order_quantity', 'totalQuantity', 'total_quantity'])
+    const shipped = sumTodoDetailQuantity(details, ['deliveryQuantity', 'delivery_quantity', 'deliveryQty', 'delivery_qty', 'deliveredQuantity', 'delivered_quantity', 'supplierDeliveryQuantity', 'supplier_delivery_quantity'])
+    return `发货 ${formatTodoQuantity(shipped)}/${formatTodoQuantity(total)}`
+  }
+  const total = workbenchDetailCount(row)
+  const completed = workbenchCompletedCount(row, status.tone)
+  return workbenchProgressLabel(completed, total, status.tone)
+}
+
+function workbenchExecutionRows(row = {}) {
+  return normalizeList(row.executionRows).map((item) => record(item)).filter(recordHasValues)
+}
+
+function workbenchPurchaseOrderRows(row = {}) {
+  return workbenchExecutionRows(row)
+}
+
+function workbenchPurchaseOrderLabel(row = {}, index = 0) {
+  return displayValue(firstText(
+    row.purchaseOrderNoDisplay,
+    todoPurchaseOrderNo(row),
+    firstRecordText(workbenchSourceRecords(row), [
+      'orderNo',
+      'order_no',
+      'externalOrderNo',
+      'external_order_no',
+      'purchaseOrderNo',
+      'purchase_order_no'
+    ])
+  ), `采购订单 ${index + 1}`)
+}
+
+function workbenchExecutionDocumentNo(row = {}) {
+  return firstText(
+    row.purchaseOrderNoDisplay,
+    todoPurchaseOrderNo(row),
+    firstRecordText(workbenchSourceRecords(row), [
+      'groupNo',
+      'group_no',
+      'orderNo',
+      'order_no',
+      'externalOrderNo',
+      'external_order_no',
+      'purchaseOrderNo',
+      'purchase_order_no'
+    ])
+  )
+}
+
+function isPurchaseOrderWorkbenchRow(row = {}) {
+  const documentNo = workbenchExecutionDocumentNo(row)
+  if (/^PO\d+/i.test(documentNo)) return true
+  if (/^PG\d+/i.test(documentNo)) return false
+  const stages = workbenchSourceRecords(row)
+    .flatMap((item) => [item.stage, item.businessStage, item.business_stage, item.orderType, item.order_type])
+    .map((value) => firstText(value).toLowerCase())
+  return stages.some((value) => ['order', 'purchase', 'followup'].includes(value))
+}
+
+function workbenchExecutionMeta(row = {}) {
+  if (isPurchaseOrderWorkbenchRow(row)) {
+    return displayValue(firstRecordText(workbenchSourceRecords(row), [
+      'supplierName',
+      'supplier_name',
+      'partnerName',
+      'partner_name'
+    ]), '供应商待确认')
+  }
+  const supplierName = firstRecordText(workbenchSourceRecords(row), [
+    'supplierName',
+    'supplier_name',
+    'partnerName',
+    'partner_name'
+  ])
+  return supplierName || `申请号 ${workbenchRowTitle(row)}`
+}
+
+function workbenchPurchaseOrderIdentity(row = {}, index = 0) {
+  return firstText(
+    todoPurchaseOrderNo(row),
+    firstRecordText(workbenchSourceRecords(row), [
+      'orderNo',
+      'order_no',
+      'externalOrderNo',
+      'external_order_no',
+      'purchaseOrderNo',
+      'purchase_order_no'
+    ]),
+    todoKey(row, index)
+  )
+}
+
+function workbenchRowExpanded(row = {}) {
+  return expandedWorkbenchRows.value[todoKey(row)] === true
+}
+
+function toggleWorkbenchRow(row = {}) {
+  const key = todoKey(row)
+  expandedWorkbenchRows.value = {
+    ...expandedWorkbenchRows.value,
+    [key]: !workbenchRowExpanded(row)
+  }
+}
+
+function openOrToggleWorkbenchRow(row = {}) {
+  if (workbenchPurchaseOrderRows(row).length) {
+    toggleWorkbenchRow(row)
+  }
+}
+
+function groupPurchaseWorkbenchRows(rows = []) {
+  const groups = new Map()
+  rows.forEach((row) => {
+    const label = workbenchProjectLabel(row)
+    const key = label || 'unknown'
+    const current = groups.get(key) || {
+      key,
+      label: label || '未识别模具',
+      rows: [],
+      groupCount: 0,
+      totalCount: 0
+    }
+    current.rows.push({ ...row, workbenchTypeLabel: workbenchRowType(row) })
+    current.groupCount += workbenchGroupCount(row)
+    current.totalCount += workbenchDetailCount(row)
+    groups.set(key, current)
+  })
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      rows: group.rows.sort((left, right) => workbenchRowTitle(left).localeCompare(workbenchRowTitle(right), 'zh-CN'))
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
+}
+
+function workbenchGroupStatus(group = {}) {
+  return aggregateWorkbenchStatus(group.rows || []).label
+}
+
+function workbenchGroupTone(group = {}) {
+  return aggregateWorkbenchStatus(group.rows || []).tone
+}
+
+function workbenchGroupProgress(group = {}) {
+  const status = aggregateWorkbenchStatus(group.rows || [])
+  const total = (group.rows || []).reduce((sum, row) => sum + workbenchDetailCount(row), 0)
+  const completed = (group.rows || []).reduce((sum, row) => sum + workbenchCompletedCount(row, status.tone), 0)
+  return workbenchProgressLabel(completed, total, status.tone)
+}
+
+function workbenchGroupExpanded(group = {}) {
+  return expandedWorkbenchGroups.value[group.key] === true
+}
+
+function toggleWorkbenchGroup(group = {}) {
+  expandedWorkbenchGroups.value = {
+    ...expandedWorkbenchGroups.value,
+    [group.key]: !workbenchGroupExpanded(group)
+  }
+}
+
+function syncWorkbenchGroupExpansion(groups = []) {
+  const next = {}
+  groups.forEach((group, index) => {
+    next[group.key] = expandedWorkbenchGroups.value[group.key] ?? index === 0
+  })
+  expandedWorkbenchGroups.value = next
+}
+
+function purchaseWorkbenchRowIdentity(row = {}, index = 0) {
+  const project = workbenchProjectLabel(row)
+  const request = firstText(todoRequestNo(row), workbenchRowTitle(row), todoPurchaseOrderNo(row), todoKey(row, index))
+  return `${project}:${request}`
+}
+
+function todoPublishGroups(todo = {}) {
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  const taskRecords = todoBuyerTaskRecords(todo)
+  const candidates = [
+    ...taskRecords.map((item) => item.splitGroups),
+    ...taskRecords.map((item) => item.split_groups),
+    ...taskRecords.map((item) => item.groups),
+    payload.groups,
+    payload.splitGroups,
+    payload.split_groups,
+    orderPayload.groups,
+    orderPayload.splitGroups,
+    orderPayload.split_groups,
+    erpPayload.groups,
+    erpPayload.splitGroups,
+    order.splitGroups
+  ]
+  for (const candidate of candidates) {
+    const groups = normalizeList(candidate)
+    if (groups.length) return groups
+  }
+  return []
+}
+
+function todoBuyerTaskRecords(todo = {}) {
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  const roots = [todo, payload, order, orderPayload, erpPayload].map(record).filter(recordHasValues)
+  const nestedKeys = ['buyerTask', 'buyer_task', 'procurementTask', 'procurement_task', 'task', 'taskProjection', 'task_projection']
+  return [
+    ...roots.flatMap((root) => nestedKeys.map((key) => record(root[key])).filter(recordHasValues)),
+    ...roots
+  ]
+}
+
+function todoTaskDetails(todo = {}) {
+  const taskRecords = todoBuyerTaskRecords(todo)
+  const keys = ['details', 'pendingDetails', 'pending_details', 'requestDetails', 'request_details']
+  for (const task of taskRecords) {
+    for (const key of keys) {
+      const details = uniqueRecordRows(normalizeList(task[key]))
+      if (details.length) return details
+    }
+  }
+  return workbenchDetailRows(todo)
+}
+
+function todoGroupDetails(group = {}) {
+  return uniqueRecordRows([
+    ...normalizeList(group.details),
+    ...normalizeList(group.groupDetails),
+    ...normalizeList(group.group_details),
+    ...normalizeList(group.splitDetails),
+    ...normalizeList(group.split_details),
+    ...normalizeList(group.items),
+    ...normalizeList(group.rows)
+  ])
+}
+
+function todoGroupEffectiveDetails(group = {}, todo = {}, groupIndex = 0) {
+  const allDetails = todoTaskDetails(todo)
+  const directDetails = todoGroupDetails(group)
+  const indexes = Array.isArray(group.detailIndexes)
+    ? group.detailIndexes
+    : Array.isArray(group.detail_indexes)
+      ? group.detail_indexes
+      : allDetails.map((_, index) => index)
+  const details = directDetails.length
+    ? directDetails
+    : indexes.map((value) => allDetails[Number(value)]).filter(Boolean)
+  return details.map((detail, detailIndex) => mergeTodoSplitDetail(
+    detail,
+    allDetails,
+    indexes[detailIndex] ?? detailIndex,
+    `${groupIndex}:${detailIndex}`
+  ))
+}
+
+function todoDetailIdentity(detail = {}) {
+  return firstText(detail.requestDetailId, detail.request_detail_id, detail.detailId, detail.detail_id, detail.id)
+}
+
+function todoDetailBusinessKey(detail = {}) {
+  const material = firstText(detail.materialNo, detail.material_no, detail.partNo, detail.part_no, detail.specification, detail.spec)
+  const name = firstText(detail.materialName, detail.material_name, detail.partName, detail.part_name, detail.name)
+  const mold = firstText(detail.moldNo, detail.mold_no, detail.projectNo, detail.project_no)
+  return [material, name, mold].map((value) => value.trim().toLowerCase()).filter(Boolean).join('|')
+}
+
+function mergeTodoSplitDetail(detail = {}, allDetails = [], fallbackIndex = 0, fallbackKey = '') {
+  const item = record(detail)
+  const id = todoDetailIdentity(item)
+  const businessKey = todoDetailBusinessKey(item)
+  const matched = (id && allDetails.find((candidate) => todoDetailIdentity(candidate) === id)) ||
+    (businessKey && allDetails.find((candidate) => todoDetailBusinessKey(candidate) === businessKey)) ||
+    allDetails[Number(fallbackIndex)] ||
+    {}
+  const itemDrawing = todoDetailDrawingInfo(item)
+  const matchedDrawing = todoDetailDrawingInfo(matched)
+  const shouldRestoreDrawing = matchedDrawing && matchedDrawing.statusLabel !== '无图' && (!itemDrawing || itemDrawing.statusLabel === '无图')
+  const merged = { ...record(matched), ...item }
+  const effectiveDrawing = shouldRestoreDrawing ? matchedDrawing : todoDetailDrawingInfo(merged)
+  return {
+    ...merged,
+    ...(effectiveDrawing ? {
+      drawingStatus: effectiveDrawing.statusLabel === '无图' ? 'no_drawing' : 'has_drawing',
+      drawingStatusLabel: effectiveDrawing.statusLabel,
+      drawingPreviewUrl: effectiveDrawing.previewUrl,
+      drawingDownloadUrl: effectiveDrawing.downloadUrl,
+      drawingFileName: effectiveDrawing.fileName,
+      drawingSource: effectiveDrawing.source
+    } : {}),
+    __detailKey: firstText(id, businessKey, fallbackKey)
+  }
+}
+
+function todoDetailGroups(todo = {}) {
+  const groups = todoPublishGroups(todo).map((group, index) => ({ ...record(group), details: todoGroupEffectiveDetails(record(group), todo, index) }))
+  if (groups.length) return groups
+
+  const splitGroups = workbenchSplitGroupRecords(todo).map((group, index) => ({ ...record(group), details: todoGroupEffectiveDetails(record(group), todo, index) }))
+  if (splitGroups.length) return splitGroups
+
+  const details = workbenchDetailRows(todo)
+  return details.length ? [{ groupKey: 'default', groupName: '采购明细', details }] : []
+}
+
+function todoDetailGroupKey(group = {}, index = 0) {
+  return firstText(group.targetGroupKey, group.groupKey, group.erpGroupKey, group.groupNo, group.groupName, `detail-group:${index}`)
+}
+
+function todoDetailGroupLabel(group = {}, index = 0) {
+  return splitGroupDisplayName(group, index)
+}
+
+function splitGroupDisplayName(group = {}, index = 0) {
+  return displayValue(firstText(group.groupName, group.group_name, group.name, group.groupNo, group.group_no), `拆单分组 ${index + 1}`)
+}
+
+function todoDetailKey(detail = {}, index = 0) {
+  return firstText(detail.requestDetailId, detail.request_detail_id, detail.detailId, detail.detail_id, detail.id, detail.materialNo, detail.material_no, `detail:${index}`)
+}
+
+function todoDetailName(detail = {}) {
+  return displayValue(firstText(detail.materialName, detail.material_name, detail.itemName, detail.item_name, detail.partName, detail.part_name, detail.name), '未命名物料')
+}
+
+function todoDetailMeta(detail = {}) {
+  const materialNo = firstText(detail.materialNo, detail.material_no, detail.partNo, detail.part_no, detail.itemNo, detail.item_no)
+  const specification = firstText(detail.specification, detail.spec, detail.model)
+  const quantity = firstText(detail.quantity, detail.qty, detail.remainingQuantity, detail.remaining_quantity, detail.totalQuantity, detail.total_quantity)
+  return [...uniqueTexts([specification, materialNo]), quantity ? `数量 ${quantity}` : ''].filter(Boolean).join(' · ') || '暂无规格与数量'
+}
+
+function todoDetailMaterialMeta(detail = {}) {
+  const materialNo = firstText(detail.materialNo, detail.material_no, detail.partNo, detail.part_no, detail.itemNo, detail.item_no)
+  const specification = firstText(detail.specification, detail.spec, detail.model)
+  return uniqueTexts([materialNo, specification]).join(' / ') || '-'
+}
+
+function todoDetailQuantityValue(detail = {}, keys = []) {
+  const value = firstNumber([detail], keys)
+  return value === null ? 0 : Math.max(value, 0)
+}
+
+function sumTodoDetailQuantity(details = [], keys = []) {
+  return details.reduce((sum, detail) => sum + todoDetailQuantityValue(detail, keys), 0)
+}
+
+function formatTodoQuantity(value) {
+  const number = Number(value || 0)
+  if (!Number.isFinite(number)) return '0'
+  return Number.isInteger(number) ? String(number) : String(Number(number.toFixed(2)))
+}
+
+function todoDetailTotalQuantity(detail = {}) {
+  return formatTodoQuantity(todoDetailQuantityValue(detail, ['quantity', 'qty', 'orderQuantity', 'order_quantity', 'totalQuantity', 'total_quantity']))
+}
+
+function todoDetailShippedQuantity(detail = {}) {
+  return formatTodoQuantity(todoDetailQuantityValue(detail, ['deliveryQuantity', 'delivery_quantity', 'deliveryQty', 'delivery_qty', 'deliveredQuantity', 'delivered_quantity', 'supplierDeliveryQuantity', 'supplier_delivery_quantity']))
+}
+
+function todoDetailInboundQuantity(detail = {}) {
+  return formatTodoQuantity(todoDetailQuantityValue(detail, ['inboundQuantity', 'inbound_quantity', 'inboundQty', 'inbound_qty']))
+}
+
+function todoDetailSpecification(detail = {}) {
+  return displayValue(firstText(detail.specification, detail.spec, detail.model, detail.materialNo, detail.material_no, detail.partNo, detail.part_no), '-')
+}
+
+function todoDetailQuantity(detail = {}) {
+  return displayValue(firstText(detail.quantity, detail.qty, detail.remainingQuantity, detail.remaining_quantity, detail.totalQuantity, detail.total_quantity), '-')
+}
+
+function todoDetailIndexLabel(detail = {}, index = 0) {
+  return displayValue(firstText(detail.index, detail.seq, detail.lineNo, detail.line_no, index + 1), `${index + 1}`)
+}
+
+function todoDrawingSourceRecords(detail = {}) {
+  const base = record(detail)
+  return [
+    base,
+    ...['payload', 'detail', 'drawing', 'file', 'attachment', 'metadata', 'raw']
+      .map((key) => record(base[key]))
+      .filter(recordHasValues)
+  ]
+}
+
+function todoDrawingRemarkInfo(remark = '') {
+  const map = {
+    '图纸': 'status', '图纸状态': 'status', drawing: 'status', drawing_status: 'status', drawingstatus: 'status', drawing_flag: 'status', drawingflag: 'status',
+    '图纸来源': 'source', drawing_source: 'source', drawingsource: 'source',
+    '图纸预览': 'previewUrl', drawing_preview_url: 'previewUrl', drawingpreviewurl: 'previewUrl',
+    '图纸下载': 'downloadUrl', drawing_download_url: 'downloadUrl', drawingdownloadurl: 'downloadUrl',
+    '图纸文件': 'fileName', drawing_file_name: 'fileName', drawingfilename: 'fileName'
+  }
+  const result = {}
+  firstText(remark).split('|').forEach((part) => {
+    const text = part.trim()
+    if (!text) return
+    const half = text.indexOf(':')
+    const full = text.indexOf('：')
+    const separatorIndex = half < 0 ? full : full < 0 ? half : Math.min(half, full)
+    const rawKey = separatorIndex < 0 ? text : text.slice(0, separatorIndex)
+    const rawValue = separatorIndex < 0 ? '' : text.slice(separatorIndex + 1)
+    const key = map[rawKey.trim().toLowerCase()]
+    if (key && rawValue.trim()) result[key] = rawValue.trim()
+  })
+  return result
+}
+
+function todoDetailDrawingInfo(detail = {}) {
+  const records = todoDrawingSourceRecords(detail)
+  const remark = todoDrawingRemarkInfo(firstRecordText(records, ['detailRemark', 'detail_remark', 'remark']))
+  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.previewUrl || ''
+  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.downloadUrl || ''
+  const status = firstRecordText(records, ['drawingStatus', 'drawing_status']) || remark.status || ''
+  const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label', 'drawingFlag', 'drawing_flag', '图纸']) || ''
+  const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name', 'drawingName', 'drawing_name']) || remark.fileName || ''
+  const source = firstRecordText(records, ['drawingSource', 'drawing_source', 'drawingCategory', 'drawing_category']) || remark.source || ''
+  const normalizedStatus = firstText(status, statusLabel).toLowerCase()
+  const explicitNoDrawing = ['no_drawing', '无图', '无', 'false', '0', 'none', '-'].includes(normalizedStatus)
+  const hasEvidence = Boolean(previewUrl || downloadUrl || fileName || source)
+  if (!status && !statusLabel && !hasEvidence) return null
+  const rawLabel = firstText(statusLabel, status)
+  const normalizedLabel = rawLabel.toLowerCase()
+  const effectiveLabel = ['has_drawing', 'hasdrawing', 'has drawing', 'true', '1'].includes(normalizedLabel)
+    ? '有图'
+    : rawLabel
+  return {
+    previewUrl: explicitNoDrawing ? '' : previewUrl,
+    downloadUrl: explicitNoDrawing ? '' : downloadUrl,
+    fileName: explicitNoDrawing ? '' : fileName,
+    source: explicitNoDrawing ? '' : source,
+    statusLabel: explicitNoDrawing ? '无图' : (effectiveLabel || (hasEvidence ? '有图' : '未标记'))
+  }
+}
+
+function todoDetailDrawingLabel(detail = {}) {
+  return todoDetailDrawingInfo(detail)?.statusLabel || '无图'
+}
+
+function todoDetailDrawingClass(detail = {}) {
+  return todoDetailDrawingLabel(detail).includes('有') ? 'split-drawing-badge has-drawing' : 'split-drawing-badge'
+}
+
+function todoDetailRemark(detail = {}) {
+  return displayValue(firstText(detail.remark, detail.note, detail.memo, todoDetailIdentity(detail), detail.__detailKey), '-')
+}
+
+function todoDetailDrawingUrl(detail = {}, preferred = 'preview') {
+  const info = todoDetailDrawingInfo(detail)
+  const raw = preferred === 'download' ? firstText(info?.downloadUrl, info?.previewUrl) : firstText(info?.previewUrl, info?.downloadUrl)
+  if (!raw || raw.startsWith('\\')) return ''
+  if (/^(https?:|blob:|data:)/i.test(raw)) return raw
+  const path = raw.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
+  const base = String(/^\/api\/(?:procurement|agent|sessions)(?:\/|$)/i.test(path) ? CAIGOU_API_URL : BASE_URL).replace(/\/$/, '')
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function todoDetailDrawingCanPreview(detail = {}) {
+  return Boolean(todoDetailDrawingUrl(detail, 'preview'))
+}
+
+function todoDetailDrawingCanDownload(detail = {}) {
+  return Boolean(todoDetailDrawingUrl(detail, 'download'))
+}
+
+function todoDetailDrawingIsImage(detail = {}, url = '') {
+  const info = todoDetailDrawingInfo(detail)
+  return [url, info?.fileName, info?.previewUrl, info?.downloadUrl].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(value)))
+}
+
+function downloadTodoDetailDrawingFile(url) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url,
+      header: token ? { Authorization: `Bearer ${token}` } : {},
+      success: resolve,
+      fail: reject
+    })
+  })
+}
+
+async function previewTodoDetailDrawing(detail = {}) {
+  const url = todoDetailDrawingUrl(detail, 'preview')
+  if (!url) return toast.showToast('当前图纸缺少可预览地址')
+  uni.showLoading({ title: '加载图纸', mask: true })
+  try {
+    const res = await downloadTodoDetailDrawingFile(url)
+    if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
+    const filePath = res.tempFilePath || res.filePath
+    if (!filePath) throw new Error('图纸下载失败')
+    uni.hideLoading()
+    if (todoDetailDrawingIsImage(detail, url)) {
+      uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+      return
+    }
+    if (typeof uni.openDocument !== 'function') return toast.showToast('当前设备暂不支持打开该图纸')
+    uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('当前设备可能不支持预览该图纸') })
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸预览失败')
+  }
+}
+
+async function downloadTodoDetailDrawing(detail = {}) {
+  const url = todoDetailDrawingUrl(detail, 'download')
+  if (!url) return toast.showToast('当前图纸缺少可下载地址')
+  uni.showLoading({ title: '下载图纸', mask: true })
+  try {
+    const res = await downloadTodoDetailDrawingFile(url)
+    if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
+    const filePath = res.tempFilePath || res.filePath
+    if (!filePath) throw new Error('图纸下载失败')
+    uni.hideLoading()
+    if (typeof uni.saveFile === 'function') {
+      uni.saveFile({
+        tempFilePath: filePath,
+        success: () => toast.showSuccessToast('图纸已保存'),
+        fail: () => typeof uni.openDocument === 'function' && uni.openDocument({ filePath, showMenu: true })
+      })
+      return
+    }
+    if (typeof uni.openDocument === 'function') uni.openDocument({ filePath, showMenu: true })
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸下载失败')
+  }
+}
+
+function todoDetailSplitBasis(detail = {}, group = {}) {
+  const raw = firstText(detail.splitTypeLabel, detail.split_type_label, detail.materialTypeLabel, detail.material_type_label, group.ruleLabel, group.categoryName, group.groupName)
+  const normalized = raw.toLowerCase()
+  if (normalized === 'hardware_standard') return '五金标准件'
+  if (normalized === 'steel' || normalized === 'steel_material') return '钢料'
+  return displayValue(raw, '拆单依据待确认')
+}
+
+function todoDetailReceiveSite(detail = {}, group = {}) {
+  return displayValue(firstText(detail.receiveSiteName, detail.receive_site_name, group.receiveSiteName, group.receive_site_name), '收货点未选择')
+}
+
+function todoDetailExpanded(todo = {}) {
+  return expandedTodoDetails.value[todoKey(todo)] === true
+}
+
+function toggleTodoDetails(todo = {}) {
+  const key = todoKey(todo)
+  expandedTodoDetails.value = {
+    ...expandedTodoDetails.value,
+    [key]: !todoDetailExpanded(todo)
+  }
+}
+
+function isPendingSplitTodo(todo = {}) {
+  return workbenchRowTone(todo) === 'pending'
+}
+
+function normalizedWorkbenchStateValues(todo = {}) {
+  return workbenchStateValues(todo).map((value) => firstText(value).toLowerCase())
+}
+
+function isQuoteWorkbenchRow(todo = {}) {
+  if (isPurchaseOrderWorkbenchRow(todo)) return false
+  const documentNo = workbenchExecutionDocumentNo(todo)
+  const states = normalizedWorkbenchStateValues(todo)
+  return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
+}
+
+function todoQuoteReadyForConfirmation(todo = {}) {
+  const states = normalizedWorkbenchStateValues(todo)
+  return states.some((value) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(value) || value.includes('已报价'))
+}
+
+function todoNeedsPriceApprovalSubmission(todo = {}) {
+  const states = normalizedWorkbenchStateValues(todo)
+  return states.includes('price_approval_required') || states.includes('需提交价格审批')
+}
+
+function todoAwaitingPriceApproval(todo = {}) {
+  const states = normalizedWorkbenchStateValues(todo)
+  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批'].includes(value))
+}
+
+function todoActions(todo = {}) {
+  const actions = []
+  actions.push({ value: 'detail', label: isQuoteWorkbenchRow(todo) ? '报价详情' : '明细' })
+  if (isPurchaseOrderWorkbenchRow(todo)) return actions
+  if (isPendingSplitTodo(todo)) {
+    if (todoRequestId(todo) || todoBuyerTaskId(todo)) {
+      actions.push({ value: 'split', label: '拆单处理' })
+    }
+    return actions
+  }
+  if (todoRequestId(todo) && todoPublishGroups(todo).length) {
+    actions.push({ value: 'publish_inquiry', label: '发布询价' })
+  }
+  if (quoteReminderPayload(todo)) {
+    actions.push({ value: 'remind_quote', label: '提醒报价' })
+  }
+  if (todoAwaitingPriceApproval(todo)) {
+    return actions
+  }
+  if (todoNeedsPriceApprovalSubmission(todo)) {
+    actions.push({ value: 'price_approval', label: '填写审批价' })
+  } else if (todoQuoteReadyForConfirmation(todo)) {
+    actions.push({ value: 'submit_quotes', label: todoQuoteCandidates(todo).length <= 1 ? '确认报价' : '比价定标' })
+  }
+  return actions
+}
+
+function todoBuyerTaskId(todo = {}) {
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  const nestedTask = [
+    payload.buyerTask,
+    payload.buyer_task,
+    orderPayload.buyerTask,
+    orderPayload.buyer_task,
+    erpPayload.buyerTask,
+    erpPayload.buyer_task,
+    order.buyerTask,
+    order.buyer_task
+  ].map(record).find(recordHasValues) || {}
+  return firstText(
+    todo.taskId,
+    todo.task_id,
+    payload.taskId,
+    payload.task_id,
+    payload.buyerTaskId,
+    payload.buyer_task_id,
+    order.taskId,
+    orderPayload.taskId,
+    erpPayload.taskId,
+    erpPayload.buyerTaskId,
+    nestedTask.id,
+    nestedTask.taskId,
+    nestedTask.task_id
+  )
+}
+
+function todoQuoteCandidateSources(todo = {}) {
+  const { payload, order, orderPayload, quote, erpPayload } = todoSource(todo)
+  const dispatchCandidates = uniqueRecordRows(recordArrayByKeys(workbenchSourceRecords(todo), ['dispatches']))
+    .filter((dispatch) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(firstText(dispatch.status).toLowerCase()))
+    .map((dispatch) => {
+      const reply = record(dispatch.reply)
+      const dispatchPayload = record(dispatch.payload)
+      return {
+        ...dispatchPayload,
+        ...reply,
+        ...dispatch,
+        supplierId: firstText(dispatch.supplier_id, dispatch.supplierId, dispatchPayload.supplierId),
+        supplierName: firstText(dispatch.supplier_name, dispatch.supplierName, dispatchPayload.supplierName, reply.submittedBy),
+        supplierCode: firstText(dispatch.supplier_code, dispatch.supplierCode, dispatchPayload.supplierCode),
+        linePrices: normalizeList(reply.linePrices || reply.line_prices),
+        totalPrice: firstText(reply.totalPrice, reply.total_price, reply.finalConfirmedPrice),
+        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, dispatchPayload.deliveryDate),
+        submittedAt: firstText(reply.submittedAt, dispatch.replied_at, dispatch.updated_at)
+      }
+    })
+  return [
+    ...normalizeList(payload.quoteResults || payload.quote_results || payload.supplierQuotes || payload.supplier_quotes || payload.quotes),
+    ...normalizeList(order.quoteResults || order.quote_results || order.supplierQuotes || order.supplier_quotes || order.quotes),
+    ...normalizeList(orderPayload.quoteResults || orderPayload.quote_results || orderPayload.supplierQuotes || orderPayload.supplier_quotes || orderPayload.quotes),
+    ...normalizeList(erpPayload.quoteResults || erpPayload.quote_results || erpPayload.supplierQuotes || erpPayload.supplier_quotes || erpPayload.quotes),
+    ...dispatchCandidates,
+    ...(Object.keys(quote).length ? [quote] : [])
+  ].map(record).filter((item) => Object.keys(item).length)
+}
+
+function quoteCandidateLines(candidate = {}) {
+  const rows = [
+    ...normalizeList(candidate.linePrices),
+    ...normalizeList(candidate.line_prices),
+    ...normalizeList(candidate.detailsWithQuotes),
+    ...normalizeList(candidate.details_with_quotes),
+    ...normalizeList(candidate.details)
+  ].map(record).filter((item) => Object.keys(item).length)
+  const byDetail = new Map()
+  rows.forEach((item, index) => {
+    const requestDetailId = firstText(item.requestDetailId, item.request_detail_id, item.detailId, item.detail_id, item.id)
+    const materialKey = firstText(item.materialNo, item.material_no, item.specification, item.spec, `line:${index}`)
+    const key = requestDetailId || materialKey
+    const existing = byDetail.get(key)
+    if (!existing) {
+      byDetail.set(key, item)
+      return
+    }
+    const itemHasPrice = Number(quoteLinePriceValue(item)) > 0
+    const existingHasPrice = Number(quoteLinePriceValue(existing)) > 0
+    byDetail.set(key, itemHasPrice && !existingHasPrice
+      ? { ...existing, ...item }
+      : { ...item, ...existing })
+  })
+  return Array.from(byDetail.values())
+}
+
+function quoteLinePriceValue(line = {}) {
+  return quoteNumber(firstText(
+    line.unitPrice,
+    line.unit_price,
+    line.quotedUnitPrice,
+    line.quoted_unit_price,
+    line.quotedPrice,
+    line.quoted_price,
+    line.price
+  ))
+}
+
+function quoteNumber(value) {
+  const text = firstText(value)
+  if (!text) return null
+  const number = Number(text)
+  return Number.isFinite(number) ? number : null
+}
+
+function quoteCandidatePrice(candidate = {}) {
+  const direct = quoteNumber(firstText(
+    candidate.finalConfirmedPrice,
+    candidate.final_confirmed_price,
+    candidate.totalPrice,
+    candidate.total_price,
+    candidate.quoteAmount,
+    candidate.quote_amount,
+    candidate.amount
+  ))
+  if (direct !== null) return direct
+  const total = quoteCandidateLines(candidate).reduce((sum, line) => {
+    const price = quoteLinePriceValue(line)
+    const quantity = quoteNumber(firstText(line.quantity, line.qty, line.purchaseQuantity, line.purchase_quantity))
+    return price === null ? sum : sum + price * (quantity === null ? 1 : quantity)
+  }, 0)
+  return total || null
+}
+
+function todoQuoteCandidates(todo = {}) {
+  const seen = new Set()
+  return todoQuoteCandidateSources(todo).map((candidate, index) => {
+    const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
+    const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
+    const price = quoteCandidatePrice(candidate)
+    const deliveryDate = firstText(candidate.deliveryDate, candidate.delivery_date, candidate.promisedDeliveryDate, candidate.promised_delivery_date, candidate.quoteDeliveryDate, candidate.quote_delivery_date)
+    const lines = quoteCandidateLines(candidate)
+    const key = firstText(candidate.id, candidate.orderSupplierId, candidate.order_supplier_id, `${supplierId || supplierName}:${price ?? '-'}:${deliveryDate || index}`)
+    if (seen.has(key)) return null
+    seen.add(key)
+    return {
+      ...candidate,
+      key,
+      supplierId,
+      supplierName,
+      price,
+      priceLabel: price === null ? '价格待确认' : `¥${price.toFixed(2)}`,
+      deliveryDate,
+      deliveryLabel: deliveryDate ? `交期：${deliveryDate}` : '交期待确认',
+      lines,
+      detailCount: lines.length
+    }
+  }).filter(Boolean)
+}
+
+function preferredQuoteCandidate(candidates = []) {
+  return candidates.slice().sort((left, right) => {
+    if (left.price === null && right.price === null) return 0
+    if (left.price === null) return 1
+    if (right.price === null) return -1
+    return left.price - right.price
+  })[0] || null
+}
+
+function formatQuoteDate(value) {
+  const text = firstText(value)
+  if (!text) return '-'
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text.replace('T', ' ').slice(0, 10).replace(/-/g, '/')
+  const pad = (part) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`
+}
+
+function quoteDisplayLines(todo = {}, candidate = {}) {
+  const details = workbenchDetailRows(todo)
+  const detailById = new Map(details.map((detail) => [firstText(detail.requestDetailId, detail.request_detail_id, detail.id), detail]))
+  const lines = candidate.lines?.length ? candidate.lines : details
+  return lines.map((line, index) => {
+    const item = record(line)
+    const requestDetailId = firstText(item.requestDetailId, item.request_detail_id, item.detailId, item.detail_id, item.id)
+    const detail = detailById.get(requestDetailId) || details[index] || {}
+    return {
+      requestDetailId,
+      materialName: displayValue(firstText(item.materialName, item.material_name, detail.materialName, detail.material_name), '未命名物料'),
+      specification: displayValue(firstText(item.specification, item.spec, detail.specification, detail.spec, item.materialNo, detail.materialNo), '-'),
+      quantity: formatTodoQuantity(firstText(item.quantity, item.qty, detail.quantity, detail.qty, 0)),
+      unitPrice: formatTodoQuantity(firstText(item.unitPrice, item.unit_price, item.quotedUnitPrice, item.quoted_unit_price, item.quotedPrice, item.quoted_price, item.price, 0))
+    }
+  })
+}
+
+function buildPriceApprovalFormLines(todo = {}, candidate = {}) {
+  const candidateLines = quoteDisplayLines(todo, candidate)
+  return candidateLines.map((line, index) => {
+    const source = record(candidate.lines?.[index])
+    const quotedUnitPrice = firstText(source.unitPrice, source.unit_price, source.quotedUnitPrice, source.quoted_unit_price, source.quotedPrice, source.quoted_price, source.lowestUnitPrice, source.lowest_unit_price, line.unitPrice)
+    return {
+      requestDetailId: firstText(line.requestDetailId, source.requestDetailId, source.request_detail_id),
+      supplierId: firstText(source.supplierId, source.supplier_id, candidate.supplierId),
+      materialName: line.materialName,
+      specification: line.specification,
+      quantity: line.quantity,
+      quotedUnitPrice: formatTodoQuantity(quotedUnitPrice),
+      lowestSupplierName: firstText(source.lowestSupplierName, source.lowest_supplier_name, candidate.supplierName, '-'),
+      unitPriceText: quotedUnitPrice ? String(quotedUnitPrice) : ''
+    }
+  }).filter((line) => line.requestDetailId)
+}
+
+function todoActionKey(todo, action) {
+  return `${action}:${todoKey(todo)}`
+}
+
+function isTodoActionBusy(todo, action) {
+  return actionBusyKey.value === todoActionKey(todo, action)
+}
+
+function quoteReminderPayload(todo = {}) {
+  const groupId = todoGroupId(todo)
+  const supplierId = todoSupplierId(todo)
+  if (!groupId || !supplierId) return null
+  return cleanRecord({
+    groupId,
+    supplierId,
+    dispatchId: todoDispatchId(todo) || undefined
+  })
+}
+
+function buildSubmitQuotesPayload(todo = {}, candidate = null) {
+  return cleanRecord({
+    groupId: todoGroupId(todo) || undefined,
+    supplierId: candidate?.supplierId || todoSupplierId(todo) || undefined,
+    quoteSelectionMode: candidate?.supplierId || todoSupplierId(todo) ? 'current_supplier' : 'best_price',
+    createOrder: true
+  })
+}
+
+function normalizePublishGroup(group = {}, todo = null, groupIndex = 0) {
+  const item = record(group)
+  const details = todo ? todoGroupEffectiveDetails(item, todo, groupIndex) : todoGroupDetails(item)
+  const receiveSiteId = item.receiveSiteId ?? item.receive_site_id ?? null
+  const receiveSiteName = firstText(item.receiveSiteName, item.receive_site_name)
+  const receiveSiteType = firstText(item.receiveSiteType, item.receive_site_type)
+  const receiveAddressSnapshot = firstText(item.receiveAddressSnapshot, item.receive_address_snapshot, receiveSiteName)
+  return {
+    ...item,
+    receiveSiteId,
+    receiveSiteName,
+    receiveSiteType,
+    receiveAddressSnapshot,
+    details: details.map((detail) => ({
+      ...record(detail),
+      receiveSiteId: receiveSiteId ?? detail.receiveSiteId ?? detail.receive_site_id ?? null,
+      receiveSiteName: firstText(receiveSiteName, detail.receiveSiteName, detail.receive_site_name),
+      receiveSiteType: firstText(receiveSiteType, detail.receiveSiteType, detail.receive_site_type),
+      receiveAddressSnapshot: firstText(receiveAddressSnapshot, detail.receiveAddressSnapshot, detail.receive_address_snapshot)
+    }))
+  }
+}
+
+function todoPriceApprovalLines(todo = {}, selectedCandidate = null) {
+  const { payload, orderPayload, quote } = todoSource(todo)
+  const rows = [
+    ...normalizeList(payload.lines),
+    ...normalizeList(payload.linePrices),
+    ...normalizeList(payload.line_prices),
+    ...normalizeList(payload.details),
+    ...normalizeList(payload.groupDetails),
+    ...normalizeList(payload.group_details),
+    ...normalizeList(orderPayload.lines),
+    ...normalizeList(orderPayload.linePrices),
+    ...normalizeList(orderPayload.details),
+    ...normalizeList(quote.lines),
+    ...normalizeList(quote.linePrices),
+    ...normalizeList(quote.line_prices),
+    ...normalizeList(selectedCandidate?.lines)
+  ]
+  const seen = new Set()
+  return rows.map((line) => {
+    const item = record(line)
+    const requestDetailId = firstText(
+      item.requestDetailId,
+      item.request_detail_id,
+      item.detailId,
+      item.detail_id,
+      item.id
+    )
+    const unitPrice = firstText(
+      item.unitPrice,
+      item.unit_price,
+      item.finalConfirmedPrice,
+      item.final_confirmed_price,
+      item.quotedUnitPrice,
+      item.quoted_unit_price,
+      item.lowestUnitPrice,
+      item.lowest_unit_price
+    )
+    const key = `${requestDetailId}:${unitPrice}`
+    if (!requestDetailId || !unitPrice || seen.has(key)) return null
+    seen.add(key)
+    return cleanRecord({
+      requestDetailId,
+      unitPrice: numberValue(unitPrice)
+    })
+  }).filter(Boolean)
+}
+
+function buildPublishInquiryPayload(todo = {}, groups = todoPublishGroups(todo)) {
+  const { payload } = todoSource(todo)
+  return cleanRecord({
+    groups: groups.map((group, index) => normalizePublishGroup(group, todo, index)),
+    quoteTtlHours: numberValue(payload.quoteTtlHours || payload.quote_ttl_hours),
+    replyTimeoutMinutes: numberValue(payload.replyTimeoutMinutes || payload.reply_timeout_minutes)
+  })
+}
+
+function buildPriceApprovalPayload(todo = {}, selectedCandidate = null) {
+  return cleanRecord({
+    groupId: todoGroupId(todo) || undefined,
+    supplierId: selectedCandidate?.supplierId || todoSupplierId(todo) || undefined,
+    remark: priceApprovalReason.value.trim() || `移动端${roleLabelText.value} AI 对话提交价格审批`,
+    lines: priceApprovalFormLines.value.map((line) => cleanRecord({
+      requestDetailId: numberValue(line.requestDetailId),
+      supplierId: numberValue(line.supplierId || selectedCandidate?.supplierId),
+      unitPrice: numberValue(line.unitPriceText)
+    }))
+  })
+}
+
+async function handleTodoAction(todo, action) {
+  if (action === 'detail') {
+    if (todoSplitExpanded(todo)) closePublishInquiryPopup()
+    toggleTodoDetails(todo)
+    return
+  }
+  if (action === 'split') {
+    openPublishInquiryPopup(todo)
+    return
+  }
+  if (action === 'publish_inquiry') {
+    openPublishInquiryPopup(todo)
+    return
+  }
+  if (action === 'submit_quotes') {
+    openQuoteComparePopup(todo)
+    return
+  }
+  if (action === 'price_approval') {
+    openPriceApprovalPopup(todo)
+    return
+  }
+  const key = todoActionKey(todo, action)
+  actionBusyKey.value = key
+  try {
+    let res
+    if (action === 'remind_quote') {
+      const payload = quoteReminderPayload(todo)
+      if (!payload) throw new Error('缺少分组或供应商 ID，无法提醒报价。')
+      res = await purchaseAiWorkbenchApi.remindQuote(payload)
+    }
+    if (!res || res.code !== API_CODE_SUCCESS) {
+      throw new Error(res?.message || '采购操作失败')
+    }
+    toast.showSuccessToast(actionSuccessText(action))
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '采购操作失败')
+  } finally {
+    actionBusyKey.value = ''
+  }
+}
+
+function actionSuccessText(action) {
+  if (action === 'split') return '拆单已提交'
+  if (action === 'publish_inquiry') return '询价已发布'
+  if (action === 'remind_quote') return '已提醒报价'
+  if (action === 'submit_quotes') return '截单比价已提交'
+  return '操作已提交'
+}
+
+function todoSplitExpanded(todo = {}) {
+  return Boolean(publishInquiryTarget.value && todoKey(publishInquiryTarget.value) === todoKey(todo))
+}
+
+function openPriceApprovalPopup(todo) {
+  priceApprovalTarget.value = todo
+  priceApprovalReason.value = ''
+  const preferred = preferredQuoteCandidate(todoQuoteCandidates(todo))
+  priceApprovalSelectedQuoteKey.value = preferred?.key || ''
+  priceApprovalFormLines.value = buildPriceApprovalFormLines(todo, preferred || {})
+  priceApprovalPopup.value?.open('center')
+}
+
+function closePriceApprovalPopup() {
+  priceApprovalPopup.value?.close()
+}
+
+function selectPriceApprovalCandidate(candidate = {}) {
+  priceApprovalSelectedQuoteKey.value = candidate.key || ''
+  priceApprovalFormLines.value = buildPriceApprovalFormLines(priceApprovalTarget.value, candidate)
+}
+
+function openQuoteComparePopup(todo) {
+  quoteCompareTarget.value = todo
+  const preferred = preferredQuoteCandidate(todoQuoteCandidates(todo))
+  quoteCompareSelectedKey.value = preferred?.key || ''
+  quoteComparePopup.value?.open('center')
+}
+
+function closeQuoteComparePopup() {
+  quoteComparePopup.value?.close()
+}
+
+async function submitQuoteCompare() {
+  const todo = quoteCompareTarget.value
+  const candidate = quoteCompareSelectedCandidate.value
+  const purchaseOrderId = todoPurchaseOrderId(todo)
+  if (!purchaseOrderId || !candidate) {
+    toast.showErrorToast('请选择供应商报价后再提交。')
+    return
+  }
+  quoteCompareSubmitting.value = true
+  try {
+    const res = await purchaseAiWorkbenchApi.submitQuotes(purchaseOrderId, buildSubmitQuotesPayload(todo, candidate))
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '截单比价提交失败')
+    const updated = record(res.data)
+    const updatedPayload = record(updated.payload)
+    const priceApprovalRequired = updated.status === 'price_approval_required' || updated.businessStage === 'price_approval' || updatedPayload.priceApprovalRequired === true
+    closeQuoteComparePopup()
+    if (priceApprovalRequired) {
+      const approvalTarget = {
+        ...todo,
+        ...updated,
+        payload: {
+          ...payloadOf(todo),
+          ...updatedPayload,
+          quoteResults: [candidate]
+        }
+      }
+      toast.showToast('报价已确认，请填写审批单价')
+      await openPriceApprovalPopup(approvalTarget)
+    } else {
+      toast.showSuccessToast(quoteCompareCandidates.value.length <= 1 ? '报价已确认' : '比价定标已提交')
+      await loadTodoPage()
+    }
+  } catch (error) {
+    toast.showErrorToast(error?.message || '截单比价提交失败')
+  } finally {
+    quoteCompareSubmitting.value = false
+  }
+}
+
+function publishGroupKey(group = {}, index = 0) {
+  return firstText(group.targetGroupKey, group.groupKey, group.erpGroupKey, group.erpSplitGroupKey, group.groupNo, `${index}`)
+}
+
+function publishGroupLabel(group = {}, index = 0) {
+  return splitGroupDisplayName(group, index)
+}
+
+function publishGroupDetailText(group = {}) {
+  const details = normalizeList(group.details || group.groupDetails || group.group_details || group.splitDetails || group.split_details)
+  return `${details.length} 条物料明细`
+}
+
+function receiveSiteLabel(group = {}) {
+  return displayValue(firstText(group.receiveSiteName, group.receive_site_name, group.receiveAddressSnapshot, group.receive_address_snapshot), '请选择收货点')
+}
+
+function receiveSiteIndex(group = {}) {
+  const selectedId = firstText(group.receiveSiteId, group.receive_site_id)
+  const selectedName = firstText(group.receiveSiteName, group.receive_site_name)
+  const index = receiveSiteOptions.value.findIndex((site) => firstText(site.receiveSiteId) === selectedId || site.receiveSiteName === selectedName)
+  return index >= 0 ? index : 0
+}
+
+function publishGroupExpanded(group = {}, index = 0) {
+  return expandedPublishGroups.value[publishGroupKey(group, index)] === true
+}
+
+function togglePublishGroup(group = {}, index = 0) {
+  const key = publishGroupKey(group, index)
+  expandedPublishGroups.value = {
+    ...expandedPublishGroups.value,
+    [key]: !publishGroupExpanded(group, index)
+  }
+}
+
+function resetExpandedPublishGroups() {
+  const first = publishInquiryGroups.value[0]
+  expandedPublishGroups.value = first ? { [publishGroupKey(first, 0)]: true } : {}
+}
+
+function publishReceiveSiteSelected(group = {}, site = {}) {
+  const selectedId = firstText(group.receiveSiteId, group.receive_site_id)
+  const selectedName = firstText(group.receiveSiteName, group.receive_site_name)
+  return (selectedId && selectedId === firstText(site.receiveSiteId)) || (selectedName && selectedName === site.receiveSiteName)
+}
+
+function publishReceiveSiteClass(group = {}, site = {}) {
+  return publishReceiveSiteSelected(group, site) ? 'split-site-option active' : 'split-site-option'
+}
+
+function selectPublishReceiveSite(groupIndex, site = {}) {
+  if (!publishInquiryGroups.value[groupIndex]) return
+  const groups = publishInquiryGroups.value.map((group) => normalizePublishGroup(group))
+  groups[groupIndex] = {
+    ...groups[groupIndex],
+    receiveSiteId: site.receiveSiteId,
+    receiveSiteName: site.receiveSiteName,
+    receiveSiteType: site.receiveSiteType,
+    receiveAddressSnapshot: site.receiveAddressSnapshot
+  }
+  publishInquiryGroups.value = groups
+}
+
+function publishSiteTypeLabel(site = {}) {
+  const type = firstText(site.receiveSiteType, site.siteType).toLowerCase()
+  if (/factory|company|own|本厂/.test(type)) return '本厂'
+  if (/outsource|entrust|external|委外/.test(type)) return '委外点'
+  return firstText(site.receiveSiteTypeLabel, site.siteTypeLabel, site.typeLabel, '收货点')
+}
+
+function applyDefaultPublishReceiveSites() {
+  if (!receiveSiteOptions.value.length || !publishInquiryGroups.value.length) return
+  const defaultSite = receiveSiteOptions.value.find((site) => /qingdao|青岛|\bqd\b/i.test(firstText(site.receiveSiteName, site.receiveAddressSnapshot, site.siteCode))) ||
+    receiveSiteOptions.value.find((site) => /factory|company|own|本厂/i.test(firstText(site.receiveSiteType, site.receiveSiteTypeLabel))) ||
+    receiveSiteOptions.value[0]
+  publishInquiryGroups.value = publishInquiryGroups.value.map((group) => {
+    if (firstText(group.receiveSiteId, group.receive_site_id, group.receiveSiteName, group.receive_site_name)) return group
+    return {
+      ...group,
+      receiveSiteId: defaultSite.receiveSiteId,
+      receiveSiteName: defaultSite.receiveSiteName,
+      receiveSiteType: defaultSite.receiveSiteType,
+      receiveAddressSnapshot: defaultSite.receiveAddressSnapshot
+    }
+  })
+}
+
+function normalizeReceiveSite(site = {}) {
+  const item = record(site)
+  const name = displayValue(firstText(item.receiveSiteName, item.receive_site_name, item.name, item.siteName), '未命名收货点')
+  const address = firstText(item.receiveAddressSnapshot, item.receive_address_snapshot, item.address)
+  const normalized = {
+    ...item,
+    receiveSiteId: item.receiveSiteId ?? item.receive_site_id ?? item.id ?? null,
+    receiveSiteName: name,
+    receiveSiteType: firstText(item.receiveSiteType, item.receive_site_type, item.siteType, item.site_type),
+    receiveSiteTypeLabel: firstText(item.receiveSiteTypeLabel, item.receive_site_type_label, item.siteTypeLabel, item.site_type_label),
+    receiveAddressSnapshot: address,
+    label: address ? `${name} · ${address}` : name
+  }
+  return {
+    ...normalized,
+    optionLabel: `${name} (${publishSiteTypeLabel(normalized)})`
+  }
+}
+
+async function loadReceiveSites() {
+  if (receiveSiteLoading.value) return
+  receiveSiteLoading.value = true
+  try {
+    const res = await purchaseAiWorkbenchApi.listBuyerTaskReceiveSites()
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '读取收货点失败')
+    const sites = normalizeList(res.data).map(normalizeReceiveSite).filter((site) => site.receiveSiteName)
+    receiveSiteOptions.value = sites.length ? sites : defaultBuyerReceiveSites.map(normalizeReceiveSite)
+  } catch (error) {
+    receiveSiteOptions.value = defaultBuyerReceiveSites.map(normalizeReceiveSite)
+    toast.showErrorToast(error?.message || '读取收货点失败')
+  } finally {
+    receiveSiteLoading.value = false
+  }
+}
+
+async function openPublishInquiryPopup(todo) {
+  if (todoSplitExpanded(todo)) {
+    closePublishInquiryPopup()
+    return
+  }
+  publishInquiryTarget.value = todo
+  const key = todoKey(todo)
+  expandedTodoDetails.value = { ...expandedTodoDetails.value, [key]: false }
+  const directGroups = todoPublishGroups(todo)
+  const sourceGroups = directGroups.length ? directGroups : workbenchSplitGroupRecords(todo)
+  publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
+  resetExpandedPublishGroups()
+  await loadReceiveSites()
+  applyDefaultPublishReceiveSites()
+}
+
+function closePublishInquiryPopup() {
+  publishInquiryPopup.value?.close?.()
+  publishInquiryTarget.value = null
+  publishInquiryGroups.value = []
+  expandedPublishGroups.value = {}
+}
+
+function handleInlineSelectSite({ groupIndex, site } = {}) {
+  selectPublishReceiveSite(Number(groupIndex), site)
+}
+
+function handleInlineToggleGroup({ group, groupIndex } = {}) {
+  togglePublishGroup(group, Number(groupIndex))
+}
+
+function onPublishReceiveSiteChange(groupIndex, event) {
+  const site = receiveSiteOptions.value[Number(event.detail.value)]
+  if (!site) return
+  selectPublishReceiveSite(groupIndex, site)
+}
+
+async function refreshPublishSplitDetail() {
+  const taskId = publishRefreshTaskId.value
+  publishInquiryRefreshing.value = true
+  try {
+    if (taskId) {
+      const res = await purchaseAiWorkbenchApi.refreshSplitDetail(taskId)
+      if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '刷新拆单分组失败')
+      const refreshed = record(res.data)
+      const groups = normalizeList(refreshed.groups || refreshed.splitGroups || refreshed.split_groups)
+      if (groups.length) publishInquiryGroups.value = groups.map((group, index) => normalizePublishGroup(group, publishInquiryTarget.value, index))
+    }
+    await loadTodoPage()
+    if (!taskId) {
+      const currentRequestId = todoRequestId(publishInquiryTarget.value)
+      const current = erpTodoRows.value.find((item) => todoRequestId(item) === currentRequestId)
+      if (current) publishInquiryGroups.value = todoPublishGroups(current).map((group, index) => normalizePublishGroup(group, current, index))
+    }
+    resetExpandedPublishGroups()
+    applyDefaultPublishReceiveSites()
+    toast.showSuccessToast('拆单已刷新')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '刷新拆单分组失败')
+  } finally {
+    publishInquiryRefreshing.value = false
+  }
+}
+
+async function submitPublishInquiry() {
+  const todo = publishInquiryTarget.value
+  const requestId = todoRequestId(todo)
+  const taskId = todoBuyerTaskId(todo)
+  const splitHandling = isPendingSplitTodo(todo)
+  if (!taskId && !requestId) {
+    toast.showErrorToast(splitHandling ? '缺少采购任务或拆单申请 ID，无法处理拆单。' : '缺少拆单申请 ID，无法发布询价。')
+    return
+  }
+  const missingSite = publishInquiryGroups.value.some((group) => todoGroupDetails(group).length > 0 && !firstText(group.receiveSiteId, group.receive_site_id, group.receiveSiteName, group.receive_site_name))
+  if (missingSite) {
+    toast.showErrorToast('请先为所有拆单分组选择收货点。')
+    return
+  }
+  publishInquirySubmitting.value = true
+  try {
+    const payload = buildPublishInquiryPayload(todo, publishInquiryGroups.value)
+    const res = taskId
+      ? await purchaseAiWorkbenchApi.publishBuyerTaskInquiry(taskId, payload)
+      : await purchaseAiWorkbenchApi.publishInquiry(requestId, payload)
+    const failureMessage = splitHandling ? '拆单提交失败' : '发布询价失败'
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || failureMessage)
+    closePublishInquiryPopup()
+    toast.showSuccessToast(splitHandling ? '拆单已提交' : '询价已发布')
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || (splitHandling ? '拆单提交失败' : '发布询价失败'))
+  } finally {
+    publishInquirySubmitting.value = false
+  }
+}
+
+async function submitPriceApprovalConfirm() {
+  const todo = priceApprovalTarget.value
+  const purchaseOrderId = todoPurchaseOrderId(todo)
+  if (!purchaseOrderId) {
+    toast.showErrorToast('缺少采购单 ID，无法提交价格审批。')
+    return
+  }
+  if (!priceApprovalFormLines.value.length || priceApprovalFormLines.value.some((line) => {
+    const value = Number(line.unitPriceText)
+    return !Number.isFinite(value) || value <= 0
+  })) {
+    toast.showErrorToast('请填写所有物料的审批单价。')
+    return
+  }
+  priceApprovalSubmitting.value = true
+  try {
+    const payload = buildPriceApprovalPayload(todo, priceApprovalSelectedQuote.value)
+    if (!payload.lines || !payload.lines.length) {
+      throw new Error('缺少价格审批明细，不能提交价格审批。')
+    }
+    const res = await purchaseAiWorkbenchApi.submitPriceApproval(purchaseOrderId, payload)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '提交价格审批失败')
+    closePriceApprovalPopup()
+    toast.showSuccessToast('价格审批已提交')
+    await loadTodoPage()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '提交价格审批失败')
+  } finally {
+    priceApprovalSubmitting.value = false
+  }
+}
+
+function roleQueueItemKey(item = {}, index = 0) {
+  return firstText(item.id, item.key, `${item.kind || 'queue'}:${index}`)
+}
+
+function roleQueueItemTitle(item = {}) {
+  return displayValue(firstText(item.title, item.name), '当前待办任务')
+}
+
+function roleQueueItemSubtitle(item = {}) {
+  return displayValue(firstText(item.subtitle, item.summary, item.kind), '点击进入对话处理')
+}
+
+function roleQueueDisplayNo(item = {}) {
+  const title = firstText(item.title)
+  const parts = title.split(/[：:]/)
+  return firstText(parts.length > 1 ? parts.slice(1).join(':') : '', title)
+}
+
+function numericIdFromItemKey(value, expectedKind = '') {
+  const text = firstText(value)
+  if (!text) return ''
+  const parts = text.split(':')
+  if (parts.length >= 2 && (!expectedKind || parts[0] === expectedKind) && /^\d+$/.test(parts[1])) {
+    return parts[1]
+  }
+  return ''
+}
+
+function isPurchaseExecutionQueueItem(item = {}) {
+  return firstText(item.kind, item.task_type, item.taskType) === 'purchase_execution'
+}
+
+function roleQueuePurchaseExecutionInput(item = {}) {
+  const payload = payloadOf(item)
+  const erpItem = record(payload.erpExecutionItem || payload.erp_execution_item)
+  const itemKey = firstText(item.id, item.key, payload.itemKey, payload.item_key, erpItem.itemKey)
+  const requestId = firstText(
+    item.requestId,
+    item.request_id,
+    payload.requestId,
+    payload.request_id,
+    payload.purchaseRequestId,
+    erpItem.requestId,
+    numericIdFromItemKey(itemKey, 'request')
+  )
+  const requestNo = firstText(item.requestNo, item.request_no, payload.requestNo, payload.request_no, erpItem.requestNo)
+  const orderNo = firstText(item.orderNo, item.order_no, payload.orderNo, payload.order_no, erpItem.orderNo, roleQueueDisplayNo(item))
+  return cleanRecord({
+    requestId,
+    requestNo,
+    orderNo,
+    action: firstText(payload.stage, erpItem.stage, item.task_type, item.taskType, item.kind)
+  })
+}
+
+function roleQueueLaunchPrompt(item = {}) {
+  return `${roleQueueItemTitle(item)} ${roleQueueItemSubtitle(item)} 请帮我处理下一步`
+}
+
+async function openRoleQueueItem(item = {}) {
+  if (isPurchaseExecutionQueueItem(item)) {
+    const input = roleQueuePurchaseExecutionInput(item)
+    if (input.requestId || input.requestNo) {
+      try {
+        const res = await purchaseAiWorkbenchApi.ensurePurchaseExecutionSession(input)
+        if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '打开采购执行会话失败')
+        currentMode.value = 'chat'
+        sessionId.value = firstText(res.data?.session_id, res.data?.id)
+        applySession(res)
+        inputText.value = roleQueueLaunchPrompt(item)
+        upsertLocalSession({
+          sessionId: sessionId.value,
+          title: res.data?.title || roleQueueItemTitle(item),
+          updatedAt: new Date().toISOString()
+        })
+        return
+      } catch (error) {
+        toast.showErrorToast(error?.message || '打开采购执行会话失败')
+      }
+    }
+  }
+  currentMode.value = 'chat'
+  inputText.value = roleQueueLaunchPrompt(item)
+}
+
+function purchaseWorkbenchExecutionInput(row = {}) {
+  const records = workbenchSourceRecords(row)
+  const itemKey = firstRecordText(records, ['itemKey', 'item_key', 'key'])
+  const requestId = firstRecordText(records, [
+    'requestId',
+    'request_id',
+    'purchaseRequestId',
+    'purchase_request_id',
+    'externalRequestId',
+    'external_request_id'
+  ]) || numericIdFromItemKey(itemKey, 'request')
+  const requestNo = firstRecordText(records, [
+    'requestNo',
+    'request_no',
+    'purchaseRequestNo',
+    'purchase_request_no',
+    'businessNo',
+    'business_no'
+  ])
+  const orderNo = firstRecordText(records, [
+    'orderNo',
+    'order_no',
+    'externalOrderNo',
+    'external_order_no',
+    'purchaseOrderNo',
+    'purchase_order_no',
+    'externalOrderId',
+    'external_order_id'
+  ])
+  return cleanRecord({
+    requestId,
+    requestNo,
+    orderNo,
+    action: firstRecordText(records, ['businessStage', 'business_stage', 'stage', 'status'])
+  })
+}
+
+function purchaseWorkbenchLaunchPrompt(row = {}) {
+  return `${workbenchRowTitle(row)} ${workbenchRowStatus(row)}，请帮我处理下一步`
+}
+
+async function openPurchaseWorkbenchRow(row = {}) {
+  const input = purchaseWorkbenchExecutionInput(row)
+  if (input.requestId || input.requestNo || input.orderNo) {
+    try {
+      const res = await purchaseAiWorkbenchApi.ensurePurchaseExecutionSession(input)
+      if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '打开采购执行会话失败')
+      currentMode.value = 'chat'
+      sessionId.value = firstText(res.data?.session_id, res.data?.id)
+      applySession(res)
+      inputText.value = purchaseWorkbenchLaunchPrompt(row)
+      upsertLocalSession({
+        sessionId: sessionId.value,
+        title: res.data?.title || workbenchRowTitle(row),
+        updatedAt: new Date().toISOString()
+      })
+      return
+    } catch (error) {
+      toast.showErrorToast(error?.message || '打开采购执行会话失败')
+    }
+  }
+  currentMode.value = 'chat'
+  inputText.value = purchaseWorkbenchLaunchPrompt(row)
+}
+
+function normalizeMessage(raw = {}) {
+  const meta = record(raw.metadata || raw.state)
+  return {
+    role: firstText(raw.role, raw.type).includes('user') ? 'user' : firstText(raw.role, raw.type, 'assistant'),
+    content: firstText(raw.content, raw.text, raw.message),
+    createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()),
+    widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets).map((widget) => record(widget))
+  }
+}
+
+function applySession(res) {
+  const data = res?.data || {}
+  const state = record(res?.state || data.state || data.session?.state)
+  sessionState.value = state
+  messages.value = normalizeList(
+    state.messages || data.messages || data.message_list || data.conversation?.messages
+  ).map(normalizeMessage)
+  scrollToBottom()
+}
+
+function isSessionNotFoundError(response = {}) {
+  return /SESSION_NOT_FOUND|会话不存在|会话已失效/i.test(firstText(response.message, response.detail, response.msg))
+}
+
+function approvalKey(row = {}) {
+  return firstText(row.requestId, row.request_id, row.taskId, row.task_id, row.id, row.businessNo, JSON.stringify(row))
+}
+
+function approvalNo(row = {}) {
+  return firstText(row.requestNo, row.request_no, row.businessNo, row.business_no, row.orderNo, row.order_no, row.title, '待审批单据')
+}
+
+function approvalTitle(row = {}) {
+  return firstText(row.title, row.summary, row.description, row.businessType, '采购审批')
+}
+
+function approvalStatus(row = {}) {
+  return firstText(row.statusLabel, row.status_label, row.status, row.nextActionLabel, '待审批')
+}
+
+function approvalBusinessType(row = {}) {
+  return firstText(row.businessTypeLabel, row.business_type_label, row.businessType, row.processName, '采购审批')
+}
+
+function approvalMoldNo(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code)
+}
+
+function approvalAmount(row = {}) {
+  const amount = firstText(row.amount, row.totalAmount, row.total_amount, row.price)
+  return amount ? `金额 ${amount}` : ''
+}
+
+function applyApprovalResponse(response = {}) {
+  const data = record(response.data)
+  const payload = record(data.data)
+  const state = record(response.state || data.state)
+  const approval = record(
+    data.approvalState ||
+    data.approval_state ||
+    payload.approvalState ||
+    payload.approval_state ||
+    state.approvalState ||
+    state.approval_state
+  )
+  if (Object.keys(approval).length) approvalStateData.value = approval
+  const detail = record(data.detail || data.detailWidget || payload.detail || payload.detailWidget)
+  if (Object.keys(detail).length) approvalDetail.value = detail
+}
+
+function managerApprovalDetailEntries(detail = {}) {
+  const labels = {
+    requestNo: '申请单号', request_no: '申请单号', orderNo: '订单号', order_no: '订单号',
+    moldNo: '模号', mold_no: '模号', supplierName: '供应商', supplier_name: '供应商',
+    status: '状态', totalAmount: '总金额', total_amount: '总金额',
+    expectedDate: '期望交期', expected_date: '期望交期'
+  }
+  return Object.entries(record(detail))
+    .filter(([key, value]) => value !== undefined && value !== null && value !== '' && typeof value !== 'object' && !['id', 'requestId', 'request_id', 'taskId', 'task_id'].includes(key))
+    .slice(0, 12)
+    .map(([key, value]) => ({ key, label: labels[key] || key, value: String(value) }))
+}
+
+function approvalDetailRowText(row) {
+  if (typeof row !== 'object' || row === null) return String(row ?? '-')
+  return Object.entries(row)
+    .filter(([, value]) => value !== undefined && value !== null && typeof value !== 'object')
+    .slice(0, 5)
+    .map(([key, value]) => `${key}: ${value}`)
+    .join(' · ') || '-'
+}
+
+async function loadApprovalInbox() {
+  if (!isPurchaseManager.value) return
+  approvalLoading.value = true
+  approvalError.value = ''
+  try {
+    const residentId = await ensureResidentSession()
+    if (!residentId) throw new Error('采购主管会话未加载完成')
+    const res = await purchaseManagerAiConversationApi.bootstrapApproval(residentId)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '读取审批待办失败')
+    applyApprovalResponse(res)
+  } catch (error) {
+    approvalError.value = error?.message || '读取审批待办失败'
+  } finally {
+    approvalLoading.value = false
+  }
+}
+
+async function openApprovalDetail(row = {}) {
+  const requestId = firstText(row.requestId, row.request_id, row.payload?.requestId, row.payload?.request_id)
+  if (!requestId) {
+    toast.showErrorToast('该待办缺少审批单据标识')
+    return
+  }
+  selectedApproval.value = row
+  approvalDetail.value = {}
+  approvalComment.value = ''
+  approvalDetailLoading.value = true
+  approvalPopup.value?.open('bottom')
+  try {
+    const residentId = await ensureResidentSession()
+    const res = await purchaseManagerAiConversationApi.openApprovalDetail(residentId, {
+      requestId,
+      instanceId: row.instanceId || row.instance_id,
+      taskId: row.taskId || row.task_id,
+      sourceMode: row.sourceMode || row.source_mode,
+      businessType: row.businessType || row.business_type,
+      processCode: row.processCode || row.process_code
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '读取审批详情失败')
+    applyApprovalResponse(res)
+    const data = record(res.data)
+    const state = record(res.state || data.state)
+    approvalDetail.value = record(state.detail || data.detail || record(data.data).detail || approvalDetail.value)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取审批详情失败')
+  } finally {
+    approvalDetailLoading.value = false
+  }
+}
+
+function closeApprovalDetail() {
+  approvalPopup.value?.close()
+}
+
+async function submitApproval(action) {
+  if (!selectedApproval.value || approvalSubmitting.value) return
+  if (action === 'reject' && !approvalComment.value.trim()) {
+    toast.showErrorToast('驳回时请填写审批意见')
+    return
+  }
+  approvalSubmitting.value = true
+  try {
+    const row = selectedApproval.value
+    const residentId = await ensureResidentSession()
+    const res = await purchaseManagerAiConversationApi.submitApprovalAction(residentId, {
+      action,
+      requestId: firstText(row.requestId, row.request_id),
+      taskId: firstText(row.taskId, row.task_id),
+      sourceMode: firstText(row.sourceMode, row.source_mode),
+      comment: approvalComment.value.trim() || undefined,
+      approvalVersion: firstText(approvalDetail.value.approvalVersion, approvalDetail.value.approval_version, row.approvalVersion, row.approval_version),
+      idempotencyKey: `purchase-manager-${firstText(row.requestId, row.request_id)}-${action}-${Date.now()}`
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '提交审批失败')
+    toast.showSuccessToast(action === 'approve' ? '审批已提交' : '驳回已提交')
+    closeApprovalDetail()
+    await loadApprovalInbox()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '提交审批失败')
+  } finally {
+    approvalSubmitting.value = false
+  }
+}
+
+function scrollToBottom() {
+  nextTick(() => {
+    scrollIntoView.value = ''
+    nextTick(() => {
+      scrollIntoView.value = 'bottom-anchor'
+    })
+  })
+}
+
+async function ensureResidentSession() {
+  if (residentSessionId.value) return residentSessionId.value
+  const res = isPurchaseManager.value
+    ? await purchaseManagerAiConversationApi.getResidentSession()
+    : await purchaseAiWorkbenchApi.getBuyerResidentSession()
+  if (res.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(res.message || `加载${roleLabelText.value} AI 对话失败`)
+    return ''
+  }
+  residentSessionId.value = firstText(res.data?.session_id, res.data?.id, res.data?.session?.id, res.data?.session?.session_id)
+  sessionState.value = res.state || res.data?.state || res.data?.session?.state || {}
+  return residentSessionId.value
+}
+
+async function ensureCurrentSession(title = `${roleLabelText.value}对话`) {
+  if (sessionId.value) return sessionId.value
+  const pendingMessages = messages.value
+  const res = isPurchaseManager.value
+    ? await purchaseManagerAiConversationApi.createChatSession(title)
+    : await purchaseAiWorkbenchApi.createPurchaseChatSession(title)
+  if (res.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(res.message || `创建${roleLabelText.value} AI 对话失败`)
+    return ''
+  }
+  sessionId.value = firstText(res.data?.session_id, res.data?.id)
+  applySession(res)
+  if (!messages.value.length && pendingMessages.length) {
+    messages.value = pendingMessages
+  }
+  upsertLocalSession({
+    sessionId: sessionId.value,
+    title: res.data?.title || title,
+    updatedAt: new Date().toISOString()
+  })
+  return sessionId.value
+}
+
+async function loadTodoPage() {
+  await ensureResidentSession()
+  todoLoading.value = true
+  todoError.value = ''
+  expandedTodoDetails.value = {}
+  try {
+    const [rows] = await Promise.all([
+      loadPurchaseWorkbenchRows(),
+      isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
+    ])
+    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false).slice(0, 80)
+    syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
+  } catch (error) {
+    todoError.value = error?.message || '采购待办读取失败'
+    erpTodoRows.value = []
+    expandedWorkbenchGroups.value = {}
+  } finally {
+    todoLoading.value = false
+  }
+}
+
+async function loadLegacyProcurementTodos() {
+  const res = await purchaseAiWorkbenchApi.listProcurementRoleTodos(roleKey.value)
+  if (res.code !== API_CODE_SUCCESS) return []
+  return normalizeList(res.data)
+}
+
+async function loadPurchaseWorkbenchRows() {
+  const res = await purchaseAiWorkbenchApi.listPurchaseOrders({ stage: 'all', pageSize: 100 })
+  if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
+  return buildPurchaseWorkbenchRows(normalizeList(res.data))
+}
+
+function buildPurchaseWorkbenchRows(orders = []) {
+  const executionRows = orders
+    .map((order, index) => {
+      const payload = payloadOf(order)
+      return {
+        ...order,
+        id: firstText(order.id, payload.id, payload.itemKey, payload.item_key, `purchase-workbench:${index}`),
+        kind: 'purchase_execution',
+        payload: {
+          ...payload,
+          order
+        }
+      }
+    })
+    .filter((row) => workbenchGroupCount(row) > 0 || workbenchDetailCount(row) > 0 || workbenchRowTitle(row))
+
+  const summaries = new Map()
+  executionRows.forEach((row, index) => {
+    const key = purchaseWorkbenchRowIdentity(row, index)
+    const current = summaries.get(key)
+    if (current) {
+      current.executionRows.push(row)
+      return
+    }
+    summaries.set(key, {
+      ...row,
+      id: `purchase-summary:${key}`,
+      kind: 'purchase_request_summary',
+      executionRows: [row]
+    })
+  })
+  return Array.from(summaries.values()).map((summary) => ({
+    ...summary,
+    executionRows: buildPurchaseOrderRows(summary.executionRows, summary.id)
+  }))
+}
+
+function buildPurchaseOrderRows(rows = [], requestKey = '') {
+  const summaries = new Map()
+  rows.forEach((row, index) => {
+    const orderNo = workbenchPurchaseOrderIdentity(row, index)
+    const key = `${requestKey}:${orderNo}`
+    const current = summaries.get(key)
+    if (current) {
+      current.executionRows.push(row)
+      return
+    }
+    summaries.set(key, {
+      ...row,
+      id: `purchase-order-summary:${key}`,
+      kind: 'purchase_order_summary',
+      purchaseOrderNoDisplay: orderNo,
+      executionRows: [row]
+    })
+  })
+  return Array.from(summaries.values())
+}
+
+async function loadRoleQueue() {
+  roleQueueLoading.value = true
+  roleQueueError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.getRoleQueueSummary(roleKey.value)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载当前待办任务失败')
+    roleQueueItems.value = normalizeList(res.data?.items || res.data?.tasks || res.data)
+    roleQueuePendingCount.value = Number(res.data?.pendingCount ?? res.data?.pending_count ?? roleQueueItems.value.length) || 0
+  } catch (error) {
+    roleQueueError.value = error?.message || '加载当前待办任务失败'
+    roleQueueItems.value = []
+    roleQueuePendingCount.value = 0
+  } finally {
+    roleQueueLoading.value = false
+  }
+}
+
+async function loadTraces() {
+  traceLoading.value = true
+  traceError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.listProcurementTraces({
+      q: traceQuery.value || null,
+      role_key: roleKey.value,
+      limit: traceQuery.value ? 80 : 160,
+      completed_only: true,
+      search_payload: false,
+      include_reconcile: traceView.value !== 'active',
+      reconcile_only: traceView.value === 'reconciled',
+      shipment_status: traceShipmentStatus.value === 'all' ? null : traceShipmentStatus.value
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '订单中心加载失败')
+    traceRows.value = normalizeList(res.data)
+    if (!selectedTraceKey.value && traceRows.value[0]) selectedTraceKey.value = traceKey(traceRows.value[0])
+    const firstGroup = groupTracesByMold(traceRows.value)[0]
+    if (firstGroup && expandedTraceGroups.value[firstGroup.key] === undefined) {
+      expandedTraceGroups.value = { ...expandedTraceGroups.value, [firstGroup.key]: true }
+    }
+    markVisibleTracesRead()
+  } catch (error) {
+    traceError.value = error?.message || '订单中心加载失败'
+    traceRows.value = []
+  } finally {
+    traceLoading.value = false
+  }
+}
+
+function markVisibleTracesRead() {
+  if (traceView.value === 'reconciled' || traceQuery.value) return
+  if (!traceRows.value.some(traceUnreadForRole)) return
+  purchaseAiWorkbenchApi.markProcurementTracesRead({ role_key: roleKey.value })
+}
+
+function traceUnreadForRole(trace = {}) {
+  if (trace.unread === true || trace.isUnread === true || trace.is_unread === true) return true
+  if (Math.max(Number(trace.unread_count || trace.unreadCount || 0) || 0, 0) > 0) return true
+  return normalizeList(trace.unreadRoles || trace.unread_roles).includes(roleKey.value)
+}
+
+function applyTraceQuery() {
+  traceQuery.value = traceQueryDraft.value.trim()
+  selectedTraceKey.value = ''
+  loadTraces()
+}
+
+function setTraceView(value) {
+  if (traceView.value === value) return
+  traceView.value = value
+  selectedTraceKey.value = ''
+  loadTraces()
+}
+
+function setTraceShipmentStatus(value) {
+  if (traceShipmentStatus.value === value) return
+  traceShipmentStatus.value = value
+  selectedTraceKey.value = ''
+  loadTraces()
+}
+
+function groupTracesByMold(rows = []) {
+  const groups = new Map()
+  rows.forEach((trace) => {
+    const moldNo = traceMoldNo(trace)
+    const key = `mold:${moldNo}`
+    const group = groups.get(key) || { key, moldNo, traces: [] }
+    group.traces.push(trace)
+    groups.set(key, group)
+  })
+  return Array.from(groups.values()).map((group) => ({
+    ...group,
+    partyGroups: groupTracesByParty(group.traces)
+  }))
+}
+
+function groupTracesByParty(rows = []) {
+  const groups = new Map()
+  rows.forEach((trace) => {
+    const kind = tracePartyKind(trace)
+    const name = tracePartyName(trace)
+    const key = `${kind}:${name}`
+    const label = name === '未关联对象' ? name : `${kind}：${name}`
+    const group = groups.get(key) || { key, label, traces: [] }
+    group.traces.push(trace)
+    groups.set(key, group)
+  })
+  return Array.from(groups.values())
+}
+
+function traceKey(trace = {}) {
+  return firstText(trace.trace_key, trace.id, trace.key, traceOrderTitle(trace))
+}
+
+function traceIdentifiers(trace = {}) {
+  const payload = traceLatestPayload(trace)
+  const identifiers = record(trace.identifiers)
+  return {
+    ...payload,
+    ...Object.fromEntries(Object.entries(identifiers).filter(([, value]) => value !== undefined && value !== null && value !== ''))
+  }
+}
+
+function traceLatestPayload(trace = {}) {
+  const merged = { ...record(trace.payload) }
+  traceEvents(trace).forEach((event) => {
+    Object.entries(record(event.payload)).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') merged[key] = value
+    })
+  })
+  return merged
+}
+
+function traceIsReconcileCompleted(trace = {}) {
+  const event = currentTraceEvent(trace)
+  const payload = traceLatestPayload(trace)
+  return firstText(
+    trace.current_stage,
+    event.stage,
+    payload.entryType,
+    payload.entry_type,
+    payload.businessStage,
+    payload.business_stage
+  ).toLowerCase().includes('reconcile')
+}
+
+function traceMoldNo(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  return displayValue(
+    firstText(ids.moldNo, ids.mold_no, trace.moldNo, trace.mold_no, trace.events?.slice?.(-1)?.[0]?.mold_no),
+    '未关联模号'
+  )
+}
+
+function traceOrderTitle(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  return displayValue(
+    firstText(ids.orderNo, ids.order_no, ids.requestNo, ids.request_no, trace.orderNo, trace.requestNo, trace.trace_key),
+    '流程单据'
+  )
+}
+
+function traceOrderType(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  if (firstText(ids.orderNo, ids.order_no)) return '订单'
+  if (firstText(ids.requestNo, ids.request_no)) return '采购申请'
+  return '流程单据'
+}
+
+function traceSecondary(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  const part = firstText(ids.partNo, ids.part_no)
+  const req = firstText(ids.requestNo, ids.request_no)
+  const supplier = tracePartyName(trace)
+  return [
+    part ? `零件 ${part}` : '',
+    supplier && supplier !== '未关联对象' ? supplier : '',
+    traceIsReconcileCompleted(trace) ? '已完成对账' : '',
+    req && traceOrderType(trace) === '订单' ? `申请 ${req}` : ''
+  ].filter(Boolean).join(' / ')
+}
+
+function tracePartyKind(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  const role = firstText(trace.responsible_role, trace.current_responsible_role, currentTraceEvent(trace).responsible_role)
+  if (role === 'supplier' || firstText(ids.supplierName, ids.supplier_name, trace.supplierName)) return '供应商'
+  if (role === 'warehouse_user') return '仓库'
+  if (role === 'design_user') return '设计'
+  return '采购'
+}
+
+function tracePartyName(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  return displayValue(
+    firstText(
+      ids.supplierName,
+      ids.supplier_name,
+      ids.processorName,
+      ids.processor_name,
+      ids.partnerName,
+      ids.partner_name,
+      trace.supplierName,
+      trace.supplier_name,
+      trace.partnerName,
+      trace.partner_name
+    ),
+    '未关联对象'
+  )
+}
+
+function traceEvents(trace = {}) {
+  return Array.isArray(trace.events) ? trace.events : []
+}
+
+function currentTraceEvent(trace = {}) {
+  const rows = traceEvents(trace).filter((event) => !['erp_callback_pending', 'erp_callback_retry', 'erp_callback_sent'].includes(event.stage))
+  return rows[rows.length - 1] || traceEvents(trace)[traceEvents(trace).length - 1] || {}
+}
+
+function traceDisplayState(trace = {}) {
+  const event = currentTraceEvent(trace)
+  const reconcileCompleted = traceIsReconcileCompleted(trace)
+  const statusLabel = reconcileCompleted
+    ? firstText(trace.current_status_label, event.next_action, '已完成对账')
+    : firstText(event.status_label, trace.current_status_label, '状态已更新')
+  const blocker = firstText(event.blocker, trace.blocker)
+  const nextAction = blocker || firstText(event.next_action, trace.next_action, roleLabel(event.responsible_role || trace.responsible_role))
+  return { statusLabel, actionText: nextAction, actionKind: blocker ? 'blocker' : 'next' }
+}
+
+function traceStatus(trace = {}) {
+  return traceDisplayState(trace).statusLabel
+}
+
+function traceAction(trace = {}) {
+  return traceDisplayState(trace).actionText
+}
+
+function traceIdentifierItems(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  const supplier = tracePartyName(trace)
+  const reconcileLabel = traceIsReconcileCompleted(trace)
+    ? firstText(trace.current_status_label, currentTraceEvent(trace).next_action, '已完成对账')
+    : ''
+  return [
+    { key: 'mold', label: '模号', value: firstText(ids.moldNo, ids.mold_no) },
+    { key: 'part', label: '零件', value: firstText(ids.partNo, ids.part_no) },
+    { key: 'request', label: '申请', value: firstText(ids.requestNo, ids.request_no) },
+    { key: 'order', label: '订单', value: firstText(ids.orderNo, ids.order_no) },
+    { key: 'supplier', label: '供应商', value: supplier === '未关联对象' ? '' : supplier },
+    { key: 'statement', label: '对账单', value: firstText(ids.statementNo, ids.statement_no) },
+    { key: 'reconcile', label: '对账状态', value: reconcileLabel }
+  ].filter((item) => item.value)
+}
+
+function traceTimeline(trace = {}) {
+  const seen = new Set()
+  return [...traceEvents(trace)].reverse().map((event) => {
+    const label = firstText(event.status_label)
+    const key = `${event.stage}:${label}:${event.occurred_at}`
+    if (!label || seen.has(key)) return null
+    seen.add(key)
+    return {
+      id: firstText(event.id, key),
+      label,
+      actionText: firstText(event.blocker, event.next_action),
+      time: formatTime(event.occurred_at)
+    }
+  }).filter(Boolean).slice(0, 5)
+}
+
+function roleLabel(roleKey = '') {
+  if (roleKey === 'purchase_user') return '采购人员处理'
+  if (roleKey === 'purchase_manager') return '采购主管处理'
+  if (roleKey === 'supplier') return '供应商处理'
+  if (roleKey === 'warehouse_user') return '仓库处理'
+  if (roleKey === 'design_user') return '设计人员处理'
+  return '等待下一步'
+}
+
+function toggleTraceGroup(key) {
+  expandedTraceGroups.value = { ...expandedTraceGroups.value, [key]: !expandedTraceGroups.value[key] }
+}
+
+function selectTrace(trace) {
+  selectedTraceKey.value = traceKey(trace)
+}
+
+function openTodo() {
+  closeSessionDrawer()
+  currentMode.value = 'todo'
+  sessionId.value = ''
+  messages.value = []
+  loadTodoPage()
+}
+
+function openOrderCenter() {
+  closeSessionDrawer()
+  currentMode.value = 'orderCenter'
+  sessionId.value = ''
+  messages.value = []
+  if (!traceRows.value.length) loadTraces()
+}
+
+function startNewChat() {
+  closeSessionDrawer()
+  currentMode.value = 'chat'
+  sessionId.value = ''
+  messages.value = []
+  inputText.value = ''
+  sessionState.value = {}
+}
+
+function fillTodoPrompt(todo) {
+  currentMode.value = 'chat'
+  inputText.value = `${todoTitle(todo)} ${todoRequestNo(todo) || todoPurchaseOrderNo(todo)} 请帮我处理下一步`
+}
+
+async function sendMessage() {
+  const content = inputText.value.trim()
+  if (!content || sending.value) return
+  sending.value = true
+  inputText.value = ''
+  currentMode.value = 'chat'
+  if (!sessionId.value) messages.value = []
+  messages.value.push({ role: 'user', content, createdAt: new Date().toISOString(), widgets: [] })
+  scrollToBottom()
+  try {
+    let id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
+    if (!id) return
+    let res = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+      : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
+    if (res.code !== API_CODE_SUCCESS && isSessionNotFoundError(res)) {
+      sessionId.value = ''
+      id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
+      if (!id) return
+      res = isPurchaseManager.value
+        ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+        : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
+    }
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
+    const sessionRes = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.getSession(id)
+      : await purchaseAiWorkbenchApi.getSession(id)
+    if (sessionRes.code === API_CODE_SUCCESS) applySession(sessionRes)
+    upsertLocalSession({
+      sessionId: id,
+      title: content.slice(0, 30) || `${roleLabelText.value}对话`,
+      updatedAt: new Date().toISOString()
+    })
+  } catch (error) {
+    toast.showErrorToast(error?.message || '发送失败')
+  } finally {
+    sending.value = false
+  }
+}
+
+function openStatusPopup() {
+  statusPopup.value?.open('center')
+}
+
+function closeStatusPopup() {
+  statusPopup.value?.close()
+}
+
+function openInventoryPopup() {
+  inventoryPopup.value?.open('center')
+}
+
+function closeInventoryPopup() {
+  inventoryPopup.value?.close()
+}
+
+function openExceptionPopup() {
+  exceptionPopup.value?.open('center')
+}
+
+function closeExceptionPopup() {
+  exceptionPopup.value?.close()
+}
+
+function onStatusShipmentChange(event) {
+  statusShipmentIndex.value = Number(event.detail.value || 0)
+}
+
+async function submitStatusQuery() {
+  if (statusQuerying.value) return
+  const q = statusQuery.value.trim()
+  if (!q) {
+    statusQueryResult.value = null
+    statusQueryError.value = '请输入模具号、申请单或订单号'
+    return
+  }
+  statusQuerying.value = true
+  statusQueryError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.queryProcurementStatus({
+      query: q,
+      shipmentStatus: selectedStatusShipment.value.value
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购状态查询失败')
+    statusQueryResult.value = res.data || { orders: [] }
+  } catch (error) {
+    statusQueryResult.value = null
+    statusQueryError.value = error?.message || '采购状态查询失败'
+  } finally {
+    statusQuerying.value = false
+  }
+}
+
+function submitInventoryQuery() {
+  const q = inventoryQuery.value.trim()
+  if (q) {
+    closeInventoryPopup()
+    inputText.value = `${q} 库存查询`
+    sendMessage()
+  }
+}
+
+function onExceptionTypeChange(event) {
+  exceptionTypeIndex.value = Number(event.detail.value || 0)
+}
+
+function onExceptionLevelChange(event) {
+  exceptionLevelIndex.value = Number(event.detail.value || 0)
+}
+
+async function submitExceptionReport() {
+  const payload = buildExceptionPayload(exceptionForm.value)
+  if (!payload.type || !payload.description) {
+    toast.showErrorToast('异常类型和异常描述不能为空。')
+    return
+  }
+  exceptionSubmitting.value = true
+  try {
+    const res = await purchaseAiWorkbenchApi.submitProcurementExceptionReport(payload)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购异常上报失败')
+    closeExceptionPopup()
+    appendExceptionResultMessage(payload, res.data)
+    exceptionForm.value = defaultExceptionForm()
+    toast.showSuccessToast('采购异常已提交')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '采购异常上报失败')
+  } finally {
+    exceptionSubmitting.value = false
+  }
+}
+
+function defaultExceptionForm() {
+  return {
+    purchaseOrderNo: '',
+    requestNo: '',
+    projectNo: '',
+    moldNo: '',
+    partNo: '',
+    affectedResource: '',
+    affectedQty: '',
+    unit: '件',
+    description: ''
+  }
+}
+
+function buildExceptionPayload(values = {}) {
+  const relatedDocNo = firstText(values.purchaseOrderNo, values.relatedDocNo)
+  const requestNo = firstText(values.requestNo, values.request_no)
+  const moldNo = firstText(values.moldNo, values.mold_no)
+  const partNo = firstText(values.partNo, values.part_no)
+  return cleanRecord({
+    sourceType: 'purchase',
+    sourceModule: '采购执行',
+    type: selectedExceptionType.value.value,
+    level: selectedExceptionLevel.value.value,
+    handleType: 'manual_followup',
+    relatedDocType: relatedDocNo ? 'purchase_order' : 'manual_record',
+    relatedDocNo,
+    requestNo,
+    projectNo: firstText(values.projectNo),
+    moldNo,
+    partId: partNo,
+    partNo,
+    objectType: partNo ? 'part' : undefined,
+    objectNo: partNo || moldNo || relatedDocNo || requestNo || undefined,
+    affectedQty: numberValue(values.affectedQty),
+    unit: firstText(values.unit, '件'),
+    affectedResource: firstText(values.affectedResource),
+    ownerDept: '采购',
+    description: firstText(values.description),
+    needRepair: 0,
+    needRemold: 0,
+    needPlan: 0
+  })
+}
+
+function appendExceptionResultMessage(payload, result = {}) {
+  currentMode.value = 'chat'
+  const data = record(result?.data || result)
+  const exceptionId = firstText(data.id, data.exceptionId, data.exception_id, data.displayNo, data.display_no)
+  messages.value.push({
+    role: 'assistant',
+    content: '采购异常已上报成功。',
+    createdAt: new Date().toISOString(),
+    widgets: [{
+      type: 'management.exception_report.result',
+      title: '采购异常上报结果',
+      subtitle: '已提交到 management-system 采购异常管理',
+      badges: ['已提交', '采购异常'],
+      stats: [
+        { label: '异常类型', value: optionLabel(exceptionTypeOptions, payload.type) },
+        { label: '严重程度', value: optionLabel(exceptionLevelOptions, payload.level) },
+        { label: '采购单号', value: payload.relatedDocNo || '-' },
+        { label: '申请单号', value: payload.requestNo || '-' },
+        { label: '模具/零件', value: [payload.moldNo, payload.partNo].filter(Boolean).join(' / ') || '-' },
+        exceptionId ? { label: '异常编号', value: exceptionId } : null
+      ].filter(Boolean)
+    }]
+  })
+  scrollToBottom()
+}
+
+function widgetKey(widget = {}, index = 0) {
+  return firstText(widget.id, widget.type, `${index}`)
+}
+
+function widgetTitle(widget = {}) {
+  const data = record(widget.data)
+  return displayValue(firstText(widget.title, data.title, widget.type), '业务卡片')
+}
+
+function widgetSubtitle(widget = {}) {
+  const data = record(widget.data)
+  return firstText(widget.subtitle, data.subtitle, widget.message, data.message)
+}
+
+function widgetBadges(widget = {}) {
+  const data = record(widget.data)
+  return uniqueTexts([
+    ...normalizeList(widget.badges),
+    ...normalizeList(data.badges),
+    widget.status,
+    data.status
+  ]).slice(0, 6)
+}
+
+function widgetStats(widget = {}) {
+  const data = record(widget.data)
+  const rows = normalizeList(widget.stats || data.stats || widget.items || data.items)
+  if (rows.length) {
+    return rows.map((row, index) => {
+      const item = record(row)
+      return {
+        label: firstText(item.label, item.name, item.key, `字段 ${index + 1}`),
+        value: displayValue(firstText(item.value, item.text, item.content))
+      }
+    }).slice(0, 8)
+  }
+  const source = { ...data, ...record(widget.values) }
+  return Object.keys(source)
+    .filter((key) => !['title', 'subtitle', 'badges', 'items', 'stats', 'rows'].includes(key))
+    .slice(0, 6)
+    .map((key) => ({ label: key, value: displayValue(firstText(source[key])) }))
+}
+
+function widgetActionValue(widget = {}) {
+  const data = record(widget.data)
+  const value = firstText(widget.action, widget.actionKey, widget.nextAction, data.action, data.actionKey, data.nextAction, data.next_action).toLowerCase()
+  const aliases = {
+    inquiry: 'publish_inquiry',
+    publish: 'publish_inquiry',
+    publish_inquiry: 'publish_inquiry',
+    followup: 'remind_quote',
+    remind: 'remind_quote',
+    remind_quote: 'remind_quote',
+    order: 'submit_quotes',
+    submit_quotes: 'submit_quotes',
+    price_approval: 'price_approval'
+  }
+  return aliases[value] || ''
+}
+
+function widgetActionLabel(widget = {}) {
+  const action = widgetActionValue(widget)
+  if (action === 'publish_inquiry') return '发布询价'
+  if (action === 'remind_quote') return '提醒报价'
+  if (action === 'submit_quotes') return '报价比选'
+  if (action === 'price_approval') return '提交价格审批'
+  return '去处理'
+}
+
+function widgetTodoTarget(widget = {}) {
+  const data = record(widget.data)
+  const requestId = firstText(widget.requestId, widget.request_id, data.requestId, data.request_id, data.purchaseRequestId)
+  const purchaseOrderId = firstText(widget.purchaseOrderId, widget.purchase_order_id, widget.orderId, widget.order_id, data.purchaseOrderId, data.purchase_order_id, data.orderId, data.order_id)
+  const groupId = firstText(widget.groupId, widget.group_id, data.groupId, data.group_id)
+  return erpTodoRows.value.find((row) => {
+    if (requestId && todoRequestId(row) === requestId) return true
+    if (purchaseOrderId && todoPurchaseOrderId(row) === purchaseOrderId) return true
+    return Boolean(groupId && todoGroupId(row) === groupId)
+  }) || null
+}
+
+function handleWidgetAction(widget = {}) {
+  const target = widgetTodoTarget(widget)
+  const action = widgetActionValue(widget)
+  if (target && action && todoActions(target).some((item) => item.value === action)) {
+    handleTodoAction(target, action)
+    return
+  }
+  if (target) {
+    openPurchaseWorkbenchRow(target)
+    return
+  }
+  openTodo()
+}
+
+function openSessionDrawer() {
+  loadLocalSessions()
+  sessionDrawer.value?.open('left')
+}
+
+function closeSessionDrawer() {
+  sessionDrawer.value?.close()
+}
+
+async function loadLocalSessions() {
+  historyLoading.value = true
+  try {
+    const stored = normalizeList(uni.getStorageSync(localSessionsKey.value)).map(normalizeSessionSummary)
+    const res = await purchaseAiWorkbenchApi.listSidebarSessionSummaries(roleKey.value)
+    const remote = res.code === API_CODE_SUCCESS ? normalizeList(res.data).map(normalizeSessionSummary) : []
+    const merged = [...remote, ...stored].filter((item, index, rows) => (
+      item.sessionId && rows.findIndex((row) => row.sessionId === item.sessionId) === index
+    ))
+    localSessions.value = merged
+      .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime())
+      .slice(0, 30)
+    uni.setStorageSync(localSessionsKey.value, localSessions.value)
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function openHistorySession(item = {}) {
+  if (!item.sessionId) return
+  closeSessionDrawer()
+  currentMode.value = 'chat'
+  loading.value = true
+  try {
+    const res = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.getSession(item.sessionId)
+      : await purchaseAiWorkbenchApi.getSession(item.sessionId)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载历史会话失败')
+    sessionId.value = item.sessionId
+    applySession(res)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '加载历史会话失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function deleteHistorySession(item = {}) {
+  if (!item.sessionId) return
+  const res = isPurchaseManager.value
+    ? await purchaseManagerAiConversationApi.deleteSession(item.sessionId)
+    : await purchaseAiWorkbenchApi.deleteSession(item.sessionId)
+  if (res.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(res.message || '删除历史会话失败')
+    return
+  }
+  localSessions.value = localSessions.value.filter((session) => session.sessionId !== item.sessionId)
+  uni.setStorageSync(localSessionsKey.value, localSessions.value)
+  if (sessionId.value === item.sessionId) startNewChat()
+}
+
+function upsertLocalSession(session) {
+  const normalized = normalizeSessionSummary(session)
+  if (!normalized.sessionId) return
+  localSessions.value = [normalized, ...localSessions.value.filter((item) => item.sessionId !== normalized.sessionId)].slice(0, 30)
+  uni.setStorageSync(localSessionsKey.value, localSessions.value)
+}
+
+function normalizeSessionSummary(session = {}) {
+  const updatedAt = firstText(session.lastConversationAt, session.last_conversation_at, session.lastMessageAt, session.last_message_at, session.updatedAt, session.updated_at, session.createdAt, session.created_at, new Date().toISOString())
+  return {
+    sessionId: firstText(session.sessionId, session.session_id, session.id),
+    title: firstText(session.title, session.name, `${roleLabelText.value}对话`),
+    updatedAt,
+    timeLabel: relativeTime(updatedAt)
+  }
+}
+
+function relativeTime(value) {
+  const diff = Date.now() - new Date(value || Date.now()).getTime()
+  if (diff < 60000) return '刚刚'
+  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟`
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时`
+  return `${Math.floor(diff / 86400000)} 天`
+}
+
+function formatTime(value) {
+  const text = firstText(value).replace('T', ' ')
+  const match = text.match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
+  return match ? `${match[1]}/${match[2]} ${match[3]}:${match[4]}` : text.slice(5, 16)
+}
+
+function messageKey(message, index) {
+  return `${message.createdAt || index}-${index}`
+}
+
+function optionLabel(options, value) {
+  return options.find((option) => option.value === value)?.label || firstText(value)
+}
+
+function numberValue(value) {
+  const text = firstText(value)
+  if (!text) return undefined
+  const number = Number(text)
+  return Number.isFinite(number) ? number : text
+}
+
+function cleanRecord(value = {}) {
+  const result = {}
+  Object.entries(value).forEach(([key, item]) => {
+    if (item === undefined || item === null || item === '') return
+    if (Array.isArray(item) && !item.length) return
+    result[key] = item
+  })
+  return result
+}
+
+function goBack() {
+  uni.navigateBack({ delta: 1, fail: () => uni.switchTab({ url: '/pages/index/index' }) })
+}
+
+onLoad((options = {}) => {
+  const requestedRole = firstText(options.roleKey, options.role, options.roleResident).toLowerCase()
+  roleKey.value = requestedRole === 'purchase_manager' ? 'purchase_manager' : 'purchase_user'
+  loadLocalSessions()
+})
+
+onShow(async () => {
+  if (initialized.value) return
+  initialized.value = true
+  await loadTodoPage()
+})
 </script>
+
 <style scoped>
-.page{height:100vh;background:#f3f6fb;color:#0f172a;display:flex;flex-direction:column;overflow:hidden}.top-title{height:88rpx;background:#fff;display:flex;align-items:center;justify-content:center;border-bottom:1rpx solid #eef2f7;position:relative;font-size:32rpx;font-weight:900}.back-btn{position:absolute;left:12rpx;width:56rpx;height:56rpx;margin:0;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}.chat-head{padding:18rpx 20rpx;background:#fff;display:flex;align-items:center;gap:16rpx;border-bottom:1rpx solid #dbe4ef}.icon-btn{width:50rpx;height:50rpx;margin:0;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}.chat-title-wrap{flex:1;min-width:0}.chat-title{display:block;font-size:31rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-subtitle{display:block;margin-top:4rpx;color:#64748b;font-size:23rpx}.mode-tabs{padding:14rpx 20rpx;background:#eef3f9;border-bottom:1rpx solid #dbe4ef;display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx}.mode-tab{height:70rpx;margin:0;padding:0 8rpx;border:0;border-radius:14rpx;background:transparent;display:flex;align-items:center;justify-content:center;gap:8rpx}.mode-tab text{font-size:24rpx;font-weight:900}.mode-tab.active{background:#dbe7f6}.content-scroll{flex:1;height:0}.content-inner{padding:20rpx;box-sizing:border-box}.view-title{display:block;margin-bottom:18rpx;font-size:38rpx;font-weight:900}.panel,.trace-panel,.composer-card{width:100%;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;box-shadow:0 10rpx 28rpx rgba(15,23,42,.05);box-sizing:border-box;overflow:hidden}.panel{margin-bottom:20rpx}.panel-head,.trace-title-row{min-height:88rpx;padding:18rpx 22rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:14rpx;box-sizing:border-box}.no-border{border-bottom:0}.panel-title{display:block;font-size:28rpx;font-weight:900}.panel-subtitle{display:block;color:#64748b;font-size:21rpx}.small-btn,.query-btn,.icon-refresh{height:58rpx;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:8rpx;color:#334155;font-size:22rpx;font-weight:800}.icon-refresh{width:58rpx;padding:0}.todo-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.todo-card{width:100%;min-height:88rpx;margin:0;padding:16rpx 18rpx;border:1rpx solid #d6e1ee;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:14rpx;text-align:left;box-sizing:border-box}.todo-card view{min-width:0;display:grid;gap:6rpx}.todo-card view text:first-child{font-size:27rpx;font-weight:900}.todo-card view text:last-child,.todo-card>text{color:#64748b;font-size:22rpx}.state-card{margin:18rpx 22rpx;padding:18rpx 20rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;color:#64748b;font-size:24rpx}.state-card.error{border-color:#fecaca;background:#fff1f2;color:#b91c1c}.state-card.dashed{border-style:dashed}.panel-head-main{display:flex;align-items:center;gap:14rpx}.panel-icon{width:58rpx;height:58rpx;border-radius:12rpx;background:#eff6ff;display:flex;align-items:center;justify-content:center}.order-search{margin-bottom:18rpx;min-height:66rpx;padding:0 10rpx 0 18rpx;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;display:flex;align-items:center;gap:12rpx}.order-search input{flex:1;height:66rpx;font-size:24rpx}.query-btn{width:86rpx;padding:0;border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.trace-stats{padding:0 22rpx 18rpx;display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-stats view{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-stats text:first-child{color:#64748b;font-size:21rpx}.trace-stats text:last-child{font-size:26rpx;font-weight:900}.trace-body{display:grid;gap:14rpx;padding:0 22rpx 22rpx}.trace-left{max-height:560rpx;min-height:240rpx}.trace-group{display:grid;gap:8rpx;margin-bottom:10rpx}.trace-group-head,.trace-order{width:100%;margin:0;padding:14rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.trace-group-head text:nth-child(2){flex:1;font-size:27rpx;font-weight:900}.trace-group-head text:last-child{color:#2563eb;font-size:21rpx;background:#eaf2ff;border-radius:999rpx;padding:4rpx 12rpx}.trace-orders{display:grid;gap:8rpx;padding-left:24rpx}.trace-order{background:#fff;justify-content:space-between}.trace-order.active{border-color:#93c5fd;background:#eff6ff}.trace-order view{display:grid;gap:3rpx}.trace-order view text:first-child{font-size:24rpx;font-weight:900}.trace-order view text:last-child,.trace-order>text{color:#64748b;font-size:20rpx}.trace-detail{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:10rpx}.trace-detail-label{color:#64748b;font-size:21rpx}.trace-detail-title{font-size:30rpx;font-weight:900}.trace-detail-status{color:#64748b;font-size:22rpx}.trace-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-detail-grid view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-detail-grid text:first-child{color:#64748b;font-size:20rpx}.trace-detail-grid text:last-child{font-size:23rpx;font-weight:900}.recent-title{margin-top:8rpx;font-size:24rpx;font-weight:900}.recent-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8rpx;color:#64748b;font-size:20rpx}.new-chat-home{display:grid;gap:18rpx}.guide-card{padding:18rpx 20rpx;border:1rpx solid #93c5fd;border-radius:8rpx;background:#eff6ff;display:flex;gap:12rpx;font-size:24rpx}.composer-card{position:relative;min-height:184rpx;padding:28rpx 88rpx 26rpx 26rpx;border-radius:18rpx}.quick-action-row{display:flex;gap:10rpx;margin-bottom:14rpx;flex-wrap:wrap}.quick-action-btn{width:auto;height:50rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbeafe;border-radius:999rpx;background:#f8fbff;display:flex;align-items:center;gap:8rpx;color:#2563eb;font-size:22rpx;font-weight:900}.home-input{width:100%;min-height:60rpx;max-height:180rpx;padding:0;border:0;font-size:28rpx;line-height:1.55}.home-input-placeholder{color:#64748b;font-size:28rpx}.round-send-btn{position:absolute;right:24rpx;bottom:24rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#111827;display:flex;align-items:center;justify-content:center}.round-send-btn[disabled]{background:#e5e7eb}.risk-tip{color:#64748b;font-size:22rpx}.chat-page{padding-bottom:calc(104rpx + env(safe-area-inset-bottom))}.message-row{display:flex;align-items:flex-start;margin-bottom:26rpx}.message-row.is-user{flex-direction:row-reverse}.avatar{width:58rpx;height:58rpx;border-radius:50%;background:#3f7d6d;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.message-main{max-width:82%;min-width:0;margin-left:12rpx}.is-user .message-main{margin-left:0;margin-right:12rpx;display:flex;flex-direction:column;align-items:flex-end}.message-meta{margin-bottom:6rpx;display:flex;align-items:center;gap:8rpx;color:#64748b;font-size:20rpx}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.bubble{padding:18rpx 20rpx;border-radius:14rpx;font-size:27rpx;line-height:1.55}.ai-bubble{background:#fff}.user-bubble{background:#2563eb;color:#fff}.input-bar{display:flex;gap:14rpx;padding:18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#f8fafc}.textbox{flex:1;min-height:40px;padding:10rpx 16rpx;border-radius:14rpx;background:#fff}.message-input{width:100%;min-height:24px;padding:0;border:0;font-size:26rpx;line-height:24px}.send-btn{width:132rpx;height:40px;margin:0;border:0;border-radius:14rpx;background:#2563eb;color:#fff;font-size:26rpx;font-weight:900}.send-btn[disabled]{background:#e5e7eb;color:#94a3b8}.session-drawer{width:560rpx;max-width:82vw;height:100vh;padding:24rpx 20rpx;background:#f8fafc;box-sizing:border-box}.drawer-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.drawer-title{font-size:30rpx;font-weight:900}.drawer-close{width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7}.drawer-nav{padding:18rpx 0;border-bottom:1rpx solid #e2e8f0}.drawer-link{width:100%;height:72rpx;margin:0 0 10rpx;padding:0 18rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:flex-start;gap:12rpx;font-size:25rpx;font-weight:900}.drawer-link.active{background:#dbe7f6}.drawer-section{padding-top:18rpx}.drawer-section-title{display:flex;gap:10rpx;padding:0 14rpx 14rpx;color:#64748b;font-size:27rpx;font-weight:900}.session-empty{padding:16rpx 14rpx;color:#94a3b8;font-size:24rpx}.query-popup{width:640rpx;max-width:88vw;padding:26rpx;border-radius:16rpx;background:#fff}.popup-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:18rpx;font-size:30rpx;font-weight:900}.popup-head button{width:52rpx;height:52rpx;margin:0;padding:0;border:0;background:#f1f5f9;border-radius:50%}.popup-row{display:flex;gap:12rpx}.popup-row input{flex:1;height:66rpx;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;font-size:24rpx}.popup-row button{width:112rpx;height:66rpx;margin:0;border:0;border-radius:10rpx;background:#2f6f5f;color:#fff;font-size:24rpx;font-weight:900}
+.page {
+  height: 100vh;
+  background: #f3f6fb;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.top-title {
+  height: 88rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1rpx solid #eef2f7;
+  position: relative;
+  font-size: 32rpx;
+  font-weight: 900;
+}
+.back-btn,
+.icon-btn,
+.icon-refresh,
+.drawer-close,
+.popup-head button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.back-btn {
+  position: absolute;
+  left: 12rpx;
+  width: 56rpx;
+  height: 56rpx;
+  background: transparent;
+}
+.chat-head {
+  padding: 18rpx 20rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  border-bottom: 1rpx solid #dbe4ef;
+}
+.icon-btn {
+  width: 50rpx;
+  height: 50rpx;
+  background: transparent;
+}
+.chat-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.chat-title {
+  display: block;
+  font-size: 31rpx;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-subtitle {
+  display: block;
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 23rpx;
+}
+.mode-tabs {
+  padding: 14rpx 20rpx;
+  background: #eef3f9;
+  border-bottom: 1rpx solid #dbe4ef;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10rpx;
+}
+.mode-tab {
+  height: 70rpx;
+  margin: 0;
+  padding: 0 8rpx;
+  border: 0;
+  border-radius: 14rpx;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+}
+.mode-tab text {
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.mode-tab.active {
+  background: #dbe7f6;
+}
+.content-scroll {
+  flex: 1;
+  height: 0;
+}
+.content-inner {
+  padding: 20rpx;
+  box-sizing: border-box;
+}
+.view-title {
+  display: block;
+  margin-bottom: 18rpx;
+  font-size: 38rpx;
+  font-weight: 900;
+}
+.manager-approval-panel {
+  width: 100%;
+  margin-bottom: 20rpx;
+  padding: 18rpx;
+  border: 1rpx solid #f3d49a;
+  border-radius: 14rpx;
+  background: #fffbeb;
+  box-sizing: border-box;
+}
+.manager-approval-head,
+.manager-approval-card,
+.manager-approval-card-title,
+.manager-approval-popup-head,
+.manager-approval-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.manager-approval-head,
+.manager-approval-card,
+.manager-approval-popup-head {
+  justify-content: space-between;
+}
+.manager-approval-head > view,
+.manager-approval-card-main,
+.manager-approval-popup-head > view {
+  flex: 1;
+  min-width: 0;
+}
+.manager-approval-title,
+.manager-approval-subtitle,
+.manager-approval-card-main > text,
+.manager-approval-popup-head text,
+.manager-approval-detail-grid text {
+  display: block;
+}
+.manager-approval-title {
+  color: #92400e;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.manager-approval-subtitle {
+  margin-top: 5rpx;
+  color: #a16207;
+  font-size: 20rpx;
+}
+.manager-approval-refresh {
+  width: 56rpx;
+  height: 56rpx;
+  min-height: 56rpx;
+  margin: 0 0 0 12rpx;
+  padding: 0;
+  border: 1rpx solid #f3d49a;
+  border-radius: 12rpx;
+  background: #fff;
+}
+.manager-approval-list {
+  margin-top: 14rpx;
+}
+.manager-approval-card {
+  width: 100%;
+  min-height: 100rpx;
+  margin: 10rpx 0 0;
+  padding: 14rpx 16rpx;
+  border: 1rpx solid #f3d49a;
+  border-radius: 12rpx;
+  background: #fff;
+  text-align: left;
+  box-sizing: border-box;
+}
+.manager-approval-card-title {
+  justify-content: space-between;
+}
+.manager-approval-card-title text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.manager-approval-card-title text:last-child {
+  margin-left: 12rpx;
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 18rpx;
+}
+.manager-approval-card-main > text {
+  margin-top: 7rpx;
+  color: #334155;
+  font-size: 21rpx;
+}
+.manager-approval-meta {
+  margin-top: 8rpx;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.manager-approval-meta text {
+  margin: 0 10rpx 4rpx 0;
+  color: #64748b;
+  font-size: 18rpx;
+}
+.manager-approval-state {
+  margin-top: 14rpx;
+  padding: 16rpx;
+  border-radius: 10rpx;
+  background: rgba(255,255,255,.72);
+  color: #64748b;
+  font-size: 21rpx;
+}
+.manager-approval-state.error {
+  color: #b91c1c;
+}
+.manager-approval-state.empty {
+  text-align: center;
+}
+.panel,
+.trace-panel,
+.composer-card {
+  width: 100%;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 14rpx;
+  background: #fff;
+  box-shadow: 0 10rpx 28rpx rgba(15, 23, 42, 0.05);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.panel {
+  margin-bottom: 20rpx;
+}
+.panel-head,
+.trace-title-row {
+  min-height: 88rpx;
+  padding: 18rpx 22rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+  box-sizing: border-box;
+}
+.no-border {
+  border-bottom: 0;
+}
+.panel-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 900;
+}
+.panel-subtitle {
+  display: block;
+  color: #64748b;
+  font-size: 21rpx;
+}
+.small-btn,
+.query-btn,
+.icon-refresh,
+.todo-action,
+.filter-chip {
+  height: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.icon-refresh {
+  width: 58rpx;
+  padding: 0;
+}
+.todo-list,
+.role-queue-list {
+  padding: 20rpx 22rpx;
+  display: grid;
+  gap: 14rpx;
+}
+.todo-shell {
+  border: 1rpx solid #d6e1ee;
+  border-radius: 12rpx;
+  background: #fff;
+  overflow: hidden;
+}
+.todo-card,
+.role-queue-card {
+  width: 100%;
+  min-height: 88rpx;
+  margin: 0;
+  padding: 16rpx 18rpx;
+  border: 0;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+  text-align: left;
+  box-sizing: border-box;
+}
+.todo-card-main,
+.role-queue-card view {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6rpx;
+}
+.todo-card-main > text:first-child,
+.role-queue-card view text:first-child {
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.todo-card-main > text:nth-child(2),
+.role-queue-card view text:last-child,
+.todo-card > text {
+  color: #64748b;
+  font-size: 22rpx;
+}
+.todo-badges,
+.widget-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+.todo-badges text,
+.widget-badges text {
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #edf7f1;
+  color: #2f6f5f;
+  font-size: 20rpx;
+  font-weight: 800;
+}
+.todo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  padding: 0 16rpx 16rpx;
+}
+.todo-action {
+  height: 52rpx;
+  min-height: 52rpx;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.todo-action[disabled],
+.primary-wide-btn[disabled] {
+  opacity: 0.58;
+}
+.role-queue-card {
+  border: 1rpx solid #d6e1ee;
+  border-radius: 12rpx;
+}
+.workbench-tree {
+  padding: 0 22rpx 22rpx;
+  display: grid;
+  gap: 14rpx;
+}
+.workbench-group {
+  border: 1rpx solid #d6e1ee;
+  border-radius: 12rpx;
+  background: #fff;
+  overflow: hidden;
+}
+.workbench-group-head,
+.workbench-row {
+  width: 100%;
+  min-height: 82rpx;
+  margin: 0;
+  padding: 14rpx 16rpx;
+  border: 0;
+  background: #fff;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12rpx;
+  text-align: left;
+  box-sizing: border-box;
+}
+.workbench-group-head {
+  border-bottom: 1rpx solid #edf2f7;
+}
+.workbench-group-title,
+.workbench-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.workbench-row-title {
+  font-size: 26rpx;
+}
+.workbench-group-progress,
+.workbench-row-progress {
+  color: #475569;
+  font-size: 21rpx;
+  white-space: nowrap;
+}
+.workbench-rows {
+  padding: 12rpx 12rpx 14rpx 28rpx;
+  display: grid;
+  gap: 10rpx;
+  background: #fbfdff;
+}
+.workbench-row-card {
+  display: grid;
+  gap: 8rpx;
+}
+.workbench-row {
+  min-height: 76rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+.workbench-row-type {
+  padding: 4rpx 10rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 999rpx;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 19rpx;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.workbench-execution-list {
+  padding: 0 0 0 20rpx;
+  display: grid;
+  gap: 8rpx;
+}
+.workbench-execution-card {
+  padding: 10rpx;
+  border: 1rpx dashed #cbd5e1;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: grid;
+  gap: 8rpx;
+}
+.workbench-execution-row {
+  width: 100%;
+  min-height: 62rpx;
+  margin: 0;
+  padding: 8rpx;
+  border: 0;
+  background: transparent;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10rpx;
+  text-align: left;
+  box-sizing: border-box;
+}
+.workbench-execution-row > text:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.workbench-execution-row > text:nth-child(2) {
+  grid-column: 1;
+  color: #64748b;
+  font-size: 20rpx;
+  white-space: nowrap;
+}
+.workbench-execution-row > text:nth-child(3) {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: #64748b;
+  font-size: 20rpx;
+  white-space: nowrap;
+}
+.workbench-execution-row > text:nth-child(4) {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}
+.execution-actions {
+  padding: 0;
+}
+.todo-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  padding: 0 4rpx;
+}
+.todo-action-btn {
+  width: auto;
+  min-height: 50rpx;
+  margin: 0;
+  padding: 0 16rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.todo-action-btn.active {
+  border-color: #2563eb;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.todo-action-btn[disabled],
+.secondary-wide-btn[disabled],
+.primary-wide-btn[disabled] {
+  opacity: 0.58;
+}
+.purchase-todo-detail-panel {
+  margin-top: 12rpx;
+  padding: 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #f8fafc;
+}
+.purchase-todo-detail-groups {
+  display: grid;
+  gap: 12rpx;
+}
+.purchase-order-fulfillment-table {
+  overflow: hidden;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #fff;
+}
+.purchase-order-fulfillment-row {
+  min-height: 66rpx;
+  padding: 10rpx 12rpx;
+  border-top: 1rpx solid #f1f5f9;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+}
+.purchase-order-fulfillment-row:first-child {
+  border-top: 0;
+}
+.purchase-order-fulfillment-head {
+  min-height: 54rpx;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.purchase-order-material-column {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  color: #334155;
+  font-size: 21rpx;
+  font-weight: 800;
+  text-align: left;
+}
+.purchase-order-quantity-column {
+  flex: 0 0 76rpx;
+  width: 76rpx;
+  display: block;
+  color: #334155;
+  font-size: 21rpx;
+  font-weight: 800;
+  text-align: center;
+}
+.purchase-order-material-cell {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.purchase-order-material-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.purchase-order-material-cell text:first-child {
+  display: block;
+  color: #0f172a;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.purchase-order-material-cell text:last-child {
+  display: block;
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 18rpx;
+}
+.purchase-order-material-cell text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-quote-detail {
+  width: 100%;
+}
+.mobile-quote-supplier {
+  margin-bottom: 12rpx;
+  overflow: hidden;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 11rpx;
+  background: #fff;
+}
+.mobile-quote-supplier-head,
+.mobile-quote-summary,
+.mobile-quote-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.mobile-quote-supplier-head {
+  padding: 14rpx;
+  background: #eff6ff;
+}
+.mobile-quote-supplier-head > view,
+.mobile-quote-line > view:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.mobile-quote-supplier-head text,
+.mobile-quote-line text {
+  display: block;
+}
+.mobile-quote-supplier-head > view text:first-child {
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.mobile-quote-supplier-head > view text:last-child,
+.mobile-quote-summary,
+.mobile-quote-line > view text:last-child {
+  color: #64748b;
+  font-size: 18rpx;
+}
+.mobile-quote-supplier-head > text {
+  margin-left: 12rpx;
+  color: #1d4ed8;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.mobile-quote-summary {
+  padding: 10rpx 14rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+}
+.mobile-quote-line {
+  padding: 12rpx 14rpx;
+  border-top: 1rpx solid #f1f5f9;
+}
+.mobile-quote-line > view:first-child text:first-child {
+  color: #0f172a;
+  font-size: 21rpx;
+  font-weight: 800;
+}
+.mobile-quote-line > view:last-child {
+  flex: 0 0 auto;
+  margin-left: 12rpx;
+  text-align: right;
+}
+.mobile-quote-line > view:last-child text:last-child {
+  color: #1d4ed8;
+  font-weight: 900;
+}
+.manager-approval-popup {
+  height: 78vh;
+  padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: #f8fafc;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.manager-approval-popup-head {
+  padding-bottom: 18rpx;
+  border-bottom: 1rpx solid #dbe4ef;
+}
+.manager-approval-popup-head text:first-child {
+  color: #0f172a;
+  font-size: 30rpx;
+  font-weight: 900;
+}
+.manager-approval-popup-head text:last-child {
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 21rpx;
+}
+.manager-approval-popup-head button {
+  width: 54rpx;
+  height: 54rpx;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #eef2f7;
+}
+.manager-approval-popup-scroll {
+  flex: 1;
+  height: 0;
+  padding: 18rpx 0;
+}
+.manager-approval-detail-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.manager-approval-detail-grid > view {
+  width: calc(50% - 8rpx);
+  margin: 0 8rpx 12rpx 0;
+  padding: 14rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #fff;
+  box-sizing: border-box;
+}
+.manager-approval-detail-grid text:first-child {
+  color: #64748b;
+  font-size: 19rpx;
+}
+.manager-approval-detail-grid text:last-child {
+  margin-top: 5rpx;
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 800;
+  word-break: break-all;
+}
+.manager-approval-detail-title {
+  display: block;
+  margin-bottom: 10rpx;
+  color: #0f172a;
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.manager-approval-detail-rows > view {
+  margin-bottom: 9rpx;
+  padding: 13rpx;
+  border-radius: 9rpx;
+  background: #fff;
+  color: #334155;
+  font-size: 20rpx;
+  line-height: 1.5;
+}
+.manager-approval-comment {
+  width: 100%;
+  min-height: 110rpx;
+  margin-top: 16rpx;
+  padding: 16rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 12rpx;
+  background: #fff;
+  font-size: 23rpx;
+  box-sizing: border-box;
+}
+.manager-approval-actions {
+  padding-top: 16rpx;
+}
+.manager-approval-actions button {
+  flex: 1;
+  height: 76rpx;
+  min-height: 76rpx;
+  margin: 0;
+  border: 0;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  font-weight: 900;
+}
+.manager-approval-actions .reject {
+  margin-right: 12rpx;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.manager-approval-actions .approve {
+  background: #2563eb;
+  color: #fff;
+}
+.purchase-todo-detail-group {
+  overflow: hidden;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #fff;
+}
+.purchase-todo-detail-group-head,
+.purchase-todo-detail-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14rpx;
+}
+.purchase-todo-detail-group-head {
+  padding: 12rpx 14rpx;
+  background: #f1f5f9;
+}
+.purchase-todo-detail-group-head text:first-child,
+.purchase-todo-detail-row > view:first-child text:first-child {
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.purchase-todo-detail-group-head text:last-child,
+.purchase-todo-detail-row text,
+.purchase-todo-detail-empty {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.purchase-todo-detail-row {
+  padding: 12rpx 14rpx;
+  border-top: 1rpx solid #f1f5f9;
+}
+.purchase-todo-detail-row > view {
+  min-width: 0;
+  display: grid;
+  gap: 4rpx;
+}
+.purchase-todo-detail-row > view:last-child {
+  justify-items: end;
+  text-align: right;
+}
+.purchase-todo-detail-row text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purchase-todo-detail-empty {
+  padding: 8rpx 0;
+}
+.status-pill {
+  max-width: 190rpx;
+  padding: 5rpx 12rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.status-pill.tone-pending {
+  border-color: #dbe4ef;
+  background: #f8fafc;
+  color: #475569;
+}
+.status-pill.tone-success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+.status-pill.tone-accepting {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+.status-pill.tone-done {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+  color: #475569;
+}
+.status-pill.tone-danger {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #b91c1c;
+}
+.state-card {
+  margin: 18rpx 22rpx;
+  padding: 18rpx 20rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 24rpx;
+}
+.state-card.error {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #b91c1c;
+}
+.state-card.dashed {
+  border-style: dashed;
+}
+.panel-head-main {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+.panel-icon {
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 12rpx;
+  background: #eff6ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.order-search {
+  margin-bottom: 14rpx;
+  min-height: 66rpx;
+  padding: 0 10rpx 0 18rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 12rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.order-search input {
+  flex: 1;
+  height: 66rpx;
+  font-size: 24rpx;
+}
+.query-btn {
+  width: 86rpx;
+  padding: 0;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.trace-filters {
+  display: grid;
+  gap: 10rpx;
+  margin-bottom: 18rpx;
+}
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+.filter-chip {
+  width: auto;
+  height: 54rpx;
+  min-height: 54rpx;
+  border-radius: 999rpx;
+  background: #fff;
+}
+.filter-chip.active {
+  border-color: #2f6f5f;
+  background: #e8f5ef;
+  color: #24594d;
+}
+.trace-stats {
+  padding: 0 22rpx 18rpx;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10rpx;
+}
+.trace-stats view {
+  padding: 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: grid;
+  gap: 4rpx;
+}
+.trace-stats text:first-child {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.trace-stats text:last-child {
+  font-size: 26rpx;
+  font-weight: 900;
+}
+.trace-body {
+  display: grid;
+  gap: 14rpx;
+  padding: 0 22rpx 22rpx;
+}
+.trace-left {
+  max-height: 560rpx;
+  min-height: 240rpx;
+}
+.trace-group {
+  display: grid;
+  gap: 8rpx;
+  margin-bottom: 10rpx;
+}
+.trace-group-head,
+.trace-order {
+  width: 100%;
+  margin: 0;
+  padding: 14rpx 16rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  text-align: left;
+  box-sizing: border-box;
+}
+.trace-group-head text:nth-child(2) {
+  flex: 1;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.trace-group-head text:last-child,
+.trace-party-head text:last-child {
+  color: #2563eb;
+  font-size: 21rpx;
+  background: #eaf2ff;
+  border-radius: 999rpx;
+  padding: 4rpx 12rpx;
+}
+.trace-orders {
+  display: grid;
+  gap: 10rpx;
+  padding-left: 24rpx;
+}
+.trace-party {
+  display: grid;
+  gap: 8rpx;
+}
+.trace-party-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.trace-order {
+  background: #fff;
+  justify-content: space-between;
+}
+.trace-order.active {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+.trace-order view {
+  min-width: 0;
+  display: grid;
+  gap: 3rpx;
+}
+.trace-order view text:first-child {
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.trace-order view text:last-child,
+.trace-order > text {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.trace-detail {
+  padding: 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #fff;
+  display: grid;
+  gap: 10rpx;
+}
+.trace-detail-label {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.trace-detail-title {
+  font-size: 30rpx;
+  font-weight: 900;
+}
+.trace-detail-status {
+  color: #64748b;
+  font-size: 22rpx;
+}
+.trace-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10rpx;
+}
+.trace-detail-grid view {
+  padding: 12rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: grid;
+  gap: 4rpx;
+}
+.trace-detail-grid text:first-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.trace-detail-grid text:last-child {
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.recent-title {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.recent-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8rpx;
+  color: #64748b;
+  font-size: 20rpx;
+}
+.new-chat-home {
+  display: grid;
+  gap: 18rpx;
+}
+.guide-card {
+  padding: 18rpx 20rpx;
+  border: 1rpx solid #93c5fd;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  display: flex;
+  gap: 12rpx;
+  font-size: 24rpx;
+}
+.composer-card {
+  position: relative;
+  min-height: 184rpx;
+  padding: 28rpx 88rpx 26rpx 26rpx;
+  border-radius: 18rpx;
+}
+.quick-action-row {
+  display: flex;
+  gap: 10rpx;
+  margin-bottom: 14rpx;
+  flex-wrap: wrap;
+}
+.quick-action-btn {
+  width: auto;
+  height: 50rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbeafe;
+  border-radius: 999rpx;
+  background: #f8fbff;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  color: #2563eb;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.home-input {
+  width: 100%;
+  min-height: 60rpx;
+  max-height: 180rpx;
+  padding: 0;
+  border: 0;
+  font-size: 28rpx;
+  line-height: 1.55;
+}
+.home-input-placeholder {
+  color: #64748b;
+  font-size: 28rpx;
+}
+.round-send-btn {
+  position: absolute;
+  right: 24rpx;
+  bottom: 24rpx;
+  width: 58rpx;
+  height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #111827;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.round-send-btn[disabled] {
+  background: #e5e7eb;
+}
+.risk-tip {
+  color: #64748b;
+  font-size: 22rpx;
+}
+.chat-page {
+  padding-bottom: calc(104rpx + env(safe-area-inset-bottom));
+}
+.message-row {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 26rpx;
+}
+.message-row.is-user {
+  flex-direction: row-reverse;
+}
+.avatar {
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 50%;
+  background: #3f7d6d;
+  color: #fff;
+  font-size: 23rpx;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.message-main {
+  max-width: 82%;
+  min-width: 0;
+  margin-left: 12rpx;
+}
+.is-user .message-main {
+  margin-left: 0;
+  margin-right: 12rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.message-meta {
+  margin-bottom: 6rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  color: #64748b;
+  font-size: 20rpx;
+}
+.me-badge {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #fff !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22rpx !important;
+  font-weight: 900;
+}
+.bubble {
+  padding: 18rpx 20rpx;
+  border-radius: 14rpx;
+  font-size: 27rpx;
+  line-height: 1.55;
+}
+.ai-bubble {
+  background: #fff;
+}
+.user-bubble {
+  background: #2563eb;
+  color: #fff;
+}
+.message-widgets {
+  display: grid;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+.widget-card {
+  padding: 16rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: grid;
+  gap: 10rpx;
+}
+.widget-title {
+  display: block;
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.widget-subtitle {
+  display: block;
+  color: #64748b;
+  font-size: 21rpx;
+}
+.widget-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8rpx;
+}
+.widget-stats view {
+  padding: 10rpx;
+  border-radius: 8rpx;
+  background: #fff;
+  display: grid;
+  gap: 4rpx;
+}
+.widget-stats text:first-child {
+  color: #64748b;
+  font-size: 19rpx;
+}
+.widget-stats text:last-child {
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+  word-break: break-all;
+}
+.widget-action-btn {
+  justify-self: start;
+  min-height: 52rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.input-bar {
+  display: flex;
+  gap: 14rpx;
+  padding: 18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));
+  border-top: 1rpx solid #dbe4ef;
+  background: #f8fafc;
+}
+.textbox {
+  flex: 1;
+  min-height: 40px;
+  padding: 10rpx 16rpx;
+  border-radius: 14rpx;
+  background: #fff;
+}
+.message-input {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  font-size: 26rpx;
+  line-height: 24px;
+}
+.send-btn {
+  width: 132rpx;
+  height: 40px;
+  margin: 0;
+  border: 0;
+  border-radius: 14rpx;
+  background: #2563eb;
+  color: #fff;
+  font-size: 26rpx;
+  font-weight: 900;
+}
+.send-btn[disabled] {
+  background: #e5e7eb;
+  color: #94a3b8;
+}
+.session-drawer {
+  width: 560rpx;
+  max-width: 82vw;
+  height: 100vh;
+  padding: 24rpx 20rpx;
+  background: #f8fafc;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 18rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+}
+.drawer-title {
+  font-size: 30rpx;
+  font-weight: 900;
+}
+.drawer-close {
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 50%;
+  background: #eef2f7;
+}
+.drawer-nav {
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #e2e8f0;
+}
+.drawer-link {
+  width: 100%;
+  height: 72rpx;
+  margin: 0 0 10rpx;
+  padding: 0 18rpx;
+  border: 0;
+  border-radius: 10rpx;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12rpx;
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.drawer-link.active {
+  background: #dbe7f6;
+}
+.drawer-section {
+  flex: 1;
+  min-height: 0;
+  padding-top: 18rpx;
+  overflow-y: auto;
+}
+.drawer-section-title {
+  display: flex;
+  gap: 10rpx;
+  padding: 0 14rpx 14rpx;
+  color: #64748b;
+  font-size: 27rpx;
+  font-weight: 900;
+}
+.session-empty {
+  padding: 16rpx 14rpx;
+  color: #94a3b8;
+  font-size: 24rpx;
+}
+.session-item {
+  min-height: 72rpx;
+  padding: 12rpx 10rpx 12rpx 18rpx;
+  border-radius: 14rpx;
+  display: flex;
+  align-items: center;
+}
+.session-item.active {
+  background: #eaf2ff;
+}
+.session-item-main {
+  flex: 1;
+  min-width: 0;
+}
+.session-title {
+  display: block;
+  color: #0f172a;
+  font-size: 25rpx;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-time {
+  display: block;
+  margin-top: 4rpx;
+  color: #94a3b8;
+  font-size: 21rpx;
+}
+.session-delete {
+  flex: 0 0 auto;
+  width: 54rpx;
+  height: 54rpx;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.query-popup,
+.form-popup {
+  width: 640rpx;
+  max-width: 88vw;
+  padding: 26rpx;
+  border-radius: 16rpx;
+  background: #fff;
+  box-sizing: border-box;
+}
+.compact-form-popup {
+  width: 600rpx;
+}
+.mobile-price-approval-popup {
+  width: 100vw;
+  max-width: none;
+  max-height: 86vh;
+  overflow-y: auto;
+  border-radius: 22rpx 22rpx 0 0;
+  padding-bottom: calc(26rpx + env(safe-area-inset-bottom));
+}
+.split-workbench-popup {
+  width: 100vw;
+  max-width: none;
+  height: 90vh;
+  max-height: 90vh;
+  padding: 0;
+  border-radius: 22rpx 22rpx 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.split-workbench-head {
+  flex: none;
+  margin: 0;
+  padding: 22rpx 24rpx 16rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+}
+.split-workbench-title,
+.split-head-actions,
+.split-group-head-row,
+.split-receive-sites {
+  display: flex;
+  align-items: center;
+}
+.split-workbench-title {
+  gap: 12rpx;
+}
+.split-status-badge {
+  padding: 5rpx 12rpx;
+  border: 1rpx solid #fed7aa;
+  border-radius: 999rpx;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.split-head-actions {
+  gap: 8rpx;
+}
+.split-workbench-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 20rpx 22rpx 0;
+  box-sizing: border-box;
+}
+.split-workbench-hint {
+  display: block;
+  color: #334155;
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+.split-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+  margin: 18rpx 0;
+}
+.split-summary-grid view {
+  display: grid;
+  gap: 6rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 12rpx;
+  background: #f8fafc;
+}
+.split-summary-grid text:first-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.split-summary-grid text:last-child {
+  color: #0f172a;
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.split-workbench-groups {
+  display: grid;
+  gap: 14rpx;
+}
+.split-workbench-group {
+  border: 1rpx solid #cbd5e1;
+  border-radius: 14rpx;
+  background: #fff;
+  overflow: hidden;
+}
+.split-group-head-row {
+  min-height: 86rpx;
+  padding: 12rpx 14rpx;
+  justify-content: space-between;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+.split-group-toggle {
+  width: auto;
+  min-width: 220rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  text-align: left;
+}
+.split-group-toggle view {
+  display: grid;
+  gap: 2rpx;
+}
+.split-group-toggle text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.split-group-toggle text:last-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.split-receive-sites {
+  gap: 8rpx;
+  flex-wrap: wrap;
+}
+.split-site-option {
+  width: auto;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0 16rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 10rpx;
+  background: #fff;
+  color: #334155;
+  font-size: 21rpx;
+}
+.split-site-option.active {
+  border-color: #86c9ae;
+  background: #ecfdf5;
+  color: #187354;
+}
+.split-detail-table-scroll {
+  width: 100%;
+  border-top: 1rpx solid #e2e8f0;
+  background: #f8fafc;
+}
+.split-detail-table {
+  width: 980rpx;
+  padding: 10rpx;
+  box-sizing: border-box;
+}
+.split-detail-table-row {
+  display: grid;
+  grid-template-columns: 54rpx 210rpx 220rpx 78rpx 180rpx 180rpx;
+  align-items: center;
+  min-height: 62rpx;
+  padding: 0 10rpx;
+  border-top: 1rpx solid #e2e8f0;
+  border-radius: 8rpx;
+  color: #475569;
+  font-size: 20rpx;
+  box-sizing: border-box;
+}
+.split-detail-table-row:nth-child(2n + 1) {
+  background: #f1f5f9;
+}
+.split-detail-table-head {
+  min-height: 54rpx;
+  border-top: 0;
+  background: #fff !important;
+  color: #64748b;
+  font-weight: 700;
+}
+.split-detail-name {
+  color: #0f172a;
+  font-weight: 900;
+}
+.split-detail-table-row text {
+  padding: 0 6rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.split-drawing-badge {
+  justify-self: start;
+  padding: 4rpx 10rpx !important;
+  border-radius: 999rpx;
+  background: #f1f5f9;
+  color: #64748b;
+}
+.split-drawing-badge.has-drawing {
+  background: #ecfdf5;
+  color: #15803d;
+}
+.split-drawing-cell {
+  display: flex;
+  align-items: center;
+  gap: 5rpx;
+}
+.split-drawing-cell button {
+  width: 40rpx;
+  height: 40rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.split-detail-empty {
+  padding: 24rpx;
+  color: #64748b;
+  font-size: 22rpx;
+}
+.split-scroll-bottom-space {
+  height: 24rpx;
+}
+.split-workbench-footer {
+  flex: none;
+  padding: 14rpx 22rpx calc(14rpx + env(safe-area-inset-bottom));
+  border-top: 1rpx solid #e2e8f0;
+  background: #fff;
+}
+.split-workbench-footer .primary-wide-btn {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+}
+.popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+  font-size: 30rpx;
+  font-weight: 900;
+}
+.popup-head button {
+  width: 52rpx;
+  height: 52rpx;
+  background: #f1f5f9;
+  border-radius: 50%;
+}
+.popup-row {
+  display: flex;
+  gap: 12rpx;
+}
+.popup-row input {
+  flex: 1;
+  height: 66rpx;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  font-size: 24rpx;
+}
+.popup-row button,
+.primary-wide-btn {
+  height: 66rpx;
+  margin: 0;
+  border: 0;
+  border-radius: 10rpx;
+  background: #2f6f5f;
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.popup-row button {
+  width: 112rpx;
+}
+.status-query-popup {
+  max-height: 82vh;
+  overflow-y: auto;
+}
+.status-query-filters {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 14rpx;
+  color: #475569;
+  font-size: 22rpx;
+}
+.status-query-picker {
+  min-width: 132rpx;
+  padding: 10rpx 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 22rpx;
+}
+.status-query-loading,
+.status-query-error,
+.status-query-empty {
+  font-size: 22rpx;
+}
+.status-query-loading {
+  color: #64748b;
+}
+.status-query-error {
+  margin-top: 14rpx;
+  color: #dc2626;
+}
+.status-query-result {
+  margin-top: 18rpx;
+  border-top: 1rpx solid #e2e8f0;
+  padding-top: 16rpx;
+}
+.status-query-heading,
+.status-order-main,
+.status-order-state {
+  display: flex;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.status-query-heading {
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.status-query-heading text:last-child {
+  color: #64748b;
+  font-weight: 500;
+}
+.status-query-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+.status-query-summary view {
+  display: grid;
+  gap: 6rpx;
+  padding: 12rpx;
+  border-radius: 10rpx;
+  background: #f1f5f9;
+}
+.status-query-summary text:first-child,
+.status-order-card > text {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.status-query-summary text:last-child {
+  color: #0f172a;
+  font-size: 28rpx;
+  font-weight: 900;
+}
+.status-order-list {
+  display: grid;
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+.status-order-card {
+  display: grid;
+  gap: 6rpx;
+  padding: 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+}
+.status-order-main text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.status-order-main text:last-child,
+.status-order-state {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.status-order-state text:first-child {
+  color: #2563eb;
+}
+.status-query-empty {
+  margin-top: 14rpx;
+  color: #64748b;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14rpx;
+}
+.form-grid label,
+.form-field {
+  display: grid;
+  gap: 8rpx;
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.form-grid input,
+.form-grid textarea,
+.form-field textarea,
+.mobile-price-approval-line input,
+.picker-value {
+  min-height: 62rpx;
+  padding: 12rpx 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  box-sizing: border-box;
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 500;
+}
+.form-error-text {
+  color: #dc2626;
+  font-size: 19rpx;
+  font-weight: 500;
+}
+.price-approval-route-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  margin: 16rpx 0;
+  padding: 16rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 12rpx;
+  background: #eff6ff;
+}
+.price-approval-route-hint > view {
+  display: grid;
+  gap: 4rpx;
+}
+.price-approval-route-hint text:first-child {
+  color: #1e3a8a;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.price-approval-route-hint text:last-child {
+  color: #475569;
+  font-size: 20rpx;
+  line-height: 1.5;
+}
+.mobile-price-approval-lines {
+  margin: 16rpx 0;
+}
+.mobile-price-approval-line {
+  margin-bottom: 12rpx;
+  padding: 16rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #f8fafc;
+}
+.mobile-price-approval-line-head,
+.mobile-price-approval-reference,
+.mobile-price-approval-line label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.mobile-price-approval-line-head > view {
+  flex: 1;
+  min-width: 0;
+}
+.mobile-price-approval-line-head text,
+.mobile-price-approval-reference text,
+.mobile-price-approval-line label > text {
+  display: block;
+}
+.mobile-price-approval-line-head > view text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.mobile-price-approval-line-head > view text:last-child,
+.mobile-price-approval-line-head > text,
+.mobile-price-approval-reference {
+  color: #64748b;
+  font-size: 19rpx;
+}
+.mobile-price-approval-reference {
+  margin: 10rpx 0;
+}
+.mobile-price-approval-line label > text {
+  flex: 0 0 auto;
+  margin-right: 14rpx;
+  color: #334155;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.mobile-price-approval-line input {
+  flex: 1;
+  min-width: 0;
+}
+.form-grid textarea,
+.form-field textarea {
+  min-height: 112rpx;
+  width: 100%;
+}
+.form-wide {
+  grid-column: 1 / -1;
+}
+.primary-wide-btn {
+  width: 100%;
+  margin-top: 18rpx;
+}
+.secondary-wide-btn {
+  width: 100%;
+  height: 66rpx;
+  margin: 0;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 10rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.approval-target {
+  margin-bottom: 14rpx;
+  padding: 14rpx;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: grid;
+  gap: 6rpx;
+}
+.approval-target text:first-child {
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.approval-target text:last-child {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.form-section-title {
+  display: block;
+  margin-bottom: 8rpx;
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.quote-candidate-list,
+.receive-site-list {
+  display: grid;
+  gap: 10rpx;
+  margin-bottom: 14rpx;
+}
+.quote-candidate-list.compact {
+  max-height: 320rpx;
+  overflow-y: auto;
+}
+.quote-candidate {
+  width: 100%;
+  min-height: 92rpx;
+  margin: 0;
+  padding: 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  text-align: left;
+  box-sizing: border-box;
+}
+.quote-candidate.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+.quote-candidate > view {
+  min-width: 0;
+  display: grid;
+  gap: 4rpx;
+}
+.quote-candidate > view text:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.quote-candidate > view text:last-child,
+.quote-candidate-price text:last-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.quote-candidate > text,
+.quote-candidate-price text:first-child {
+  color: #1d4ed8;
+  font-size: 24rpx;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.quote-candidate-price {
+  align-items: end;
+  text-align: right;
+}
+.receive-site-card {
+  padding: 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: grid;
+  gap: 10rpx;
+}
+.receive-site-card > view:first-child {
+  display: grid;
+  gap: 4rpx;
+}
+.receive-site-card > view:first-child text:first-child {
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.receive-site-card > view:first-child text:last-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.compact-picker {
+  min-height: 56rpx;
+  font-size: 22rpx;
+}
+.split-popup-detail-list {
+  display: grid;
+  gap: 6rpx;
+  padding-top: 10rpx;
+  border-top: 1rpx solid #e2e8f0;
+}
+.split-popup-detail-row {
+  display: grid;
+  gap: 3rpx;
+}
+.split-popup-detail-row text:first-child {
+  color: #334155;
+  font-size: 21rpx;
+  font-weight: 700;
+}
+.split-popup-detail-row text:last-child {
+  color: #64748b;
+  font-size: 19rpx;
+}
+.popup-actions {
+  display: grid;
+  gap: 12rpx;
+}
+.popup-actions .primary-wide-btn {
+  margin-top: 0;
+}
+.bottom-anchor {
+  height: 1rpx;
+}
 </style>

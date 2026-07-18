@@ -177,6 +177,38 @@ export const materialIOApi = {
     }
   },
 
+  async listInboundConfirmations(query = {}) {
+    try {
+      const res = await http.get('/material/mobile/inbound/confirm-list', query)
+      return {
+        code: res?.code ?? API_CODE_SUCCESS,
+        message: messageText(res?.msg || res?.message, 'success'),
+        rows: Array.isArray(res?.rows) ? res.rows : [],
+        total: Number(res?.total ?? 0)
+      }
+    } catch (error) {
+      return failure(messageText(error?.message, '加载入库确认列表失败'))
+    }
+  },
+
+  async getInboundConfirmation(id) {
+    try {
+      const res = await http.get(`/material/inbound/${encodeURIComponent(id)}`)
+      return success(res?.data || {}, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '加载入库详情失败'))
+    }
+  },
+
+  async confirmInbound(id) {
+    try {
+      const res = await http.put(`/material/inbound/${encodeURIComponent(id)}/confirm`)
+      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '确认成功') }
+    } catch (error) {
+      return failure(messageText(error?.message, '确认实物入库失败'))
+    }
+  },
+
   async saveInbound(payload) {
     try {
       const res = await http.post('/material/mobile/inbound/save', payload)

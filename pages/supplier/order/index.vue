@@ -355,7 +355,7 @@ onLoad(async () => {
   const passed = await authGuard(['supplier:purchaseOrder:list'], ['supplier'])
   if (!passed) return
   await nextTick()
-  if (!paging.value) refreshList()
+  refreshList()
 })
 
 onShow(() => {

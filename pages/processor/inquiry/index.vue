@@ -395,6 +395,7 @@ const loaded = ref(false)
 const initialized = ref(false)
 const submitting = ref(false)
 const queryStatus = ref('')
+const routeKeyword = ref('')
 const currentItem = ref({})
 const quoteMode = ref('item')
 const quoteLines = ref([])
@@ -413,8 +414,12 @@ const statusOptions = [
 ]
 
 const filteredList = computed(() => {
-  if (!queryStatus.value) return rows.value
-  return rows.value.filter((item) => item.invitation_status === queryStatus.value)
+  const word = routeKeyword.value.toLowerCase()
+  return rows.value.filter((item) => {
+    if (queryStatus.value && item.invitation_status !== queryStatus.value) return false
+    if (!word) return true
+    return [item.invitation_id, item.project_no, item.projectNo, item.mold_no, item.moldNo, item.inquiry_no].join(' ').toLowerCase().includes(word)
+  })
 })
 
 const previewLines = computed(() => {
@@ -800,6 +805,7 @@ function applyPendingRoute() {
   if (routeInvitationId && options.action === 'quote') {
     const target = rows.value.find((item) => String(item.invitation_id) === String(routeInvitationId))
     if (target && canQuote(target)) openQuote(target)
+    else toast.showToast(target ? '该询价当前不可报价' : '未找到指定询价，请检查是否已关闭')
     pendingOptions = {}
   }
 }
@@ -808,6 +814,7 @@ async function initPage(options = {}) {
   const passed = await authGuard(['entrust:processor:inquiry'], ['processor'])
   if (!passed) return
   pendingOptions = options || {}
+  routeKeyword.value = String(options.keyword || '').trim()
   if (options.status) queryStatus.value = String(options.status)
   initialized.value = true
   nextTick(refreshList)

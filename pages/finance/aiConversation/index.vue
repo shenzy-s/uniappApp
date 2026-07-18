@@ -195,13 +195,6 @@
         </view>
 
         <view v-else class="chat-view">
-          <view v-if="!messages.length" class="chat-home">
-            <text class="hero-title">有什么我能帮你的吗？</text>
-            <view class="suggestions">
-              <button v-for="item in suggestions" :key="item" @click="sendSuggestion(item)">{{ item }}</button>
-            </view>
-          </view>
-
           <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="message.role === 'user' ? 'message-row user-row' : 'message-row'">
             <view v-if="message.role !== 'user'" class="avatar">AI</view>
             <view class="message-main">
