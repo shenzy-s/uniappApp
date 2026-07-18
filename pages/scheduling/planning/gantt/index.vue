@@ -114,7 +114,11 @@
                       class="chart-reserve-tail"
                       :style="{ left: chartBarLeft(row) + chartBarWidth(row) + 'rpx', width: chartReserveWidth(row) + 'rpx' }"
                     />
-                    <view class="chart-bar" :style="{ left: chartBarLeft(row) + 'rpx', width: chartBarWidth(row) + 'rpx' }">
+                    <view
+                      v-if="row.startTime && row.endTime"
+                      class="chart-bar"
+                      :style="{ left: chartBarLeft(row) + 'rpx', width: chartBarWidth(row) + 'rpx', background: barColor(row) }"
+                    >
                       <text>{{ displayText(row.duration_display, '-') }}</text>
                     </view>
                   </template>
@@ -316,7 +320,7 @@ const ganttRows = computed(() => {
       occupiedEndTime: parseTime(item.occupied_enddate || item.enddate),
       workOrder: item.gongdan_id || item.reference || '',
     }))
-    .sort((left, right) => (left.startTime || 0) - (right.startTime || 0))
+    .sort(compareGanttTimeRows)
 
   const grouped = {}
   rows.forEach((item) => {
@@ -340,10 +344,10 @@ const ganttRows = computed(() => {
 
 const displayRows = computed(() => mode.value === 'plan' ? filteredPlanRows.value : ganttRows.value)
 const operationGanttRows = computed(() => ganttRows.value.filter((item) => item.rowType !== 'section'))
-const summaryCount = computed(() => mode.value === 'plan' ? filteredPlanRows.value.length : ganttRows.value.length)
+const summaryCount = computed(() => mode.value === 'plan' ? filteredPlanRows.value.length : operationGanttRows.value.length)
 const activeScopeText = computed(() => `${selectedProjectLabel.value} / ${selectedMoldLabel.value} / ${selectedPartsLabel.value}`)
 const activeGanttHint = computed(() => {
-  const moldText = selectedPlanMold.value ? `模具 ${selectedPlanMold.value}` : '请选择模具'
+  const moldText = selectedPlanMold.value ? `模具 ${selectedPlanMold.value}` : '全部模具'
   if (!selectedParts.value.length) return `${moldText} · 请选择零件`
   return `${moldText} · ${selectedParts.value.length} 个零件 (${operationGanttRows.value.length} 道工序)`
 })
@@ -413,6 +417,25 @@ function parseTime(value) {
     time = new Date(String(value).replace(/-/g, '/').replace('T', ' ')).getTime()
   }
   return Number.isFinite(time) ? time : 0
+}
+function compareGanttTimeRows(left = {}, right = {}) {
+  const leftStart = left.startTime || Number.POSITIVE_INFINITY
+  const rightStart = right.startTime || Number.POSITIVE_INFINITY
+  if (leftStart !== rightStart) return leftStart - rightStart
+
+  const leftEnd = left.endTime || Number.POSITIVE_INFINITY
+  const rightEnd = right.endTime || Number.POSITIVE_INFINITY
+  if (leftEnd !== rightEnd) return leftEnd - rightEnd
+
+  return JSON.stringify([
+    trimText(left.reference),
+    trimText(left.resource),
+    trimText(left.operation_name || left.label),
+  ]).localeCompare(JSON.stringify([
+    trimText(right.reference),
+    trimText(right.resource),
+    trimText(right.operation_name || right.label),
+  ]), 'zh-Hans-CN')
 }
 function dateText(value) {
   const time = parseTime(value)
@@ -536,6 +559,14 @@ function statusClass(status) {
   if (['canceled'].includes(value)) return 'danger'
   return 'default'
 }
+function barColor(row = {}) {
+  if (row.is_outsourced) return '#f97316'
+  const value = trimText(row.status)
+  if (['completed', 'closed', 'confirmed'].includes(value)) return '#16a34a'
+  if (['paused', 'sendback', 'pending'].includes(value)) return '#f59e0b'
+  if (value === 'canceled') return '#ef4444'
+  return '#1677ff'
+}
 function barStyle(row) {
   const range = timeRange.value.max - timeRange.value.min
   if (!range || !row.startTime || !row.endTime) return { left: '0%', width: '36%' }
@@ -595,27 +626,14 @@ async function loadPlan() {
       toast.showToast(loadError.value)
     }
     planRows.value = Array.isArray(response?.data?.plan_rows) ? response.data.plan_rows : []
-    if (!filterMold.value && planRows.value.length) {
-      const first = planRows.value[0]
-      filterProject.value = trimText(first.project)
-      filterMold.value = trimText(first.mold)
-      selectedPlanMold.value = filterMold.value
-      selectedParts.value = []
-      await loadBars()
-    }
+    selectedParts.value = []
+    await loadBars()
   } finally {
     loading.value = false
     reloadRows()
   }
 }
 async function loadBars() {
-  if (!filterMold.value) {
-    bars.value = []
-    allParts.value = []
-    selectedParts.value = []
-    reloadRows()
-    return
-  }
   barsLoading.value = true
   try {
     const response = await ganttApi.bars({
@@ -643,14 +661,7 @@ async function loadBars() {
 }
 function switchMode(nextMode) {
   mode.value = nextMode
-  if (nextMode === 'gantt' && !filterMold.value && filteredPlanRows.value.length) {
-    const first = filteredPlanRows.value[0]
-    filterProject.value = trimText(first.project)
-    filterMold.value = trimText(first.mold)
-    selectedPlanMold.value = filterMold.value
-    selectedParts.value = []
-    loadBars()
-  }
+  if (nextMode === 'gantt' && !bars.value.length) loadBars()
   reloadRows()
 }
 function handleProjectChange(event) {
@@ -660,20 +671,15 @@ function handleProjectChange(event) {
   allParts.value = []
   selectedParts.value = []
   bars.value = []
+  if (mode.value === 'gantt') loadBars()
   reloadRows()
 }
 function handleMoldChange(event) {
   filterMold.value = moldValues.value[Number(event.detail.value)] || ''
   selectedPlanMold.value = filterMold.value
   selectedParts.value = []
-  if (filterMold.value) {
-    mode.value = 'gantt'
-    loadBars()
-  } else {
-    allParts.value = []
-    bars.value = []
-    reloadRows()
-  }
+  mode.value = 'gantt'
+  loadBars()
 }
 function selectPlanRow(row) {
   filterProject.value = trimText(row.project)

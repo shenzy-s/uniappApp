@@ -1,21 +1,10 @@
 const ERP_API_URL = 'http://192.168.3.99:9099'
 const SCHEDULING_BACKEND_URL = 'http://192.168.3.99:8010'
 const CAIGOU_BACKEND_URL = 'http://192.168.3.99:19080'
-const H5_ERP_API_URL = '/erp-api'
-const H5_SCHEDULING_API_URL = '/scheduling-api'
-const H5_CAIGOU_API_URL = '/agent-api'
 
 let resolvedBaseUrl = ERP_API_URL
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL
 let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL
-
-// H5 uses the local dev-server proxy to avoid browser CORS during development.
-// APP and mini-program builds keep using the LAN backend addresses above.
-// #ifdef H5
-resolvedBaseUrl = H5_ERP_API_URL
-resolvedSchedulingApiUrl = H5_SCHEDULING_API_URL
-resolvedCaiGouApiUrl = H5_CAIGOU_API_URL
-// #endif
 
 export const BASE_URL = resolvedBaseUrl
 export const SCHEDULING_API_URL = resolvedSchedulingApiUrl
