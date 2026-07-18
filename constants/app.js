@@ -9,7 +9,7 @@ function resolveRuntimeUrl(port) {
 }
 
 export const BASE_URL = resolveRuntimeUrl(9099)
-export const SCHEDULING_API_URL = BASE_URL
+export const SCHEDULING_API_URL = resolveRuntimeUrl(8010)
 
 function resolveCaiGouApiUrl() {
   const base = String(BASE_URL || '').trim()
