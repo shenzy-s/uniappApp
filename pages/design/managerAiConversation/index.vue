@@ -231,19 +231,10 @@
                                 <button v-if="orderDrawingCanDownload(item)" class="drawing-action" @click.stop="downloadOrderDrawing(item)">下载</button>
                               </view>
                               <view class="detail-cell order-idle-cell">
-                                <view v-if="idleDecisionDisplayLines(item).length && (!canChooseIdleMaterial(item) || canReleaseIdleMaterial(item))" class="approval-idle-label order-idle-label">
-                                  <text v-for="(line, lineIndex) in idleDecisionDisplayLines(item)" :key="`order-idle-line-${designOrderId(row)}-${index}-${lineIndex}`">{{ line }}</text>
+                                <view v-if="orderIdleUsedDisplayLines(item).length" class="approval-idle-label order-idle-label">
+                                  <text v-for="(line, lineIndex) in orderIdleUsedDisplayLines(item)" :key="`order-idle-line-${designOrderId(row)}-${index}-${lineIndex}`">{{ line }}</text>
                                 </view>
-                                <button v-if="canChooseIdleMaterial(item)" class="approval-idle-trigger" :disabled="idleActionLoading" @click.stop="openOrderIdleDecision(item, row)">
-                                  有可用闲置料
-                                </button>
-                                <button v-if="canReleaseIdleMaterial(item)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="releaseOrderIdleDecision(item, row)">
-                                  释放
-                                </button>
-                                <button v-if="canReselectIdleMaterial(item)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="openOrderIdleDecision(item, row)">
-                                  重选
-                                </button>
-                                <text v-if="!idleDecisionDisplayLines(item).length && !canChooseIdleMaterial(item) && !canReleaseIdleMaterial(item) && !canReselectIdleMaterial(item)">-</text>
+                                <text v-else>-</text>
                               </view>
                               <text>{{ itemStatusText(item) }}</text>
                               <text v-if="orderMaterialKind(row, orderDetails[designOrderId(row)]) === 'steel'">{{ itemChangeReason(item) }}</text>
@@ -2077,6 +2068,52 @@ function idleDecisionDisplay(row = {}) {
 function idleDecisionDisplayLines(row = {}) {
   const text = idleDecisionDisplay(row)
   return text && text !== '-' ? text.split(/\n|；|;| · /).map((line) => line.trim()).filter(Boolean) : []
+}
+function isOrderIdleUsed(row = {}) {
+  const status = idleDecisionStatus(row)
+  if (['active', 'used'].includes(status)) return true
+  const text = [
+    row.scrapDecisionLabel,
+    row.scrap_decision_label,
+    row.scrapDecisionStatusLabel,
+    row.scrap_decision_status_label,
+    row.idleScrapResultLabel,
+    row.idle_scrap_result_label,
+    row.idleScrapResult,
+    row.idle_scrap_result,
+    row.disposalResult,
+    row.disposal_result,
+    row.statusLabel,
+    row.status_label,
+    row.status
+  ].map((value) => firstText(value)).filter(Boolean).join(' ')
+  if (/未使用|不使用|跳过|skipped|skip/i.test(text)) return false
+  return /已用闲置|已使用闲置|闲置料已使用|使用闲置|used/i.test(text)
+}
+function cleanOrderIdleText(text = '') {
+  const value = firstText(text)
+  if (!value || value === '-') return ''
+  if (/可匹配|可以匹配|候选|待确认|待下单|不使用|未使用|跳过/.test(value)) return ''
+  return value
+}
+function orderIdleUsedDisplay(row = {}) {
+  if (!isOrderIdleUsed(row)) return ''
+  return cleanOrderIdleText(idleUsedSummary(row)) || cleanOrderIdleText(firstText(
+    row.scrapUsedSummary,
+    row.scrap_used_summary,
+    row.scrapUseSummary,
+    row.scrap_use_summary,
+    row.usedScrapSummary,
+    row.used_scrap_summary,
+    row.scrapDecisionLabel,
+    row.scrap_decision_label,
+    row.idleDecision,
+    row.idle_decision
+  ))
+}
+function orderIdleUsedDisplayLines(row = {}) {
+  const text = orderIdleUsedDisplay(row)
+  return text ? text.split(/\n|；|;/).map((line) => line.trim()).filter(Boolean) : []
 }
 function idleDecisionContext(row = {}) {
   const orderKey = firstText(row.__orderKey, row.__orderRequestId)

@@ -58,21 +58,44 @@
         </view>
 
         <view v-else-if="currentMode === PAGE_MODE.ORDER" class="order-page">
-          <view class="page-title-row"><view><text class="view-title">订单中心</text><text class="view-subtitle">采购主管权限范围内的 ERP 采购订单与执行状态</text></view><button class="icon-refresh" :disabled="orderLoading" @click="loadOrders"><uni-icons type="refreshempty" size="16" color="#334155" /></button></view>
-          <view class="order-search"><uni-icons type="search" size="17" color="#2563eb" /><input v-model="orderQueryDraft" confirm-type="search" placeholder="查询模号、采购单、设计订单或供应商" @confirm="applyOrderQuery" /><button :disabled="orderLoading" @click="applyOrderQuery">查询</button></view>
-          <scroll-view class="order-group-tabs" scroll-x><view class="order-group-row"><button v-for="item in orderGroupItems" :key="item.key" :class="orderGroup === item.key ? 'order-group-chip active' : 'order-group-chip'" @click="orderGroup = item.key">{{ item.label }} {{ item.count }}</button></view></scroll-view>
-          <view class="date-filter-row"><picker mode="date" :value="orderDateFrom" @change="orderDateFrom = $event.detail.value"><view class="date-filter">起始：{{ orderDateFrom || '不限' }}</view></picker><picker mode="date" :value="orderDateTo" @change="orderDateTo = $event.detail.value"><view class="date-filter">截止：{{ orderDateTo || '不限' }}</view></picker><button v-if="orderDateFrom || orderDateTo" @click="clearOrderDates">清除</button></view>
-          <view class="summary-grid"><view><text>{{ orderRows.length }}</text><text>订单记录</text></view><view><text>{{ orderMoldCount }}</text><text>关联模号</text></view><view><text>{{ orderExceptionCount }}</text><text>异常标记</text></view></view>
-          <view v-if="orderError" class="state-card error"><text>{{ orderError }}</text><button @click="loadOrders">重试</button></view>
-          <view v-else-if="orderLoading && !orderRows.length" class="state-card">正在读取订单中心...</view>
-          <view v-else-if="!orderRows.length" class="state-card empty">当前筛选条件下暂无订单。</view>
-          <view v-else class="card-list">
-            <view v-for="(row, index) in orderRows" :key="orderKey(row, index)" class="business-card order-card" @click="toggleOrderDetail(row, index)">
-              <view class="card-top"><text class="business-no">{{ orderNo(row) }}</text><text class="status-pill order">{{ orderStatus(row) }}</text></view>
-              <text class="card-title">{{ orderTitle(row) }}</text>
-              <view class="meta-grid"><text>模号：{{ orderMoldNo(row) || '-' }}</text><text>供应商：{{ orderSupplier(row) || '-' }}</text><text>业务类型：{{ orderBusinessType(row) || '-' }}</text><text>更新：{{ formatDate(row.updatedAt || row.updated_at || row.createdAt || row.created_at) }}</text></view>
-              <view v-if="expandedOrderKey === orderKey(row, index)" class="order-detail"><text v-for="entry in orderDetailEntries(row)" :key="entry.key"><text>{{ entry.label }}：</text>{{ entry.value }}</text><view v-if="orderDetailRows(row).length" class="detail-rows"><text class="detail-section-title">订单明细</text><view v-for="(detail, detailIndex) in orderDetailRows(row).slice(0, 20)" :key="detailIndex" class="detail-row">{{ rowText(detail) }}</view></view></view>
-              <button v-if="matchingApproval(row)" class="link-action" @click.stop="openApprovalFromOrder(row)">打开对应 ERP 审批</button>
+          <view class="order-search"><uni-icons type="search" size="17" color="#2563eb" /><input v-model="orderQueryDraft" confirm-type="search" placeholder="查询设计单、模号、采购申请、订单、零件、供应商" @confirm="applyOrderQuery" /><button class="query-btn" :disabled="orderLoading" @click="applyOrderQuery">查询</button></view>
+          <view class="trace-filters">
+            <view class="filter-row"><button v-for="item in orderGroupItems" :key="item.key" :class="orderGroup === item.key ? 'filter-chip active' : 'filter-chip'" @click="orderGroup = item.key">{{ item.label }} {{ item.count }}</button></view>
+            <view class="filter-row date-filter-row"><picker mode="date" :value="orderDateFrom" @change="orderDateFrom = $event.detail.value"><view class="date-filter">起始：{{ orderDateFrom || '不限' }}</view></picker><picker mode="date" :value="orderDateTo" @change="orderDateTo = $event.detail.value"><view class="date-filter">截止：{{ orderDateTo || '不限' }}</view></picker><button v-if="orderDateFrom || orderDateTo" @click="clearOrderDates">清除</button></view>
+          </view>
+          <view class="trace-panel">
+            <view class="trace-title-row"><view><text class="panel-title">订单流程追踪</text><text class="panel-subtitle">{{ managerOrderSummaryText }}</text></view><button class="icon-refresh" :disabled="orderLoading" @click="loadOrders"><uni-icons type="refreshempty" size="15" color="#334155" /></button></view>
+            <view class="trace-stats"><view><text>订单记录</text><text>{{ orderRows.length }}</text></view><view><text>模具数</text><text>{{ orderMoldCount }}</text></view><view><text>异常标记</text><text>{{ orderExceptionCount }}</text></view><view><text>当前分组</text><text>{{ orderGroupLabel }}</text></view></view>
+            <view v-if="orderError" class="state-card error"><text>{{ orderError }}</text><button @click="loadOrders">重试</button></view>
+            <view v-else-if="orderLoading && !orderRows.length" class="state-card">正在同步订单流程...</view>
+            <view v-else-if="!orderRows.length" class="state-card">暂无订单流程记录。</view>
+            <view v-else class="trace-body">
+              <scroll-view class="trace-left" scroll-y>
+                <view v-for="group in orderTraceGroups" :key="group.key" class="trace-group">
+                  <button class="trace-group-head" @click="toggleOrderTraceGroup(group.key)"><uni-icons :type="orderTraceGroupExpanded(group.key) ? 'bottom' : 'right'" size="15" color="#334155" /><text>{{ group.moldNo }}</text><text>{{ group.orders.length }} 条订单</text></button>
+                  <view v-if="orderTraceGroupExpanded(group.key)" class="trace-orders">
+                    <view v-for="party in group.partyGroups" :key="party.key" class="trace-party">
+                      <view class="trace-party-head"><text>{{ party.label }}</text><text>{{ party.orders.length }} 条</text></view>
+                      <button v-for="entry in party.orders" :key="entry.key" :class="selectedOrderEntry && selectedOrderEntry.key === entry.key ? 'trace-order active' : 'trace-order'" @click="selectOrder(entry.row, entry.index)">
+                        <view><text>{{ orderNo(entry.row) }}</text><text>{{ orderSecondary(entry.row) }}</text></view>
+                        <text>{{ orderStatus(entry.row) }}</text>
+                      </button>
+                    </view>
+                  </view>
+                </view>
+              </scroll-view>
+              <view class="trace-detail">
+                <template v-if="selectedOrder">
+                  <text class="trace-detail-label">{{ orderBusinessType(selectedOrder) || '采购订单' }}</text>
+                  <text class="trace-detail-title">{{ orderTitle(selectedOrder) }}</text>
+                  <text class="trace-detail-status">{{ orderStatus(selectedOrder) }} {{ selectedOrderAction(selectedOrder) }}</text>
+                  <view class="trace-detail-grid"><view v-for="entry in orderDetailEntries(selectedOrder)" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view>
+                  <text class="recent-title">订单明细</text>
+                  <view v-for="(detail, detailIndex) in orderDetailRows(selectedOrder).slice(0, 20)" :key="detailIndex" class="recent-row"><text>{{ rowText(detail) }}</text><text>{{ formatDate(detail.updatedAt || detail.updated_at || selectedOrder.updatedAt || selectedOrder.updated_at) }}</text><text>{{ orderStatus(selectedOrder) }}</text></view>
+                  <view v-if="!orderDetailRows(selectedOrder).length" class="state-card empty">当前订单暂未返回明细。</view>
+                  <button v-if="matchingApproval(selectedOrder)" class="link-action" @click.stop="openApprovalFromOrder(selectedOrder)">打开对应 ERP 审批</button>
+                </template>
+              </view>
             </view>
           </view>
         </view>
@@ -81,11 +104,10 @@
           <view v-if="chatError" class="state-card error"><text>{{ chatError }}</text><button @click="retrySendMessage">重试</button></view>
           <view v-if="chatLoading" class="state-card">正在读取历史会话...</view>
           <view v-else-if="!messages.length" class="new-chat-home">
-            <view class="welcome-card"><text>采购主管 AI 助手</text><text>可查询采购执行情况、风险和业务建议；ERP 审批请在“待办事项”中操作。</text></view>
-            <view class="composer-card"><view class="quick-action-row"><button @click="quickFill('请汇总当前采购订单的交期风险和建议。')">交期风险</button><button @click="quickFill('请汇总当前采购异常及建议。')">采购异常</button><button @click="quickFill('请汇总当前供应商报价异常。')">报价异常</button></view><textarea v-model="inputText" class="home-input" auto-height maxlength="-1" confirm-type="send" placeholder="输入采购主管相关问题..." @confirm="sendMessage" /><button class="round-send-btn" :disabled="!canSend" @click="sendMessage"><uni-icons type="up" size="22" color="#fff" /></button></view>
+            <view class="composer-card"><view class="quick-action-row"><button class="quick-action-btn" @click="quickFill('请查询当前采购订单状态和需要关注的风险。')"><uni-icons type="search" size="15" color="#475569" /><text>采购状态查询</text></button><button class="quick-action-btn" @click="quickFill('请汇总当前采购异常并给出处理建议。')"><uni-icons type="compose" size="15" color="#475569" /><text>异常跟进</text></button><button class="quick-action-btn" @click="quickFill('请汇总当前供应商报价异常。')"><uni-icons type="gear" size="15" color="#475569" /><text>报价复核</text></button></view><textarea v-model="inputText" class="home-input" auto-height maxlength="-1" confirm-type="send" placeholder="可查询采购订单、审批风险或整理异常..." placeholder-class="home-input-placeholder" @confirm="sendMessage" /><button class="round-send-btn" :disabled="!canSend" @click="sendMessage"><uni-icons type="up" size="22" color="#fff" /></button></view>
           </view>
-          <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="message.role === 'user' ? 'message-row is-user' : 'message-row'"><view v-if="message.role !== 'user'" class="avatar">AI</view><view class="message-main"><view class="message-meta"><text>{{ message.role === 'user' ? '采购主管' : '采购助手' }}</text><text>{{ formatDate(message.createdAt) }}</text></view><view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'"><text>{{ message.content }}</text><view v-for="(widget, widgetIndex) in message.widgets" :key="`${index}-${widgetIndex}`" class="widget-card"><text class="card-title">{{ widgetTitle(widget) }}</text><text>{{ widgetSubtitle(widget) }}</text></view></view></view></view>
-          <view id="bottom-anchor" />
+          <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="message.role === 'user' ? 'message-row is-user' : 'message-row'"><view v-if="message.role !== 'user'" class="avatar">AI</view><view class="message-main"><view class="message-meta"><text>{{ message.role === 'user' ? '采购主管' : '采购助手' }}</text><text>{{ formatDate(message.createdAt) }}</text><text v-if="message.role === 'user'" class="me-badge">我</text></view><view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'"><text v-if="message.content" class="message-text">{{ message.content }}</text><view v-if="message.widgets.length" class="message-widgets"><view v-for="(widget, widgetIndex) in message.widgets" :key="widgetKey(widget, widgetIndex)" class="widget-card"><view class="widget-head"><view><text class="widget-title">{{ widgetTitle(widget) }}</text><text v-if="widgetSubtitle(widget)" class="widget-subtitle">{{ widgetSubtitle(widget) }}</text></view></view><view v-if="widgetBadges(widget).length" class="widget-badges"><text v-for="badge in widgetBadges(widget)" :key="badge">{{ badge }}</text></view><view v-if="widgetStats(widget).length" class="widget-stats"><view v-for="stat in widgetStats(widget)" :key="stat.label"><text>{{ stat.label }}</text><text>{{ stat.value }}</text></view></view><button v-if="widgetActionLabel(widget)" class="widget-action-btn" @click="handleWidgetAction(widget)">{{ widgetActionLabel(widget) }}</button></view></view></view></view></view>
+          <view id="bottom-anchor" class="bottom-anchor" />
         </view>
       </view>
     </scroll-view>
@@ -195,6 +217,8 @@ const orderGroup = ref('all')
 const orderDateFrom = ref('')
 const orderDateTo = ref('')
 const expandedOrderKey = ref('')
+const expandedOrderGroups = ref({})
+const selectedOrderKey = ref('')
 const localSessions = ref([])
 const historyLoading = ref(false)
 const historyError = ref('')
@@ -226,6 +250,34 @@ const orderGroupItems = computed(() => [
   { key: 'exception', label: '异常', count: orderFilterBaseRows.value.filter((row) => orderGroupKey(row) === 'exception').length },
   { key: 'completed', label: '已完成', count: orderFilterBaseRows.value.filter((row) => orderGroupKey(row) === 'completed').length }
 ])
+const orderGroupLabel = computed(() => orderGroupItems.value.find((item) => item.key === orderGroup.value)?.label || '全部')
+const managerOrderSummaryText = computed(() => `${orderGroupLabel.value} · ${orderRows.value.length} 条订单，${orderMoldCount.value} 个模具`)
+const orderTraceGroups = computed(() => {
+  const groups = new Map()
+  orderRows.value.forEach((row, index) => {
+    const moldNo = orderMoldNo(row) || '未关联模具'
+    const groupKey = moldNo
+    if (!groups.has(groupKey)) groups.set(groupKey, { key: groupKey, moldNo, orders: [], partyMap: new Map() })
+    const group = groups.get(groupKey)
+    const entry = { row, index, key: orderKey(row, index) }
+    const partyLabel = orderSupplier(row) || orderBusinessType(row) || '未指定供应商'
+    const partyKey = partyLabel
+    group.orders.push(entry)
+    if (!group.partyMap.has(partyKey)) group.partyMap.set(partyKey, { key: partyKey, label: partyLabel, orders: [] })
+    group.partyMap.get(partyKey).orders.push(entry)
+  })
+  return Array.from(groups.values()).map((group) => ({
+    key: group.key,
+    moldNo: group.moldNo,
+    orders: group.orders,
+    partyGroups: Array.from(group.partyMap.values())
+  }))
+})
+const selectedOrderEntry = computed(() => {
+  const entries = orderRows.value.map((row, index) => ({ row, index, key: orderKey(row, index) }))
+  return entries.find((entry) => entry.key === selectedOrderKey.value) || entries[0] || null
+})
+const selectedOrder = computed(() => selectedOrderEntry.value?.row || null)
 const approvalDetailEntries = computed(() => detailEntries(approvalDetail.value))
 const approvalDetailRows = computed(() => normalizeList(approvalDetail.value.items || approvalDetail.value.rows || approvalDetail.value.details || approvalDetail.value.materials))
 const approvalMaterialSections = computed(() => {
@@ -280,10 +332,26 @@ function clearOrderDates() { orderDateFrom.value = ''; orderDateTo.value = '' }
 function orderDetailRows(row = {}) { const payload = orderPayload(row); return normalizeList(row.details || row.items || row.lines || row.assignments || payload.details || payload.items || payload.lines || payload.assignments) }
 function orderDetailEntries(row = {}) { const payload = orderPayload(row); const values = [{ key: 'orderNo', label: '采购单号', value: orderNo(row) }, { key: 'requestNo', label: '申请单号', value: firstText(row.requestNo, row.request_no, payload.requestNo, payload.request_no) }, { key: 'designOrderNo', label: '设计订单号', value: firstText(row.designOrderNo, row.design_order_no, payload.designOrderNo, payload.design_order_no) }, { key: 'moldNo', label: '模号', value: orderMoldNo(row) }, { key: 'supplier', label: '供应商', value: orderSupplier(row) }, { key: 'status', label: '状态', value: orderStatus(row) }]; return values.filter((entry) => entry.value) }
 function matchingApproval(row = {}) { const businessNo = orderNo(row); return approvalRows.value.find((approval) => businessNo && [approvalNo(approval), approvalBusinessKey(approval)].includes(businessNo) && canOpenApproval(approval)) }
+function orderSecondary(row = {}) { return [orderMoldNo(row), orderSupplier(row), orderBusinessType(row)].filter(Boolean).join(' · ') || formatDate(orderUpdatedAt(row)) }
+function selectedOrderAction(row = {}) { return matchingApproval(row) ? '可进入审批' : '查看执行详情' }
+function orderTraceGroupExpanded(key) { return expandedOrderGroups.value[key] !== false }
+function toggleOrderTraceGroup(key) { expandedOrderGroups.value = { ...expandedOrderGroups.value, [key]: !orderTraceGroupExpanded(key) } }
+function selectOrder(row, index) { selectedOrderKey.value = orderKey(row, index) }
 function normalizeMessage(raw = {}) { const role = firstText(raw.role, raw.type, 'assistant'); return { role: role.includes('user') ? 'user' : 'assistant', content: firstText(raw.content, raw.text, raw.message), createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()), widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets) } }
 function messageKey(message, index) { return `${message.createdAt || index}-${index}` }
+function widgetKey(widget = {}, index = 0) { return `${firstText(widget.id, widget.key, widget.type, widget.title, 'widget')}-${index}` }
 function widgetTitle(widget = {}) { return firstText(widget.title, widget.name, widget.type, '结果明细') }
 function widgetSubtitle(widget = {}) { return firstText(widget.subtitle, widget.summary, widget.description) }
+function widgetBadges(widget = {}) { const data = record(widget.data); return normalizeList(widget.badges || widget.tags || data.badges || data.tags).map((item) => firstText(item.label, item.value, item)).filter(Boolean).slice(0, 6) }
+function widgetStats(widget = {}) {
+  const data = record(widget.data)
+  return normalizeList(widget.stats || data.stats).map((item) => ({ label: firstText(item.label, item.name), value: firstText(item.value, item.count, item.text) })).filter((item) => item.label && item.value).slice(0, 6)
+}
+function widgetActionLabel(widget = {}) { return firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
+function handleWidgetAction(widget = {}) {
+  const action = firstText(widget.action?.mode, widget.action?.type, widget.action, widget.type).toLowerCase()
+  if (/order|trace|purchase/.test(action)) currentMode.value = PAGE_MODE.ORDER
+}
 function rowText(row) { if (!row || typeof row !== 'object') return String(row ?? '-'); return Object.entries(row).filter(([, value]) => value !== undefined && value !== null && typeof value !== 'object').slice(0, 5).map(([key, value]) => `${key}: ${value}`).join(' · ') || '-' }
 const WORKFLOW_STATUS_LABELS = Object.freeze({ approved: '已通过', approve: '已通过', completed: '已完成', submitted: '已提交', submit: '已提交', pending: '待审批', waiting: '待流转', rejected: '已驳回', reject: '已驳回', cancelled: '已取消', transferred: '已转交', transfer: '已转交' })
 const WORKFLOW_NODE_LABELS = Object.freeze({ DESIGN_MANAGER_APPROVAL: '设计主管审批', PURCHASE_MANAGER_APPROVAL: '采购主管审批', GENERAL_MANAGER_APPROVAL: '总经理审批', END: '结束' })
@@ -512,4 +580,5 @@ onShow(() => { initialize(); if (lastTodoRefreshAt.value && Date.now() - lastTod
 .approval-card{position:relative;overflow:hidden;padding:0;gap:0;border-color:#d8e2ef;border-left:6rpx solid #2563eb;border-radius:18rpx;background:#fff;box-shadow:0 8rpx 24rpx rgba(15,23,42,.07);text-align:left}.approval-card::after{border:0}.approval-card:active{transform:translateY(1rpx);box-shadow:0 4rpx 14rpx rgba(15,23,42,.08)}.approval-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16rpx;padding:18rpx 20rpx 12rpx}.approval-no-wrap{display:grid;min-width:0;gap:3rpx}.approval-card-eyebrow{font-size:18rpx;font-weight:800;letter-spacing:1rpx;color:#2563eb}.approval-card .business-no{overflow:hidden;font-size:27rpx;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.approval-card .status-pill{margin-top:2rpx;padding:7rpx 13rpx;background:#fff3d6;color:#b45309;font-weight:800}.approval-title-block{display:flex;align-items:center;gap:13rpx;padding:4rpx 20rpx 18rpx}.approval-title-block>view:last-child{display:grid;min-width:0;gap:4rpx}.approval-mark{flex:0 0 54rpx;width:54rpx;height:54rpx;border-radius:15rpx;background:linear-gradient(145deg,#dbeafe,#eff6ff);color:#2563eb;font-size:24rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.approval-card .card-title{overflow:hidden;font-size:27rpx;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.approval-subtitle{font-size:20rpx;color:#64748b}.approval-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx;margin:0 20rpx 18rpx}.approval-meta-grid>view{display:grid;gap:4rpx;padding:11rpx 13rpx;border-radius:11rpx;background:#f7f9fc}.approval-meta-grid>view:last-child{grid-column:1/-1}.approval-meta-grid text:first-child{font-size:18rpx;color:#94a3b8}.approval-meta-grid text:last-child{overflow:hidden;font-size:22rpx;font-weight:700;color:#334155;text-overflow:ellipsis;white-space:nowrap}.approval-card-foot{padding:13rpx 20rpx;border-top:1rpx solid #e8eef6;background:#f8fbff;color:#2563eb;font-size:22rpx;font-weight:800}.approval-arrow{width:38rpx;height:38rpx;border-radius:50%;background:#e8f1ff;display:flex;align-items:center;justify-content:center}.workflow-detail-row{display:grid;gap:9rpx}.workflow-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.workflow-detail-head>text:first-child{font-size:24rpx;font-weight:800;color:#0f172a}.flow-status{padding:4rpx 10rpx;border-radius:999rpx;font-size:19rpx;white-space:nowrap}.flow-status.done{background:#dcfce7;color:#166534}.flow-status.pending{background:#fef3c7;color:#92400e}.flow-status.waiting{background:#e2e8f0;color:#475569}.flow-status.rejected{background:#fee2e2;color:#b91c1c}.workflow-detail-meta{font-size:21rpx;color:#64748b}.workflow-comment{padding-top:8rpx;border-top:1rpx solid #f1f5f9;font-size:22rpx;color:#334155;line-height:1.5}
 .approval-card{grid-template-columns:minmax(0,1fr);justify-content:stretch;align-items:stretch}.approval-primary-info{display:flex;align-items:baseline;gap:14rpx;padding:3rpx 20rpx 19rpx}.approval-primary-info text:first-child{font-size:20rpx;color:#94a3b8}.approval-primary-info text:last-child{overflow:hidden;font-size:30rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}
 .material-detail-entry{width:100%;margin:18rpx 0 0;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:14rpx;background:#eff6ff;text-align:left;display:flex;align-items:center;gap:14rpx}.material-detail-entry::after{border:0}.material-entry-icon{flex:0 0 58rpx;width:58rpx;height:58rpx;border-radius:14rpx;background:#dbeafe;display:flex;align-items:center;justify-content:center}.material-entry-copy{flex:1;min-width:0;display:grid;gap:5rpx}.material-entry-copy text:first-child{font-size:26rpx;font-weight:900;color:#1e3a8a}.material-entry-copy text:last-child{font-size:21rpx;color:#64748b}.material-detail-popup{height:76vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.material-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.material-section{display:grid;gap:14rpx}.material-section+.material-section{margin-top:22rpx}.material-section-head{display:flex;align-items:center;justify-content:space-between;padding:0 2rpx}.material-section-head text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.material-section-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.material-row-card{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 5rpx 16rpx rgba(15,23,42,.04)}.material-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx;padding-bottom:14rpx;border-bottom:1rpx solid #eef2f7}.material-row-head>view{min-width:0;display:grid;gap:4rpx}.material-row-name{font-size:26rpx;font-weight:900;color:#0f172a;word-break:break-all}.material-row-code{font-size:21rpx;color:#64748b;word-break:break-all}.material-seq{flex:0 0 auto;min-width:42rpx;padding:5rpx 9rpx;border-radius:9rpx;background:#eff6ff;color:#2563eb;font-size:20rpx;font-weight:800;text-align:center}.material-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14rpx 18rpx;padding-top:14rpx}.material-meta-grid>view{min-width:0;display:grid;gap:4rpx}.material-meta-grid text:first-child,.material-status text:first-child{font-size:19rpx;color:#94a3b8}.material-meta-grid text:last-child{font-size:23rpx;font-weight:700;color:#334155;word-break:break-all}.material-status{display:flex;align-items:center;justify-content:space-between;gap:14rpx;margin-top:14rpx;padding-top:12rpx;border-top:1rpx solid #f1f5f9}.material-status text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#fef3c7;color:#92400e;font-size:20rpx}
+.query-btn{width:86rpx;padding:0;border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.trace-filters{display:grid;gap:10rpx;margin-bottom:18rpx}.filter-row{display:flex;flex-wrap:wrap;gap:10rpx}.filter-chip{width:auto;height:54rpx;min-height:54rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#fff;color:#475569;font-size:22rpx}.filter-chip.active{border-color:#2f6f5f;background:#e8f5ef;color:#24594d}.trace-panel{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 10rpx 26rpx rgba(15,23,42,.04)}.trace-title-row{padding:20rpx 22rpx;display:flex;align-items:center;justify-content:space-between;gap:14rpx}.trace-stats{padding:0 22rpx 18rpx;display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-stats view{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-stats text:first-child{color:#64748b;font-size:21rpx}.trace-stats text:last-child{font-size:26rpx;font-weight:900}.trace-body{display:grid;gap:14rpx;padding:0 22rpx 22rpx}.trace-left{max-height:560rpx;min-height:240rpx}.trace-group{display:grid;gap:8rpx;margin-bottom:10rpx}.trace-group-head,.trace-order{width:100%;margin:0;padding:14rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.trace-group-head text:nth-child(2){flex:1;font-size:27rpx;font-weight:900}.trace-group-head text:last-child,.trace-party-head text:last-child{color:#2563eb;font-size:21rpx;background:#eaf2ff;border-radius:999rpx;padding:4rpx 12rpx}.trace-orders{display:grid;gap:10rpx;padding-left:24rpx}.trace-party{display:grid;gap:8rpx}.trace-party-head{display:flex;justify-content:space-between;align-items:center;color:#334155;font-size:22rpx;font-weight:900}.trace-order{background:#fff;justify-content:space-between}.trace-order.active{border-color:#93c5fd;background:#eff6ff}.trace-order view{min-width:0;display:grid;gap:3rpx}.trace-order view text:first-child{font-size:24rpx;font-weight:900}.trace-order view text:last-child,.trace-order>text{color:#64748b;font-size:20rpx}.trace-detail{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:10rpx}.trace-detail-label{color:#64748b;font-size:21rpx}.trace-detail-title{font-size:30rpx;font-weight:900}.trace-detail-status{color:#64748b;font-size:22rpx}.trace-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-detail-grid view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-detail-grid text:first-child{color:#64748b;font-size:20rpx}.trace-detail-grid text:last-child{font-size:23rpx;font-weight:900}.recent-title{margin-top:8rpx;font-size:24rpx;font-weight:900}.recent-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8rpx;color:#64748b;font-size:20rpx}.new-chat-home{display:grid;gap:18rpx}.quick-action-row{margin-bottom:14rpx}.quick-action-btn{width:auto;height:50rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbeafe;border-radius:999rpx;background:#f8fbff;display:flex;align-items:center;gap:8rpx;color:#2563eb;font-size:22rpx;font-weight:900}.home-input-placeholder{color:#64748b;font-size:28rpx}.round-send-btn{display:flex;align-items:center;justify-content:center}.chat-page{padding-bottom:calc(104rpx + env(safe-area-inset-bottom))}.is-user .message-main{display:flex;flex-direction:column;align-items:flex-end}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.message-widgets{display:grid;gap:12rpx;margin-top:14rpx}.widget-title{display:block;font-size:25rpx;font-weight:900}.widget-subtitle{display:block;color:#64748b;font-size:21rpx}.widget-badges{display:flex;flex-wrap:wrap;gap:8rpx}.widget-badges text{padding:4rpx 10rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:19rpx;font-weight:800}.widget-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx}.widget-stats view{padding:10rpx;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.widget-stats text:first-child{color:#64748b;font-size:19rpx}.widget-stats text:last-child{color:#0f172a;font-size:22rpx;font-weight:900;word-break:break-all}.widget-action-btn{justify-self:start;min-height:52rpx;margin:0;padding:0 18rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx;font-weight:900}.bottom-anchor{height:1rpx}
 </style>

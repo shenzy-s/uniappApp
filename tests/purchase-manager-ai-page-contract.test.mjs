@@ -149,6 +149,19 @@ test('旧采购人员 URL 只向独立主管页面兼容跳转', () => {
   assert.match(legacy, /if \(redirectingToManager \|\| initialized\.value\) return/)
 })
 
+test('采购人员工作台已派发询价显示为已询价', () => {
+  const legacy = read('pages/purchase/aiConversation/index.vue')
+  const quotePendingIndex = legacy.indexOf("['quote_pending'")
+  const requiresQuoteIndex = legacy.indexOf("['requires_quote'", quotePendingIndex)
+  const quotePendingBlock = legacy.slice(quotePendingIndex, requiresQuoteIndex)
+
+  assert.notEqual(quotePendingIndex, -1)
+  assert.notEqual(requiresQuoteIndex, -1)
+  assert.match(quotePendingBlock, /return \{ label: '已询价', tone: 'active' \}/)
+  assert.doesNotMatch(quotePendingBlock, /return \{ label: '待询价', tone: 'active' \}/)
+  assert.match(legacy, /active\.find\(\(item\) => item\.label === '已询价'\)/)
+})
+
 test('审批、AI 待办和会话适配器执行稳定业务契约', async () => {
   const source = read('api/purchase/managerAiConversationAdapter.js')
   const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)

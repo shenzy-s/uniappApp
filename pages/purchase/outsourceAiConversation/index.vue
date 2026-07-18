@@ -8,12 +8,24 @@
       </button>
       <view class="chat-title-wrap">
         <text class="chat-title">委外 AI 对话</text>
-        <text class="chat-subtitle">AI 管理 · 委外主管常驻会话、待办事项、历史会话</text>
+        <text class="chat-subtitle">待办中心 / 订单中心 / 新对话</text>
       </view>
-      <button class="icon-btn" @click="startNewChat">
-        <uni-icons type="plusempty" size="18" color="#2563eb" />
-      </button>
       <agent-notification-bell ref="notificationBell" role-resident="outsource_manager" @open="handleNotificationOpen" />
+    </view>
+
+    <view class="mode-tabs">
+      <button :class="modeClass('todo')" @click="openTodo">
+        <uni-icons type="checkbox" size="16" color="#334155" />
+        <text>待办中心</text>
+      </button>
+      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
+        <uni-icons type="list" size="16" color="#334155" />
+        <text>订单中心</text>
+      </button>
+      <button :class="modeClass('chat')" @click="startNewChat">
+        <uni-icons type="plusempty" size="16" color="#334155" />
+        <text>新对话</text>
+      </button>
     </view>
 
     <scroll-view
@@ -381,11 +393,11 @@
           </button>
         </view>
         <view class="drawer-nav">
-          <button :class="currentMode === 'resident' ? 'drawer-link active' : 'drawer-link'" @click="openResidentSession">
+          <button :class="modeClass('todo', 'drawer-link')" @click="openTodo">
             <uni-icons type="calendar" size="17" color="#334155" />
-            <text>待办事项</text>
+            <text>待办中心</text>
           </button>
-          <button :class="currentMode === 'orderCenter' ? 'drawer-link active' : 'drawer-link'" @click="openOrderCenter">
+          <button :class="modeClass('orderCenter', 'drawer-link')" @click="openOrderCenter">
             <uni-icons type="list" size="17" color="#334155" />
             <text>订单中心</text>
           </button>
@@ -524,6 +536,12 @@ const groupedLocalSessions = computed(() => {
   })
   return groups
 })
+
+function modeClass(mode, base = 'mode-tab') {
+  const activeMode = currentMode.value === 'resident' ? 'todo' : currentMode.value
+  return activeMode === mode ? `${base} active` : base
+}
+
 const quickPrompts = [
   { label: '查看项目', prompt: '查看全部委外项目', description: '列出当前可见的全部委外项目', icon: 'list' },
   { label: '查看所有异常', prompt: '有哪些委外异常', description: '列出委外异常记录', icon: 'info' },
@@ -1114,6 +1132,10 @@ async function openOrderCenter() {
   await loadOrderCenter()
 }
 
+async function openTodo() {
+  await openResidentSession()
+}
+
 function toggleTrace(row = {}) {
   expandedTraceKey.value = expandedTraceKey.value === row.traceKey ? '' : row.traceKey
 }
@@ -1403,6 +1425,10 @@ onUnload(stopPolling)
 .chat-subtitle { display:block; margin-top:6rpx; font-size:23rpx; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .icon-btn { width:64rpx; height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
 .menu-btn { width:58rpx; height:58rpx; min-height:58rpx; margin-left:-6rpx; border-radius:14rpx; background:transparent; }
+.mode-tabs { position:relative; z-index:29; flex:0 0 auto; padding:14rpx 20rpx; background:#eef3f9; border-bottom:1rpx solid #dbe4ef; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10rpx; }
+.mode-tab { min-width:0; height:70rpx; min-height:70rpx; margin:0; padding:0 8rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:center; gap:8rpx; }
+.mode-tab text { min-width:0; color:#334155; font-size:24rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mode-tab.active { background:#dde7f3; }
 .message-scroll { flex:1 1 0; height:0; min-height:0; box-sizing:border-box; }
 .message-content-inner { min-height:100%; padding:28rpx 0 24rpx; box-sizing:border-box; }
 .hero-panel,.todo-panel,.workbench-note { margin:0 24rpx 22rpx; padding:20rpx; border:1rpx solid #d9e2ef; border-radius:16rpx; background:#fff; box-shadow:0 10rpx 26rpx rgba(15,23,42,.05); box-sizing:border-box; }

@@ -2,13 +2,6 @@
   <view class="page">
     <workbench-reminder />
 
-    <view class="top-title">
-      <button class="back-btn" @click="goBack">
-        <uni-icons type="left" size="22" color="#0f172a" />
-      </button>
-      <text>{{ roleLabelText }}AI对话</text>
-    </view>
-
     <view class="chat-head">
       <button class="icon-btn" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
@@ -1934,9 +1927,15 @@ function workbenchStatusFromRow(row = {}) {
     return { label: '待审批', tone: 'active' }
   }
   if (
-    ['quote_pending', 'quote_collecting', 'published', 'awaiting_quote', 'inquiry_sent', 'requires_quote', '询价中', '待询价'].includes(normalized) ||
-    ['requires_quote', 'quote_pending', 'unpriced'].includes(priceStatus) ||
+    ['quote_pending', 'quote_collecting', 'published', 'awaiting_quote', 'inquiry_sent', '已询价'].includes(normalized) ||
+    ['quote_pending'].includes(priceStatus) ||
     hasAssignmentStatus(['published', 'quote_pending'])
+  ) {
+    return { label: '已询价', tone: 'active' }
+  }
+  if (
+    ['requires_quote', '询价中', '待询价'].includes(normalized) ||
+    ['requires_quote', 'unpriced'].includes(priceStatus)
   ) {
     return { label: '待询价', tone: 'active' }
   }
@@ -1984,6 +1983,7 @@ function aggregateWorkbenchStatus(rows = []) {
       active.find((item) => item.label === '待审批') ||
       active.find((item) => item.label === '待提交价格审批') ||
       active.find((item) => item.label === '报价已齐，待确认报价') ||
+      active.find((item) => item.label === '已询价') ||
       { label: '待询价', tone: 'active' }
   }
   if (statuses.some((item) => item.tone === 'success')) return { label: '待下单', tone: 'success' }
@@ -4511,10 +4511,6 @@ function cleanRecord(value = {}) {
   return result
 }
 
-function goBack() {
-  uni.navigateBack({ delta: 1, fail: () => uni.switchTab({ url: '/pages/index/index' }) })
-}
-
 onLoad((options = {}) => {
   const requestedRole = firstText(options.roleKey, options.role, options.roleResident).toLowerCase()
   if (requestedRole === 'purchase_manager') {
@@ -4542,18 +4538,6 @@ onShow(async () => {
   flex-direction: column;
   overflow: hidden;
 }
-.top-title {
-  height: 88rpx;
-  background: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-bottom: 1rpx solid #eef2f7;
-  position: relative;
-  font-size: 32rpx;
-  font-weight: 900;
-}
-.back-btn,
 .icon-btn,
 .icon-refresh,
 .drawer-close,
@@ -4564,13 +4548,6 @@ onShow(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.back-btn {
-  position: absolute;
-  left: 12rpx;
-  width: 56rpx;
-  height: 56rpx;
-  background: transparent;
 }
 .chat-head {
   padding: 18rpx 20rpx;
