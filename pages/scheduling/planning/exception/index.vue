@@ -22,15 +22,15 @@
             <text class="page-subtitle">同步排产异常，支持上报、处理、关闭和设备状态回填重排</text>
           </view>
           <view :class="activeCount > 0 ? 'state-badge danger' : 'state-badge success'">
-            <text>{{ activeCount > 0 ? `${activeCount} 项` : '已处理' }}</text>
+            <text>{{ activeCount > 0 ? `${activeCount} 项需跟进` : '全部已处理' }}</text>
           </view>
         </view>
 
         <view class="stats-grid">
-          <view><text>待跟进</text><text>{{ activeCount }}</text></view>
+          <view><text>待处理总数</text><text>{{ activeCount }}</text></view>
           <view><text>待处理</text><text>{{ openCount }}</text></view>
           <view><text>处理中</text><text>{{ processingCount }}</text></view>
-          <view><text>紧急</text><text>{{ urgentCount }}</text></view>
+          <view><text>紧急异常</text><text>{{ urgentCount }}</text></view>
         </view>
 
         <view class="toolbar-card">
@@ -51,7 +51,7 @@
         <view class="exception-head">
           <view class="exception-main">
             <text class="exception-title">#{{ item.id }} {{ typeLabel(item.type) }}</text>
-            <text class="exception-subtitle">{{ displayText(item.affected_resource, '未关联设备') }} / {{ displayText(item.worker_name, '暂无人员') }}</text>
+            <text class="exception-subtitle">影响资源 {{ displayText(item.affected_resource) }} / 人员 {{ displayText(item.worker_name) }}</text>
           </view>
           <view class="badge-stack">
             <text :class="['level-badge', levelClass(item.level)]">{{ levelLabel(item.level) }}</text>
@@ -60,12 +60,15 @@
         </view>
         <text class="exception-desc">{{ displayText(item.description, '暂无描述') }}</text>
         <view class="meta-grid">
+          <view><text>影响资源</text><text>{{ displayText(item.affected_resource) }}</text></view>
+          <view><text>人员</text><text>{{ displayText(item.worker_name) }}</text></view>
           <view><text>工单</text><text>{{ displayText(item.work_id) }}</text></view>
-          <view><text>零件</text><text>{{ displayText(item.part_id) }}</text></view>
+          <view><text>零件</text><text>{{ displayText(partText(item)) }}</text></view>
+          <view><text>上报时间</text><text>{{ formatDate(item.created_at) }}</text></view>
           <view><text>处理方式</text><text>{{ handleTypeLabel(item.handle_type) }}</text></view>
         </view>
         <view class="card-footer">
-          <text>{{ formatDate(item.created_at) }}</text>
+          <text>{{ statusLabel(item.status) }} / {{ levelLabel(item.level) }}</text>
           <view class="card-actions" @click.stop>
             <button v-if="item.status === 'open'" class="mini-btn" @click="processException(item)">处理</button>
             <button v-if="item.status === 'processing'" class="mini-btn success" @click="closeException(item)">关闭</button>
@@ -174,11 +177,13 @@
           <view><text>人员</text><text>{{ displayText(detailRecord.worker_name) }}</text></view>
           <view><text>责任部门</text><text>{{ displayText(detailRecord.owner_dept) }}</text></view>
           <view><text>工单</text><text>{{ displayText(detailRecord.work_id) }}</text></view>
-          <view><text>零件</text><text>{{ displayText(detailRecord.part_id) }}</text></view>
+          <view><text>零件</text><text>{{ displayText(partText(detailRecord)) }}</text></view>
           <view><text>模具号</text><text>{{ displayText(detailRecord.mold_no) }}</text></view>
           <view><text>受影响数量</text><text>{{ displayText(detailRecord.affected_qty) }}</text></view>
           <view><text>处理方式</text><text>{{ handleTypeLabel(detailRecord.handle_type) }}</text></view>
           <view><text>上报时间</text><text>{{ formatDate(detailRecord.created_at) }}</text></view>
+          <view><text>来源</text><text>{{ displayText(detailRecord.source) }}</text></view>
+          <view><text>更新时间</text><text>{{ formatDate(detailRecord.lastmodified) }}</text></view>
         </view>
         <view class="desc-box">
           <text>异常描述</text>
@@ -221,6 +226,7 @@ const deviceContextLoading = ref(false)
 const filterLevel = ref('')
 const filterType = ref('')
 const exceptionRows = ref([])
+const summaryRows = ref([])
 const resourceRows = ref([])
 const partLinks = ref([])
 const deviceContext = ref(null)
@@ -237,6 +243,14 @@ const typeOptions = [
   { text: '工序延期', value: 'delay' },
   { text: '零件报废', value: 'scrap' },
   { text: '零件返修', value: 'rework' },
+  { text: '修模改模', value: 'mold_repair_modify' },
+  { text: '委外质量异常', value: 'outsourcing_quality_issue' },
+  { text: '委外交期异常', value: 'outsourcing_delay' },
+  { text: '入库后退货', value: 'post_inbound_return' },
+  { text: '供应商退款', value: 'supplier_refund' },
+  { text: '加工方退款', value: 'processor_refund' },
+  { text: '品质缺陷', value: 'quality_defect' },
+  { text: '其他异常', value: 'other_issue' },
 ]
 const levelOptions = [
   { text: '紧急', value: 'urgent' },
@@ -250,11 +264,14 @@ const handleOptions = [
 ]
 const typeFilterOptions = [{ text: '全部类型', value: '' }, ...typeOptions]
 const levelFilterOptions = [{ text: '全部程度', value: '' }, ...levelOptions]
+const statusPriority = { open: 0, processing: 1, closed: 2 }
+const levelPriority = { urgent: 0, high: 0, warning: 0, important: 1, medium: 1, normal: 2, low: 2 }
 
-const activeCount = computed(() => exceptionRows.value.length)
-const openCount = computed(() => exceptionRows.value.filter((item) => item.status === 'open').length)
-const processingCount = computed(() => exceptionRows.value.filter((item) => item.status === 'processing').length)
-const urgentCount = computed(() => exceptionRows.value.filter((item) => ['urgent', 'high', 'warning'].includes(canonicalLevel(item.level))).length)
+const summarySourceRows = computed(() => summaryRows.value.length ? summaryRows.value : exceptionRows.value)
+const activeCount = computed(() => summarySourceRows.value.length)
+const openCount = computed(() => summarySourceRows.value.filter((item) => item.status === 'open').length)
+const processingCount = computed(() => summarySourceRows.value.filter((item) => item.status === 'processing').length)
+const urgentCount = computed(() => summarySourceRows.value.filter((item) => ['urgent', 'high', 'warning'].includes(canonicalLevel(item.level))).length)
 const requiresWorkOrder = computed(() => ['scrap', 'rework'].includes(String(form.value.type || '').trim()))
 const requiresDevice = computed(() => !requiresWorkOrder.value)
 const showDeviceContext = computed(() => form.value.type === 'machine_fault' && Boolean(form.value.affected_resource))
@@ -306,6 +323,9 @@ function displayText(value, fallback = '-') {
   const text = String(value ?? '').trim()
   return text || fallback
 }
+function partText(item = {}) {
+  return item.part_id || item.part_no || ''
+}
 function canonicalType(value) {
   const text = String(value || '').trim().toLowerCase()
   return text === 'quality' ? 'quality_issue' : text
@@ -350,6 +370,17 @@ function resourceLabel(row = {}) {
   const suffix = [description && description !== base ? description : '', row.category, row.machine_status].filter(Boolean).join(' / ')
   return suffix ? `${base} (${suffix})` : base
 }
+function sortExceptionRows(rows = []) {
+  return [...rows].sort((a, b) => {
+    const statusDiff = (statusPriority[a.status] ?? 99) - (statusPriority[b.status] ?? 99)
+    if (statusDiff !== 0) return statusDiff
+
+    const levelDiff = (levelPriority[canonicalLevel(a.level)] ?? 99) - (levelPriority[canonicalLevel(b.level)] ?? 99)
+    if (levelDiff !== 0) return levelDiff
+
+    return new Date(b.lastmodified || b.created_at || 0) - new Date(a.lastmodified || a.created_at || 0)
+  })
+}
 function normalizePartLinks(rows = []) {
   return rows.map((row) => ({
     work_id: displayText(row.work_id, ''),
@@ -374,12 +405,24 @@ async function queryExceptions(pageNo = 1, pageSize = 20) {
     level: filterLevel.value,
     type: filterType.value,
   })
-  const rows = Array.isArray(response.data?.rows) ? response.data.rows : []
+  const rows = sortExceptionRows(Array.isArray(response.data?.rows) ? response.data.rows : [])
+  if (pageNo === 1) summaryRows.value = rows
   loaded.value = true
   completePaging(rows, Number(response.data?.total || rows.length))
 }
 function reloadList() {
+  loadSummary()
   nextTick(() => paging.value?.reload?.())
+}
+async function loadSummary() {
+  const response = await schedulingExceptionApi.list({
+    page: 1,
+    page_size: 500,
+    active_only: 1,
+    level: filterLevel.value,
+    type: filterType.value,
+  })
+  summaryRows.value = sortExceptionRows(Array.isArray(response.data?.rows) ? response.data.rows : [])
 }
 async function loadResources() {
   const response = await schedulingExceptionApi.resources()
