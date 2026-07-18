@@ -6,6 +6,11 @@ const { URL } = require('url')
 const PORT = Number(process.env.DEV_CORS_PROXY_PORT || 19199)
 
 const targets = [
+  {
+    prefix: '/erp-api/scheduling',
+    target: 'http://192.168.3.99:8010',
+    targetPrefix: '/scheduling',
+  },
   { prefix: '/erp-api', target: 'http://192.168.3.99:9099' },
   { prefix: '/scheduling-api', target: 'http://192.168.3.99:8010' },
   { prefix: '/agent-api', target: 'http://192.168.3.99:19080' },
@@ -124,7 +129,8 @@ const server = http.createServer((req, res) => {
   }
 
   const targetBase = new URL(route.target)
-  const targetPath = sourceUrl.pathname.slice(route.prefix.length) || '/'
+  const suffix = sourceUrl.pathname.slice(route.prefix.length) || '/'
+  const targetPath = `${route.targetPrefix || ''}${suffix}`
   const targetUrl = new URL(targetPath + sourceUrl.search, targetBase)
 
   const chunks = []
