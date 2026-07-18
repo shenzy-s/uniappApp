@@ -238,20 +238,6 @@ export default {
         title: '仪表盘',
         items: [
           {
-            name: '工作台',
-            icon: '台',
-            iconBg: '#eff6ff',
-            iconColor: '#2563eb',
-            path: '/pages/dashboard/workbench',
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-            permissions: [],
-            routeKeys: [
-              'dashboard|workbench|工作台',
-              '工作台',
-            ],
-          },
-          {
             name: '工单运营看板',
             icon: '板',
             iconBg: '#f0fdf4',
