@@ -1,10 +1,17 @@
 const ERP_API_URL = 'http://192.168.3.99:9099'
 const SCHEDULING_BACKEND_URL = 'http://192.168.3.99:8010'
 const CAIGOU_BACKEND_URL = 'http://192.168.3.99:19080'
+const H5_PROXY_URL = 'http://localhost:19199'
 
 let resolvedBaseUrl = ERP_API_URL
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL
 let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL
+
+// #ifdef H5
+resolvedBaseUrl = `${H5_PROXY_URL}/erp-api`
+resolvedSchedulingApiUrl = `${H5_PROXY_URL}/scheduling-api`
+resolvedCaiGouApiUrl = `${H5_PROXY_URL}/agent-api`
+// #endif
 
 export const BASE_URL = resolvedBaseUrl
 export const SCHEDULING_API_URL = resolvedSchedulingApiUrl
