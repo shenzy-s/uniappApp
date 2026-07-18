@@ -90,7 +90,8 @@
               <view class="meta-grid">
                 <view><text>优先级</text><text>{{ displayText(item.priority, '0') }}</text></view>
                 <view><text>钢料</text><text>{{ displayText(item.steel_material) }}</text></view>
-                <view><text>交期</text><text>{{ dateText(item.due || item.due_date) }}</text></view>
+                <view><text>计划完成</text><text>{{ dateText(item.due || item.due_date || item.planned_completion_time) }}</text></view>
+                <view><text>模具号</text><text>{{ displayText(item.mold_code) }}</text></view>
               </view>
             </view>
           </view>
@@ -144,6 +145,9 @@
                 </view>
                 <view class="part-meta">
                   <text>数量 {{ displayText(item.quantity, '-') }}</text>
+                  <text>状态 {{ orderStatusText(item.scheduling_status || 'pending') }}</text>
+                  <text>硬度 {{ displayText(item.material_hardness) }}</text>
+                  <text>重量 {{ displayText(item.weight) }}</text>
                   <text>{{ dimensionText(item) }}</text>
                 </view>
               </view>
@@ -238,6 +242,10 @@
           <view><text>模拟工时</text><text>{{ displayText(item.simulated_duration_display) }}</text></view>
           <view><text>预留时间</text><text>{{ displayText(item.reserve_hours_display) }}</text></view>
           <view><text>分配机台</text><text>{{ displayText(item.resource) }}</text></view>
+          <view><text>对应人员</text><text>{{ formatAssignedWorkerNames(item) }}</text></view>
+          <view><text>计划开始</text><text>{{ dateText(item.startdate) }}</text></view>
+          <view><text>计划结束</text><text>{{ dateText(item.enddate) }}</text></view>
+          <view><text>面别明细</text><text>{{ displayText(item.face_name) }}</text></view>
         </view>
         <view class="machine-line">
           <view>
@@ -420,9 +428,14 @@ const operationsWithAssignments = computed(() => operations.value.map((operation
   const allCandidates = Array.isArray(assignment.candidates) ? assignment.candidates.slice() : []
   return {
     ...operation,
+    standard_duration_display: operation.standard_duration_display || operation.duration_display || operation.duration || '',
+    simulated_duration_display: operation.simulated_duration_display || operation.simulated_duration || '',
+    reserve_hours_display: operation.reserve_hours_display || operation.reserve_hours || '',
+    assigned_worker_display: operation.assigned_worker_display || assignment.assigned_worker_display || '',
+    assigned_worker_names: operation.assigned_worker_names || assignment.assigned_worker_names || [],
     displaySequence: index + 1,
     machineCandidates: allCandidates.slice(0, 6),
-    recommendedMachine: allCandidates[0]?.machine || '',
+    recommendedMachine: operation.recommended_machine || operation.recommendedMachine || allCandidates[0]?.machine || '',
     recommendedMachineReason: allCandidates[0]?.reason || '',
     formalResourceBlocked: Boolean(assignment.formal_resource_blocked),
   }

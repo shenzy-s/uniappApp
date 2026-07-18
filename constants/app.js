@@ -1,5 +1,15 @@
-export const BASE_URL = 'http://192.168.3.66:9099'
-export const SCHEDULING_API_URL = 'http://192.168.3.66:8010'
+const DEFAULT_API_HOST = '192.168.3.66'
+
+function resolveRuntimeUrl(port) {
+  const location = globalThis?.location
+  const protocol = location?.protocol === 'https:' ? 'https:' : 'http:'
+  const host = String(location?.hostname || '').trim()
+  const runtimeHost = host && host !== '0.0.0.0' ? host : DEFAULT_API_HOST
+  return `${protocol}//${runtimeHost}:${port}`
+}
+
+export const BASE_URL = resolveRuntimeUrl(9099)
+export const SCHEDULING_API_URL = resolveRuntimeUrl(8010)
 
 function resolveCaiGouApiUrl() {
   const base = String(BASE_URL || '').trim()
