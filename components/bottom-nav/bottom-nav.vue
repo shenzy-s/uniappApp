@@ -45,9 +45,9 @@
 </template>
 
 <script>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useUserStore } from '../../store/user'
-import { canScanWorkOrderCode, scanWorkOrderCode } from '../../utils/scanWorkOrder'
+import { canScanBusinessCode, scanBusinessCode } from '../../utils/businessScan'
 
 export default {
   props: {
@@ -58,7 +58,13 @@ export default {
   },
   setup(props) {
     const userStore = useUserStore()
-    const canScan = computed(() => canScanWorkOrderCode(userStore.userInfo.value || {}))
+    const canScan = computed(() => canScanBusinessCode(userStore.userInfo.value || {}))
+
+    onMounted(() => {
+      if (userStore.isLoggedIn.value) {
+        userStore.getProfile()
+      }
+    })
 
     function go(url, key) {
       if (props.current === key) {
@@ -76,7 +82,7 @@ export default {
     }
 
     function handleScan() {
-      scanWorkOrderCode()
+      scanBusinessCode(userStore.userInfo.value || {})
     }
 
     return {

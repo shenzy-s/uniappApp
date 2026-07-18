@@ -114,7 +114,11 @@
                       class="chart-reserve-tail"
                       :style="{ left: chartBarLeft(row) + chartBarWidth(row) + 'rpx', width: chartReserveWidth(row) + 'rpx' }"
                     />
-                    <view class="chart-bar" :style="{ left: chartBarLeft(row) + 'rpx', width: chartBarWidth(row) + 'rpx' }">
+                    <view
+                      v-if="row.startTime && row.endTime"
+                      class="chart-bar"
+                      :style="{ left: chartBarLeft(row) + 'rpx', width: chartBarWidth(row) + 'rpx', background: barColor(row) }"
+                    >
                       <text>{{ displayText(row.duration_display, '-') }}</text>
                     </view>
                   </template>
@@ -212,13 +216,21 @@
         </view>
         <view class="detail-grid">
           <view class="detail-item"><text>工单</text><text>{{ displayText(detail.gongdan_id || detail.reference) }}</text></view>
+          <view class="detail-item"><text>项目</text><text>{{ displayText(detail.project_code) }}</text></view>
+          <view class="detail-item"><text>模具</text><text>{{ displayText(detail.mold_code) }}</text></view>
+          <view class="detail-item"><text>工件</text><text>{{ displayText(detail.item) }}</text></view>
+          <view class="detail-item"><text>工序</text><text>{{ displayText(detail.process_label || detail.operation_name || detail.label) }}</text></view>
           <view class="detail-item"><text>资源</text><text>{{ displayText(detail.resource) }}</text></view>
           <view class="detail-item"><text>状态</text><text>{{ detail.is_outsourced ? '委外' : statusText(detail.status) }}</text></view>
+          <view class="detail-item"><text>数据库状态</text><text>{{ statusText(detail.db_status) }}</text></view>
           <view class="detail-item"><text>时长</text><text>{{ displayText(detail.duration_display) }}</text></view>
           <view class="detail-item"><text>开始</text><text>{{ dateText(detail.startdate) }}</text></view>
           <view class="detail-item"><text>结束</text><text>{{ dateText(detail.enddate) }}</text></view>
+          <view class="detail-item"><text>占用结束</text><text>{{ dateText(detail.occupied_enddate || detail.enddate) }}</text></view>
           <view class="detail-item"><text>预留</text><text>{{ displayText(detail.reserve_hours_display) }}</text></view>
           <view class="detail-item"><text>面别</text><text>{{ displayText(detail.face_name) }}</text></view>
+          <view class="detail-item"><text>工序序号</text><text>{{ displayText(detail.process_sequence) }}</text></view>
+          <view class="detail-item"><text>共享工件</text><text>{{ sharedPartsText(detail) }}</text></view>
         </view>
       </view>
     </uni-popup>
@@ -318,7 +330,7 @@ const ganttRows = computed(() => {
       occupiedEndTime: parseTime(item.occupied_enddate || item.enddate),
       workOrder: item.gongdan_id || item.reference || '',
     }))
-    .sort((left, right) => (left.startTime || 0) - (right.startTime || 0))
+    .sort(compareGanttTimeRows)
 
   const grouped = {}
   rows.forEach((item) => {
@@ -342,10 +354,10 @@ const ganttRows = computed(() => {
 
 const displayRows = computed(() => mode.value === 'plan' ? filteredPlanRows.value : ganttRows.value)
 const operationGanttRows = computed(() => ganttRows.value.filter((item) => item.rowType !== 'section'))
-const summaryCount = computed(() => mode.value === 'plan' ? filteredPlanRows.value.length : ganttRows.value.length)
+const summaryCount = computed(() => mode.value === 'plan' ? filteredPlanRows.value.length : operationGanttRows.value.length)
 const activeScopeText = computed(() => `${selectedProjectLabel.value} / ${selectedMoldLabel.value} / ${selectedPartsLabel.value}`)
 const activeGanttHint = computed(() => {
-  const moldText = selectedPlanMold.value ? `模具 ${selectedPlanMold.value}` : '请选择模具'
+  const moldText = selectedPlanMold.value ? `模具 ${selectedPlanMold.value}` : '全部模具'
   if (!selectedParts.value.length) return `${moldText} · 请选择零件`
   return `${moldText} · ${selectedParts.value.length} 个零件 (${operationGanttRows.value.length} 道工序)`
 })
@@ -441,6 +453,25 @@ function shortTime(time) {
   const date = new Date(time)
   const pad = (num) => String(num).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+function compareGanttTimeRows(left = {}, right = {}) {
+  const leftStart = left.startTime || Number.POSITIVE_INFINITY
+  const rightStart = right.startTime || Number.POSITIVE_INFINITY
+  if (leftStart !== rightStart) return leftStart - rightStart
+
+  const leftEnd = left.endTime || Number.POSITIVE_INFINITY
+  const rightEnd = right.endTime || Number.POSITIVE_INFINITY
+  if (leftEnd !== rightEnd) return leftEnd - rightEnd
+
+  return JSON.stringify([
+    trimText(left.reference),
+    trimText(left.resource),
+    trimText(left.operation_name || left.label),
+  ]).localeCompare(JSON.stringify([
+    trimText(right.reference),
+    trimText(right.resource),
+    trimText(right.operation_name || right.label),
+  ]), 'zh-Hans-CN')
 }
 function progressPercent(value) {
   const num = Number(value)
@@ -538,6 +569,24 @@ function statusClass(status) {
   if (['canceled'].includes(value)) return 'danger'
   return 'default'
 }
+function barColor(row = {}) {
+  if (row.is_outsourced) return '#fa8c16'
+  return {
+    running: '#52c41a',
+    paused: '#fa8c16',
+    scheduled: '#1677ff',
+    sendback: '#d4b106',
+    completed: '#8c8c8c',
+    canceled: '#ff4d4f',
+    confirmed: '#52c41a',
+    proposed: '#1677ff',
+    closed: '#ff4d4f',
+  }[trimText(row.status)] || '#1677ff'
+}
+function sharedPartsText(row = {}) {
+  const parts = normalizeSharedParts(row.shared_parts || row.sharedParts)
+  return parts.length ? parts.join(' / ') : '-'
+}
 function barStyle(row) {
   const range = timeRange.value.max - timeRange.value.min
   if (!range || !row.startTime || !row.endTime) return { left: '0%', width: '36%' }
@@ -604,11 +653,10 @@ async function loadPlan() {
       selectedPlanMold.value = filterMold.value
       selectedParts.value = []
       await loadBars()
-    } else if (!filterMold.value && planRows.value.length) {
-      const first = planRows.value[0]
-      filterProject.value = trimText(first.project)
-      filterMold.value = trimText(first.mold)
-      selectedPlanMold.value = filterMold.value
+    } else {
+      filterProject.value = trimText(routeTarget.project)
+      filterMold.value = ''
+      selectedPlanMold.value = ''
       selectedParts.value = []
       await loadBars()
     }
@@ -618,18 +666,11 @@ async function loadPlan() {
   }
 }
 async function loadBars() {
-  if (!filterMold.value) {
-    bars.value = []
-    allParts.value = []
-    selectedParts.value = []
-    reloadRows()
-    return
-  }
   barsLoading.value = true
   try {
     const response = await ganttApi.bars({
-      project: filterProject.value,
-      mold: filterMold.value,
+      project: filterProject.value || undefined,
+      mold: filterMold.value || undefined,
     })
     if (response?.code !== 200 || response?.data?.error) {
       loadError.value = response?.data?.error || response?.msg || '加载甘特工序失败'
@@ -653,12 +694,7 @@ async function loadBars() {
 }
 function switchMode(nextMode) {
   mode.value = nextMode
-  if (nextMode === 'gantt' && !filterMold.value && filteredPlanRows.value.length) {
-    const first = filteredPlanRows.value[0]
-    filterProject.value = trimText(first.project)
-    filterMold.value = trimText(first.mold)
-    selectedPlanMold.value = filterMold.value
-    selectedParts.value = []
+  if (nextMode === 'gantt' && !bars.value.length) {
     loadBars()
   }
   reloadRows()
@@ -667,9 +703,8 @@ function handleProjectChange(event) {
   filterProject.value = projectValues.value[Number(event.detail.value)] || ''
   filterMold.value = ''
   selectedPlanMold.value = ''
-  allParts.value = []
   selectedParts.value = []
-  bars.value = []
+  loadBars()
   reloadRows()
 }
 function handleMoldChange(event) {
@@ -680,8 +715,7 @@ function handleMoldChange(event) {
     mode.value = 'gantt'
     loadBars()
   } else {
-    allParts.value = []
-    bars.value = []
+    loadBars()
     reloadRows()
   }
 }
@@ -767,7 +801,7 @@ onLoad((options = {}) => {
 })
 onMounted(startPage)
 onShow(() => {
-  if (initialized.value && !planRows.value.length) loadPlan()
+  if (initialized.value && !loading.value && !barsLoading.value) loadPlan()
 })
 </script>
 

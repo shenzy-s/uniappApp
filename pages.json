@@ -165,6 +165,12 @@
       }
     },
     {
+      "path": "pages/supplier/delivery/scan-detail",
+      "style": {
+        "navigationBarTitleText": "供应商发货单"
+      }
+    },
+    {
       "path": "pages/supplier/inbound/index",
       "style": {
         "navigationBarTitleText": "入库结果"

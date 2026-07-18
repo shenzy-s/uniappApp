@@ -213,7 +213,10 @@ export const supplierResidentAiConversationApi = {
         method: 'POST',
         data: {
           title: title || '供应商异常咨询',
-          supplierOrderId: orderSupplierId
+          supplierOrderId: orderSupplierId,
+          roleContextKey: ROLE_CONTEXT.key,
+          roleContextLabel: ROLE_CONTEXT.label,
+          roleContextTitle: ROLE_CONTEXT.title
         },
         timeout: 120000
       })
