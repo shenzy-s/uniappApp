@@ -211,6 +211,18 @@ test('仓库人员左侧抽屉历史记录支持独立上下滚动', () => {
   assert.match(page, /groupedLocalSessions/)
 })
 
+test('供应商移动端同步网页端新对话快捷查询', () => {
+  const page = read('pages/supplier/residentAiConversation/index.vue')
+
+  assert.match(page, /const supplierPromptGroups = \[/)
+  assert.match(page, /订单回复/)
+  assert.match(page, /通用查询/)
+  assert.match(page, /查看我需要回复的采购订单/)
+  assert.match(page, /填写异常原因并提交/)
+  assert.match(page, /sendPrompt\(prompt\)/)
+  assert.match(page, /supplierResidentAiConversationApi\.sendMessage/)
+})
+
 test('AI blocked 待办不可操作且历史会话严格按角色隔离', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const adapter = read('api/purchase/managerAiConversationAdapter.js')
