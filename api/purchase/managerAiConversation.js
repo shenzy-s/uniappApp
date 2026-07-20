@@ -1,9 +1,29 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import {
+  API_CODE_TOKEN_EXPIRED,
+  CAIGOU_API_URL,
+  STORAGE_KEY_TOKEN,
+  STORAGE_KEY_USER_INFO,
+  TIMEOUT
+} from '../../constants/app'
 
 const ROLE_CONTEXT = {
   key: 'purchase_manager',
   label: '采购主管',
   title: '采购主管常驻会话'
+}
+let authRedirecting = false
+
+function handleExpiredSession() {
+  uni.removeStorageSync(STORAGE_KEY_TOKEN)
+  uni.removeStorageSync(STORAGE_KEY_USER_INFO)
+  if (authRedirecting) return
+  authRedirecting = true
+  uni.redirectTo({
+    url: '/pages/login/login',
+    complete: () => {
+      setTimeout(() => { authRedirecting = false }, 1000)
+    }
+  })
 }
 
 function hasText(value) {
@@ -19,10 +39,13 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
     header['x-procurement-token'] = `Bearer ${token}`
+    header['x-erp-token'] = `Bearer ${token}`
+    header['x-erp-authorization'] = `Bearer ${token}`
   }
 
   return new Promise((resolve, reject) => {
@@ -37,8 +60,13 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
-        reject(new Error(String(message)))
+        if (res.statusCode === API_CODE_TOKEN_EXPIRED) handleExpiredSession()
+        const detail = res.data?.detail
+        const message = detail?.message || detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
+        const error = new Error(String(message))
+        error.statusCode = res.statusCode
+        error.code = detail?.code || res.data?.code || res.data?.errorCode || res.data?.error_code || (res.statusCode === API_CODE_TOKEN_EXPIRED ? 'ERP_APPROVAL_UNAUTHORIZED' : res.statusCode === 403 ? 'ERP_APPROVAL_FORBIDDEN' : null)
+        reject(error)
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -48,6 +76,8 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
 }
 
 function success(data, defaults = {}) {
+  const semanticCode = data?.errorCode || data?.error_code || data?.data?.errorCode || data?.data?.error_code
+  if (semanticCode === 'ERP_APPROVAL_UNAUTHORIZED') handleExpiredSession()
   return {
     code: 200,
     message: 'success',
@@ -57,8 +87,10 @@ function success(data, defaults = {}) {
 }
 
 function failure(error, fallback, defaults = {}) {
+  if (error?.code === 'ERP_APPROVAL_UNAUTHORIZED') handleExpiredSession()
   return {
-    code: 500,
+    code: Number(error?.statusCode || 500),
+    errorCode: error?.code || null,
     message: error?.message || fallback,
     ...defaults
   }
@@ -66,6 +98,18 @@ function failure(error, fallback, defaults = {}) {
 
 function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
+}
+
+function normalizeList(response = {}) {
+  return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+}
+
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
 }
 
 export const purchaseManagerAiConversationApi = {
@@ -111,6 +155,40 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
+  async listAiTodos() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/ai-todos/me?roleKey=${encodeURIComponent(ROLE_CONTEXT.key)}&itemLimit=200`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加载采购主管 AI 待办失败', { data: { items: [] } })
+    }
+  },
+
+  async listOrders(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/purchase-orders${buildQuery({ stage: 'all', pageSize: 100, ...params })}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '采购主管订单中心加载失败', { data: [] })
+    }
+  },
+
+  async listSidebarSessionSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      const rows = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : Array.isArray(data?.items) ? data.items : []
+      return success(rows)
+    } catch (error) {
+      return failure(error, '加载采购主管历史会话失败', { data: [] })
+    }
+  },
+
   async getSession(sessionId) {
     try {
       const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
@@ -149,11 +227,25 @@ export const purchaseManagerAiConversationApi = {
   async bootstrapApproval(sessionId) {
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/bootstrap`,
-        method: 'POST',
+        url: '/api/erp-approvals/me?profile=purchase_manager',
         timeout: 120000
       })
-      return success(data, { state: normalizeState(data) })
+      const approvalState = {
+        status: 'listed',
+        source: data.source,
+        profile: data.profile,
+        rows: normalizeList(data.items),
+        total: Number(data.total || 0),
+        rawTotal: data.rawTotal,
+        normalizedTotal: data.normalizedTotal,
+        traceId: data.traceId,
+        updatedAt: data.updatedAt
+      }
+      return success({
+        decision: `${data.profile}.listed`,
+        assistant_message: '',
+        approvalState
+      }, { state: { approvalState } })
     } catch (error) {
       return failure(error, '采购主管审批待办读取失败', { state: {} })
     }
@@ -161,13 +253,18 @@ export const purchaseManagerAiConversationApi = {
 
   async openApprovalDetail(sessionId, payload = {}) {
     try {
+      const taskId = payload.taskId || payload.task_id
       const data = await caigouRequest({
-        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/detail`,
-        method: 'POST',
-        data: payload,
+        url: `/api/erp-approvals/tasks/${encodeURIComponent(taskId)}?profile=purchase_manager`,
         timeout: 120000
       })
-      return success(data, { state: normalizeState(data) })
+      const approvalState = { status: 'detail_loaded', profile: data.profile, detail: data }
+      return success({
+        decision: `${data.profile}.detail_loaded`,
+        assistant_message: '',
+        approvalState,
+        data: { interaction: data.interaction || {} }
+      }, { state: { approvalState } })
     } catch (error) {
       return failure(error, '采购主管审批详情打开失败', { state: {} })
     }
@@ -175,13 +272,23 @@ export const purchaseManagerAiConversationApi = {
 
   async submitApprovalAction(sessionId, payload = {}) {
     try {
+      const taskId = payload.taskId || payload.task_id
+      const action = String(payload.action || '').trim().toLowerCase()
       const data = await caigouRequest({
-        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/action`,
+        url: `/api/erp-approvals/tasks/${encodeURIComponent(taskId)}/${encodeURIComponent(action)}?profile=purchase_manager`,
         method: 'POST',
-        data: payload,
+        data: {
+          comment: payload.comment,
+          version: payload.version || payload.approvalVersion || payload.approval_version,
+          idempotencyKey: payload.idempotencyKey || payload.idempotency_key
+        },
         timeout: 120000
       })
-      return success(data, { state: normalizeState(data) })
+      return success({
+        decision: `${data.profile}.submitted`,
+        assistant_message: '',
+        approvalResult: data
+      })
     } catch (error) {
       return failure(error, '采购主管审批提交失败', { state: {} })
     }

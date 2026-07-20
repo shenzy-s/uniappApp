@@ -1,5 +1,10 @@
 <template>
-  <view>
+  <view class="workbench-reminder">
+    <button v-if="props.showTrigger" class="workbench-reminder-trigger" @click.stop="openPanel">
+      <uni-icons type="notification-filled" size="20" color="#28725f" />
+      <text v-if="triggerBadgeCount" class="workbench-reminder-badge">{{ triggerBadgeText }}</text>
+    </button>
+
     <uni-popup
       ref="messagePopup"
       type="message"
@@ -145,6 +150,12 @@ import { useWorkbenchReminderStore } from '../../store/workbenchReminder'
 
 const toast = useToast()
 const reminderStore = useWorkbenchReminderStore()
+const props = defineProps({
+  showTrigger: {
+    type: Boolean,
+    default: false
+  }
+})
 const messagePopup = ref(null)
 const activeItem = ref(null)
 const actionMode = ref('approve')
@@ -156,6 +167,8 @@ const viewportHeight = ref(0)
 
 const items = computed(() => reminderStore.items.value)
 const bannerVisible = computed(() => reminderStore.bannerVisible.value)
+const triggerBadgeCount = computed(() => Number(reminderStore.total.value || 0))
+const triggerBadgeText = computed(() => (triggerBadgeCount.value > 99 ? '99+' : String(triggerBadgeCount.value)))
 const bannerText = computed(() => {
   const groups = reminderGroups.value
   const suffix = groups.length ? `：${groups.map((group) => `${group.label} ${group.count}`).join(' / ')}` : ''
@@ -359,6 +372,26 @@ async function submitApproval() {
   }
 }
 
+function openPanel() {
+  selectItem(reminderStore.firstItem.value || items.value[0])
+  viewMode.value = 'list'
+  reminderStore.openPanel()
+  expanded.value = true
+  openMessagePopup(true)
+}
+
+function closePanel() {
+  expanded.value = false
+  viewMode.value = 'list'
+  reminderStore.closePanel()
+  messagePopup.value?.close?.()
+}
+
+defineExpose({
+  open: openPanel,
+  close: closePanel
+})
+
 watch(items, (next) => {
   if (!next.length) {
     activeItem.value = null
@@ -406,6 +439,10 @@ onShow(() => {
 </script>
 
 <style scoped>
+.workbench-reminder { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
+.workbench-reminder-trigger { position: relative; width: 60rpx; height: 60rpx; min-height: 60rpx; margin: 0; padding: 0; border: 1rpx solid #b7ead8; border-radius: 999rpx; background: #ecfdf5; display: flex; align-items: center; justify-content: center; line-height: 60rpx; box-shadow: 0 8rpx 18rpx rgba(40,114,95,.12); box-sizing: border-box; }
+.workbench-reminder-trigger::after { border: 0; }
+.workbench-reminder-badge { position: absolute; top: -7rpx; right: -8rpx; min-width: 28rpx; height: 28rpx; padding: 0 7rpx; border-radius: 999rpx; background: #ef4444; color: #fff; font-size: 18rpx; line-height: 28rpx; font-weight: 900; box-sizing: border-box; text-align: center; border: 2rpx solid #fff; }
 :deep(.uni-popup.top), :deep(.uni-popup.fixforpc-top) { top:calc(var(--status-bar-height, 0px) + 44px); z-index:320; }
 :deep(.uni-popup-message) { padding:12rpx 20rpx 0; box-sizing:border-box; }
 :deep(.uni-popup-message__box) { width:100%; max-width:none; margin:0; padding:0; border:0; border-radius:20rpx; background:transparent; box-shadow:0 16rpx 40rpx rgba(15,23,42,.18); overflow:hidden; }

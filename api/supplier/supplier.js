@@ -1,4 +1,4 @@
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { API_CODE_SUCCESS } from '../../constants/app'
 import { http } from '../request'
 
 function normalizeText(value) {
@@ -36,33 +36,6 @@ async function executeRequest(executor, fallbackMessage, defaults = {}) {
   }
 }
 
-function buildUrl(path) {
-  return path.startsWith('http') ? path : `${BASE_URL}${path}`
-}
-
-function getAuthHeader() {
-  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return token ? { Accept: 'application/octet-stream', Authorization: `Bearer ${token}` } : { Accept: 'application/octet-stream' }
-}
-
-function downloadFile(url) {
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url: buildUrl(url),
-      header: getAuthHeader(),
-      timeout: TIMEOUT,
-      success: (res) => {
-        if (Number(res.statusCode) >= 200 && Number(res.statusCode) < 300 && res.tempFilePath) {
-          resolve(res)
-          return
-        }
-        reject(new Error(`download failed (${res.statusCode || 'unknown'})`))
-      },
-      fail: (error) => reject(new Error(error?.errMsg || 'download failed')),
-    })
-  })
-}
-
 export const supplierApi = {
   listPurchaseOrders(query = {}) {
     return executeRequest(
@@ -78,10 +51,6 @@ export const supplierApi = {
       'load supplier purchase order detail failed',
       { data: null }
     )
-  },
-
-  downloadPurchaseOrderDetail(id) {
-    return downloadFile(`/supplier/purchase-order/${encodeURIComponent(id)}/export`)
   },
 
   acceptPurchaseOrder(id, data) {

@@ -210,206 +210,10 @@
             <view class="detail-item"><text>实际完成</text><text>{{ dateText(detail.actualEndDate) || '-' }}</text></view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark, '暂无备注') }}</text></view>
           </view>
-
-          <view class="detail-progress-card">
-            <view class="detail-progress-main">
-              <text class="detail-section-title">项目进度</text>
-              <text class="detail-section-tip">当前节点 {{ currentNodeText }}</text>
-            </view>
-            <view class="progress-ring" :style="{ '--percent': projectProgressPercent }">
-              <text class="progress-percent">{{ projectProgressPercent }}%</text>
-              <text class="progress-label">总进度</text>
-            </view>
-          </view>
-
-          <view class="detail-tabs">
-            <button v-for="tab in detailTabs" :key="tab.key" :class="detailActiveTab === tab.key ? 'detail-tab active' : 'detail-tab'" @click="detailActiveTab = tab.key">
-              <text>{{ tab.text }}</text>
-              <text>{{ tab.count }}</text>
-            </button>
-          </view>
-
-          <view v-if="detailLoading" class="detail-loading">正在同步详情数据...</view>
-
-          <view v-else-if="detailActiveTab === 'nodes'" class="detail-section">
-            <view v-if="!detailNodes.length" class="detail-empty">暂无项目节点</view>
-            <view v-for="node in detailNodes" :key="node.id || node.nodeCode || node.nodeName" class="node-card">
-              <view class="node-head">
-                <view>
-                  <text class="node-title">{{ displayText(node.nodeName) }}</text>
-                  <text class="node-subtitle">{{ displayText(node.nodeType) }} · {{ nodeStatusText(node.status) }}</text>
-                </view>
-                <text class="node-progress">{{ node.progress }}%</text>
-              </view>
-              <view class="mini-progress"><view class="mini-progress-bar" :style="{ width: `${node.progress}%` }"></view></view>
-              <view class="node-grid">
-                <view><text>责任部门</text><text>{{ displayText(node.departmentName, '未分配') }}</text></view>
-                <view><text>责任人</text><text>{{ displayText(node.assigneeName, '未分配') }}</text></view>
-                <view><text>计划开始</text><text>{{ dateText(node.planStartDate) || '-' }}</text></view>
-                <view><text>计划完成</text><text>{{ dateText(node.planEndDate) || '-' }}</text></view>
-                <view><text>实际开始</text><text>{{ dateText(node.actualStartDate) || '-' }}</text></view>
-                <view><text>实际完成</text><text>{{ dateText(node.actualEndDate) || '-' }}</text></view>
-              </view>
-              <view class="detail-card-actions">
-                <button v-if="canEditNode" class="primary-soft-btn tiny-action" @click="handleEditNode(node)">修改</button>
-                <button v-if="canRemoveNode" class="danger-soft-btn tiny-action" @click="confirmDeleteNode(node)">删除</button>
-              </view>
-            </view>
-          </view>
-
-          <view v-else-if="detailActiveTab === 'molds'" class="detail-section">
-            <view v-if="!detailMolds.length" class="detail-empty">暂无关联模具</view>
-            <view v-for="mold in detailMolds" :key="mold.id || mold.moldNo" class="mold-card">
-              <view>
-                <text class="node-title">{{ displayText(mold.moldNo) }}</text>
-                <text class="node-subtitle">{{ displayText(mold.moldName) }}</text>
-              </view>
-              <view class="mold-grid">
-                <view><text>模具类型</text><text>{{ displayText(mold.moldType) }}</text></view>
-                <view><text>状态</text><text>{{ moldStatusText(mold.status) }}</text></view>
-                <view><text>计划开始</text><text>{{ dateText(mold.plannedStartTime) || '-' }}</text></view>
-                <view><text>计划完成</text><text>{{ dateText(mold.plannedEndTime) || '-' }}</text></view>
-                <view><text>数量</text><text>{{ displayText(mold.quantity) }}</text></view>
-                <view><text>完成数量</text><text>{{ displayText(mold.completedQuantity) }}</text></view>
-              </view>
-              <view class="detail-card-actions">
-                <button class="ghost-btn tiny-action" @click="handleMoldDetail(mold)">详情</button>
-                <button v-if="canEditMold" class="primary-soft-btn tiny-action" @click="handleEditMold(mold)">修改</button>
-                <button v-if="canRemoveMold" class="danger-soft-btn tiny-action" @click="confirmDeleteMold(mold)">删除</button>
-              </view>
-            </view>
-          </view>
-
-          <view v-else class="detail-section">
-            <view v-if="!detailAmounts.length" class="detail-empty">暂无金额汇总</view>
-            <view v-else class="amount-summary-card">
-              <view>
-                <text class="summary-money">{{ moneyText(amountSummary.totalAmount) }}</text>
-                <text class="summary-money-label">总金额</text>
-              </view>
-              <view>
-                <text class="summary-money">{{ moneyText(amountSummary.pretaxAmount) }}</text>
-                <text class="summary-money-label">未税金额</text>
-              </view>
-              <view>
-                <text class="summary-money">{{ moneyText(amountSummary.taxAmount) }}</text>
-                <text class="summary-money-label">税额</text>
-              </view>
-            </view>
-            <view v-for="amount in detailAmounts" :key="amount.id || `${amount.moldNo}-${amount.amountType}`" class="amount-card">
-              <view>
-                <text class="node-title">{{ displayText(amount.moldNo, '项目金额') }}</text>
-                <text class="node-subtitle">{{ amountTypeText(amount.amountType) }}</text>
-              </view>
-              <view class="amount-grid">
-                <view><text>单价</text><text>{{ moneyText(amount.unitPrice) }}</text></view>
-                <view><text>数量</text><text>{{ displayText(amount.quantity) }}</text></view>
-                <view><text>总金额</text><text>{{ moneyText(amount.totalAmount) }}</text></view>
-                <view><text>税率</text><text>{{ percentText(amount.taxRate) }}</text></view>
-                <view><text>税额</text><text>{{ moneyText(amount.taxAmount) }}</text></view>
-                <view><text>未税金额</text><text>{{ moneyText(amount.pretaxAmount) }}</text></view>
-                <view><text>备注</text><text>{{ displayText(amount.remark) }}</text></view>
-              </view>
-              <view class="detail-card-actions">
-                <button v-if="canEditAmount" class="primary-soft-btn tiny-action" @click="handleEditAmount(amount)">修改</button>
-                <button v-if="canRemoveAmount" class="danger-soft-btn tiny-action" @click="confirmDeleteAmount(amount)">删除</button>
-              </view>
-            </view>
-          </view>
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
           <button v-if="canEdit" class="primary-soft-btn action-btn" @click="editFromDetail">编辑</button>
-        </view>
-      </view>
-    </uni-popup>
-
-    <uni-popup ref="moldDetailPopup" type="bottom" background-color="#ffffff">
-      <view class="popup-panel mold-detail-panel">
-        <view class="popup-head">
-          <view>
-            <text class="popup-title">模具详情 - {{ displayText(moldDetail.moldNo) }}</text>
-            <text class="popup-subtitle">{{ displayText(moldDetail.moldName) }} · {{ moldStatusText(moldDetail.status) }}</text>
-          </view>
-          <button class="popup-close" @click="closeMoldDetail"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
-        </view>
-
-        <scroll-view scroll-y class="detail-scroll">
-          <view v-if="moldDetailLoading" class="detail-loading">正在同步模具详情...</view>
-
-          <view v-else>
-            <view class="mold-progress-card">
-              <view>
-                <text class="detail-section-title">模具进度</text>
-                <text class="detail-section-tip">{{ moldStatusText(moldDetail.status) }} · {{ Number(moldDetail.isOutsourced) === 1 ? '外协' : '自制' }}</text>
-              </view>
-              <view class="mold-progress-ring" :style="{ '--percent': moldCompletionPercent }">
-                <text>{{ moldCompletionPercent }}%</text>
-                <text>完成进度</text>
-              </view>
-            </view>
-
-            <view class="mold-sidebar-card">
-              <view class="mold-sidebar-head">
-                <view>
-                  <text class="detail-section-title">模具侧栏</text>
-                  <text class="detail-section-tip">查看模具检查、金额、风险和快捷动作</text>
-                </view>
-                <view class="mold-sidebar-links">
-                  <button v-if="canEditMold" class="link-btn" @click="handleEditMold(moldDetail)">编辑</button>
-                  <button class="link-btn" @click="goMoldPurchase(moldDetail)">采购跟踪</button>
-                  <button class="link-btn" @click="goMoldInbound(moldDetail)">入库分配</button>
-                </view>
-              </view>
-              <view class="mold-check-grid">
-                <view class="mold-check-item">
-                  <view class="mold-check-title">
-                    <text>物料齐套</text>
-                    <text :class="Number(moldDetail.materialComplete) === 1 ? 'check-status done' : 'check-status'">{{ Number(moldDetail.materialComplete) === 1 ? '已完成' : '未完成' }}</text>
-                  </view>
-                  <text class="mold-check-line">最近检查：{{ dateText(moldDetail.materialCompleteDate) || '-' }}</text>
-                  <text class="mold-check-line">齐套率：{{ Number(moldDetail.materialComplete) === 1 ? '100%' : '0%' }}</text>
-                </view>
-                <view class="mold-check-item">
-                  <view class="mold-check-title">
-                    <text>零件齐套</text>
-                    <text :class="Number(moldDetail.partComplete) === 1 ? 'check-status done' : 'check-status'">{{ Number(moldDetail.partComplete) === 1 ? '已完成' : '未完成' }}</text>
-                  </view>
-                  <text class="mold-check-line">最近检查：{{ dateText(moldDetail.partCompleteDate) || '-' }}</text>
-                  <text class="mold-check-line">齐套率：{{ Number(moldDetail.partComplete) === 1 ? '100%' : '0%' }}</text>
-                </view>
-              </view>
-            </view>
-
-            <view class="detail-grid">
-              <view class="detail-item"><text>关联项目</text><text>{{ displayText(moldDetail.projectNo) }}</text></view>
-              <view class="detail-item"><text>项目编号</text><text>{{ displayText(moldDetail.projectNo) }}</text></view>
-              <view class="detail-item"><text>模具编号</text><text>{{ displayText(moldDetail.moldNo) }}</text></view>
-              <view class="detail-item"><text>模具名称</text><text>{{ displayText(moldDetail.moldName) }}</text></view>
-              <view class="detail-item"><text>模具类型</text><text>{{ displayText(moldDetail.moldType) }}</text></view>
-              <view class="detail-item"><text>型腔数</text><text>{{ displayText(moldDetail.cavityNum) }}</text></view>
-              <view class="detail-item"><text>材质</text><text>{{ displayText(moldDetail.material) }}</text></view>
-              <view class="detail-item"><text>重量(KG)</text><text>{{ displayText(moldDetail.weight) }}</text></view>
-              <view class="detail-item"><text>外形尺寸</text><text>{{ displayText(moldDetail.dimension) }}</text></view>
-              <view class="detail-item"><text>数量</text><text>{{ displayText(moldDetail.quantity) }}</text></view>
-              <view class="detail-item"><text>图号</text><text>{{ displayText(moldDetail.drawingNo) }}</text></view>
-              <view class="detail-item"><text>图纸版本</text><text>{{ displayText(moldDetail.drawingVersion) }}</text></view>
-              <view class="detail-item"><text>优先级</text><text>{{ displayText(moldDetail.priority) }}</text></view>
-              <view class="detail-item"><text>状态</text><text>{{ moldStatusText(moldDetail.status) }}</text></view>
-              <view class="detail-item"><text>计划开始</text><text>{{ dateText(moldDetail.plannedStartTime) || '-' }}</text></view>
-              <view class="detail-item"><text>计划完成</text><text>{{ dateText(moldDetail.plannedEndTime) || '-' }}</text></view>
-              <view class="detail-item"><text>实际开始</text><text>{{ dateText(moldDetail.actualStartTime) || '-' }}</text></view>
-              <view class="detail-item"><text>实际完成</text><text>{{ dateText(moldDetail.actualEndTime) || '-' }}</text></view>
-              <view class="detail-item"><text>装配状态</text><text>{{ assemblyStatusText(moldDetail.assemblyStatus) }}</text></view>
-              <view class="detail-item"><text>生产方式</text><text>{{ Number(moldDetail.isOutsourced) === 1 ? '外协' : '自制' }}</text></view>
-              <view class="detail-item wide"><text>描述</text><text>{{ displayText(moldDetail.description, '暂无描述') }}</text></view>
-            </view>
-          </view>
-        </scroll-view>
-
-        <view class="form-actions">
-          <button class="ghost-btn action-btn" @click="closeMoldDetail">关闭</button>
-          <button v-if="canEditMold" class="primary-soft-btn action-btn" @click="handleEditMold(moldDetail)">编辑</button>
         </view>
       </view>
     </uni-popup>
@@ -450,7 +254,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { projectApi } from '../../../api/system/project'
-import { moldApi } from '../../../api/system/mold'
 import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 
@@ -458,7 +261,6 @@ const ACCESS_PERMISSIONS = ['system:project:list', 'system:project:query']
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
-const moldDetailPopup = ref(null)
 const formPopup = ref(null)
 const importPopup = ref(null)
 const pagingRows = ref([])
@@ -473,14 +275,6 @@ const saving = ref(false)
 const importing = ref(false)
 const exporting = ref(false)
 const detail = ref({})
-const detailLoading = ref(false)
-const detailActiveTab = ref('nodes')
-const detailNodes = ref([])
-const detailMolds = ref([])
-const detailAmounts = ref([])
-const detailProgress = ref({})
-const moldDetail = ref({})
-const moldDetailLoading = ref(false)
 const queryForm = reactive({ projectNo: '', projectName: '', contractNo: '', projectType: '', status: '' })
 const form = reactive(createForm())
 const toast = useToast()
@@ -490,46 +284,10 @@ const canEdit = computed(() => hasAnyPermission(['system:project:edit']))
 const canRemove = computed(() => hasAnyPermission(['system:project:remove']))
 const canImport = computed(() => hasAnyPermission(['system:project:add', 'system:project:import']))
 const canExport = computed(() => hasAnyPermission(['system:project:list', 'system:project:export']))
-const canEditNode = computed(() => hasAnyPermission(['system:projectNode:edit']))
-const canRemoveNode = computed(() => hasAnyPermission(['system:projectNode:remove']))
-const canEditMold = computed(() => hasAnyPermission(['system:mold:edit']))
-const canRemoveMold = computed(() => hasAnyPermission(['system:mold:remove']))
-const canEditAmount = computed(() => hasAnyPermission(['system:mold:edit']))
-const canRemoveAmount = computed(() => hasAnyPermission(['system:mold:edit']))
 const showEmpty = computed(() => loaded.value && rows.value.length === 0)
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 个项目`)
 const selectableRows = computed(() => rows.value.filter((item) => item.id != null && item.id !== ''))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(String(item.id))))
-const detailTabs = computed(() => [
-  { key: 'nodes', text: '项目节点', count: detailNodes.value.length },
-  { key: 'molds', text: '关联模具', count: detailMolds.value.length },
-  { key: 'amounts', text: '金额汇总', count: detailAmounts.value.length }
-])
-const projectProgressPercent = computed(() => clampPercent(detailProgress.value?.progress ?? detail.value?.progress))
-const currentNodeText = computed(() => {
-  const nodes = detailNodes.value
-  const active = nodes.find((item) => Number(item.status) === 1)
-    || nodes.find((item) => Number(item.status) === 3)
-    || nodes.find((item) => Number(item.status) === 0)
-    || [...nodes].reverse().find((item) => Number(item.status) === 2)
-    || nodes[0]
-  if (!active) return '-'
-  return `${displayText(active.nodeName)}（${nodeStatusText(active.status)}）`
-})
-const amountSummary = computed(() => detailAmounts.value.reduce((summary, item) => {
-  summary.totalAmount += moneyNumber(item.totalAmount)
-  summary.taxAmount += moneyNumber(item.taxAmount)
-  summary.pretaxAmount += moneyNumber(item.pretaxAmount)
-  return summary
-}, { totalAmount: 0, taxAmount: 0, pretaxAmount: 0 }))
-const moldCompletionPercent = computed(() => {
-  const total = toNumber(moldDetail.value.quantity, 0)
-  const completed = toNumber(moldDetail.value.completedQuantity, 0)
-  if (total > 0) return clampPercent((completed / total) * 100)
-  if (['completed', 'done', 'finished'].includes(String(moldDetail.value.status || '').toLowerCase())) return 100
-  if (['designing', 'processing', 'in_progress', 'active'].includes(String(moldDetail.value.status || '').toLowerCase())) return 20
-  return 0
-})
 
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', borderRadius: '18rpx', color: '#0f172a' }
 const projectTypeOptions = [
@@ -625,33 +383,12 @@ function resetFilter() { Object.assign(queryForm, { projectNo: '', projectName: 
 
 async function openDetail(row) {
   detail.value = normalizeProject(row)
-  detailNodes.value = []
-  detailMolds.value = []
-  detailAmounts.value = []
-  detailProgress.value = {}
-  detailActiveTab.value = 'nodes'
   detailPopup.value?.open()
-  detailLoading.value = true
   try {
-    const projectId = row.id
-    const [projectRes, nodesRes, progressRes, moldsRes, amountRes] = await Promise.all([
-      safeDetailRequest(() => projectApi.detail(projectId)),
-      safeDetailRequest(() => projectApi.nodes(projectId)),
-      safeDetailRequest(() => projectApi.progress(projectId)),
-      safeDetailRequest(() => projectApi.molds({ projectId, pageNum: 1, pageSize: 200 })),
-      safeDetailRequest(() => projectApi.amountList(projectId))
-    ])
-    detail.value = normalizeProject(projectRes?.data || projectRes || row)
-    detailNodes.value = normalizeRows(nodesRes).map(normalizeProjectNode)
-    const progressData = progressRes?.data || progressRes || {}
-    detailProgress.value = progressData
-    if (!detailNodes.value.length && Array.isArray(progressData?.nodes)) detailNodes.value = progressData.nodes.map(normalizeProjectNode)
-    detailMolds.value = normalizeRows(moldsRes).map(normalizeMold)
-    detailAmounts.value = normalizeRows(amountRes).map(normalizeAmount)
+    const res = await projectApi.detail(row.id)
+    detail.value = normalizeProject(res?.data || res || row)
   } catch (error) {
     toast.showErrorToast(error.message || '加载项目详情失败')
-  } finally {
-    detailLoading.value = false
   }
 }
 
@@ -671,121 +408,6 @@ async function openForm(row) {
 }
 function closeForm() { if (!saving.value) formPopup.value?.close() }
 function editFromDetail() { closeDetail(); openForm(detail.value) }
-
-function reloadCurrentDetail() {
-  if (!detail.value?.id) return
-  openDetail(detail.value)
-}
-
-function handleEditNode(node) {
-  toast.showToast(`请在电脑端或项目节点管理中修改：${displayText(node.nodeName)}`)
-}
-
-function confirmDeleteNode(node) {
-  if (!node?.id) return toast.showToast('缺少节点ID')
-  uni.showModal({
-    title: '删除项目节点',
-    content: `确认删除节点 ${node.nodeName || ''} 吗？`,
-    confirmColor: '#ef4444',
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        await projectApi.removeNode(node.id)
-        toast.showSuccessToast('节点已删除')
-        reloadCurrentDetail()
-      } catch (error) {
-        toast.showErrorToast(error.message || '删除节点失败')
-      }
-    }
-  })
-}
-
-async function handleMoldDetail(mold) {
-  moldDetail.value = normalizeMoldDetail(mold)
-  moldDetailPopup.value?.open()
-  moldDetailLoading.value = true
-  try {
-    const res = await moldApi.detail(mold.id)
-    moldDetail.value = normalizeMoldDetail(res?.data || res || mold)
-  } catch (error) {
-    toast.showErrorToast(error.message || '加载模具详情失败')
-  } finally {
-    moldDetailLoading.value = false
-  }
-}
-
-function closeMoldDetail() { moldDetailPopup.value?.close() }
-
-async function handleMoldDetailLegacy(mold) {
-  try {
-    const res = await moldApi.detail(mold.id)
-    const row = normalizeMold(res?.data || res || mold)
-    uni.showModal({
-      title: row.moldNo || '模具详情',
-      content: `名称：${displayText(row.moldName)}\n类型：${displayText(row.moldType)}\n状态：${moldStatusText(row.status)}\n计划开始：${dateText(row.plannedStartTime) || '-'}\n计划完成：${dateText(row.plannedEndTime) || '-'}`,
-      showCancel: false
-    })
-  } catch (error) {
-    toast.showErrorToast(error.message || '加载模具详情失败')
-  }
-}
-
-function handleEditMold(mold) {
-  const query = mold?.moldNo ? `?moldNo=${encodeURIComponent(mold.moldNo)}` : ''
-  uni.navigateTo({ url: `/pages/system/mold/index${query}` })
-}
-
-function goMoldPurchase(mold) {
-  const query = mold?.moldNo ? `?moldNo=${encodeURIComponent(mold.moldNo)}` : ''
-  uni.navigateTo({ url: `/pages/purchase/request/index${query}` })
-}
-
-function goMoldInbound(mold) {
-  const query = mold?.moldNo ? `?moldNo=${encodeURIComponent(mold.moldNo)}` : ''
-  uni.navigateTo({ url: `/pages/warehouse/material/index${query}` })
-}
-
-function confirmDeleteMold(mold) {
-  if (!mold?.id) return toast.showToast('缺少模具ID')
-  uni.showModal({
-    title: '删除关联模具',
-    content: `确认删除模具 ${mold.moldNo || mold.moldName || ''} 吗？`,
-    confirmColor: '#ef4444',
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        await moldApi.remove(mold.id)
-        toast.showSuccessToast('模具已删除')
-        reloadCurrentDetail()
-      } catch (error) {
-        toast.showErrorToast(error.message || '删除模具失败')
-      }
-    }
-  })
-}
-
-function handleEditAmount(amount) {
-  toast.showToast(`请在电脑端修改金额：${displayText(amount.moldNo, '项目金额')}`)
-}
-
-function confirmDeleteAmount(amount) {
-  if (!amount?.id) return toast.showToast('缺少金额ID')
-  uni.showModal({
-    title: '删除金额',
-    content: `确认删除 ${amount.moldNo || '项目金额'} 的金额记录吗？`,
-    confirmColor: '#ef4444',
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        await projectApi.removeAmount(amount.id)
-        toast.showSuccessToast('金额已删除')
-        reloadCurrentDetail()
-      } catch (error) {
-        toast.showErrorToast(error.message || '删除金额失败')
-      }
-    }
-  })
-}
 
 function validateForm() {
   if (!form.projectNo) return '请输入项目编号'
@@ -925,156 +547,6 @@ async function chooseExcelImport() {
   }
 }
 
-async function safeDetailRequest(loader) {
-  try {
-    return await loader()
-  } catch (error) {
-    console.warn('[project-detail] partial load failed', error?.message || error)
-    return null
-  }
-}
-
-function normalizeProjectNode(row = {}) {
-  return {
-    ...row,
-    id: row.id,
-    projectId: row.projectId ?? row.project_id,
-    nodeCode: row.nodeCode ?? row.node_code,
-    nodeName: row.nodeName ?? row.node_name,
-    nodeType: row.nodeType ?? row.node_type,
-    departmentName: row.departmentName ?? row.department_name ?? row.deptName ?? row.dept_name,
-    assigneeName: row.assigneeName ?? row.assignee_name ?? row.userName ?? row.user_name ?? row.nickName ?? row.nick_name,
-    planStartDate: dateText(row.planStartDate ?? row.plan_start_date),
-    planEndDate: dateText(row.planEndDate ?? row.plan_end_date),
-    actualStartDate: dateText(row.actualStartDate ?? row.actual_start_date),
-    actualEndDate: dateText(row.actualEndDate ?? row.actual_end_date),
-    status: toNumber(row.status, 0),
-    progress: clampPercent(row.progress)
-  }
-}
-
-function normalizeMold(row = {}) {
-  return {
-    ...row,
-    id: row.id ?? row.moldId ?? row.mold_id,
-    moldNo: row.moldNo ?? row.mold_no,
-    moldName: row.moldName ?? row.mold_name,
-    moldType: row.moldType ?? row.mold_type,
-    quantity: row.quantity,
-    completedQuantity: row.completedQuantity ?? row.completed_quantity,
-    plannedStartTime: dateText(row.plannedStartTime ?? row.planned_start_time),
-    plannedEndTime: dateText(row.plannedEndTime ?? row.planned_end_time),
-    status: row.status,
-    projectId: row.projectId ?? row.project_id
-  }
-}
-
-function normalizeMoldDetail(row = {}) {
-  return {
-    ...row,
-    id: row.id ?? row.moldId ?? row.mold_id,
-    projectId: row.projectId ?? row.project_id,
-    projectNo: row.projectNo ?? row.project_no,
-    projectName: row.projectName ?? row.project_name,
-    moldNo: row.moldNo ?? row.mold_no,
-    moldName: row.moldName ?? row.mold_name,
-    moldType: row.moldType ?? row.mold_type,
-    cavityNum: row.cavityNum ?? row.cavity_num,
-    material: row.material,
-    weight: row.weight,
-    dimension: row.dimension,
-    drawingNo: row.drawingNo ?? row.drawing_no,
-    drawingVersion: row.drawingVersion ?? row.drawing_version,
-    quantity: row.quantity,
-    completedQuantity: row.completedQuantity ?? row.completed_quantity,
-    materialComplete: row.materialComplete ?? row.material_complete,
-    partComplete: row.partComplete ?? row.part_complete,
-    materialCompleteDate: dateText(row.materialCompleteDate ?? row.material_complete_date),
-    partCompleteDate: dateText(row.partCompleteDate ?? row.part_complete_date),
-    status: row.status,
-    plannedStartTime: dateText(row.plannedStartTime ?? row.planned_start_time),
-    plannedEndTime: dateText(row.plannedEndTime ?? row.planned_end_time),
-    actualStartTime: dateText(row.actualStartTime ?? row.actual_start_time),
-    actualEndTime: dateText(row.actualEndTime ?? row.actual_end_time),
-    priority: row.priority,
-    assemblyStatus: row.assemblyStatus ?? row.assembly_status,
-    isOutsourced: row.isOutsourced ?? row.is_outsourced,
-    description: row.description
-  }
-}
-
-function normalizeAmount(row = {}) {
-  return {
-    ...row,
-    id: row.id,
-    moldNo: row.moldNo ?? row.mold_no,
-    amountType: row.amountType ?? row.amount_type,
-    unitPrice: row.unitPrice ?? row.unit_price,
-    quantity: row.quantity,
-    totalAmount: row.totalAmount ?? row.total_amount,
-    taxRate: row.taxRate ?? row.tax_rate,
-    taxAmount: row.taxAmount ?? row.tax_amount,
-    pretaxAmount: row.pretaxAmount ?? row.pretax_amount,
-    remark: row.remark
-  }
-}
-
-function clampPercent(value) {
-  const parsed = toNumber(value, 0)
-  if (parsed < 0) return 0
-  if (parsed > 100) return 100
-  return Math.round(parsed)
-}
-
-function nodeStatusText(value) {
-  const status = Number(value)
-  if (status === 1) return '进行中'
-  if (status === 2) return '已完成'
-  if (status === 3) return '暂停'
-  if (status === 4) return '取消'
-  return '未开始'
-}
-
-function moldStatusText(value) {
-  const text = String(value ?? '').trim()
-  const map = { pending: '未开始', processing: '进行中', in_progress: '进行中', completed: '已完成', paused: '暂停', cancelled: '取消' }
-  return map[text] || displayText(text)
-}
-
-function assemblyStatusText(value) {
-  const status = Number(value)
-  if (status === 1) return '待装配'
-  if (status === 2) return '装配中'
-  if (status === 3) return '已装配'
-  return '待装配'
-}
-
-function amountTypeText(value) {
-  const text = String(value ?? '').trim()
-  const map = { contract: '合同金额', mold: '模具金额', material: '材料金额', process: '加工金额', outsource: '委外金额', other: '其他金额' }
-  return map[text] || displayText(text, '金额')
-}
-
-function moneyText(value) {
-  if (value == null || value === '') return '-'
-  const parsed = moneyNumber(value)
-  if (!Number.isFinite(parsed)) return String(value)
-  return `¥${parsed.toFixed(2)}`
-}
-
-function moneyNumber(value) {
-  if (value == null || value === '') return 0
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
-function percentText(value) {
-  if (value == null || value === '') return '-'
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return String(value)
-  return `${parsed}%`
-}
-
 function typeText(value) { return projectTypeOptions.find((item) => Number(item.value) === Number(value))?.text || '-' }
 function statusText(value) { return projectStatusOptions.find((item) => Number(item.value) === Number(value))?.text || '-' }
 function outsourceTypeText(value) { return outsourceTypeOptions.find((item) => item.value === value)?.text || '-' }
@@ -1204,52 +676,4 @@ onShow(() => {
 .detail-item.wide { grid-column:1 / span 2; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
-.detail-progress-card { margin-top:14rpx; padding:20rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
-.detail-progress-main { flex:1; min-width:0; }
-.detail-section-title { display:block; color:#0f172a; font-size:28rpx; font-weight:900; }
-.detail-section-tip { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; }
-.progress-ring { width:128rpx; height:128rpx; margin-left:18rpx; border-radius:50%; background:conic-gradient(#2563eb 0deg, #2563eb calc(var(--percent, 0) * 3.6deg), #eef2f7 0deg); border:10rpx solid #eef2f7; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; }
-.progress-percent { color:#0f172a; font-size:28rpx; font-weight:900; line-height:1; }
-.progress-label { margin-top:6rpx; color:#64748b; font-size:19rpx; }
-.detail-tabs { margin-top:16rpx; padding:6rpx; border-radius:18rpx; background:#eef2f7; display:flex; align-items:center; }
-.detail-tab { flex:1; height:62rpx; margin:0; padding:0 10rpx; border:0; border-radius:16rpx; background:transparent; color:#64748b; display:flex; align-items:center; justify-content:center; }
-.detail-tab.active { background:#fff; color:#2563eb; box-shadow:0 8rpx 18rpx rgba(15,23,42,.08); }
-.detail-tab text:first-child { font-size:24rpx; font-weight:900; }
-.detail-tab text:last-child { min-width:34rpx; height:34rpx; margin-left:8rpx; border-radius:17rpx; background:#e2e8f0; color:#64748b; font-size:20rpx; font-weight:900; line-height:34rpx; text-align:center; }
-.detail-tab.active text:last-child { background:#eff6ff; color:#2563eb; }
-.detail-loading,.detail-empty { margin-top:16rpx; padding:36rpx 20rpx; border-radius:16rpx; background:#f8fafc; border:2rpx dashed #dbe5f1; color:#64748b; font-size:25rpx; text-align:center; }
-.detail-section { margin-top:16rpx; }
-.node-card,.mold-card,.amount-card { margin-bottom:14rpx; padding:18rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
-.node-head { display:flex; align-items:flex-start; justify-content:space-between; }
-.node-title { display:block; color:#0f172a; font-size:27rpx; font-weight:900; line-height:1.3; }
-.node-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:22rpx; line-height:1.35; }
-.node-progress { margin-left:12rpx; color:#2563eb; font-size:28rpx; font-weight:900; }
-.mini-progress { height:12rpx; margin-top:16rpx; border-radius:999rpx; background:#eef2f7; overflow:hidden; }
-.mini-progress-bar { height:100%; border-radius:999rpx; background:#2563eb; }
-.node-grid,.mold-grid,.amount-grid { margin-top:14rpx; display:grid; grid-template-columns:repeat(2, 1fr); }
-.node-grid view,.mold-grid view,.amount-grid view { min-height:72rpx; margin:0 8rpx 8rpx 0; padding:12rpx; border-radius:12rpx; background:#f8fafc; box-sizing:border-box; overflow:hidden; }
-.node-grid text:first-child,.mold-grid text:first-child,.amount-grid text:first-child { display:block; color:#64748b; font-size:20rpx; }
-.node-grid text:last-child,.mold-grid text:last-child,.amount-grid text:last-child { display:block; margin-top:7rpx; color:#0f172a; font-size:23rpx; font-weight:800; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.detail-card-actions { margin-top:14rpx; display:flex; justify-content:flex-end; align-items:center; }
-.tiny-action { min-width:96rpx; height:54rpx; margin-left:10rpx; padding:0 18rpx; border-radius:16rpx; font-size:23rpx; font-weight:900; }
-.amount-summary-card { margin-bottom:14rpx; padding:18rpx; border-radius:16rpx; background:#eff6ff; border:2rpx solid #bfdbfe; display:grid; grid-template-columns:repeat(3, 1fr); box-sizing:border-box; }
-.amount-summary-card view { min-width:0; text-align:center; }
-.summary-money { display:block; color:#2563eb; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.summary-money-label { display:block; margin-top:8rpx; color:#64748b; font-size:20rpx; font-weight:800; }
-.mold-detail-panel { height:88vh; display:flex; flex-direction:column; }
-.mold-progress-card,.mold-sidebar-card { margin:16rpx 0; padding:20rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
-.mold-progress-card { display:flex; align-items:center; justify-content:space-between; }
-.mold-progress-ring { width:138rpx; height:138rpx; margin-left:18rpx; border-radius:50%; background:conic-gradient(#2f7df6 0deg, #2f7df6 calc(var(--percent, 0) * 3.6deg), #eef2f7 0deg); display:flex; flex-direction:column; align-items:center; justify-content:center; flex-shrink:0; }
-.mold-progress-ring text:first-child { color:#0f172a; font-size:34rpx; font-weight:900; line-height:1; }
-.mold-progress-ring text:last-child { margin-top:8rpx; color:#64748b; font-size:20rpx; font-weight:800; }
-.mold-sidebar-head { display:flex; align-items:flex-start; justify-content:space-between; }
-.mold-sidebar-links { display:flex; flex-wrap:wrap; justify-content:flex-end; margin-left:12rpx; }
-.link-btn { min-width:80rpx; height:44rpx; margin:0 0 8rpx 8rpx; padding:0 12rpx; border-radius:14rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; }
-.mold-check-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(2, 1fr); gap:12rpx; }
-.mold-check-item { min-height:148rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
-.mold-check-title { display:flex; align-items:center; justify-content:space-between; }
-.mold-check-title text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
-.check-status { padding:6rpx 12rpx; border-radius:999rpx; background:#f1f5f9; color:#64748b; font-size:20rpx; font-weight:900; }
-.check-status.done { background:#dcfce7; color:#16a34a; }
-.mold-check-line { display:block; margin-top:12rpx; color:#64748b; font-size:22rpx; line-height:1.4; }
 </style>

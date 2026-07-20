@@ -6,13 +6,14 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">加工方 AI 对话</text>
-        <text class="chat-subtitle">{{ currentMode === 'todo' ? '加工方常驻会话' : '新对话 / 历史会话' }} · 加工任务、进度反馈、异常协同</text>
+        <text class="chat-title">加工商 AI 对话</text>
+        <text class="chat-subtitle">{{ currentMode === 'todo' ? '加工商常驻会话' : '新对话 / 历史会话' }} · 加工任务、进度反馈、异常协同</text>
       </view>
       <view class="head-actions">
         <button class="icon-btn" @click="startNewChat">
           <uni-icons type="plusempty" size="18" color="#2563eb" />
         </button>
+        <agent-notification-bell ref="notificationBell" role-resident="processor" @open="handleNotificationOpen" />
       </view>
     </view>
 
@@ -27,8 +28,8 @@
           <view class="role-mark">
             <uni-icons type="compose" size="24" color="#2f7df6" />
           </view>
-          <text class="home-badge">ERP AI 管理入口 · 加工方</text>
-          <text class="home-title">加工方工作台</text>
+          <text class="home-badge">ERP AI 管理入口 · 加工商</text>
+          <text class="home-title">加工商工作台</text>
           <text class="home-desc">输入一句话，跟进加工任务、交期进度、异常反馈或外协协同确认。</text>
 
           <view class="lane-grid">
@@ -52,15 +53,15 @@
         <view class="workflow-panel">
           <view class="workflow-head">
             <view>
-              <text class="workflow-title">加工方待办工作台</text>
-              <text class="workflow-subtitle">同步 ERP AI 管理“加工方AI对话”，角色参数为 processor。</text>
+              <text class="workflow-title">加工商待办工作台</text>
+              <text class="workflow-subtitle">同步 ERP AI 管理“加工商 AI 对话”，角色参数为 processor。</text>
             </view>
           </view>
 
           <view class="workflow-section">
             <view class="section-title">
               <text>常用事项</text>
-              <text>对应 AI 管理中的加工方角色入口。</text>
+              <text>对应 AI 管理中的加工商角色入口。</text>
             </view>
             <view class="task-tabs">
               <button v-for="item in actionCards" :key="item.key" class="task-tab" :disabled="busy" @click="handleAction(item)">
@@ -74,7 +75,7 @@
         <view v-if="currentMode === 'todo' && roleQueueItems.length" class="queue-panel">
           <view class="queue-head">
             <view>
-              <text class="queue-title">{{ roleQueueSummary?.label || '加工方待办' }}</text>
+              <text class="queue-title">{{ roleQueueSummary?.label || '加工商待办' }}</text>
               <text class="queue-subtitle">待处理 {{ roleQueueSummary?.pendingCount || roleQueueItems.length }} 项</text>
             </view>
           </view>
@@ -87,7 +88,7 @@
         </view>
 
         <view v-if="loading && !messages.length" class="empty-state">
-          <text>加载加工方 AI 对话中...</text>
+          <text>加载加工商 AI 对话中...</text>
         </view>
 
         <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
@@ -96,7 +97,7 @@
           </view>
           <view class="bubble-wrap">
             <view class="message-meta">
-              <text>{{ message.role === 'user' ? '加工方' : '加工助手' }}</text>
+              <text>{{ message.role === 'user' ? '加工商' : '加工助手' }}</text>
               <text>{{ formatTime(message.createdAt) }}</text>
             </view>
             <view v-if="message.content" class="bubble">
@@ -214,7 +215,7 @@
       </view>
     </scroll-view>
 
-    <view class="input-bar">
+    <view v-if="currentMode === 'chat'" class="input-bar">
       <view class="textbox">
         <textarea
           v-model="inputText"
@@ -236,7 +237,7 @@
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
-          <text class="drawer-title">加工方AI对话</text>
+          <text class="drawer-title">加工商 AI 对话</text>
           <button class="icon-btn" @click="closeSessionDrawer">
             <uni-icons type="closeempty" size="19" color="#64748b" />
           </button>
@@ -251,10 +252,18 @@
             <uni-icons type="plusempty" size="17" color="#334155" />
             <text>新对话</text>
           </button>
+          <button class="drawer-link" @click="orderCenterVisible = !orderCenterVisible">
+            <uni-icons type="list" size="17" color="#334155" />
+            <text>订单中心</text>
+          </button>
           <button v-for="item in actionCards" :key="`drawer-${item.key}`" class="drawer-link" @click="handleAction(item)">
             <uni-icons :type="item.icon || 'list'" size="17" color="#334155" />
             <text>{{ item.title }}</text>
           </button>
+        </view>
+        <view v-if="orderCenterVisible" class="drawer-section order-center">
+          <input v-model="orderCenterKeyword" placeholder="搜索订单、项目或模号" />
+          <button v-for="item in processorOrderEntries" :key="item.path" class="drawer-link" @click="openOrderCenterEntry(item)">{{ item.label }}</button>
         </view>
 
         <view class="drawer-section">
@@ -272,9 +281,15 @@
               @click="openHistorySession(item)"
             >
               <view class="session-item-main">
-                <text class="session-title">{{ item.title || '加工方对话' }}</text>
+                <text class="session-title">{{ item.title || '加工商对话' }}</text>
                 <text class="session-time">{{ formatRelativeTime(item.updatedAt) }}</text>
               </view>
+              <button class="session-delete" @click.stop="togglePinnedSession(item)">
+                <uni-icons :type="item.pinned ? 'star-filled' : 'star'" size="16" color="#94a3b8" />
+              </button>
+              <button class="session-delete" @click.stop="archiveHistorySession(item)">
+                <uni-icons :type="item.archived ? 'undo' : 'folder-add'" size="16" color="#94a3b8" />
+              </button>
               <button class="session-delete" @click.stop="deleteHistorySession(item)">
                 <uni-icons type="trash" size="16" color="#94a3b8" />
               </button>
@@ -293,11 +308,16 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { processorAiConversationApi } from '../../../api/processor/aiConversation'
+import { processorApi } from '../../../api/processor/processor'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
+import { normalizeAiMessage as contractNormalizeMessage, normalizeRoleTask, resolveSessionId, resolveSessionState } from '../../../utils/aiConversationContract'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction, navigateAiRoute } from '../../../services/aiActionRouter'
+import { openAiNotification } from '../../../services/aiNotificationRouter'
+import { useRoleAiConversation } from '../../../hooks/useRoleAiConversation'
 
 const toast = useToast()
 const sessionId = ref('')
@@ -308,20 +328,41 @@ const sending = ref(false)
 const initialized = ref(false)
 const scrollIntoView = ref('')
 const currentMode = ref('todo')
-const localSessions = ref([])
 const sessionDrawer = ref(null)
 const roleQueueSummary = ref(null)
 const sessionState = ref({})
+const notificationBell = ref(null)
+const orderCenterVisible = ref(false)
+const orderCenterKeyword = ref('')
+let queueTimer = null
+let queueRefreshing = false
 const STORAGE_KEY_PROCESSOR_AI_SESSIONS = 'processor_ai_conversation_sessions'
+const {
+  sessions: localSessions,
+  readCache: readHistoryCache,
+  syncHistory: syncSharedHistory,
+  upsertSession: sharedUpsertSession,
+  removeSession: sharedRemoveSession,
+  togglePinned: sharedTogglePinned
+} = useRoleAiConversation({ roleKey: 'processor', storageKey: STORAGE_KEY_PROCESSOR_AI_SESSIONS })
 
 const actionCards = [
   { key: 'processor-order', title: '加工订单', desc: '查看当前加工任务和加工要求。', path: '/pages/processor/order/index', icon: 'list' },
-  { key: 'processor-progress', title: '加工进度', desc: '更新交付进度和反馈加工异常。', path: '/pages/processor/progress/index', icon: 'paperplane' }
+  { key: 'processor-progress', title: '加工进度', desc: '更新交付进度和反馈加工异常。', path: '/pages/processor/progress/index', icon: 'paperplane' },
+  { key: 'processor-inquiry', title: '询价报价', desc: '处理待报价询价。', path: '/pages/processor/inquiry/index', icon: 'compose' },
+  { key: 'processor-receipt', title: '原料收货', desc: '确认委外发料到货。', path: '/pages/processor/material-receipt/index', icon: 'shop' }
+]
+const processorOrderEntries = [
+  { label: '我的加工订单', path: '/pages/processor/order/index' },
+  { label: '加工进度', path: '/pages/processor/progress/index' },
+  { label: '询价报价', path: '/pages/processor/inquiry/index' },
+  { label: '图纸', path: '/pages/processor/drawing/index' },
+  { label: '成品发货', path: '/pages/processor/product-ship/index' }
 ]
 
 const busy = computed(() => sending.value || loading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
-const roleQueueItems = computed(() => getArray(roleQueueSummary.value?.items))
+const roleQueueItems = computed(() => getArray(roleQueueSummary.value?.items).map(normalizeRoleTask))
 const groupedLocalSessions = computed(() => {
   const groups = []
   const labels = ['今天', '昨天', '近七天', '更早']
@@ -535,50 +576,20 @@ function smartColumnLabel(key) {
 }
 
 function normalizeMessage(message = {}, fallbackRole = 'assistant') {
-  return {
-    id: message.id || message.message_id || '',
-    role: String(message.role || fallbackRole),
-    content: text(message.content || message.assistant_message || message.message),
-    createdAt: message.createdAt || message.created_at || message.timestamp || '',
-    interaction: normalizeInteraction(message),
-    uiActions: normalizeUiActions(message),
-    widgets: normalizeMessageWidgets(message)
-  }
-}
-
-function normalizeSessionSummary(session = {}) {
-  return {
-    sessionId: String(session.sessionId || session.session_id || ''),
-    title: session.title || '加工方对话',
-    updatedAt: session.updatedAt || session.updated_at || new Date().toISOString(),
-    roleResidentKey: session.roleResidentKey || session.role_resident_key || null,
-    conversationKind: session.conversationKind || 'chat'
-  }
+  const normalized = contractNormalizeMessage({ role: fallbackRole, ...message })
+  return { ...normalized, interaction: normalizeInteraction(normalized), uiActions: normalizeUiActions(normalized), widgets: normalizeMessageWidgets(normalized) }
 }
 
 function loadLocalSessions() {
-  const rows = uni.getStorageSync(STORAGE_KEY_PROCESSOR_AI_SESSIONS)
-  localSessions.value = (Array.isArray(rows) ? rows : [])
-    .map(normalizeSessionSummary)
-    .filter((item) => item.sessionId)
-    .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime())
-}
-
-function saveLocalSessions() {
-  uni.setStorageSync(STORAGE_KEY_PROCESSOR_AI_SESSIONS, localSessions.value.slice(0, 50))
+  readHistoryCache()
 }
 
 function upsertLocalSession(session = {}) {
-  const normalized = normalizeSessionSummary(session)
-  if (!normalized.sessionId) return
-  const next = [normalized, ...localSessions.value.filter((item) => item.sessionId !== normalized.sessionId)]
-  localSessions.value = next.slice(0, 50)
-  saveLocalSessions()
+  sharedUpsertSession(session)
 }
 
 function removeLocalSession(sessionIdValue) {
-  localSessions.value = localSessions.value.filter((item) => item.sessionId !== sessionIdValue)
-  saveLocalSessions()
+  sharedRemoveSession(sessionIdValue)
 }
 
 function dateGroup(value) {
@@ -656,11 +667,12 @@ async function openHistorySession(item = {}) {
     const res = await processorAiConversationApi.getSession(item.sessionId)
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '加载会话失败')
-      removeLocalSession(item.sessionId)
+      if (res.code === 404 || String(res.message || '').includes('SESSION_NOT_FOUND')) removeLocalSession(item.sessionId)
       return
     }
-    sessionId.value = res.data?.session_id || item.sessionId
-    applySessionMessages(res.state || res.data?.state || {})
+    sessionId.value = resolveSessionId(res) || item.sessionId
+    applySessionMessages(resolveSessionState(res))
+    await processorAiConversationApi.markSessionRead(item.sessionId)
     upsertLocalSession({
       sessionId: sessionId.value,
       title: res.data?.title || item.title,
@@ -714,7 +726,7 @@ function widgetTypeClass(widget) {
 }
 
 function widgetTitle(widget) {
-  return compactText(widget?.title || widget?.name) || '加工方业务卡片'
+  return compactText(widget?.title || widget?.name) || '加工商业务卡片'
 }
 
 function widgetSubtitle(widget) {
@@ -800,15 +812,33 @@ function uiActionPrompt(action) {
   return compactText(action?.prompt || action?.question || payload.prompt || payload.question || action?.title || action?.label)
 }
 
-function canRunUiAction(action) {
-  return compactText(action?.actionType || action?.action_type) === 'chat.suggested_question.send' && Boolean(uiActionPrompt(action))
+function canRunUiAction() { return true }
+
+async function handleUiAction(action) {
+  if (busy.value) return
+  const result = await executeAiAction({
+    roleKey: 'processor', sessionId: sessionId.value, action,
+    sendPrompt: async (prompt) => { inputText.value = prompt; if (currentMode.value !== 'chat') startNewChat(); inputText.value = prompt; await sendMessage() },
+    handlers: {
+      'processor.followup_response.open': handleFollowupResponse,
+      'processor.quote_time.open': handleQuoteTime,
+      'processor.order.accept': handleAcceptOrder,
+      'processor.order.reject': handleRejectOrder,
+      'processor.order_response.submit': handleOrderResponse,
+      'processor.followup_response.submit': handleFollowupResponse,
+      'processor.quote_time.submit': handleQuoteTime
+    }
+  })
+  if (!result.handled) (result.error ? toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE) : toast.showToast(AI_ACTION_FALLBACK_MESSAGE))
+  if (result.handled) await refreshAfterAction()
 }
 
-function handleUiAction(action) {
-  if (!canRunUiAction(action) || busy.value) return
-  inputText.value = uiActionPrompt(action)
-  scrollBottom()
+async function archiveHistorySession(item = {}) {
+  const response = await processorAiConversationApi.archiveSession(item.sessionId, !item.archived)
+  if (response.code !== API_CODE_SUCCESS) { toast.showErrorToast(response.message || '归档会话失败'); return }
+  await syncSidebarSummaries()
 }
+function togglePinnedSession(item) { sharedTogglePinned(item.sessionId) }
 
 function shouldShowInteractionCard(message) {
   return Boolean(message?.interaction)
@@ -900,16 +930,90 @@ function interactionSummaryItems(interaction) {
     .map((key) => ({ label: smartColumnLabel(key), value: cellText(values[key], key) }))
 }
 
-function canSubmitInteraction() {
-  return false
-}
+function canSubmitInteraction() { return true }
 
 function interactionSubmitLabel(interaction) {
   return compactText(interaction?.submitLabel || interaction?.submit_label) || '提交'
 }
 
-function submitInteraction() {
-  toast.showErrorToast('该操作请在 ERP 或对应业务页面处理')
+async function submitInteraction(interaction, value) { await handleUiAction({ ...interaction, selectedValue: value }) }
+
+function promptModal(title, placeholder) {
+  return new Promise((resolve) => uni.showModal({ title, editable: true, placeholderText: placeholder, success: (result) => resolve(result.confirm ? String(result.content || '').trim() : '') }))
+}
+
+function chooseDeliveryImpact() {
+  return new Promise((resolve) => uni.showActionSheet({ itemList: ['不影响交期', '影响交期'], success: (result) => resolve(result.tapIndex === 1), fail: () => resolve(null) }))
+}
+
+function confirmModal(title, content) {
+  return new Promise((resolve) => uni.showModal({ title, content, success: (result) => resolve(Boolean(result.confirm)), fail: () => resolve(false) }))
+}
+
+async function handleFollowupResponse({ action }) {
+  const values = getRecord(action.values) || {}
+  const todoId = compactText(action.payload?.todoId || action.payload?.todo_id || values.todoId || values.todo_id)
+  if (!todoId) throw new Error('催单任务缺少 todoId')
+  const affectsDelivery = await chooseDeliveryImpact()
+  if (affectsDelivery === null) return { handled: true, cancelled: true }
+  const newDeliveryDate = affectsDelivery ? await promptModal('新的预计交期', '例如：2026-07-30') : ''
+  if (affectsDelivery && !newDeliveryDate) return { handled: true, cancelled: true }
+  const remark = await promptModal('催单回复', '填写补充说明；无说明可输入“无”')
+  if (!remark) return { handled: true, cancelled: true }
+  const response = await processorApi.respondFollowup(todoId, { affects_delivery: affectsDelivery, new_delivery_date: newDeliveryDate || null, remark: remark === '无' ? null : remark })
+  if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '催单回复失败')
+  toast.showSuccessToast('催单回复已提交')
+  return { refreshConversation: true, refreshNotifications: true }
+}
+
+async function handleQuoteTime({ action }) {
+  const values = getRecord(action.values) || {}
+  const invitationId = compactText(action.payload?.invitationId || action.payload?.invitation_id || action.payload?.id || values.invitationId || values.invitation_id)
+  if (!invitationId) throw new Error('报价任务缺少 invitationId')
+  const value = await promptModal('报价时限', '输入 1～1440 分钟')
+  if (!value) return { handled: true, cancelled: true }
+  const minutes = Number(value)
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('报价时限必须为 1～1440 分钟')
+  const response = await processorApi.commitQuoteTime(invitationId, { minutes })
+  if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '报价时限提交失败')
+  toast.showSuccessToast('报价时限已提交')
+  return { refreshConversation: true, refreshNotifications: true }
+}
+
+async function handleAcceptOrder({ action }) {
+  const values = getRecord(action.values) || {}
+  const orderId = compactText(action.payload?.orderId || action.payload?.order_id || values.orderId || values.order_id)
+  if (!orderId) throw new Error('订单缺少 orderId')
+  const confirmed = await confirmModal('确认接单', `确认接受订单 ${compactText(action.payload?.orderNo || values.orderNo) || orderId}？`)
+  if (!confirmed) return { handled: true, cancelled: true }
+  const response = await processorApi.acceptOrder(orderId)
+  if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '接单失败')
+  toast.showSuccessToast('接单成功')
+  return { refreshTasks: true, refreshNotifications: true }
+}
+
+async function handleRejectOrder({ action }) {
+  const values = getRecord(action.values) || {}
+  const orderId = compactText(action.payload?.orderId || action.payload?.order_id || values.orderId || values.order_id)
+  if (!orderId) throw new Error('订单缺少 orderId')
+  const reason = await promptModal('拒绝订单', '请填写拒单原因')
+  if (!reason) return { handled: true, cancelled: true }
+  const response = await processorApi.rejectOrder(orderId, reason)
+  if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '拒单失败')
+  toast.showSuccessToast('已拒绝订单')
+  return { refreshTasks: true, refreshNotifications: true }
+}
+
+async function handleOrderResponse({ action }) {
+  const value = compactText(action.selectedValue || action.value).toLowerCase()
+  const values = getRecord(action.values) || {}
+  const enriched = { ...action, payload: { ...values, ...getRecord(action.payload) } }
+  if (['reject', 'rejected', 'decline', 'false', '0'].includes(value)) return handleRejectOrder({ action: enriched })
+  return handleAcceptOrder({ action: enriched })
+}
+
+async function refreshAfterAction() {
+  await Promise.all([sessionId.value ? refreshCurrentSessionMessages() : Promise.resolve(), loadRoleQueueSummary(), notificationBell.value?.refresh?.()])
 }
 
 function scrollBottom() {
@@ -930,22 +1034,27 @@ async function loadResidentSession() {
     ])
     roleQueueSummary.value = queueRes.code === API_CODE_SUCCESS ? queueRes.data : null
     if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '加载加工方 AI 对话失败')
+      toast.showErrorToast(res.message || '加载加工商 AI 对话失败')
       return
     }
-    if (currentMode.value === 'todo') sessionId.value = res.data?.session_id || sessionId.value
-    const state = res.state || res.data?.state || {}
+    if (currentMode.value === 'todo') sessionId.value = resolveSessionId(res) || sessionId.value
+    const state = resolveSessionState(res)
     if (currentMode.value === 'todo') applySessionMessages(state)
   } finally {
     loading.value = false
   }
 }
 
+async function loadRoleQueueSummary() {
+  const response = await processorAiConversationApi.getRoleQueueSummary()
+  if (response.code === API_CODE_SUCCESS) roleQueueSummary.value = response.data || {}
+}
+
 async function refreshCurrentSessionMessages() {
   if (!sessionId.value) return false
   const res = await processorAiConversationApi.getSession(sessionId.value)
   if (res.code !== API_CODE_SUCCESS) return false
-  applySessionMessages(res.state || res.data?.state || {})
+  applySessionMessages(resolveSessionState(res))
   return true
 }
 
@@ -959,16 +1068,18 @@ async function sendMessage() {
   try {
     if (!sessionId.value || currentMode.value !== 'todo') {
       if (!sessionId.value) {
-        const created = await processorAiConversationApi.createChatSession(content.slice(0, 30) || '加工方对话')
+        const created = await processorAiConversationApi.createChatSession(content.slice(0, 30) || '加工商对话')
         if (created.code !== API_CODE_SUCCESS) {
-          toast.showErrorToast(created.message || '创建加工方 AI 对话失败')
+          toast.showErrorToast(created.message || '创建加工商 AI 对话失败')
+          inputText.value = content
           return
         }
-        sessionId.value = created.data?.session_id || ''
+        sessionId.value = resolveSessionId(created)
+        if (!sessionId.value) throw new Error('创建会话成功，但响应缺少 session_id')
         currentMode.value = 'chat'
         upsertLocalSession({
           sessionId: sessionId.value,
-          title: created.data?.title || content.slice(0, 30) || '加工方对话',
+          title: created.data?.title || content.slice(0, 30) || '加工商对话',
           updatedAt: new Date().toISOString()
         })
       }
@@ -976,13 +1087,14 @@ async function sendMessage() {
     const res = await processorAiConversationApi.sendMessage(sessionId.value, content, [])
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || 'AI 回复失败')
+      inputText.value = content
       return
     }
     if (currentMode.value === 'chat') {
       const existing = localSessions.value.find((item) => item.sessionId === sessionId.value)
       upsertLocalSession({
         sessionId: sessionId.value,
-        title: existing?.title || content.slice(0, 30) || '加工方对话',
+        title: existing?.title || content.slice(0, 30) || '加工商对话',
         updatedAt: new Date().toISOString()
       })
     }
@@ -1000,9 +1112,41 @@ async function sendMessage() {
       if (messageHasDisplayContent(fallbackMessage)) messages.value = [...messages.value, fallbackMessage]
     }
     scrollBottom()
+  } catch (error) {
+    inputText.value = content
+    toast.showErrorToast(error?.message || '发送加工商 AI 消息失败')
   } finally {
     sending.value = false
   }
+}
+
+async function syncSidebarSummaries() {
+  await syncSharedHistory()
+}
+
+async function handleNotificationOpen(notification, complete) {
+  const result = await openAiNotification(notification, { roleKey: 'processor' })
+  if (!result.handled) (result.error ? toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE) : toast.showToast(AI_ACTION_FALLBACK_MESSAGE))
+  await complete?.(result.handled)
+}
+
+async function openOrderCenterEntry(item) {
+  const result = await navigateAiRoute(item.path, { keyword: orderCenterKeyword.value })
+  if (!result.handled) toast.showToast('未能打开业务页面')
+}
+
+function startPolling() {
+  stopPolling()
+  if (currentMode.value === 'todo') queueTimer = setInterval(async () => {
+    if (queueRefreshing) return
+    queueRefreshing = true
+    try { await loadRoleQueueSummary() } finally { queueRefreshing = false }
+  }, 15000)
+}
+
+function stopPolling() {
+  if (queueTimer) clearInterval(queueTimer)
+  queueTimer = null
 }
 
 async function initPage() {
@@ -1015,13 +1159,23 @@ async function initPage() {
   if (!ok) return
   initialized.value = true
   loadLocalSessions()
+  await processorApi.syncMaterialNotifications()
   await loadResidentSession()
+  await syncSidebarSummaries()
+  startPolling()
 }
 
 onLoad(initPage)
 onShow(() => {
-  if (initialized.value) loadResidentSession()
+  if (!initialized.value) return
+  if (currentMode.value === 'todo') loadResidentSession()
+  else if (sessionId.value) refreshCurrentSessionMessages()
+  syncSidebarSummaries()
+  notificationBell.value?.refresh?.()
+  startPolling()
 })
+onHide(stopPolling)
+onUnload(stopPolling)
 </script>
 
 <style scoped>
@@ -1208,5 +1362,6 @@ onShow(() => {
 .session-delete { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
 .drawer-foot { flex:0 0 auto; height:70rpx; padding:0 14rpx; border-top:1rpx solid #e2e8f0; display:flex; align-items:center; color:#64748b; }
 .drawer-foot text { margin-left:12rpx; font-size:25rpx; font-weight:800; }
+.order-center input { height:66rpx; margin-bottom:12rpx; padding:0 16rpx; border:2rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; font-size:23rpx; }
 button::after { border:0; }
 </style>

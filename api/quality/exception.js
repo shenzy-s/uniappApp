@@ -88,13 +88,6 @@ export const exceptionApi = {
     )
   },
 
-  async submitSettlementConclusion(id, data = {}) {
-    return ensureSuccess(
-      await http.post(`/production/exception/${encodeURIComponent(id)}/settlement-conclusion`, data),
-      '保存对账结论失败'
-    )
-  },
-
   async listProjects(params = {}) {
     return ensureSuccess(
       await http.get('/system/project/list', sanitizeQuery(params)),

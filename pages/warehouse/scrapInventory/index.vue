@@ -208,7 +208,6 @@
               <view class="detail-item"><text>物料编码</text><text>{{ displayText(detail.materialNo) }}</text></view>
               <view class="detail-item"><text>物料名称</text><text>{{ displayText(detail.materialName) }}</text></view>
               <view class="detail-item"><text>材质</text><text>{{ displayText(detail.materialMark) }}</text></view>
-              <view class="detail-item full-span"><text>规格/尺寸</text><text>{{ specText(detail) }}</text></view>
               <view class="detail-item"><text>总数量</text><text>{{ numberText(detail.quantity) }}</text></view>
               <view class="detail-item"><text>可用数量</text><text>{{ numberText(detail.availableQuantity) }}</text></view>
               <view class="detail-item"><text>占用数量</text><text>{{ numberText(detail.reservedQuantity) }}</text></view>
@@ -217,7 +216,14 @@
               <view class="detail-item"><text>库位</text><text>{{ displayText(detail.location) }}</text></view>
               <view class="detail-item"><text>来源批次</text><text>{{ displayText(detail.sourceBatchNo || detail.sourceBatchId) }}</text></view>
               <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
-              <view class="detail-item full-span"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
+            </view>
+            <view class="remark-detail">
+              <text>规格/尺寸</text>
+              <text>{{ specText(detail) }}</text>
+            </view>
+            <view class="remark-detail">
+              <text>备注</text>
+              <text>{{ displayText(detail.remark, '暂无备注') }}</text>
             </view>
           </view>
         </scroll-view>
@@ -465,53 +471,35 @@ function numberText(value) {
   return Number.isInteger(numberValue) ? String(numberValue) : numberValue.toFixed(3).replace(/\.?0+$/, '')
 }
 
-function unwrapPayload(response = {}) {
-  const payload = response?.data ?? response
-  if (payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) return payload.data
-  return payload
-}
-
-function extractRows(response = {}) {
-  const payload = unwrapPayload(response)
-  const rows = response.rows ?? payload.rows ?? payload.list ?? payload.items ?? payload.records ?? []
-  return Array.isArray(rows) ? rows : []
-}
-
-function extractTotal(response = {}, fallback = 0) {
-  const payload = unwrapPayload(response)
-  return Number(response.total ?? payload.total ?? payload.count ?? payload.totalCount ?? fallback) || fallback
-}
-
 function normalizeScrap(row = {}) {
-  const source = unwrapPayload(row)
   return {
-    ...source,
-    id: source.id ?? source.scrapId ?? source.scrap_id,
-    scrapNo: source.scrapNo ?? source.scrap_no,
-    scrapCategory: source.scrapCategory ?? source.scrap_category,
-    materialCategory: source.materialCategory ?? source.material_category,
-    materialCategoryLabel: source.materialCategoryLabel ?? source.material_category_label,
-    materialId: source.materialId ?? source.material_id,
-    materialNo: source.materialNo ?? source.material_no,
-    materialName: source.materialName ?? source.material_name,
-    materialMark: source.materialMark ?? source.material_mark,
-    specification: source.specification ?? source.spec,
-    length: source.length ?? source.materialLength ?? source.material_length,
-    width: source.width ?? source.materialWidth ?? source.material_width,
-    height: source.height ?? source.thickness ?? source.materialHeight ?? source.material_height,
-    weight: source.weight ?? source.materialWeight ?? source.material_weight,
-    unit: source.unit,
-    quantity: source.quantity ?? 0,
-    availableQuantity: source.availableQuantity ?? source.available_quantity ?? 0,
-    reservedQuantity: source.reservedQuantity ?? source.reserved_quantity ?? 0,
-    usedQuantity: source.usedQuantity ?? source.used_quantity ?? 0,
-    sourceBatchId: source.sourceBatchId ?? source.source_batch_id,
-    sourceBatchNo: source.sourceBatchNo ?? source.source_batch_no,
-    sourceInboundDetailId: source.sourceInboundDetailId ?? source.source_inbound_detail_id,
-    warehouse: source.warehouse ?? source.warehouseName ?? source.warehouse_name,
-    location: source.location ?? source.locationName ?? source.location_name,
-    status: source.status || 'available',
-    remark: source.remark,
+    ...row,
+    id: row.id,
+    scrapNo: row.scrapNo ?? row.scrap_no,
+    scrapCategory: row.scrapCategory ?? row.scrap_category,
+    materialCategory: row.materialCategory ?? row.material_category,
+    materialCategoryLabel: row.materialCategoryLabel ?? row.material_category_label,
+    materialId: row.materialId ?? row.material_id,
+    materialNo: row.materialNo ?? row.material_no,
+    materialName: row.materialName ?? row.material_name,
+    materialMark: row.materialMark ?? row.material_mark,
+    specification: row.specification,
+    length: row.length,
+    width: row.width,
+    height: row.height,
+    weight: row.weight,
+    unit: row.unit,
+    quantity: row.quantity ?? 0,
+    availableQuantity: row.availableQuantity ?? row.available_quantity ?? 0,
+    reservedQuantity: row.reservedQuantity ?? row.reserved_quantity ?? 0,
+    usedQuantity: row.usedQuantity ?? row.used_quantity ?? 0,
+    sourceBatchId: row.sourceBatchId ?? row.source_batch_id,
+    sourceBatchNo: row.sourceBatchNo ?? row.source_batch_no,
+    sourceInboundDetailId: row.sourceInboundDetailId ?? row.source_inbound_detail_id,
+    warehouse: row.warehouse,
+    location: row.location,
+    status: row.status || 'available',
+    remark: row.remark,
   }
 }
 
@@ -595,8 +583,8 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
       toast.showErrorToast(response.message || '加载闲置库存失败')
       return
     }
-    const pageRows = extractRows(response).map(normalizeScrap)
-    total.value = extractTotal(response, pageRows.length)
+    const pageRows = (Array.isArray(response.rows) ? response.rows : []).map(normalizeScrap)
+    total.value = Number(response.total ?? pageRows.length) || 0
     const list = pageNo === 1 ? pageRows : [...rows.value, ...pageRows]
     loaded.value = true
     completePaging(list, total.value, pageSize, pageRows)
@@ -750,19 +738,10 @@ async function openDetail(row = {}) {
   const normalized = normalizeScrap(row)
   detail.value = normalized
   detailPopup.value?.open?.('bottom')
-  const detailId = normalized.id ?? row.id ?? row.scrapId ?? row.scrap_id
-  if (!detailId) {
-    if (!hasText(normalized.scrapNo) && !hasText(normalized.materialName)) {
-      toast.showToast('当前记录缺少详情ID，无法读取详情')
-    }
-    return
-  }
-  const response = await scrapInventoryApi.detail(detailId)
+  if (!normalized.id) return
+  const response = await scrapInventoryApi.detail(normalized.id)
   if (response.code === API_CODE_SUCCESS && response.data) {
-    const detailData = unwrapPayload(response)
-    detail.value = normalizeScrap(Object.keys(detailData || {}).length ? detailData : normalized)
-  } else if (response.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(response.message || '加载闲置库存详情失败')
+    detail.value = normalizeScrap(response.data)
   }
 }
 
@@ -956,7 +935,6 @@ button::after { border:0; }
 .overview-title { display:block; font-size:28rpx; line-height:1.35; font-weight:900; color:#0f172a; }
 .detail-section { margin-top:20rpx; padding:20rpx; border-radius:18rpx; background:#fff; border:2rpx solid #eef2f7; }
 .detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
-.full-span { grid-column:1 / -1; }
 .detail-item { min-width:0; padding:14rpx; border-radius:14rpx; background:#f8fafc; }
 .detail-item text:first-child,.remark-detail text:first-child { display:block; color:#64748b; font-size:21rpx; }
 .detail-item text:last-child,.remark-detail text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

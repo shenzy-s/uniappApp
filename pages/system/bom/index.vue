@@ -200,8 +200,8 @@
                 <text class="info-value">{{ displayText(item.partNo || item.boardPartCode) }}</text>
               </view>
               <view class="info-item">
-                <text class="info-label">规格/尺寸</text>
-                <text class="info-value">{{ specificationSizeText(item) }}</text>
+                <text class="info-label">规格型号</text>
+                <text class="info-value">{{ displayText(item.specification || dimensionText(item)) }}</text>
               </view>
               <view class="info-item">
                 <text class="info-label">预计到货</text>
@@ -296,10 +296,23 @@
         </view>
         <scroll-view scroll-y class="detail-scroll">
           <view class="detail-grid">
-            <view v-for="item in detailFields" :key="item.label" :class="['detail-item', item.wide ? 'wide' : '']">
-              <text>{{ item.label }}</text>
-              <text>{{ item.value }}</text>
-            </view>
+            <view class="detail-item"><text>模具编号</text><text>{{ displayText(detail.moldNo) }}</text></view>
+            <view class="detail-item"><text>零件编号</text><text>{{ displayText(detail.partNo || detail.boardPartCode) }}</text></view>
+            <view class="detail-item"><text>物料编号</text><text>{{ displayText(detail.materialNo || detail.bomNo) }}</text></view>
+            <view class="detail-item"><text>物料名称</text><text>{{ displayText(detail.materialName) }}</text></view>
+            <view class="detail-item"><text>规格型号</text><text>{{ displayText(detail.specification) }}</text></view>
+            <view class="detail-item"><text>单位</text><text>{{ displayText(detail.unit) }}</text></view>
+            <view class="detail-item"><text>需求数量</text><text>{{ displayText(detail.quantity || detail.totalQuantity || detail.requiredQuantity) }}</text></view>
+            <view class="detail-item"><text>总库存</text><text>{{ displayText(detail.stockQuantity) }}</text></view>
+            <view class="detail-item"><text>缺口</text><text>{{ shortageText(detail) }}</text></view>
+            <view class="detail-item"><text>采购状态</text><text>{{ purchaseStatusText(detail) }}</text></view>
+            <view class="detail-item"><text>预计到货</text><text>{{ dateText(detail.expectedDate) || '-' }}</text></view>
+            <view class="detail-item"><text>待采购量</text><text>{{ displayText(detail.pendingPurchaseQuantity) }}</text></view>
+            <view class="detail-item"><text>请购量</text><text>{{ displayText(detail.requestedQuantity) }}</text></view>
+            <view class="detail-item"><text>下单量</text><text>{{ displayText(detail.orderedQuantity) }}</text></view>
+            <view class="detail-item"><text>到货量</text><text>{{ displayText(detail.inboundQuantity) }}</text></view>
+            <view class="detail-item wide"><text>长宽高</text><text>{{ dimensionText(detail) }}</text></view>
+            <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark, '暂无备注') }}</text></view>
           </view>
         </scroll-view>
         <view class="form-actions">
@@ -436,27 +449,6 @@ const summaryCards = computed(() => {
     { label: '总缺料数量', value: roundQuantity(totalShortage), type: 'danger' }
   ]
 })
-const detailFields = computed(() => {
-  const item = detail.value || {}
-  return [
-    { label: '模具编号', value: displayText(item.moldNo) },
-    { label: '零件编号', value: displayText(item.partNo || item.boardPartCode) },
-    { label: '零件名称', value: displayText(item.partName || item.boardPartName || item.sourcePartName) },
-    { label: '需求类型', value: displayText(item.demandTypeLabel || demandTypeText(item)) },
-    { label: '物料种类', value: displayText(item.materialCategoryLabel || (item.materialCategory ? labelProcurementCategory(item.materialCategory) : '')) },
-    { label: '物料/材质', value: materialTextureText(item) },
-    { label: '规格/尺寸', value: specificationSizeText(item), wide: true },
-    { label: '需求数量', value: displayText(firstFilled(item.quantity, item.totalQuantity, item.requiredQuantity)) },
-    { label: '单位', value: displayText(item.unit) },
-    { label: '总库存', value: displayText(item.stockQuantity) },
-    { label: '已归属/已分配', value: displayText(firstFilled(item.assignedQuantity, item.allocatedQuantity)) },
-    { label: '可用指定料', value: displayText(item.availableQuantity) },
-    { label: '未分配', value: displayText(item.unassignedQuantity) },
-    { label: '缺口', value: displayText(shortageText(item)) },
-    { label: '采购状态', value: purchaseStatusText(item) },
-    { label: '预计到货', value: dateText(item.expectedDate) || '-' }
-  ]
-})
 
 function newQuery() {
   return { moldId: '', materialNo: '', materialName: '', purchaseStatus: '' }
@@ -509,7 +501,6 @@ function rawRows(res = {}) {
 
 function normalizeBom(src = {}) {
   const materialCategory = normalizeProcurementCategory(src.materialCategory ?? src.material_category ?? src.category, 'hardware_standard')
-  const specification = firstFilled(src.specification, src.specificationText, src.specification_text, src.specificationSize, src.specification_size, src.materialSpecification, src.material_specification)
   return {
     id: src.id ?? src.bomId ?? src.bom_id ?? '',
     sourceType: src.sourceType ?? src.source_type ?? 'bom',
@@ -519,23 +510,17 @@ function normalizeBom(src = {}) {
     moldName: src.moldName ?? src.mold_name ?? '',
     partId: src.partId ?? src.part_id ?? '',
     partNo: src.partNo ?? src.part_no ?? src.sourcePartCode ?? '',
-    partName: src.partName ?? src.part_name ?? src.sourcePartName ?? src.source_part_name ?? src.boardPartName ?? src.board_part_name ?? '',
-    boardPartName: src.boardPartName ?? src.board_part_name ?? '',
+    partName: src.partName ?? src.part_name ?? src.sourcePartName ?? '',
     boardPartCode: src.boardPartCode ?? src.board_part_code ?? '',
     bomNo: src.bomNo ?? src.bom_no ?? src.materialNo ?? src.material_no ?? '',
     materialNo: src.materialNo ?? src.material_no ?? src.bomNo ?? src.bom_no ?? '',
     materialId: src.materialId ?? src.material_id ?? '',
     materialName: src.materialName ?? src.material_name ?? src.materialDisplay ?? '',
-    materialDisplay: src.materialDisplay ?? src.material_display ?? '',
-    materialTexture: src.materialTexture ?? src.material_texture ?? src.materialMark ?? src.material_mark ?? src.material ?? '',
-    specification,
-    specificationText: src.specificationText ?? src.specification_text ?? specification,
-    specificationSize: src.specificationSize ?? src.specification_size ?? specification,
-    dimensionText: src.dimensionText ?? src.dimension_text ?? src.dimension ?? '',
+    specification: src.specification ?? '',
     quantity: src.quantity ?? src.requiredQuantity ?? src.required_quantity ?? 1,
     unit: src.unit ?? 'PCS',
     stockQuantity: src.stockQuantity ?? src.stock_quantity ?? src.totalStockQuantity ?? src.total_stock_quantity ?? 0,
-    assignedQuantity: src.assignedQuantity ?? src.assigned_quantity ?? src.allocatedQuantity ?? src.allocated_quantity ?? 0,
+    assignedQuantity: src.assignedQuantity ?? src.assigned_quantity ?? 0,
     availableQuantity: src.availableQuantity ?? src.available_quantity ?? '',
     shortageQuantity: src.shortageQuantity ?? src.shortage_quantity ?? src.pendingPurchaseQuantity ?? '',
     unassignedQuantity: src.unassignedQuantity ?? src.unassigned_quantity ?? '',
@@ -551,7 +536,7 @@ function normalizeBom(src = {}) {
     orderedQuantity: src.orderedQuantity ?? src.ordered_quantity ?? 0,
     inboundQuantity: src.inboundQuantity ?? src.inbound_quantity ?? 0,
     pendingPurchaseQuantity: src.pendingPurchaseQuantity ?? src.pending_purchase_quantity ?? 0,
-    allocatedQuantity: src.allocatedQuantity ?? src.allocated_quantity ?? src.assignedQuantity ?? src.assigned_quantity ?? 0,
+    allocatedQuantity: src.allocatedQuantity ?? src.allocated_quantity ?? 0,
     length: src.length ?? '',
     width: src.width ?? '',
     height: src.height ?? '',
@@ -565,8 +550,6 @@ function normalizeRequirement(src = {}) {
   const firstLinkedPart = linkedParts[0] || {}
   const materialCategory = normalizeProcurementCategory(src.materialCategory ?? src.material_category ?? src.category, 'steel_plate')
   const quantity = src.quantity ?? src.requiredQuantity ?? src.required_quantity ?? 0
-  const specification = firstFilled(src.materialSpecification, src.material_specification, src.specification, src.specificationText, src.specification_text, src.specificationSize, src.specification_size)
-  const dimension = firstFilled(src.dimensionText, src.dimension_text, src.dimension, dimensionText(src))
   return {
     id: src.id ?? '',
     sourceType: 'steel_requirement',
@@ -576,19 +559,13 @@ function normalizeRequirement(src = {}) {
     moldName: src.moldName ?? src.mold_name ?? '',
     partId: src.displayPartId ?? src.display_part_id ?? src.partId ?? src.part_id ?? firstLinkedPart.partId ?? '',
     partNo: src.displayPartCode ?? src.display_part_code ?? src.partNo ?? src.part_no ?? firstLinkedPart.partNo ?? firstLinkedPart.sourcePartCode ?? src.boardPartCode ?? '',
-    partName: src.displayPartName ?? src.display_part_name ?? src.partName ?? src.part_name ?? firstLinkedPart.partName ?? firstLinkedPart.sourcePartName ?? src.boardPartName ?? src.board_part_name ?? '',
+    partName: src.displayPartName ?? src.display_part_name ?? src.partName ?? src.part_name ?? firstLinkedPart.partName ?? firstLinkedPart.sourcePartName ?? src.boardPartName ?? '',
     boardPartCode: src.boardPartCode ?? src.board_part_code ?? '',
-    boardPartName: src.boardPartName ?? src.board_part_name ?? '',
     materialId: src.materialId ?? src.material_id ?? '',
     materialNo: src.materialNo ?? src.material_no ?? src.sharedGroupCode ?? src.shared_group_code ?? '',
     bomNo: src.materialNo ?? src.material_no ?? src.sharedGroupCode ?? src.shared_group_code ?? '',
     materialName: src.materialName ?? src.material_name ?? '',
-    materialDisplay: src.materialDisplay ?? src.material_display ?? '',
-    materialTexture: src.materialTexture ?? src.material_texture ?? src.materialMark ?? src.material_mark ?? src.material ?? src.materialName ?? src.material_name ?? '',
-    specification,
-    specificationText: src.specificationText ?? src.specification_text ?? specification,
-    specificationSize: firstFilled(src.specificationSize, src.specification_size, specification, dimension),
-    dimensionText: dimension,
+    specification: src.materialSpecification ?? src.material_specification ?? '',
     quantity,
     requiredQuantity: quantity,
     unit: src.unit || '张',
@@ -923,14 +900,9 @@ async function openDetail(row) {
     detailPopup.value?.open()
     return
   }
-  if (row.sourceType && row.sourceType !== 'bom') {
-    detail.value = normalizeRequirement(row)
-    detailPopup.value?.open()
-    return
-  }
   try {
     const res = await bomApi.detail(row.id)
-    detail.value = normalizeBom({ ...row, ...(res.data || res) })
+    detail.value = normalizeBom(res.data || res)
   } catch (error) {
     detail.value = normalizeBom(row)
   }
@@ -1205,24 +1177,9 @@ function numericValue(value, fallback) {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : fallback
 }
-function firstFilled(...values) {
-  return values.find((value) => value !== undefined && value !== null && String(value).trim() !== '')
-}
 function dimensionText(item = {}) {
-  if (firstFilled(item.dimensionText, item.dimension_text, item.dimension)) return firstFilled(item.dimensionText, item.dimension_text, item.dimension)
   const values = [item.length, item.width, item.height].filter((value) => value !== undefined && value !== null && value !== '')
   return values.length ? values.join(' x ') : '-'
-}
-function specificationSizeText(item = {}) {
-  return displayText(firstFilled(item.specificationSize, item.specification_size, item.specificationText, item.specification_text, item.specification, item.materialSpecification, item.material_specification, dimensionText(item)))
-}
-function materialTextureText(item = {}) {
-  return displayText(firstFilled(item.materialTexture, item.material_texture, item.materialMark, item.material_mark, item.material, item.materialDisplay, item.material_display, item.materialName, item.material_name, item.materialNo, item.material_no, item.bomNo, item.bom_no))
-}
-function demandTypeText(item = {}) {
-  if (item.demandTypeLabel || item.demand_type_label) return item.demandTypeLabel || item.demand_type_label
-  if (item.sourceType === 'steel_requirement') return (item.scopeType || item.scope_type) === 'shared_group' ? '共料' : '独料'
-  return '标准需求'
 }
 function dateText(value) { return value ? String(value).replace('T', ' ').slice(0, 10) : '' }
 function displayText(value, fallback = '-') { const text = value == null ? '' : String(value).trim(); return text || fallback }

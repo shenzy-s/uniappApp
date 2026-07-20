@@ -46,22 +46,7 @@
               <text class="summary-value">{{ amountText(summary.amountWithTax) }}</text>
               <text class="summary-label">含税金额</text>
             </view>
-            <view class="summary-item count">
-              <text class="summary-value">{{ summary.totalCount || total || rows.length }}</text>
-              <text class="summary-label">流水条数</text>
-            </view>
           </view>
-
-          <scroll-view scroll-x class="type-switch-scroll" show-scrollbar="false">
-            <view class="type-switch">
-              <button
-                v-for="item in purchaseTypeViewOptions"
-                :key="item.value"
-                :class="activePurchaseTypeView === item.value ? 'type-chip active' : 'type-chip'"
-                @click="changePurchaseTypeView(item.value)"
-              >{{ item.text }}</button>
-            </view>
-          </scroll-view>
 
           <view class="query-toolbar">
             <uni-search-bar
@@ -136,10 +121,6 @@
               <text class="info-value">{{ displayText(item.warehouseName) }}</text>
             </view>
             <view class="info-item">
-              <text class="info-label">项目号</text>
-              <text class="info-value">{{ displayText(item.projectNo) }}</text>
-            </view>
-            <view class="info-item">
               <text class="info-label">来源单号</text>
               <text class="info-value">{{ sourceNo(item) }}</text>
             </view>
@@ -150,10 +131,6 @@
             <view class="info-item">
               <text class="info-label">对账状态</text>
               <text class="info-value">{{ item.reconciliationStatusLabel || reconciliationStatusText(item.reconciliationStatus) }}</text>
-            </view>
-            <view class="info-item">
-              <text class="info-label">发生时间</text>
-              <text class="info-value">{{ dateTimeText(item.occurTime) }}</text>
             </view>
           </view>
 
@@ -220,13 +197,8 @@
 
           <view class="detail-section">
             <view class="detail-grid">
-              <view class="detail-item"><text>流水号</text><text>{{ displayText(chainLedger.ledgerNo) }}</text></view>
-              <view class="detail-item"><text>模具号</text><text>{{ displayText(chainLedger.moldNo) }}</text></view>
-              <view class="detail-item"><text>业务动作</text><text>{{ chainLedger.businessActionLabel || businessActionText(chainLedger.businessAction) }}</text></view>
-              <view class="detail-item"><text>采购类型</text><text>{{ chainLedger.purchaseTypeLabel || purchaseTypeText(chainLedger.purchaseType) }}</text></view>
               <view class="detail-item"><text>供应商</text><text>{{ displayText(chainLedger.supplierName) }}</text></view>
               <view class="detail-item"><text>仓库</text><text>{{ displayText(chainLedger.warehouseName) }}</text></view>
-              <view class="detail-item wide"><text>来源单据链</text><text>{{ sourceChainText(chainLedger) }}</text></view>
               <view class="detail-item"><text>来源类型</text><text>{{ sourceTableText(chainLedger.sourceTable) }}</text></view>
               <view class="detail-item"><text>来源明细</text><text>{{ ledgerDetailText(chainLedger) }}</text></view>
               <view class="detail-item wide"><text>备注</text><text>{{ displayText(chainLedger.remark, '暂无备注') }}</text></view>
@@ -247,26 +219,12 @@
           </view>
 
           <view class="chain-section">
-            <text class="chain-section-title">当前明细流水 ({{ chainLedgers.length }})</text>
-            <view v-if="!chainLedgers.length" class="mini-empty">暂无当前明细流水</view>
+            <text class="chain-section-title">同链路流水</text>
+            <view v-if="!chainLedgers.length" class="mini-empty">暂无同链路流水</view>
             <view v-for="(ledger, index) in chainLedgers" :key="rowKey(ledger, index)" class="chain-ledger">
               <view>
                 <text class="chain-ledger-title">{{ ledger.businessActionLabel || businessActionText(ledger.businessAction) }}</text>
-                <text class="chain-ledger-subtitle">{{ dateTimeText(ledger.occurTime) }} · {{ sourceNo(ledger) }}</text>
-                <text class="chain-ledger-subtitle">{{ materialText(ledger) }} · {{ ledger.directionLabel || directionText(ledger.direction) }}</text>
-              </view>
-              <text class="chain-ledger-qty">{{ numberText(ledger.quantity) }} {{ displayText(ledger.unit, '') }}</text>
-            </view>
-          </view>
-
-          <view class="chain-section">
-            <text class="chain-section-title">主单流水 ({{ chainDocumentLedgers.length }})</text>
-            <view v-if="!chainDocumentLedgers.length" class="mini-empty">暂无主单流水</view>
-            <view v-for="(ledger, index) in chainDocumentLedgers" :key="`document-${rowKey(ledger, index)}`" class="chain-ledger">
-              <view>
-                <text class="chain-ledger-title">{{ ledger.businessActionLabel || businessActionText(ledger.businessAction) }}</text>
-                <text class="chain-ledger-subtitle">{{ dateTimeText(ledger.occurTime) }} · {{ sourceNo(ledger) }}</text>
-                <text class="chain-ledger-subtitle">{{ materialText(ledger) }} · {{ ledger.directionLabel || directionText(ledger.direction) }}</text>
+                <text class="chain-ledger-subtitle">{{ dateTimeText(ledger.occurTime) }} · {{ ledger.directionLabel || directionText(ledger.direction) }}</text>
               </view>
               <text class="chain-ledger-qty">{{ numberText(ledger.quantity) }} {{ displayText(ledger.unit, '') }}</text>
             </view>
@@ -302,7 +260,7 @@ const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
 const keyword = ref('')
-const chain = ref({ ledger: null, nodes: [], ledgers: [], documentLedgers: [] })
+const chain = ref({ ledger: null, nodes: [], ledgers: [] })
 const summary = ref({
   inboundQuantity: 0,
   outboundQuantity: 0,
@@ -330,13 +288,6 @@ const purchaseTypeOptions = [
   { text: '工序委外', value: 'process_outsource' },
   { text: '零件委外', value: 'part_outsource' },
 ]
-const purchaseTypeViewOptions = [
-  { text: '全部', value: 'all' },
-  { text: '原材', value: 'material' },
-  { text: '五金', value: 'hardware' },
-  { text: '零件委外', value: 'part_outsource' },
-  { text: '工序委外', value: 'process_outsource' },
-]
 const businessActionOptions = [
   { text: '全部', value: '' },
   { text: '供应商发货', value: 'supplier_delivery' },
@@ -363,11 +314,9 @@ const inputStyles = {
 }
 
 const canViewChain = computed(() => hasAnyPermission(['warehouse:moldLedger:chain']))
-const activePurchaseTypeView = ref('all')
 const chainLedger = computed(() => normalizeLedger(chain.value.ledger || {}))
 const chainNodes = computed(() => Array.isArray(chain.value.nodes) ? chain.value.nodes : [])
 const chainLedgers = computed(() => (Array.isArray(chain.value.ledgers) ? chain.value.ledgers : []).map(normalizeLedger))
-const chainDocumentLedgers = computed(() => (Array.isArray(chain.value.documentLedgers) ? chain.value.documentLedgers : []).map(normalizeLedger))
 const activeFilterCount = computed(() => {
   let count = hasText(keyword.value) ? 1 : 0
   Object.keys(queryForm).forEach((key) => {
@@ -407,33 +356,6 @@ function amountText(value) {
   return numberValue.toFixed(2)
 }
 
-function unwrapPayload(response = {}) {
-  const payload = response?.data ?? response
-  if (payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) return payload.data
-  return payload
-}
-
-function extractRows(response = {}) {
-  const payload = unwrapPayload(response)
-  const rows = response.rows ?? payload.rows ?? payload.list ?? payload.items ?? payload.records ?? []
-  return Array.isArray(rows) ? rows : []
-}
-
-function extractTotal(response = {}, fallback = 0) {
-  const payload = unwrapPayload(response)
-  return Number(response.total ?? payload.total ?? payload.count ?? payload.totalCount ?? fallback) || fallback
-}
-
-function normalizeChain(response = {}, fallbackLedger = {}) {
-  const payload = unwrapPayload(response)
-  return {
-    ledger: payload.ledger || fallbackLedger,
-    nodes: Array.isArray(payload.nodes) ? payload.nodes : [],
-    ledgers: Array.isArray(payload.ledgers) && payload.ledgers.length ? payload.ledgers : [fallbackLedger],
-    documentLedgers: Array.isArray(payload.documentLedgers) && payload.documentLedgers.length ? payload.documentLedgers : [fallbackLedger],
-  }
-}
-
 function dateTimeText(value) {
   if (!value) return '-'
   const text = String(value).replace('T', ' ')
@@ -441,43 +363,42 @@ function dateTimeText(value) {
 }
 
 function normalizeLedger(row = {}) {
-  const source = unwrapPayload(row)
   return {
-    ...source,
-    id: source.id,
-    ledgerNo: source.ledgerNo ?? source.ledger_no,
-    documentChainKey: source.documentChainKey ?? source.document_chain_key,
-    occurTime: source.occurTime ?? source.occur_time,
-    moldNo: source.moldNo ?? source.mold_no,
-    projectNo: source.projectNo ?? source.project_no,
-    partNo: source.partNo ?? source.part_no,
-    partName: source.partName ?? source.part_name,
-    materialCode: source.materialCode ?? source.material_code,
-    materialName: source.materialName ?? source.material_name,
-    purchaseType: source.purchaseType ?? source.purchase_type,
-    businessAction: source.businessAction ?? source.business_action,
-    direction: source.direction,
-    warehouseName: source.warehouseName ?? source.warehouse_name ?? source.warehouse,
-    supplierName: source.supplierName ?? source.supplier_name ?? source.processorName ?? source.processor_name,
-    purchaseOrderNo: source.purchaseOrderNo ?? source.purchase_order_no,
-    deliveryNo: source.deliveryNo ?? source.delivery_no,
-    inboundNo: source.inboundNo ?? source.inbound_no,
-    inspectionNo: source.inspectionNo ?? source.inspection_no,
-    returnNo: source.returnNo ?? source.return_no,
-    outsourceOrderNo: source.outsourceOrderNo ?? source.outsource_order_no,
-    assemblyNo: source.assemblyNo ?? source.assembly_no,
-    sourceTable: source.sourceTable ?? source.source_table,
-    sourceNo: source.sourceNo ?? source.source_no,
-    sourceChainText: source.sourceChainText ?? source.source_chain_text,
-    quantity: source.quantity ?? 0,
-    unit: source.unit,
-    amountWithTax: source.amountWithTax ?? source.amount_with_tax ?? 0,
-    reconciliationStatus: source.reconciliationStatus ?? source.reconciliation_status,
-    remark: source.remark,
-    purchaseTypeLabel: source.purchaseTypeLabel ?? source.purchase_type_label,
-    businessActionLabel: source.businessActionLabel ?? source.business_action_label,
-    directionLabel: source.directionLabel ?? source.direction_label,
-    reconciliationStatusLabel: source.reconciliationStatusLabel ?? source.reconciliation_status_label,
+    ...row,
+    id: row.id,
+    ledgerNo: row.ledgerNo ?? row.ledger_no,
+    documentChainKey: row.documentChainKey ?? row.document_chain_key,
+    occurTime: row.occurTime ?? row.occur_time,
+    moldNo: row.moldNo ?? row.mold_no,
+    projectNo: row.projectNo ?? row.project_no,
+    partNo: row.partNo ?? row.part_no,
+    partName: row.partName ?? row.part_name,
+    materialCode: row.materialCode ?? row.material_code,
+    materialName: row.materialName ?? row.material_name,
+    purchaseType: row.purchaseType ?? row.purchase_type,
+    businessAction: row.businessAction ?? row.business_action,
+    direction: row.direction,
+    warehouseName: row.warehouseName ?? row.warehouse_name,
+    supplierName: row.supplierName ?? row.supplier_name,
+    purchaseOrderNo: row.purchaseOrderNo ?? row.purchase_order_no,
+    deliveryNo: row.deliveryNo ?? row.delivery_no,
+    inboundNo: row.inboundNo ?? row.inbound_no,
+    inspectionNo: row.inspectionNo ?? row.inspection_no,
+    returnNo: row.returnNo ?? row.return_no,
+    outsourceOrderNo: row.outsourceOrderNo ?? row.outsource_order_no,
+    assemblyNo: row.assemblyNo ?? row.assembly_no,
+    sourceTable: row.sourceTable ?? row.source_table,
+    sourceNo: row.sourceNo ?? row.source_no,
+    sourceChainText: row.sourceChainText ?? row.source_chain_text,
+    quantity: row.quantity ?? 0,
+    unit: row.unit,
+    amountWithTax: row.amountWithTax ?? row.amount_with_tax ?? 0,
+    reconciliationStatus: row.reconciliationStatus ?? row.reconciliation_status,
+    remark: row.remark,
+    purchaseTypeLabel: row.purchaseTypeLabel ?? row.purchase_type_label,
+    businessActionLabel: row.businessActionLabel ?? row.business_action_label,
+    directionLabel: row.directionLabel ?? row.direction_label,
+    reconciliationStatusLabel: row.reconciliationStatusLabel ?? row.reconciliation_status_label,
   }
 }
 
@@ -500,7 +421,6 @@ function buildQuery(pageNo, pageSize) {
   Object.keys(queryForm).forEach((key) => {
     if (hasText(queryForm[key])) query[key] = queryForm[key]
   })
-  if (activePurchaseTypeView.value !== 'all') query.purchaseType = activePurchaseTypeView.value
   return query
 }
 
@@ -523,10 +443,10 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
       return
     }
     if (summaryResponse?.code === API_CODE_SUCCESS) {
-      summary.value = unwrapPayload(summaryResponse) || summary.value
+      summary.value = summaryResponse.data || summary.value
     }
-    const pageRows = extractRows(listResponse).map(normalizeLedger)
-    total.value = extractTotal(listResponse, pageRows.length)
+    const pageRows = (Array.isArray(listResponse.rows) ? listResponse.rows : []).map(normalizeLedger)
+    total.value = Number(listResponse.total ?? pageRows.length) || 0
     const list = pageNo === 1 ? pageRows : [...rows.value, ...pageRows]
     loaded.value = true
     completePaging(list, total.value, pageSize, pageRows)
@@ -590,14 +510,7 @@ function resetFilter() {
   Object.keys(queryForm).forEach((key) => {
     queryForm[key] = ''
   })
-  activePurchaseTypeView.value = 'all'
   closeFilter()
-  refreshList()
-}
-
-function changePurchaseTypeView(value) {
-  activePurchaseTypeView.value = value || 'all'
-  queryForm.purchaseType = value && value !== 'all' ? value : ''
   refreshList()
 }
 
@@ -607,7 +520,7 @@ async function openChain(row = {}) {
     return
   }
   const current = normalizeLedger(row)
-  chain.value = { ledger: current, nodes: [], ledgers: [current], documentLedgers: [current] }
+  chain.value = { ledger: current, nodes: [], ledgers: [] }
   chainPopup.value?.open?.('bottom')
   if (!current.id && !current.documentChainKey) return
   chainLoading.value = true
@@ -620,7 +533,7 @@ async function openChain(row = {}) {
       toast.showErrorToast(response.message || '加载单据链失败')
       return
     }
-    chain.value = normalizeChain(response, current)
+    chain.value = response.data || chain.value
   } finally {
     chainLoading.value = false
   }
@@ -631,7 +544,7 @@ function closeChain() {
 }
 
 function onChainPopupChange(event) {
-  if (!event?.show) chain.value = { ledger: null, nodes: [], ledgers: [], documentLedgers: [] }
+  if (!event?.show) chain.value = { ledger: null, nodes: [], ledgers: [] }
 }
 
 function purchaseTypeText(value) {
@@ -746,13 +659,8 @@ onShow(() => {
 .summary-item.outbound { background:#fff7ed; border-color:#fed7aa; }
 .summary-item.adjust { background:#f8fafc; border-color:#dbe5f1; }
 .summary-item.amount { background:#eff6ff; border-color:#bfdbfe; }
-.summary-item.count { background:#f5f3ff; border-color:#ddd6fe; }
 .summary-value { display:block; font-size:28rpx; line-height:1.2; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .summary-label { display:block; margin-top:8rpx; font-size:22rpx; color:#64748b; }
-.type-switch-scroll { margin-top:16rpx; width:100%; white-space:nowrap; }
-.type-switch { display:flex; gap:12rpx; min-width:max-content; }
-.type-chip { flex-shrink:0; height:62rpx; margin:0; padding:0 22rpx; border-radius:999rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; font-size:24rpx; font-weight:900; line-height:62rpx; }
-.type-chip.active { background:#2563eb; border-color:#2563eb; color:#fff; }
 .query-toolbar,.list-head,.ledger-head,.card-foot,.filter-actions,.popup-head,.overview-card { display:flex; }
 .query-toolbar { align-items:center; gap:14rpx; margin-top:18rpx; }
 .search-bar { flex:1; min-width:0; padding:0 !important; }

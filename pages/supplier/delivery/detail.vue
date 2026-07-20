@@ -334,6 +334,8 @@ const cancelConfirmPopup = ref(null)
 const pagingRows = ref([])
 const mode = ref('detail')
 const deliveryId = ref('')
+const sourceOrderId = ref('')
+const sourceOrderNo = ref('')
 const loading = ref(false)
 const loaded = ref(false)
 const detailForm = ref({})
@@ -345,7 +347,6 @@ const availableDetails = ref([])
 const availableDestinationList = ref([])
 const availablePlanList = ref([])
 const selectedDestinationKey = ref('')
-const initialOrderNo = ref('')
 
 const createForm = reactive({
   logisticsNo: '',
@@ -520,12 +521,6 @@ function normalizeAvailablePlan(item = {}) {
   }
 }
 
-function matchesInitialOrder(item = {}) {
-  const orderNo = trimText(initialOrderNo.value)
-  if (!orderNo) return true
-  return trimText(item.orderNo ?? item.order_no ?? item.purchaseOrderNo ?? item.purchase_order_no) === orderNo
-}
-
 function buildDestinationKey(item = {}) {
   if (item.destinationKey) return item.destinationKey
   const receiveMode = item.receiveMode ?? ''
@@ -614,23 +609,45 @@ async function loadAvailableDetails() {
   const currentMap = new Map(availableDetails.value.map((item) => [String(item.id), item]))
   const response = await supplierApi.listAvailableDeliveryDetails({
     destinationKey: selectedDestinationKey.value,
+    orderId: sourceOrderId.value,
+    q: sourceOrderNo.value,
     limit: 500,
   })
   if (response.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(response.message || '加载可发明细失败')
     return
   }
-  const rows = (Array.isArray(response.rows) ? response.rows : []).filter((item) => matchesInitialOrder(item))
+  let rows = Array.isArray(response.rows) ? response.rows : []
+  if (sourceOrderId.value || sourceOrderNo.value) {
+    rows = rows.filter((item) => {
+      const itemOrderId = trimText(item.orderId ?? item.order_id ?? item.purchaseOrderId ?? item.purchase_order_id)
+      const itemOrderNo = trimText(item.orderNo ?? item.order_no ?? item.purchaseOrderNo ?? item.purchase_order_no)
+      return (sourceOrderId.value && itemOrderId === sourceOrderId.value)
+        || (sourceOrderNo.value && itemOrderNo === sourceOrderNo.value)
+    })
+  }
   availableDetails.value = rows.map((item) => normalizeAvailableDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id))))
 }
 
 async function loadAvailablePlans() {
-  const response = await supplierApi.listAvailableDeliveryPlans({ pageSize: 500 })
+  const response = await supplierApi.listAvailableDeliveryPlans({
+    purchaseOrderId: sourceOrderId.value,
+    purchaseOrderNo: sourceOrderNo.value,
+    pageSize: 500
+  })
   if (response.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(response.message || '加载待发货计划失败')
     return
   }
-  const rows = (Array.isArray(response.rows) ? response.rows : []).filter((item) => matchesInitialOrder(item))
+  let rows = Array.isArray(response.rows) ? response.rows : []
+  if (sourceOrderId.value || sourceOrderNo.value) {
+    rows = rows.filter((item) => {
+      const itemOrderId = trimText(item.purchaseOrderId ?? item.purchase_order_id)
+      const itemOrderNo = trimText(item.purchaseOrderNo ?? item.purchase_order_no)
+      return (sourceOrderId.value && itemOrderId === sourceOrderId.value)
+        || (sourceOrderNo.value && itemOrderNo === sourceOrderNo.value)
+    })
+  }
   availablePlanList.value = rows.map((item) => normalizeAvailablePlan(item))
 }
 
@@ -765,7 +782,8 @@ async function initPage(options = {}) {
   if (!passed) return
   mode.value = options?.mode === 'create' ? 'create' : 'detail'
   deliveryId.value = options?.id || ''
-  initialOrderNo.value = trimText(options?.orderNo ? decodeURIComponent(options.orderNo) : '')
+  sourceOrderId.value = trimText(options?.orderId)
+  sourceOrderNo.value = trimText(options?.orderNo)
   if (!isCreateMode.value && !deliveryId.value) {
     toast.showErrorToast('缺少发货单ID')
     return

@@ -84,38 +84,6 @@ export const projectApi = {
     return ensureSuccess(await http.get(`/system/project/${encodeURIComponent(projectId || '')}`), '加载项目详情失败')
   },
 
-  async nodes(projectId) {
-    return ensureSuccess(await http.get(`/system/projectNode/project/${encodeURIComponent(projectId || '')}`), '加载项目节点失败')
-  },
-
-  async progress(projectId) {
-    return ensureSuccess(await http.get(`/system/projectNode/progress/${encodeURIComponent(projectId || '')}`), '加载项目进度失败')
-  },
-
-  async molds(params = {}) {
-    return ensureSuccess(await http.get('/system/mold/list', sanitizeQuery(params)), '加载关联模具失败')
-  },
-
-  async amountList(projectId) {
-    return ensureSuccess(await http.get(`/system/mold/amount/list/${encodeURIComponent(projectId || '')}`), '加载金额汇总失败')
-  },
-
-  async updateNode(data = {}) {
-    return ensureSuccess(await http.put('/system/projectNode', data), '修改项目节点失败')
-  },
-
-  async removeNode(nodeId) {
-    return ensureSuccess(await http.delete(`/system/projectNode/${encodeURIComponent(nodeId)}`), '删除项目节点失败')
-  },
-
-  async updateAmount(data = {}) {
-    return ensureSuccess(await http.put('/system/mold/amount', data), '修改金额失败')
-  },
-
-  async removeAmount(amountId) {
-    return ensureSuccess(await http.delete(`/system/mold/amount/${encodeURIComponent(amountId)}`), '删除金额失败')
-  },
-
   async create(data = {}) {
     return ensureSuccess(await http.post('/system/project', data), '新增项目失败')
   },

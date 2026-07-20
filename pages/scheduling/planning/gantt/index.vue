@@ -216,13 +216,21 @@
         </view>
         <view class="detail-grid">
           <view class="detail-item"><text>工单</text><text>{{ displayText(detail.gongdan_id || detail.reference) }}</text></view>
+          <view class="detail-item"><text>项目</text><text>{{ displayText(detail.project_code) }}</text></view>
+          <view class="detail-item"><text>模具</text><text>{{ displayText(detail.mold_code) }}</text></view>
+          <view class="detail-item"><text>工件</text><text>{{ displayText(detail.item) }}</text></view>
+          <view class="detail-item"><text>工序</text><text>{{ displayText(detail.process_label || detail.operation_name || detail.label) }}</text></view>
           <view class="detail-item"><text>资源</text><text>{{ displayText(detail.resource) }}</text></view>
           <view class="detail-item"><text>状态</text><text>{{ detail.is_outsourced ? '委外' : statusText(detail.status) }}</text></view>
+          <view class="detail-item"><text>数据库状态</text><text>{{ statusText(detail.db_status) }}</text></view>
           <view class="detail-item"><text>时长</text><text>{{ displayText(detail.duration_display) }}</text></view>
           <view class="detail-item"><text>开始</text><text>{{ dateText(detail.startdate) }}</text></view>
           <view class="detail-item"><text>结束</text><text>{{ dateText(detail.enddate) }}</text></view>
+          <view class="detail-item"><text>占用结束</text><text>{{ dateText(detail.occupied_enddate || detail.enddate) }}</text></view>
           <view class="detail-item"><text>预留</text><text>{{ displayText(detail.reserve_hours_display) }}</text></view>
           <view class="detail-item"><text>面别</text><text>{{ displayText(detail.face_name) }}</text></view>
+          <view class="detail-item"><text>工序序号</text><text>{{ displayText(detail.process_sequence) }}</text></view>
+          <view class="detail-item"><text>共享工件</text><text>{{ sharedPartsText(detail) }}</text></view>
         </view>
       </view>
     </uni-popup>
@@ -231,7 +239,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { ganttApi } from '../../../../api/scheduling/gantt'
 import { useToast } from '../../../../hooks/useToast'
 import { authGuard } from '../../../../router/guard'
@@ -255,6 +263,8 @@ const loadError = ref('')
 const selectedPlanMold = ref('')
 const scaleNum = ref(1)
 const scaleUnit = ref('d')
+const routeContext = ref({})
+const pageStarted = ref(false)
 
 const stages = ['CNC开粗', 'CNC精铣', '大水磨', '粗磨', '精磨', '小磨床', '慢丝', '中丝', '放电加工', '普通热处理', '真空热处理', '钻床', '攻牙']
 const scaleUnits = [
@@ -565,7 +575,15 @@ function barColor(row = {}) {
   if (['completed', 'closed', 'confirmed'].includes(value)) return '#16a34a'
   if (['paused', 'sendback', 'pending'].includes(value)) return '#f59e0b'
   if (value === 'canceled') return '#ef4444'
-  return '#1677ff'
+  return {
+    running: '#52c41a',
+    scheduled: '#1677ff',
+    proposed: '#1677ff',
+  }[value] || '#1677ff'
+}
+function sharedPartsText(row = {}) {
+  const parts = normalizeSharedParts(row.shared_parts || row.sharedParts)
+  return parts.length ? parts.join(' / ') : '-'
 }
 function barStyle(row) {
   const range = timeRange.value.max - timeRange.value.min
@@ -626,8 +644,20 @@ async function loadPlan() {
       toast.showToast(loadError.value)
     }
     planRows.value = Array.isArray(response?.data?.plan_rows) ? response.data.plan_rows : []
-    selectedParts.value = []
-    await loadBars()
+    const routeTarget = resolveRoutePlanContext()
+    if (routeTarget.mold) {
+      filterProject.value = routeTarget.project
+      filterMold.value = routeTarget.mold
+      selectedPlanMold.value = filterMold.value
+      selectedParts.value = []
+      await loadBars()
+    } else {
+      filterProject.value = trimText(routeTarget.project)
+      filterMold.value = ''
+      selectedPlanMold.value = ''
+      selectedParts.value = []
+      await loadBars()
+    }
   } finally {
     loading.value = false
     reloadRows()
@@ -637,8 +667,8 @@ async function loadBars() {
   barsLoading.value = true
   try {
     const response = await ganttApi.bars({
-      project: filterProject.value,
-      mold: filterMold.value,
+      project: filterProject.value || undefined,
+      mold: filterMold.value || undefined,
     })
     if (response?.code !== 200 || response?.data?.error) {
       loadError.value = response?.data?.error || response?.msg || '加载甘特工序失败'
@@ -653,6 +683,7 @@ async function loadBars() {
     })
     allParts.value = [...partSet].sort()
     selectedParts.value = selectedParts.value.filter((part) => allParts.value.includes(part))
+    applyRoutePartContext()
     if (!selectedParts.value.length && allParts.value.length) selectedParts.value = [...allParts.value]
   } finally {
     barsLoading.value = false
@@ -661,25 +692,30 @@ async function loadBars() {
 }
 function switchMode(nextMode) {
   mode.value = nextMode
-  if (nextMode === 'gantt' && !bars.value.length) loadBars()
+  if (nextMode === 'gantt' && !bars.value.length) {
+    loadBars()
+  }
   reloadRows()
 }
 function handleProjectChange(event) {
   filterProject.value = projectValues.value[Number(event.detail.value)] || ''
   filterMold.value = ''
   selectedPlanMold.value = ''
-  allParts.value = []
   selectedParts.value = []
-  bars.value = []
-  if (mode.value === 'gantt') loadBars()
+  loadBars()
   reloadRows()
 }
 function handleMoldChange(event) {
   filterMold.value = moldValues.value[Number(event.detail.value)] || ''
   selectedPlanMold.value = filterMold.value
   selectedParts.value = []
-  mode.value = 'gantt'
-  loadBars()
+  if (filterMold.value) {
+    mode.value = 'gantt'
+    loadBars()
+  } else {
+    loadBars()
+    reloadRows()
+  }
 }
 function selectPlanRow(row) {
   filterProject.value = trimText(row.project)
@@ -713,12 +749,57 @@ function closeDetail() {
   detailPopup.value?.close?.()
 }
 
-onMounted(async () => {
+function decodeRouteValue(value) {
+  try {
+    return decodeURIComponent(String(value ?? '')).trim()
+  } catch (error) {
+    return String(value ?? '').trim()
+  }
+}
+function parseRouteContext(options = {}) {
+  return {
+    project: decodeRouteValue(options.project || options.projectNo || options.project_no),
+    mold: decodeRouteValue(options.mold || options.moldNo || options.mold_no),
+    part: decodeRouteValue(options.part || options.partNo || options.part_no || options.item),
+    keyword: decodeRouteValue(options.keyword || options.search || options.q)
+  }
+}
+function routeContextText() {
+  const ctx = routeContext.value || {}
+  return [ctx.project, ctx.mold, ctx.part, ctx.keyword].filter(Boolean).join(' ').toLowerCase()
+}
+function resolveRoutePlanContext() {
+  const ctx = routeContext.value || {}
+  const keyword = routeContextText()
+  const matched = planRows.value.find((row) => {
+    const rowText = [row.project, row.mold, row.customer, row.name, row.title].filter(Boolean).join(' ').toLowerCase()
+    return (ctx.mold && trimText(row.mold) === ctx.mold) || (keyword && rowText.includes(keyword))
+  })
+  return {
+    project: trimText(ctx.project || matched?.project || ''),
+    mold: trimText(ctx.mold || matched?.mold || '')
+  }
+}
+function applyRoutePartContext() {
+  const ctx = routeContext.value || {}
+  const part = trimText(ctx.part)
+  if (!part || !allParts.value.length) return
+  const matched = allParts.value.filter((item) => item === part || item.includes(part) || part.includes(item))
+  if (matched.length) selectedParts.value = matched
+}
+async function startPage() {
+  if (pageStarted.value) return
+  pageStarted.value = true
   initialized.value = await authGuard(['scheduling:smart:list', 'scheduling:preplan:query'])
   if (initialized.value) await loadPlan()
+}
+onLoad((options = {}) => {
+  routeContext.value = parseRouteContext(options)
+  startPage()
 })
+onMounted(startPage)
 onShow(() => {
-  if (initialized.value && !planRows.value.length) loadPlan()
+  if (initialized.value && !loading.value && !barsLoading.value) loadPlan()
 })
 </script>
 

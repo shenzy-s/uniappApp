@@ -262,48 +262,19 @@
       <view class="popup-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">异常详情</text>
-            <text class="popup-subtitle">{{ typeText(current.type) }} / {{ statusText(current.status) }} / {{ levelText(current.level) }}</text>
+            <text class="popup-title">{{ typeText(current.type) }}</text>
+            <text class="popup-subtitle">{{ statusText(current.status) }} / {{ levelText(current.level) }}</text>
           </view>
           <button class="popup-close" @click="closeDetail"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
         </view>
         <scroll-view scroll-y class="detail-scroll">
-          <view class="detail-section-title">基础信息</view>
           <view class="detail-grid">
-            <view class="detail-item"><text>编号</text><text>{{ displayText(current.displayNo || current.id) }}</text></view>
-            <view class="detail-item"><text>异常来源</text><text>{{ sourceTypeText(current.sourceType) }}</text></view>
-            <view class="detail-item"><text>来源模块</text><text>{{ displayText(current.sourceModule) }}</text></view>
-            <view class="detail-item"><text>异常类型</text><text>{{ typeText(current.type) }}</text></view>
-            <view class="detail-item"><text>严重程度</text><text>{{ levelText(current.level) }}</text></view>
-            <view class="detail-item"><text>状态</text><text>{{ statusText(current.status) }}</text></view>
-            <view class="detail-item wide"><text>源单</text><text>{{ formatSourceDoc(current) }}</text></view>
-            <view class="detail-item wide"><text>异常对象</text><text>{{ exceptionObjectText(current) }}</text></view>
+            <view class="detail-item"><text>单据号</text><text>{{ displayText(current.relatedDocNo) }}</text></view>
             <view class="detail-item"><text>项目号</text><text>{{ displayText(current.projectNo) }}</text></view>
             <view class="detail-item"><text>模具号</text><text>{{ displayText(current.moldNo) }}</text></view>
-            <view class="detail-item"><text>零件</text><text>{{ displayText(current.partNo || current.partId) }}</text></view>
-            <view class="detail-item"><text>影响数量</text><text>{{ qtyText(current) }}</text></view>
-            <view class="detail-item wide"><text>责任方</text><text>{{ responsibleText(current) }}</text></view>
-            <view class="detail-item"><text>责任人</text><text>{{ displayText(current.ownerUser) }}</text></view>
-            <view class="detail-item"><text>当前环节</text><text>{{ displayText(current.subStatus) }}</text></view>
+            <view class="detail-item"><text>零件号</text><text>{{ displayText(current.partNo || current.partId) }}</text></view>
+            <view class="detail-item"><text>责任方</text><text>{{ responsibleText(current) }}</text></view>
             <view class="detail-item"><text>上报时间</text><text>{{ dateText(current.createdAt, true) }}</text></view>
-          </view>
-          <view class="detail-section-title second">处理与对账</view>
-          <view class="detail-grid">
-            <view class="detail-item"><text>源单明细</text><text>{{ displayText(current.relatedDocLineId) }}</text></view>
-            <view v-if="current.workId" class="detail-item"><text>关联工单</text><text>{{ displayText(current.workId) }}</text></view>
-            <view class="detail-item"><text>是否整修</text><text>{{ boolLabel(current.needRepair) }}</text></view>
-            <view class="detail-item"><text>是否修模改模</text><text>{{ boolLabel(current.needRemold) }}</text></view>
-            <view class="detail-item"><text>是否排产</text><text>{{ boolLabel(current.needPlan) }}</text></view>
-            <view class="detail-item"><text>影响资源/工序</text><text>{{ displayText(current.affectedResource) }}</text></view>
-            <view class="detail-item"><text>异常附件</text><text>{{ attachmentText(current.attachments) }}</text></view>
-            <view class="detail-item"><text>处理方式</text><text>{{ handleTypeText(current.handleType) }}</text></view>
-            <view class="detail-item"><text>预估工时</text><text>{{ hoursText(current.estHours) }}</text></view>
-            <view class="detail-item"><text>处理人</text><text>{{ displayText(current.handler) }}</text></view>
-            <view class="detail-item"><text>对账影响</text><text>{{ settlementImpactTypeText(current.settlementImpactType) }}</text></view>
-            <view class="detail-item"><text>对账状态</text><text>{{ settlementImpactStatusText(current.settlementImpactStatus) }}</text></view>
-            <view class="detail-item"><text>影响金额</text><text>{{ moneyText(current.settlementAmount) }}</text></view>
-            <view class="detail-item"><text>金额口径</text><text>{{ settlementTaxIncludedText(current.settlementTaxIncluded, current.settlementTaxRate) }}</text></view>
-            <view class="detail-item"><text>关闭时间</text><text>{{ dateText(current.closedAt, true) }}</text></view>
           </view>
           <view class="detail-section">
             <text class="section-label">异常描述</text>
@@ -312,10 +283,6 @@
           <view class="detail-section">
             <text class="section-label">处理说明</text>
             <text class="detail-text">{{ displayText(current.resolution, '暂无处理说明') }}</text>
-          </view>
-          <view class="detail-section">
-            <text class="section-label">对账备注</text>
-            <text class="detail-text">{{ displayText(current.settlementRemark, '暂无对账备注') }}</text>
           </view>
         </scroll-view>
       </view>
@@ -462,23 +429,6 @@ function normalizeRow(row = {}) {
     counterpartyType: row.counterpartyType ?? row.counterparty_type ?? '',
     counterpartyName: row.counterpartyName ?? row.counterparty_name ?? '',
     description: row.description || '',
-    subStatus: row.subStatus ?? row.sub_status ?? '',
-    relatedDocLineId: row.relatedDocLineId ?? row.related_doc_line_id ?? '',
-    workId: row.workId ?? row.work_id ?? '',
-    needRepair: row.needRepair ?? row.need_repair,
-    needRemold: row.needRemold ?? row.need_remold,
-    needPlan: row.needPlan ?? row.need_plan,
-    affectedResource: row.affectedResource ?? row.affected_resource ?? '',
-    attachments: row.attachments,
-    handleType: row.handleType ?? row.handle_type ?? '',
-    estHours: row.estHours ?? row.est_hours,
-    settlementImpactType: row.settlementImpactType ?? row.settlement_impact_type ?? '',
-    settlementImpactStatus: row.settlementImpactStatus ?? row.settlement_impact_status ?? '',
-    settlementAmount: row.settlementAmount ?? row.settlement_amount,
-    settlementTaxIncluded: row.settlementTaxIncluded ?? row.settlement_tax_included,
-    settlementTaxRate: row.settlementTaxRate ?? row.settlement_tax_rate,
-    settlementRemark: row.settlementRemark ?? row.settlement_remark ?? '',
-    machineFaultDetail: row.machineFaultDetail ?? row.machine_fault_detail,
     status: row.status || 'open',
     handler: row.handler || '',
     resolution: row.resolution || '',
@@ -532,100 +482,6 @@ function qtyText(row = {}) {
   const value = row.affectedQty
   if (value === null || value === undefined || value === '') return '-'
   return `${value}${row.unit || ''}`
-}
-
-function sourceTypeText(value) {
-  return {
-    outsourcing: '委外',
-    production: '生产',
-    quality: '质量',
-    purchase: '采购',
-    material: '原材',
-    hardware: '五金',
-    warehouse: '仓储',
-    design: '设计',
-    manual: '人工',
-  }[value] || displayText(value)
-}
-
-function handleTypeText(value) {
-  return {
-    manual_followup: '人工跟进',
-    reschedule: '生产工单重排',
-    repair: '整修',
-    scrap: '报废',
-    return_rework: '退回返工',
-    supplier_reissue: '供应商补发',
-    no_action: '无需处理',
-  }[value] || displayText(value)
-}
-
-function boolLabel(value) {
-  if (value === true || value === 1 || value === '1' || value === 'true' || value === 'yes') return '是'
-  if (value === false || value === 0 || value === '0' || value === 'false' || value === 'no') return '否'
-  return '-'
-}
-
-function exceptionObjectText(row = {}) {
-  return [row.moldNo, row.partNo || row.partId].map(trimText).filter(Boolean).join(' / ') || '-'
-}
-
-function attachmentText(value) {
-  const list = parseAttachmentList(value)
-  return list.length ? `${list.length} 个附件` : '-'
-}
-
-function parseAttachmentList(value) {
-  if (!value) return []
-  if (Array.isArray(value)) return value.filter(Boolean)
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value)
-      if (Array.isArray(parsed)) return parsed.filter(Boolean)
-    } catch (error) {
-      return value.split(',').map(trimText).filter(Boolean)
-    }
-    return value.split(',').map(trimText).filter(Boolean)
-  }
-  return []
-}
-
-function hoursText(value) {
-  if (value === undefined || value === null || value === '') return '-'
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? `${parsed} h` : displayText(value)
-}
-
-function moneyText(value) {
-  if (value === undefined || value === null || value === '') return '-'
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed.toFixed(2) : displayText(value)
-}
-
-function settlementImpactTypeText(value) {
-  return {
-    none: '无影响',
-    deduction: '扣款',
-    compensation: '补偿',
-    adjust: '调整',
-    pending: '待确认',
-  }[value] || displayText(value)
-}
-
-function settlementImpactStatusText(value) {
-  return {
-    pending: '待确认',
-    confirmed_to_reconcile: '已确认进对账',
-    reconciled: '已对账',
-    ignored: '不进对账',
-  }[value] || displayText(value)
-}
-
-function settlementTaxIncludedText(included, rate) {
-  const base = boolLabel(included)
-  const rateText = rate === undefined || rate === null || rate === '' ? '' : ` / 税率 ${rate}%`
-  if (base === '-' && !rateText) return '-'
-  return `${base === '是' ? '含税' : base === '否' ? '未税' : base}${rateText}`
 }
 
 function completePaging(list = []) {
@@ -791,27 +647,21 @@ async function submitAction() {
   }
 }
 
-async function openDetail(row) {
+function openDetail(row) {
   Object.keys(current).forEach((key) => delete current[key])
   Object.assign(current, row)
   detailPopup.value?.open()
-  if (!row?.id) return
-  try {
-    const res = await entrustExceptionApi.detail(row.id)
-    const payload = res?.data || res || {}
-    Object.assign(current, normalizeRow(payload))
-  } catch (error) {
-    toast.showErrorToast(error?.message || '加载异常详情失败')
-  }
 }
 
 function closeDetail() {
   detailPopup.value?.close()
 }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
   const passed = await authGuard(ACCESS_PERMISSIONS)
   if (!passed) return
+  if (options.keyword) keyword.value = String(options.keyword)
+  if (options.projectNo || options.project_no) keyword.value = String(options.projectNo || options.project_no)
   initialized.value = true
   nextTick(reload)
 })
@@ -875,8 +725,6 @@ onShow(() => {
 .metric-label, .info-label, .detail-item text:first-child { display:block; margin-top:7rpx; font-size:21rpx; color:#64748b; }
 .info-grid, .detail-grid, .field-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; margin-top:14rpx; }
 .info-value, .detail-item text:last-child { display:block; margin-top:7rpx; font-size:24rpx; color:#334155; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.detail-item.wide { grid-column:span 2; }
-.detail-item.wide text:last-child { overflow:visible; text-overflow:clip; white-space:normal; word-break:break-all; }
 .card-foot { margin-top:18rpx; }
 .foot-text { flex:1; min-width:0; font-size:22rpx; color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card-actions { flex-shrink:0; gap:10rpx; }
@@ -901,8 +749,6 @@ onShow(() => {
 .form-scroll { max-height:66vh; margin-top:10rpx; }
 .filter-actions { gap:12rpx; margin-top:24rpx; }
 .detail-scroll { max-height:72vh; margin-top:22rpx; }
-.detail-section-title { margin-top:4rpx; padding-left:12rpx; border-left:6rpx solid #2563eb; font-size:28rpx; font-weight:900; color:#162033; }
-.detail-section-title.second { margin-top:26rpx; }
 .detail-section { margin-top:22rpx; }
 .section-label { display:block; font-size:28rpx; font-weight:900; color:#162033; }
 .detail-text { display:block; margin-top:12rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; font-size:24rpx; line-height:1.5; color:#334155; }

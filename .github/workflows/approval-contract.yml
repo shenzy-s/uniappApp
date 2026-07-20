@@ -1,0 +1,27 @@
+name: UniApp ERP approval contract gate
+
+on:
+  pull_request:
+    paths:
+      - "api/**/managerAiConversation*.js"
+      - "pages/**/managerAiConversation/**"
+      - "tests/*approval*"
+      - ".github/workflows/approval-contract.yml"
+  push:
+    paths:
+      - "api/**/managerAiConversation*.js"
+      - "pages/**/managerAiConversation/**"
+      - "tests/*approval*"
+      - ".github/workflows/approval-contract.yml"
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm test

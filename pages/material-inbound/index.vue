@@ -66,23 +66,14 @@
 
             <view class="field-block">
               <text class="label required">供应商</text>
-              <view :class="partnerSelectDisabled ? 'picker-box disabled' : 'picker-box'" @click="openSupplierPicker">
+              <view :class="partnerLocked ? 'picker-box disabled' : 'picker-box'" @click="openSupplierPicker">
                 <text class="picker-text">{{ textOf(inboundForm.partnerName, '请选择供应商') }}</text>
                 <uni-icons type="right" size="16" color="#94a3b8" />
               </view>
             </view>
 
             <view class="field-block">
-              <text class="label required">采购订单</text>
-              <view class="picker-box" @click="openPurchaseOrderPicker">
-                <text class="picker-text">{{ textOf(inboundForm.orderNo, '请选择采购订单（可切换追加）') }}</text>
-                <uni-icons type="right" size="16" color="#94a3b8" />
-              </view>
-              <text class="field-hint">采购订单入库可按订单逐次追加明细，供应商信息由订单自动带出。</text>
-            </view>
-
-            <view class="field-block">
-              <text class="label">发货单</text>
+              <text class="label required">发货单</text>
               <view class="picker-box" @click="openDeliveryPicker">
                 <text class="picker-text">{{ textOf(inboundForm.deliveryNo, '请选择待入库发货单') }}</text>
                 <uni-icons type="right" size="16" color="#94a3b8" />
@@ -381,58 +372,6 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="purchaseOrderPopup" type="bottom" background-color="#ffffff">
-      <view class="popup-panel delivery-panel">
-        <view class="popup-head">
-          <view class="popup-main">
-            <text class="popup-title">选择采购订单</text>
-            <text class="popup-subtitle">支持切换追加同一供应商的采购订单明细</text>
-          </view>
-          <button class="popup-close" @click="closePurchaseOrderPicker">
-            <uni-icons type="closeempty" size="24" color="#64748b" />
-          </button>
-        </view>
-
-        <uni-search-bar
-          v-model="purchaseOrderKeyword"
-          class="supplier-search"
-          radius="18"
-          placeholder="搜索采购订单号 / 模具号 / 供应商"
-          cancel-button="none"
-          bg-color="#ffffff"
-          @confirm="searchPurchaseOrders"
-          @clear="searchPurchaseOrders"
-        />
-
-        <scroll-view class="supplier-list" scroll-y>
-          <view v-if="!filteredPurchaseOrderRows.length" class="supplier-empty">
-            <uni-icons type="folder-add" size="28" color="#94a3b8" />
-            <text>暂无可入库采购订单</text>
-          </view>
-          <view
-            v-for="item in filteredPurchaseOrderRows"
-            :key="item.id"
-            :class="String(item.id) === String(inboundForm.orderId) ? 'delivery-card active' : 'delivery-card'"
-            @click="selectPurchaseOrder(item)"
-          >
-            <view class="delivery-main">
-              <view class="delivery-head">
-                <text class="delivery-no">{{ textOf(item.orderNo) }}</text>
-                <uni-tag :text="statusLabel(item.status)" type="primary" size="small" :circle="true" />
-              </view>
-              <text class="delivery-meta">{{ purchaseOrderMetaText(item) }}</text>
-            </view>
-            <uni-icons
-              v-if="String(item.id) === String(inboundForm.orderId)"
-              type="checkmarkempty"
-              size="22"
-              color="#2f7df6"
-            />
-          </view>
-        </scroll-view>
-      </view>
-    </uni-popup>
-
     <uni-popup ref="deliveryPopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel delivery-panel">
         <view class="popup-head">
@@ -561,7 +500,6 @@ import { onLoad } from '@dcloudio/uni-app'
 import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { materialIOApi } from '../../api/warehouse/materialIO'
-import { purchaseOrderApi } from '../../api/purchase/order'
 import { useToast } from '../../hooks/useToast'
 import { authGuard } from '../../router/guard'
 import { useMaterialInboundDraftStore, useUserStore } from '../../store'
@@ -573,22 +511,18 @@ const inboundTypePopup = ref(null)
 const inspectResultPopup = ref(null)
 const warehousePopup = ref(null)
 const supplierPopup = ref(null)
-const purchaseOrderPopup = ref(null)
 const deliveryPopup = ref(null)
 const quantityPopup = ref(null)
 const datePopup = ref(null)
 const warehouseRows = ref([])
 const partnerRows = ref([])
-const purchaseOrderRows = ref([])
 const deliveryRows = ref([])
 const displayDetails = ref([])
 const warehouseKeyword = ref('')
 const supplierKeyword = ref('')
-const purchaseOrderKeyword = ref('')
 const deliveryKeyword = ref('')
 const loadingDetails = ref(false)
 const savingInbound = ref(false)
-const editingInboundId = ref(null)
 const selectedDetail = ref(null)
 const quantityText = ref('')
 const detailRemark = ref('')
@@ -615,8 +549,6 @@ const inboundForm = reactive({
   inspectResult: 0,
   partnerId: null,
   partnerName: '',
-  orderId: null,
-  orderNo: '',
   deliveryId: null,
   deliveryNo: '',
   remark: '',
@@ -624,8 +556,6 @@ const inboundForm = reactive({
 const routePreset = ref({
   partnerId: null,
   partnerName: '',
-  orderId: null,
-  orderNo: '',
   deliveryId: null,
   deliveryNo: '',
 })
@@ -641,7 +571,6 @@ const userInfo = computed(() => userStore.userInfo.value || {})
 const userPartnerId = computed(() => userInfo.value.partnerId ?? userInfo.value.partner_id ?? null)
 const userPartnerName = computed(() => userInfo.value.partnerName ?? userInfo.value.partner_name ?? '')
 const partnerLocked = computed(() => userPartnerId.value != null)
-const partnerSelectDisabled = computed(() => partnerLocked.value || inboundDetails.value.some((item) => item.orderId != null))
 const filteredWarehouseRows = computed(() => {
   const keyword = trim(warehouseKeyword.value).toLowerCase()
   if (!keyword) return warehouseRows.value
@@ -668,24 +597,6 @@ const filteredSupplierRows = computed(() => {
       item.regionName,
       item.contactName,
       item.contactPhone
-    ]
-      .map((value) => trim(value).toLowerCase())
-      .some((value) => value.includes(keyword))
-  })
-})
-const filteredPurchaseOrderRows = computed(() => {
-  const keyword = trim(purchaseOrderKeyword.value).toLowerCase()
-  const source = inboundForm.partnerId
-    ? purchaseOrderRows.value.filter((item) => String(item.partnerId || '') === String(inboundForm.partnerId))
-    : purchaseOrderRows.value
-  if (!keyword) return source
-  return source.filter((item) => {
-    return [
-      item.orderNo,
-      item.moldNo,
-      item.partnerName,
-      item.projectNo,
-      item.remark
     ]
       .map((value) => trim(value).toLowerCase())
       .some((value) => value.includes(keyword))
@@ -804,45 +715,6 @@ function deliveryMetaText(item = {}) {
     has(item.partnerName) ? item.partnerName : '',
     `可入 ${numText(item.remainingQty, 3)}`
   ].filter(Boolean).join(' / ')
-}
-
-function normalizePurchaseOrder(item = {}) {
-  return {
-    id: item.id,
-    orderNo: item.orderNo ?? item.order_no ?? item.purchaseOrderNo ?? item.purchase_order_no,
-    partnerId: item.partnerId ?? item.partner_id ?? item.supplierId ?? item.supplier_id,
-    partnerName: item.partnerName ?? item.partner_name ?? item.supplierName ?? item.supplier_name,
-    moldNo: item.moldNo ?? item.mold_no,
-    projectNo: item.projectNo ?? item.project_no,
-    expectedDate: item.expectedDate ?? item.expected_date,
-    status: item.status,
-    totalQuantity: item.totalQuantity ?? item.total_quantity,
-    totalAmount: item.totalAmount ?? item.total_amount,
-    remark: item.remark,
-  }
-}
-
-function purchaseOrderMetaText(item = {}) {
-  return [
-    has(item.partnerName) ? item.partnerName : '',
-    has(item.moldNo) ? `模具 ${item.moldNo}` : '',
-    has(item.expectedDate) ? `预计 ${String(item.expectedDate).slice(0, 10)}` : '',
-  ].filter(Boolean).join(' / ') || '采购订单'
-}
-
-function statusLabel(value) {
-  const status = Number(value)
-  if (status === 1) return '待入库'
-  if (status === 2) return '部分入库'
-  if (status === 3) return '可入库'
-  return '采购订单'
-}
-
-function getPurchaseOrdersByPartnerId(partnerId) {
-  if (!partnerId) return []
-  return purchaseOrderRows.value.filter((item) =>
-    String(item.partnerId) === String(partnerId) && [1, 2, 3].includes(Number(item.status))
-  )
 }
 
 function num(value) {
@@ -1021,79 +893,6 @@ function normalizeInboundDetails(details = []) {
     .filter((item) => item.supplierDeliveryDetailId != null && item.orderDetailId != null && (numInput(item.quantityText) || 0) > 0)
 }
 
-function normalizeEditInboundDetails(details = []) {
-  return (Array.isArray(details) ? details : [])
-    .map((item, index) => {
-      const quantity = num(item.inboundQuantity ?? item.inbound_quantity ?? item.quantity)
-      const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id
-      const supplierDeliveryId = item.supplierDeliveryId ?? item.supplier_delivery_id ?? item.deliveryId ?? item.delivery_id ?? inboundForm.deliveryId
-      return {
-        key: item.key || `inbound-${item.id || supplierDeliveryDetailId || index}`,
-        id: item.id,
-        orderId: item.orderId ?? item.order_id,
-        orderNo: item.orderNo || item.order_no || '',
-        orderDetailId: item.orderDetailId ?? item.order_detail_id,
-        supplierDeliveryId,
-        supplierDeliveryDetailId,
-        deliveryNo: item.deliveryNo ?? item.delivery_no ?? inboundForm.deliveryNo,
-        materialId: item.materialId ?? item.material_id,
-        materialNo: item.materialNo || item.material_no || item.partNo || item.part_no || '',
-        materialName: item.materialName || item.material_name || item.partName || item.part_name || '',
-        specification: item.specification || '',
-        unit: item.unit || '',
-        partnerId: item.partnerId ?? inboundForm.partnerId,
-        supplierName: item.partnerName || item.supplierName || inboundForm.partnerName,
-        orderQuantity: item.orderQuantity ?? item.order_quantity ?? quantity,
-        receivedQuantity: item.receivedQuantity ?? item.received_quantity ?? 0,
-        returnQuantity: item.returnQuantity ?? item.return_quantity ?? 0,
-        remainingQuantity: Math.max(num(item.remainingQuantity ?? item.remaining_quantity ?? quantity), quantity),
-        moldNo: item.moldNo || item.mold_no || '',
-        partName: item.partName || item.part_name || item.partNo || item.part_no || '',
-        quantityText: quantity > 0 ? numText(quantity, 3) : '',
-        unitPriceText: numText(item.unitPrice ?? item.unit_price ?? 0, 2),
-        remark: item.remark ?? '',
-      }
-    })
-    .filter((item) => item.orderDetailId != null && (numInput(item.quantityText) || 0) > 0)
-}
-
-function normalizePurchaseOrderDetails(details = [], order = {}) {
-  return (Array.isArray(details) ? details : [])
-    .map((item, index) => {
-      const orderDetailId = item.id ?? item.orderDetailId ?? item.order_detail_id
-      const quantity = num(item.quantity ?? item.orderQuantity ?? item.order_quantity)
-      const received = num(item.receivedQuantity ?? item.received_quantity ?? item.inboundQuantity ?? item.inbound_quantity)
-      const remainingQuantity = Math.max(num(item.remainingQuantity ?? item.remaining_quantity ?? item.supplyRemainingQuantity ?? item.supply_remaining_quantity ?? (quantity - received)), 0)
-      const inboundQuantity = Math.min(Math.max(remainingQuantity, 0), remainingQuantity)
-      return {
-        key: `order-${orderDetailId || index}`,
-        orderId: item.orderId ?? item.order_id ?? order.id ?? inboundForm.orderId,
-        orderNo: item.orderNo || item.order_no || order.orderNo || inboundForm.orderNo || '',
-        orderDetailId,
-        supplierDeliveryId: null,
-        supplierDeliveryDetailId: null,
-        deliveryNo: '',
-        materialId: item.materialId ?? item.material_id,
-        materialNo: item.materialNo || item.material_no || item.partNo || item.part_no || '',
-        materialName: item.materialName || item.material_name || item.partName || item.part_name || '',
-        specification: item.specification || '',
-        unit: item.unit || '',
-        partnerId: order.partnerId ?? inboundForm.partnerId,
-        supplierName: order.partnerName || inboundForm.partnerName,
-        orderQuantity: quantity,
-        receivedQuantity: received,
-        returnQuantity: item.returnQuantity ?? item.return_quantity ?? 0,
-        remainingQuantity,
-        moldNo: item.moldNo || item.mold_no || order.moldNo || '',
-        partName: item.partName || item.part_name || item.partNo || item.part_no || '',
-        quantityText: inboundQuantity > 0 ? numText(inboundQuantity, 3) : '',
-        unitPriceText: numText(item.unitPrice ?? item.unit_price ?? 0, 2),
-        remark: item.remark ?? '',
-      }
-    })
-    .filter((item) => item.orderDetailId != null && (numInput(item.quantityText) || 0) > 0)
-}
-
 function applyBoundPartner() {
   if (!partnerLocked.value) return
   inboundForm.partnerId = userPartnerId.value
@@ -1153,8 +952,8 @@ function selectWarehouse(warehouse) {
 }
 
 function openSupplierPicker() {
-  if (partnerSelectDisabled.value) {
-    toast.showToast(partnerLocked.value ? '当前账号已绑定供应商' : '采购订单入库时供应商由订单自动带出')
+  if (partnerLocked.value) {
+    toast.showToast('当前账号已绑定供应商')
     return
   }
   if (!partnerRows.value.length) {
@@ -1176,8 +975,6 @@ async function searchSuppliers() {
 async function selectSupplier(partner) {
   inboundForm.partnerId = partner?.id ?? null
   inboundForm.partnerName = partner?.partnerName || ''
-  inboundForm.orderId = null
-  inboundForm.orderNo = ''
   inboundForm.deliveryId = null
   inboundForm.deliveryNo = ''
   deliveryRows.value = []
@@ -1185,47 +982,6 @@ async function selectSupplier(partner) {
   reloadDetailsView()
   closeSupplierPicker()
   await loadSupplierDeliveries(true)
-  await loadSupplierOrderDetails(inboundForm.partnerId, true)
-}
-
-async function openPurchaseOrderPicker() {
-  purchaseOrderKeyword.value = ''
-  if (!purchaseOrderRows.value.length) {
-    await loadPurchaseOrders(false)
-  }
-  if (!filteredPurchaseOrderRows.value.length) {
-    toast.showToast(inboundForm.partnerId ? '该供应商暂无可入库采购订单' : '暂无可入库采购订单')
-    return
-  }
-  purchaseOrderPopup.value?.open?.()
-}
-
-function closePurchaseOrderPicker() {
-  purchaseOrderPopup.value?.close?.()
-}
-
-async function searchPurchaseOrders() {
-  await loadPurchaseOrders(false, trim(purchaseOrderKeyword.value))
-}
-
-async function selectPurchaseOrder(order) {
-  const partnerId = order?.partnerId ?? null
-  const existingPartnerIds = [...new Set(inboundDetails.value.map((item) => item.partnerId).filter((value) => value != null).map(String))]
-  if (existingPartnerIds.length && partnerId != null && existingPartnerIds[0] !== String(partnerId)) {
-    toast.showToast('同一入库单只能追加同一供应商的明细')
-    return
-  }
-  inboundForm.orderId = order?.id ?? null
-  inboundForm.orderNo = order?.orderNo || ''
-  inboundForm.partnerId = partnerId ?? inboundForm.partnerId
-  inboundForm.partnerName = order?.partnerName || inboundForm.partnerName
-  inboundForm.deliveryId = null
-  inboundForm.deliveryNo = ''
-  closePurchaseOrderPicker()
-  if (inboundForm.partnerId) {
-    await loadSupplierDeliveries(false)
-  }
-  await loadPurchaseOrderDetails(order?.id, true)
 }
 
 async function openDeliveryPicker() {
@@ -1255,8 +1011,6 @@ async function searchDeliveries() {
 async function selectDelivery(delivery) {
   inboundForm.deliveryId = delivery?.id ?? null
   inboundForm.deliveryNo = delivery?.deliveryNo || ''
-  inboundForm.orderId = null
-  inboundForm.orderNo = ''
   clearInboundDetails()
   closeDeliveryPicker()
   await loadSupplierDeliveryDetails(true)
@@ -1266,16 +1020,12 @@ function applyRoutePreset(options = {}) {
   const preset = {
     partnerId: routeId(options.partnerId || options.supplierId || options.supplier_id),
     partnerName: routeText(options.partnerName || options.supplierName || options.supplier_name),
-    orderId: routeId(options.orderId || options.purchaseOrderId || options.purchase_order_id),
-    orderNo: routeText(options.orderNo || options.purchaseOrderNo || options.purchase_order_no),
     deliveryId: routeId(options.deliveryId || options.supplierDeliveryId || options.businessId || options.id),
     deliveryNo: routeText(options.deliveryNo || options.delivery_no || options.businessNo || options.no),
   }
   routePreset.value = preset
   if (preset.partnerId) inboundForm.partnerId = preset.partnerId
   if (preset.partnerName) inboundForm.partnerName = preset.partnerName
-  if (preset.orderId) inboundForm.orderId = preset.orderId
-  if (preset.orderNo) inboundForm.orderNo = preset.orderNo
   if (preset.deliveryId) inboundForm.deliveryId = preset.deliveryId
   if (preset.deliveryNo) inboundForm.deliveryNo = preset.deliveryNo
 }
@@ -1307,23 +1057,6 @@ async function loadPartners(keyword = '', showTips = true) {
     inboundForm.partnerId = partnerRows.value[0].id
     inboundForm.partnerName = partnerRows.value[0].partnerName || ''
   }
-}
-
-async function loadPurchaseOrders(showTips = false, keyword = '') {
-  const res = await purchaseOrderApi.list({
-    pageNum: 1,
-    pageSize: 1000,
-    orderNo: trim(keyword) || undefined,
-  })
-  if (res.code !== API_CODE_SUCCESS) {
-    if (showTips) toast.showErrorToast(res.message || '加载采购订单失败')
-    return
-  }
-
-  const rows = Array.isArray(res.rows) ? res.rows : (Array.isArray(res.data) ? res.data : [])
-  purchaseOrderRows.value = rows
-    .map((item) => normalizePurchaseOrder(item))
-    .filter((item) => [1, 2, 3].includes(Number(item.status)))
 }
 
 async function loadSupplierDeliveries(showTips = false, keyword = '') {
@@ -1395,134 +1128,6 @@ async function loadSupplierDeliveryDetails(showTips = false) {
   }
 }
 
-async function loadPurchaseOrderDetails(orderId, showTips = false) {
-  if (!orderId) {
-    if (showTips) toast.showToast('请先选择采购订单')
-    return
-  }
-
-  loadingDetails.value = true
-  try {
-    const order = purchaseOrderRows.value.find((item) => String(item.id) === String(orderId)) || {
-      id: orderId,
-      orderNo: inboundForm.orderNo,
-      partnerId: inboundForm.partnerId,
-      partnerName: inboundForm.partnerName,
-    }
-    const res = await materialIOApi.listPurchaseInboundDetails({
-      query: order.orderNo || inboundForm.orderNo || '',
-      partnerId: order.partnerId ?? inboundForm.partnerId,
-      limit: 200,
-    })
-    if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '加载采购订单明细失败')
-      return
-    }
-
-    const sourceRows = (Array.isArray(res.data) ? res.data : []).filter((item) => String(item.orderId) === String(orderId))
-    const existed = new Set(inboundDetails.value.map((item) => detailIdentity(item)))
-    const rows = normalizePurchaseOrderDetails(sourceRows, order).filter((item) => !existed.has(detailIdentity(item)))
-    const nextRows = [...inboundDetails.value, ...rows]
-    replaceInboundDetails(nextRows)
-    completeDetailsView(nextRows)
-    if (showTips) {
-      if (rows.length) {
-        toast.showSuccessToast(`已带出 ${rows.length} 条采购订单明细`)
-      } else {
-        toast.showToast('该采购订单暂无可追加入库明细')
-      }
-    }
-  } finally {
-    loadingDetails.value = false
-    completeDetailsView()
-  }
-}
-
-async function loadSupplierOrderDetails(partnerId, showTips = false) {
-  if (!partnerId) {
-    inboundForm.orderId = null
-    inboundForm.orderNo = ''
-    clearInboundDetails()
-    completeDetailsView([])
-    return
-  }
-  if (!purchaseOrderRows.value.length) {
-    await loadPurchaseOrders(false)
-  }
-
-  const supplierOrders = getPurchaseOrdersByPartnerId(partnerId)
-  if (!supplierOrders.length) {
-    inboundForm.orderId = null
-    inboundForm.orderNo = ''
-    clearInboundDetails()
-    completeDetailsView([])
-    if (showTips) toast.showToast('该供应商暂无可入库采购订单')
-    return
-  }
-
-  loadingDetails.value = true
-  try {
-    const res = await materialIOApi.listPurchaseInboundDetails({
-      partnerId,
-      limit: 500,
-    })
-    if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '加载供应商采购订单明细失败')
-      return
-    }
-
-    const orderMap = new Map(supplierOrders.map((item) => [String(item.id), item]))
-    const sourceRows = (Array.isArray(res.data) ? res.data : []).filter((item) => orderMap.has(String(item.orderId)))
-    const rows = sourceRows
-      .map((item) => normalizePurchaseOrderDetails([item], orderMap.get(String(item.orderId)))[0])
-      .filter(Boolean)
-    const orderIdsWithDetails = [...new Set(rows.map((item) => String(item.orderId)).filter(Boolean))]
-    const matchedOrder = orderIdsWithDetails.length === 1 ? orderMap.get(orderIdsWithDetails[0]) : null
-    inboundForm.orderId = matchedOrder?.id ?? null
-    inboundForm.orderNo = matchedOrder?.orderNo || ''
-    replaceInboundDetails(rows)
-    completeDetailsView(rows)
-
-    if (showTips) {
-      if (rows.length) {
-        toast.showSuccessToast(`已带出 ${orderIdsWithDetails.length} 张采购订单，${rows.length} 条可入库明细`)
-      } else {
-        toast.showToast('该供应商采购订单暂无剩余可入库明细')
-      }
-    }
-  } finally {
-    loadingDetails.value = false
-    completeDetailsView()
-  }
-}
-
-async function loadEditInbound(inboundId) {
-  if (!inboundId) return false
-  const res = await materialIOApi.getInboundConfirmation(inboundId)
-  if (res.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(res.message || '加载入库确认详情失败')
-    return false
-  }
-  const data = res.data || {}
-  editingInboundId.value = data.id ?? inboundId
-  inboundForm.inboundType = Number(data.inboundType ?? data.inbound_type ?? 1)
-  inboundForm.warehouse = data.warehouse ?? data.warehouseName ?? data.warehouse_name ?? inboundForm.warehouse
-  inboundForm.inboundDate = String(data.inboundDate ?? data.inbound_date ?? today()).slice(0, 10)
-  inboundForm.inspectResult = Number(data.inspectResult ?? data.inspect_result ?? 0)
-  inboundForm.partnerId = data.partnerId ?? data.partner_id ?? data.supplierId ?? data.supplier_id ?? null
-  inboundForm.partnerName = data.partnerName ?? data.partner_name ?? data.supplierName ?? data.supplier_name ?? ''
-  inboundForm.orderId = data.orderId ?? data.order_id ?? data.purchaseOrderId ?? data.purchase_order_id ?? null
-  inboundForm.orderNo = data.orderNo ?? data.order_no ?? data.purchaseOrderNo ?? data.purchase_order_no ?? ''
-  inboundForm.deliveryId = data.deliveryId ?? data.delivery_id ?? null
-  inboundForm.deliveryNo = data.deliveryNo ?? data.delivery_no ?? ''
-  inboundForm.remark = data.remark ?? ''
-  const details = normalizeEditInboundDetails(data.detailList ?? data.detail_list ?? [])
-  replaceInboundDetails(details)
-  completeDetailsView(details)
-  if (inboundForm.partnerId) await loadSupplierDeliveries(false)
-  return true
-}
-
 function openQuantityDialog(item) {
   selectedDetail.value = item
   quantityText.value = item.quantityText || ''
@@ -1571,14 +1176,11 @@ function confirmQuantity() {
 }
 
 function resetInbound() {
-  editingInboundId.value = null
   inboundForm.inboundType = 1
   inboundForm.warehouse = warehouseRows.value[0]?.warehouseName || ''
   inboundForm.inboundDate = today()
   inboundForm.inspectResult = 0
   inboundForm.remark = ''
-  inboundForm.orderId = null
-  inboundForm.orderNo = ''
   inboundForm.deliveryId = null
   inboundForm.deliveryNo = ''
   if (!partnerLocked.value) {
@@ -1601,9 +1203,8 @@ function validInbound() {
     toast.showToast('请选择供应商')
     return false
   }
-  const hasSource = inboundForm.deliveryId || inboundForm.orderId || inboundDetails.value.some((item) => item.supplierDeliveryDetailId != null || item.orderId != null)
-  if (!hasSource) {
-    toast.showToast('请选择采购订单或发货单')
+  if (!inboundForm.deliveryId) {
+    toast.showToast('请选择发货单')
     return false
   }
   if (!has(inboundForm.warehouse)) {
@@ -1621,8 +1222,7 @@ function validInbound() {
 
   const invalid = inboundDetails.value.find((item) => {
     const quantity = numInput(item.quantityText)
-    const hasDetailSource = item.supplierDeliveryDetailId != null || item.orderId != null
-    return !hasDetailSource || item.orderDetailId == null || quantity == null || quantity <= 0 || quantity > num(item.remainingQuantity)
+    return item.supplierDeliveryDetailId == null || item.orderDetailId == null || quantity == null || quantity <= 0 || quantity > num(item.remainingQuantity)
   })
 
   if (invalid) {
@@ -1638,21 +1238,15 @@ async function submitInbound() {
 
   savingInbound.value = true
   try {
-    const payload = {
-      id: editingInboundId.value,
+    const res = await materialIOApi.saveInbound({
       inboundType: inboundForm.inboundType,
       warehouse: inboundForm.warehouse,
       inboundDate: inboundForm.inboundDate,
       inspectResult: inboundForm.inspectResult,
       partnerId: inboundForm.partnerId,
       partnerName: trim(inboundForm.partnerName) || null,
-      orderId: inboundForm.orderId || inboundDetails.value.find((item) => item.orderId)?.orderId || null,
-      orderNo: trim(inboundForm.orderNo) || inboundDetails.value.find((item) => item.orderNo)?.orderNo || null,
-      deliveryId: inboundForm.deliveryId || null,
-      deliveryNo: trim(inboundForm.deliveryNo) || null,
       remark: trim(inboundForm.remark) || null,
       detailList: inboundDetails.value.map((item) => ({
-        id: item.id,
         orderId: item.orderId,
         orderNo: item.orderNo || null,
         orderDetailId: item.orderDetailId,
@@ -1663,10 +1257,7 @@ async function submitInbound() {
         unitPrice: Number((numInput(item.unitPriceText) || 0).toFixed(2)),
         remark: trim(item.remark) || null,
       })),
-    }
-    const res = editingInboundId.value
-      ? await materialIOApi.updateInbound(payload)
-      : await materialIOApi.saveInbound(payload)
+    })
 
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '入库单提交失败')
@@ -1678,7 +1269,6 @@ async function submitInbound() {
     if (inboundForm.partnerId) {
       await loadSupplierDeliveries(false)
     }
-    await loadPurchaseOrders(false)
   } finally {
     savingInbound.value = false
   }
@@ -1689,31 +1279,19 @@ async function initPage(options = {}) {
   if (!passed) return
   applyRoutePreset(options)
   await userStore.getProfile()
-  await Promise.all([loadWarehouses(), loadPartners(), loadPurchaseOrders(false)])
-  const inboundId = routeId(options.inboundId || options.id)
-  if (routeText(options.mode) === 'edit' && inboundId) {
-    await loadEditInbound(inboundId)
-    reloadDetailsView()
-    return
-  }
+  await Promise.all([loadWarehouses(), loadPartners()])
   if (routePreset.value.deliveryId) {
     await loadSupplierDeliveryDetails(false)
     if (inboundForm.partnerId) {
       await loadSupplierDeliveries(false)
     }
-  } else if (routePreset.value.orderId) {
-    await loadPurchaseOrderDetails(routePreset.value.orderId, false)
   } else if (inboundForm.partnerId) {
     await loadSupplierDeliveries(false)
     if (routePreset.value.deliveryNo) {
       const matchedDelivery = deliveryRows.value.find((item) => trim(item.deliveryNo) === routePreset.value.deliveryNo)
       if (matchedDelivery) {
         await selectDelivery(matchedDelivery)
-      } else {
-        await loadSupplierOrderDetails(inboundForm.partnerId, false)
       }
-    } else {
-      await loadSupplierOrderDetails(inboundForm.partnerId, false)
     }
   }
   reloadDetailsView()

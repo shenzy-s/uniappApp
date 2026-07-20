@@ -166,6 +166,7 @@ function getRouteKey(route = {}) {
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_user')) return 'ai:purchaseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_manager')) return 'ai:purchaseManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:outsourceManager'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('general_manager')) return 'ai:generalManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('warehouse_user')) return 'ai:warehouseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('production_planner')) return 'ai:productionPlanner'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('supplier')) return 'ai:supplier'
@@ -247,6 +248,17 @@ export default {
             forceStaticGroup: true,
             permissions: ['production:visualScreen:list'],
             routeKeys: ['production/visualScreen|production/visual-screen|visualScreen|工单运营看板|运营看板'],
+          },
+          {
+            name: '零件状态查询',
+            icon: '零',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/part-status/query/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['partStatus:query'],
+            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
           },
           {
             name: '排产运营看板',
@@ -1168,7 +1180,7 @@ export default {
             routeKeys: ['ai:purchaseUser'],
           },
           {
-            name: '采购主管AI对话',
+            name: '采购主管AI页面',
             icon: '管',
             iconBg: '#eef4ff',
             iconColor: '#2563eb',
@@ -1258,22 +1270,23 @@ export default {
             permissions: ['ai:procurementConversation:qualityUser'],
             routeKeys: ['ai:qualityUser'],
           },
-        ],
-      },
-      {
-        key: 'partStatusQuery',
-        title: '零件状态查询',
-        items: [
           {
-            name: '零件状态查询',
-            icon: '零',
+            name: '财务人员AI对话',
+            icon: '财',
+            iconBg: '#ecfdf5',
+            iconColor: '#047857',
+            path: '/pages/finance/aiConversation/index',
+            permissions: ['ai:procurementConversation:financeUser'],
+            routeKeys: ['ai:financeUser'],
+          },
+          {
+            name: '总经理AI对话',
+            icon: '总',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
-            path: '/pages/part-status/query/index',
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-            permissions: ['partStatus:query'],
-            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
+            path: '/pages/generalManager/aiConversation/index',
+            permissions: ['ai:procurementConversation:generalManager'],
+            routeKeys: ['ai:generalManager'],
           },
         ],
       },
@@ -1388,94 +1401,12 @@ export default {
           },
           {
             name: '物料商发货',
-            menuKey: 'supplier-delivery',
-            icon: '发',
-            iconBg: '#fff3e8',
-            iconColor: '#ff8f1f',
-            path: '/pages/supplier/delivery/index',
-            permissions: ['supplier:delivery:list'],
-            exactRoles: [SUPPLIER_ROLE_KEY],
-            routeKeys: ['supplier/delivery|supplierDelivery|SupplierDelivery|物料商发货'],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: '供应商询价',
-            menuKey: 'supplier-inquiry',
-            icon: '询',
-            iconBg: '#ecfeff',
-            iconColor: '#0891b2',
-            path: '/pages/supplier/residentAiConversation/index',
-            permissions: [
-              'supplier:quote:list',
-              'ai:procurementConversation:supplier',
-              'supplier:aiConversation:list',
-            ],
-            exactRoles: [SUPPLIER_ROLE_KEY],
-            routeKeys: [
-              'supplier/quote|SupplierQuote|供应商报价任务|供应商询价',
-              'supplier/inquiry|supplierInquiry|SupplierInquiry|供应商询价',
-              'ai:supplier|供应商AI对话|供应商询价',
-            ],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: '物料商发货',
             icon: '发',
             iconBg: '#fff3e8',
             iconColor: '#ff8f1f',
             path: '/pages/purchase/supplierDelivery/index',
             permissions: ['purchase:supplierDelivery:list'],
             routeKeys: ['purchase/supplierDelivery|purchase/supplier-delivery|supplierDelivery|SupplierDelivery|物料商发货'],
-          },
-          {
-            name: '采购 AI 会话',
-            menuKey: 'purchase-ai-conversation',
-            icon: 'AI',
-            iconBg: '#eefaf4',
-            iconColor: '#16a34a',
-            path: '/pages/purchase/aiConversation/index',
-            permissions: ['ai:procurementConversation:purchaseUser'],
-            routeKeys: [
-              'ai/procurementConversation|purchase_user|采购 AI 会话',
-              'ai:purchaseUser|采购AI会话|采购人员AI对话',
-              'purchase/aiConversation|PurchaseAiConversation|采购 AI 会话',
-            ],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: '供应商询价',
-            menuKey: 'purchase-supplier-inquiry',
-            icon: '询',
-            iconBg: '#ecfeff',
-            iconColor: '#0891b2',
-            path: '/pages/purchase/aiConversation/index?mode=resident',
-            permissions: ['ai:procurementConversation:purchaseUser'],
-            routeKeys: [
-              'purchase/supplierInquiry|supplierInquiry|SupplierInquiry|供应商询价',
-              'purchase/supplier-inquiry|SupplierInquiry|供应商询价',
-              '采购管理/供应商询价|供应商询价',
-            ],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: '到货列表',
-            menuKey: 'purchase-arrival-list',
-            icon: '到',
-            iconBg: '#ecfdf5',
-            iconColor: '#16a34a',
-            path: '/pages/purchase/supplierDelivery/index',
-            permissions: ['purchase:supplierDelivery:list'],
-            routeKeys: [
-              'purchase/arrivalList|arrivalList|PurchaseArrivalList|到货列表',
-              'purchase/arrival-list|PurchaseArrivalList|到货列表',
-              'purchase/supplierDelivery|supplierDelivery|到货列表',
-            ],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
           },
           {
             name: '异常处理',
@@ -1494,9 +1425,8 @@ export default {
             icon: '库',
             iconBg: '#eaf7ef',
             iconColor: '#18a058',
-            path: '/pages/supplier/inbound/index',
+            path: '/pages/purchase/supplierInbound/index',
             permissions: ['supplier:inbound:list'],
-            exactRoles: [SUPPLIER_ROLE_KEY],
             routeKeys: ['supplier/inbound|purchase/supplierInbound|inbound|SupplierInbound|物料商入库结果'],
           },
           {
@@ -1551,11 +1481,11 @@ export default {
           {
             name: '询价管理',
             icon: '询',
-            iconBg: '#ecfeff',
-            iconColor: '#0891b2',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
             path: '/pages/entrust/inquiry/index',
-            permissions: ['entrust:inquiry:list'],
-            routeKeys: ['entrust/inquiry|outsource/inquiry|Inquiry|询价管理'],
+            permissions: ['entrust:inquiry:list', 'entrust:quotation:list'],
+            routeKeys: ['entrust/inquiry|outsource/inquiry|委外询价|询价管理'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
@@ -1623,7 +1553,7 @@ export default {
             icon: '账',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
-            path: '/pages/reconcile/statement/index?entry=processor',
+            path: '/pages/reconcile/statement/index',
             permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
             accessRoles: [PROCESSOR_ROLE_KEY],
             routeKeys: [
@@ -1753,6 +1683,47 @@ export default {
       },
     ]
 
+    const menuGroupDisplayOrder = new Map([
+      ['device', 3],
+      ['设备管理', 3],
+      ['production', 4],
+      ['生产管理', 4],
+      ['processor', 5],
+      ['委外管理', 5],
+      ['outsource', 5],
+      ['scheduling', 6],
+      ['排产管理', 6],
+      ['supplier', 7],
+      ['purchase', 7],
+      ['采购管理', 7],
+    ])
+
+    function getMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
+      const title = normalizeMenuGroupTitle(group.title || getRouteTitle(group), group)
+      const candidates = [
+        group.key,
+        group.path,
+        group.name,
+        group.routeName,
+        title,
+        normalizeRoutePath(group.key),
+        normalizeRoutePath(group.path),
+      ].map(normalizeText).filter(Boolean)
+      const matchedOrder = candidates
+        .map((candidate) => menuGroupDisplayOrder.get(candidate))
+        .find((order) => Number.isFinite(order))
+      return matchedOrder ?? fallbackIndex
+    }
+
+    function applyMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
+      const displayOrder = getMenuGroupDisplayOrder(group, fallbackIndex)
+      return {
+        ...group,
+        order: displayOrder,
+        orderPath: [displayOrder, fallbackIndex],
+      }
+    }
+
     function hasExactRole(requiredRoles = []) {
       if (isAdmin.value) return true
       const required = toArray(requiredRoles).filter(Boolean)
@@ -1874,20 +1845,11 @@ export default {
       ['purchase/priceCompare', '/pages/purchase/splitGroup/index'],
       ['purchase/directDelivery', '/pages/purchase/supplierDelivery/index'],
       ['purchase/deliveryPlan', '/pages/purchase/supplierDelivery/index'],
-      ['purchase/supplierInquiry', '/pages/purchase/aiConversation/index?mode=resident'],
-      ['purchase/supplier-inquiry', '/pages/purchase/aiConversation/index?mode=resident'],
-      ['supplierInquiry', '/pages/purchase/aiConversation/index?mode=resident'],
-      ['SupplierInquiry', '/pages/purchase/aiConversation/index?mode=resident'],
-      ['purchase/arrivalList', '/pages/purchase/supplierDelivery/index'],
-      ['purchase/arrival-list', '/pages/purchase/supplierDelivery/index'],
-      ['arrivalList', '/pages/purchase/supplierDelivery/index'],
-      ['PurchaseArrivalList', '/pages/purchase/supplierDelivery/index'],
       ['purchase/supplierDeliveryException', '/pages/purchase/supplierDeliveryException/index'],
       ['purchase/supplier-delivery-exception', '/pages/purchase/supplierDeliveryException/index'],
       ['purchase/arrivalConfirm', '/pages/purchase/supplierInbound/index'],
       ['supplier/query', '/pages/supplier/order/index'],
-      ['supplier/quote', '/pages/supplier/residentAiConversation/index'],
-      ['supplier/inquiry', '/pages/supplier/residentAiConversation/index'],
+      ['supplier/quote', '/pages/processor/inquiry/index'],
       ['supplier/processConfirm', '/pages/processor/progress/index'],
       ['entrust/processor/workbench', '/pages/processor/workbench/index'],
       ['entrust/processor/inquiry', '/pages/processor/inquiry/index'],
@@ -1920,6 +1882,8 @@ export default {
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
       ['outsource_manager', '/pages/purchase/outsourceAiConversation/index'],
+      ['finance_user', '/pages/finance/aiConversation/index'],
+      ['general_manager', '/pages/generalManager/aiConversation/index'],
       ['warehouse_user', '/pages/warehouse/aiConversation/index'],
       ['production_planner', '/pages/production/aiConversation/index'],
       ['supplier', '/pages/supplier/residentAiConversation/index'],
@@ -2106,7 +2070,6 @@ export default {
     }
 
     function getMenuItemIdentity(item = {}) {
-      if (item.menuKey) return item.menuKey
       return item.path || `${item.sourceGroupKey || ''}:${item.name || ''}`
     }
 
@@ -2195,12 +2158,17 @@ export default {
     }
 
     function buildStaticGroups() {
-      return menuGroups.map((group, groupIndex) => ({
-        ...group,
-        order: groupIndex,
-        orderPath: createStaticOrderPath(groupIndex),
-        items: group.items.map((item, itemIndex) => ({ ...item, orderPath: createStaticOrderPath(groupIndex, itemIndex) })),
-      }))
+      return menuGroups
+        .map((group, groupIndex) => {
+          const displayOrder = getMenuGroupDisplayOrder(group, groupIndex)
+          return {
+            ...group,
+            order: displayOrder,
+            orderPath: createStaticOrderPath(displayOrder),
+            items: group.items.map((item, itemIndex) => ({ ...item, orderPath: createStaticOrderPath(displayOrder, itemIndex) })),
+          }
+        })
+        .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
     }
 
     function buildBackendGroups() {
@@ -2210,6 +2178,7 @@ export default {
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
         .map(({ route, index, orderPath }) => buildDynamicGroup(route, index, orderPath))
         .filter((group) => group.title && group.items.length > 0)
+        .map((group, index) => applyMenuGroupDisplayOrder(group, index))
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
       if (!groups.length) {
         return buildStaticGroups()
@@ -2227,9 +2196,11 @@ export default {
         mergedGroups.flatMap((group) => group.items.filter(canDisplayMenuItem).map(getMenuItemIdentity))
       )
       const fallbackItems = menuGroups
-        .flatMap((group, groupIndex) => group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex: groupIndex, staticItemIndex: itemIndex })))
-        .filter((item) => item.alwaysShowInHome && (item.forceStaticGroup || !existingItemKeys.has(getMenuItemIdentity(item))))
-
+        .flatMap((group, groupIndex) => {
+          const staticGroupIndex = getMenuGroupDisplayOrder(group, groupIndex)
+          return group.items.map((item, itemIndex) => ({ ...item, sourceGroupKey: group.key, sourceGroupTitle: group.title, staticGroupIndex, staticItemIndex: itemIndex }))
+        })
+        .filter((item) => item.alwaysShowInHome && !existingItemKeys.has(getMenuItemIdentity(item)))
       fallbackItems.forEach((item) => {
         if (item.forceStaticGroup) {
           const itemKey = getMenuItemIdentity(item)
@@ -2244,7 +2215,10 @@ export default {
         const group = targetGroup || {
           key: item.sourceGroupKey,
           title: item.sourceGroupTitle,
-          order: menuGroups.findIndex((sourceGroup) => sourceGroup.key === item.sourceGroupKey),
+          order: getMenuGroupDisplayOrder(
+            menuGroups.find((sourceGroup) => sourceGroup.key === item.sourceGroupKey),
+            menuGroups.findIndex((sourceGroup) => sourceGroup.key === item.sourceGroupKey)
+          ),
           orderPath: groupOrderPath,
           items: [],
         }
@@ -2265,10 +2239,10 @@ export default {
       })
 
       return mergedGroups
-        .map((group) => ({
+        .map((group, index) => applyMenuGroupDisplayOrder({
           ...group,
           items: [...group.items].sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
-        }))
+        }, index))
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
     }
 
@@ -2343,7 +2317,7 @@ export default {
       const items = group.items
         .filter(canDisplayMenuItem)
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-      const orderedItems = reorderMessageItems(group, reorderSupplierItems(group, reorderProcessorItems(group, items)))
+      const orderedItems = reorderProcessorItems(group, items)
       const nextGroup = {
         ...group,
         items: orderedItems,
@@ -2364,56 +2338,13 @@ export default {
       const reconcileItem = next.splice(reconcileIndex, 1)[0]
       const workOrderIndex = next.findIndex((item) => ['委外工单', '我的工单'].includes(normalizeText(item.name)))
       const materialReceiptIndex = next.findIndex((item) => normalizeText(item.name) === '原料收货')
-      const targetIndex = materialReceiptIndex >= 0
-        ? materialReceiptIndex
-        : workOrderIndex >= 0
-          ? workOrderIndex + 1
+      const targetIndex = workOrderIndex >= 0
+        ? workOrderIndex + 1
+        : materialReceiptIndex >= 0
+          ? materialReceiptIndex
           : next.length
       next.splice(targetIndex, 0, reconcileItem)
       return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1000, index) }))
-    }
-
-    function reorderSupplierItems(group = {}, items = []) {
-      if (group.key !== 'supplier' && normalizeText(group.title) !== '采购管理') {
-        return items
-      }
-      const desiredNames = ['采购 AI 会话', '供应商询价', '到货列表']
-      const next = [...items]
-      const picked = []
-      desiredNames.forEach((name) => {
-        const index = next.findIndex((item) => normalizeText(item.name) === name)
-        if (index >= 0) picked.push(next.splice(index, 1)[0])
-      })
-      if (!picked.length) return items
-      const exceptionIndex = next.findIndex((item) => normalizeText(item.name) === '异常处理')
-      const targetIndex = exceptionIndex >= 0 ? exceptionIndex : next.length
-      next.splice(targetIndex, 0, ...picked)
-      return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1001, index) }))
-    }
-
-    function reorderMessageItems(group = {}, items = []) {
-      const normalizedGroupTitle = normalizeMenuGroupTitle(group.title, { path: group.key, name: group.key })
-      const isMessageGroup = group.key === 'message'
-        || group.sourceGroupKey === 'message'
-        || normalizedGroupTitle === '消息管理'
-        || normalizeRoutePath(group.key) === 'workflow'
-      if (!isMessageGroup) {
-        return items
-      }
-
-      const next = [...items]
-      const messageIndex = next.findIndex((item) => item.path === '/pages/message/index')
-      if (messageIndex < 0) return next
-      const [messageItem] = next.splice(messageIndex, 1)
-      const todoIndex = next.findIndex((item) => item.path === '/pages/workflow/todo/index')
-      const applicationIndex = next.findIndex((item) => item.path === '/pages/workflow/application/index')
-      const targetIndex = todoIndex >= 0
-        ? todoIndex + 1
-        : applicationIndex >= 0
-          ? applicationIndex
-          : next.length
-      next.splice(targetIndex, 0, messageItem)
-      return next.map((item, index) => ({ ...item, orderPath: createStaticOrderPath(1002, index) }))
     }
 
     function formatBadgeCount(value) {
@@ -2466,7 +2397,7 @@ export default {
     function reorderManagementGroups(groups = []) {
       const deviceIndex = groups.findIndex((group) => normalizeText(group.title) === '设备管理')
       if (deviceIndex < 0) return groups
-      const orderedTitles = ['生产管理', '委外管理', '排产管理', '采购管理', '仓储管理']
+      const orderedTitles = ['生产管理', '委外管理', '排产管理']
       const picked = []
       const rest = []
       groups.forEach((group, index) => {
@@ -2496,35 +2427,6 @@ export default {
       return [...otherGroups, ...reconcileGroups]
     }
 
-    function placePartStatusAfterAi(groups = []) {
-      const isPartStatusGroup = (group) => group.key === 'partStatusQuery' || normalizeText(group.title) === '零件状态查询'
-      const isAiGroup = (group) => group.key === 'aiManagement' || normalizeText(group.title) === 'AI 管理'
-      const isDataGroup = (group) => group.key === 'dataManagement' || normalizeText(group.title) === '数据管理'
-      const partGroup = groups.find(isPartStatusGroup)
-      if (!partGroup) return groups
-      const dataGroup = groups.find(isDataGroup)
-      const withoutSpecial = groups.filter((group) => !isPartStatusGroup(group) && !isDataGroup(group))
-      const aiIndex = withoutSpecial.findIndex(isAiGroup)
-      if (aiIndex >= 0) {
-        return [
-          ...withoutSpecial.slice(0, aiIndex + 1),
-          partGroup,
-          ...(dataGroup ? [dataGroup] : []),
-          ...withoutSpecial.slice(aiIndex + 1),
-        ]
-      }
-      if (dataGroup) {
-        const dataIndex = groups.findIndex(isDataGroup)
-        const base = groups.filter((group) => !isPartStatusGroup(group))
-        return [
-          ...base.slice(0, dataIndex),
-          partGroup,
-          ...base.slice(dataIndex),
-        ]
-      }
-      return groups
-    }
-
     const groupedMenus = computed(() => {
       roleKeys.value
       permissionKeys.value
@@ -2536,7 +2438,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placePartStatusAfterAi(reorderManagementGroups(dedupeGroupsByPath(groups))))
+      return moveReconcileGroupToEnd(reorderManagementGroups(dedupeGroupsByPath(groups)))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))

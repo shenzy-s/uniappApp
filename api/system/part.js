@@ -113,44 +113,18 @@ export const partApi = {
   },
 
   async batchLaunchOutsource(partIds = []) {
-    return ensureSuccess(await http.post('/system/part/batch-launch-part-outsource', { partIds }), 'Batch launch outsource failed')
-    /*
     return ensureSuccess(await http.post('/system/part/batch-launch-part-outsource', { partIds }), '批量发送委外失败')
-    /*
-    return ensureSuccess(await http.post('/system/part/batch-launch-part-outsource', { partIds }), '批量发送委外失败')
-  },
-
-    */
   },
 
   async recheck(partId) {
-    return ensureSuccess(await http.post(`/system/part/${encodeURIComponent(partId || '')}/recheck`), '重新校验零件失败')
+    return ensureSuccess(await http.post(`/system/part/${encodeURIComponent(partId || '')}/recheck`), '重校验零件失败')
   },
 
   async operations(partId) {
     return ensureSuccess(await http.get(`/system/part/${encodeURIComponent(partId || '')}/operations`), '加载零件工序失败')
   },
 
-  async ncProgramAttachments(partId) {
-    return ensureSuccess(await http.get(`/system/part/${encodeURIComponent(partId || '')}/nc-program-attachments`), '加载NC附件失败')
-  },
-
-  async materialRequirementDetail(id) {
-    return ensureSuccess(await http.get(`/system/materialRequirement/${encodeURIComponent(id || '')}`), 'Load material requirement detail failed')
-  },
-
-  async updateMaterialRequirement(data = {}) {
-    return ensureSuccess(await http.put('/system/materialRequirement', data), 'Save material requirement failed')
-  },
-
-  async removeMaterialRequirement(id) {
-    return ensureSuccess(await http.delete(`/system/materialRequirement/${encodeURIComponent(id || '')}`), 'Delete material requirement failed')
-  },
-
   async materialRequirements(partId) {
-    return ensureSuccess(await http.get(`/system/materialRequirement/part/${encodeURIComponent(partId || '')}`), 'Load material requirements failed')
-    /*
-    return ensureSuccess(await http.get(`/system/materialRequirement/part/${encodeURIComponent(partId || '')}`), '加载物料需求失败')
-    */
+    return ensureSuccess(await http.get(`/system/materialRequirement/part/${encodeURIComponent(partId || '')}`), '加载钢料需求失败')
   }
 }

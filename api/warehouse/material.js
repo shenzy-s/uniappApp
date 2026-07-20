@@ -144,14 +144,6 @@ export const warehouseMaterialApi = {
     )
   },
 
-  listSupplierPartnerOptions() {
-    return executeRequest(
-      () => http.get('/system/material/supplier/partner-options'),
-      '加载默认供应商失败',
-      { data: [] }
-    )
-  },
-
   scanOrphans() {
     return executeRequest(
       () => http.get('/system/material/cleanup/orphans'),

@@ -821,11 +821,7 @@ function dateText(value) { return value ? String(value).replace('T', ' ').slice(
 function displayText(value, fallback = '-') { const text = value == null ? '' : String(value).trim(); return text || fallback }
 function rowKey(item, index) { return item.id || item.moldNo || index }
 
-onLoad(async (options = {}) => {
-  if (options.moldNo) {
-    queryForm.moldNo = decodeURIComponent(options.moldNo)
-    keyword.value = queryForm.moldNo
-  }
+onLoad(async () => {
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
   if (initialized.value) reload()
 })

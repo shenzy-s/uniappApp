@@ -292,32 +292,6 @@ const activityRows = ref([])
 const dashboardOverview = ref({})
 const purchaseSummary = ref({})
 const workOrderOverview = ref({})
-const bomOverview = ref({})
-const pendingSupplierOrderRows = ref([])
-const pendingDeliveryPlanRows = ref([])
-const purchaseFollowRows = ref([])
-const purchaseInboundRows = ref([])
-const purchaseShippingRows = ref([])
-const purchaseArrivalRows = ref([])
-const purchaseExceptionRows = ref([])
-const warehouseInboundRows = ref([])
-const warehouseAllocationRows = ref([])
-const warehouseInventoryRows = ref([])
-const warehouseSemiFinishedRows = ref([])
-const warehouseFinishedRows = ref([])
-const warehouseQualityRows = ref([])
-const qualityPendingWorkOrderRows = ref([])
-const qualityPendingInventoryRows = ref([])
-const qualityExceptionRows = ref([])
-const qualityPartCheckRows = ref([])
-const qualityMaterialCheckRows = ref([])
-const supplierPendingOrderRows = ref([])
-const supplierAcceptedOrderRows = ref([])
-const supplierDeliveryExceptionRows = ref([])
-const purchaseOverviewTotals = ref({ follow: 0, inbound: 0, shipping: 0, arrival: 0, exception: 0 })
-const warehouseOverviewTotals = ref({ inbound: 0, allocation: 0, inventory: 0, semiFinished: 0, finished: 0, quality: 0 })
-const qualityOverviewTotals = ref({ pendingWorkOrder: 0, pendingInventory: 0, exception: 0, partCheck: 0, materialCheck: 0 })
-const supplierOverviewTotals = ref({ pendingOrder: 0, acceptedOrder: 0, pendingDelivery: 0, processConfirm: 0, exception: 0 })
 const designOrderRows = ref([])
 const designRepairRows = ref([])
 const periodType = ref('today')
@@ -350,8 +324,6 @@ const deptName = computed(() => userInfo.value.deptName || userInfo.value.dept?.
 const avatarUrl = computed(() => userStore.avatar || userInfo.value.avatar || '')
 const permissionKeys = computed(() => toArray(userInfo.value.permissions).map((item) => String(item)))
 const roleKeys = computed(() => toArray(userInfo.value.roles).map(resolveRoleKey).filter(Boolean))
-const supplierPortalPartnerId = computed(() => first(userInfo.value.partnerId, userInfo.value.partner_id, userInfo.value.partner?.id, ''))
-const canUseSupplierPortal = computed(() => Boolean(supplierPortalPartnerId.value))
 const isAdminRole = computed(() => permissionKeys.value.includes('*:*:*') || roleKeys.value.includes('admin'))
 const workbenchIdentityText = computed(() => [
   ...roleKeys.value,
@@ -394,17 +366,6 @@ const canViewDesignRepairException = computed(() => (
   hasAnyPermission(['production:exception:list', 'entrust:exception:list', 'entrust:exception:our']) &&
   (isAdminRole.value || hasDesignResponsibility.value)
 ))
-const canViewPurchaseOrder = computed(() => hasAnyPermission(['purchase:order:list']))
-const canViewPurchaseSupplierDelivery = computed(() => hasAnyPermission(['purchase:supplierDelivery:list']))
-const canViewDeliveryPlan = computed(() => hasAnyPermission(['purchase:deliveryPlan:list']))
-const canViewMaterialInbound = computed(() => hasAnyPermission(['material:inbound:list', 'warehouse:materialInbound:list']))
-const canViewInboundAllocation = computed(() => hasAnyPermission(['inbound:allocation:list', 'warehouse:inboundAllocation:list']))
-const canViewPartInventory = computed(() => hasAnyPermission(['warehouse:partInventory:list']))
-const canViewQualityException = computed(() => hasAnyPermission(['production:exception:list', 'entrust:exception:list', 'entrust:exception:our']))
-const canViewPartCheck = computed(() => hasAnyPermission(['part:check:list']))
-const canViewMaterialCheck = computed(() => hasAnyPermission(['material:check:list']))
-const canViewSupplierPurchaseOrder = computed(() => hasAnyPermission(['supplier:purchaseOrder:list']))
-const canViewSupplierDeliveryException = computed(() => hasAnyPermission(['supplier:delivery:list']))
 const visibleTodoRows = computed(() => allTodoRows.value)
 const relevantTodoCount = computed(() => visibleTodoRows.value.length)
 const actionCenterSubtitle = computed(() => activeActionMode.value === 'todo' ? '集中处理审批、生产、采购与排产事项' : '查看近期消息和业务动态')
@@ -499,133 +460,6 @@ const designKpiCards = computed(() => [
 
 const kpiCards = computed(() => {
   if (showDesignWorkbench.value) return designKpiCards.value
-  const workOrderData = workOrderOverview.value?.data || workOrderOverview.value || {}
-  const summary = workOrderData.summary || {}
-  const execution = workOrderData.execution || {}
-  const abnormal = workOrderData.abnormal || {}
-  const bom = bomOverview.value?.data || bomOverview.value || {}
-  return [
-    {
-      key: 'total',
-      label: '工单总数',
-      value: numberText(summary.totalWorkOrders ?? summary.total_work_orders ?? 0),
-      foot: `待下工单 ${numberText(summary.pendingScheduleWorkOrders ?? summary.pending_schedule_work_orders ?? 0)} 单`,
-      sideTop: '已完成',
-      sideValue: `${numberText(summary.completedWorkOrders ?? summary.completed_work_orders ?? 0)} 单`,
-      tone: 'blue',
-    },
-    {
-      key: 'progress',
-      label: '进行中工单',
-      value: numberText(summary.inProgressWorkOrders ?? summary.in_progress_work_orders ?? 0),
-      foot: `已下工单 ${numberText(summary.scheduledWorkOrders ?? summary.scheduled_work_orders ?? 0)} 单`,
-      sideTop: '开工',
-      sideValue: `${numberText(execution.todayStartedWorkOrders ?? execution.today_started_work_orders ?? 0)} 单`,
-      tone: 'cyan',
-    },
-    {
-      key: 'rate',
-      label: '工单完成率',
-      value: `${numberText(summary.completionRate ?? summary.completion_rate ?? 0)}%`,
-      foot: `已完成 ${numberText(summary.completedWorkOrders ?? summary.completed_work_orders ?? 0)} 单`,
-      sideTop: '已结工单',
-      sideValue: `${numberText(summary.completedWorkOrders ?? summary.completed_work_orders ?? 0)} 单`,
-      tone: 'green',
-    },
-    {
-      key: 'completed',
-      label: '周期完工',
-      value: numberText(execution.todayCompletedWorkOrders ?? execution.today_completed_work_orders ?? 0),
-      foot: `开工 ${numberText(execution.todayStartedWorkOrders ?? execution.today_started_work_orders ?? 0)} 单`,
-      sideTop: '产能达成率',
-      sideValue: `${numberText(summary.completionRate ?? summary.completion_rate ?? 0)}%`,
-      tone: 'purple',
-    },
-    {
-      key: 'shortage',
-      label: '缺料零件',
-      value: numberText(bom.shortageParts ?? bom.shortage_parts ?? 0),
-      foot: `受阻 ${numberText(bom.blockedParts ?? bom.blocked_parts ?? 0)} 个`,
-      sideTop: '齐套率',
-      sideValue: `${numberText(bom.completeRate ?? bom.complete_rate ?? 0)}%`,
-      tone: 'warning',
-    },
-    {
-      key: 'abnormal',
-      label: '异常工单',
-      value: numberText(abnormal.abnormalWorkOrders ?? abnormal.abnormal_work_orders ?? 0),
-      foot: `待重排 ${numberText(abnormal.pendingRescheduleRequests ?? abnormal.pending_reschedule_requests ?? 0)} 单`,
-      sideTop: '未关闭异常',
-      sideValue: numberText(abnormal.unclosedExceptions ?? abnormal.unclosed_exceptions ?? abnormal.abnormalWorkOrders ?? 0),
-      tone: 'danger',
-    },
-  ]
-})
-
-/*
-const legacyKpiCards = computed(() => {
-  if (showDesignWorkbench.value) return designKpiCards.value
-  const workOrderData = workOrderOverview.value?.data || workOrderOverview.value || {}
-  const summary = workOrderData.summary || {}
-  const execution = workOrderData.execution || {}
-  const abnormal = workOrderData.abnormal || {}
-  const bom = bomOverview.value?.data || bomOverview.value || {}
-  return [
-    {
-      key: 'total',
-      label: '工单总数',
-      value: numberText(summary.totalWorkOrders ?? 0),
-      foot: `待下工单 ${numberText(summary.pendingScheduleWorkOrders ?? 0)} 单`,
-      sideTop: '已完成',
-      sideValue: `${numberText(summary.completedWorkOrders ?? 0)} 单`,
-      tone: 'blue',
-    },
-    {
-      key: 'progress',
-      label: '进行中工单',
-      value: numberText(summary.inProgressWorkOrders ?? 0),
-      foot: `已下工单 ${numberText(summary.scheduledWorkOrders ?? 0)} 单`,
-      sideTop: '已完成',
-      sideValue: `${numberText(summary.completedWorkOrders ?? 0)} 单`,
-      tone: 'cyan',
-    },
-    {
-      key: 'rate',
-      label: '工单完成率',
-      value: `${numberText(summary.completionRate ?? 0)}%`,
-      foot: `已完成 ${numberText(summary.completedWorkOrders ?? 0)} 单`,
-      sideTop: '已结工单',
-      sideValue: `${numberText(summary.completedWorkOrders ?? 0)} 单`,
-      tone: 'green',
-    },
-    {
-      key: 'completed',
-      label: '周期完工',
-      value: numberText(execution.todayCompletedWorkOrders ?? 0),
-      foot: `开工 ${numberText(execution.todayStartedWorkOrders ?? 0)} 单`,
-      sideTop: '产能达成率',
-      sideValue: `${numberText(summary.completionRate ?? 0)}%`,
-      tone: 'purple',
-    },
-    {
-      key: 'shortage',
-      label: '缺料零件',
-      value: numberText(bom.shortageParts ?? 0),
-      foot: `受阻 ${numberText(bom.blockedParts ?? 0)} 个`,
-      sideTop: '齐套率',
-      sideValue: `${numberText(bom.completeRate ?? 0)}%`,
-      tone: 'warning',
-    },
-    {
-      key: 'abnormal',
-      label: '异常工单',
-      value: numberText(abnormal.abnormalWorkOrders ?? 0),
-      foot: `待重排 ${numberText(abnormal.pendingRescheduleRequests ?? 0)} 单`,
-      sideTop: '未关闭异常',
-      sideValue: numberText(abnormal.abnormalWorkOrders ?? 0),
-      tone: 'danger',
-    },
-  ]
   const overview = dashboardOverview.value || {}
   const purchase = purchaseSummary.value || {}
   const workOrder = workOrderOverview.value?.data || workOrderOverview.value || {}
@@ -660,7 +494,6 @@ const legacyKpiCards = computed(() => {
     },
   ]
 })
-*/
 const periodLabel = computed(() => periodOptions.find((item) => item.value === periodType.value)?.label || '今日')
 const todoTabs = computed(() => [
   { key: 'all', label: '全部', count: visibleTodoRows.value.length },
@@ -676,33 +509,6 @@ const todoTabs = computed(() => [
   { key: 'supplier', label: '供应商', count: countByCategory('supplier') },
   { key: 'workflow', label: '流程', count: countByCategory('workflow') },
 ])
-
-const summaryRows = computed(() => [
-  { key: 'all', label: '全部待处理', count: visibleTodoRows.value.length, mode: 'todo', tab: 'all' },
-  { key: 'purchase', label: '采购待办', count: countByCategory('purchase'), mode: 'todo', tab: 'purchase' },
-  { key: 'quality', label: '品质待检', count: countByCategory('quality'), mode: 'todo', tab: 'quality' },
-  { key: 'work_order', label: '工单排产', count: countByCategory('work_order'), mode: 'todo', tab: 'work_order' },
-  { key: 'abnormal', label: '异常处理', count: countByCategory('abnormal'), mode: 'todo', tab: 'abnormal' },
-  { key: 'warehouse', label: '仓库待办', count: countByCategory('warehouse'), mode: 'todo', tab: 'warehouse' },
-  { key: 'supplier', label: '供应商待办', count: countByCategory('supplier'), mode: 'todo', tab: 'supplier' },
-  { key: 'activity', label: '近期动态', count: activityRows.value.length, mode: 'activity', tab: 'all' },
-].filter((item) => item.count > 0 || ['all', 'activity'].includes(item.key)))
-
-/*
-const legacyTodoTabs = computed(() => [
-  { key: 'all', label: '全部', count: visibleTodoRows.value.length },
-  { key: 'sales', label: '销售', count: countByCategory('sales') },
-  { key: 'purchase', label: '采购', count: countByCategory('purchase') },
-  { key: 'work_order', label: '工单', count: countByCategory('work_order') },
-  { key: 'abnormal', label: '异常', count: countByCategory('abnormal') },
-  { key: 'quality', label: '质检', count: countByCategory('quality') },
-  { key: 'design', label: '设计', count: countByCategory('design') },
-  { key: 'equipment', label: '设备', count: countByCategory('equipment') },
-  { key: 'warehouse', label: '仓库', count: countByCategory('warehouse') },
-  { key: 'outbound', label: '出库', count: countByCategory('outbound') },
-  { key: 'supplier', label: '供应商', count: countByCategory('supplier') },
-  { key: 'workflow', label: '流程', count: countByCategory('workflow') },
-])
 const summaryRows = computed(() => [
   { key: 'all', label: '全部待处理', count: visibleTodoRows.value.length, mode: 'todo', tab: 'all' },
   { key: 'work_order', label: '工单排产', count: countByCategory('work_order'), mode: 'todo', tab: 'work_order' },
@@ -710,7 +516,6 @@ const summaryRows = computed(() => [
   { key: 'activity', label: '近期动态', count: activityRows.value.length, mode: 'activity', tab: 'all' },
 ].filter((item) => item.count > 0 || ['all', 'activity'].includes(item.key)))
 
-*/
 onLoad(() => {
   authGuard()
   startClock()
@@ -767,178 +572,6 @@ function requestWorkbench() {
 }
 
 async function queryWorkbench(pageNo = 1, pageSize = 20) {
-  if (loading.value) return
-  loading.value = true
-  console.log('[dashboard-workbench] query start', { pageNo, pageSize })
-  try {
-    const responses = await Promise.all([
-      dashboardWorkbenchApi.workflowTodos({ pageNum: 1, pageSize: 80 }),
-      canViewPurchaseWorkbench.value ? dashboardWorkbenchApi.purchaseSummary() : Promise.resolve(null),
-      canViewWorkOrderOverview.value ? dashboardWorkbenchApi.workOrderOverview({ period_type: periodType.value }) : Promise.resolve(null),
-      canViewWorkOrderOverview.value ? dashboardWorkbenchApi.workOrderBomOverview() : Promise.resolve(null),
-      dashboardWorkbenchApi.systemMessages({ pageNum: 1, pageSize: 20 }),
-      showDesignWorkbench.value && canViewDesignOrder.value ? designOrderApi.list({ pageNum: 1, pageSize: 80 }) : Promise.resolve(null),
-      showDesignWorkbench.value && canViewDesignRepairException.value
-        ? exceptionApi.list({ type: 'mold_repair_modify', sourceType: 'design', activeOnly: 1, limit: 80 }).catch((error) => ({ code: 500, message: error?.message, rows: [] }))
-        : Promise.resolve(null),
-      canViewPurchaseOrder.value ? dashboardWorkbenchApi.purchaseOrderList({ pageNum: 1, pageSize: 10, supplierConfirmStatus: 0, status: 0 }) : Promise.resolve(null),
-      canViewDeliveryPlan.value ? dashboardWorkbenchApi.purchaseDeliveryPlanList({ pageNum: 1, pageSize: 10, page_num: 1, page_size: 10, status: 'pending_ship' }) : Promise.resolve(null),
-      canViewPurchaseOrder.value ? dashboardWorkbenchApi.purchaseOrderList({ pageNum: 1, pageSize: 10, supplierConfirmStatus: 1 }) : Promise.resolve(null),
-      canViewPurchaseOrder.value ? dashboardWorkbenchApi.purchaseOrderList({ pageNum: 1, pageSize: 10, status: 3 }) : Promise.resolve(null),
-      canViewPurchaseSupplierDelivery.value ? dashboardWorkbenchApi.purchaseSupplierDeliveryList({ pageNum: 1, pageSize: 10, status: 'shipping' }) : Promise.resolve(null),
-      canViewPurchaseSupplierDelivery.value ? dashboardWorkbenchApi.purchaseArrivalConfirmList({ pageNum: 1, pageSize: 10, arrivalStatus: 'pending_arrival_confirm' }) : Promise.resolve(null),
-      canViewPurchaseSupplierDelivery.value ? dashboardWorkbenchApi.purchaseSupplierDeliveryExceptionList({ pageNum: 1, pageSize: 10, processStatus: 'processing' }) : Promise.resolve(null),
-      canViewMaterialInbound.value ? dashboardWorkbenchApi.materialInboundList({ pageNum: 1, pageSize: 10 }) : Promise.resolve(null),
-      canViewInboundAllocation.value ? dashboardWorkbenchApi.inboundAllocationList({ pageNum: 1, pageSize: 10, status: 0 }) : Promise.resolve(null),
-      canViewPartInventory.value ? dashboardWorkbenchApi.partInventoryList({ pageNum: 1, pageSize: 10 }) : Promise.resolve(null),
-      canViewPartInventory.value ? dashboardWorkbenchApi.partInventoryList({ pageNum: 1, pageSize: 10, inventoryType: 'semi_finished' }) : Promise.resolve(null),
-      canViewPartInventory.value ? dashboardWorkbenchApi.partInventoryList({ pageNum: 1, pageSize: 10, inventoryType: 'finished' }) : Promise.resolve(null),
-      canViewPartInventory.value ? dashboardWorkbenchApi.partInventoryList({ pageNum: 1, pageSize: 10, status: 'pending_quality' }) : Promise.resolve(null),
-      canViewWorkOrderOverview.value ? dashboardWorkbenchApi.workOrderList({ pageNum: 1, pageSize: 20, status: 5 }) : Promise.resolve(null),
-      canViewQualityException.value ? dashboardWorkbenchApi.productionExceptionList({ activeOnly: 1, limit: 80 }) : Promise.resolve(null),
-      canViewPartCheck.value ? dashboardWorkbenchApi.partCheckList({ pageNum: 1, pageSize: 20 }) : Promise.resolve(null),
-      canViewMaterialCheck.value ? dashboardWorkbenchApi.materialCheckList({ pageNum: 1, pageSize: 20 }) : Promise.resolve(null),
-      canUseSupplierPortal.value && canViewSupplierPurchaseOrder.value ? dashboardWorkbenchApi.supplierPurchaseOrderList({ pageNum: 1, pageSize: 20, supplierConfirmStatus: 0 }) : Promise.resolve(null),
-      canUseSupplierPortal.value && canViewSupplierPurchaseOrder.value ? dashboardWorkbenchApi.supplierPurchaseOrderList({ pageNum: 1, pageSize: 20, supplierConfirmStatus: 1 }) : Promise.resolve(null),
-      canUseSupplierPortal.value && canViewSupplierDeliveryException.value ? dashboardWorkbenchApi.supplierDeliveryExceptionList({ pageNum: 1, pageSize: 20 }) : Promise.resolve(null),
-    ])
-
-    const [
-      workflowRes,
-      purchaseRes,
-      workOrderRes,
-      bomRes,
-      messageRes,
-      designOrderRes,
-      designRepairRes,
-      pendingSupplierOrderRes,
-      pendingDeliveryPlanRes,
-      purchaseFollowRes,
-      purchaseInboundRes,
-      purchaseShippingRes,
-      purchaseArrivalRes,
-      purchaseExceptionRes,
-      warehouseInboundRes,
-      warehouseAllocationRes,
-      warehouseInventoryRes,
-      warehouseSemiFinishedRes,
-      warehouseFinishedRes,
-      warehouseQualityRes,
-      qualityWorkOrderRes,
-      qualityExceptionRes,
-      qualityPartCheckRes,
-      qualityMaterialCheckRes,
-      supplierPendingOrderRes,
-      supplierAcceptedOrderRes,
-      supplierDeliveryExceptionRes,
-    ] = responses
-
-    purchaseSummary.value = purchaseRes ? unwrapData(purchaseRes) : {}
-    workOrderOverview.value = workOrderRes ? unwrapData(workOrderRes) : {}
-    bomOverview.value = bomRes ? unwrapData(bomRes) : {}
-    designOrderRows.value = designOrderRes ? extractRows(designOrderRes).map(normalizeDesignOrderRow) : []
-    designRepairRows.value = designRepairRes ? extractRows(designRepairRes).map(normalizeDesignRepairRow) : []
-    dashboardOverview.value = buildOverviewFromWorkOrder(workOrderOverview.value)
-
-    pendingSupplierOrderRows.value = extractRows(pendingSupplierOrderRes)
-    pendingDeliveryPlanRows.value = extractRows(pendingDeliveryPlanRes)
-    purchaseFollowRows.value = extractRows(purchaseFollowRes)
-    purchaseInboundRows.value = extractRows(purchaseInboundRes)
-    purchaseShippingRows.value = extractRows(purchaseShippingRes)
-    purchaseArrivalRows.value = extractRows(purchaseArrivalRes)
-    purchaseExceptionRows.value = extractRows(purchaseExceptionRes)
-    warehouseInboundRows.value = extractRows(warehouseInboundRes)
-    warehouseAllocationRows.value = extractRows(warehouseAllocationRes)
-    warehouseInventoryRows.value = extractRows(warehouseInventoryRes)
-    warehouseSemiFinishedRows.value = extractRows(warehouseSemiFinishedRes)
-    warehouseFinishedRows.value = extractRows(warehouseFinishedRes)
-    warehouseQualityRows.value = extractRows(warehouseQualityRes)
-    qualityPendingWorkOrderRows.value = extractRows(qualityWorkOrderRes)
-    qualityPendingInventoryRows.value = extractRows(warehouseQualityRes)
-    qualityExceptionRows.value = extractRows(qualityExceptionRes)
-    qualityPartCheckRows.value = extractRows(qualityPartCheckRes)
-    qualityMaterialCheckRows.value = extractRows(qualityMaterialCheckRes)
-    supplierPendingOrderRows.value = extractRows(supplierPendingOrderRes)
-    supplierAcceptedOrderRows.value = extractRows(supplierAcceptedOrderRes)
-    supplierDeliveryExceptionRows.value = extractRows(supplierDeliveryExceptionRes)
-
-    purchaseOverviewTotals.value = {
-      follow: resolveTotal(purchaseFollowRes),
-      inbound: resolveTotal(purchaseInboundRes),
-      shipping: resolveTotal(purchaseShippingRes),
-      arrival: resolveTotal(purchaseArrivalRes),
-      exception: resolveTotal(purchaseExceptionRes),
-    }
-    warehouseOverviewTotals.value = {
-      inbound: resolveTotal(warehouseInboundRes),
-      allocation: resolveTotal(warehouseAllocationRes),
-      inventory: resolveTotal(warehouseInventoryRes),
-      semiFinished: resolveTotal(warehouseSemiFinishedRes),
-      finished: resolveTotal(warehouseFinishedRes),
-      quality: resolveTotal(warehouseQualityRes),
-    }
-    qualityOverviewTotals.value = {
-      pendingWorkOrder: resolveTotal(qualityWorkOrderRes),
-      pendingInventory: resolveTotal(warehouseQualityRes),
-      exception: resolveTotal(qualityExceptionRes),
-      partCheck: resolveTotal(qualityPartCheckRes),
-      materialCheck: resolveTotal(qualityMaterialCheckRes),
-    }
-    supplierOverviewTotals.value = {
-      pendingOrder: resolveTotal(supplierPendingOrderRes),
-      acceptedOrder: resolveTotal(supplierAcceptedOrderRes),
-      pendingDelivery: getSupplierPendingDeliveryRows().length,
-      processConfirm: getSupplierProcessConfirmRows().length,
-      exception: resolveTotal(supplierDeliveryExceptionRes),
-    }
-
-    const workflowRows = extractRows(workflowRes)
-    const workOrderRows = workOrderRes ? extractWorkOrderTodos(workOrderRes) : []
-    const purchaseRows = purchaseRes ? buildPurchaseTodos(purchaseSummary.value) : []
-    const rows = [
-      ...workflowRows.map(normalizeWorkflowTodo),
-      ...workOrderRows.map(normalizeWorkOrderTodo),
-      ...purchaseRows,
-      ...buildPurchaseOrderTodos(),
-      ...buildWarehouseTodos(),
-      ...buildQualityTodos(),
-      ...buildSupplierTodos(),
-      ...buildDesignTodos(),
-    ].filter(Boolean)
-
-    allTodoRows.value = rows
-    activityRows.value = extractRows(messageRes).map(normalizeActivityRow)
-    console.log('[dashboard-workbench] rows', {
-      workflow: workflowRows.length,
-      workOrder: workOrderRows.length,
-      purchase: countByCategory('purchase'),
-      warehouse: countByCategory('warehouse'),
-      quality: countByCategory('quality'),
-      supplier: countByCategory('supplier'),
-      visible: rows.length,
-      activity: activityRows.value.length,
-    })
-    updateDisplayRows()
-
-    const failed = responses.filter((res) => res?.code && res.code !== 200)
-    if (failed.length) {
-      console.warn('[dashboard-workbench] partial failed', failed.map((item) => ({
-        code: item.code,
-        message: sanitizeErrorMessage(item.message || item.msg),
-      })))
-      toast.showErrorToast('工作台部分数据加载失败')
-    }
-  } catch (error) {
-    console.error('[dashboard-workbench] query failed', error)
-    toast.showErrorToast(error?.message || '工作台接口请求失败')
-    updateDisplayRows()
-  } finally {
-    loading.value = false
-  }
-}
-
-/*
-async function legacyQueryWorkbench(pageNo = 1, pageSize = 20) {
   if (loading.value) return
   loading.value = true
   console.log('[dashboard-workbench] query start', { pageNo, pageSize })
@@ -1004,33 +637,12 @@ function updateDisplayRows() {
   })
 }
 
-*/
-function updateDisplayRows() {
-  const rows = activeActionMode.value === 'todo'
-    ? visibleTodoRows.value.filter((item) => activeTodoTab.value === 'all' || item.category === activeTodoTab.value)
-    : activityRows.value
-  displayRows.value = rows
-  nextTick(() => {
-    paging.value?.complete?.(rows)
-  })
-}
-
 function unwrapData(response = {}) {
-  if (!response) return {}
   if (response.data && typeof response.data === 'object') return response.data
   return response
 }
 
-function resolveTotal(response = {}) {
-  if (!response) return 0
-  const data = unwrapData(response)
-  const total = response.total ?? data.total ?? data.count ?? data.totalCount ?? data.total_count
-  if (total !== undefined && total !== null && String(total).trim() !== '') return Number(total) || 0
-  return extractRows(response).length
-}
-
 function buildOverviewFromWorkOrder(source = {}) {
-  if (!source) return {}
   const data = source.data && typeof source.data === 'object' ? source.data : source
   const summary = data.summary || {}
   const abnormal = data.abnormal || {}
@@ -1044,7 +656,6 @@ function buildOverviewFromWorkOrder(source = {}) {
 }
 
 function extractRows(response = {}) {
-  if (!response) return []
   const data = unwrapData(response)
   if (Array.isArray(data)) return data
   if (Array.isArray(data.rows)) return data.rows
@@ -1056,7 +667,6 @@ function extractRows(response = {}) {
 }
 
 function extractWorkOrderTodos(response = {}) {
-  if (!response) return []
   const data = unwrapData(response)
   if (Array.isArray(data.todoItems) || Array.isArray(data.todos) || Array.isArray(data.rows)) {
     return toArray(data.todoItems || data.todos || data.rows)
@@ -1216,228 +826,6 @@ function buildPurchaseTodos(summary = {}) {
     raw: row,
     path: group.path,
   })))
-}
-
-function buildPurchaseOrderTodos() {
-  return [
-    ...pendingSupplierOrderRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'purchase_order',
-      mark: '采',
-      label: '待供应商接单',
-      category: 'purchase',
-      tone: 'warning',
-      path: '/pages/purchase/order/index',
-    })),
-    ...pendingDeliveryPlanRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'purchase_delivery_plan',
-      mark: '发',
-      label: '待发货',
-      category: 'purchase',
-      tone: 'primary',
-      path: '/pages/purchase/supplierDelivery/index',
-    })),
-    ...purchaseFollowRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'purchase_follow',
-      mark: '跟',
-      label: '采购跟单',
-      category: 'purchase',
-      tone: 'primary',
-      path: '/pages/purchase/order/index',
-    })),
-    ...purchaseInboundRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'purchase_inbound',
-      mark: '入',
-      label: '待入库',
-      category: 'purchase',
-      tone: 'success',
-      path: '/pages/purchase/supplierInbound/index',
-    })),
-    ...purchaseShippingRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'purchase_shipping',
-      mark: '物',
-      label: '发货物流',
-      category: 'purchase',
-      tone: 'primary',
-      path: '/pages/purchase/supplierDelivery/index',
-    })),
-    ...purchaseArrivalRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'purchase_arrival',
-      mark: '到',
-      label: '到货确认',
-      category: 'purchase',
-      tone: 'success',
-      path: '/pages/purchase/receiveSite/index',
-    })),
-    ...purchaseExceptionRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'purchase_exception',
-      mark: '异',
-      label: '采购异常',
-      category: 'abnormal',
-      tone: 'danger',
-      path: '/pages/purchase/supplierDeliveryException/index',
-    })),
-  ]
-}
-
-function buildWarehouseTodos() {
-  return [
-    ...warehouseInboundRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'warehouse_inbound',
-      mark: '入',
-      label: '入库确认',
-      category: 'warehouse',
-      tone: 'success',
-      path: '/pages/warehouse/material/index',
-    })),
-    ...warehouseAllocationRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'warehouse_allocation',
-      mark: '分',
-      label: '入库分配',
-      category: 'warehouse',
-      tone: 'primary',
-      path: '/pages/warehouse/inboundAllocation/index',
-    })),
-    ...warehouseQualityRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'warehouse_quality',
-      mark: '检',
-      label: '库存待检',
-      category: 'warehouse',
-      tone: 'warning',
-      path: '/pages/warehouse/finishedInventory/index',
-    })),
-  ]
-}
-
-function buildQualityTodos() {
-  return [
-    ...qualityPendingWorkOrderRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'quality_work_order',
-      mark: '质',
-      label: '工单待检',
-      category: 'quality',
-      tone: 'warning',
-      path: '/pages/production/workOrder/index',
-    })),
-    ...qualityPendingInventoryRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'quality_inventory',
-      mark: '库',
-      label: '库存待检',
-      category: 'quality',
-      tone: 'warning',
-      path: '/pages/warehouse/finishedInventory/index',
-    })),
-    ...qualityExceptionRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'quality_exception',
-      mark: '异',
-      label: '异常处理',
-      category: 'abnormal',
-      tone: 'danger',
-      path: '/pages/exception/index',
-    })),
-    ...qualityPartCheckRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'quality_part_check',
-      mark: '齐',
-      label: '零件齐套',
-      category: 'quality',
-      tone: 'primary',
-      path: '/pages/part-status/query/index',
-    })),
-    ...qualityMaterialCheckRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'quality_material_check',
-      mark: '料',
-      label: '物料齐套',
-      category: 'quality',
-      tone: 'primary',
-      path: '/pages/warehouse/materialCheck/index',
-    })),
-  ]
-}
-
-function buildSupplierTodos() {
-  return [
-    ...supplierPendingOrderRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'supplier_pending_order',
-      mark: '接',
-      label: '待接单',
-      category: 'supplier',
-      tone: 'warning',
-      path: '/pages/purchase/supplierOrder/index',
-    })),
-    ...getSupplierPendingDeliveryRows().map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'supplier_pending_delivery',
-      mark: '发',
-      label: '待发货',
-      category: 'supplier',
-      tone: 'primary',
-      path: '/pages/purchase/supplierDelivery/index',
-    })),
-    ...getSupplierProcessConfirmRows().map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'supplier_process_confirm',
-      mark: '工',
-      label: '工艺变更确认',
-      category: 'supplier',
-      tone: 'warning',
-      path: '/pages/purchase/supplierOrder/index',
-    })),
-    ...supplierDeliveryExceptionRows.value.map((row, index) => normalizeBusinessTodo(row, index, {
-      source: 'supplier_delivery_exception',
-      mark: '异',
-      label: '发货异常',
-      category: 'abnormal',
-      tone: 'danger',
-      path: '/pages/purchase/supplierDeliveryException/index',
-    })),
-  ]
-}
-
-function normalizeBusinessTodo(row = {}, index = 0, options = {}) {
-  const title = first(
-    row.title,
-    row.orderNo,
-    row.order_no,
-    row.deliveryNo,
-    row.delivery_no,
-    row.workOrderNo,
-    row.work_order_no,
-    row.businessNo,
-    row.business_no,
-    row.materialName,
-    row.material_name,
-    row.partName,
-    row.part_name,
-    options.label,
-  )
-  return {
-    id: `${options.source || 'business'}-${first(row.id, row.pk, row.orderId, row.order_id, title, index)}`,
-    source: options.source || 'business',
-    mark: options.mark || '办',
-    title,
-    meta: [
-      first(row.supplierName, row.supplier_name, row.customerName, row.customer_name, row.projectName, row.project_name, ''),
-      first(row.moldNo, row.mold_no, row.partNo, row.part_no, row.materialNo, row.material_no, ''),
-    ].filter(Boolean).join(' · '),
-    label: first(row.statusLabel, row.status_label, options.label),
-    tone: options.tone || 'primary',
-    category: options.category || 'workflow',
-    activityText: formatTime(first(row.updateTime, row.update_time, row.createTime, row.create_time, row.createdAt, row.created_at, '')),
-    remark: first(row.remark, row.reason, row.description, row.exceptionReason, row.exception_reason, ''),
-    raw: row,
-    path: options.path || '',
-  }
-}
-
-function getSupplierPendingDeliveryRows() {
-  return supplierAcceptedOrderRows.value.filter((item) => (
-    Number(first(item.pendingDeliveryQuantity, item.pending_delivery_quantity, item.pendingShipQuantity, item.pending_ship_quantity, 0)) > 0 ||
-    ['pending_delivery', '待发货'].includes(first(item.deliveryStatus, item.delivery_status, item.statusLabel, item.status_label, ''))
-  ))
-}
-
-function getSupplierProcessConfirmRows() {
-  return [...supplierPendingOrderRows.value, ...supplierAcceptedOrderRows.value].filter((item) => (
-    Number(first(item.pendingProcessRequestStatus, item.pending_process_request_status, 0)) === 1 ||
-    Boolean(first(item.pendingProcessRequestReason, item.pending_process_request_reason, item.processChangeReason, item.process_change_reason, ''))
-  ))
 }
 
 function normalizeActivityRow(row = {}, index = 0) {
@@ -1690,15 +1078,6 @@ function hasIdentityKeyword(keywords = []) {
 function numberText(value) {
   const number = Number(value)
   return Number.isFinite(number) ? String(number) : '0'
-}
-
-function sanitizeErrorMessage(value) {
-  const text = first(value, '')
-  if (!text) return '接口失败'
-  if (/sqlalchemy|asyncpg|traceback|programmingerror|undefinedcolumn|undefinedtable/i.test(text)) {
-    return '后端数据结构未同步'
-  }
-  return text.length > 120 ? `${text.slice(0, 120)}...` : text
 }
 
 function formatClock(date) {

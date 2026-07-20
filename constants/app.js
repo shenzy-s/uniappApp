@@ -2,10 +2,19 @@ const ERP_API_URL = 'http://192.168.3.99:9099'
 const SCHEDULING_BACKEND_URL = 'http://192.168.3.99:8010'
 const CAIGOU_BACKEND_URL = 'http://192.168.3.99:19080'
 const H5_PROXY_URL = 'http://localhost:19199'
+const DEFAULT_API_HOST = '192.168.3.66'
 
-let resolvedBaseUrl = ERP_API_URL
-let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL
-let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL
+function resolveRuntimeUrl(port) {
+  const location = globalThis?.location
+  const protocol = location?.protocol === 'https:' ? 'https:' : 'http:'
+  const host = String(location?.hostname || '').trim()
+  const runtimeHost = host && host !== '0.0.0.0' ? host : DEFAULT_API_HOST
+  return `${protocol}//${runtimeHost}:${port}`
+}
+
+let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(9099)
+let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolveRuntimeUrl(8010)
+let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
 
 // #ifdef H5
 resolvedBaseUrl = `${H5_PROXY_URL}/erp-api`
@@ -25,7 +34,7 @@ function resolveCaiGouApiUrl() {
   if (match) {
     return `${match[1]}${match[2]}:19080`
   }
-  return CAIGOU_BACKEND_URL
+  return resolveRuntimeUrl(19080)
 }
 
 export const CAIGOU_API_URL = resolveCaiGouApiUrl()

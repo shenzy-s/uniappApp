@@ -69,4 +69,32 @@ export const designOrderApi = {
       '设计订单审批通过失败'
     )
   },
+
+  saveItemScrapDecision(detailId, data = {}) {
+    return executeRequest(
+      () => http.post(`/design/order/item/${encodeURIComponent(detailId)}/scrap-decision`, data),
+      '保存闲置料决策失败'
+    )
+  },
+
+  saveDraftItemScrapDecision(draftId, seq, data = {}) {
+    return executeRequest(
+      () => http.post(`/design/order/draft/${encodeURIComponent(draftId)}/item/${encodeURIComponent(seq)}/scrap-decision`, data),
+      '保存闲置料决策失败'
+    )
+  },
+
+  releaseItemScrapDecision(detailId, data = {}) {
+    return executeRequest(
+      () => http.post(`/design/order/item/${encodeURIComponent(detailId)}/scrap-release`, data),
+      '释放闲置料失败'
+    )
+  },
+
+  releaseDraftItemScrapDecision(draftId, seq) {
+    return executeRequest(
+      () => http.post(`/design/order/draft/${encodeURIComponent(draftId)}/item/${encodeURIComponent(seq)}/scrap-release`),
+      '释放闲置料失败'
+    )
+  },
 }

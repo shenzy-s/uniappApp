@@ -1,7 +1,5 @@
 <template>
   <view class="page">
-    <workbench-reminder />
-
     <view class="chat-head">
       <button class="icon-btn menu-btn" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
@@ -10,6 +8,7 @@
         <text class="chat-title">品质人员AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
+      <agent-notification-bell ref="notificationBell" role-resident="quality_user" @open="handleNotificationOpen" />
     </view>
 
     <view class="mode-tabs">
@@ -71,24 +70,24 @@
                     <text class="tag warning">{{ taskStageText(task) }}</text>
                     <text class="tag orange">{{ qualityStatusText(task) }}</text>
                   </view>
-                  <text class="task-kind">品质质检</text>
-                  <text class="task-title">{{ qualityTaskTitle(task) }}</text>
+                  <text class="task-kind">{{ isQualityIssue(task) ? '质量异常' : '品质质检' }}</text>
+                  <text class="task-title">{{ taskCardTitle(task) }}</text>
                 </view>
                 <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
               </view>
 
               <view class="task-meta">
-                <view v-for="meta in qualityTaskMeta(task)" :key="meta.label">
+                <view v-for="meta in taskMeta(task)" :key="meta.label">
                   <text>{{ meta.label }}</text>
                   <text>{{ meta.value }}</text>
                 </view>
               </view>
 
-              <view class="detail-title">
+              <view v-if="!isQualityIssue(task)" class="detail-title">
                 <text>质检明细</text>
                 <text>{{ qualityTaskDetailSummary(task) }}</text>
               </view>
-              <scroll-view class="table-scroll" scroll-x>
+              <scroll-view v-if="!isQualityIssue(task)" class="table-scroll" scroll-x>
                 <view class="detail-table">
                   <view class="detail-row detail-head">
                     <text>物料</text>
@@ -116,6 +115,13 @@
                   <text>{{ workflowSubmitting ? '领取中' : '领取质检' }}</text>
                 </button>
               </view>
+              <view v-else class="agent-actions">
+                <view>
+                  <text>{{ isQualityIssue(task) ? '异常处理' : '质检处理' }}</text>
+                  <text>{{ isQualityIssue(task) ? '进入异常中心查看详情' : '进入质检任务填写结果' }}</text>
+                </view>
+                <button class="primary-action" @click="openQualityTask(task)">{{ isQualityIssue(task) ? '查看异常' : '填写质检结果' }}</button>
+              </view>
             </view>
           </view>
         </view>
@@ -135,18 +141,12 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
-            <text class="view-title">品质人员工作台</text>
-            <view class="guide-card">
-              <uni-icons type="compose" size="18" color="#2563eb" />
-              <text>你可以直接输入品质人员相关问题，我会按当前角色职责整理查询、风险和下一步建议。</text>
-            </view>
             <view class="composer-card">
               <textarea v-model="inputText" class="home-input" auto-height maxlength="-1" :show-confirm-bar="false" placeholder="可查询质检待办、验收结果或质量异常..." />
               <button class="round-send" :disabled="sending || !inputText.trim()" @touchend.stop.prevent="sendMessage" @click.stop="sendMessage">
                 <uni-icons type="arrow-up" size="20" color="#fff" />
               </button>
             </view>
-            <text class="hint-text">AI 可能会出错，请核实重要信息。</text>
           </view>
 
           <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>
@@ -159,7 +159,14 @@
                 <text>{{ formatTime(message.createdAt) }}</text>
               </view>
               <view v-if="message.content" class="bubble">
-                <text class="message-content">{{ message.content }}</text>
+                <view class="message-content">
+                  <view v-for="(block, blockIndex) in messageContentBlocks(message.content)" :key="`block-${blockIndex}`" :class="['message-block', block.type === 'bullet' ? 'is-bullet' : 'is-paragraph']">
+                    <text v-if="block.type === 'bullet'" class="message-bullet-dot">•</text>
+                    <view class="message-block-text">
+                      <text v-for="(part, partIndex) in block.parts" :key="`part-${partIndex}`" :class="['message-part', part.strong ? 'is-strong' : '']">{{ part.text }}</text>
+                    </view>
+                  </view>
+                </view>
               </view>
 
               <view v-if="message.widgets.length" class="widget-stack">
@@ -201,6 +208,8 @@
                   </view>
                 </view>
               </view>
+              <ai-ui-action-list :items="message.uiActions" :busy="sending" @action="handleUiAction" />
+              <ai-interaction-card v-if="message.interaction" :interaction="message.interaction" :busy="workflowSubmitting" @submit="submitMessageInteraction" />
             </view>
           </view>
 
@@ -251,7 +260,7 @@
             <uni-icons type="chatbubble" size="17" color="#64748b" />
             <text>历史记录</text>
           </view>
-          <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
+          <view v-if="!visibleLocalSessions.length" class="session-empty">暂无历史会话</view>
           <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
             <text class="session-group-label">{{ group.label }}</text>
             <view v-for="item in group.sessions" :key="item.sessionId" :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'" @click="openHistorySession(item)">
@@ -259,6 +268,12 @@
                 <text class="session-title">{{ item.title || '品质人员对话' }}</text>
                 <text class="session-time">{{ formatRelativeTime(item.updatedAt) }}</text>
               </view>
+              <button class="session-delete" @click.stop="togglePinnedSession(item)">
+                <uni-icons :type="item.pinned ? 'star-filled' : 'star'" size="16" color="#94a3b8" />
+              </button>
+              <button class="session-delete" @click.stop="archiveHistorySession(item)">
+                <uni-icons :type="item.archived ? 'undo' : 'folder-add'" size="16" color="#94a3b8" />
+              </button>
               <button class="session-delete" @click.stop="deleteHistorySession(item)">
                 <uni-icons type="trash" size="16" color="#94a3b8" />
               </button>
@@ -267,16 +282,23 @@
         </view>
       </view>
     </uni-popup>
+
   </view>
 </template>
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { qualityAiConversationApi } from '../../../api/quality/aiConversation'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
+import AiUiActionList from '../../../components/ai-conversation/ai-ui-action-list.vue'
+import AiInteractionCard from '../../../components/ai-conversation/ai-interaction-card.vue'
+import { normalizeAiMessage, normalizeRoleTask, resolveSessionId, resolveSessionState } from '../../../utils/aiConversationContract'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
+import { openAiNotification } from '../../../services/aiNotificationRouter'
+import { useRoleAiConversation } from '../../../hooks/useRoleAiConversation'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -289,17 +311,48 @@ const sending = ref(false)
 const initialized = ref(false)
 const scrollIntoView = ref('')
 const sessionDrawer = ref(null)
-const localSessions = ref([])
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
 const workflowSubmitting = ref(false)
 const orderTraceQueryDraft = ref('')
-const orderTraceQuery = ref('')
+const notificationBell = ref(null)
+let queueTimer = null
+let queueRefreshing = false
 
 const LOCAL_SESSIONS_KEY = 'quality_ai_conversation_sessions'
+const {
+  sessions: localSessions,
+  readCache: readHistoryCache,
+  syncHistory: syncSharedHistory,
+  upsertSession: sharedUpsertSession,
+  removeSession: sharedRemoveSession,
+  togglePinned: sharedTogglePinned
+} = useRoleAiConversation({ roleKey: 'quality_user', storageKey: LOCAL_SESSIONS_KEY })
 
-const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
+function isQualityResidentSession(item = {}) {
+  const text = [
+    item.sessionId,
+    item.id,
+    item.title,
+    item.name,
+    item.sessionTitle,
+    item.conversationTitle,
+    item.summary,
+    item.displayTitle,
+    item.type,
+    item.kind,
+    item.roleResident,
+    item.roleResidentKey
+  ].map((value) => String(value ?? '')).join(' ')
+  return /(\u54c1\u8d28\u4eba\u5458|\u54c1\u8d28).*(\u5e38\u9a7b\u4f1a\u8bdd|\u5e38\u9a7b\u5bf9\u8bdd|\u5e38\u9a7b)/.test(text) || /quality[_-]?resident/i.test(text)
+}
+
+function filterQualityResidentSessions(sessions = []) {
+  return (Array.isArray(sessions) ? sessions : []).filter((item) => item && !isQualityResidentSession(item))
+}
+
+const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value).map(normalizeRoleTask))
 const todoSummary = computed(() => {
   const summary = roleQueueSummary.value || {}
   const items = roleQueueItems.value
@@ -311,11 +364,13 @@ const todoSummary = computed(() => {
   }
 })
 
+const visibleLocalSessions = computed(() => filterQualityResidentSessions(localSessions.value))
+
 const groupedLocalSessions = computed(() => {
   const groups = []
   const today = []
   const earlier = []
-  localSessions.value.forEach((item) => (isToday(item.updatedAt) ? today : earlier).push(item))
+  visibleLocalSessions.value.forEach((item) => (isToday(item.updatedAt) ? today : earlier).push(item))
   if (today.length) groups.push({ label: '正在对话中的会话 · 今天', sessions: today })
   if (earlier.length) groups.push({ label: '更早', sessions: earlier })
   return groups
@@ -356,6 +411,57 @@ function displayValue(value, fallback = '-') {
   return text || fallback
 }
 
+function inlineMessageParts(text) {
+  const value = String(text ?? '')
+  const parts = []
+  const pattern = /\*\*([^*]+)\*\*/g
+  let lastIndex = 0
+  let match
+  while ((match = pattern.exec(value))) {
+    if (match.index > lastIndex) parts.push({ text: value.slice(lastIndex, match.index), strong: false })
+    parts.push({ text: match[1], strong: true })
+    lastIndex = match.index + match[0].length
+  }
+  if (lastIndex < value.length) parts.push({ text: value.slice(lastIndex), strong: false })
+  return parts.length ? parts : [{ text: value, strong: false }]
+}
+
+function messageContentBlocks(content) {
+  const text = String(content ?? '').replace(/\r\n/g, '\n')
+  const blocks = []
+  let paragraph = []
+
+  const pushParagraph = () => {
+    if (!paragraph.length) return
+    blocks.push({
+      type: 'paragraph',
+      parts: inlineMessageParts(paragraph.join('\n'))
+    })
+    paragraph = []
+  }
+
+  text.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line) {
+      pushParagraph()
+      return
+    }
+    const bulletMatch = line.match(/^[-*•]\s+(.+)$/)
+    if (bulletMatch) {
+      pushParagraph()
+      blocks.push({
+        type: 'bullet',
+        parts: inlineMessageParts(bulletMatch[1])
+      })
+      return
+    }
+    paragraph.push(rawLine)
+  })
+
+  pushParagraph()
+  return blocks.length ? blocks : [{ type: 'paragraph', parts: inlineMessageParts(text) }]
+}
+
 function compactNumber(value) {
   const number = Number(value)
   return Number.isFinite(number) ? String(number) : displayValue(value)
@@ -377,6 +483,33 @@ function qualityTaskTitle(task) {
   const bizNo = firstText(payload.inspectionNo, payload.inspection_no, payload.qualityNo, payload.qcNo, payload.inboundNo, task?.source_biz_id, task?.sourceBizId)
   return bizNo ? `质检任务：${bizNo}` : displayValue(task?.title, '质检任务')
 }
+
+function taskType(task) {
+  return firstText(task?.taskType, task?.task_type, task?.kind, task?.payload?.todoType)
+}
+
+function isQualityIssue(task) { return taskType(task) === 'quality_issue' }
+
+function taskCardTitle(task) {
+  if (!isQualityIssue(task)) return qualityTaskTitle(task)
+  const payload = qualityPayload(task)
+  return firstText(payload.exceptionNo, payload.exception_no, task.title, '质量异常')
+}
+
+function qualityIssueMeta(task) {
+  const payload = qualityPayload(task)
+  return [
+    { label: '异常单号', value: displayValue(firstText(payload.exceptionNo, payload.exception_no, task.sourceBizId)) },
+    { label: '对象 / 零件', value: displayValue(firstText(payload.objectName, payload.materialName, payload.partName, payload.partNo)) },
+    { label: '异常类型', value: displayValue(firstText(payload.exceptionType, payload.exception_type, payload.type)) },
+    { label: '异常数量', value: displayValue(firstText(payload.quantity, payload.qty)) },
+    { label: '责任方', value: displayValue(firstText(payload.responsibleParty, payload.responsible_party, payload.supplierName)) },
+    { label: '截止时间', value: displayValue(firstText(payload.deadline, payload.dueAt, payload.due_at)) },
+    { label: '原因', value: displayValue(firstText(payload.reason, payload.description)) }
+  ]
+}
+
+function taskMeta(task) { return isQualityIssue(task) ? qualityIssueMeta(task) : qualityTaskMeta(task) }
 
 function qualityTaskMeta(task) {
   const payload = qualityPayload(task)
@@ -441,25 +574,38 @@ function taskIdValue(task) {
 }
 
 function canClaimQualityTask(task) {
+  if (isQualityIssue(task)) return false
   const status = firstText(task?.status)
   const inspectionStatus = firstText(qualityPayload(task).status, qualityPayload(task).inspectionStatus)
   return status !== 'done' && status !== 'completed' && status !== 'in_progress' && inspectionStatus !== 'inspecting'
 }
 
+function openQualityTask(task) {
+  const payload = qualityPayload(task)
+  if (isQualityIssue(task)) {
+    const exceptionId = firstText(payload.exceptionId, payload.exception_id, task.sourceBizId, task.id)
+    uni.navigateTo({ url: `/pages/quality/exceptionCenter/index?exceptionId=${encodeURIComponent(exceptionId)}&keyword=${encodeURIComponent(firstText(payload.exceptionNo, payload.exception_no))}&autoOpen=1` })
+    return
+  }
+  const taskId = taskIdValue(task)
+  const inspectionNo = firstText(payload.inspectionNo, payload.inspection_no)
+  uni.navigateTo({ url: `/pages/quality/inspectionTask/index?taskId=${encodeURIComponent(taskId)}&inspectionNo=${encodeURIComponent(inspectionNo)}&autoOpen=1` })
+}
+
 async function claimQualityTask(task) {
   const taskId = taskIdValue(task)
   if (!taskId) {
-    toast.error('质检任务缺少 ERP 任务 ID，不能领取')
+    toast.showErrorToast('质检任务缺少 ERP 任务 ID，不能领取')
     return
   }
   workflowSubmitting.value = true
   try {
     const response = await qualityAiConversationApi.claimQualityInspection({ taskId })
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '领取质检失败')
-    toast.success(response.data?.message || response.message || '质检任务已领取')
+    toast.showSuccessToast(response.data?.message || response.message || '质检任务已领取')
     await loadRoleQueue()
   } catch (error) {
-    toast.error(error?.message || '领取质检失败')
+    toast.showErrorToast(error?.message || '领取质检失败')
   } finally {
     workflowSubmitting.value = false
   }
@@ -470,32 +616,21 @@ function taskKey(task) {
 }
 
 function normalizeMessage(raw = {}) {
-  const role = raw.role || raw.sender || raw.messageRole || 'assistant'
-  const widgets = normalizeList(raw.widgets).length ? normalizeList(raw.widgets) : normalizeList(raw.messageWidgets || raw.message_widgets || raw.dataWidgets || raw.data_widgets)
-  return {
-    ...raw,
-    role,
-    content: firstText(raw.content, raw.text, raw.displayContent),
-    createdAt: raw.createdAt || raw.created_at || raw.timestamp || new Date().toISOString(),
-    widgets,
-    uiActions: normalizeList(raw.uiActions || raw.ui_actions),
-    interaction: raw.interaction || null
-  }
+  const message = normalizeAiMessage(raw)
+  return { ...message, createdAt: message.createdAt || new Date().toISOString() }
 }
 
 function messageHasDisplayContent(message) {
   return Boolean(message.content || message.widgets.length || message.uiActions.length || message.interaction)
 }
 
-function extractState(response = {}) {
-  return response.state || response.data?.state || response.data || {}
-}
+function extractState(response = {}) { return resolveSessionState(response) }
 
 function applySessionState(state = {}) {
   sessionState.value = state || {}
   const stateMessages = normalizeList(state.messages)
   messages.value = stateMessages.map(normalizeMessage).filter(messageHasDisplayContent)
-  sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
+  sessionId.value = resolveSessionId(state) || sessionId.value
   saveLocalSession({
     sessionId: sessionId.value,
     title: firstText(state.title, messages.value[0]?.content, '品质人员对话'),
@@ -508,9 +643,8 @@ async function ensureSession() {
   if (sessionId.value) return sessionId.value
   const response = await qualityAiConversationApi.createChatSession('品质人员对话')
   if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '创建对话失败')
-  const state = extractState(response)
-  sessionId.value = firstText(state.id, state.sessionId, state.session_id, response.data?.id, response.data?.sessionId, response.data?.session_id)
-  if (!sessionId.value) throw new Error('创建对话失败')
+  sessionId.value = resolveSessionId(response)
+  if (!sessionId.value) throw new Error('创建会话成功，但响应缺少 session_id')
   saveLocalSession({
     sessionId: sessionId.value,
     title: '品质人员对话',
@@ -552,7 +686,8 @@ async function sendMessage() {
     })
     syncSidebarSummaries()
   } catch (error) {
-    toast.error(error?.message || '发送失败')
+    inputText.value = content
+    toast.showErrorToast(error?.message || '发送失败')
   } finally {
     sending.value = false
     scrollToBottom()
@@ -606,24 +741,69 @@ async function openHistorySession(item) {
   loading.value = true
   try {
     const response = await qualityAiConversationApi.getSession(item.sessionId)
-    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '加载会话失败')
+    if (response.code !== API_CODE_SUCCESS) {
+      if (response.code === 404 || String(response.message || '').includes('SESSION_NOT_FOUND')) sharedRemoveSession(item.sessionId)
+      throw new Error(response.message || '加载会话失败')
+    }
     applySessionState(response.state || response.data?.state || response.data || {})
+    await qualityAiConversationApi.markSessionRead(item.sessionId)
   } catch (error) {
-    toast.error(error?.message || '加载会话失败')
+    if (String(error?.message || '').includes('SESSION_NOT_FOUND')) sharedRemoveSession(item.sessionId)
+    toast.showErrorToast(error?.message || '加载会话失败')
   } finally {
     loading.value = false
   }
 }
 
+async function handleUiAction(action) {
+  const result = await executeAiAction({ roleKey: 'quality_user', sessionId: sessionId.value, action, sendPrompt: async (prompt) => { inputText.value = prompt; await sendMessage() } })
+  if (!result.handled) (result.error ? toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE) : toast.showToast(AI_ACTION_FALLBACK_MESSAGE))
+}
+
+async function submitMessageInteraction(interaction, value) {
+  const result = await executeAiAction({ roleKey: 'quality_user', sessionId: sessionId.value, interaction, action: interaction, selectedValue: value })
+  if (!result.handled) (result.error ? toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE) : toast.showToast(AI_ACTION_FALLBACK_MESSAGE))
+}
+
+async function handleNotificationOpen(notification, complete) {
+  const result = await openAiNotification(notification, { roleKey: 'quality_user' })
+  if (!result.handled) (result.error ? toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE) : toast.showToast(AI_ACTION_FALLBACK_MESSAGE))
+  await complete?.(result.handled)
+}
+
+async function refreshAfterInspection() {
+  await Promise.all([loadRoleQueue(), sessionId.value ? refreshCurrentSessionMessages() : Promise.resolve(), notificationBell.value?.refresh?.()])
+}
+
+function startPolling() {
+  stopPolling()
+  if (currentMode.value === 'todo') queueTimer = setInterval(async () => {
+    if (queueRefreshing) return
+    queueRefreshing = true
+    try { await loadRoleQueue() } finally { queueRefreshing = false }
+  }, 15000)
+}
+
+function stopPolling() {
+  if (queueTimer) clearInterval(queueTimer)
+  queueTimer = null
+}
+
 async function deleteHistorySession(item) {
   const response = await qualityAiConversationApi.deleteSession(item.sessionId)
   if (response.code !== API_CODE_SUCCESS) {
-    toast.error(response.message || '删除失败')
+    toast.showErrorToast(response.message || '删除失败')
     return
   }
-  localSessions.value = localSessions.value.filter((session) => session.sessionId !== item.sessionId)
-  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+  sharedRemoveSession(item.sessionId)
 }
+
+async function archiveHistorySession(item) {
+  const response = await qualityAiConversationApi.archiveSession(item.sessionId, !item.archived)
+  if (response.code !== API_CODE_SUCCESS) { toast.showErrorToast(response.message || '归档会话失败'); return }
+  await syncSidebarSummaries()
+}
+function togglePinnedSession(item) { sharedTogglePinned(item.sessionId) }
 
 async function loadRoleQueue() {
   roleQueueLoading.value = true
@@ -640,7 +820,7 @@ async function loadRoleQueue() {
 }
 
 function applyOrderTraceQuery() {
-  orderTraceQuery.value = orderTraceQueryDraft.value.trim()
+  toast.showToast('当前角色暂未接入流程追踪')
 }
 
 function openSessionDrawer() {
@@ -652,30 +832,17 @@ function closeSessionDrawer() {
 }
 
 function loadLocalSessions() {
-  const stored = uni.getStorageSync(LOCAL_SESSIONS_KEY)
-  localSessions.value = Array.isArray(stored) ? stored : []
+  readHistoryCache()
   syncSidebarSummaries()
 }
 
 async function syncSidebarSummaries() {
-  const response = await qualityAiConversationApi.listSidebarSummaries()
-  if (response.code !== API_CODE_SUCCESS) return
-  const remote = normalizeList(response.data).map((item) => ({
-    sessionId: firstText(item.sessionId, item.id),
-    title: firstText(item.title, '品质人员对话'),
-    updatedAt: firstText(item.updatedAt, item.updated_at, new Date().toISOString())
-  })).filter((item) => item.sessionId)
-  if (remote.length) {
-    localSessions.value = remote
-    uni.setStorageSync(LOCAL_SESSIONS_KEY, remote)
-  }
+  await syncSharedHistory()
 }
 
 function saveLocalSession(item) {
-  if (!item.sessionId) return
-  const sessions = [item, ...localSessions.value.filter((session) => session.sessionId !== item.sessionId)].slice(0, 20)
-  localSessions.value = sessions
-  uni.setStorageSync(LOCAL_SESSIONS_KEY, sessions)
+  if (!item.sessionId || isQualityResidentSession(item)) return
+  sharedUpsertSession(item)
 }
 
 function messageKey(message, index) {
@@ -800,29 +967,57 @@ async function initPage() {
   if (!ok) return
   initialized.value = true
   loadLocalSessions()
+  uni.$on('quality-inspection-updated', refreshAfterInspection)
   await openTodo()
+  startPolling()
 }
 
 onLoad(initPage)
 onShow(() => {
   if (!initialized.value) return
   if (currentMode.value === 'todo') loadRoleQueue()
+  if (currentMode.value === 'chat' && sessionId.value) refreshCurrentSessionMessages()
+  syncSidebarSummaries()
+  notificationBell.value?.refresh?.()
+  startPolling()
 })
+onHide(stopPolling)
+onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAfterInspection) })
 </script>
 
 <style scoped>
-.page { width: 100vw; height: 100vh; min-height: 0; background: #f4f7fb; display: flex; flex-direction: column; overflow: hidden; color: #0f172a; }
-.chat-head { flex: 0 0 auto; padding: 18rpx 24rpx; background: #fff; border-bottom: 1rpx solid #dbe4ef; display: flex; align-items: center; gap: 14rpx; }
+.page { width: 100vw; height: calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); max-height: calc(100vh - var(--window-top, 44px) - var(--window-bottom, 0px)); min-height: 0; background: #f4f7fb; display: flex; flex-direction: column; overflow: hidden; color: #0f172a; }
+.chat-head { position: relative; z-index: 30; flex: 0 0 auto; padding: 18rpx 24rpx; background: #fff; border-bottom: 1rpx solid #dbe4ef; display: flex; align-items: center; gap: 14rpx; box-shadow: 0 2rpx 8rpx rgba(15,23,42,.04); }
 .chat-title-wrap { flex: 1; min-width: 0; }
 .chat-title { display: block; font-size: 31rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-subtitle { display: block; margin-top: 4rpx; font-size: 22rpx; color: #64748b; }
+.quality-reminder-trigger { position: relative; flex: 0 0 auto; width: 66rpx; height: 66rpx; min-height: 66rpx; margin: 0; padding: 0; border: 1rpx solid #bbf7d0; border-radius: 50%; background: #ecfdf5; display: flex; align-items: center; justify-content: center; overflow: visible; box-shadow: 0 8rpx 20rpx rgba(40,114,95,.12); }
+.quality-reminder-trigger::after,.quality-reminder-clear::after,.quality-reminder-action::after { border: 0; }
+.quality-reminder-badge { position: absolute; top: -10rpx; right: -10rpx; z-index: 2; min-width: 34rpx; height: 34rpx; padding: 0 8rpx; border: 3rpx solid #fff; border-radius: 999rpx; background: #dc2626; color: #fff; font-size: 18rpx; line-height: 28rpx; font-weight: 900; text-align: center; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+.quality-reminder-panel { width: 660rpx; max-width: calc(100vw - 32rpx); max-height: 78vh; border: 1rpx solid #dbe4ef; border-radius: 18rpx; background: #fff; overflow: hidden; box-shadow: 0 28rpx 70rpx rgba(15,23,42,.22); }
+.quality-reminder-head { padding: 20rpx 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.quality-reminder-title { display: block; color: #0f172a; font-size: 28rpx; line-height: 1.25; font-weight: 900; }
+.quality-reminder-count { display: block; margin-top: 4rpx; color: #64748b; font-size: 21rpx; }
+.quality-reminder-clear { width: 58rpx; height: 58rpx; min-height: 58rpx; margin: 0; padding: 0; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #f8fafc; display: flex; align-items: center; justify-content: center; }
+.quality-reminder-list { height: 62vh; max-height: 680rpx; padding: 0 22rpx; box-sizing: border-box; }
+.quality-reminder-empty { margin: 32rpx 0; padding: 36rpx 20rpx; border: 1rpx dashed #cbd5e1; border-radius: 14rpx; color: #64748b; font-size: 23rpx; text-align: center; }
+.quality-reminder-item { padding: 20rpx 0; border-bottom: 1rpx solid #e2e8f0; }
+.quality-reminder-item:last-child { border-bottom: 0; }
+.quality-reminder-item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.quality-reminder-item-title { flex: 1; min-width: 0; color: #0f172a; font-size: 25rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
+.quality-reminder-time { flex: 0 0 auto; color: #64748b; font-size: 20rpx; line-height: 1.35; }
+.quality-reminder-tag { display: inline-flex; max-width: 100%; margin-top: 10rpx; padding: 4rpx 12rpx; border: 1rpx solid #bbf7d0; border-radius: 999rpx; background: #f0fdf4; color: #28725f; font-size: 20rpx; line-height: 1.35; font-weight: 700; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-reminder-desc { display: block; margin-top: 10rpx; color: #334155; font-size: 22rpx; line-height: 1.55; word-break: break-word; }
+.quality-reminder-actions { margin-top: 14rpx; display: flex; flex-wrap: wrap; gap: 10rpx; }
+.quality-reminder-action { min-height: 56rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #bfdbfe; border-radius: 10rpx; background: #eff6ff; color: #1d4ed8; font-size: 22rpx; line-height: 56rpx; font-weight: 800; }
+.quality-reminder-action.warning { border-color: #fed7aa; background: #fff7ed; color: #c2410c; }
 .icon-btn { width: 60rpx; height: 60rpx; min-height: 60rpx; margin: 0; padding: 0; border: 0; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: center; }
 .menu-btn { background: transparent; }
-.mode-tabs { flex: 0 0 auto; padding: 14rpx 20rpx; background: #eef3f9; border-bottom: 1rpx solid #dbe4ef; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; }
+.mode-tabs { position: relative; z-index: 29; flex: 0 0 auto; padding: 14rpx 20rpx; background: #eef3f9; border-bottom: 1rpx solid #dbe4ef; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; }
 .mode-tab { min-width: 0; height: 70rpx; min-height: 70rpx; margin: 0; padding: 0 8rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: center; gap: 8rpx; }
 .mode-tab text { color: #334155; font-size: 24rpx; font-weight: 800; }
 .mode-tab.active { background: #dde7f3; }
-.content-scroll { flex: 1 1 0; height: 0; min-height: 0; }
+.content-scroll { flex: 1 1 0; height: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
 .content-inner { width: 100%; min-height: 100%; padding: 20rpx; box-sizing: border-box; overflow-x: hidden; }
 .page-title-row,.task-card-head,.agent-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }
 .view-title { display: block; font-size: 38rpx; line-height: 1.25; font-weight: 900; }
@@ -895,8 +1090,19 @@ onShow(() => {
 .message-meta { display: flex; gap: 10rpx; margin-bottom: 8rpx; color: #64748b; font-size: 20rpx; }
 .bubble { display: inline-block; max-width: 100%; padding: 18rpx 22rpx; border-radius: 18rpx; background: #fff; box-sizing: border-box; }
 .is-user .bubble { background: #2563eb; }
-.message-content { display: block; color: #334155; font-size: 26rpx; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
-.is-user .message-content { color: #fff; }
+.message-content { display: block; color: #334155; font-size: 26rpx; line-height: 1.6; word-break: break-word; }
+.message-block { display: flex; align-items: flex-start; margin-top: 14rpx; }
+.message-block:first-child { margin-top: 0; }
+.message-block.is-paragraph { display: block; white-space: pre-wrap; }
+.message-block.is-bullet { gap: 12rpx; }
+.message-bullet-dot { flex: 0 0 auto; color: #0f172a; font-size: 25rpx; line-height: 1.6; font-weight: 800; }
+.message-block-text { flex: 1; min-width: 0; white-space: pre-wrap; }
+.message-part { color: #334155; font-size: 26rpx; line-height: 1.6; word-break: break-word; }
+.message-part.is-strong { color: #0f172a; font-weight: 900; }
+.is-user .message-content,
+.is-user .message-part,
+.is-user .message-part.is-strong,
+.is-user .message-bullet-dot { color: #fff; }
 .widget-stack { margin-top: 12rpx; display: grid; gap: 10rpx; }
 .ai-result-card { width: 100%; min-width: 0; padding: 14rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-sizing: border-box; box-shadow: 0 8rpx 18rpx rgba(15,23,42,.04); }
 .ai-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }

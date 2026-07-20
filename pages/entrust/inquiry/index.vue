@@ -583,8 +583,11 @@ function openDrawing(row = {}) {
 function exportInquiry() { toast.showToast('移动端暂不支持导出 Excel，请在电脑端导出询价单') }
 function exportQuotation() { toast.showToast('移动端暂不支持导出 Excel，请在电脑端导出报价单') }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
   initialized.value = await authGuard(['entrust:inquiry:list'])
+  if (options.keyword) keyword.value = String(options.keyword)
+  if (options.projectNo || options.project_no) queryForm.projectNo = String(options.projectNo || options.project_no)
+  if (options.moldCode || options.mold_code) queryForm.moldNo = String(options.moldCode || options.mold_code)
   if (initialized.value) refreshList()
 })
 onShow(() => { if (initialized.value && loaded.value) refreshList() })

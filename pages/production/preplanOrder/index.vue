@@ -118,7 +118,7 @@
           </view>
 
           <view class="card-foot">
-            <text class="foot-text">{{ displayText(item.schedulingDecisionSummary || operationSummaryText(item) || item.remark, '暂无说明') }}</text>
+            <text class="foot-text">{{ displayText(item.schedulingDecisionSummary || item.remark, '暂无说明') }}</text>
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">详情</button>
               <button v-if="canConvert && canConvertOrder(item)" class="primary-soft-btn mini-btn" @click.stop="handleConvert(item)">转正</button>
@@ -196,31 +196,6 @@
             <view class="detail-item wide"><text>排产说明</text><text>{{ displayText(detail.schedulingDecisionSummary) }}</text></view>
             <view class="detail-item wide"><text>废弃原因</text><text>{{ displayText(detail.discardReason) }}</text></view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
-          </view>
-          <view class="operation-section">
-            <view class="operation-section-head">
-              <text class="operation-section-title">工序明细</text>
-              <text class="operation-section-tip">{{ operationSummaryText(detail) || '暂无工序明细' }}</text>
-            </view>
-            <view v-if="operationDetailsOf(detail).length" class="operation-list">
-              <view v-for="(operation, opIndex) in operationDetailsOf(detail)" :key="operation.rowKey || opIndex" class="operation-card">
-                <view class="operation-head">
-                  <text class="operation-name">{{ displayText(operation.operationName, `工序${opIndex + 1}`) }}</text>
-                  <view class="operation-tags">
-                    <text :class="operationScheduleClass(operation.scheduleStatus)">{{ operationScheduleText(operation.scheduleStatus) }}</text>
-                    <text :class="operationOutsourceClass(operation.outsourceType)">{{ operationOutsourceText(operation.outsourceType) }}</text>
-                  </view>
-                </view>
-                <view class="operation-grid">
-                  <view><text>工序号</text><text>{{ displayText(operation.operationNo) }}</text></view>
-                  <view><text>计划工时</text><text>{{ hourText(operation.planHours) }}</text></view>
-                  <view><text>预留工时</text><text>{{ hourText(operation.reserveHours) }}</text></view>
-                  <view><text>预计开始</text><text>{{ dateText(operation.scheduleStart) }}</text></view>
-                  <view><text>预计结束</text><text>{{ dateText(operation.scheduleEnd) }}</text></view>
-                  <view><text>说明</text><text>{{ displayText(operation.outsourceReason) }}</text></view>
-                </view>
-              </view>
-            </view>
           </view>
         </scroll-view>
         <view class="form-actions">
@@ -314,30 +289,6 @@ function qtyText(value) {
 }
 function hourText(value) { return `${qtyText(value)}h` }
 function dateText(value) { if (!value) return '-'; const text = String(value).replace('T', ' '); return text.length >= 16 ? text.slice(0, 16) : text }
-function pick(row, ...keys) {
-  for (const key of keys) {
-    if (row?.[key] !== undefined && row?.[key] !== null) return row[key]
-  }
-  return undefined
-}
-function normalizeStatus(value) { return trimText(value).toLowerCase() }
-function normalizeOperationDetails(rows = []) {
-  if (!Array.isArray(rows)) return []
-  return rows.map((item, index) => ({
-    ...item,
-    rowKey: pick(item, 'rowKey', 'row_key') || `${pick(item, 'operationNo', 'operation_no', 'operationName', 'operation_name') || index}-${index}`,
-    sequence: pick(item, 'sequence') || index + 1,
-    operationNo: pick(item, 'operationNo', 'operation_no') || '',
-    operationName: pick(item, 'operationName', 'operation_name') || '',
-    planHours: pick(item, 'planHours', 'plan_hours'),
-    reserveHours: pick(item, 'reserveHours', 'reserve_hours'),
-    scheduleStatus: pick(item, 'scheduleStatus', 'schedule_status'),
-    outsourceType: pick(item, 'outsourceType', 'outsource_type'),
-    outsourceReason: pick(item, 'outsourceReason', 'outsource_reason'),
-    scheduleStart: pick(item, 'scheduleStart', 'schedule_start', 'startdate', 'startDate'),
-    scheduleEnd: pick(item, 'scheduleEnd', 'schedule_end', 'enddate', 'endDate'),
-  }))
-}
 function normalizeOrder(row = {}) {
   return {
     id: row.id,
@@ -358,7 +309,6 @@ function normalizeOrder(row = {}) {
     convertedWorkOrderNo: row.convertedWorkOrderNo ?? row.converted_work_order_no ?? '',
     schedulingDecision: row.schedulingDecision ?? row.scheduling_decision ?? '',
     schedulingDecisionSummary: row.schedulingDecisionSummary ?? row.scheduling_decision_summary ?? '',
-    operationDetails: normalizeOperationDetails(row.operationDetails ?? row.operation_details ?? row.operations ?? row.operationRows ?? row.operation_rows),
     discardReason: row.discardReason ?? row.discard_reason ?? '',
     remark: row.remark || '',
     createdAt: row.createdAt ?? row.created_at,
@@ -477,43 +427,6 @@ function statusBadgeClass(value) {
 }
 function materialStatusText(value) { return { pending_material: '待料', in_transit: '在途', arrived: '已到料', complete: '已齐套' }[value] || displayText(value) }
 function schedulingDecisionText(value) { return { internal: '厂内', outsource: '委外', mixed: '混合', blocked: '阻塞', pending: '待决策' }[value] || displayText(value, '待决策') }
-function operationDetailsOf(row = {}) { return Array.isArray(row.operationDetails) ? row.operationDetails : [] }
-function operationSummaryText(row = {}) {
-  const details = operationDetailsOf(row)
-  if (!details.length) return ''
-  const mandatoryCount = details.filter((item) => normalizeStatus(item.outsourceType) === 'mandatory_outsource').length
-  const suggestCount = details.filter((item) => normalizeStatus(item.outsourceType) === 'needs_outsource').length
-  return `共 ${details.length} 道工序，必排委外 ${mandatoryCount} 道，建议委外 ${suggestCount} 道`
-}
-function operationScheduleText(status) {
-  const value = normalizeStatus(status)
-  return {
-    scheduled: '已预排',
-    outsourced: '委外',
-    suggest_outsource: '建议委外',
-    need_review: '待审核',
-    pending: '未决策',
-  }[value] || '未决策'
-}
-function operationOutsourceText(type) {
-  const value = normalizeStatus(type)
-  return {
-    mandatory_outsource: '必定委外',
-    needs_outsource: '建议委外',
-  }[value] || '本厂'
-}
-function operationScheduleClass(status) {
-  const value = normalizeStatus(status)
-  if (value === 'scheduled') return 'operation-tag success'
-  if (['outsourced', 'suggest_outsource', 'need_review'].includes(value)) return 'operation-tag warning'
-  return 'operation-tag info'
-}
-function operationOutsourceClass(type) {
-  const value = normalizeStatus(type)
-  if (value === 'mandatory_outsource') return 'operation-tag danger'
-  if (value === 'needs_outsource') return 'operation-tag warning'
-  return 'operation-tag success'
-}
 
 onLoad(async () => {
   initialized.value = await authGuard(['production:preplanOrder:list'])
@@ -600,23 +513,5 @@ button::after { border:0; }
 .detail-item { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
-.operation-section { margin-top:22rpx; padding-top:20rpx; border-top:2rpx solid #eef2f7; }
-.operation-section-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
-.operation-section-title { font-size:28rpx; line-height:1.3; font-weight:900; color:#0f172a; }
-.operation-section-tip { flex:1; text-align:right; font-size:22rpx; line-height:1.35; color:#64748b; }
-.operation-list { display:flex; flex-direction:column; gap:14rpx; margin-top:16rpx; }
-.operation-card { padding:18rpx; border-radius:18rpx; background:#fff; border:2rpx solid #e2e8f0; }
-.operation-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
-.operation-name { flex:1; min-width:0; font-size:26rpx; line-height:1.35; font-weight:900; color:#0f172a; word-break:break-all; }
-.operation-tags { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8rpx; max-width:260rpx; }
-.operation-tag { min-height:40rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; font-size:20rpx; line-height:1.2; font-weight:900; border:2rpx solid transparent; box-sizing:border-box; }
-.operation-tag.success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
-.operation-tag.warning { background:#fff7ed; border-color:#fed7aa; color:#f97316; }
-.operation-tag.danger { background:#fef2f2; border-color:#fecaca; color:#dc2626; }
-.operation-tag.info { background:#f8fafc; border-color:#e2e8f0; color:#64748b; }
-.operation-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:16rpx; }
-.operation-grid view { min-width:0; padding:14rpx; border-radius:14rpx; background:#f8fafc; }
-.operation-grid text:first-child { display:block; font-size:21rpx; line-height:1.25; font-weight:800; color:#64748b; }
-.operation-grid text:last-child { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.35; color:#0f172a; word-break:break-all; }
 .page-bottom-space { height:120rpx; }
 </style>

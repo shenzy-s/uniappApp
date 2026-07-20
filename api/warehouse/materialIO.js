@@ -10,16 +10,6 @@ function messageText(value, fallback) {
   return text.length > 0 ? text : fallback
 }
 
-function cleanQuery(params = {}) {
-  return Object.keys(params || {}).reduce((result, key) => {
-    const value = params[key]
-    if (value !== undefined && value !== null && String(value).trim() !== '') {
-      result[key] = value
-    }
-    return result
-  }, {})
-}
-
 function success(data, message = 'success') {
   return {
     code: API_CODE_SUCCESS,
@@ -189,13 +179,7 @@ export const materialIOApi = {
 
   async listInboundConfirmations(query = {}) {
     try {
-      const params = cleanQuery(query)
-      let res
-      try {
-        res = await http.get('/material/inbound/list', params)
-      } catch (error) {
-        res = await http.get('/material/mobile/inbound/confirm-list', params)
-      }
+      const res = await http.get('/material/mobile/inbound/confirm-list', query)
       return {
         code: res?.code ?? API_CODE_SUCCESS,
         message: messageText(res?.msg || res?.message, 'success'),
@@ -222,24 +206,6 @@ export const materialIOApi = {
       return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '确认成功') }
     } catch (error) {
       return failure(messageText(error?.message, '确认实物入库失败'))
-    }
-  },
-
-  async deleteInbound(id) {
-    try {
-      const res = await http.delete(`/material/inbound/${encodeURIComponent(id)}`)
-      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '删除成功') }
-    } catch (error) {
-      return failure(messageText(error?.message, '删除入库确认失败'))
-    }
-  },
-
-  async updateInbound(payload) {
-    try {
-      const res = await http.put('/material/inbound', payload)
-      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '修改成功'), data: res?.data || res }
-    } catch (error) {
-      return failure(messageText(error?.message, '修改入库确认失败'))
     }
   },
 
