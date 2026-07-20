@@ -226,6 +226,20 @@ export const outsourceAiConversationApi = {
     }
   },
 
+  async confirmOutsourceAward(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/outsource/award/confirm`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '委外下单审批提交失败', { state: {} })
+    }
+  },
+
   async submitSchedulingAction(sessionId, payload = {}) {
     try {
       const data = await caigouRequest({

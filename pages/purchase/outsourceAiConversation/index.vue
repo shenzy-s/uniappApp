@@ -297,7 +297,12 @@
                   </view>
                 </view>
               </scroll-view>
-              <view v-if="interactionOptions(message.interaction).length" class="interaction-options">
+              <view v-if="isAwardInteraction(message.interaction)" class="card-actions">
+                <button class="primary-action" :disabled="workflowSubmitting" @click="openAwardApproval(message.interaction)">
+                  {{ message.interaction.submitLabel || '提交委外下单审批' }}
+                </button>
+              </view>
+              <view v-else-if="interactionOptions(message.interaction).length" class="interaction-options">
                 <button
                   v-for="(option, optionIndex) in interactionOptions(message.interaction)"
                   :key="`${option.value}-${optionIndex}`"
@@ -384,6 +389,72 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="awardPopup" type="bottom" :is-mask-click="!workflowSubmitting">
+      <view class="award-approval-popup">
+        <view class="award-approval-head">
+          <view>
+            <text>提交委外下单审批</text>
+            <text>采购主管审批后流转至总经理，全部通过后通知加工商接单。</text>
+          </view>
+          <button :disabled="workflowSubmitting" @click="closeAwardApproval">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+
+        <scroll-view scroll-y class="award-approval-scroll">
+          <view class="award-business-summary">
+            <view><text>项目</text><text>{{ awardValue('projectNo') || '-' }}</text></view>
+            <view><text>加工商</text><text>{{ awardValue('supplierName') || '-' }}</text></view>
+            <view><text>单价</text><text>{{ awardValue('unitPrice') || '-' }}</text></view>
+            <view><text>报价单</text><text>{{ awardValue('quotationId') || awardValue('inquiryId') || '-' }}</text></view>
+          </view>
+
+          <view v-if="awardConfigLoading" class="award-config-state">正在读取审批流程...</view>
+          <view v-else-if="awardConfigError && !awardApprovalNodes.length" class="award-config-state error">{{ awardConfigError }}</view>
+          <view v-else class="award-flow">
+            <view v-if="awardConfigError" class="award-config-state error">{{ awardConfigError }}</view>
+            <view v-for="node in awardApprovalNodes" :key="awardNodeCode(node)" class="award-flow-node">
+              <view class="award-flow-marker"></view>
+              <view class="award-flow-main">
+                <text class="award-flow-title">{{ awardNodeName(node) }}</text>
+                <text class="award-flow-help">{{ awardNodeSelectable(node) ? '请选择本节点审批人' : '按流程角色自动匹配' }}</text>
+                <picker
+                  v-if="awardNodeSelectable(node)"
+                  :range="awardCandidateNames(node)"
+                  :value="awardCandidateIndex(node)"
+                  :disabled="workflowSubmitting || !awardCandidateUsers(node).length"
+                  @change="selectAwardCandidate(node, $event)"
+                >
+                  <view :class="['award-person-picker', !awardCandidateUsers(node).length ? 'disabled' : '']">
+                    <view>
+                      <text>{{ selectedAwardCandidateLabel(node) }}</text>
+                      <text>{{ awardCandidateMeta(selectedAwardCandidate(node)) || awardNodeName(node) }}</text>
+                    </view>
+                    <text>{{ awardCandidateUsers(node).length ? '更换' : '暂无可选人员' }}</text>
+                  </view>
+                </picker>
+                <view v-else class="award-auto-match">由系统根据流程角色自动分配</view>
+              </view>
+            </view>
+            <view class="award-flow-node terminal">
+              <view class="award-flow-marker"></view>
+              <view class="award-flow-main">
+                <text class="award-flow-title">审批通过后通知加工商接单</text>
+                <view class="award-auto-match success">加工商待接单</view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+
+        <view class="award-approval-actions">
+          <button :disabled="workflowSubmitting" @click="closeAwardApproval">取消</button>
+          <button class="submit" :disabled="workflowSubmitting || awardConfigLoading || !awardApprovalNodes.length" @click="submitAwardApproval">
+            {{ workflowSubmitting ? '提交中...' : '提交委外下单审批' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -453,6 +524,7 @@ import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { outsourceAiConversationApi } from '../../../api/purchase/outsourceAiConversation'
+import { entrustInquiryApi } from '../../../api/entrust/inquiry'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 import { AI_ROLE_PROFILES } from '../../../config/aiRoleProfiles'
@@ -476,6 +548,12 @@ const sessionDrawer = ref(null)
 const roleQueueSummary = ref(null)
 const notificationBell = ref(null)
 const approvalPopup = ref(null)
+const awardPopup = ref(null)
+const awardInteraction = ref(null)
+const awardLaunchConfig = ref({})
+const awardApproverValues = ref({})
+const awardConfigLoading = ref(false)
+const awardConfigError = ref('')
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -516,6 +594,9 @@ const approvalStatusText = computed(() => approvalRows.value.length
   : approvalLoading.value ? '委外下单审批正在读取待办...' : '委外下单审批暂无待处理审批')
 const approvalDetailEntries = computed(() => detailEntries(approvalDetail.value))
 const approvalDetailRows = computed(() => normalizeList(approvalDetail.value.items || approvalDetail.value.rows || approvalDetail.value.details || approvalDetail.value.materials))
+const awardApprovalNodes = computed(() => normalizeList(awardLaunchConfig.value.nodes)
+  .filter((node) => text(node.nodeType || node.node_type) === 'approval')
+  .sort((left, right) => Number(left.nodeOrder || left.node_order || 0) - Number(right.nodeOrder || right.node_order || 0)))
 const traceGroups = computed(() => groupOutsourceTraces(traceRows.value))
 const traceBlockerCount = computed(() => traceRows.value.filter((row) => row.blocker).length)
 const traceLatestStatus = computed(() => firstText(traceRows.value[0]?.flowStatusLabel, traceRows.value[0]?.flowStatus, '-'))
@@ -952,6 +1033,175 @@ function interactionOptions(interaction = {}) {
 function canSubmitInteraction(interaction = {}) {
   const actionType = text(interaction.actionType || interaction.action_type)
   return ['scheduling.outsource.select', 'scheduling.outsource.confirm'].includes(actionType)
+}
+
+function isAwardInteraction(interaction = {}) {
+  return text(interaction.actionType || interaction.action_type) === 'outsource.award.confirm'
+}
+
+function awardInteractionValues() {
+  return getRecord(awardInteraction.value?.values) || {}
+}
+
+function awardValue(key) {
+  const values = awardInteractionValues()
+  const snakeKey = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+  return values[key] ?? values[snakeKey] ?? ''
+}
+
+function unwrapAwardLaunchConfig(response = {}) {
+  let current = getRecord(response)
+  for (let index = 0; index < 4 && current; index += 1) {
+    if (Array.isArray(current.nodes)) return current
+    current = getRecord(current.data)
+  }
+  return {}
+}
+
+function awardNodeCode(node = {}) {
+  return text(node.nodeCode || node.node_code)
+}
+
+function awardNodeName(node = {}) {
+  return text(node.nodeName || node.node_name, '审批节点')
+}
+
+function awardCandidateUsers(node = {}) {
+  const users = []
+  const seen = new Set()
+  const addUser = (candidate = {}, roleName = '') => {
+    const value = text(candidate.userId || candidate.user_id)
+    if (!/^\d+$/.test(value) || seen.has(value)) return
+    seen.add(value)
+    users.push({
+      value,
+      label: text(candidate.nickName || candidate.nick_name || candidate.userName || candidate.user_name, value),
+      roleName: text(roleName || candidate.roleName || candidate.role_name),
+      deptName: text(candidate.deptName || candidate.dept_name),
+      postNames: getArray(candidate.postNames || candidate.post_names).map((item) => text(item)).filter(Boolean)
+    })
+  }
+  getArray(node.candidateUsers || node.candidate_users).forEach((candidate) => addUser(candidate))
+  getArray(node.roles).forEach((role) => {
+    const roleName = text(role.roleName || role.role_name)
+    getArray(role.candidateUsers || role.candidate_users).forEach((candidate) => addUser(candidate, roleName))
+  })
+  return users
+}
+
+function awardNodeSelectable(node = {}) {
+  const selectionMode = text(node.selectionMode || node.selection_mode, 'role_auto')
+  const allowOverride = node.allowSubmitterOverride === true || node.allow_submitter_override === true
+  const approverType = text(node.approverType || node.approver_type)
+  return selectionMode === 'role_user_select' || ((allowOverride || approverType === 'role') && awardCandidateUsers(node).length > 0)
+}
+
+function awardNodeRequiresUser(node = {}) {
+  const selectionMode = text(node.selectionMode || node.selection_mode, 'role_auto')
+  return selectionMode === 'role_user_select' || node.allowSubmitterOverride === true || node.allow_submitter_override === true
+}
+
+function awardCandidateNames(node = {}) {
+  return awardCandidateUsers(node).map((candidate) => candidate.label)
+}
+
+function selectedAwardCandidate(node = {}) {
+  const selectedId = text(awardApproverValues.value[awardNodeCode(node)])
+  return awardCandidateUsers(node).find((candidate) => candidate.value === selectedId) || null
+}
+
+function selectedAwardCandidateLabel(node = {}) {
+  return selectedAwardCandidate(node)?.label || '请选择审批人'
+}
+
+function awardCandidateIndex(node = {}) {
+  const candidates = awardCandidateUsers(node)
+  const selectedId = text(awardApproverValues.value[awardNodeCode(node)])
+  return Math.max(candidates.findIndex((candidate) => candidate.value === selectedId), 0)
+}
+
+function selectAwardCandidate(node = {}, event = {}) {
+  const candidate = awardCandidateUsers(node)[Number(event.detail?.value || 0)]
+  if (!candidate) return
+  awardApproverValues.value = { ...awardApproverValues.value, [awardNodeCode(node)]: candidate.value }
+  awardConfigError.value = ''
+}
+
+function awardCandidateMeta(candidate) {
+  if (!candidate) return ''
+  return Array.from(new Set([candidate.deptName, ...candidate.postNames, candidate.roleName].filter(Boolean))).join(' / ')
+}
+
+async function openAwardApproval(interaction = {}) {
+  if (workflowSubmitting.value) return
+  awardInteraction.value = interaction
+  awardLaunchConfig.value = {}
+  awardApproverValues.value = {}
+  awardConfigError.value = ''
+  awardPopup.value?.open('bottom')
+  awardConfigLoading.value = true
+  try {
+    const response = await entrustInquiryApi.launchConfig('outsource_order_approval')
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '审批流程配置读取失败')
+    const config = unwrapAwardLaunchConfig(response)
+    const nodes = normalizeList(config.nodes).filter((node) => text(node.nodeType || node.node_type) === 'approval')
+    if (!nodes.length) throw new Error('未读取到委外下单审批节点，请检查流程配置')
+    awardLaunchConfig.value = config
+    awardApproverValues.value = nodes.reduce((result, node) => {
+      const firstCandidate = awardCandidateUsers(node)[0]
+      if (firstCandidate) result[awardNodeCode(node)] = firstCandidate.value
+      return result
+    }, {})
+  } catch (error) {
+    awardConfigError.value = error?.message || '审批流程配置读取失败'
+  } finally {
+    awardConfigLoading.value = false
+  }
+}
+
+function closeAwardApproval() {
+  if (workflowSubmitting.value) return
+  awardPopup.value?.close()
+}
+
+async function submitAwardApproval() {
+  if (workflowSubmitting.value || !awardInteraction.value) return
+  const id = currentMode.value === 'resident' ? residentSessionId.value : sessionId.value
+  if (!id) {
+    toast.showErrorToast('当前会话未加载，请刷新后重试')
+    return
+  }
+  const missingNode = awardApprovalNodes.value.find((node) => awardNodeRequiresUser(node) && !awardApproverValues.value[awardNodeCode(node)])
+  if (missingNode) {
+    awardConfigError.value = `请先选择${awardNodeName(missingNode)}人员`
+    return
+  }
+  const approverOverrides = awardApprovalNodes.value
+    .filter(awardNodeSelectable)
+    .map((node) => ({
+      nodeCode: awardNodeCode(node),
+      userIds: [Number(awardApproverValues.value[awardNodeCode(node)])].filter(Number.isFinite),
+      roleIds: []
+    }))
+    .filter((item) => item.nodeCode && item.userIds.length)
+  workflowSubmitting.value = true
+  try {
+    const response = await outsourceAiConversationApi.confirmOutsourceAward(id, {
+      ...awardInteractionValues(),
+      confirm: true,
+      approverOverrides
+    })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '委外下单审批提交失败')
+    applySession(response)
+    awardPopup.value?.close()
+    awardInteraction.value = null
+    toast.showSuccessToast('已提交委外下单审批')
+    scrollBottom()
+  } catch (error) {
+    awardConfigError.value = error?.message || '委外下单审批提交失败'
+  } finally {
+    workflowSubmitting.value = false
+  }
 }
 
 function riskClass(level = '') {
@@ -1664,5 +1914,41 @@ onUnload(stopPolling)
 .approval-popup-actions .reject { background:#fee2e2; color:#b91c1c; }
 .approval-popup-actions .approve { background:#2563eb; color:#fff; }
 .approval-popup-actions button[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }
+.award-approval-popup { height:84vh; padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.award-approval-head { padding-bottom:18rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.award-approval-head > view { flex:1; min-width:0; display:grid; gap:6rpx; }
+.award-approval-head text:first-child { color:#0f172a; font-size:30rpx; line-height:1.3; font-weight:900; }
+.award-approval-head text:last-child { color:#64748b; font-size:22rpx; line-height:1.45; }
+.award-approval-head button { flex:0 0 auto; width:52rpx; height:52rpx; min-height:52rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eef2f7; display:flex; align-items:center; justify-content:center; }
+.award-approval-scroll { flex:1; min-height:0; padding:18rpx 0; }
+.award-business-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.award-business-summary view { min-width:0; padding:13rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:5rpx; }
+.award-business-summary text:first-child { color:#64748b; font-size:20rpx; }
+.award-business-summary text:last-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.award-config-state { margin-top:16rpx; padding:22rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; color:#64748b; font-size:23rpx; line-height:1.45; text-align:center; }
+.award-config-state.error { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
+.award-flow { margin-top:18rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; }
+.award-flow .award-config-state { margin:0 0 16rpx; }
+.award-flow-node { position:relative; min-height:118rpx; padding:0 0 20rpx 42rpx; box-sizing:border-box; }
+.award-flow-node:not(:last-child)::before { content:''; position:absolute; left:11rpx; top:20rpx; bottom:-4rpx; width:2rpx; background:#cbd5e1; }
+.award-flow-node:last-child { min-height:70rpx; padding-bottom:0; }
+.award-flow-marker { position:absolute; left:0; top:8rpx; width:22rpx; height:22rpx; border:3rpx solid #2563eb; border-radius:50%; background:#fff; box-sizing:border-box; }
+.award-flow-node.terminal .award-flow-marker { border-color:#16a34a; background:#dcfce7; }
+.award-flow-main { min-width:0; display:grid; gap:7rpx; }
+.award-flow-title { color:#0f172a; font-size:25rpx; line-height:1.35; font-weight:900; }
+.award-flow-help { color:#64748b; font-size:21rpx; line-height:1.4; }
+.award-person-picker { min-height:76rpx; padding:11rpx 14rpx; border:1rpx solid #bfdbfe; border-radius:11rpx; background:#f8fbff; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
+.award-person-picker > view { flex:1; min-width:0; display:grid; gap:3rpx; }
+.award-person-picker > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.award-person-picker > view text:last-child { color:#64748b; font-size:19rpx; line-height:1.35; word-break:break-word; }
+.award-person-picker > text { flex:0 0 auto; color:#2563eb; font-size:21rpx; font-weight:900; }
+.award-person-picker.disabled { border-color:#e2e8f0; background:#f1f5f9; }
+.award-person-picker.disabled > text { color:#94a3b8; }
+.award-auto-match { max-width:100%; padding:8rpx 13rpx; border-radius:10rpx; background:#eef2f7; color:#64748b; font-size:21rpx; line-height:1.35; box-sizing:border-box; }
+.award-auto-match.success { background:#dcfce7; color:#15803d; }
+.award-approval-actions { padding-top:16rpx; border-top:1rpx solid #dbe4ef; display:flex; justify-content:flex-end; gap:14rpx; }
+.award-approval-actions button { width:auto; min-width:132rpx; height:72rpx; min-height:72rpx; margin:0; padding:0 22rpx; border:1rpx solid #cbd5e1; border-radius:12rpx; background:#fff; color:#334155; font-size:24rpx; font-weight:900; }
+.award-approval-actions .submit { min-width:260rpx; border-color:#2563eb; background:#2563eb; color:#fff; }
+.award-approval-actions button[disabled] { border-color:#e5e7eb; background:#e5e7eb; color:#94a3b8; opacity:1; }
 button::after { border:0; }
 </style>
