@@ -183,7 +183,7 @@ export const warehouseAiConversationApi = {
       const data = await caigouRequest({
         url: `/api/procurement/traces${buildQuery(params)}`
       })
-      return success(normalizeList(data))
+      return success(data)
     } catch (error) {
       return failure(error, '订单中心加载失败', { data: [] })
     }

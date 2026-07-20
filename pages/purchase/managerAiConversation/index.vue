@@ -156,6 +156,7 @@ import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerA
 import {
   purchaseOrderGroupKey,
   purchaseOrderMatchesQueryAndDates,
+  purchaseOrderMoldNo,
   purchaseOrderUpdatedAt
 } from '../../../api/purchase/orderCenterAdapter'
 import {
@@ -318,7 +319,7 @@ function taskSummary(task = {}) { return firstText(task.summary, task.subtitle, 
 function formatDate(value) { if (!value) return '-'; const date = new Date(value); if (Number.isNaN(date.getTime())) return String(value); return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` }
 function orderPayload(row = {}) { return record(row.payload) }
 function orderNo(row = {}) { const payload = orderPayload(row); return firstText(row.orderNo, row.order_no, row.purchaseOrderNo, row.purchase_order_no, row.requestNo, row.request_no, row.businessNo, payload.orderNo, payload.requestNo, '未命名单据') }
-function orderMoldNo(row = {}) { const payload = orderPayload(row); return firstText(row.moldNo, row.mold_no, row.moldCode, row.projectNo, payload.moldNo, payload.projectNo) }
+function orderMoldNo(row = {}) { const payload = orderPayload(row); return firstText(purchaseOrderMoldNo(row), row.projectNo, row.project_no, payload.projectNo, payload.project_no) }
 function orderStatus(row = {}) { const payload = orderPayload(row); return firstText(row.statusLabel, row.status_label, row.currentStatusLabel, row.status, payload.statusLabel, payload.status, '状态未知') }
 function orderTitle(row = {}) { return firstText(row.title, row.summary, row.description, orderNo(row)) }
 function orderSupplier(row = {}) { const payload = orderPayload(row); return firstText(row.supplierName, row.supplier_name, payload.supplierName, payload.supplier_name) }

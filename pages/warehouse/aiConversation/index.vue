@@ -150,16 +150,67 @@
             <view v-else-if="!orderTraceRows.length" class="state-card">{{ orderTraceQuery ? '未找到匹配订单' : '暂无订单记录' }}</view>
             <view v-else class="trace-list">
               <view v-for="group in orderTraceGroups" :key="group.key" class="trace-group">
-                <view class="trace-group-head">
+                <view class="trace-group-head" @click="toggleTraceGroup(group.key)">
                   <text>{{ group.label }}</text>
                   <text>{{ group.items.length }} 条流程</text>
                 </view>
-                <view v-for="trace in group.items" :key="trace.trace_key || trace.id" class="trace-row">
-                  <view>
-                    <text>{{ traceTitle(trace) }}</text>
-                    <text>{{ traceSubtitle(trace) }}</text>
+                <view v-if="expandedTraceGroupKey === group.key" class="trace-group-content">
+                  <view v-for="party in group.partyGroups" :key="party.key" class="trace-party">
+                    <view class="trace-party-head">
+                      <text>供应商：{{ party.label }}</text>
+                      <text>{{ party.items.length }} 条流程</text>
+                    </view>
+                    <view v-for="trace in party.items" :key="traceKey(trace)" :class="['trace-row', selectedTraceKey === traceKey(trace) ? 'active' : '']" @click="selectTrace(trace)">
+                      <view class="trace-row-main">
+                        <view class="trace-web-row">
+                          <view class="trace-web-doc">
+                            <text>{{ traceTitle(trace) }}</text>
+                            <text>{{ traceOrderType(trace) }}</text>
+                          </view>
+                          <view class="trace-web-status">
+                            <text>{{ traceStatusLabel(trace) }}</text>
+                            <text>{{ traceStatusLabel(trace) }}</text>
+                            <text :class="['status-pill', traceStatusTone(trace)]">{{ traceStatusLabel(trace) }}</text>
+                          </view>
+                          <view class="trace-web-action">
+                            <text>{{ traceAction(trace) }}</text>
+                          </view>
+                          <text class="trace-web-time">{{ traceTime(trace) }}</text>
+                        </view>
+                        <view v-if="selectedTraceKey === traceKey(trace)" class="trace-detail-panel">
+                          <view class="trace-detail-head">
+                            <text>订单详情</text>
+                            <text>{{ traceTitle(trace) }}</text>
+                          </view>
+                          <view class="trace-detail-section">
+                            <text class="trace-detail-section-title">业务信息</text>
+                            <view class="trace-detail-fields">
+                              <view v-for="item in traceDetailItems(trace)" :key="item.key">
+                                <text>{{ item.label }}</text>
+                                <text>{{ item.value }}</text>
+                              </view>
+                            </view>
+                          </view>
+                          <view class="trace-detail-section supplier-detail-section">
+                            <text class="trace-detail-section-title">供应商信息</text>
+                            <view class="trace-detail-fields">
+                              <view v-for="item in traceSupplierItems(trace)" :key="item.key">
+                                <text>{{ item.label }}</text>
+                                <text>{{ item.value }}</text>
+                              </view>
+                            </view>
+                          </view>
+                          <view v-if="traceTimeline(trace).length" class="trace-timeline">
+                            <view v-for="event in traceTimeline(trace)" :key="event.id" class="trace-timeline-row">
+                              <text>{{ event.label }}</text>
+                              <text>{{ event.actionText }}</text>
+                              <text>{{ event.time }}</text>
+                            </view>
+                          </view>
+                        </view>
+                      </view>
+                    </view>
                   </view>
-                  <text :class="['status-pill', traceStatusTone(trace)]">{{ traceStatusLabel(trace) }}</text>
                 </view>
               </view>
             </view>
@@ -168,6 +219,18 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="new-chat-title-wrap">
+              <text class="new-chat-title">有什么我能帮你的吗？</text>
+              <text class="new-chat-subtitle">AI 可能会犯错，请核实重要信息。</text>
+            </view>
+            <view class="new-chat-suggestions">
+              <view v-for="section in newChatSections" :key="section.title" class="new-chat-section">
+                <text class="new-chat-section-title">{{ section.title }}</text>
+                <view class="new-chat-suggestion-list">
+                  <button v-for="item in section.items" :key="item" class="new-chat-suggestion" @click="sendSuggestion(item)">{{ item }}</button>
+                </view>
+              </view>
+            </view>
             <view class="composer-card">
               <button class="composer-chip-button" @click="openInventoryQuery">
                 <text class="composer-chip">库存查询</text>
@@ -290,7 +353,7 @@
             <text>新对话</text>
           </button>
         </view>
-        <view class="drawer-section">
+        <scroll-view class="drawer-section" scroll-y :scroll-with-animation="true" enhanced :show-scrollbar="true">
           <view class="drawer-section-title">
             <uni-icons type="chatbubble" size="17" color="#64748b" />
             <text>历史记录</text>
@@ -308,7 +371,7 @@
               </button>
             </view>
           </view>
-        </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -369,6 +432,7 @@ import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { warehouseAiConversationApi } from '../../../api/warehouse/aiConversation'
+import { purchaseOrderMoldNo } from '../../../api/purchase/orderCenterAdapter'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 
@@ -389,12 +453,15 @@ const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
 const workflowSubmitting = ref(false)
 const orderTraceRows = ref([])
+const orderTraceSummary = ref({})
 const orderTraceLoading = ref(false)
 const orderTraceError = ref('')
 const orderTraceQuery = ref('')
 const orderTraceQueryDraft = ref('')
 const orderTraceView = ref('all')
 const orderTraceShipmentStatus = ref('all')
+const selectedTraceKey = ref('')
+const expandedTraceGroupKey = ref('')
 const inventoryQueryPopup = ref(null)
 const inventoryQueryTypeIndex = ref(0)
 const inventoryWarehouseIndex = ref(0)
@@ -404,6 +471,39 @@ const inventoryQueryRows = ref([])
 const inventoryQueryResultTitle = ref('')
 const STORAGE_KEY_WAREHOUSE_AI_SESSIONS = 'warehouse_ai_conversation_sessions'
 const WAREHOUSE_RESIDENT_SESSION_TITLES = ['仓库人员常驻会话', '仓库人员常驻对话']
+const newChatSections = [
+  {
+    title: '项目对话',
+    items: [
+      '问一下青岛韩跃 M250238-P4 这单接不接',
+      '催一下青岛韩跃确认交期',
+      '跟进 PO202607080001 的到货进度'
+    ]
+  },
+  {
+    title: '通用对话',
+    items: ['我要拆单', '说明一下待接单和催单中的区别']
+  },
+  {
+    title: '采购状态查询',
+    items: [
+      '查一下 M250238-P4 的采购状态',
+      '看一下今天有哪些待接单供应商',
+      '帮我整理需要催单的订单',
+      '汇总采购异常和下一步建议'
+    ]
+  },
+  {
+    title: '库存查询',
+    items: [
+      '查询库存是否满足 M250238-P4',
+      '查看仓库列表',
+      '查 M250238-P4 在哪些仓库，有多少库存',
+      '查看物料库 M250238-P4 的零件明细',
+      '查看半成品库 M250238-P4 的库存明细'
+    ]
+  }
+]
 
 const pageTitle = computed(() => {
   if (currentMode.value === 'todo') return '仓库人员待办事项'
@@ -453,23 +553,39 @@ const orderTraceViewIndex = computed(() => Math.max(orderTraceViewOptions.findIn
 const orderTraceShipmentIndex = computed(() => Math.max(orderTraceShipmentOptions.findIndex((item) => item.value === orderTraceShipmentStatus.value), 0))
 const orderTraceStats = computed(() => {
   const rows = orderTraceRows.value
-  const molds = new Set(rows.map((row) => compactText(row.mold_no || row.moldNo || row.mold_code || row.moldCode)).filter(Boolean))
+  const molds = new Set(rows.map(orderTraceMoldNo).filter(Boolean))
+  const summaryMoldCount = firstNumber(
+    orderTraceSummary.value.moldCount,
+    orderTraceSummary.value.mold_count,
+    orderTraceSummary.value.moldsCount,
+    orderTraceSummary.value.molds_count,
+    orderTraceSummary.value.uniqueMoldCount,
+    orderTraceSummary.value.unique_mold_count
+  )
   const blockers = rows.filter((row) => ['blocked', 'pending', 'waiting_external'].includes(compactText(row.status || row.current_status))).length
   return [
     { label: '流程数', value: rows.length },
-    { label: '模具数', value: molds.size },
+    { label: '模具数', value: summaryMoldCount ?? molds.size },
     { label: '待处理/阻塞', value: blockers },
     { label: '最新状态', value: rows[0] ? traceStatusLabel(rows[0]) : '-' }
   ]
 })
 const orderTraceGroups = computed(() => {
   const map = new Map()
-  for (const row of orderTraceRows.value) {
-    const key = compactText(row.mold_no || row.moldNo || row.mold_code || row.moldCode || row.project_no || row.projectNo || '未分组')
+  orderTraceRows.value.forEach((row, index) => {
+    const key = firstText(orderTraceMoldNo(row), row.project_no, row.projectNo, '未分组')
     if (!map.has(key)) map.set(key, [])
-    map.get(key).push(row)
-  }
-  return Array.from(map.entries()).map(([key, items]) => ({ key, label: key, items }))
+    map.get(key).push({ row, index })
+  })
+  return Array.from(map.entries())
+    .map(([key, entries]) => {
+      const items = entries
+        .sort(compareTraceEntries)
+        .map((entry) => entry.row)
+      return { key, label: key, items, firstTimestamp: traceTimestamp(items[0]) }
+    })
+    .sort((left, right) => right.firstTimestamp - left.firstTimestamp)
+    .map((group) => ({ ...group, partyGroups: groupTraceRowsByParty(group.items) }))
 })
 
 function getRecord(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : null }
@@ -477,7 +593,43 @@ function getArray(value) { return Array.isArray(value) ? value : [] }
 function compactText(value) { return value === undefined || value === null ? '' : String(value).trim() }
 function displayValue(value, fallback = '-') { return compactText(value) || fallback }
 function firstText(...values) { for (const value of values) { const text = compactText(value); if (text) return text } return '' }
+function firstNumber(...values) { for (const value of values) { if (value === undefined || value === null || value === '') continue; const num = Number(value); if (Number.isFinite(num)) return num } return null }
 function modeClass(mode, base = 'mode-tab') { return currentMode.value === mode ? `${base} active` : base }
+function responseRows(response) {
+  if (Array.isArray(response)) return response
+  const nestedData = response?.data
+  const data = getRecord(response?.data)
+  return getArray(nestedData)
+    .concat(getArray(response?.rows))
+    .concat(getArray(response?.items))
+    .concat(getArray(response?.list))
+    .concat(getArray(response?.tasks))
+    .concat(getArray(response?.results))
+    .concat(getArray(response?.records))
+    .concat(getArray(response?.traces))
+    .concat(getArray(data?.rows))
+    .concat(getArray(data?.items))
+    .concat(getArray(data?.list))
+    .concat(getArray(data?.tasks))
+    .concat(getArray(data?.results))
+    .concat(getArray(data?.records))
+    .concat(getArray(data?.traces))
+}
+function responseSummary(response) {
+  if (!getRecord(response)) return {}
+  const data = getRecord(response.data) || {}
+  return {
+    ...getRecord(response.meta),
+    ...getRecord(response.summary),
+    ...getRecord(response.overview),
+    ...getRecord(response.stats),
+    ...data,
+    ...getRecord(data.meta),
+    ...getRecord(data.summary),
+    ...getRecord(data.overview),
+    ...getRecord(data.stats)
+  }
+}
 
 function normalizeMessage(message = {}, fallbackRole = 'assistant') {
   const role = firstText(message.role, message.sender, message.type, fallbackRole)
@@ -639,18 +791,29 @@ async function refreshOrderCenter() {
       limit: orderTraceQuery.value ? 80 : 160,
       include_reconcile: orderTraceView.value !== 'active',
       reconcile_only: orderTraceView.value === 'reconciled',
-      shipment_status: orderTraceShipmentStatus.value === 'all' ? null : orderTraceShipmentStatus.value,
-      role_resident: 'warehouse_user'
+      shipment_status: orderTraceShipmentStatus.value === 'all' ? null : orderTraceShipmentStatus.value
     })
     if (res.code !== API_CODE_SUCCESS) {
       orderTraceRows.value = []
+      orderTraceSummary.value = {}
       orderTraceError.value = res.message || '订单中心加载失败'
       return
     }
-    orderTraceRows.value = getArray(res.data)
+    orderTraceSummary.value = responseSummary(res.data)
+    orderTraceRows.value = responseRows(res.data)
+    if (!orderTraceRows.value.some((row) => traceKey(row) === selectedTraceKey.value)) selectedTraceKey.value = ''
+    if (!orderTraceGroups.value.some((group) => group.key === expandedTraceGroupKey.value)) expandedTraceGroupKey.value = ''
   } finally {
     orderTraceLoading.value = false
   }
+}
+function selectTrace(trace = {}) {
+  const key = traceKey(trace)
+  selectedTraceKey.value = selectedTraceKey.value === key ? '' : key
+}
+function toggleTraceGroup(key) {
+  expandedTraceGroupKey.value = expandedTraceGroupKey.value === key ? '' : key
+  selectedTraceKey.value = ''
 }
 function applyOrderTraceQuery() {
   orderTraceQuery.value = compactText(orderTraceQueryDraft.value)
@@ -903,11 +1066,290 @@ async function submitWarehouseTask(task) {
   }
 }
 
-function traceTitle(trace = {}) { return firstText(trace.title, trace.order_no, trace.orderNo, trace.purchase_order_no, trace.purchaseOrderNo, trace.design_no, trace.designNo, '订单流程') }
-function traceSubtitle(trace = {}) { return firstText(trace.subtitle, trace.mold_no, trace.moldNo, trace.supplier_name, trace.supplierName, trace.current_stage, trace.currentStage, '-') }
-function traceStatusLabel(trace = {}) { return firstText(trace.status_label, trace.statusLabel, trace.current_status_label, trace.currentStatusLabel, trace.status, '-') }
+function traceEvents(trace = {}) { return getArray(trace.events || trace.timeline || trace.logs) }
+function traceLatestPayload(trace = {}) {
+  const merged = { ...getRecord(trace.payload) }
+  traceEvents(trace).forEach((event) => {
+    Object.entries(getRecord(event.payload) || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') merged[key] = value
+    })
+  })
+  return merged
+}
+async function sendSuggestion(prompt) {
+  inputText.value = prompt
+  await sendMessage()
+}
+function traceIdentifiers(trace = {}) {
+  const identifiers = getRecord(trace.identifiers) || {}
+  return {
+    ...traceLatestPayload(trace),
+    ...Object.fromEntries(Object.entries(identifiers).filter(([, value]) => value !== undefined && value !== null && value !== ''))
+  }
+}
+function tracePartyRecord(trace = {}) {
+  const payload = traceLatestPayload(trace)
+  const ids = getRecord(trace.identifiers)
+  const event = currentTraceEvent(trace)
+  const eventPayload = getRecord(event.payload)
+  return [
+    trace.supplier,
+    trace.supplier_info,
+    trace.supplierInfo,
+    trace.vendor,
+    trace.vendor_info,
+    trace.partner,
+    trace.partner_info,
+    trace.processor,
+    trace.processor_info,
+    trace.business,
+    trace.order,
+    trace.request,
+    trace.detail,
+    ids.supplier,
+    ids.supplier_info,
+    ids.supplierInfo,
+    ids.vendor,
+    ids.partner,
+    payload.supplier,
+    payload.supplier_info,
+    payload.supplierInfo,
+    payload.vendor,
+    payload.partner,
+    payload.processor,
+    payload.business,
+    payload.order,
+    payload.request,
+    payload.detail,
+    eventPayload.supplier,
+    eventPayload.supplier_info,
+    eventPayload.supplierInfo,
+    eventPayload.vendor,
+    eventPayload.partner,
+    eventPayload.processor
+  ].map(getRecord).find((item) => item && Object.keys(item).length) || {}
+}
+function currentTraceEvent(trace = {}) {
+  const rows = traceEvents(trace).filter((event) => !['erp_callback_pending', 'erp_callback_retry', 'erp_callback_sent'].includes(event.stage))
+  return rows[rows.length - 1] || traceEvents(trace)[traceEvents(trace).length - 1] || {}
+}
+function traceKey(trace = {}) { return firstText(trace.trace_key, trace.id, trace.key, traceTitle(trace)) }
+function traceTitle(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  return firstText(trace.title, ids.orderNo, ids.order_no, ids.requestNo, ids.request_no, trace.order_no, trace.orderNo, trace.purchase_order_no, trace.purchaseOrderNo, trace.design_no, trace.designNo, trace.trace_key, '订单流程')
+}
+function orderTraceMoldNo(trace = {}) { return purchaseOrderMoldNo(trace) }
+function traceOrderType(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  if (firstText(ids.orderNo, ids.order_no, trace.orderNo, trace.order_no)) return '订单'
+  if (firstText(ids.requestNo, ids.request_no, trace.requestNo, trace.request_no)) return '采购申请'
+  if (firstText(ids.designNo, ids.design_no, trace.designNo, trace.design_no)) return '设计单'
+  return '订单流程'
+}
+function tracePartyName(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  const party = tracePartyRecord(trace)
+  return firstText(
+    trace.supplier,
+    trace.vendor,
+    trace.partner,
+    trace.processor,
+    party.name,
+    party.supplierName,
+    party.supplier_name,
+    party.companyName,
+    party.company_name,
+    party.vendorName,
+    party.vendor_name,
+    party.partnerName,
+    party.partner_name,
+    ids.supplierName,
+    ids.supplier_name,
+    ids.processorName,
+    ids.processor_name,
+    ids.partnerName,
+    ids.partner_name,
+    trace.supplierName,
+    trace.supplier_name,
+    trace.partnerName,
+    trace.partner_name,
+    '未关联对象'
+  )
+}
+function traceDetailItems(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  const event = currentTraceEvent(trace)
+  return [
+    { key: 'mold', label: '模号', value: orderTraceMoldNo(trace) },
+    { key: 'part', label: '零件', value: firstText(ids.partNo, ids.part_no, ids.partName, ids.part_name, trace.partNo, trace.part_no) },
+    { key: 'design', label: '设计单', value: firstText(ids.designNo, ids.design_no, trace.designNo, trace.design_no) },
+    { key: 'request', label: '申请单号', value: firstText(ids.requestNo, ids.request_no, trace.requestNo, trace.request_no) },
+    { key: 'order', label: '订单号', value: firstText(ids.orderNo, ids.order_no, trace.orderNo, trace.order_no, trace.purchaseOrderNo, trace.purchase_order_no) },
+    { key: 'node', label: '当前节点', value: firstText(event.node_name, event.nodeName, event.stage_label, event.stageLabel, trace.current_node_name, trace.currentNodeName, traceStatusLabel(trace)) },
+    { key: 'status', label: '最近记录', value: traceStatusLabel(trace) },
+    { key: 'action', label: '处理说明', value: traceAction(trace) },
+    { key: 'time', label: '发生时间', value: traceTime(trace) }
+  ].filter((item) => item.value)
+}
+function traceSupplierItems(trace = {}) {
+  const party = tracePartyRecord(trace)
+  const ids = traceIdentifiers(trace)
+  return [
+    { key: 'name', label: '供应商名称', value: tracePartyName(trace) },
+    { key: 'id', label: '供应商编号', value: firstText(party.id, party.supplierId, party.supplier_id, party.vendorId, party.vendor_id, ids.supplierId, ids.supplier_id) },
+    { key: 'contact', label: '联系人', value: firstText(party.contactName, party.contact_name, party.contact, party.linkman, party.linkMan) },
+    { key: 'phone', label: '联系电话', value: firstText(party.phone, party.mobile, party.telephone, party.tel) },
+    { key: 'address', label: '地址', value: firstText(party.address, party.companyAddress, party.company_address) },
+    { key: 'quote', label: '报价状态', value: firstText(party.quoteStatus, party.quote_status, ids.quoteStatus, ids.quote_status, traceStatusLabel(trace)) }
+  ].filter((item) => item.value && item.value !== '未关联对象')
+}
+function traceTimestamp(trace = {}) {
+  const event = currentTraceEvent(trace)
+  const value = firstText(
+    event.occurred_at,
+    event.occurredAt,
+    event.created_at,
+    event.createdAt,
+    trace.updated_at,
+    trace.updatedAt,
+    trace.created_at,
+    trace.createdAt
+  )
+  const timestamp = Date.parse(String(value).replace(/-/g, '/'))
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
+function compareTraceEntries(left, right) {
+  const timestampDiff = traceTimestamp(right.row) - traceTimestamp(left.row)
+  return timestampDiff || left.index - right.index
+}
+function groupTraceRowsByParty(rows = []) {
+  const map = new Map()
+  rows.forEach((trace, index) => {
+    const label = tracePartyName(trace)
+    if (!map.has(label)) map.set(label, [])
+    map.get(label).push({ row: trace, index })
+  })
+  return Array.from(map.entries())
+    .map(([label, entries]) => {
+      const items = entries.sort(compareTraceEntries).map((entry) => entry.row)
+      return { key: label, label, items, firstTimestamp: traceTimestamp(items[0]) }
+    })
+    .sort((left, right) => right.firstTimestamp - left.firstTimestamp)
+}
+function traceSubtitle(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  return firstText(trace.subtitle, orderTraceMoldNo(trace), ids.partNo, ids.part_no, ids.supplierName, ids.supplier_name, trace.supplier_name, trace.supplierName, trace.current_stage, trace.currentStage, '-')
+}
+const TRACE_STATUS_LABELS = Object.freeze({
+  quote_pending: '待报价',
+  pending_quote: '待报价',
+  awaiting_quote: '待报价',
+  quote_collecting: '待报价',
+  quoted: '已报价',
+  quote_submitted: '已报价',
+  pending: '待处理',
+  waiting_external: '等待外部处理',
+  blocked: '已阻塞',
+  completed: '已完成',
+  done: '已完成',
+  closed: '已关闭',
+  inbound: '已入库',
+  shipped: '已发货'
+})
+function traceCodeLabel(value) {
+  const code = compactText(value)
+  return TRACE_STATUS_LABELS[code] || code
+}
+function traceStatusLabel(trace = {}) {
+  const event = currentTraceEvent(trace)
+  return firstText(
+    event.status_label,
+    event.statusLabel,
+    trace.status_label,
+    trace.statusLabel,
+    trace.current_status_label,
+    trace.currentStatusLabel,
+    traceCodeLabel(event.status),
+    traceCodeLabel(trace.status),
+    traceCodeLabel(trace.current_status),
+    '-'
+  )
+}
+function traceAction(trace = {}) {
+  const event = currentTraceEvent(trace)
+  return firstText(event.blocker, event.next_action, event.nextAction, trace.blocker, trace.next_action, trace.nextAction, trace.current_action, trace.currentAction, traceSubtitle(trace))
+}
+function traceTime(trace = {}) {
+  const event = currentTraceEvent(trace)
+  return formatTime(firstText(event.occurred_at, event.occurredAt, event.created_at, event.createdAt, trace.updated_at, trace.updatedAt, trace.created_at, trace.createdAt))
+}
+function traceIdentifierItems(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  const supplier = tracePartyName(trace)
+  return [
+    { key: 'mold', label: '模号', value: orderTraceMoldNo(trace) },
+    { key: 'part', label: '零件', value: firstText(ids.partNo, ids.part_no) },
+    { key: 'request', label: '申请', value: firstText(ids.requestNo, ids.request_no, trace.requestNo, trace.request_no) },
+    { key: 'order', label: '订单', value: firstText(ids.orderNo, ids.order_no, trace.orderNo, trace.order_no) },
+    { key: 'supplier', label: '供应商', value: supplier === '未关联对象' ? '' : supplier },
+    { key: 'statement', label: '对账单', value: firstText(ids.statementNo, ids.statement_no) },
+    { key: 'stage', label: '业务阶段', value: traceStatusLabel(trace) }
+  ].filter((item) => item.value)
+}
+function traceRecentItems(trace = {}) {
+  const ids = traceIdentifiers(trace)
+  const event = currentTraceEvent(trace)
+  return [
+    {
+      key: 'node',
+      label: '当前节点',
+      value: firstText(
+        event.node_name,
+        event.nodeName,
+        event.stage_label,
+        event.stageLabel,
+        trace.current_node_name,
+        trace.currentNodeName,
+        trace.current_stage_label,
+        trace.currentStageLabel,
+        traceStatusLabel(trace)
+      )
+    },
+    {
+      key: 'record',
+      label: '最近记录',
+      value: traceStatusLabel(trace)
+    },
+    {
+      key: 'action',
+      label: '处理说明',
+      value: firstText(event.blocker, event.next_action, event.nextAction, trace.blocker, trace.next_action, trace.nextAction, ids.message, ids.summary, trace.description, traceSubtitle(trace))
+    },
+    {
+      key: 'time',
+      label: '发生时间',
+      value: traceTime(trace)
+    }
+  ].filter((item) => item.value)
+}
+function traceTimeline(trace = {}) {
+  const seen = new Set()
+  return [...traceEvents(trace)].reverse().map((event) => {
+    const label = firstText(event.status_label, event.statusLabel, traceCodeLabel(event.status), traceCodeLabel(event.stage))
+    const key = `${event.stage}:${label}:${event.occurred_at || event.occurredAt || event.created_at || event.createdAt}`
+    if (!label || seen.has(key)) return null
+    seen.add(key)
+    return {
+      id: firstText(event.id, key),
+      label,
+      actionText: firstText(event.blocker, event.next_action, event.nextAction, event.message, event.summary),
+      time: formatTime(firstText(event.occurred_at, event.occurredAt, event.created_at, event.createdAt))
+    }
+  }).filter(Boolean).slice(0, 5)
+}
 function traceStatusTone(trace = {}) {
-  const status = compactText(trace.status || trace.current_status)
+  const event = currentTraceEvent(trace)
+  const status = compactText(event.status || trace.status || trace.current_status)
   if (['done', 'completed', 'inbound'].includes(status)) return 'ok'
   if (['blocked', 'waiting_external', 'pending'].includes(status)) return 'warn'
   return 'pending'
@@ -1168,15 +1610,59 @@ onShow(() => {
 .order-stats { grid-template-columns: repeat(4, 1fr); }
 .trace-group { border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; }
 .trace-group-head { padding: 16rpx; background: #f8fafc; display: flex; justify-content: space-between; color: #0f172a; font-size: 23rpx; font-weight: 900; }
-.trace-row { padding: 16rpx; border-top: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
-.trace-row view { flex: 1; min-width: 0; }
-.trace-row text { display: block; }
-.trace-row view text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trace-row view text:last-child { margin-top: 5rpx; color: #64748b; font-size: 21rpx; }
+.trace-party { border-top: 1rpx solid #e2e8f0; }
+.trace-party-head { padding: 14rpx 16rpx; background: #f8fbff; border-left: 6rpx solid #bfdbfe; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.trace-party-head text { min-width: 0; color: #0f172a; font-size: 22rpx; line-height: 1.35; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-party-head text:last-child { flex: 0 0 auto; color: #2563eb; font-size: 20rpx; }
+.trace-row { padding: 14rpx 16rpx; border-top: 1rpx solid #e2e8f0; }
+.trace-row.active { background: #eff6ff; }
+.trace-row-main { min-width: 0; display: grid; gap: 12rpx; }
+.trace-web-row { display: grid; grid-template-columns: 1.05fr .78fr 1.05fr auto; gap: 10rpx; align-items: center; min-width: 0; }
+.trace-web-row text { display: block; min-width: 0; }
+.trace-web-doc text:first-child { color: #0f172a; font-size: 25rpx; line-height: 1.25; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-web-doc text:last-child { margin-top: 4rpx; color: #64748b; font-size: 20rpx; line-height: 1.25; }
+.trace-web-status text:first-child { color: #64748b; font-size: 20rpx; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-web-status text:nth-child(2) { margin-top: 2rpx; color: #0f172a; font-size: 23rpx; line-height: 1.25; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-web-status .status-pill { display: inline-flex; width: fit-content; margin-top: 4rpx; }
+.trace-web-action text { color: #334155; font-size: 21rpx; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
+.trace-web-time { color: #475569; font-size: 21rpx; line-height: 1.25; font-weight: 800; white-space: nowrap; }
+.trace-meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
+.trace-meta-grid view { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #e2e8f0; border-radius: 10rpx; background: #f8fafc; }
+.trace-meta-grid text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-meta-grid text:first-child { color: #64748b; font-size: 19rpx; }
+.trace-meta-grid text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.trace-recent-panel { display: grid; gap: 8rpx; padding: 12rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; }
+.trace-recent-row { display: grid; grid-template-columns: 120rpx minmax(0, 1fr); gap: 10rpx; align-items: start; }
+.trace-recent-row text:first-child { color: #64748b; font-size: 20rpx; line-height: 1.35; }
+.trace-recent-row text:last-child { min-width: 0; color: #0f172a; font-size: 21rpx; line-height: 1.35; font-weight: 800; word-break: break-word; overflow-wrap: anywhere; }
+.trace-timeline { display: grid; gap: 8rpx; padding: 12rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #f8fafc; }
+.trace-timeline-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8rpx; align-items: center; }
+.trace-timeline-row text { min-width: 0; color: #475569; font-size: 19rpx; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-timeline-row text:first-child { color: #0f172a; font-weight: 900; }
+.trace-timeline-row text:last-child { color: #64748b; font-weight: 800; }
+.trace-detail-panel { display: grid; gap: 14rpx; padding: 16rpx; border: 1rpx solid #93c5fd; border-radius: 12rpx; background: #fff; }
+.trace-detail-head { display: flex; justify-content: space-between; gap: 12rpx; align-items: center; }
+.trace-detail-head text:first-child,.trace-detail-section-title { color: #0f172a; font-size: 24rpx; font-weight: 900; }
+.trace-detail-head text:last-child { min-width: 0; color: #2563eb; font-size: 21rpx; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-detail-section { display: grid; gap: 8rpx; }
+.trace-detail-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
+.trace-detail-fields view { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #e2e8f0; border-radius: 10rpx; background: #f8fafc; }
+.trace-detail-fields text { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.trace-detail-fields text:first-child { color: #64748b; font-size: 19rpx; }
+.trace-detail-fields text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 21rpx; line-height: 1.35; font-weight: 800; }
 .status-pill { flex: 0 0 auto; padding: 5rpx 12rpx; border-radius: 999rpx; font-size: 19rpx; font-weight: 900; background: #eff6ff; color: #1d4ed8; }
 .status-pill.warn { background: #fff7ed; color: #c2410c; }
 .status-pill.ok { background: #ecfdf5; color: #047857; }
 .new-chat-home { max-width: 960rpx; margin: 36rpx auto 0; }
+.new-chat-title-wrap { padding: 34rpx 0 20rpx; text-align: center; }
+.new-chat-title { display: block; color: #0f172a; font-size: 42rpx; line-height: 1.25; font-weight: 900; }
+.new-chat-subtitle { display: block; margin-top: 8rpx; color: #94a3b8; font-size: 20rpx; }
+.new-chat-suggestions { display: grid; gap: 14rpx; }
+.new-chat-section { display: grid; grid-template-columns: 150rpx minmax(0, 1fr); gap: 12rpx; align-items: start; padding: 12rpx 0; border-bottom: 1rpx solid #e2e8f0; }
+.new-chat-section-title { padding-top: 12rpx; color: #2563eb; font-size: 22rpx; font-weight: 900; }
+.new-chat-suggestion-list { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.new-chat-suggestion { width: auto; max-width: 100%; min-height: 52rpx; margin: 0; padding: 10rpx 16rpx; border: 1rpx solid #dbe4ef; border-radius: 999rpx; background: #f8fafc; color: #334155; font-size: 21rpx; line-height: 1.3; text-align: left; }
+.new-chat-suggestion:active { border-color: #93c5fd; background: #eff6ff; }
 .guide-card { margin-top: 18rpx; padding: 18rpx; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; display: flex; gap: 12rpx; color: #0f172a; font-size: 23rpx; line-height: 1.45; }
 .composer-card { position: relative; margin-top: 24rpx; padding: 28rpx; min-height: 210rpx; border-radius: 28rpx; }
 .composer-chip-button { width: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: flex-start; }
@@ -1246,7 +1732,7 @@ onShow(() => {
 .drawer-link { width: 100%; height: 72rpx; min-height: 72rpx; margin: 0 0 10rpx; padding: 0 18rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: flex-start; }
 .drawer-link.active { background: #dde7f3; }
 .drawer-link text { margin-left: 12rpx; font-size: 25rpx; font-weight: 800; color: #334155; }
-.drawer-section { flex: 1; min-height: 0; padding-top: 18rpx; overflow: auto; }
+.drawer-section { flex: 1; min-height: 0; height: 0; padding-top: 18rpx; box-sizing: border-box; -webkit-overflow-scrolling: touch; }
 .drawer-section-title { display: flex; align-items: center; padding: 0 14rpx 12rpx; }
 .drawer-section-title text { margin-left: 10rpx; color: #64748b; font-size: 24rpx; font-weight: 900; }
 .session-empty { padding: 24rpx 14rpx; color: #94a3b8; font-size: 23rpx; }
