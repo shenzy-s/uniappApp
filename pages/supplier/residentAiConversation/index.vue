@@ -480,6 +480,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
 import { supplierApi } from '../../../api/supplier/supplier'
+import { authGuard } from '../../../router/guard'
 
 const API_CODE_SUCCESS = 200
 const currentMode = ref('todo')
@@ -1983,6 +1984,13 @@ function openTask(task) {
 }
 
 async function initPage() {
+  if (initialized.value) return
+  const authorized = await authGuard([
+    'ai:procurementConversation:supplier',
+    'supplier:aiConversation:list',
+    'supplier:purchaseOrder:list'
+  ], ['supplier'])
+  if (!authorized) return
   initialized.value = true
   await Promise.all([loadRoleQueue(), loadHistory()])
 }

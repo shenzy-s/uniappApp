@@ -17,6 +17,21 @@
       </view>
     </view>
 
+    <view class="mode-tabs">
+      <button :class="modeClass('todo')" @click="openResidentSession">
+        <uni-icons type="checkbox" size="16" color="#334155" />
+        <text>待办事项</text>
+      </button>
+      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
+        <uni-icons type="list" size="16" color="#334155" />
+        <text>订单中心</text>
+      </button>
+      <button :class="modeClass('chat')" @click="startNewChat">
+        <uni-icons type="plusempty" size="16" color="#334155" />
+        <text>新对话</text>
+      </button>
+    </view>
+
     <scroll-view
       class="message-scroll"
       scroll-y
@@ -24,6 +39,7 @@
       :scroll-with-animation="true"
     >
       <view class="message-content-inner">
+        <template v-if="currentMode === 'todo'">
         <view class="home-panel">
           <view class="role-mark">
             <uni-icons type="compose" size="24" color="#2f7df6" />
@@ -87,11 +103,47 @@
           </view>
         </view>
 
-        <view v-if="loading && !messages.length" class="empty-state">
+        </template>
+
+        <view v-else-if="currentMode === 'orderCenter'" class="processor-order-page">
+          <view class="processor-order-head">
+            <view>
+              <text class="processor-order-title">加工商订单中心</text>
+              <text class="processor-order-subtitle">查看加工订单、进度、报价、收货和发货业务。</text>
+            </view>
+            <button class="small-action" @click="openOrderCenter">刷新</button>
+          </view>
+          <view class="processor-order-list">
+            <button v-for="item in processorOrderEntries" :key="item.path" class="processor-order-card" @click="openOrderCenterEntry(item)">
+              <view>
+                <text>{{ item.label }}</text>
+                <text>{{ processorOrderDescription(item) }}</text>
+              </view>
+              <uni-icons type="right" size="16" color="#64748b" />
+            </button>
+          </view>
+        </view>
+
+        <view v-else-if="currentMode === 'chat' && !messages.length" class="processor-chat-home">
+          <view class="processor-chat-title-wrap">
+            <text class="processor-chat-title">有什么我能帮你的吗？</text>
+            <text class="processor-chat-subtitle">AI 可能会犯错，请核实重要信息。</text>
+          </view>
+          <view class="processor-prompt-groups">
+            <view v-for="group in processorPromptGroups" :key="group.title" class="processor-prompt-group">
+              <text class="processor-prompt-title">{{ group.title }}</text>
+              <view class="processor-prompt-list">
+                <button v-for="prompt in group.items" :key="prompt" @click="sendPrompt(prompt)">{{ prompt }}</button>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="currentMode === 'chat' && loading && !messages.length" class="empty-state">
           <text>加载加工商 AI 对话中...</text>
         </view>
 
-        <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
+        <view v-if="currentMode === 'chat'" v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
           <view class="avatar">
             <text>{{ message.role === 'user' ? '加' : 'AI' }}</text>
           </view>
@@ -193,7 +245,7 @@
             </view>
           </view>
         </view>
-        <view v-if="isAwaitingAiReply" class="message-row is-assistant typing-row">
+        <view v-if="currentMode === 'chat' && isAwaitingAiReply" class="message-row is-assistant typing-row">
           <view class="avatar">
             <text>AI</text>
           </view>
@@ -266,7 +318,7 @@
           <button v-for="item in processorOrderEntries" :key="item.path" class="drawer-link" @click="openOrderCenterEntry(item)">{{ item.label }}</button>
         </view>
 
-        <view class="drawer-section">
+        <scroll-view class="drawer-section session-scroll" scroll-y :show-scrollbar="true">
           <view class="drawer-section-title">
             <uni-icons type="chatbubble" size="17" color="#64748b" />
             <text>会话</text>
@@ -295,7 +347,7 @@
               </button>
             </view>
           </view>
-        </view>
+        </scroll-view>
 
         <view class="drawer-foot">
           <uni-icons type="gear" size="17" color="#64748b" />
@@ -359,6 +411,11 @@ const processorOrderEntries = [
   { label: '图纸', path: '/pages/processor/drawing/index' },
   { label: '成品发货', path: '/pages/processor/product-ship/index' }
 ]
+const processorPromptGroups = [
+  { title: '加工任务', items: ['查看我的加工订单', '查询当前加工任务和交付节点', '查看需要报价的加工询价'] },
+  { title: '进度反馈', items: ['更新加工进度', '反馈当前订单存在交付风险', '说明预计交期变化'] },
+  { title: '通用查询', items: ['查看原料收货状态', '查看成品待发货订单', '查询最近的加工异常'] }
+]
 
 const busy = computed(() => sending.value || loading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
@@ -372,6 +429,21 @@ const groupedLocalSessions = computed(() => {
   })
   return groups
 })
+
+function modeClass(mode) {
+  return currentMode.value === mode ? 'mode-tab active' : 'mode-tab'
+}
+
+function processorOrderDescription(item = {}) {
+  return {
+    '/pages/processor/order/index': '查看当前加工订单和加工要求。',
+    '/pages/processor/progress/index': '更新交付进度并反馈加工异常。',
+    '/pages/processor/inquiry/index': '处理待报价的加工询价。',
+    '/pages/processor/material-receipt/index': '确认委外发料到货情况。',
+    '/pages/processor/drawing/index': '查看加工图纸和技术要求。',
+    '/pages/processor/product-ship/index': '登记成品发货和物流信息。'
+  }[item.path] || '打开加工方业务页面。'
+}
 
 function displayText(value, fallback = '-') {
   const text = value === undefined || value === null ? '' : String(value).trim()
@@ -640,6 +712,15 @@ async function openResidentSession() {
   await loadResidentSession()
 }
 
+async function openOrderCenter() {
+  currentMode.value = 'orderCenter'
+  sessionId.value = ''
+  roleQueueSummary.value = null
+  messages.value = []
+  closeSessionDrawer()
+  await syncSidebarSummaries()
+}
+
 function startNewChat() {
   currentMode.value = 'chat'
   sessionId.value = ''
@@ -648,6 +729,11 @@ function startNewChat() {
   messages.value = []
   inputText.value = ''
   closeSessionDrawer()
+}
+
+async function sendPrompt(prompt) {
+  inputText.value = prompt
+  await sendMessage()
 }
 
 function handleAction(item = {}) {
@@ -1184,6 +1270,10 @@ onUnload(stopPolling)
 .chat-title-wrap { flex:1; min-width:0; }
 .chat-title { display:block; font-size:31rpx; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-subtitle { display:block; margin-top:6rpx; font-size:23rpx; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mode-tabs { flex:0 0 auto; padding:14rpx 20rpx; background:#eef3f9; border-bottom:1rpx solid #dbe4ef; display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; }
+.mode-tab { min-width:0; height:70rpx; min-height:70rpx; margin:0; padding:0 8rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:center; gap:8rpx; }
+.mode-tab text { color:#334155; font-size:24rpx; font-weight:800; }
+.mode-tab.active { background:#dde7f3; }
 .icon-btn { width:64rpx; height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
 .menu-btn { flex:0 0 auto; width:58rpx; height:58rpx; min-height:58rpx; margin-left:-6rpx; border-radius:14rpx; background:transparent; }
 .menu-btn:active { background:#eef4ff; }
@@ -1221,6 +1311,26 @@ onUnload(stopPolling)
 .queue-item text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .queue-item text:first-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; }
 .queue-item text:last-child { margin-top:4rpx; color:#64748b; font-size:20rpx; line-height:1.35; }
+.processor-order-page { margin:0 24rpx; }
+.processor-order-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; padding:8rpx 0 18rpx; }
+.processor-order-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }
+.processor-order-subtitle { display:block; margin-top:5rpx; color:#64748b; font-size:22rpx; }
+.small-action { width:auto; height:56rpx; min-height:56rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; color:#334155; font-size:22rpx; }
+.processor-order-list { display:grid; gap:12rpx; }
+.processor-order-card { width:100%; min-height:86rpx; margin:0; padding:16rpx 18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:12rpx; text-align:left; box-sizing:border-box; }
+.processor-order-card view { min-width:0; flex:1; }
+.processor-order-card text { display:block; }
+.processor-order-card text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
+.processor-order-card text:last-child { margin-top:5rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
+.processor-chat-home { min-height:calc(100vh - 300rpx); margin:0 24rpx; display:flex; flex-direction:column; justify-content:center; }
+.processor-chat-title-wrap { padding:32rpx 0 22rpx; text-align:center; }
+.processor-chat-title { display:block; color:#0f172a; font-size:42rpx; line-height:1.25; font-weight:900; }
+.processor-chat-subtitle { display:block; margin-top:8rpx; color:#94a3b8; font-size:20rpx; }
+.processor-prompt-groups { display:grid; gap:14rpx; }
+.processor-prompt-group { display:grid; grid-template-columns:150rpx minmax(0,1fr); gap:12rpx; padding:12rpx 0; border-bottom:1rpx solid #e2e8f0; align-items:start; }
+.processor-prompt-title { padding-top:12rpx; color:#2563eb; font-size:22rpx; font-weight:900; }
+.processor-prompt-list { display:flex; flex-wrap:wrap; gap:10rpx; }
+.processor-prompt-list button { width:auto; max-width:100%; min-height:52rpx; margin:0; padding:10rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#fff; color:#334155; font-size:21rpx; line-height:1.3; text-align:left; }
 .card-actions { margin-top:14rpx; display:flex; justify-content:flex-end; gap:10rpx; }
 .primary-action { height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:0; border-radius:12rpx; background:#2563eb; color:#fff; font-size:22rpx; font-weight:900; }
 .primary-action[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }

@@ -223,6 +223,32 @@ test('供应商移动端同步网页端新对话快捷查询', () => {
   assert.match(page, /supplierResidentAiConversationApi\.sendMessage/)
 })
 
+test('加工方移动端同步网页端三模式和加工业务入口', () => {
+  const page = read('pages/processor/aiConversation/index.vue')
+  const api = read('api/processor/aiConversation.js')
+
+  assert.match(page, /modeClass\('todo'\)/)
+  assert.match(page, /modeClass\('orderCenter'\)/)
+  assert.match(page, /modeClass\('chat'\)/)
+  assert.match(page, /const processorPromptGroups = \[/)
+  assert.match(page, /加工任务/)
+  assert.match(page, /进度反馈/)
+  assert.match(page, /processorOrderEntries/)
+  assert.match(page, /sendPrompt\(prompt\)/)
+  assert.match(page, /scroll-view class="drawer-section session-scroll" scroll-y/)
+  assert.match(api, /roleContext: ROLE_CONTEXT/)
+  assert.match(api, /sendMessage\(sessionId, content/)
+})
+
+test('供应商页面访问供应商接口前执行角色权限校验', () => {
+  const page = read('pages/supplier/residentAiConversation/index.vue')
+
+  assert.match(page, /import \{ authGuard \} from '\.\.\/\.\.\/\.\.\/router\/guard'/)
+  assert.match(page, /const authorized = await authGuard\([\s\S]*?\['supplier'\]/)
+  assert.match(page, /if \(!authorized\) return/)
+  assert.match(page, /if \(initialized\.value\) return/)
+})
+
 test('AI blocked 待办不可操作且历史会话严格按角色隔离', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const adapter = read('api/purchase/managerAiConversationAdapter.js')
