@@ -120,9 +120,16 @@
               <text class="info-label">交付日期</text>
               <text class="info-value">{{ deliveryDateText(item) }}</text>
             </view>
-            <view class="info-item">
+            <view :class="attachmentCount(item.fileUrl || item.file_url) ? 'info-item attachment-info-item' : 'info-item'">
               <text class="info-label">附件</text>
-              <text class="info-value">{{ attachmentCount(item.fileUrl || item.file_url) }} 个</text>
+              <button
+                v-if="attachmentCount(item.fileUrl || item.file_url)"
+                class="attachment-count-btn"
+                @click.stop="openAttachmentList(item.fileUrl || item.file_url)"
+              >
+                查看 {{ attachmentCount(item.fileUrl || item.file_url) }} 个
+              </button>
+              <text v-else class="info-value">0 个</text>
             </view>
           </view>
 
@@ -233,7 +240,22 @@
             <view class="detail-item"><text>交付日期</text><text>{{ deliveryDateText(detail) }}</text></view>
             <view class="detail-item"><text>附件数量</text><text>{{ attachmentCount(detail.fileUrl || detail.file_url) }} 个</text></view>
             <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
-            <view class="detail-item wide"><text>附件地址</text><text>{{ displayText(detail.fileUrl || detail.file_url) }}</text></view>
+            <view class="detail-item wide attachment-detail-item">
+              <text>附件列表</text>
+              <view v-if="detailAttachments.length" class="attachment-list compact">
+                <view v-for="(attachment, index) in detailAttachments" :key="`${attachment.url}-${index}`" class="attachment-row">
+                  <view class="attachment-file">
+                    <uni-icons type="paperclip" size="18" color="#64748b" />
+                    <text class="attachment-name">{{ attachment.name }}</text>
+                  </view>
+                  <view class="attachment-actions">
+                    <button class="attachment-action preview" @click.stop="previewAttachment(attachment)">预览</button>
+                    <button class="attachment-action download" @click.stop="downloadAttachment(attachment)">下载</button>
+                  </view>
+                </view>
+              </view>
+              <text v-else class="attachment-empty">暂无附件</text>
+            </view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark, '暂无备注') }}</text></view>
           </view>
         </scroll-view>
@@ -241,6 +263,37 @@
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
           <button v-if="canEdit" class="primary-soft-btn action-btn" @click="editFromDetail">编辑</button>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="attachmentPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel attachment-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">附件列表</text>
+            <text class="popup-subtitle">共 {{ currentAttachments.length }} 个附件</text>
+          </view>
+          <button class="popup-close" @click="closeAttachmentList">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="attachment-scroll">
+          <view class="attachment-list">
+            <view v-for="(attachment, index) in currentAttachments" :key="`${attachment.url}-${index}`" class="attachment-row">
+              <view class="attachment-file">
+                <uni-icons type="paperclip" size="20" color="#64748b" />
+                <view class="attachment-file-main">
+                  <text class="attachment-name">{{ attachment.name }}</text>
+                  <text class="attachment-index">附件 {{ index + 1 }}</text>
+                </view>
+              </view>
+              <view class="attachment-actions">
+                <button class="attachment-action preview" @click="previewAttachment(attachment)">预览</button>
+                <button class="attachment-action download" @click="downloadAttachment(attachment)">下载</button>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -284,11 +337,13 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { contractApi } from '../../../api/system/contract'
 import { authGuard, hasAnyPermission } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
+import { BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 
 const ACCESS_PERMISSIONS = ['system:contract:list', 'system:contract:query']
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const attachmentPopup = ref(null)
 const formPopup = ref(null)
 const importPopup = ref(null)
 const pagingRows = ref([])
@@ -303,6 +358,7 @@ const saving = ref(false)
 const importing = ref(false)
 const exporting = ref(false)
 const detail = ref({})
+const currentAttachments = ref([])
 const queryForm = reactive({ contractNo: '', contractName: '', supplierName: '', status: '' })
 const form = reactive(createForm())
 const toast = useToast()
@@ -316,6 +372,7 @@ const showEmpty = computed(() => loaded.value && rows.value.length === 0)
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 份合同`)
 const selectableRows = computed(() => rows.value.filter((item) => item.id != null && item.id !== ''))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(String(item.id))))
+const detailAttachments = computed(() => parseAttachmentList(detail.value.fileUrl || detail.value.file_url))
 
 const inputStyles = {
   backgroundColor: '#f8fafc',
@@ -713,15 +770,183 @@ function deliveryDateText(row = {}) {
   return latest || earliest || '-'
 }
 
-function attachmentCount(value) {
-  if (!value) return 0
+function extractAttachmentName(value) {
+  const normalized = String(value || '').split('?')[0].replace(/\\/g, '/')
+  const rawName = normalized.slice(normalized.lastIndexOf('/') + 1)
+  try {
+    return decodeURIComponent(rawName) || '附件'
+  } catch (error) {
+    return rawName || '附件'
+  }
+}
+
+function normalizeAttachment(item) {
+  if (!item) return null
+  if (typeof item === 'object') {
+    const url = String(item.url || item.fileUrl || item.file_url || item.path || '').trim()
+    const name = String(item.name || item.fileName || item.file_name || extractAttachmentName(url)).trim()
+    return url ? { name: name || extractAttachmentName(url), url } : null
+  }
+  const url = String(item).trim()
+  return url ? { name: extractAttachmentName(url), url } : null
+}
+
+function parseAttachmentList(value) {
+  if (!value) return []
+  if (Array.isArray(value)) return value.map(normalizeAttachment).filter(Boolean)
+  if (typeof value === 'object') {
+    const source = value.list || value.files || value.attachments
+    return (Array.isArray(source) ? source : [value]).map(normalizeAttachment).filter(Boolean)
+  }
   const text = String(value).trim()
-  if (!text) return 0
+  if (!text) return []
   try {
     const parsed = JSON.parse(text)
-    if (Array.isArray(parsed)) return parsed.length
+    if (parsed !== text) return parseAttachmentList(parsed)
   } catch (error) {}
-  return text.split(',').map((item) => item.trim()).filter(Boolean).length
+  return text.split(',').map(normalizeAttachment).filter(Boolean)
+}
+
+function attachmentCount(value) {
+  return parseAttachmentList(value).length
+}
+
+function resolveAttachmentUrl(value) {
+  const url = String(value || '').trim()
+  if (!url || /^(blob:|data:)/i.test(url)) return url
+  if (/^https?:\/\//i.test(url)) return url
+  const base = String(BASE_URL || '').replace(/\/$/, '')
+  const path = url.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function isImageAttachment(attachment) {
+  return /\.(png|jpe?g|gif|bmp|webp|svg)(?:[?#].*)?$/i.test(attachment?.name || attachment?.url || '')
+}
+
+function openAttachmentList(value) {
+  const list = parseAttachmentList(value)
+  if (!list.length) return toast.showToast('暂无可查看附件')
+  currentAttachments.value = list
+  attachmentPopup.value?.open()
+}
+
+function closeAttachmentList() {
+  attachmentPopup.value?.close()
+}
+
+function requestAttachment(attachment) {
+  const url = resolveAttachmentUrl(attachment?.url)
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url,
+      header: token ? { Authorization: `Bearer ${token}` } : {},
+      success: (res) => {
+        if (Number(res.statusCode) >= 200 && Number(res.statusCode) < 300 && (res.tempFilePath || res.filePath)) {
+          resolve(res.tempFilePath || res.filePath)
+          return
+        }
+        reject(new Error(`附件访问失败 (${res.statusCode || 'unknown'})`))
+      },
+      fail: (error) => reject(new Error(error?.errMsg || '附件访问失败'))
+    })
+  })
+}
+
+async function fetchAttachmentBlob(attachment) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const response = await fetch(resolveAttachmentUrl(attachment?.url), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include'
+  })
+  if (!response.ok) throw new Error(`附件访问失败 (${response.status})`)
+  return URL.createObjectURL(await response.blob())
+}
+
+async function previewAttachment(attachment) {
+  if (!attachment?.url) return toast.showToast('附件链接无效')
+  let previewWindow = null
+  // #ifdef H5
+  if (!isImageAttachment(attachment)) previewWindow = window.open('', '_blank')
+  // #endif
+  uni.showLoading({ title: '加载附件', mask: true })
+  try {
+    // #ifdef H5
+    const objectUrl = await fetchAttachmentBlob(attachment)
+    uni.hideLoading()
+    if (isImageAttachment(attachment)) {
+      uni.previewImage({ current: objectUrl, urls: [objectUrl] })
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+      return
+    }
+    if (previewWindow) {
+      previewWindow.location.href = objectUrl
+    } else {
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    }
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+    return
+    // #endif
+
+    // #ifndef H5
+    const filePath = await requestAttachment(attachment)
+    uni.hideLoading()
+    if (isImageAttachment(attachment)) {
+      uni.previewImage({ current: filePath, urls: [filePath] })
+      return
+    }
+    if (typeof uni.openDocument !== 'function') return toast.showToast('当前设备暂不支持预览该附件')
+    uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('该附件格式暂不支持预览') })
+    // #endif
+  } catch (error) {
+    previewWindow?.close()
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '附件预览失败')
+  }
+}
+
+async function downloadAttachment(attachment) {
+  if (!attachment?.url) return toast.showToast('附件链接无效')
+  uni.showLoading({ title: '下载附件', mask: true })
+  try {
+    // #ifdef H5
+    const objectUrl = await fetchAttachmentBlob(attachment)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = attachment.name || 'attachment'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+    uni.hideLoading()
+    toast.showSuccessToast('附件开始下载')
+    return
+    // #endif
+
+    // #ifndef H5
+    const filePath = await requestAttachment(attachment)
+    uni.hideLoading()
+    if (typeof uni.saveFile === 'function') {
+      uni.saveFile({
+        tempFilePath: filePath,
+        success: () => toast.showSuccessToast('附件已保存'),
+        fail: () => typeof uni.openDocument === 'function' && uni.openDocument({ filePath, showMenu: true })
+      })
+      return
+    }
+    if (typeof uni.openDocument === 'function') uni.openDocument({ filePath, showMenu: true })
+    // #endif
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '附件下载失败')
+  }
 }
 
 function displayText(value, fallback = '-') {
@@ -796,6 +1021,9 @@ onShow(() => {
 .info-item:last-child { margin-right:0; }
 .info-label { display:block; color:#64748b; font-size:21rpx; }
 .info-value { display:block; margin-top:8rpx; color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.attachment-info-item { border-color:#bfdbfe; background:#eff6ff; }
+.attachment-count-btn { min-width:0; height:auto; margin:6rpx 0 0; padding:0; border:0; background:transparent; color:#2563eb; font-size:23rpx; font-weight:900; line-height:1.4; text-align:left; }
+.attachment-count-btn::after { display:none; }
 .card-foot { margin-top:18rpx; display:flex; align-items:center; justify-content:space-between; }
 .foot-text { flex:1; min-width:0; color:#94a3b8; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card-actions { margin-left:12rpx; display:flex; align-items:center; }
@@ -845,4 +1073,22 @@ onShow(() => {
 .detail-item.wide { grid-column:1 / span 2; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
+.attachment-detail-item { padding:18rpx; }
+.attachment-detail-item > text:first-child { margin-bottom:12rpx; }
+.attachment-empty { color:#94a3b8 !important; font-weight:500 !important; }
+.attachment-panel { height:72vh; display:flex; flex-direction:column; }
+.attachment-scroll { flex:1; min-height:0; margin-top:20rpx; }
+.attachment-list { padding-bottom:24rpx; }
+.attachment-list.compact { padding-bottom:0; }
+.attachment-row { min-height:104rpx; margin-bottom:14rpx; padding:16rpx; border:2rpx solid #e2e8f0; border-radius:14rpx; background:#f8fafc; display:flex; align-items:center; box-sizing:border-box; }
+.attachment-list.compact .attachment-row { margin-bottom:10rpx; background:#fff; }
+.attachment-file { flex:1; min-width:0; display:flex; align-items:center; }
+.attachment-file-main { flex:1; min-width:0; margin-left:10rpx; }
+.attachment-name { display:block !important; min-width:0; margin:0 0 0 10rpx !important; color:#0f172a !important; font-size:24rpx !important; font-weight:800 !important; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.attachment-file-main .attachment-name { margin-left:0 !important; }
+.attachment-index { display:block; margin-top:6rpx; color:#94a3b8; font-size:20rpx; }
+.attachment-actions { margin-left:12rpx; display:flex; align-items:center; flex-shrink:0; }
+.attachment-action { min-width:78rpx; height:52rpx; margin:0 0 0 8rpx; padding:0 12rpx; border-radius:14rpx; font-size:22rpx; font-weight:900; line-height:52rpx; }
+.attachment-action.preview { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.attachment-action.download { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; }
 </style>
