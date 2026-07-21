@@ -16,6 +16,20 @@
     >
       <template #top>
         <view class="top-panel">
+          <view class="business-actions">
+            <button v-if="canAdd" class="business-action supplier" @click="openSupplierInbound">
+              <text class="business-action-icon">供</text>
+              <text class="business-action-text">供应商入库</text>
+            </button>
+            <button v-if="canAdd" class="business-action processor" @click="openProcessorInbound">
+              <text class="business-action-icon">加</text>
+              <text class="business-action-text">加工商入库</text>
+            </button>
+            <button v-if="canModifyDelivery" class="business-action modify" @click="openDeliveryModify">
+              <text class="business-action-icon">改</text>
+              <text class="business-action-text">修改发货单</text>
+            </button>
+          </view>
           <view class="query-toolbar">
             <uni-search-bar
               v-model="queryForm.inboundNo"
@@ -61,8 +75,8 @@
               <text class="record-subtitle">{{ textOf(item.partnerName, '未维护供应商') }}</text>
             </view>
             <uni-tag
-              :text="statusText(item.status)"
-              :type="statusTagType(item.status)"
+              :text="statusText(item)"
+              :type="statusTagType(item)"
               size="small"
               :circle="true"
             />
@@ -70,7 +84,7 @@
 
           <view class="tag-row">
             <uni-tag
-              :text="inboundTypeText(item.inboundType)"
+              :text="inboundTypeText(item.inboundType, item.processorInboundTarget)"
               :type="Number(item.inboundType) === 1 ? 'primary' : 'default'"
               size="small"
               :circle="true"
@@ -224,7 +238,9 @@ const allRows = ref([])
 const totalCount = ref(0)
 const confirmingId = ref(null)
 const detail = reactive({ detailList: [] })
+const canAdd = computed(() => hasAnyPermission(['material:inbound:add']))
 const canConfirm = computed(() => hasAnyPermission(['material:inbound:edit']))
+const canModifyDelivery = computed(() => hasAnyPermission(['material:inbound:modifyDelivery']))
 
 const queryForm = reactive({
   inboundNo: '',
@@ -234,16 +250,16 @@ const queryForm = reactive({
 
 const statusOptions = [
   { text: '全部', value: '' },
-  { text: '待入库', value: 0 },
-  { text: '已入库', value: 1 },
-  { text: '已取消', value: 2 }
+  { text: '待实物入库', value: 0 },
+  { text: '已实物入库', value: 1 }
 ]
 
 const inspectOptions = [
   { text: '全部', value: '' },
   { text: '待检', value: 0 },
   { text: '合格', value: 1 },
-  { text: '不合格', value: 2 }
+  { text: '不合格', value: 2 },
+  { text: '部分合格', value: 3 }
 ]
 
 const inboundTypeOptions = [
@@ -316,6 +332,7 @@ function normalizeRow(source = {}) {
     deliveryNo: supplierDeliveryNos.length === 1 ? supplierDeliveryNos[0] : source.deliveryNo ?? source.delivery_no,
     partnerName: source.partnerName ?? source.partner_name,
     inboundType: source.inboundType ?? source.inbound_type ?? 1,
+    processorInboundTarget: source.processorInboundTarget ?? source.processor_inbound_target,
     totalQuantity: source.totalQuantity ?? source.total_quantity ?? 0,
     totalAmount: source.totalAmount ?? source.total_amount ?? 0,
     status: source.status,
@@ -330,22 +347,37 @@ function normalizeRow(source = {}) {
   }
 }
 
-function inboundTypeText(value) {
+function inboundTypeText(value, processorInboundTarget = '') {
+  if (Number(value) === 3 && processorInboundTarget === 'finished') return '成品入库'
+  if (Number(value) === 3 && processorInboundTarget === 'semi_finished') return '半成品入库'
   return optionText(inboundTypeOptions, value, '其他入库')
 }
 
-function statusText(value) {
-  return optionText(statusOptions, value, '未知状态')
+function statusText(item = {}) {
+  const status = Number(item.status)
+  const inspectResult = Number(item.inspectResult)
+  if (status === 0) return '待实物入库'
+  if (status === 1 && inspectResult === 0) return '已入库待检'
+  if (status === 1 && inspectResult === 1) return '合格入库'
+  if (status === 1 && inspectResult === 2) return '拒收退货'
+  if (status === 1 && inspectResult === 3) return '部分合格'
+  if (status === 1) return '已实物入库'
+  return '已取消'
 }
 
 function inspectResultText(value) {
   return optionText(inspectOptions, value, '未设置')
 }
 
-function statusTagType(value) {
-  const status = Number(value)
+function statusTagType(item = {}) {
+  const status = Number(item.status)
+  const inspectResult = Number(item.inspectResult)
+  if (status === 1 && inspectResult === 0) return 'default'
+  if (status === 1 && inspectResult === 1) return 'success'
+  if (status === 1 && inspectResult === 2) return 'error'
+  if (status === 1 && inspectResult === 3) return 'warning'
   if (status === 1) return 'success'
-  if (status === 2) return 'error'
+  if (status !== 0) return 'error'
   return 'warning'
 }
 
@@ -365,6 +397,18 @@ function assignmentTagType(value) {
 
 function recordKey(item, index) {
   return item?.id || item?.inboundNo || String(index)
+}
+
+function openSupplierInbound() {
+  uni.navigateTo({ url: '/pages/material-inbound/index?mode=supplier' })
+}
+
+function openProcessorInbound() {
+  uni.navigateTo({ url: '/pages/material-inbound/index?mode=processor' })
+}
+
+function openDeliveryModify() {
+  uni.navigateTo({ url: '/pages/material-inbound/modify-delivery' })
 }
 
 function openFilter() {
@@ -438,7 +482,7 @@ async function openDetail(row) {
 function confirmInbound(row) {
   uni.showModal({
     title: '确认实物入库',
-    content: `确认入库单 ${textOf(row.inboundNo)} 已完成实物入库？`,
+    content: `确认入库单 ${textOf(row.inboundNo)} 已完成实物入库？确认后将进入待质检。`,
     confirmText: '确认入库',
     success: async ({ confirm }) => {
       if (!confirm) return
@@ -446,7 +490,7 @@ function confirmInbound(row) {
       const res = await materialIOApi.confirmInbound(row.id)
       confirmingId.value = null
       if (res.code !== API_CODE_SUCCESS) return toast.showErrorToast(res.message || '确认实物入库失败')
-      toast.showSuccessToast(res.message || '确认成功')
+      toast.showSuccessToast(res.message || '实物入库确认成功，已进入待质检')
       refreshList()
     }
   })
@@ -513,6 +557,53 @@ onShow(() => {
 }
 .top-panel {
   padding: 20rpx 24rpx 10rpx;
+}
+.business-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+.business-action {
+  min-width: 0;
+  height: 92rpx;
+  margin: 0;
+  padding: 0 10rpx;
+  border: 2rpx solid #dbe5f1;
+  border-radius: 18rpx;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+}
+.business-action::after {
+  border: 0;
+}
+.business-action-icon {
+  width: 38rpx;
+  height: 38rpx;
+  border-radius: 12rpx;
+  line-height: 38rpx;
+  text-align: center;
+  color: #ffffff;
+  background: #2f7df6;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.business-action.processor .business-action-icon {
+  background: #16a34a;
+}
+.business-action.modify .business-action-icon {
+  background: #d97706;
+}
+.business-action-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+  font-size: 23rpx;
+  font-weight: 700;
 }
 .query-toolbar,
 .record-head,

@@ -19,8 +19,8 @@
           <view class="summary-card">
             <view class="summary-head">
               <view>
-                <text class="summary-title">供应商入库</text>
-                <text class="summary-desc">按供应商发货单带出待入库明细</text>
+                <text class="summary-title">{{ pageTitle }}</text>
+                <text class="summary-desc">{{ pageDescription }}</text>
               </view>
               <uni-tag text="待检" type="warning" size="small" :circle="true" />
             </view>
@@ -56,7 +56,7 @@
               </view>
             </view>
 
-            <view class="field-block">
+            <view v-if="!isProcessorMode" class="field-block">
               <text class="label required">入库类型</text>
               <view class="picker-box" @click="openInboundTypePicker">
                 <text class="picker-text">{{ inboundTypeText(inboundForm.inboundType) }}</text>
@@ -65,17 +65,17 @@
             </view>
 
             <view class="field-block">
-              <text class="label required">供应商</text>
+              <text class="label required">{{ partnerLabel }}</text>
               <view :class="partnerLocked ? 'picker-box disabled' : 'picker-box'" @click="openSupplierPicker">
-                <text class="picker-text">{{ textOf(inboundForm.partnerName, '请选择供应商') }}</text>
+                <text class="picker-text">{{ textOf(inboundForm.partnerName, `请选择${partnerLabel}`) }}</text>
                 <uni-icons type="right" size="16" color="#94a3b8" />
               </view>
             </view>
 
             <view class="field-block">
-              <text class="label required">发货单</text>
+              <text class="label required">{{ deliveryLabel }}</text>
               <view class="picker-box" @click="openDeliveryPicker">
-                <text class="picker-text">{{ textOf(inboundForm.deliveryNo, '请选择待入库发货单') }}</text>
+                <text class="picker-text">{{ textOf(inboundForm.deliveryNo, `请选择${deliveryLabel}`) }}</text>
                 <uni-icons type="right" size="16" color="#94a3b8" />
               </view>
             </view>
@@ -97,7 +97,7 @@
               </view>
             </view>
 
-            <view class="field-block">
+            <view v-if="!isProcessorMode" class="field-block">
               <text class="label required">检验结果</text>
               <view class="picker-box" @click="openInspectResultPicker">
                 <text class="picker-text">{{ inspectResultText(inboundForm.inspectResult) }}</text>
@@ -136,7 +136,7 @@
       <view v-else-if="!displayDetails.length" class="state-card empty">
         <uni-icons type="folder-add" size="30" color="#94a3b8" />
         <text class="state-title">暂无可入库明细</text>
-        <text class="state-desc">请选择供应商和待入库发货单</text>
+        <text class="state-desc">请选择{{ partnerLabel }}和{{ deliveryLabel }}</text>
       </view>
 
       <view v-else class="detail-list">
@@ -151,7 +151,7 @@
               <text class="detail-title">{{ textOf(item.materialName) }}</text>
               <text class="detail-subtitle">{{ textOf(item.materialNo) }} / {{ textOf(item.specification) }}</text>
             </view>
-            <uni-tag text="供应商发货" type="success" size="small" :circle="true" />
+            <uni-tag :text="isProcessorMode ? '加工商发货' : '供应商发货'" type="success" size="small" :circle="true" />
           </view>
 
           <view class="metric-grid">
@@ -327,8 +327,8 @@
       <view class="popup-panel supplier-panel">
         <view class="popup-head">
           <view class="popup-main">
-            <text class="popup-title">选择供应商</text>
-            <text class="popup-subtitle">同步电脑端仓储入库确认供应商列表</text>
+            <text class="popup-title">选择{{ partnerLabel }}</text>
+            <text class="popup-subtitle">同步电脑端仓储入库确认{{ partnerLabel }}列表</text>
           </view>
           <button class="popup-close" @click="closeSupplierPicker">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -339,7 +339,7 @@
           v-model="supplierKeyword"
           class="supplier-search"
           radius="18"
-          placeholder="搜索供应商名称 / 编码"
+          :placeholder="`搜索${partnerLabel}名称 / 编码`"
           cancel-button="none"
           bg-color="#ffffff"
           @confirm="searchSuppliers"
@@ -349,7 +349,7 @@
         <scroll-view class="supplier-list" scroll-y>
           <view v-if="!filteredSupplierRows.length" class="supplier-empty">
             <uni-icons type="folder-add" size="28" color="#94a3b8" />
-            <text>暂无供应商</text>
+            <text>暂无{{ partnerLabel }}</text>
           </view>
           <view
             v-for="item in filteredSupplierRows"
@@ -376,8 +376,8 @@
       <view class="popup-panel delivery-panel">
         <view class="popup-head">
           <view class="popup-main">
-            <text class="popup-title">选择发货单</text>
-            <text class="popup-subtitle">仅显示当前供应商待入库发货单</text>
+            <text class="popup-title">选择{{ deliveryLabel }}</text>
+            <text class="popup-subtitle">仅显示当前{{ partnerLabel }}可入库发货单</text>
           </view>
           <button class="popup-close" @click="closeDeliveryPicker">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -398,7 +398,7 @@
         <scroll-view class="supplier-list" scroll-y>
           <view v-if="!filteredDeliveryRows.length" class="supplier-empty">
             <uni-icons type="folder-add" size="28" color="#94a3b8" />
-            <text>暂无待入库发货单</text>
+            <text>暂无可入库发货单</text>
           </view>
           <view
             v-for="item in filteredDeliveryRows"
@@ -506,6 +506,7 @@ import { useMaterialInboundDraftStore, useUserStore } from '../../store'
 
 const toast = useToast()
 const userStore = useUserStore()
+const entryMode = ref('supplier')
 const paging = ref(null)
 const inboundTypePopup = ref(null)
 const inspectResultPopup = ref(null)
@@ -544,6 +545,7 @@ const inspectResultOptions = [
 
 const inboundForm = reactive({
   inboundType: 1,
+  processorInboundTarget: '',
   warehouse: '',
   inboundDate: today(),
   inspectResult: 0,
@@ -570,7 +572,12 @@ const easyInputStyles = {
 const userInfo = computed(() => userStore.userInfo.value || {})
 const userPartnerId = computed(() => userInfo.value.partnerId ?? userInfo.value.partner_id ?? null)
 const userPartnerName = computed(() => userInfo.value.partnerName ?? userInfo.value.partner_name ?? '')
-const partnerLocked = computed(() => userPartnerId.value != null)
+const isProcessorMode = computed(() => entryMode.value === 'processor')
+const pageTitle = computed(() => isProcessorMode.value ? '加工商入库' : '供应商入库')
+const pageDescription = computed(() => isProcessorMode.value ? '按加工商发货单带出待入库零件' : '按供应商发货单带出待入库明细')
+const partnerLabel = computed(() => isProcessorMode.value ? '加工商' : '供应商')
+const deliveryLabel = computed(() => isProcessorMode.value ? '加工商发货单' : '供应商发货单')
+const partnerLocked = computed(() => !isProcessorMode.value && userPartnerId.value != null)
 const filteredWarehouseRows = computed(() => {
   const keyword = trim(warehouseKeyword.value).toLowerCase()
   if (!keyword) return warehouseRows.value
@@ -667,7 +674,7 @@ function normalizePartner(item = {}) {
   return {
     id: item.id,
     partnerCode: item.partnerCode ?? item.partner_code ?? '',
-    partnerName: item.partnerName ?? item.partner_name ?? '',
+    partnerName: item.partnerName ?? item.partner_name ?? item.name ?? '',
     partnerType: item.partnerType ?? item.partner_type,
     categoryName: item.categoryName ?? item.category_name ?? '',
     regionName: item.regionName ?? item.region_name ?? '',
@@ -709,6 +716,13 @@ function supplierMetaText(item = {}) {
 }
 
 function deliveryMetaText(item = {}) {
+  if (isProcessorMode.value) {
+    return [
+      item.outsourceScope === 'operation' ? '工序委外' : '零件委外',
+      item.moldNo ? `模具 ${item.moldNo}` : '',
+      `待入 ${numText(item.remainingQty, 3)}`
+    ].filter(Boolean).join(' / ')
+  }
   const orderNo = item.purchaseOrderNo || item.orderNo
   return [
     orderNo ? `采购单 ${orderNo}` : '',
@@ -739,6 +753,8 @@ function money(value, withCurrency = true) {
 }
 
 function detailIdentity(item) {
+  const processorDetailId = processorDeliveryDetailIdOf(item)
+  if (processorDetailId != null) return `processor-${processorDetailId}`
   return item?.supplierDeliveryDetailId != null
     ? `delivery-${item.supplierDeliveryDetailId}`
     : `order-${item?.orderDetailId}`
@@ -800,6 +816,7 @@ function closeInboundTypePicker() {
 }
 
 function selectInboundType(item) {
+  if (isProcessorMode.value) return
   inboundForm.inboundType = Number(item?.value ?? 1)
   closeInboundTypePicker()
 }
@@ -893,6 +910,73 @@ function normalizeInboundDetails(details = []) {
     .filter((item) => item.supplierDeliveryDetailId != null && item.orderDetailId != null && (numInput(item.quantityText) || 0) > 0)
 }
 
+function processorDeliveryDetailIdOf(item = {}) {
+  if (item.processorDeliveryDetailId != null) return item.processorDeliveryDetailId
+  const match = /^processor-(\d+)$/.exec(String(item.key || ''))
+  return match ? Number(match[1]) : null
+}
+
+function normalizeProcessorDelivery(item = {}) {
+  return {
+    id: item.id,
+    deliveryNo: item.batchNo ?? item.batch_no ?? '',
+    batchNo: item.batchNo ?? item.batch_no ?? '',
+    partnerId: item.supplierId ?? item.supplier_id,
+    partnerName: item.supplierName ?? item.supplier_name ?? '',
+    outsourceScope: item.outsourceScope ?? item.outsource_scope,
+    moldNo: item.moldNo ?? item.mold_no ?? '',
+    itemCount: item.itemCount ?? item.item_count ?? 0,
+    remainingQty: item.pendingInboundQty ?? item.pending_inbound_qty ?? 0,
+    orderNo: item.orderNo ?? item.order_no ?? ''
+  }
+}
+
+function normalizeProcessorInboundDetails(details = [], delivery = {}) {
+  return (Array.isArray(details) ? details : [])
+    .map((item, index) => {
+      const remainingQuantity = num(item.quantity ?? item.totalQuantity ?? item.total_quantity)
+      const processorDeliveryDetailId = item.id
+      return {
+        key: `processor-${processorDeliveryDetailId || index}`,
+        orderId: null,
+        orderNo: item.orderNo ?? item.order_no ?? delivery.orderNo ?? '',
+        orderDetailId: null,
+        supplierDeliveryId: null,
+        supplierDeliveryDetailId: null,
+        processorDeliveryId: item.batchId ?? item.batch_id ?? delivery.id,
+        processorDeliveryDetailId,
+        outsourceOrderId: item.outsourceOrderId ?? item.outsource_order_id,
+        outsourceScope: item.outsourceScope ?? item.outsource_scope ?? delivery.outsourceScope,
+        isLastOperation: item.isLastOperation ?? item.is_last_operation,
+        processId: item.processId ?? item.process_id,
+        processName: item.processName ?? item.process_name,
+        operationId: item.operationId ?? item.operation_id,
+        operationName: item.operationName ?? item.operation_name,
+        deliveryNo: item.batchNo ?? item.batch_no ?? delivery.deliveryNo,
+        batchNo: item.batchNo ?? item.batch_no ?? delivery.batchNo,
+        materialId: item.materialId ?? item.material_id,
+        materialNo: item.partNo ?? item.part_no ?? item.materialNo ?? item.material_no ?? '',
+        materialName: item.partName ?? item.part_name ?? item.materialName ?? item.material_name ?? '',
+        materialMark: item.material ?? item.materialMark ?? item.material_mark,
+        specification: item.specification ?? '',
+        unit: item.unit ?? '件',
+        partnerId: delivery.partnerId,
+        supplierName: delivery.partnerName,
+        orderQuantity: remainingQuantity,
+        receivedQuantity: 0,
+        remainingQuantity,
+        moldId: item.moldId ?? item.mold_id,
+        moldNo: item.moldNo ?? item.mold_no ?? delivery.moldNo ?? '',
+        partId: item.partId ?? item.part_id,
+        partName: item.partName ?? item.part_name ?? '',
+        quantityText: remainingQuantity > 0 ? numText(remainingQuantity, 3) : '',
+        unitPriceText: numText(item.unitPrice ?? item.unit_price, 2),
+        remark: item.remark ?? ''
+      }
+    })
+    .filter((item) => item.processorDeliveryDetailId != null && (numInput(item.quantityText) || 0) > 0)
+}
+
 function applyBoundPartner() {
   if (!partnerLocked.value) return
   inboundForm.partnerId = userPartnerId.value
@@ -957,7 +1041,7 @@ function openSupplierPicker() {
     return
   }
   if (!partnerRows.value.length) {
-    toast.showErrorToast('暂无可选供应商')
+    toast.showErrorToast(`暂无可选${partnerLabel.value}`)
     return
   }
   supplierKeyword.value = ''
@@ -986,14 +1070,14 @@ async function selectSupplier(partner) {
 
 async function openDeliveryPicker() {
   if (!inboundForm.partnerId) {
-    toast.showToast('请先选择供应商')
+    toast.showToast(`请先选择${partnerLabel.value}`)
     return
   }
   if (!deliveryRows.value.length) {
     await loadSupplierDeliveries(false)
   }
   if (!deliveryRows.value.length) {
-    toast.showToast('该供应商暂无待入库发货单')
+    toast.showToast(`该${partnerLabel.value}暂无可入库发货单`)
     return
   }
   deliveryKeyword.value = ''
@@ -1045,9 +1129,11 @@ async function loadWarehouses(keyword = '', showTips = true) {
 }
 
 async function loadPartners(keyword = '', showTips = true) {
-  const res = await materialIOApi.listProcureSuppliers(keyword, 1000)
+  const res = isProcessorMode.value
+    ? await materialIOApi.listProcessorPartners()
+    : await materialIOApi.listProcureSuppliers(keyword, 1000)
   if (res.code !== API_CODE_SUCCESS) {
-    if (showTips) toast.showErrorToast(res.message || '加载供应商失败')
+    if (showTips) toast.showErrorToast(res.message || `加载${partnerLabel.value}失败`)
     return
   }
 
@@ -1061,21 +1147,24 @@ async function loadPartners(keyword = '', showTips = true) {
 
 async function loadSupplierDeliveries(showTips = false, keyword = '') {
   if (!inboundForm.partnerId) {
-    if (showTips) toast.showToast('请先选择供应商')
+    if (showTips) toast.showToast(`请先选择${partnerLabel.value}`)
     return
   }
 
-  const res = await materialIOApi.listSupplierDeliveries({
-    query: keyword,
-    partnerId: inboundForm.partnerId,
-    limit: 200,
-  })
+  const res = isProcessorMode.value
+    ? await materialIOApi.listProcessorDeliveries(inboundForm.partnerId)
+    : await materialIOApi.listSupplierDeliveries({
+        query: keyword,
+        partnerId: inboundForm.partnerId,
+        limit: 200,
+      })
   if (res.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(res.message || '加载发货单失败')
     return
   }
 
-  deliveryRows.value = Array.isArray(res.data) ? res.data : []
+  const rows = Array.isArray(res.data) ? res.data : []
+  deliveryRows.value = isProcessorMode.value ? rows.map((item) => normalizeProcessorDelivery(item)) : rows
   const keepRouteDelivery = routePreset.value.deliveryId && String(routePreset.value.deliveryId) === String(inboundForm.deliveryId)
   if (inboundForm.deliveryId && !deliveryRows.value.some((item) => String(item.id) === String(inboundForm.deliveryId)) && !keepRouteDelivery) {
     inboundForm.deliveryId = null
@@ -1087,7 +1176,7 @@ async function loadSupplierDeliveries(showTips = false, keyword = '') {
     if (deliveryRows.value.length) {
       toast.showSuccessToast(`已加载 ${deliveryRows.value.length} 张待入库发货单`)
     } else {
-      toast.showToast('该供应商暂无待入库发货单')
+      toast.showToast(`该${partnerLabel.value}暂无可入库发货单`)
     }
   }
 }
@@ -1100,24 +1189,36 @@ async function loadSupplierDeliveryDetails(showTips = false) {
 
   loadingDetails.value = true
   try {
-    const res = await materialIOApi.getSupplierDeliveryDetail(inboundForm.deliveryId)
+    const res = isProcessorMode.value
+      ? await materialIOApi.getProcessorDeliveryLines(inboundForm.deliveryId)
+      : await materialIOApi.getSupplierDeliveryDetail(inboundForm.deliveryId)
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '加载发货明细失败')
       return
     }
 
-    const delivery = res.data || {}
+    const selectedDelivery = deliveryRows.value.find((item) => String(item.id) === String(inboundForm.deliveryId)) || {}
+    const delivery = isProcessorMode.value ? selectedDelivery : (res.data || {})
     inboundForm.deliveryNo = delivery.deliveryNo || inboundForm.deliveryNo
     inboundForm.partnerId = delivery.partnerId ?? delivery.partner_id ?? delivery.supplierId ?? delivery.supplier_id ?? inboundForm.partnerId
     if (!inboundForm.partnerName) {
       inboundForm.partnerName = delivery.partnerName || delivery.supplierName || ''
     }
-    const rows = normalizeInboundDetails(delivery.detailList || delivery.detail_list || [])
+    const rows = isProcessorMode.value
+      ? normalizeProcessorInboundDetails(res.data || [], delivery)
+      : normalizeInboundDetails(delivery.detailList || delivery.detail_list || [])
+    if (isProcessorMode.value) {
+      inboundForm.inboundType = 3
+      inboundForm.processorInboundTarget = delivery.outsourceScope === 'operation' ? 'semi_finished' : 'finished'
+      const expectedWarehouse = inboundForm.processorInboundTarget === 'semi_finished' ? '半成品库' : '成品库'
+      const matchedWarehouse = warehouseRows.value.find((item) => item.warehouseName === expectedWarehouse)
+      inboundForm.warehouse = matchedWarehouse?.warehouseName || expectedWarehouse
+    }
     replaceInboundDetails(rows)
     completeDetailsView(rows)
     if (showTips) {
       if (rows.length) {
-        toast.showSuccessToast(`已带出 ${rows.length} 条发货明细`)
+        toast.showSuccessToast(`已带出 ${rows.length} 条${isProcessorMode.value ? '加工商' : ''}发货明细`)
       } else {
         toast.showToast('该发货单暂无剩余可入库明细')
       }
@@ -1176,8 +1277,9 @@ function confirmQuantity() {
 }
 
 function resetInbound() {
-  inboundForm.inboundType = 1
-  inboundForm.warehouse = warehouseRows.value[0]?.warehouseName || ''
+  inboundForm.inboundType = isProcessorMode.value ? 3 : 1
+  inboundForm.processorInboundTarget = ''
+  inboundForm.warehouse = isProcessorMode.value ? '' : (warehouseRows.value[0]?.warehouseName || '')
   inboundForm.inboundDate = today()
   inboundForm.inspectResult = 0
   inboundForm.remark = ''
@@ -1195,12 +1297,12 @@ function resetInbound() {
 }
 
 function validInbound() {
-  if (![1, 2, 3].includes(Number(inboundForm.inboundType))) {
+  if (!isProcessorMode.value && ![1, 2, 3].includes(Number(inboundForm.inboundType))) {
     toast.showToast('请选择入库类型')
     return false
   }
   if (!inboundForm.partnerId) {
-    toast.showToast('请选择供应商')
+    toast.showToast(`请选择${partnerLabel.value}`)
     return false
   }
   if (!inboundForm.deliveryId) {
@@ -1222,7 +1324,10 @@ function validInbound() {
 
   const invalid = inboundDetails.value.find((item) => {
     const quantity = numInput(item.quantityText)
-    return item.supplierDeliveryDetailId == null || item.orderDetailId == null || quantity == null || quantity <= 0 || quantity > num(item.remainingQuantity)
+    const missingSource = isProcessorMode.value
+      ? processorDeliveryDetailIdOf(item) == null
+      : item.supplierDeliveryDetailId == null || item.orderDetailId == null
+    return missingSource || quantity == null || quantity <= 0 || quantity > num(item.remainingQuantity)
   })
 
   if (invalid) {
@@ -1238,33 +1343,62 @@ async function submitInbound() {
 
   savingInbound.value = true
   try {
-    const res = await materialIOApi.saveInbound({
-      inboundType: inboundForm.inboundType,
+    const detailList = inboundDetails.value.map((item) => ({
+      orderId: isProcessorMode.value ? null : item.orderId,
+      orderNo: item.orderNo || null,
+      orderDetailId: isProcessorMode.value ? null : item.orderDetailId,
+      supplierDeliveryId: isProcessorMode.value ? null : item.supplierDeliveryId,
+      supplierDeliveryDetailId: isProcessorMode.value ? null : item.supplierDeliveryDetailId,
+      processorDeliveryId: item.processorDeliveryId ?? (isProcessorMode.value ? inboundForm.deliveryId : null),
+      processorDeliveryDetailId: processorDeliveryDetailIdOf(item),
+      outsourceOrderId: item.outsourceOrderId,
+      outsourceScope: item.outsourceScope,
+      isLastOperation: item.isLastOperation == null
+        ? null
+        : (item.isLastOperation === true || item.isLastOperation === 1 || String(item.isLastOperation) === '1' ? 1 : 0),
+      processId: item.processId,
+      processName: item.processName,
+      operationId: item.operationId,
+      operationName: item.operationName,
+      deliveryNo: item.deliveryNo || null,
+      batchNo: item.batchNo || null,
+      materialId: item.materialId,
+      materialNo: item.materialNo || null,
+      materialName: item.materialName || null,
+      materialMark: item.materialMark || null,
+      specification: item.specification || null,
+      unit: item.unit || null,
+      moldId: item.moldId,
+      moldNo: item.moldNo || null,
+      partId: item.partId,
+      partName: item.partName || null,
+      orderQuantity: Number((num(item.orderQuantity) || 0).toFixed(3)),
+      inboundQuantity: Number((numInput(item.quantityText) || 0).toFixed(3)),
+      unitPrice: Number((numInput(item.unitPriceText) || 0).toFixed(2)),
+      remark: trim(item.remark) || null,
+    }))
+    const payload = {
+      inboundType: isProcessorMode.value ? 3 : inboundForm.inboundType,
+      processorInboundTarget: isProcessorMode.value ? inboundForm.processorInboundTarget : null,
       warehouse: inboundForm.warehouse,
       inboundDate: inboundForm.inboundDate,
-      inspectResult: inboundForm.inspectResult,
+      inspectResult: 0,
       partnerId: inboundForm.partnerId,
       partnerName: trim(inboundForm.partnerName) || null,
+      orderNo: isProcessorMode.value ? inboundForm.deliveryNo : null,
       remark: trim(inboundForm.remark) || null,
-      detailList: inboundDetails.value.map((item) => ({
-        orderId: item.orderId,
-        orderNo: item.orderNo || null,
-        orderDetailId: item.orderDetailId,
-        supplierDeliveryId: item.supplierDeliveryId,
-        supplierDeliveryDetailId: item.supplierDeliveryDetailId,
-        materialId: item.materialId,
-        inboundQuantity: Number((numInput(item.quantityText) || 0).toFixed(3)),
-        unitPrice: Number((numInput(item.unitPriceText) || 0).toFixed(2)),
-        remark: trim(item.remark) || null,
-      })),
-    })
+      detailList,
+    }
+    const res = isProcessorMode.value
+      ? await materialIOApi.saveInboundConfirmation(payload)
+      : await materialIOApi.saveInbound(payload)
 
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '入库单提交失败')
       return
     }
 
-    toast.showSuccessToast('入库申请已提交')
+    toast.showSuccessToast(isProcessorMode.value ? '加工商入库已提交并进入待检' : '供应商入库申请已提交')
     resetInbound()
     if (inboundForm.partnerId) {
       await loadSupplierDeliveries(false)
@@ -1275,8 +1409,13 @@ async function submitInbound() {
 }
 
 async function initPage(options = {}) {
-  const passed = await authGuard(['material:inbound:add', 'material:inbound:list', 'supplier:purchaseOrder:list', 'supplier:inbound:list', 'system:warehouse:list'])
+  entryMode.value = routeText(options.mode) === 'processor' ? 'processor' : 'supplier'
+  const requiredPermissions = isProcessorMode.value
+    ? ['material:inbound:add']
+    : ['material:inbound:add', 'material:inbound:list', 'supplier:purchaseOrder:list', 'supplier:inbound:list', 'system:warehouse:list']
+  const passed = await authGuard(requiredPermissions)
   if (!passed) return
+  inboundForm.inboundType = isProcessorMode.value ? 3 : 1
   applyRoutePreset(options)
   await userStore.getProfile()
   await Promise.all([loadWarehouses(), loadPartners()])

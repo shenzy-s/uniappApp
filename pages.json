@@ -771,6 +771,12 @@
       }
     },
     {
+      "path": "pages/material-inbound/modify-delivery",
+      "style": {
+        "navigationBarTitleText": "修改发货单"
+      }
+    },
+    {
       "path": "pages/material-outbound/index",
       "style": {
         "navigationBarTitleText": "物料出库"
