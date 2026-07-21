@@ -381,15 +381,9 @@ function onFilterPopupChange(event) { filterVisible.value = Boolean(event.show) 
 function confirmFilter() { keyword.value = queryForm.projectNo || queryForm.projectName || queryForm.contractNo; closeFilter(); reload() }
 function resetFilter() { Object.assign(queryForm, { projectNo: '', projectName: '', contractNo: '', projectType: '', status: '' }); keyword.value = ''; closeFilter(); reload() }
 
-async function openDetail(row) {
-  detail.value = normalizeProject(row)
-  detailPopup.value?.open()
-  try {
-    const res = await projectApi.detail(row.id)
-    detail.value = normalizeProject(res?.data || res || row)
-  } catch (error) {
-    toast.showErrorToast(error.message || '加载项目详情失败')
-  }
+function openDetail(row) {
+  if (!row?.id) return toast.showToast('缺少项目编号')
+  uni.navigateTo({ url: `/pages/system/project/detail?id=${encodeURIComponent(row.id)}` })
 }
 
 function closeDetail() { detailPopup.value?.close() }

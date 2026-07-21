@@ -558,6 +558,12 @@
       }
     },
     {
+      "path": "pages/system/project/detail",
+      "style": {
+        "navigationBarTitleText": "项目详情"
+      }
+    },
+    {
       "path": "pages/system/mold/index",
       "style": {
         "navigationBarTitleText": "模具管理"

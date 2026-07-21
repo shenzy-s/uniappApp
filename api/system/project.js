@@ -96,6 +96,54 @@ export const projectApi = {
     return ensureSuccess(await http.delete(`/system/project/${encodeURIComponent(projectId)}`), '删除项目失败')
   },
 
+  async nodes(projectId) {
+    return ensureSuccess(await http.get(`/system/projectNode/project/${encodeURIComponent(projectId)}`), '加载项目节点失败')
+  },
+
+  async progress(projectId) {
+    return ensureSuccess(await http.get(`/system/projectNode/progress/${encodeURIComponent(projectId)}`), '加载项目进度失败')
+  },
+
+  async addNode(data = {}) {
+    return ensureSuccess(await http.post('/system/projectNode', data), '新增项目节点失败')
+  },
+
+  async updateNode(data = {}) {
+    return ensureSuccess(await http.put('/system/projectNode', data), '修改项目节点失败')
+  },
+
+  async removeNode(nodeId) {
+    return ensureSuccess(await http.delete(`/system/projectNode/${encodeURIComponent(nodeId)}`), '删除项目节点失败')
+  },
+
+  async molds(projectId) {
+    return ensureSuccess(await http.get('/system/mold/list', { projectId, pageNum: 1, pageSize: 1000 }), '加载关联模具失败')
+  },
+
+  async moldDetail(moldId) {
+    return ensureSuccess(await http.get(`/system/mold/${encodeURIComponent(moldId)}`), '加载模具详情失败')
+  },
+
+  async updateMold(data = {}) {
+    return ensureSuccess(await http.put('/system/mold', data), '修改模具失败')
+  },
+
+  async removeMold(moldId) {
+    return ensureSuccess(await http.delete(`/system/mold/${encodeURIComponent(moldId)}`), '删除模具失败')
+  },
+
+  async moldAmounts(projectId) {
+    return ensureSuccess(await http.get(`/system/mold/amount/list/${encodeURIComponent(projectId)}`), '加载金额汇总失败')
+  },
+
+  async addMoldAmount(data = {}) {
+    return ensureSuccess(await http.post('/system/mold/amount', data), '新增金额失败')
+  },
+
+  async updateMoldAmount(data = {}) {
+    return ensureSuccess(await http.put('/system/mold/amount', data), '修改金额失败')
+  },
+
   exportUrl(params = {}) {
     return buildUrl('/system/project/export', params)
   },
