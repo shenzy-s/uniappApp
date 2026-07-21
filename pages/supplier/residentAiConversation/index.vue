@@ -184,6 +184,20 @@
               查看接单信息
             </button>
           </view>
+          <view v-if="!messages.length" class="supplier-chat-home">
+            <view class="supplier-chat-title-wrap">
+              <text class="supplier-chat-title">有什么我能帮你的吗？</text>
+              <text class="supplier-chat-subtitle">AI 可能会犯错，请核实重要信息。</text>
+            </view>
+            <view class="supplier-prompt-groups">
+              <view v-for="group in supplierPromptGroups" :key="group.title" class="supplier-prompt-group">
+                <text class="supplier-prompt-group-title">{{ group.title }}</text>
+                <view class="supplier-prompt-list">
+                  <button v-for="prompt in group.items" :key="prompt" @click="sendPrompt(prompt)">{{ prompt }}</button>
+                </view>
+              </view>
+            </view>
+          </view>
           <template v-if="messages.length">
             <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', isUserMessage(message) ? 'is-user' : 'is-assistant']">
               <view class="avatar"><text>{{ isUserMessage(message) ? '我' : 'AI' }}</text></view>
@@ -466,6 +480,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
 import { supplierApi } from '../../../api/supplier/supplier'
+import { authGuard } from '../../../router/guard'
 
 const API_CODE_SUCCESS = 200
 const currentMode = ref('todo')
@@ -524,6 +539,25 @@ const suggestedPrompts = [
   '填写异常原因并提交',
   '查询我的进行中订单',
   '查看最近的催单消息'
+]
+const supplierPromptGroups = [
+  {
+    title: '订单回复',
+    items: [
+      '查看我需要回复的采购订单',
+      '说明这单可以正常发货',
+      '反馈当前订单存在交付风险',
+      '填写异常原因并提交'
+    ]
+  },
+  {
+    title: '通用查询',
+    items: [
+      '查询我的进行中订单',
+      '查看已发货和未发货订单',
+      '查看最近的催单消息'
+    ]
+  }
 ]
 
 const sendDisabled = computed(() => sending.value || !trimText(inputText.value))
@@ -1462,6 +1496,10 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
+async function sendPrompt(prompt) {
+  inputText.value = prompt
+  await sendMessage()
+}
 
 function handleInput(event) {
   inputText.value = event?.detail?.value ?? event?.target?.value ?? ''
@@ -1946,6 +1984,13 @@ function openTask(task) {
 }
 
 async function initPage() {
+  if (initialized.value) return
+  const authorized = await authGuard([
+    'ai:procurementConversation:supplier',
+    'supplier:aiConversation:list',
+    'supplier:purchaseOrder:list'
+  ], ['supplier'])
+  if (!authorized) return
   initialized.value = true
   await Promise.all([loadRoleQueue(), loadHistory()])
 }
@@ -1972,6 +2017,16 @@ onShow(() => {
 .content-scroll { flex:1 1 0; min-height:0; height:0; }
 .content-inner { min-height:100%; padding:24rpx 20rpx 32rpx; box-sizing:border-box; }
 .chat-page { min-height:100%; padding-bottom:122rpx; box-sizing:border-box; }
+.supplier-chat-home { min-height:calc(100vh - 310rpx); display:flex; flex-direction:column; justify-content:center; }
+.supplier-chat-title-wrap { padding:40rpx 0 24rpx; text-align:center; }
+.supplier-chat-title { display:block; color:#0f172a; font-size:42rpx; line-height:1.25; font-weight:900; }
+.supplier-chat-subtitle { display:block; margin-top:8rpx; color:#94a3b8; font-size:20rpx; }
+.supplier-prompt-groups { display:grid; gap:14rpx; }
+.supplier-prompt-group { display:grid; grid-template-columns:150rpx minmax(0,1fr); gap:12rpx; padding:12rpx 0; border-bottom:1rpx solid #e2e8f0; align-items:start; }
+.supplier-prompt-group-title { padding-top:12rpx; color:#2563eb; font-size:22rpx; font-weight:900; }
+.supplier-prompt-list { display:flex; flex-wrap:wrap; gap:10rpx; }
+.supplier-prompt-list button { width:auto; max-width:100%; min-height:52rpx; margin:0; padding:10rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#fff; color:#334155; font-size:21rpx; line-height:1.3; text-align:left; }
+.supplier-prompt-list button:active { border-color:#93c5fd; background:#eff6ff; }
 .active-order-bar { margin-bottom:20rpx; padding:18rpx 20rpx; border:1rpx solid #fdba74; border-radius:10rpx; background:#fff7ed; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .active-order-label { display:block; color:#c2410c; font-size:22rpx; font-weight:900; }
 .active-order-number { display:block; margin-top:4rpx; color:#0f172a; font-size:26rpx; font-weight:900; }

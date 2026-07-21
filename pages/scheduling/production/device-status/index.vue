@@ -24,7 +24,7 @@
             <text class="page-subtitle">同步设备运行状态、当前加工零件和产出历史</text>
           </view>
           <view class="summary-badge">
-            <text>{{ summary.total || rows.length }}</text>
+            <text>{{ summary.total || rowsCount }}</text>
             <text>设备</text>
           </view>
         </view>
@@ -51,7 +51,7 @@
 
         <view class="filter-card">
           <uni-data-select v-model="statusFilter" :localdata="statusOptions" :clear="false" @change="reloadRows" />
-          <uni-data-select v-model="sourceFilter" :localdata="sourceOptions" :clear="false" @change="reloadData" />
+          <uni-data-select v-model="sourceFilter" :localdata="sourceOptions" :clear="false" @change="changeSource" />
         </view>
 
         <view class="sync-card">
@@ -68,6 +68,64 @@
             <text>{{ autoSyncText }}</text>
           </view>
         </view>
+
+        <view class="auto-report-card">
+          <view class="section-head">
+            <view>
+              <text>自动报工</text>
+              <text>{{ autoReportStatusText }}</text>
+            </view>
+            <button class="small-btn" :disabled="loading" @click="reloadData">{{ requestSource === 'device_event' ? '执行同步' : '刷新自动报工' }}</button>
+          </view>
+
+          <view v-if="syncErrorText" class="warning-box">{{ syncErrorText }}</view>
+
+          <view class="auto-toolbar">
+            <uni-data-select v-model="requestSource" :localdata="sourceOptions" :clear="false" />
+            <uni-easyinput
+              v-model="inputPath"
+              placeholder="CSV 路径，不填则使用默认路径"
+              :input-border="false"
+              :styles="inputStyles"
+              @confirm="reloadData"
+            />
+          </view>
+
+          <view class="auto-stats">
+            <view><text>CSV 状态</text><text>{{ csvStatusText }}</text></view>
+            <view><text>上次启动</text><text>{{ dateText(syncStatus.last_started_at) }}</text></view>
+            <view><text>上次完成</text><text>{{ dateText(syncStatus.last_finished_at) }}</text></view>
+            <view><text>本次导入事件</text><text>{{ numberText(autoReportMeta.importedRawEvents) }}</text></view>
+          </view>
+
+          <view class="auto-meta">
+            <view><text>当前来源</text><text>{{ sourceText(dataSource) }}</text></view>
+            <view><text>CSV 路径</text><text>{{ displayCsvPath }}</text></view>
+            <view><text>文件名</text><text>{{ displayText(autoReportMeta.sourceFile) }}</text></view>
+            <view><text>触发原因</text><text>{{ displayTriggerReason }}</text></view>
+          </view>
+
+          <view class="auto-stats summary">
+            <view><text>动作总数</text><text>{{ autoReportSummary.total }}</text></view>
+            <view><text>执行成功</text><text>{{ autoReportSummary.executed }}</text></view>
+            <view><text>跳过/重复</text><text>{{ autoReportSummary.skipped + autoReportSummary.duplicate }}</text></view>
+            <view><text>失败</text><text>{{ autoReportSummary.failed }}</text></view>
+          </view>
+
+          <view v-if="!autoReportRowsCount" class="inline-state compact">暂无自动报工动作</view>
+          <view v-else class="auto-list">
+            <view v-for="row in autoReportRows" :key="row.event_hash || `${row.resource_id}-${row.order_ref}-${row.action}`" class="auto-row">
+              <view>
+                <text>{{ displayText(row.resource_id) }} / {{ displayText(row.order_ref) }}</text>
+                <text>{{ shortHash(row.event_hash) }}</text>
+              </view>
+              <view>
+                <text :class="['auto-pill', autoReportActionClass(row.action)]">{{ autoReportActionText(row.action) }}</text>
+                <text :class="['auto-pill', autoReportResultClass(row.result)]">{{ autoReportResultText(row.result) }}</text>
+              </view>
+            </view>
+          </view>
+        </view>
       </view>
 
       <view v-if="loading" class="state-card">
@@ -76,7 +134,7 @@
         <text class="empty-desc">从排产服务加载设备实时状态和产出数据</text>
       </view>
 
-      <view v-else-if="loaded && !filteredRows.length" class="state-card">
+      <view v-else-if="loaded && !filteredRowsCount" class="state-card">
         <uni-icons type="info" size="34" color="#94a3b8" />
         <text class="empty-title">暂无设备状态</text>
         <text class="empty-desc">请调整筛选条件或稍后刷新</text>
@@ -132,7 +190,7 @@
         </view>
 
         <view v-if="historyLoading" class="inline-state">产出历史加载中...</view>
-        <view v-else-if="!historyRows.length" class="inline-state">暂无产出历史</view>
+        <view v-else-if="!historyRowsCount" class="inline-state">暂无产出历史</view>
         <view v-else class="history-list">
           <view v-for="row in historyRows" :key="row.time" class="history-row">
             <view>
@@ -164,8 +222,13 @@ const rows = ref([])
 const visibleRows = ref([])
 const summary = ref({})
 const syncStatus = ref({})
+const autoReportSummary = ref({ total: 0, executed: 0, skipped: 0, duplicate: 0, failed: 0 })
+const autoReportRows = ref([])
+const autoReportMeta = ref({ csvPath: '', sourceFile: '', importedRawEvents: 0 })
 const updatedAt = ref('')
 const dataSource = ref('database')
+const requestSource = ref('database')
+const inputPath = ref('')
 const searchText = ref('')
 const statusFilter = ref('all')
 const sourceFilter = ref('database')
@@ -204,12 +267,44 @@ const historyGroupOptions = [
 ]
 
 const failedCount = computed(() => summary.value.failed || summary.value.failure || 0)
+const rowsCount = computed(() => safeRows(rows.value).length)
+const autoReportRowsCount = computed(() => safeRows(autoReportRows.value).length)
+const historyRowsCount = computed(() => safeRows(historyRows.value).length)
 const autoSyncText = computed(() => syncStatus.value?.enabled === false ? '关闭' : '开启')
 const historySourceText = computed(() => sourceText(history.value?.source))
+const syncRunning = computed(() => Boolean(syncStatus.value?.running))
+const syncErrorText = computed(() => String(syncStatus.value?.last_error || '').trim())
+const csvStatusText = computed(() => {
+  if (syncRunning.value) return '同步中'
+  if (!syncStatus.value?.csv_exists) return '未找到文件'
+  if (syncStatus.value?.csv_changed) return '有新文件'
+  return '无新变更'
+})
+const autoReportStatusText = computed(() => {
+  if (syncRunning.value) return '后台执行中'
+  if (autoReportSummary.value.failed > 0) return '有失败'
+  if (autoReportSummary.value.executed > 0) return '有新报工'
+  return '无新动作'
+})
+const displayCsvPath = computed(() => {
+  const rawPath = String(autoReportMeta.value.csvPath || syncStatus.value?.csv_path || syncStatus.value?.last_csv_path || '').trim()
+  if (!rawPath) return '-'
+  const normalized = rawPath.replace(/\\/g, '/')
+  return normalized.split('/').filter(Boolean).pop() || rawPath
+})
+const displayTriggerReason = computed(() => {
+  const rawReason = String(syncStatus.value?.last_trigger_reason || '').trim().toLowerCase()
+  return {
+    poll: '页面轮询自动检查',
+    auto: '后台自动同步',
+    manual_switch: '手动切换数据源',
+    manual: '手动触发同步',
+  }[rawReason] || (rawReason ? rawReason : '-')
+})
 
 const filteredRows = computed(() => {
   const keyword = searchText.value.trim().toLowerCase()
-  return rows.value.filter((row) => {
+  return safeRows(rows.value).filter((row) => {
     const statusOk = statusFilter.value === 'all' || normalizedRuntime(row) === statusFilter.value
     if (!statusOk) return false
     if (!keyword) return true
@@ -223,10 +318,15 @@ const filteredRows = computed(() => {
     ].some((value) => String(value || '').toLowerCase().includes(keyword))
   })
 })
+const filteredRowsCount = computed(() => safeRows(filteredRows.value).length)
 
 function displayText(value, fallback = '-') {
   const text = String(value ?? '').trim()
   return text || fallback
+}
+
+function safeRows(value) {
+  return Array.isArray(value) ? value : []
 }
 
 function numberText(value) {
@@ -287,8 +387,47 @@ function sourceText(value) {
   return map[value] || displayText(value)
 }
 
+function resetAutoReportPayload(data = {}) {
+  const autoReport = data.auto_report && typeof data.auto_report === 'object' ? data.auto_report : {}
+  const summaryPayload = autoReport.summary && typeof autoReport.summary === 'object' ? autoReport.summary : {}
+  autoReportSummary.value = {
+    total: Number(summaryPayload.total || 0),
+    executed: Number(summaryPayload.executed || 0),
+    skipped: Number(summaryPayload.skipped || 0),
+    duplicate: Number(summaryPayload.duplicate || 0),
+    failed: Number(summaryPayload.failed || 0),
+  }
+  autoReportRows.value = Array.isArray(autoReport.rows) ? autoReport.rows : []
+  autoReportMeta.value = {
+    csvPath: data.csv_path || data.sync_status?.csv_path || data.sync_status?.last_csv_path || '',
+    sourceFile: data.source_file || '',
+    importedRawEvents: Number(data.imported_raw_events || 0),
+  }
+}
+
+function shortHash(value) {
+  const text = String(value || '').trim()
+  return text ? text.slice(0, 10) : '-'
+}
+
+function autoReportActionText(action) {
+  return { start: '开工', progress: '进度', pause: '暂停', complete: '完工' }[action] || displayText(action)
+}
+
+function autoReportResultText(result) {
+  return { executed: '执行成功', skipped: '已跳过', duplicate: '重复', failed: '失败' }[result] || displayText(result)
+}
+
+function autoReportActionClass(action) {
+  return { start: 'blue', progress: 'orange', pause: 'orange', complete: 'green' }[action] || 'default'
+}
+
+function autoReportResultClass(result) {
+  return { executed: 'green', skipped: 'orange', duplicate: 'default', failed: 'red' }[result] || 'default'
+}
+
 function completePaging(pageNo, pageSize) {
-  const list = filteredRows.value
+  const list = safeRows(filteredRows.value)
   const start = (pageNo - 1) * pageSize
   const pageRows = list.slice(start, start + pageSize)
   paging.value?.completeByTotal(pageRows, list.length)
@@ -304,7 +443,11 @@ async function queryRows(pageNo = 1, pageSize = 12) {
 async function loadData() {
   loading.value = true
   try {
-    const response = await deviceRuntimeApi.status({ source: sourceFilter.value })
+    const params = { auto_sync: '1' }
+    const selectedSource = requestSource.value || sourceFilter.value
+    if (selectedSource && selectedSource !== 'database') params.source = selectedSource
+    if (inputPath.value) params.input = inputPath.value
+    const response = await deviceRuntimeApi.status(params)
     if (response.code !== API_CODE_SUCCESS) {
       uni.showToast({ title: response.msg || '加载失败', icon: 'none' })
     }
@@ -312,8 +455,10 @@ async function loadData() {
     rows.value = Array.isArray(data.rows) ? data.rows : []
     summary.value = data.summary || {}
     syncStatus.value = data.sync_status || {}
+    resetAutoReportPayload(data)
     updatedAt.value = data.updated_at || data.snapshot_generated_at || ''
-    dataSource.value = data.source || sourceFilter.value
+    dataSource.value = data.source || selectedSource || sourceFilter.value
+    sourceFilter.value = dataSource.value || sourceFilter.value
     loaded.value = true
   } finally {
     loading.value = false
@@ -322,6 +467,11 @@ async function loadData() {
 
 function reloadRows() {
   paging.value?.reload()
+}
+
+function changeSource(value) {
+  requestSource.value = value || 'database'
+  reloadData()
 }
 
 async function reloadData() {
@@ -383,7 +533,7 @@ onShow(() => {
 .page { min-height:100vh; background:#f4f7fb; }
 .page-paging { height:100vh; }
 .top-panel { padding:24rpx 24rpx 10rpx; }
-.summary-card,.search-card,.filter-card,.sync-card,.device-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
+.summary-card,.search-card,.filter-card,.sync-card,.auto-report-card,.device-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
 .summary-card { padding:24rpx; display:flex; align-items:center; gap:18rpx; }
 .summary-main { flex:1; min-width:0; }
 .breadcrumb { display:block; color:#2563eb; font-size:22rpx; font-weight:800; }
@@ -407,6 +557,37 @@ onShow(() => {
 .sync-card text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sync-card text:first-child { color:#64748b; font-size:20rpx; }
 .sync-card text:last-child { margin-top:6rpx; color:#0f172a; font-size:22rpx; font-weight:800; }
+.auto-report-card { margin-top:14rpx; padding:18rpx; }
+.section-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.section-head view { min-width:0; }
+.section-head text { display:block; }
+.section-head text:first-child { color:#0f172a; font-size:27rpx; font-weight:900; }
+.section-head text:last-child { margin-top:5rpx; color:#64748b; font-size:21rpx; }
+.small-btn { flex:none; height:52rpx; min-height:52rpx; margin:0; padding:0 18rpx; border:0; border-radius:14rpx; background:#2563eb; color:#fff; font-size:21rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.small-btn[disabled] { opacity:.58; }
+.warning-box { margin-top:14rpx; padding:14rpx; border-radius:14rpx; background:#fffbeb; color:#b45309; font-size:22rpx; line-height:1.45; }
+.auto-toolbar { margin-top:16rpx; display:grid; grid-template-columns:210rpx 1fr; gap:12rpx; align-items:center; }
+.auto-toolbar :deep(.uni-select) { border-color:#dbe5f1; border-radius:16rpx; }
+.auto-stats { margin-top:14rpx; display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
+.auto-stats.summary { grid-template-columns:repeat(4,1fr); }
+.auto-stats view,.auto-meta view { min-width:0; padding:12rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #eef2f7; box-sizing:border-box; }
+.auto-stats text,.auto-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.auto-stats text:first-child,.auto-meta text:first-child { color:#64748b; font-size:19rpx; font-weight:800; }
+.auto-stats text:last-child,.auto-meta text:last-child { margin-top:6rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.auto-meta { margin-top:12rpx; display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
+.inline-state.compact { padding:26rpx 10rpx; font-size:22rpx; }
+.auto-list { margin-top:12rpx; }
+.auto-row { padding:16rpx 0; border-top:2rpx solid #eef2f7; display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.auto-row view:first-child { flex:1; min-width:0; }
+.auto-row view:last-child { flex:none; display:flex; gap:8rpx; flex-wrap:wrap; justify-content:flex-end; }
+.auto-row text { display:block; }
+.auto-row view:first-child text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.auto-row view:first-child text:last-child { margin-top:4rpx; color:#94a3b8; font-size:19rpx; }
+.auto-pill { padding:5rpx 10rpx; border-radius:999rpx; background:#f1f5f9; color:#64748b; font-size:19rpx; font-weight:900; }
+.auto-pill.blue { background:#eff6ff; color:#2563eb; }
+.auto-pill.orange { background:#fffbeb; color:#b45309; }
+.auto-pill.green { background:#ecfdf5; color:#16a34a; }
+.auto-pill.red { background:#fff1f2; color:#e11d48; }
 .state-card { margin:24rpx; padding:60rpx 24rpx; display:flex; flex-direction:column; align-items:center; text-align:center; }
 .empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }

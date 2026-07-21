@@ -29,18 +29,41 @@
         </view>
 
         <view class="stats-grid">
-          <view v-for="card in statCards" :key="card.key" @click="switchTab(card.tab)">
+          <view v-for="card in statCards" :key="card.key" @click="openStatDetail(card)">
             <text>{{ card.title }}</text>
             <text :style="{ color: card.color }">{{ card.value }}</text>
           </view>
         </view>
 
+        <view class="sync-note">
+          <uni-icons type="info" size="16" color="#2563eb" />
+          <text>已同步网页端刀具总览、配刀规则、设备适配、换刀执行、刀库和风险数据</text>
+        </view>
+
+        <view class="quick-grid">
+          <view v-for="link in quickLinks" :key="link.key" @click="openQuickLink(link.path)">
+            <text>{{ link.title }}</text>
+            <text>{{ link.desc }}</text>
+          </view>
+        </view>
+
         <view class="warning-card" v-if="recentExceptions.length || conflicts.length">
           <view class="warning-head">
-            <text>刀具风险</text>
-            <text>{{ recentExceptions.length + conflicts.length }} 项</text>
+            <text>最近刀具异常</text>
+            <text>{{ recentExceptions.length }} 项</text>
           </view>
-          <view v-for="item in riskPreview" :key="riskKey(item)" class="warning-row">
+          <view v-if="!recentExceptions.length" class="risk-empty">暂无刀具异常</view>
+          <view v-for="item in recentExceptions" :key="riskKey(item)" class="warning-row" @click="openRiskDetail(item, 'exception')">
+            <text>{{ riskTitle(item) }}</text>
+            <text>{{ riskDesc(item) }}</text>
+          </view>
+
+          <view class="warning-head conflict-head">
+            <text>刀具占用冲突</text>
+            <text>{{ conflicts.length }} 项</text>
+          </view>
+          <view v-if="!conflicts.length" class="risk-empty">暂无刀具占用冲突</view>
+          <view v-for="item in conflicts" :key="riskKey(item)" class="warning-row conflict" @click="openRiskDetail(item, 'conflict')">
             <text>{{ riskTitle(item) }}</text>
             <text>{{ riskDesc(item) }}</text>
           </view>
@@ -53,7 +76,7 @@
             :class="['tab-item', { active: activeTab === tab.key }]"
             @click="switchTab(tab.key)"
           >
-            <text>{{ tab.label }}</text>
+            <text>{{ tab.label }} {{ listCounts[tab.key] }}</text>
           </view>
         </view>
 
@@ -210,6 +233,29 @@
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="statPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel stat-popup">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">{{ statDetail.title }}</text>
+            <text class="popup-subtitle">共 {{ statDetail.rows.length }} 条</text>
+          </view>
+          <button class="popup-close" @click="statPopup?.close()">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <view v-if="statDetail.loading" class="popup-loading">正在加载明细...</view>
+        <view v-else-if="!statDetail.rows.length" class="popup-loading">暂无明细</view>
+        <view v-for="item in statDetail.rows" :key="statRowKey(item)" class="stat-row-card">
+          <view class="stat-row-head">
+            <text>{{ statRowTitle(item) }}</text>
+            <text>{{ statRowStatus(item) }}</text>
+          </view>
+          <text class="stat-row-desc">{{ statRowDesc(item) }}</text>
+        </view>
+      </view>
+    </uni-popup>
   </view>
 </template>
 
@@ -218,11 +264,13 @@ import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../../constants/app'
 import { toolingApi } from '../../../../api/scheduling/tooling'
+import { schedulingExceptionApi } from '../../../../api/scheduling/exceptions'
 import { authGuard } from '../../../../router/guard'
 
 const paging = ref(null)
 const formPopup = ref(null)
 const detailPopup = ref(null)
+const statPopup = ref(null)
 
 const tabs = [
   { key: 'requirements', label: '配刀规则' },
@@ -263,6 +311,7 @@ const filters = ref({
   compatible: '',
 })
 const detail = ref({})
+const statDetail = ref({ key: '', title: '', rows: [], loading: false })
 const requirementForm = ref(createRequirementForm())
 const profileForm = ref(createProfileForm())
 const setupForm = ref(createSetupForm())
@@ -290,7 +339,6 @@ const searchPlaceholder = computed(() => ({
 const kpis = computed(() => overview.value.kpis || {})
 const recentExceptions = computed(() => overview.value.recent_tool_exceptions || [])
 const conflicts = computed(() => overview.value.conflicts || [])
-const riskPreview = computed(() => [...recentExceptions.value, ...conflicts.value].slice(0, 3))
 const statCards = computed(() => [
   { key: 'requirements', tab: 'requirements', title: '配刀规则', value: Number(kpis.value.configured_requirement_count || 0), color: '#2563eb' },
   { key: 'exceptions', tab: 'profiles', title: '刀具异常', value: Number(kpis.value.tool_exception_count || 0), color: '#dc2626' },
@@ -299,6 +347,17 @@ const statCards = computed(() => [
   { key: 'temperature', tab: 'profiles', title: '温控档案', value: Number(kpis.value.temperature_count || 0), color: '#7c3aed' },
   { key: 'setups', tab: 'setups', title: '换刀记录', value: Number(kpis.value.setup_execution_count || 0), color: '#16a34a' },
 ])
+const listCounts = computed(() => ({
+  requirements: lists.value.requirements.length,
+  profiles: lists.value.profiles.length,
+  setups: lists.value.setups.length,
+  library: lists.value.library.length,
+}))
+const quickLinks = [
+  { key: 'equipment', title: '设备管理', desc: '查看设备与刀具适配', path: '/pages/scheduling/resource/equipment/index' },
+  { key: 'exceptions', title: '异常中心', desc: '进入刀具异常闭环', path: '/pages/scheduling/planning/exception/index' },
+  { key: 'route', title: '工艺调整', desc: '联看工序与配刀要求', path: '/pages/scheduling/planning/route/index' },
+]
 
 const processOptions = computed(() => withAll('全部工艺', meta.value.processTypes))
 const profileCategoryOptions = computed(() => withAll('全部分类', meta.value.profileCategories))
@@ -444,7 +503,7 @@ function rowFields(item = {}) {
     return [
       { label: '装夹时间', value: item.setup_time == null ? '-' : `${item.setup_time}分` },
       { label: '排产次数', value: displayText(item.plan_count, '0') },
-      { label: '最近报工', value: dateText(item.last_report_time) },
+      { label: '报工次数', value: displayText(item.report_count, '0') },
     ]
   }
   if (activeTab.value === 'profiles') {
@@ -476,26 +535,77 @@ function rowRemark(item = {}) {
 }
 
 function rowDetailFields(item = {}) {
-  const base = rowFields(item)
+  if (activeTab.value === 'requirements') {
+    return [
+      { label: '工序', value: displayText(item.name) },
+      { label: '工序说明', value: displayText(item.description) },
+      { label: '工艺分类', value: displayText(item.process_type) },
+      { label: '物料', value: displayText(item.item_id) },
+      { label: '部门', value: displayText(item.department) },
+      { label: '地点', value: displayText(item.location_id) },
+      { label: '标准工时', value: displayText(item.standard_time) },
+      { label: '装夹时间(分)', value: displayText(item.setup_time) },
+      { label: '工序序号', value: displayText(item.sequence) },
+      { label: '刀具要求', value: displayText(item.tool_requirement, '未配置') },
+      { label: '排产次数', value: displayText(item.plan_count, '0') },
+      { label: '报工次数', value: displayText(item.report_count, '0') },
+      { label: '最近报工', value: dateText(item.last_report_time) },
+    ]
+  }
+  if (activeTab.value === 'profiles') {
+    return [
+      { label: '设备', value: displayText(item.equipment_id) },
+      { label: '设备名称', value: displayText(item.equipment_name) },
+      { label: '分类', value: displayText(item.category) },
+      { label: '设备状态', value: displayText(item.machine_status) },
+      { label: '兼容性', value: compatibilityText(item.is_compatible) },
+      { label: '设备加工范围', value: displayText(item.part_size_range) },
+      { label: '加工精度', value: displayText(item.machining_precision) },
+      { label: '适配尺寸', value: formatSizeRange(item) },
+      { label: '温控范围', value: formatTemperatureRange(item) },
+      { label: '适配档案编号', value: displayText(item.adaptation_id) },
+      { label: '温控档案编号', value: displayText(item.temperature_id) },
+      { label: '备注', value: displayText(item.notes) },
+    ]
+  }
+  if (activeTab.value === 'setups') {
+    return [
+      { label: '执行编号', value: displayText(item.execution_id) },
+      { label: '设备', value: displayText(item.equipment_id) },
+      { label: '设备名称', value: displayText(item.equipment_name) },
+      { label: '分类', value: displayText(item.category) },
+      { label: '兼容性', value: compatibilityText(item.is_compatible) },
+      { label: '换型类型', value: displayText(item.setup_type_name) },
+      { label: '类型说明', value: displayText(item.setup_type_description) },
+      { label: '标准时长(分)', value: displayText(item.standard_time) },
+      { label: '状态', value: setupStatusText(item.status) },
+      { label: '执行人', value: displayText(item.operator) },
+      { label: '开始时间', value: dateText(item.start_time) },
+      { label: '结束时间', value: dateText(item.end_time) },
+      { label: '实际时长(分)', value: displayText(item.duration) },
+      { label: '备注', value: displayText(item.notes) },
+    ]
+  }
   if (activeTab.value === 'library') {
     return [
+      { label: '刀具编号', value: displayText(item.tool_id) },
       { label: '刀号', value: displayText(item.tool_code) },
       { label: '名称', value: displayText(item.tool_name) },
       { label: '种类', value: displayText(item.tool_category) },
       { label: '刀型', value: displayText(item.tool_type) },
+      { label: '规格', value: displayText(item.specification) },
       { label: '材质', value: displayText(item.material) },
       { label: '品牌', value: displayText(item.brand) },
       { label: '适用设备', value: displayText(item.applicable_machine) },
+      { label: '库存', value: displayText(item.quantity, '0') },
+      { label: '安全库存', value: displayText(item.safety_stock, '0') },
+      { label: '状态', value: displayText(item.tool_status) },
       { label: '备注', value: displayText(item.notes) },
+      { label: '创建时间', value: dateText(item.created_at) },
+      { label: '更新时间', value: dateText(item.lastmodified) },
     ]
   }
-  return [
-    { label: '标题', value: rowTitle(item) },
-    { label: '说明', value: rowSubtitle(item) },
-    { label: '状态', value: rowStatusText(item) },
-    ...base,
-    { label: '备注', value: rowRemark(item) || '-' },
-  ]
+  return []
 }
 
 function matchKeyword(item, keyword) {
@@ -549,10 +659,10 @@ async function loadAll() {
   try {
     const [overviewRes, requirementsRes, profilesRes, setupsRes, libraryRes] = await Promise.all([
       toolingApi.overview(),
-      toolingApi.requirements({ limit: 200 }),
-      toolingApi.profiles({ limit: 200 }),
-      toolingApi.setups({ limit: 200 }),
-      toolingApi.library({ limit: 200 }),
+      toolingApi.requirements({ limit: 5000 }),
+      toolingApi.profiles({ limit: 500 }),
+      toolingApi.setups({ limit: 500 }),
+      toolingApi.library({ limit: 500 }),
     ])
     showResponseError(overviewRes)
     showResponseError(requirementsRes)
@@ -624,6 +734,81 @@ function toggleConfiguredOnly() {
 function openRow(item) {
   detail.value = item || {}
   detailPopup.value?.open()
+}
+
+function openQuickLink(path) {
+  uni.navigateTo({ url: path })
+}
+
+function openRiskDetail(item, type) {
+  statDetail.value = {
+    key: type,
+    title: type === 'exception' ? '刀具异常详情' : '刀具占用冲突详情',
+    rows: [item],
+    loading: false,
+  }
+  statPopup.value?.open()
+}
+
+async function openStatDetail(card) {
+  statDetail.value = { key: card.key, title: card.title, rows: [], loading: true }
+  statPopup.value?.open()
+  try {
+    if (card.key === 'requirements') {
+      statDetail.value.rows = lists.value.requirements.filter((item) => item.tool_requirement)
+    } else if (card.key === 'profiles') {
+      statDetail.value.rows = lists.value.profiles.filter((item) => item.adaptation_id != null)
+    } else if (card.key === 'temperature') {
+      statDetail.value.rows = lists.value.profiles.filter((item) => item.temperature_id != null)
+    } else if (card.key === 'setups') {
+      statDetail.value.rows = lists.value.setups
+    } else {
+      const [brokenRes, incompatibleRes] = await Promise.all([
+        schedulingExceptionApi.list({ page: 1, page_size: 500, type: 'tool_broken' }),
+        schedulingExceptionApi.list({ page: 1, page_size: 500, type: 'tool_incompatible' }),
+      ])
+      const rows = [...(brokenRes.data?.rows || []), ...(incompatibleRes.data?.rows || [])]
+      statDetail.value.rows = card.key === 'openExceptions'
+        ? rows.filter((item) => ['open', 'processing'].includes(item.status))
+        : rows
+    }
+  } finally {
+    statDetail.value.loading = false
+  }
+}
+
+function statRowKey(item) {
+  return item.id || item.name || item.equipment_id || item.execution_id || JSON.stringify(item)
+}
+
+function statRowTitle(item = {}) {
+  if (statDetail.value.key === 'exception' || ['exceptions', 'openExceptions'].includes(statDetail.value.key)) {
+    return `#${displayText(item.id)} ${displayText(item.affected_resource, '未绑定设备')}`
+  }
+  if (statDetail.value.key === 'conflict') return displayText(item.equipment_id, '未绑定设备')
+  if (statDetail.value.key === 'requirements') return displayText(item.name, '未命名工序')
+  if (['profiles', 'temperature'].includes(statDetail.value.key)) return displayText(item.equipment_id, '未绑定设备')
+  return `${displayText(item.equipment_id, '设备')} / ${displayText(item.setup_type_name, '换刀')}`
+}
+
+function statRowStatus(item = {}) {
+  if (statDetail.value.key === 'conflict') return displayText(item.risk_level, '风险')
+  if (statDetail.value.key === 'requirements') return item.tool_requirement ? '已配置' : '未配置'
+  if (['profiles', 'temperature'].includes(statDetail.value.key)) return compatibilityText(item.is_compatible)
+  if (statDetail.value.key === 'setups') return setupStatusText(item.status)
+  return displayText(item.status)
+}
+
+function statRowDesc(item = {}) {
+  if (statDetail.value.key === 'conflict') {
+    return `${displayText(item.category, '未分类')} / 工单 ${displayText(item.order_count, '0')} / 刀具异常 ${displayText(item.open_tool_exceptions, '0')}`
+  }
+  if (statDetail.value.key === 'requirements') return displayText(item.tool_requirement, '未配置刀具要求')
+  if (['profiles', 'temperature'].includes(statDetail.value.key)) {
+    return `${displayText(item.equipment_name, '设备档案')} / ${formatSizeRange(item)} / ${formatTemperatureRange(item)}`
+  }
+  if (statDetail.value.key === 'setups') return `${dateText(item.start_time)} ~ ${dateText(item.end_time)}`
+  return `${displayText(item.description, '未填写异常描述')} / ${dateText(item.created_at)}`
 }
 
 function openCreate() {
@@ -787,10 +972,19 @@ onShow(() => {
 .stats-grid text { display:block; }
 .stats-grid text:first-child { color:#64748b; font-size:20rpx; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .stats-grid text:last-child { margin-top:8rpx; font-size:30rpx; font-weight:900; }
+.sync-note { margin-top:18rpx; padding:16rpx 18rpx; display:flex; align-items:flex-start; gap:10rpx; border:2rpx solid #bfdbfe; border-radius:16rpx; background:#eff6ff; color:#1e40af; font-size:22rpx; line-height:1.45; }
+.quick-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(3,1fr); gap:12rpx; }
+.quick-grid view { min-width:0; padding:18rpx 12rpx; background:#fff; border:2rpx solid #dbe5f1; border-radius:16rpx; }
+.quick-grid text { display:block; }
+.quick-grid text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.quick-grid text:last-child { margin-top:6rpx; color:#64748b; font-size:19rpx; line-height:1.35; }
 .warning-card { margin-top:18rpx; padding:18rpx; }
 .warning-head { display:flex; justify-content:space-between; color:#0f172a; font-size:24rpx; font-weight:900; }
 .warning-head text:last-child { color:#dc2626; }
+.conflict-head { margin-top:20rpx; padding-top:18rpx; border-top:2rpx solid #eef2f7; }
+.risk-empty { padding:20rpx 0; color:#94a3b8; font-size:22rpx; text-align:center; }
 .warning-row { margin-top:12rpx; padding:12rpx; border-radius:14rpx; background:#fff7ed; }
+.warning-row.conflict { background:#fef2f2; }
 .warning-row text { display:block; }
 .warning-row text:first-child { color:#9a3412; font-size:23rpx; font-weight:900; }
 .warning-row text:last-child { margin-top:4rpx; color:#b45309; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -847,5 +1041,12 @@ onShow(() => {
 .detail-list text { display:block; }
 .detail-list text:first-child { color:#64748b; font-size:21rpx; }
 .detail-list text:last-child { margin-top:6rpx; color:#0f172a; font-size:24rpx; font-weight:900; word-break:break-all; }
+.stat-popup { min-height:36vh; }
+.popup-loading { padding:60rpx 0; color:#64748b; font-size:24rpx; text-align:center; }
+.stat-row-card { margin-top:14rpx; padding:18rpx; border:2rpx solid #e2e8f0; border-radius:16rpx; background:#f8fafc; }
+.stat-row-head { display:flex; justify-content:space-between; gap:14rpx; }
+.stat-row-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
+.stat-row-head text:last-child { flex:none; color:#2563eb; font-size:21rpx; font-weight:800; }
+.stat-row-desc { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.45; word-break:break-all; }
 .page-bottom-space { height:34rpx; }
 </style>

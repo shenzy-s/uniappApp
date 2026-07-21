@@ -123,6 +123,132 @@ test('订单稳定状态映射不依赖展示文案', async () => {
   assert.equal(adapter.purchaseOrderMatchesQueryAndDates(row, { dateFrom: '2026-07-17' }), false)
 })
 
+test('订单中心模号统计兼容流程记录的嵌套字段', async () => {
+  const source = read('api/purchase/orderCenterAdapter.js')
+  const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+
+  const rows = [
+    { payload: { moldNo: 'M250222-P4' } },
+    { metadata: { mold_code: 'M250221-P4' } },
+    { lines: [{ itemName: 'A' }, { mold_no: 'M250238-P4' }] },
+    { title: 'M260025.P5 等待供应商报价' },
+    { identifiers: { moldNo: 'M260024.P4' } },
+    { events: [{ payload: { orderNo: '866' } }, { payload: { mold_no: 'M260022.P2' } }] },
+    { moldNo: '' }
+  ]
+
+  assert.deepEqual(
+    rows.map(adapter.purchaseOrderMoldNo),
+    ['M250222-P4', 'M250221-P4', 'M250238-P4', 'M260025.P5', 'M260024.P4', 'M260022.P2', '']
+  )
+  assert.equal(new Set(rows.map(adapter.purchaseOrderMoldNo).filter(Boolean)).size, 6)
+  assert.equal(adapter.purchaseOrderMatchesQueryAndDates(rows[0], { keyword: 'm250222' }), true)
+})
+
+test('仓库订单中心保留后端流程汇总用于模具数', () => {
+  const api = read('api/warehouse/aiConversation.js')
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(api, /async listProcurementTraces/)
+  assert.doesNotMatch(api, /listProcurementTraces[\s\S]{0,220}success\(normalizeList\(data\)\)/)
+  assert.match(page, /const orderTraceSummary = ref\(\{\}\)/)
+  assert.match(page, /summaryMoldCount \?\? molds\.size/)
+  assert.match(page, /orderTraceSummary\.value = responseSummary\(res\.data\)/)
+  assert.match(page, /orderTraceRows\.value = responseRows\(res\.data\)/)
+})
+
+test('仓库移动订单中心同步流程时间和完整标识字段', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /traceTime\(trace\)/)
+  assert.match(page, /groupTraceRowsByParty/)
+  assert.match(page, /currentTraceEvent\(trace = \{\}\)/)
+  assert.match(page, /event\.occurred_at/)
+  assert.match(page, /供应商：\{\{ party\.label \}\}/)
+  assert.match(page, /订单.*申请.*零件.*供应商/s)
+  assert.match(page, /当前节点/)
+  assert.match(page, /最近记录/)
+  assert.match(page, /处理说明/)
+  assert.match(page, /发生时间/)
+  assert.match(page, /quote_pending: '待报价'/)
+  assert.match(page, /traceTimeline\(trace\)/)
+  assert.match(page, /trace-timeline-row/)
+  assert.match(page, /trace-web-row/)
+  assert.match(page, /trace-web-doc/)
+  assert.match(page, /trace-web-status/)
+  assert.match(page, /trace-web-action/)
+  assert.match(page, /trace-web-time/)
+  assert.match(page, /compareTraceEntries/)
+  assert.match(page, /sort\(\(left, right\) => right\.firstTimestamp - left\.firstTimestamp\)/)
+  assert.match(page, /selectedTraceKey === traceKey\(trace\)/)
+  assert.match(page, /expandedTraceGroupKey === group\.key/)
+  assert.match(page, /toggleTraceGroup\(group\.key\)/)
+  assert.match(page, /traceSupplierItems\(trace\)/)
+  assert.match(page, /tracePartyRecord\(trace = \{\}\)/)
+  assert.match(page, /supplier_info/)
+  assert.match(page, /response\?\.results/)
+  assert.match(page, /trace\.order/)
+  assert.doesNotMatch(page, /role_resident: 'warehouse_user'/)
+})
+
+test('仓库移动端新对话同步网页端快捷查询分类', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /const newChatSections = \[/)
+  assert.match(page, /项目对话/)
+  assert.match(page, /通用对话/)
+  assert.match(page, /采购状态查询/)
+  assert.match(page, /库存查询/)
+  assert.match(page, /问一下青岛韩跃 M250238-P4 这单接不接/)
+  assert.match(page, /sendSuggestion\(item\)/)
+})
+
+test('仓库人员左侧抽屉历史记录支持独立上下滚动', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /<scroll-view class="drawer-section" scroll-y/)
+  assert.match(page, /<view class="drawer-head">[\s\S]*?<scroll-view class="drawer-section"/)
+  assert.match(page, /groupedLocalSessions/)
+})
+
+test('供应商移动端同步网页端新对话快捷查询', () => {
+  const page = read('pages/supplier/residentAiConversation/index.vue')
+
+  assert.match(page, /const supplierPromptGroups = \[/)
+  assert.match(page, /订单回复/)
+  assert.match(page, /通用查询/)
+  assert.match(page, /查看我需要回复的采购订单/)
+  assert.match(page, /填写异常原因并提交/)
+  assert.match(page, /sendPrompt\(prompt\)/)
+  assert.match(page, /supplierResidentAiConversationApi\.sendMessage/)
+})
+
+test('加工方移动端同步网页端三模式和加工业务入口', () => {
+  const page = read('pages/processor/aiConversation/index.vue')
+  const api = read('api/processor/aiConversation.js')
+
+  assert.match(page, /modeClass\('todo'\)/)
+  assert.match(page, /modeClass\('orderCenter'\)/)
+  assert.match(page, /modeClass\('chat'\)/)
+  assert.match(page, /const processorPromptGroups = \[/)
+  assert.match(page, /加工任务/)
+  assert.match(page, /进度反馈/)
+  assert.match(page, /processorOrderEntries/)
+  assert.match(page, /sendPrompt\(prompt\)/)
+  assert.match(page, /scroll-view class="drawer-section session-scroll" scroll-y/)
+  assert.match(api, /roleContext: ROLE_CONTEXT/)
+  assert.match(api, /sendMessage\(sessionId, content/)
+})
+
+test('供应商页面访问供应商接口前执行角色权限校验', () => {
+  const page = read('pages/supplier/residentAiConversation/index.vue')
+
+  assert.match(page, /import \{ authGuard \} from '\.\.\/\.\.\/\.\.\/router\/guard'/)
+  assert.match(page, /const authorized = await authGuard\([\s\S]*?\['supplier'\]/)
+  assert.match(page, /if \(!authorized\) return/)
+  assert.match(page, /if \(initialized\.value\) return/)
+})
+
 test('AI blocked 待办不可操作且历史会话严格按角色隔离', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const adapter = read('api/purchase/managerAiConversationAdapter.js')

@@ -107,9 +107,13 @@
               <text class="table-cell qty">计划数</text>
               <text class="table-cell action">操作</text>
             </view>
-            <view v-for="(item, index) in orderList" :key="item.key" class="table-row" @tap="openDetail(item.raw)">
-              <text class="table-cell no">{{ index + 1 }}</text>
-              <text class="table-cell work-order link-text">{{ item.title }}</text>
+            <view v-for="item in orderList" :key="item.key" class="table-row" @tap="openDetail(item.raw)">
+              <text class="table-cell no">{{ item.seq }}</text>
+              <view class="table-cell work-order work-order-cell">
+                <text class="link-text">{{ item.title }}</text>
+                <text v-if="item.referenceMeta" class="reference-meta">{{ item.referenceMeta }}</text>
+                <text v-if="item.isOverdue" class="overdue-tag">逾期</text>
+              </view>
               <text class="table-cell project">{{ item.project }}</text>
               <text class="table-cell mold">{{ item.mold }}</text>
               <text class="table-cell part">{{ item.part }}</text>
@@ -190,6 +194,11 @@ const ORDER_TABS = [
   { label: '全部', value: 'all' },
   { label: '未开始', value: 'not_started' },
   { label: '执行中', value: 'running' },
+  { label: '零件委外', value: 'part_outsourced' },
+  { label: '工序委外', value: 'process_outsourced' },
+  { label: '委外中', value: 'outsourced' },
+  { label: '可完成', value: 'finishable' },
+  { label: '已完成', value: 'completed' },
   { label: '3天内到期', value: 'due_3d' },
   { label: '超期未完工', value: 'overdue' },
   { label: '本月超期完成', value: 'month_overdue_done' },
@@ -333,29 +342,12 @@ export default {
         || overview.value?.data?.process_cards
         || overview.value?.data?.processCards
         || {}
-      const usedKeys = new Set()
       const cards = PROCESS_DEFS.map((item) => {
         const data = source[item.code] || {}
-        usedKeys.add(item.code)
         const taskCount = Number(data.taskCount || data.task_count || data.count || 0)
         const planCount = Number(data.planCount || data.plan_count || data.plan || 0)
         const percent = Number(data.percent || data.progress || 0)
         return { ...item, taskCount, planCount, percent: Math.max(0, Math.min(100, percent)) }
-      })
-      Object.keys(source).forEach((key, index) => {
-        if (usedKeys.has(key)) return
-        const data = source[key] || {}
-        const taskCount = Number(data.taskCount || data.task_count || data.count || 0)
-        const planCount = Number(data.planCount || data.plan_count || data.plan || 0)
-        const percent = Number(data.percent || data.progress || 0)
-        cards.push({
-          code: key,
-          label: key,
-          barColor: ['#3b82f6', '#8b5cf6', '#f97316', '#14b8a6'][index % 4],
-          taskCount,
-          planCount,
-          percent: Math.max(0, Math.min(100, percent)),
-        })
       })
       const visibleCards = cards.filter((item) => item.code !== 'QC')
       const active = visibleCards.filter((item) => item.taskCount > 0)
@@ -371,17 +363,34 @@ export default {
       const row = detailRecord.value || {}
       return [
         { label: '工单编号', value: formatText(pick(row, ['gongdan_id', 'reference', 'order_no'])) },
+        { label: '工序任务编号', value: formatText(pick(row, ['reference', 'action_reference'])) },
         { label: '项目编号', value: formatText(pick(row, ['project_code', 'project_no'])) },
         { label: '模具编号', value: formatText(pick(row, ['mold_code', 'mold_no'])) },
         { label: '零件编号', value: formatText(pick(row, ['part_code', 'item', 'item_code'])) },
         { label: '工序', value: formatText(pick(row, ['process_label', 'operation', 'process'])) },
+        { label: '工序顺序', value: formatText(pick(row, ['process_sequence'])) },
+        { label: '面别明细', value: formatText(pick(row, ['face_detail', 'face_name'])) },
         { label: '设备', value: formatText(pick(row, ['resource_id', 'resource', 'machine'])) },
         { label: '人员', value: formatText(pick(row, ['assigned_worker_display', 'worker', 'operator'])) },
+        { label: '人员数量', value: formatText(pick(row, ['assigned_worker_count'], 0)) },
+        { label: '单位', value: formatText(pick(row, ['unit'], '件')) },
+        { label: '计划数', value: formatText(pick(row, ['quantity', 'qty'], 0)) },
+        { label: '是否委外', value: row.is_outsourced ? '是' : '否' },
+        { label: '委外类型', value: formatText(pick(row, ['outsource_label', 'outsource_mode'])) },
+        { label: '委外单号', value: formatText(pick(row, ['outsource_id'])) },
         { label: '状态', value: statusText(row) },
+        { label: '业务状态', value: formatText(pick(row, ['business_status'])) },
+        { label: '数据库状态', value: formatText(pick(row, ['db_status'])) },
+        { label: '是否逾期', value: row.is_overdue ? '是' : '否' },
+        { label: '订单到达时间', value: formatTime(pick(row, ['order_arrival_time'], '')) },
         { label: '计划开始', value: formatTime(pick(row, ['startdate', 'plan_start', 'planned_start'], '')) },
         { label: '计划结束', value: formatTime(pick(row, ['enddate', 'plan_end', 'planned_end'], '')) },
         { label: '实际开始', value: formatTime(pick(row, ['actual_start'], '')) },
         { label: '实际结束', value: formatTime(pick(row, ['actual_end'], '')) },
+        { label: '质检状态', value: formatText(pick(row, ['quality_status'])) },
+        { label: '质检结果', value: formatText(pick(row, ['quality_result_text'])) },
+        { label: '质检备注', value: formatText(pick(row, ['quality_remark'])) },
+        { label: '开始限制', value: row.start_blocked ? formatText(row.start_block_reason, '是') : '否' },
       ]
     })
 
@@ -398,8 +407,11 @@ export default {
 
       return {
         key: `${reference}-${index}`,
+        seq: Number(row.seq || index + 1),
         raw: row,
         title: formatText(pick(row, ['gongdan_id', 'reference', 'order_no'])),
+        referenceMeta: row.reference && row.reference !== row.gongdan_id ? formatText(row.reference) : '',
+        isOverdue: Boolean(row.is_overdue),
         subtitle: `${formatText(pick(row, ['project_code', 'project_no']))} · ${formatText(pick(row, ['mold_code', 'mold_no']))}`,
         processShort: processLabel.slice(0, 1) || '工',
         processLabel,
@@ -432,24 +444,28 @@ export default {
     }
 
     async function queryList(pageNo, pageSizeValue) {
-      await loadOverview()
-      const res = await schedulingWorkbenchApi.orders({
-        filter: orderFilter.value,
-        period_type: timeRange.value,
-        page: pageNo,
-        page_size: pageSizeValue || pageSize,
-      })
-      if (res.code !== API_CODE_SUCCESS) {
-        toast.error(res.msg || '加载排产工单失败')
-        pagingRef.value?.complete(false)
-        return
-      }
-      const rows = normalizeRows(res.data).map(normalizeOrder)
-      totalCount.value = Number(res.data?.total || rows.length || 0)
-      if (pagingRef.value?.completeByTotal) {
-        pagingRef.value.completeByTotal(rows, totalCount.value)
-      } else {
-        pagingRef.value?.complete(rows)
+      if (pageNo === 1) listLoading.value = true
+      try {
+        await loadOverview()
+        const res = await schedulingWorkbenchApi.orders({
+          filter: orderFilter.value,
+          page: pageNo,
+          page_size: pageSizeValue || pageSize,
+        })
+        if (res.code !== API_CODE_SUCCESS) {
+          toast.error(res.msg || '加载排产工单失败')
+          pagingRef.value?.complete(false)
+          return
+        }
+        const rows = normalizeRows(res.data).map(normalizeOrder)
+        totalCount.value = Number(res.data?.total || rows.length || 0)
+        if (pagingRef.value?.completeByTotal) {
+          pagingRef.value.completeByTotal(rows, totalCount.value)
+        } else {
+          pagingRef.value?.complete(rows)
+        }
+      } finally {
+        listLoading.value = false
       }
     }
 
@@ -458,37 +474,19 @@ export default {
     }
 
     async function refreshCurrentList() {
-      listLoading.value = true
-      try {
-        await loadOverview()
-        const res = await schedulingWorkbenchApi.orders({
-          filter: orderFilter.value,
-          period_type: timeRange.value,
-          page: 1,
-          page_size: pageSize,
-        })
-        if (res.code !== API_CODE_SUCCESS) {
-          toast.error(res.msg || '加载排产工单失败')
-          return
-        }
-        const rows = normalizeRows(res.data).map(normalizeOrder)
-        totalCount.value = Number(res.data?.total || rows.length || 0)
-        orderList.value = rows
-      } finally {
-        listLoading.value = false
-      }
+      reload()
     }
 
     function changeTimeRange(value) {
       if (timeRange.value === value) return
       timeRange.value = value
-      refreshCurrentList()
+      reload()
     }
 
     function changeOrderFilter(value) {
       if (orderFilter.value === value) return
       orderFilter.value = value
-      refreshCurrentList()
+      reload()
     }
 
     function toggleProcessCards() {
@@ -1079,6 +1077,40 @@ export default {
 
 .table-cell.work-order {
   width: 190rpx;
+}
+
+.work-order-cell {
+  display: flex;
+  min-height: 76rpx;
+  align-items: flex-start;
+  justify-content: center;
+  flex-direction: column;
+  white-space: normal;
+}
+
+.work-order-cell text {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-meta {
+  margin-top: 4rpx;
+  color: #94a3b8;
+  font-size: 19rpx;
+}
+
+.overdue-tag {
+  margin-top: 4rpx;
+  padding: 2rpx 8rpx;
+  border: 1rpx solid #fecaca;
+  border-radius: 6rpx;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 18rpx;
+  line-height: 1.3;
 }
 
 .table-cell.project {

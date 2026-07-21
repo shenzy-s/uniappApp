@@ -33,6 +33,14 @@
       }
     },
     {
+      "path": "pages/scheduling/monitor/index",
+      "style": {
+        "navigationBarTitleText": "运营看板",
+        "navigationBarBackgroundColor": "#04122a",
+        "navigationBarTextStyle": "white"
+      }
+    },
+    {
       "path": "pages/scheduling/planning/preplan/index",
       "style": {
         "navigationBarTitleText": "预排产"

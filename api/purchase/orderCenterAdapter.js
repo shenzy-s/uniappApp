@@ -54,6 +54,95 @@ function firstText(...values) {
   return ''
 }
 
+function objectValues(...values) {
+  return values.filter((value) => value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function arrayValues(...values) {
+  return values.filter(Array.isArray).flat()
+}
+
+export function purchaseOrderMoldNo(row = {}) {
+  const visited = new Set()
+
+  function fromRecord(source = {}) {
+    if (!source || typeof source !== 'object' || visited.has(source)) return ''
+    visited.add(source)
+
+    const direct = firstText(
+      source.moldNo,
+      source.mold_no,
+      source.moldNos,
+      source.mold_nos,
+      source.moldCode,
+      source.mold_code,
+      source.moldCodes,
+      source.mold_codes,
+      source.mouldNo,
+      source.mould_no,
+      source.mouldCode,
+      source.mould_code,
+      source.modelNo,
+      source.model_no,
+      source.modelCode,
+      source.model_code
+    )
+    if (direct) return direct
+
+    for (const child of objectValues(
+      source.payload,
+      source.identifiers,
+      source.data,
+      source.metadata,
+      source.meta,
+      source.business,
+      source.context,
+      source.trace,
+      source.order,
+      source.request,
+      source.extra,
+      source.detail
+    )) {
+      const nested = fromRecord(child)
+      if (nested) return nested
+    }
+
+    for (const item of arrayValues(
+      source.items,
+      source.lines,
+      source.details,
+      source.rows,
+      source.assignments,
+      source.materials,
+      source.events,
+      source.children
+    )) {
+      const nested = fromRecord(item)
+      if (nested) return nested
+    }
+
+    return ''
+  }
+
+  const direct = fromRecord(row)
+  if (direct) return direct
+
+  const inferred = firstText(
+    row.title,
+    row.subtitle,
+    row.summary,
+    row.description,
+    row.businessNo,
+    row.business_no,
+    row.orderNo,
+    row.order_no,
+    row.purchaseOrderNo,
+    row.purchase_order_no
+  ).match(/\b[A-Z]{0,3}M?\d{5,}(?:[-._][A-Z0-9]+)*\b/i)?.[0]
+
+  return inferred || ''
+}
+
 export function purchaseOrderStableStatus(row = {}) {
   const payload = record(row.payload)
   return firstText(
@@ -113,9 +202,7 @@ export function purchaseOrderMatchesQueryAndDates(
       row.business_no,
       row.designOrderNo,
       row.design_order_no,
-      row.moldNo,
-      row.mold_no,
-      row.moldCode,
+      purchaseOrderMoldNo(row),
       row.projectNo,
       row.supplierName,
       row.supplier_name,
@@ -123,7 +210,6 @@ export function purchaseOrderMatchesQueryAndDates(
       payload.requestNo,
       payload.designOrderNo,
       payload.design_order_no,
-      payload.moldNo,
       payload.projectNo,
       payload.supplierName,
       payload.supplier_name
