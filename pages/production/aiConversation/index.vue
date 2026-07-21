@@ -148,6 +148,13 @@
 
         <view v-else :class="['chat-page', !messages.length && !loading ? 'is-empty-chat' : '']">
           <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="new-chat-title-wrap">
+              <image class="new-chat-logo" src="/static/logo2.png" mode="aspectFit" />
+              <text class="new-chat-title">有什么我能帮你的吗？</text>
+              <view class="suggestion-row">
+                <button v-for="suggestion in suggestions" :key="suggestion" class="suggestion-chip" @click="sendSuggestion(suggestion)">{{ suggestion }}</button>
+              </view>
+            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openWorkOrderPicker">
@@ -374,19 +381,21 @@
       </view>
     </view>
 
-    <uni-popup ref="plannerToolsDialog" type="bottom" background-color="transparent" @change="plannerToolsOpen = $event.show">
+    <uni-popup ref="plannerToolsDialog" type="center" background-color="transparent" @change="plannerToolsOpen = $event.show">
       <view class="planner-tools-popover">
         <view class="planner-tools-head">
           <view><text>排产工具</text><text>排产人员</text></view>
           <button @click="closePlannerTools"><uni-icons type="closeempty" size="18" color="#64748b" /></button>
         </view>
         <scroll-view scroll-y class="planner-tools-scroll" :show-scrollbar="true">
-          <view v-for="group in plannerToolGroups" :key="group.title" class="planner-tool-group">
-            <text class="planner-tool-group-title">{{ group.title }}</text>
-            <button v-for="tool in group.tools" :key="tool.key" class="planner-tool-item" @click="runPlannerTool(tool)">
-              <view class="planner-tool-icon"><uni-icons :type="tool.icon" size="17" color="#2f7a68" /></view>
-              <view><text>{{ tool.label }}</text><text>{{ tool.description }}</text></view>
-            </button>
+          <view class="planner-tools-grid">
+            <view v-for="group in plannerToolGroups" :key="group.title" class="planner-tool-group">
+              <text class="planner-tool-group-title">{{ group.title }}</text>
+              <button v-for="tool in group.tools" :key="tool.key" class="planner-tool-item" @click="runPlannerTool(tool)">
+                <view class="planner-tool-icon"><uni-icons :type="tool.icon" size="17" color="#2f7a68" /></view>
+                <view><text>{{ tool.label }}</text><text>{{ tool.description }}</text></view>
+              </button>
+            </view>
           </view>
         </scroll-view>
       </view>
@@ -1532,6 +1541,10 @@ async function sendMessage() {
     sending.value = false
     scrollToBottom()
   }
+}
+function sendSuggestion(suggestion) {
+  inputText.value = suggestion
+  sendMessage()
 }
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -3199,12 +3212,13 @@ onShow(() => {
 .schedule-head { background:#f8fafc; }
 .schedule-head text { color:#64748b; font-weight:900; }
 .schedule-empty { padding:22rpx; color:#0f172a; font-size:23rpx; font-weight:800; }
-.new-chat-home { width:100%; max-width:960rpx; min-height:calc(100vh - 44px - 220rpx - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
+.new-chat-home { width:100%; min-height:calc(100vh - 44px - 220rpx - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
 .new-chat-title-wrap { padding-top:120rpx; text-align:center; }
+.new-chat-logo { display:block; width:96rpx; height:96rpx; margin:0 auto 18rpx; }
 .new-chat-title { display:block; font-size:46rpx; line-height:1.25; font-weight:900; }
 .suggestion-row { margin-top:42rpx; display:flex; align-items:center; justify-content:center; gap:18rpx; flex-wrap:wrap; }
 .suggestion-chip { width:auto; height:58rpx; min-height:58rpx; margin:0; padding:0 24rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#0f172a; font-size:22rpx; }
-.composer-card { margin-top:auto; margin-bottom:18rpx; padding:18rpx 22rpx; min-height:210rpx; border-radius:28rpx; display:grid; gap:14rpx; }
+.composer-card { width:100%; max-width:none; margin-top:auto; margin-bottom:18rpx; padding:18rpx 22rpx; min-height:210rpx; border-radius:28rpx; display:grid; gap:14rpx; box-sizing:border-box; }
 .quick-action-row { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }
 .quick-action-btn { width:auto; height:58rpx; min-height:58rpx; margin:0; padding:0 20rpx; border:1rpx solid #d6e2f0; border-radius:999rpx; background:linear-gradient(180deg,#ffffff 0%,#f7faff 100%); color:#334155; font-size:22rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; gap:8rpx; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
 .quick-action-btn text { white-space:nowrap; }
@@ -3599,13 +3613,14 @@ onShow(() => {
 .session-title { display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .session-time { display:block; margin-top:4rpx; color:#94a3b8; font-size:21rpx; }
 .session-delete { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
-.planner-tools-popover { width:min(92vw, 620rpx); max-height:min(72vh, 900rpx); margin:0 auto calc(24rpx + env(safe-area-inset-bottom)); border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; box-shadow:0 24rpx 64rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
+.planner-tools-popover { width:calc(100vw - 32rpx); max-width:720rpx; max-height:76vh; margin:0; border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; box-shadow:0 24rpx 64rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
 .planner-tools-head { flex:0 0 auto; min-height:68rpx; padding:0 16rpx 0 20rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .planner-tools-head > view { flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .planner-tools-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
 .planner-tools-head text:last-child { color:#64748b; font-size:20rpx; }
 .planner-tools-head button { flex:0 0 auto; width:48rpx; height:48rpx; min-height:48rpx; margin:0 0 0 10rpx; padding:0; border:0; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
-.planner-tools-scroll { flex:1; min-height:0; max-height:640rpx; padding:12rpx 14rpx 18rpx; box-sizing:border-box; }
+.planner-tools-scroll { flex:1; min-height:0; max-height:calc(76vh - 68rpx); padding:12rpx 14rpx 18rpx; box-sizing:border-box; }
+.planner-tools-grid { display:block; }
 .planner-tool-group { margin-bottom:14rpx; }
 .planner-tool-group:last-child { margin-bottom:0; }
 .planner-tool-group-title { display:block; padding:2rpx 2rpx 9rpx; color:#64748b; font-size:20rpx; font-weight:800; }
@@ -3782,8 +3797,8 @@ button::after { border:0; }
   .new-chat-title-wrap { padding-top:60rpx; }
   .new-chat-title { font-size:42rpx; }
   .composer-card { margin-top:auto; }
-  .planner-tools-popover { width:calc(100vw - 32rpx); max-height:66vh; margin-bottom:calc(18rpx + env(safe-area-inset-bottom)); border-radius:16rpx; }
-  .planner-tools-scroll { max-height:58vh; }
+  .planner-tools-popover { width:calc(100vw - 32rpx); max-width:none; max-height:78vh; margin:0; border-radius:16rpx; }
+  .planner-tools-scroll { max-height:calc(78vh - 68rpx); padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); }
   .machine-schedule-dialog { width:calc(100vw - 28rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .machine-schedule-head { height:66rpx; padding:0 16rpx 0 20rpx; }
   .machine-schedule-toolbar { min-height:auto; padding:12rpx 14rpx; flex-wrap:wrap; gap:8rpx; }
@@ -3797,5 +3812,23 @@ button::after { border:0; }
   .machine-list-scroll { padding:10rpx 12rpx; }
   .machine-timeline-row { grid-template-columns:130rpx minmax(620rpx, 1fr); }
   .machine-timeline-date { padding-left:150rpx; }
+}
+@media screen and (min-width: 769px) {
+  .planner-tools-popover { width:min(980px, calc(100vw - 64px)); max-width:none; max-height:min(78vh, 720px); margin:0; border:1px solid #dbe4ef; border-radius:8px; box-shadow:0 24px 70px rgba(15,23,42,.24); }
+  .planner-tools-head { min-height:64px; padding:0 20px 0 24px; border-bottom-width:1px; }
+  .planner-tools-head > view { gap:12px; }
+  .planner-tools-head text:first-child { font-size:18px; }
+  .planner-tools-head text:last-child { font-size:13px; }
+  .planner-tools-head button { width:36px; height:36px; min-height:36px; margin-left:12px; }
+  .planner-tools-scroll { max-height:calc(min(78vh, 720px) - 64px); padding:18px 20px 22px; }
+  .planner-tools-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0 20px; align-items:start; }
+  .planner-tool-group { min-width:0; margin:0; }
+  .planner-tool-group + .planner-tool-group { padding-left:20px; border-left:1px solid #e2e8f0; }
+  .planner-tool-group-title { padding:0 2px 9px; font-size:13px; }
+  .planner-tool-item { min-height:64px; margin-bottom:10px; padding:10px 12px; border-width:1px; border-radius:6px; gap:12px; }
+  .planner-tool-icon { width:38px; height:38px; border-radius:6px; }
+  .planner-tool-item > view:last-child { gap:3px; }
+  .planner-tool-item text:first-child { font-size:15px; }
+  .planner-tool-item text:last-child { font-size:12px; }
 }
 </style>
