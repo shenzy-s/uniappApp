@@ -35,4 +35,17 @@ export const reconcileStatementApi = {
   async cancel(statementId) {
     return ensureSuccess(await http.put(`/reconcile/statement/${encodeURIComponent(statementId || '')}/cancel`), '作废对账单失败')
   },
+
+  async preview(data = {}) {
+    return ensureSuccess(await http.post('/reconcile/statement/preview', data), '预览对账单失败')
+  },
+
+  async generate(data = {}) {
+    return ensureSuccess(await http.post('/reconcile/statement/generate', data), '生成对账单失败')
+  },
+
+  exportPath(statementId, supplierMode = false) {
+    const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
+    return `${prefix}/${encodeURIComponent(statementId || '')}/export`
+  },
 }

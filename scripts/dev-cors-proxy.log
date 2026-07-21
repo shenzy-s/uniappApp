@@ -1,2 +1,21 @@
 [2026-07-18T05:23:16.234Z] dev cors proxy listening on http://localhost:19199
 [2026-07-18T07:10:51.638Z] dev cors proxy listening on http://localhost:19199
+[2026-07-21T05:14:55.129Z] [proxy] GET /erp-api/production/exception/579 -> http://192.168.3.99:9099/production/exception/579 failed on attempt 1: Proxy request timed out
+[2026-07-21T05:15:25.286Z] [proxy] GET /erp-api/production/exception/579 -> http://192.168.3.99:9099/production/exception/579 failed on attempt 2: Proxy request timed out
+[2026-07-21T05:15:58.181Z] [proxy] GET /erp-api/system/repair/list?pageNum=1&pageSize=1 -> http://192.168.3.99:9099/system/repair/list?pageNum=1&pageSize=1 failed on attempt 1: Proxy request timed out
+[2026-07-21T05:15:58.182Z] [proxy] GET /erp-api/system/repair/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/system/repair/list?pageNum=1&pageSize=20 failed on attempt 1: Proxy request timed out
+[2026-07-21T05:16:28.312Z] [proxy] GET /erp-api/system/repair/list?pageNum=1&pageSize=1 -> http://192.168.3.99:9099/system/repair/list?pageNum=1&pageSize=1 failed on attempt 2: Proxy request timed out
+[2026-07-21T05:16:28.313Z] [proxy] GET /erp-api/system/repair/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/system/repair/list?pageNum=1&pageSize=20 failed on attempt 2: Proxy request timed out
+[2026-07-21T05:16:33.802Z] [proxy] GET /erp-api/system/repair/list?pageNum=1&pageSize=1 -> http://192.168.3.99:9099/system/repair/list?pageNum=1&pageSize=1 failed on attempt 1: Proxy request timed out
+[2026-07-21T05:16:34.110Z] [proxy] GET /erp-api/system/repair/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/system/repair/list?pageNum=1&pageSize=20 failed on attempt 1: Proxy request timed out
+[2026-07-21T05:17:02.609Z] [proxy] GET /erp-api/workflow/myTodo?pageNum=1&pageSize=1 -> http://192.168.3.99:9099/workflow/myTodo?pageNum=1&pageSize=1 failed on attempt 1: Proxy request timed out
+[2026-07-21T05:33:30.718Z] [proxy] GET /erp-api/system/user/list?pageNum=1&pageSize=20&deptId=100 -> http://192.168.3.99:9099/system/user/list?pageNum=1&pageSize=20&deptId=100 failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-21T05:33:30.717Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://192.168.3.99:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-21T05:33:30.825Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://192.168.3.99:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-21T05:33:32.861Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://192.168.3.99:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-21T05:33:32.863Z] [proxy] GET /erp-api/system/user/list?pageNum=1&pageSize=20&deptId=100 -> http://192.168.3.99:9099/system/user/list?pageNum=1&pageSize=20&deptId=100 failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-21T05:33:32.987Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://192.168.3.99:9099/production/workOrder/overview?period_type=today failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-21T06:34:02.415Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 1: Proxy request timed out
+[2026-07-21T06:34:32.553Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 2: Proxy request timed out
+[2026-07-21T06:48:00.549Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 1: Proxy request timed out
+[2026-07-21T06:48:30.674Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 2: Proxy request timed out

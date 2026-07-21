@@ -40,6 +40,10 @@
 
           <view class="query-toolbar">
             <uni-search-bar v-model="keyword" class="search-bar" radius="18" placeholder="搜索对账单号/伙伴/模具" cancel-button="none" bg-color="#ffffff" @confirm="handleSearch" @clear="handleSearch" />
+            <button v-if="canGenerate" class="generate-btn" @click="openGenerate">
+              <uni-icons type="plusempty" size="18" color="#ffffff" />
+              <text>生成</text>
+            </button>
             <button :class="filterVisible ? 'filter-btn active' : 'filter-btn'" @click="openFilter">
               <uni-icons type="tune" size="18" :color="filterVisible ? '#2563eb' : '#64748b'" />
               <text>筛选</text>
@@ -127,6 +131,7 @@
               <text class="table-cell archive">{{ archiveStatusText(item) }}</text>
               <view class="table-cell action action-links">
                 <text @click.stop="openDetail(item)">明细</text>
+                <text v-if="canExport(item)" @click.stop="exportStatement(item)">导出</text>
                 <text v-if="canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</text>
                 <text v-if="canCancel(item)" class="danger-link" @click.stop="cancelStatement(item)">作废</text>
               </view>
@@ -253,6 +258,35 @@
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="generatePopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel generate-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">生成对账单</text>
+            <text class="popup-subtitle">先预览待对账流水，确认无误后再正式生成</text>
+          </view>
+          <button class="popup-close" @click="closeGenerate"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
+        </view>
+        <view class="field-block"><text class="label">月份</text><picker mode="date" fields="month" :value="generateForm.statementMonth" @change="selectGenerateMonth"><view class="picker-field">{{ generateForm.statementMonth || '选择月份' }}</view></picker></view>
+        <view class="field-block"><text class="label">业务类型</text><picker mode="selector" :range="generateBizTypes" range-key="text" :value="generateBizTypeIndex" @change="selectGenerateBizType"><view class="picker-field">{{ generateBizTypes[generateBizTypeIndex]?.text || '选择业务类型' }}</view></picker></view>
+        <view class="field-block"><text class="label">供应商/加工方</text><picker mode="selector" :range="supplierOptions" range-key="partnerName" :value="generatePartnerIndex" @change="selectGeneratePartner"><view class="picker-field">{{ generateForm.partnerName || '选择供应商/加工方' }}</view></picker></view>
+        <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="generateForm.moldNo" placeholder="可不填" :input-border="false" :styles="inputStyles" /></view>
+        <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="generateForm.remark" type="textarea" placeholder="可不填" :input-border="false" :styles="inputStyles" /></view>
+        <view class="filter-actions"><button class="ghost-btn action-btn" @click="closeGenerate">取消</button><button class="primary-btn action-btn" @click="previewStatement">预览对账单</button></view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="previewPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel detail-panel">
+        <view class="popup-head"><view><text class="popup-title">预览对账单</text><text class="popup-subtitle">确认明细和金额后，才会生成正式对账单</text></view><button class="popup-close" @click="closePreview"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
+        <scroll-view scroll-y class="detail-scroll">
+          <view class="detail-summary"><view class="detail-money"><text>{{ amountText(previewSummary.amountWithTax) }}</text><text>价税合计</text></view><view class="detail-summary-grid"><view><text>流水数</text><text>{{ displayText(previewSummary.count, '0') }}</text></view><view><text>异常数</text><text>{{ displayText(previewSummary.exceptionCount, '0') }}</text></view><view><text>未税金额</text><text>{{ amountText(previewSummary.amountWithoutTax) }}</text></view><view><text>税额</text><text>{{ amountText(previewSummary.taxAmount) }}</text></view></view></view>
+          <view class="detail-section"><view class="detail-section-head"><text>待生成明细</text><text>{{ previewRows.length }} 条</text></view><view v-for="(item, index) in previewRows" :key="item.id || index" class="detail-row-card"><view class="detail-row-head"><view><text class="detail-row-title">{{ displayText(item.ledgerNo || item.sourceChainText, '未维护流水号') }}</text><text class="detail-row-subtitle">{{ detailSubjectText(item) }}</text></view><text class="detail-row-money">{{ amountText(item.amountWithTax) }}</text></view></view><view v-if="!previewRows.length" class="mini-empty">当前条件下没有可生成的流水</view></view>
+        </scroll-view>
+        <view class="form-actions"><button class="ghost-btn action-btn" @click="closePreview">返回修改</button><button class="primary-btn action-btn" :disabled="!previewRows.length" @click="generateStatement">确认生成</button></view>
+      </view>
+    </uni-popup>
   </view>
 </template>
 
@@ -260,8 +294,10 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { reconcileStatementApi } from '../../../api/reconcile/statement'
+import { procureSupplierApi } from '../../../api/master/procureSupplier'
 import { authGuard, hasAnyPermission, hasAnyRole } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
+import { BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 
 const ACCESS_PERMISSIONS = [
   'reconcile:statement:list',
@@ -276,6 +312,8 @@ const toast = useToast()
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const generatePopup = ref(null)
+const previewPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -288,7 +326,11 @@ const detailLoading = ref(false)
 const bizTypeTab = ref('all')
 const entryMode = ref('')
 const detail = ref({ statement: {}, details: [] })
+const supplierOptions = ref([])
+const previewRows = ref([])
+const previewSummary = ref({})
 const queryForm = reactive({ statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', archiveStatus: '' })
+const generateForm = reactive({ statementMonth: '', bizType: 'material', partnerId: '', partnerName: '', moldNo: '', remark: '' })
 
 const inputStyles = { backgroundColor: '#f8fafc', borderRadius: '18rpx', color: '#0f172a' }
 const bizTypeOptions = [
@@ -327,6 +369,7 @@ const archiveStatusOptions = [
   { text: '未归档', value: 'unarchived' },
   { text: '已归档', value: 'archived' },
 ]
+const generateBizTypes = bizTypeOptions.filter((item) => item.value && item.value !== 'outsource')
 
 const isInternalUser = computed(() => hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
 const isSupplierUser = computed(() => !isInternalUser.value && hasAnyPermission(['supplier:reconcile:page', 'supplier:reconcile:list', 'supplier:reconcile:confirm', 'supplier:reconcile:dispute']))
@@ -344,6 +387,9 @@ const ledgerTotal = computed(() => rows.value.reduce((sum, item) => sum + toNumb
 const exceptionTotal = computed(() => rows.value.reduce((sum, item) => sum + toNumber(item.exceptionCount, 0), 0))
 const detailStatement = computed(() => detail.value?.statement || {})
 const detailRows = computed(() => detail.value?.details || [])
+const canGenerate = computed(() => isInternalUser.value && hasAnyPermission(['reconcile:statement:generate']))
+const generateBizTypeIndex = computed(() => Math.max(0, generateBizTypes.findIndex((item) => item.value === generateForm.bizType)))
+const generatePartnerIndex = computed(() => Math.max(0, supplierOptions.value.findIndex((item) => String(item.id) === String(generateForm.partnerId))))
 
 function buildParams(pageNo, pageSize) {
   const params = {
@@ -425,6 +471,79 @@ async function openDetail(row) {
   }
 }
 function closeDetail() { detailPopup.value?.close() }
+
+async function openGenerate() {
+  Object.assign(generateForm, { statementMonth: '', bizType: 'material', partnerId: '', partnerName: '', moldNo: '', remark: '' })
+  previewRows.value = []
+  previewSummary.value = {}
+  if (!supplierOptions.value.length) {
+    try {
+      const res = await procureSupplierApi.list({ pageNum: 1, pageSize: 1000 })
+      supplierOptions.value = (res?.rows || res?.data?.rows || res?.data || []).map((item) => ({ ...item, partnerName: item.partnerName || item.supplierName || item.name || '' })).filter((item) => item.partnerName)
+    } catch (error) {
+      toast.showErrorToast(error.message || '加载供应商列表失败')
+      return
+    }
+  }
+  generatePopup.value?.open('bottom')
+}
+function closeGenerate() { generatePopup.value?.close() }
+function closePreview() { previewPopup.value?.close() }
+function selectGenerateMonth(event) { generateForm.statementMonth = event.detail.value }
+function selectGenerateBizType(event) { generateForm.bizType = generateBizTypes[Number(event.detail.value)]?.value || 'material' }
+function selectGeneratePartner(event) {
+  const partner = supplierOptions.value[Number(event.detail.value)] || {}
+  generateForm.partnerId = partner.id || ''
+  generateForm.partnerName = partner.partnerName || ''
+}
+function validateGenerateForm() {
+  if (!generateForm.statementMonth || !generateForm.bizType || !generateForm.partnerId) {
+    toast.showToast('请选择月份、业务类型和供应商/加工方')
+    return false
+  }
+  return true
+}
+async function previewStatement() {
+  if (!validateGenerateForm()) return
+  try {
+    const res = await reconcileStatementApi.preview({ ...generateForm })
+    const payload = res?.data || res || {}
+    previewSummary.value = payload
+    previewRows.value = (payload.rows || []).map(normalizeDetailRow)
+    generatePopup.value?.close()
+    previewPopup.value?.open('bottom')
+  } catch (error) { toast.showErrorToast(error.message || '预览对账单失败') }
+}
+function generateStatement() {
+  if (!previewRows.value.length) return
+  uni.showModal({ title: '确认生成', content: '生成后将进入对账流程，是否继续？', confirmColor: '#2563eb', success: async (res) => {
+    if (!res.confirm) return
+    try {
+      const result = await reconcileStatementApi.generate({ ...generateForm })
+      toast.showSuccessToast(`生成成功${result?.data?.statementNo ? `：${result.data.statementNo}` : ''}`)
+      closePreview()
+      closeGenerate()
+      reload()
+    } catch (error) { toast.showErrorToast(error.message || '生成对账单失败') }
+  } })
+}
+function canExport(row) {
+  return row?.id && (isInternalUser.value ? hasAnyPermission(['reconcile:statement:export']) : hasAnyPermission(['supplier:reconcile:export']))
+}
+function exportStatement(row) {
+  const path = reconcileStatementApi.exportPath(row.id, isSupplierUser.value)
+  uni.showLoading({ title: '正在导出' })
+  uni.downloadFile({
+    url: `${BASE_URL}${path}`,
+    header: uni.getStorageSync(STORAGE_KEY_TOKEN) ? { Authorization: `Bearer ${uni.getStorageSync(STORAGE_KEY_TOKEN)}` } : {},
+    success: (res) => {
+      uni.hideLoading()
+      if (res.statusCode !== 200 || !res.tempFilePath) return toast.showErrorToast('导出失败')
+      uni.openDocument({ filePath: res.tempFilePath, showMenu: true, fail: () => toast.showSuccessToast('文件已下载') })
+    },
+    fail: (error) => { uni.hideLoading(); toast.showErrorToast(error.errMsg || '导出失败') },
+  })
+}
 
 function confirmStatement(row) {
   if (!row?.id) return
@@ -649,6 +768,8 @@ onShow(() => {
 .type-tab text,.status-tab text { font-size:25rpx; font-weight:900; line-height:1; }
 .query-toolbar { margin-top:22rpx; display:flex; align-items:center; }
 .search-bar { flex:1; min-width:0; }
+.generate-btn { height:82rpx; margin:0 0 0 12rpx; padding:0 18rpx; border:0; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.generate-btn text { margin-left:4rpx; font-size:26rpx; font-weight:900; }
 .filter-btn { height:82rpx; margin:0 0 0 12rpx; padding:0 22rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .filter-btn text { margin-left:8rpx; font-size:26rpx; font-weight:900; }
 .filter-btn.active { border-color:#93c5fd; background:#eff6ff; color:#2563eb; }
@@ -738,6 +859,7 @@ onShow(() => {
 .popup-close { width:56rpx; height:56rpx; margin:0 0 0 18rpx; padding:0; border:0; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .field-block { margin-top:22rpx; }
 .label { display:block; margin-bottom:12rpx; color:#334155; font-size:24rpx; font-weight:900; }
+.picker-field { min-height:76rpx; padding:0 22rpx; border-radius:18rpx; background:#f8fafc; color:#0f172a; font-size:26rpx; display:flex; align-items:center; box-sizing:border-box; }
 .filter-actions,.form-actions { margin-top:26rpx; display:flex; align-items:center; }
 .action-btn { flex:1; height:76rpx; margin:0 0 0 14rpx; border-radius:18rpx; font-size:26rpx; font-weight:900; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .action-btn:first-child { margin-left:0; }

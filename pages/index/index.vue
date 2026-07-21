@@ -36,6 +36,14 @@
           <text>暂无可用入口</text>
         </view>
         <view v-for="group in groupedMenus" :key="group.key" :class="isMenuGroupExpanded(group.key) ? 'drawer-group expanded' : 'drawer-group'">
+          <view v-if="group.standalone" class="drawer-standalone-item" @click="navigateFromDrawer(group.items[0].path)">
+            <view class="drawer-standalone-icon" :style="{ background: group.items[0].iconBg, color: group.items[0].iconColor }">
+              <text>{{ group.items[0].icon }}</text>
+            </view>
+            <text class="drawer-standalone-name">{{ group.items[0].name }}</text>
+            <uni-icons type="right" size="15" color="#cbd5e1" />
+          </view>
+          <template v-else>
           <view class="drawer-group-head" @click="toggleMenuGroup(group.key)">
             <view class="drawer-group-icon">
               <text>{{ group.title.slice(0, 1) }}</text>
@@ -76,6 +84,7 @@
               </view>
             </template>
           </view>
+          </template>
         </view>
       </scroll-view>
     </view>
@@ -126,6 +135,14 @@ function normalizeMenuGroupTitle(title, route = {}) {
   const routeName = normalizeText(route.name || route.routeName)
   const routePath = normalizeRoutePath(route.path)
   const normalizedTitle = normalizeText(title)
+  if (
+    routePath === 'visualScreen'
+    || routePath === 'production/visualScreen'
+    || routeName === 'VisualScreenRoot'
+    || normalizedTitle === '工单运营看板'
+  ) {
+    return '仪表盘'
+  }
   if (
     routeName === 'Workflow'
     || routePath === 'workflow'
@@ -246,19 +263,9 @@ export default {
             path: '/pages/dashboard/visualScreen',
             alwaysShowInHome: true,
             forceStaticGroup: true,
+            keepName: true,
             permissions: ['production:visualScreen:list'],
             routeKeys: ['production/visualScreen|production/visual-screen|visualScreen|工单运营看板|运营看板'],
-          },
-          {
-            name: '零件状态查询',
-            icon: '零',
-            iconBg: '#eff6ff',
-            iconColor: '#2563eb',
-            path: '/pages/part-status/query/index',
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-            permissions: ['partStatus:query'],
-            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
           },
           {
             name: '排产运营看板',
@@ -1291,6 +1298,24 @@ export default {
         ],
       },
       {
+        key: 'partStatus',
+        title: '零件状态查询',
+        standalone: true,
+        items: [
+          {
+            name: '零件状态查询',
+            icon: '零',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/part-status/query/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['partStatus:query'],
+            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
+          },
+        ],
+      },
+      {
         key: 'supplier',
         title: '采购管理',
         items: [
@@ -1662,7 +1687,8 @@ export default {
             icon: '账',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
-            path: '/pages/reconcile/statement/index',
+            // Keep this distinct from the processor reconciliation shortcut so drawer de-duplication retains this final group.
+            path: '/pages/reconcile/statement/index?entry=internal',
             permissions: [
               'reconcile:statement:list',
               'reconcile:statement:query',
@@ -1684,6 +1710,10 @@ export default {
     ]
 
     const menuGroupDisplayOrder = new Map([
+      ['dashboard', 0],
+      ['仪表盘', 0],
+      ['visualScreen', 0],
+      ['工单运营看板', 0],
       ['device', 3],
       ['设备管理', 3],
       ['production', 4],
@@ -2329,11 +2359,16 @@ export default {
     }
 
     function reorderProcessorItems(group = {}, items = []) {
-      if (group.key !== 'processor' && normalizeText(group.title) !== '委外管理') {
+      const groupKey = normalizeText(group.key)
+      const groupTitle = normalizeText(group.title)
+      if (!['processor', 'entrust', 'outsource'].includes(groupKey) && !['委外管理', '外协管理', '加工方管理'].includes(groupTitle)) {
         return items
       }
       const next = [...items]
-      const reconcileIndex = next.findIndex((item) => normalizeText(item.name) === '加工方对账')
+      const reconcileIndex = next.reduce(
+        (lastIndex, item, index) => normalizeText(item.name) === '加工方对账' ? index : lastIndex,
+        -1
+      )
       if (reconcileIndex < 0) return next
       const reconcileItem = next.splice(reconcileIndex, 1)[0]
       const workOrderIndex = next.findIndex((item) => ['委外工单', '我的工单'].includes(normalizeText(item.name)))
@@ -2427,6 +2462,33 @@ export default {
       return [...otherGroups, ...reconcileGroups]
     }
 
+    function placePartStatusBetweenAiAndData(groups = []) {
+      const partStatusGroup = groups.find((group) => group.key === 'partStatus')
+      if (!partStatusGroup) return groups
+      const others = groups.filter((group) => group.key !== 'partStatus')
+      const aiIndex = others.findIndex((group) => group.key === 'aiManagement' || normalizeText(group.title) === 'AI 管理')
+      const dataIndex = others.findIndex((group) => normalizeText(group.title) === '数据管理')
+      const insertIndex = aiIndex >= 0 ? aiIndex + 1 : (dataIndex >= 0 ? dataIndex : others.length)
+      return [...others.slice(0, insertIndex), { ...partStatusGroup, standalone: true }, ...others.slice(insertIndex)]
+    }
+
+    function ensureReconcileGroup(groups = []) {
+      const source = menuGroups.find((group) => group.key === 'reconcile')
+      const sourceItem = source?.items?.[0]
+      if (!source || !sourceItem) return groups
+      const withoutReconcile = groups.filter((group) => group.key !== 'reconcile' && normalizeText(group.title) !== '对账管理')
+      const group = {
+        ...source,
+        order: Number.MAX_SAFE_INTEGER,
+        orderPath: createStaticOrderPath(Number.MAX_SAFE_INTEGER),
+        items: [{ ...sourceItem, orderPath: createStaticOrderPath(Number.MAX_SAFE_INTEGER, 0) }],
+      }
+      return [...withoutReconcile, {
+        ...group,
+        displayItems: createDisplayItems(group),
+      }]
+    }
+
     const groupedMenus = computed(() => {
       roleKeys.value
       permissionKeys.value
@@ -2438,7 +2500,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(reorderManagementGroups(dedupeGroupsByPath(groups)))
+      return moveReconcileGroupToEnd(placePartStatusBetweenAiAndData(ensureReconcileGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
@@ -2620,6 +2682,11 @@ export default {
 .drawer-scroll { flex:1; min-height:0; padding:16rpx 14rpx 28rpx; background:#f8fafc; box-sizing:border-box; }
 .drawer-empty { margin-top:18rpx; padding:54rpx 24rpx; border:2rpx dashed #cbd5e1; border-radius:18rpx; background:#fff; color:#64748b; font-size:25rpx; text-align:center; }
 .drawer-group { margin-bottom:10rpx; overflow:hidden; border-radius:18rpx; background:#fff; border:2rpx solid transparent; }
+.drawer-standalone-item { min-height:84rpx; margin-bottom:10rpx; padding:0 24rpx 0 14rpx; border-radius:18rpx; background:#fff; display:flex; align-items:center; box-sizing:border-box; }
+.drawer-standalone-item:active { background:#f1f7ff; }
+.drawer-standalone-icon { width:48rpx; height:48rpx; margin-right:14rpx; border-radius:14rpx; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.drawer-standalone-icon text { font-size:23rpx; font-weight:900; }
+.drawer-standalone-name { flex:1; min-width:0; color:#1e293b; font-size:26rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawer-group.expanded { border-color:#dbeafe; box-shadow:0 10rpx 22rpx rgba(37,99,235,.06); }
 .drawer-group-head { min-height:84rpx; padding:0 14rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .drawer-group.expanded .drawer-group-head { background:#f8fbff; }

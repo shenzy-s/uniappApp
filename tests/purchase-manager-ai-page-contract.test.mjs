@@ -249,6 +249,30 @@ test('供应商页面访问供应商接口前执行角色权限校验', () => {
   assert.match(page, /if \(initialized\.value\) return/)
 })
 
+test('供应商待办初始化不请求受限订单接口并限制历史403重试', () => {
+  const page = read('pages/supplier/residentAiConversation/index.vue')
+
+  assert.match(page, /getRoleQueueSummary\(\)/)
+  assert.doesNotMatch(page.slice(page.indexOf('async function loadRoleQueue'), page.indexOf('async function loadHistory')), /listSupplierTodoOrders\(\)/)
+  assert.doesNotMatch(page.slice(page.indexOf('async function loadRoleQueue'), page.indexOf('async function loadSupplierOrders')), /listSupplierOrders\(/)
+  assert.match(page, /if \(historyRemoteUnavailable\.value \|\| historyLoading\) return/)
+  assert.match(page, /roleQueueRemoteUnavailable/)
+  assert.match(page, /SUPPLIER_QUEUE_403_KEY/)
+  assert.match(page, /isSupplierRoleApiCoolingDown/)
+  assert.match(page, /if \(roleQueueLoading\.value\) return/)
+  assert.match(page, /historyRemoteUnavailable\.value \|\| historyLoading/)
+  assert.match(page, /if \(initializePromise\) return initializePromise/)
+})
+
+test('供应商移动对话兼容网页端完整会话和单条助手回复', () => {
+  const page = read('pages/supplier/residentAiConversation/index.vue')
+
+  assert.match(page, /const refreshed = await refreshCurrentSessionMessages\(\)/)
+  assert.match(page, /assistant_message, payload\.assistantMessage, payload\.reply, payload\.answer/)
+  assert.match(page, /async function refreshCurrentSessionMessages\(\)/)
+  assert.match(page, /supplierResidentAiConversationApi\.getSession\(sessionId\.value\)/)
+})
+
 test('AI blocked 待办不可操作且历史会话严格按角色隔离', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const adapter = read('api/purchase/managerAiConversationAdapter.js')
