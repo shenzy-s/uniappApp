@@ -1241,6 +1241,131 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="capacityReserveDialog" type="center" background-color="transparent">
+      <view class="capacity-reserve-dialog">
+        <view class="capacity-reserve-head">
+          <view>
+            <text>排产工具</text>
+            <text>产能调节</text>
+          </view>
+          <button @click="closeCapacityReserveDialog">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+
+        <view class="capacity-reserve-control">
+          <view class="capacity-reserve-summary">
+            <text>余量比例</text>
+            <text>{{ capacityReservePercent }}%</text>
+            <text>为插单和异常预留可用设备余量</text>
+          </view>
+          <view class="capacity-reserve-slider">
+            <view class="capacity-reserve-slider-top">
+              <text>拖动调节</text>
+              <text>{{ capacityReservePercent }} / 100</text>
+            </view>
+            <slider
+              :value="capacityReservePercent"
+              :min="0"
+              :max="100"
+              :step="1"
+              active-color="#2f7a68"
+              background-color="#d8e2ec"
+              block-color="#ffffff"
+              :block-size="22"
+              @changing="changeCapacityReservePercent"
+              @change="changeCapacityReservePercent"
+            />
+            <view class="capacity-reserve-meter">
+              <view :style="{ width: `${capacityReservePercent}%` }"></view>
+            </view>
+            <view class="capacity-reserve-slider-labels">
+              <text>0%</text>
+              <text>25%</text>
+              <text>50%</text>
+              <text>75%</text>
+              <text>100%</text>
+            </view>
+            <view class="capacity-reserve-quick">
+              <button
+                v-for="item in [0, 25, 50, 75, 100]"
+                :key="item"
+                :class="capacityReservePercent === item ? 'active' : ''"
+                @click="setCapacityReservePercent(item)"
+              >
+                {{ item }}%
+              </button>
+            </view>
+          </view>
+          <view class="capacity-reserve-input-wrap">
+            <text>精确输入</text>
+            <view>
+              <input v-model.number="capacityReservePercentInput" type="number" @blur="confirmCapacityReservePercent" @confirm="confirmCapacityReservePercent" />
+              <text>%</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="capacity-reserve-stats">
+          <view><text>{{ capacityReservePercent }}%</text><text>余量比例</text></view>
+          <view><text>{{ capacityReserveStatValue(capacityReservePreview?.reservedCount || capacityReservePreview?.reserved_count, capacityReserveReservedRows.length) }}</text><text>保留/停用</text></view>
+          <view><text>{{ capacityReserveStatValue(capacityReservePreview?.enabledCount || capacityReservePreview?.enabled_count, capacityReserveEnabledRows.length) }}</text><text>在用设备</text></view>
+          <view><text>{{ capacityReserveStatValue(capacityReservePreview?.unavailableCount || capacityReservePreview?.unavailable_count, capacityReserveUnavailableRows.length) }}</text><text>不可用</text></view>
+          <view><text>{{ capacityReserveStatValue(capacityReservePreview?.totalEquipment || capacityReservePreview?.total_equipment, capacityReserveAllRows.length || '-') }}</text><text>总设备</text></view>
+          <view><text>{{ capacityReservePreview?.category || '全部' }}</text><text>类别</text></view>
+        </view>
+
+        <view v-if="capacityReserveError" class="capacity-reserve-alert error">{{ capacityReserveError }}</view>
+        <view v-if="capacityReserveNotice" class="capacity-reserve-alert">{{ capacityReserveNotice }}</view>
+
+        <scroll-view scroll-y class="capacity-reserve-body">
+          <view class="capacity-reserve-lists">
+            <view class="capacity-reserve-list">
+              <view><text>保留/停用设备</text><text>显示前 {{ Math.min(capacityReserveReservedRows.length, 8) }} / {{ capacityReserveReservedRows.length }} 台</text></view>
+              <view v-if="capacityReserveLoading && !capacityReservePreview" class="capacity-reserve-empty">正在预览产能...</view>
+              <view v-else-if="!capacityReserveReservedRows.length" class="capacity-reserve-empty">暂无设备</view>
+              <view v-else class="capacity-reserve-device-wrap">
+                <view class="capacity-reserve-device" v-for="row in capacityReserveReservedRows.slice(0, 8)" :key="capacityReserveDeviceKey(row)">
+                  <text>{{ capacityReserveDeviceCode(row) }}</text>
+                  <text>{{ displayValue(row.category) }}</text>
+                  <text>{{ capacityReserveDeviceStatus(row) }}</text>
+                </view>
+              </view>
+            </view>
+            <view class="capacity-reserve-list">
+              <view><text>在用设备</text><text>显示前 {{ Math.min(capacityReserveEnabledRows.length, 8) }} / {{ capacityReserveEnabledRows.length }} 台</text></view>
+              <view v-if="capacityReserveLoading && !capacityReservePreview" class="capacity-reserve-empty">正在预览产能...</view>
+              <view v-else-if="!capacityReserveEnabledRows.length" class="capacity-reserve-empty">暂无设备</view>
+              <view v-else class="capacity-reserve-device-wrap">
+                <view class="capacity-reserve-device" v-for="row in capacityReserveEnabledRows.slice(0, 8)" :key="capacityReserveDeviceKey(row)">
+                  <text>{{ capacityReserveDeviceCode(row) }}</text>
+                  <text>{{ displayValue(row.category) }}</text>
+                  <text>{{ capacityReserveDeviceStatus(row) }}</text>
+                </view>
+              </view>
+            </view>
+            <view class="capacity-reserve-list">
+              <view><text>原停用/不可用设备</text><text>显示前 {{ Math.min(capacityReserveUnavailableRows.length, 8) }} / {{ capacityReserveUnavailableRows.length }} 台</text></view>
+              <view v-if="capacityReserveLoading && !capacityReservePreview" class="capacity-reserve-empty">正在预览产能...</view>
+              <view v-else-if="!capacityReserveUnavailableRows.length" class="capacity-reserve-empty">暂无设备</view>
+              <view v-else class="capacity-reserve-device-wrap">
+                <view class="capacity-reserve-device" v-for="row in capacityReserveUnavailableRows.slice(0, 8)" :key="capacityReserveDeviceKey(row)">
+                  <text>{{ capacityReserveDeviceCode(row) }}</text>
+                  <text>{{ displayValue(row.category) }}</text>
+                  <text>{{ capacityReserveDeviceStatus(row) }}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+
+        <view class="capacity-reserve-foot">
+          <button :disabled="capacityReserveSaving" @click="closeCapacityReserveDialog">取消</button>
+          <button :disabled="capacityReserveSaving || capacityReserveLoading" @click="applyCapacityReserve">{{ capacityReserveSaving ? '提交中...' : '确认调整' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -1572,6 +1697,7 @@ import { ganttApi } from '../../../api/scheduling/gantt'
 import { machineScheduleApi } from '../../../api/scheduling/machineSchedule'
 import { schedulingDashboardApi } from '../../../api/scheduling/dashboard'
 import { routeAdjustmentApi } from '../../../api/scheduling/routeAdjustment'
+import { capacityReserveApi } from '../../../api/scheduling/capacityReserve'
 import { urgentOrderApi } from '../../../api/scheduling/urgentOrder'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
@@ -1680,6 +1806,15 @@ const routeAdjustForm = ref({
   reason: '',
   requested_by: '',
 })
+const capacityReserveDialog = ref(null)
+const capacityReservePercent = ref(50)
+const capacityReservePercentInput = ref(50)
+const capacityReservePreview = ref(null)
+const capacityReserveLoading = ref(false)
+const capacityReserveSaving = ref(false)
+const capacityReserveError = ref('')
+const capacityReserveNotice = ref('')
+let capacityReserveTimer = null
 const pickerMode = ref('workOrder')
 const pickerSearch = ref('')
 const selectedPickerItem = ref(null)
@@ -2139,6 +2274,10 @@ const outsourceBatchHelpText = computed(() => '按工单和工序类型选择委
 const routeAdjustPageCount = computed(() => Math.max(1, Math.ceil(Number(routeAdjustTotal.value || routeAdjustWorkOrders.value.length || 0) / Math.max(Number(routeAdjustPageSize.value) || 1, 1))))
 const routeAdjustSteps = computed(() => normalizeList(routeAdjustDetail.value?.steps))
 const routeAdjustProcesses = computed(() => normalizeList(routeAdjustDetail.value?.available_processes))
+const capacityReserveReservedRows = computed(() => normalizeList(capacityReservePreview.value?.reservedEquipment || capacityReservePreview.value?.reserved_equipment))
+const capacityReserveEnabledRows = computed(() => normalizeList(capacityReservePreview.value?.enabledEquipment || capacityReservePreview.value?.enabled_equipment))
+const capacityReserveUnavailableRows = computed(() => normalizeList(capacityReservePreview.value?.unavailableEquipment || capacityReservePreview.value?.unavailable_equipment))
+const capacityReserveAllRows = computed(() => normalizeList(capacityReservePreview.value?.allEquipment || capacityReservePreview.value?.all_equipment))
 const routeSelectedWorkOrder = computed(() => routeAdjustDetail.value?.work_order || routeAdjustWorkOrders.value.find((row) => routeWorkId(row) === routeAdjustSelectedWorkId.value) || {})
 const routeSelectedPartName = computed(() => firstText(routeSelectedWorkOrder.value.product_id, routeSelectedWorkOrder.value.part_no, routeSelectedWorkOrder.value.partNo))
 const routeSelectedWorkDetails = computed(() => {
@@ -2964,7 +3103,7 @@ async function runPlannerTool(tool = {}) {
       openRouteAdjustDialog()
       return
     case 'capacity':
-      goPage('/pages/scheduling/resource/equipment/index')
+      openCapacityReserveDialog()
       return
     case 'exception':
       goPage('/pages/scheduling/planning/exception/index')
@@ -3776,6 +3915,108 @@ async function openRouteAdjustDialog() {
 
 function closeRouteAdjustDialog() {
   if (!routeAdjustApplyLoading.value) routeAdjustDialog.value?.close?.()
+}
+
+function clampCapacityReservePercent(value) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return 0
+  return Math.max(0, Math.min(100, Math.round(parsed)))
+}
+
+function capacityReserveStatValue(value, fallback = '-') {
+  return value === undefined || value === null || value === '' ? fallback : value
+}
+
+function capacityReserveDeviceCode(row = {}) {
+  return displayValue(firstText(row.equipmentCode, row.equipment_code, row.code, row.equipmentId, row.equipment_id))
+}
+
+function capacityReserveDeviceStatus(row = {}) {
+  return displayValue(firstText(row.capacityStatusText, row.capacity_status_text, row.statusText, row.status_text, row.status))
+}
+
+function capacityReserveDeviceKey(row = {}) {
+  return firstText(row.equipmentId, row.equipment_id, row.equipmentCode, row.equipment_code, row.code, row.id, JSON.stringify(row))
+}
+
+async function openCapacityReserveDialog(initialPercent = 50) {
+  closePlannerTools()
+  capacityReservePercent.value = clampCapacityReservePercent(initialPercent)
+  capacityReservePercentInput.value = capacityReservePercent.value
+  capacityReservePreview.value = null
+  capacityReserveError.value = ''
+  capacityReserveNotice.value = ''
+  capacityReserveDialog.value?.open?.()
+  await previewCapacityReserve()
+}
+
+function closeCapacityReserveDialog() {
+  if (capacityReserveTimer) {
+    clearTimeout(capacityReserveTimer)
+    capacityReserveTimer = null
+  }
+  if (!capacityReserveSaving.value) capacityReserveDialog.value?.close?.()
+}
+
+function changeCapacityReservePercent(event = {}) {
+  const value = clampCapacityReservePercent(event.detail?.value ?? event.target?.value ?? event)
+  capacityReservePercent.value = value
+  capacityReservePercentInput.value = value
+  scheduleCapacityReservePreview()
+}
+
+function confirmCapacityReservePercent() {
+  const value = clampCapacityReservePercent(capacityReservePercentInput.value)
+  capacityReservePercent.value = value
+  capacityReservePercentInput.value = value
+  scheduleCapacityReservePreview()
+}
+
+function setCapacityReservePercent(value) {
+  capacityReservePercent.value = clampCapacityReservePercent(value)
+  capacityReservePercentInput.value = capacityReservePercent.value
+  scheduleCapacityReservePreview()
+}
+
+function scheduleCapacityReservePreview() {
+  if (capacityReserveTimer) clearTimeout(capacityReserveTimer)
+  capacityReserveTimer = setTimeout(() => {
+    capacityReserveTimer = null
+    previewCapacityReserve()
+  }, 220)
+}
+
+async function previewCapacityReserve() {
+  capacityReserveLoading.value = true
+  capacityReserveError.value = ''
+  try {
+    const response = await capacityReserveApi.preview({ reservePercent: capacityReservePercent.value })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量预览失败')
+    capacityReservePreview.value = response.data || {}
+  } catch (error) {
+    capacityReserveError.value = error?.message || '产能余量预览失败'
+  } finally {
+    capacityReserveLoading.value = false
+  }
+}
+
+async function applyCapacityReserve() {
+  capacityReserveSaving.value = true
+  capacityReserveError.value = ''
+  capacityReserveNotice.value = ''
+  try {
+    const response = await capacityReserveApi.apply({
+      reservePercent: capacityReservePercent.value,
+      reason: '排产工具产能余量调节',
+    })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量调整失败')
+    capacityReservePreview.value = response.data || {}
+    capacityReserveNotice.value = response.data?.message || response.msg || '产能余量已调整'
+  } catch (error) {
+    capacityReserveError.value = error?.message || '产能余量调整失败'
+  } finally {
+    capacityReserveSaving.value = false
+  }
 }
 
 async function loadRouteAdjustWorkOrders() {
@@ -5811,6 +6052,58 @@ onShow(() => {
 .outsource-batch-submit { border:0; background:#2f7a68; color:#fff; }
 .outsource-batch-submit[disabled] { background:#cbd5e1; color:#fff; }
 
+.capacity-reserve-dialog { width:min(92vw, 1420rpx); height:76vh; max-height:76vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
+.capacity-reserve-head { flex:0 0 auto; min-height:82rpx; padding:14rpx 22rpx 14rpx 30rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.capacity-reserve-head > view { display:grid; gap:2rpx; }
+.capacity-reserve-head text:first-child { color:#64748b; font-size:21rpx; line-height:1.2; }
+.capacity-reserve-head text:last-child { color:#0f172a; font-size:32rpx; line-height:1.2; font-weight:900; }
+.capacity-reserve-head button { width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.capacity-reserve-control { flex:0 0 auto; margin:16rpx 30rpx 14rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:grid; grid-template-columns:260rpx minmax(0, 1fr) 170rpx; align-items:stretch; gap:18rpx; box-sizing:border-box; }
+.capacity-reserve-summary { min-width:0; padding:16rpx; border-radius:10rpx; background:#fff; display:grid; align-content:center; gap:6rpx; box-sizing:border-box; }
+.capacity-reserve-summary text:first-child { color:#64748b; font-size:23rpx; line-height:1.2; font-weight:800; }
+.capacity-reserve-summary text:nth-child(2) { color:#0f172a; font-size:56rpx; line-height:1.05; font-weight:900; }
+.capacity-reserve-summary text:last-child { color:#64748b; font-size:21rpx; line-height:1.35; }
+.capacity-reserve-slider { min-width:0; padding:8rpx 0 2rpx; display:grid; gap:7rpx; box-sizing:border-box; }
+.capacity-reserve-slider-top { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.capacity-reserve-slider-top text:first-child { color:#334155; font-size:24rpx; font-weight:900; }
+.capacity-reserve-slider-top text:last-child { color:#2f7a68; font-size:22rpx; font-weight:900; }
+.capacity-reserve-slider slider { width:100%; margin:0; padding:0; }
+.capacity-reserve-meter { height:12rpx; border-radius:999rpx; background:#d8e2ec; overflow:hidden; box-shadow:inset 0 2rpx 5rpx rgba(15,23,42,.1); }
+.capacity-reserve-meter view { height:100%; border-radius:999rpx; background:#2f7a68; box-shadow:inset 0 -2rpx 0 rgba(15,23,42,.1); }
+.capacity-reserve-slider-labels { display:flex; align-items:center; justify-content:space-between; color:#64748b; }
+.capacity-reserve-slider-labels text { font-size:19rpx; line-height:1.2; font-weight:800; }
+.capacity-reserve-quick { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:8rpx; }
+.capacity-reserve-quick button { height:36rpx; min-height:36rpx; margin:0; padding:0; border:1rpx solid #cbd5e1; border-radius:7rpx; background:#fff; color:#334155; font-size:18rpx; line-height:34rpx; font-weight:900; }
+.capacity-reserve-quick button.active { border-color:#2f7a68; background:#e7f3ef; color:#2f7a68; }
+.capacity-reserve-input-wrap { min-width:0; padding:18rpx 14rpx; border-radius:10rpx; background:#fff; display:grid; align-content:center; gap:10rpx; box-sizing:border-box; }
+.capacity-reserve-input-wrap > text { color:#64748b; font-size:22rpx; line-height:1.2; font-weight:900; text-align:center; }
+.capacity-reserve-input-wrap > view { height:62rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; display:grid; grid-template-columns:minmax(0, 1fr) 34rpx; align-items:center; overflow:hidden; box-sizing:border-box; }
+.capacity-reserve-input-wrap input { height:60rpx; min-height:60rpx; padding:0 0 0 12rpx; color:#0f172a; font-size:28rpx; font-weight:900; text-align:center; box-sizing:border-box; }
+.capacity-reserve-input-wrap > view text { color:#64748b; font-size:21rpx; font-weight:900; }
+.capacity-reserve-stats { flex:0 0 auto; padding:0 30rpx 18rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12rpx; box-sizing:border-box; }
+.capacity-reserve-stats view { min-width:0; padding:16rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; gap:5rpx; box-sizing:border-box; }
+.capacity-reserve-stats text:first-child { color:#0f172a; font-size:34rpx; line-height:1.1; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.capacity-reserve-stats text:last-child { color:#64748b; font-size:21rpx; line-height:1.2; font-weight:800; }
+.capacity-reserve-alert { flex:0 0 auto; margin:0 30rpx 12rpx; padding:12rpx 16rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; line-height:1.35; font-weight:800; }
+.capacity-reserve-alert.error { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
+.capacity-reserve-body { flex:1; min-height:0; height:100%; padding:0 30rpx 20rpx; box-sizing:border-box; }
+.capacity-reserve-lists { min-height:100%; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16rpx; }
+.capacity-reserve-list { min-width:0; min-height:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; overflow:hidden; }
+.capacity-reserve-list > view:first-child { height:62rpx; padding:0 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:10rpx; box-sizing:border-box; }
+.capacity-reserve-list > view:first-child text:first-child { min-width:0; color:#0f172a; font-size:24rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.capacity-reserve-list > view:first-child text:last-child { flex:0 0 auto; color:#64748b; font-size:20rpx; }
+.capacity-reserve-device-wrap { padding:8rpx 12rpx 12rpx; display:grid; gap:0; box-sizing:border-box; }
+.capacity-reserve-device { min-height:52rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:1.1fr 1.2fr .9fr; align-items:center; gap:10rpx; }
+.capacity-reserve-device:last-child { border-bottom:0; }
+.capacity-reserve-device text { min-width:0; color:#334155; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.capacity-reserve-device text:first-child { color:#0f172a; font-weight:800; }
+.capacity-reserve-empty { min-height:260rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:24rpx; text-align:center; }
+.capacity-reserve-foot { flex:0 0 auto; padding:16rpx 30rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:flex-end; gap:14rpx; box-sizing:border-box; }
+.capacity-reserve-foot button { height:62rpx; min-height:62rpx; margin:0; padding:0 30rpx; border-radius:10rpx; font-size:25rpx; line-height:60rpx; font-weight:900; }
+.capacity-reserve-foot button:first-child { border:1rpx solid #dbe4ef; background:#f8fafc; color:#0f172a; }
+.capacity-reserve-foot button:last-child { border:0; background:#2f5ea8; color:#fff; }
+.capacity-reserve-foot button[disabled] { background:#cbd5e1; color:#fff; }
+
 .route-adjust-dialog { width:min(92vw, 1760rpx); height:86vh; max-height:86vh; border-radius:16rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
 .route-adjust-head { position:relative; flex:0 0 auto; min-height:88rpx; padding:16rpx 28rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
 .route-adjust-head > text { flex:0 0 auto; color:#0f172a; font-size:28rpx; line-height:1.2; font-weight:900; }
@@ -6108,6 +6401,46 @@ button::after { border:0; }
   .composer-card { margin-top:auto; }
   .planner-tools-popover { width:calc(100vw - 32rpx); max-width:none; max-height:78vh; margin:0; border-radius:16rpx; }
   .planner-tools-scroll { max-height:calc(78vh - 68rpx); padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); }
+  .capacity-reserve-dialog { width:calc(100vw - 14rpx); height:80vh; max-height:80vh; border-radius:14rpx; }
+  .capacity-reserve-head { min-height:70rpx; padding:9rpx 12rpx; }
+  .capacity-reserve-head text:first-child { font-size:18rpx; }
+  .capacity-reserve-head text:last-child { font-size:27rpx; }
+  .capacity-reserve-head button { width:48rpx; height:48rpx; min-height:48rpx; }
+  .capacity-reserve-control { margin:9rpx 12rpx; padding:9rpx; grid-template-columns:1fr; gap:7rpx; align-items:stretch; border-radius:10rpx; }
+  .capacity-reserve-summary { padding:9rpx 12rpx; display:grid; grid-template-columns:auto auto minmax(0, 1fr); align-items:center; gap:10rpx; }
+  .capacity-reserve-summary text:first-child { font-size:20rpx; }
+  .capacity-reserve-summary text:nth-child(2) { font-size:34rpx; }
+  .capacity-reserve-summary text:last-child { font-size:18rpx; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .capacity-reserve-slider { padding:8rpx; gap:5rpx; border-radius:9rpx; background:#fff; }
+  .capacity-reserve-slider-top text:first-child { font-size:21rpx; }
+  .capacity-reserve-slider-top text:last-child { font-size:19rpx; }
+  .capacity-reserve-slider slider { padding:0; }
+  .capacity-reserve-meter { height:10rpx; }
+  .capacity-reserve-slider-labels text { font-size:16rpx; }
+  .capacity-reserve-quick { gap:5rpx; }
+  .capacity-reserve-quick button { height:32rpx; min-height:32rpx; border-radius:7rpx; font-size:15rpx; line-height:30rpx; }
+  .capacity-reserve-input-wrap { padding:9rpx 12rpx; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:10rpx; }
+  .capacity-reserve-input-wrap > text { font-size:20rpx; text-align:left; }
+  .capacity-reserve-input-wrap > view { height:48rpx; }
+  .capacity-reserve-input-wrap input { height:46rpx; min-height:46rpx; font-size:22rpx; }
+  .capacity-reserve-input-wrap > view text { font-size:18rpx; }
+  .capacity-reserve-stats { padding:0 12rpx 12rpx; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8rpx; }
+  .capacity-reserve-stats view { padding:10rpx 9rpx; }
+  .capacity-reserve-stats text:first-child { font-size:28rpx; }
+  .capacity-reserve-stats text:last-child { font-size:20rpx; }
+  .capacity-reserve-alert { margin:0 12rpx 9rpx; padding:9rpx 10rpx; font-size:20rpx; }
+  .capacity-reserve-body { padding:0 12rpx 12rpx; }
+  .capacity-reserve-lists { display:block; }
+  .capacity-reserve-list { margin-bottom:10rpx; }
+  .capacity-reserve-list > view:first-child { height:54rpx; padding:0 10rpx; }
+  .capacity-reserve-list > view:first-child text:first-child { font-size:23rpx; }
+  .capacity-reserve-list > view:first-child text:last-child { font-size:19rpx; }
+  .capacity-reserve-device-wrap { padding:7rpx 10rpx 9rpx; }
+  .capacity-reserve-device { min-height:46rpx; grid-template-columns:1fr 1.2fr .8fr; gap:7rpx; }
+  .capacity-reserve-device text { font-size:21rpx; }
+  .capacity-reserve-empty { min-height:130rpx; font-size:20rpx; }
+  .capacity-reserve-foot { padding:10rpx 12rpx calc(10rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:150rpx minmax(0, 1fr); gap:10rpx; }
+  .capacity-reserve-foot button { height:54rpx; min-height:54rpx; padding:0 10rpx; font-size:21rpx; line-height:52rpx; }
   .machine-schedule-dialog { width:calc(100vw - 28rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .machine-schedule-head { height:66rpx; padding:0 16rpx 0 20rpx; }
   .machine-schedule-toolbar { min-height:auto; padding:12rpx 14rpx; flex-wrap:wrap; gap:8rpx; }
