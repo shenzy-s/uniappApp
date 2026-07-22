@@ -8,7 +8,7 @@ const PORT = Number(process.env.DEV_CORS_PROXY_PORT || 19199)
 const targets = [
   {
     prefix: '/erp-api/scheduling',
-    target: 'http://192.168.3.99:8010',
+    target: 'http://192.168.3.99:9099',
     targetPrefix: '/scheduling',
   },
   { prefix: '/erp-api', target: 'http://192.168.3.99:9099' },

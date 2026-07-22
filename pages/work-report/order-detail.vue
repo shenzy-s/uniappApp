@@ -84,10 +84,20 @@
             <text class="group-title">基础信息</text>
             <view class="info-grid">
               <view class="info-item wide"><text class="info-label">节点</text><text class="info-value">{{ order.reference || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">工单编号</text><text class="info-value">{{ order.gongdanId || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">项目编号</text><text class="info-value">{{ order.projectCode || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">模具编号</text><text class="info-value">{{ order.moldCode || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">零件编号</text><text class="info-value">{{ order.partCode || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">工序</text><text class="info-value">{{ order.processName || '-' }}</text></view>
               <view class="info-item"><text class="info-label">面别</text><text class="info-value">{{ order.faceDetail || '-' }}</text></view>
               <view class="info-item"><text class="info-label">计划设备</text><text class="info-value">{{ order.scheduledResource || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">设备</text><text class="info-value">{{ formatEquipment(order) }}</text></view>
+              <view class="info-item"><text class="info-label">对应人员</text><text class="info-value">{{ order.operator || '-' }}</text></view>
               <view class="info-item"><text class="info-label">单位</text><text class="info-value">{{ order.unit || '-' }}</text></view>
+              <view class="info-item"><text class="info-label">是否委外</text><text class="info-value">{{ order.isOutsourced ? '是' : '否' }}</text></view>
+              <view class="info-item"><text class="info-label">状态</text><text class="info-value">{{ statusText(statusState(order)) }}</text></view>
               <view class="info-item"><text class="info-label">计划数量</text><text class="info-value">{{ formatQuantity(order.quantity) }}</text></view>
+              <view class="info-item"><text class="info-label">已完成</text><text class="info-value">{{ formatQuantity(order.quantityCompleted) }}</text></view>
             </view>
           </view>
 
@@ -301,6 +311,8 @@ function createEmptyOrder() {
     faceDetail: '',
     unit: '件',
     scheduledResource: '',
+    resourceName: '',
+    operator: '',
     operationplanStatus: '',
     operationStatus: '',
     progress: 0,
@@ -326,6 +338,10 @@ function normalizeNumber(value, fallback = 0) {
 
 function normalizeStatus(value) {
   return normalizeText(value).toLowerCase()
+}
+
+function normalizeProcessName(value) {
+  return normalizeText(value).replace(/-U[0-9A-Fa-f]{8}$/, '')
 }
 
 function clampProgress(value, min = 0, max = 100) {
@@ -398,10 +414,12 @@ function normalizeOrderRow(row = {}) {
     projectCode: normalizeText(row.projectCode ?? row.project_code),
     moldCode: normalizeText(row.moldCode ?? row.mold_code),
     partCode: normalizeText(row.partCode ?? row.part_code),
-    processName: normalizeText(row.processName ?? row.process_name ?? row.process_label),
+    processName: normalizeProcessName(row.processName ?? row.process_name ?? row.process_label),
     faceDetail: resolveFaceDetail(row),
     unit: normalizeText(row.unit) || '件',
     scheduledResource: normalizeText(row.scheduledResource ?? row.scheduled_resource ?? row.resource),
+    resourceName: normalizeText(row.resourceName ?? row.resource_name),
+    operator: normalizeText(row.operator ?? row.operatorName ?? row.operator_name),
     operationplanStatus: normalizeStatus(row.operationplanStatus ?? row.operationplan_status ?? row.db_status),
     operationStatus:
       normalizeStatus(row.operationStatus ?? row.operation_status ?? row.business_status ?? row.status) ||
@@ -438,6 +456,10 @@ function formatDateTime(value) {
 
 function formatQuantity(value) {
   return Number.isFinite(Number(value)) ? Number(value) : '-'
+}
+
+function formatEquipment(row = {}) {
+  return normalizeText(row.scheduledResource || row.resourceName) || '-'
 }
 
 function formatPercent(value) {
