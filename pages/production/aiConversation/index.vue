@@ -948,6 +948,106 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="outsourceBatchDialog" type="center" background-color="transparent">
+      <view class="outsource-batch-dialog">
+        <view class="outsource-batch-head">
+          <view>
+            <text>排产工具</text>
+            <text>批量委外</text>
+          </view>
+          <view class="outsource-batch-head-stats">
+            <text>{{ outsourceBatchGroups.length }} 工序</text>
+            <text>{{ outsourceBatchSelectedParts.length }} 整件</text>
+            <text>{{ outsourceBatchSelectedVisibleCount }} 工序已选</text>
+          </view>
+          <button @click="closeOutsourceBatchDialog"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <view class="outsource-batch-toolbar">
+          <view class="outsource-batch-field">
+            <text>工单</text>
+            <picker mode="selector" :range="outsourceBatchOrderLabels" :value="outsourceBatchOrderIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving" @change="changeOutsourceBatchOrder">
+              <view class="outsource-batch-select">{{ outsourceBatchOrderLabel }}</view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field">
+            <text>工序类型</text>
+            <picker mode="selector" :range="outsourceBatchProcessLabels" :value="outsourceBatchProcessIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchRows.length" @change="changeOutsourceBatchProcessType">
+              <view class="outsource-batch-select">{{ outsourceBatchProcessLabel }}</view>
+            </picker>
+          </view>
+          <button class="outsource-batch-reload" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click="loadOutsourceBatchCandidates">
+            <uni-icons type="search" size="15" color="#334155" />
+            <text>{{ outsourceBatchLoading ? '查询中...' : '查询工序' }}</text>
+          </button>
+        </view>
+        <view class="outsource-batch-preview">
+          <text>批次号: {{ outsourceBatchNo || '-' }}</text>
+          <text>按工单和工序类型选择委外工序，首道可立即进入委外中，其余工序等待前序完成后自动委外。</text>
+        </view>
+        <view v-if="outsourceBatchError" class="outsource-batch-notice error">{{ outsourceBatchError }}</view>
+        <view class="outsource-batch-tree-panel">
+          <view class="outsource-batch-tree-title">
+            <text>{{ outsourceBatchLoading ? '加载中...' : '工序明细 ' + outsourceBatchGroups.length + ' 项' }}</text>
+            <view>
+              <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchCheckedKeys.length" @click="clearOutsourceBatchSelection">清除建议</button>
+              <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchGroups.length" @click="selectAllOutsourceBatchLeaves">{{ outsourceBatchAllSelected ? '取消全选工序' : '全选工序' }}</button>
+            </view>
+          </view>
+          <scroll-view scroll-y class="outsource-batch-tree-scroll">
+            <view v-if="outsourceBatchLoading" class="outsource-batch-empty">正在加载批量委外候选...</view>
+            <view v-else-if="!outsourceBatchVisibleRows.length" class="outsource-batch-empty">当前条件下暂无可批量委外工序</view>
+            <view v-else>
+              <view
+                v-for="row in outsourceBatchVisibleRows"
+                :key="row.key"
+                :class="['outsource-batch-node', 'level-' + row.level, !row.selectable && !row.children.length ? 'disabled' : '', isOutsourceBatchRowChecked(row) ? 'active' : '']"
+                :style="{ paddingLeft: (12 + row.level * 22) + 'rpx' }"
+              >
+                <button v-if="row.children.length" class="outsource-batch-expand" @click.stop="toggleOutsourceBatchNode(row.key)">
+                  <uni-icons :type="outsourceBatchCollapsedKeys.includes(row.key) ? 'right' : 'down'" size="14" color="#64748b" />
+                </button>
+                <view v-else class="outsource-batch-expand ghost"></view>
+                <button v-if="row.selectable" class="outsource-batch-check" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click.stop="toggleOutsourceBatchRow(row)">
+                  <uni-icons v-if="isOutsourceBatchRowChecked(row)" type="checkmarkempty" size="15" color="#ffffff" />
+                </button>
+                <view v-else class="outsource-batch-check ghost"></view>
+                <view class="outsource-batch-copy" @click="row.children.length ? toggleOutsourceBatchNode(row.key) : toggleOutsourceBatchRow(row)">
+                  <view>
+                    <text :class="['outsource-batch-tag', row.type]">{{ outsourceBatchNodeTypeLabel(row.type) }}</text>
+                    <text>{{ row.title || '-' }}</text>
+                  </view>
+                  <view>
+                    <text v-if="row.meta">{{ row.meta }}</text>
+                    <text v-if="row.completed">已完成</text>
+                    <text v-if="row.alreadyBatched">已入批次</text>
+                    <text v-if="row.disabledReason">{{ row.disabledReason }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+        <view class="outsource-batch-submit-panel">
+          <view class="outsource-batch-field">
+            <text>计划交期时间</text>
+            <picker mode="date" :value="outsourceBatchDueDate" :disabled="outsourceBatchSaving" @change="changeOutsourceBatchDueDate">
+              <view :class="outsourceBatchDueDate ? 'outsource-batch-select' : 'outsource-batch-select placeholder'">{{ outsourceBatchDueDate || '请选择计划交期' }}</view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field">
+            <text>委外原因</text>
+            <input v-model="outsourceBatchRemark" maxlength="500" placeholder="说明为什么批量委外" />
+          </view>
+        </view>
+        <view class="outsource-batch-foot">
+          <button class="outsource-batch-cancel" :disabled="outsourceBatchSaving" @click="closeOutsourceBatchDialog">取消</button>
+          <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || (!outsourceBatchSelectedParts.length && !outsourceBatchSelectedGroups.length) || !outsourceBatchDueDate" @click="submitOutsourceBatch">
+            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchSelectedParts.length + ' 个零件、' + outsourceBatchSelectedGroups.length + ' 个工序（' + outsourceBatchSelectedOperationCount + ' 道面别）' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -1277,6 +1377,7 @@ import { productionPlannerAiConversationApi } from '../../../api/production/plan
 import { orderSchedulingApi } from '../../../api/scheduling/orderScheduling'
 import { ganttApi } from '../../../api/scheduling/gantt'
 import { machineScheduleApi } from '../../../api/scheduling/machineSchedule'
+import { schedulingDashboardApi } from '../../../api/scheduling/dashboard'
 import { urgentOrderApi } from '../../../api/scheduling/urgentOrder'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
@@ -1342,6 +1443,21 @@ const undoLoading = ref(false)
 const undoSaving = ref(false)
 const undoError = ref('')
 const undoNotice = ref('')
+const outsourceBatchDialog = ref(null)
+const outsourceBatchScope = ref('operation')
+const outsourceBatchNo = ref('')
+const outsourceBatchTree = ref([])
+const outsourceBatchRows = ref([])
+const outsourceBatchCheckedKeys = ref([])
+const outsourceBatchCollapsedKeys = ref([])
+const outsourceBatchLoading = ref(false)
+const outsourceBatchSaving = ref(false)
+const outsourceBatchError = ref('')
+const outsourceBatchDueDate = ref('')
+const outsourceBatchRemark = ref('')
+const outsourceBatchProcessType = ref('')
+const outsourceBatchProcessOptions = ref([])
+const outsourceBatchOrderNo = ref('')
 const pickerMode = ref('workOrder')
 const pickerSearch = ref('')
 const selectedPickerItem = ref(null)
@@ -1757,7 +1873,47 @@ const machineTimeTicks = computed(() => {
 const undoGroups = computed(() => groupUndoScheduleRows(undoRows.value))
 const undoTree = computed(() => buildUndoScheduleTree(undoGroups.value))
 const selectedUndoGroups = computed(() => undoGroups.value.filter((group) => selectedUndoIds.value.includes(group.key)))
-
+const outsourceBatchProcessLabels = computed(() => ['全部工序类型', ...outsourceBatchProcessOptions.value.map((item) => item.label)])
+const outsourceBatchProcessIndex = computed(() => {
+  const index = outsourceBatchProcessOptions.value.findIndex((item) => item.value === outsourceBatchProcessType.value)
+  return index >= 0 ? index + 1 : 0
+})
+const outsourceBatchProcessLabel = computed(() => outsourceBatchProcessOptions.value.find((item) => item.value === outsourceBatchProcessType.value)?.label || '全部工序类型')
+const outsourceBatchOrderOptions = computed(() => Array.from(new Set(outsourceBatchRows.value.map((row) => row.orderNo).filter(Boolean))).sort(compareUndoText))
+const outsourceBatchOrderLabels = computed(() => ['全部工单', ...outsourceBatchOrderOptions.value])
+const outsourceBatchOrderIndex = computed(() => {
+  const index = outsourceBatchOrderOptions.value.indexOf(outsourceBatchOrderNo.value)
+  return index >= 0 ? index + 1 : 0
+})
+const outsourceBatchOrderLabel = computed(() => outsourceBatchOrderNo.value || '全部工单')
+const outsourceBatchFilteredRows = computed(() => outsourceBatchRows.value.filter((row) => {
+  const orderMatched = !outsourceBatchOrderNo.value || row.orderNo === outsourceBatchOrderNo.value
+  const processMatched = !outsourceBatchProcessType.value || row.operationType === outsourceBatchProcessType.value
+  return orderMatched && processMatched
+}))
+const outsourceBatchGroups = computed(() => groupBatchOutsourceOperations(outsourceBatchFilteredRows.value))
+const outsourceBatchTreeData = computed(() => buildBatchOutsourceTree(outsourceBatchGroups.value))
+const outsourceBatchLeafKeys = computed(() => collectOutsourceBatchLeafKeys(outsourceBatchTreeData.value))
+const outsourceBatchVisibleRows = computed(() => flattenOutsourceBatchRows(outsourceBatchTreeData.value))
+const outsourceBatchSelectedParts = computed(() => collectOutsourceBatchSelectedNodes(outsourceBatchTreeData.value, 'part'))
+const outsourceBatchSelectedPartGroupKeys = computed(() => new Set(outsourceBatchSelectedParts.value.flatMap((part) => normalizeList(part.groups).map((group) => group.key))))
+const outsourceBatchSelectedGroups = computed(() => outsourceBatchGroups.value.filter((group) => (
+  outsourceBatchCheckedKeys.value.includes(group.key) && !outsourceBatchSelectedPartGroupKeys.value.has(group.key)
+)))
+const outsourceBatchSelectedVisibleCount = computed(() => outsourceBatchGroups.value.filter((group) => outsourceBatchCheckedKeys.value.includes(group.key)).length)
+const outsourceBatchSelectedOperationCount = computed(() => outsourceBatchSelectedGroups.value.reduce((total, group) => total + numberValue(group.faceCount), 0))
+const outsourceBatchAllSelected = computed(() => outsourceBatchGroups.value.length > 0 && outsourceBatchGroups.value.every((group) => outsourceBatchCheckedKeys.value.includes(group.key)))
+const outsourceBatchTreeStats = computed(() => ({
+  leafCount: outsourceBatchLeafKeys.value.length,
+  operationCount: outsourceBatchGroups.value.length,
+}))
+const outsourceBatchStats = computed(() => ({
+  orderCount: new Set(outsourceBatchSelectedGroups.value.map((group) => group.orderNo).filter(Boolean)).size,
+  partCount: outsourceBatchSelectedParts.value.length,
+  leafCount: outsourceBatchCheckedKeys.value.length,
+  operationCount: outsourceBatchSelectedGroups.value.length,
+}))
+const outsourceBatchHelpText = computed(() => '按工单和工序类型选择委外工序，首道可立即进入委外中，其余工序等待前序完成后自动委外。')
 function modeClass(mode, base = 'mode-tab') {
   return currentMode.value === mode ? `${base} active` : base
 }
@@ -2543,7 +2699,7 @@ async function runPlannerTool(tool = {}) {
       openUndoScheduleDialog()
       return
     case 'batchOutsource':
-      goPage('/pages/scheduling/planning/preplan/index?tool=batchOutsource')
+      openOutsourceBatchDialog()
       return
     case 'route':
       goPage('/pages/scheduling/planning/route/index')
@@ -2831,6 +2987,346 @@ async function submitUndoSchedule() {
     undoError.value = error?.message || '撤销排产失败'
   } finally {
     undoSaving.value = false
+  }
+}
+
+function normalizeOutsourceBatchProcessOptions(options = []) {
+  const seen = new Set()
+  return normalizeList(options).map((option) => {
+    const value = firstText(option.value, option.process_type, option.processType, option)
+    if (!value || seen.has(value)) return null
+    seen.add(value)
+    return { value, label: firstText(option.label, option.process_label, option.processLabel, value) }
+  }).filter(Boolean)
+}
+
+function normalizeOutsourceBatchRow(row = {}, index = 0) {
+  const raw = row.raw && typeof row.raw === 'object' ? row.raw : row
+  const orderNo = firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, raw.orderNo, raw.order_no)
+  const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, raw.partNo, raw.part_no)
+  const partName = firstText(row.partName, row.part_name, row.part, raw.partName, raw.part_name, partNo)
+  const operationName = firstText(row.operationName, row.operation_name, row.processName, row.process_name, raw.operationName, raw.operation_name, raw.processName, raw.process_name)
+  const operationType = firstText(row.operationType, row.operation_type, row.processType, row.process_type, row.processCategory, row.process_category, operationName)
+  const faceDetail = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, raw.faceDetail, raw.face_detail)
+  const reference = firstText(row.reference, row.id, row.assignmentId, row.assignment_id, row.operationId, row.operation_id, raw.reference, raw.id, index)
+  return {
+    ...row,
+    reference,
+    orderNo,
+    projectNo: firstText(row.projectNo, row.project_no, row.project, raw.projectNo, raw.project_no),
+    moldNo: firstText(row.moldNo, row.mold_no, row.mold, raw.moldNo, raw.mold_no),
+    partNo,
+    partName,
+    operationName,
+    operationType,
+    faceDetail,
+    equipmentNo: firstText(row.equipmentNo, row.equipment_no, row.machineNo, row.machine_no, raw.equipmentNo, raw.equipment_no),
+    equipmentName: firstText(row.equipmentName, row.equipment_name, row.machineName, row.machine_name, raw.equipmentName, raw.equipment_name),
+    status: firstText(row.status, row.state, raw.status, raw.state, '已排未开工'),
+  }
+}
+
+function outsourceBatchHierarchyLabel(value, fallback) {
+  const text = firstText(value)
+  return text && text !== '-' ? text : fallback
+}
+
+function groupBatchOutsourceOperations(rows = []) {
+  const grouped = new Map()
+  normalizeList(rows).forEach((row) => {
+    const key = JSON.stringify([row.orderNo || '', row.partNo || row.partName || '', row.operationName || '', row.operationType || ''])
+    grouped.set(key, [...(grouped.get(key) || []), row])
+  })
+  return Array.from(grouped.entries()).map(([key, operationRows]) => {
+    const first = operationRows[0] || {}
+    const equipmentNos = Array.from(new Set(operationRows.map((row) => row.equipmentNo || row.equipmentName).filter(Boolean))).join(' / ')
+    return {
+      key,
+      orderNo: first.orderNo || '',
+      projectNo: first.projectNo || '',
+      moldNo: first.moldNo || '',
+      partName: first.partNo || first.partName || '',
+      operationName: first.operationName || '',
+      operationType: first.operationType || '',
+      equipmentNos,
+      faceCount: operationRows.length,
+      rows: operationRows,
+    }
+  }).sort((left, right) => {
+    const orderComparison = compareUndoText(left.orderNo, right.orderNo)
+    if (orderComparison) return orderComparison
+    const partComparison = compareUndoText(left.partName, right.partName)
+    if (partComparison) return partComparison
+    return compareUndoText(left.operationName, right.operationName)
+  })
+}
+
+function buildBatchOutsourceTree(groups = []) {
+  const projects = new Map()
+  normalizeList(groups).forEach((group) => {
+    const project = outsourceBatchHierarchyLabel(group.projectNo, '未关联项目')
+    const mold = outsourceBatchHierarchyLabel(group.moldNo, '未关联模具')
+    const order = outsourceBatchHierarchyLabel(group.orderNo, '未关联工单')
+    const part = outsourceBatchHierarchyLabel(group.partName, '未关联零件')
+    const molds = projects.get(project) || new Map()
+    const orders = molds.get(mold) || new Map()
+    const parts = orders.get(order) || new Map()
+    parts.set(part, [...(parts.get(part) || []), group])
+    orders.set(order, parts)
+    molds.set(mold, orders)
+    projects.set(project, molds)
+  })
+  return Array.from(projects.entries()).sort(([left], [right]) => compareUndoText(left, right)).map(([project, molds]) => {
+    const projectGroups = Array.from(molds.values()).flatMap((orders) => Array.from(orders.values()).flatMap((parts) => Array.from(parts.values()).flat()))
+    return {
+      key: 'project:' + project,
+      type: 'project',
+      title: project,
+      meta: new Set(projectGroups.map((group) => group.moldNo).filter(Boolean)).size + ' 个模具 · ' + projectGroups.length + ' 个工序',
+      selectable: false,
+      children: Array.from(molds.entries()).sort(([left], [right]) => compareUndoText(left, right)).map(([mold, orders]) => {
+        const moldGroups = Array.from(orders.values()).flatMap((parts) => Array.from(parts.values()).flat())
+        return {
+          key: 'mold:' + project + ':' + mold,
+          type: 'mold',
+          title: mold,
+          meta: new Set(moldGroups.map((group) => group.orderNo).filter(Boolean)).size + ' 个工单 · ' + moldGroups.length + ' 个工序',
+          selectable: false,
+          children: Array.from(orders.entries()).sort(([left], [right]) => compareUndoText(left, right)).map(([order, parts]) => {
+            const orderGroups = Array.from(parts.values()).flat()
+            return {
+              key: 'order:' + project + ':' + mold + ':' + order,
+              type: 'order',
+              title: order,
+              meta: new Set(orderGroups.map((group) => group.partName).filter(Boolean)).size + ' 个零件 · ' + orderGroups.length + ' 个工序',
+              selectable: false,
+              children: Array.from(parts.entries()).sort(([left], [right]) => compareUndoText(left, right)).map(([part, partGroups]) => ({
+                key: 'part:' + project + ':' + mold + ':' + order + ':' + part,
+                type: 'part',
+                title: part,
+                meta: partGroups.length + ' 个工序',
+                selectable: true,
+                groups: partGroups,
+                children: partGroups.map((group) => ({
+                  key: group.key,
+                  type: 'operation',
+                  title: group.operationName || '-',
+                  meta: [group.faceCount + ' 道面别', group.equipmentNos, group.status || '已排未开工'].filter(Boolean).join(' · '),
+                  selectable: true,
+                  group,
+                  children: normalizeList(group.rows).map((row, index) => ({
+                    key: group.key + ':face:' + index + ':' + (row.reference || row.faceDetail || index),
+                    type: 'face',
+                    title: row.faceDetail || '无面别',
+                    meta: [row.equipmentNo || row.equipmentName, row.status || '已排未开工'].filter(Boolean).join(' · '),
+                    selectable: false,
+                    row,
+                    children: [],
+                  })),
+                })),
+              })),
+            }
+          }),
+        }
+      }),
+    }
+  })
+}
+
+function visitOutsourceBatchNodes(nodes = [], visitor) {
+  normalizeList(nodes).forEach((node) => {
+    visitor(node)
+    if (normalizeList(node.children).length) visitOutsourceBatchNodes(node.children, visitor)
+  })
+}
+
+function collectOutsourceBatchLeafKeys(nodes = []) {
+  const keys = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.selectable && node.key) keys.push(node.key)
+  })
+  return keys
+}
+
+function collectOutsourceBatchRowLeafKeys(row = {}) {
+  if (row.selectable && row.key) return [row.key]
+  return normalizeList(row.children).flatMap(collectOutsourceBatchRowLeafKeys)
+}
+
+function collectOutsourceBatchSelectedNodes(nodes = [], type = '') {
+  const selected = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type === type && node.key && outsourceBatchCheckedKeys.value.includes(node.key)) selected.push(node)
+  })
+  return selected
+}
+
+function flattenOutsourceBatchRows(nodes = [], level = 0) {
+  return normalizeList(nodes).flatMap((node) => {
+    const row = { ...node, level, children: normalizeList(node.children) }
+    if (outsourceBatchCollapsedKeys.value.includes(node.key)) return [row]
+    return [row, ...flattenOutsourceBatchRows(row.children, level + 1)]
+  })
+}
+
+function outsourceBatchNodeTypeLabel(type = '') {
+  return { project: '项目', mold: '模具', order: '工单', part: '零件', operation: '工序', face: '面别' }[type] || '节点'
+}
+
+function isOutsourceBatchRowChecked(row = {}) {
+  const keys = collectOutsourceBatchRowLeafKeys(row)
+  return keys.length > 0 && keys.every((key) => outsourceBatchCheckedKeys.value.includes(key))
+}
+
+function toggleOutsourceBatchNode(key) {
+  outsourceBatchCollapsedKeys.value = outsourceBatchCollapsedKeys.value.includes(key)
+    ? outsourceBatchCollapsedKeys.value.filter((item) => item !== key)
+    : [...outsourceBatchCollapsedKeys.value, key]
+}
+
+function toggleOutsourceBatchRow(row = {}) {
+  const keys = collectOutsourceBatchRowLeafKeys(row)
+  if (!keys.length) return
+  const selected = new Set(outsourceBatchCheckedKeys.value)
+  const allChecked = keys.every((key) => selected.has(key))
+  keys.forEach((key) => {
+    if (allChecked) selected.delete(key)
+    else selected.add(key)
+  })
+  if (!allChecked && row.type === 'part') normalizeList(row.groups).forEach((group) => selected.add(group.key))
+  if (allChecked && row.type === 'part') normalizeList(row.groups).forEach((group) => selected.delete(group.key))
+  outsourceBatchCheckedKeys.value = Array.from(selected).filter((key) => outsourceBatchLeafKeys.value.includes(key))
+}
+
+function selectAllOutsourceBatchLeaves() {
+  outsourceBatchCheckedKeys.value = outsourceBatchAllSelected.value ? [] : [...outsourceBatchLeafKeys.value]
+}
+
+function clearOutsourceBatchSelection() {
+  outsourceBatchCheckedKeys.value = []
+}
+
+async function openOutsourceBatchDialog() {
+  closePlannerTools()
+  outsourceBatchScope.value = 'operation'
+  outsourceBatchNo.value = ''
+  outsourceBatchTree.value = []
+  outsourceBatchRows.value = []
+  outsourceBatchCheckedKeys.value = []
+  outsourceBatchCollapsedKeys.value = []
+  outsourceBatchError.value = ''
+  outsourceBatchRemark.value = ''
+  outsourceBatchDueDate.value = ''
+  outsourceBatchProcessType.value = ''
+  outsourceBatchOrderNo.value = ''
+  outsourceBatchProcessOptions.value = []
+  outsourceBatchDialog.value?.open?.()
+  await loadOutsourceBatchCandidates()
+}
+
+function closeOutsourceBatchDialog() {
+  if (!outsourceBatchSaving.value) outsourceBatchDialog.value?.close?.()
+}
+
+async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
+  outsourceBatchLoading.value = true
+  outsourceBatchError.value = ''
+  if (!keepSelection) outsourceBatchCheckedKeys.value = []
+  try {
+    const response = await schedulingDashboardApi.outsourceBatchCandidates({ limit: 5000, outsource_scope: 'operation' })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载批量委外候选失败')
+    const data = response.data || {}
+    const sourceRows = normalizeList(data.candidates || data.rows || data.items || data)
+    const rows = sourceRows.map(normalizeOutsourceBatchRow).filter((row) => row.reference && row.operationName)
+    outsourceBatchRows.value = rows
+    outsourceBatchNo.value = firstText(data.batch_no_preview, data.batchNoPreview, data.batch_no)
+    const serverOptions = normalizeOutsourceBatchProcessOptions(data.process_options || data.processOptions)
+    const rowOptions = normalizeOutsourceBatchProcessOptions(Array.from(new Set(rows.map((row) => row.operationType).filter(Boolean))).sort(compareUndoText))
+    outsourceBatchProcessOptions.value = serverOptions.length ? serverOptions : rowOptions
+    if (!outsourceBatchOrderOptions.value.includes(outsourceBatchOrderNo.value)) outsourceBatchOrderNo.value = ''
+    if (!outsourceBatchProcessOptions.value.some((option) => option.value === outsourceBatchProcessType.value)) outsourceBatchProcessType.value = ''
+    if (keepSelection) {
+      outsourceBatchCheckedKeys.value = outsourceBatchCheckedKeys.value.filter((key) => outsourceBatchLeafKeys.value.includes(key))
+    }
+  } catch (error) {
+    outsourceBatchRows.value = []
+    outsourceBatchNo.value = ''
+    outsourceBatchError.value = error?.message || '加载批量委外候选失败'
+  } finally {
+    outsourceBatchLoading.value = false
+  }
+}
+
+function changeOutsourceBatchOrder(event) {
+  const index = Number(event?.detail?.value || 0)
+  outsourceBatchOrderNo.value = index > 0 ? outsourceBatchOrderOptions.value[index - 1] || '' : ''
+  outsourceBatchCheckedKeys.value = []
+}
+
+function changeOutsourceBatchProcessType(event) {
+  const index = Number(event?.detail?.value || 0)
+  outsourceBatchProcessType.value = index > 0 ? outsourceBatchProcessOptions.value[index - 1]?.value || '' : ''
+  outsourceBatchCheckedKeys.value = []
+}
+
+function changeOutsourceBatchDueDate(event) {
+  outsourceBatchDueDate.value = event?.detail?.value || outsourceBatchDueDate.value
+}
+
+function outsourceBatchSubmitPayload(row = {}, scope = 'operation') {
+  return {
+    reference: row.reference,
+    order: row.orderNo,
+    part: row.partNo && row.partNo !== '-' ? row.partNo : row.partName,
+    operation: row.operationName,
+    faceDetail: row.faceDetail,
+    outsourceScope: scope,
+    outsource_scope: scope,
+    plannedDueTime: outsourceBatchDueDate.value,
+    planned_due_time: outsourceBatchDueDate.value,
+    reason: outsourceBatchRemark.value.trim() || (scope === 'part' ? '排产工具整件委外' : '排产工具按工单和工序类型批量委外'),
+    manual_batch_outsource: scope === 'operation',
+    deferUntilPredecessorCompleted: true,
+    defer_until_predecessor_completed: true,
+  }
+}
+
+async function submitOutsourceBatch() {
+  if (!outsourceBatchSelectedParts.value.length && !outsourceBatchSelectedGroups.value.length) {
+    uni.showToast({ title: '请至少选择一个委外工序', icon: 'none' })
+    return
+  }
+  if (!outsourceBatchDueDate.value) {
+    uni.showToast({ title: '请选择计划交期', icon: 'none' })
+    return
+  }
+  outsourceBatchSaving.value = true
+  outsourceBatchError.value = ''
+  try {
+    let submittedCount = 0
+    for (const part of outsourceBatchSelectedParts.value) {
+      const row = normalizeList(part.groups).flatMap((group) => normalizeList(group.rows))[0]
+      if (!row) continue
+      const response = await schedulingDashboardApi.outsourceOperation(outsourceBatchSubmitPayload(row, 'part'))
+      if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '整件委外提交失败')
+      submittedCount += 1
+    }
+    for (const group of outsourceBatchSelectedGroups.value) {
+      const row = normalizeList(group.rows)[0]
+      if (!row) continue
+      const response = await schedulingDashboardApi.outsourceOperation(outsourceBatchSubmitPayload(row, 'operation'))
+      if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '工序委外提交失败')
+      submittedCount += 1
+    }
+    uni.showToast({ title: '批量委外提交成功', icon: 'success' })
+    outsourceBatchCheckedKeys.value = []
+    outsourceBatchRemark.value = ''
+    await loadOutsourceBatchCandidates({ keepSelection: false })
+    if (!submittedCount) outsourceBatchError.value = '没有可提交的委外数据'
+  } catch (error) {
+    outsourceBatchError.value = error?.message || '批量委外提交失败'
+  } finally {
+    outsourceBatchSaving.value = false
   }
 }
 
@@ -4640,6 +5136,57 @@ onShow(() => {
 .machine-detail-operation > view text:last-child { flex:0 0 auto; max-width:180rpx; padding:2rpx 8rpx; border-radius:6rpx; background:#eff6ff; color:#2563eb; font-size:17rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .machine-detail-empty { min-height:120rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:20rpx; }
 
+.outsource-batch-dialog { width:min(92vw, 1560rpx); height:82vh; max-height:82vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
+.outsource-batch-head { flex:0 0 auto; min-height:72rpx; padding:12rpx 20rpx 12rpx 28rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
+.outsource-batch-head > view:first-child { flex:1; min-width:0; display:grid; gap:2rpx; }
+.outsource-batch-head > view:first-child text:first-child { color:#64748b; font-size:18rpx; line-height:1.2; }
+.outsource-batch-head > view:first-child text:last-child { color:#0f172a; font-size:27rpx; line-height:1.2; font-weight:900; }
+.outsource-batch-head-stats { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.outsource-batch-head-stats text { height:42rpx; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#1e3a8a; font-size:19rpx; line-height:40rpx; font-weight:900; }
+.outsource-batch-head button { width:48rpx; height:48rpx; min-height:48rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.outsource-batch-toolbar { flex:0 0 auto; padding:12rpx 20rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) auto; gap:10rpx; align-items:end; box-sizing:border-box; }
+.outsource-batch-field { min-width:0; display:grid; gap:7rpx; }
+.outsource-batch-field > text { color:#334155; font-size:18rpx; font-weight:900; }
+.outsource-batch-tabs { height:50rpx; padding:3rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:3rpx; box-sizing:border-box; }
+.outsource-batch-tabs button { height:42rpx; min-height:42rpx; margin:0; padding:0 8rpx; border:0; border-radius:6rpx; background:transparent; color:#334155; font-size:18rpx; line-height:42rpx; font-weight:800; }
+.outsource-batch-tabs button.active { background:#2f7a68; color:#fff; }
+.outsource-batch-select { height:50rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#0f172a; font-size:20rpx; line-height:48rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.outsource-batch-select.placeholder { color:#94a3b8; }
+.outsource-batch-reload { height:50rpx; min-height:50rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; display:flex; align-items:center; justify-content:center; gap:6rpx; color:#334155; font-size:18rpx; line-height:50rpx; }
+.outsource-batch-preview { flex:0 0 auto; padding:10rpx 20rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:grid; grid-template-columns:auto minmax(0, 1fr); gap:14rpx; color:#64748b; font-size:18rpx; line-height:1.35; }
+.outsource-batch-preview text:first-child { color:#0f172a; font-weight:900; white-space:nowrap; }
+.outsource-batch-notice { flex:0 0 auto; margin:10rpx 20rpx 0; padding:9rpx 14rpx; border-radius:8rpx; font-size:19rpx; line-height:1.35; font-weight:800; }
+.outsource-batch-notice.error { border:1rpx solid #fecaca; background:#fef2f2; color:#dc2626; }
+.outsource-batch-tree-panel { flex:1; min-height:0; margin:10rpx 20rpx 0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; flex-direction:column; overflow:hidden; }
+.outsource-batch-tree-title { flex:0 0 auto; height:54rpx; padding:0 16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.outsource-batch-tree-title > text { color:#0f172a; font-size:21rpx; font-weight:900; }
+.outsource-batch-tree-title > view { display:flex; align-items:center; gap:8rpx; }
+.outsource-batch-tree-title button { height:36rpx; min-height:36rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:7rpx; background:#fff; color:#2563eb; font-size:18rpx; line-height:34rpx; font-weight:800; }
+.outsource-batch-tree-scroll { flex:1; min-height:0; height:100%; padding:10rpx 12rpx 14rpx; box-sizing:border-box; }
+.outsource-batch-empty { min-height:320rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:22rpx; }
+.outsource-batch-node { min-height:52rpx; margin-bottom:6rpx; border:1rpx solid #e2e8f0; border-radius:9rpx; background:#fff; display:grid; grid-template-columns:34rpx 34rpx minmax(0, 1fr); align-items:center; gap:7rpx; box-sizing:border-box; }
+.outsource-batch-node.level-5 { background:#fbfdff; }
+.outsource-batch-node.active { border-color:#2563eb; background:#eff6ff; }
+.outsource-batch-node.disabled { opacity:.62; }
+.outsource-batch-expand,.outsource-batch-check { width:30rpx; height:30rpx; min-height:30rpx; margin:0; padding:0; border:0; border-radius:7rpx; background:transparent; display:flex; align-items:center; justify-content:center; }
+.outsource-batch-expand.ghost,.outsource-batch-check.ghost { opacity:0; pointer-events:none; }
+.outsource-batch-check { border:1rpx solid #94a3b8; background:#fff; }
+.outsource-batch-node.active .outsource-batch-check { border-color:#2563eb; background:#2563eb; }
+.outsource-batch-copy { min-width:0; padding:8rpx 10rpx 8rpx 0; display:grid; gap:4rpx; }
+.outsource-batch-copy > view { min-width:0; display:flex; align-items:center; gap:7rpx; }
+.outsource-batch-copy > view:first-child text:last-child { min-width:0; color:#0f172a; font-size:20rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.outsource-batch-copy > view:last-child text { max-width:210rpx; padding:2rpx 7rpx; border-radius:6rpx; background:#f1f5f9; color:#64748b; font-size:16rpx; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.outsource-batch-tag { flex:0 0 auto; height:30rpx; padding:0 9rpx; border-radius:999rpx; background:#eaf2ff; color:#2563eb; font-size:17rpx; line-height:30rpx; font-weight:900; }
+.outsource-batch-tag.part { background:#ecfdf5; color:#2f7a68; }
+.outsource-batch-tag.operation { background:#f3e8ff; color:#7c3aed; }
+.outsource-batch-submit-panel { flex:0 0 auto; padding:12rpx 20rpx; border-top:1rpx solid #e2e8f0; background:#f8fafc; display:grid; grid-template-columns:minmax(0, .55fr) minmax(0, 1.65fr); gap:12rpx; box-sizing:border-box; }
+.outsource-batch-submit-panel input { height:50rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#0f172a; font-size:20rpx; box-sizing:border-box; }
+.outsource-batch-foot { flex:0 0 auto; padding:12rpx 20rpx calc(12rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:grid; grid-template-columns:120rpx minmax(0, 1fr); gap:10rpx; align-items:center; box-sizing:border-box; }
+.outsource-batch-foot button { height:52rpx; min-height:52rpx; margin:0; padding:0 14rpx; border-radius:8rpx; font-size:20rpx; line-height:52rpx; font-weight:900; }
+.outsource-batch-cancel { border:1rpx solid #dbe4ef; background:#f8fafc; color:#0f172a; }
+.outsource-batch-submit { border:0; background:#2f7a68; color:#fff; }
+.outsource-batch-submit[disabled] { background:#cbd5e1; color:#fff; }
+
 .undo-schedule-dialog { width:min(92vw, 1560rpx); height:80vh; max-height:80vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
 .undo-schedule-head { flex:0 0 auto; min-height:72rpx; padding:12rpx 20rpx 12rpx 28rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .undo-schedule-head > view { display:grid; gap:2rpx; }
@@ -4866,6 +5413,37 @@ button::after { border:0; }
   .machine-detail-body { max-height:calc(82vh - 64rpx); padding:12rpx; }
   .machine-detail-grid { grid-template-columns:1fr; }
   .machine-detail-grid > view { grid-template-columns:122rpx minmax(0, 1fr); border-right:0; }
+  .outsource-batch-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
+  .outsource-batch-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
+  .outsource-batch-head > view:first-child text:first-child { font-size:16rpx; }
+  .outsource-batch-head > view:first-child text:last-child { font-size:24rpx; }
+  .outsource-batch-head-stats { gap:5rpx; }
+  .outsource-batch-head-stats text { height:34rpx; padding:0 8rpx; font-size:16rpx; line-height:32rpx; }
+  .outsource-batch-head button { width:44rpx; height:44rpx; min-height:44rpx; }
+  .outsource-batch-toolbar { padding:9rpx 12rpx; grid-template-columns:1fr 1fr 92rpx; gap:8rpx; }
+  .outsource-batch-field { gap:5rpx; }
+  .outsource-batch-field > text { font-size:17rpx; }
+  .outsource-batch-tabs,.outsource-batch-select,.outsource-batch-reload { height:48rpx; min-height:48rpx; }
+  .outsource-batch-tabs button { height:40rpx; min-height:40rpx; line-height:40rpx; font-size:18rpx; }
+  .outsource-batch-select { font-size:18rpx; line-height:46rpx; }
+  .outsource-batch-reload { padding:0 8rpx; font-size:17rpx; line-height:48rpx; }
+  .outsource-batch-preview { padding:8rpx 12rpx; grid-template-columns:1fr; gap:4rpx; font-size:17rpx; }
+  .outsource-batch-notice { margin:8rpx 10rpx 0; padding:8rpx 10rpx; font-size:18rpx; }
+  .outsource-batch-tree-panel { margin:8rpx 10rpx 0; border-radius:9rpx; }
+  .outsource-batch-tree-title { height:48rpx; padding:0 12rpx; }
+  .outsource-batch-tree-title > text { font-size:19rpx; }
+  .outsource-batch-tree-title button { height:34rpx; min-height:34rpx; padding:0 9rpx; font-size:17rpx; line-height:32rpx; }
+  .outsource-batch-tree-scroll { padding:8rpx; }
+  .outsource-batch-node { min-height:48rpx; grid-template-columns:30rpx 30rpx minmax(0, 1fr); gap:5rpx; }
+  .outsource-batch-expand,.outsource-batch-check { width:28rpx; height:28rpx; min-height:28rpx; }
+  .outsource-batch-copy { padding:7rpx 8rpx 7rpx 0; }
+  .outsource-batch-copy > view:first-child text:last-child { font-size:18rpx; }
+  .outsource-batch-copy > view:last-child text { max-width:150rpx; font-size:15rpx; }
+  .outsource-batch-tag { height:28rpx; padding:0 8rpx; font-size:16rpx; line-height:28rpx; }
+  .outsource-batch-submit-panel { padding:9rpx 10rpx; grid-template-columns:1fr; gap:8rpx; }
+  .outsource-batch-submit-panel input { height:50rpx; font-size:18rpx; }
+  .outsource-batch-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.6fr; gap:8rpx; }
+  .outsource-batch-foot button { height:52rpx; min-height:52rpx; padding:0 8rpx; font-size:19rpx; line-height:52rpx; }
   .undo-schedule-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
   .undo-schedule-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
   .undo-schedule-head text:first-child { font-size:16rpx; }
