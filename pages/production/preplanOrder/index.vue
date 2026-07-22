@@ -292,6 +292,7 @@ function dateText(value) { if (!value) return '-'; const text = String(value).re
 function normalizeOrder(row = {}) {
   return {
     id: row.id,
+    partId: row.partId ?? row.part_id,
     preplanNo: row.preplanNo ?? row.preplan_no ?? '',
     projectNo: row.projectNo ?? row.project_no ?? '',
     moldNo: row.moldNo ?? row.mold_no ?? '',
@@ -307,6 +308,7 @@ function normalizeOrder(row = {}) {
     materialEta: row.materialEta ?? row.material_eta,
     status: row.status || '',
     convertedWorkOrderNo: row.convertedWorkOrderNo ?? row.converted_work_order_no ?? '',
+    remoteSyncStatus: row.remoteSyncStatus ?? row.remote_sync_status ?? '',
     schedulingDecision: row.schedulingDecision ?? row.scheduling_decision ?? '',
     schedulingDecisionSummary: row.schedulingDecisionSummary ?? row.scheduling_decision_summary ?? '',
     discardReason: row.discardReason ?? row.discard_reason ?? '',
@@ -376,8 +378,19 @@ function openDetail(row) {
 }
 function closeDetail() { detailPopup.value?.close?.() }
 function onDetailPopupChange(event) { if (!event?.show) detail.value = {} }
-function canConvertOrder(row = {}) { return row.status !== 'converted' && row.status !== 'discarded' && !hasText(row.convertedWorkOrderNo) }
-function canDiscardOrder(row = {}) { return row.status !== 'discarded' && row.status !== 'converted' }
+function normalizedStatus(value) { return trimText(value).toLowerCase() }
+function isDiscarded(row = {}) {
+  const status = normalizedStatus(row.status)
+  const syncStatus = normalizedStatus(row.remoteSyncStatus)
+  const materialStatus = normalizedStatus(row.materialStatus)
+  return Boolean(row.discardedAt || status === 'discarded' || syncStatus === 'discarded' || materialStatus === 'discarded')
+}
+function canConvertOrder(row = {}) {
+  const status = normalizedStatus(row.status)
+  const decision = normalizedStatus(row.schedulingDecision)
+  return Boolean(row.id && row.partId && !isDiscarded(row) && status !== 'converted' && !hasText(row.convertedWorkOrderNo) && !['needs_outsource', 'mandatory_outsource', 'blocked'].includes(decision))
+}
+function canDiscardOrder(row = {}) { return !isDiscarded(row) && normalizedStatus(row.status) !== 'converted' }
 async function runAction(executor, successText) {
   if (acting.value) return
   acting.value = true
@@ -426,7 +439,20 @@ function statusBadgeClass(value) {
   return 'status-badge status-badge-warning'
 }
 function materialStatusText(value) { return { pending_material: '待料', in_transit: '在途', arrived: '已到料', complete: '已齐套' }[value] || displayText(value) }
-function schedulingDecisionText(value) { return { internal: '厂内', outsource: '委外', mixed: '混合', blocked: '阻塞', pending: '待决策' }[value] || displayText(value, '待决策') }
+function schedulingDecisionText(value) {
+  const status = normalizedStatus(value)
+  return {
+    capacity_ok: '可转正式',
+    outsource_approved: '委外已审批',
+    needs_outsource: '待委外审批',
+    mandatory_outsource: '必定委外',
+    blocked: '不可转',
+    internal: '厂内',
+    outsource: '委外',
+    mixed: '混合',
+    pending: '待决策',
+  }[status] || displayText(value, '待决策')
+}
 
 onLoad(async () => {
   initialized.value = await authGuard(['production:preplanOrder:list'])
