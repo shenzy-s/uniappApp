@@ -9,7 +9,11 @@ test('采购主管使用独立页面和统一正式名称', () => {
   const pages = read('pages.json')
   const index = read('pages/index/index.vue')
 
-  assert.match(page, /<text>采购主管AI页面<\/text>/)
+  assert.doesNotMatch(page, /class="top-title"/)
+  assert.match(page, /<text class="chat-title">\{\{ pageTitle \}\}<\/text>/)
+  assert.match(page, /currentMode\.value === PAGE_MODE\.TODO[\s\S]*?采购主管待办事项/)
+  assert.match(page, /currentMode\.value === PAGE_MODE\.ORDER[\s\S]*?采购主管订单中心/)
+  assert.match(page, /return '采购主管工作台'/)
   assert.doesNotMatch(page, /redirectTo\(\{ url: '\/pages\/purchase\/aiConversation/)
   assert.match(pages, /"path": "pages\/purchase\/managerAiConversation\/index"[\s\S]*?"navigationBarTitleText": "采购主管AI页面"/)
   assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'/)

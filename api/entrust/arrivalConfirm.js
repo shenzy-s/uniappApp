@@ -68,5 +68,16 @@ export const entrustArrivalConfirmApi = {
       '加载到货确认详情失败',
       { data: null }
     )
+  },
+
+  confirmInbound(shipmentId, data = {}) {
+    return executeRequest(
+      () => http.post(
+        `/entrust/arrival-confirm/${encodeURIComponent(shipmentId || '')}/confirm-inbound`,
+        data
+      ),
+      '加工商入库确认提交失败',
+      { data: null }
+    )
   }
 }
