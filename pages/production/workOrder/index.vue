@@ -24,7 +24,7 @@
               <text class="page-subtitle">同步电脑端生产管理生产工单，查看工序、进度、排产和质量状态</text>
             </view>
             <view class="summary-badge">
-              <text>{{ total || rows.length }}</text>
+              <text>{{ workOrderTotal }}</text>
               <text>单</text>
             </view>
           </view>
@@ -99,10 +99,17 @@
             <view class="order-main">
               <text class="order-title">{{ displayText(item.orderNo, '未生成工单号') }}</text>
               <text class="order-subtitle">{{ displayText(item.moldNo, '未关联模具') }} · {{ displayText(item.partName || item.partNo, '未关联零件') }}</text>
+              <text class="order-subtitle">{{ displayText(item.projectNo, '未关联项目') }} / {{ displayText(item.partNo, '未关联零件编号') }} / 模具类型 {{ moldTypeText(item.moldType) }}</text>
             </view>
             <view :class="statusClass(item.status)">
               <text>{{ statusText(item.status) }}</text>
             </view>
+          </view>
+
+          <view class="order-tags">
+            <text :class="abnormalTagClass(item)">{{ abnormalStatusText(item.abnormalStatus) }}</text>
+            <text v-if="rescheduleStatusText(item.rescheduleRequestStatus) !== '无'" class="tag-warn">{{ rescheduleStatusText(item.rescheduleRequestStatus) }}</text>
+            <text v-if="hasText(item.scheduleNo)" class="tag-soft">排产 {{ item.scheduleNo }}</text>
           </view>
 
           <view class="metric-grid">
@@ -118,6 +125,18 @@
               <text class="metric-value">{{ displayText(item.operationName) }}</text>
               <text class="metric-label">工序</text>
             </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ qtyText(item.partQuantity) }}</text>
+              <text class="metric-label">零件数量</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ qtyText(item.qualifiedQuantity) }}</text>
+              <text class="metric-label">合格数量</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ qtyText(item.unqualifiedQuantity) }}</text>
+              <text class="metric-label">不合格</text>
+            </view>
           </view>
 
           <view class="info-grid">
@@ -132,6 +151,14 @@
             <view class="info-item wide">
               <text class="info-label">异常/冲突</text>
               <text class="info-value">{{ abnormalText(item) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">实际开始</text>
+              <text class="info-value">{{ dateText(item.actualStartTime) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">实际结束</text>
+              <text class="info-value">{{ dateText(item.actualEndTime) }}</text>
             </view>
           </view>
 
@@ -165,7 +192,11 @@
         </view>
         <view class="field-grid">
           <view class="field-block"><text class="label">工单号</text><uni-easyinput v-model="queryForm.orderNo" placeholder="请输入工单号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">项目号</text><uni-easyinput v-model="queryForm.projectNo" placeholder="请输入项目号" :input-border="false" :styles="inputStyles" /></view>
+        </view>
+        <view class="field-grid">
           <view class="field-block"><text class="label">模号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">模具类型</text><uni-easyinput v-model="queryForm.moldType" placeholder="请输入模具类型" :input-border="false" :styles="inputStyles" /></view>
         </view>
         <view class="field-grid">
           <view class="field-block"><text class="label">零件号</text><uni-easyinput v-model="queryForm.partNo" placeholder="请输入零件号" :input-border="false" :styles="inputStyles" /></view>
@@ -200,15 +231,24 @@
         <scroll-view scroll-y class="detail-scroll">
           <view class="detail-grid">
             <view class="detail-item"><text>工单号</text><text>{{ displayText(executionDetail.orderNo || executionDetail.workOrderNo || executionRow.orderNo) }}</text></view>
+            <view class="detail-item"><text>项目号</text><text>{{ displayText(executionDetail.projectNo || executionRow.projectNo) }}</text></view>
+            <view class="detail-item"><text>模具编号</text><text>{{ displayText(executionDetail.moldNo || executionRow.moldNo) }}</text></view>
+            <view class="detail-item"><text>模具类型</text><text>{{ moldTypeText(executionDetail.moldType ?? executionRow.moldType) }}</text></view>
+            <view class="detail-item"><text>零件编号</text><text>{{ displayText(executionDetail.partNo || executionRow.partNo) }}</text></view>
+            <view class="detail-item"><text>零件数量</text><text>{{ qtyText(executionDetail.partQuantity ?? executionRow.partQuantity) }}</text></view>
             <view class="detail-item"><text>执行状态</text><text>{{ displayText(executionDetail.statusLabel, statusText(executionDetail.status ?? executionRow.status)) }}</text></view>
             <view class="detail-item"><text>当前工序</text><text>{{ displayText(executionDetail.operationName || executionRow.operationName) }}</text></view>
             <view class="detail-item"><text>进度</text><text>{{ progressText(executionDetail.progress ?? executionRow.progress) }}</text></view>
             <view class="detail-item"><text>计划数量</text><text>{{ qtyText(executionDetail.planQuantity ?? executionRow.planQuantity) }}</text></view>
             <view class="detail-item"><text>完成数量</text><text>{{ qtyText(executionDetail.completedQuantity ?? executionRow.completedQuantity) }}</text></view>
             <view class="detail-item"><text>合格数量</text><text>{{ qtyText(executionDetail.qualifiedQuantity ?? executionRow.qualifiedQuantity) }}</text></view>
+            <view class="detail-item"><text>不合格数量</text><text>{{ qtyText(executionDetail.unqualifiedQuantity ?? executionRow.unqualifiedQuantity) }}</text></view>
             <view class="detail-item"><text>异常状态</text><text>{{ abnormalStatusText(executionDetail.abnormalStatus ?? executionRow.abnormalStatus) }}</text></view>
+            <view class="detail-item"><text>计划开始</text><text>{{ dateText(resolvePlanStartTime(executionDetail.orderNo ? executionDetail : executionRow)) }}</text></view>
+            <view class="detail-item"><text>计划结束</text><text>{{ dateText((executionDetail.planEndTime ?? executionRow.planEndTime) || (executionDetail.requiredEndTime ?? executionRow.requiredEndTime)) }}</text></view>
             <view class="detail-item"><text>实际开始</text><text>{{ dateText(executionDetail.actualStartTime ?? executionRow.actualStartTime) }}</text></view>
             <view class="detail-item"><text>实际结束</text><text>{{ dateText(executionDetail.actualEndTime ?? executionRow.actualEndTime) }}</text></view>
+            <view class="detail-item"><text>整修单号</text><text>{{ displayText(executionDetail.repairOrderNo || executionRow.repairOrderNo) }}</text></view>
             <view class="detail-item wide"><text>执行说明</text><text>{{ displayText(executionDetail.executionSummary || executionDetail.remark || executionRow.remark) }}</text></view>
           </view>
         </scroll-view>
@@ -264,17 +304,29 @@
             <view class="detail-item"><text>项目号</text><text>{{ displayText(detail.projectNo) }}</text></view>
             <view class="detail-item"><text>模号</text><text>{{ displayText(detail.moldNo) }}</text></view>
             <view class="detail-item"><text>模具名称</text><text>{{ displayText(detail.moldName) }}</text></view>
+            <view class="detail-item"><text>模具类型</text><text>{{ moldTypeText(detail.moldType) }}</text></view>
             <view class="detail-item"><text>零件</text><text>{{ displayText(detail.partName || detail.partNo) }}</text></view>
+            <view class="detail-item"><text>零件编号</text><text>{{ displayText(detail.partNo) }}</text></view>
+            <view class="detail-item"><text>零件数量</text><text>{{ qtyText(detail.partQuantity) }}</text></view>
             <view class="detail-item"><text>工艺</text><text>{{ displayText(detail.processName) }}</text></view>
             <view class="detail-item"><text>工序</text><text>{{ displayText(detail.operationName) }}</text></view>
+            <view class="detail-item"><text>排产单号</text><text>{{ displayText(detail.scheduleNo) }}</text></view>
+            <view class="detail-item"><text>BOM版本</text><text>{{ displayText(detail.bomVersion) }}</text></view>
+            <view class="detail-item"><text>优先级</text><text>{{ displayText(detail.priority) }}</text></view>
+            <view class="detail-item"><text>计划工时</text><text>{{ displayText(detail.planHours) }}</text></view>
+            <view class="detail-item"><text>实际工时</text><text>{{ displayText(detail.actualHours) }}</text></view>
             <view class="detail-item"><text>计划数量</text><text>{{ qtyText(detail.planQuantity) }}</text></view>
             <view class="detail-item"><text>完成数量</text><text>{{ qtyText(detail.completedQuantity) }}</text></view>
             <view class="detail-item"><text>合格数量</text><text>{{ qtyText(detail.qualifiedQuantity) }}</text></view>
             <view class="detail-item"><text>不合格数量</text><text>{{ qtyText(detail.unqualifiedQuantity) }}</text></view>
-            <view class="detail-item"><text>计划开始</text><text>{{ dateText(detail.planStartTime) }}</text></view>
+            <view class="detail-item"><text>计划开始</text><text>{{ dateText(resolvePlanStartTime(detail)) }}</text></view>
             <view class="detail-item"><text>计划结束</text><text>{{ dateText(detail.planEndTime || detail.requiredEndTime) }}</text></view>
             <view class="detail-item"><text>实际开始</text><text>{{ dateText(detail.actualStartTime) }}</text></view>
             <view class="detail-item"><text>实际结束</text><text>{{ dateText(detail.actualEndTime) }}</text></view>
+            <view class="detail-item"><text>异常状态</text><text>{{ abnormalStatusText(detail.abnormalStatus) }}</text></view>
+            <view class="detail-item"><text>整修单号</text><text>{{ displayText(detail.repairOrderNo) }}</text></view>
+            <view class="detail-item"><text>创建时间</text><text>{{ dateText(detail.createdAt) }}</text></view>
+            <view class="detail-item"><text>更新时间</text><text>{{ dateText(detail.updatedAt) }}</text></view>
             <view class="detail-item wide"><text>冲突原因</text><text>{{ displayText(detail.conflictReason) }}</text></view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
           </view>
@@ -352,6 +404,7 @@ const orderRows = ref([])
 const rows = ref([])
 const total = ref(0)
 const overview = ref({})
+const bomOverview = ref({})
 const keyword = ref('')
 const filterVisible = ref(false)
 const loading = ref(false)
@@ -363,7 +416,7 @@ const detail = ref({})
 const executionDetail = ref({})
 const executionRow = ref({})
 const actionRow = ref({})
-const queryForm = reactive({ orderNo: '', moldNo: '', partNo: '', operationName: '', status: '', eventType: '' })
+const queryForm = reactive({ orderNo: '', projectNo: '', moldNo: '', moldType: '', partNo: '', operationName: '', status: '', eventType: '' })
 const form = reactive(createForm())
 const rescheduleForm = reactive({ reason: '', expectedTime: '' })
 const toast = useToast()
@@ -390,26 +443,54 @@ const canAdd = computed(() => hasAnyPermission(['production:workOrder:add']))
 const canEdit = computed(() => hasAnyPermission(['production:workOrder:edit']))
 const canRemove = computed(() => hasAnyPermission(['production:workOrder:remove']))
 const canReport = computed(() => hasAnyPermission(['production:workReport:add']))
-const activeFilterCount = computed(() => (hasText(keyword.value) ? 1 : 0) + (hasText(queryForm.orderNo) ? 1 : 0) + (hasText(queryForm.moldNo) ? 1 : 0) + (hasText(queryForm.partNo) ? 1 : 0) + (hasText(queryForm.operationName) ? 1 : 0) + (queryForm.status !== '' ? 1 : 0) + (queryForm.eventType !== '' ? 1 : 0))
+const activeFilterCount = computed(() => (hasText(keyword.value) ? 1 : 0) + (hasText(queryForm.orderNo) ? 1 : 0) + (hasText(queryForm.projectNo) ? 1 : 0) + (hasText(queryForm.moldNo) ? 1 : 0) + (hasText(queryForm.moldType) ? 1 : 0) + (hasText(queryForm.partNo) ? 1 : 0) + (hasText(queryForm.operationName) ? 1 : 0) + (queryForm.status !== '' ? 1 : 0) + (queryForm.eventType !== '' ? 1 : 0))
 const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 个生产工单`)
 const showEmpty = computed(() => loaded.value && !loading.value && rows.value.length === 0)
+const overviewData = computed(() => dataOf(overview.value))
+const overviewSummary = computed(() => overviewData.value.summary || overviewData.value || {})
+const overviewExecution = computed(() => overviewData.value.execution || {})
+const overviewAbnormal = computed(() => overviewData.value.abnormal || {})
+const workOrderTotal = computed(() => pickNumber(overviewSummary.value, ['totalWorkOrders', 'total_work_orders'], total.value || rows.value.length || 0))
 const boardCards = computed(() => {
-  const data = overview.value?.data || overview.value || {}
-  const summary = data.summary || data
-  const execution = data.execution || {}
-  const abnormal = data.abnormal || {}
+  const summary = overviewSummary.value
+  const execution = overviewExecution.value
+  const abnormal = overviewAbnormal.value
+  const totalWorkOrders = workOrderTotal.value
+  const completed = pickNumber(summary, ['completedWorkOrders', 'completed_work_orders'], 0)
+  const plan = pickNumber(summary, ['planQuantity', 'plan_quantity'], sumRows('planQuantity'))
+  const completedQuantity = pickNumber(summary, ['completedQuantity', 'completed_quantity'], sumRows('completedQuantity'))
+  const completedRate = pickNumber(summary, ['completionRate', 'completion_rate'], plan ? Math.round((completedQuantity / plan) * 100) : 0)
   return [
-    { key: 'total', label: '工单总数', value: summary.totalWorkOrders ?? total.value ?? 0, foot: `齐套模具 ${summary.materialCompleteMolds ?? 0} / 缺料模具 ${summary.shortageMolds ?? 0}`, tone: 'primary' },
-    { key: 'running', label: '进行中工单', value: summary.inProgressWorkOrders ?? 0, foot: `今日总工单 ${summary.totalWorkOrders ?? total.value ?? 0} / 今日开工 ${execution.todayStartedWorkOrders ?? 0}`, tone: 'warning' },
-    { key: 'completed', label: '已完成工单', value: summary.completedWorkOrders ?? 0, foot: `今日完工 ${execution.todayCompletedWorkOrders ?? 0} / 合格数量 ${sumRows('qualifiedQuantity')}`, tone: 'success' },
-    { key: 'rate', label: '工单完成率', value: `${summary.completionRate ?? completionRate.value}%`, foot: `异常 ${abnormal.abnormalWorkOrders ?? 0} / 重排 ${abnormal.pendingRescheduleRequests ?? 0}`, tone: 'info' },
+    {
+      key: 'total',
+      label: '工单总数',
+      value: totalWorkOrders,
+      foot: `齐套模具 ${pickNumber(bomOverview.value, ['materialCompleteMolds', 'material_complete_molds'], pickNumber(summary, ['materialCompleteMolds', 'material_complete_molds'], 0))} / 缺料模具 ${pickNumber(bomOverview.value, ['shortageMolds', 'shortage_molds'], pickNumber(summary, ['shortageMolds', 'shortage_molds'], 0))} / 阻塞 ${pickNumber(bomOverview.value, ['blockedParts', 'blocked_parts', 'blockedWorkOrders', 'blocked_work_orders'], pickNumber(summary, ['blockedParts', 'blocked_parts', 'blockedWorkOrders', 'blocked_work_orders'], 0))}`,
+      tone: 'primary'
+    },
+    {
+      key: 'running',
+      label: '进行中工单',
+      value: pickNumber(summary, ['inProgressWorkOrders', 'in_progress_work_orders'], 0),
+      foot: `今日总工单 ${totalWorkOrders} / 今日开工 ${pickNumber(execution, ['todayStartedWorkOrders', 'today_started_work_orders'], 0)}`,
+      tone: 'warning'
+    },
+    {
+      key: 'completed',
+      label: '已完成工单',
+      value: completed,
+      foot: `今日完工 ${pickNumber(execution, ['todayCompletedWorkOrders', 'today_completed_work_orders'], 0)} / 合格数量 ${pickNumber(execution, ['qualifiedQuantity', 'qualified_quantity', 'todayQualifiedQuantity', 'today_qualified_quantity'], pickNumber(summary, ['qualifiedQuantity', 'qualified_quantity'], sumRows('qualifiedQuantity')))}`,
+      tone: 'success'
+    },
+    {
+      key: 'rate',
+      label: '工单完成率',
+      value: `${completedRate}%`,
+      foot: `异常 ${pickNumber(abnormal, ['abnormalWorkOrders', 'abnormal_work_orders'], 0)} / 重排 ${pickNumber(abnormal, ['pendingRescheduleRequests', 'pending_reschedule_requests'], 0)}`,
+      tone: 'info'
+    },
   ]
-})
-const completionRate = computed(() => {
-  const plan = sumRows('planQuantity')
-  if (!plan) return 0
-  return Math.round((sumRows('completedQuantity') / plan) * 100)
 })
 
 function createForm() {
@@ -433,6 +514,16 @@ function sumRows(field) {
 function dateText(value) { if (!value) return '-'; const text = String(value).replace('T', ' '); return text.length >= 16 ? text.slice(0, 16) : text }
 function progressText(value) { return `${Math.max(0, Math.min(100, toNumber(value, 0)))}%` }
 function dataOf(response) { return response?.data || response?.result || response || {} }
+function pickNumber(source, keys, fallback = 0) {
+  for (const key of keys) {
+    const value = source?.[key]
+    if (value !== '' && value != null) {
+      const number = Number(value)
+      if (Number.isFinite(number)) return number
+    }
+  }
+  return fallback
+}
 function normalizeOrder(row = {}) {
   return {
     id: row.id,
@@ -443,6 +534,7 @@ function normalizeOrder(row = {}) {
     scheduleNo: row.scheduleNo ?? row.schedule_no ?? '',
     moldNo: row.moldNo ?? row.mold_no ?? '',
     moldName: row.moldName ?? row.mold_name ?? '',
+    moldType: row.moldType ?? row.mold_type ?? '',
     partNo: row.partNo ?? row.part_no ?? '',
     partName: row.partName ?? row.part_name ?? '',
     partQuantity: row.partQuantity ?? row.part_quantity,
@@ -454,6 +546,12 @@ function normalizeOrder(row = {}) {
     unqualifiedQuantity: row.unqualifiedQuantity ?? row.unqualified_quantity,
     status: row.status,
     priority: row.priority,
+    bomVersion: row.bomVersion ?? row.bom_version ?? '',
+    planHours: row.planHours ?? row.plan_hours,
+    reserveHours: row.reserveHours ?? row.reserve_hours,
+    actualHours: row.actualHours ?? row.actual_hours,
+    latestExpectedDate: row.latestExpectedDate ?? row.latest_expected_date,
+    inTransitQuantity: row.inTransitQuantity ?? row.in_transit_quantity,
     planStartTime: row.planStartTime ?? row.plan_start_time,
     planEndTime: row.planEndTime ?? row.plan_end_time,
     actualStartTime: row.actualStartTime ?? row.actual_start_time,
@@ -464,8 +562,12 @@ function normalizeOrder(row = {}) {
     conflictReason: row.conflictReason ?? row.conflict_reason,
     abnormalStatus: row.abnormalStatus ?? row.abnormal_status,
     rescheduleRequestStatus: row.rescheduleRequestStatus ?? row.reschedule_request_status,
+    rescheduleRequestReason: row.rescheduleRequestReason ?? row.reschedule_request_reason,
+    rescheduleRequestTime: row.rescheduleRequestTime ?? row.reschedule_request_time,
     repairOrderId: row.repairOrderId ?? row.repair_order_id,
     repairOrderNo: row.repairOrderNo ?? row.repair_order_no,
+    createdAt: row.createdAt ?? row.created_at,
+    updatedAt: row.updatedAt ?? row.updated_at,
     remark: row.remark || '',
   }
 }
@@ -492,11 +594,11 @@ function buildQuery(pageNo, pageSize) {
   const text = trimText(keyword.value)
   if (text) {
     query.orderNo = text
-    query.moldNo = text
-    query.partNo = text
   }
   if (hasText(queryForm.orderNo)) query.orderNo = queryForm.orderNo
+  if (hasText(queryForm.projectNo)) query.projectNo = queryForm.projectNo
   if (hasText(queryForm.moldNo)) query.moldNo = queryForm.moldNo
+  if (hasText(queryForm.moldType)) query.moldType = queryForm.moldType
   if (hasText(queryForm.partNo)) query.partNo = queryForm.partNo
   if (hasText(queryForm.operationName)) query.operationName = queryForm.operationName
   if (queryForm.status !== '') query.status = queryForm.status
@@ -505,17 +607,23 @@ function buildQuery(pageNo, pageSize) {
 }
 async function loadOverview() {
   try {
-    const response = await workOrderApi.overview({ period_type: 'today' })
+    const response = await workOrderApi.overview({ periodType: 'month' })
     overview.value = response.data || response || {}
   } catch (error) {
     overview.value = {}
+  }
+  try {
+    const response = await workOrderApi.bomOverview()
+    bomOverview.value = response.data || response || {}
+  } catch (error) {
+    bomOverview.value = {}
   }
 }
 async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
   if (!initialized.value) { completePaging([], 0, pageSize); return }
   loading.value = true
   try {
-    if (pageNo === 1) loadOverview()
+    if (pageNo === 1) await loadOverview()
     const response = await workOrderApi.list(buildQuery(pageNo, pageSize))
     const pageRows = (Array.isArray(response.rows) ? response.rows : []).map(normalizeOrder)
     total.value = Number(response.total ?? pageRows.length) || 0
@@ -550,7 +658,7 @@ function onFilterPopupChange(event) { filterVisible.value = Boolean(event?.show)
 function confirmFilter() { closeFilter(); refreshList() }
 function resetFilter() {
   keyword.value = ''
-  Object.assign(queryForm, { orderNo: '', moldNo: '', partNo: '', operationName: '', status: '', eventType: '' })
+  Object.assign(queryForm, { orderNo: '', projectNo: '', moldNo: '', moldType: '', partNo: '', operationName: '', status: '', eventType: '' })
   closeFilter()
   refreshList()
 }
@@ -778,6 +886,37 @@ function abnormalStatusText(value) {
   if (Number(value) > 0) return '异常'
   return '正常'
 }
+function abnormalTagClass(item = {}) {
+  const value = Number(item.abnormalStatus || 0)
+  if (value === 1) return 'tag-danger'
+  if (value === 4) return 'tag-warn'
+  if (value > 0) return 'tag-warn'
+  return 'tag-ok'
+}
+function rescheduleStatusText(value) {
+  const status = Number(value || 0)
+  if (status === 1) return '重排申请中'
+  if (status === 2) return '重排已处理'
+  return '无'
+}
+function moldTypeText(value) {
+  const text = trimText(value)
+  if (!text) return '-'
+  const map = {
+    new: '新模开发',
+    repair: '模具改模',
+    trial: '试模',
+    normal: '常规',
+    spare: '备模制作',
+    backup: '备模制作',
+  }
+  return map[text] || text
+}
+function resolvePlanStartTime(row = {}) {
+  if (row.planStartTime) return row.planStartTime
+  if (toNumber(row.inTransitQuantity, 0) > 0 && row.latestExpectedDate) return row.latestExpectedDate
+  return ''
+}
 
 onLoad(async () => {
   initialized.value = await authGuard(['production:workOrder:list'])
@@ -837,6 +976,12 @@ button::after { border:0; }
 .status-badge-info { background:#ecfeff; color:#0891b2; }
 .order-title,.popup-title,.empty-title { display:block; font-size:30rpx; line-height:1.35; font-weight:900; color:#0f172a; word-break:break-all; }
 .order-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.order-tags { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:16rpx; }
+.tag-soft,.tag-ok,.tag-warn,.tag-danger { max-width:100%; min-height:40rpx; padding:0 14rpx; border-radius:999rpx; display:inline-flex; align-items:center; box-sizing:border-box; font-size:21rpx; line-height:1.2; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tag-soft { background:#f8fafc; border:2rpx solid #e2e8f0; color:#475569; }
+.tag-ok { background:#ecfdf5; border:2rpx solid #bbf7d0; color:#16a34a; }
+.tag-warn { background:#fff7ed; border:2rpx solid #fed7aa; color:#f97316; }
+.tag-danger { background:#fef2f2; border:2rpx solid #fecaca; color:#dc2626; }
 .status-pill { flex-shrink:0; max-width:132rpx; min-height:42rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid transparent; box-sizing:border-box; }
 .status-pill text { font-size:21rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .status-success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }

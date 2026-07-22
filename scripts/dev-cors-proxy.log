@@ -20,3 +20,14 @@
 [2026-07-21T06:48:00.549Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 1: Proxy request timed out
 [2026-07-21T06:48:30.674Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 2: Proxy request timed out
 [2026-07-22T01:17:42.079Z] [proxy] GET /agent-api/api/procurement/traces?limit=160&include_reconcile=true&reconcile_only=false -> http://192.168.3.99:19080/api/procurement/traces?limit=160&include_reconcile=true&reconcile_only=false failed on attempt 1: Proxy request timed out
+[2026-07-22T05:34:24.362Z] dev cors proxy listening on http://localhost:19199
+[2026-07-22T05:48:12.334Z] [proxy] GET /erp-api/getInfo -> http://192.168.3.99:9099/getInfo failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:12.335Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://192.168.3.99:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:12.335Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://192.168.3.99:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:14.495Z] [proxy] GET /erp-api/getInfo -> http://192.168.3.99:9099/getInfo failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:14.497Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://192.168.3.99:9099/production/workOrder/overview?period_type=today failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:14.497Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://192.168.3.99:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:16.585Z] [proxy] GET /erp-api/getInfo -> http://192.168.3.99:9099/getInfo failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:18.748Z] [proxy] GET /erp-api/getInfo -> http://192.168.3.99:9099/getInfo failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:20.829Z] [proxy] GET /erp-api/captchaImage -> http://192.168.3.99:9099/captchaImage failed on attempt 1: connect ECONNREFUSED 192.168.3.99:9099
+[2026-07-22T05:48:22.990Z] [proxy] GET /erp-api/captchaImage -> http://192.168.3.99:9099/captchaImage failed on attempt 2: connect ECONNREFUSED 192.168.3.99:9099
