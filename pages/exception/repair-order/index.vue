@@ -917,9 +917,24 @@ async function deleteByIds(ids) {
   }
 }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
-  if (initialized.value) reload()
+  if (initialized.value) {
+    reload()
+    if (String(options.create || '') === '1') {
+      const source = {
+        targetLevel: options.targetLevel,
+        projectId: options.projectId,
+        moldId: options.moldId,
+        partId: options.partId,
+        abnormalStage: options.abnormalStage,
+        abnormalDesc: options.abnormalDesc,
+        priority: options.priority,
+        repairLevel: options.repairLevel
+      }
+      setTimeout(() => openForm(source), 120)
+    }
+  }
 })
 
 onShow(() => {

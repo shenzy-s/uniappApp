@@ -19,3 +19,4 @@
 [2026-07-21T06:34:32.553Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 2: Proxy request timed out
 [2026-07-21T06:48:00.549Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 1: Proxy request timed out
 [2026-07-21T06:48:30.674Z] [proxy] GET /erp-api/reconcile/statement/list?pageNum=1&pageSize=20 -> http://192.168.3.99:9099/reconcile/statement/list?pageNum=1&pageSize=20 failed on attempt 2: Proxy request timed out
+[2026-07-22T01:17:42.079Z] [proxy] GET /agent-api/api/procurement/traces?limit=160&include_reconcile=true&reconcile_only=false -> http://192.168.3.99:19080/api/procurement/traces?limit=160&include_reconcile=true&reconcile_only=false failed on attempt 1: Proxy request timed out

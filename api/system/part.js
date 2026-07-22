@@ -126,5 +126,17 @@ export const partApi = {
 
   async materialRequirements(partId) {
     return ensureSuccess(await http.get(`/system/materialRequirement/part/${encodeURIComponent(partId || '')}`), '加载钢料需求失败')
+  },
+
+  async ncProgramAttachments(partId) {
+    return ensureSuccess(await http.get(`/system/part/${encodeURIComponent(partId || '')}/nc-program-attachments`), '加载NC程序附件失败')
+  },
+
+  ncProgramAttachmentDownloadUrl(partId, fileName) {
+    return buildUrl(`/system/part/${encodeURIComponent(partId || '')}/nc-program-attachments/download`, { fileName })
+  },
+
+  async downloadNcProgramAttachment(partId, fileName) {
+    return downloadFile(this.ncProgramAttachmentDownloadUrl(partId, fileName))
   }
 }
