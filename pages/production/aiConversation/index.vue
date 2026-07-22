@@ -1048,6 +1048,199 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="routeAdjustDialog" type="center" background-color="transparent">
+      <view class="route-adjust-dialog">
+        <view class="route-adjust-head">
+          <text>工艺路线调整</text>
+          <view>
+            <view class="route-adjust-search">
+              <input v-model="routeAdjustSearch" confirm-type="search" placeholder="搜索工单 / 模号 / 订单 / 零件" @confirm="searchRouteAdjustWorkOrders" />
+              <button :disabled="routeAdjustLoading" @click="searchRouteAdjustWorkOrders">
+                <uni-icons type="search" size="16" color="#64748b" />
+              </button>
+            </view>
+            <button :disabled="routeAdjustInitLoading" @click="initializeRouteAdjust">{{ routeAdjustInitLoading ? '初始化中...' : '初始化路线' }}</button>
+            <button :disabled="routeAdjustDetailLoading || !routeAdjustSelectedWorkId" @click="refreshRouteAdjustDetail">刷新当前</button>
+            <button @click="closeRouteAdjustDialog"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          </view>
+        </view>
+
+        <view v-if="routeAdjustError" class="route-adjust-alert error">{{ routeAdjustError }}</view>
+        <view v-if="routeAdjustNotice" class="route-adjust-alert">{{ routeAdjustNotice }}</view>
+
+        <scroll-view scroll-y class="route-adjust-body">
+          <view class="route-adjust-orders">
+            <view class="route-adjust-panel-title">
+              <text>工单列表</text>
+              <text>共 {{ routeAdjustTotal || routeAdjustWorkOrders.length }} 条</text>
+            </view>
+            <scroll-view scroll-y class="route-adjust-order-scroll">
+              <view v-if="routeAdjustLoading" class="route-adjust-empty">正在加载工单...</view>
+              <view v-else-if="routeAdjustNeedsInit" class="route-adjust-empty">需要先初始化路线数据</view>
+              <view v-else-if="!routeAdjustWorkOrders.length" class="route-adjust-empty">暂无匹配工单</view>
+              <view
+                v-for="row in routeAdjustWorkOrders"
+                :key="routeWorkId(row)"
+                :class="routeWorkId(row) === routeAdjustSelectedWorkId ? 'route-adjust-order active' : 'route-adjust-order'"
+                @click="selectRouteAdjustWorkOrder(row)"
+              >
+                <view>
+                  <text>{{ displayValue(routeWorkId(row)) }}</text>
+                  <view>
+                    <text>{{ numberValue(row.step_count) }} 道</text>
+                    <text>历史 {{ numberValue(row.history_count) }}</text>
+                    <text v-if="routeWorkId(row) === routeAdjustSelectedWorkId" class="selected">已选</text>
+                  </view>
+                </view>
+                <text>订单：{{ displayValue(row.order_id) }}</text>
+                <text>模号：{{ displayValue(row.mold_code || row.sub_project_id) }}</text>
+                <text>零件：{{ displayValue(row.product_id) }}</text>
+                <view>
+                  <text>交期 {{ formatRouteDate(row.required_delivery_date) }}</text>
+                  <text>数量 {{ displayValue(row.quantity) }}</text>
+                </view>
+              </view>
+            </scroll-view>
+            <view class="route-adjust-order-pager">
+              <button :disabled="routeAdjustLoading || routeAdjustPage <= 1" @click="changeRouteAdjustPage(-1)">上一页</button>
+              <text>{{ routeAdjustPage }} / {{ routeAdjustPageCount }}</text>
+              <button :disabled="routeAdjustLoading || routeAdjustPage >= routeAdjustPageCount" @click="changeRouteAdjustPage(1)">下一页</button>
+            </view>
+          </view>
+
+          <view class="route-adjust-main">
+            <view class="route-adjust-work-detail">
+              <view class="route-adjust-work-head">
+                <view>
+                  <text>{{ displayValue(routeAdjustSelectedWorkId) }}</text>
+                  <text>{{ displayValue(routeSelectedPartName) }}</text>
+                </view>
+                <view>
+                  <text>当前 {{ routeAdjustSteps.length }} 道工序</text>
+                  <text>备选工艺 {{ routeAdjustProcesses.length }}</text>
+                  <text v-if="routeAdjustPreview">已有预览</text>
+                </view>
+              </view>
+              <view class="route-adjust-work-grid">
+                <view v-for="item in routeSelectedWorkDetails" :key="item.label">
+                  <text>{{ item.label }}</text>
+                  <text>{{ item.value }}</text>
+                </view>
+              </view>
+            </view>
+            <view class="route-adjust-route">
+              <view class="route-adjust-panel-title">
+                <text>当前工艺路线</text>
+                <text>{{ displayValue(routeAdjustSelectedWorkId) }}</text>
+              </view>
+              <scroll-view scroll-x scroll-y class="route-adjust-step-scroll">
+                <view class="route-adjust-step-table">
+                  <view class="route-adjust-step-row head">
+                    <text>序号</text><text>工序</text><text>工艺</text><text>工时</text><text>设备</text><text>状态</text><text>计划时间</text>
+                  </view>
+                  <view v-if="routeAdjustDetailLoading" class="route-adjust-step-empty">正在加载路线...</view>
+                  <view v-else-if="!routeAdjustSteps.length" class="route-adjust-step-empty">暂无工艺路线</view>
+                  <view v-for="step in routeAdjustSteps" :key="step.operation_id || step.sequence" class="route-adjust-step-row">
+                    <text>{{ displayValue(step.sequence) }}</text>
+                    <view><text>{{ displayValue(step.process_label || step.display_name) }}</text><text>{{ displayValue(step.operation_id) }}</text></view>
+                    <text>{{ displayValue(step.process_type) }}</text>
+                    <text>{{ formatRouteHours(step.duration_hours) }}</text>
+                    <text>{{ formatRouteMachines(step.candidate_machine_ids) }}</text>
+                    <text><text :class="['route-adjust-status', routeStepStatusClass(step)]">{{ routeStepStatusLabel(step) }}</text></text>
+                    <text>{{ formatRouteDateTime(step.planned_start) }} - {{ formatRouteDateTime(step.planned_end) }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+            </view>
+
+            <view class="route-adjust-bottom">
+              <view class="route-adjust-action">
+                <view class="route-adjust-panel-title"><text>调整动作</text></view>
+                <view class="route-adjust-hint">替换当前工序的工艺类型，不改工序编码，系统会重新预测工时和设备能力。</view>
+                <view class="route-adjust-tabs">
+                  <button v-for="item in routeAdjustActionOptions" :key="item.value" :class="routeAdjustForm.action === item.value ? 'active' : ''" @click="changeRouteAdjustAction(item.value)">{{ item.text }}</button>
+                </view>
+                <view class="route-adjust-form">
+                  <view v-if="routeAdjustRequiresOperation">
+                    <text>当前工序</text>
+                    <picker mode="selector" :range="routeAdjustStepLabels" :value="routeAdjustStepIndex" @change="changeRouteAdjustStep">
+                      <view>{{ routeAdjustStepLabel }}</view>
+                    </picker>
+                  </view>
+                  <view v-if="routeAdjustRequiresProcessType">
+                    <text>目标工艺</text>
+                    <picker mode="selector" :range="routeAdjustProcessLabels" :value="routeAdjustProcessIndex" @change="changeRouteAdjustProcess">
+                      <view>{{ routeAdjustProcessLabel }}</view>
+                    </picker>
+                  </view>
+                  <view v-if="routeAdjustRequiresTargetIndex">
+                    <text>目标序号</text>
+                    <input v-model="routeAdjustForm.target_index" type="number" />
+                  </view>
+                  <view class="wide">
+                    <text>调整原因</text>
+                    <textarea v-model="routeAdjustForm.reason" maxlength="200" placeholder="例如：交期压缩、设备不可用、工艺切换试验" />
+                  </view>
+                  <view>
+                    <text>调整人</text>
+                    <view class="route-adjust-readonly">{{ displayValue(routeAdjustForm.requested_by) }}</view>
+                  </view>
+                </view>
+                <view class="route-adjust-actions">
+                  <button :disabled="routeAdjustDetailLoading || routeAdjustPreviewLoading || routeAdjustApplyLoading || !routeAdjustSelectedWorkId" @click="resetRouteAdjustForm">重置表单</button>
+                  <button :disabled="routeAdjustPreviewLoading || !routeAdjustSelectedWorkId" @click="previewRouteAdjust">{{ routeAdjustPreviewLoading ? '预览中...' : '先预览' }}</button>
+                  <button class="danger" :disabled="routeAdjustApplyLoading || !routeAdjustPreview?.success" @click="applyRouteAdjust">{{ routeAdjustApplyLoading ? '应用中...' : '应用调整' }}</button>
+                </view>
+              </view>
+
+              <view class="route-adjust-preview">
+                <view class="route-adjust-panel-title"><text>预览结果</text></view>
+                <view v-if="!routeAdjustPreview" class="route-adjust-preview-empty">先执行一次预览，确认影响后再应用</view>
+                <view v-else class="route-adjust-preview-result">
+                  <view class="route-adjust-metrics">
+                    <view><text>调整前</text><text>{{ formatRouteHours(routeAdjustPreview.original_total_hours) }}h</text></view>
+                    <view><text>预览后</text><text>{{ formatRouteHours(routeAdjustPreview.preview_total_hours) }}h</text></view>
+                    <view><text>变化</text><text>{{ formatRouteSignedHours(routeAdjustPreview.hours_diff) }}h</text></view>
+                  </view>
+                  <view v-if="routeAdjustPreview.errors?.length" class="route-adjust-preview-errors">
+                    <text v-for="item in routeAdjustPreview.errors" :key="item.message">{{ item.message }}</text>
+                  </view>
+                  <scroll-view scroll-y class="route-adjust-preview-list">
+                    <view v-for="step in routeAdjustPreview.route_steps || []" :key="step.operation_id || step.sequence" class="route-adjust-preview-row">
+                      <text>{{ displayValue(step.sequence) }}. {{ displayValue(step.process_label || step.display_name) }}</text>
+                      <text>{{ displayValue(step.process_type) }} · {{ formatRouteHours(step.duration_hours) }}h</text>
+                    </view>
+                  </scroll-view>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view class="route-adjust-history">
+            <view class="route-adjust-panel-title">
+              <text>调整历史</text>
+              <text>{{ routeAdjustHistoryRows.length }} 条</text>
+            </view>
+            <view v-if="routeAdjustHistoryLoading" class="route-adjust-empty">正在加载调整历史...</view>
+            <view v-else-if="!routeAdjustHistoryRows.length" class="route-adjust-empty">暂无调整历史</view>
+            <view v-else class="route-adjust-history-list">
+              <view v-for="item in routeAdjustHistoryRows" :key="item.log_id || item.id || item.modify_time" class="route-adjust-history-row">
+                <view>
+                  <text>{{ routeModifyTypeLabel(item.modify_type) }}</text>
+                  <text>{{ formatRouteDateTime(item.modify_time || item.created_at) }}</text>
+                </view>
+                <view>
+                  <text>工序：{{ displayValue(item.operation_id) }}</text>
+                  <text>调整人：{{ displayValue(item.requested_by || item.operator || item.created_by) }}</text>
+                </view>
+                <text>变化：{{ displayValue(item.old_value) }} -> {{ displayValue(item.new_value) }}</text>
+                <text>原因：{{ displayValue(item.modify_reason || item.reason) }}</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -1372,12 +1565,13 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../../../constants/app'
 import { productionPlannerAiConversationApi } from '../../../api/production/plannerAiConversation'
 import { orderSchedulingApi } from '../../../api/scheduling/orderScheduling'
 import { ganttApi } from '../../../api/scheduling/gantt'
 import { machineScheduleApi } from '../../../api/scheduling/machineSchedule'
 import { schedulingDashboardApi } from '../../../api/scheduling/dashboard'
+import { routeAdjustmentApi } from '../../../api/scheduling/routeAdjustment'
 import { urgentOrderApi } from '../../../api/scheduling/urgentOrder'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
@@ -1458,6 +1652,34 @@ const outsourceBatchRemark = ref('')
 const outsourceBatchProcessType = ref('')
 const outsourceBatchProcessOptions = ref([])
 const outsourceBatchOrderNo = ref('')
+const routeAdjustDialog = ref(null)
+const routeAdjustSearch = ref('')
+const routeAdjustPage = ref(1)
+const routeAdjustPageSize = ref(10)
+const routeAdjustTotal = ref(0)
+const routeAdjustWorkOrders = ref([])
+const routeAdjustSelectedWorkId = ref('')
+const routeAdjustSelectedOrderId = ref('')
+const routeAdjustDetail = ref(null)
+const routeAdjustHistoryRows = ref([])
+const routeAdjustPreview = ref(null)
+const routeAdjustLoading = ref(false)
+const routeAdjustDetailLoading = ref(false)
+const routeAdjustHistoryLoading = ref(false)
+const routeAdjustPreviewLoading = ref(false)
+const routeAdjustApplyLoading = ref(false)
+const routeAdjustInitLoading = ref(false)
+const routeAdjustNeedsInit = ref(false)
+const routeAdjustError = ref('')
+const routeAdjustNotice = ref('')
+const routeAdjustForm = ref({
+  action: 'replace',
+  operation_id: '',
+  new_process_type: '',
+  target_index: 1,
+  reason: '',
+  requested_by: '',
+})
 const pickerMode = ref('workOrder')
 const pickerSearch = ref('')
 const selectedPickerItem = ref(null)
@@ -1914,6 +2136,43 @@ const outsourceBatchStats = computed(() => ({
   operationCount: outsourceBatchSelectedGroups.value.length,
 }))
 const outsourceBatchHelpText = computed(() => '按工单和工序类型选择委外工序，首道可立即进入委外中，其余工序等待前序完成后自动委外。')
+const routeAdjustPageCount = computed(() => Math.max(1, Math.ceil(Number(routeAdjustTotal.value || routeAdjustWorkOrders.value.length || 0) / Math.max(Number(routeAdjustPageSize.value) || 1, 1))))
+const routeAdjustSteps = computed(() => normalizeList(routeAdjustDetail.value?.steps))
+const routeAdjustProcesses = computed(() => normalizeList(routeAdjustDetail.value?.available_processes))
+const routeSelectedWorkOrder = computed(() => routeAdjustDetail.value?.work_order || routeAdjustWorkOrders.value.find((row) => routeWorkId(row) === routeAdjustSelectedWorkId.value) || {})
+const routeSelectedPartName = computed(() => firstText(routeSelectedWorkOrder.value.product_id, routeSelectedWorkOrder.value.part_no, routeSelectedWorkOrder.value.partNo))
+const routeSelectedWorkDetails = computed(() => {
+  const row = routeSelectedWorkOrder.value || {}
+  return [
+    { label: '订单', value: displayValue(row.order_id || routeAdjustSelectedOrderId.value) },
+    { label: '模号', value: displayValue(row.mold_code || row.sub_project_id) },
+    { label: '零件', value: displayValue(row.product_id || row.part_no) },
+    { label: '数量', value: displayValue(row.quantity) },
+    { label: '计划开工', value: formatRouteDateTime(row.planned_start_time) },
+    { label: '计划完工', value: formatRouteDateTime(row.planned_end_time) },
+    { label: '要求交期', value: formatRouteDate(row.required_delivery_date) },
+    { label: '优先级', value: displayValue(row.priority) },
+    { label: '精度等级', value: displayValue(row.precision_level) },
+    { label: '材料硬度', value: displayValue(row.material_hardness) },
+    { label: '加工余量', value: displayValue(row.machining_allowance) },
+    { label: '工艺模板', value: displayValue(row.process_id) },
+  ]
+})
+const routeAdjustActionOptions = [
+  { text: '替换', value: 'replace' },
+  { text: '插入', value: 'insert' },
+  { text: '删除', value: 'delete' },
+  { text: '移动', value: 'move' },
+]
+const routeAdjustRequiresOperation = computed(() => ['replace', 'delete', 'move'].includes(routeAdjustForm.value.action))
+const routeAdjustRequiresProcessType = computed(() => ['replace', 'insert'].includes(routeAdjustForm.value.action))
+const routeAdjustRequiresTargetIndex = computed(() => ['insert', 'move'].includes(routeAdjustForm.value.action))
+const routeAdjustStepLabels = computed(() => routeAdjustSteps.value.map((step) => `${displayValue(step.sequence)}. ${displayValue(step.process_label || step.display_name || routeStepOperationId(step))}`))
+const routeAdjustStepIndex = computed(() => Math.max(0, routeAdjustSteps.value.findIndex((step) => routeStepOperationId(step) === routeAdjustForm.value.operation_id)))
+const routeAdjustStepLabel = computed(() => routeAdjustStepLabels.value[routeAdjustStepIndex.value] || '请选择当前工序')
+const routeAdjustProcessLabels = computed(() => routeAdjustProcesses.value.map((item) => `${routeProcessValue(item)} - ${routeProcessLabel(item)}`.replace(/ - $/, '')))
+const routeAdjustProcessIndex = computed(() => Math.max(0, routeAdjustProcesses.value.findIndex((item) => routeProcessValue(item) === routeAdjustForm.value.new_process_type)))
+const routeAdjustProcessLabel = computed(() => routeAdjustProcessLabels.value[routeAdjustProcessIndex.value] || '请选择目标工艺')
 function modeClass(mode, base = 'mode-tab') {
   return currentMode.value === mode ? `${base} active` : base
 }
@@ -2702,7 +2961,7 @@ async function runPlannerTool(tool = {}) {
       openOutsourceBatchDialog()
       return
     case 'route':
-      goPage('/pages/scheduling/planning/route/index')
+      openRouteAdjustDialog()
       return
     case 'capacity':
       goPage('/pages/scheduling/resource/equipment/index')
@@ -3328,6 +3587,371 @@ async function submitOutsourceBatch() {
   } finally {
     outsourceBatchSaving.value = false
   }
+}
+
+function routeWorkId(row = {}) {
+  return firstText(row.work_id, row.workId, row.work_order, row.workOrder)
+}
+
+function routeOrderId(row = {}) {
+  return firstText(row.order_id, row.orderId, row.order_no, row.orderNo)
+}
+
+function routeStepOperationId(step = {}) {
+  return firstText(step.operation_id, step.operationId, step.id)
+}
+
+function routeProcessValue(item = {}) {
+  return firstText(item.value, item.process_type, item.processType, item.type, item.code, item)
+}
+
+function routeProcessLabel(item = {}) {
+  return firstText(item.label, item.process_label, item.processLabel, item.name, item.title, routeProcessValue(item))
+}
+
+function formatRouteDate(value) {
+  const text = firstText(value)
+  return text ? text.slice(0, 10) : '-'
+}
+
+function formatRouteDateTime(value) {
+  const text = firstText(value).replace('T', ' ')
+  return text ? text.slice(0, 16) : '-'
+}
+
+function formatRouteHours(value) {
+  const number = Number(value)
+  return Number.isFinite(number) ? number.toFixed(2) : '-'
+}
+
+function formatRouteSignedHours(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '-'
+  return `${number > 0 ? '+' : ''}${number.toFixed(2)}`
+}
+
+function formatRouteMachines(value) {
+  const list = Array.isArray(value) ? value : normalizeList(value)
+  return list.length ? list.join(' / ') : '-'
+}
+
+function routeStepStatusKey(step = {}) {
+  const status = firstText(step.business_status, step.status).toLowerCase()
+  if (status) return status
+  if (step.completed) return 'completed'
+  if (step.started) return 'running'
+  return 'pending'
+}
+
+function routeStepStatusLabel(step = {}) {
+  return {
+    pending: '待排产',
+    proposed: '待排产',
+    approved: '待确认',
+    scheduled: '已排未开工',
+    confirmed: '执行中',
+    running: '执行中',
+    paused: '已暂停',
+    outsourced: '已外协',
+    sendback: '已退回',
+    canceled: '已取消',
+    completed: '已完成',
+    closed: '已关闭',
+  }[routeStepStatusKey(step)] || routeStepStatusKey(step)
+}
+
+function routeStepStatusClass(step = {}) {
+  const status = routeStepStatusKey(step)
+  if (['completed', 'closed'].includes(status)) return 'success'
+  if (['approved', 'scheduled', 'confirmed', 'running'].includes(status)) return 'processing'
+  if (['paused', 'outsourced', 'sendback'].includes(status)) return 'warning'
+  if (status === 'canceled') return 'danger'
+  return 'default'
+}
+
+function currentRouteAdjustUser() {
+  const user = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
+  return firstText(user.userName, user.username, user.nickName, user.name, '排产人员')
+}
+
+function routeModifyTypeLabel(type = '') {
+  return {
+    process_change: '工艺替换',
+    route_insert: '工序插入',
+    route_delete: '工序删除',
+    route_move: '顺序调整',
+  }[firstText(type)] || displayValue(type)
+}
+
+function normalizeRouteAdjustPreview(data = {}) {
+  return {
+    ...data,
+    success: data.success !== false && !normalizeList(data.errors).length,
+    errors: normalizeList(data.errors),
+    effects: normalizeList(data.effects),
+    route_steps: normalizeList(data.route_steps || data.routeSteps),
+  }
+}
+
+function resetRouteAdjustForm() {
+  const firstStep = routeAdjustSteps.value[0] || {}
+  const currentType = firstText(firstStep.process_type)
+  const targetProcess = routeAdjustProcesses.value.find((item) => routeProcessValue(item) && routeProcessValue(item) !== currentType) || routeAdjustProcesses.value[0] || {}
+  const requestedBy = firstText(routeAdjustForm.value.requested_by, currentRouteAdjustUser())
+  routeAdjustForm.value = {
+    action: 'replace',
+    operation_id: routeStepOperationId(firstStep),
+    new_process_type: routeProcessValue(targetProcess),
+    target_index: Math.max(routeAdjustSteps.value.length + 1, 1),
+    reason: '',
+    requested_by: requestedBy,
+  }
+  routeAdjustPreview.value = null
+}
+
+function changeRouteAdjustAction(action) {
+  routeAdjustForm.value.action = action
+  if (!routeAdjustRequiresOperation.value) routeAdjustForm.value.operation_id = ''
+  if (routeAdjustRequiresOperation.value && !routeAdjustForm.value.operation_id) {
+    routeAdjustForm.value.operation_id = routeStepOperationId(routeAdjustSteps.value[0])
+  }
+  if (!routeAdjustRequiresProcessType.value) routeAdjustForm.value.new_process_type = ''
+  if (routeAdjustRequiresProcessType.value && !routeAdjustForm.value.new_process_type) {
+    routeAdjustForm.value.new_process_type = routeProcessValue(routeAdjustProcesses.value[0])
+  }
+  if (action === 'insert') routeAdjustForm.value.target_index = Math.max(routeAdjustSteps.value.length + 1, 1)
+  if (action === 'move') routeAdjustForm.value.target_index = 1
+  routeAdjustPreview.value = null
+}
+
+function changeRouteAdjustStep(event) {
+  const index = Number(event?.detail?.value || 0)
+  routeAdjustForm.value.operation_id = routeStepOperationId(routeAdjustSteps.value[index])
+  routeAdjustPreview.value = null
+}
+
+function changeRouteAdjustProcess(event) {
+  const index = Number(event?.detail?.value || 0)
+  routeAdjustForm.value.new_process_type = routeProcessValue(routeAdjustProcesses.value[index])
+  routeAdjustPreview.value = null
+}
+
+function buildRouteAdjustPayload(requireReason = false) {
+  if (!routeAdjustSelectedWorkId.value) throw new Error('请先选择工单')
+  const reason = firstText(routeAdjustForm.value.reason)
+  const requestedBy = firstText(routeAdjustForm.value.requested_by, currentRouteAdjustUser())
+  if (requireReason && !reason) throw new Error('应用调整前请填写调整原因')
+  if (requireReason && !requestedBy) throw new Error('应用调整前请填写调整人')
+  if (routeAdjustRequiresOperation.value && !routeAdjustForm.value.operation_id) throw new Error('请选择当前工序')
+  if (routeAdjustRequiresProcessType.value && !routeAdjustForm.value.new_process_type) throw new Error('请选择目标工艺')
+  if (routeAdjustRequiresTargetIndex.value && Number(routeAdjustForm.value.target_index) < 1) throw new Error('目标序号必须大于等于 1')
+  const action = {
+    action: routeAdjustForm.value.action,
+    reason,
+    requested_by: requestedBy,
+  }
+  if (routeAdjustSelectedOrderId.value) action.order_id = routeAdjustSelectedOrderId.value
+  if (routeAdjustRequiresOperation.value) action.operation_id = routeAdjustForm.value.operation_id
+  if (routeAdjustRequiresProcessType.value) action.new_process_type = routeAdjustForm.value.new_process_type
+  if (routeAdjustRequiresTargetIndex.value) action.target_index = Number(routeAdjustForm.value.target_index)
+  return {
+    work_id: routeAdjustSelectedWorkId.value,
+    order_id: routeAdjustSelectedOrderId.value || undefined,
+    actions: [action],
+    reason,
+    requested_by: requestedBy,
+  }
+}
+
+async function openRouteAdjustDialog() {
+  closePlannerTools()
+  routeAdjustError.value = ''
+  routeAdjustNotice.value = ''
+  routeAdjustPreview.value = null
+  routeAdjustSearch.value = firstText(routeAdjustSearch.value)
+  routeAdjustPage.value = 1
+  routeAdjustDialog.value?.open?.()
+  await loadRouteAdjustWorkOrders()
+}
+
+function closeRouteAdjustDialog() {
+  if (!routeAdjustApplyLoading.value) routeAdjustDialog.value?.close?.()
+}
+
+async function loadRouteAdjustWorkOrders() {
+  routeAdjustLoading.value = true
+  routeAdjustError.value = ''
+  routeAdjustNotice.value = ''
+  try {
+    const response = await routeAdjustmentApi.workOrders({
+      page: routeAdjustPage.value,
+      page_size: routeAdjustPageSize.value,
+      q: routeAdjustSearch.value.trim(),
+    })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载工单列表失败')
+    const data = response.data || {}
+    routeAdjustNeedsInit.value = Boolean(data.needs_init)
+    const rows = normalizeList(data.rows || data.items || data)
+    routeAdjustTotal.value = Number(data.total || data.count || rows.length || 0)
+    routeAdjustWorkOrders.value = rows
+    if (routeAdjustSelectedWorkId.value && !rows.some((row) => routeWorkId(row) === routeAdjustSelectedWorkId.value)) {
+      routeAdjustSelectedWorkId.value = ''
+      routeAdjustSelectedOrderId.value = ''
+      routeAdjustDetail.value = null
+      routeAdjustHistoryRows.value = []
+    }
+    if (!routeAdjustSelectedWorkId.value && rows.length && !routeAdjustNeedsInit.value) {
+      await selectRouteAdjustWorkOrder(rows[0])
+    }
+  } catch (error) {
+    routeAdjustWorkOrders.value = []
+    routeAdjustTotal.value = 0
+    routeAdjustError.value = error?.message || '加载工单列表失败'
+  } finally {
+    routeAdjustLoading.value = false
+  }
+}
+
+async function searchRouteAdjustWorkOrders() {
+  routeAdjustPage.value = 1
+  routeAdjustSelectedWorkId.value = ''
+  routeAdjustSelectedOrderId.value = ''
+  routeAdjustDetail.value = null
+  routeAdjustHistoryRows.value = []
+  routeAdjustPreview.value = null
+  await loadRouteAdjustWorkOrders()
+}
+
+async function changeRouteAdjustPage(delta) {
+  const nextPage = Math.min(Math.max(routeAdjustPage.value + delta, 1), routeAdjustPageCount.value)
+  if (nextPage === routeAdjustPage.value) return
+  routeAdjustPage.value = nextPage
+  routeAdjustSelectedWorkId.value = ''
+  routeAdjustSelectedOrderId.value = ''
+  routeAdjustDetail.value = null
+  routeAdjustHistoryRows.value = []
+  routeAdjustPreview.value = null
+  await loadRouteAdjustWorkOrders()
+}
+
+async function initializeRouteAdjust() {
+  routeAdjustInitLoading.value = true
+  routeAdjustError.value = ''
+  try {
+    const response = await routeAdjustmentApi.init({ batch_size: 200 })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '初始化路线失败')
+    routeAdjustNotice.value = response.data?.message || '初始化完成'
+    routeAdjustPage.value = 1
+    await loadRouteAdjustWorkOrders()
+  } catch (error) {
+    routeAdjustError.value = error?.message || '初始化路线失败'
+  } finally {
+    routeAdjustInitLoading.value = false
+  }
+}
+
+async function selectRouteAdjustWorkOrder(row = {}) {
+  const workId = routeWorkId(row)
+  if (!workId) return
+  routeAdjustSelectedWorkId.value = workId
+  routeAdjustSelectedOrderId.value = routeOrderId(row)
+  routeAdjustPreview.value = null
+  await refreshRouteAdjustDetail()
+  await loadRouteAdjustHistory()
+}
+
+async function refreshRouteAdjustDetail() {
+  if (!routeAdjustSelectedWorkId.value) return
+  routeAdjustDetailLoading.value = true
+  routeAdjustError.value = ''
+  try {
+    const response = await routeAdjustmentApi.detail({
+      work_id: routeAdjustSelectedWorkId.value,
+      order_id: routeAdjustSelectedOrderId.value || undefined,
+    })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载工艺路线失败')
+    routeAdjustDetail.value = response.data || null
+    routeAdjustHistoryRows.value = normalizeList(response.data?.history)
+    resetRouteAdjustForm()
+  } catch (error) {
+    routeAdjustDetail.value = null
+    routeAdjustHistoryRows.value = []
+    routeAdjustError.value = error?.message || '加载工艺路线失败'
+  } finally {
+    routeAdjustDetailLoading.value = false
+  }
+}
+
+async function loadRouteAdjustHistory() {
+  if (!routeAdjustSelectedWorkId.value) {
+    routeAdjustHistoryRows.value = []
+    return
+  }
+  routeAdjustHistoryLoading.value = true
+  try {
+    const response = await routeAdjustmentApi.history({ work_id: routeAdjustSelectedWorkId.value })
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载调整历史失败')
+    routeAdjustHistoryRows.value = normalizeList(response.data?.rows || response.data?.items || response.data)
+  } catch (error) {
+    routeAdjustError.value = error?.message || '加载调整历史失败'
+  } finally {
+    routeAdjustHistoryLoading.value = false
+  }
+}
+
+async function previewRouteAdjust() {
+  routeAdjustPreviewLoading.value = true
+  routeAdjustError.value = ''
+  try {
+    const response = await routeAdjustmentApi.preview(buildRouteAdjustPayload(false))
+    routeAdjustPreview.value = normalizeRouteAdjustPreview(response.data || {})
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '预览调整失败')
+    if (routeAdjustPreview.value.errors.length) routeAdjustError.value = firstText(routeAdjustPreview.value.errors[0]?.message, '预览存在错误')
+  } catch (error) {
+    routeAdjustPreview.value = null
+    routeAdjustError.value = error?.message || '预览调整失败'
+  } finally {
+    routeAdjustPreviewLoading.value = false
+  }
+}
+
+async function applyRouteAdjust() {
+  let payload
+  try {
+    payload = buildRouteAdjustPayload(true)
+  } catch (error) {
+    routeAdjustError.value = error?.message || '请完善调整信息'
+    return
+  }
+  if (!routeAdjustPreview.value?.success) {
+    await previewRouteAdjust()
+    if (!routeAdjustPreview.value?.success) return
+  }
+  uni.showModal({
+    title: '确认应用调整',
+    content: '将直接改写工艺路线、资源和排程相关数据，确认继续？',
+    confirmText: '应用',
+    success: async (res) => {
+      if (!res.confirm) return
+      routeAdjustApplyLoading.value = true
+      routeAdjustError.value = ''
+      try {
+        const response = await routeAdjustmentApi.apply(payload)
+        if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '应用调整失败')
+        routeAdjustNotice.value = `调整已应用，重排 ${numberValue(response.data?.rescheduled_count)} 道工序`
+        routeAdjustDetail.value = response.data?.detail || routeAdjustDetail.value
+        routeAdjustHistoryRows.value = normalizeList(response.data?.detail?.history || routeAdjustHistoryRows.value)
+        routeAdjustPreview.value = null
+        resetRouteAdjustForm()
+        await loadRouteAdjustWorkOrders()
+        await loadRouteAdjustHistory()
+      } catch (error) {
+        routeAdjustError.value = error?.message || '应用调整失败'
+      } finally {
+        routeAdjustApplyLoading.value = false
+      }
+    },
+  })
 }
 
 function changeMachineDateFrom(event) {
@@ -5187,6 +5811,109 @@ onShow(() => {
 .outsource-batch-submit { border:0; background:#2f7a68; color:#fff; }
 .outsource-batch-submit[disabled] { background:#cbd5e1; color:#fff; }
 
+.route-adjust-dialog { width:min(92vw, 1760rpx); height:86vh; max-height:86vh; border-radius:16rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
+.route-adjust-head { position:relative; flex:0 0 auto; min-height:88rpx; padding:16rpx 28rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.route-adjust-head > text { flex:0 0 auto; color:#0f172a; font-size:28rpx; line-height:1.2; font-weight:900; }
+.route-adjust-head > view { flex:1; min-width:0; display:flex; align-items:center; justify-content:flex-end; gap:10rpx; }
+.route-adjust-head button { height:48rpx; min-height:48rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:19rpx; line-height:46rpx; font-weight:800; }
+.route-adjust-head > view > button:last-child { width:48rpx; padding:0; border-radius:50%; display:flex; align-items:center; justify-content:center; }
+.route-adjust-search { flex:0 1 380rpx; min-width:240rpx; height:48rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; display:flex; align-items:center; overflow:hidden; box-sizing:border-box; }
+.route-adjust-search input { flex:1; min-width:0; height:46rpx; padding:0 14rpx; color:#0f172a; font-size:19rpx; box-sizing:border-box; }
+.route-adjust-search button { width:46rpx; height:46rpx; min-height:46rpx; padding:0; border:0; border-left:1rpx solid #e2e8f0; border-radius:0; display:flex; align-items:center; justify-content:center; }
+.route-adjust-alert { flex:0 0 auto; margin:10rpx 28rpx 0; padding:10rpx 14rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; line-height:1.35; font-weight:800; }
+.route-adjust-alert.error { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
+.route-adjust-body { flex:1; min-height:0; height:100%; padding:14rpx 28rpx 22rpx; display:grid; grid-template-columns:430rpx minmax(0, 1fr); gap:14rpx; background:#f8fafc; box-sizing:border-box; }
+.route-adjust-orders,.route-adjust-route,.route-adjust-action,.route-adjust-preview,.route-adjust-history,.route-adjust-work-detail { min-width:0; min-height:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow:hidden; }
+.route-adjust-orders { display:flex; flex-direction:column; }
+.route-adjust-panel-title { flex:0 0 auto; min-height:52rpx; padding:0 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:8rpx; box-sizing:border-box; }
+.route-adjust-panel-title text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; }
+.route-adjust-panel-title text:last-child { color:#94a3b8; font-size:18rpx; font-weight:800; }
+.route-adjust-order-scroll { flex:1; min-height:0; height:100%; padding:12rpx; box-sizing:border-box; }
+.route-adjust-empty,.route-adjust-step-empty,.route-adjust-preview-empty { min-height:220rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:21rpx; text-align:center; }
+.route-adjust-order { position:relative; margin-bottom:12rpx; padding:16rpx 14rpx 14rpx 18rpx; border:1rpx solid #e2e8f0; border-left:6rpx solid transparent; border-radius:9rpx; background:#fff; display:grid; gap:8rpx; box-sizing:border-box; }
+.route-adjust-order:active { background:#f8fbff; transform:scale(.995); }
+.route-adjust-order.active { border-color:#2563eb; border-left-color:#2563eb; background:#eff6ff; box-shadow:0 0 0 2rpx rgba(37,99,235,.12); }
+.route-adjust-order > view:first-child { display:flex; align-items:center; justify-content:space-between; gap:10rpx; }
+.route-adjust-order > view:first-child > text { min-width:0; color:#0f172a; font-size:20rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-order > view:first-child > view { flex:0 0 auto; display:flex; align-items:center; gap:6rpx; }
+.route-adjust-order > view:first-child > view text { height:32rpx; padding:0 9rpx; border-radius:6rpx; background:#eff6ff; color:#2563eb; font-size:17rpx; line-height:30rpx; font-weight:800; }
+.route-adjust-order > view:first-child > view text.selected { background:#2563eb; color:#fff; }
+.route-adjust-order > text { min-height:28rpx; padding-left:10rpx; border-left:3rpx solid #e2e8f0; color:#64748b; font-size:18rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-order > view:last-child { padding-top:4rpx; border-top:1rpx dashed #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:8rpx; }
+.route-adjust-order > view:last-child text { color:#64748b; font-size:18rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-order-pager { flex:0 0 auto; min-height:54rpx; padding:8rpx 12rpx; border-top:1rpx solid #e2e8f0; background:#f8fafc; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10rpx; box-sizing:border-box; }
+.route-adjust-order-pager button { height:38rpx; min-height:38rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:7rpx; background:#fff; color:#2563eb; font-size:18rpx; line-height:36rpx; font-weight:900; }
+.route-adjust-order-pager button:last-child { justify-self:end; }
+.route-adjust-order-pager button[disabled] { border-color:#e2e8f0; background:#f1f5f9; color:#94a3b8; }
+.route-adjust-order-pager text { color:#334155; font-size:18rpx; font-weight:900; white-space:nowrap; }
+.route-adjust-main { min-width:0; min-height:0; display:grid; grid-template-rows:auto minmax(260rpx, .88fr) minmax(330rpx, 1fr); gap:14rpx; }
+.route-adjust-work-detail { padding:16rpx; box-sizing:border-box; }
+.route-adjust-work-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
+.route-adjust-work-head > view:first-child { flex:1; min-width:0; display:grid; gap:7rpx; }
+.route-adjust-work-head > view:first-child text:first-child { color:#0f172a; font-size:27rpx; line-height:1.2; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-work-head > view:first-child text:last-child { color:#334155; font-size:20rpx; line-height:1.3; }
+.route-adjust-work-head > view:last-child { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.route-adjust-work-head > view:last-child text { height:34rpx; padding:0 10rpx; border:1rpx solid #bfdbfe; border-radius:6rpx; background:#eff6ff; color:#2563eb; font-size:17rpx; line-height:32rpx; font-weight:800; }
+.route-adjust-work-head > view:last-child text:nth-child(2) { border-color:#ddd6fe; background:#f5f3ff; color:#7c3aed; }
+.route-adjust-work-head > view:last-child text:nth-child(3) { border-color:#fed7aa; background:#fff7ed; color:#ea580c; }
+.route-adjust-work-grid { margin-top:16rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); overflow:hidden; }
+.route-adjust-work-grid view { min-width:0; min-height:52rpx; border-right:1rpx solid #e2e8f0; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:120rpx minmax(0, 1fr); align-items:center; }
+.route-adjust-work-grid view:nth-child(4n) { border-right:0; }
+.route-adjust-work-grid view:nth-last-child(-n + 4) { border-bottom:0; }
+.route-adjust-work-grid text { min-width:0; padding:0 12rpx; font-size:18rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-work-grid text:first-child { height:100%; background:#f8fafc; color:#0f172a; line-height:52rpx; font-weight:900; }
+.route-adjust-work-grid text:last-child { color:#0f172a; }
+.route-adjust-route { display:flex; flex-direction:column; }
+.route-adjust-step-scroll { flex:1; min-height:0; height:100%; }
+.route-adjust-step-table { min-width:1180rpx; padding:0 14rpx 14rpx; box-sizing:border-box; }
+.route-adjust-step-row { min-height:68rpx; border-bottom:1rpx solid #eef2f7; display:grid; grid-template-columns:70rpx 230rpx 120rpx 120rpx 220rpx 150rpx 260rpx; align-items:center; gap:10rpx; color:#0f172a; font-size:19rpx; box-sizing:border-box; }
+.route-adjust-step-row.head { min-height:48rpx; position:sticky; top:0; z-index:2; background:#fff; color:#64748b; font-size:18rpx; font-weight:900; }
+.route-adjust-step-row > text,.route-adjust-step-row > view { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-step-row > view { display:grid; gap:2rpx; }
+.route-adjust-step-row > view text:first-child { color:#0f172a; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-step-row > view text:last-child { color:#64748b; font-size:17rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-status { display:inline-block; max-width:132rpx; height:34rpx; padding:0 10rpx; border:1rpx solid #dbe4ef; border-radius:6rpx; background:#f8fafc; color:#64748b; font-size:18rpx; line-height:32rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-status.processing { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
+.route-adjust-status.success { border-color:#bbf7d0; background:#ecfdf5; color:#16a34a; }
+.route-adjust-status.warning { border-color:#fde68a; background:#fffbeb; color:#b45309; }
+.route-adjust-status.danger { border-color:#fecaca; background:#fff1f2; color:#e11d48; }
+.route-adjust-bottom { min-width:0; min-height:0; display:grid; grid-template-columns:430rpx minmax(0, 1fr); gap:14rpx; }
+.route-adjust-action,.route-adjust-preview { display:flex; flex-direction:column; }
+.route-adjust-hint { margin:14rpx 16rpx 0; padding:12rpx 14rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:18rpx; line-height:1.45; }
+.route-adjust-tabs { margin:14rpx 16rpx 0; display:grid; grid-template-columns:repeat(4,1fr); gap:8rpx; }
+.route-adjust-tabs button { height:46rpx; min-height:46rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:18rpx; line-height:44rpx; font-weight:800; }
+.route-adjust-tabs button.active { border-color:#2563eb; background:#2563eb; color:#fff; }
+.route-adjust-form { padding:14rpx 16rpx; display:grid; grid-template-columns:1fr; gap:12rpx; box-sizing:border-box; }
+.route-adjust-form > view { min-width:0; display:grid; gap:7rpx; }
+.route-adjust-form text { color:#0f172a; font-size:18rpx; font-weight:900; }
+.route-adjust-form picker view,.route-adjust-form input,.route-adjust-form textarea,.route-adjust-readonly { width:100%; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#0f172a; font-size:19rpx; box-sizing:border-box; }
+.route-adjust-form picker view,.route-adjust-form input,.route-adjust-readonly { height:48rpx; padding:0 12rpx; line-height:46rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-readonly { background:#f8fafc; color:#64748b; }
+.route-adjust-form textarea { min-height:96rpx; padding:10rpx 12rpx; line-height:1.4; }
+.route-adjust-actions { margin-top:auto; padding:0 16rpx 16rpx; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10rpx; }
+.route-adjust-actions button { height:50rpx; min-height:50rpx; margin:0; padding:0; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; line-height:48rpx; font-weight:900; }
+.route-adjust-actions button.danger { border-color:#e11d48; background:#e11d48; color:#fff; }
+.route-adjust-actions button[disabled] { border-color:#e2e8f0; background:#f1f5f9; color:#94a3b8; }
+.route-adjust-preview-empty { flex:1; min-height:0; }
+.route-adjust-preview-result { flex:1; min-height:0; display:flex; flex-direction:column; }
+.route-adjust-metrics { padding:14rpx 16rpx; display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; }
+.route-adjust-metrics view { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#f8fafc; }
+.route-adjust-metrics text:first-child { display:block; color:#64748b; font-size:17rpx; font-weight:800; }
+.route-adjust-metrics text:last-child { display:block; margin-top:5rpx; color:#0f172a; font-size:20rpx; font-weight:900; }
+.route-adjust-preview-errors { margin:0 16rpx 12rpx; padding:10rpx 12rpx; border-radius:8rpx; background:#fff1f2; color:#e11d48; font-size:18rpx; line-height:1.4; display:grid; gap:4rpx; }
+.route-adjust-preview-list { flex:1; min-height:0; height:100%; padding:0 16rpx 16rpx; box-sizing:border-box; }
+.route-adjust-preview-row { padding:9rpx 0; border-bottom:1rpx solid #eef2f7; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.route-adjust-preview-row text:first-child { min-width:0; color:#0f172a; font-size:19rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-preview-row text:last-child { flex:0 0 auto; color:#64748b; font-size:18rpx; }
+.route-adjust-history { grid-column:1 / -1; }
+.route-adjust-history-list { padding:12rpx 16rpx 16rpx; display:grid; gap:10rpx; box-sizing:border-box; }
+.route-adjust-history-row { padding:12rpx 14rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#f8fafc; display:grid; gap:7rpx; box-sizing:border-box; }
+.route-adjust-history-row > view { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.route-adjust-history-row > view:first-child text:first-child { color:#7c3aed; font-size:19rpx; font-weight:900; }
+.route-adjust-history-row > view:first-child text:last-child { color:#64748b; font-size:17rpx; }
+.route-adjust-history-row > view:nth-child(2) text,.route-adjust-history-row > text { min-width:0; color:#475569; font-size:18rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.route-adjust-history-row > text:last-child { color:#0f172a; font-weight:800; }
+
 .undo-schedule-dialog { width:min(92vw, 1560rpx); height:80vh; max-height:80vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
 .undo-schedule-head { flex:0 0 auto; min-height:72rpx; padding:12rpx 20rpx 12rpx 28rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .undo-schedule-head > view { display:grid; gap:2rpx; }
@@ -5444,6 +6171,73 @@ button::after { border:0; }
   .outsource-batch-submit-panel input { height:50rpx; font-size:18rpx; }
   .outsource-batch-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.6fr; gap:8rpx; }
   .outsource-batch-foot button { height:52rpx; min-height:52rpx; padding:0 8rpx; font-size:19rpx; line-height:52rpx; }
+  .route-adjust-dialog { width:calc(100vw - 14rpx); height:84vh; max-height:84vh; border-radius:14rpx; }
+  .route-adjust-head { min-height:0; padding:10rpx 58rpx 10rpx 12rpx; align-items:flex-start; flex-direction:column; gap:9rpx; }
+  .route-adjust-head > text { font-size:24rpx; }
+  .route-adjust-head > view { width:100%; justify-content:flex-start; flex-wrap:wrap; gap:7rpx; }
+  .route-adjust-search { flex:1 1 100%; min-width:0; height:46rpx; }
+  .route-adjust-search input { height:44rpx; font-size:18rpx; }
+  .route-adjust-search button { width:44rpx; height:44rpx; min-height:44rpx; }
+  .route-adjust-head button { height:42rpx; min-height:42rpx; padding:0 12rpx; font-size:17rpx; line-height:40rpx; }
+  .route-adjust-head > view > button:last-child { position:absolute; top:8rpx; right:10rpx; width:42rpx; height:42rpx; min-height:42rpx; padding:0; }
+  .route-adjust-alert { margin:8rpx 10rpx 0; padding:8rpx 10rpx; font-size:18rpx; }
+  .route-adjust-body { height:100%; padding:8rpx 10rpx 18rpx; display:block; box-sizing:border-box; }
+  .route-adjust-orders,.route-adjust-route,.route-adjust-action,.route-adjust-preview,.route-adjust-history,.route-adjust-work-detail { margin-bottom:8rpx; overflow:hidden; }
+  .route-adjust-orders { height:430rpx; }
+  .route-adjust-panel-title { min-height:46rpx; padding:0 12rpx; }
+  .route-adjust-panel-title text:first-child { font-size:19rpx; }
+  .route-adjust-panel-title text:last-child { font-size:16rpx; }
+  .route-adjust-order-scroll { height:326rpx; padding:8rpx; }
+  .route-adjust-order { padding:12rpx 10rpx 10rpx 12rpx; gap:5rpx; }
+  .route-adjust-order > view:first-child > text { font-size:18rpx; }
+  .route-adjust-order > view:first-child > view text { height:28rpx; padding:0 7rpx; font-size:15rpx; line-height:26rpx; }
+  .route-adjust-order > text,.route-adjust-order > view:last-child text { font-size:16rpx; }
+  .route-adjust-order-pager { min-height:58rpx; padding:8rpx 10rpx; gap:8rpx; }
+  .route-adjust-order-pager button { height:40rpx; min-height:40rpx; font-size:17rpx; line-height:38rpx; }
+  .route-adjust-order-pager text { font-size:17rpx; }
+  .route-adjust-main { display:block; }
+  .route-adjust-work-detail { padding:10rpx; }
+  .route-adjust-work-head { align-items:flex-start; flex-direction:column; gap:8rpx; }
+  .route-adjust-work-head > view:first-child text:first-child { font-size:22rpx; }
+  .route-adjust-work-head > view:first-child text:last-child { font-size:18rpx; }
+  .route-adjust-work-head > view:last-child { flex-wrap:wrap; gap:6rpx; }
+  .route-adjust-work-head > view:last-child text { height:30rpx; padding:0 8rpx; font-size:15rpx; line-height:28rpx; }
+  .route-adjust-work-grid { margin-top:10rpx; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .route-adjust-work-grid view { min-height:46rpx; grid-template-columns:86rpx minmax(0, 1fr); }
+  .route-adjust-work-grid view:nth-child(4n) { border-right:1rpx solid #e2e8f0; }
+  .route-adjust-work-grid view:nth-child(2n) { border-right:0; }
+  .route-adjust-work-grid view:nth-last-child(-n + 4) { border-bottom:1rpx solid #e2e8f0; }
+  .route-adjust-work-grid view:nth-last-child(-n + 2) { border-bottom:0; }
+  .route-adjust-work-grid text { padding:0 8rpx; font-size:16rpx; }
+  .route-adjust-work-grid text:first-child { line-height:46rpx; }
+  .route-adjust-route { height:300rpx; }
+  .route-adjust-bottom { display:block; }
+  .route-adjust-preview { min-height:240rpx; }
+  .route-adjust-step-table { min-width:980rpx; padding:0 10rpx 10rpx; }
+  .route-adjust-step-row { min-height:58rpx; grid-template-columns:58rpx 200rpx 100rpx 90rpx 170rpx 130rpx 220rpx; gap:8rpx; font-size:17rpx; }
+  .route-adjust-step-row.head { min-height:42rpx; font-size:16rpx; }
+  .route-adjust-hint { margin:10rpx 12rpx 0; padding:9rpx 10rpx; font-size:17rpx; }
+  .route-adjust-tabs { margin:10rpx 12rpx 0; gap:6rpx; }
+  .route-adjust-tabs button { height:40rpx; min-height:40rpx; font-size:17rpx; line-height:38rpx; }
+  .route-adjust-form { padding:10rpx 12rpx; gap:9rpx; }
+  .route-adjust-form text { font-size:17rpx; }
+  .route-adjust-form picker view,.route-adjust-form input,.route-adjust-readonly { height:44rpx; font-size:17rpx; line-height:42rpx; }
+  .route-adjust-form textarea { min-height:72rpx; font-size:17rpx; }
+  .route-adjust-actions { padding:0 12rpx 12rpx; grid-template-columns:1fr 1fr 1fr; }
+  .route-adjust-actions button { height:46rpx; min-height:46rpx; font-size:18rpx; line-height:44rpx; }
+  .route-adjust-metrics { padding:10rpx 12rpx; gap:7rpx; }
+  .route-adjust-metrics view { padding:8rpx; }
+  .route-adjust-metrics text:first-child { font-size:15rpx; }
+  .route-adjust-metrics text:last-child { font-size:18rpx; }
+  .route-adjust-preview-list { padding:0 12rpx 12rpx; }
+  .route-adjust-preview-row text:first-child { font-size:17rpx; }
+  .route-adjust-preview-row text:last-child { font-size:16rpx; }
+  .route-adjust-history-list { padding:8rpx 10rpx 10rpx; gap:8rpx; }
+  .route-adjust-history-row { padding:10rpx; gap:5rpx; }
+  .route-adjust-history-row > view { align-items:flex-start; flex-direction:column; gap:4rpx; }
+  .route-adjust-history-row > view:first-child text:first-child { font-size:18rpx; }
+  .route-adjust-history-row > view:first-child text:last-child { font-size:16rpx; }
+  .route-adjust-history-row > view:nth-child(2) text,.route-adjust-history-row > text { font-size:16rpx; white-space:normal; word-break:break-word; }
   .undo-schedule-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
   .undo-schedule-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
   .undo-schedule-head text:first-child { font-size:16rpx; }
