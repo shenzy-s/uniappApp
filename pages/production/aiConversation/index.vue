@@ -1366,6 +1366,153 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="exceptionReportDialog" type="center" background-color="transparent">
+      <view class="exception-report-dialog">
+        <view class="exception-report-head">
+          <view>
+            <text>排产工具</text>
+            <text>上报异常</text>
+          </view>
+          <button @click="closeExceptionReportDialog">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+
+        <view v-if="exceptionReportError" class="exception-report-alert error">{{ exceptionReportError }}</view>
+        <view v-if="exceptionReportNotice" class="exception-report-alert">{{ exceptionReportNotice }}</view>
+
+        <scroll-view scroll-y class="exception-report-body">
+          <view class="exception-report-section">
+            <view class="exception-report-section-title"><text>来源与对象</text></view>
+            <view class="exception-report-grid">
+              <view class="exception-report-field">
+                <text>异常环节</text>
+                <picker mode="selector" :range="exceptionStageLabels" :value="exceptionStageIndex" @change="changeExceptionStage">
+                  <view>{{ exceptionStageLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>来源模块</text>
+                <input v-model="exceptionReportForm.sourceModule" placeholder="请选择或输入来源模块" />
+              </view>
+              <view class="exception-report-field">
+                <text>项目号</text>
+                <picker mode="selector" :range="exceptionProjectLabels" :value="exceptionProjectIndex" @change="changeExceptionProject">
+                  <view>{{ exceptionProjectLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>模具号</text>
+                <picker mode="selector" :range="exceptionMoldLabels" :value="exceptionMoldIndex" @change="changeExceptionMold">
+                  <view>{{ exceptionMoldLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>图纸版本</text>
+                <input v-model="exceptionReportForm.drawingVersion" placeholder="版本" />
+              </view>
+              <view class="exception-report-field">
+                <text>关联单据</text>
+                <picker mode="selector" :range="exceptionDocTypeLabels" :value="exceptionDocTypeIndex" @change="changeExceptionDocType">
+                  <view>{{ exceptionDocTypeLabel }}</view>
+                </picker>
+              </view>
+            </view>
+          </view>
+
+          <view class="exception-report-section">
+            <view class="exception-report-section-title"><text>异常信息</text></view>
+            <view class="exception-report-grid">
+              <view class="exception-report-field required">
+                <text>异常类型</text>
+                <picker mode="selector" :range="exceptionTypeLabels" :value="exceptionTypeIndex" @change="changeExceptionType">
+                  <view>{{ exceptionTypeLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field required">
+                <text>严重程度</text>
+                <picker mode="selector" :range="exceptionLevelLabels" :value="exceptionLevelIndex" @change="changeExceptionLevel">
+                  <view>{{ exceptionLevelLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>关联工单</text>
+                <picker mode="selector" :range="exceptionWorkOrderLabels" :value="exceptionWorkOrderIndex" @change="changeExceptionWorkOrder">
+                  <view>{{ exceptionWorkOrderLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>零件</text>
+                <picker mode="selector" :range="exceptionPartLabels" :value="exceptionPartIndex" @change="changeExceptionPart">
+                  <view>{{ exceptionPartLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>影响数量</text>
+                <input v-model.number="exceptionReportForm.affectedQty" type="number" placeholder="影响数量" />
+              </view>
+              <view class="exception-report-field">
+                <text>单位</text>
+                <input v-model="exceptionReportForm.unit" placeholder="件" />
+              </view>
+              <view class="exception-report-field wide">
+                <text>影响资源</text>
+                <picker mode="selector" :range="exceptionResourceLabels" :value="exceptionResourceIndex" @change="changeExceptionResource">
+                  <view>{{ exceptionResourceLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field wide required">
+                <text>异常描述</text>
+                <textarea v-model="exceptionReportForm.description" maxlength="300" placeholder="填写异常现象、背景和影响说明" />
+              </view>
+            </view>
+          </view>
+
+          <view class="exception-report-section">
+            <view class="exception-report-section-title"><text>处理与责任</text></view>
+            <view class="exception-report-handle-tabs">
+              <button v-for="item in exceptionHandleOptions" :key="item.value" :class="exceptionReportForm.handleType === item.value ? 'active' : ''" @click="exceptionReportForm.handleType = item.value">{{ item.text }}</button>
+            </view>
+            <view class="exception-report-grid">
+              <view class="exception-report-field">
+                <text>预估工时</text>
+                <view class="exception-report-stepper">
+                  <button @click="stepExceptionHours(-0.5)">-</button>
+                  <input v-model.number="exceptionReportForm.estHours" type="digit" />
+                  <button @click="stepExceptionHours(0.5)">+</button>
+                </view>
+              </view>
+              <view class="exception-report-field">
+                <text>责任部门</text>
+                <input v-model="exceptionReportForm.ownerDept" placeholder="责任部门" />
+              </view>
+              <view class="exception-report-field">
+                <text>责任人</text>
+                <view class="exception-report-readonly">{{ displayValue(exceptionReportForm.ownerUser) }}</view>
+              </view>
+              <view class="exception-report-field">
+                <text>需整修</text>
+                <switch :checked="exceptionReportForm.needRepair" color="#2f7a68" @change="exceptionReportForm.needRepair = $event.detail.value" />
+              </view>
+              <view class="exception-report-field">
+                <text>需修模改模</text>
+                <switch :checked="exceptionReportForm.needRemold" color="#2f7a68" @change="exceptionReportForm.needRemold = $event.detail.value" />
+              </view>
+              <view class="exception-report-field">
+                <text>需排产</text>
+                <switch :checked="exceptionReportForm.needPlan" color="#2f7a68" @change="exceptionReportForm.needPlan = $event.detail.value" />
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+
+        <view class="exception-report-foot">
+          <button :disabled="exceptionReportSubmitting" @click="closeExceptionReportDialog">取消</button>
+          <button :disabled="exceptionReportSubmitting" @click="submitExceptionReport">{{ exceptionReportSubmitting ? '提交中...' : '提交' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -1699,6 +1846,8 @@ import { schedulingDashboardApi } from '../../../api/scheduling/dashboard'
 import { routeAdjustmentApi } from '../../../api/scheduling/routeAdjustment'
 import { capacityReserveApi } from '../../../api/scheduling/capacityReserve'
 import { urgentOrderApi } from '../../../api/scheduling/urgentOrder'
+import { exceptionApi } from '../../../api/quality/exception'
+import { equipmentApi } from '../../../api/system/equipment'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 
@@ -1815,6 +1964,17 @@ const capacityReserveSaving = ref(false)
 const capacityReserveError = ref('')
 const capacityReserveNotice = ref('')
 let capacityReserveTimer = null
+const exceptionReportDialog = ref(null)
+const exceptionReportSubmitting = ref(false)
+const exceptionReportLoading = ref(false)
+const exceptionReportError = ref('')
+const exceptionReportNotice = ref('')
+const exceptionProjects = ref([])
+const exceptionMolds = ref([])
+const exceptionParts = ref([])
+const exceptionWorkOrders = ref([])
+const exceptionResources = ref([])
+const exceptionReportForm = ref(createExceptionReportForm())
 const pickerMode = ref('workOrder')
 const pickerSearch = ref('')
 const selectedPickerItem = ref(null)
@@ -2303,6 +2463,40 @@ const routeAdjustActionOptions = [
   { text: '删除', value: 'delete' },
   { text: '移动', value: 'move' },
 ]
+const exceptionStageOptions = [
+  { text: '人工跟进', value: 'manual_followup' },
+  { text: '生产执行', value: 'production' },
+  { text: '设备异常', value: 'equipment' },
+  { text: '质量异常', value: 'quality' },
+]
+const exceptionTypeOptions = [
+  { text: '机台故障', value: 'machine_fault' },
+  { text: '刀具异常', value: 'tool_broken' },
+  { text: '刀具不兼容', value: 'tool_incompatible' },
+  { text: '物料短缺', value: 'material_short' },
+  { text: '工序延期', value: 'delay' },
+  { text: '质量异常', value: 'quality_issue' },
+  { text: '零件报废', value: 'scrap' },
+  { text: '零件返修', value: 'rework' },
+  { text: '其他异常', value: 'other_issue' },
+]
+const exceptionLevelOptions = [
+  { text: '一般', value: 'normal' },
+  { text: '重要', value: 'important' },
+  { text: '紧急', value: 'urgent' },
+]
+const exceptionDocTypeOptions = [
+  { text: '手工记录', value: 'manual_record' },
+  { text: '生产工单', value: 'work_order' },
+  { text: '采购单', value: 'purchase_order' },
+  { text: '委外单', value: 'outsource_order' },
+]
+const exceptionHandleOptions = [
+  { text: '人工跟进', value: 'manual_followup' },
+  { text: '自动排产', value: 'auto_schedule' },
+  { text: '生产工单重排', value: 'work_order_reschedule' },
+  { text: '协商扣款', value: 'deduct_payment' },
+]
 const routeAdjustRequiresOperation = computed(() => ['replace', 'delete', 'move'].includes(routeAdjustForm.value.action))
 const routeAdjustRequiresProcessType = computed(() => ['replace', 'insert'].includes(routeAdjustForm.value.action))
 const routeAdjustRequiresTargetIndex = computed(() => ['insert', 'move'].includes(routeAdjustForm.value.action))
@@ -2312,6 +2506,38 @@ const routeAdjustStepLabel = computed(() => routeAdjustStepLabels.value[routeAdj
 const routeAdjustProcessLabels = computed(() => routeAdjustProcesses.value.map((item) => `${routeProcessValue(item)} - ${routeProcessLabel(item)}`.replace(/ - $/, '')))
 const routeAdjustProcessIndex = computed(() => Math.max(0, routeAdjustProcesses.value.findIndex((item) => routeProcessValue(item) === routeAdjustForm.value.new_process_type)))
 const routeAdjustProcessLabel = computed(() => routeAdjustProcessLabels.value[routeAdjustProcessIndex.value] || '请选择目标工艺')
+const exceptionStageLabels = computed(() => exceptionStageOptions.map((item) => item.text))
+const exceptionStageIndex = computed(() => Math.max(0, exceptionStageOptions.findIndex((item) => item.value === exceptionReportForm.value.stage)))
+const exceptionStageLabel = computed(() => exceptionStageOptions[exceptionStageIndex.value]?.text || '人工跟进')
+const exceptionTypeLabels = computed(() => exceptionTypeOptions.map((item) => item.text))
+const exceptionTypeIndex = computed(() => Math.max(0, exceptionTypeOptions.findIndex((item) => item.value === exceptionReportForm.value.type)))
+const exceptionTypeLabel = computed(() => exceptionTypeOptions[exceptionTypeIndex.value]?.text || '请选择异常类型')
+const exceptionLevelLabels = computed(() => exceptionLevelOptions.map((item) => item.text))
+const exceptionLevelIndex = computed(() => Math.max(0, exceptionLevelOptions.findIndex((item) => item.value === exceptionReportForm.value.level)))
+const exceptionLevelLabel = computed(() => exceptionLevelOptions[exceptionLevelIndex.value]?.text || '一般')
+const exceptionDocTypeLabels = computed(() => exceptionDocTypeOptions.map((item) => item.text))
+const exceptionDocTypeIndex = computed(() => Math.max(0, exceptionDocTypeOptions.findIndex((item) => item.value === exceptionReportForm.value.relatedDocType)))
+const exceptionDocTypeLabel = computed(() => exceptionDocTypeOptions[exceptionDocTypeIndex.value]?.text || '手工记录')
+const exceptionProjectOptions = computed(() => [{ text: '请选择项目号', value: '' }, ...exceptionProjects.value.map((row) => ({ text: exceptionProjectLabelText(row), value: firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.code, row.id) }))])
+const exceptionProjectLabels = computed(() => exceptionProjectOptions.value.map((item) => item.text))
+const exceptionProjectIndex = computed(() => Math.max(0, exceptionProjectOptions.value.findIndex((item) => item.value === exceptionReportForm.value.projectNo)))
+const exceptionProjectLabel = computed(() => exceptionProjectOptions.value[exceptionProjectIndex.value]?.text || '请选择项目号')
+const exceptionMoldOptions = computed(() => [{ text: '请选择模具号', value: '' }, ...exceptionMolds.value.map((row) => ({ text: exceptionMoldLabelText(row), value: firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.code, row.id) }))])
+const exceptionMoldLabels = computed(() => exceptionMoldOptions.value.map((item) => item.text))
+const exceptionMoldIndex = computed(() => Math.max(0, exceptionMoldOptions.value.findIndex((item) => item.value === exceptionReportForm.value.moldNo)))
+const exceptionMoldLabel = computed(() => exceptionMoldOptions.value[exceptionMoldIndex.value]?.text || '请选择模具号')
+const exceptionPartOptions = computed(() => [{ text: '请选择零件号', value: '' }, ...exceptionParts.value.map((row) => ({ text: exceptionPartLabelText(row), value: firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.item, row.id) }))])
+const exceptionPartLabels = computed(() => exceptionPartOptions.value.map((item) => item.text))
+const exceptionPartIndex = computed(() => Math.max(0, exceptionPartOptions.value.findIndex((item) => item.value === exceptionReportForm.value.partNo)))
+const exceptionPartLabel = computed(() => exceptionPartOptions.value[exceptionPartIndex.value]?.text || '请选择零件号')
+const exceptionWorkOrderOptions = computed(() => [{ text: '生产异常可选择工单', value: '' }, ...exceptionWorkOrders.value.map((row) => ({ text: exceptionWorkOrderLabelText(row), value: firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.gongdanId, row.gongdan_id, row.id) }))])
+const exceptionWorkOrderLabels = computed(() => exceptionWorkOrderOptions.value.map((item) => item.text))
+const exceptionWorkOrderIndex = computed(() => Math.max(0, exceptionWorkOrderOptions.value.findIndex((item) => item.value === exceptionReportForm.value.workId)))
+const exceptionWorkOrderLabel = computed(() => exceptionWorkOrderOptions.value[exceptionWorkOrderIndex.value]?.text || '生产异常可选择工单')
+const exceptionResourceOptions = computed(() => [{ text: '机台、工序或资源名称', value: '' }, ...exceptionResources.value.map((row) => ({ text: exceptionResourceLabelText(row), value: firstText(row.equipmentCode, row.equipment_code, row.equipmentNo, row.equipment_no, row.code, row.name, row.id) }))])
+const exceptionResourceLabels = computed(() => exceptionResourceOptions.value.map((item) => item.text))
+const exceptionResourceIndex = computed(() => Math.max(0, exceptionResourceOptions.value.findIndex((item) => item.value === exceptionReportForm.value.affectedResource)))
+const exceptionResourceLabel = computed(() => exceptionResourceOptions.value[exceptionResourceIndex.value]?.text || '机台、工序或资源名称')
 function modeClass(mode, base = 'mode-tab') {
   return currentMode.value === mode ? `${base} active` : base
 }
@@ -3106,7 +3332,7 @@ async function runPlannerTool(tool = {}) {
       openCapacityReserveDialog()
       return
     case 'exception':
-      goPage('/pages/scheduling/planning/exception/index')
+      openExceptionReportDialog()
       return
     default:
       uni.showToast({ title: '该排产工具暂不可用', icon: 'none' })
@@ -4016,6 +4242,224 @@ async function applyCapacityReserve() {
     capacityReserveError.value = error?.message || '产能余量调整失败'
   } finally {
     capacityReserveSaving.value = false
+  }
+}
+
+function createExceptionReportForm() {
+  return {
+    stage: 'manual_followup',
+    sourceModule: '排产执行',
+    projectNo: '',
+    moldNo: '',
+    drawingVersion: '',
+    relatedDocType: 'manual_record',
+    type: 'other_issue',
+    level: 'normal',
+    workId: '',
+    partNo: '',
+    affectedQty: '',
+    unit: '件',
+    affectedResource: '',
+    description: '',
+    handleType: 'manual_followup',
+    estHours: 0,
+    ownerDept: '生产',
+    ownerUser: currentRouteAdjustUser(),
+    needRepair: false,
+    needRemold: false,
+    needPlan: false,
+  }
+}
+
+function exceptionProjectLabelText(row = {}) {
+  return [firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.code), firstText(row.projectName, row.project_name, row.name)].filter(Boolean).join(' / ') || '未命名项目'
+}
+
+function exceptionMoldLabelText(row = {}) {
+  return [firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.code), firstText(row.moldName, row.mold_name, row.name)].filter(Boolean).join(' / ') || '未命名模具'
+}
+
+function exceptionPartLabelText(row = {}) {
+  return [firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.item), firstText(row.partName, row.part_name, row.name)].filter(Boolean).join(' / ') || '未命名零件'
+}
+
+function exceptionWorkOrderLabelText(row = {}) {
+  return [firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.gongdanId, row.gongdan_id), firstText(row.moldNo, row.mold_no), firstText(row.partNo, row.part_no, row.item)].filter(Boolean).join(' / ') || '未命名工单'
+}
+
+function exceptionResourceLabelText(row = {}) {
+  return [firstText(row.equipmentCode, row.equipment_code, row.equipmentNo, row.equipment_no, row.code), firstText(row.equipmentName, row.equipment_name, row.name), firstText(row.category, row.type)].filter(Boolean).join(' / ') || '未命名资源'
+}
+
+function exceptionResponseRows(response = {}) {
+  const data = response?.rows ? response : (response?.data || response)
+  return normalizeList(data?.rows || data?.items || data?.list || data)
+}
+
+async function openExceptionReportDialog() {
+  closePlannerTools()
+  exceptionReportError.value = ''
+  exceptionReportNotice.value = ''
+  exceptionReportForm.value = createExceptionReportForm()
+  exceptionReportDialog.value?.open?.()
+  await loadExceptionReportOptions()
+}
+
+function closeExceptionReportDialog() {
+  if (!exceptionReportSubmitting.value) exceptionReportDialog.value?.close?.()
+}
+
+async function loadExceptionReportOptions() {
+  exceptionReportLoading.value = true
+  try {
+    const [projectRes, moldRes, partRes, workRes, equipmentRes] = await Promise.allSettled([
+      exceptionApi.listProjects({ pageNum: 1, pageSize: 80 }),
+      exceptionApi.listMolds({ pageNum: 1, pageSize: 80 }),
+      exceptionApi.listParts({ pageNum: 1, pageSize: 80 }),
+      exceptionApi.listWorkOrders({ pageNum: 1, pageSize: 80 }),
+      equipmentApi.list({ pageNum: 1, pageSize: 80, status: 1 }),
+    ])
+    exceptionProjects.value = projectRes.status === 'fulfilled' ? exceptionResponseRows(projectRes.value) : []
+    exceptionMolds.value = moldRes.status === 'fulfilled' ? exceptionResponseRows(moldRes.value) : []
+    exceptionParts.value = partRes.status === 'fulfilled' ? exceptionResponseRows(partRes.value) : []
+    exceptionWorkOrders.value = workRes.status === 'fulfilled' ? exceptionResponseRows(workRes.value) : []
+    exceptionResources.value = equipmentRes.status === 'fulfilled' ? exceptionResponseRows(equipmentRes.value) : []
+  } catch (error) {
+    exceptionReportError.value = error?.message || '加载异常上报候选失败'
+  } finally {
+    exceptionReportLoading.value = false
+  }
+}
+
+function changeExceptionStage(event) {
+  const index = Number(event?.detail?.value || 0)
+  exceptionReportForm.value.stage = exceptionStageOptions[index]?.value || 'manual_followup'
+}
+
+function changeExceptionType(event) {
+  const index = Number(event?.detail?.value || 0)
+  const value = exceptionTypeOptions[index]?.value || 'other_issue'
+  exceptionReportForm.value.type = value
+  if (value === 'scrap' || value === 'rework') {
+    exceptionReportForm.value.relatedDocType = 'work_order'
+    exceptionReportForm.value.handleType = 'work_order_reschedule'
+  }
+  exceptionReportForm.value.needRepair = value === 'rework' || exceptionReportForm.value.needRepair
+  exceptionReportForm.value.needPlan = ['delay', 'scrap', 'rework'].includes(value) || exceptionReportForm.value.needPlan
+}
+
+function changeExceptionLevel(event) {
+  const index = Number(event?.detail?.value || 0)
+  exceptionReportForm.value.level = exceptionLevelOptions[index]?.value || 'normal'
+}
+
+function changeExceptionDocType(event) {
+  const index = Number(event?.detail?.value || 0)
+  exceptionReportForm.value.relatedDocType = exceptionDocTypeOptions[index]?.value || 'manual_record'
+}
+
+function changeExceptionProject(event) {
+  const option = exceptionProjectOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.projectNo = option?.value || ''
+}
+
+async function changeExceptionMold(event) {
+  const option = exceptionMoldOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.moldNo = option?.value || ''
+  exceptionReportForm.value.partNo = ''
+  if (exceptionReportForm.value.moldNo) await reloadExceptionPartsByMold()
+}
+
+async function reloadExceptionPartsByMold() {
+  try {
+    const response = await exceptionApi.listParts({ pageNum: 1, pageSize: 80, moldNo: exceptionReportForm.value.moldNo })
+    exceptionParts.value = exceptionResponseRows(response)
+  } catch {
+    // Keep existing part candidates when scoped query is unavailable.
+  }
+}
+
+function changeExceptionPart(event) {
+  const option = exceptionPartOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.partNo = option?.value || ''
+}
+
+function changeExceptionWorkOrder(event) {
+  const index = Number(event?.detail?.value || 0)
+  const option = exceptionWorkOrderOptions.value[index]
+  const row = index > 0 ? exceptionWorkOrders.value[index - 1] || {} : {}
+  exceptionReportForm.value.workId = option?.value || ''
+  exceptionReportForm.value.relatedDocType = exceptionReportForm.value.workId ? 'work_order' : exceptionReportForm.value.relatedDocType
+  exceptionReportForm.value.moldNo = firstText(row.moldNo, row.mold_no, exceptionReportForm.value.moldNo)
+  exceptionReportForm.value.partNo = firstText(row.partNo, row.part_no, row.item, exceptionReportForm.value.partNo)
+  exceptionReportForm.value.projectNo = firstText(row.projectNo, row.project_no, exceptionReportForm.value.projectNo)
+}
+
+function changeExceptionResource(event) {
+  const option = exceptionResourceOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.affectedResource = option?.value || ''
+}
+
+function stepExceptionHours(delta) {
+  exceptionReportForm.value.estHours = Math.max(0, Math.round((numberValue(exceptionReportForm.value.estHours) + delta) * 10) / 10)
+}
+
+function buildExceptionReportPayload() {
+  const form = exceptionReportForm.value
+  const payload = {
+    sourceType: ['scrap', 'rework'].includes(form.type) ? 'scrap_rework' : 'production',
+    sourceModule: form.sourceModule || '排产执行',
+    type: form.type,
+    level: form.level || 'normal',
+    handleType: form.handleType || 'manual_followup',
+    relatedDocType: form.relatedDocType || (form.workId ? 'work_order' : 'manual_record'),
+    relatedDocNo: form.workId || undefined,
+    projectNo: form.projectNo || undefined,
+    moldNo: form.moldNo || undefined,
+    drawingVersion: form.drawingVersion || undefined,
+    workId: form.workId || undefined,
+    partNo: form.partNo || undefined,
+    partId: form.partNo || undefined,
+    objectType: form.partNo ? 'part' : undefined,
+    objectNo: form.partNo || undefined,
+    affectedResource: form.affectedResource || undefined,
+    affectedQty: form.affectedQty !== '' ? Number(form.affectedQty) : undefined,
+    unit: form.unit || '件',
+    description: form.description,
+    ownerDept: form.ownerDept || '生产',
+    ownerUser: form.ownerUser || undefined,
+    estHours: Number(form.estHours) || undefined,
+    needRepair: form.needRepair ? 1 : 0,
+    needRemold: form.needRemold ? 1 : 0,
+    needPlan: form.needPlan ? 1 : 0,
+  }
+  Object.keys(payload).forEach((key) => {
+    if (payload[key] === undefined || payload[key] === null || payload[key] === '') delete payload[key]
+  })
+  return payload
+}
+
+async function submitExceptionReport() {
+  exceptionReportError.value = ''
+  exceptionReportNotice.value = ''
+  const payload = buildExceptionReportPayload()
+  if (!payload.type) {
+    exceptionReportError.value = '请选择异常类型'
+    return
+  }
+  if (!payload.description) {
+    exceptionReportError.value = '请填写异常描述'
+    return
+  }
+  exceptionReportSubmitting.value = true
+  try {
+    const response = await exceptionApi.report(payload)
+    exceptionReportNotice.value = response?.msg || response?.message || '异常已上报成功'
+    uni.showToast({ title: '异常已上报', icon: 'success' })
+  } catch (error) {
+    exceptionReportError.value = error?.message || '异常上报失败'
+  } finally {
+    exceptionReportSubmitting.value = false
   }
 }
 
@@ -6104,6 +6548,40 @@ onShow(() => {
 .capacity-reserve-foot button:last-child { border:0; background:#2f5ea8; color:#fff; }
 .capacity-reserve-foot button[disabled] { background:#cbd5e1; color:#fff; }
 
+.exception-report-dialog { width:min(92vw, 1660rpx); height:82vh; max-height:82vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
+.exception-report-head { flex:0 0 auto; min-height:78rpx; padding:13rpx 22rpx 13rpx 28rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.exception-report-head > view { display:grid; gap:2rpx; }
+.exception-report-head text:first-child { color:#64748b; font-size:20rpx; line-height:1.2; }
+.exception-report-head text:last-child { color:#0f172a; font-size:30rpx; line-height:1.2; font-weight:900; }
+.exception-report-head button { width:52rpx; height:52rpx; min-height:52rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.exception-report-alert { flex:0 0 auto; margin:10rpx 28rpx 0; padding:10rpx 14rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; line-height:1.35; font-weight:800; }
+.exception-report-alert.error { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
+.exception-report-body { flex:1; min-height:0; height:100%; padding:14rpx 28rpx 20rpx; background:#f8fafc; box-sizing:border-box; }
+.exception-report-section { margin-bottom:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow:hidden; }
+.exception-report-section-title { height:54rpx; padding:0 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; box-sizing:border-box; }
+.exception-report-section-title text { color:#0f172a; font-size:22rpx; font-weight:900; }
+.exception-report-grid { padding:14rpx 16rpx 16rpx; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14rpx 16rpx; box-sizing:border-box; }
+.exception-report-field { min-width:0; display:grid; gap:7rpx; }
+.exception-report-field > text { color:#334155; font-size:19rpx; font-weight:900; }
+.exception-report-field.required > text::before { content:'* '; color:#dc2626; }
+.exception-report-field.wide { grid-column:1 / -1; }
+.exception-report-field picker view,.exception-report-field input,.exception-report-field textarea,.exception-report-readonly { width:100%; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#0f172a; font-size:20rpx; box-sizing:border-box; }
+.exception-report-field picker view,.exception-report-field input,.exception-report-readonly { height:50rpx; padding:0 14rpx; line-height:48rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.exception-report-field textarea { min-height:112rpx; padding:12rpx 14rpx; line-height:1.45; }
+.exception-report-readonly { background:#f8fafc; color:#64748b; }
+.exception-report-handle-tabs { padding:14rpx 16rpx 0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10rpx; box-sizing:border-box; }
+.exception-report-handle-tabs button { height:48rpx; min-height:48rpx; margin:0; padding:0 10rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:19rpx; line-height:46rpx; font-weight:900; }
+.exception-report-handle-tabs button.active { border-color:#2f7a68; background:#2f7a68; color:#fff; }
+.exception-report-stepper { height:50rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; display:grid; grid-template-columns:50rpx minmax(0, 1fr) 50rpx; overflow:hidden; box-sizing:border-box; }
+.exception-report-stepper button { height:48rpx; min-height:48rpx; margin:0; padding:0; border:0; border-radius:0; background:#f8fafc; color:#334155; font-size:24rpx; line-height:48rpx; font-weight:900; }
+.exception-report-stepper input { height:48rpx; min-height:48rpx; border:0; border-left:1rpx solid #e2e8f0; border-right:1rpx solid #e2e8f0; border-radius:0; text-align:center; }
+.exception-report-field switch { transform:scale(.86); transform-origin:left center; }
+.exception-report-foot { flex:0 0 auto; padding:14rpx 28rpx calc(14rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:flex-end; gap:12rpx; box-sizing:border-box; }
+.exception-report-foot button { height:56rpx; min-height:56rpx; margin:0; padding:0 28rpx; border-radius:9rpx; font-size:22rpx; line-height:54rpx; font-weight:900; }
+.exception-report-foot button:first-child { border:1rpx solid #dbe4ef; background:#f8fafc; color:#0f172a; }
+.exception-report-foot button:last-child { border:0; background:#2f5ea8; color:#fff; }
+.exception-report-foot button[disabled] { background:#cbd5e1; color:#fff; }
+
 .route-adjust-dialog { width:min(92vw, 1760rpx); height:86vh; max-height:86vh; border-radius:16rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
 .route-adjust-head { position:relative; flex:0 0 auto; min-height:88rpx; padding:16rpx 28rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
 .route-adjust-head > text { flex:0 0 auto; color:#0f172a; font-size:28rpx; line-height:1.2; font-weight:900; }
@@ -6441,6 +6919,27 @@ button::after { border:0; }
   .capacity-reserve-empty { min-height:130rpx; font-size:20rpx; }
   .capacity-reserve-foot { padding:10rpx 12rpx calc(10rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:150rpx minmax(0, 1fr); gap:10rpx; }
   .capacity-reserve-foot button { height:54rpx; min-height:54rpx; padding:0 10rpx; font-size:21rpx; line-height:52rpx; }
+  .exception-report-dialog { width:calc(100vw - 14rpx); height:84vh; max-height:84vh; border-radius:14rpx; }
+  .exception-report-head { min-height:76rpx; padding:10rpx 14rpx; }
+  .exception-report-head text:first-child { font-size:19rpx; }
+  .exception-report-head text:last-child { font-size:30rpx; }
+  .exception-report-head button { width:50rpx; height:50rpx; min-height:50rpx; }
+  .exception-report-alert { margin:10rpx 12rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
+  .exception-report-body { padding:10rpx 12rpx 14rpx; }
+  .exception-report-section { margin-bottom:10rpx; border-radius:10rpx; }
+  .exception-report-section-title { height:54rpx; padding:0 14rpx; }
+  .exception-report-section-title text { font-size:25rpx; }
+  .exception-report-grid { padding:13rpx 14rpx 15rpx; grid-template-columns:1fr; gap:14rpx; }
+  .exception-report-field { gap:9rpx; }
+  .exception-report-field > text { font-size:22rpx; }
+  .exception-report-field picker view,.exception-report-field input,.exception-report-readonly { height:56rpx; padding:0 14rpx; font-size:22rpx; line-height:54rpx; }
+  .exception-report-field textarea { min-height:124rpx; padding:13rpx 14rpx; font-size:22rpx; line-height:1.45; }
+  .exception-report-handle-tabs { padding:13rpx 14rpx 0; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
+  .exception-report-handle-tabs button { height:50rpx; min-height:50rpx; font-size:21rpx; line-height:48rpx; }
+  .exception-report-stepper { height:56rpx; grid-template-columns:56rpx minmax(0, 1fr) 56rpx; }
+  .exception-report-stepper button,.exception-report-stepper input { height:54rpx; min-height:54rpx; line-height:54rpx; font-size:22rpx; }
+  .exception-report-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:160rpx minmax(0, 1fr); gap:10rpx; }
+  .exception-report-foot button { height:58rpx; min-height:58rpx; padding:0 10rpx; font-size:23rpx; line-height:56rpx; }
   .machine-schedule-dialog { width:calc(100vw - 28rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .machine-schedule-head { height:66rpx; padding:0 16rpx 0 20rpx; }
   .machine-schedule-toolbar { min-height:auto; padding:12rpx 14rpx; flex-wrap:wrap; gap:8rpx; }
