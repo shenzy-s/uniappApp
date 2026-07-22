@@ -58,6 +58,31 @@
             </view>
           </scroll-view>
 
+          <scroll-view v-if="activeView === 'demand'" scroll-x class="action-toolbar" :show-scrollbar="false">
+            <view class="action-toolbar-inner">
+              <button v-if="canAdd" class="toolbar-btn primary" @click="openForm()">
+                <uni-icons type="plusempty" size="15" color="#2563eb" />
+                <text>新增</text>
+              </button>
+              <button v-if="canEdit" :class="selectedIds.length === 1 ? 'toolbar-btn success' : 'toolbar-btn disabled'" @click="editSelected">
+                <uni-icons type="compose" size="15" :color="selectedIds.length === 1 ? '#16a34a' : '#94a3b8'" />
+                <text>修改</text>
+              </button>
+              <button v-if="canRemove" :class="selectedIds.length ? 'toolbar-btn danger' : 'toolbar-btn disabled'" @click="confirmBatchDelete">
+                <uni-icons type="trash" size="15" :color="selectedIds.length ? '#dc2626' : '#94a3b8'" />
+                <text>删除</text>
+              </button>
+              <button v-if="canImport" class="toolbar-btn warning" @click="openImportOnly">
+                <uni-icons type="upload" size="15" color="#ea580c" />
+                <text>按模具导入</text>
+              </button>
+              <button v-if="canExport" class="toolbar-btn info" @click="openExportOnly">
+                <uni-icons type="download" size="15" color="#64748b" />
+                <text>按模具导出</text>
+              </button>
+            </view>
+          </scroll-view>
+
           <view class="list-head">
             <view>
               <text class="section-title">{{ activeViewTitle }}</text>
@@ -65,7 +90,7 @@
             </view>
             <view class="head-actions">
               <button v-if="activeView === 'demand' && (canImport || canExport)" class="head-btn" @click="openImportPopup">导入/导出</button>
-              <button v-if="activeView === 'demand' && canRemove && selectableRows.length" class="head-btn" @click="toggleSelectAll">{{ allSelected ? '取消' : '全选' }}</button>
+              <button v-if="activeView === 'demand' && canSelect && selectableRows.length" class="head-btn" @click="toggleSelectAll">{{ allSelected ? '取消' : '全选' }}</button>
               <button v-if="activeView === 'demand' && canRemove && selectedIds.length" class="head-btn danger" @click="confirmBatchDelete">批量删除</button>
             </view>
           </view>
@@ -119,6 +144,20 @@
                 <text class="info-value">{{ displayText(item.availableQuantity) }}</text>
               </view>
             </view>
+            <view class="info-grid extended">
+              <view class="info-item">
+                <text class="info-label">已归属/已分配</text>
+                <text class="info-value">{{ displayText(item.assignedQuantity) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">未分配</text>
+                <text class="info-value">{{ displayText(item.unassignedQuantity) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">已分配</text>
+                <text class="info-value">{{ displayText(item.allocatedQuantity) }}</text>
+              </view>
+            </view>
           </view>
         </template>
 
@@ -162,13 +201,41 @@
                 <text class="info-value">{{ displayText(item.unassignedQuantity) }}</text>
               </view>
             </view>
+            <view class="info-grid extended">
+              <view class="info-item">
+                <text class="info-label">零件名称</text>
+                <text class="info-value">{{ displayText(item.partName) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">需求量</text>
+                <text class="info-value">{{ displayText(item.requiredQuantity || item.quantity) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">总库存</text>
+                <text class="info-value">{{ displayText(item.stockQuantity) }}</text>
+              </view>
+            </view>
+            <view class="info-grid extended">
+              <view class="info-item">
+                <text class="info-label">可用指定料</text>
+                <text class="info-value">{{ displayText(item.availableQuantity) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">缺料</text>
+                <text class="info-value">{{ shortageText(item) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">采购状态</text>
+                <text class="info-value">{{ purchaseStatusText(item) }}</text>
+              </view>
+            </view>
           </view>
         </template>
 
         <template v-else>
           <view v-for="(item, index) in rows" :key="rowKey(item, index)" class="bom-card" @click="openDetail(item)">
             <view class="bom-head">
-              <button v-if="canRemove" :class="isSelected(item) ? 'select-dot active' : 'select-dot'" @click.stop="toggleSelection(item)">
+              <button v-if="canSelect" :class="isSelected(item) ? 'select-dot active' : 'select-dot'" @click.stop="toggleSelection(item)">
                 <uni-icons v-if="isSelected(item)" type="checkmarkempty" size="15" color="#ffffff" />
               </button>
               <view class="bom-icon"><text>B</text></view>
@@ -208,6 +275,48 @@
                 <text class="info-value">{{ dateText(item.expectedDate) || '-' }}</text>
               </view>
             </view>
+            <view class="info-grid extended">
+              <view class="info-item">
+                <text class="info-label">零件名称</text>
+                <text class="info-value">{{ displayText(item.partName) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">需求类型</text>
+                <text class="info-value">{{ displayText(item.demandTypeLabel) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">物料种类</text>
+                <text class="info-value">{{ displayText(item.materialCategoryLabel) }}</text>
+              </view>
+            </view>
+            <view class="info-grid extended">
+              <view class="info-item">
+                <text class="info-label">物料/材质</text>
+                <text class="info-value">{{ displayText(item.materialName || item.materialNo || item.bomNo) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">单位</text>
+                <text class="info-value">{{ displayText(item.unit) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">已归属/已分配</text>
+                <text class="info-value">{{ displayText(item.assignedQuantity || item.allocatedQuantity) }}</text>
+              </view>
+            </view>
+            <view class="info-grid extended">
+              <view class="info-item">
+                <text class="info-label">可用指定料</text>
+                <text class="info-value">{{ displayText(item.availableQuantity) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">未分配</text>
+                <text class="info-value">{{ displayText(item.unassignedQuantity) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">缺口</text>
+                <text class="info-value">{{ shortageText(item) }}</text>
+              </view>
+            </view>
 
             <view class="card-foot">
               <text class="foot-text">{{ displayText(item.remark || item.materialCategoryLabel || item.unit, '点击查看BOM详情') }}</text>
@@ -224,14 +333,10 @@
       <view class="page-bottom-space"></view>
     </z-paging>
 
-    <button v-if="activeView === 'demand' && canAdd && !selectedIds.length" class="add-fab" @click="openForm()">
-      <uni-icons type="plusempty" size="22" color="#ffffff" />
-      <text>新增</text>
-    </button>
-
     <view v-if="selectedIds.length" class="batch-bar">
       <text class="batch-text">已选 {{ selectedIds.length }} 项</text>
       <button class="batch-btn ghost" @click="clearSelection">取消</button>
+      <button v-if="canEdit && selectedIds.length === 1" class="batch-btn success" @click="editSelected">修改</button>
       <button v-if="canRemove" class="batch-btn danger" @click="confirmBatchDelete">批量删除</button>
     </view>
 
@@ -298,12 +403,18 @@
           <view class="detail-grid">
             <view class="detail-item"><text>模具编号</text><text>{{ displayText(detail.moldNo) }}</text></view>
             <view class="detail-item"><text>零件编号</text><text>{{ displayText(detail.partNo || detail.boardPartCode) }}</text></view>
+            <view class="detail-item"><text>零件名称</text><text>{{ displayText(detail.partName) }}</text></view>
             <view class="detail-item"><text>物料编号</text><text>{{ displayText(detail.materialNo || detail.bomNo) }}</text></view>
             <view class="detail-item"><text>物料名称</text><text>{{ displayText(detail.materialName) }}</text></view>
+            <view class="detail-item"><text>需求类型</text><text>{{ displayText(detail.demandTypeLabel) }}</text></view>
+            <view class="detail-item"><text>物料种类</text><text>{{ displayText(detail.materialCategoryLabel) }}</text></view>
             <view class="detail-item"><text>规格型号</text><text>{{ displayText(detail.specification) }}</text></view>
             <view class="detail-item"><text>单位</text><text>{{ displayText(detail.unit) }}</text></view>
             <view class="detail-item"><text>需求数量</text><text>{{ displayText(detail.quantity || detail.totalQuantity || detail.requiredQuantity) }}</text></view>
             <view class="detail-item"><text>总库存</text><text>{{ displayText(detail.stockQuantity) }}</text></view>
+            <view class="detail-item"><text>已归属/已分配</text><text>{{ displayText(detail.assignedQuantity || detail.allocatedQuantity) }}</text></view>
+            <view class="detail-item"><text>可用指定料</text><text>{{ displayText(detail.availableQuantity) }}</text></view>
+            <view class="detail-item"><text>未分配</text><text>{{ displayText(detail.unassignedQuantity) }}</text></view>
             <view class="detail-item"><text>缺口</text><text>{{ shortageText(detail) }}</text></view>
             <view class="detail-item"><text>采购状态</text><text>{{ purchaseStatusText(detail) }}</text></view>
             <view class="detail-item"><text>预计到货</text><text>{{ dateText(detail.expectedDate) || '-' }}</text></view>
@@ -311,6 +422,7 @@
             <view class="detail-item"><text>请购量</text><text>{{ displayText(detail.requestedQuantity) }}</text></view>
             <view class="detail-item"><text>下单量</text><text>{{ displayText(detail.orderedQuantity) }}</text></view>
             <view class="detail-item"><text>到货量</text><text>{{ displayText(detail.inboundQuantity) }}</text></view>
+            <view class="detail-item"><text>已分配</text><text>{{ displayText(detail.allocatedQuantity) }}</text></view>
             <view class="detail-item wide"><text>长宽高</text><text>{{ dimensionText(detail) }}</text></view>
             <view class="detail-item wide"><text>备注</text><text>{{ displayText(detail.remark, '暂无备注') }}</text></view>
           </view>
@@ -418,6 +530,7 @@ const canEdit = computed(() => hasAnyPermission(['system:bom:edit']))
 const canRemove = computed(() => hasAnyPermission(['system:bom:remove']))
 const canImport = computed(() => hasAnyPermission(['system:bom:add']))
 const canExport = computed(() => hasAnyPermission(['system:bom:list', 'system:bom:query']))
+const canSelect = computed(() => canEdit.value || canRemove.value)
 const selectableRows = computed(() => rows.value.filter((item) => item.id != null && item.id !== ''))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(String(item.id))))
 const showEmpty = computed(() => loaded.value && !rows.value.length)
@@ -910,6 +1023,22 @@ async function openDetail(row) {
 }
 function closeDetail() { detailPopup.value?.close() }
 function editFromDetail() { closeDetail(); openForm(detail.value) }
+function selectedBom() {
+  const id = selectedIds.value[0]
+  return rows.value.find((item) => String(item.id) === String(id)) || null
+}
+function editSelected() {
+  if (selectedIds.value.length !== 1) {
+    toast.showToast('请选择一条BOM数据')
+    return
+  }
+  const row = selectedBom()
+  if (!row) {
+    toast.showToast('未找到选中的BOM数据')
+    return
+  }
+  openForm(row)
+}
 
 async function openForm(row) {
   await loadReferences()
@@ -1017,6 +1146,14 @@ async function openImportPopup() {
   await loadReferences()
   importPopup.value?.open()
 }
+async function openImportOnly() {
+  await loadReferences()
+  importPopup.value?.open()
+}
+async function openExportOnly() {
+  await loadReferences()
+  importPopup.value?.open()
+}
 function closeImportPopup() { if (!importing.value && !exporting.value) importPopup.value?.close() }
 
 function chooseFileCompat(extensions = []) {
@@ -1114,6 +1251,7 @@ function partOptionLabel(item = {}) {
 
 function purchaseStatusText(item = {}) {
   if (item.purchaseStatus) return item.purchaseStatus
+  if (activeView.value === 'summary') return '-'
   if (Number(item.shortageQuantity || 0) <= 0 && Number(item.stockQuantity || 0) >= Number(item.quantity || 0)) return '库存充足'
   return Number(item.isPurchased) ? '已请购' : '待采购'
 }
@@ -1229,6 +1367,16 @@ onShow(() => {
 .status-tab { min-width:120rpx; height:62rpx; margin-right:12rpx; padding:0 20rpx; border-radius:31rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
 .status-tab.active { color:#fff; border-color:#2563eb; background:#2563eb; box-shadow:0 10rpx 22rpx rgba(37,99,235,.22); }
 .status-tab text { font-size:25rpx; font-weight:900; line-height:1; }
+.action-toolbar { width:100%; margin-top:18rpx; white-space:nowrap; }
+.action-toolbar-inner { display:inline-flex; align-items:center; padding:2rpx 0; box-sizing:border-box; }
+.toolbar-btn { height:62rpx; min-width:128rpx; margin:0 12rpx 0 0; padding:0 18rpx; border-radius:14rpx; border:2rpx solid #dbe5f1; background:#fff; color:#334155; display:flex; align-items:center; justify-content:center; gap:6rpx; box-sizing:border-box; flex-shrink:0; }
+.toolbar-btn text { font-size:24rpx; font-weight:900; line-height:1; }
+.toolbar-btn.primary { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
+.toolbar-btn.success { border-color:#bbf7d0; background:#f0fdf4; color:#16a34a; }
+.toolbar-btn.warning { border-color:#fed7aa; background:#fff7ed; color:#ea580c; }
+.toolbar-btn.danger { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
+.toolbar-btn.info { border-color:#cbd5e1; background:#f8fafc; color:#64748b; }
+.toolbar-btn.disabled { border-color:#e2e8f0; background:#f1f5f9; color:#94a3b8; }
 .list-head { margin-top:20rpx; display:flex; align-items:flex-end; justify-content:space-between; }
 .section-title { display:block; color:#0f172a; font-size:34rpx; font-weight:900; }
 .section-tip { display:block; margin-top:8rpx; color:#64748b; font-size:25rpx; }
@@ -1277,12 +1425,11 @@ onShow(() => {
 .empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
 .page-bottom-space { height:140rpx; }
-.add-fab { position:fixed; right:28rpx; bottom:48rpx; z-index:20; min-width:132rpx; height:76rpx; margin:0; padding:0 24rpx; border:0; border-radius:38rpx; background:#2563eb; color:#fff; box-shadow:0 16rpx 32rpx rgba(37,99,235,.28); display:flex; align-items:center; justify-content:center; }
-.add-fab text { margin-left:8rpx; color:#fff; font-size:26rpx; font-weight:900; }
-.batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:calc(26rpx + env(safe-area-inset-bottom)); z-index:25; min-height:86rpx; padding:14rpx 16rpx; border-radius:20rpx; background:#0f172a; color:#fff; box-shadow:0 18rpx 36rpx rgba(15,23,42,.22); display:flex; align-items:center; box-sizing:border-box; }
-.batch-text { flex:1; min-width:0; color:#fff; font-size:25rpx; font-weight:900; }
-.batch-btn { min-width:104rpx; height:58rpx; margin:0 0 0 12rpx; padding:0 16rpx; border:0; border-radius:14rpx; color:#fff; font-size:23rpx; font-weight:900; line-height:58rpx; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:calc(26rpx + env(safe-area-inset-bottom)); z-index:25; min-height:86rpx; padding:14rpx 16rpx; border-radius:20rpx; background:#0f172a; color:#fff; box-shadow:0 18rpx 36rpx rgba(15,23,42,.22); display:flex; align-items:center; box-sizing:border-box; overflow-x:auto; white-space:nowrap; }
+.batch-text { flex:0 0 auto; min-width:140rpx; color:#fff; font-size:25rpx; font-weight:900; }
+.batch-btn { flex:0 0 auto; min-width:104rpx; height:58rpx; margin:0 0 0 12rpx; padding:0 16rpx; border:0; border-radius:14rpx; color:#fff; font-size:23rpx; font-weight:900; line-height:58rpx; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .batch-btn.ghost { background:rgba(255,255,255,.14); color:#fff; }
+.batch-btn.success { background:#16a34a; color:#fff; }
 .batch-btn.danger { background:#ef4444; color:#fff; }
 .popup-panel { max-height:86vh; padding:28rpx; border-radius:28rpx 28rpx 0 0; background:#fff; box-sizing:border-box; }
 .popup-head { display:flex; align-items:flex-start; justify-content:space-between; }
