@@ -22,6 +22,13 @@ function buildUrl(path, params = {}) {
   return `${BASE_URL}${path}${queryText ? `?${queryText}` : ''}`
 }
 
+function formBody(data = {}) {
+  return Object.keys(data)
+    .filter((key) => data[key] !== undefined && data[key] !== null && String(data[key]).trim() !== '')
+    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(data[key])}`)
+    .join('&')
+}
+
 function authHeader(extra = {}) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   return token ? { Accept: 'application/json', Authorization: `Bearer ${token}`, ...extra } : { Accept: 'application/json', ...extra }
@@ -37,6 +44,30 @@ function parsePayload(data) {
 }
 
 function uploadFile(url, filePath) {
+  if (typeof window !== 'undefined' && typeof XMLHttpRequest !== 'undefined' && typeof File !== 'undefined' && filePath instanceof File) {
+    return new Promise((resolve, reject) => {
+      const formData = new FormData()
+      formData.append('file', filePath)
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', buildUrl(url), true)
+      const headers = authHeader()
+      Object.keys(headers).forEach((key) => xhr.setRequestHeader(key, headers[key]))
+      xhr.onload = () => {
+        const payload = parsePayload(xhr.responseText)
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(ensureSuccess(payload, '文件上传失败'))
+          } catch (error) {
+            reject(error)
+          }
+          return
+        }
+        reject(new Error(payload?.msg || payload?.message || `文件上传失败 (${xhr.status})`))
+      }
+      xhr.onerror = () => reject(new Error('文件上传失败'))
+      xhr.send(formData)
+    })
+  }
   return new Promise((resolve, reject) => {
     uni.uploadFile({
       url: buildUrl(url),
@@ -57,7 +88,36 @@ function uploadFile(url, filePath) {
   })
 }
 
-function downloadFile(url) {
+function downloadFile(url, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase()
+  const data = options.data || {}
+  if (typeof window !== 'undefined' && typeof XMLHttpRequest !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open(method, url, true)
+      xhr.responseType = 'blob'
+      const headers = method === 'POST'
+        ? authHeader({ 'Content-Type': 'application/x-www-form-urlencoded' })
+        : authHeader()
+      Object.keys(headers).forEach((key) => xhr.setRequestHeader(key, headers[key]))
+      xhr.onload = async () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const tempFilePath = URL.createObjectURL(xhr.response)
+          resolve({ tempFilePath, fileName: options.fileName || `项目导出_${Date.now()}.xlsx`, isObjectUrl: true })
+          return
+        }
+        let message = `文件导出失败 (${xhr.status || 'unknown'})`
+        try {
+          const text = await xhr.response.text()
+          const payload = parsePayload(text)
+          message = payload?.msg || payload?.message || message
+        } catch (error) {}
+        reject(new Error(message))
+      }
+      xhr.onerror = () => reject(new Error('文件导出失败'))
+      xhr.send(method === 'POST' ? formBody(data) : undefined)
+    })
+  }
   return new Promise((resolve, reject) => {
     uni.downloadFile({
       url,
@@ -149,7 +209,7 @@ export const projectApi = {
   },
 
   async downloadExport(params = {}) {
-    return downloadFile(this.exportUrl(params))
+    return downloadFile(buildUrl('/system/project/export'), { method: 'POST', data: params, fileName: `项目导出_${Date.now()}.xlsx` })
   },
 
   async importExcel(filePath) {

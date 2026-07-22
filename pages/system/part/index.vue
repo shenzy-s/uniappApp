@@ -952,6 +952,28 @@ function closeImportPopup() { if (!importing.value && !exporting.value) importPo
 
 function chooseFileCompat(extensions = []) {
   return new Promise((resolve, reject) => {
+    if (typeof document !== 'undefined') {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = extensions.map((item) => String(item).startsWith('.') ? item : `.${item}`).join(',')
+      input.style.display = 'none'
+      input.onchange = () => {
+        const file = input.files?.[0]
+        document.body.removeChild(input)
+        if (!file) {
+          reject(new Error('未选择文件'))
+          return
+        }
+        resolve({ path: file, tempFilePath: file, name: file.name })
+      }
+      input.oncancel = () => {
+        document.body.removeChild(input)
+        reject(new Error('未选择文件'))
+      }
+      document.body.appendChild(input)
+      input.click()
+      return
+    }
     const options = { count: 1, extension: extensions, success: (res) => resolve(res.tempFiles?.[0] || { path: res.tempFilePaths?.[0], name: '' }), fail: (error) => reject(new Error(error?.errMsg || '未选择文件')) }
     if (typeof uni.chooseFile === 'function') { uni.chooseFile(options); return }
     if (typeof uni.chooseMessageFile === 'function') { uni.chooseMessageFile({ ...options, type: 'file' }); return }
@@ -959,6 +981,26 @@ function chooseFileCompat(extensions = []) {
   })
 }
 function filePathOf(file) { return file?.path || file?.tempFilePath || file?.url || '' }
+
+function openExportedFile(file) {
+  const filePath = typeof file === 'string' ? file : file?.tempFilePath
+  const fileName = typeof file === 'string' ? `零件导出_${Date.now()}.xlsx` : (file?.fileName || `零件导出_${Date.now()}.xlsx`)
+  if (!filePath) return
+  if (typeof document !== 'undefined' && String(filePath).startsWith('blob:')) {
+    const link = document.createElement('a')
+    link.href = filePath
+    link.download = fileName
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => {
+      if (typeof URL !== 'undefined') URL.revokeObjectURL(filePath)
+    }, 30000)
+    return
+  }
+  uni.openDocument({ filePath, showMenu: true, fail: () => {} })
+}
 
 async function chooseJsonImport() {
   if (importing.value) return
@@ -987,9 +1029,7 @@ async function exportByMold() {
     const res = await partApi.downloadExportByMold({ moldId: exportMoldId.value })
     uni.hideLoading()
     toast.showSuccessToast('导出成功')
-    if (res.tempFilePath) {
-      uni.openDocument({ filePath: res.tempFilePath, showMenu: true, fail: () => {} })
-    }
+    openExportedFile(res)
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error.message || '导出失败')

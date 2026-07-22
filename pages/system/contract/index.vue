@@ -643,7 +643,7 @@ async function exportContracts(scope = 'all') {
   try {
     const res = await contractApi.downloadExport(buildExportParams(scope))
     uni.hideLoading()
-    openExportedFile(res.tempFilePath)
+    openExportedFile(res)
     toast.showSuccessToast('合同导出成功')
   } catch (error) {
     uni.hideLoading()
@@ -653,8 +653,23 @@ async function exportContracts(scope = 'all') {
   }
 }
 
-function openExportedFile(filePath) {
+function openExportedFile(file) {
+  const filePath = typeof file === 'string' ? file : file?.tempFilePath
+  const fileName = typeof file === 'string' ? `合同导出_${Date.now()}.xlsx` : (file?.fileName || `合同导出_${Date.now()}.xlsx`)
   if (!filePath) return
+  if (typeof document !== 'undefined' && String(filePath).startsWith('blob:')) {
+    const link = document.createElement('a')
+    link.href = filePath
+    link.download = fileName
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => {
+      if (typeof URL !== 'undefined') URL.revokeObjectURL(filePath)
+    }, 30000)
+    return
+  }
   uni.openDocument({
     filePath,
     showMenu: true,
@@ -670,6 +685,28 @@ function openExportedFile(filePath) {
 
 function chooseFileCompat(extensions = []) {
   return new Promise((resolve, reject) => {
+    if (typeof document !== 'undefined') {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = extensions.map((item) => String(item).startsWith('.') ? item : `.${item}`).join(',')
+      input.style.display = 'none'
+      input.onchange = () => {
+        const file = input.files?.[0]
+        document.body.removeChild(input)
+        if (!file) {
+          reject(new Error('未选择文件'))
+          return
+        }
+        resolve({ path: file, tempFilePath: file, name: file.name })
+      }
+      input.oncancel = () => {
+        document.body.removeChild(input)
+        reject(new Error('未选择文件'))
+      }
+      document.body.appendChild(input)
+      input.click()
+      return
+    }
     const options = {
       count: 1,
       extension: extensions,

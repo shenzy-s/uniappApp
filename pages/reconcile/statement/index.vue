@@ -133,7 +133,7 @@
                 <text @click.stop="openDetail(item)">明细</text>
                 <text v-if="canExport(item)" @click.stop="exportStatement(item)">导出</text>
                 <text v-if="canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</text>
-                <text v-if="canCancel(item)" class="danger-link" @click.stop="cancelStatement(item)">作废</text>
+                <text v-if="canShowCancelAction" :class="canCancel(item) ? 'danger-link' : 'danger-link muted-link'" @click.stop="cancelStatement(item)">作废</text>
               </view>
             </view>
           </view>
@@ -297,7 +297,6 @@ import { reconcileStatementApi } from '../../../api/reconcile/statement'
 import { procureSupplierApi } from '../../../api/master/procureSupplier'
 import { authGuard, hasAnyPermission, hasAnyRole } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
-import { BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 
 const ACCESS_PERMISSIONS = [
   'reconcile:statement:list',
@@ -388,6 +387,7 @@ const exceptionTotal = computed(() => rows.value.reduce((sum, item) => sum + toN
 const detailStatement = computed(() => detail.value?.statement || {})
 const detailRows = computed(() => detail.value?.details || [])
 const canGenerate = computed(() => isInternalUser.value && hasAnyPermission(['reconcile:statement:generate']))
+const canShowCancelAction = computed(() => isInternalUser.value && (hasAnyPermission(['reconcile:statement:generate']) || hasAnyRole(['admin'])))
 const generateBizTypeIndex = computed(() => Math.max(0, generateBizTypes.findIndex((item) => item.value === generateForm.bizType)))
 const generatePartnerIndex = computed(() => Math.max(0, supplierOptions.value.findIndex((item) => String(item.id) === String(generateForm.partnerId))))
 
@@ -530,18 +530,44 @@ function generateStatement() {
 function canExport(row) {
   return row?.id && (isInternalUser.value ? hasAnyPermission(['reconcile:statement:export']) : hasAnyPermission(['supplier:reconcile:export']))
 }
-function exportStatement(row) {
-  const path = reconcileStatementApi.exportPath(row.id, isSupplierUser.value)
-  uni.showLoading({ title: '正在导出' })
-  uni.downloadFile({
-    url: `${BASE_URL}${path}`,
-    header: uni.getStorageSync(STORAGE_KEY_TOKEN) ? { Authorization: `Bearer ${uni.getStorageSync(STORAGE_KEY_TOKEN)}` } : {},
-    success: (res) => {
-      uni.hideLoading()
-      if (res.statusCode !== 200 || !res.tempFilePath) return toast.showErrorToast('导出失败')
-      uni.openDocument({ filePath: res.tempFilePath, showMenu: true, fail: () => toast.showSuccessToast('文件已下载') })
-    },
-    fail: (error) => { uni.hideLoading(); toast.showErrorToast(error.errMsg || '导出失败') },
+async function exportStatement(row) {
+  if (!row?.id) return
+  uni.showLoading({ title: '正在导出', mask: true })
+  try {
+    const file = await reconcileStatementApi.downloadExport(row.id, isSupplierUser.value, `${row.statementNo || 'statement'}.xlsx`)
+    uni.hideLoading()
+    openExportedFile(file)
+    toast.showSuccessToast('对账单导出成功')
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error.message || '对账单导出失败')
+  }
+}
+function openExportedFile(file) {
+  const filePath = typeof file === 'string' ? file : file?.tempFilePath
+  const fileName = typeof file === 'string' ? `statement_export_${Date.now()}.xlsx` : (file?.fileName || `statement_export_${Date.now()}.xlsx`)
+  if (!filePath) return
+  if (typeof document !== 'undefined' && String(filePath).startsWith('blob:')) {
+    const link = document.createElement('a')
+    link.href = filePath
+    link.download = fileName
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => {
+      if (typeof URL !== 'undefined') URL.revokeObjectURL(filePath)
+    }, 30000)
+    return
+  }
+  uni.openDocument({
+    filePath,
+    showMenu: true,
+    fail: () => {
+      if (typeof uni.saveFile === 'function') {
+        uni.saveFile({ tempFilePath: filePath, success: () => toast.showSuccessToast('文件已保存'), fail: () => {} })
+      }
+    }
   })
 }
 
@@ -566,6 +592,10 @@ function confirmStatement(row) {
 }
 function cancelStatement(row) {
   if (!row?.id) return
+  if (!canCancel(row)) {
+    toast.showToast(row?.status === 'cancelled' ? '对账单已作废' : row?.archiveStatus === 'archived' ? '已归档的对账单不能作废' : '当前对账单不能作废')
+    return
+  }
   uni.showModal({
     title: '作废对账单',
     content: `确认作废 ${row.statementNo || ''} 吗？`,
@@ -587,7 +617,9 @@ function canSupplierConfirm(row) {
   return isSupplierUser.value && hasAnyPermission(['supplier:reconcile:confirm']) && row?.status === 'internal_confirmed'
 }
 function canCancel(row) {
-  return isInternalUser.value && hasAnyPermission(['reconcile:statement:generate']) && row?.status !== 'cancelled' && row?.archiveStatus !== 'archived'
+  return canShowCancelAction.value
+    && row?.status !== 'cancelled'
+    && row?.archiveStatus !== 'archived'
 }
 function normalizeRow(row = {}) {
   return {
@@ -803,12 +835,13 @@ onShow(() => {
 .table-cell.money.strong { color:#2563eb; font-weight:900; }
 .table-cell.status { width:170rpx; display:flex; align-items:center; justify-content:center; }
 .table-cell.archive { width:130rpx; text-align:center; }
-.table-cell.action { width:180rpx; }
+.table-cell.action { width:260rpx; }
 .link-text { color:#2563eb; font-weight:900; }
 .action-links { display:flex; align-items:center; justify-content:center; }
 .action-links text { margin-right:14rpx; color:#2563eb; font-size:23rpx; font-weight:900; }
 .action-links text:last-child { margin-right:0; }
 .action-links .danger-link { color:#ef4444; }
+.action-links .muted-link { color:#fca5a5; }
 .statement-card { margin-bottom:18rpx; padding:22rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
 .card-head { display:flex; align-items:center; }
 .statement-icon { width:58rpx; height:58rpx; margin-right:16rpx; border-radius:14rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
