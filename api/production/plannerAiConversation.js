@@ -159,9 +159,17 @@ function normalizeSchedulingAssignmentRow(row = {}, index = 0) {
   const plannedStartTime = firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time)
   const plannedEndTime = firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time)
   const statusText = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  const detailId = firstText(row.detailId, row.detail_id, row.scheduleDetailId, row.schedule_detail_id)
+  const workOrderId = firstText(row.workOrderId, row.work_order_id)
+  const assignmentId = firstText(row.assignmentId, row.assignment_id)
+    || (detailId ? `detail:${detailId}` : workOrderId ? `work_order:${workOrderId}` : `assignment:${index + 1}`)
   return {
     ...row,
-    id: firstText(row.id, row.assignmentId, row.assignment_id, row.detailId, row.detail_id, row.workOrderId, row.work_order_id, `assignment-${index + 1}`),
+    id: assignmentId,
+    assignmentId,
+    assignmentType: firstText(row.assignmentType, row.assignment_type),
+    detailId,
+    workOrderId,
     workOrder: orderNo,
     orderNo,
     moldNo: firstText(row.moldNo, row.mold_no, row.mold),
@@ -264,6 +272,15 @@ export const productionPlannerAiConversationApi = {
       return schedulingSuccess(data, rows, { raw: data })
     } catch (error) {
       return failure(error, '加载排产工单中心失败', { data: [], raw: {} })
+    }
+  },
+
+  async undoSchedulingAssignments(payload = {}) {
+    try {
+      const data = await schedulingHttp.post('/scheduling/api/schedule-assignment/undo/', payload)
+      return schedulingSuccess(data, data?.data || data || {}, { raw: data })
+    } catch (error) {
+      return failure(error, '撤销排产失败')
     }
   },
 
