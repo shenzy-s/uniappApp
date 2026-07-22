@@ -582,6 +582,15 @@ export default {
             routeKeys: ['system/assembly|production/assembly|Assembly|组装校验'],
           },
           {
+            name: '零件齐套检查',
+            icon: '齐',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/production/partCheck/index',
+            permissions: ['part:check:list'],
+            routeKeys: ['production/partCheck|part/check|零件齐套检查'],
+          },
+          {
             name: '工单报工',
             icon: '单',
             iconBg: '#eef4ff',

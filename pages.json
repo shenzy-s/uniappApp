@@ -440,6 +440,12 @@
       }
     },
     {
+      "path": "pages/production/partCheck/index",
+      "style": {
+        "navigationBarTitleText": "零件齐套检查"
+      }
+    },
+    {
       "path": "pages/master/reconcilePrice/index",
       "style": { "navigationBarTitleText": "主数据" }
     },
