@@ -98,6 +98,31 @@ test('移动端 H5 代理不会固定到失效 Agent 地址', () => {
   assert.doesNotMatch(proxy, /const AGENT_BACKEND_TARGET = process\.env\.AGENT_BACKEND_PROXY_TARGET \|\| 'http:\/\/192\.168\.3\.99:19080'/)
 })
 
+test('首页菜单将 AI 管理替换为 AI智能对话并新增追溯中心', () => {
+  const index = read('pages/index/index.vue')
+  const projectTracePage = read('pages/scheduling/planning/project/index.vue')
+  const pages = read('pages.json')
+
+  assert.match(index, /key: 'aiManagement'[\s\S]*?title: 'AI智能对话'/)
+  assert.doesNotMatch(index, /key: 'aiManagement'[\s\S]{0,120}title: 'AI 管理'/)
+  assert.match(index, /normalizedTitle === 'AI 管理'[\s\S]*?return 'AI智能对话'/)
+  assert.match(index, /key: 'traceCenter'[\s\S]*?title: '追溯中心'/)
+  assert.match(index, /name: '零件状态查询'[\s\S]*?path: '\/pages\/part-status\/query\/index'/)
+  assert.match(index, /name: '项目进度追溯'[\s\S]*?path: '\/pages\/scheduling\/planning\/project\/index'/)
+  assert.doesNotMatch(index, /name: '排产项目进度'/)
+  assert.match(index, /name: '工序流转追溯'[\s\S]*?badgeText: '建设中'[\s\S]*?disabled: true/)
+  assert.match(index, /if \(item\.disabled && item\.alwaysShowInHome\)[\s\S]*?return true/)
+  assert.match(index, /function ensureTraceCenterGroup\(groups = \[\]\)/)
+  assert.match(index, /const items = source\.items\.map\(\(item, itemIndex\) =>/)
+  assert.doesNotMatch(index, /source\.items\.forEach\(\(item, itemIndex\)[\s\S]*?pushUniqueItem\(items, seenKeys/)
+  assert.match(index, /placeTraceCenterBetweenAiAndData/)
+  assert.match(index, /navigateFromDrawerItem/)
+  assert.match(index, /\.drawer-item\.disabled/)
+  assert.match(projectTracePage, /<text class="breadcrumb">追溯中心 \/ 追溯查询<\/text>/)
+  assert.match(projectTracePage, /<text class="page-title">项目进度追溯<\/text>/)
+  assert.match(pages, /"path": "pages\/scheduling\/planning\/project\/index"[\s\S]*?"navigationBarTitleText": "项目进度追溯"/)
+})
+
 test('审批流程和历史使用中文结构化展示', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
 

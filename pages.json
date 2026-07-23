@@ -67,7 +67,7 @@
     {
       "path": "pages/scheduling/planning/project/index",
       "style": {
-        "navigationBarTitleText": "项目进度"
+        "navigationBarTitleText": "项目进度追溯"
       }
     },
     {

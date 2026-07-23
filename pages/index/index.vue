@@ -70,8 +70,8 @@
               </view>
               <view
                 v-else-if="!item.parentName || isMenuParentExpanded(item.parentKey)"
-                :class="item.parentName ? 'drawer-item nested' : 'drawer-item'"
-                @click="navigateFromDrawer(item.path)"
+                :class="[item.parentName ? 'drawer-item nested' : 'drawer-item', { disabled: item.disabled }]"
+                @click="navigateFromDrawerItem(item)"
               >
                 <view class="drawer-item-icon" :style="{ background: item.iconBg, color: item.iconColor }">
                   <text>{{ item.icon }}</text>
@@ -150,6 +150,9 @@ function normalizeMenuGroupTitle(title, route = {}) {
     || normalizedTitle === '审批中心'
   ) {
     return '消息管理'
+  }
+  if (normalizedTitle === 'AI 管理') {
+    return 'AI智能对话'
   }
   return normalizedTitle
 }
@@ -379,27 +382,6 @@ export default {
               'scheduling/planning/machine|MachineSchedule|机台排程',
               '计划排产|机台排程',
               '机台排程',
-            ],
-          },
-          {
-            name: '排产项目进度',
-            icon: '进',
-            iconBg: '#ecfdf5',
-            iconColor: '#16a34a',
-            path: '/pages/scheduling/planning/project/index',
-            permissions: ['scheduling:projectTrace:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
-            parentName: '计划排产',
-            alwaysShowInHome: true,
-            routeKeys: [
-              'scheduling/project/ProjectTrace|ProjectTrace|排产项目进度',
-              'scheduling/project/ProjectTrace|ProjectTrace|项目进度',
-              'project/trace|ProjectTrace|项目进度',
-              'scheduling/project-trace|ProjectTrace|项目进度',
-              'scheduling/planning/project|ProjectTrace|项目进度',
-              '计划排产|排产项目进度',
-              '计划排产|项目进度',
-              '排产项目进度',
-              '项目进度',
             ],
           },
           {
@@ -1166,7 +1148,7 @@ export default {
       },
       {
         key: 'aiManagement',
-        title: 'AI 管理',
+        title: 'AI智能对话',
         items: [
           {
             name: '设计人员AI对话',
@@ -1307,9 +1289,8 @@ export default {
         ],
       },
       {
-        key: 'partStatus',
-        title: '零件状态查询',
-        standalone: true,
+        key: 'traceCenter',
+        title: '追溯中心',
         items: [
           {
             name: '零件状态查询',
@@ -1321,6 +1302,37 @@ export default {
             forceStaticGroup: true,
             permissions: ['partStatus:query'],
             routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
+          },
+          {
+            name: '项目进度追溯',
+            icon: '进',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/scheduling/planning/project/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['scheduling:projectTrace:list', 'scheduling:smart:list', 'scheduling:preplan:query'],
+            routeKeys: [
+              'project/trace|ProjectTrace|项目进度',
+              'scheduling/project-trace|ProjectTrace|项目进度',
+              'scheduling/project/ProjectTrace|ProjectTrace|项目进度',
+              'scheduling/planning/project|ProjectTrace|项目进度',
+              '项目进度追溯',
+              '项目进度',
+            ],
+          },
+          {
+            name: '工序流转追溯',
+            icon: '流',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            badgeText: '建设中',
+            disabled: true,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['scheduling:projectTrace:list', 'scheduling:smart:list', 'scheduling:preplan:query', 'partStatus:query'],
+            routeKeys: ['工序流转追溯', '工序流转'],
           },
         ],
       },
@@ -2343,6 +2355,9 @@ export default {
     }
 
     function hasMenuItemAccess(item = {}) {
+      if (item.disabled && item.alwaysShowInHome) {
+        return true
+      }
       const permissions = item.permissions || []
       const accessRoles = item.accessRoles || []
       return hasAnyPermission(permissions) || (toArray(accessRoles).length > 0 && hasAnyRole(accessRoles))
@@ -2471,14 +2486,56 @@ export default {
       return [...otherGroups, ...reconcileGroups]
     }
 
-    function placePartStatusBetweenAiAndData(groups = []) {
-      const partStatusGroup = groups.find((group) => group.key === 'partStatus')
-      if (!partStatusGroup) return groups
-      const others = groups.filter((group) => group.key !== 'partStatus')
-      const aiIndex = others.findIndex((group) => group.key === 'aiManagement' || normalizeText(group.title) === 'AI 管理')
+    function placeTraceCenterBetweenAiAndData(groups = []) {
+      const traceCenterGroup = groups.find((group) => group.key === 'traceCenter')
+      if (!traceCenterGroup) return groups
+      const others = groups.filter((group) => group.key !== 'traceCenter')
+      const aiIndex = others.findIndex((group) => group.key === 'aiManagement' || ['AI 管理', 'AI智能对话'].includes(normalizeText(group.title)))
       const dataIndex = others.findIndex((group) => normalizeText(group.title) === '数据管理')
       const insertIndex = aiIndex >= 0 ? aiIndex + 1 : (dataIndex >= 0 ? dataIndex : others.length)
-      return [...others.slice(0, insertIndex), { ...partStatusGroup, standalone: true }, ...others.slice(insertIndex)]
+      return [...others.slice(0, insertIndex), traceCenterGroup, ...others.slice(insertIndex)]
+    }
+
+    function ensureTraceCenterGroup(groups = []) {
+      const source = menuGroups.find((group) => group.key === 'traceCenter')
+      if (!source?.items?.length) return groups
+      const sourceItemKeys = new Set(source.items.map(getMenuItemIdentity))
+      const withoutTraceDuplicates = groups.map((group) => {
+        if (group.key === 'traceCenter') return { ...group, items: [] }
+        return {
+          ...group,
+          items: group.items.filter((item) => !sourceItemKeys.has(getMenuItemIdentity(item))),
+        }
+      }).filter((group) => group.key === 'traceCenter' || group.items.length > 0)
+      const existing = withoutTraceDuplicates.find((group) => group.key === 'traceCenter')
+      const staticGroupIndex = getMenuGroupDisplayOrder(source, menuGroups.findIndex((group) => group.key === 'traceCenter'))
+      const traceGroup = existing || {
+        ...source,
+        order: staticGroupIndex,
+        orderPath: createStaticOrderPath(staticGroupIndex),
+        items: [],
+      }
+      const items = source.items.map((item, itemIndex) => ({
+        ...item,
+        sourceGroupKey: source.key,
+        sourceGroupTitle: source.title,
+        orderPath: createStaticOrderPath(staticGroupIndex, itemIndex),
+        parentOrderPath: [],
+      }))
+      const normalizedTraceGroup = {
+        ...traceGroup,
+        key: 'traceCenter',
+        title: '追溯中心',
+        items: items.sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
+      }
+      if (!existing) {
+        return [...withoutTraceDuplicates, { ...normalizedTraceGroup, displayItems: createDisplayItems(normalizedTraceGroup) }]
+      }
+      return withoutTraceDuplicates.map((group) => (
+        group.key === 'traceCenter'
+          ? { ...normalizedTraceGroup, displayItems: createDisplayItems(normalizedTraceGroup) }
+          : group
+      ))
     }
 
     function ensureReconcileGroup(groups = []) {
@@ -2509,7 +2566,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placePartStatusBetweenAiAndData(ensureReconcileGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
@@ -2600,6 +2657,14 @@ export default {
       navigateTo(path)
     }
 
+    function navigateFromDrawerItem(item = {}) {
+      if (item.disabled) {
+        toast.warning(item.badgeText || '该功能建设中')
+        return
+      }
+      navigateFromDrawer(item.path)
+    }
+
     function isMenuGroupExpanded(groupKey) {
       return expandedMenuGroups.value.includes(groupKey)
     }
@@ -2653,6 +2718,7 @@ export default {
       groupedMenus,
       navigateTo,
       navigateFromDrawer,
+      navigateFromDrawerItem,
       openMenuDrawer,
       closeMenuDrawer,
       isMenuGroupExpanded,
@@ -2713,6 +2779,8 @@ export default {
 .drawer-item { min-height:68rpx; padding:8rpx 10rpx; border-radius:14rpx; display:flex; align-items:center; box-sizing:border-box; position:relative; }
 .drawer-item + .drawer-item { margin-top:2rpx; }
 .drawer-item:active { background:#f1f7ff; }
+.drawer-item.disabled { opacity:.68; }
+.drawer-item.disabled:active { background:transparent; }
 .drawer-item.nested { margin-left:28rpx; padding-left:10rpx; }
 .drawer-parent-item { min-height:68rpx; padding:8rpx 10rpx; border-radius:14rpx; display:flex; align-items:center; box-sizing:border-box; position:relative; }
 .drawer-parent-item:active { background:#f1f7ff; }
