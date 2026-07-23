@@ -39,11 +39,83 @@
             </button>
           </view>
 
+          <view v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">品质分发待办</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 含时间节点` : '暂无品质分发待办' }}</text>
+              </view>
+              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
+            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
+              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card" @click="openQualityDispatchTodo(item)">
+                <view class="quality-dispatch-card-head">
+                  <view>
+                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+                  </view>
+                  <text class="quality-dispatch-status">跟进中</text>
+                </view>
+                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                <view class="quality-dispatch-meta">
+                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+                <view class="quality-dispatch-timeline">
+                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                    <text>{{ step.label }}</text>
+                    <text>{{ step.note }}</text>
+                  </view>
+                </view>
+              </button>
+            </view>
+            <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
+          </view>
+
+          <view v-if="drawingAnomalyLoading || drawingAnomalyError || drawingAnomalyRows.length" class="drawing-anomaly-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">图纸型号异常待办</text>
+                <text class="panel-subtitle">{{ drawingAnomalyLoading ? '正在读取' : drawingAnomalyRows.length > 0 ? `${drawingAnomalyRows.length} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
+              </view>
+              <button class="small-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
+            <view v-else-if="drawingAnomalyRows.length" class="drawing-anomaly-list">
+              <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
+                <view class="drawing-anomaly-card-head">
+                  <view>
+                    <text class="drawing-anomaly-title">{{ drawingAnomalyTitle(item) }}</text>
+                    <text v-if="drawingAnomalyOrderNo(item)" class="drawing-anomaly-order">{{ drawingAnomalyOrderNo(item) }}</text>
+                  </view>
+                  <text class="drawing-anomaly-status">待核对</text>
+                </view>
+                <text class="drawing-anomaly-content">{{ drawingAnomalyContent(item) }}</text>
+                <view class="drawing-anomaly-meta">
+                  <view v-for="meta in drawingAnomalyMeta(item)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+              </button>
+            </view>
+            <view v-else-if="drawingAnomalyLoading" class="state-card">正在读取待办...</view>
+          </view>
+
           <view v-if="erpTodoLoading || erpTodoError || erpTodoRows.length" class="erp-todo-panel">
             <view class="panel-head">
               <view>
-                <text class="panel-title">ERP 业务待办</text>
-                <text class="panel-subtitle">{{ erpTodoLoading ? '正在读取' : erpTodoRows.length > 0 ? `${erpTodoRows.length} 项需要处理` : '暂无业务待办' }}</text>
+                <text class="panel-title">AI 业务待办</text>
+                <text class="panel-subtitle">{{ erpTodoLoading ? '正在读取' : erpTodoRows.length > 0 ? `${erpTodoRows.length} 项需要处理` : '暂无 AI 业务待办' }}</text>
               </view>
               <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -240,6 +312,19 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="new-chat-greeting">
+              <text class="new-chat-title">有什么我能帮你的吗？</text>
+              <view class="prompt-panel">
+                <view v-for="group in designPromptGroups" :key="group.title" class="prompt-group">
+                  <text class="prompt-group-title">{{ group.title }}</text>
+                  <view class="prompt-chip-row">
+                    <button v-for="prompt in group.prompts" :key="prompt" class="prompt-chip" @click="sendSuggestedPrompt(prompt)">
+                      {{ prompt }}
+                    </button>
+                  </view>
+                </view>
+              </view>
+            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openDesignOrderDialog">
@@ -626,6 +711,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 import { designAiConversationApi } from '../../../api/design/aiConversation'
 import { designDensityApi } from '../../../api/design/density'
+import { agentNotificationApi } from '../../../api/common/agentNotification'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
 
@@ -655,6 +741,12 @@ const roleQueueError = ref('')
 const erpTodoRows = ref([])
 const erpTodoLoading = ref(false)
 const erpTodoError = ref('')
+const qualityDispatchRows = ref([])
+const qualityDispatchLoading = ref(false)
+const qualityDispatchError = ref('')
+const drawingAnomalyRows = ref([])
+const drawingAnomalyLoading = ref(false)
+const drawingAnomalyError = ref('')
 const orderRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
@@ -711,15 +803,49 @@ const activeIdleOrderKey = ref('')
 const idleActionLoading = ref(false)
 const idleActionError = ref('')
 const LOCAL_SESSIONS_KEY = 'design_ai_conversation_sessions'
+const DRAWING_ANOMALY_TOPIC = 'processor_drawing_anomaly_reported'
+const designPromptGroups = [
+  {
+    title: '项目对话',
+    prompts: [
+      '问一下青岛韩跃 M250238-P4 这单接不接',
+      '订单 PO20260716007 货发了吗？',
+      '订单 PO20260716007 的物流单号是多少？'
+    ]
+  },
+  {
+    title: '通用对话',
+    prompts: [
+      '我要拆单',
+      '说明一下待接单和催单中的区别'
+    ]
+  },
+  {
+    title: '采购状态查询',
+    prompts: [
+      '查一下 M250238-P4 的钢料采购状态',
+      '查看 M250238-P4 的采购订单到货进度',
+      '青岛韩跃当前有哪些未完成订单？',
+      '查看我负责的待接单采购订单',
+      '哪些钢料订单交期临近？'
+    ]
+  }
+]
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
 const roleQueuePanelVisible = computed(() => roleQueueLoading.value || roleQueueError.value || roleQueueItems.value.length > 0)
-const todoRefreshing = computed(() => erpTodoLoading.value || roleQueueLoading.value)
+const todoRefreshing = computed(() => qualityDispatchLoading.value || drawingAnomalyLoading.value || erpTodoLoading.value || roleQueueLoading.value)
 const todoEmpty = computed(() => (
+  !qualityDispatchLoading.value &&
+  !drawingAnomalyLoading.value &&
   !erpTodoLoading.value &&
   !roleQueueLoading.value &&
+  !qualityDispatchError.value &&
+  !drawingAnomalyError.value &&
   !erpTodoError.value &&
   !roleQueueError.value &&
+  !qualityDispatchRows.value.length &&
+  !drawingAnomalyRows.value.length &&
   !erpTodoRows.value.length &&
   !roleQueueItems.value.length
 ))
@@ -770,11 +896,125 @@ const selectedFileChipText = computed(() => designSheetType.value === 'mold_repa
 const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeIdleRow.value), `有${activeIdleCandidates.value.length}条闲置料可匹配，请确认是否使用闲置料后再下单`))
 
 function modeClass(mode, base = 'mode-tab') { return currentMode.value === mode ? `${base} active` : base }
-function normalizeList(value) { return Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : Array.isArray(value?.tasks) ? value.tasks : Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.data) ? value.data : Array.isArray(value?.data?.rows) ? value.data.rows : [] }
+function normalizeList(value) { return Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : Array.isArray(value?.tasks) ? value.tasks : Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.data) ? value.data : Array.isArray(value?.data?.items) ? value.data.items : Array.isArray(value?.data?.rows) ? value.data.rows : [] }
 function numberValue(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback }
 function firstText(...values) { for (const value of values) if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim(); return '' }
 function displayValue(value, fallback = '-') { return firstText(value) || fallback }
 function record(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
+function isAgentUnavailableMessage(value) { return /502|bad gateway|econnrefused|无法连接|agent 后端/i.test(String(value || '')) }
+function todoPayload(todo) { return record(todo?.payload || todo?.data || todo?.metadata || todo?.meta) }
+function todoField(todo, ...keys) {
+  const payload = todoPayload(todo)
+  for (const key of keys) {
+    const value = firstText(todo?.[key], payload?.[key])
+    if (value) return value
+  }
+  return ''
+}
+function qualityDispatchKey(item) {
+  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
+}
+function qualityDispatchTitle(item) {
+  return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
+}
+function qualityDispatchStage(item) {
+  return firstText(item.stage, item.currentNode, item.current_node, item.status)
+}
+function qualityDispatchStageLabel(item) {
+  const stage = qualityDispatchStage(item)
+  const map = {
+    pending_quality_dispatch: '待品质分发',
+    pending_solution: '待填解决方法',
+    pending_reporter_confirm: '待上报方确认',
+    pending_quality_archive: '待品质归档',
+    closed: '已关闭',
+    archived: '已归档'
+  }
+  return map[stage] || statusLabel(stage) || '品质处理'
+}
+function qualityDispatchContent(item) {
+  return displayValue(firstText(
+    item.abnormalDesc,
+    item.abnormal_desc,
+    item.abnormalReason,
+    item.abnormal_reason,
+    item.description,
+    item.remark
+  ), '品质分发待处理')
+}
+function qualityDispatchMeta(item) {
+  const rows = [
+    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
+    { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) },
+    { label: '严重程度', value: firstText(item.severityLabel, item.severity_label, item.severity) },
+    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) }
+  ]
+  return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function qualityDispatchTimeline(item) {
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  const steps = [
+    { key: 'pending_quality_dispatch', label: '待品质分发' },
+    { key: 'pending_solution', label: '待填解决方法' },
+    { key: 'pending_reporter_confirm', label: '待上报方确认' },
+    { key: 'pending_quality_archive', label: '待品质归档' }
+  ]
+  const activeIndex = Math.max(0, steps.findIndex((step) => step.key === stage))
+  const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+  return steps.map((step, index) => ({
+    ...step,
+    className: index < activeIndex ? 'done' : index === activeIndex ? 'active' : '',
+    note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
+  }))
+}
+function drawingNotificationPayload(notification) { return record(notification?.payload) }
+function drawingNotificationType(notification) {
+  const payload = drawingNotificationPayload(notification)
+  return firstText(notification?.notificationType, notification?.notification_type, notification?.topic, notification?.type, payload.notificationType, payload.notification_type, payload.topic)
+}
+function normalizeDrawingAnomalyTodos(rows) {
+  const byOrder = new Map()
+  normalizeList(rows).forEach((notification) => {
+    if (drawingNotificationType(notification) !== DRAWING_ANOMALY_TOPIC) return
+    const payload = drawingNotificationPayload(notification)
+    const orderNo = firstText(payload.orderNo, payload.order_no, notification.orderNo, notification.order_no)
+    const mapKey = orderNo || firstText(notification.id, notification.notificationId, notification.notification_id, Math.random())
+    if (!byOrder.has(mapKey)) byOrder.set(mapKey, notification)
+  })
+  return Array.from(byOrder.values()).sort((left, right) => {
+    const lt = Date.parse(firstText(left.createdAt, left.created_at, drawingNotificationPayload(left).createdAt, drawingNotificationPayload(left).created_at).replace(/-/g, '/')) || 0
+    const rt = Date.parse(firstText(right.createdAt, right.created_at, drawingNotificationPayload(right).createdAt, drawingNotificationPayload(right).created_at).replace(/-/g, '/')) || 0
+    return rt - lt
+  })
+}
+function drawingAnomalyKey(item) {
+  const payload = drawingNotificationPayload(item)
+  return firstText(item.id, item.notificationId, item.notification_id, payload.orderNo, payload.order_no, payload.projectNo, payload.project_no, Math.random())
+}
+function drawingAnomalyTitle(item) {
+  const payload = drawingNotificationPayload(item)
+  return displayValue(firstText(item.title, payload.meta, payload.title), '图纸型号异常')
+}
+function drawingAnomalyOrderNo(item) {
+  const payload = drawingNotificationPayload(item)
+  return firstText(payload.orderNo, payload.order_no, item.orderNo, item.order_no)
+}
+function drawingAnomalyContent(item) {
+  const payload = drawingNotificationPayload(item)
+  return displayValue(firstText(item.message, item.content, payload.message, payload.content, payload.summary), '加工方反馈图纸文件问题，请核对图纸/物料版本并回复加工方。')
+}
+function drawingAnomalyMeta(item) {
+  const payload = drawingNotificationPayload(item)
+  const meta = [
+    { label: '项目号', value: firstText(payload.projectNo, payload.project_no, item.projectNo, item.project_no) },
+    { label: '模具号', value: firstText(payload.moldNo, payload.mold_no, item.moldNo, item.mold_no) },
+    { label: '零件号', value: firstText(payload.partNo, payload.part_no, item.partNo, item.part_no) },
+    { label: '加工方', value: firstText(payload.supplierName, payload.supplier_name, item.supplierName, item.supplier_name) }
+  ]
+  return meta.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
 function taskPayload(task) { const payload = record(task?.payload); return Object.keys(record(payload.design)).length ? record(payload.design) : payload }
 function taskKey(task) { return firstText(task?.id, task?.task_id, task?.source_biz_id, task?.title, Math.random()) }
 function taskStageText(task) { const s = firstText(task?.status); return s === 'in_progress' ? '处理中' : s === 'waiting_external' ? '外部等待' : s === 'done' ? '已完成' : '待处理' }
@@ -1110,53 +1350,115 @@ async function loadRoleQueue() {
     roleQueueSummary.value = res.data || {}
   } catch (error) {
     roleQueueSummary.value = {}
-    roleQueueError.value = error?.message || '加载设计人员待办失败'
+    const message = error?.message || '加载设计人员待办失败'
+    roleQueueError.value = isAgentUnavailableMessage(message) ? '' : message
   } finally {
     roleQueueLoading.value = false
   }
 }
 async function loadTodoData() {
-  await Promise.all([loadErpRoleTodos(), loadRoleQueue()])
+  await Promise.all([loadQualityDispatchTodos(), loadDrawingAnomalyTodos(), loadErpRoleTodos(), loadRoleQueue()])
+}
+async function loadQualityDispatchTodos() {
+  qualityDispatchLoading.value = true
+  qualityDispatchError.value = ''
+  try {
+    const res = await designAiConversationApi.listPendingQualityDispatch(50)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '品质分发待办读取失败')
+    qualityDispatchRows.value = normalizeList(res.data)
+  } catch (error) {
+    qualityDispatchRows.value = []
+    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
+  } finally {
+    qualityDispatchLoading.value = false
+  }
+}
+async function loadDrawingAnomalyTodos() {
+  drawingAnomalyLoading.value = true
+  drawingAnomalyError.value = ''
+  try {
+    const res = await agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '图纸型号异常待办读取失败')
+    drawingAnomalyRows.value = normalizeDrawingAnomalyTodos(res.data)
+  } catch (error) {
+    drawingAnomalyRows.value = []
+    drawingAnomalyError.value = error?.message || '图纸型号异常待办读取失败'
+  } finally {
+    drawingAnomalyLoading.value = false
+  }
 }
 async function loadErpRoleTodos() {
   erpTodoLoading.value = true
   erpTodoError.value = ''
   try {
-    const res = await designAiConversationApi.listProcurementRoleTodos('design_user')
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'ERP 业务待办读取失败')
-    erpTodoRows.value = normalizeList(res.data).filter((todo) => todo.source === 'erp' && todo.todoVisible !== false)
+    const res = await designAiConversationApi.listAiTodos('design_user')
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 业务待办读取失败')
+    erpTodoRows.value = normalizeList(res.data).filter((todo) => todo.todoVisible !== false)
   } catch (error) {
     erpTodoRows.value = []
-    erpTodoError.value = error?.message || 'ERP 业务待办读取失败'
+    erpTodoError.value = error?.message || 'AI 业务待办读取失败'
   } finally {
     erpTodoLoading.value = false
   }
 }
 function erpTodoKey(todo) {
-  return firstText(todo.id, todo.businessId, todo.businessNo, todo.designOrderNo, todo.moldNo, Math.random())
+  return firstText(todo.todoId, todo.todo_id, todo.id, todo.businessId, todo.businessNo, todo.designOrderNo, todoField(todo, 'orderNo', 'projectNo', 'moldNo'), Math.random())
 }
 function erpTodoPathLabel(todo, type) {
   const found = normalizeList(todo.businessTreePath).find((item) => item?.type === type && firstText(item?.label))
   return firstText(found?.label)
 }
 function erpTodoPrimaryLabel(todo) {
-  return displayValue(firstText(erpTodoPathLabel(todo, 'mold'), todo.moldNo, todo.businessNo, todo.designOrderNo, todo.title, todo.businessType), '设计待办')
+  return displayValue(firstText(
+    todo.title,
+    todoField(todo, 'title', 'name', 'moldNo', 'mold_no', 'orderNo', 'order_no', 'projectNo', 'project_no'),
+    erpTodoPathLabel(todo, 'mold'),
+    todo.businessNo,
+    todo.designOrderNo,
+    todo.businessType
+  ), '设计待办')
 }
 function erpTodoSubtitle(todo) {
-  return [todo.subtitle, todo.businessNo ? `单号 ${todo.businessNo}` : '', todo.moldNo ? `模号 ${todo.moldNo}` : '', todo.purchaseOrderNo ? `采购单 ${todo.purchaseOrderNo}` : ''].filter(Boolean).join(' · ')
+  const orderNo = firstText(todo.businessNo, todoField(todo, 'orderNo', 'order_no', 'designOrderNo', 'design_order_no'))
+  const projectNo = todoField(todo, 'projectNo', 'project_no')
+  const moldNo = firstText(todo.moldNo, todoField(todo, 'moldNo', 'mold_no'))
+  const supplierName = todoField(todo, 'supplierName', 'supplier_name')
+  return [
+    todo.subtitle,
+    orderNo ? `单号 ${orderNo}` : '',
+    projectNo ? `项目 ${projectNo}` : '',
+    moldNo ? `模号 ${moldNo}` : '',
+    supplierName ? `对象 ${supplierName}` : '',
+    todo.purchaseOrderNo ? `采购单 ${todo.purchaseOrderNo}` : ''
+  ].filter(Boolean).join(' · ')
 }
 function erpTodoSecondaryLabel(todo) {
   const primary = erpTodoPrimaryLabel(todo)
-  return [todo.title, erpTodoSubtitle(todo), todo.status, todo.stageCode].map((value) => firstText(value)).find((value) => value && value !== primary) || '待处理'
+  return [
+    todo.summary,
+    todo.description,
+    todoField(todo, 'summary', 'message', 'content', 'description'),
+    erpTodoSubtitle(todo),
+    todo.statusLabel,
+    todo.status,
+    todo.stageCode
+  ].map((value) => firstText(value)).find((value) => value && value !== primary) || '待处理'
 }
 function erpTodoSideLabel(todo) {
   if (todo.actionCode === 'resubmit_design_order' || todo.stageScope === 'design_rework') return '请补充资料后重新提交'
-  return [todo.subtitle, todo.actionCode, todo.stageCode, todo.businessType].map((value) => firstText(value)).find(Boolean) || '待处理'
+  return [todo.statusLabel, todo.status, todo.actionType, todo.action_type, todo.todoType, todo.todo_type, todo.actionCode, todo.stageCode, todo.businessType].map((value) => statusLabel(firstText(value))).find((value) => value && value !== '-') || '待处理'
 }
 function openErpTodo(todo) {
-  const requestId = firstText(todo.businessId, todo.businessNo, todo.designOrderNo, todo.id)
+  const requestId = firstText(todo.businessId, todo.businessNo, todo.designOrderNo, todo.id, todo.todoId, todo.todo_id)
+  const orderKeyword = firstText(todoField(todo, 'requestNo', 'request_no', 'designOrderNo', 'design_order_no', 'orderNo', 'order_no', 'moldNo', 'mold_no', 'projectNo', 'project_no'), todo.moldNo, todo.businessNo, todo.designOrderNo)
+  if (!orderKeyword) {
+    currentMode.value = 'chat'
+    inputText.value = `${erpTodoPrimaryLabel(todo)}：${erpTodoSecondaryLabel(todo)}。请给出下一步处理建议。`
+    closeSessionDrawer()
+    return
+  }
   currentMode.value = 'orderCenter'
-  orderQueryDraft.value = firstText(todo.moldNo, todo.businessNo, todo.designOrderNo)
+  orderQueryDraft.value = orderKeyword
   orderQuery.value = orderQueryDraft.value
   closeSessionDrawer()
   loadDesignOrders().then(() => {
@@ -1167,6 +1469,35 @@ function openErpTodo(todo) {
       toggleOrderDetail(row)
     }
   })
+}
+async function openQualityDispatchTodo(item) {
+  const orderKeyword = firstText(item.projectNo, item.project_no, item.moldNo, item.mold_no, item.repairNo, item.repair_no, item.exceptionId, item.exception_id)
+  if (orderKeyword) {
+    currentMode.value = 'orderCenter'
+    orderQueryDraft.value = orderKeyword
+    orderQuery.value = orderKeyword
+    closeSessionDrawer()
+    await loadDesignOrders()
+    return
+  }
+  currentMode.value = 'chat'
+  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
+  closeSessionDrawer()
+}
+async function openDrawingAnomalyTodo(item) {
+  const payload = drawingNotificationPayload(item)
+  const orderKeyword = firstText(payload.requestNo, payload.request_no, payload.designOrderNo, payload.design_order_no, payload.orderNo, payload.order_no, payload.projectNo, payload.project_no, payload.moldNo, payload.mold_no)
+  if (orderKeyword) {
+    currentMode.value = 'orderCenter'
+    orderQueryDraft.value = orderKeyword
+    orderQuery.value = orderKeyword
+    closeSessionDrawer()
+    await loadDesignOrders()
+    return
+  }
+  currentMode.value = 'chat'
+  inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请核对图纸型号异常并回复加工方。`
+  closeSessionDrawer()
 }
 function agentNotificationPayload(notification) { return record(notification.payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
@@ -1555,6 +1886,10 @@ function chooseDesignFile(uploadSheetType = designSheetType.value) {
 async function openTodo() { currentMode.value = 'todo'; closeSessionDrawer(); await loadTodoData() }
 async function openOrderCenter() { currentMode.value = 'orderCenter'; closeSessionDrawer(); await loadDesignOrders() }
 function startNewChat() { currentMode.value = 'chat'; sessionId.value = ''; messages.value = []; inputText.value = ''; selectedFile.value = null; closeSessionDrawer() }
+function sendSuggestedPrompt(prompt) {
+  inputText.value = prompt
+  selectedFile.value = null
+}
 async function openHistorySession(item) {
   currentMode.value = 'chat'; sessionId.value = item.sessionId; closeSessionDrawer(); loading.value = true
   try {
@@ -2603,13 +2938,45 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .summary-card view:last-child { border-right:0; }
 .summary-card text { display:block; color:#64748b; font-size:21rpx; }
 .summary-card text:last-child { margin-top:6rpx; color:#0f172a; font-size:34rpx; font-weight:900; }
-.erp-todo-panel,.agent-task-panel { margin-top:18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; }
+.quality-dispatch-panel,.drawing-anomaly-panel,.erp-todo-panel,.agent-task-panel { margin-top:18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; }
 .panel-head { padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .panel-head > view { flex:1; min-width:0; }
 .panel-actions { flex:0 0 auto !important; display:flex; align-items:center; gap:10rpx; }
 .state-card { margin-top:18rpx; padding:24rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; }
-.erp-todo-panel .state-card,.agent-task-panel .state-card { margin:14rpx; }
+.quality-dispatch-panel .state-card,.drawing-anomaly-panel .state-card,.erp-todo-panel .state-card,.agent-task-panel .state-card { margin:14rpx; }
 .state-card.error { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
+.quality-dispatch-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
+.quality-dispatch-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
+.quality-dispatch-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.quality-dispatch-card-head > view { flex:1; min-width:0; display:grid; gap:8rpx; }
+.quality-dispatch-title { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.quality-dispatch-stage,.quality-dispatch-status { width:auto; max-width:100%; padding:5rpx 12rpx; border-radius:999rpx; background:#e2e8f0; color:#334155; font-size:20rpx; line-height:1.3; font-weight:900; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-status { flex:0 0 auto; background:#eff6ff; color:#1d4ed8; }
+.quality-dispatch-content { color:#334155; font-size:22rpx; line-height:1.5; word-break:break-word; }
+.quality-dispatch-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.quality-dispatch-meta view { min-width:0; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; }
+.quality-dispatch-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-meta text:first-child { color:#64748b; font-size:19rpx; }
+.quality-dispatch-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.quality-dispatch-timeline { display:grid; grid-template-columns:1fr; gap:8rpx; }
+.quality-dispatch-timeline view { min-width:0; padding:8rpx 10rpx; border-left:4rpx solid #cbd5e1; background:#f8fafc; }
+.quality-dispatch-timeline view.done { border-left-color:#0f172a; }
+.quality-dispatch-timeline view.active { border-left-color:#2563eb; background:#eff6ff; }
+.quality-dispatch-timeline text { display:block; color:#64748b; font-size:19rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-timeline text:first-child { color:#0f172a; font-weight:900; }
+.drawing-anomaly-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
+.drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
+.drawing-anomaly-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.drawing-anomaly-card-head > view { flex:1; min-width:0; display:grid; gap:8rpx; }
+.drawing-anomaly-title { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.drawing-anomaly-order,.drawing-anomaly-status { max-width:100%; padding:5rpx 12rpx; border-radius:999rpx; background:#eef2ff; color:#3730a3; font-size:20rpx; line-height:1.3; font-weight:900; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawing-anomaly-status { flex:0 0 auto; background:#f5f3ff; color:#4f46e5; }
+.drawing-anomaly-content { color:#334155; font-size:22rpx; line-height:1.5; word-break:break-word; }
+.drawing-anomaly-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.drawing-anomaly-meta view { min-width:0; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; }
+.drawing-anomaly-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawing-anomaly-meta text:first-child { color:#64748b; font-size:19rpx; }
+.drawing-anomaly-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
 .erp-todo-list { padding:18rpx 22rpx; display:grid; gap:12rpx; }
 .erp-todo-card { width:100%; min-height:92rpx; margin:0; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; text-align:left; box-sizing:border-box; }
 .erp-todo-card view { flex:1; min-width:0; display:grid; gap:6rpx; }
@@ -2691,6 +3058,16 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .order-idle-label { width:100%; }
 .order-idle-cell .approval-idle-trigger,.order-idle-cell .approval-idle-release { height:40rpx; min-height:40rpx; padding:0 10rpx; font-size:18rpx; }
 .new-chat-home { max-width:960rpx; margin:36rpx auto 0; }
+.new-chat-greeting { display:grid; gap:22rpx; }
+.new-chat-title { display:block; color:#0f172a; font-size:42rpx; line-height:1.25; font-weight:900; text-align:center; word-break:break-word; }
+.prompt-panel { display:grid; gap:18rpx; }
+.prompt-group { display:grid; grid-template-columns:150rpx minmax(0,1fr); align-items:flex-start; gap:16rpx; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
+.prompt-group:last-child { border-bottom:0; padding-bottom:0; }
+.prompt-group-title { color:#475569; font-size:22rpx; line-height:58rpx; font-weight:800; }
+.prompt-group-title::before { content:''; display:inline-block; width:8rpx; height:8rpx; margin-right:10rpx; border-radius:50%; background:#3b82f6; vertical-align:middle; }
+.prompt-chip-row { min-width:0; display:flex; flex-wrap:wrap; gap:10rpx; justify-content:flex-end; }
+.prompt-chip { width:auto; min-width:0; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#0f172a; font-size:22rpx; line-height:1.3; text-align:center; white-space:normal; word-break:break-word; display:flex; align-items:center; justify-content:center; }
+.prompt-chip:active { border-color:#bfdbfe; background:#eff6ff; }
 .guide-card { margin-top:18rpx; padding:18rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; display:flex; gap:12rpx; color:#0f172a; font-size:23rpx; line-height:1.45; }
 .composer-card { margin-top:24rpx; padding:18rpx 22rpx; min-height:210rpx; border-radius:28rpx; display:grid; gap:14rpx; }
 .quick-action-row { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }

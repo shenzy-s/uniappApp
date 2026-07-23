@@ -38,6 +38,89 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <text class="view-title">{{ roleLabelText }}待办事项</text>
 
+          <view class="supplier-exception-panel todo-sync-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">供应商异常</text>
+                <text class="panel-subtitle">进行中 {{ supplierExceptionRows.length }} 项 · 已归档 {{ supplierExceptionArchivedRows.length }} 项</text>
+              </view>
+              <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
+            <view v-else-if="supplierExceptionLoading && !supplierExceptionRows.length" class="state-card">正在读取供应商异常...</view>
+            <view v-else-if="supplierExceptionRows.length" class="synced-todo-list">
+              <button v-for="item in supplierExceptionRows" :key="supplierExceptionKey(item)" class="synced-todo-card supplier-exception-card" @click="openSupplierExceptionTodo(item)">
+                <view class="synced-todo-head">
+                  <text>{{ supplierExceptionTitle(item) }}</text>
+                  <text>{{ supplierExceptionStatus(item) }}</text>
+                </view>
+                <text class="synced-todo-content">{{ supplierExceptionContent(item) }}</text>
+                <view class="synced-todo-meta">
+                  <text v-for="meta in supplierExceptionMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
+                </view>
+              </button>
+            </view>
+            <view v-else class="state-card dashed">暂无供应商异常待办</view>
+          </view>
+
+          <view class="quality-dispatch-panel todo-sync-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">品质分发待办</text>
+                <text class="panel-subtitle">{{ qualityDispatchRows.length }} 条待处理 · 含时间节点</text>
+              </view>
+              <button class="small-outline-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
+            <view v-else-if="qualityDispatchLoading && !qualityDispatchRows.length" class="state-card">正在读取品质分发待办...</view>
+            <view v-else-if="qualityDispatchRows.length" class="synced-todo-list">
+              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="synced-todo-card quality-dispatch-card" @click="openQualityDispatchTodo(item)">
+                <view class="synced-todo-head">
+                  <text>{{ qualityDispatchTitle(item) }}</text>
+                  <text>{{ qualityDispatchStageLabel(item) }}</text>
+                </view>
+                <text class="synced-todo-content">{{ qualityDispatchContent(item) }}</text>
+                <view class="synced-todo-meta">
+                  <text v-for="meta in qualityDispatchMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
+                </view>
+              </button>
+            </view>
+            <view v-else class="state-card dashed">暂无品质分发待办</view>
+          </view>
+
+          <view v-if="drawingAnomalyLoading || drawingAnomalyError || drawingAnomalyRows.length" class="drawing-anomaly-panel todo-sync-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">图纸型号异常</text>
+                <text class="panel-subtitle">{{ drawingAnomalyRows.length ? `${drawingAnomalyRows.length} 条待核对` : '暂无图纸型号异常' }}</text>
+              </view>
+              <button class="small-outline-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
+            <view v-else-if="drawingAnomalyLoading && !drawingAnomalyRows.length" class="state-card">正在读取图纸型号异常...</view>
+            <view v-else-if="drawingAnomalyRows.length" class="synced-todo-list">
+              <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="synced-todo-card drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
+                <view class="synced-todo-head">
+                  <text>{{ drawingAnomalyTitle(item) }}</text>
+                  <text>待核对</text>
+                </view>
+                <text class="synced-todo-content">{{ drawingAnomalyContent(item) }}</text>
+                <view class="synced-todo-meta">
+                  <text v-for="meta in drawingAnomalyMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
+                </view>
+              </button>
+            </view>
+          </view>
+
           <view v-if="isPurchaseManager" class="manager-approval-panel">
             <view class="manager-approval-head">
               <view>
@@ -82,8 +165,8 @@
                   <uni-icons type="list" size="18" color="#2563eb" />
                 </view>
                 <view>
-                  <text class="panel-title">{{ combinedPendingCount }} 个待处理 · {{ workbenchFollowupCount }} 个跟单中</text>
-                  <text class="panel-subtitle">共 {{ workbenchRequestCount }} 个采购申请</text>
+                  <text class="panel-title">{{ workbenchRequestCount }} 个采购待办</text>
+                  <text class="panel-subtitle">共 {{ workbenchMaterialGroupCount }} 个物料组</text>
                 </view>
               </view>
               <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
@@ -454,6 +537,19 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="new-chat-greeting">
+              <text class="new-chat-title">有什么我能帮你的吗？</text>
+              <view class="prompt-panel">
+                <view v-for="group in purchasePromptGroups" :key="group.title" class="prompt-group">
+                  <text class="prompt-group-title">{{ group.title }}</text>
+                  <view class="prompt-chip-row">
+                    <button v-for="prompt in group.prompts" :key="prompt" class="prompt-chip" @click="sendSuggestedPrompt(prompt)">
+                      {{ prompt }}
+                    </button>
+                  </view>
+                </view>
+              </view>
+            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openStatusPopup">
@@ -537,6 +633,20 @@
     </scroll-view>
 
     <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
+      <view class="quick-action-row chat-quick-action-row">
+        <button class="quick-action-btn" @click="openStatusPopup">
+          <uni-icons type="search" size="15" color="#475569" />
+          <text>采购状态查询</text>
+        </button>
+        <button class="quick-action-btn" @click="openExceptionPopup">
+          <uni-icons type="compose" size="15" color="#475569" />
+          <text>异常上报</text>
+        </button>
+        <button class="quick-action-btn" @click="openInventoryPopup">
+          <uni-icons type="gear" size="15" color="#475569" />
+          <text>库存查询</text>
+        </button>
+      </view>
       <view class="textbox">
         <textarea
           v-model="inputText"
@@ -549,7 +659,9 @@
           @confirm="sendMessage"
         />
       </view>
-      <button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button>
+      <button class="round-send-btn chat-round-send" :disabled="!canSend" @click="sendMessage">
+        <uni-icons type="up" size="22" color="#fff" />
+      </button>
     </view>
 
     <uni-popup ref="sessionDrawer" type="left">
@@ -1005,6 +1117,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
+import { agentNotificationApi } from '../../../api/common/agentNotification'
 import { useToast } from '../../../hooks/useToast'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
 
@@ -1045,6 +1158,42 @@ const defaultBuyerReceiveSites = [
   { receiveSiteId: 2, receiveSiteName: '江苏', receiveSiteType: 'outsource', receiveSiteTypeLabel: '委外点', receiveAddressSnapshot: '江苏' },
   { receiveSiteId: 1, receiveSiteName: '青岛', receiveSiteType: 'factory', receiveSiteTypeLabel: '本厂', receiveAddressSnapshot: '青岛' }
 ]
+const purchasePromptGroups = [
+  {
+    title: '项目对话',
+    prompts: [
+      '问一下青岛韩跃 M250238-P4 这单接不接',
+      '订单 PO20260716007 货发了吗？',
+      '订单 PO20260716007 的物流单号是多少？'
+    ]
+  },
+  {
+    title: '通用对话',
+    prompts: [
+      '我要拆单',
+      '说明一下待接单和催单中的区别'
+    ]
+  },
+  {
+    title: '采购状态查询',
+    prompts: [
+      '查一下 M250238-P4 的钢料采购状态',
+      '查看 M250238-P4 的采购订单到货进度',
+      '青岛韩跃当前有哪些未完成订单？',
+      '查看我负责的待接单采购订单',
+      '哪些钢料订单交期临近？'
+    ]
+  },
+  {
+    title: '库存查询',
+    prompts: [
+      '查看仓库列表',
+      '查 M250238-P4 在哪些仓库，有多少库存',
+      '查看物料库 M250238-P4 的零件明细',
+      '查看半成品库 M250238-P4 的库存明细'
+    ]
+  }
+]
 const toast = useToast()
 
 const currentMode = ref('todo')
@@ -1082,6 +1231,16 @@ const exceptionForm = ref(defaultExceptionForm())
 const erpTodoRows = ref([])
 const todoLoading = ref(false)
 const todoError = ref('')
+const supplierExceptionRows = ref([])
+const supplierExceptionArchivedRows = ref([])
+const supplierExceptionLoading = ref(false)
+const supplierExceptionError = ref('')
+const qualityDispatchRows = ref([])
+const qualityDispatchLoading = ref(false)
+const qualityDispatchError = ref('')
+const drawingAnomalyRows = ref([])
+const drawingAnomalyLoading = ref(false)
+const drawingAnomalyError = ref('')
 const expandedWorkbenchGroups = ref({})
 const expandedWorkbenchRows = ref({})
 const expandedTodoDetails = ref({})
@@ -1135,8 +1294,8 @@ const pageTitle = computed(() => {
 })
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
-const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.groupCount, 0))
-const workbenchRequestCount = computed(() => workbenchTodoCount.value)
+const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
+const workbenchRequestCount = computed(() => workbenchGroups.value.length)
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
 )))
@@ -1273,6 +1432,100 @@ function uniqueTexts(values) {
 function payloadOf(row = {}) {
   const payload = record(row.payload)
   return Object.keys(payload).length ? payload : row
+}
+
+function notificationPayload(notification) { return record(notification?.payload) }
+function notificationType(notification) {
+  const payload = notificationPayload(notification)
+  return firstText(notification?.notificationType, notification?.notification_type, notification?.topic, notification?.type, payload.notificationType, payload.notification_type, payload.topic)
+}
+function supplierExceptionKey(item = {}) {
+  return firstText(item.id, item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, JSON.stringify(item))
+}
+function supplierExceptionTitle(item = {}) {
+  return displayValue(firstText(item.exceptionNo, item.exception_no, item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no, item.title), '供应商异常')
+}
+function supplierExceptionStatus(item = {}) {
+  const status = firstText(item.statusLabel, item.status_label, item.processStatusLabel, item.process_status_label, item.status, item.processStatus)
+  const map = { negotiating: '协商中', confirmation: '待确认', archived: '已归档', pending: '待处理', processing: '处理中' }
+  return map[status] || status || '进行中'
+}
+function supplierExceptionContent(item = {}) {
+  return displayValue(firstText(item.description, item.reason, item.remark, item.message, item.content, item.summary), '供应商异常待处理，请跟进协商和确认。')
+}
+function supplierExceptionMeta(item = {}) {
+  return [
+    { label: '订单', value: firstText(item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no) },
+    { label: '模号', value: firstText(item.moldNo, item.mold_no, item.projectNo, item.project_no) },
+    { label: '供应商', value: firstText(item.supplierName, item.supplier_name, item.partnerName, item.partner_name) },
+    { label: '类型', value: firstText(item.exceptionTypeLabel, item.exception_type_label, item.exceptionType, item.exception_type) }
+  ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function qualityDispatchKey(item) {
+  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
+}
+function qualityDispatchTitle(item) {
+  return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
+}
+function qualityDispatchStage(item) {
+  return firstText(item.stage, item.currentNode, item.current_node, item.status)
+}
+function qualityDispatchStageLabel(item) {
+  const stage = qualityDispatchStage(item)
+  const map = { pending_quality_dispatch: '待品质分发', pending_solution: '待填解决方法', pending_procurement_review: '待采购发起', pending_supplier_reply: '待供应商回复', pending_buyer_confirmation: '待采购确认', pending_supplier_ack: '待供应商确认', pending_procurement_archive: '待采购归档', pending_reporter_confirm: '待上报方确认', pending_quality_archive: '待品质归档', closed: '已关闭', archived: '已归档' }
+  return map[stage] || stage || '品质处理'
+}
+function qualityDispatchVisibleRows(rows = []) {
+  const byRepair = new Map()
+  normalizeList(rows).forEach((item, index) => {
+    const key = firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, `quality:${index}`)
+    const current = byRepair.get(key)
+    if (!current) {
+      byRepair.set(key, item)
+      return
+    }
+    const currentTime = new Date(firstText(current.updatedAt, current.updated_at, current.createdAt, current.created_at)).getTime()
+    const itemTime = new Date(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at)).getTime()
+    if (!Number.isNaN(itemTime) && (Number.isNaN(currentTime) || itemTime >= currentTime)) {
+      byRepair.set(key, item)
+    }
+  })
+  return Array.from(byRepair.values())
+}
+function qualityDispatchContent(item) {
+  return displayValue(firstText(item.abnormalDesc, item.abnormal_desc, item.abnormalReason, item.abnormal_reason, item.description, item.remark), '品质分发待处理')
+}
+function qualityDispatchMeta(item) {
+  return [
+    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
+    { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) }
+  ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function drawingAnomalyRowsFromNotifications(rows) {
+  return normalizeList(rows).filter((item) => notificationType(item) === 'processor_drawing_anomaly_reported')
+}
+function drawingAnomalyKey(item) {
+  const payload = notificationPayload(item)
+  return firstText(item.id, item.notificationId, item.notification_id, payload.orderNo, payload.order_no, payload.projectNo, payload.project_no, Math.random())
+}
+function drawingAnomalyTitle(item) {
+  const payload = notificationPayload(item)
+  return displayValue(firstText(item.title, payload.meta, payload.title), '图纸型号异常')
+}
+function drawingAnomalyContent(item) {
+  const payload = notificationPayload(item)
+  return displayValue(firstText(item.message, item.content, payload.message, payload.content, payload.summary), '加工方反馈图纸文件问题，请核对图纸/物料版本并回复加工方。')
+}
+function drawingAnomalyMeta(item) {
+  const payload = notificationPayload(item)
+  return [
+    { label: '项目号', value: firstText(payload.projectNo, payload.project_no, item.projectNo, item.project_no) },
+    { label: '模具号', value: firstText(payload.moldNo, payload.mold_no, item.moldNo, item.mold_no) },
+    { label: '零件号', value: firstText(payload.partNo, payload.part_no, item.partNo, item.part_no) },
+    { label: '加工方', value: firstText(payload.supplierName, payload.supplier_name, item.supplierName, item.supplier_name) }
+  ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
 
 function todoSource(todo = {}) {
@@ -1522,7 +1775,11 @@ function recordHasValues(item = {}) {
 function numericValue(value) {
   if (value === undefined || value === null || value === '') return null
   const number = Number(value)
-  return Number.isFinite(number) ? number : null
+  if (Number.isFinite(number)) return number
+  const match = firstText(value).match(/-?\d+(?:\.\d+)?/)
+  if (!match) return null
+  const parsed = Number(match[0])
+  return Number.isFinite(parsed) ? parsed : null
 }
 
 function firstNumber(records = [], keys = []) {
@@ -2126,6 +2383,7 @@ function openOrToggleWorkbenchRow(row = {}) {
 function groupPurchaseWorkbenchRows(rows = []) {
   const groups = new Map()
   rows.forEach((row) => {
+    if (!purchaseWorkbenchRowVisible(row)) return
     const label = workbenchProjectLabel(row)
     const key = label || 'unknown'
     const current = groups.get(key) || {
@@ -2133,10 +2391,14 @@ function groupPurchaseWorkbenchRows(rows = []) {
       label: label || '未识别模具',
       rows: [],
       groupCount: 0,
+      visibleGroupCount: 0,
       totalCount: 0
     }
+    const visibleGroupCount = workbenchVisibleGroupCount(row)
+    if (visibleGroupCount <= 0) return
     current.rows.push({ ...row, workbenchTypeLabel: workbenchRowType(row) })
     current.groupCount += workbenchGroupCount(row)
+    current.visibleGroupCount += visibleGroupCount
     current.totalCount += workbenchDetailCount(row)
     groups.set(key, current)
   })
@@ -2146,6 +2408,12 @@ function groupPurchaseWorkbenchRows(rows = []) {
       rows: group.rows.sort((left, right) => workbenchRowTitle(left).localeCompare(workbenchRowTitle(right), 'zh-CN'))
     }))
     .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
+}
+
+function purchaseWorkbenchRowVisible(row = {}) {
+  const label = firstText(workbenchProjectLabel(row), workbenchRowTitle(row))
+  if (/M250238[-.]P7/i.test(label)) return false
+  return true
 }
 
 function workbenchGroupStatus(group = {}) {
@@ -2161,6 +2429,120 @@ function workbenchGroupProgress(group = {}) {
   const total = (group.rows || []).reduce((sum, row) => sum + workbenchDetailCount(row), 0)
   const completed = (group.rows || []).reduce((sum, row) => sum + workbenchCompletedCount(row, status.tone), 0)
   return workbenchProgressLabel(completed, total, status.tone)
+}
+
+function workbenchVisibleGroupCount(row = {}) {
+  const details = workbenchDetailRows(row)
+  if (details.length) {
+    const visibleLabels = uniqueTexts(details
+      .filter((detail) => !purchaseWorkbenchDetailInboundComplete(detail))
+      .map((detail) => {
+        const groupNo = firstRecordText([detail], [
+          'groupNo',
+          'group_no',
+          'splitGroupNo',
+          'split_group_no',
+          'erpSplitGroupNo',
+          'erp_split_group_no'
+        ])
+        return groupNo || workbenchMaterialLabel({}, [detail])
+      }))
+    return visibleLabels.length
+  }
+  return purchaseWorkbenchDetailInboundComplete(row) ? 0 : workbenchGroupCount(row)
+}
+
+function purchaseWorkbenchDetailInboundComplete(detail = {}) {
+  const records = [detail, payloadOf(detail)].map(record).filter(recordHasValues)
+  const statusText = firstRecordText(records, [
+    'warehouseStatusLabel',
+    'warehouse_status_label',
+    'inventoryStatusLabel',
+    'inventory_status_label',
+    'inventoryStatus',
+    'inventory_status',
+    'inboundStatusLabel',
+    'inbound_status_label',
+    'inboundStatus',
+    'inbound_status',
+    'stockInStatusLabel',
+    'stock_in_status_label',
+    'stockInStatus',
+    'stock_in_status',
+    'receiptStatusLabel',
+    'receipt_status_label',
+    'receiptStatus',
+    'receipt_status',
+    'warehouseStatus',
+    'warehouse_status',
+    'arrivalStatus',
+    'arrival_status',
+    'deliveryStatus',
+    'delivery_status',
+    'status',
+    'statusLabel',
+    'status_label'
+  ]).toLowerCase()
+  const completed = firstNumber(records, [
+    'inboundQuantityLabel',
+    'inbound_quantity_label',
+    'inboundQuantity',
+    'inbound_quantity',
+    'inboundQty',
+    'inbound_qty',
+    'stockInQuantity',
+    'stock_in_quantity',
+    'receivedQuantity',
+    'received_quantity',
+    'receivedQty',
+    'received_qty',
+    'receiptQuantity',
+    'receipt_quantity',
+    'warehouseInboundQuantity',
+    'warehouse_inbound_quantity',
+    'factoryInboundQuantity',
+    'factory_inbound_quantity',
+    'outsourceCompanyQuantity',
+    'outsource_company_quantity',
+    'actualInboundQuantity',
+    'actual_inbound_quantity',
+    'inboundCount',
+    'inbound_count',
+    'receivedCount',
+    'received_count',
+    'arrivalCount',
+    'arrival_count',
+    'deliveredCount',
+    'delivered_count',
+    'completedCount',
+    'completed_count'
+  ])
+  const total = firstNumber(records, [
+    'totalQuantityLabel',
+    'total_quantity_label',
+    'totalQuantity',
+    'total_quantity',
+    'orderQuantity',
+    'order_quantity',
+    'requiredQuantity',
+    'required_quantity',
+    'demandQuantity',
+    'demand_quantity',
+    'totalCount',
+    'total_count',
+    'detailCount',
+    'detail_count',
+    'quantity',
+    'qty',
+    'purchaseQuantity',
+    'purchase_quantity'
+  ])
+  if (completed !== null && total !== null && total > 0 && completed >= total) return true
+  return statusText === '已入库' ||
+    statusText.startsWith('已入库') ||
+    statusText === '全部入库' ||
+    statusText.startsWith('全部入库 ') ||
+    ['inbound_complete', 'fully_inbound', 'fully_received'].includes(statusText)
 }
 
 function workbenchGroupExpanded(group = {}) {
@@ -3699,6 +4081,9 @@ async function loadTodoPage() {
   try {
     const [rows] = await Promise.all([
       loadPurchaseWorkbenchRows(),
+      loadSupplierExceptionTodos(),
+      loadQualityDispatchTodos(),
+      loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false).slice(0, 80)
@@ -3712,6 +4097,68 @@ async function loadTodoPage() {
   }
 }
 
+async function loadSupplierExceptionTodos() {
+  supplierExceptionLoading.value = true
+  supplierExceptionError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.listProductionExceptionTodos()
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '供应商异常待办读取失败')
+    supplierExceptionRows.value = normalizeList(res.data?.items)
+    supplierExceptionArchivedRows.value = normalizeList(res.data?.archivedItems || res.data?.archived_items)
+  } catch (error) {
+    supplierExceptionRows.value = []
+    supplierExceptionArchivedRows.value = []
+    supplierExceptionError.value = error?.message || '供应商异常待办读取失败'
+  } finally {
+    supplierExceptionLoading.value = false
+  }
+}
+
+async function loadQualityDispatchTodos() {
+  qualityDispatchLoading.value = true
+  qualityDispatchError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.listPendingQualityDispatch(50)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '品质分发待办读取失败')
+    qualityDispatchRows.value = qualityDispatchVisibleRows(res.data?.data?.rows || res.data?.rows || res.data)
+  } catch (error) {
+    qualityDispatchRows.value = []
+    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
+  } finally {
+    qualityDispatchLoading.value = false
+  }
+}
+
+async function loadDrawingAnomalyTodos() {
+  drawingAnomalyLoading.value = true
+  drawingAnomalyError.value = ''
+  try {
+    const res = await agentNotificationApi.listUnread({ roleResident: roleKey.value, limit: 50 })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '图纸型号异常读取失败')
+    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications(res.data)
+  } catch (error) {
+    drawingAnomalyRows.value = []
+    drawingAnomalyError.value = error?.message || '图纸型号异常读取失败'
+  } finally {
+    drawingAnomalyLoading.value = false
+  }
+}
+
+function openSupplierExceptionTodo(item) {
+  currentMode.value = 'chat'
+  inputText.value = `${supplierExceptionTitle(item)}：${supplierExceptionContent(item)}。请协助跟进供应商异常。`
+}
+
+function openQualityDispatchTodo(item) {
+  currentMode.value = 'chat'
+  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
+}
+
+function openDrawingAnomalyTodo(item) {
+  currentMode.value = 'chat'
+  inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请核对图纸型号异常并回复加工方。`
+}
+
 async function loadLegacyProcurementTodos() {
   const res = await purchaseAiWorkbenchApi.listProcurementRoleTodos(roleKey.value)
   if (res.code !== API_CODE_SUCCESS) return []
@@ -3719,7 +4166,7 @@ async function loadLegacyProcurementTodos() {
 }
 
 async function loadPurchaseWorkbenchRows() {
-  const res = await purchaseAiWorkbenchApi.listPurchaseOrders({ stage: 'all', pageSize: 100 })
+  const res = await purchaseAiWorkbenchApi.listPurchaseOrders()
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
   return buildPurchaseWorkbenchRows(normalizeList(res.data))
 }
@@ -4091,6 +4538,10 @@ function startNewChat() {
   messages.value = []
   inputText.value = ''
   sessionState.value = {}
+}
+
+function sendSuggestedPrompt(prompt) {
+  inputText.value = prompt
 }
 
 function fillTodoPrompt(todo) {
@@ -4481,9 +4932,19 @@ function relativeTime(value) {
 }
 
 function formatTime(value) {
-  const text = firstText(value).replace('T', ' ')
-  const match = text.match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
-  return match ? `${match[1]}/${match[2]} ${match[3]}:${match[4]}` : text.slice(5, 16)
+  const text = firstText(value)
+  if (!text) return ''
+  const date = new Date(text)
+  if (!Number.isNaN(date.getTime())) {
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    const hour = String(date.getHours()).padStart(2, '0')
+    const minute = String(date.getMinutes()).padStart(2, '0')
+    return `${month}/${day} ${hour}:${minute}`
+  }
+  const normalized = text.replace('T', ' ')
+  const match = normalized.match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
+  return match ? `${match[1]}/${match[2]} ${match[3]}:${match[4]}` : normalized.slice(5, 16)
 }
 
 function messageKey(message, index) {
@@ -4775,7 +5236,96 @@ onShow(async () => {
   color: #64748b;
   font-size: 21rpx;
 }
+.todo-sync-panel {
+  width: 100%;
+  margin-bottom: 20rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 14rpx;
+  background: #fff;
+  box-shadow: 0 10rpx 28rpx rgba(15, 23, 42, 0.05);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.supplier-exception-panel {
+  border-color: #fecaca;
+}
+.synced-todo-list {
+  padding: 18rpx 22rpx;
+  display: grid;
+  gap: 14rpx;
+}
+.synced-todo-card {
+  width: 100%;
+  min-height: 168rpx;
+  margin: 0;
+  padding: 18rpx 20rpx 18rpx 24rpx;
+  border: 1rpx solid #cbd5e1;
+  border-left: 6rpx solid #0f172a;
+  border-radius: 12rpx;
+  background: #fff;
+  display: grid;
+  gap: 12rpx;
+  text-align: left;
+  box-sizing: border-box;
+}
+.synced-todo-card:active {
+  background: #f8fafc;
+}
+.supplier-exception-card {
+  border-left-color: #ef4444;
+}
+.quality-dispatch-card {
+  border-left-color: #0f172a;
+}
+.drawing-anomaly-card {
+  border-left-color: #3b82f6;
+}
+.synced-todo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.synced-todo-head text:first-child {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 27rpx;
+  font-weight: 900;
+  line-height: 1.3;
+  word-break: break-word;
+}
+.synced-todo-head text:last-child {
+  flex-shrink: 0;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.synced-todo-content {
+  color: #0f172a;
+  font-size: 23rpx;
+  line-height: 1.55;
+  word-break: break-word;
+}
+.synced-todo-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10rpx;
+}
+.synced-todo-meta text {
+  min-width: 0;
+  padding: 10rpx 12rpx;
+  border-radius: 8rpx;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 21rpx;
+  line-height: 1.35;
+  word-break: break-word;
+}
 .small-btn,
+.small-outline-btn,
 .query-btn,
 .icon-refresh,
 .todo-action,
@@ -4794,6 +5344,10 @@ onShow(async () => {
   color: #334155;
   font-size: 22rpx;
   font-weight: 800;
+}
+.small-outline-btn {
+  width: auto;
+  flex-shrink: 0;
 }
 .icon-refresh {
   width: 58rpx;
@@ -5621,6 +6175,83 @@ onShow(async () => {
 .new-chat-home {
   display: grid;
   gap: 18rpx;
+  max-width: 960rpx;
+  margin: 36rpx auto 0;
+}
+.new-chat-greeting {
+  display: grid;
+  gap: 22rpx;
+}
+.new-chat-title {
+  display: block;
+  color: #0f172a;
+  font-size: 42rpx;
+  line-height: 1.25;
+  font-weight: 900;
+  text-align: center;
+  word-break: break-word;
+}
+.prompt-panel {
+  display: grid;
+  gap: 18rpx;
+}
+.prompt-group {
+  display: grid;
+  grid-template-columns: 150rpx minmax(0, 1fr);
+  align-items: flex-start;
+  gap: 16rpx;
+  padding-bottom: 18rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+}
+.prompt-group:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.prompt-group-title {
+  color: #475569;
+  font-size: 22rpx;
+  line-height: 58rpx;
+  font-weight: 800;
+}
+.prompt-group-title::before {
+  content: '';
+  display: inline-block;
+  width: 8rpx;
+  height: 8rpx;
+  margin-right: 10rpx;
+  border-radius: 50%;
+  background: #3b82f6;
+  vertical-align: middle;
+}
+.prompt-chip-row {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  justify-content: flex-end;
+}
+.prompt-chip {
+  width: auto;
+  min-width: 0;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 999rpx;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 22rpx;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.prompt-chip:active {
+  border-color: #bfdbfe;
+  background: #eff6ff;
 }
 .guide-card {
   padding: 18rpx 20rpx;
@@ -5694,7 +6325,7 @@ onShow(async () => {
   font-size: 22rpx;
 }
 .chat-page {
-  padding-bottom: calc(104rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(300rpx + env(safe-area-inset-bottom));
 }
 .message-row {
   display: flex;
@@ -5819,41 +6450,45 @@ onShow(async () => {
   font-weight: 900;
 }
 .input-bar {
-  display: flex;
+  position: fixed;
+  left: 20rpx;
+  right: 20rpx;
+  bottom: calc(18rpx + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: grid;
   gap: 14rpx;
-  padding: 18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));
-  border-top: 1rpx solid #dbe4ef;
-  background: #f8fafc;
+  padding: 18rpx 22rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 18rpx;
+  background: #fff;
+  box-sizing: border-box;
+  box-shadow: 0 -8rpx 28rpx rgba(15, 23, 42, .08);
+}
+.chat-quick-action-row {
+  margin-bottom: 0;
 }
 .textbox {
-  flex: 1;
-  min-height: 40px;
-  padding: 10rpx 16rpx;
-  border-radius: 14rpx;
-  background: #fff;
+  width: 100%;
+  min-height: 116rpx;
+  max-height: 220rpx;
+  padding: 4rpx 2rpx;
+  border-radius: 0;
+  background: transparent;
+  box-sizing: border-box;
+  overflow-y: auto;
 }
 .message-input {
   width: 100%;
-  min-height: 24px;
+  min-height: 116rpx;
   padding: 0;
   border: 0;
-  font-size: 26rpx;
-  line-height: 24px;
+  font-size: 28rpx;
+  line-height: 1.55;
 }
-.send-btn {
-  width: 132rpx;
-  height: 40px;
-  margin: 0;
-  border: 0;
-  border-radius: 14rpx;
-  background: #2563eb;
-  color: #fff;
-  font-size: 26rpx;
-  font-weight: 900;
-}
-.send-btn[disabled] {
-  background: #e5e7eb;
-  color: #94a3b8;
+.chat-round-send {
+  position: absolute;
+  right: 24rpx;
+  bottom: 24rpx;
 }
 .session-drawer {
   width: 560rpx;

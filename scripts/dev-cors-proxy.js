@@ -7,6 +7,10 @@ const PORT = Number(process.env.DEV_CORS_PROXY_PORT || 19199)
 const ERP_BACKEND_TARGET = process.env.ERP_BACKEND_PROXY_TARGET || 'http://127.0.0.1:9099'
 const SCHEDULING_BACKEND_TARGET = process.env.SCHEDULING_BACKEND_PROXY_TARGET || 'http://127.0.0.1:8010'
 const AGENT_BACKEND_TARGET = process.env.AGENT_BACKEND_PROXY_TARGET || 'http://127.0.0.1:19080'
+const AGENT_BACKEND_FALLBACK_TARGETS = [
+  'http://127.0.0.1:19080',
+  'http://localhost:19080',
+].filter((target, index, list) => target && list.indexOf(target) === index)
 
 const targets = [
   {
@@ -16,7 +20,7 @@ const targets = [
   },
   { prefix: '/erp-api', target: ERP_BACKEND_TARGET },
   { prefix: '/scheduling-api', target: SCHEDULING_BACKEND_TARGET },
-  { prefix: '/agent-api', target: AGENT_BACKEND_TARGET },
+  { prefix: '/agent-api', target: AGENT_BACKEND_TARGET, fallbackTargets: AGENT_BACKEND_FALLBACK_TARGETS },
 ]
 
 const logFile = path.join(__dirname, 'dev-cors-proxy.log')
@@ -65,7 +69,17 @@ function removeHopByHopHeaders(headers) {
   return next
 }
 
-function proxyRequest(req, res, targetUrl, body, attempt = 1) {
+function routeTargetUrls(route, sourceUrl) {
+  const suffix = sourceUrl.pathname.slice(route.prefix.length) || '/'
+  const targetPath = `${route.targetPrefix || ''}${suffix}`
+  const targets = [route.target, ...(route.fallbackTargets || [])].filter(Boolean)
+  return targets
+    .filter((target, index, list) => list.indexOf(target) === index)
+    .map((target) => new URL(targetPath + sourceUrl.search, new URL(target)))
+}
+
+function proxyRequest(req, res, targetUrls, body, attempt = 0) {
+  const targetUrl = targetUrls[attempt]
   const requestHeaders = {
     ...removeHopByHopHeaders(req.headers),
     host: targetUrl.host,
@@ -99,19 +113,58 @@ function proxyRequest(req, res, targetUrl, body, attempt = 1) {
   })
 
   proxyReq.on('error', (error) => {
-    log(`[proxy] ${req.method} ${req.url} -> ${targetUrl.href} failed on attempt ${attempt}: ${error.message}`)
-    if (attempt < 2 && !res.headersSent) {
-      setTimeout(() => proxyRequest(req, res, targetUrl, body, attempt + 1), 120)
+    log(`[proxy] ${req.method} ${req.url} -> ${targetUrl.href} failed on attempt ${attempt + 1}: ${error.message}`)
+    if (attempt + 1 < targetUrls.length && !res.headersSent) {
+      setTimeout(() => proxyRequest(req, res, targetUrls, body, attempt + 1), 120)
+      return
+    }
+    const fallbackPayload = optionalAgentReadFallback(req)
+    if (fallbackPayload && !res.headersSent) {
+      setCorsHeaders(req, res)
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify(fallbackPayload))
       return
     }
     if (!res.headersSent) {
       setCorsHeaders(req, res)
       res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
     }
-    res.end(JSON.stringify({ code: 502, msg: error.message, target: targetUrl.href }))
+    res.end(JSON.stringify({ code: 502, msg: error.message, target: targetUrl.href, triedTargets: targetUrls.map((item) => item.href) }))
   })
 
   proxyReq.end(body)
+}
+
+function optionalAgentReadFallback(req) {
+  if (req.method !== 'GET') return null
+  const sourceUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
+  const pathname = sourceUrl.pathname
+  if (pathname === '/agent-api/api/ai-todos/me') {
+    return {
+      source: 'agent_unavailable',
+      roleKey: sourceUrl.searchParams.get('roleKey') || '',
+      label: '',
+      total: 0,
+      pendingCount: 0,
+      items: [],
+    }
+  }
+  const roleQueuePrefix = '/agent-api/api/sessions/role-queue/'
+  if (pathname.startsWith(roleQueuePrefix)) {
+    const roleKey = decodeURIComponent(pathname.slice(roleQueuePrefix.length))
+    return {
+      roleKey,
+      label: roleKey,
+      pendingCount: 0,
+      hasPending: false,
+      items: [],
+    }
+  }
+  const sidebarPrefix = '/agent-api/api/sessions/sidebar-summaries/'
+  if (pathname.startsWith(sidebarPrefix)) {
+    return []
+  }
+  return null
 }
 
 const server = http.createServer((req, res) => {
@@ -131,15 +184,12 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  const targetBase = new URL(route.target)
-  const suffix = sourceUrl.pathname.slice(route.prefix.length) || '/'
-  const targetPath = `${route.targetPrefix || ''}${suffix}`
-  const targetUrl = new URL(targetPath + sourceUrl.search, targetBase)
+  const targetUrls = routeTargetUrls(route, sourceUrl)
 
   const chunks = []
   req.on('data', (chunk) => chunks.push(chunk))
   req.on('end', () => {
-    proxyRequest(req, res, targetUrl, Buffer.concat(chunks))
+    proxyRequest(req, res, targetUrls, Buffer.concat(chunks))
   })
   req.on('error', (error) => {
     log(`[proxy] failed to read ${req.method} ${req.url}: ${error.message}`)

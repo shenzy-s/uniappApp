@@ -258,12 +258,20 @@ export const designAiConversationApi = {
 
   async listProcurementRoleTodos(roleKey = ROLE_CONTEXT.key) {
     try {
-      // 当前管理端已不再提供 design_user 的 /api/procurement/role-todos；
-      // 设计待办由 AI 通知和订单中心承接，这里保留空结果兼容旧 UI。
-      return success([])
+      const data = await caigouRequest({
+        url: `/api/ai-todos/me${buildQuery({ roleKey, itemLimit: 200 })}`
+      })
+      return success(data)
     } catch (error) {
-      return failure(error, 'ERP 业务待办读取失败', { data: [] })
+      if (/404|not found|502|bad gateway|econnrefused|无法连接/i.test(String(error?.message || ''))) {
+        return success({ items: [] })
+      }
+      return failure(error, 'AI 业务待办读取失败', { data: { items: [] } })
     }
+  },
+
+  async listAiTodos(roleKey = ROLE_CONTEXT.key) {
+    return this.listProcurementRoleTodos(roleKey)
   },
 
   async getSession(sessionId) {
@@ -428,6 +436,16 @@ export const designAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '审批流程配置读取失败', { data: null })
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
     }
   },
 

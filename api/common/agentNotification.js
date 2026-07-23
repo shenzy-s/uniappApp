@@ -30,9 +30,10 @@ function failure(error, fallback) {
 export const agentNotificationApi = {
   async listUnread({ roleResident, limit = 30 } = {}) {
     try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 30, 1), 50)
       const payload = await http.get(`/api/ai/agent-notification/list${queryString({
         since_id: 0,
-        limit,
+        limit: safeLimit,
         role_resident: roleResident
       })}`)
       if (Number.isFinite(Number(payload?.code)) && Number(payload.code) !== API_CODE_SUCCESS) {
