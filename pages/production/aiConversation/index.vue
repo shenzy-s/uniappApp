@@ -7098,8 +7098,8 @@ onShow(() => {
 .drawer-link { width:100%; height:72rpx; min-height:72rpx; margin:0 0 10rpx; padding:0 18rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:flex-start; }
 .drawer-link.active { background:#dde7f3; }
 .drawer-link text { margin-left:12rpx; font-size:25rpx; font-weight:800; color:#334155; }
-.drawer-section { flex:1; min-height:0; padding-top:18rpx; overflow:auto; }
-.drawer-section-title { display:flex; align-items:center; padding:0 14rpx 12rpx; }
+.drawer-section { flex:1; min-height:0; padding:0 0 calc(36rpx + env(safe-area-inset-bottom)); overflow:auto; box-sizing:border-box; }
+.drawer-section-title { position:sticky; top:0; z-index:20; display:flex; align-items:center; padding:18rpx 14rpx 12rpx; background:#f8fafc; box-shadow:0 1rpx 0 #e2e8f0; }
 .drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
 .session-empty { padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
 .session-group { margin-bottom:18rpx; overflow:visible; }
