@@ -1337,6 +1337,60 @@ export default {
         ],
       },
       {
+        key: 'basicData',
+        title: '基础资料',
+        items: [
+          {
+            name: '物料管理',
+            icon: '物',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/warehouse/material/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['system:material:list'],
+            routeKeys: ['master/material|system/material|warehouse/material|物料管理', '物料管理'],
+          },
+          {
+            name: '客户',
+            icon: '客',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            badgeText: '建设中',
+            disabled: true,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['master:supplier:list'],
+            routeKeys: ['客户', '客户管理'],
+          },
+          {
+            name: '供应商',
+            icon: '供',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/master/supplier/index',
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['master:supplier:list'],
+            routeKeys: ['master/supplier|supplier|MasterSupplier|供应商管理', '供应商', '供应商管理'],
+          },
+          {
+            name: '存储地点',
+            icon: '存',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            badgeText: '建设中',
+            disabled: true,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            permissions: ['system:warehouse:list'],
+            routeKeys: ['存储地点', '存储地点管理'],
+          },
+        ],
+      },
+      {
         key: 'supplier',
         title: '采购管理',
         items: [
@@ -2488,27 +2542,29 @@ export default {
 
     function placeTraceCenterBetweenAiAndData(groups = []) {
       const traceCenterGroup = groups.find((group) => group.key === 'traceCenter')
-      if (!traceCenterGroup) return groups
-      const others = groups.filter((group) => group.key !== 'traceCenter')
+      const basicDataGroup = groups.find((group) => group.key === 'basicData')
+      if (!traceCenterGroup && !basicDataGroup) return groups
+      const pickedGroups = [traceCenterGroup, basicDataGroup].filter(Boolean)
+      const others = groups.filter((group) => group.key !== 'traceCenter' && group.key !== 'basicData')
       const aiIndex = others.findIndex((group) => group.key === 'aiManagement' || ['AI 管理', 'AI智能对话'].includes(normalizeText(group.title)))
       const dataIndex = others.findIndex((group) => normalizeText(group.title) === '数据管理')
       const insertIndex = aiIndex >= 0 ? aiIndex + 1 : (dataIndex >= 0 ? dataIndex : others.length)
-      return [...others.slice(0, insertIndex), traceCenterGroup, ...others.slice(insertIndex)]
+      return [...others.slice(0, insertIndex), ...pickedGroups, ...others.slice(insertIndex)]
     }
 
-    function ensureTraceCenterGroup(groups = []) {
-      const source = menuGroups.find((group) => group.key === 'traceCenter')
+    function ensureFixedStaticGroup(groups = [], groupKey = '') {
+      const source = menuGroups.find((group) => group.key === groupKey)
       if (!source?.items?.length) return groups
       const sourceItemKeys = new Set(source.items.map(getMenuItemIdentity))
       const withoutTraceDuplicates = groups.map((group) => {
-        if (group.key === 'traceCenter') return { ...group, items: [] }
+        if (group.key === groupKey) return { ...group, items: [] }
         return {
           ...group,
           items: group.items.filter((item) => !sourceItemKeys.has(getMenuItemIdentity(item))),
         }
-      }).filter((group) => group.key === 'traceCenter' || group.items.length > 0)
-      const existing = withoutTraceDuplicates.find((group) => group.key === 'traceCenter')
-      const staticGroupIndex = getMenuGroupDisplayOrder(source, menuGroups.findIndex((group) => group.key === 'traceCenter'))
+      }).filter((group) => group.key === groupKey || group.items.length > 0)
+      const existing = withoutTraceDuplicates.find((group) => group.key === groupKey)
+      const staticGroupIndex = getMenuGroupDisplayOrder(source, menuGroups.findIndex((group) => group.key === groupKey))
       const traceGroup = existing || {
         ...source,
         order: staticGroupIndex,
@@ -2524,18 +2580,26 @@ export default {
       }))
       const normalizedTraceGroup = {
         ...traceGroup,
-        key: 'traceCenter',
-        title: '追溯中心',
+        key: source.key,
+        title: source.title,
         items: items.sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
       }
       if (!existing) {
         return [...withoutTraceDuplicates, { ...normalizedTraceGroup, displayItems: createDisplayItems(normalizedTraceGroup) }]
       }
       return withoutTraceDuplicates.map((group) => (
-        group.key === 'traceCenter'
+        group.key === groupKey
           ? { ...normalizedTraceGroup, displayItems: createDisplayItems(normalizedTraceGroup) }
           : group
       ))
+    }
+
+    function ensureTraceCenterGroup(groups = []) {
+      return ensureFixedStaticGroup(groups, 'traceCenter')
+    }
+
+    function ensureBasicDataGroup(groups = []) {
+      return ensureFixedStaticGroup(groups, 'basicData')
     }
 
     function ensureReconcileGroup(groups = []) {
@@ -2566,7 +2630,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
