@@ -33,10 +33,49 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">仓库人员待办事项</text>
-            <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+            <button class="small-btn" :disabled="todoLoading" @click="loadTodoPage">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
+          </view>
+
+          <view class="quality-dispatch-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">品质分发待办</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 含时间节点` : '暂无品质分发待办' }}</text>
+              </view>
+              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
+            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
+              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card" @click="openQualityDispatchTodo(item)">
+                <view class="quality-dispatch-card-head">
+                  <view>
+                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+                  </view>
+                  <text class="quality-dispatch-status">跟进中</text>
+                </view>
+                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                <view class="quality-dispatch-meta">
+                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+                <view class="quality-dispatch-timeline">
+                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                    <text>{{ step.label }}</text>
+                    <text>{{ step.note || ' ' }}</text>
+                  </view>
+                </view>
+              </button>
+            </view>
+            <view v-else class="state-card">暂无品质分发待办</view>
           </view>
 
           <view class="summary-card">
@@ -55,11 +94,11 @@
           </view>
 
           <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
-          <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
-          <view v-else-if="!roleQueueItems.length" class="state-card">暂无待办任务</view>
+          <view v-else-if="roleQueueLoading && !todoVisibleTasks.length" class="state-card">正在读取待办...</view>
+          <view v-else-if="!todoVisibleTasks.length" class="state-card">暂无待办任务</view>
 
           <view v-else class="task-list">
-            <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card">
+            <view v-for="task in primaryActiveTasks" :key="taskKey(task)" class="task-card">
               <view class="task-card-head">
                 <view>
                   <view class="tag-row">
@@ -104,9 +143,71 @@
               <view v-if="canSubmitWarehouseTask(task)" class="erp-actions">
                 <text>ERP 操作</text>
                 <button class="primary-action" :disabled="workflowSubmitting" @click="submitWarehouseTask(task)">
-                  <uni-icons :type="task.task_type === 'outsource_material_supply_task' ? 'paperplane' : 'checkbox'" size="15" color="#fff" />
+                  <uni-icons :type="isOutsourceMaterialSupplyTask(task) ? 'paperplane' : 'checkbox'" size="15" color="#fff" />
                   <text>{{ workflowSubmitting ? '提交中' : warehouseTaskActionLabel(task) }}</text>
                 </button>
+              </view>
+            </view>
+
+            <view v-if="warehouseOutsourceSupplyTasks.length" class="task-group-card">
+              <view class="task-group-head" @click="toggleWarehouseOutsourceGroup">
+                <view>
+                  <text class="task-group-title">委外供料发货</text>
+                  <text class="task-group-subtitle">{{ warehouseOutsourceSupplyTasks.length }} 项，展开后处理发货</text>
+                </view>
+                <uni-icons :type="warehouseOutsourceOpen ? 'up' : 'down'" size="16" color="#334155" />
+              </view>
+              <view v-if="warehouseOutsourceOpen" class="task-list inner">
+                <view v-for="task in warehouseOutsourceSupplyTasks" :key="taskKey(task)" class="task-card">
+                  <view class="task-card-head">
+                    <view>
+                      <view class="tag-row">
+                        <text class="tag warning">待处理</text>
+                        <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
+                      </view>
+                      <text class="task-title">{{ warehouseTaskTitle(task) }}</text>
+                      <text class="task-kind">仓库任务</text>
+                    </view>
+                    <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
+                  </view>
+
+                  <view class="task-meta">
+                    <view v-for="meta in warehouseTaskMeta(task)" :key="meta.label">
+                      <text>{{ meta.label }}</text>
+                      <text>{{ meta.value }}</text>
+                    </view>
+                  </view>
+
+                  <view class="detail-title">
+                    <text>发货明细</text>
+                    <text>{{ warehouseTaskDetails(task).length }} 条</text>
+                  </view>
+                  <scroll-view class="table-scroll" scroll-x>
+                    <view class="detail-table">
+                      <view class="detail-row detail-head">
+                        <text>名称</text>
+                        <text>物料编码</text>
+                        <text>数量</text>
+                        <text>仓库</text>
+                      </view>
+                      <view v-if="!warehouseTaskDetails(task).length" class="detail-empty">当前待办没有返回明细。</view>
+                      <view v-for="(row, rowIndex) in warehouseTaskDetails(task)" :key="`outsource-detail-${rowIndex}`" class="detail-row">
+                        <text>{{ detailName(row) }}</text>
+                        <text>{{ detailCode(row) }}</text>
+                        <text>{{ detailQuantity(row) }}</text>
+                        <text>{{ detailWarehouse(row, task) }}</text>
+                      </view>
+                    </view>
+                  </scroll-view>
+
+                  <view v-if="canSubmitWarehouseTask(task)" class="erp-actions">
+                    <text>ERP 操作</text>
+                    <button class="primary-action" :disabled="workflowSubmitting" @click="submitWarehouseTask(task)">
+                      <uni-icons type="paperplane" size="15" color="#fff" />
+                      <text>{{ workflowSubmitting ? '提交中' : warehouseTaskActionLabel(task) }}</text>
+                    </button>
+                  </view>
+                </view>
               </view>
             </view>
           </view>
@@ -451,6 +552,10 @@ const localSessions = ref([])
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const warehouseOutsourceOpen = ref(true)
+const qualityDispatchRows = ref([])
+const qualityDispatchLoading = ref(false)
+const qualityDispatchError = ref('')
 const workflowSubmitting = ref(false)
 const orderTraceRows = ref([])
 const orderTraceSummary = ref({})
@@ -510,15 +615,20 @@ const pageTitle = computed(() => {
   if (currentMode.value === 'orderCenter') return '订单中心'
   return '仓库人员工作台'
 })
-const busy = computed(() => loading.value || sending.value || roleQueueLoading.value || orderTraceLoading.value || workflowSubmitting.value)
+const busy = computed(() => loading.value || sending.value || roleQueueLoading.value || qualityDispatchLoading.value || orderTraceLoading.value || workflowSubmitting.value)
+const todoLoading = computed(() => roleQueueLoading.value || qualityDispatchLoading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
-const roleQueueItems = computed(() => getArray(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.data))
+const roleQueueItems = computed(() => dedupeRoleQueueTasks(roleQueueRows(roleQueueSummary.value).map(normalizeWarehouseRoleTask)))
+const activeRoleQueueTasks = computed(() => roleQueueItems.value.filter((item) => WAREHOUSE_ACTIVE_TASK_STATUSES.includes(compactText(item.status))))
+const warehouseOutsourceSupplyTasks = computed(() => activeRoleQueueTasks.value.filter(isOutsourceMaterialSupplyTask))
+const primaryActiveTasks = computed(() => activeRoleQueueTasks.value.filter((item) => !isOutsourceMaterialSupplyTask(item)))
+const todoVisibleTasks = computed(() => [...primaryActiveTasks.value, ...warehouseOutsourceSupplyTasks.value])
 const todoSummary = computed(() => {
-  const items = roleQueueItems.value
+  const items = activeRoleQueueTasks.value
   return {
-    pending: Number(roleQueueSummary.value?.pendingCount ?? roleQueueSummary.value?.pending_count ?? items.filter((item) => !['in_progress', 'waiting_external', 'done', 'completed'].includes(compactText(item.status))).length),
-    inProgress: Number(roleQueueSummary.value?.inProgressCount ?? roleQueueSummary.value?.in_progress_count ?? items.filter((item) => compactText(item.status) === 'in_progress').length),
-    waitingExternal: Number(roleQueueSummary.value?.waitingExternalCount ?? roleQueueSummary.value?.waiting_external_count ?? items.filter((item) => compactText(item.status) === 'waiting_external').length)
+    pending: items.filter((item) => compactText(item.status) === 'pending').length,
+    inProgress: items.filter((item) => compactText(item.status) === 'in_progress').length,
+    waitingExternal: items.filter((item) => compactText(item.status) === 'waiting_external').length
   }
 })
 const visibleLocalSessions = computed(() => filterWarehouseHistorySessions(localSessions.value))
@@ -551,6 +661,7 @@ const inventoryWarehouseOptions = [
 const inventoryQueryTypeValue = computed(() => inventoryQueryTypes[inventoryQueryTypeIndex.value]?.value || 'warehouses')
 const orderTraceViewIndex = computed(() => Math.max(orderTraceViewOptions.findIndex((item) => item.value === orderTraceView.value), 0))
 const orderTraceShipmentIndex = computed(() => Math.max(orderTraceShipmentOptions.findIndex((item) => item.value === orderTraceShipmentStatus.value), 0))
+const WAREHOUSE_ACTIVE_TASK_STATUSES = ['pending', 'in_progress', 'waiting_external']
 const orderTraceStats = computed(() => {
   const rows = orderTraceRows.value
   const molds = new Set(rows.map(orderTraceMoldNo).filter(Boolean))
@@ -614,6 +725,56 @@ function responseRows(response) {
     .concat(getArray(data?.results))
     .concat(getArray(data?.records))
     .concat(getArray(data?.traces))
+}
+function roleQueueRows(summary = {}) {
+  return getArray(summary?.activeTasks)
+    .concat(getArray(summary?.active_tasks))
+    .concat(getArray(summary?.items))
+    .concat(getArray(summary?.tasks))
+    .concat(getArray(summary?.data))
+    .concat(getArray(summary?.rows))
+    .concat(getArray(summary?.list))
+}
+function normalizeWarehouseRoleTask(item = {}, index = 0) {
+  const payload = getRecord(item.payload) || {}
+  const taskType = firstText(item.task_type, item.taskType, item.kind, payload.notificationType, payload.notification_type, 'warehouse_task')
+  return {
+    ...item,
+    id: firstText(item.id, item.taskId, item.task_id, item.source_biz_id, item.sourceBizId, `${taskType}:${index}`),
+    domain: firstText(item.domain, taskType.startsWith('warehouse_') ? 'warehouse' : ''),
+    task_type: taskType,
+    kind: firstText(item.kind, taskType),
+    status: normalizeRoleTaskStatus(item.status),
+    payload,
+    source_biz_id: firstText(item.source_biz_id, item.sourceBizId, payload.sourceBizId, payload.source_biz_id, payload.businessId, payload.business_id)
+  }
+}
+function normalizeRoleTaskStatus(status) {
+  const normalized = compactText(status || 'pending')
+  return WAREHOUSE_ACTIVE_TASK_STATUSES.includes(normalized) || ['completed', 'done', 'cancelled', 'approved', 'rejected'].includes(normalized) ? normalized : 'pending'
+}
+function roleTaskIdentityKey(task = {}) {
+  const payload = taskPayload(task)
+  return [
+    task.id,
+    task.domain,
+    task.task_type,
+    task.status,
+    task.source_biz_id,
+    firstText(payload.viewCode, payload.view_code),
+    firstText(payload.taskId, payload.task_id, payload.supplyTaskId, payload.supply_task_id, payload.inboundId, payload.inbound_id, payload.shipmentId, payload.shipment_id)
+  ].join(':')
+}
+function dedupeRoleQueueTasks(tasks = []) {
+  const seen = new Set()
+  const result = []
+  tasks.forEach((task, index) => {
+    const key = roleTaskIdentityKey(task) || `${task.task_type || 'task'}:${index}`
+    if (seen.has(key)) return
+    seen.add(key)
+    result.push(task)
+  })
+  return result
 }
 function responseSummary(response) {
   if (!getRecord(response)) return {}
@@ -751,7 +912,7 @@ async function openTodo() {
   closeSessionDrawer()
   currentMode.value = 'todo'
   await loadResidentSession()
-  await loadRoleQueue()
+  await loadTodoPage()
 }
 async function loadResidentSession() {
   loading.value = true
@@ -775,6 +936,52 @@ async function loadRoleQueue() {
   } finally {
     roleQueueLoading.value = false
   }
+}
+async function loadQualityDispatchTodos() {
+  qualityDispatchLoading.value = true
+  qualityDispatchError.value = ''
+  try {
+    const res = await warehouseAiConversationApi.listPendingQualityDispatch(50)
+    if (res.code !== API_CODE_SUCCESS) {
+      qualityDispatchRows.value = []
+      qualityDispatchError.value = res.message || '品质分发待办读取失败'
+      return
+    }
+    qualityDispatchRows.value = responseRows(res.data)
+  } catch (error) {
+    qualityDispatchRows.value = []
+    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
+  } finally {
+    qualityDispatchLoading.value = false
+  }
+}
+async function loadTodoPage() {
+  await Promise.all([loadQualityDispatchTodos(), loadRoleQueue()])
+}
+async function openQualityDispatchTodo(item) {
+  const keyword = firstText(
+    item.repairNo,
+    item.repair_no,
+    item.requestNo,
+    item.request_no,
+    item.projectNo,
+    item.project_no,
+    item.moldNo,
+    item.mold_no,
+    item.exceptionId,
+    item.exception_id
+  )
+  if (keyword) {
+    currentMode.value = 'orderCenter'
+    orderTraceQueryDraft.value = keyword
+    orderTraceQuery.value = keyword
+    closeSessionDrawer()
+    await refreshOrderCenter()
+    return
+  }
+  currentMode.value = 'chat'
+  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
+  closeSessionDrawer()
 }
 
 async function openOrderCenter() {
@@ -922,13 +1129,78 @@ function taskPayload(task = {}) {
   const payload = getRecord(task.payload) || {}
   return Object.keys(getRecord(payload.warehouse) || {}).length ? getRecord(payload.warehouse) : payload
 }
+function qualityDispatchKey(item = {}) {
+  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, JSON.stringify(item).slice(0, 80))
+}
+function qualityDispatchTitle(item = {}) {
+  return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
+}
+function qualityDispatchStage(item = {}) {
+  return firstText(item.stage, item.currentNode, item.current_node, item.status)
+}
+function qualityDispatchStageLabel(item = {}) {
+  const stage = qualityDispatchStage(item)
+  const map = {
+    pending_quality_dispatch: '待品质分发',
+    pending_solution: '待填解决方法',
+    pending_reporter_confirm: '待上报方确认',
+    pending_quality_archive: '待品质归档',
+    closed: '已关闭',
+    archived: '已归档'
+  }
+  return map[stage] || statusLabel(stage) || '品质处理'
+}
+function qualityDispatchContent(item = {}) {
+  return displayValue(firstText(
+    item.abnormalDesc,
+    item.abnormal_desc,
+    item.abnormalReason,
+    item.abnormal_reason,
+    item.description,
+    item.remark
+  ), '品质分发待处理')
+}
+function qualityDispatchMeta(item = {}) {
+  const rows = [
+    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
+    { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) },
+    { label: '严重程度', value: firstText(item.severityLabel, item.severity_label, item.severity) },
+    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) }
+  ]
+  return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function qualityDispatchTimeline(item = {}) {
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  const steps = [
+    { key: 'pending_quality_dispatch', label: '待品质分发' },
+    { key: 'pending_solution', label: '待填解决方法' },
+    { key: 'pending_reporter_confirm', label: '待上报方确认' },
+    { key: 'pending_quality_archive', label: '待品质归档' }
+  ]
+  const stageIndex = steps.findIndex((step) => step.key === stage)
+  const activeIndex = stageIndex >= 0 ? stageIndex : 0
+  const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+  return steps.map((step, index) => ({
+    ...step,
+    className: index < activeIndex ? 'done' : index === activeIndex ? 'active' : '',
+    note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
+  }))
+}
+function isOutsourceMaterialSupplyTask(task = {}) {
+  const payload = taskPayload(task)
+  const taskType = compactText(task.task_type || task.taskType || task.kind).toLowerCase()
+  const notificationType = compactText(payload.notificationType || payload.notification_type).toLowerCase()
+  return taskType === 'outsource_material_supply_task' || notificationType === 'outsource_material_supply_task'
+}
 function warehouseTaskDetails(task = {}) {
   const payload = taskPayload(task)
   const order = getRecord(payload.order) || {}
   const stock = getRecord(payload.stock) || {}
   return [getArray(payload.details), getArray(payload.detailList), getArray(payload.materials), getArray(payload.items), getArray(order.details), getArray(stock.details), getArray(stock.batches)].find((items) => items.length) || []
 }
-function warehouseTaskBadge(task = {}) { return task.task_type === 'outsource_material_supply_task' ? '发货确认' : '入库确认' }
+function warehouseTaskBadge(task = {}) { return isOutsourceMaterialSupplyTask(task) ? '发货确认' : '入库确认' }
 function warehouseTaskTitle(task = {}) {
   const payload = taskPayload(task)
   const bizNo = firstText(payload.orderNo, payload.requestNo, payload.inboundNo, payload.shipmentNo, payload.batchNo, payload.materialNo, task.source_biz_id)
@@ -944,12 +1216,12 @@ function warehouseTaskMeta(task = {}) {
   ]
 }
 function sourceLabel(task, payload) {
-  if (task.task_type === 'outsource_material_supply_task') return firstText(payload.sourceLabel, payload.source_label, '委外发货')
+  if (isOutsourceMaterialSupplyTask(task)) return firstText(payload.sourceLabel, payload.source_label, '委外发货')
   if (task.task_type === 'warehouse_processor_inbound_confirm') return '加工商入库'
   return firstText(payload.sourceLabel, payload.source_label, '供应商入库')
 }
 function inboundTypeLabel(task, payload) {
-  if (task.task_type === 'outsource_material_supply_task') return firstText(payload.outsourceTypeLabel, payload.outsource_type_label, '委外发货')
+  if (isOutsourceMaterialSupplyTask(task)) return firstText(payload.outsourceTypeLabel, payload.outsource_type_label, '委外发货')
   if (task.task_type === 'warehouse_processor_inbound_confirm') return firstText(payload.outsourceTypeLabel, payload.outsource_type_label, '零件委外')
   return firstText(payload.inboundTypeLabel, payload.inbound_type_label, '原料入库')
 }
@@ -992,6 +1264,7 @@ function warehouseTaskActionKind(task = {}) {
   return ''
 }
 function canSubmitWarehouseTask(task = {}) { return Boolean(warehouseTaskActionKind(task)) }
+function toggleWarehouseOutsourceGroup() { warehouseOutsourceOpen.value = !warehouseOutsourceOpen.value }
 function warehouseTaskActionLabel(task = {}) {
   const kind = warehouseTaskActionKind(task)
   if (kind === 'shipment') return '发货确认'
@@ -1060,7 +1333,7 @@ async function submitWarehouseTask(task) {
       return
     }
     toast.showSuccessToast(res.data?.message || '已提交 ERP')
-    await loadRoleQueue()
+    await loadTodoPage()
   } finally {
     workflowSubmitting.value = false
   }
@@ -1536,7 +1809,7 @@ async function initPage() {
 onLoad(initPage)
 onShow(() => {
   if (!initialized.value) return
-  if (currentMode.value === 'todo') loadRoleQueue()
+  if (currentMode.value === 'todo') loadTodoPage()
   if (currentMode.value === 'orderCenter') refreshOrderCenter()
   if (currentMode.value === 'chat' && sessionId.value) refreshCurrentSessionMessages()
 })
@@ -1559,6 +1832,30 @@ onShow(() => {
 .page-title-row,.order-panel-head,.task-card-head,.erp-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }
 .view-title { display: block; font-size: 38rpx; line-height: 1.25; font-weight: 900; }
 .small-btn,.query-btn,.icon-refresh { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: flex; align-items: center; justify-content: center; gap: 8rpx; color: #334155; font-size: 22rpx; font-weight: 800; }
+.quality-dispatch-panel { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; overflow: hidden; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx; border-bottom: 1rpx solid #e2e8f0; }
+.panel-head > view { min-width: 0; }
+.panel-title { display: block; color: #0f172a; font-size: 29rpx; line-height: 1.3; font-weight: 900; }
+.panel-subtitle { display: block; margin-top: 4rpx; color: #64748b; font-size: 21rpx; }
+.quality-dispatch-list { display: grid; gap: 16rpx; padding: 18rpx; background: #f8fafc; }
+.quality-dispatch-card { width: 100%; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-left: 6rpx solid #0f172a; border-radius: 14rpx; background: #fff; text-align: left; box-sizing: border-box; }
+.quality-dispatch-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; min-width: 0; }
+.quality-dispatch-card-head > view { flex: 1; min-width: 0; }
+.quality-dispatch-title { display: block; color: #0f172a; font-size: 28rpx; line-height: 1.35; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-stage,.quality-dispatch-status { display: inline-flex; width: fit-content; max-width: 100%; margin-top: 6rpx; padding: 4rpx 12rpx; border-radius: 999rpx; background: #eef4ff; color: #1d4ed8; font-size: 20rpx; font-weight: 800; }
+.quality-dispatch-status { flex: 0 0 auto; margin-top: 0; background: #eaf7ef; color: #15803d; }
+.quality-dispatch-content { display: block; margin-top: 14rpx; color: #0f172a; font-size: 23rpx; line-height: 1.55; word-break: break-word; }
+.quality-dispatch-meta { margin-top: 16rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
+.quality-dispatch-meta view { min-width: 0; padding: 12rpx; border-radius: 10rpx; background: #f8fafc; }
+.quality-dispatch-meta text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-meta text:first-child { color: #64748b; font-size: 20rpx; }
+.quality-dispatch-meta text:last-child { margin-top: 6rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.quality-dispatch-timeline { margin-top: 16rpx; display: grid; grid-template-columns: 1fr; gap: 8rpx; }
+.quality-dispatch-timeline view { min-width: 0; padding: 10rpx 12rpx; border-left: 6rpx solid #e2e8f0; background: #f8fafc; }
+.quality-dispatch-timeline view.done { border-left-color: #16a34a; background: #f0fdf4; }
+.quality-dispatch-timeline view.active { border-left-color: #2563eb; background: #eff6ff; }
+.quality-dispatch-timeline text { display: block; color: #0f172a; font-size: 21rpx; font-weight: 800; }
+.quality-dispatch-timeline text:last-child { margin-top: 2rpx; color: #64748b; font-size: 19rpx; font-weight: 500; }
 .summary-card,.order-stats { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; display: grid; grid-template-columns: repeat(3, 1fr); }
 .summary-card view,.order-stats view { min-width: 0; padding: 22rpx; border-right: 1rpx solid #e2e8f0; }
 .summary-card view:last-child,.order-stats view:last-child { border-right: 0; }
@@ -1567,8 +1864,14 @@ onShow(() => {
 .state-card { margin-top: 18rpx; padding: 24rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; color: #64748b; font-size: 23rpx; }
 .state-card.error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 .task-list,.trace-list { margin-top: 18rpx; display: grid; gap: 18rpx; }
+.task-list.inner { margin-top: 0; padding: 16rpx; background: #f8fafc; border-top: 1rpx solid #e2e8f0; }
 .task-card,.order-panel,.composer-card { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); box-sizing: border-box; overflow: hidden; }
 .task-card { padding: 20rpx; }
+.task-group-card { border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); overflow: hidden; }
+.task-group-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx; }
+.task-group-head > view { min-width: 0; }
+.task-group-title { display: block; color: #0f172a; font-size: 28rpx; line-height: 1.3; font-weight: 900; }
+.task-group-subtitle { display: block; margin-top: 6rpx; color: #64748b; font-size: 21rpx; }
 .task-card-head { align-items: flex-start; }
 .task-card-head > view { flex: 1 1 auto; min-width: 0; }
 .tag-row { display: flex; gap: 8rpx; margin-bottom: 10rpx; }

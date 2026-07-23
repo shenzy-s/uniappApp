@@ -1,4 +1,5 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { http } from '../request'
 
 const ROLE_CONTEXT = {
   key: 'warehouse_user',
@@ -164,6 +165,16 @@ export const warehouseAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, `加载${role.label}待办摘要失败`)
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
     }
   },
 
