@@ -1469,9 +1469,21 @@ async function openSession(sessionIdValue) {
   }
 }
 
+async function refreshCurrentSessionMessages(sessionIdValue, minAssistantCount = 0) {
+  if (!sessionIdValue) return false
+  const res = await supplierResidentAiConversationApi.getSession(sessionIdValue)
+  if (!success(res)) return false
+  const state = normalizeSessionState(res)
+  const nextMessages = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+  if (!nextMessages.length) return false
+  messages.value = nextMessages
+  return nextMessages.filter((message) => !isUserMessage(message)).length > minAssistantCount
+}
+
 async function sendMessage() {
   const content = trimText(inputText.value)
   if (!content || sending.value) return
+  const assistantCountBefore = messages.value.filter((message) => !isUserMessage(message)).length
   sending.value = true
   inputText.value = ''
   currentMode.value = 'chat'
@@ -1485,9 +1497,18 @@ async function sendMessage() {
       uni.showToast({ title: res?.message || '发送失败', icon: 'none' })
       return
     }
-    const state = normalizeSessionState(res)
-    const nextMessages = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
-    if (nextMessages.length) messages.value = nextMessages
+    const refreshed = await refreshCurrentSessionMessages(targetSessionId, assistantCountBefore)
+    if (!refreshed) {
+      const assistantMessage = normalizeMessage({
+        role: 'assistant',
+        content: firstText(res.data?.assistant_message, res.data?.assistantMessage, res.data?.message),
+        createdAt: new Date().toISOString(),
+        widgets: res.data?.widgets || res.data?.messageWidgets || res.data?.message_widgets || [],
+        uiActions: res.data?.ui_actions || res.data?.uiActions || [],
+        interaction: res.data?.interaction || res.data?.interaction_request || null
+      })
+      if (messageHasDisplayContent(assistantMessage)) messages.value = [...messages.value, assistantMessage]
+    }
     await loadHistory()
   } catch (error) {
     uni.showToast({ title: error?.message || '发送失败', icon: 'none' })

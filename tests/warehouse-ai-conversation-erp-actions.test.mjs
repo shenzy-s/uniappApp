@@ -7,9 +7,11 @@ const root = resolve(import.meta.dirname, '..')
 const read = (path) => readFileSync(resolve(root, path), 'utf8')
 
 test('仓库待办汇总在移动端保持一行三列', () => {
+  const api = read('api/warehouse/aiConversation.js')
   const page = read('pages/warehouse/aiConversation/index.vue')
   const mobileStyles = page.slice(page.indexOf('@media screen and (max-width: 480px)'))
 
+  assert.match(api, /role-queue\/\$\{encodeURIComponent\(role\.key\)\}\?itemLimit=200/)
   assert.match(page, /\.summary-card,\.order-stats \{[^}]*grid-template-columns: repeat\(3, 1fr\)/)
   assert.doesNotMatch(mobileStyles, /\.summary-card[^}]*grid-template-columns: 1fr/)
   assert.doesNotMatch(mobileStyles, /\.summary-card view[^}]*border-right: 0/)
@@ -80,4 +82,22 @@ test('工序委外允许仓库人员切换半成品或成品入库目标', () =>
   assert.match(page, /const processorTargetOptions = \[[\s\S]*semi_finished[\s\S]*finished/)
   assert.match(page, /canChooseProcessorTarget\(task = \{\}\)[\s\S]*!taskOutsourceScopes\(task\)\.has\('part'\)/)
   assert.match(page, /@change="changeProcessorTarget\(task, \$event\)"/)
+})
+
+test('供应商入库明细展示剩余可入库和状态并阻止零余额重复入库', () => {
+  const api = read('api/warehouse/aiConversation.js')
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /<text>剩余可入库<\/text>/)
+  assert.match(page, /<text>入库状态<\/text>/)
+  assert.match(page, /detailRemainingInboundQuantity\(row\)/)
+  assert.match(page, /detailInboundStatus\(row\)/)
+  assert.match(page, /warehouseTaskHasNoAvailableInbound\(task\)/)
+  assert.match(page, /采购明细已被其他入库单占用，剩余可入库数量为0/)
+  assert.match(page, /if \(warehouseTaskHasNoAvailableInbound\(task\)\) return '不可入库'/)
+  assert.match(page, /\.detail-table\.inbound-columns \.detail-row/)
+
+  const quantityReader = api.slice(api.indexOf('function inboundQuantity'), api.indexOf('\nfunction buildPendingInboundPayload'))
+  assert.ok(quantityReader.indexOf("'pendingInboundQty'") < quantityReader.indexOf("'quantity'"))
+  assert.match(quantityReader, /'remainingQuantity'/)
 })

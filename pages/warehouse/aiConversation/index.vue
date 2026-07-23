@@ -117,28 +117,39 @@
                   <text>{{ task.task_type === 'outsource_material_supply_task' ? '发货明细' : '入库明细' }}</text>
                   <text>{{ warehouseTaskDetails(task).length }} 条</text>
                 </view>
+                <view v-if="warehouseTaskHasNoAvailableInbound(task)" class="inbound-conflict-note">
+                  当前发货单的采购明细已被其他入库单占用，剩余可入库数量为0。明细仅供核对，不能重复入库。
+                </view>
                 <scroll-view class="table-scroll" scroll-x>
-                  <view class="detail-table">
+                  <view :class="['detail-table', { 'inbound-columns': warehouseTaskUsesInboundColumns(task) }]">
                     <view class="detail-row detail-head">
                       <text>名称</text>
                       <text>物料编码</text>
                       <text>数量</text>
-                      <text>仓库</text>
+                      <template v-if="warehouseTaskUsesInboundColumns(task)">
+                        <text>剩余可入库</text>
+                        <text>入库状态</text>
+                      </template>
+                      <text v-else>仓库</text>
                     </view>
                     <view v-if="!warehouseTaskDetails(task).length" class="detail-empty">当前待办没有返回明细。</view>
                     <view v-for="(row, rowIndex) in warehouseTaskDetails(task)" :key="`detail-${rowIndex}`" class="detail-row">
                       <text>{{ detailName(row) }}</text>
                       <text>{{ detailCode(row) }}</text>
                       <text>{{ detailQuantity(row) }}</text>
-                      <text>{{ detailWarehouse(row, task) }}</text>
+                      <template v-if="warehouseTaskUsesInboundColumns(task)">
+                        <text>{{ detailRemainingInboundQuantity(row) }}</text>
+                        <text :class="detailInboundStatusClass(row)">{{ detailInboundStatus(row) }}</text>
+                      </template>
+                      <text v-else>{{ detailWarehouse(row, task) }}</text>
                     </view>
                   </view>
                 </scroll-view>
 
                 <view v-if="canSubmitWarehouseTask(task)" class="erp-actions">
                   <text>ERP 操作</text>
-                  <button class="primary-action" :disabled="workflowSubmitting" @click="submitWarehouseTask(task)">
-                    <uni-icons :type="task.task_type === 'outsource_material_supply_task' ? 'paperplane' : 'checkbox'" size="15" color="#fff" />
+                  <button class="primary-action" :disabled="workflowSubmitting || warehouseTaskHasNoAvailableInbound(task)" @click="submitWarehouseTask(task)">
+                    <uni-icons :type="warehouseTaskHasNoAvailableInbound(task) ? 'locked' : (task.task_type === 'outsource_material_supply_task' ? 'paperplane' : 'checkbox')" size="15" color="#fff" />
                     <text>{{ workflowSubmitting ? '提交中' : warehouseTaskActionLabel(task) }}</text>
                   </button>
                 </view>
@@ -1169,6 +1180,28 @@ function inboundTypeLabel(task, payload) {
 function detailName(row = {}) { return displayValue(firstText(row.materialName, row.material_name, row.itemName, row.partName, row.part_name, row.name)) }
 function detailCode(row = {}) { return displayValue(firstText(row.materialNo, row.material_no, row.materialCode, row.material_code, row.partNo, row.part_no, row.code)) }
 function detailQuantity(row = {}) { return displayValue(firstText(row.quantity, row.qty, row.availableQty, row.inboundQty, row.inboundQuantity, row.pendingInboundQty, row.pending_inbound_qty)) }
+function detailRemainingInboundValue(row = {}) {
+  return firstNumber(
+    row.remainingQuantity,
+    row.remaining_quantity,
+    row.pendingInboundQty,
+    row.pending_inbound_qty,
+    row.inboundQty,
+    row.inbound_quantity
+  ) ?? 0
+}
+function detailRemainingInboundQuantity(row = {}) { return displayValue(detailRemainingInboundValue(row), '0') }
+function detailInboundStatus(row = {}) {
+  const explicit = firstText(row.inboundStatusLabel, row.inbound_status_label)
+  if (explicit) return explicit
+  return detailRemainingInboundValue(row) > 0 ? '可入库' : '采购余额已被其他入库单占用'
+}
+function detailInboundStatusClass(row = {}) {
+  const status = firstText(row.inboundStatus, row.inbound_status)
+  if (status === 'blocked_by_other_inbound' || detailRemainingInboundValue(row) <= 0) return 'inbound-status blocked'
+  if (status === 'partially_available') return 'inbound-status partial'
+  return 'inbound-status available'
+}
 function detailWarehouse(row = {}, task = {}) {
   const payload = taskPayload(task)
   if (needsInboundWarehouseSelection(task)) return displayValue(selectedTaskWarehouse(task))
@@ -1207,8 +1240,16 @@ function warehouseTaskActionKind(task = {}) {
   if (firstText(task.id, task.source_biz_id, task.sourceBizId, payload.id)) return 'inbound'
   return ''
 }
+function warehouseTaskUsesInboundColumns(task = {}) {
+  return ['supplierInbound', 'processorInbound'].includes(warehouseTaskActionKind(task))
+}
+function warehouseTaskHasNoAvailableInbound(task = {}) {
+  const details = warehouseTaskDetails(task)
+  return warehouseTaskUsesInboundColumns(task) && details.length > 0 && details.every((row) => detailRemainingInboundValue(row) <= 0)
+}
 function canSubmitWarehouseTask(task = {}) { return Boolean(warehouseTaskActionKind(task)) }
 function warehouseTaskActionLabel(task = {}) {
+  if (warehouseTaskHasNoAvailableInbound(task)) return '不可入库'
   const kind = warehouseTaskActionKind(task)
   if (kind === 'shipment') return '发货确认'
   if (kind === 'arrival') return '到货确认'
@@ -1242,6 +1283,10 @@ function taskIds(task = {}) {
 }
 async function submitWarehouseTask(task) {
   if (workflowSubmitting.value) return
+  if (warehouseTaskHasNoAvailableInbound(task)) {
+    toast.showErrorToast('该发货单的采购明细已被其他入库单占用，剩余可入库数量为0，不能重复入库，请先核对相关入库单')
+    return
+  }
   const currentTaskId = taskIdValue(task)
   if (!currentTaskId && warehouseTaskActionKind(task) !== 'shipment') {
     toast.showErrorToast('缺少入库/到货业务ID，无法提交 ERP')
@@ -1826,11 +1871,17 @@ onShow(() => {
 .table-scroll { display: block; margin-top: 10rpx; width: 100%; max-width: 100%; overflow: hidden; }
 .detail-table { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 12rpx; overflow: hidden; background: #fff; box-sizing: border-box; }
 .detail-row { min-height: 58rpx; display: grid; grid-template-columns: 1.25fr 1.2fr .8fr 1fr; border-bottom: 1rpx solid #e2e8f0; }
+.detail-table.inbound-columns { min-width: 760rpx; }
+.detail-table.inbound-columns .detail-row { grid-template-columns: 1.15fr 1.05fr .65fr .85fr 1.3fr; }
 .detail-row:last-child { border-bottom: 0; }
 .detail-row text { min-width: 0; padding: 12rpx 10rpx; border-right: 1rpx solid #e2e8f0; color: #334155; font-size: 20rpx; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
 .detail-row text:last-child { border-right: 0; }
 .detail-head { background: #f8fafc; }
 .detail-head text { color: #64748b; font-weight: 900; }
+.inbound-status.available { color: #047857; font-weight: 900; }
+.inbound-status.partial { color: #c2410c; font-weight: 900; }
+.inbound-status.blocked { color: #b45309; font-weight: 900; }
+.inbound-conflict-note { margin-bottom: 12rpx; padding: 12rpx 14rpx; border: 1rpx solid #fed7aa; border-radius: 10rpx; background: #fff7ed; color: #9a3412; font-size: 20rpx; line-height: 1.45; }
 .detail-empty { padding: 18rpx; color: #64748b; font-size: 22rpx; }
 .erp-actions { margin-top: 18rpx; flex-wrap: wrap; }
 .erp-actions > text { color: #0f172a; font-size: 24rpx; font-weight: 900; }

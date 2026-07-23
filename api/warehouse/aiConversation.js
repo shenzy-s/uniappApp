@@ -125,9 +125,12 @@ function firstValue(source = {}, ...keys) {
 function inboundQuantity(row = {}) {
   const value = Number(firstValue(
     row,
+    'pendingInboundQty',
+    'pending_inbound_qty',
+    'remainingQuantity',
+    'remaining_quantity',
     'inboundQuantity',
     'inboundQty',
-    'pendingInboundQty',
     'quantity',
     'qty'
   ))
@@ -263,7 +266,7 @@ export const warehouseAiConversationApi = {
     const role = normalizeRoleContext(roleContext)
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}?itemLimit=200`
       })
       return success(data)
     } catch (error) {
