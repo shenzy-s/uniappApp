@@ -1592,12 +1592,33 @@
           <view v-if="!localSessions.length" class="session-empty">暂无历史会话</view>
           <view v-for="group in groupedLocalSessions" :key="group.label" class="session-group">
             <text class="session-group-title">{{ group.label }}</text>
-            <view v-for="item in group.items" :key="item.sessionId" :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'" @click="openHistorySession(item)">
+            <view v-for="item in group.items" :key="item.sessionId" :class="sessionItemClass(item)" @click="openHistorySession(item)">
               <view class="session-item-main">
-                <text class="session-title">{{ item.title || '排产人员对话' }}</text>
+                <view class="session-title-row">
+                  <text v-if="item.pinnedAt" class="session-pin-mark">置顶</text>
+                  <text class="session-title">{{ item.title || '排产人员对话' }}</text>
+                </view>
                 <text class="session-time">{{ formatRelativeTime(item.updatedAt) }}</text>
               </view>
-              <button class="session-delete" @click.stop="deleteHistorySession(item)"><uni-icons type="trash" size="16" color="#94a3b8" /></button>
+              <view class="session-action-wrap">
+                <button class="session-more" @click.stop="toggleSessionMenu(item.sessionId)">
+                  <uni-icons type="more-filled" size="16" color="#64748b" />
+                </button>
+                <view v-if="openSessionMenuId === item.sessionId" class="session-menu">
+                  <button @click.stop="togglePinSession(item)">
+                    <uni-icons type="star" size="15" color="#334155" />
+                    <text>{{ item.pinnedAt ? '取消置顶' : '置顶' }}</text>
+                  </button>
+                  <button @click.stop="toggleArchiveSession(item)">
+                    <uni-icons type="folder-add" size="15" color="#334155" />
+                    <text>{{ isArchivedSession(item) ? '取消归档' : '归档' }}</text>
+                  </button>
+                  <button class="danger" @click.stop="deleteHistorySession(item)">
+                    <uni-icons type="trash" size="15" color="#dc2626" />
+                    <text>删除</text>
+                  </button>
+                </view>
+              </view>
             </view>
           </view>
         </view>
@@ -1925,6 +1946,8 @@ const scrollIntoView = ref('')
 const contentScrollTop = ref(0)
 const sessionDrawer = ref(null)
 const localSessions = ref([])
+const openSessionMenuId = ref('')
+const PAGE_NAV_TITLE = '排产人员AI对话'
 const roleQueueSummary = ref(null)
 const qualityDispatchTodos = ref([])
 const roleQueueLoading = ref(false)
@@ -2159,7 +2182,24 @@ const todoPanelSubtitle = computed(() => {
 })
 const groupedLocalSessions = computed(() => {
   const groups = []
+  const activeSessions = []
+  const pinnedSessions = []
+  const archivedSessions = []
   localSessions.value.forEach((item) => {
+    if (isArchivedSession(item)) {
+      archivedSessions.push(item)
+      return
+    }
+    if (item.pinnedAt) {
+      pinnedSessions.push(item)
+      return
+    }
+    activeSessions.push(item)
+  })
+  if (pinnedSessions.length) {
+    groups.push({ label: '置顶', items: sortHistorySessions(pinnedSessions) })
+  }
+  sortHistorySessions(activeSessions).forEach((item) => {
     const label = sessionGroupLabel(item.updatedAt)
     let group = groups.find((entry) => entry.label === label)
     if (!group) {
@@ -2168,6 +2208,9 @@ const groupedLocalSessions = computed(() => {
     }
     group.items.push(item)
   })
+  if (archivedSessions.length) {
+    groups.push({ label: '已归档', items: sortHistorySessions(archivedSessions) })
+  }
   return groups
 })
 const orderMetrics = computed(() => {
@@ -2661,12 +2704,12 @@ function normalizeMessage(raw = {}) {
 function messageHasDisplayContent(message) {
   return Boolean(message.content || message.widgets.length || message.uiActions.length || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
 }
-function applySessionState(state = {}) {
+function applySessionState(state = {}, options = {}) {
   messages.value = normalizeList(state.messages).map(normalizeMessage).filter(messageHasDisplayContent)
   sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
   saveLocalSession({
     sessionId: sessionId.value,
-    title: firstText(state.title, messages.value[0]?.content, '排产人员对话'),
+    title: firstText(options.title, state.title, messages.value[0]?.content, '排产人员对话'),
     updatedAt: firstText(state.updatedAt, state.updated_at, new Date().toISOString())
   })
   scrollToBottom()
@@ -5350,6 +5393,8 @@ function startNewChat() {
   closeSessionDrawer()
 }
 async function openHistorySession(item) {
+  openSessionMenuId.value = ''
+  setPageNavigationTitle()
   currentMode.value = 'chat'
   resetContentScroll()
   sessionId.value = item.sessionId
@@ -5358,7 +5403,8 @@ async function openHistorySession(item) {
   try {
     const res = await productionPlannerAiConversationApi.getSession(item.sessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
-    applySessionState(extractState(res))
+    applySessionState(extractState(res), { title: item.title })
+    setPageNavigationTitle()
   } catch (error) {
     toast.error(error?.message || '加载会话失败')
   } finally {
@@ -5366,35 +5412,109 @@ async function openHistorySession(item) {
   }
 }
 async function deleteHistorySession(item) {
+  openSessionMenuId.value = ''
   const res = await productionPlannerAiConversationApi.deleteSession(item.sessionId)
   if (res.code !== API_CODE_SUCCESS) return toast.error(res.message || '删除失败')
   localSessions.value = localSessions.value.filter((session) => session.sessionId !== item.sessionId)
-  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+  persistLocalSessions()
+}
+function sessionSortValue(value) {
+  const timestamp = new Date(value || 0).getTime()
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
+function sortHistorySessions(items = []) {
+  return [...items].sort((a, b) => {
+    const pinnedDiff = sessionSortValue(b.pinnedAt) - sessionSortValue(a.pinnedAt)
+    if (pinnedDiff) return pinnedDiff
+    return sessionSortValue(b.updatedAt) - sessionSortValue(a.updatedAt)
+  })
+}
+function isArchivedSession(item = {}) {
+  const state = firstText(item.archiveState, item.archive_state, item.status, item.state?.status).toLowerCase()
+  return state === 'archived' || state === 'archive' || state.includes('archived')
+}
+function sessionItemClass(item = {}) {
+  return [
+    'session-item',
+    sessionId.value === item.sessionId && currentMode.value === 'chat' ? 'active' : '',
+    item.pinnedAt ? 'pinned' : '',
+    isArchivedSession(item) ? 'archived' : ''
+  ].filter(Boolean).join(' ')
+}
+function toggleSessionMenu(id) {
+  openSessionMenuId.value = openSessionMenuId.value === id ? '' : id
+}
+function persistLocalSessions() {
+  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value.filter(isVisibleHistorySession).slice(0, 50))
+}
+function updateLocalSession(sessionIdValue, patch = {}) {
+  localSessions.value = localSessions.value.map((session) => {
+    if (session.sessionId !== sessionIdValue) return session
+    return normalizeSessionSummary({ ...session, ...patch })
+  }).filter(isVisibleHistorySession)
+  persistLocalSessions()
+}
+function togglePinSession(item) {
+  const pinnedAt = item.pinnedAt ? '' : new Date().toISOString()
+  updateLocalSession(item.sessionId, { pinnedAt })
+  openSessionMenuId.value = ''
+}
+async function toggleArchiveSession(item) {
+  const archived = !isArchivedSession(item)
+  const res = await productionPlannerAiConversationApi.archiveSession(item.sessionId, archived)
+  if (res.code !== API_CODE_SUCCESS) return toast.error(res.message || (archived ? '归档失败' : '取消归档失败'))
+  updateLocalSession(item.sessionId, {
+    archiveState: archived ? 'archived' : 'active',
+    status: archived ? 'archived' : 'active',
+    updatedAt: item.updatedAt || new Date().toISOString()
+  })
+  openSessionMenuId.value = ''
 }
 function openSessionDrawer() {
   sessionDrawer.value?.open?.()
 }
 function closeSessionDrawer() {
+  openSessionMenuId.value = ''
   sessionDrawer.value?.close?.()
 }
 function loadLocalSessions() {
   const stored = uni.getStorageSync(LOCAL_SESSIONS_KEY)
   localSessions.value = Array.isArray(stored) ? stored.map(normalizeSessionSummary).filter(isVisibleHistorySession) : []
-  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+  persistLocalSessions()
   syncSidebarSummaries()
 }
 async function syncSidebarSummaries() {
   const res = await productionPlannerAiConversationApi.listSidebarSummaries()
   if (res.code !== API_CODE_SUCCESS) return
-  const remote = normalizeList(res.data).map(normalizeSessionSummary).filter(isVisibleHistorySession)
-  localSessions.value = remote.length ? remote : []
-  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+  const localById = new Map(localSessions.value.map((session) => [session.sessionId, session]))
+  const remote = normalizeList(res.data).map((item) => {
+    const normalized = normalizeSessionSummary(item)
+    const local = localById.get(normalized.sessionId)
+    return normalizeSessionSummary({
+      ...normalized,
+      pinnedAt: normalized.pinnedAt || local?.pinnedAt || '',
+      archiveState: normalized.archiveState || local?.archiveState || '',
+      status: normalized.status || local?.status || ''
+    })
+  }).filter(isVisibleHistorySession)
+  const remoteIds = new Set(remote.map((session) => session.sessionId))
+  const preservedLocal = localSessions.value.filter((session) => !remoteIds.has(session.sessionId) && (session.pinnedAt || isArchivedSession(session)))
+  localSessions.value = remote.length ? [...remote, ...preservedLocal].slice(0, 50) : preservedLocal
+  persistLocalSessions()
 }
 function saveLocalSession(item) {
   const normalized = normalizeSessionSummary(item)
   if (!isVisibleHistorySession(normalized)) return
-  localSessions.value = [normalized, ...localSessions.value.filter((session) => session.sessionId !== normalized.sessionId && isVisibleHistorySession(session))].slice(0, 30)
-  uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
+  const existing = localSessions.value.find((session) => session.sessionId === normalized.sessionId)
+  const next = normalizeSessionSummary({
+    ...existing,
+    ...normalized,
+    pinnedAt: existing?.pinnedAt || normalized.pinnedAt || '',
+    archiveState: existing?.archiveState || normalized.archiveState || '',
+    status: existing?.status || normalized.status || ''
+  })
+  localSessions.value = [next, ...localSessions.value.filter((session) => session.sessionId !== next.sessionId && isVisibleHistorySession(session))].slice(0, 50)
+  persistLocalSessions()
 }
 const DEFAULT_HISTORY_TITLES = ['排产人员AI对话', '排产人员 AI 对话', '排产人员对话']
 function isDefaultHistoryTitle(title = '') {
@@ -5412,7 +5532,10 @@ function normalizeSessionSummary(item = {}) {
     sessionId: firstText(item.sessionId, item.session_id, item.id, item.conversationId, item.conversation_id),
     title: title.length > 18 ? `${title.slice(0, 18)}...` : title,
     updatedAt: firstText(item.updatedAt, item.updated_at, item.lastMessageAt, item.last_message_at, item.createdAt, item.created_at, new Date().toISOString()),
-    roleContextKey: firstText(item.roleContextKey, item.role_context_key, item.roleResident, item.role_resident)
+    roleContextKey: firstText(item.roleContextKey, item.role_context_key, item.roleResident, item.role_resident),
+    pinnedAt: firstText(item.pinnedAt, item.pinned_at),
+    archiveState: firstText(item.archiveState, item.archive_state),
+    status: firstText(item.status, item.state?.status)
   }
 }
 function isResidentSessionSummary(item = {}) {
@@ -6465,7 +6588,13 @@ function resetContentScroll() {
   contentScrollTop.value = 1
   nextTick(() => { contentScrollTop.value = 0 })
 }
+function setPageNavigationTitle() {
+  if (typeof uni.setNavigationBarTitle === 'function') {
+    uni.setNavigationBarTitle({ title: PAGE_NAV_TITLE })
+  }
+}
 async function initPage() {
+  setPageNavigationTitle()
   const ok = await authGuard(['ai:procurementConversation:productionPlanner', 'scheduling:smart:list'], ['production_planner'])
   if (!ok) return
   initialized.value = true
@@ -6474,6 +6603,7 @@ async function initPage() {
 }
 onLoad(initPage)
 onShow(() => {
+  setPageNavigationTitle()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
 })
 </script>
@@ -6972,14 +7102,27 @@ onShow(() => {
 .drawer-section-title { display:flex; align-items:center; padding:0 14rpx 12rpx; }
 .drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
 .session-empty { padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
-.session-group { margin-bottom:18rpx; }
+.session-group { margin-bottom:18rpx; overflow:visible; }
 .session-group-title { display:block; padding:8rpx 14rpx 10rpx; color:#94a3b8; font-size:21rpx; line-height:1.35; }
-.session-item { min-height:72rpx; padding:12rpx 10rpx 12rpx 18rpx; border-radius:14rpx; display:flex; align-items:center; background:transparent; }
+.session-item { position:relative; min-height:72rpx; padding:12rpx 8rpx 12rpx 18rpx; border-radius:14rpx; display:flex; align-items:center; gap:8rpx; background:transparent; overflow:visible; }
 .session-item.active { background:#eaf2ff; }
+.session-item.pinned { background:#f8fbff; }
+.session-item.archived { opacity:.72; }
 .session-item-main { flex:1; min-width:0; }
+.session-title-row { display:flex; align-items:center; gap:8rpx; min-width:0; }
+.session-pin-mark { flex:0 0 auto; height:28rpx; padding:0 8rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:17rpx; line-height:26rpx; font-weight:900; box-sizing:border-box; }
 .session-title { display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.session-title-row .session-title { flex:1; min-width:0; }
 .session-time { display:block; margin-top:4rpx; color:#94a3b8; font-size:21rpx; }
-.session-delete { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.session-action-wrap { position:relative; flex:0 0 auto; width:54rpx; height:54rpx; display:flex; align-items:center; justify-content:center; }
+.session-more { width:48rpx; height:48rpx; min-height:48rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.session-more::after,.session-menu button::after { display:none; }
+.session-more:active { background:#e2e8f0; }
+.session-menu { position:absolute; top:52rpx; right:0; z-index:30; width:178rpx; padding:8rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 16rpx 42rpx rgba(15,23,42,.16); box-sizing:border-box; }
+.session-menu button { width:100%; height:58rpx; min-height:58rpx; margin:0; padding:0 12rpx; border:0; border-radius:10rpx; background:transparent; display:flex; align-items:center; justify-content:flex-start; gap:10rpx; color:#334155; font-size:23rpx; line-height:58rpx; font-weight:800; box-sizing:border-box; }
+.session-menu button:active { background:#f1f5f9; }
+.session-menu button text { color:#334155; font-size:23rpx; font-weight:800; }
+.session-menu button.danger text { color:#dc2626; }
 .planner-tools-popover { width:calc(100vw - 32rpx); max-width:720rpx; max-height:76vh; margin:0; border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; box-shadow:0 24rpx 64rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
 .planner-tools-head { flex:0 0 auto; min-height:68rpx; padding:0 16rpx 0 20rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .planner-tools-head > view { flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }

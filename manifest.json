@@ -54,7 +54,7 @@
                 "push" : {
                     "unipush" : {
                         "version" : "2",
-                        "offline" : false,
+                        "offline" : true,
                         "icons" : {
                             "small" : {
                                 "hdpi" : "static/logo2.png",
@@ -63,7 +63,11 @@
                                 "xhdpi" : "static/logo2.png",
                                 "xxhdpi" : "static/logo2.png"
                             }
-                        }
+                        },
+                        "hms" : {},
+                        "oppo" : {},
+                        "vivo" : {},
+                        "honor" : {}
                     }
                 }
             }

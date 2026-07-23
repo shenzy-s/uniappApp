@@ -323,6 +323,19 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async archiveSession(sessionId, archived = true) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/archive`,
+        method: 'PATCH',
+        data: { archived }
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, archived ? '归档会话失败' : '取消归档失败')
+    }
+  },
+
   async sendMessage(sessionId, content, attachments = []) {
     try {
       const data = await caigouRequest({
