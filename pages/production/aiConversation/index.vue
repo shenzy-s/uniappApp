@@ -49,26 +49,71 @@
           <view class="agent-task-panel">
             <view class="panel-head">
               <view>
-                <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
+                <text class="panel-title">{{ todoPanelTitle }}</text>
+                <text class="panel-subtitle">{{ todoPanelSubtitle }}</text>
               </view>
-              <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
             </view>
             <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
-            <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
-            <view v-else-if="!roleQueueItems.length" class="agent-empty-card">
+            <view v-else-if="roleQueueLoading && !todoDisplayItems.length" class="state-card">正在读取待办...</view>
+            <view v-else-if="qualityDispatchTodoItems.length" class="quality-todo-list">
+              <view v-for="item in qualityDispatchTodoItems" :key="qualityTodoKey(item)" class="quality-todo-card">
+                <view class="quality-todo-top">
+                  <view class="quality-todo-title-wrap">
+                    <view class="quality-todo-title-row">
+                      <text class="quality-todo-no">{{ qualityTodoNo(item) }}</text>
+                      <text class="quality-stage-pill">{{ qualityTodoStageLabel(item) }}</text>
+                    </view>
+                    <text class="quality-todo-desc">{{ qualityTodoContent(item) }}</text>
+                    <view v-if="qualityTodoDetailLines(item).length" class="quality-todo-detail-lines">
+                      <text v-for="line in qualityTodoDetailLines(item)" :key="line">{{ line }}</text>
+                    </view>
+                  </view>
+                  <text class="quality-follow-pill">跟进中</text>
+                </view>
+
+                <view class="quality-meta-grid">
+                  <view v-for="meta in qualityTodoMeta(item)" :key="meta.label" class="quality-meta-cell">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+
+                <view v-if="qualityTodoVisibleAttachments(item).length" class="quality-attachment-row">
+                  <text>附件（{{ qualityTodoVisibleAttachments(item).length }}）</text>
+                  <view>
+                    <text v-for="attachment in qualityTodoVisibleAttachments(item)" :key="attachment.key" class="quality-attachment-chip">
+                      {{ attachment.name }}
+                    </text>
+                  </view>
+                </view>
+
+                <scroll-view class="quality-stage-scroll" scroll-x :show-scrollbar="false">
+                  <view class="quality-stage-line">
+                    <view
+                      v-for="(step, index) in qualityTodoSteps(item)"
+                      :key="step.key"
+                      :class="['quality-stage-step', index < qualityTodoStageIndex(item) ? 'done' : '', index === qualityTodoStageIndex(item) ? 'current' : '']"
+                    >
+                      <view class="quality-stage-bar"></view>
+                      <text>{{ step.label }}</text>
+                      <text v-if="index === qualityTodoStageIndex(item)" class="quality-stage-time">
+                        到达 {{ formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at)) }}
+                      </text>
+                    </view>
+                  </view>
+                </scroll-view>
+              </view>
+            </view>
+            <view v-else-if="!todoDisplayItems.length" class="agent-empty-card">
               <uni-icons type="list" size="19" color="#64748b" />
               <view>
-                <text>暂无待办任务</text>
-                <text>当前没有需要处理的排产任务，排产提醒请查看右上角铃铛。</text>
+                <text>暂无品质分发待办</text>
+                <text>当前没有需要处理的品质分发任务。</text>
               </view>
             </view>
 
             <view v-else class="task-list">
-              <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card">
+              <view v-for="task in todoDisplayItems" :key="taskKey(task)" class="task-card">
                 <view class="task-card-head">
                   <view>
                     <view class="tag-row">
@@ -151,8 +196,24 @@
             <view class="new-chat-title-wrap">
               <image class="new-chat-logo" src="/static/logo2.png" mode="aspectFit" />
               <text class="new-chat-title">有什么我能帮你的吗？</text>
-              <view class="suggestion-row">
-                <button v-for="suggestion in suggestions" :key="suggestion" class="suggestion-chip" @click="sendSuggestion(suggestion)">{{ suggestion }}</button>
+              <text class="new-chat-subtitle">选择工具、上传资料，或直接输入排产问题开始处理</text>
+              <view class="conversation-prompt-groups">
+                <view class="conversation-prompt-group">
+                  <text class="conversation-prompt-label">项目对话</text>
+                  <view class="conversation-prompt-list">
+                    <button class="conversation-prompt-chip" @click="useSuggestion('查看今天需要排产的急单')">查看今天需要排产的急单</button>
+                    <button class="conversation-prompt-chip" @click="useSuggestion('给 WO202607080001 做预排产')">给 WO202607080001 做预排产</button>
+                    <button class="conversation-prompt-chip" @click="useSuggestion('查询 M250238-P4 的工序进度')">查询 M250238-P4 的工序进度</button>
+                    <button class="conversation-prompt-chip" @click="useSuggestion('查看成品未发货项目')">查看成品未发货项目</button>
+                  </view>
+                </view>
+                <view class="conversation-prompt-group">
+                  <text class="conversation-prompt-label">通用对话</text>
+                  <view class="conversation-prompt-list">
+                    <button class="conversation-prompt-chip" @click="useSuggestion('生成可排产工单建议')">生成可排产工单建议</button>
+                    <button class="conversation-prompt-chip" @click="useSuggestion('打开产能占位分析')">打开产能占位分析</button>
+                  </view>
+                </view>
               </view>
             </view>
             <view class="composer-card">
@@ -174,7 +235,7 @@
                   <text>排产工具</text>
                 </button>
               </view>
-              <textarea v-model="inputText" class="home-input" auto-height placeholder="可直接上传模具 ZIP 或核算清单，导入/预览结果会在会话卡片里显示，也可以输入排产侧问题..." />
+              <textarea v-model="inputText" class="home-input" auto-height :focus="composerFocused" placeholder="可直接上传模具 ZIP 或核算清单，导入/预览结果会在会话卡片里显示，也可以输入排产侧问题..." />
               <view v-if="selectedFile" class="file-chip">
                 <uni-icons type="paperclip" size="16" color="#64748b" />
                 <text>{{ selectedFile.name }}</text>
@@ -362,7 +423,7 @@
             <text>排产工具</text>
           </button>
         </view>
-        <textarea v-model="inputText" class="message-input" auto-height placeholder="输入排产人员相关问题..." />
+        <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." />
         <view v-if="selectedFile" class="file-chip">
           <uni-icons type="paperclip" size="16" color="#64748b" />
           <text>{{ selectedFile.name }}</text>
@@ -385,7 +446,7 @@
       <view class="planner-tools-popover">
         <view class="planner-tools-head">
           <view><text>排产工具</text><text>排产人员</text></view>
-          <button @click="closePlannerTools"><uni-icons type="closeempty" size="18" color="#64748b" /></button>
+          <button @click="closePlannerTools"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <scroll-view scroll-y class="planner-tools-scroll" :show-scrollbar="true">
           <view class="planner-tools-grid">
@@ -408,7 +469,7 @@
             <text>排产工具</text>
             <text>选择工单/设备</text>
           </view>
-          <button class="modal-close" @click="closeWorkOrderPicker"><uni-icons type="closeempty" size="22" color="#0f172a" /></button>
+          <button class="modal-close" @click="closeWorkOrderPicker"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
           </view>
           <view class="planner-picker-body">
           <view class="planner-picker-left">
@@ -508,7 +569,7 @@
       <view class="gantt-dialog">
         <view class="gantt-dialog-head">
           <text>甘特图</text>
-          <button @click="closeGanttView"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          <button @click="closeGanttView"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <view class="gantt-dialog-tabs">
           <button class="wide active">排产甘特图</button>
@@ -644,7 +705,7 @@
             <text>工序详情</text>
             <text>{{ ganttActiveRow.operation }}</text>
           </view>
-          <button @click="closeGanttRowInfo"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          <button @click="closeGanttRowInfo"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <scroll-view scroll-y class="gantt-info-body">
           <view class="gantt-info-grid">
@@ -663,7 +724,7 @@
       <view class="machine-schedule-dialog">
         <view class="machine-schedule-head">
           <text>机台排程</text>
-          <button @click="closeMachineSchedule"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          <button @click="closeMachineSchedule"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <view class="machine-schedule-toolbar">
           <button v-if="machineFocusSnapshot" class="machine-back-btn" @click="returnMachineTaskContext">返回</button>
@@ -765,7 +826,7 @@
             <text>零件详情</text>
             <text>{{ displayValue(machineDetailTask.item || machineDetailPart.item || machineDetailTask.reference, '任务详情') }}</text>
           </view>
-          <button @click="closeMachineTaskDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          <button @click="closeMachineTaskDetail"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <view v-if="machineDetailLoading" class="machine-detail-loading">
           <uni-icons type="spinner-cycle" size="30" color="#2563eb" />
@@ -842,7 +903,7 @@
             <text>排产工具</text>
             <text>撤销排产</text>
           </view>
-          <button :disabled="undoSaving" @click="closeUndoScheduleDialog"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          <button :disabled="undoSaving" @click="closeUndoScheduleDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <view class="undo-schedule-toolbar">
           <view class="undo-field">
@@ -960,7 +1021,7 @@
             <text>{{ outsourceBatchSelectedParts.length }} 整件</text>
             <text>{{ outsourceBatchSelectedVisibleCount }} 工序已选</text>
           </view>
-          <button @click="closeOutsourceBatchDialog"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          <button @click="closeOutsourceBatchDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <view class="outsource-batch-toolbar">
           <view class="outsource-batch-field">
@@ -1061,7 +1122,7 @@
             </view>
             <button :disabled="routeAdjustInitLoading" @click="initializeRouteAdjust">{{ routeAdjustInitLoading ? '初始化中...' : '初始化路线' }}</button>
             <button :disabled="routeAdjustDetailLoading || !routeAdjustSelectedWorkId" @click="refreshRouteAdjustDetail">刷新当前</button>
-            <button @click="closeRouteAdjustDialog"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+            <button @click="closeRouteAdjustDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
           </view>
         </view>
 
@@ -1249,7 +1310,7 @@
             <text>产能调节</text>
           </view>
           <button @click="closeCapacityReserveDialog">
-            <uni-icons type="closeempty" size="22" color="#64748b" />
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
 
@@ -1374,7 +1435,7 @@
             <text>上报异常</text>
           </view>
           <button @click="closeExceptionReportDialog">
-            <uni-icons type="closeempty" size="22" color="#64748b" />
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
 
@@ -1551,7 +1612,7 @@
             <text>{{ activeCostSheetPreview.fileName || '核算清单' }}</text>
           </view>
           <button @click="closeCostSheetPreview">
-            <uni-icons type="closeempty" size="22" color="#0f172a" />
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
         <view v-if="costSheetPreviewStats(activeCostSheetPreview).length" class="preview-dialog-stats">
@@ -1587,7 +1648,7 @@
             <text class="preplan-dialog-title">{{ activePreplanSection.title || '预排产明细' }}</text>
           </view>
           <button class="preplan-dialog-close" @click="closePreplanDialog">
-            <uni-icons type="closeempty" size="22" color="#0f172a" />
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
         <view class="preplan-dialog-toolbar">
@@ -1679,7 +1740,7 @@
             <text class="urgent-order-subtitle">已按当前上下文预填信息，可直接修改字段，确认后提交排产插单。</text>
           </view>
           <button class="urgent-order-close" @click="closeUrgentOrderDialog">
-            <uni-icons type="closeempty" size="21" color="#64748b" />
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
         <scroll-view scroll-y class="urgent-order-body">
@@ -1792,7 +1853,7 @@
             <text class="award-dialog-title">提交定标审批</text>
           </view>
           <button class="award-dialog-close" @click="closeAwardDialog">
-            <uni-icons type="closeempty" size="21" color="#0f172a" />
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
         <view class="award-dialog-body">
@@ -1856,6 +1917,7 @@ const currentMode = ref('todo')
 const sessionId = ref('')
 const messages = ref([])
 const inputText = ref('')
+const composerFocused = ref(false)
 const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
@@ -1864,6 +1926,7 @@ const contentScrollTop = ref(0)
 const sessionDrawer = ref(null)
 const localSessions = ref([])
 const roleQueueSummary = ref(null)
+const qualityDispatchTodos = ref([])
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
 const orderRows = ref([])
@@ -2084,18 +2147,16 @@ const plannerToolGroups = [
   }
 ]
 
-const suggestions = [
-  '查看今天需要排产的急单',
-  '给 WO202607080001 做预排产',
-  '查询 M250238-P4 的工序进度',
-  '查看成品未发货项目',
-  '生成可排产工单建议',
-  '打开产能占位分析'
-]
-
 const canSend = computed(() => Boolean(inputText.value.trim() || selectedFile.value) && !sending.value)
 const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value)
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.queue || roleQueueSummary.value))
+const qualityDispatchTodoItems = computed(() => normalizeList(qualityDispatchTodos.value))
+const todoDisplayItems = computed(() => qualityDispatchTodoItems.value)
+const todoPanelTitle = computed(() => '品质分发待办')
+const todoPanelSubtitle = computed(() => {
+  if (qualityDispatchTodoItems.value.length) return `${qualityDispatchTodoItems.value.length} 条待处理 · 含时间节点`
+  return '0 条待处理 · 含时间节点'
+})
 const groupedLocalSessions = computed(() => {
   const groups = []
   localSessions.value.forEach((item) => {
@@ -2624,31 +2685,21 @@ async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
   if ((!content && !file) || sending.value) return
+  if (file) {
+    await uploadFileAsNewChat(file, content)
+    return
+  }
   inputText.value = ''
-  selectedFile.value = null
   currentMode.value = 'chat'
-  const userText = file ? `${uploadType.value === 'moldZip' ? '模具 ZIP' : '核算清单'}：${file.name}${content ? `\n${content}` : ''}` : content
-  messages.value = [...messages.value, normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })]
+  messages.value = [...messages.value, normalizeMessage({ role: 'user', content, createdAt: new Date().toISOString() })]
   const assistantCountBefore = messages.value.filter((message) => message.role === 'assistant').length
   sending.value = true
   scrollToBottom()
   try {
-    await ensureSession(content.slice(0, 30) || userText.slice(0, 30) || '排产人员对话')
-    if (file && uploadType.value === 'moldZip') {
-      const uploadRes = await productionPlannerAiConversationApi.importMoldZip(sessionId.value, file.path || file.tempFilePath)
-      if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '模具 ZIP 上传失败')
-    } else if (file) {
-      const uploadRes = await productionPlannerAiConversationApi.previewCostSheet(sessionId.value, file.path || file.tempFilePath)
-      if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '核算清单上传失败')
-    }
-    if (content) {
-      const res = await productionPlannerAiConversationApi.sendMessage(sessionId.value, content)
-      if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '发送失败')
-    }
-    const refreshed = await refreshCurrentSessionMessages(assistantCountBefore)
-    if (!refreshed && file) {
-      messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: '文件已上传，正在导入/预览排产结果；请稍后在会话卡片中查看。', createdAt: new Date().toISOString() })]
-    }
+    await ensureSession(content.slice(0, 30) || '排产人员对话')
+    const res = await productionPlannerAiConversationApi.sendMessage(sessionId.value, content)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '发送失败')
+    await refreshCurrentSessionMessages(assistantCountBefore)
     syncSidebarSummaries()
   } catch (error) {
     toast.error(error?.message || '发送失败')
@@ -2657,17 +2708,184 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
-function sendSuggestion(suggestion) {
-  inputText.value = suggestion
-  sendMessage()
+async function uploadFileAsNewChat(file, content = '') {
+  if (!file || sending.value) return
+  const filePath = file.path || file.tempFilePath
+  if (!filePath) {
+    toast.error('文件路径无效，请重新选择文件')
+    return
+  }
+  const currentUploadType = uploadType.value
+  const fileName = file.name || filePath.split(/[\\/]/).pop() || '上传文件'
+  const fileLabel = currentUploadType === 'moldZip' ? '模具 ZIP' : '核算清单'
+  const userText = `${fileLabel}：${fileName}${content ? `\n${content}` : ''}`
+  inputText.value = ''
+  selectedFile.value = null
+  currentMode.value = 'chat'
+  sessionId.value = ''
+  messages.value = [normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })]
+  sending.value = true
+  scrollToBottom()
+  try {
+    await ensureSession(fileName.slice(0, 30) || fileLabel)
+    const uploadRes = currentUploadType === 'moldZip'
+      ? await productionPlannerAiConversationApi.importMoldZip(sessionId.value, filePath)
+      : await productionPlannerAiConversationApi.previewCostSheet(sessionId.value, filePath)
+    if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || `${fileLabel}上传失败`)
+    const uploadHandled = currentUploadType === 'moldZip'
+      ? await finishMoldZipUpload(uploadRes, fileName)
+      : await finishCostSheetUpload(uploadRes, fileName)
+    const uploadState = extractState(uploadRes)
+    if (!uploadHandled && normalizeList(uploadState.messages).length) applySessionState(uploadState)
+    const refreshed = uploadHandled || normalizeList(uploadState.messages).length > 0 || await refreshCurrentSessionMessages(0, { attempts: 12, delay: 1000 })
+    if (!refreshed) {
+      messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: '文件已上传，正在导入/预览排产结果；请稍后在会话卡片中查看。', createdAt: new Date().toISOString() })]
+    }
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '上传失败')
+  } finally {
+    sending.value = false
+    scrollToBottom()
+  }
+}
+function uploadData(response = {}) {
+  return record(response.data) || record(response) || {}
+}
+function uploadTask(response = {}) {
+  const data = uploadData(response)
+  return record(data.task) || record(data.data) || data
+}
+function uploadTaskId(response = {}) {
+  const data = uploadData(response)
+  const task = uploadTask(response)
+  return firstText(task.taskId, task.task_id, task.id, data.taskId, data.task_id, data.id)
+}
+function uploadTaskStatus(task = {}) {
+  return firstText(task.status, task.state, task.taskStatus, task.task_status).toLowerCase()
+}
+function uploadTaskError(task = {}) {
+  return firstText(task.errorSummary, task.error_summary, task.error, task.message, task.msg)
+}
+function isUploadTaskDone(status) {
+  return ['completed', 'success', 'succeeded', 'done', 'finished', 'partial_failed'].includes(status)
+}
+function isUploadTaskFailed(status) {
+  return ['failed', 'error', 'cancelled', 'canceled'].includes(status)
+}
+function appendAssistantMessage(content, options = {}) {
+  const message = normalizeMessage({
+    id: options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'assistant',
+    content,
+    createdAt: new Date().toISOString(),
+    widgets: options.widgets || []
+  })
+  messages.value = [...messages.value, message]
+  scrollToBottom()
+  return message.id
+}
+function removeLocalMessage(messageId) {
+  if (!messageId) return
+  messages.value = messages.value.filter((message) => firstText(message.id, message.messageId) !== messageId)
+}
+function updateCostSheetProgressMessage(messageId, patch = {}) {
+  if (!messageId) return
+  messages.value = messages.value.map((message) => {
+    if (firstText(message.id, message.messageId) !== messageId) return message
+    const existing = record(message.costSheetPreplanProgress) || {}
+    return normalizeMessage({
+      ...message,
+      widgets: [{ type: 'production_cost_sheet_preplan_progress', data: { ...existing, ...patch } }]
+    })
+  })
+}
+function appendCostSheetPreviewMessage(response = {}, fileName = '核算清单') {
+  const data = uploadData(response)
+  const preview = record(data.preview) || record(response.preview)
+  if (!preview) return
+  appendAssistantMessage(firstText(data.assistantMessage, data.message, '核算清单已上传，已生成预览并启动自动预排产。'), {
+    widgets: [{ type: 'production_cost_sheet_preview', data: normalizeCostSheetPreview(preview, fileName) }]
+  })
+}
+function appendCostSheetResultMessage(response = {}, fileName = '核算清单') {
+  const data = uploadData(response)
+  const messageRecord = record(data.message)
+  if (messageRecord) {
+    messages.value = [...messages.value, normalizeMessage(messageRecord)].filter(messageHasDisplayContent)
+    return true
+  }
+  const result = record(data.result) || record(uploadTask(response).result)
+  if (!result) return false
+  appendAssistantMessage(firstText(data.assistantMessage, `核算清单 ${fileName} 自动预排产已完成。`), {
+    widgets: [{ type: 'production_cost_sheet_preplan_result', data: result }]
+  })
+  return true
+}
+async function finishCostSheetUpload(uploadRes, fileName) {
+  const taskId = uploadTaskId(uploadRes)
+  if (!taskId) {
+    appendCostSheetPreviewMessage(uploadRes, fileName)
+    return Boolean(record(uploadData(uploadRes).preview))
+  }
+  const progressMessageId = appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
+    widgets: [{
+      type: 'production_cost_sheet_preplan_progress',
+      data: { fileName, percent: 8, status: '解析核算清单', stepIndex: 0, startedAt: Date.now() }
+    }]
+  })
+  for (let attempt = 0; attempt < 45; attempt += 1) {
+    if (attempt > 0) await wait(1200)
+    const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(sessionId.value, taskId)
+    if (res.code !== API_CODE_SUCCESS) continue
+    const task = uploadTask(res)
+    const status = uploadTaskStatus(task)
+    updateCostSheetProgressMessage(progressMessageId, {
+      percent: Math.min(96, 12 + attempt * 3),
+      status: firstText(task.currentStage, task.current_stage, status, '自动预排产处理中'),
+      stepIndex: Math.min(4, Math.floor(attempt / 8))
+    })
+    if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '核算清单自动预排产失败')
+    if (isUploadTaskDone(status)) {
+      removeLocalMessage(progressMessageId)
+      if (appendCostSheetResultMessage(res, fileName)) return true
+      return await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
+    }
+  }
+  updateCostSheetProgressMessage(progressMessageId, { percent: 96, status: '后台仍在处理中', stepIndex: 4 })
+  return true
+}
+async function finishMoldZipUpload(uploadRes, fileName) {
+  const taskId = uploadTaskId(uploadRes)
+  if (!taskId) return false
+  for (let attempt = 0; attempt < 45; attempt += 1) {
+    if (attempt > 0) await wait(1200)
+    const res = await productionPlannerAiConversationApi.getMoldZipImportTask(sessionId.value, taskId)
+    if (res.code !== API_CODE_SUCCESS) continue
+    const task = uploadTask(res)
+    const status = uploadTaskStatus(task)
+    if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '模具 ZIP 导入失败')
+    if (isUploadTaskDone(status)) {
+      const moldName = firstText(task.moldNo, task.mold_no, task.zipFileName, task.zip_file_name, fileName)
+      const successCount = firstText(task.successPartCount, task.success_part_count, task.successCount, task.success_count)
+      const totalCount = firstText(task.totalJsonFiles, task.total_json_files, task.totalCount, task.total_count)
+      const countText = successCount && totalCount ? `，已补齐 ${successCount}/${totalCount} 个零件` : ''
+      appendAssistantMessage(`${moldName} 导入完成，ERP 模具和零件数据已生成${countText}。`)
+      return true
+    }
+  }
+  appendAssistantMessage(`${fileName} 已上传，模具 ZIP 导入任务仍在后台处理中。`)
+  return true
 }
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
-async function refreshCurrentSessionMessages(minAssistantCount = 0) {
+async function refreshCurrentSessionMessages(minAssistantCount = 0, options = {}) {
   if (!sessionId.value) return false
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (attempt > 0) await wait(700)
+  const attempts = options.attempts || 4
+  const delay = options.delay || 700
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await wait(delay)
     const res = await productionPlannerAiConversationApi.getSession(sessionId.value)
     if (res.code !== API_CODE_SUCCESS) continue
     const state = extractState(res)
@@ -2679,7 +2897,10 @@ async function refreshCurrentSessionMessages(minAssistantCount = 0) {
 }
 function useSuggestion(text) {
   inputText.value = text
-  sendMessage()
+  composerFocused.value = false
+  nextTick(() => {
+    composerFocused.value = true
+  })
 }
 function chooseFile() {
   const choose = uni.chooseMessageFile || uni.chooseFile
@@ -2687,7 +2908,15 @@ function chooseFile() {
     toast.error('当前端不支持选择文件')
     return
   }
-  choose({ count: 1, type: 'file', success: (res) => { selectedFile.value = res.tempFiles?.[0] || null } })
+  choose({
+    count: 1,
+    type: 'file',
+    success: async (res) => {
+      const file = res.tempFiles?.[0] || null
+      if (!file) return
+      await uploadFileAsNewChat(file, inputText.value.trim())
+    }
+  })
 }
 function goPage(url) {
   uni.navigateTo({ url })
@@ -5027,10 +5256,13 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const [summaryRes, taskRes] = await Promise.all([
+    const [summaryRes, taskRes, qualityRes] = await Promise.all([
       productionPlannerAiConversationApi.getRoleQueueSummary(),
-      productionPlannerAiConversationApi.listAgentTasks({ roleContextKey: 'production_planner', role_context_key: 'production_planner' })
+      productionPlannerAiConversationApi.listAgentTasks({ roleContextKey: 'production_planner', role_context_key: 'production_planner' }),
+      productionPlannerAiConversationApi.listPendingQualityDispatch(50)
     ])
+    const qualityRows = qualityRes.code === API_CODE_SUCCESS ? normalizeList(qualityRes.data) : []
+    qualityDispatchTodos.value = await hydrateQualityTodoAttachments(qualityRows)
     if (summaryRes.code === API_CODE_SUCCESS && normalizeList(summaryRes.data).length) {
       roleQueueSummary.value = summaryRes.data
     } else if (taskRes.code === API_CODE_SUCCESS) {
@@ -5043,6 +5275,34 @@ async function loadRoleQueue() {
   } finally {
     roleQueueLoading.value = false
   }
+}
+async function hydrateQualityTodoAttachments(rows = []) {
+  const sourceRows = normalizeList(rows)
+  if (!sourceRows.length) return []
+  const nextRows = [...sourceRows]
+  const targets = nextRows
+    .map((row, index) => ({ row, index, repairOrderId: firstText(row.repairOrderId, row.repair_order_id) }))
+    .filter(({ row, repairOrderId }) => repairOrderId && !qualityTodoAttachments(row).length)
+    .slice(0, 12)
+  if (!targets.length) return nextRows
+  const contextRows = await Promise.all(targets.map(async ({ repairOrderId }) => {
+    const res = await productionPlannerAiConversationApi.getQualityDispatchContext(repairOrderId)
+    return res.code === API_CODE_SUCCESS ? (res.data || {}) : {}
+  }))
+  targets.forEach(({ index }, targetIndex) => {
+    const context = contextRows[targetIndex] || {}
+    nextRows[index] = {
+      ...nextRows[index],
+      ...context,
+      repairOrderId: firstText(nextRows[index].repairOrderId, nextRows[index].repair_order_id, context.repairOrderId, context.repair_order_id),
+      repairNo: firstText(nextRows[index].repairNo, nextRows[index].repair_no, context.repairNo, context.repair_no),
+      attachments: firstText(nextRows[index].attachments, context.attachments, nextRows[index].evidenceFiles, context.evidenceFiles),
+      attachmentCount: Number(firstText(nextRows[index].attachmentCount, nextRows[index].attachment_count, context.attachmentCount, context.attachment_count) || 0)
+        || qualityTodoAttachments(context).length
+        || qualityTodoAttachments(nextRows[index]).length
+    }
+  })
+  return nextRows
 }
 async function loadProductionOrders() {
   orderLoading.value = true
@@ -5119,25 +5379,35 @@ function closeSessionDrawer() {
 }
 function loadLocalSessions() {
   const stored = uni.getStorageSync(LOCAL_SESSIONS_KEY)
-  localSessions.value = Array.isArray(stored) ? stored.map(normalizeSessionSummary).filter((item) => item.sessionId && !isResidentSessionSummary(item)) : []
+  localSessions.value = Array.isArray(stored) ? stored.map(normalizeSessionSummary).filter(isVisibleHistorySession) : []
   uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
   syncSidebarSummaries()
 }
 async function syncSidebarSummaries() {
   const res = await productionPlannerAiConversationApi.listSidebarSummaries()
   if (res.code !== API_CODE_SUCCESS) return
-  const remote = normalizeList(res.data).map(normalizeSessionSummary).filter((item) => item.sessionId && !isResidentSessionSummary(item))
+  const remote = normalizeList(res.data).map(normalizeSessionSummary).filter(isVisibleHistorySession)
   localSessions.value = remote.length ? remote : []
   uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
 }
 function saveLocalSession(item) {
   const normalized = normalizeSessionSummary(item)
-  if (!normalized.sessionId || isResidentSessionSummary(normalized)) return
-  localSessions.value = [normalized, ...localSessions.value.filter((session) => session.sessionId !== normalized.sessionId && !isResidentSessionSummary(session))].slice(0, 30)
+  if (!isVisibleHistorySession(normalized)) return
+  localSessions.value = [normalized, ...localSessions.value.filter((session) => session.sessionId !== normalized.sessionId && isVisibleHistorySession(session))].slice(0, 30)
   uni.setStorageSync(LOCAL_SESSIONS_KEY, localSessions.value)
 }
+const DEFAULT_HISTORY_TITLES = ['排产人员AI对话', '排产人员 AI 对话', '排产人员对话']
+function isDefaultHistoryTitle(title = '') {
+  const normalized = firstText(title).replace(/\.\.\.$/, '').replace(/\s+/g, '')
+  return DEFAULT_HISTORY_TITLES.some((item) => item.replace(/\s+/g, '') === normalized)
+}
+function meaningfulSessionTitle(item = {}) {
+  const candidates = [item.title, item.summary, item.preview, item.lastMessage, item.last_message, item.name]
+  const meaningful = candidates.map((value) => firstText(value)).find((value) => value && !isDefaultHistoryTitle(value))
+  return meaningful || firstText(...candidates, '排产人员对话')
+}
 function normalizeSessionSummary(item = {}) {
-  const title = firstText(item.title, item.summary, item.preview, item.lastMessage, item.last_message, item.name, '排产人员对话')
+  const title = meaningfulSessionTitle(item)
   return {
     sessionId: firstText(item.sessionId, item.session_id, item.id, item.conversationId, item.conversation_id),
     title: title.length > 18 ? `${title.slice(0, 18)}...` : title,
@@ -5149,6 +5419,350 @@ function isResidentSessionSummary(item = {}) {
   const title = firstText(item.title, item.name)
   const roleKey = firstText(item.roleContextKey, item.role_context_key, item.roleResident, item.role_resident)
   return title.includes('常驻会话') || roleKey === 'production_planner_resident'
+}
+function isVisibleHistorySession(item = {}) {
+  return Boolean(item.sessionId && !isResidentSessionSummary(item) && !isDefaultHistoryTitle(item.title))
+}
+function hasTodoText(value) {
+  return value !== undefined && value !== null && String(value).trim() !== ''
+}
+const QUALITY_STAGE_STEPS = [
+  { key: 'pending_quality_dispatch', label: '待品质分发' },
+  { key: 'pending_solution', label: '待填解决方法' },
+  { key: 'pending_reporter_confirm', label: '待上报方确认' },
+  { key: 'pending_quality_archive', label: '待品质归档' }
+]
+const QUALITY_SUPPLIER_STEPS = [
+  { key: 'pending_quality_dispatch', label: '待品质分发' },
+  { key: 'pending_procurement_review', label: '待采购发起' },
+  { key: 'pending_supplier_reply', label: '待供应商回复' },
+  { key: 'pending_buyer_confirmation', label: '待采购确认' },
+  { key: 'pending_supplier_ack', label: '待供应商确认' },
+  { key: 'pending_procurement_archive', label: '待采购归档' },
+  { key: 'pending_quality_archive', label: '待品质归档' }
+]
+const QUALITY_STAGE_LABELS = {
+  pending_quality_dispatch: '待品质分发',
+  pending_solution: '待填解决方法',
+  pending_reporter_confirm: '待上报方确认',
+  pending_quality_archive: '待品质归档',
+  pending_procurement_review: '待采购发起',
+  pending_supplier_reply: '待供应商回复',
+  pending_buyer_confirmation: '待采购确认',
+  pending_supplier_ack: '待供应商确认',
+  pending_procurement_archive: '待采购归档'
+}
+const QUALITY_EXCEPTION_TYPE_LABELS = {
+  outsourcing_delay: '委外延期',
+  outsourcing_quality_issue: '委外质量异常',
+  outsourcing_issue: '委外单据异常',
+  outsourcing_material_margin: '材料余量异常',
+  outsourcing_material_tolerance: '材料公差异常',
+  outsourcing_material_quality: '材料材质异常',
+  outsourcing_material_can_use: '材料可用性确认',
+  outsourcing_material_issue: '委外材料异常',
+  machine_fault: '机台故障',
+  quality_issue: '质量异常',
+  other_issue: '其他异常',
+  mold_repair_modify: '修模改模-修改'
+}
+const QUALITY_LEVEL_LABELS = {
+  normal: '一般',
+  important: '重要',
+  urgent: '紧急'
+}
+function qualityWorkflowType(item = {}) {
+  return firstText(item.workflowType, item.workflow_type) === 'supplier_collaboration' ? 'supplier_collaboration' : 'department'
+}
+function qualityTodoSteps(item = {}) {
+  return qualityWorkflowType(item) === 'supplier_collaboration' ? QUALITY_SUPPLIER_STEPS : QUALITY_STAGE_STEPS
+}
+function qualityTodoStage(item = {}) {
+  return firstText(item.stage, item.currentNode, item.current_node, 'pending_quality_dispatch')
+}
+function qualityTodoStageLabel(item = {}) {
+  const stage = qualityTodoStage(item)
+  return QUALITY_STAGE_LABELS[stage] || displayValue(stage, '品质处理')
+}
+function qualityTodoStageIndex(item = {}) {
+  const stage = qualityTodoStage(item)
+  const index = qualityTodoSteps(item).findIndex((step) => step.key === stage)
+  return index >= 0 ? index : 0
+}
+function qualityTodoKey(item = {}) {
+  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, JSON.stringify(item))
+}
+function qualityTodoNo(item = {}) {
+  return displayValue(firstText(item.repairNo, item.repair_no, item.repairOrderNo, item.repair_order_no), '品质分发单')
+}
+function mapLabel(value, map = {}) {
+  const text = firstText(value)
+  return map[text] || text
+}
+function qualityTodoContent(item = {}) {
+  const type = mapLabel(firstText(item.exceptionType, item.exception_type, item.type), QUALITY_EXCEPTION_TYPE_LABELS)
+  const moldNo = firstText(item.moldNo, item.mold_no)
+  const partNo = firstText(item.partNo, item.part_no)
+  const desc = firstText(item.abnormalDesc, item.abnormal_desc, item.abnormalReason, item.abnormal_reason)
+  const title = [type ? `【${type}】` : '', moldNo ? `模号 ${moldNo}` : '', partNo ? `零件 ${partNo}` : ''].filter(Boolean).join('，')
+  return firstText(title, desc, '品质分发待处理')
+}
+function qualityTodoDetailLines(item = {}) {
+  const lines = []
+  const sourceFile = firstText(item.sourceFileName, item.source_file_name, item.sourceFile, item.source_file, item.fileName, item.file_name)
+  const desc = firstText(item.abnormalDesc, item.abnormal_desc, item.abnormalReason, item.abnormal_reason)
+  const material = firstText(item.material, item.materialName, item.material_name, item.materialNo, item.material_no)
+  if (sourceFile) lines.push(`来源文件：${sourceFile}`)
+  if (desc && desc !== qualityTodoContent(item)) lines.push(desc)
+  if (material) lines.push(`材质：${material}`)
+  return Array.from(new Set(lines)).slice(0, 3)
+}
+function qualityTodoMeta(item = {}) {
+  const rows = [
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name), firstText(item.reporterUserName, item.reporter_user_name)].filter(Boolean).join(' / ') },
+    { label: '项目号', value: firstText(item.projectNo, item.project_no) },
+    { label: '关联单号', value: firstText(item.relatedDocNo, item.related_doc_no, item.orderNo, item.order_no) },
+    { label: '模具/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no)].filter(Boolean).join(' / ') },
+    { label: '异常类型', value: mapLabel(firstText(item.exceptionType, item.exception_type, item.type), QUALITY_EXCEPTION_TYPE_LABELS) },
+    { label: '严重程度', value: mapLabel(firstText(item.exceptionLevel, item.exception_level, item.level), QUALITY_LEVEL_LABELS) },
+    { label: '来源模块', value: firstText(item.sourceModule, item.source_module) },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id) ? `#${firstText(item.exceptionId, item.exception_id)}` : '' }
+  ]
+  return rows.filter((row) => hasTodoText(row.value)).slice(0, 8)
+}
+function qualityTodoAttachments(item = {}) {
+  const seen = new Set()
+  const rows = []
+
+  function fileNameOf(value) {
+    const text = String(value || '').trim()
+    if (!text) return ''
+    const normalized = text.split('?')[0].replace(/\\/g, '/')
+    const name = normalized.slice(normalized.lastIndexOf('/') + 1) || text
+    try {
+      return decodeURIComponent(name)
+    } catch (error) {
+      return name
+    }
+  }
+  function cleanAttachmentName(value) {
+    const text = String(value || '').trim()
+    if (!text) return ''
+    const withoutLabel = text.replace(/^(来源文件|源文件|附件|文件)\s*[：:]\s*/i, '').trim()
+    return fileNameOf(withoutLabel)
+  }
+  function appendEntry(urlValue, nameValue) {
+    const url = String(urlValue || '').trim()
+    const name = cleanAttachmentName(firstText(nameValue, url))
+    if (!name || !isAttachmentLike(name)) return
+    if (isSourceAttachmentName(name)) return
+    const key = name.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    rows.push({
+      key: `${rows.length}-${key}`,
+      name,
+      url: isAttachmentLike(url) ? url : ''
+    })
+  }
+  function isSourceAttachmentName(name) {
+    const sourceNames = [
+      item.relatedDocNo,
+      item.related_doc_no,
+      item.sourceFileName,
+      item.source_file_name,
+      item.sourceFile,
+      item.source_file,
+      item.fileName,
+      item.file_name
+    ].map(cleanAttachmentName).filter(Boolean)
+    const target = cleanAttachmentName(name).toLowerCase()
+    return sourceNames.some((sourceName) => sourceName.toLowerCase() === target)
+  }
+  function isAttachmentLike(value) {
+    const text = String(value || '').trim()
+    if (!text || text === '[object File]' || text === '[object Object]') return false
+    if (/^(https?:)?\/\//i.test(text)) return true
+    if (/^(\/profile\/|\/upload\/|\/design\/upload\/|\/prod-api\/|\/dev-api\/)/i.test(text)) return true
+    if (/[\\\/][^\\\/]+\.(?:dxf|png|jpg|jpeg|pdf|bmp|gif|webp|xlsx?|docx?|pptx?)$/i.test(text)) return true
+    return /[\w\u4e00-\u9fa5().（）\-]+?\.(?:dxf|png|jpg|jpeg|pdf|bmp|gif|webp|xlsx?|docx?|pptx?)$/i.test(text)
+  }
+
+  function append(urlValue, nameValue) {
+    const url = String(urlValue || '').trim()
+    if (!isAttachmentLike(url)) return
+    appendEntry(url, firstText(nameValue, fileNameOf(url)))
+  }
+  function appendName(nameValue) {
+    appendEntry('', nameValue)
+  }
+
+  function appendMoldRepairArtifacts(record = {}) {
+    const exceptionId = firstText(item.exceptionId, item.exception_id)
+    const specs = [
+      { path: record.dxfPath, name: record.dxfName, kind: 'dxf' },
+      { path: record.newPngPath || record.pngPath, name: record.newPngName || record.pngName, kind: 'new-png' },
+      { path: record.oldPngPath, name: record.oldPngName, kind: 'old-png' }
+    ]
+    specs.forEach((spec) => {
+      if (hasTodoText(spec.path)) {
+        const url = exceptionId ? `/design/upload/mold-repair/${encodeURIComponent(exceptionId)}/drawing/${spec.kind}` : spec.path
+        append(url, spec.name)
+        return
+      }
+      if (hasTodoText(spec.name)) appendName(spec.name)
+    })
+  }
+
+  function parse(value) {
+    if (!value) return
+    if (Array.isArray(value)) {
+      value.forEach(parse)
+      return
+    }
+    if (typeof value === 'object') {
+      const record = value || {}
+      if (record.moldRepair && typeof record.moldRepair === 'object' && !Array.isArray(record.moldRepair)) {
+        appendMoldRepairArtifacts(record.moldRepair)
+        return
+      }
+      const url = record.url || record.fileUrl || record.file_url || record.path || record.filePath || record.file_path
+      if (url) {
+        append(url, record.name || record.fileName || record.file_name || record.originalName || record.original_name)
+      }
+      ;[
+        record.attachments,
+        record.files,
+        record.drawingFiles,
+        record.drawing_files,
+        record.solutionAttachments,
+        record.solution_attachments,
+        record.payload,
+        record.data,
+        record.meta,
+        record.context,
+        record.evidenceFiles,
+        record.evidence_files,
+        record.dxfPath,
+        record.newPngPath,
+        record.pngPath,
+        record.oldPngPath
+      ].forEach(parse)
+      ;[
+        record.dxfName,
+        record.newPngName,
+        record.pngName,
+        record.oldPngName
+      ].forEach((name) => {
+        if (hasTodoText(name)) appendName(name)
+      })
+      return
+    }
+    const text = String(value).trim()
+    if (!text) return
+    if (text.startsWith('{') || text.startsWith('[')) {
+      try {
+        parse(JSON.parse(text))
+        return
+      } catch (error) {
+        // Mixed legacy values may contain plain paths plus a JSON object.
+      }
+    }
+    const moldRepairJsonIndex = text.search(/\{\s*"moldRepair"\s*:/)
+    if (moldRepairJsonIndex > 0) {
+      parse(text.slice(0, moldRepairJsonIndex).replace(/,+$/, ''))
+      try {
+        parse(JSON.parse(text.slice(moldRepairJsonIndex)))
+      } catch (error) {}
+      return
+    }
+    const fileMatches = text.match(/[\w\u4e00-\u9fa5().（）\-]+?\.(?:dxf|png|jpg|jpeg|pdf|bmp|gif|webp|xlsx?|docx?|pptx?)/gi)
+    if (fileMatches && fileMatches.length) {
+      fileMatches.forEach((name) => appendName(name))
+    }
+    text.split(/[,;，；\n]/)
+      .map((part) => part.trim())
+      .filter(isAttachmentLike)
+      .forEach((part) => append(part))
+  }
+
+  ;[
+    item.attachments,
+    item.attachmentList,
+    item.attachment_list,
+    item.files,
+    item.drawingFiles,
+    item.drawing_files,
+    item.evidenceFiles,
+    item.evidence_files
+  ].forEach(parse)
+  normalizeList(item.dispatchAssignees || item.dispatch_assignees).forEach((assignee) => {
+    parse(assignee.solutionAttachments || assignee.solution_attachments)
+  })
+  if (qualityLooksLikeDrawingChange(item)) {
+    const moldNo = firstText(item.moldNo, item.mold_no)
+    const partNo = firstText(item.partNo, item.part_no)
+    const declaredCount = Number(firstText(item.attachmentCount, item.attachment_count, item.attachmentsCount, item.attachments_count) || 0)
+    if (moldNo && partNo && rows.length < 3 && declaredCount > rows.length) {
+      const candidates = [
+        `${partNo}-${moldNo}改.dxf`,
+        `${partNo}-${moldNo}改.png`,
+        `subdrawing-001-${moldNo}.png`
+      ]
+      candidates.slice(0, Math.min(3, declaredCount) - rows.length).forEach(appendName)
+    }
+  }
+  return rows
+}
+function qualityTodoAttachmentCount(item = {}) {
+  const parsedCount = qualityTodoAttachments(item).length
+  if (parsedCount) return parsedCount
+  const declaredCount = Number(firstText(item.attachmentCount, item.attachment_count, item.attachmentsCount, item.attachments_count) || 0)
+  return Number.isFinite(declaredCount) ? Math.min(declaredCount, 3) : 0
+}
+function qualityTodoVisibleAttachments(item = {}) {
+  const parsed = qualityTodoAttachments(item)
+  if (parsed.length) return parsed.slice(0, 6)
+  const generated = qualityTodoGeneratedDrawingAttachments(item)
+  if (generated.length) return generated
+  return qualityTodoAttachmentPlaceholders(item)
+}
+function qualityTodoAttachmentPlaceholders(item = {}) {
+  const parsedCount = qualityTodoAttachments(item).length
+  if (parsedCount) return []
+  const count = qualityTodoAttachmentCount(item)
+  return Array.from({ length: Math.max(0, count - parsedCount) }).map((_, index) => ({
+    key: `placeholder-${index}`,
+    name: `附件${parsedCount + index + 1}`
+  }))
+}
+function qualityTodoGeneratedDrawingAttachments(item = {}) {
+  if (!qualityLooksLikeDrawingChange(item)) return []
+  const moldNo = firstText(item.moldNo, item.mold_no)
+  const partNo = firstText(item.partNo, item.part_no)
+  if (!moldNo || !partNo) return []
+  const names = [
+    `${partNo}-${moldNo}改.dxf`,
+    `${partNo}-${moldNo}改.png`,
+    `subdrawing-001-${moldNo}.png`
+  ]
+  return names.map((name, index) => ({
+    key: `generated-${index}-${name}`,
+    name
+  }))
+}
+function qualityLooksLikeDrawingChange(item = {}) {
+  const text = [
+    item.exceptionType,
+    item.exception_type,
+    item.sourceModule,
+    item.source_module,
+    item.abnormalDesc,
+    item.abnormal_desc,
+    item.abnormalReason,
+    item.abnormal_reason
+  ].map((value) => String(value || '')).join(' ').toLowerCase()
+  return /mold_repair|drawing_change|修模|改模|图纸/.test(text)
 }
 function taskKey(task) {
   return firstText(task.id, task.taskId, task.task_id, task.businessId, task.business_id, JSON.stringify(task))
@@ -5899,6 +6513,33 @@ onShow(() => {
 .agent-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
 .agent-empty-card text:last-child { color:#64748b; font-size:21rpx; line-height:1.4; }
 .task-list { margin:18rpx 22rpx; display:grid; gap:18rpx; }
+.quality-todo-list { padding:18rpx 22rpx 22rpx; display:grid; gap:18rpx; min-width:0; overflow:hidden; box-sizing:border-box; }
+.quality-todo-card { width:100%; max-width:100%; min-width:0; padding:22rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:14rpx; background:#fff; box-shadow:0 8rpx 22rpx rgba(15,23,42,.045); box-sizing:border-box; overflow:hidden; }
+.quality-todo-top { display:grid; grid-template-columns:minmax(0, 1fr); gap:14rpx; min-width:0; }
+.quality-todo-title-wrap { flex:1; min-width:0; display:grid; gap:12rpx; }
+.quality-todo-title-row { display:flex; align-items:center; gap:10rpx; flex-wrap:wrap; min-width:0; }
+.quality-todo-no { min-width:0; color:#0f172a; font-size:28rpx; line-height:1.25; font-weight:900; word-break:break-all; overflow-wrap:anywhere; }
+.quality-stage-pill,.quality-follow-pill { flex:0 0 auto; padding:5rpx 12rpx; border-radius:999rpx; font-size:20rpx; line-height:1.2; font-weight:900; }
+.quality-stage-pill { border:1rpx solid #bfdbfe; color:#1d4ed8; background:#eff6ff; }
+.quality-follow-pill { justify-self:start; border:1rpx solid #dbe4ef; color:#334155; background:#f8fafc; }
+.quality-todo-desc { display:block; width:100%; max-width:100%; color:#0f172a; font-size:25rpx; line-height:1.45; font-weight:800; white-space:normal; word-break:break-all; overflow-wrap:anywhere; }
+.quality-todo-detail-lines { display:grid; gap:5rpx; color:#334155; font-size:22rpx; line-height:1.42; }
+.quality-todo-detail-lines text { white-space:normal; word-break:break-all; overflow-wrap:anywhere; }
+.quality-meta-grid { margin-top:18rpx; display:grid; grid-template-columns:1fr; gap:8rpx; }
+.quality-meta-cell { min-width:0; display:grid; grid-template-columns:120rpx minmax(0, 1fr); align-items:start; gap:8rpx; }
+.quality-meta-cell text:first-child { color:#64748b; font-size:21rpx; line-height:1.35; }
+.quality-meta-cell text:last-child { min-width:0; color:#334155; font-size:22rpx; line-height:1.35; font-weight:700; white-space:normal; word-break:break-all; overflow-wrap:anywhere; }
+.quality-attachment-row { margin-top:16rpx; display:flex; align-items:flex-start; gap:12rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
+.quality-attachment-row > text { flex:0 0 auto; padding-top:6rpx; }
+.quality-attachment-row > view { flex:1; min-width:0; display:flex; gap:8rpx; flex-wrap:wrap; }
+.quality-attachment-chip { max-width:100%; padding:5rpx 12rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; color:#2563eb; background:#eff6ff; font-size:21rpx; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.quality-stage-scroll { width:100%; max-width:100%; margin-top:20rpx; overflow:hidden; }
+.quality-stage-line { min-width:620rpx; display:flex; border-top:4rpx solid #cbd5e1; }
+.quality-stage-step { position:relative; flex:1 0 150rpx; min-width:0; padding:16rpx 8rpx 0 0; color:#334155; font-size:21rpx; line-height:1.3; font-weight:800; box-sizing:border-box; }
+.quality-stage-bar { position:absolute; left:0; right:0; top:-4rpx; height:4rpx; background:#cbd5e1; }
+.quality-stage-step.done .quality-stage-bar,.quality-stage-step.current .quality-stage-bar { background:#0f172a; }
+.quality-stage-step.current text:first-of-type { color:#0f172a; }
+.quality-stage-time { display:block; margin-top:5rpx; color:#2563eb; font-size:20rpx; font-weight:700; }
 .task-card,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
 .task-card { padding:20rpx; }
 .task-card-head { align-items:flex-start; }
@@ -5932,12 +6573,19 @@ onShow(() => {
 .schedule-head text { color:#64748b; font-weight:900; }
 .schedule-empty { padding:22rpx; color:#0f172a; font-size:23rpx; font-weight:800; }
 .new-chat-home { width:100%; min-height:calc(100vh - 44px - 220rpx - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
-.new-chat-title-wrap { padding-top:120rpx; text-align:center; }
-.new-chat-logo { display:block; width:96rpx; height:96rpx; margin:0 auto 18rpx; }
-.new-chat-title { display:block; font-size:46rpx; line-height:1.25; font-weight:900; }
-.suggestion-row { margin-top:42rpx; display:flex; align-items:center; justify-content:center; gap:18rpx; flex-wrap:wrap; }
-.suggestion-chip { width:auto; height:58rpx; min-height:58rpx; margin:0; padding:0 24rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#0f172a; font-size:22rpx; }
-.composer-card { width:100%; max-width:none; margin-top:auto; margin-bottom:18rpx; padding:18rpx 22rpx; min-height:210rpx; border-radius:28rpx; display:grid; gap:14rpx; box-sizing:border-box; }
+.new-chat-title-wrap { flex:1; min-height:0; padding:118rpx 28rpx 40rpx; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; }
+.new-chat-logo { display:block; width:92rpx; height:92rpx; margin:0 auto 18rpx; }
+.new-chat-title { display:block; color:#0f172a; font-size:44rpx; line-height:1.24; font-weight:900; }
+.new-chat-subtitle { display:block; max-width:560rpx; margin:18rpx auto 0; color:#64748b; font-size:24rpx; line-height:1.45; font-weight:700; }
+.conversation-prompt-groups { width:100%; max-width:920rpx; margin:44rpx auto 0; display:grid; gap:22rpx; box-sizing:border-box; }
+.conversation-prompt-group { min-width:0; display:grid; grid-template-columns:128rpx minmax(0, 1fr); align-items:center; gap:18rpx; }
+.conversation-prompt-group + .conversation-prompt-group { padding-top:22rpx; border-top:1rpx solid #e2e8f0; }
+.conversation-prompt-label { position:relative; padding-left:18rpx; color:#475569; font-size:23rpx; line-height:1.35; font-weight:900; text-align:left; white-space:nowrap; }
+.conversation-prompt-label::before { content:''; position:absolute; left:0; top:50%; width:7rpx; height:7rpx; margin-top:-3.5rpx; border-radius:50%; background:#2563eb; }
+.conversation-prompt-list { min-width:0; display:flex; align-items:center; justify-content:center; gap:14rpx; flex-wrap:wrap; }
+.conversation-prompt-chip { width:auto; max-width:100%; min-height:56rpx; margin:0; padding:10rpx 24rpx; border:1rpx solid #d8e4f2; border-radius:999rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:800; line-height:1.25; box-shadow:0 8rpx 18rpx rgba(15,23,42,.055); white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
+.conversation-prompt-chip:active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; transform:translateY(1rpx); }
+.composer-card { width:100%; max-width:none; margin-top:auto; margin-bottom:18rpx; padding:18rpx 22rpx; min-height:210rpx; border:1rpx solid #dbe4ef; border-radius:28rpx; background:#fff; display:grid; gap:14rpx; box-sizing:border-box; box-shadow:0 10rpx 28rpx rgba(15,23,42,.06); }
 .quick-action-row { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }
 .quick-action-btn { width:auto; height:58rpx; min-height:58rpx; margin:0; padding:0 20rpx; border:1rpx solid #d6e2f0; border-radius:999rpx; background:linear-gradient(180deg,#ffffff 0%,#f7faff 100%); color:#334155; font-size:22rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; gap:8rpx; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
 .quick-action-btn text { white-space:nowrap; }
@@ -6751,6 +7399,93 @@ onShow(() => {
 .undo-submit-btn { border:0; background:#2f7a68; color:#fff; }
 .undo-submit-btn[disabled],.undo-cancel-btn[disabled],.undo-reload-btn[disabled] { opacity:.55; }
 button::after { border:0; }
+.planner-tools-head > button,
+.modal-close,
+.gantt-dialog-head > button,
+.gantt-info-head > button,
+.machine-schedule-head > button,
+.machine-detail-head > button,
+.undo-schedule-head > button,
+.outsource-batch-head > button,
+.capacity-reserve-head > button,
+.exception-report-head > button,
+.route-adjust-head > view > button:last-child,
+.preview-dialog-head > button,
+.preplan-dialog-close,
+.urgent-order-close,
+.award-dialog-close {
+  flex:0 0 auto;
+  width:56rpx;
+  height:56rpx;
+  min-height:56rpx;
+  margin:0;
+  padding:0;
+  border:1rpx solid #dbe4ef;
+  border-radius:50%;
+  background:#f8fafc;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+  line-height:1;
+  position:relative;
+  overflow:hidden;
+}
+.planner-tools-head > button uni-icons,
+.modal-close uni-icons,
+.gantt-dialog-head > button uni-icons,
+.gantt-info-head > button uni-icons,
+.machine-schedule-head > button uni-icons,
+.machine-detail-head > button uni-icons,
+.undo-schedule-head > button uni-icons,
+.outsource-batch-head > button uni-icons,
+.capacity-reserve-head > button uni-icons,
+.exception-report-head > button uni-icons,
+.route-adjust-head > view > button:last-child uni-icons,
+.preview-dialog-head > button uni-icons,
+.preplan-dialog-close uni-icons,
+.urgent-order-close uni-icons,
+.award-dialog-close uni-icons,
+.planner-tools-head > button .uni-icons,
+.modal-close .uni-icons,
+.gantt-dialog-head > button .uni-icons,
+.gantt-info-head > button .uni-icons,
+.machine-schedule-head > button .uni-icons,
+.machine-detail-head > button .uni-icons,
+.undo-schedule-head > button .uni-icons,
+.outsource-batch-head > button .uni-icons,
+.capacity-reserve-head > button .uni-icons,
+.exception-report-head > button .uni-icons,
+.route-adjust-head > view > button:last-child .uni-icons,
+.preview-dialog-head > button .uni-icons,
+.preplan-dialog-close .uni-icons,
+.urgent-order-close .uni-icons,
+.award-dialog-close .uni-icons {
+  display:none;
+}
+.dialog-close-icon {
+  width:26rpx;
+  height:26rpx;
+  display:block;
+}
+.planner-tools-head > button:active,
+.modal-close:active,
+.gantt-dialog-head > button:active,
+.gantt-info-head > button:active,
+.machine-schedule-head > button:active,
+.machine-detail-head > button:active,
+.undo-schedule-head > button:active,
+.outsource-batch-head > button:active,
+.capacity-reserve-head > button:active,
+.exception-report-head > button:active,
+.route-adjust-head > view > button:last-child:active,
+.preview-dialog-head > button:active,
+.preplan-dialog-close:active,
+.urgent-order-close:active,
+.award-dialog-close:active {
+  border-color:#bfdbfe;
+  background-color:#eff6ff;
+}
 @media screen and (max-width: 430px) {
   .metrics-grid { grid-template-columns:1fr; }
   .widget-stat-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
@@ -6874,8 +7609,15 @@ button::after { border:0; }
   .picker-desktop-actions { display:none; }
   .picker-action-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8rpx; }
   .picker-action-grid button { height:54rpx; min-height:54rpx; padding:0 4rpx; font-size:18rpx; line-height:1; gap:4rpx; }
-  .new-chat-title-wrap { padding-top:60rpx; }
+  .new-chat-title-wrap { padding-top:60rpx; padding-bottom:30rpx; }
   .new-chat-title { font-size:42rpx; }
+  .new-chat-subtitle { max-width:520rpx; margin-top:16rpx; font-size:23rpx; }
+  .conversation-prompt-groups { max-width:100%; margin-top:30rpx; gap:16rpx; }
+  .conversation-prompt-group { grid-template-columns:1fr; justify-items:center; gap:12rpx; }
+  .conversation-prompt-group + .conversation-prompt-group { padding-top:16rpx; }
+  .conversation-prompt-label { padding-left:16rpx; font-size:22rpx; }
+  .conversation-prompt-list { justify-content:center; gap:10rpx; }
+  .conversation-prompt-chip { min-height:50rpx; padding:8rpx 18rpx; font-size:20rpx; line-height:1.22; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
   .composer-card { margin-top:auto; }
   .planner-tools-popover { width:calc(100vw - 32rpx); max-width:none; max-height:78vh; margin:0; border-radius:16rpx; }
   .planner-tools-scroll { max-height:calc(78vh - 68rpx); padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); }
@@ -7003,73 +7745,74 @@ button::after { border:0; }
   .outsource-batch-submit-panel input { height:50rpx; font-size:18rpx; }
   .outsource-batch-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.6fr; gap:8rpx; }
   .outsource-batch-foot button { height:52rpx; min-height:52rpx; padding:0 8rpx; font-size:19rpx; line-height:52rpx; }
-  .route-adjust-dialog { width:calc(100vw - 14rpx); height:84vh; max-height:84vh; border-radius:14rpx; }
-  .route-adjust-head { min-height:0; padding:10rpx 58rpx 10rpx 12rpx; align-items:flex-start; flex-direction:column; gap:9rpx; }
-  .route-adjust-head > text { font-size:24rpx; }
-  .route-adjust-head > view { width:100%; justify-content:flex-start; flex-wrap:wrap; gap:7rpx; }
-  .route-adjust-search { flex:1 1 100%; min-width:0; height:46rpx; }
-  .route-adjust-search input { height:44rpx; font-size:18rpx; }
-  .route-adjust-search button { width:44rpx; height:44rpx; min-height:44rpx; }
-  .route-adjust-head button { height:42rpx; min-height:42rpx; padding:0 12rpx; font-size:17rpx; line-height:40rpx; }
+  .route-adjust-dialog { width:calc(100vw - 14rpx); height:86vh; max-height:86vh; border-radius:14rpx; }
+  .route-adjust-head { min-height:0; padding:12rpx 62rpx 12rpx 12rpx; align-items:flex-start; flex-direction:column; gap:10rpx; }
+  .route-adjust-head > text { font-size:30rpx; }
+  .route-adjust-head > view { width:100%; justify-content:flex-start; flex-wrap:wrap; gap:8rpx; }
+  .route-adjust-search { flex:1 1 100%; min-width:0; height:52rpx; }
+  .route-adjust-search input { height:50rpx; font-size:22rpx; }
+  .route-adjust-search button { width:50rpx; height:50rpx; min-height:50rpx; }
+  .route-adjust-head button { height:46rpx; min-height:46rpx; padding:0 14rpx; font-size:20rpx; line-height:44rpx; }
   .route-adjust-head > view > button:last-child { position:absolute; top:8rpx; right:10rpx; width:42rpx; height:42rpx; min-height:42rpx; padding:0; }
-  .route-adjust-alert { margin:8rpx 10rpx 0; padding:8rpx 10rpx; font-size:18rpx; }
-  .route-adjust-body { height:100%; padding:8rpx 10rpx 18rpx; display:block; box-sizing:border-box; }
-  .route-adjust-orders,.route-adjust-route,.route-adjust-action,.route-adjust-preview,.route-adjust-history,.route-adjust-work-detail { margin-bottom:8rpx; overflow:hidden; }
-  .route-adjust-orders { height:430rpx; }
-  .route-adjust-panel-title { min-height:46rpx; padding:0 12rpx; }
-  .route-adjust-panel-title text:first-child { font-size:19rpx; }
-  .route-adjust-panel-title text:last-child { font-size:16rpx; }
-  .route-adjust-order-scroll { height:326rpx; padding:8rpx; }
-  .route-adjust-order { padding:12rpx 10rpx 10rpx 12rpx; gap:5rpx; }
-  .route-adjust-order > view:first-child > text { font-size:18rpx; }
-  .route-adjust-order > view:first-child > view text { height:28rpx; padding:0 7rpx; font-size:15rpx; line-height:26rpx; }
-  .route-adjust-order > text,.route-adjust-order > view:last-child text { font-size:16rpx; }
-  .route-adjust-order-pager { min-height:58rpx; padding:8rpx 10rpx; gap:8rpx; }
-  .route-adjust-order-pager button { height:40rpx; min-height:40rpx; font-size:17rpx; line-height:38rpx; }
-  .route-adjust-order-pager text { font-size:17rpx; }
+  .route-adjust-alert { margin:8rpx 10rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
+  .route-adjust-body { height:100%; padding:10rpx 10rpx 20rpx; display:block; box-sizing:border-box; }
+  .route-adjust-orders,.route-adjust-route,.route-adjust-action,.route-adjust-preview,.route-adjust-history,.route-adjust-work-detail { margin-bottom:10rpx; overflow:hidden; }
+  .route-adjust-orders { height:470rpx; }
+  .route-adjust-panel-title { min-height:54rpx; padding:0 12rpx; }
+  .route-adjust-panel-title text:first-child { font-size:24rpx; }
+  .route-adjust-panel-title text:last-child { font-size:20rpx; }
+  .route-adjust-order-scroll { height:356rpx; padding:8rpx; }
+  .route-adjust-order { padding:14rpx 12rpx 12rpx 14rpx; gap:7rpx; }
+  .route-adjust-order > view:first-child > text { font-size:23rpx; }
+  .route-adjust-order > view:first-child > view text { height:32rpx; padding:0 8rpx; font-size:18rpx; line-height:30rpx; }
+  .route-adjust-order > text,.route-adjust-order > view:last-child text { font-size:21rpx; line-height:1.55; }
+  .route-adjust-order-pager { min-height:64rpx; padding:9rpx 10rpx; gap:9rpx; }
+  .route-adjust-order-pager button { height:44rpx; min-height:44rpx; font-size:21rpx; line-height:42rpx; }
+  .route-adjust-order-pager text { font-size:21rpx; }
   .route-adjust-main { display:block; }
-  .route-adjust-work-detail { padding:10rpx; }
-  .route-adjust-work-head { align-items:flex-start; flex-direction:column; gap:8rpx; }
-  .route-adjust-work-head > view:first-child text:first-child { font-size:22rpx; }
-  .route-adjust-work-head > view:first-child text:last-child { font-size:18rpx; }
-  .route-adjust-work-head > view:last-child { flex-wrap:wrap; gap:6rpx; }
-  .route-adjust-work-head > view:last-child text { height:30rpx; padding:0 8rpx; font-size:15rpx; line-height:28rpx; }
-  .route-adjust-work-grid { margin-top:10rpx; grid-template-columns:repeat(2, minmax(0, 1fr)); }
-  .route-adjust-work-grid view { min-height:46rpx; grid-template-columns:86rpx minmax(0, 1fr); }
+  .route-adjust-work-detail { padding:12rpx; }
+  .route-adjust-work-head { align-items:flex-start; flex-direction:column; gap:9rpx; }
+  .route-adjust-work-head > view:first-child text:first-child { font-size:27rpx; }
+  .route-adjust-work-head > view:first-child text:last-child { font-size:22rpx; }
+  .route-adjust-work-head > view:last-child { flex-wrap:wrap; gap:7rpx; }
+  .route-adjust-work-head > view:last-child text { height:34rpx; padding:0 9rpx; font-size:19rpx; line-height:32rpx; }
+  .route-adjust-work-grid { margin-top:12rpx; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .route-adjust-work-grid view { min-height:54rpx; grid-template-columns:98rpx minmax(0, 1fr); }
   .route-adjust-work-grid view:nth-child(4n) { border-right:1rpx solid #e2e8f0; }
   .route-adjust-work-grid view:nth-child(2n) { border-right:0; }
   .route-adjust-work-grid view:nth-last-child(-n + 4) { border-bottom:1rpx solid #e2e8f0; }
   .route-adjust-work-grid view:nth-last-child(-n + 2) { border-bottom:0; }
-  .route-adjust-work-grid text { padding:0 8rpx; font-size:16rpx; }
-  .route-adjust-work-grid text:first-child { line-height:46rpx; }
-  .route-adjust-route { height:300rpx; }
+  .route-adjust-work-grid text { padding:0 9rpx; font-size:20rpx; }
+  .route-adjust-work-grid text:first-child { line-height:54rpx; }
+  .route-adjust-route { height:340rpx; }
   .route-adjust-bottom { display:block; }
-  .route-adjust-preview { min-height:240rpx; }
-  .route-adjust-step-table { min-width:980rpx; padding:0 10rpx 10rpx; }
-  .route-adjust-step-row { min-height:58rpx; grid-template-columns:58rpx 200rpx 100rpx 90rpx 170rpx 130rpx 220rpx; gap:8rpx; font-size:17rpx; }
-  .route-adjust-step-row.head { min-height:42rpx; font-size:16rpx; }
-  .route-adjust-hint { margin:10rpx 12rpx 0; padding:9rpx 10rpx; font-size:17rpx; }
-  .route-adjust-tabs { margin:10rpx 12rpx 0; gap:6rpx; }
-  .route-adjust-tabs button { height:40rpx; min-height:40rpx; font-size:17rpx; line-height:38rpx; }
-  .route-adjust-form { padding:10rpx 12rpx; gap:9rpx; }
-  .route-adjust-form text { font-size:17rpx; }
-  .route-adjust-form picker view,.route-adjust-form input,.route-adjust-readonly { height:44rpx; font-size:17rpx; line-height:42rpx; }
-  .route-adjust-form textarea { min-height:72rpx; font-size:17rpx; }
-  .route-adjust-actions { padding:0 12rpx 12rpx; grid-template-columns:1fr 1fr 1fr; }
-  .route-adjust-actions button { height:46rpx; min-height:46rpx; font-size:18rpx; line-height:44rpx; }
-  .route-adjust-metrics { padding:10rpx 12rpx; gap:7rpx; }
-  .route-adjust-metrics view { padding:8rpx; }
-  .route-adjust-metrics text:first-child { font-size:15rpx; }
-  .route-adjust-metrics text:last-child { font-size:18rpx; }
+  .route-adjust-preview { min-height:260rpx; }
+  .route-adjust-step-table { min-width:1120rpx; padding:0 12rpx 12rpx; }
+  .route-adjust-step-row { min-height:68rpx; grid-template-columns:64rpx 230rpx 120rpx 110rpx 190rpx 150rpx 250rpx; gap:9rpx; font-size:21rpx; }
+  .route-adjust-step-row.head { min-height:48rpx; font-size:19rpx; }
+  .route-adjust-step-row > view text:last-child { font-size:19rpx; }
+  .route-adjust-hint { margin:12rpx 12rpx 0; padding:11rpx 12rpx; font-size:21rpx; line-height:1.55; }
+  .route-adjust-tabs { margin:12rpx 12rpx 0; gap:7rpx; }
+  .route-adjust-tabs button { height:48rpx; min-height:48rpx; font-size:21rpx; line-height:46rpx; }
+  .route-adjust-form { padding:12rpx; gap:11rpx; }
+  .route-adjust-form text { font-size:21rpx; }
+  .route-adjust-form picker view,.route-adjust-form input,.route-adjust-readonly { height:54rpx; font-size:21rpx; line-height:52rpx; }
+  .route-adjust-form textarea { min-height:96rpx; font-size:21rpx; line-height:1.5; }
+  .route-adjust-actions { padding:0 12rpx 14rpx; grid-template-columns:1fr 1fr 1fr; }
+  .route-adjust-actions button { height:52rpx; min-height:52rpx; font-size:21rpx; line-height:50rpx; }
+  .route-adjust-metrics { padding:12rpx; gap:8rpx; }
+  .route-adjust-metrics view { padding:10rpx; }
+  .route-adjust-metrics text:first-child { font-size:18rpx; }
+  .route-adjust-metrics text:last-child { font-size:23rpx; }
   .route-adjust-preview-list { padding:0 12rpx 12rpx; }
-  .route-adjust-preview-row text:first-child { font-size:17rpx; }
-  .route-adjust-preview-row text:last-child { font-size:16rpx; }
-  .route-adjust-history-list { padding:8rpx 10rpx 10rpx; gap:8rpx; }
-  .route-adjust-history-row { padding:10rpx; gap:5rpx; }
-  .route-adjust-history-row > view { align-items:flex-start; flex-direction:column; gap:4rpx; }
-  .route-adjust-history-row > view:first-child text:first-child { font-size:18rpx; }
-  .route-adjust-history-row > view:first-child text:last-child { font-size:16rpx; }
-  .route-adjust-history-row > view:nth-child(2) text,.route-adjust-history-row > text { font-size:16rpx; white-space:normal; word-break:break-word; }
+  .route-adjust-preview-row text:first-child { font-size:21rpx; }
+  .route-adjust-preview-row text:last-child { font-size:20rpx; }
+  .route-adjust-history-list { padding:9rpx 10rpx 12rpx; gap:9rpx; }
+  .route-adjust-history-row { padding:12rpx; gap:6rpx; }
+  .route-adjust-history-row > view { align-items:flex-start; flex-direction:column; gap:5rpx; }
+  .route-adjust-history-row > view:first-child text:first-child { font-size:21rpx; }
+  .route-adjust-history-row > view:first-child text:last-child { font-size:19rpx; }
+  .route-adjust-history-row > view:nth-child(2) text,.route-adjust-history-row > text { font-size:20rpx; white-space:normal; word-break:break-word; }
   .undo-schedule-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
   .undo-schedule-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
   .undo-schedule-head text:first-child { font-size:16rpx; }
@@ -7111,6 +7854,33 @@ button::after { border:0; }
   .undo-face-status { padding:2rpx 7rpx; white-space:nowrap !important; }
   .undo-schedule-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:1fr 1.35fr; gap:8rpx; }
   .undo-schedule-foot button { width:100%; height:56rpx; min-height:56rpx; padding:0 10rpx; line-height:56rpx; border-radius:8rpx; }
+  .planner-tools-head > button,
+  .modal-close,
+  .gantt-dialog-head > button,
+  .gantt-info-head > button,
+  .machine-schedule-head > button,
+  .machine-detail-head > button,
+  .undo-schedule-head > button,
+  .outsource-batch-head > button,
+  .capacity-reserve-head > button,
+  .exception-report-head > button,
+  .preview-dialog-head > button,
+  .preplan-dialog-close,
+  .urgent-order-close,
+  .award-dialog-close {
+    width:54rpx;
+    height:54rpx;
+    min-height:54rpx;
+  }
+  .dialog-close-icon { width:28rpx; height:28rpx; }
+  .route-adjust-head > view > button:last-child {
+    position:absolute;
+    top:9rpx;
+    right:10rpx;
+    width:54rpx;
+    height:54rpx;
+    min-height:54rpx;
+  }
 }
 @media screen and (min-width: 769px) {
   .planner-tools-popover { width:min(980px, calc(100vw - 64px)); max-width:none; max-height:min(78vh, 720px); margin:0; border:1px solid #dbe4ef; border-radius:8px; box-shadow:0 24px 70px rgba(15,23,42,.24); }
@@ -7129,5 +7899,26 @@ button::after { border:0; }
   .planner-tool-item > view:last-child { gap:3px; }
   .planner-tool-item text:first-child { font-size:15px; }
   .planner-tool-item text:last-child { font-size:12px; }
+  .planner-tools-head > button,
+  .modal-close,
+  .gantt-dialog-head > button,
+  .gantt-info-head > button,
+  .machine-schedule-head > button,
+  .machine-detail-head > button,
+  .undo-schedule-head > button,
+  .outsource-batch-head > button,
+  .capacity-reserve-head > button,
+  .exception-report-head > button,
+  .route-adjust-head > view > button:last-child,
+  .preview-dialog-head > button,
+  .preplan-dialog-close,
+  .urgent-order-close,
+  .award-dialog-close {
+    width:34px;
+    height:34px;
+    min-height:34px;
+    border-width:1px;
+  }
+  .dialog-close-icon { width:18px; height:18px; }
 }
 </style>

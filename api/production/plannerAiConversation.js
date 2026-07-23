@@ -1,6 +1,6 @@
 ﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 
-import { schedulingHttp } from '../request'
+import { http, schedulingHttp } from '../request'
 
 const ROLE_CONTEXT = {
   key: 'production_planner',
@@ -251,6 +251,24 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const data = await http.get('/system/repair/quality/pending', { limit })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载品质分发待办失败', { data: [] })
+    }
+  },
+
+  async getQualityDispatchContext(repairOrderId) {
+    try {
+      const data = await http.get(`/system/repair/${encodeURIComponent(repairOrderId)}/quality/context`)
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '加载品质分发上下文失败')
+    }
+  },
+
   async listSidebarSummaries() {
     try {
       const data = await caigouRequest({
@@ -358,6 +376,18 @@ export const productionPlannerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '查询模具 ZIP 导入进度失败')
+    }
+  },
+
+  async getCostSheetPreplanTask(sessionId, taskId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preplan-task/${encodeURIComponent(taskId)}`,
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '查询核算清单预排产进度失败')
     }
   },
 
