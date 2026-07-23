@@ -6,6 +6,29 @@ import test from 'node:test'
 const root = resolve(import.meta.dirname, '..')
 const read = (path) => readFileSync(resolve(root, path), 'utf8')
 
+test('仓库待办汇总在移动端保持一行三列', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const mobileStyles = page.slice(page.indexOf('@media screen and (max-width: 480px)'))
+
+  assert.match(page, /\.summary-card,\.order-stats \{[^}]*grid-template-columns: repeat\(3, 1fr\)/)
+  assert.doesNotMatch(mobileStyles, /\.summary-card[^}]*grid-template-columns: 1fr/)
+  assert.doesNotMatch(mobileStyles, /\.summary-card view[^}]*border-right: 0/)
+})
+
+test('仓库待办卡片默认折叠且摘要只展示模具、入库类型和业务方', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const summaryTemplate = page.slice(page.indexOf('<button class="task-summary"'), page.indexOf('<view v-if="warehouseTaskExpanded(task)"'))
+  const metaFunction = page.slice(page.indexOf('function warehouseTaskMeta'), page.indexOf('function warehouseTaskExpanded'))
+
+  assert.match(summaryTemplate, /warehouseTaskMeta\(task\)/)
+  assert.doesNotMatch(summaryTemplate, /warehouseTaskTitle|warehouseTaskBadge|task-time|ERP 操作/)
+  assert.match(page, /<view v-if="warehouseTaskExpanded\(task\)" class="task-expanded-body">/)
+  assert.match(page, /toggleWarehouseTask\(task\)/)
+  assert.match(metaFunction, /label: '模具号'/)
+  assert.match(metaFunction, /label: '入库类型'/)
+  assert.match(metaFunction, /label: isProcessor \? '加工商' : '供应商'/)
+})
+
 test('仓库 Agent 待办动作直接调用 ERP，不通过 Agent 写接口', () => {
   const api = read('api/warehouse/aiConversation.js')
 

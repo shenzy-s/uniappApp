@@ -29,12 +29,13 @@ test('一级模式和侧边栏只使用待办事项、订单中心、新对话',
   assert.doesNotMatch(page, /label: '审批待办'|label: '主管总览'/)
 })
 
-test('ERP 审批、AI 待办和订单中心使用独立接口与状态', () => {
+test('采购工作台、ERP 审批、AI 待办和订单中心使用独立接口与状态', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const api = read('api/purchase/managerAiConversation.js')
 
   assert.match(page, /approvalLoading/)
   assert.match(page, /aiTodoLoading/)
+  assert.match(page, /workbenchLoading/)
   assert.match(page, /orderLoading/)
   assert.match(page, /authoritativeApprovalRows/)
   assert.match(page, /authoritativeAiTodos/)
@@ -45,9 +46,27 @@ test('ERP 审批、AI 待办和订单中心使用独立接口与状态', () => {
   assert.match(api, /res\.statusCode === API_CODE_TOKEN_EXPIRED/)
   assert.match(api, /semanticCode === 'ERP_APPROVAL_UNAUTHORIZED'/)
   assert.match(api, /redirectTo\(\{[\s\S]*?\/pages\/login\/login/)
-  assert.match(page, /Promise\.all\(\[loadApprovalInbox\(\), loadAiTodos\(\)\]\)/)
+  assert.match(page, /Promise\.all\(\[loadPurchaseWorkbench\(\), loadApprovalInbox\(\), loadAiTodos\(\)\]\)/)
   assert.match(page, /approvalError/)
   assert.match(page, /aiTodoError/)
+  assert.match(page, /workbenchError/)
+})
+
+test('采购主管待办包含按模具分组的采购工作台并可进入订单中心', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const approvalIndex = page.indexOf('<text class="panel-title">ERP审批工具</text>')
+  const aiTodoIndex = page.indexOf('<text class="panel-title">AI待办</text>')
+  const workbenchIndex = page.indexOf('<text class="panel-title">采购工作台</text>')
+
+  assert.match(page, />采购工作台</)
+  assert.ok(approvalIndex < aiTodoIndex && aiTodoIndex < workbenchIndex)
+  assert.match(page, /purchaseWorkbenchGroups/)
+  assert.match(page, /workbenchRequestCount/)
+  assert.match(page, /workbenchPendingCount/)
+  assert.match(page, /workbenchTrackingCount/)
+  assert.match(page, /toggleWorkbenchGroup/)
+  assert.match(page, /openWorkbenchOrder/)
+  assert.match(page, /currentMode\.value = PAGE_MODE\.ORDER/)
 })
 
 test('审批流程和历史使用中文结构化展示', () => {

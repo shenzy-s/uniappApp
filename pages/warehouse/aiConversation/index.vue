@@ -59,27 +59,31 @@
           <view v-else-if="!roleQueueItems.length" class="state-card">暂无待办任务</view>
 
           <view v-else class="task-list">
-            <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card">
-              <view class="task-card-head">
-                <view>
-                  <view class="tag-row">
-                    <text class="tag warning">待处理</text>
-                    <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
+            <view v-for="task in roleQueueItems" :key="taskKey(task)" :class="['task-card', { expanded: warehouseTaskExpanded(task) }]">
+              <button class="task-summary" @click="toggleWarehouseTask(task)">
+                <view class="task-summary-grid">
+                  <view v-for="meta in warehouseTaskMeta(task)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
                   </view>
-                  <text class="task-title">{{ warehouseTaskTitle(task) }}</text>
-                  <text class="task-kind">仓库任务</text>
                 </view>
-                <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
-              </view>
+                <uni-icons :type="warehouseTaskExpanded(task) ? 'bottom' : 'right'" size="17" color="#64748b" />
+              </button>
 
-              <view class="task-meta">
-                <view v-for="meta in warehouseTaskMeta(task)" :key="meta.label">
-                  <text>{{ meta.label }}</text>
-                  <text>{{ meta.value }}</text>
+              <view v-if="warehouseTaskExpanded(task)" class="task-expanded-body">
+                <view class="task-card-head">
+                  <view>
+                    <view class="tag-row">
+                      <text class="tag warning">待处理</text>
+                      <text class="tag blue">{{ warehouseTaskBadge(task) }}</text>
+                    </view>
+                    <text class="task-title">{{ warehouseTaskTitle(task) }}</text>
+                    <text class="task-kind">仓库任务</text>
+                  </view>
+                  <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
                 </view>
-              </view>
 
-              <view v-if="needsInboundWarehouseSelection(task)" class="inbound-choice-panel">
+                <view v-if="needsInboundWarehouseSelection(task)" class="inbound-choice-panel">
                 <view class="inbound-choice-field">
                   <text>入库目标</text>
                   <picker
@@ -107,36 +111,37 @@
                     </view>
                   </picker>
                 </view>
-              </view>
-
-              <view class="detail-title">
-                <text>{{ task.task_type === 'outsource_material_supply_task' ? '发货明细' : '入库明细' }}</text>
-                <text>{{ warehouseTaskDetails(task).length }} 条</text>
-              </view>
-              <scroll-view class="table-scroll" scroll-x>
-                <view class="detail-table">
-                  <view class="detail-row detail-head">
-                    <text>名称</text>
-                    <text>物料编码</text>
-                    <text>数量</text>
-                    <text>仓库</text>
-                  </view>
-                  <view v-if="!warehouseTaskDetails(task).length" class="detail-empty">当前待办没有返回明细。</view>
-                  <view v-for="(row, rowIndex) in warehouseTaskDetails(task)" :key="`detail-${rowIndex}`" class="detail-row">
-                    <text>{{ detailName(row) }}</text>
-                    <text>{{ detailCode(row) }}</text>
-                    <text>{{ detailQuantity(row) }}</text>
-                    <text>{{ detailWarehouse(row, task) }}</text>
-                  </view>
                 </view>
-              </scroll-view>
 
-              <view v-if="canSubmitWarehouseTask(task)" class="erp-actions">
-                <text>ERP 操作</text>
-                <button class="primary-action" :disabled="workflowSubmitting" @click="submitWarehouseTask(task)">
-                  <uni-icons :type="task.task_type === 'outsource_material_supply_task' ? 'paperplane' : 'checkbox'" size="15" color="#fff" />
-                  <text>{{ workflowSubmitting ? '提交中' : warehouseTaskActionLabel(task) }}</text>
-                </button>
+                <view class="detail-title">
+                  <text>{{ task.task_type === 'outsource_material_supply_task' ? '发货明细' : '入库明细' }}</text>
+                  <text>{{ warehouseTaskDetails(task).length }} 条</text>
+                </view>
+                <scroll-view class="table-scroll" scroll-x>
+                  <view class="detail-table">
+                    <view class="detail-row detail-head">
+                      <text>名称</text>
+                      <text>物料编码</text>
+                      <text>数量</text>
+                      <text>仓库</text>
+                    </view>
+                    <view v-if="!warehouseTaskDetails(task).length" class="detail-empty">当前待办没有返回明细。</view>
+                    <view v-for="(row, rowIndex) in warehouseTaskDetails(task)" :key="`detail-${rowIndex}`" class="detail-row">
+                      <text>{{ detailName(row) }}</text>
+                      <text>{{ detailCode(row) }}</text>
+                      <text>{{ detailQuantity(row) }}</text>
+                      <text>{{ detailWarehouse(row, task) }}</text>
+                    </view>
+                  </view>
+                </scroll-view>
+
+                <view v-if="canSubmitWarehouseTask(task)" class="erp-actions">
+                  <text>ERP 操作</text>
+                  <button class="primary-action" :disabled="workflowSubmitting" @click="submitWarehouseTask(task)">
+                    <uni-icons :type="task.task_type === 'outsource_material_supply_task' ? 'paperplane' : 'checkbox'" size="15" color="#fff" />
+                    <text>{{ workflowSubmitting ? '提交中' : warehouseTaskActionLabel(task) }}</text>
+                  </button>
+                </view>
               </view>
             </view>
           </view>
@@ -486,6 +491,7 @@ const workflowSubmitting = ref(false)
 const warehouseMasterRows = ref([])
 const warehouseMasterError = ref('')
 const inboundTaskSelections = ref({})
+const expandedWarehouseTasks = ref({})
 const orderTraceRows = ref([])
 const orderTraceSummary = ref({})
 const orderTraceLoading = ref(false)
@@ -1098,17 +1104,62 @@ function warehouseTaskTitle(task = {}) {
 }
 function warehouseTaskMeta(task = {}) {
   const payload = taskPayload(task)
-  const isProcessor = compactText(task.task_type || task.taskType).toLowerCase().includes('processor')
+  const rawPayload = getRecord(task.payload) || {}
+  const order = getRecord(payload.order) || getRecord(rawPayload.order) || {}
+  const details = warehouseTaskDetails(task)
+  const isProcessor = warehouseTaskActionKind(task) === 'processorInbound' || Boolean(firstText(
+    payload.processorName,
+    payload.processor_name,
+    rawPayload.processorName,
+    rawPayload.processor_name,
+    order.processorName,
+    order.processor_name,
+    ...details.map((row) => firstText(row.processorName, row.processor_name))
+  ))
   return [
-    { label: '待入库来源', value: sourceLabel(task, payload) },
+    {
+      label: '模具号',
+      value: firstText(
+        payload.moldNo,
+        payload.mold_no,
+        payload.moldCode,
+        payload.mold_code,
+        rawPayload.moldNo,
+        rawPayload.mold_no,
+        order.moldNo,
+        order.mold_no,
+        ...details.map((row) => firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code)),
+        '-'
+      )
+    },
     { label: '入库类型', value: inboundTypeLabel(task, payload) },
-    { label: isProcessor ? '加工商' : '供应商', value: firstText(payload.supplierName, payload.supplier_name, payload.processorName, payload.processor_name, payload.partnerName, payload.partner_name, '-') }
+    {
+      label: isProcessor ? '加工商' : '供应商',
+      value: firstText(
+        payload.processorName,
+        payload.processor_name,
+        payload.supplierName,
+        payload.supplier_name,
+        payload.partnerName,
+        payload.partner_name,
+        rawPayload.processorName,
+        rawPayload.processor_name,
+        rawPayload.supplierName,
+        rawPayload.supplier_name,
+        order.processorName,
+        order.processor_name,
+        order.supplierName,
+        order.supplier_name,
+        ...details.map((row) => firstText(row.processorName, row.processor_name, row.supplierName, row.supplier_name)),
+        '-'
+      )
+    }
   ]
 }
-function sourceLabel(task, payload) {
-  if (task.task_type === 'outsource_material_supply_task') return firstText(payload.sourceLabel, payload.source_label, '委外发货')
-  if (compactText(task.task_type || task.taskType).toLowerCase().includes('processor')) return '加工商入库'
-  return firstText(payload.sourceLabel, payload.source_label, '供应商入库')
+function warehouseTaskExpanded(task = {}) { return expandedWarehouseTasks.value[taskKey(task)] === true }
+function toggleWarehouseTask(task = {}) {
+  const key = taskKey(task)
+  expandedWarehouseTasks.value = { ...expandedWarehouseTasks.value, [key]: !warehouseTaskExpanded(task) }
 }
 function inboundTypeLabel(task, payload) {
   if (task.task_type === 'outsource_material_supply_task') return firstText(payload.outsourceTypeLabel, payload.outsource_type_label, '委外发货')
@@ -1741,7 +1792,15 @@ onShow(() => {
 .state-card.error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 .task-list,.trace-list { margin-top: 18rpx; display: grid; gap: 18rpx; }
 .task-card,.order-panel,.composer-card { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); box-sizing: border-box; overflow: hidden; }
-.task-card { padding: 20rpx; }
+.task-card { padding: 0; }
+.task-card.expanded { border-color: #cbd5e1; }
+.task-summary { width: 100%; min-height: 104rpx; margin: 0; padding: 16rpx 14rpx 16rpx 18rpx; border: 0; border-radius: 0; background: #fff; display: flex; align-items: center; gap: 10rpx; text-align: left; box-sizing: border-box; }
+.task-summary-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: .8fr .95fr 1.7fr; gap: 12rpx; }
+.task-summary-grid > view { min-width: 0; }
+.task-summary-grid text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-summary-grid text:first-child { color: #64748b; font-size: 19rpx; }
+.task-summary-grid text:last-child { margin-top: 5rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.task-expanded-body { padding: 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; }
 .task-card-head { align-items: flex-start; }
 .task-card-head > view { flex: 1 1 auto; min-width: 0; }
 .tag-row { display: flex; gap: 8rpx; margin-bottom: 10rpx; }
@@ -1948,9 +2007,9 @@ onShow(() => {
 .secondary-action { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 22rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; font-size: 23rpx; font-weight: 900; }
 button::after { border: 0; }
 @media screen and (max-width: 480px) {
-  .task-meta,.summary-card,.order-stats,.inbound-choice-panel { grid-template-columns: 1fr; }
-  .summary-card view,.order-stats view { border-right: 0; border-bottom: 1rpx solid #e2e8f0; }
-  .summary-card view:last-child,.order-stats view:last-child { border-bottom: 0; }
+  .task-meta,.order-stats,.inbound-choice-panel { grid-template-columns: 1fr; }
+  .order-stats view { border-right: 0; border-bottom: 1rpx solid #e2e8f0; }
+  .order-stats view:last-child { border-bottom: 0; }
   .order-panel-head { align-items: stretch; flex-direction: column; }
   .filters { justify-content: flex-start; }
 }
