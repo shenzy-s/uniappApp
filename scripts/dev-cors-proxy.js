@@ -4,16 +4,19 @@ const path = require('path')
 const { URL } = require('url')
 
 const PORT = Number(process.env.DEV_CORS_PROXY_PORT || 19199)
+const ERP_BACKEND_TARGET = process.env.ERP_BACKEND_PROXY_TARGET || 'http://127.0.0.1:9099'
+const SCHEDULING_BACKEND_TARGET = process.env.SCHEDULING_BACKEND_PROXY_TARGET || 'http://127.0.0.1:8010'
+const AGENT_BACKEND_TARGET = process.env.AGENT_BACKEND_PROXY_TARGET || 'http://127.0.0.1:19080'
 
 const targets = [
   {
     prefix: '/erp-api/scheduling',
-    target: 'http://192.168.3.99:9099',
+    target: ERP_BACKEND_TARGET,
     targetPrefix: '/scheduling',
   },
-  { prefix: '/erp-api', target: 'http://192.168.3.99:9099' },
-  { prefix: '/scheduling-api', target: 'http://192.168.3.99:8010' },
-  { prefix: '/agent-api', target: 'http://192.168.3.99:19080' },
+  { prefix: '/erp-api', target: ERP_BACKEND_TARGET },
+  { prefix: '/scheduling-api', target: SCHEDULING_BACKEND_TARGET },
+  { prefix: '/agent-api', target: AGENT_BACKEND_TARGET },
 ]
 
 const logFile = path.join(__dirname, 'dev-cors-proxy.log')

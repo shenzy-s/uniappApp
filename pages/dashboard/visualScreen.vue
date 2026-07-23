@@ -185,6 +185,48 @@
           <view class="panel">
             <view class="panel-head">
               <view>
+                <text class="panel-title">级联聚合</text>
+                <text class="panel-subtitle">按合同、项目、模具、零件同步电脑端级联数据</text>
+              </view>
+              <view class="focus-pill"><text>{{ cascadeContracts.length }} 个合同</text></view>
+            </view>
+            <view class="cascade-summary-grid">
+              <view v-for="item in cascadeSummaryCards" :key="item.key" class="cascade-summary-item">
+                <text>{{ item.label }}</text>
+                <text>{{ item.value }}</text>
+              </view>
+            </view>
+            <view v-if="cascadeContracts.length" class="cascade-list">
+              <view v-for="contract in cascadeContracts" :key="contract.key || contract.label" class="cascade-card">
+                <view class="cascade-card-head">
+                  <view>
+                    <text class="cascade-title">{{ displayText(contract.label, '未关联合同') }}</text>
+                    <text class="cascade-subtitle">{{ cascadeNodeSubtitle(contract) }}</text>
+                  </view>
+                  <text class="cascade-count">{{ numberText(contract.workOrderCount) }} 单</text>
+                </view>
+                <view class="cascade-project-list">
+                  <view v-for="project in topChildren(contract.projects, 2)" :key="project.key || project.label" class="cascade-project">
+                    <view>
+                      <text>{{ displayText(project.label, '未关联项目') }}</text>
+                      <text>{{ displayText(project.name, '项目') }}</text>
+                    </view>
+                    <text>{{ numberText(project.workOrderCount) }} 单</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <view v-else class="chart-fallback">
+              <view class="chart-fallback-row">
+                <text>暂无级联数据</text>
+                <text>0</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="panel">
+            <view class="panel-head">
+              <view>
                 <text class="panel-title">风险摘要</text>
                 <text class="panel-subtitle">按风险类型汇总待跟进工单</text>
               </view>
@@ -415,6 +457,14 @@ const trendRows = computed(() => {
 const maxTrendValue = computed(() => Math.max(1, ...trendRows.value.flatMap((item) => [item.started, item.completed])))
 const broadcastRows = computed(() => buildBroadcastRows(overview.value.broadcast?.latestActions || []))
 const riskSummaryRows = computed(() => toArray(riskData.value.summary))
+const cascadeContracts = computed(() => toArray(overview.value.cascade?.contracts))
+const cascadeSummary = computed(() => buildCascadeSummary(cascadeContracts.value))
+const cascadeSummaryCards = computed(() => [
+  { key: 'workOrders', label: '工单总数', value: numberText(cascadeSummary.value.workOrderCount) },
+  { key: 'inProgress', label: '执行中', value: numberText(cascadeSummary.value.inProgressCount) },
+  { key: 'completed', label: '已完工', value: numberText(cascadeSummary.value.completedCount) },
+  { key: 'abnormal', label: '异常', value: numberText(cascadeSummary.value.abnormalCount) },
+])
 const statusBarOption = computed(() => ({
   color: ['#2563eb'],
   grid: { left: 12, right: 22, top: 12, bottom: 10, containLabel: true },
@@ -572,7 +622,7 @@ async function queryBoard() {
     const params = { period_type: periodType.value }
     const [overviewRes, riskRes] = await Promise.all([
       productionVisualScreenApi.overview(params),
-      productionVisualScreenApi.riskList({ ...params, limit: 30 }),
+      productionVisualScreenApi.riskList({ ...params, limit: 50 }),
     ])
     overview.value = responseData(overviewRes)
     riskData.value = responseData(riskRes)
@@ -671,6 +721,31 @@ function normalizeBlockSourceRows(blockSource = {}) {
     .map((key) => ({ name: blockSourceLabel(key), value: Number(blockSource[key] || 0) }))
     .filter((item) => item.value > 0)
   return objectRows.length ? objectRows : [{ name: '暂无阻塞', value: 1 }]
+}
+
+function buildCascadeSummary(contracts = []) {
+  return contracts.reduce((summary, contract) => {
+    summary.workOrderCount += Number(contract.workOrderCount || 0)
+    summary.inProgressCount += Number(contract.inProgressCount || 0)
+    summary.completedCount += Number(contract.completedCount || 0)
+    summary.pendingScheduleCount += Number(contract.pendingScheduleCount || 0)
+    summary.abnormalCount += Number(contract.abnormalCount || 0)
+    return summary
+  }, {
+    workOrderCount: 0,
+    inProgressCount: 0,
+    completedCount: 0,
+    pendingScheduleCount: 0,
+    abnormalCount: 0,
+  })
+}
+
+function cascadeNodeSubtitle(node = {}) {
+  return `执行中 ${numberText(node.inProgressCount)} · 完工 ${numberText(node.completedCount)} · 异常 ${numberText(node.abnormalCount)}`
+}
+
+function topChildren(children = [], limit = 2) {
+  return toArray(children).slice(0, limit)
 }
 
 function blockSourceLabel(key) {
@@ -901,6 +976,23 @@ onUnload(() => {
 .broadcast-main text:first-child { display:block; color:#0f172a; font-size:24rpx; font-weight:900; }
 .broadcast-main text:last-child { display:block; margin-top:5rpx; color:#64748b; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .broadcast-time { margin-left:12rpx; color:#64748b; font-size:21rpx; flex-shrink:0; }
+.cascade-summary-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10rpx; }
+.cascade-summary-item { min-height:84rpx; padding:12rpx 8rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #e6ebf2; text-align:center; box-sizing:border-box; }
+.cascade-summary-item text:first-child { display:block; color:#64748b; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cascade-summary-item text:last-child { display:block; margin-top:7rpx; color:#0f172a; font-size:29rpx; line-height:1; font-weight:900; }
+.cascade-list { margin-top:16rpx; }
+.cascade-card { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #e6ebf2; box-sizing:border-box; }
+.cascade-card + .cascade-card { margin-top:12rpx; }
+.cascade-card-head,.cascade-project { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.cascade-card-head > view,.cascade-project > view { flex:1; min-width:0; }
+.cascade-title { display:block; color:#0f172a; font-size:26rpx; line-height:1.3; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cascade-subtitle { display:block; margin-top:7rpx; color:#64748b; font-size:21rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cascade-count { flex-shrink:0; color:#2563eb; font-size:25rpx; font-weight:900; }
+.cascade-project-list { margin-top:12rpx; border-top:1rpx solid #e2e8f0; }
+.cascade-project { min-height:58rpx; padding-top:12rpx; }
+.cascade-project text:first-child { display:block; color:#334155; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cascade-project text:nth-child(2) { display:block; margin-top:4rpx; color:#64748b; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cascade-project > text { flex-shrink:0; color:#0f172a; font-size:22rpx; font-weight:900; }
 .risk-summary-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
 .risk-summary-item { min-height:86rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #e6ebf2; box-sizing:border-box; }
 .risk-summary-item text:first-child { display:block; color:#64748b; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
