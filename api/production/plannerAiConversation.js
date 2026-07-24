@@ -1,6 +1,6 @@
 ﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 
-import { schedulingHttp } from '../request'
+import { http, schedulingHttp } from '../request'
 
 const ROLE_CONTEXT = {
   key: 'production_planner',
@@ -159,9 +159,17 @@ function normalizeSchedulingAssignmentRow(row = {}, index = 0) {
   const plannedStartTime = firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time)
   const plannedEndTime = firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time)
   const statusText = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  const detailId = firstText(row.detailId, row.detail_id, row.scheduleDetailId, row.schedule_detail_id)
+  const workOrderId = firstText(row.workOrderId, row.work_order_id)
+  const assignmentId = firstText(row.assignmentId, row.assignment_id)
+    || (detailId ? `detail:${detailId}` : workOrderId ? `work_order:${workOrderId}` : `assignment:${index + 1}`)
   return {
     ...row,
-    id: firstText(row.id, row.assignmentId, row.assignment_id, row.detailId, row.detail_id, row.workOrderId, row.work_order_id, `assignment-${index + 1}`),
+    id: assignmentId,
+    assignmentId,
+    assignmentType: firstText(row.assignmentType, row.assignment_type),
+    detailId,
+    workOrderId,
     workOrder: orderNo,
     orderNo,
     moldNo: firstText(row.moldNo, row.mold_no, row.mold),
@@ -243,6 +251,24 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const data = await http.get('/system/repair/quality/pending', { limit })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载品质分发待办失败', { data: [] })
+    }
+  },
+
+  async getQualityDispatchContext(repairOrderId) {
+    try {
+      const data = await http.get(`/system/repair/${encodeURIComponent(repairOrderId)}/quality/context`)
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '加载品质分发上下文失败')
+    }
+  },
+
   async listSidebarSummaries() {
     try {
       const data = await caigouRequest({
@@ -267,6 +293,15 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async undoSchedulingAssignments(payload = {}) {
+    try {
+      const data = await schedulingHttp.post('/scheduling/api/schedule-assignment/undo/', payload)
+      return schedulingSuccess(data, data?.data || data || {}, { raw: data })
+    } catch (error) {
+      return failure(error, '撤销排产失败')
+    }
+  },
+
   async getSession(sessionId) {
     try {
       const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
@@ -285,6 +320,19 @@ export const productionPlannerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '删除会话失败')
+    }
+  },
+
+  async archiveSession(sessionId, archived = true) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/archive`,
+        method: 'PATCH',
+        data: { archived }
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, archived ? '归档会话失败' : '取消归档失败')
     }
   },
 
@@ -341,6 +389,18 @@ export const productionPlannerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '查询模具 ZIP 导入进度失败')
+    }
+  },
+
+  async getCostSheetPreplanTask(sessionId, taskId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preplan-task/${encodeURIComponent(taskId)}`,
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '查询核算清单预排产进度失败')
     }
   },
 
