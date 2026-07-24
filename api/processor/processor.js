@@ -135,6 +135,31 @@ export const processorApi = {
     )
   },
 
+  listTodos(query = {}) {
+    return executeRequest(
+      () => http.get('/entrust/todo/list', cleanQuery({ status: 'pending', page_num: 1, page_size: 50, ...query })),
+      'load processor todos failed',
+      { rows: [], data: [] }
+    )
+  },
+
+  listQualityDispatchTodos(limit = 50) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+    return executeRequest(
+      () => http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}&agentTodoScope=true`),
+      'load quality dispatch todos failed',
+      { rows: [], data: { rows: [] } }
+    )
+  },
+
+  listFlowTraces(query = {}) {
+    return executeRequest(
+      () => http.get('/entrust/monitor/flow-traces', cleanQuery({ limit: 40, ...query })),
+      'load processor flow traces failed',
+      { data: [] }
+    )
+  },
+
   listMaterialShipments(orderId) {
     return executeRequest(
       () => http.get('/entrust/fulfillment/material-shipment/list', { order_id: orderId }),
