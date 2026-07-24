@@ -59,7 +59,7 @@ export const inspectionApi = {
 
   claim(taskId) {
     return executeRequest(
-      () => http.put(`/quality/inspection/${encodeURIComponent(taskId)}/claim`),
+      () => http.put(`/quality/inspection/${encodeURIComponent(taskId)}/claim`, {}),
       '领取质检任务失败'
     )
   },

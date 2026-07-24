@@ -104,7 +104,7 @@ export const materialIOApi = {
     }
   },
 
-  async listPurchaseInboundDetails({ query = '', limit = 100, partnerId = null } = {}) {
+  async listPurchaseInboundDetails({ query = '', limit = 100, partnerId = null, orderId = null } = {}) {
     try {
       const params = { limit }
       const keyword = normalizeText(query)
@@ -114,10 +114,30 @@ export const materialIOApi = {
       if (partnerId != null) {
         params.partnerId = partnerId
       }
+      if (orderId != null) {
+        params.orderId = orderId
+      }
       const res = await http.get('/material/mobile/purchase-inbound-details', params)
       return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
     } catch (error) {
       return failure(messageText(error?.message, 'load purchase inbound details failed'))
+    }
+  },
+
+  async listPurchaseInboundOrders({ query = '', limit = 200, partnerId = null } = {}) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      if (partnerId != null) {
+        params.partnerId = partnerId
+      }
+      const res = await http.get('/material/mobile/purchase-inbound-orders', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load purchase inbound orders failed'))
     }
   },
 
@@ -206,6 +226,16 @@ export const materialIOApi = {
       return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '确认成功') }
     } catch (error) {
       return failure(messageText(error?.message, '确认实物入库失败'))
+    }
+  },
+
+  async deleteInbound(ids) {
+    try {
+      const idText = Array.isArray(ids) ? ids.join(',') : String(ids || '')
+      const res = await http.delete(`/material/inbound/${encodeURIComponent(idText)}`)
+      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, 'delete inbound success') }
+    } catch (error) {
+      return failure(messageText(error?.message, 'delete inbound failed'))
     }
   },
 

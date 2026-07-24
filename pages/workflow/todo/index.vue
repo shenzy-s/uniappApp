@@ -237,7 +237,7 @@ const saving = ref(false)
 const currentRow = ref({})
 const detailData = ref({})
 const detailMode = ref('view')
-const approveForm = reactive({ taskId: null, action: '', comment: '' })
+const approveForm = reactive({ taskId: null, action: '', comment: '', approvalVersion: '' })
 const queryForm = reactive({ keyword: '', businessType: '' })
 const toast = useToast()
 
@@ -375,11 +375,13 @@ async function openDetail(row, mode = 'view') {
   approveForm.taskId = item.id
   approveForm.action = ''
   approveForm.comment = ''
+  approveForm.approvalVersion = ''
   detailPopup.value?.open()
   if (!item.instanceId) return
   try {
     const res = await workflowTodoApi.detail(item.instanceId)
     detailData.value = res?.data || res || detailData.value
+    approveForm.approvalVersion = detailData.value?.instance?.approvalVersion || detailData.value?.instance?.approval_version || ''
   } catch (error) {
     toast.showErrorToast(error.message || '加载待办详情失败')
   }
@@ -402,7 +404,8 @@ function submitApprove(action) {
         await workflowTodoApi.approve({
           taskId: approveForm.taskId,
           action,
-          comment: approveForm.comment
+          comment: approveForm.comment,
+          approvalVersion: approveForm.approvalVersion
         })
         toast.showSuccessToast('处理成功')
         closeDetail()

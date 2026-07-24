@@ -99,12 +99,31 @@
             </view>
           </view>
 
+          <view v-if="showSupplySummary(item)" class="supply-summary-grid">
+            <view class="supply-summary-item">
+              <text class="supply-summary-value">{{ formatNumberText(item.orderQuantity, 3) }}</text>
+              <text class="supply-summary-label">订单</text>
+            </view>
+            <view class="supply-summary-item shipped">
+              <text class="supply-summary-value">{{ formatNumberText(item.supplierDeliveryQuantity, 3) }}</text>
+              <text class="supply-summary-label">已发</text>
+            </view>
+            <view class="supply-summary-item pending">
+              <text class="supply-summary-value">{{ formatNumberText(item.supplyRemainingQuantity, 3) }}</text>
+              <text class="supply-summary-label">待发</text>
+            </view>
+          </view>
+
           <text v-if="hasText(item.supplierConfirmRemark)" class="order-remark">
             {{ trimText(item.supplierConfirmRemark) }}
           </text>
 
           <view class="order-footer">
             <text class="entry-text">{{ entryText(item) }}</text>
+            <button v-if="showDeliveryButton(item)" class="delivery-entry-btn" :disabled="!canCreateDelivery(item)" @click.stop="goCreateDelivery(item)">
+              <uni-icons type="paperplane" size="15" color="#ffffff" />
+              <text>{{ deliveryButtonText(item) }}</text>
+            </button>
             <uni-icons type="right" size="18" color="#2f7df6" />
           </view>
         </view>
@@ -212,6 +231,9 @@ function normalizeOrder(row = {}) {
     totalAmount: row.totalAmount ?? row.total_amount ?? 0,
     supplierConfirmStatus: row.supplierConfirmStatus ?? row.supplier_confirm_status ?? 0,
     supplierConfirmRemark: row.supplierConfirmRemark ?? row.supplier_confirm_remark,
+    orderQuantity: row.orderQuantity ?? row.order_quantity ?? 0,
+    supplierDeliveryQuantity: row.supplierDeliveryQuantity ?? row.supplier_delivery_quantity ?? 0,
+    supplyRemainingQuantity: row.supplyRemainingQuantity ?? row.supply_remaining_quantity ?? 0,
   }
 }
 
@@ -245,6 +267,22 @@ function statusColor(value) {
 
 function entryText(item) {
   return Number(item?.supplierConfirmStatus) === 0 ? '详情 / 接单处理' : '详情 / 进度'
+}
+
+function canCreateDelivery(item = {}) {
+  return Number(item?.supplierConfirmStatus) === 1 && normalizeNumber(item?.supplyRemainingQuantity) > 0
+}
+
+function showDeliveryButton(item = {}) {
+  return Number(item?.supplierConfirmStatus) === 1
+}
+
+function deliveryButtonText(item = {}) {
+  return canCreateDelivery(item) ? '发货' : '已发完'
+}
+
+function showSupplySummary(item = {}) {
+  return Number(item?.supplierConfirmStatus) === 1
 }
 
 function orderKey(item, index) {
@@ -349,6 +387,17 @@ function goDetail(item) {
     return
   }
   uni.navigateTo({ url: `/pages/supplier/order/detail?id=${encodeURIComponent(item.id)}` })
+}
+
+function goCreateDelivery(item) {
+  if (!item?.id && !item?.orderNo) {
+    toast.showToast('当前订单缺少标识，暂时无法发货')
+    return
+  }
+  const params = ['mode=create']
+  if (item?.id) params.push(`orderId=${encodeURIComponent(item.id)}`)
+  if (item?.orderNo) params.push(`orderNo=${encodeURIComponent(item.orderNo)}`)
+  uni.navigateTo({ url: `/pages/supplier/delivery/detail?${params.join('&')}` })
 }
 
 onLoad(async () => {
@@ -568,9 +617,54 @@ onShow(() => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10rpx;
 }
+.supply-summary-grid {
+  margin-top: 12rpx;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10rpx;
+}
 .info-item {
   min-height: 82rpx;
   padding: 12rpx 14rpx;
+}
+.supply-summary-item {
+  min-height: 74rpx;
+  padding: 10rpx 8rpx;
+  border-radius: 16rpx;
+  background: #f8fafc;
+  border: 2rpx solid #edf2f7;
+  text-align: center;
+  box-sizing: border-box;
+}
+.supply-summary-item.shipped {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.supply-summary-item.pending {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+.supply-summary-value {
+  display: block;
+  font-size: 25rpx;
+  line-height: 1.15;
+  font-weight: 900;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.supply-summary-item.shipped .supply-summary-value {
+  color: #2563eb;
+}
+.supply-summary-item.pending .supply-summary-value {
+  color: #ea580c;
+}
+.supply-summary-label {
+  display: block;
+  margin-top: 7rpx;
+  font-size: 20rpx;
+  color: #64748b;
 }
 .info-label {
   margin-top: 0;
@@ -596,14 +690,43 @@ onShow(() => {
 .order-footer {
   align-items: center;
   justify-content: space-between;
+  gap: 14rpx;
   margin-top: 16rpx;
   padding-top: 14rpx;
   border-top: 2rpx solid #edf2f7;
 }
 .entry-text {
+  flex: 1;
+  min-width: 0;
   font-size: 24rpx;
   color: #2f7df6;
   font-weight: 800;
+}
+.delivery-entry-btn {
+  flex-shrink: 0;
+  width: 128rpx;
+  height: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16rpx;
+  background: #2563eb;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  font-size: 23rpx;
+  line-height: 58rpx;
+  font-weight: 800;
+}
+.delivery-entry-btn::after {
+  border: 0;
+}
+.delivery-entry-btn[disabled] {
+  background: #94a3b8;
+  color: #ffffff;
 }
 .state-card {
   margin: 16rpx 24rpx 0;
@@ -722,6 +845,22 @@ button::after {
   margin-left: 8rpx;
 }
 
+.order-footer {
+  gap: 0;
+}
+
+.order-footer > * + * {
+  margin-left: 14rpx;
+}
+
+.delivery-entry-btn {
+  gap: 0;
+}
+
+.delivery-entry-btn > * + * {
+  margin-left: 6rpx;
+}
+
 .metric-grid {
   gap: 0;
 }
@@ -743,6 +882,18 @@ button::after {
 }
 
 .info-grid > *:nth-child(n + 3) {
+  margin-top: 10rpx;
+}
+
+.supply-summary-grid {
+  gap: 0;
+}
+
+.supply-summary-grid > *:not(:nth-child(3n + 1)) {
+  margin-left: 10rpx;
+}
+
+.supply-summary-grid > *:nth-child(n + 4) {
   margin-top: 10rpx;
 }
 

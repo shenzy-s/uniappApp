@@ -135,12 +135,12 @@
                 </view>
                 <view v-if="!orderRows.length" class="schedule-empty">暂无已排产工单。</view>
                 <view v-for="row in orderRows" :key="orderRowKey(row)" class="schedule-row">
-                  <text>{{ displayValue(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)) }}</text>
-                  <text>{{ displayValue(firstText(row.moldNo, row.mold_no, row.mold, row.partName, row.part_name, row.item)) }}</text>
-                  <text>{{ displayValue(firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation)) }}</text>
-                  <text>{{ displayValue(firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource)) }}</text>
-                  <text>{{ displayValue(firstText(row.planTime, row.plan_time, row.startTime, row.start_time, row.scheduleTime, row.schedule_time)) }}</text>
-                  <text>{{ displayValue(firstText(row.statusLabel, row.status_label, row.status, row.schedulingStatus, row.scheduling_status)) }}</text>
+                  <text>{{ scheduleWorkOrderText(row) }}</text>
+                  <text>{{ scheduleMoldPartText(row) }}</text>
+                  <text>{{ scheduleOperationText(row) }}</text>
+                  <text>{{ scheduleDeviceText(row) }}</text>
+                  <text>{{ schedulePlanTimeText(row) }}</text>
+                  <text>{{ scheduleStatusText(row) }}</text>
                 </view>
               </view>
             </scroll-view>
@@ -149,6 +149,17 @@
 
         <view v-else :class="['chat-page', !messages.length && !loading ? 'is-empty-chat' : '']">
           <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="new-chat-title-wrap">
+              <text class="new-chat-title">有什么我能帮你的吗？</text>
+              <view v-for="group in productionPromptGroups" :key="group.title" class="prompt-group">
+                <text class="prompt-group-title">• {{ group.title }}</text>
+                <view class="prompt-list">
+                  <button v-for="prompt in group.prompts" :key="prompt" class="prompt-chip" :disabled="sending" @click="sendPrompt(prompt)">
+                    <text>{{ prompt }}</text>
+                  </button>
+                </view>
+              </view>
+            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openWorkOrderPicker">
@@ -764,13 +775,15 @@ const ganttSelectedParts = ref([])
 const ganttPendingContext = ref({})
 const LOCAL_SESSIONS_KEY = 'production_planner_ai_sessions'
 
-const suggestions = [
-  '查看今天需要排产的急单',
-  '给 WO202607080001 做预排产',
-  '查询 M250238-P4 的工序进度',
-  '查看成品未发货项目',
-  '生成可排产工单建议',
-  '打开产能占位分析'
+const productionPromptGroups = [
+  {
+    title: '项目对话',
+    prompts: ['查看今天需要排产的急单', '给 WO202607080001 做预排产', '查询 M250238-P4 的工序进度', '查看成品未发货项目']
+  },
+  {
+    title: '通用对话',
+    prompts: ['生成可排产工单建议', '打开产能占位分析']
+  }
 ]
 
 const canSend = computed(() => Boolean(inputText.value.trim() || selectedFile.value) && !sending.value)
@@ -874,11 +887,20 @@ function modeClass(mode, base = 'mode-tab') {
 function normalizeList(value) {
   if (Array.isArray(value)) return value
   if (Array.isArray(value?.data)) return value.data
+  if (Array.isArray(value?.data?.rows)) return value.data.rows
+  if (Array.isArray(value?.data?.items)) return value.data.items
+  if (Array.isArray(value?.data?.tasks)) return value.data.tasks
+  if (Array.isArray(value?.data?.list)) return value.data.list
+  if (Array.isArray(value?.data?.records)) return value.data.records
+  if (Array.isArray(value?.data?.assignments)) return value.data.assignments
   if (Array.isArray(value?.rows)) return value.rows
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.tasks)) return value.tasks
   if (Array.isArray(value?.orders)) return value.orders
   if (Array.isArray(value?.operations)) return value.operations
+  if (Array.isArray(value?.list)) return value.list
+  if (Array.isArray(value?.records)) return value.records
+  if (Array.isArray(value?.assignments)) return value.assignments
   return []
 }
 function firstText(...values) {
@@ -998,6 +1020,10 @@ async function refreshCurrentSessionMessages(minAssistantCount = 0) {
 function useSuggestion(text) {
   inputText.value = text
   sendMessage()
+}
+async function sendPrompt(prompt) {
+  inputText.value = prompt
+  await sendMessage()
 }
 function chooseFile() {
   const choose = uni.chooseMessageFile || uni.chooseFile
@@ -1217,6 +1243,38 @@ function pickerItemSubtitle(item = {}) {
     firstText(item.operationName, item.operation_name, item.processName, item.process_name, item.operation),
     firstText(item.machineName, item.machine_name, item.deviceName, item.device_name, item.resource)
   ].filter(Boolean).join(' / ') || '暂无明细'
+}
+function scheduleWorkOrderText(row = {}) {
+  return displayValue(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.order))
+}
+function scheduleMoldPartText(row = {}) {
+  const mold = firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code)
+  const part = firstText(row.partName, row.part_name, row.partNo, row.part_no, row.item, row.itemName, row.item_name)
+  return displayValue([mold, part].filter(Boolean).join(' / '))
+}
+function scheduleOperationText(row = {}) {
+  return displayValue(firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation, row.process))
+}
+function scheduleDeviceText(row = {}) {
+  return displayValue(firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.equipmentName, row.equipment_name, row.resource))
+}
+function schedulePlanTimeText(row = {}) {
+  const direct = firstText(row.planTime, row.plan_time, row.scheduleTime, row.schedule_time)
+  if (direct) return displayValue(direct)
+  const start = formatTime(firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time))
+  const end = formatTime(firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time))
+  return displayValue([start, end].filter((item) => item && item !== '-').join(' - '))
+}
+function scheduleStatusText(row = {}) {
+  const status = firstText(row.statusLabel, row.status_label, row.status, row.schedulingStatus, row.scheduling_status, row.state)
+  const map = {
+    scheduled: '已排产',
+    cancelled: '已撤销',
+    pending: '待排产',
+    processing: '排产中',
+    completed: '已完成'
+  }
+  return displayValue(map[status] || status)
 }
 function selectPickerItem(item) {
   selectedPickerItem.value = item
@@ -2076,6 +2134,7 @@ async function initPage() {
 onLoad(initPage)
 onShow(() => {
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
+  if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
 })
 </script>
 
@@ -2147,10 +2206,13 @@ onShow(() => {
 .schedule-head text { color:#64748b; font-weight:900; }
 .schedule-empty { padding:22rpx; color:#0f172a; font-size:23rpx; font-weight:800; }
 .new-chat-home { width:100%; max-width:960rpx; min-height:calc(100vh - 44px - 220rpx - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
-.new-chat-title-wrap { padding-top:120rpx; text-align:center; }
+.new-chat-title-wrap { padding-top:78rpx; text-align:center; }
 .new-chat-title { display:block; font-size:46rpx; line-height:1.25; font-weight:900; }
-.suggestion-row { margin-top:42rpx; display:flex; align-items:center; justify-content:center; gap:18rpx; flex-wrap:wrap; }
-.suggestion-chip { width:auto; height:58rpx; min-height:58rpx; margin:0; padding:0 24rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#0f172a; font-size:22rpx; }
+.prompt-group { margin-top:30rpx; padding:0 0 24rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:160rpx 1fr; align-items:center; gap:16rpx; text-align:left; }
+.prompt-group-title { color:#3b6ea8; font-size:23rpx; line-height:1.4; font-weight:800; }
+.prompt-list { min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:12rpx; }
+.prompt-chip { width:auto; max-width:100%; min-height:56rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#0f172a; font-size:22rpx; line-height:56rpx; font-weight:500; box-sizing:border-box; }
+.prompt-chip text { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .composer-card { margin-top:auto; margin-bottom:18rpx; padding:18rpx 22rpx; min-height:210rpx; border-radius:28rpx; display:grid; gap:14rpx; }
 .quick-action-row { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }
 .quick-action-btn { width:auto; height:58rpx; min-height:58rpx; margin:0; padding:0 20rpx; border:1rpx solid #d6e2f0; border-radius:999rpx; background:linear-gradient(180deg,#ffffff 0%,#f7faff 100%); color:#334155; font-size:22rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; gap:8rpx; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }

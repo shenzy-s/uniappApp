@@ -965,10 +965,9 @@ async function submitApprovalPicker() {
   const approverOverrides = selectableApprovalNodes.value
     .map((node) => ({
       nodeCode: launchNodeCode(node),
-      roleIds: launchNodeRoleIds(node),
       userIds: [Number(approvalOverrideForm[launchNodeCode(node)])].filter(Boolean),
     }))
-    .filter((item) => item.userIds.length || item.roleIds.length)
+    .filter((item) => item.userIds.length)
   approvalSubmitting.value = true
   try {
     await submitImport(approverOverrides)
@@ -1077,7 +1076,7 @@ function nodeCanSelectUser(node = {}) {
   const selectionMode = node.selectionMode || node.selection_mode || 'role_auto'
   const approverType = node.approverType || node.approver_type || ''
   const allowOverride = node.allowSubmitterOverride === true || node.allow_submitter_override === true
-  return launchNodeCandidateUsers(node).length > 0 && (selectionMode === 'role_user_select' || allowOverride || approverType === 'role')
+  return launchNodeCandidateUsers(node).length > 0 && (selectionMode === 'role_user_select' || allowOverride || approverType === 'dept_head')
 }
 
 function selectedApprovalUser(node = {}) {
