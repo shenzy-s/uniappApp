@@ -32,7 +32,9 @@ function errorDetailMessage(detail) {
       .join('；')
   }
   if (detail && typeof detail === 'object') {
-    return firstNonEmptyText(detail.msg, detail.message, detail.detail, JSON.stringify(detail))
+    const code = firstNonEmptyText(detail.code, detail.errorCode, detail.error_code)
+    const message = firstNonEmptyText(detail.msg, detail.message, detail.detail)
+    return [code, message].filter(Boolean).join(': ') || JSON.stringify(detail)
   }
   return firstNonEmptyText(detail)
 }
@@ -75,8 +77,11 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
-        reject(new Error(String(message)))
+        const message = responseErrorMessage(
+          res.data,
+          `CAI_GOU 请求失败 (${res.statusCode})`
+        )
+        reject(new Error(message))
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -399,6 +404,42 @@ export const designManagerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '审批流程配置读取失败', { data: null })
+    }
+  },
+
+  async listErpApprovals() {
+    try {
+      const data = await caigouRequest({
+        url: '/api/erp-approvals/me?profile=design_manager_approval'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计主管 ERP 审批待办读取失败', { data: { items: [] } })
+    }
+  },
+
+  async getErpApprovalDetail(taskId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}?profile=design_manager_approval`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计主管 ERP 审批详情读取失败', { data: {} })
+    }
+  },
+
+  async submitErpApprovalAction(taskId, action, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}?profile=design_manager_approval`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计主管 ERP 审批提交失败', { data: {} })
     }
   },
 

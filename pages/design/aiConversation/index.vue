@@ -43,7 +43,7 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
-                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 含时间节点` : '暂无品质分发待办' }}</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 点击任务查看详情` : '暂无品质分发待办' }}</text>
               </view>
               <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -52,28 +52,44 @@
             </view>
             <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
             <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
-              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card" @click="openQualityDispatchTodo(item)">
-                <view class="quality-dispatch-card-head">
-                  <view>
-                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
-                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
+                <view class="quality-dispatch-summary" hover-class="quality-dispatch-summary-hover" @click="toggleQualityDispatchItem(item)">
+                  <view class="quality-dispatch-summary-fields">
+                    <view>
+                      <text>模号/零件</text>
+                      <text>{{ qualityDispatchMoldPart(item) }}</text>
+                    </view>
+                    <view>
+                      <text>上报方</text>
+                      <text>{{ qualityDispatchReporter(item) }}</text>
+                    </view>
                   </view>
-                  <text class="quality-dispatch-status">跟进中</text>
+                  <uni-icons :type="qualityDispatchItemExpanded(item) ? 'top' : 'bottom'" size="17" color="#64748b" />
                 </view>
-                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
-                <view class="quality-dispatch-meta">
-                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
-                    <text>{{ meta.label }}</text>
-                    <text>{{ meta.value }}</text>
+                <view v-if="qualityDispatchItemExpanded(item)" class="quality-dispatch-detail">
+                  <view class="quality-dispatch-card-head">
+                    <view>
+                      <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                      <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+                    </view>
+                    <text class="quality-dispatch-status">跟进中</text>
                   </view>
-                </view>
-                <view class="quality-dispatch-timeline">
-                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
-                    <text>{{ step.label }}</text>
-                    <text>{{ step.note }}</text>
+                  <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                  <view class="quality-dispatch-meta">
+                    <view v-for="meta in qualityDispatchDetailMeta(item)" :key="meta.label">
+                      <text>{{ meta.label }}</text>
+                      <text>{{ meta.value }}</text>
+                    </view>
                   </view>
+                  <view class="quality-dispatch-timeline">
+                    <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                      <text>{{ step.label }}</text>
+                      <text>{{ step.note }}</text>
+                    </view>
+                  </view>
+                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">进入处理</button>
                 </view>
-              </button>
+              </view>
             </view>
             <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
           </view>
@@ -744,6 +760,7 @@ const erpTodoError = ref('')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
+const expandedQualityDispatchItems = ref({})
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
@@ -912,10 +929,39 @@ function todoField(todo, ...keys) {
   return ''
 }
 function qualityDispatchKey(item) {
-  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
+  return firstText(
+    item.repairOrderId,
+    item.repair_order_id,
+    item.repairNo,
+    item.repair_no,
+    item.exceptionId,
+    item.exception_id,
+    [
+      firstText(item.moldNo, item.mold_no),
+      firstText(item.partNo, item.part_no, item.partName, item.part_name),
+      firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept),
+      firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)
+    ].filter(Boolean).join('|')
+  )
 }
 function qualityDispatchTitle(item) {
   return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
+}
+function qualityDispatchMoldPart(item) {
+  return displayValue([firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / '))
+}
+function qualityDispatchReporter(item) {
+  return displayValue([firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / '))
+}
+function qualityDispatchItemExpanded(item) {
+  return Boolean(expandedQualityDispatchItems.value[qualityDispatchKey(item)])
+}
+function toggleQualityDispatchItem(item) {
+  const key = qualityDispatchKey(item)
+  expandedQualityDispatchItems.value = {
+    ...expandedQualityDispatchItems.value,
+    [key]: !expandedQualityDispatchItems.value[key]
+  }
 }
 function qualityDispatchStage(item) {
   return firstText(item.stage, item.currentNode, item.current_node, item.status)
@@ -952,6 +998,9 @@ function qualityDispatchMeta(item) {
     { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) }
   ]
   return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function qualityDispatchDetailMeta(item) {
+  return qualityDispatchMeta(item).filter((entry) => !['模号/零件', '上报方'].includes(entry.label))
 }
 function qualityDispatchTimeline(item) {
   const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
@@ -2946,7 +2995,15 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .quality-dispatch-panel .state-card,.drawing-anomaly-panel .state-card,.erp-todo-panel .state-card,.agent-task-panel .state-card { margin:14rpx; }
 .state-card.error { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
 .quality-dispatch-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
-.quality-dispatch-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
+.quality-dispatch-card { width:100%; margin:0; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; overflow:hidden; box-sizing:border-box; }
+.quality-dispatch-summary { min-height:94rpx; padding:14rpx 16rpx; display:flex; align-items:center; gap:12rpx; cursor:pointer; box-sizing:border-box; }
+.quality-dispatch-summary-hover { background:#f8fafc; }
+.quality-dispatch-summary-fields { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr); gap:12rpx; }
+.quality-dispatch-summary-fields > view { min-width:0; }
+.quality-dispatch-summary-fields text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-summary-fields text:first-child { color:#64748b; font-size:19rpx; }
+.quality-dispatch-summary-fields text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.quality-dispatch-detail { padding:18rpx; border-top:1rpx solid #e2e8f0; display:grid; gap:14rpx; }
 .quality-dispatch-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
 .quality-dispatch-card-head > view { flex:1; min-width:0; display:grid; gap:8rpx; }
 .quality-dispatch-title { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; word-break:break-word; }
@@ -2964,6 +3021,7 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .quality-dispatch-timeline view.active { border-left-color:#2563eb; background:#eff6ff; }
 .quality-dispatch-timeline text { display:block; color:#64748b; font-size:19rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .quality-dispatch-timeline text:first-child { color:#0f172a; font-weight:900; }
+.quality-dispatch-action { width:100%; height:62rpx; min-height:62rpx; margin:0; border:0; border-radius:10rpx; background:#2563eb; color:#fff; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
 .drawing-anomaly-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
 .drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
 .drawing-anomaly-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
