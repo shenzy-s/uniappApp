@@ -1675,8 +1675,7 @@
         <view class="preplan-dialog-toolbar">
           <text>{{ preplanDialogToolbarText(activePreplanSection) }}</text>
           <view v-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-actions">
-            <button @click="preplanDueOpen = !preplanDueOpen">计划交期时间</button>
-            <button @click="preplanAddOpen = !preplanAddOpen">添加委外</button>
+            <button @click="preplanDueOpen = !preplanDueOpen">委外交期</button>
           </view>
           <text v-else-if="activePreplanSection.extra">{{ activePreplanSection.extra }}</text>
         </view>
@@ -1684,13 +1683,28 @@
           <view v-if="!activePreplanRows.length" class="preplan-dialog-empty">{{ activePreplanSection.emptyText || '暂无明细' }}</view>
           <view v-else-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-section">
             <view v-if="preplanDueOpen" class="preplan-due-panel">
-              <text>计划交期时间</text>
-              <input type="date" placeholder="年 / 月 / 日" />
+              <text>默认委外交期（必填）</text>
+              <picker mode="date" :value="preplanDefaultDueDate" @change="changePreplanDefaultDueDate">
+                <view :class="preplanDefaultDueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                  {{ preplanDefaultDueDate || '年 / 月 / 日' }}
+                </view>
+              </picker>
+              <text>必填；单张工单未单独设置时使用默认交期</text>
             </view>
-            <view v-if="preplanAddOpen" class="preplan-add-panel">
-              <text>委外类型</text>
-              <button>零件委外</button>
-              <button class="active">工序委外</button>
+            <view v-if="preplanDueTask" class="preplan-due-progress">
+              <view class="preplan-due-progress-head">
+                <text>{{ preplanDueTaskStageText(preplanDueTask) }}</text>
+                <text>{{ preplanDueTaskPercent(preplanDueTask) }}%</text>
+              </view>
+              <view class="preplan-due-progress-track">
+                <view class="preplan-due-progress-fill" :style="{ width: `${preplanDueTaskBarPercent(preplanDueTask)}%` }"></view>
+              </view>
+              <view class="preplan-due-progress-meta">
+                <text>已处理 {{ preplanDueTaskProcessed(preplanDueTask) }}/{{ preplanDueTaskTotal(preplanDueTask) }}</text>
+                <text>转正式 {{ preplanDueTaskNumber(preplanDueTask, 'convertedCount', 'converted_count') }}</text>
+                <text>排产 {{ preplanDueTaskNumber(preplanDueTask, 'scheduledCount', 'scheduled_count') }}</text>
+                <text>失败 {{ preplanDueTaskNumber(preplanDueTask, 'failedCount', 'failed_count') }}</text>
+              </view>
             </view>
             <view v-for="(row, index) in activePreplanRows" :key="`approval-${index}`" class="preplan-approval-card">
               <view class="preplan-approval-head">
@@ -1698,6 +1712,15 @@
                 <text>{{ costSheetApprovalStatusText(row) }}</text>
               </view>
               <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
+              <label class="preplan-reason-field">
+                <text>本工单委外交期</text>
+                <picker mode="date" :value="preplanDueDateForRow(row) || preplanDefaultDueDate" @change="changePreplanDueDate(row, $event)">
+                  <view :class="effectivePreplanDueDate(row) ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                    {{ effectivePreplanDueDate(row) || '年 / 月 / 日' }}
+                  </view>
+                </picker>
+              </label>
+              <text class="preplan-due-status">{{ preplanDueDateForRow(row) ? '已单独设置交期' : (preplanDefaultDueDate ? '使用默认交期' : '待填写交期') }}</text>
               <label class="preplan-reason-field">
                 <text>委外原因</text>
                 <input :value="costSheetApprovalReason(row)" disabled />
@@ -1711,13 +1734,15 @@
                   {{ costSheetOperationText(operation) }}
                 </button>
               </view>
-              <view class="preplan-approval-actions">
-                <button>设为整件委外</button>
-                <button>删除建议</button>
-              </view>
             </view>
             <view class="preplan-approval-footer">
-              <button>全部审批</button>
+              <button
+                :class="canSubmitPreplanDue || preplanDueSubmitting ? 'preplan-due-submit active' : 'preplan-due-submit'"
+                :disabled="!canSubmitPreplanDue || preplanDueSubmitting"
+                @click="submitPreplanDueConfirmation"
+              >
+                {{ preplanDueSubmitting ? preplanDueSubmitText : '确认交期' }}
+              </button>
             </view>
           </view>
           <view v-else-if="activePreplanSection.variant === 'skipped'" class="preplan-dialog-section">
@@ -2069,7 +2094,11 @@ const activeCostSheetPreview = ref({})
 const preplanDialog = ref(null)
 const activePreplanSection = ref({})
 const preplanDueOpen = ref(false)
-const preplanAddOpen = ref(false)
+const preplanDefaultDueDate = ref('')
+const preplanDueDateMap = ref({})
+const preplanDueSubmitting = ref(false)
+const preplanDueSubmitText = ref('确认交期')
+const preplanDueTask = ref(null)
 const openedSkippedGroups = ref([])
 const awardDialog = ref(null)
 const activeAwardAction = ref({})
@@ -2384,6 +2413,13 @@ const selectedPickerRows = computed(() => {
 })
 const activePreplanRows = computed(() => normalizeList(activePreplanSection.value?.rows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
+const canSubmitPreplanDue = computed(() => {
+  if (preplanDueSubmitting.value) return false
+  const rows = activePreplanRows.value
+  if (!rows.length) return false
+  if (!preplanDefaultDueDate.value) return false
+  return preplanConfirmableDueRows(rows).length > 0
+})
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
 const activePreviewRows = computed(() => normalizeList(activePreviewSheet.value?.rows))
@@ -2686,9 +2722,10 @@ function normalizeMessage(raw = {}) {
   const role = raw.role || raw.sender || raw.messageRole || 'assistant'
   const sourceWidgets = normalizeList(raw.widgets || raw.messageWidgets || raw.message_widgets || raw.dataWidgets || raw.data_widgets)
   const costSheetPreview = sourceWidgets.map(costSheetPreviewDataFromWidget).find(Boolean)
-  const costSheetPreplanResult = sourceWidgets.map(costSheetPreplanResultDataFromWidget).find(Boolean) || null
+  const costSheetDueConfirmationResult = sourceWidgets.map(costSheetDueConfirmationResultDataFromWidget).find(Boolean) || null
+  const costSheetPreplanResult = costSheetDueConfirmationResult ? null : sourceWidgets.map(costSheetPreplanResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanProgress = sourceWidgets.map(costSheetPreplanProgressDataFromWidget).find(Boolean) || null
-  const widgets = sourceWidgets.filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget))
+  const widgets = sourceWidgets.filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
   return {
     ...raw,
     role,
@@ -2827,6 +2864,32 @@ function appendAssistantMessage(content, options = {}) {
   messages.value = [...messages.value, message]
   scrollToBottom()
   return message.id
+}
+async function persistAssistantMessage(content, options = {}) {
+  const id = options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const widgets = options.widgets || []
+  if (sessionId.value) {
+    const res = await productionPlannerAiConversationApi.persistLocalMessage(sessionId.value, {
+      id,
+      role: 'assistant',
+      content,
+      widgets
+    })
+    if (res.code === API_CODE_SUCCESS || res.code === 200) {
+      const payload = record(res.data?.payload) || null
+      if (payload) {
+        const message = normalizeMessage(payload)
+        messages.value = [
+          ...messages.value.filter((item) => firstText(item.id, item.messageId) !== firstText(message.id, message.messageId)),
+          message
+        ].filter(messageHasDisplayContent)
+        scrollToBottom()
+        return message.id
+      }
+      return id
+    }
+  }
+  return appendAssistantMessage(content, { id, widgets })
 }
 function removeLocalMessage(messageId) {
   if (!messageId) return
@@ -6202,6 +6265,18 @@ function costSheetPreplanResultDataFromWidget(widget) {
   if (!source || firstText(source.type) !== 'production_cost_sheet_preplan_result') return null
   return record(source.data) || source
 }
+function costSheetDueConfirmationResultDataFromWidget(widget) {
+  const source = record(widget)
+  if (!source) return null
+  const type = firstText(source.type)
+  const data = record(source.data) || source
+  if (type === 'production_cost_sheet_due_confirmation_result') return data
+  if (type === 'production_cost_sheet_preplan_result') {
+    const kind = firstText(data.resultKind, data.result_kind, data.confirmationType, data.confirmation_type, data.source)
+    if (kind === 'due_confirmation' || kind === 'outsource_due_confirmation' || data.isDueConfirmation === true || data.is_due_confirmation === true) return data
+  }
+  return null
+}
 function costSheetPreplanProgressDataFromWidget(widget) {
   const source = record(widget)
   if (!source || firstText(source.type) !== 'production_cost_sheet_preplan_progress') return null
@@ -6365,24 +6440,41 @@ function costSheetCount(summary, ...keys) {
   }
   return 0
 }
+function costSheetOptionalCount(summary, ...keys) {
+  for (const key of keys) {
+    const number = numberValue(summary?.[key], NaN)
+    if (Number.isFinite(number)) return number
+  }
+  return null
+}
 function costSheetPreplanFileName(result = {}) {
   return displayValue(firstText(result.fileName, result.file_name, result.name), '核算清单')
+}
+function costSheetFormalResult(result = {}) {
+  const formalResult = record(result.formalResult || result.formal_result) || {}
+  return record(formalResult.formalResult || formalResult.formal_result) || formalResult
+}
+function costSheetFormalRows(result = {}) {
+  const formalResult = costSheetFormalResult(result)
+  const rows = [
+    ...normalizeList(formalResult.generatedDetails || formalResult.generated_details),
+    ...normalizeList(formalResult.convertedPreplanOrderDetails || formalResult.converted_preplan_order_details)
+  ]
+  if (rows.length) return rows
+  return normalizeList(formalResult.generatedOrderNos || formalResult.generated_order_nos).map((orderNo) => ({ orderNo }))
 }
 function costSheetPreplanStats(result = {}) {
   const summary = costSheetPreplanSummary(result)
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
-  const formalResult = record(result.formalResult || result.formal_result) || {}
-  const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
-    ? normalizeList(result.retainedPreplans || result.retained_preplans)
-    : normalizeList(formalResult.retainedDetails || formalResult.retained_details)
+  const formalRows = costSheetFormalRows(result)
+  const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count')
   const approvalRows = costSheetApprovalRows(result)
   const suggestedApprovalRows = approvalRows.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0)
   return [
     { label: '识别', value: costSheetCount(summary, 'totalRows', 'total_rows') },
     { label: '命中', value: costSheetCount(summary, 'matchedPartCount', 'matched_part_count') },
     { label: '预排产', value: costSheetCount(summary, 'generatedPreplanCount', 'generated_preplan_count') || generated.length },
-    { label: '正式排程', value: costSheetCount(summary, 'formalScheduleCount', 'formal_schedule_count') },
-    { label: '保留预排', value: costSheetCount(summary, 'retainedPreplanCount', 'retained_preplan_count') || retained.length },
+    { label: '正式排产', value: formalCount ?? formalRows.length },
     { label: '待确认', value: costSheetCount(summary, 'outsourceApprovalCount', 'outsource_approval_count') || approvalRows.length },
     { label: '委外建议', value: suggestedApprovalRows.length },
     { label: '跳过', value: costSheetCount(summary, 'skippedCount', 'skipped_count') || normalizeList(result.skippedDetails || result.skipped_details).length }
@@ -6400,18 +6492,18 @@ function costSheetApprovalRows(result = {}) {
   return generated
 }
 function costSheetPreplanSections(result = {}) {
-  const formalResult = record(result.formalResult || result.formal_result) || {}
+  const summary = costSheetPreplanSummary(result)
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
-  const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
-    ? normalizeList(result.retainedPreplans || result.retained_preplans)
-    : normalizeList(formalResult.retainedDetails || formalResult.retained_details)
+  const formalRows = costSheetFormalRows(result)
+  const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count') ?? formalRows.length
   const approvals = costSheetApprovalRows(result)
   const skipped = normalizeList(result.skippedDetails || result.skipped_details)
   const suggested = approvals.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0).length
+  const approvalItemCount = approvals.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0) || approvals.length
   return [
     { title: '预排产明细', rows: generated, count: generated.length, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
-    { title: '保留预排产', rows: retained, count: retained.length, actionText: '打开弹窗', emptyText: '暂无保留预排产明细', variant: 'retained' },
-    { title: '委外审批', rows: approvals, count: approvals.length, actionText: suggested ? `${suggested} 个委外建议` : '打开弹窗', extra: suggested ? `${suggested} 个委外建议` : '', emptyText: '暂无委外审批明细', variant: 'approval' },
+    { title: '正式排产', rows: formalRows, count: formalCount, actionText: '打开弹窗', emptyText: '暂无正式排产明细', variant: 'formal' },
+    { title: '委外交期确认', rows: approvals, count: approvalItemCount, actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗', extra: suggested ? `${approvals.length} 个关联工单` : '', emptyText: '暂无委外交期确认明细', variant: 'approval' },
     { title: '跳过原因', rows: skipped, count: skipped.length, actionText: '打开弹窗', emptyText: '暂无跳过原因', variant: 'skipped' }
   ]
 }
@@ -6420,21 +6512,341 @@ function openPreplanDialog(section = {}) {
     ...section,
     rows: normalizeList(section.rows)
   }
-  preplanDueOpen.value = false
-  preplanAddOpen.value = false
+  preplanDueOpen.value = section.variant === 'approval'
+  preplanDefaultDueDate.value = ''
+  preplanDueDateMap.value = {}
+  preplanDueTask.value = null
+  if (section.variant === 'approval') {
+    const nextDueMap = {}
+    normalizeList(section.rows).forEach((row) => {
+      const key = costSheetPreplanRowKey(row)
+      if (!key) return
+      const dueDate = costSheetApprovalDueDate(row)
+      if (dueDate) nextDueMap[key] = dueDate
+    })
+    preplanDueDateMap.value = nextDueMap
+  }
   openedSkippedGroups.value = []
   preplanDialog.value?.open?.()
 }
 function closePreplanDialog() {
+  if (!preplanDueSubmitting.value) preplanDueTask.value = null
   preplanDialog.value?.close?.()
 }
 function preplanDialogToolbarText(section = {}) {
   if (section.variant === 'approval') {
     const rows = normalizeList(section.rows)
-    const suggested = rows.filter((row) => costSheetOutsourceItems(row).length > 0).length
-    return `${rows.length} 个待确认，${suggested} 个委外建议`
+    const outsourceItemCount = rows.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0)
+    return `${outsourceItemCount || rows.length} 个委外工序，${rows.length} 个关联工单`
   }
   return `${numberValue(section.count, 0)} 条明细`
+}
+function costSheetPreplanRowKey(row = {}) {
+  return firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id, row.preplanNo, row.preplan_no)
+}
+function costSheetPreplanOrderId(row = {}) {
+  return numberValue(firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id), NaN)
+}
+function normalizeDateText(value) {
+  const text = firstText(value)
+  if (!text) return ''
+  const match = text.match(/\d{4}-\d{1,2}-\d{1,2}/)
+  if (!match) return text
+  return match[0].split('-').map((item, index) => index === 0 ? item : item.padStart(2, '0')).join('-')
+}
+function costSheetApprovalDueDate(row = {}) {
+  const direct = firstText(
+    row.plannedDueDate,
+    row.planned_due_date,
+    row.plannedDueTime,
+    row.planned_due_time,
+    row.requiredReceiveDate,
+    row.required_receive_date,
+    row.dueDate,
+    row.due_date
+  )
+  if (direct) return normalizeDateText(direct)
+  const item = costSheetOutsourceItems(row).find((entry) => firstText(entry.plannedDueDate, entry.planned_due_date, entry.plannedDueTime, entry.planned_due_time, entry.requiredReceiveDate, entry.required_receive_date, entry.dueDate, entry.due_date))
+  return normalizeDateText(firstText(item?.plannedDueDate, item?.planned_due_date, item?.plannedDueTime, item?.planned_due_time, item?.requiredReceiveDate, item?.required_receive_date, item?.dueDate, item?.due_date))
+}
+function preplanDueDateForRow(row = {}) {
+  const key = costSheetPreplanRowKey(row)
+  return key ? firstText(preplanDueDateMap.value[key]) : ''
+}
+function effectivePreplanDueDate(row = {}) {
+  return preplanDueDateForRow(row) || preplanDefaultDueDate.value
+}
+function datePickerValue(eventOrValue = '') {
+  return normalizeDateText(
+    eventOrValue?.detail?.value ??
+    eventOrValue?.target?.value ??
+    eventOrValue
+  )
+}
+function setPreplanDefaultDueDate(value = '') {
+  preplanDefaultDueDate.value = normalizeDateText(value)
+}
+function changePreplanDefaultDueDate(event) {
+  setPreplanDefaultDueDate(datePickerValue(event))
+}
+function setPreplanDueDate(row = {}, value = '') {
+  const key = costSheetPreplanRowKey(row)
+  if (!key) return
+  preplanDueDateMap.value = {
+    ...preplanDueDateMap.value,
+    [key]: normalizeDateText(value)
+  }
+}
+function changePreplanDueDate(row = {}, event) {
+  setPreplanDueDate(row, datePickerValue(event))
+}
+function preplanDueTimeText(value) {
+  const date = normalizeDateText(value)
+  return date ? `${date}T00:00:00` : ''
+}
+function preplanConfirmableDueRows(rows = []) {
+  return normalizeList(rows).filter((row) => {
+    const preplanOrderId = costSheetPreplanOrderId(row)
+    return Number.isFinite(preplanOrderId) && costSheetOutsourceItems(row).length > 0
+  })
+}
+function buildPreplanDueItems(rows = []) {
+  return normalizeList(rows).flatMap((row) => {
+    const dueDate = effectivePreplanDueDate(row)
+    if (!dueDate) return []
+    const preplanOrderId = costSheetPreplanOrderId(row)
+    if (!Number.isFinite(preplanOrderId)) return []
+    const plannedDueTime = preplanDueTimeText(dueDate)
+    const plannedDueDate = normalizeDateText(dueDate)
+    const reason = costSheetApprovalReason(row)
+    return costSheetOutsourceItems(row).map((item) => ({
+      ...item,
+      preplanOrderId,
+      preplan_order_id: preplanOrderId,
+      reason,
+      outsourceReason: reason,
+      outsource_reason: reason,
+      plannedDueTime,
+      planned_due_time: plannedDueTime,
+      plannedDueDate,
+      planned_due_date: plannedDueDate,
+      requiredReceiveDate: plannedDueDate,
+      required_receive_date: plannedDueDate,
+      dueDate: plannedDueDate,
+      due_date: plannedDueDate
+    }))
+  }).filter((item) => item.plannedDueTime)
+}
+function preplanDueTaskText(task = {}) {
+  const stage = firstText(task.currentStage, task.current_stage, task.status)
+  const stageText = {
+    pending: '等待确认...',
+    running: '确认交期中...',
+    confirming_due: '确认交期中...',
+    approving: '转正式中...',
+    converting: '转正式中...',
+    syncing: '同步工单中...',
+    scheduling: '批量排程中...',
+    completed: '确认完成',
+    partial_failed: '部分完成',
+    failed: '确认失败'
+  }[stage] || '确认交期中...'
+  const total = numberValue(firstText(task.totalPreplanCount, task.total_preplan_count), 0)
+  const processed = numberValue(firstText(task.processedPreplanCount, task.processed_preplan_count), 0)
+  return total ? `${stageText} ${Math.min(processed, total)}/${total}` : stageText
+}
+function preplanDueTaskStageText(task = {}) {
+  const stage = firstText(task.currentStage, task.current_stage, task.status).toLowerCase()
+  return {
+    submitting: '正在提交后台任务',
+    pending: '等待后台审批任务启动',
+    running: '后台审批处理中',
+    confirming_due: '正在批量确认委外交期',
+    approving: '正在写入审批并转正式排产',
+    converting: '正在生成正式工单',
+    syncing: '正在同步正式工单',
+    scheduling: '正在执行 APS 排程',
+    completed: '委外交期确认完成',
+    partial_failed: '委外交期部分完成',
+    failed: '委外交期确认失败'
+  }[stage] || '委外交期确认处理中'
+}
+function preplanDueTaskNumber(task = {}, camelKey, snakeKey) {
+  return numberValue(firstText(task?.[camelKey], task?.[snakeKey]), 0)
+}
+function preplanDueTaskTotal(task = {}) {
+  return preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count') || preplanConfirmableDueRows(activePreplanRows.value).length || 1
+}
+function preplanDueTaskProcessed(task = {}) {
+  return Math.max(
+    preplanDueTaskNumber(task, 'processedPreplanCount', 'processed_preplan_count'),
+    preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
+    preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
+    preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'failedCount', 'failed_count')
+  )
+}
+function preplanDueTaskPercent(task = {}) {
+  const total = Math.max(preplanDueTaskTotal(task), 1)
+  const status = uploadTaskStatus(task)
+  if (status === 'completed') return 100
+  if (status === 'partial_failed') return 100
+  if (status === 'failed') return 100
+  const processed = preplanDueTaskProcessed(task)
+  const converted = preplanDueTaskNumber(task, 'convertedCount', 'converted_count')
+  const scheduled = preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count')
+  const base = Math.max(processed, converted, scheduled)
+  return Math.max(4, Math.min(96, Math.round((base / total) * 100)))
+}
+function preplanDueTaskBarPercent(task = {}) {
+  return Math.max(preplanDueTaskPercent(task), preplanDueSubmitting.value ? 4 : 0)
+}
+function preplanDueReadCount(...values) {
+  for (const value of values) {
+    const parsed = numberValue(value, NaN)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return 0
+}
+function preplanDueApprovalCompleteMessage(response = {}) {
+  const convertResult = record(response.convertResult || response.convert_result) || {}
+  const formalResult = record(response.formalResult || response.formal_result) || record(convertResult.formalResult || convertResult.formal_result) || {}
+  const confirmedDetails = normalizeList(response.confirmedDetails || response.confirmed_details)
+  const deferredDetails = normalizeList(response.deferredOutsourceDetails || response.deferred_outsource_details)
+  const missingDetails = normalizeList(response.missingDetails || response.missing_details)
+  const generatedOrderNos = normalizeList(response.generatedOrderNos || response.generated_order_nos || convertResult.generatedOrderNos || convertResult.generated_order_nos)
+  const confirmedCount = preplanDueReadCount(response.confirmedCount, response.confirmed_count, confirmedDetails.length)
+  const batchTotal = preplanDueReadCount(response.expandedPreplanCount, response.expanded_preplan_count, response.totalPreplanCount, response.total_preplan_count, confirmedCount)
+  const formalScheduleCount = preplanDueReadCount(response.formalScheduleCount, response.formal_schedule_count, convertResult.formalScheduleCount, convertResult.formal_schedule_count)
+  const generatedWorkOrderCount = preplanDueReadCount(
+    response.generatedWorkOrderCount,
+    response.generated_work_order_count,
+    convertResult.generatedWorkOrderCount,
+    convertResult.generated_work_order_count,
+    formalResult.generatedWorkOrderCount,
+    formalResult.generated_work_order_count,
+    formalScheduleCount
+  )
+  const generatedWorkOrderNoCount = preplanDueReadCount(response.generatedWorkOrderNoCount, response.generated_work_order_no_count, convertResult.generatedWorkOrderNoCount, convertResult.generated_work_order_no_count, generatedOrderNos.length)
+  const mergedWorkOrderRecordCount = preplanDueReadCount(response.mergedWorkOrderRecordCount, response.merged_work_order_record_count, convertResult.mergedWorkOrderRecordCount, convertResult.merged_work_order_record_count, Math.max(generatedWorkOrderCount - generatedWorkOrderNoCount, 0))
+  const scheduledCount = preplanDueReadCount(response.batchScheduleCount, response.batch_schedule_count, convertResult.batchScheduleCount, convertResult.batch_schedule_count)
+  const scheduledCoveredWorkOrderCount = preplanDueReadCount(response.batchScheduleCoveredWorkOrderCount, response.batch_schedule_covered_work_order_count, convertResult.batchScheduleCoveredWorkOrderCount, convertResult.batch_schedule_covered_work_order_count, scheduledCount)
+  const unscheduledOrderNos = normalizeList(response.batchScheduleUnscheduledOrderNos || response.batch_schedule_unscheduled_order_nos || convertResult.batchScheduleUnscheduledOrderNos || convertResult.batch_schedule_unscheduled_order_nos)
+  const outsourceIntentCount = preplanDueReadCount(response.outsourceIntentCount, response.outsource_intent_count, convertResult.outsourceIntentCount, convertResult.outsource_intent_count)
+  const formalOutsourceCount = preplanDueReadCount(response.formalOutsourceCount, response.formal_outsource_count, convertResult.formalOutsourceCount, convertResult.formal_outsource_count)
+  const formalOperationOutsourceCount = preplanDueReadCount(response.formalOperationOutsourceCount, response.formal_operation_outsource_count, convertResult.formalOperationOutsourceCount, convertResult.formal_operation_outsource_count)
+  const retainedPreplanCount = preplanDueReadCount(response.retainedPreplanCount, response.retained_preplan_count, convertResult.retainedPreplanCount, convertResult.retained_preplan_count)
+  const materialShortageCount = preplanDueReadCount(response.materialShortageCount, response.material_shortage_count, deferredDetails.filter((item) => firstText(item.reasonCategory, item.reason_category) === 'material_shortage').length)
+  const dueDates = normalizeList(response.outsourceDueDates || response.outsource_due_dates).map((item) => firstText(item)).filter(Boolean)
+  const reasonSummary = Array.from(new Set(deferredDetails.map((item) => firstText(item.reason)).filter(Boolean))).slice(0, 2).join('、')
+  return [
+    `委外交期确认完成：本批预排产 ${batchTotal} 个，已确认委外工序 ${confirmedCount} 个`,
+    dueDates.length === 1 ? `交期 ${dueDates[0]}` : dueDates.length > 1 ? `设置 ${dueDates.length} 个交期` : '',
+    generatedWorkOrderCount !== generatedWorkOrderNoCount || mergedWorkOrderRecordCount > 0
+      ? `生成正式工单记录 ${generatedWorkOrderCount} 条（${generatedWorkOrderNoCount} 张工单${mergedWorkOrderRecordCount > 0 ? `，其中 ${mergedWorkOrderRecordCount} 条为共料合并记录` : ''}）`
+      : `生成正式工单 ${generatedWorkOrderNoCount} 张`,
+    `APS 已排程 ${scheduledCount} 张（覆盖 ${scheduledCoveredWorkOrderCount} 条正式工单记录）`,
+    unscheduledOrderNos.length > 0 ? `未排程工单 ${unscheduledOrderNos.length} 张，请查看失败明细` : '',
+    outsourceIntentCount > 0 ? `建立自动委外意图 ${outsourceIntentCount} 条` : '',
+    formalOutsourceCount > 0 ? `整单委外 ${formalOutsourceCount} 个` : '',
+    formalOperationOutsourceCount > 0 ? `包含委外工序的工单 ${formalOperationOutsourceCount} 个` : '',
+    materialShortageCount > 0 ? `${materialShortageCount} 个预排产因物料未齐套未能转正式工单，详情请看预排产明细` : '',
+    retainedPreplanCount + deferredDetails.length > 0 ? `保留预排产 ${Math.max(retainedPreplanCount, deferredDetails.length)} 个${reasonSummary ? `（${reasonSummary}）` : ''}` : '无保留预排产',
+    missingDetails.length > 0 ? `失败或缺少交期 ${missingDetails.length} 条` : '无失败项'
+  ].filter(Boolean).join('；') + '。'
+}
+async function waitPreplanDueTask(taskId) {
+  if (!taskId) return { status: 'completed' }
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    if (attempt > 0) await wait(1200)
+    const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) continue
+    const task = uploadTask(res)
+    preplanDueTask.value = task
+    const status = uploadTaskStatus(task)
+    preplanDueSubmitText.value = preplanDueTaskText(task)
+    if (isUploadTaskFailed(status)) {
+      throw new Error(uploadTaskError(task) || '委外交期确认失败')
+    }
+    if (isUploadTaskDone(status)) {
+      return task
+    }
+  }
+  throw new Error('委外交期确认仍在后台处理中，请稍后刷新会话查看结果')
+}
+async function appendPreplanDueResultMessage(task = {}) {
+  const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
+  const message = preplanDueApprovalCompleteMessage(result)
+  if (!message) return false
+  await persistAssistantMessage(message, {
+    id: `cost-sheet-due-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
+  })
+  return true
+}
+async function submitPreplanDueConfirmation() {
+  if (preplanDueSubmitting.value) return
+  const rows = preplanConfirmableDueRows(activePreplanRows.value)
+  const ids = rows.map(costSheetPreplanOrderId).filter(Number.isFinite)
+  if (!ids.length) {
+    uni.showToast({ title: '没有可确认交期的委外工序', icon: 'none' })
+    return
+  }
+  if (!preplanDefaultDueDate.value) {
+    uni.showToast({ title: '请先设置默认委外交期', icon: 'none' })
+    preplanDueOpen.value = true
+    return
+  }
+  const dueItems = buildPreplanDueItems(rows)
+  if (!dueItems.length) {
+    uni.showToast({ title: '缺少委外工序明细，无法确认', icon: 'none' })
+    return
+  }
+  preplanDueSubmitting.value = true
+  preplanDueTask.value = {
+    status: 'pending',
+    currentStage: 'submitting',
+    totalPreplanCount: rows.length,
+    processedPreplanCount: 0,
+    approvedCount: 0,
+    convertedCount: 0,
+    scheduledCount: 0,
+    failedCount: 0
+  }
+  preplanDueSubmitText.value = '确认交期中...'
+  try {
+    const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
+    const payload = {
+      ids: Array.from(new Set(ids)),
+      outsourceItems: dueItems,
+      outsource_items: dueItems,
+      plannedDueTime: defaultDueTime,
+      planned_due_time: defaultDueTime,
+      comment: '移动端排产人员确认委外交期'
+    }
+    const res = await productionPlannerAiConversationApi.confirmCostSheetOutsourceDue(payload)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认交期失败')
+    preplanDueTask.value = uploadTask(res)
+    const taskId = uploadTaskId(res)
+    const task = await waitPreplanDueTask(taskId)
+    preplanDueTask.value = task
+    preplanDialog.value?.close?.()
+    const status = uploadTaskStatus(task)
+    uni.showToast({ title: status === 'partial_failed' ? '交期部分确认完成' : '交期确认完成', icon: status === 'partial_failed' ? 'none' : 'success' })
+    const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
+    await appendPreplanDueResultMessage(task)
+    await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
+  } catch (error) {
+    preplanDueTask.value = {
+      ...(record(preplanDueTask.value) || {}),
+      status: 'failed',
+      currentStage: 'failed',
+      errorSummary: error?.message || '确认交期失败'
+    }
+    toast.error(error?.message || '确认交期失败')
+  } finally {
+    preplanDueSubmitting.value = false
+    preplanDueSubmitText.value = '确认交期'
+  }
 }
 function toggleSkippedGroup(reason) {
   const key = String(reason || '未说明原因')
@@ -6993,7 +7405,19 @@ onShow(() => {
 .preplan-outsource-list text:last-child { color:#9a3412; font-size:20rpx; }
 .preplan-due-panel { margin-bottom:14rpx; padding:16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; gap:10rpx; }
 .preplan-due-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
+.preplan-due-panel text:last-child { font-size:19rpx; font-weight:700; color:#64748b; }
 .preplan-due-panel input { width:50%; min-width:360rpx; height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; box-sizing:border-box; }
+.preplan-due-panel picker { width:50%; min-width:360rpx; }
+.preplan-date-picker { height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; line-height:48rpx; box-sizing:border-box; }
+.preplan-date-picker.placeholder { color:#94a3b8; }
+.preplan-due-progress { margin-bottom:14rpx; padding:16rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; box-sizing:border-box; }
+.preplan-due-progress-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.preplan-due-progress-head text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-due-progress-head text:last-child { color:#2563eb; font-size:22rpx; font-weight:900; }
+.preplan-due-progress-track { height:10rpx; margin-top:12rpx; border-radius:999rpx; background:#dbeafe; overflow:hidden; }
+.preplan-due-progress-fill { height:100%; border-radius:999rpx; background:#2563eb; transition:width .2s ease; }
+.preplan-due-progress-meta { margin-top:12rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; }
+.preplan-due-progress-meta text { min-width:0; color:#475569; font-size:19rpx; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .preplan-add-panel { margin-bottom:14rpx; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; }
 .preplan-add-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
@@ -7006,13 +7430,17 @@ onShow(() => {
 .preplan-reason-field { margin-top:12rpx; display:grid; gap:8rpx; }
 .preplan-reason-field text { color:#64748b; font-size:20rpx; font-weight:800; }
 .preplan-reason-field input { height:46rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; box-sizing:border-box; }
+.preplan-reason-field picker { width:100%; }
+.preplan-due-status { display:block; margin-top:6rpx; color:#64748b; font-size:19rpx; line-height:1.3; }
 .preplan-operation-choice-list { margin-top:10rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
 .preplan-operation-choice { height:38rpx; min-height:38rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; color:#94a3b8; font-size:20rpx; line-height:38rpx; }
 .preplan-operation-choice.active { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
 .preplan-approval-actions { margin-top:12rpx; display:flex; gap:10rpx; }
 .preplan-approval-actions button { height:40rpx; min-height:40rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; }
 .preplan-approval-footer { position:sticky; right:0; bottom:0; padding:14rpx 0 0; display:flex; justify-content:flex-end; background:linear-gradient(180deg, rgba(255,255,255,0), #fff 30%); }
-.preplan-approval-footer button { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:0; border-radius:10rpx; background:#7da2f8; color:#fff; font-size:22rpx; font-weight:900; line-height:48rpx; }
+.preplan-due-submit { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:0; border-radius:10rpx; background:#cbd5e1; color:#fff; font-size:22rpx; font-weight:900; line-height:48rpx; opacity:1; }
+.preplan-due-submit.active { background:#2563eb; box-shadow:0 8rpx 18rpx rgba(37,99,235,.22); }
+.preplan-due-submit[disabled] { opacity:1; }
 .preplan-skip-group { margin-bottom:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
 .preplan-skip-summary > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -7655,6 +8083,8 @@ button::after { border:0; }
   .preplan-dialog-actions { gap:8rpx; }
   .preplan-dialog-actions button { padding:0 12rpx; font-size:19rpx; }
   .preplan-due-panel input { width:100%; min-width:0; }
+  .preplan-due-panel picker { width:100%; min-width:0; }
+  .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .preplan-add-panel { align-items:flex-start; flex-wrap:wrap; }
   .preplan-approval-card { padding:14rpx; }
   .preplan-approval-head { gap:10rpx; }

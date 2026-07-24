@@ -350,6 +350,20 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async persistLocalMessage(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/messages/local`,
+        method: 'POST',
+        data: payload,
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存排产人员 AI 消息失败')
+    }
+  },
+
   async importMoldZip(sessionId, filePath) {
     try {
       const data = await caigouUploadFile({
@@ -401,6 +415,30 @@ export const productionPlannerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '查询核算清单预排产进度失败')
+    }
+  },
+
+  async confirmCostSheetOutsourceDue(payload = {}) {
+    try {
+      const data = await http.post('/production/preplanOrder/cost-sheet/outsource-due/confirm/async', payload)
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || '委外交期确认任务已提交'
+      })
+    } catch (error) {
+      return failure(error, '提交委外交期确认失败')
+    }
+  },
+
+  async getCostSheetOutsourceApprovalTask(taskId) {
+    try {
+      const data = await http.get(`/production/preplanOrder/cost-sheet/outsource-approval/task/${encodeURIComponent(taskId)}`)
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || 'success'
+      })
+    } catch (error) {
+      return failure(error, '查询委外交期确认进度失败')
     }
   },
 
