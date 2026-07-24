@@ -1,7 +1,7 @@
 ﻿<template>
   <view class="index-layout">
     <workbench-reminder />
-    <view class="top-bar">
+    <view class="top-bar" :style="topBarStyle">
       <button class="menu-trigger" @click="openMenuDrawer">
         <uni-icons type="list" size="24" color="#0f172a" />
       </button>
@@ -11,7 +11,7 @@
       </view>
       <view class="top-spacer"></view>
     </view>
-    <view class="index-page">
+    <view class="index-page" :style="indexPageStyle">
       <dashboard-workbench embedded />
     </view>
 
@@ -220,6 +220,7 @@ export default {
     const drawerVisible = ref(false)
     const expandedMenuGroups = ref([])
     const expandedMenuParents = ref([])
+    const statusBarHeight = ref(0)
 
     const userInfo = computed(() => userStore.userInfo.value || {})
     const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeRoleKey).filter(Boolean))
@@ -233,6 +234,12 @@ export default {
       if (isSupplier.value) return '供应商'
       return '平台用户'
     })
+    const topBarStyle = computed(() => ({
+      paddingTop: `${statusBarHeight.value}px`
+    }))
+    const indexPageStyle = computed(() => ({
+      top: `calc(${statusBarHeight.value}px + 96rpx)`
+    }))
     const menuGroups = [
       {
         key: 'dashboard',
@@ -2573,7 +2580,17 @@ export default {
       expandedMenuParents.value = expandedMenuParents.value.filter((key) => parentKeys.includes(key))
     }
 
+    function updateStatusBarHeight() {
+      try {
+        const info = uni.getSystemInfoSync()
+        statusBarHeight.value = Number(info.statusBarHeight || 0)
+      } catch (error) {
+        statusBarHeight.value = 0
+      }
+    }
+
     onMounted(() => {
+      updateStatusBarHeight()
       checkAuth()
       loadRouterMenus()
       loadTodoPendingCount()
@@ -2582,6 +2599,7 @@ export default {
     })
 
     onShow(() => {
+      updateStatusBarHeight()
       uni.hideTabBar()
       loadTodoPendingCount()
       loadUnreadMessageCount()
@@ -2600,6 +2618,8 @@ export default {
       toggleMenuParent,
       drawerVisible,
       roleLabel,
+      topBarStyle,
+      indexPageStyle,
     }
   },
 }

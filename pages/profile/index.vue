@@ -54,6 +54,16 @@
             <text class="menu-desc">{{ versionName }}</text>
           </view>
         </view>
+        <view class="menu-item menu-item--cid">
+          <view class="menu-icon menu-icon--muted">
+            <uni-icons type="notification-filled" size="20" color="#8a94a6" />
+          </view>
+          <view class="menu-copy">
+            <text class="menu-title">推送 CID</text>
+            <text class="menu-desc cid-text">{{ pushCid || (pushCidLoading ? '正在获取...' : '暂未获取到 CID') }}</text>
+          </view>
+          <button class="copy-cid-button" :disabled="!pushCid" @click="copyPushCid">复制</button>
+        </view>
       </view>
 
       <view class="setting-panel">
@@ -102,6 +112,8 @@ export default {
     const versionName = ref(FALLBACK_VERSION_NAME)
     const profileInfo = ref({})
     const logoutPopupRef = ref(null)
+    const pushCid = ref('')
+    const pushCidLoading = ref(false)
 
     const userInfo = computed(() => (
       Object.keys(profileInfo.value || {}).length > 0 ? profileInfo.value : userStore.userInfo.value || {}
@@ -145,6 +157,52 @@ export default {
       }
     }
 
+    function getPushCidFromPlus() {
+      try {
+        if (typeof plus === 'undefined' || !plus.push || typeof plus.push.getClientInfo !== 'function') return ''
+        const clientInfo = plus.push.getClientInfo() || {}
+        return clientInfo.clientid || clientInfo.clientId || clientInfo.cid || ''
+      } catch (error) {
+        return ''
+      }
+    }
+
+    async function loadPushCid() {
+      pushCidLoading.value = true
+      try {
+        const plusCid = getPushCidFromPlus()
+        if (plusCid) {
+          pushCid.value = plusCid
+          return
+        }
+        if (typeof uni.getPushClientId === 'function') {
+          await new Promise((resolve) => {
+            uni.getPushClientId({
+              success: (res = {}) => {
+                pushCid.value = res.cid || res.clientid || res.clientId || ''
+                resolve()
+              },
+              fail: () => resolve()
+            })
+          })
+        }
+      } finally {
+        pushCidLoading.value = false
+      }
+    }
+
+    function copyPushCid() {
+      if (!pushCid.value) {
+        toast.showErrorToast('暂无可复制的 CID')
+        return
+      }
+      uni.setClipboardData({
+        data: pushCid.value,
+        success: () => toast.showSuccessToast('CID 已复制'),
+        fail: () => toast.showErrorToast('复制失败')
+      })
+    }
+
     async function checkAuth() {
       const canAccess = await authGuard()
       if (!canAccess) {
@@ -183,6 +241,7 @@ export default {
     onMounted(() => {
       checkAuth()
       loadVersionName()
+      loadPushCid()
     })
 
     onShow(() => {
@@ -190,6 +249,7 @@ export default {
       if (userStore.token.value) {
         loadUserProfile()
       }
+      loadPushCid()
     })
 
     return {
@@ -202,6 +262,9 @@ export default {
       logoutPopupRef,
       openLogoutConfirm,
       profileInfo,
+      pushCid,
+      pushCidLoading,
+      copyPushCid,
       userInitial,
       userName,
       versionName,
@@ -343,6 +406,12 @@ export default {
   color: var(--app-text);
 }
 
+.menu-item--cid {
+  align-items: flex-start;
+  padding-top: 24rpx;
+  padding-bottom: 24rpx;
+}
+
 .menu-copy {
   min-width: 0;
   flex: 1;
@@ -363,6 +432,34 @@ export default {
   font-size: 23rpx;
   color: var(--app-text-muted);
   line-height: 1.2;
+}
+
+.cid-text {
+  line-height: 1.45;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+.copy-cid-button {
+  flex-shrink: 0;
+  min-width: 104rpx;
+  height: 56rpx;
+  min-height: 56rpx;
+  margin: 0 0 0 16rpx;
+  padding: 0 18rpx;
+  border: 0;
+  border-radius: 16rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 23rpx;
+  font-weight: 700;
+  line-height: 56rpx;
+}
+
+.copy-cid-button[disabled] {
+  color: #94a3b8;
+  background: #f1f5f9;
+  opacity: 1;
 }
 
 .setting-panel {
