@@ -2383,7 +2383,6 @@ function openOrToggleWorkbenchRow(row = {}) {
 function groupPurchaseWorkbenchRows(rows = []) {
   const groups = new Map()
   rows.forEach((row) => {
-    if (!purchaseWorkbenchRowVisible(row)) return
     const label = workbenchProjectLabel(row)
     const key = label || 'unknown'
     const current = groups.get(key) || {
@@ -2408,12 +2407,6 @@ function groupPurchaseWorkbenchRows(rows = []) {
       rows: group.rows.sort((left, right) => workbenchRowTitle(left).localeCompare(workbenchRowTitle(right), 'zh-CN'))
     }))
     .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
-}
-
-function purchaseWorkbenchRowVisible(row = {}) {
-  const label = firstText(workbenchProjectLabel(row), workbenchRowTitle(row))
-  if (/M250238[-.]P7/i.test(label)) return false
-  return true
 }
 
 function workbenchGroupStatus(group = {}) {
@@ -4086,7 +4079,7 @@ async function loadTodoPage() {
       loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false).slice(0, 80)
+    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
   } catch (error) {
     todoError.value = error?.message || '采购待办读取失败'
@@ -4166,7 +4159,7 @@ async function loadLegacyProcurementTodos() {
 }
 
 async function loadPurchaseWorkbenchRows() {
-  const res = await purchaseAiWorkbenchApi.listPurchaseOrders()
+  const res = await purchaseAiWorkbenchApi.listPurchaseOrders({ pageSize: 100 })
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
   return buildPurchaseWorkbenchRows(normalizeList(res.data))
 }
