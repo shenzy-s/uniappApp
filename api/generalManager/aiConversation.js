@@ -132,6 +132,21 @@ export const generalManagerAiConversationApi = {
     }
   },
 
+  async getProjectSidebarTree(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/sidebar-tree${buildQuery({
+          roleKey: ROLE_CONTEXT.key,
+          state: params.state || 'active',
+          keyword: params.keyword
+        })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取总经理项目列表失败', { data: { projects: [] } })
+    }
+  },
+
   async getSession(sessionId) {
     try {
       const data = await caigouRequest({

@@ -231,12 +231,61 @@
             <button :disabled="traceLoading" @click="loadTraces">查询</button>
           </view>
           <view class="panel order-panel">
-            <text class="panel-title">当前角色暂未接入流程追踪</text>
-            <text class="panel-subtitle">可通过待办事项处理任务，或新建对话查询具体业务单据。</text>
+            <view class="panel-head compact-panel-head">
+              <view>
+                <text class="panel-title">全链路查询</text>
+                <text class="panel-subtitle">同步网页端总经理项目、模具和单据状态</text>
+              </view>
             </view>
+            <view v-if="traceLoading" class="plain-state">正在查询全链路数据...</view>
+            <view v-else-if="!traceRows.length" class="empty-card">
+              <uni-icons type="search" size="18" color="#334155" />
+              <view>
+                <text>暂无查询结果</text>
+                <text>输入模号、订单号、零件号后点击查询。</text>
+              </view>
+            </view>
+            <view v-else class="trace-list">
+              <view v-for="row in traceRows" :key="traceKey(row)" class="trace-result-card">
+                <view class="trace-result-head">
+                  <text>{{ traceTitle(row) }}</text>
+                  <text>{{ traceStatus(row) }}</text>
+                </view>
+                <view class="trace-result-grid">
+                  <view>
+                    <text>项目/模号</text>
+                    <text>{{ traceProject(row) }}</text>
+                  </view>
+                  <view>
+                    <text>业务类型</text>
+                    <text>{{ traceBizType(row) }}</text>
+                  </view>
+                  <view>
+                    <text>交期</text>
+                    <text>{{ traceDate(row) }}</text>
+                  </view>
+                  <view>
+                    <text>对象</text>
+                    <text>{{ tracePartner(row) }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
         </view>
 
         <view v-else class="chat-view">
+          <view v-if="!messages.length" class="chat-home">
+            <text class="hero-title">有什么我能帮你的吗？</text>
+            <view class="general-manager-prompt-groups">
+              <view v-for="group in generalManagerPromptGroups" :key="group.title" class="general-manager-prompt-group">
+                <text class="general-manager-prompt-title">{{ group.title }}</text>
+                <view class="general-manager-prompt-list">
+                  <button v-for="prompt in group.prompts" :key="prompt" @click="sendSuggestion(prompt)">{{ prompt }}</button>
+                </view>
+              </view>
+            </view>
+          </view>
           <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="message.role === 'user' ? 'message-row user-row' : 'message-row'">
             <view v-if="message.role !== 'user'" class="avatar">AI</view>
             <view class="message-main">
@@ -304,6 +353,12 @@
     </scroll-view>
 
     <view v-if="currentTab === 'chat'" class="composer">
+      <view class="composer-tools">
+        <button class="composer-tool" @click="sendSuggestion('查 M250238 整体进度')">
+          <uni-icons type="search" size="15" color="#64748b" />
+          <text>全链路查询</text>
+        </button>
+      </view>
       <textarea v-model="inputText" class="composer-input" auto-height maxlength="-1" confirm-type="send" placeholder="可查询审批详情、整理风险或说明处理意见..." placeholder-class="composer-placeholder" @confirm="sendMessage" />
       <button class="send-btn" :disabled="!canSend" @click="sendMessage">
         <uni-icons type="up" size="22" color="#fff" />
@@ -479,6 +534,43 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="fullChainPopup" type="center">
+      <view class="full-chain-modal">
+        <view class="full-chain-head">
+          <view>
+            <text class="full-chain-title">{{ fullChainWidgetTitle }}</text>
+            <text class="full-chain-subtitle">{{ fullChainWidgetSubtitle }}</text>
+          </view>
+          <button class="full-chain-close" @click="closeFullChainDetail">×</button>
+        </view>
+        <scroll-view class="full-chain-body" scroll-y>
+          <view v-if="fullChainStats.length" class="full-chain-stats">
+            <view v-for="stat in fullChainStats" :key="stat.label">
+              <text>{{ stat.label }}</text>
+              <text>{{ stat.value }}</text>
+            </view>
+          </view>
+          <view v-for="section in fullChainSections" :key="section.title" class="full-chain-section">
+            <view class="full-chain-section-head">
+              <text>{{ section.title }}</text>
+              <text>{{ section.total }}{{ section.unit }}</text>
+            </view>
+            <view v-if="!section.rows.length" class="full-chain-empty">{{ section.emptyText }}</view>
+            <scroll-view v-else class="full-chain-table-scroll" scroll-x>
+              <view class="full-chain-table" :style="{ minWidth: fullChainTableWidth(section) }">
+                <view class="full-chain-table-row full-chain-table-head" :style="{ gridTemplateColumns: fullChainGridColumns(section) }">
+                  <text v-for="column in section.columns" :key="column.key">{{ column.label }}</text>
+                </view>
+                <view v-for="(row, rowIndex) in section.rows" :key="fullChainRowKey(row, rowIndex)" class="full-chain-table-row" :style="{ gridTemplateColumns: fullChainGridColumns(section) }">
+                  <text v-for="column in section.columns" :key="column.key">{{ fullChainCell(row, column.key) }}</text>
+                </view>
+              </view>
+            </scroll-view>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="drawerPopup" type="left">
       <view class="drawer">
         <view class="drawer-head">
@@ -488,6 +580,27 @@
         <button :class="drawerLinkClass('todo')" @click="switchTab('todo')"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button>
         <button :class="drawerLinkClass('order')" @click="switchTab('order')"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button>
         <button :class="drawerLinkClass('chat')" @click="switchTab('chat')"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button>
+        <view class="drawer-section">
+          <view class="drawer-title"><uni-icons type="folder" size="18" color="#b45309" /><text>项目</text></view>
+          <view v-if="projectLoading" class="session-empty">正在同步项目...</view>
+          <view v-else-if="projectError" class="session-empty">{{ projectError }}</view>
+          <view v-else-if="!projectRows.length" class="session-empty">暂无项目数据</view>
+          <template v-else>
+            <button v-for="project in projectRows" :key="projectSidebarKey(project)" class="project-row" @click="openProjectPrompt(project)">
+              <view class="project-row-main">
+                <view class="project-name-line">
+                  <uni-icons type="folder" size="15" color="#d97706" />
+                  <text>{{ projectSidebarTitle(project) }}</text>
+                </view>
+                <text>{{ projectSidebarSubtitle(project) }}</text>
+              </view>
+              <view class="project-row-side">
+                <text v-if="projectSidebarProgress(project)" class="project-progress">{{ projectSidebarProgress(project) }}</text>
+                <text v-if="projectSidebarDate(project)" class="project-date">{{ projectSidebarDate(project) }}</text>
+              </view>
+            </button>
+          </template>
+        </view>
         <view class="drawer-section">
           <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>历史记录</text></view>
           <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
@@ -515,6 +628,8 @@ const toast = useToast()
 const PRICE_APPROVAL_TODO_SOURCE_MODE = 'price_approval_todo'
 const currentTab = ref('todo')
 const drawerPopup = ref(null)
+const fullChainPopup = ref(null)
+const selectedFullChainWidget = ref({})
 const statementPreviewPopup = ref(null)
 const previewStatement = ref({})
 const previewFlowVisible = ref(true)
@@ -550,22 +665,26 @@ const archiveMonth = ref('')
 const traceKeyword = ref('')
 const traceLoading = ref(false)
 const traceRows = ref([])
+const projectRows = ref([])
+const projectLoading = ref(false)
+const projectError = ref('')
 const historyRows = ref([])
 const historyLoading = ref(false)
 const scrollIntoView = ref('')
 const initialized = ref(false)
 
-const suggestions = [
-  '问一下青岛韩跃 M250238-P4 这单接不接',
-  '催一下青岛韩跃确认交期',
-  '查一下 M250238-P4 的采购状态',
-  '跟进 PO202607080001 的到货进度',
-  '汇总 M250238 五金供应商的跟单风险',
-  '看一下今天有哪些待接单供应商',
-  '帮我整理需要催单的订单',
-  '查询库存是否满足 M250238-P4',
-  '说明一下待接单和催单中的区别',
-  '汇总采购异常和下一步建议'
+const generalManagerPromptGroups = [
+  {
+    title: '全链路查询',
+    prompts: [
+      '查 M250238 整体进度',
+      '看 M250238-P4 当前进度',
+      '查看 M250238-P4 模具全链路',
+      'M250238-P4 哪些零件影响交付',
+      'M250238-P4 P6 卡在哪里',
+      '查询 M250238-P4-U2-02 的状态'
+    ]
+  }
 ]
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
@@ -586,6 +705,14 @@ const headTitle = computed(() => {
   return '总经理工作台'
 })
 const archiveTotalText = computed(() => `${archiveTotal.value || archivedRows.value.length || 0} 条`)
+const fullChainWidgetTitle = computed(() => displayText(selectedFullChainWidget.value.title || selectedFullChainWidget.value.label, '全链路详情'))
+const fullChainWidgetSubtitle = computed(() => displayText(selectedFullChainWidget.value.subtitle || selectedFullChainWidget.value.description || selectedFullChainWidget.value.desc, '项目总览（只读）'))
+const fullChainStats = computed(() => normalizeList(selectedFullChainWidget.value.stats).map((stat, index) => ({
+  label: displayText(stat.label || stat.name || `指标${index + 1}`, `指标${index + 1}`),
+  value: displayText(stat.value ?? stat.count ?? stat.total, '0')
+})))
+const fullChainSections = computed(() => normalizeList(selectedFullChainWidget.value.sections).map(normalizeFullChainSection).filter((section) => section.title))
+const fullChainDefaultSectionTitles = ['状态节点', '零件明细']
 const previewStatementNo = computed(() => {
   const statement = statementRecord(previewStatement.value || {})
   return displayText(firstValue(statement, ['statementNo', 'statement_no', 'statementId', 'statement_id', 'no', 'code', 'id']), '对账单')
@@ -809,12 +936,35 @@ function normalizeList(value) {
   if (Array.isArray(value)) return value
   if (Array.isArray(value?.data)) return value.data
   if (Array.isArray(value?.rows)) return value.rows
+  if (Array.isArray(value?.projects)) return value.projects
+  if (Array.isArray(value?.data?.projects)) return value.data.projects
   if (Array.isArray(value?.list)) return value.list
   if (Array.isArray(value?.records)) return value.records
   if (Array.isArray(value?.activeTasks)) return value.activeTasks
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.tasks)) return value.tasks
   return []
+}
+
+function collectNestedValues(source, keys = []) {
+  const result = []
+  const walk = (value) => {
+    if (!value || typeof value !== 'object') return
+    for (const key of keys) {
+      const text = firstText(value[key])
+      if (text) result.push(text)
+    }
+    for (const childKey of ['molds', 'categories', 'splitGroups', 'suppliers', 'children', 'items']) {
+      const children = Array.isArray(value[childKey]) ? value[childKey] : []
+      children.forEach(walk)
+    }
+  }
+  walk(source)
+  return result
+}
+
+function firstNestedText(source, keys = []) {
+  return collectNestedValues(source, keys)[0] || ''
 }
 
 function record(value) {
@@ -1445,7 +1595,9 @@ function normalizeFinanceCards(raw = {}) {
   return widgets.map((widget) => ({
     title: displayText(widget.title || widget.label, '审批查询'),
     desc: displayText(widget.description || widget.desc || widget.subtitle, '查看对账、扣款或付款确认事项'),
-    action: widget.action || widget.type || ''
+    action: widget.action || widget.type || '',
+    type: widget.type || '',
+    widget
   })).filter((card) => card.title)
 }
 
@@ -1463,6 +1615,7 @@ function switchTab(tab) {
 
 function openDrawer() {
   loadHistory()
+  loadProjectSidebarTree()
   drawerPopup.value?.open('left')
 }
 
@@ -1694,10 +1847,117 @@ async function loadArchivedStatements() {
 async function loadTraces() {
   traceLoading.value = true
   try {
+    const keyword = traceKeyword.value.trim()
+    const response = keyword
+      ? await generalManagerAiConversationApi.searchFlowTraces({ keyword, limit: 30 })
+      : await generalManagerAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    if (response.code !== API_CODE_SUCCESS) {
+      throw new Error(response.message || '查询全链路数据失败')
+    }
+    const rows = keyword ? normalizeList(response.data) : normalizeProjectTreeRows(response.data)
+    traceRows.value = rows
+    if (keyword && !rows.length) {
+      toast.showToast('没有查到匹配的全链路数据')
+    }
+  } catch (error) {
     traceRows.value = []
+    toast.showErrorToast(error?.message || '查询全链路数据失败')
   } finally {
     traceLoading.value = false
   }
+}
+
+async function loadProjectSidebarTree() {
+  projectLoading.value = true
+  projectError.value = ''
+  try {
+    const response = await generalManagerAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    if (response.code !== API_CODE_SUCCESS) {
+      throw new Error(response.message || '读取总经理项目列表失败')
+    }
+    projectRows.value = normalizeProjectTreeRows(response.data)
+  } catch (error) {
+    projectRows.value = []
+    projectError.value = error?.message || '读取总经理项目列表失败'
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+function normalizeProjectTreeRows(data = {}) {
+  return normalizeList(data)
+    .map((project, index) => ({ ...record(project), _treeIndex: index }))
+    .filter((project) => projectSidebarTitle(project) !== '-')
+}
+
+function projectSidebarKey(project = {}) {
+  return displayText(project.projectNo || project.project_no || project.label || project._treeIndex, String(project._treeIndex || 0))
+}
+
+function projectSidebarTitle(project = {}) {
+  return displayText(firstValue(project, ['projectNo', 'project_no', 'label', 'projectName', 'project_name']), '-')
+}
+
+function projectSidebarSubtitle(project = {}) {
+  const moldCount = normalizeList(project.molds).length
+  const activeCount = firstNumber(project.activeCount, project.active_count)
+  if (moldCount || activeCount !== null) {
+    return `${moldCount || 0} 模具 / ${activeCount || 0} 进行中`
+  }
+  return '点击查询项目全链路'
+}
+
+function projectSidebarProgress(project = {}) {
+  const value = firstNumber(project.progressPercent, project.progress_percent, project.progress)
+  if (value === null) return ''
+  return `${Math.round(value)}%`
+}
+
+function projectSidebarDate(project = {}) {
+  const date = firstText(
+    firstValue(project, ['deliveryDate', 'delivery_date', 'updatedAt', 'updated_at']),
+    firstNestedText(project, ['deliveryDate', 'delivery_date', 'lastConversationAt', 'last_conversation_at', 'updatedAt', 'updated_at'])
+  )
+  return date ? date.slice(0, 10) : ''
+}
+
+function openProjectPrompt(project = {}) {
+  const projectNo = projectSidebarTitle(project)
+  if (!projectNo || projectNo === '-') return
+  drawerPopup.value?.close()
+  currentTab.value = 'chat'
+  sessionId.value = ''
+  messages.value = []
+  inputText.value = ''
+  sendSuggestion(`查 ${projectNo} 整体进度`)
+}
+
+function traceKey(row = {}) {
+  return displayText(firstValue(row, ['id', 'traceId', 'trace_id', 'businessNo', 'business_no', 'orderNo', 'order_no', 'projectNo', 'project_no', 'moldNo', 'mold_no']) || JSON.stringify(row).slice(0, 60), '')
+}
+
+function traceTitle(row = {}) {
+  return displayText(firstValue(row, ['businessNo', 'business_no', 'orderNo', 'order_no', 'requestNo', 'request_no', 'projectNo', 'project_no', 'moldNo', 'mold_no', 'title', 'label']), '全链路节点')
+}
+
+function traceStatus(row = {}) {
+  return displayText(firstValue(row, ['statusLabel', 'status_label', 'statusName', 'status_name', 'status', 'nodeName', 'node_name']), '-')
+}
+
+function traceProject(row = {}) {
+  return displayText(firstValue(row, ['projectNo', 'project_no', 'moldNo', 'mold_no', 'modelNo', 'model_no']), '-')
+}
+
+function traceBizType(row = {}) {
+  return displayText(firstValue(row, ['businessType', 'business_type', 'bizType', 'biz_type', 'type', 'conversationKind', 'conversation_kind']), '-')
+}
+
+function traceDate(row = {}) {
+  return displayText(firstValue(row, ['deliveryDate', 'delivery_date', 'dueDate', 'due_date', 'updatedAt', 'updated_at', 'createdAt', 'created_at']), '-').slice(0, 10)
+}
+
+function tracePartner(row = {}) {
+  return displayText(firstValue(row, ['supplierName', 'supplier_name', 'supplierShortName', 'supplier_short_name', 'partnerName', 'partner_name', 'customerName', 'customer_name']), '-')
 }
 
 async function loadHistory() {
@@ -1901,9 +2161,67 @@ function buildFallbackReply(content) {
 }
 
 function handleFinanceCard(card) {
+  if (isFullChainWidget(card)) {
+    openFullChainDetail(card)
+    return
+  }
   if (card.action === 'reconcile' || card.title.includes('对账')) {
     uni.navigateTo({ url: '/pages/reconcile/statement/index' })
   }
+}
+
+function isFullChainWidget(card = {}) {
+  const type = displayText(card.type || card.action || card.widget?.type, '')
+  return type.includes('s14.mold_full_chain')
+    || displayText(card.title, '').includes('项目进度详情')
+    || normalizeList(card.widget?.sections).length > 0
+}
+
+function openFullChainDetail(card = {}) {
+  selectedFullChainWidget.value = record(card.widget || card)
+  fullChainPopup.value?.open('center')
+}
+
+function closeFullChainDetail() {
+  fullChainPopup.value?.close()
+}
+
+function normalizeFullChainSection(section = {}) {
+  const rows = normalizeList(section.rows)
+  const columns = normalizeList(section.columns)
+  const fallbackColumns = rows.length ? Object.keys(record(rows[0])).slice(0, 8).map((key) => ({ key, label: key })) : []
+  return {
+    title: displayText(section.title || section.label, ''),
+    total: Number(section.total ?? rows.length) || 0,
+    unit: displayText(section.unit, section.title?.includes('状态') ? '个' : '条'),
+    emptyText: displayText(section.emptyText || section.empty_text, '暂无数据'),
+    columns: (columns.length ? columns : fallbackColumns).map((column) => ({
+      key: displayText(column.key || column.dataIndex || column.prop, ''),
+      label: displayText(column.label || column.title || column.name || column.key, '')
+    })).filter((column) => column.key),
+    rows
+  }
+}
+
+function fullChainGridColumns(section = {}) {
+  const count = Math.max(normalizeList(section.columns).length, 1)
+  return `repeat(${count}, minmax(150rpx, 1fr))`
+}
+
+function fullChainTableWidth(section = {}) {
+  const count = Math.max(normalizeList(section.columns).length, 1)
+  return `${Math.max(count * 150, 620)}rpx`
+}
+
+function fullChainRowKey(row = {}, index = 0) {
+  return displayText(firstValue(row, ['id', 'key', 'node', 'partNo', 'part_no', 'materialNo', 'material_no', 'moldNo', 'mold_no']) || index, String(index))
+}
+
+function fullChainCell(row = {}, key = '') {
+  const value = row?.[key]
+  if (Array.isArray(value)) return value.map((item) => displayText(item, '')).filter(Boolean).join('、') || '-'
+  if (value && typeof value === 'object') return displayText(value.label || value.name || value.title || value.value, '-')
+  return displayText(value, '-')
 }
 
 function fillTodoPrompt(item) {
@@ -2232,10 +2550,6 @@ function todoKey(item = {}) {
   return displayText(item.id || item.taskId || item.statementNo || JSON.stringify(item), Math.random())
 }
 
-function traceKey(item = {}) {
-  return displayText(item.id || item.trace_key || item.orderNo || item.requestNo || JSON.stringify(item), Math.random())
-}
-
 function messageKey(message, index) {
   return `${message.createdAt || ''}-${index}`
 }
@@ -2304,6 +2618,7 @@ function scrollToBottom() {
 
 onLoad(() => {
   loadHistory()
+  loadProjectSidebarTree()
 })
 
 onShow(() => {
@@ -2333,6 +2648,7 @@ onShow(() => {
 .statement-flow-content{display:grid;gap:6rpx}.statement-flow-content>text:first-child{font-size:23rpx;font-weight:900}.statement-flow-content>text:nth-child(2){color:#16a34a;font-size:20rpx}.statement-flow-actors{display:grid!important;gap:8rpx!important;padding:0!important;border:0!important;background:transparent!important}.statement-flow-actor-card{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:8rpx;background:#f8fafc;display:grid;grid-template-columns:38rpx minmax(0,1fr);align-items:start;gap:10rpx}.statement-flow-actor-card .statement-flow-role-badge{width:32rpx;height:32rpx;border-radius:50%;background:#e8f1ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18rpx;font-weight:900;line-height:32rpx}.statement-flow-actor-body{display:grid;gap:4rpx;min-width:0}.statement-flow-actor-body text:first-child{font-weight:900;color:#0f172a}.statement-flow-actor-body text:last-child{color:#64748b;font-size:20rpx}
 .message-row.user-row{flex-direction:row;justify-content:flex-end;align-items:flex-start}.user-row .message-main{margin-left:0;margin-right:12rpx;display:flex;flex-direction:column;align-items:flex-end}.user-row .message-meta{justify-content:flex-end}.user-avatar{flex-shrink:0;background:#2563eb}.me-badge{display:none!important}.bubble{word-break:break-word}.ai-bubble{border-top-left-radius:6rpx}.user-bubble{max-width:100%;border-top-right-radius:6rpx;box-shadow:0 8rpx 18rpx rgba(37,99,235,.18)}.message-content{display:grid;gap:12rpx}.message-paragraph,.message-inline{font-size:27rpx;line-height:1.62;color:inherit;word-break:break-word}.message-bullet{display:flex;align-items:flex-start;gap:10rpx}.bullet-dot{width:16rpx;line-height:1.62;font-size:27rpx;color:#0f172a;font-weight:900;flex-shrink:0}.message-inline{flex:1;min-width:0}.inline-strong{font-weight:900;color:#0f172a}.inline-code{margin:0 4rpx;padding:1rpx 8rpx;border-radius:6rpx;background:#eef2f7;color:#334155;font-family:monospace;font-size:24rpx}
 .price-approval-panel{overflow:hidden}.price-approval-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.price-approval-card{width:100%;min-height:176rpx;margin:0;padding:18rpx;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff;display:grid;gap:12rpx;text-align:left;box-sizing:border-box}.price-approval-card-head,.price-approval-card-foot,.price-approval-detail-row-head,.price-approval-popup-head,.price-approval-detail-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx}.price-approval-card-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-card-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-card-title{color:#0f172a!important;font-size:27rpx!important;font-weight:900;white-space:normal!important}.price-approval-status{flex-shrink:0;padding:5rpx 12rpx;border:1rpx solid #f4c96b;border-radius:999rpx;background:#fff7db;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-supplier{color:#334155;font-size:23rpx;line-height:1.45}.price-approval-card-meta{display:flex;flex-wrap:wrap;gap:10rpx 22rpx;color:#475569;font-size:22rpx}.price-approval-card-foot{align-items:center;padding-top:10rpx;border-top:1rpx solid #eef2f7;color:#64748b;font-size:21rpx}.price-approval-card-foot>view{display:flex;align-items:center;gap:4rpx;color:#2563eb;font-weight:900;white-space:nowrap}.error-state{color:#b91c1c;background:#fff1f2}.price-approval-detail-popup{width:100vw;max-width:960rpx;height:88vh;max-height:88vh;margin:0 auto;border-radius:18rpx 18rpx 0 0;background:#f4f7fb;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}.price-approval-popup-head{min-height:94rpx;padding:17rpx 22rpx;border-bottom:1rpx solid #dbe4ef;background:#fff;align-items:center;box-sizing:border-box}.price-approval-popup-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-popup-head>view>text:first-child{font-size:30rpx;font-weight:900}.price-approval-popup-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-popup-head button{width:52rpx;height:52rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7;display:flex;align-items:center;justify-content:center}.price-approval-detail-scroll{flex:1;min-height:0;height:0}.price-approval-detail-content{padding:20rpx 20rpx 30rpx;display:grid;gap:18rpx;box-sizing:border-box}.price-approval-detail-hero{padding:20rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.price-approval-detail-hero>view{min-width:0;display:grid;gap:5rpx}.price-approval-detail-hero>view>text:first-child{font-size:28rpx;font-weight:900;line-height:1.35}.price-approval-detail-hero>view>text:last-child{color:#64748b;font-size:22rpx;word-break:break-all}.price-approval-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-summary-grid>view{min-height:92rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;align-content:center;gap:5rpx;box-sizing:border-box}.price-approval-summary-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-summary-grid>view>text:last-child{font-size:23rpx;font-weight:900;line-height:1.4;word-break:break-word}.price-approval-detail-list{display:grid;gap:12rpx}.price-approval-section-title{font-size:27rpx;font-weight:900}.price-approval-detail-row{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:12rpx}.price-approval-detail-row-head>text:first-child{min-width:0;font-size:26rpx;font-weight:900;line-height:1.4}.price-approval-detail-row-head>text:last-child{flex-shrink:0;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-detail-field{display:grid;grid-template-columns:110rpx minmax(0,1fr);gap:10rpx;font-size:22rpx;line-height:1.45}.price-approval-detail-field>text:first-child{color:#64748b}.price-approval-detail-field>text:last-child{color:#334155;word-break:break-word}.price-approval-price-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-price-grid>view{padding:13rpx;border-radius:8rpx;background:#f1f5f9;display:grid;gap:5rpx}.price-approval-price-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-price-grid>view>text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;word-break:break-all}.price-approval-comment{display:grid;gap:10rpx}.price-approval-comment>text{font-size:26rpx;font-weight:900}.price-approval-comment textarea{width:100%;min-height:128rpx;padding:16rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;font-size:24rpx;line-height:1.5;box-sizing:border-box}.price-approval-comment-placeholder{color:#94a3b8}.price-approval-actions{display:grid;grid-template-columns:1fr 1fr;gap:14rpx;padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#fff}.price-approval-actions button{width:100%;height:76rpx;margin:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.price-approval-actions button[disabled]{opacity:.5}.price-approval-reject-btn{border:1rpx solid #fca5a5;background:#fff;color:#b91c1c}.price-approval-approve-btn{border:1rpx solid #2563eb;background:#2563eb;color:#fff}
+.drawer{overflow-y:auto}.compact-panel-head{border-bottom:1rpx solid #eef2f7}.general-manager-prompt-groups{width:100%;max-width:760rpx;display:grid;gap:18rpx}.general-manager-prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;gap:18rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.general-manager-prompt-title{color:#4772a8;font-size:24rpx;font-weight:800;text-align:left}.general-manager-prompt-title:before{content:"•";margin-right:10rpx}.general-manager-prompt-list{min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.general-manager-prompt-list button{width:auto;min-height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx;line-height:1.2}.project-row{width:100%;min-height:72rpx;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.project-row:active{background:#eaf2fb}.project-row-main{min-width:0;display:grid;gap:4rpx}.project-name-line{min-width:0;display:flex;align-items:center;gap:8rpx}.project-name-line text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:25rpx;font-weight:900}.project-row-main>text{color:#64748b;font-size:20rpx}.project-row-side{min-width:86rpx;display:flex;align-items:center;justify-content:flex-end;gap:8rpx;flex-wrap:wrap}.project-progress{padding:2rpx 8rpx;border-radius:999rpx;background:#dcfce7;color:#047857;font-size:19rpx;font-weight:900}.project-date{color:#334155;font-size:20rpx;font-weight:700}.trace-result-card{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:grid;gap:12rpx}.trace-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.trace-result-head text:first-child{min-width:0;font-size:26rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trace-result-head text:last-child{padding:4rpx 12rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:900}.trace-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.trace-result-grid view{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.trace-result-grid text:first-child{color:#64748b;font-size:20rpx}.trace-result-grid text:last-child{font-size:22rpx;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-modal{width:92vw;max-width:780rpx;max-height:84vh;background:#fff;border-radius:16rpx;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28rpx 70rpx rgba(15,23,42,.28)}.full-chain-head{min-height:92rpx;padding:20rpx 24rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:18rpx;box-sizing:border-box}.full-chain-head>view{min-width:0;display:grid;gap:4rpx}.full-chain-title{font-size:29rpx;font-weight:900;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-subtitle{color:#64748b;font-size:21rpx}.full-chain-close{width:56rpx;height:56rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:50%;background:#fff;color:#64748b;font-size:38rpx;line-height:48rpx}.full-chain-body{height:calc(84vh - 92rpx);background:#f8fafc}.full-chain-stats{padding:18rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.full-chain-stats view{min-height:84rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.full-chain-stats text:first-child{color:#64748b;font-size:20rpx}.full-chain-stats text:last-child{font-size:28rpx;font-weight:900;color:#0f172a}.full-chain-section{margin:0 18rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;overflow:hidden}.full-chain-section-head{height:66rpx;padding:0 18rpx;border-bottom:1rpx solid #e2e8f0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between}.full-chain-section-head text:first-child{font-size:25rpx;font-weight:900}.full-chain-section-head text:last-child{color:#64748b;font-size:21rpx}.full-chain-empty{padding:26rpx;color:#64748b;font-size:23rpx}.full-chain-table-scroll{width:100%}.full-chain-table{width:max-content}.full-chain-table-row{display:grid}.full-chain-table-row text{min-height:58rpx;padding:12rpx 14rpx;border-right:1rpx solid #e2e8f0;border-bottom:1rpx solid #e2e8f0;font-size:22rpx;line-height:1.35;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-table-head text{background:#f8fafc;color:#64748b;font-weight:900}
 </style>
 
 
