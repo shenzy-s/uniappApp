@@ -581,8 +581,8 @@ const newChatSections = [
     title: '项目对话',
     items: [
       '问一下青岛韩跃 M250238-P4 这单接不接',
-      '催一下青岛韩跃确认交期',
-      '跟进 PO202607080001 的到货进度'
+      '订单 PO20260716007 发货了吗？',
+      '订单 PO20260716007 的物流单号是多少？'
     ]
   },
   {
@@ -592,16 +592,16 @@ const newChatSections = [
   {
     title: '采购状态查询',
     items: [
-      '查一下 M250238-P4 的采购状态',
-      '看一下今天有哪些待接单供应商',
-      '帮我整理需要催单的订单',
-      '汇总采购异常和下一步建议'
+      '查一下 M250238-P4 的钢料采购状态',
+      '查看 M250238-P4 的采购订单到货进度',
+      '青岛韩跃当前有哪些未完成订单？',
+      '查看我负责的待接单采购订单',
+      '哪些钢料订单交期临近？'
     ]
   },
   {
     title: '库存查询',
     items: [
-      '查询库存是否满足 M250238-P4',
       '查看仓库列表',
       '查 M250238-P4 在哪些仓库，有多少库存',
       '查看物料库 M250238-P4 的零件明细',
@@ -927,7 +927,7 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const res = await warehouseAiConversationApi.getRoleQueueSummary()
+    const res = await warehouseAiConversationApi.getRoleQueueSummary(undefined, { itemLimit: 200 })
     if (res.code !== API_CODE_SUCCESS) {
       roleQueueError.value = res.message || '加载仓库待办失败'
       return
@@ -1210,10 +1210,15 @@ function warehouseTaskTitle(task = {}) {
 function warehouseTaskMeta(task = {}) {
   const payload = taskPayload(task)
   return [
-    { label: '待入库来源', value: sourceLabel(task, payload) },
-    { label: '入库类型', value: inboundTypeLabel(task, payload) },
-    { label: task.task_type === 'warehouse_processor_inbound_confirm' ? '加工商' : '供应商', value: firstText(payload.supplierName, payload.supplier_name, payload.processorName, payload.processor_name, payload.partnerName, payload.partner_name, '-') }
-  ]
+    { label: '工单', value: firstText(payload.orderNo, payload.order_no, payload.workOrderNo, payload.work_order_no, payload.requestNo, payload.request_no) },
+    { label: task.task_type === 'warehouse_processor_inbound_confirm' || isOutsourceMaterialSupplyTask(task) ? '加工方' : '供应商', value: firstText(payload.processorName, payload.processor_name, payload.supplierName, payload.supplier_name, payload.partnerName, payload.partner_name) },
+    { label: '明细', value: `${warehouseTaskDetails(task).length} 条` },
+    { label: '数量', value: firstText(payload.qty, payload.quantity, payload.totalQty, payload.total_qty) },
+    { label: '来源', value: sourceLabel(task, payload) },
+    { label: '入库/发货类型', value: inboundTypeLabel(task, payload) },
+    { label: '收货地址', value: firstText(payload.processorAddress, payload.processor_address, payload.deliveryAddress, payload.delivery_address, payload.address) },
+    { label: '更新时间', value: formatTime(firstText(task.updated_at, task.updatedAt, payload.updatedAt, payload.updated_at)) }
+  ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
 function sourceLabel(task, payload) {
   if (isOutsourceMaterialSupplyTask(task)) return firstText(payload.sourceLabel, payload.source_label, '委外发货')
@@ -1230,7 +1235,7 @@ function detailCode(row = {}) { return displayValue(firstText(row.materialNo, ro
 function detailQuantity(row = {}) { return displayValue(firstText(row.quantity, row.qty, row.availableQty, row.inboundQty, row.inboundQuantity, row.pendingInboundQty, row.pending_inbound_qty)) }
 function detailWarehouse(row = {}, task = {}) {
   const payload = taskPayload(task)
-  return displayValue(firstText(row.targetWarehouse, row.target_warehouse, row.warehouseName, row.warehouse_name, row.warehouse, payload.targetWarehouse, payload.target_warehouse, payload.warehouseName, payload.warehouse_name, payload.warehouse, inferredWarehouse(payload)))
+  return displayValue(firstText(row.sourceLabel, row.source_label, row.targetWarehouse, row.target_warehouse, row.warehouseName, row.warehouse_name, row.warehouse, payload.sourceLabel, payload.source_label, payload.targetWarehouse, payload.target_warehouse, payload.warehouseName, payload.warehouse_name, payload.warehouse, inferredWarehouse(payload)))
 }
 function inferredWarehouse(payload = {}) {
   const target = firstText(payload.processorInboundTarget, payload.processor_inbound_target)

@@ -1,0 +1,6 @@
+[2026-07-24T05:30:21.718Z] [proxy] GET /erp-api/getInfo -> http://127.0.0.1:9099/getInfo failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-24T05:30:21.900Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-24T05:30:21.875Z] [proxy] GET /erp-api/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=warehouse_user -> http://127.0.0.1:9099/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=warehouse_user failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-24T05:30:21.933Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://127.0.0.1:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-24T05:30:21.978Z] [proxy] GET /erp-api/getInfo -> http://127.0.0.1:9099/getInfo failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-24T05:30:22.134Z] [proxy] GET /erp-api/captchaImage -> http://127.0.0.1:9099/captchaImage failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099

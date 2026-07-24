@@ -156,11 +156,12 @@ export const warehouseAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary(roleContext = ROLE_CONTEXT) {
+  async getRoleQueueSummary(roleContext = ROLE_CONTEXT, options = {}) {
     const role = normalizeRoleContext(roleContext)
+    const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 200) || 200, 1), 200)
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}${buildQuery({ itemLimit })}`
       })
       return success(data)
     } catch (error) {
