@@ -153,11 +153,15 @@
           <view class="flow-head">
             <view class="flow-main">
               <text class="flow-title">{{ displayText(item.flowNo) }}</text>
-              <text class="flow-subtitle">{{ displayText(item.sourceNo || item.orderNo, '无来源单号') }}</text>
+              <text class="flow-subtitle">{{ displayText(item.businessTypeLabel || item.businessType, '物料流水') }}</text>
             </view>
-            <view :class="item.flowType === 'inbound' ? 'status-pill status-success' : 'status-pill status-warning'">
-              <text>{{ flowTypeText(item.flowType) }}</text>
+            <view :class="flowStatusClass(item)">
+              <text>{{ item.flowTypeLabel || flowTypeText(item.flowType) }}</text>
             </view>
+          </view>
+          <view class="flow-tag-row">
+            <text>{{ displayText(item.businessTypeLabel || item.businessType, '业务') }}</text>
+            <text v-if="item.outboundFlag">{{ item.outboundFlagLabel || outboundFlagText(item.outboundFlag) }}</text>
           </view>
           <view class="metric-grid">
             <view class="metric-item primary">
@@ -176,7 +180,11 @@
           <view class="info-grid">
             <view class="info-item wide">
               <text class="info-label">物料/零件</text>
-              <text class="info-value">{{ displayText(item.materialNo || item.partNo) }} / {{ displayText(item.materialName || item.partName) }}</text>
+              <text class="info-value">{{ flowMaterialText(item) }}</text>
+            </view>
+            <view class="info-item wide">
+              <text class="info-label">规格/模号</text>
+              <text class="info-value">{{ displayText(item.specification || item.moldNo) }}</text>
             </view>
             <view class="info-item">
               <text class="info-label">供应商</text>
@@ -185,6 +193,18 @@
             <view class="info-item">
               <text class="info-label">委外商</text>
               <text class="info-value">{{ displayText(item.outsourceName) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">来源单号</text>
+              <text class="info-value">{{ displayText(item.sourceNo) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">委外单</text>
+              <text class="info-value">{{ displayText(item.orderNo) }}</text>
+            </view>
+            <view class="info-item wide">
+              <text class="info-label">备注</text>
+              <text class="info-value">{{ displayText(item.remark) }}</text>
             </view>
           </view>
         </view>
@@ -919,6 +939,8 @@ function normalizeFlow(row = {}) {
     id: row.id,
     flowNo: row.flowNo ?? row.flow_no,
     flowType: row.flowType ?? row.flow_type,
+    flowTypeLabel: row.flowTypeLabel ?? row.flow_type_label,
+    businessType: row.businessType ?? row.business_type,
     businessTypeLabel: row.businessTypeLabel ?? row.business_type_label,
     outboundFlag: row.outboundFlag ?? row.outbound_flag,
     outboundFlagLabel: row.outboundFlagLabel ?? row.outbound_flag_label,
@@ -1165,6 +1187,19 @@ function flowTypeText(value) {
   return displayText(value)
 }
 
+function outboundFlagText(value) {
+  if (value === 'outsource') return '委外'
+  return displayText(value)
+}
+
+function flowStatusClass(item = {}) {
+  return item.flowType === 'inbound' ? 'status-pill status-success' : 'status-pill status-warning'
+}
+
+function flowMaterialText(item = {}) {
+  return `${displayText(item.materialNo || item.partNo)} / ${displayText(item.materialName || item.partName)}`
+}
+
 function flowTimeText(value) {
   const text = trimText(value).replace('T', ' ')
   return text ? text.slice(0, 16) : '-'
@@ -1274,8 +1309,17 @@ async function queryFlowRows(pageNo = 1, pageSize = PAGE_SIZE) {
       toast.showErrorToast(response.message || '加载物料流水失败')
       return
     }
-    const pageRows = (Array.isArray(response.rows) ? response.rows : []).map(normalizeFlow)
-    flowTotal.value = Number(response.total ?? pageRows.length) || 0
+    const rawRows = Array.isArray(response.rows)
+      ? response.rows
+      : Array.isArray(response.data?.rows)
+        ? response.data.rows
+        : Array.isArray(response.data?.list)
+          ? response.data.list
+          : Array.isArray(response.data)
+            ? response.data
+            : []
+    const pageRows = rawRows.map(normalizeFlow)
+    flowTotal.value = Number(response.total ?? response.data?.total ?? pageRows.length) || 0
     const rows = pageNo === 1 ? pageRows : [...flowRows.value, ...pageRows]
     loaded.value = true
     completeFlowPaging(rows, flowTotal.value, pageSize, pageRows)
@@ -1801,6 +1845,9 @@ button::after { border:0; }
 .flow-main { flex:1; min-width:0; }
 .flow-title { display:block; font-size:30rpx; line-height:1.35; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .flow-subtitle { display:block; margin-top:8rpx; font-size:23rpx; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.flow-tag-row { display:flex; flex-wrap:wrap; gap:10rpx; margin-top:14rpx; }
+.flow-tag-row text { height:38rpx; padding:0 12rpx; border-radius:999rpx; background:#eff6ff; border:2rpx solid #bfdbfe; color:#2563eb; font-size:21rpx; line-height:34rpx; font-weight:900; box-sizing:border-box; }
+.flow-tag-row text + text { background:#fff7ed; border-color:#fed7aa; color:#ea580c; }
 .metric-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12rpx; margin-top:18rpx; }
 .metric-item { min-width:0; padding:16rpx 12rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }

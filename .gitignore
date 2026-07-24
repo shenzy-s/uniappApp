@@ -3,3 +3,5 @@ unpackage/
 .hbuilderx/
 .DS_Store
 h5-dev.stderr.log
+dev-cors-proxy.stdout.log
+dev-cors-proxy.stderr.log

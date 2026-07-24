@@ -19,8 +19,8 @@
       <view class="top-panel">
         <view class="summary-card">
           <view class="summary-main">
-            <text class="breadcrumb">排产管理 / 计划排产</text>
-            <text class="page-title">项目进度</text>
+            <text class="breadcrumb">追溯中心 / 追溯查询</text>
+            <text class="page-title">项目进度追溯</text>
             <text class="page-subtitle">按项目、模具、零件和工序追踪排产执行进度</text>
           </view>
           <view class="summary-progress">

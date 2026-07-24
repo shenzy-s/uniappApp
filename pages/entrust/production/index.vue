@@ -54,6 +54,8 @@
               @confirm="handleSearch"
               @clear="handleSearch"
             />
+            <button class="primary-btn query-btn" @click="handleSearch">搜索</button>
+            <button class="ghost-btn query-btn" @click="resetSearch">重置</button>
           </view>
 
           <scroll-view scroll-x class="stage-tabs" :show-scrollbar="false">
@@ -192,6 +194,7 @@ const loaded = ref(false)
 const keyword = ref('')
 const activeStage = ref('')
 const current = reactive({})
+const loading = ref(false)
 
 const stageTabs = [
   { label: '全部', value: '' },
@@ -203,11 +206,9 @@ const stageTabs = [
 ]
 
 const filteredRows = computed(() => {
-  const text = keyword.value.trim().toLowerCase()
   return allRows.value.filter((item) => {
     const matchStage = activeStage.value ? item.stage === activeStage.value : true
-    const matchText = !text || [item.order_no, item.project_name, item.project_no].some((value) => String(value || '').toLowerCase().includes(text))
-    return matchStage && matchText
+    return matchStage
   })
 })
 const activeStageLabel = computed(() => stageTabs.find((item) => item.value === activeStage.value)?.label || '全部')
@@ -220,6 +221,50 @@ const averageProgress = computed(() => {
 
 function progressPercent(value) {
   return Math.max(0, Math.min(100, Math.round(Number(value || 0))))
+}
+
+function firstValue(source = {}, keys = [], fallback = '') {
+  for (const key of keys) {
+    const value = source?.[key]
+    if (value !== undefined && value !== null) return value
+  }
+  return fallback
+}
+
+function normalizePart(row = {}) {
+  return {
+    ...row,
+    id: firstValue(row, ['id']),
+    order_part_id: firstValue(row, ['order_part_id', 'orderPartId']),
+    part_no: firstValue(row, ['part_no', 'partNo']),
+    part_name: firstValue(row, ['part_name', 'partName']),
+    status: firstValue(row, ['status'], 'pending'),
+    progress_pct: firstValue(row, ['progress_pct', 'progressPct'], 0),
+    remark: firstValue(row, ['remark']),
+    reported_at: firstValue(row, ['reported_at', 'reportedAt']),
+  }
+}
+
+function normalizeProgressGroup(row = {}) {
+  const parts = Array.isArray(row.parts) ? row.parts.map(normalizePart) : []
+  const totalParts = Number(firstValue(row, ['total_parts', 'totalParts'], parts.length)) || 0
+  const completedParts = Number(firstValue(row, ['completed_parts', 'completedParts'], parts.filter((part) => part.status === 'completed').length)) || 0
+  const overallPct = firstValue(row, ['overall_pct', 'overallPct'], totalParts > 0
+    ? Math.round(parts.reduce((sum, part) => sum + progressPercent(part.progress_pct), 0) / totalParts)
+    : 0)
+  return {
+    ...row,
+    order_id: firstValue(row, ['order_id', 'orderId', 'id']),
+    order_no: firstValue(row, ['order_no', 'orderNo']),
+    project_id: firstValue(row, ['project_id', 'projectId']),
+    project_name: firstValue(row, ['project_name', 'projectName']),
+    project_no: firstValue(row, ['project_no', 'projectNo']),
+    stage: firstValue(row, ['stage']),
+    total_parts: totalParts,
+    completed_parts: completedParts,
+    overall_pct: overallPct,
+    parts,
+  }
 }
 
 function orderKey(item = {}) {
@@ -266,14 +311,20 @@ async function queryRows() {
     completePaging([])
     return
   }
+  if (loading.value) return
+  loading.value = true
   try {
-    const res = await entrustProductionApi.list()
+    const query = {}
+    const text = keyword.value.trim()
+    if (text) query.q = text
+    const res = await entrustProductionApi.list(query)
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '加载生产进度失败')
       paging.value?.completeByError?.('加载失败')
+      loading.value = false
       return
     }
-    allRows.value = Array.isArray(res.data) ? res.data : []
+    allRows.value = (Array.isArray(res.data) ? res.data : []).map(normalizeProgressGroup)
     loaded.value = true
     completePaging(filteredRows.value)
   } catch (error) {
@@ -281,6 +332,7 @@ async function queryRows() {
     toast.showErrorToast(error?.message || '加载生产进度失败')
     paging.value?.completeByError?.('加载失败')
   }
+  loading.value = false
 }
 
 function reload() {
@@ -288,7 +340,13 @@ function reload() {
 }
 
 function handleSearch() {
-  completePaging(filteredRows.value)
+  reload()
+}
+
+function resetSearch() {
+  keyword.value = ''
+  activeStage.value = ''
+  reload()
 }
 
 function selectStage(stage) {
@@ -340,7 +398,13 @@ onShow(() => {
 .overview-item { padding:18rpx; border-radius:14rpx; background:#fff; border:2rpx solid #e6ebf2; }
 .overview-value { display:block; font-size:31rpx; font-weight:800; color:#162033; }
 .overview-label { display:block; margin-top:6rpx; font-size:22rpx; color:#64748b; }
-.query-toolbar { margin-top:18rpx; }
+.query-toolbar { margin-top:18rpx; display:flex; align-items:center; gap:12rpx; }
+.search-bar { flex:1; min-width:0; padding:0 !important; }
+.search-bar :deep(.uni-searchbar) { padding:0 !important; }
+.primary-btn,.ghost-btn { height:70rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:24rpx; font-weight:900; box-sizing:border-box; margin:0; padding:0; }
+.primary-btn { background:#2563eb; color:#fff; }
+.ghost-btn { background:#fff; color:#334155; border:2rpx solid #dbe5f1; }
+.query-btn { width:104rpx; flex-shrink:0; }
 .stage-tabs { width:100%; margin-top:18rpx; white-space:nowrap; }
 .stage-tabs-inner { display:inline-flex; align-items:center; min-width:100%; padding:2rpx 0; box-sizing:border-box; }
 .stage-tab { min-width:120rpx; height:62rpx; margin-right:12rpx; padding:0 20rpx; border-radius:31rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }

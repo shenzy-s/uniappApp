@@ -258,6 +258,29 @@ export const purchaseAiWorkbenchApi = {
       return failure(error, '加载 ERP 业务待办失败', { data: [] })
     }
   },
+
+  async listProductionExceptionTodos() {
+    try {
+      const data = await http.get('/api/agent/procurement/actions/production-exception-todos')
+      return success({
+        items: normalizeList(data?.data?.items || data?.items || data?.rows || data),
+        archivedItems: normalizeList(data?.data?.archivedItems || data?.data?.archived_items || data?.archivedItems || data?.archived_items)
+      })
+    } catch (error) {
+      return failure(error, '供应商异常待办读取失败', { data: { items: [], archivedItems: [] } })
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(normalizeList(data?.data?.rows || data?.rows || data?.data || data))
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
   async listPurchaseOrders(params = {}) {
     try {
       const data = await caigouRequest({ url: `/api/procurement/purchase-orders${buildQuery(params)}` })

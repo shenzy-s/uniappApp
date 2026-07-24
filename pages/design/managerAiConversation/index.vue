@@ -35,6 +35,45 @@
             <text class="view-title">设计主管待办事项</text>
           </view>
 
+          <view v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">品质分发待办</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 含时间节点` : '暂无品质分发待办' }}</text>
+              </view>
+              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
+            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
+              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card" @click="openQualityDispatchTodo(item)">
+                <view class="quality-dispatch-card-head">
+                  <view>
+                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+                  </view>
+                  <text class="quality-dispatch-status">跟进中</text>
+                </view>
+                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                <view class="quality-dispatch-meta">
+                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+                <view class="quality-dispatch-timeline">
+                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                    <text>{{ step.label }}</text>
+                    <text>{{ step.note || ' ' }}</text>
+                  </view>
+                </view>
+              </button>
+            </view>
+            <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
+          </view>
+
           <view v-if="erpTodoError || erpTodoRows.length" class="erp-panel">
             <view class="panel-head">
               <view>
@@ -252,6 +291,19 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="new-chat-greeting">
+              <text class="new-chat-title">有什么我能帮你的吗？</text>
+              <view class="prompt-panel">
+                <view v-for="group in designManagerPromptGroups" :key="group.title" class="prompt-group">
+                  <text class="prompt-group-title">{{ group.title }}</text>
+                  <view class="prompt-chip-row">
+                    <button v-for="prompt in group.prompts" :key="prompt" class="prompt-chip" @click="sendSuggestedPrompt(prompt)">
+                      {{ prompt }}
+                    </button>
+                  </view>
+                </view>
+              </view>
+            </view>
             <view class="composer-card">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openOrderCenter">
@@ -265,6 +317,10 @@
                 <button class="quick-action-btn" @click="prepareRepairUpload">
                   <uni-icons type="upload" size="15" color="#475569" />
                   <text>修改图纸</text>
+                </button>
+                <button class="quick-action-btn" @click="sendSuggestedPrompt('库存查询')">
+                  <uni-icons type="search" size="15" color="#475569" />
+                  <text>库存查询</text>
                 </button>
               </view>
               <textarea
@@ -412,7 +468,25 @@
     </scroll-view>
 
     <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
-      <view class="chat-tools-row">
+      <view class="quick-action-row chat-quick-action-row">
+        <button class="quick-action-btn" @click="openOrderCenter">
+          <uni-icons type="list" size="15" color="#475569" />
+          <text>查看设计订单</text>
+        </button>
+        <button class="quick-action-btn" @click="openDensityPage">
+          <uni-icons type="plusempty" size="15" color="#475569" />
+          <text>添加新材质</text>
+        </button>
+        <button class="quick-action-btn" @click="prepareRepairUpload">
+          <uni-icons type="upload" size="15" color="#475569" />
+          <text>修改图纸</text>
+        </button>
+        <button class="quick-action-btn" @click="sendSuggestedPrompt('库存查询')">
+          <uni-icons type="search" size="15" color="#475569" />
+          <text>库存查询</text>
+        </button>
+      </view>
+      <view class="chat-tools-row legacy-chat-tools-row">
         <view class="sheet-toggle compact">
           <button :class="designSheetType === 'hardware' ? 'active' : ''" @click="changeDesignSheetType('hardware')">五金</button>
           <button :class="designSheetType === 'steel' ? 'active' : ''" @click="changeDesignSheetType('steel')">钢料</button>
@@ -423,6 +497,9 @@
         </view>
         <button class="attach-btn compact" :disabled="sending" @click="chooseDesignFile()">
           <uni-icons type="paperclip" size="17" color="#2563eb" />
+        </button>
+        <button class="round-send-btn chat-round-send" :disabled="!canSend" @click="sendMessage">
+          <uni-icons type="up" size="22" color="#fff" />
         </button>
       </view>
       <view class="chat-input-row">
@@ -438,7 +515,9 @@
             @confirm="sendMessage"
           />
         </view>
-        <button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button>
+        <button class="send-btn" :disabled="!canSend" @click="sendMessage">
+          <uni-icons type="up" size="22" color="#fff" />
+        </button>
       </view>
       <view v-if="selectedFile" class="file-chip">
         <text>{{ selectedFileChipText }}：{{ selectedFile.name }}</text>
@@ -796,6 +875,9 @@ const densityDialog = ref(null)
 const erpTodoRows = ref([])
 const erpTodoLoading = ref(false)
 const erpTodoError = ref('')
+const qualityDispatchRows = ref([])
+const qualityDispatchLoading = ref(false)
+const qualityDispatchError = ref('')
 const roleQueueItems = ref([])
 const roleQueuePendingCount = ref(0)
 const roleQueueLoading = ref(false)
@@ -858,7 +940,44 @@ const designApprovalTypeOptions = [
   { label: '改模', value: 'change_model', description: '设计改模审批' }
 ]
 
-const todoBusy = computed(() => erpTodoLoading.value || roleQueueLoading.value || approvalLoading.value)
+const designManagerPromptGroups = [
+  {
+    title: '项目对话',
+    prompts: [
+      '问一下青岛韩跃 M250238-P4 这单接不接',
+      '订单 PO20260716007 货发了吗？',
+      '订单 PO20260716007 的物流单号是多少？'
+    ]
+  },
+  {
+    title: '通用对话',
+    prompts: [
+      '我要拆单',
+      '说明一下待接单和催单中的区别'
+    ]
+  },
+  {
+    title: '采购状态查询',
+    prompts: [
+      '查一下 M250238-P4 的钢料采购状态',
+      '查看 M250238-P4 的采购订单到货进度',
+      '青岛韩跃当前有哪些未完成订单？',
+      '查看我负责的待接单采购订单',
+      '哪些钢料订单交期临近？'
+    ]
+  },
+  {
+    title: '库存查询',
+    prompts: [
+      '查看仓库列表',
+      '查 M250238-P4 在哪些仓库，有多少库存',
+      '查看物料库 M250238-P4 的零件明细',
+      '查看半成品库 M250238-P4 的库存明细'
+    ]
+  }
+]
+
+const todoBusy = computed(() => qualityDispatchLoading.value || erpTodoLoading.value || roleQueueLoading.value || approvalLoading.value)
 const canSend = computed(() => (inputText.value.trim().length > 0 || !!selectedFile.value) && !sending.value && !approvalActionLoading.value)
 const displayErpTodoRows = computed(() => erpTodoRows.value)
 const approvalToolRows = computed(() => mergeApprovalRows(approvalRows.value))
@@ -946,6 +1065,65 @@ function normalizeList(value) {
 function payloadOf(row = {}) {
   const payload = record(row.payload)
   return Object.keys(payload).length ? payload : row
+}
+function qualityDispatchKey(item) {
+  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
+}
+function qualityDispatchTitle(item) {
+  return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
+}
+function qualityDispatchStage(item) {
+  return firstText(item.stage, item.currentNode, item.current_node, item.status)
+}
+function qualityDispatchStageLabel(item) {
+  const stage = qualityDispatchStage(item)
+  const map = {
+    pending_quality_dispatch: '待品质分发',
+    pending_solution: '待填解决方法',
+    pending_reporter_confirm: '待上报方确认',
+    pending_quality_archive: '待品质归档',
+    closed: '已关闭',
+    archived: '已归档'
+  }
+  return map[stage] || statusLabel(stage) || '品质处理'
+}
+function qualityDispatchContent(item) {
+  return displayValue(firstText(
+    item.abnormalDesc,
+    item.abnormal_desc,
+    item.abnormalReason,
+    item.abnormal_reason,
+    item.description,
+    item.remark
+  ), '品质分发待处理')
+}
+function qualityDispatchMeta(item) {
+  const rows = [
+    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
+    { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) },
+    { label: '严重程度', value: firstText(item.severityLabel, item.severity_label, item.severity) },
+    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) }
+  ]
+  return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function qualityDispatchTimeline(item) {
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  const steps = [
+    { key: 'pending_quality_dispatch', label: '待品质分发' },
+    { key: 'pending_solution', label: '待填解决方法' },
+    { key: 'pending_reporter_confirm', label: '待上报方确认' },
+    { key: 'pending_quality_archive', label: '待品质归档' }
+  ]
+  const stageIndex = steps.findIndex((step) => step.key === stage)
+  const activeIndex = stageIndex >= 0 ? stageIndex : 0
+  const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+  return steps.map((step, index) => ({
+    ...step,
+    className: index < activeIndex ? 'done' : index === activeIndex ? 'active' : '',
+    note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
+  }))
 }
 function taskKey(task) { return firstText(task.id, task.task_id, task.taskId, task.source_biz_id, approvalRequestNo(task), Math.random()) }
 function approvalRequestNo(row = {}) {
@@ -1318,9 +1496,19 @@ function formatDateTime(value) {
 }
 function formatDialogDate(value) { return formatDateTime(value) }
 function formatTime(value) {
-  const text = firstText(value).replace('T', ' ')
-  const match = text.match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
-  return match ? `${match[1]}/${match[2]} ${match[3]}:${match[4]}` : text.slice(5, 16)
+  const text = firstText(value)
+  if (!text) return ''
+  const date = new Date(text)
+  if (!Number.isNaN(date.getTime())) {
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    const hour = String(date.getHours()).padStart(2, '0')
+    const minute = String(date.getMinutes()).padStart(2, '0')
+    return `${month}/${day} ${hour}:${minute}`
+  }
+  const normalized = text.replace('T', ' ')
+  const match = normalized.match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
+  return match ? `${match[1]}/${match[2]} ${match[3]}:${match[4]}` : normalized.slice(5, 16)
 }
 function sessionGroupLabel(value) {
   const time = value ? new Date(value).getTime() : Date.now()
@@ -1766,9 +1954,48 @@ async function loadRoleQueue() {
     roleQueueLoading.value = false
   }
 }
+async function loadQualityDispatchTodos() {
+  qualityDispatchLoading.value = true
+  qualityDispatchError.value = ''
+  try {
+    const res = await designManagerAiConversationApi.listPendingQualityDispatch(50)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '品质分发待办读取失败')
+    qualityDispatchRows.value = normalizeList(res.data)
+  } catch (error) {
+    qualityDispatchRows.value = []
+    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
+  } finally {
+    qualityDispatchLoading.value = false
+  }
+}
 async function loadTodoPage() {
-  await Promise.all([loadErpRoleTodos(), loadApprovalInbox()])
+  await Promise.all([loadQualityDispatchTodos(), loadErpRoleTodos(), loadApprovalInbox()])
   await loadRoleQueue()
+}
+async function openQualityDispatchTodo(item) {
+  const orderKeyword = firstText(
+    item.repairNo,
+    item.repair_no,
+    item.requestNo,
+    item.request_no,
+    item.projectNo,
+    item.project_no,
+    item.moldNo,
+    item.mold_no,
+    item.exceptionId,
+    item.exception_id
+  )
+  if (orderKeyword) {
+    currentMode.value = 'orderCenter'
+    orderQueryDraft.value = orderKeyword
+    orderQuery.value = orderKeyword
+    closeSessionDrawer()
+    await loadDesignOrders()
+    return
+  }
+  currentMode.value = 'chat'
+  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
+  closeSessionDrawer()
 }
 async function loadDesignOrders() {
   orderLoading.value = true
@@ -1937,6 +2164,10 @@ function removeDensity(row) {
 }
 function startNewChat() { closeSessionDrawer(); currentMode.value = 'chat'; sessionId.value = ''; messages.value = []; inputText.value = ''; selectedFile.value = null; sessionState.value = {} }
 function quickFill(text) { inputText.value = text }
+function sendSuggestedPrompt(prompt) {
+  inputText.value = prompt
+  selectedFile.value = null
+}
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
@@ -3101,8 +3332,8 @@ onShow(() => {
 .view-title { display:block; font-size:38rpx; line-height:1.25; font-weight:900; }
 .todo-title-row .view-title { font-size:46rpx; text-align:center; }
 .small-btn,.query-btn,.icon-refresh { height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; color:#334155; font-size:22rpx; font-weight:800; }
-.erp-panel,.task-panel,.approval-panel,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
-.erp-panel,.task-panel,.approval-panel { margin-bottom:20rpx; }
+.quality-dispatch-panel,.erp-panel,.task-panel,.approval-panel,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
+.quality-dispatch-panel,.erp-panel,.task-panel,.approval-panel { margin-bottom:20rpx; }
 .approval-panel { border-color:#9fc4ff; }
 .approval-panel-primary { margin:0 auto 20rpx; border-color:#9fc4ff; box-shadow:0 20rpx 52rpx rgba(37,99,235,.12); }
 .panel-head,.approval-head,.order-summary,.order-panel-head { min-height:88rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
@@ -3117,6 +3348,25 @@ onShow(() => {
 .erp-card-main text:first-child,.task-card view text:first-child { color:#0f172a; font-size:27rpx; line-height:1.25; font-weight:900; word-break:break-word; }
 .erp-card-main text:last-child,.task-card view text:last-child { color:#64748b; font-size:22rpx; line-height:1.25; word-break:break-word; }
 .erp-card > text { flex:0 0 auto; max-width:44%; color:#334155; font-size:22rpx; line-height:1.35; text-align:right; word-break:break-word; }
+.quality-dispatch-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
+.quality-dispatch-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
+.quality-dispatch-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.quality-dispatch-card-head > view { flex:1; min-width:0; display:grid; gap:8rpx; }
+.quality-dispatch-title { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.quality-dispatch-stage,.quality-dispatch-status { width:auto; max-width:100%; padding:5rpx 12rpx; border-radius:999rpx; background:#e2e8f0; color:#334155; font-size:20rpx; line-height:1.3; font-weight:900; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-status { flex:0 0 auto; background:#eff6ff; color:#1d4ed8; }
+.quality-dispatch-content { color:#334155; font-size:22rpx; line-height:1.5; word-break:break-word; }
+.quality-dispatch-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.quality-dispatch-meta view { min-width:0; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; }
+.quality-dispatch-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-meta text:first-child { color:#64748b; font-size:19rpx; }
+.quality-dispatch-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.quality-dispatch-timeline { display:grid; grid-template-columns:1fr; gap:8rpx; }
+.quality-dispatch-timeline view { min-width:0; padding:8rpx 10rpx; border-left:4rpx solid #cbd5e1; background:#f8fafc; }
+.quality-dispatch-timeline view.done { border-left-color:#0f172a; }
+.quality-dispatch-timeline view.active { border-left-color:#2563eb; background:#eff6ff; }
+.quality-dispatch-timeline text { display:block; color:#64748b; font-size:19rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-timeline text:first-child { color:#0f172a; font-weight:900; }
 .empty-card { margin:20rpx 22rpx; padding:22rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:16rpx; }
 .empty-card view { display:grid; gap:4rpx; }
 .empty-card text:first-child { font-size:25rpx; font-weight:900; color:#0f172a; }
@@ -3181,7 +3431,17 @@ onShow(() => {
 .drawing-action { width:auto; height:42rpx; min-height:42rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; font-size:19rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
 .order-idle-label { min-width:0; max-width:100%; }
 .order-idle-cell .approval-idle-trigger,.order-idle-cell .approval-idle-release { min-height:42rpx; height:42rpx; font-size:18rpx; padding:0 10rpx; }
-.new-chat-home { display:grid; gap:18rpx; }
+.new-chat-home { display:grid; gap:18rpx; max-width:960rpx; margin:36rpx auto 0; }
+.new-chat-greeting { display:grid; gap:22rpx; }
+.new-chat-title { display:block; color:#0f172a; font-size:42rpx; line-height:1.25; font-weight:900; text-align:center; word-break:break-word; }
+.prompt-panel { display:grid; gap:18rpx; }
+.prompt-group { display:grid; grid-template-columns:150rpx minmax(0,1fr); align-items:flex-start; gap:16rpx; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
+.prompt-group:last-child { border-bottom:0; padding-bottom:0; }
+.prompt-group-title { color:#475569; font-size:22rpx; line-height:58rpx; font-weight:800; }
+.prompt-group-title::before { content:''; display:inline-block; width:8rpx; height:8rpx; margin-right:10rpx; border-radius:50%; background:#3b82f6; vertical-align:middle; }
+.prompt-chip-row { min-width:0; display:flex; flex-wrap:wrap; gap:10rpx; justify-content:flex-end; }
+.prompt-chip { width:auto; min-width:0; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#0f172a; font-size:22rpx; line-height:1.3; text-align:center; white-space:normal; word-break:break-word; display:flex; align-items:center; justify-content:center; }
+.prompt-chip:active { border-color:#bfdbfe; background:#eff6ff; }
 .guide-card { padding:18rpx 20rpx; border:1rpx solid #93c5fd; border-radius:8rpx; background:#eff6ff; display:flex; align-items:flex-start; gap:12rpx; color:#0f172a; font-size:24rpx; line-height:1.45; }
 .composer-card { position:relative; min-height:292rpx; padding:22rpx 24rpx; border-radius:18rpx; box-shadow:0 14rpx 30rpx rgba(15,23,42,.06); display:grid; gap:16rpx; }
 .quick-action-row { display:flex; align-items:center; gap:10rpx; flex-wrap:wrap; }
@@ -3201,7 +3461,7 @@ onShow(() => {
 .file-chip text { flex:1; min-width:0; color:#334155; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .file-chip button { flex:0 0 auto; width:42rpx; height:42rpx; min-height:42rpx; margin:0; padding:0; border:0; border-radius:50%; background:#e2e8f0; display:flex; align-items:center; justify-content:center; }
 .risk-tip { color:#64748b; font-size:22rpx; }
-.chat-page { padding-bottom:calc(210rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
+.chat-page { padding-bottom:calc(360rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
 .message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
 .message-row.is-user { flex-direction:row-reverse; }
 .avatar { flex:0 0 auto; width:58rpx; height:58rpx; border-radius:50%; background:#3f7d6d; color:#fff; font-size:23rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
@@ -3271,16 +3531,19 @@ onShow(() => {
 .typing-dots text:nth-child(3) { animation-delay:.32s; }
 @keyframes typingPulse { 0%,80%,100% { opacity:.35; transform:translateY(0); } 40% { opacity:1; transform:translateY(-4rpx); } }
 .bottom-anchor { height:24rpx; }
-.input-bar { flex:0 0 auto; display:grid; gap:12rpx; padding:14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
+.input-bar { position:fixed; left:20rpx; right:20rpx; bottom:calc(18rpx + env(safe-area-inset-bottom)); z-index:40; display:flex; flex-direction:column; gap:14rpx; padding:18rpx 22rpx; border:1rpx solid #dbe4ef; border-radius:18rpx; background:#fff; box-sizing:border-box; box-shadow:0 -8rpx 28rpx rgba(15,23,42,.08); }
 .chat-tools-row,.chat-input-row { display:flex; align-items:flex-end; gap:12rpx; min-width:0; }
-.chat-tools-row { align-items:center; }
+.chat-quick-action-row { order:1; }
+.chat-input-row { order:2; }
+.legacy-chat-tools-row { order:3; width:100%; align-items:center; }
 .sheet-toggle.compact button,.business-toggle.compact button { height:42rpx; min-height:42rpx; padding:0 14rpx; font-size:20rpx; }
-.attach-btn.compact { margin-left:auto; width:54rpx; height:54rpx; min-height:54rpx; }
-.textbox { flex:1; min-height:40px; max-height:180px; padding:10rpx 16rpx; border-radius:14rpx; background:#fff; box-sizing:border-box; overflow-y:auto; }
-.message-input { width:100%; min-height:24px; padding:0; border:0; background:transparent; font-size:26rpx; line-height:24px; color:#0f172a; }
-.message-input-placeholder { color:#94a3b8; font-size:26rpx; }
-.send-btn { flex:0 0 auto; width:132rpx; height:40px; margin:0; padding:0; border:0; border-radius:14rpx; background:#2563eb; color:#fff; font-size:26rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.attach-btn.compact { margin-left:auto; width:58rpx; height:58rpx; min-height:58rpx; }
+.textbox { flex:1; width:100%; min-height:116rpx; max-height:220rpx; padding:4rpx 2rpx; border-radius:0; background:transparent; box-sizing:border-box; overflow-y:auto; }
+.message-input { width:100%; min-height:116rpx; padding:0; border:0; background:transparent; font-size:28rpx; line-height:1.55; color:#0f172a; }
+.message-input-placeholder { color:#64748b; font-size:28rpx; }
+.send-btn { display:none; }
 .send-btn[disabled] { background:#e5e7eb; color:#94a3b8; }
+.chat-round-send { flex:0 0 auto; margin-left:0; }
 .session-drawer { width:560rpx; max-width:82vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
 .drawer-head { display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-title { font-size:30rpx; font-weight:900; color:#0f172a; }

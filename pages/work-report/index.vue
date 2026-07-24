@@ -329,6 +329,10 @@ function normalizeStatus(value) {
   return normalizeText(value).toLowerCase()
 }
 
+function normalizeProcessName(value) {
+  return normalizeText(value).replace(/-U[0-9A-Fa-f]{8}$/, '')
+}
+
 function clampProgress(value, min = 0, max = 100) {
   return Math.max(min, Math.min(max, normalizeNumber(value, 0)))
 }
@@ -399,7 +403,7 @@ function normalizeOrderRow(row = {}) {
     projectCode: normalizeText(row.projectCode ?? row.project_code),
     moldCode: normalizeText(row.moldCode ?? row.mold_code),
     partCode: normalizeText(row.partCode ?? row.part_code),
-    processName: normalizeText(row.processName ?? row.process_name ?? row.process_label),
+    processName: normalizeProcessName(row.processName ?? row.process_name ?? row.process_label),
     faceDetail: resolveFaceDetail(row),
     unit: normalizeText(row.unit) || '件',
     scheduledResource: normalizeText(row.scheduledResource ?? row.scheduled_resource ?? row.resource),
@@ -471,13 +475,13 @@ function statusState(row) {
   if (row.isOutsourced) return 'outsourced'
   if (row.operationStatus) return row.operationStatus
   const operationplanStatusMap = {
-    proposed: '待排',
-    approved: '已排未开工',
-    confirmed: '执行中',
-    completed: '已完成',
-    closed: '已关闭'
+    proposed: 'pending',
+    approved: 'scheduled',
+    confirmed: 'running',
+    completed: 'completed',
+    closed: 'closed'
   }
-  return operationplanStatusMap[row.operationplanStatus] ? row.operationplanStatus : 'pending'
+  return operationplanStatusMap[row.operationplanStatus] || 'pending'
 }
 
 function isCompletedStatus(status) {

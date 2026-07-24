@@ -306,6 +306,16 @@ export const designManagerAiConversationApi = {
     }
   },
 
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
   async listDesignOrders(params = {}) {
     try {
       const data = await designOrderApi.list(params)

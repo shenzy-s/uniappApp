@@ -839,9 +839,24 @@ function confirmExecuteItem(item, action) {
   })
 }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
-  if (initialized.value) reload()
+  if (initialized.value) {
+    reload()
+    if (String(options.create || '') === '1') {
+      const partNo = options.partNo || ''
+      const partName = options.partName || ''
+      const source = {
+        changeName: partNo ? `${partNo} 设变申请` : '零件设变申请',
+        changeType: options.changeType || 1,
+        changeSource: '零件管理',
+        reason: '由零件管理页面发起的设变申请',
+        changeContent: [partNo, partName].filter(Boolean).join(' / ') || '请补充设变内容',
+        remark: options.partId ? `关联零件ID：${options.partId}` : ''
+      }
+      setTimeout(() => openForm(source), 120)
+    }
+  }
 })
 
 onShow(() => {

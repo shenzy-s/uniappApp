@@ -67,7 +67,7 @@
     {
       "path": "pages/scheduling/planning/project/index",
       "style": {
-        "navigationBarTitleText": "项目进度"
+        "navigationBarTitleText": "项目进度追溯"
       }
     },
     {
@@ -440,6 +440,12 @@
       }
     },
     {
+      "path": "pages/production/partCheck/index",
+      "style": {
+        "navigationBarTitleText": "零件齐套检查"
+      }
+    },
+    {
       "path": "pages/master/reconcilePrice/index",
       "style": { "navigationBarTitleText": "主数据" }
     },
@@ -555,6 +561,12 @@
       "path": "pages/system/project/index",
       "style": {
         "navigationBarTitleText": "项目管理"
+      }
+    },
+    {
+      "path": "pages/system/project/detail",
+      "style": {
+        "navigationBarTitleText": "项目详情"
       }
     },
     {

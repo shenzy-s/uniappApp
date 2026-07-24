@@ -261,6 +261,7 @@ const selectedTasks = ref([])
 const total = ref(0)
 const keyword = ref('')
 const shipMode = ref('add')
+const routeOrderId = ref('')
 
 const queryForm = reactive({
   orderNo: '',
@@ -424,6 +425,7 @@ function buildQuery(pageNo, pageSize) {
   Object.keys(queryForm).forEach((key) => {
     if (hasText(queryForm[key])) query[key] = queryForm[key]
   })
+  if (hasText(routeOrderId.value)) query.orderId = routeOrderId.value
   return query
 }
 
@@ -550,6 +552,7 @@ async function loadPendingTasks() {
       pageNum: 1,
       pageSize: 200,
       status: 'pending',
+      orderId: routeOrderId.value || undefined,
       orderNo: pendingQuery.orderNo || queryForm.orderNo,
       moldCode: queryForm.moldCode,
       partNo: pendingQuery.partNo || queryForm.partNo,
@@ -594,6 +597,47 @@ function isSameShipmentGroup(rows = []) {
   return rows.every((row) => isSameGroup(row, first))
 }
 
+function sourceAvailableQty(part = {}, sourceType = '') {
+  const remaining = toNumber(part.remaining_qty ?? part.remainingQty)
+  if (sourceType === 'purchase_direct') {
+    return Math.min(remaining, toNumber(part.purchase_qty ?? part.purchaseQty))
+  }
+  if (sourceType === 'semi_finished_stock') {
+    return Math.min(remaining, toNumber(part.semi_finished_qty ?? part.semiFinishedQty))
+  }
+  return Math.min(remaining, toNumber(part.inventory_qty ?? part.inventoryQty))
+}
+
+function supplySourceLabel(value) {
+  return sourceText(value)
+}
+
+async function validateSelectedSupplyAvailability(tasks = []) {
+  const first = tasks[0]
+  if (!first?.orderId) return ''
+  const response = await outsourceDeliveryApi.getSupplyInfo(first.orderId)
+  if (response.code !== API_CODE_SUCCESS) {
+    return response.message || '加载供料数据失败'
+  }
+  const parts = Array.isArray(response.data?.parts) ? response.data.parts : []
+  for (const task of tasks) {
+    const part = parts.find((item) => Number(item.id) === Number(task.orderPartId))
+    if (!part) continue
+    const allowedSources = Array.isArray(part.allowed_sources)
+      ? part.allowed_sources
+      : (Array.isArray(part.allowedSources) ? part.allowedSources : [])
+    if (allowedSources.length && !allowedSources.includes(task.sourceType)) {
+      return `零件 ${displayText(task.partNo)} 不允许从${supplySourceLabel(task.sourceType)}供料`
+    }
+    const availableQty = sourceAvailableQty(part, task.sourceType)
+    const shipQty = toNumber(task.qty)
+    if (availableQty < shipQty) {
+      return `零件 ${displayText(task.partNo)} ${supplySourceLabel(task.sourceType)}库存不足：可发 ${numberText(availableQty)}，本次发货 ${numberText(shipQty)}`
+    }
+  }
+  return ''
+}
+
 function submitShip() {
   if (!selectedTasks.value.length) {
     toast.showToast('请选择待发货明细')
@@ -608,6 +652,11 @@ function submitShip() {
     '确认委外发货',
     `确认以下明细已发货并生成正式发货单？${summary}`,
     async () => {
+      const availabilityError = await validateSelectedSupplyAvailability(selectedTasks.value)
+      if (availabilityError) {
+        toast.showErrorToast(availabilityError)
+        return
+      }
       const response = await outsourceDeliveryApi.confirmShipped({
         task_ids: selectedTasks.value.map((task) => task.id),
         logistics_company: trimText(shipForm.logisticsCompany) || undefined,
@@ -618,7 +667,7 @@ function submitShip() {
         toast.showErrorToast(response.message || '确认委外发货失败')
         return
       }
-      toast.showSuccessToast('已生成委外原料发货单')
+      toast.showSuccessToast(response.message && response.message !== 'success' ? response.message : '已生成委外原料发货单')
       closeShip()
       refreshList()
     }
@@ -649,9 +698,14 @@ async function submitConfirm() {
   }
 }
 
-async function initPage() {
+async function initPage(options = {}) {
   const allowed = await authGuard(ACCESS_PERMISSIONS)
   if (!allowed) return
+  routeOrderId.value = trimText(options.order_id || options.orderId)
+  if (hasText(options.orderNo || options.order_no)) {
+    queryForm.orderNo = trimText(options.orderNo || options.order_no)
+    pendingQuery.orderNo = queryForm.orderNo
+  }
   initialized.value = true
   refreshList()
 }

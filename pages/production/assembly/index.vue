@@ -187,8 +187,8 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="resultPopup" type="bottom" background-color="#ffffff">
-      <view class="popup-panel result-panel">
+    <view v-if="readinessOpen" class="result-mask" @click="closeResult">
+      <view class="popup-panel result-panel" @click.stop>
         <view class="popup-head">
           <view>
             <text class="popup-title">校验结果</text>
@@ -216,7 +216,7 @@
           <button class="primary-btn action-btn" @click="closeResult">确定</button>
         </view>
       </view>
-    </uni-popup>
+    </view>
   </view>
 </template>
 
@@ -230,7 +230,6 @@ import { useToast } from '../../../hooks/useToast'
 const ACCESS_PERMISSIONS = ['system:assembly:list']
 const paging = ref(null)
 const filterPopup = ref(null)
-const resultPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -240,6 +239,7 @@ const loaded = ref(false)
 const initialized = ref(false)
 const checkingKey = ref('')
 const expandedKeys = ref([])
+const readinessOpen = ref(false)
 const readinessResult = ref({})
 const queryForm = reactive({ projectNo: '', projectName: '' })
 const toast = useToast()
@@ -249,6 +249,39 @@ const showEmpty = computed(() => loaded.value && rows.value.length === 0)
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 个项目`)
 const missingMoldsText = computed(() => Array.isArray(readinessResult.value?.missingMolds) ? readinessResult.value.missingMolds.join('、') : '')
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', borderRadius: '18rpx', color: '#0f172a' }
+
+function unwrapResponsePayload(response = {}) {
+  return response && typeof response === 'object' && response.data && typeof response.data === 'object'
+    ? response.data
+    : response
+}
+
+function normalizeReadinessResult(response = {}) {
+  const result = unwrapResponsePayload(response) || {}
+  return {
+    ...result,
+    recordId: result.recordId ?? result.record_id,
+    checkNo: result.checkNo ?? result.check_no,
+    assemblyId: result.assemblyId ?? result.assembly_id,
+    assemblyNo: result.assemblyNo ?? result.assembly_no,
+    projectId: result.projectId ?? result.project_id,
+    projectNo: result.projectNo ?? result.project_no,
+    projectName: result.projectName ?? result.project_name,
+    moldId: result.moldId ?? result.mold_id,
+    moldNo: result.moldNo ?? result.mold_no,
+    moldName: result.moldName ?? result.mold_name,
+    ready: isTruthy(result.ready),
+    partComplete: result.partComplete ?? result.part_complete,
+    partCompleteDate: result.partCompleteDate ?? result.part_complete_date,
+    totalMoldCount: Number(result.totalMoldCount ?? result.total_mold_count ?? 0),
+    readyMoldCount: Number(result.readyMoldCount ?? result.ready_mold_count ?? 0),
+    missingMoldCount: Number(result.missingMoldCount ?? result.missing_mold_count ?? 0),
+    missingMolds: Array.isArray(result.missingMolds)
+      ? result.missingMolds
+      : (Array.isArray(result.missing_molds) ? result.missing_molds : []),
+    message: result.message || result.msg || ''
+  }
+}
 
 function normalizeRows(res) {
   const source = res?.rows ?? res?.data?.rows ?? res?.data?.list ?? res?.data ?? []
@@ -327,6 +360,7 @@ function confirmFilter() { keyword.value = queryForm.projectNo || queryForm.proj
 function resetFilter() { Object.assign(queryForm, { projectNo: '', projectName: '' }); keyword.value = ''; closeFilter(); reload() }
 function projectKey(item = {}) { return `project-${item.projectId || item.projectNo || ''}` }
 function moldKey(project = {}, mold = {}) { return `${projectKey(project)}-mold-${mold.id || mold.moldNo || ''}` }
+function resolveMoldId(mold = {}) { return mold.id ?? mold.moldId ?? mold.mold_id }
 function rowKey(item, index) { return projectKey(item) || index }
 function isExpanded(item) { return expandedKeys.value.includes(projectKey(item)) }
 function toggleProject(item) {
@@ -337,37 +371,65 @@ function toggleProject(item) {
 async function checkProject(item) {
   const key = projectKey(item)
   checkingKey.value = key
+  let result = null
   try {
-    const res = await assemblyApi.projectReadiness(item.projectId)
-    showResult(res?.data || res || {})
-    reload()
+    result = await assemblyApi.projectReadiness(item.projectId)
   } catch (error) {
+    console.error('[assembly] project readiness failed', error)
     toast.showErrorToast(error.message || '执行模具齐套校验失败')
   } finally {
     checkingKey.value = ''
   }
+  if (!result) return
+  showResult(result)
+  refreshAfterCheck()
 }
 
 async function checkMold(project, mold) {
   const key = moldKey(project, mold)
+  const moldId = resolveMoldId(mold)
+  if (!moldId) {
+    toast.showErrorToast('缺少模具ID，无法执行零件齐套校验')
+    return
+  }
   checkingKey.value = key
+  let result = null
   try {
-    const res = await assemblyApi.moldPartReadiness(mold.id)
-    showResult(res?.data || res || {})
-    reload()
+    result = await assemblyApi.moldPartReadiness(moldId)
   } catch (error) {
+    console.error('[assembly] mold part readiness failed', error)
     toast.showErrorToast(error.message || '执行零件齐套校验失败')
   } finally {
     checkingKey.value = ''
   }
+  if (!result) return
+  showResult(result)
+  refreshAfterCheck()
 }
 
 function showResult(result) {
-  readinessResult.value = result
-  toast.showToast(result.message || '校验完成')
-  resultPopup.value?.open()
+  const normalized = normalizeReadinessResult(result)
+  readinessResult.value = normalized
+  readinessOpen.value = true
+  const message = normalized.message || '校验完成'
+  if (normalized.ready) {
+    toast.showSuccessToast(message)
+  } else {
+    toast.showToast(message)
+  }
 }
-function closeResult() { resultPopup.value?.close() }
+function closeResult() {
+  readinessOpen.value = false
+}
+function refreshAfterCheck() {
+  setTimeout(() => {
+    try {
+      reload()
+    } catch (error) {
+      console.error('[assembly] refresh after readiness failed', error)
+    }
+  }, 0)
+}
 function readyCountText(item = {}) { return `${Number(item.readyMoldCount || 0)}/${Number(item.totalMoldCount || 0)}` }
 function moldSummaryText(item = {}) {
   const count = Array.isArray(item.molds) ? item.molds.length : 0
@@ -478,7 +540,8 @@ onShow(() => {
 .action-btn:first-child { margin-left:0; }
 .ghost-btn { border:2rpx solid #dbe5f1; background:#fff; color:#0f172a; }
 .primary-btn { border:0; background:#2563eb; color:#fff; }
-.result-panel { padding-bottom:36rpx; }
+.result-mask { position:fixed; inset:0; z-index:9999; padding:0 32rpx; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.result-panel { width:calc(100vw - 64rpx); max-width:620rpx; border-radius:18rpx; padding-bottom:36rpx; }
 .result-card { margin-top:24rpx; padding:22rpx; border-radius:18rpx; display:flex; align-items:flex-start; box-sizing:border-box; }
 .result-card.success { background:#f0fdf4; border:2rpx solid #bbf7d0; }
 .result-card.warning { background:#fff7ed; border:2rpx solid #fed7aa; }

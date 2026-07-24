@@ -496,6 +496,11 @@ const activeSupplierOrder = ref({})
 const acceptanceSubmitting = ref(false)
 const aiRejectReason = ref('')
 const sessionSummaries = ref([])
+const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
+const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
+const SUPPLIER_QUEUE_403_KEY = 'supplier_ai_queue_403_at'
+const historyRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_HISTORY_403_KEY))
+const roleQueueRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_QUEUE_403_KEY))
 const roleQueueItems = ref([])
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
@@ -525,6 +530,8 @@ const scrollIntoView = ref('')
 const drawerPopup = ref(null)
 const acceptanceSheet = ref(null)
 const aiRejectPopup = ref(null)
+let initializePromise = null
+let historyLoading = false
 
 const shipmentFilters = [
   { label: '全部', value: 'all' },
@@ -1371,32 +1378,41 @@ function relativeTime(value) {
   return `${Math.floor(diff / 86400000)} 天`
 }
 
+function isForbiddenError(response = {}) {
+  const text = String(response?.message || '').toLowerCase()
+  return text.includes('403') || text.includes('forbidden')
+}
+
+function isSupplierRoleApiCoolingDown(key) {
+  const blockedAt = Number(uni.getStorageSync(key) || 0)
+  return Number.isFinite(blockedAt) && blockedAt > 0 && Date.now() - blockedAt < SUPPLIER_ROLE_API_COOLDOWN_MS
+}
+
+function markSupplierRoleApiForbidden(key) {
+  uni.setStorageSync(key, Date.now())
+}
+
 async function loadRoleQueue() {
+  if (roleQueueLoading.value) return
+  if (roleQueueRemoteUnavailable.value) {
+    roleQueueItems.value = []
+    roleQueueError.value = ''
+    return
+  }
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const todoRes = await supplierResidentAiConversationApi.listSupplierTodoOrders()
-    if (success(todoRes)) {
-      const todoRows = normalizeList(todoRes).filter(isSupplierTodoOrder)
-      if (todoRows.length) {
-        roleQueueItems.value = todoRows.map(supplierTodoOrderToTask)
-        return
-      }
-    }
-
-    const erpRes = await supplierResidentAiConversationApi.listSupplierOrders({
-      supplierConfirmStatus: 0,
-      pageNum: 1,
-      pageSize: 200
-    })
-    if (success(erpRes)) {
-      roleQueueItems.value = normalizeList(erpRes)
-        .filter((row) => Number(row.supplierConfirmStatus ?? row.supplier_confirm_status) === 0)
-        .map(supplierTodoOrderToTask)
+    const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
+    if (success(queueRes)) {
+      roleQueueItems.value = normalizeList(queueRes.data || queueRes).map(supplierTodoOrderToTask)
       return
     }
     roleQueueItems.value = []
-    roleQueueError.value = todoRes?.message || erpRes?.message || '加载供应商待办失败'
+    roleQueueError.value = queueRes?.message || '加载供应商待办失败'
+    if (isForbiddenError(queueRes)) {
+      roleQueueRemoteUnavailable.value = true
+      markSupplierRoleApiForbidden(SUPPLIER_QUEUE_403_KEY)
+    }
   } catch (error) {
     roleQueueItems.value = []
     roleQueueError.value = error?.message || '加载供应商待办失败'
@@ -1431,8 +1447,22 @@ async function loadSupplierOrders() {
 }
 
 async function loadHistory() {
-  const res = await supplierResidentAiConversationApi.listSidebarSummaries()
-  sessionSummaries.value = success(res) ? normalizeList(res) : []
+  if (historyRemoteUnavailable.value || historyLoading) return
+  historyLoading = true
+  try {
+    const res = await supplierResidentAiConversationApi.listSidebarSummaries()
+    if (success(res)) {
+      sessionSummaries.value = normalizeList(res)
+      return
+    }
+    if (isForbiddenError(res)) {
+      historyRemoteUnavailable.value = true
+      markSupplierRoleApiForbidden(SUPPLIER_HISTORY_403_KEY)
+    }
+    sessionSummaries.value = sessionSummaries.value || []
+  } finally {
+    historyLoading = false
+  }
 }
 
 async function ensureChatSession() {
@@ -1516,6 +1546,17 @@ async function sendMessage() {
     sending.value = false
     scrollToBottom()
   }
+}
+
+async function refreshCurrentSessionMessages() {
+  if (!sessionId.value) return false
+  const res = await supplierResidentAiConversationApi.getSession(sessionId.value)
+  if (!success(res)) return false
+  const state = normalizeSessionState(res)
+  const nextMessages = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+  if (!nextMessages.length) return false
+  messages.value = nextMessages
+  return true
 }
 async function sendPrompt(prompt) {
   inputText.value = prompt
@@ -2005,15 +2046,24 @@ function openTask(task) {
 }
 
 async function initPage() {
-  if (initialized.value) return
-  const authorized = await authGuard([
-    'ai:procurementConversation:supplier',
-    'supplier:aiConversation:list',
-    'supplier:purchaseOrder:list'
-  ], ['supplier'])
-  if (!authorized) return
-  initialized.value = true
-  await Promise.all([loadRoleQueue(), loadHistory()])
+  if (initialized.value) return true
+  if (initializePromise) return initializePromise
+  initializePromise = (async () => {
+    const authorized = await authGuard([
+      'ai:procurementConversation:supplier',
+      'supplier:aiConversation:list',
+      'supplier:purchaseOrder:list'
+    ], ['supplier'])
+    if (!authorized) return false
+    initialized.value = true
+    await Promise.all([loadRoleQueue(), loadHistory()])
+    return true
+  })()
+  try {
+    return await initializePromise
+  } finally {
+    initializePromise = null
+  }
 }
 
 onLoad(initPage)

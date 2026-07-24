@@ -31,6 +31,13 @@ export const workOrderApi = {
     )
   },
 
+  async bomOverview() {
+    return ensureSuccess(
+      await http.get('/production/workOrder/bom-overview'),
+      '加载工单BOM概览失败'
+    )
+  },
+
   async list(params = {}) {
     return ensureSuccess(
       await http.get('/production/workOrder/list', sanitizeQuery(params)),

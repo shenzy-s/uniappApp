@@ -47,6 +47,21 @@ async function executeRequest(executor, fallback, defaults = {}) {
 }
 
 export const outsourceDeliveryApi = {
+  getSupplyInfo(orderId) {
+    return executeRequest(
+      () => http.get(`/entrust/material-supply/order/${orderId}`),
+      '加载供料数据失败',
+      { data: {} }
+    )
+  },
+
+  createSupplyShipment(orderId, data) {
+    return executeRequest(
+      () => http.post(`/entrust/material-supply/order/${orderId}/ship`, data),
+      '确认供料发货失败'
+    )
+  },
+
   listTasks(query = {}) {
     return executeRequest(
       () => http.get('/entrust/material-supply/warehouse-tasks', cleanQuery(query)),
