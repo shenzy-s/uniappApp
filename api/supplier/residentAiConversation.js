@@ -185,6 +185,39 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
+  async querySupplierOrderStatus(input = {}) {
+    const query = String(input.query || '').trim()
+    const shipmentStatus = String(input.shipmentStatus || 'all').trim()
+    const filters = { keyword: query }
+    if (shipmentStatus && shipmentStatus !== 'all') filters.deliveryStatus = shipmentStatus
+    try {
+      const response = await http.post('/api/ai/procurement/query', {
+        intent: 'list_orders',
+        scope: 'current_user',
+        question: query,
+        filters,
+        pageNum: 1,
+        pageSize: Number(input.pageSize || 50),
+        readOnly: true
+      })
+      if (response?.code !== undefined && Number(response.code) !== 200) {
+        throw new Error(response?.msg || response?.message || '订单状态查询失败')
+      }
+      const result = response?.data || {}
+      return success({
+        total: Number(result.total || 0),
+        orders: normalizeList(result.orders),
+        dispatches: normalizeList(result.dispatches),
+        projects: normalizeList(result.projects),
+        batches: normalizeList(result.batches),
+        hints: normalizeList(result.hints),
+        searchedSources: normalizeList(result.searchedSources)
+      })
+    } catch (error) {
+      return failure(error, '订单状态查询失败', { data: { orders: [] } })
+    }
+  },
+
   async getSession(sessionId) {
     try {
       const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
