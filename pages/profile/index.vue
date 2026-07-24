@@ -99,6 +99,7 @@ import BottomNav from '../../components/bottom-nav/bottom-nav.vue'
 import { useToast } from '../../hooks/useToast'
 import { authGuard } from '../../router/guard'
 import { useUserStore } from '../../store/user'
+import { getPushClientId, syncPushClientId } from '../../utils/pushClient'
 
 const FALLBACK_VERSION_NAME = '1.0.1'
 
@@ -157,34 +158,12 @@ export default {
       }
     }
 
-    function getPushCidFromPlus() {
-      try {
-        if (typeof plus === 'undefined' || !plus.push || typeof plus.push.getClientInfo !== 'function') return ''
-        const clientInfo = plus.push.getClientInfo() || {}
-        return clientInfo.clientid || clientInfo.clientId || clientInfo.cid || ''
-      } catch (error) {
-        return ''
-      }
-    }
-
     async function loadPushCid() {
       pushCidLoading.value = true
       try {
-        const plusCid = getPushCidFromPlus()
-        if (plusCid) {
-          pushCid.value = plusCid
-          return
-        }
-        if (typeof uni.getPushClientId === 'function') {
-          await new Promise((resolve) => {
-            uni.getPushClientId({
-              success: (res = {}) => {
-                pushCid.value = res.cid || res.clientid || res.clientId || ''
-                resolve()
-              },
-              fail: () => resolve()
-            })
-          })
+        pushCid.value = await getPushClientId()
+        if (pushCid.value) {
+          syncPushClientId({ userInfo: userInfo.value, force: true }).catch(() => {})
         }
       } finally {
         pushCidLoading.value = false

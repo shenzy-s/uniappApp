@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { userApi } from '../api/system/user'
 import { STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
+import { syncPushClientId, unbindPushClientId } from '../utils/pushClient'
 
 export function useUserStore() {
   const token = ref(uni.getStorageSync(STORAGE_KEY_TOKEN) || '')
@@ -19,6 +20,22 @@ export function useUserStore() {
       }
     }
     return profile
+  }
+
+  function syncCurrentPushClient(profile) {
+    // #ifdef APP-PLUS
+    syncPushClientId({ userInfo: profile }).catch((error) => {
+      console.error('Sync push client failed:', error)
+    })
+    // #endif
+  }
+
+  function unbindCurrentPushClient(profile) {
+    // #ifdef APP-PLUS
+    unbindPushClientId({ userInfo: profile }).catch((error) => {
+      console.error('Unbind push client failed:', error)
+    })
+    // #endif
   }
 
   async function login(credentials) {
@@ -46,6 +63,7 @@ export function useUserStore() {
         if (userInfoRes.code === 200 && profile) {
           userInfo.value = profile
           uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+          syncCurrentPushClient(profile)
         }
         
         return true
@@ -63,6 +81,7 @@ export function useUserStore() {
     } catch (error) {
       console.error('Logout failed:', error)
     } finally {
+      unbindCurrentPushClient(userInfo.value || uni.getStorageSync(STORAGE_KEY_USER_INFO) || {})
       token.value = ''
       userInfo.value = null
       isLoggedIn.value = false
@@ -83,6 +102,7 @@ export function useUserStore() {
         userInfo.value = profile
         isLoggedIn.value = true
         uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+        syncCurrentPushClient(profile)
         return true
       }
       return false
@@ -99,6 +119,7 @@ export function useUserStore() {
       if (res.code === 200 && profile) {
         userInfo.value = profile
         uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+        syncCurrentPushClient(profile)
         return profile
       }
       return null
@@ -111,6 +132,7 @@ export function useUserStore() {
   function setUserInfo(profile) {
     userInfo.value = profile
     uni.setStorageSync(STORAGE_KEY_USER_INFO, profile)
+    syncCurrentPushClient(profile)
   }
 
   return {
