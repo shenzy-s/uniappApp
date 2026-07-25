@@ -10,7 +10,7 @@
         <text class="chat-title">{{ pageTitle }}</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell :role-resident="roleKey" />
+      <agent-notification-bell :role-resident="roleKey" @open="handleNotificationOpen" />
     </view>
 
     <view class="mode-tabs">
@@ -37,6 +37,39 @@
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
           <text class="view-title">{{ roleLabelText }}待办事项</text>
+
+          <view v-if="procurementContextError" class="state-card error">
+            {{ procurementContextError }}，委外采购操作已关闭。
+          </view>
+
+          <view v-if="roleQueueLoading || roleQueueError || roleQueueItems.length" class="todo-sync-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">当前待办任务</text>
+                <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '暂无角色待办' }}</text>
+              </view>
+              <button class="small-outline-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
+            <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取当前待办...</view>
+            <view v-else class="synced-todo-list">
+              <button
+                v-for="(item, index) in roleQueueItems"
+                :key="roleQueueItemKey(item, index)"
+                class="synced-todo-card"
+                @click="openRoleQueueItem(item)"
+              >
+                <view class="synced-todo-head">
+                  <text>{{ roleQueueItemTitle(item) }}</text>
+                  <text>{{ roleQueueTaskLabel(item) }}</text>
+                </view>
+                <text class="synced-todo-content">{{ roleQueueItemSubtitle(item) }}</text>
+              </button>
+            </view>
+          </view>
 
           <view class="supplier-exception-panel todo-sync-panel">
             <view class="panel-head">
@@ -403,13 +436,13 @@
             <input
               v-model="traceQueryDraft"
               confirm-type="search"
-              placeholder="查询设计单、模号、采购申请、订单、零件、供应商"
+              :placeholder="isOutsourceOnlyBuyer ? '查询项目号、模号、项目名称或委外工单' : '查询设计单、模号、采购申请、订单、零件、供应商'"
               @confirm="applyTraceQuery"
             />
             <button class="query-btn" :disabled="traceLoading" @click="applyTraceQuery">查询</button>
           </view>
 
-          <view class="trace-filters">
+          <view v-if="!isOutsourceOnlyBuyer" class="trace-filters">
             <view class="filter-row">
               <button
                 v-for="option in traceViewOptions"
@@ -435,7 +468,7 @@
           <view class="trace-panel">
             <view class="trace-title-row">
               <view>
-                <text class="panel-title">订单流程追踪</text>
+                <text class="panel-title">{{ isOutsourceOnlyBuyer ? '委外流程追踪' : '订单流程追踪' }}</text>
                 <text class="panel-subtitle">{{ traceSummaryText }}</text>
               </view>
               <button class="icon-refresh" :disabled="traceLoading" @click="loadTraces">
@@ -571,7 +604,7 @@
                 auto-height
                 maxlength="-1"
                 confirm-type="send"
-                placeholder="可查询采购订单、跟进供应商报价或整理异常..."
+                :placeholder="chatPlaceholder"
                 placeholder-class="home-input-placeholder"
                 @confirm="sendMessage"
               />
@@ -625,6 +658,24 @@
                   </view>
                 </view>
               </view>
+              <view v-if="message.uiActions && message.uiActions.length" class="message-action-list">
+                <button
+                  v-for="(action, actionIndex) in message.uiActions"
+                  :key="action.id || `${action.actionType || 'action'}-${actionIndex}`"
+                  class="message-action-button"
+                  @click="handleAiUiAction(action)"
+                >
+                  <text>{{ action.title || action.label || '打开业务操作' }}</text>
+                  <text v-if="action.description">{{ action.description }}</text>
+                </button>
+              </view>
+              <outsource-interaction-panel
+                v-if="isOutsourceOnlyBuyer && message.interaction"
+                :interaction="message.interaction"
+                :session-id="sessionId"
+                :enabled="outsourceOperationsEnabled && !procurementContextError"
+                @session-updated="applySession"
+              />
             </view>
           </view>
           <view id="bottom-anchor" class="bottom-anchor" />
@@ -654,7 +705,7 @@
           auto-height
           maxlength="-1"
           confirm-type="send"
-          :placeholder="`输入${roleLabelText}相关问题...`"
+          :placeholder="chatPlaceholder"
           placeholder-class="message-input-placeholder"
           @confirm="sendMessage"
         />
@@ -1115,15 +1166,35 @@
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
+import { authGuard } from '../../../router/guard'
 import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
+import { procurementRoleContextApi } from '../../../api/purchase/procurementRoleContext'
+import { outsourceScopeApi } from '../../../api/purchase/outsourceScope'
 import { agentNotificationApi } from '../../../api/common/agentNotification'
 import { useToast } from '../../../hooks/useToast'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
+import { openAiNotification } from '../../../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
+import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 
 const roleKey = ref('purchase_user')
 const isPurchaseManager = computed(() => roleKey.value === 'purchase_manager')
-const roleLabelText = computed(() => isPurchaseManager.value ? '采购主管' : '采购人员')
+const procurementContext = ref(null)
+const procurementContextLoading = ref(false)
+const procurementContextError = ref('')
+const isOutsourceOnlyBuyer = computed(() => Boolean(procurementContext.value?.isOutsourceOnlyBuyer))
+const procurementAllowedSkills = computed(() => Array.isArray(procurementContext.value?.allowedSkills) ? procurementContext.value.allowedSkills : [])
+const outsourceOperationsEnabled = computed(() => (
+  isOutsourceOnlyBuyer.value &&
+  procurementContext.value?.roleAvailable === true &&
+  procurementContext.value?.capabilities?.outsourceManagement === true &&
+  procurementAllowedSkills.value.includes('outsource_query')
+))
+const roleLabelText = computed(() => {
+  if (isPurchaseManager.value) return '采购主管'
+  return isOutsourceOnlyBuyer.value ? '委外采购人员' : '采购人员'
+})
 const localSessionsKey = computed(() => `${roleKey.value}_ai_conversation_sessions`)
 
 const traceViewOptions = [
@@ -1158,7 +1229,7 @@ const defaultBuyerReceiveSites = [
   { receiveSiteId: 2, receiveSiteName: '江苏', receiveSiteType: 'outsource', receiveSiteTypeLabel: '委外点', receiveAddressSnapshot: '江苏' },
   { receiveSiteId: 1, receiveSiteName: '青岛', receiveSiteType: 'factory', receiveSiteTypeLabel: '本厂', receiveAddressSnapshot: '青岛' }
 ]
-const purchasePromptGroups = [
+const basePurchasePromptGroups = [
   {
     title: '项目对话',
     prompts: [
@@ -1194,6 +1265,26 @@ const purchasePromptGroups = [
     ]
   }
 ]
+const outsourcePurchasePromptGroups = [
+  {
+    title: '委外项目',
+    prompts: [
+      '查看全部委外项目',
+      '查询指定委外工单和批次进度',
+      '查看 M250238-P4 的委外流程',
+      '有哪些委外项目存在交付风险？'
+    ]
+  },
+  {
+    title: '委外跟进',
+    prompts: [
+      '有哪些委外异常需要处理？',
+      '催一下加工商确认交期',
+      '汇总当前加工商匹配和接单情况',
+      '查看需要发料或补料的委外任务'
+    ]
+  }
+]
 const toast = useToast()
 
 const currentMode = ref('todo')
@@ -1206,6 +1297,7 @@ const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
 let redirectingToManager = false
+const pendingDeepLinkPrompt = ref('')
 const scrollIntoView = ref('')
 
 const sessionDrawer = ref(null)
@@ -1287,6 +1379,12 @@ const localSessions = ref([])
 const historyLoading = ref(false)
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
+const purchasePromptGroups = computed(() => isOutsourceOnlyBuyer.value
+  ? outsourcePurchasePromptGroups
+  : basePurchasePromptGroups)
+const chatPlaceholder = computed(() => isOutsourceOnlyBuyer.value
+  ? '可查询委外项目、工单批次、加工商匹配或交付风险...'
+  : '可查询采购订单、跟进供应商报价或整理异常...')
 const pageTitle = computed(() => {
   if (currentMode.value === 'todo') return `${roleLabelText.value}待办事项`
   if (currentMode.value === 'orderCenter') return `${roleLabelText.value}订单中心`
@@ -3706,6 +3804,57 @@ function roleQueueItemSubtitle(item = {}) {
   return displayValue(firstText(item.subtitle, item.summary, item.kind), '点击进入对话处理')
 }
 
+function roleQueueTaskType(item = {}) {
+  const payload = payloadOf(item)
+  return firstText(
+    item.taskType,
+    item.task_type,
+    item.todoType,
+    item.todo_type,
+    item.kind,
+    payload.taskType,
+    payload.task_type,
+    payload.todoType,
+    payload.todo_type,
+    payload.notificationType,
+    payload.notification_type
+  ).toLowerCase()
+}
+
+function isApprovalRoleQueueItem(item = {}) {
+  const type = roleQueueTaskType(item)
+  return [
+    'approval',
+    'approval_todo',
+    'erp_approval',
+    'workflow_approval',
+    'outsource_order_approval_pending',
+    'purchase_approval_todo'
+  ].includes(type)
+}
+
+function outsourceRoleQueueAction(item = {}) {
+  const type = roleQueueTaskType(item)
+  return {
+    outsource_confirmation: 'outsource.inquiry.open',
+    outsource_material_supply_task: 'outsource.material_ship.open',
+    outsource_exception: 'outsource.exception.open',
+    outsource_project_decision_needed: 'outsource.project.open'
+  }[type] || ''
+}
+
+function roleQueueTaskLabel(item = {}) {
+  const type = roleQueueTaskType(item)
+  return {
+    outsource_confirmation: '委外确认',
+    outsource_material_supply_task: '委外发料',
+    outsource_exception: '委外异常',
+    outsource_followup: '委外跟进',
+    outsource_project_decision_needed: '委外项目',
+    purchase_execution: '采购执行'
+  }[type] || '待处理'
+}
+
 function roleQueueDisplayNo(item = {}) {
   const title = firstText(item.title)
   const parts = title.split(/[：:]/)
@@ -3754,6 +3903,11 @@ function roleQueueLaunchPrompt(item = {}) {
 }
 
 async function openRoleQueueItem(item = {}) {
+  const outsourceAction = outsourceRoleQueueAction(item)
+  if (outsourceAction) {
+    await handleAiUiAction({ actionType: outsourceAction, payload: payloadOf(item) })
+    return
+  }
   if (isPurchaseExecutionQueueItem(item)) {
     const input = roleQueuePurchaseExecutionInput(item)
     if (input.requestId || input.requestNo) {
@@ -3850,7 +4004,44 @@ function normalizeMessage(raw = {}) {
     role: firstText(raw.role, raw.type).includes('user') ? 'user' : firstText(raw.role, raw.type, 'assistant'),
     content: firstText(raw.content, raw.text, raw.message),
     createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()),
-    widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets).map((widget) => record(widget))
+    widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets).map((widget) => record(widget)),
+    uiActions: normalizeList(raw.uiActions || raw.ui_actions || raw.actions || meta.uiActions || meta.ui_actions)
+      .map((action, index) => normalizeAiUiAction(action, index))
+      .filter(Boolean),
+    interaction: normalizeOutsourceInteraction(raw.interaction || raw.interaction_request || meta.interaction || meta.interaction_request)
+  }
+}
+
+function normalizeAiUiAction(value, index = 0) {
+  const source = record(value)
+  if (!Object.keys(source).length) return null
+  const payload = record(source.payload)
+  return {
+    ...source,
+    id: firstText(source.id, source.key, `action-${index}`),
+    title: firstText(source.title, source.label, source.name),
+    label: firstText(source.label, source.title, source.name),
+    description: firstText(source.description, source.desc, source.summary),
+    actionType: firstText(source.actionType, source.action_type, source.type),
+    prompt: firstText(source.prompt, source.question, source.content, payload.prompt, payload.question, payload.content),
+    riskLevel: firstText(source.riskLevel, source.risk_level, 'low'),
+    payload
+  }
+}
+
+function normalizeOutsourceInteraction(value) {
+  const source = record(value)
+  if (!Object.keys(source).length) return null
+  return {
+    ...source,
+    actionType: firstText(source.actionType, source.action_type, source.type),
+    riskLevel: firstText(source.riskLevel, source.risk_level, 'medium'),
+    submitLabel: firstText(source.submitLabel, source.submit_label),
+    summaryItems: normalizeList(source.summaryItems || source.summary_items),
+    previewRows: normalizeList(source.previewRows || source.preview_rows),
+    tableColumns: normalizeList(source.tableColumns || source.table_columns),
+    options: normalizeList(source.options),
+    values: record(source.values || source.draftData || source.draft_data)
   }
 }
 
@@ -4066,6 +4257,28 @@ async function ensureCurrentSession(title = `${roleLabelText.value}对话`) {
   return sessionId.value
 }
 
+async function loadProcurementContext() {
+  if (procurementContextLoading.value) return procurementContext.value
+  procurementContextLoading.value = true
+  procurementContextError.value = ''
+  try {
+    const res = await procurementRoleContextApi.get('purchase_user')
+    procurementContext.value = res.data
+    if (res.code !== API_CODE_SUCCESS) {
+      throw new Error(res.message || 'ERP 角色上下文读取失败')
+    }
+    if (!res.data?.roleAvailable) {
+      throw new Error('当前账号没有采购人员 AI 角色权限')
+    }
+    return procurementContext.value
+  } catch (error) {
+    procurementContextError.value = error?.message || 'ERP 角色上下文读取失败'
+    return procurementContext.value
+  } finally {
+    procurementContextLoading.value = false
+  }
+}
+
 async function loadTodoPage() {
   await ensureResidentSession()
   todoLoading.value = true
@@ -4077,6 +4290,7 @@ async function loadTodoPage() {
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
+      loadRoleQueue(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
@@ -4229,7 +4443,8 @@ async function loadRoleQueue() {
     const res = await purchaseAiWorkbenchApi.getRoleQueueSummary(roleKey.value)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载当前待办任务失败')
     roleQueueItems.value = normalizeList(res.data?.items || res.data?.tasks || res.data)
-    roleQueuePendingCount.value = Number(res.data?.pendingCount ?? res.data?.pending_count ?? roleQueueItems.value.length) || 0
+      .filter((item) => !isApprovalRoleQueueItem(item))
+    roleQueuePendingCount.value = roleQueueItems.value.length
   } catch (error) {
     roleQueueError.value = error?.message || '加载当前待办任务失败'
     roleQueueItems.value = []
@@ -4239,22 +4454,78 @@ async function loadRoleQueue() {
   }
 }
 
+function normalizeScopedOutsourceTrace(raw = {}, index = 0) {
+  const source = record(raw)
+  const traceKeyValue = firstText(source.traceKey, source.trace_key, `outsource-trace-${index}`)
+  const projectNo = firstText(source.projectNo, source.project_no)
+  const projectName = firstText(source.projectName, source.project_name)
+  const moldNo = firstText(source.moldNo, source.mold_no)
+  const orderNo = firstText(source.orderNo, source.order_no)
+  const flowStatus = firstText(source.flowStatusLabel, source.flow_status_label, source.flowStatus, source.flow_status, '待跟进')
+  const nextAction = firstText(source.nextAction, source.next_action, '跟进项目进度')
+  const blocker = firstText(source.blocker, source.orchestrationError, source.orchestration_error)
+  const processorName = firstText(source.processorName, source.processor_name, source.supplierName, source.supplier_name, source.partnerName, source.partner_name)
+  const events = normalizeList(source.events).map((rawEvent, eventIndex) => {
+    const event = record(rawEvent)
+    const isBlocker = Boolean(event.isBlocker ?? event.is_blocker)
+    const content = firstText(event.content, event.nextAction, event.next_action)
+    return {
+      ...event,
+      id: firstText(event.id, `${traceKeyValue}:event:${eventIndex}`),
+      stage: firstText(event.step, event.stage, `outsource_${eventIndex}`),
+      status_label: firstText(event.label, event.statusLabel, event.status_label, '流程更新'),
+      next_action: isBlocker ? '' : content,
+      blocker: isBlocker ? content : firstText(event.blocker),
+      occurred_at: firstText(event.occurredAt, event.occurred_at)
+    }
+  })
+  return {
+    ...source,
+    trace_key: traceKeyValue,
+    current_status_label: flowStatus,
+    current_stage: firstText(source.orchestrationStageLabel, source.orchestration_stage_label, source.flowStatus, source.flow_status),
+    next_action: nextAction,
+    blocker,
+    responsible_role: 'purchase_user',
+    identifiers: {
+      ...record(source.identifiers),
+      projectNo,
+      projectName,
+      moldNo,
+      orderNo,
+      inquiryId: source.inquiryId ?? source.inquiry_id,
+      processorName,
+      partnerName: processorName,
+      orchestrationStageLabel: firstText(source.orchestrationStageLabel, source.orchestration_stage_label),
+      orchestrationStatusLabel: firstText(source.orchestrationStatusLabel, source.orchestration_status_label)
+    },
+    events
+  }
+}
+
 async function loadTraces() {
   traceLoading.value = true
   traceError.value = ''
   try {
-    const res = await purchaseAiWorkbenchApi.listProcurementTraces({
-      q: traceQuery.value || null,
-      role_key: roleKey.value,
-      limit: traceQuery.value ? 80 : 160,
-      completed_only: true,
-      search_payload: false,
-      include_reconcile: traceView.value !== 'active',
-      reconcile_only: traceView.value === 'reconciled',
-      shipment_status: traceShipmentStatus.value === 'all' ? null : traceShipmentStatus.value
-    })
+    const res = isOutsourceOnlyBuyer.value
+      ? await outsourceScopeApi.listFlowTraces({
+          q: traceQuery.value || null,
+          limit: traceQuery.value ? 80 : 160
+        })
+      : await purchaseAiWorkbenchApi.listProcurementTraces({
+          q: traceQuery.value || null,
+          role_key: roleKey.value,
+          limit: traceQuery.value ? 80 : 160,
+          completed_only: true,
+          search_payload: false,
+          include_reconcile: traceView.value !== 'active',
+          reconcile_only: traceView.value === 'reconciled',
+          shipment_status: traceShipmentStatus.value === 'all' ? null : traceShipmentStatus.value
+        })
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '订单中心加载失败')
-    traceRows.value = normalizeList(res.data)
+    traceRows.value = isOutsourceOnlyBuyer.value
+      ? normalizeList(res.data).map(normalizeScopedOutsourceTrace)
+      : normalizeList(res.data)
     if (!selectedTraceKey.value && traceRows.value[0]) selectedTraceKey.value = traceKey(traceRows.value[0])
     const firstGroup = groupTracesByMold(traceRows.value)[0]
     if (firstGroup && expandedTraceGroups.value[firstGroup.key] === undefined) {
@@ -4377,7 +4648,7 @@ function traceMoldNo(trace = {}) {
 function traceOrderTitle(trace = {}) {
   const ids = traceIdentifiers(trace)
   return displayValue(
-    firstText(ids.orderNo, ids.order_no, ids.requestNo, ids.request_no, trace.orderNo, trace.requestNo, trace.trace_key),
+    firstText(ids.orderNo, ids.order_no, ids.projectNo, ids.project_no, ids.requestNo, ids.request_no, trace.orderNo, trace.requestNo, trace.trace_key),
     '流程单据'
   )
 }
@@ -4385,6 +4656,7 @@ function traceOrderTitle(trace = {}) {
 function traceOrderType(trace = {}) {
   const ids = traceIdentifiers(trace)
   if (firstText(ids.orderNo, ids.order_no)) return '订单'
+  if (firstText(ids.projectNo, ids.project_no)) return '委外项目'
   if (firstText(ids.requestNo, ids.request_no)) return '采购申请'
   return '流程单据'
 }
@@ -4393,9 +4665,11 @@ function traceSecondary(trace = {}) {
   const ids = traceIdentifiers(trace)
   const part = firstText(ids.partNo, ids.part_no)
   const req = firstText(ids.requestNo, ids.request_no)
+  const project = firstText(ids.projectNo, ids.project_no)
   const supplier = tracePartyName(trace)
   return [
     part ? `零件 ${part}` : '',
+    project && traceOrderType(trace) !== '委外项目' ? `项目 ${project}` : '',
     supplier && supplier !== '未关联对象' ? supplier : '',
     traceIsReconcileCompleted(trace) ? '已完成对账' : '',
     req && traceOrderType(trace) === '订单' ? `申请 ${req}` : ''
@@ -4405,6 +4679,7 @@ function traceSecondary(trace = {}) {
 function tracePartyKind(trace = {}) {
   const ids = traceIdentifiers(trace)
   const role = firstText(trace.responsible_role, trace.current_responsible_role, currentTraceEvent(trace).responsible_role)
+  if (firstText(ids.processorName, ids.processor_name)) return '加工商'
   if (role === 'supplier' || firstText(ids.supplierName, ids.supplier_name, trace.supplierName)) return '供应商'
   if (role === 'warehouse_user') return '仓库'
   if (role === 'design_user') return '设计'
@@ -4465,11 +4740,14 @@ function traceIdentifierItems(trace = {}) {
     ? firstText(trace.current_status_label, currentTraceEvent(trace).next_action, '已完成对账')
     : ''
   return [
+    { key: 'project', label: '项目', value: firstText(ids.projectNo, ids.project_no) },
     { key: 'mold', label: '模号', value: firstText(ids.moldNo, ids.mold_no) },
     { key: 'part', label: '零件', value: firstText(ids.partNo, ids.part_no) },
     { key: 'request', label: '申请', value: firstText(ids.requestNo, ids.request_no) },
     { key: 'order', label: '订单', value: firstText(ids.orderNo, ids.order_no) },
     { key: 'supplier', label: '供应商', value: supplier === '未关联对象' ? '' : supplier },
+    { key: 'inquiry', label: '询价单', value: firstText(ids.inquiryId, ids.inquiry_id) },
+    { key: 'stage', label: '流程阶段', value: firstText(ids.orchestrationStageLabel, ids.orchestration_stage_label) },
     { key: 'statement', label: '对账单', value: firstText(ids.statementNo, ids.statement_no) },
     { key: 'reconcile', label: '对账状态', value: reconcileLabel }
   ].filter((item) => item.value)
@@ -4839,6 +5117,35 @@ function handleWidgetAction(widget = {}) {
   openTodo()
 }
 
+async function handleAiUiAction(action = {}) {
+  const result = await executeAiAction({
+    roleKey: 'purchase_user',
+    sessionId: sessionId.value,
+    action,
+    sendPrompt: async (prompt) => {
+      inputText.value = firstText(prompt)
+      await sendMessage()
+    }
+  })
+  if (!result.handled) {
+    if (result.error) toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE)
+    else toast.showToast(AI_ACTION_FALLBACK_MESSAGE)
+  }
+}
+
+async function handleNotificationOpen(notification = {}) {
+  const type = notificationType(notification).toLowerCase()
+  if (['outsource_order_approval_pending', 'purchase_approval_todo'].includes(type)) {
+    toast.showToast('该审批由采购主管在采购主管 AI 页面处理。')
+    return
+  }
+  const result = await openAiNotification(notification, {
+    roleKey: 'purchase_user',
+    sessionId: sessionId.value
+  })
+  if (!result.handled) toast.showToast(AI_ACTION_FALLBACK_MESSAGE)
+}
+
 function openSessionDrawer() {
   loadLocalSessions()
   sessionDrawer.value?.open('left')
@@ -4876,6 +5183,11 @@ async function openHistorySession(item = {}) {
       ? await purchaseManagerAiConversationApi.getSession(item.sessionId)
       : await purchaseAiWorkbenchApi.getSession(item.sessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载历史会话失败')
+    const loadedState = record(res.state || res.data?.state || res.data?.session?.state)
+    const loadedRole = firstText(loadedState.roleResidentKey, loadedState.roleContextKey).toLowerCase()
+    if (loadedRole && loadedRole !== 'purchase_user') {
+      throw new Error('该会话不属于采购人员，已阻止打开。')
+    }
     sessionId.value = item.sessionId
     applySession(res)
   } catch (error) {
@@ -4973,13 +5285,29 @@ onLoad((options = {}) => {
     return
   }
   roleKey.value = 'purchase_user'
+  const supplierName = firstText(options.supplierName, options.supplier_name)
+  const supplierId = firstText(options.supplier_id, options.supplierId)
+  if (supplierName || supplierId) {
+    pendingDeepLinkPrompt.value = `查看加工商${supplierName ? ` ${supplierName}` : ''}${supplierId ? `（ID ${supplierId}）` : ''}的委外项目、询价和交付风险`
+  }
   loadLocalSessions()
 })
 
 onShow(async () => {
   if (redirectingToManager || initialized.value) return
+  const authorized = await authGuard(
+    ['ai:procurementConversation:purchaseUser'],
+    ['purchase_user']
+  )
+  if (!authorized) return
   initialized.value = true
+  await loadProcurementContext()
   await loadTodoPage()
+  if (pendingDeepLinkPrompt.value) {
+    startNewChat()
+    inputText.value = pendingDeepLinkPrompt.value
+    pendingDeepLinkPrompt.value = ''
+  }
 })
 </script>
 
@@ -6389,6 +6717,35 @@ onShow(async () => {
   display: grid;
   gap: 12rpx;
   margin-top: 14rpx;
+}
+.message-action-list {
+  display: grid;
+  gap: 10rpx;
+  width: 100%;
+  margin-top: 14rpx;
+}
+.message-action-button {
+  width: 100%;
+  min-height: 62rpx;
+  margin: 0;
+  padding: 12rpx 18rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 12rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  text-align: left;
+  line-height: 1.35;
+}
+.message-action-button text {
+  display: block;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.message-action-button text + text {
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 20rpx;
+  font-weight: 500;
 }
 .widget-card {
   padding: 16rpx;

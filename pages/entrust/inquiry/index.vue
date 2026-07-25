@@ -574,7 +574,7 @@ async function confirmAward() {
 }
 function goChat(supplier = {}) {
   if (!supplier.supplierId) { toast.showToast('缺少加工方信息'); return }
-  uni.navigateTo({ url: `/pages/purchase/outsourceAiConversation/index?supplier_id=${encodeURIComponent(supplier.supplierId)}&supplierName=${encodeURIComponent(supplier.supplierName || '')}` })
+  uni.navigateTo({ url: `/pages/purchase/aiConversation/index?supplier_id=${encodeURIComponent(supplier.supplierId)}&supplierName=${encodeURIComponent(supplier.supplierName || '')}` })
 }
 function openDrawing(row = {}) {
   const projectNo = row.projectNo || row.project_no || ''

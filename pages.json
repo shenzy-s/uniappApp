@@ -352,7 +352,7 @@
     {
       "path": "pages/purchase/outsourceAiConversation/index",
       "style": {
-        "navigationBarTitleText": "委外AI对话",
+        "navigationBarTitleText": "采购人员AI对话",
         "app-plus": {
           "softinputMode": "adjustResize"
         }

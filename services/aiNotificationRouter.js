@@ -17,8 +17,11 @@ const TODO_ACTIONS = Object.freeze({
   quality_inspection: 'quality.inspection.open',
   quality_issue: 'quality.exception.open',
   approval_todo: 'procurement.approval_inbox.open',
+  outsource_confirmation: 'outsource.inquiry.open',
   outsource_material_supply_task: 'outsource.material_ship.open',
-  outsource_exception: 'outsource.exception.open'
+  outsource_exception: 'outsource.exception.open',
+  outsource_project_decision_needed: 'outsource.project.open',
+  outsource_followup: 'outsource.project.open'
 })
 
 export async function openAiNotification(notification = {}, context = {}) {

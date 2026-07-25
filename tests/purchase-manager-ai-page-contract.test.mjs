@@ -213,7 +213,11 @@ test('移动端采购管理同步网页端功能导航', () => {
   assert.match(index, /name: '收货异常处理'[\s\S]*?parentName: '收货单'[\s\S]*?path: '\/pages\/purchase\/supplierDeliveryException\/index'/)
   assert.match(index, /name: '退货单'[\s\S]*?badgeText: '建设中'[\s\S]*?disabled: true/)
   assert.match(index, /name: '供应商对账配置'[\s\S]*?parentName: '对账规则'[\s\S]*?path: '\/pages\/master\/reconcilePrice\/index\?type=config'/)
-  assert.match(index, /name: '采购 AI 会话'[\s\S]*?parentName: '采购 AI 会话'[\s\S]*?path: '\/pages\/purchase\/aiConversation\/index'/)
+  assert.match(index, /name: '采购人员AI对话'[\s\S]*?path: '\/pages\/purchase\/aiConversation\/index'[\s\S]*?exactRoles: \['purchase_user'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
+  assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'[\s\S]*?exactRoles: \['purchase_manager'\][\s\S]*?keepName: true[\s\S]*?alwaysShowInHome: true/)
+  assert.match(index, /function hasProcurementAiPageAccess\(item = \{\}\)/)
+  assert.match(index, /item\.path === '\/pages\/purchase\/aiConversation\/index'[\s\S]*?hasAnyRole\(\['purchase_user'\]\)/)
+  assert.match(index, /item\.path === '\/pages\/purchase\/managerAiConversation\/index'[\s\S]*?hasAnyRole\(\['purchase_manager'\]\)/)
 })
 
 test('审批流程和历史使用中文结构化展示', () => {
@@ -365,7 +369,7 @@ test('仓库人员移动端同步网页端待办事项角色队列', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
   const api = read('api/warehouse/aiConversation.js')
 
-  assert.match(api, /url: `\/api\/sessions\/role-queue\/\$\{encodeURIComponent\(role\.key\)\}`/)
+  assert.match(api, /url: `\/api\/sessions\/role-queue\/\$\{encodeURIComponent\(role\.key\)\}\?itemLimit=200`/)
   assert.match(api, /async listPendingQualityDispatch\(limit = 50\)/)
   assert.match(api, /\/system\/repair\/quality\/pending\?limit=/)
   assert.match(page, /<text class="view-title">仓库人员待办事项<\/text>/)
@@ -491,10 +495,10 @@ test('供应商待办初始化不请求受限订单接口并限制历史403重�
 test('供应商移动对话兼容网页端完整会话和单条助手回复', () => {
   const page = read('pages/supplier/residentAiConversation/index.vue')
 
-  assert.match(page, /const refreshed = await refreshCurrentSessionMessages\(\)/)
+  assert.match(page, /const refreshed = await refreshCurrentSessionMessages\(targetSessionId, assistantCountBefore\)/)
   assert.match(page, /assistant_message, payload\.assistantMessage, payload\.reply, payload\.answer/)
-  assert.match(page, /async function refreshCurrentSessionMessages\(\)/)
-  assert.match(page, /supplierResidentAiConversationApi\.getSession\(sessionId\.value\)/)
+  assert.match(page, /async function refreshCurrentSessionMessages\(sessionIdValue, minAssistantCount = 0\)/)
+  assert.match(page, /supplierResidentAiConversationApi\.getSession\(sessionIdValue\)/)
 })
 
 test('AI blocked 待办不可操作且历史会话严格按角色隔离', () => {
@@ -540,7 +544,9 @@ test('采购人员移动端同步网页新对话提示词和发送栏格式', ()
   const page = read('pages/purchase/aiConversation/index.vue')
 
   assert.match(page, /有什么我能帮你的吗？/)
-  assert.match(page, /const purchasePromptGroups = \[/)
+  assert.match(page, /const basePurchasePromptGroups = \[/)
+  assert.match(page, /const outsourcePurchasePromptGroups = \[/)
+  assert.match(page, /const purchasePromptGroups = computed\(/)
   assert.match(page, /项目对话/)
   assert.match(page, /问一下青岛韩跃 M250238-P4 这单接不接/)
   assert.match(page, /订单 PO20260716007 货发了吗？/)
@@ -811,4 +817,13 @@ test('设计主管移动端聊天态保留固定发送按钮', () => {
   assert.match(page, /\.send-btn \{ display:none; \}/)
   assert.match(page, /\.chat-page \{ padding-bottom:calc\(360rpx \+ env\(safe-area-inset-bottom\)\)/)
   assert.match(page, /function formatTime\(value\) \{[\s\S]*?new Date\(text\)[\s\S]*?getHours\(\)[\s\S]*?getMinutes\(\)/)
+})
+
+test('采购人员与采购主管页面初始化前执行角色权限双校验', () => {
+  const buyer = read('pages/purchase/aiConversation/index.vue')
+  const manager = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(buyer, /authGuard\([\s\S]*?\['ai:procurementConversation:purchaseUser'\][\s\S]*?\['purchase_user'\]/)
+  assert.match(manager, /authGuard\([\s\S]*?\['ai:procurementConversation:purchaseManager'\][\s\S]*?\['purchase_manager'\]/)
+  assert.match(manager, /if \(!authorized\) return false/)
 })

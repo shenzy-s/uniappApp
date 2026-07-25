@@ -602,7 +602,7 @@ function removeByIds(ids, content) {
 }
 function openChat(row = {}) {
   if (!row?.id) return
-  uni.navigateTo({ url: `/pages/purchase/outsourceAiConversation/index?supplier_id=${encodeURIComponent(row.id)}&supplierName=${encodeURIComponent(row.name || '')}` })
+  uni.navigateTo({ url: `/pages/purchase/aiConversation/index?supplier_id=${encodeURIComponent(row.id)}&supplierName=${encodeURIComponent(row.name || '')}` })
 }
 function statusText(value) {
   if (value === 'active') return '启用'

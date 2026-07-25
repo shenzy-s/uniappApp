@@ -254,6 +254,7 @@ export const purchaseManagerAiConversationApi = {
   async openApprovalDetail(sessionId, payload = {}) {
     try {
       const taskId = payload.taskId || payload.task_id
+      if (!taskId) throw new Error('ERP 审批详情缺少 taskId')
       const data = await caigouRequest({
         url: `/api/erp-approvals/tasks/${encodeURIComponent(taskId)}?profile=purchase_manager`,
         timeout: 120000
@@ -274,6 +275,8 @@ export const purchaseManagerAiConversationApi = {
     try {
       const taskId = payload.taskId || payload.task_id
       const action = String(payload.action || '').trim().toLowerCase()
+      if (!taskId) throw new Error('ERP 审批提交缺少 taskId')
+      if (!['approve', 'reject'].includes(action)) throw new Error('ERP 审批动作无效')
       const data = await caigouRequest({
         url: `/api/erp-approvals/tasks/${encodeURIComponent(taskId)}/${encodeURIComponent(action)}?profile=purchase_manager`,
         method: 'POST',

@@ -101,3 +101,20 @@ test('供应商入库明细展示剩余可入库和状态并阻止零余额重�
   assert.ok(quantityReader.indexOf("'pendingInboundQty'") < quantityReader.indexOf("'quantity'"))
   assert.match(quantityReader, /'remainingQuantity'/)
 })
+
+test('仓库品质分发待办与设计人员页面一致默认折叠', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+  const qualityTemplate = page.slice(
+    page.indexOf('<view class="quality-dispatch-panel">'),
+    page.indexOf('<view class="summary-card">')
+  )
+
+  assert.match(page, /const expandedQualityDispatchItems = ref\(\{\}\)/)
+  assert.match(qualityTemplate, /@click="toggleQualityDispatchItem\(item\)"/)
+  assert.match(qualityTemplate, /v-if="qualityDispatchItemExpanded\(item\)" class="quality-dispatch-detail"/)
+  assert.match(qualityTemplate, /\{\{ qualityDispatchMoldPart\(item\) \}\}/)
+  assert.match(qualityTemplate, /\{\{ qualityDispatchReporter\(item\) \}\}/)
+  assert.match(qualityTemplate, /qualityDispatchDetailMeta\(item\)/)
+  assert.match(qualityTemplate, /class="quality-dispatch-action"[^>]*>进入处理<\/button>/)
+  assert.doesNotMatch(qualityTemplate, /<button v-for="item in qualityDispatchRows"[^>]*class="quality-dispatch-card"/)
+})

@@ -199,6 +199,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../constants/app'
+import { authGuard } from '../../../router/guard'
 import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
 import {
@@ -523,10 +524,47 @@ function workflowNodeMeta(node = {}) { const parts = []; const operator = firstT
 function approvalRecordTitle(item = {}) { return firstText(item.nodeName, item.node_name, '审批记录') }
 function approvalRecordMeta(item = {}) { const parts = []; const approver = firstText(item.approverName, item.approver_name, item.actionUserName, item.action_user_name); const time = firstText(item.actionTime, item.action_time, item.updatedAt, item.updated_at, item.createdAt, item.created_at); if (approver) parts.push(`处理人：${approver}`); if (time) parts.push(`时间：${formatDate(time)}`); return parts.join(' · ') || '暂无处理信息' }
 function approvalRecordComment(item = {}) { return firstText(item.comment, item.opinion, item.remark) }
-const APPROVAL_BUSINESS_TYPE_LABELS = Object.freeze({ design_order: '设计订单', outsource_order: '委外订单' })
+const APPROVAL_BUSINESS_TYPE_LABELS = Object.freeze({
+  design_order: '设计订单',
+  outsource_order: '委外订单',
+  outsource_order_approval: '委外订单'
+})
 const APPROVAL_PROCESS_LABELS = Object.freeze({ design_new_model_approval: '设计新模审批', design_modify_model_approval: '设计改模审批', outsource_order_approval: '委外订单审批' })
-function approvalDetailValue(detail = {}, ...keys) { const roots = [record(detail.request), record(detail.task), record(detail)]; for (const root of roots) { const value = firstText(...keys.map((key) => root[key])); if (value) return value } return '' }
-function detailEntries(detail = {}) { const businessType = approvalDetailValue(detail, 'businessType', 'business_type'); const processCode = approvalDetailValue(detail, 'processCode', 'process_code', 'templateCode', 'template_code'); const status = approvalDetailValue(detail, 'status', 'taskStatus', 'task_status'); return [{ key: 'requestNo', label: '申请单号', value: approvalDetailValue(detail, 'requestNo', 'request_no', 'businessNo', 'business_no', 'orderNo', 'order_no') }, { key: 'moldNo', label: '模号', value: approvalDetailValue(detail, 'moldNo', 'mold_no', 'moldCode', 'mold_code') }, { key: 'businessType', label: '业务类型', value: APPROVAL_BUSINESS_TYPE_LABELS[businessType] || businessType }, { key: 'processCode', label: '审批流程', value: APPROVAL_PROCESS_LABELS[processCode] || processCode }, { key: 'nodeName', label: '当前节点', value: approvalDetailValue(detail, 'nodeName', 'node_name', 'currentNodeName', 'current_node_name') }, { key: 'status', label: '状态', value: WORKFLOW_STATUS_LABELS[String(status).toLowerCase()] || status }].filter((entry) => entry.value) }
+function approvalDetailValue(detail = {}, ...keys) {
+  const request = record(detail.request)
+  const task = record(detail.task)
+  const roots = [
+    record(request.businessData || request.business_data),
+    record(task.businessData || task.business_data),
+    record(detail.businessData || detail.business_data),
+    record(detail.payload),
+    request,
+    task,
+    record(detail)
+  ]
+  for (const root of roots) {
+    const value = firstText(...keys.map((key) => root[key]))
+    if (value) return value
+  }
+  return ''
+}
+function detailEntries(detail = {}) {
+  const businessType = approvalDetailValue(detail, 'businessType', 'business_type')
+  const processCode = approvalDetailValue(detail, 'processCode', 'process_code', 'templateCode', 'template_code')
+  const status = approvalDetailValue(detail, 'status', 'taskStatus', 'task_status')
+  return [
+    { key: 'requestNo', label: businessType.includes('outsource') ? '委外订单号' : '申请单号', value: approvalDetailValue(detail, 'requestNo', 'request_no', 'businessNo', 'business_no', 'orderNo', 'order_no', 'outsourceOrderNo', 'outsource_order_no') },
+    { key: 'projectNo', label: '项目号', value: approvalDetailValue(detail, 'projectNo', 'project_no') },
+    { key: 'moldNo', label: '模号', value: approvalDetailValue(detail, 'moldNo', 'mold_no', 'moldCode', 'mold_code') },
+    { key: 'partnerName', label: businessType.includes('outsource') ? '加工商' : '供应商', value: approvalDetailValue(detail, 'processorName', 'processor_name', 'supplierName', 'supplier_name', 'partnerName', 'partner_name') },
+    { key: 'amount', label: '金额', value: approvalDetailValue(detail, 'totalAmount', 'total_amount', 'amount', 'awardAmount', 'award_amount') },
+    { key: 'submitter', label: '发起人', value: approvalDetailValue(detail, 'submitterName', 'submitter_name', 'createdByName', 'created_by_name', 'applicantName', 'applicant_name') },
+    { key: 'businessType', label: '业务类型', value: APPROVAL_BUSINESS_TYPE_LABELS[businessType] || businessType },
+    { key: 'processCode', label: '审批流程', value: APPROVAL_PROCESS_LABELS[processCode] || processCode },
+    { key: 'nodeName', label: '当前节点', value: approvalDetailValue(detail, 'nodeName', 'node_name', 'currentNodeName', 'current_node_name') },
+    { key: 'status', label: '状态', value: WORKFLOW_STATUS_LABELS[String(status).toLowerCase()] || status }
+  ].filter((entry) => entry.value)
+}
 function materialSectionRows(section = {}) { return normalizeList(section.rows || section.items || section.data) }
 function materialSectionTitle(section = {}) { return firstText(section.title, section.label, section.name, '采购明细') }
 function isPurchaseMaterialSection(section = {}) {
@@ -615,11 +653,7 @@ async function openApprovalDetail(row) {
     return
   }
   const taskId = firstText(row.taskId, row.task_id)
-  const requestId = firstText(row.requestId, row.request_id, row.businessId, row.business_id)
-  if (!requestId) {
-    toast.showErrorToast('该 ERP 审批任务缺少业务标识')
-    return
-  }
+  const requestId = firstText(row.requestId, row.request_id, row.businessId, row.business_id, row.businessKey, row.business_key)
   selectedApproval.value = row
   approvalDetail.value = {}
   approvalInteraction.value = {}
@@ -743,10 +777,29 @@ function normalizeSession(session = {}) { const normalized = normalizeManagerSes
 async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).map(normalizeSession).filter(isPurchaseManagerSession) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
 async function openHistorySession(session) { if (!session.id || session.roleKey !== 'purchase_manager') return; sessionDrawer.value?.close(); currentMode.value = PAGE_MODE.CHAT; chatLoading.value = true; try { const result = await purchaseManagerAiConversationApi.getSession(session.id); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史会话加载失败'); const state = record(result.state || result.data?.state); const loadedRole = firstText(state.roleResidentKey, state.roleContextKey); if (loadedRole !== 'purchase_manager') throw new Error('该会话不属于采购主管，已阻止打开。'); sessionId.value = session.id; applySession(result) } catch (error) { toast.showErrorToast(error?.message || '历史会话加载失败') } finally { chatLoading.value = false } }
 async function deleteHistorySession(session) { if (!session.id) return; const result = await purchaseManagerAiConversationApi.deleteSession(session.id); if (result.code === API_CODE_SUCCESS) { localSessions.value = localSessions.value.filter((item) => item.id !== session.id); if (sessionId.value === session.id) startNewChat() } else toast.showErrorToast(result.message || '删除会话失败') }
-function initialize() { if (!initializePromise) initializePromise = Promise.all([refreshTodoPage(), loadLocalSessions()]); return initializePromise }
+function initialize() {
+  if (!initializePromise) {
+    initializePromise = (async () => {
+      const authorized = await authGuard(
+        ['ai:procurementConversation:purchaseManager'],
+        ['purchase_manager']
+      )
+      if (!authorized) return false
+      await Promise.all([refreshTodoPage(), loadLocalSessions()])
+      return true
+    })()
+  }
+  return initializePromise
+}
 
 onLoad(() => { initialize() })
-onShow(() => { initialize(); if (lastTodoRefreshAt.value && Date.now() - lastTodoRefreshAt.value > REFRESH_INTERVAL) refreshTodoPage() })
+onShow(async () => {
+  const authorized = await initialize()
+  if (!authorized) return
+  if (lastTodoRefreshAt.value && Date.now() - lastTodoRefreshAt.value > REFRESH_INTERVAL) {
+    refreshTodoPage()
+  }
+})
 </script>
 
 <style scoped>

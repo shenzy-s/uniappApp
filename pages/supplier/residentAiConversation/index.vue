@@ -62,14 +62,26 @@
 
             <view v-else class="task-list">
               <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card" @click="openTask(task)">
-                <view class="task-card-head">
-                  <text :class="taskRequiresPrice(task) ? 'tag blue' : 'tag warning'">{{ taskCompactStatus(task) }}</text>
-                  <text class="task-time">{{ formatTime(firstText(task.updatedAt, task.updated_at, task.createdAt, task.created_at)) }}</text>
+                <view class="task-info-grid">
+                  <view class="task-field">
+                    <text class="task-field-label">模具号</text>
+                    <text class="task-field-value">{{ taskMoldNumber(task) }}</text>
+                  </view>
+                  <view class="task-field">
+                    <text class="task-field-label">订单号</text>
+                    <text class="task-field-value">{{ taskOrderNumber(task) }}</text>
+                  </view>
+                  <view class="task-field">
+                    <text class="task-field-label">物料数</text>
+                    <text class="task-field-value">{{ taskMaterialCount(task) }}</text>
+                  </view>
+                  <view class="task-field">
+                    <text class="task-field-label">状态</text>
+                    <text :class="taskRequiresPrice(task) ? 'tag blue' : 'tag warning'">{{ taskCompactStatus(task) }}</text>
+                  </view>
                 </view>
-                <text class="task-title">{{ taskOrderNumber(task) }}</text>
-                <text class="task-summary">{{ taskCompactSummary(task) }}</text>
                 <view class="task-note">
-                  <text>等待供应商处理</text>
+                  <text>查看并处理</text>
                   <uni-icons type="right" size="16" color="#64748b" />
                 </view>
               </view>
@@ -944,9 +956,31 @@ function taskRequiresPrice(task) {
 }
 
 function taskCompactStatus(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const explicitLabel = firstText(
+    task.processingStatusLabel,
+    task.processing_status_label,
+    task.statusLabel,
+    task.status_label,
+    payload.processingStatusLabel,
+    payload.processing_status_label,
+    payload.statusLabel,
+    payload.status_label,
+    erpItem.processingStatusLabel,
+    erpItem.processing_status_label,
+    erpItem.statusLabel,
+    erpItem.status_label
+  )
+  if (explicitLabel) return explicitLabel
   if (taskRequiresPrice(task)) return '待报价'
   const type = firstText(task.taskType, task.task_type, task.sourceBizType, task.source_biz_type).toLowerCase()
-  if (type.includes('delivery') || type.includes('shipment')) return '待发货'
+  const status = firstText(task.status, payload.status, erpItem.status).toLowerCase()
+  if (['accepted', 'order_accepted'].includes(status)) return '已接单'
+  if (['shipped', 'delivered'].includes(status)) return '已发货'
+  if (['completed', 'closed'].includes(status)) return '已完成'
+  if (['rejected', 'order_rejected', 'supplier_rejected'].includes(status)) return '已拒单'
+  if (type.includes('delivery') || type.includes('shipment') || type.includes('material_supply')) return '待发货'
   return '待接单'
 }
 
@@ -969,10 +1003,119 @@ function taskOrderNumber(task) {
     nestedPayload.orderNo,
     nestedPayload.order_no
   )
-  if (direct) return direct
+  if (direct && !isInternalTaskReference(direct)) return direct
   const title = firstText(task.title, '供应商待办')
   const prefix = ['接单：', '接单:', '报价：', '报价:', '发货：', '发货:'].find((item) => title.startsWith(item))
-  return prefix ? title.slice(prefix.length).trim() : title
+  const titleOrderNumber = prefix ? title.slice(prefix.length).trim() : title
+  return isInternalTaskReference(titleOrderNumber) ? '-' : titleOrderNumber
+}
+
+function isInternalTaskReference(value) {
+  return /^(?:erp-order-supplier|dispatch|supplier-supply):/i.test(firstText(value))
+}
+
+function taskDetailRows(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const nestedOrder = getObject(payload.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const candidates = [
+    task.details,
+    task.detailList,
+    task.detail_list,
+    task.lines,
+    payload.details,
+    payload.detailList,
+    payload.detail_list,
+    payload.groupDetails,
+    payload.lines,
+    erpItem.details,
+    erpItem.detailList,
+    erpItem.detail_list,
+    erpItem.lines,
+    nestedOrder.details,
+    nestedOrder.detailList,
+    nestedOrder.detail_list,
+    nestedPayload.details,
+    nestedPayload.detailList,
+    nestedPayload.detail_list,
+    nestedPayload.lines
+  ]
+  return candidates.find(Array.isArray) || []
+}
+
+function taskMoldNumber(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const nestedOrder = getObject(payload.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const direct = firstText(
+    task.moldNo,
+    task.mold_no,
+    task.modelNo,
+    task.model_no,
+    payload.moldNo,
+    payload.mold_no,
+    payload.modelNo,
+    payload.model_no,
+    erpItem.moldNo,
+    erpItem.mold_no,
+    erpItem.modelNo,
+    erpItem.model_no,
+    nestedOrder.moldNo,
+    nestedOrder.mold_no,
+    nestedPayload.moldNo,
+    nestedPayload.mold_no
+  )
+  if (direct) return direct
+  const moldNumbers = [...new Set(taskDetailRows(task)
+    .map((detail) => firstText(detail.moldNo, detail.mold_no, detail.modelNo, detail.model_no))
+    .filter(Boolean))]
+  return moldNumbers.join('、') || '-'
+}
+
+function taskMaterialCount(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const nestedOrder = getObject(payload.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const details = taskDetailRows(task)
+  if (details.length) return `${details.length} 项`
+  const countText = firstText(
+    task.materialCount,
+    task.material_count,
+    task.itemCount,
+    task.item_count,
+    task.detailCount,
+    task.detail_count,
+    payload.materialCount,
+    payload.material_count,
+    payload.itemCount,
+    payload.item_count,
+    payload.detailCount,
+    payload.detail_count,
+    erpItem.materialCount,
+    erpItem.material_count,
+    erpItem.itemCount,
+    erpItem.item_count,
+    erpItem.detailCount,
+    erpItem.detail_count,
+    nestedOrder.materialCount,
+    nestedOrder.material_count,
+    nestedOrder.itemCount,
+    nestedOrder.item_count,
+    nestedOrder.detailCount,
+    nestedOrder.detail_count,
+    nestedPayload.materialCount,
+    nestedPayload.material_count,
+    nestedPayload.itemCount,
+    nestedPayload.item_count,
+    nestedPayload.detailCount,
+    nestedPayload.detail_count
+  )
+  if (!countText) return '-'
+  const count = Number(countText)
+  return `${Number.isFinite(count) ? count : countText} 项`
 }
 
 function taskCompactSummary(task) {
@@ -1404,7 +1547,9 @@ async function loadRoleQueue() {
   try {
     const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
     if (success(queueRes)) {
-      roleQueueItems.value = normalizeList(queueRes.data || queueRes).map(supplierTodoOrderToTask)
+      roleQueueItems.value = normalizeList(queueRes.data || queueRes)
+        .filter(isSupplierTodoOrder)
+        .map(supplierTodoOrderToTask)
       return
     }
     roleQueueItems.value = []
@@ -1529,13 +1674,14 @@ async function sendMessage() {
     }
     const refreshed = await refreshCurrentSessionMessages(targetSessionId, assistantCountBefore)
     if (!refreshed) {
+      const payload = getObject(res.data?.data || res.data || res)
       const assistantMessage = normalizeMessage({
         role: 'assistant',
-        content: firstText(res.data?.assistant_message, res.data?.assistantMessage, res.data?.message),
+        content: firstText(payload.assistant_message, payload.assistantMessage, payload.reply, payload.answer, payload.message),
         createdAt: new Date().toISOString(),
-        widgets: res.data?.widgets || res.data?.messageWidgets || res.data?.message_widgets || [],
-        uiActions: res.data?.ui_actions || res.data?.uiActions || [],
-        interaction: res.data?.interaction || res.data?.interaction_request || null
+        widgets: payload.widgets || payload.messageWidgets || payload.message_widgets || [],
+        uiActions: payload.ui_actions || payload.uiActions || [],
+        interaction: payload.interaction || payload.interaction_request || null
       })
       if (messageHasDisplayContent(assistantMessage)) messages.value = [...messages.value, assistantMessage]
     }
@@ -1548,16 +1694,6 @@ async function sendMessage() {
   }
 }
 
-async function refreshCurrentSessionMessages() {
-  if (!sessionId.value) return false
-  const res = await supplierResidentAiConversationApi.getSession(sessionId.value)
-  if (!success(res)) return false
-  const state = normalizeSessionState(res)
-  const nextMessages = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
-  if (!nextMessages.length) return false
-  messages.value = nextMessages
-  return true
-}
 async function sendPrompt(prompt) {
   inputText.value = prompt
   await sendMessage()
@@ -2119,14 +2255,14 @@ onShow(() => {
 .agent-empty-card text:last-child { margin-top:5rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
 .task-list { padding:18rpx; display:grid; gap:18rpx; }
 .task-card { padding:20rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
-.task-card-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
-.tag-row { display:flex; gap:8rpx; flex-wrap:wrap; }
+.task-info-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14rpx; }
+.task-field { min-width:0; min-height:86rpx; padding:13rpx 15rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; }
+.task-field-label { display:block; color:#64748b; font-size:20rpx; line-height:1.2; }
+.task-field-value { display:block; width:100%; margin-top:7rpx; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.task-field .tag { margin-top:7rpx; }
 .tag { padding:4rpx 10rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
 .tag.warning { color:#c2410c; background:#fff7ed; border:1rpx solid #fdba74; }
 .tag.blue { color:#2563eb; background:#eff6ff; border:1rpx solid #bfdbfe; }
-.task-title { display:block; margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; word-break:break-all; }
-.task-summary { display:block; margin-top:9rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
-.task-time { flex:0 0 auto; color:#64748b; font-size:21rpx; }
 .task-meta { margin-top:18rpx; display:grid; grid-template-columns:1fr; border-left:2rpx solid #dbe4ef; }
 .task-meta view { padding:8rpx 18rpx; border-bottom:1rpx solid #e2e8f0; }
 .task-meta text { display:block; }
