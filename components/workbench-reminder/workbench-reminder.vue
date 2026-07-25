@@ -159,6 +159,10 @@ const viewMode = ref('list')
 const viewportHeight = ref(0)
 const statusBarHeight = ref(0)
 const currentRoute = ref('')
+let isH5Runtime = false
+// #ifdef H5
+isH5Runtime = true
+// #endif
 
 const items = computed(() => reminderStore.items.value)
 const bannerVisible = computed(() => reminderStore.bannerVisible.value)
@@ -196,10 +200,18 @@ const safeAreaStyle = computed(() => ({
   '--workbench-status-bar-height': `${statusBarHeight.value}px`
 }))
 const isCustomNavigationPage = computed(() => currentRoute.value === 'pages/index/index')
-const messageLayerStyle = computed(() => ({
-  top: isCustomNavigationPage.value ? `${statusBarHeight.value + 54}px` : '10px',
-  bottom: 'auto'
-}))
+const messageLayerStyle = computed(() => {
+  if (isH5Runtime) {
+    return {
+      top: '54px',
+      bottom: 'auto'
+    }
+  }
+  return {
+    top: isCustomNavigationPage.value ? `${statusBarHeight.value + 54}px` : '10px',
+    bottom: 'auto'
+  }
+})
 const activeItemTitle = computed(() => activeItem.value?.title || '待处理事项')
 const activeItemSubtitle = computed(() => activeItem.value?.subtitle || activeItem.value?.groupLabel || '请及时处理')
 const activeItemLabel = computed(() => activeItem.value?.groupLabel || activeItem.value?.label || '待处理事项')
