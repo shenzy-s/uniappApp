@@ -593,19 +593,6 @@
                 <text>{{ ganttPartFilterLabel }}</text>
                 <uni-icons type="down" size="12" color="#64748b" />
               </button>
-              <view v-if="ganttPartFilterOpen" class="gantt-part-filter-panel">
-                <view class="gantt-part-filter-head">
-                  <text>选择零件</text>
-                  <button :disabled="!ganttSelectedParts.length" @click="clearGanttParts">清空</button>
-                </view>
-                <scroll-view scroll-y class="gantt-part-filter-list">
-                  <button v-for="part in ganttPartOptions" :key="part" :class="isGanttPartSelected(part) ? 'selected' : ''" @click="toggleGanttPart(part)">
-                    <uni-icons :type="isGanttPartSelected(part) ? 'checkbox-filled' : 'circle'" size="15" :color="isGanttPartSelected(part) ? '#2f7a68' : '#94a3b8'" />
-                    <text>{{ formatGanttSelectedPart(part) }}</text>
-                  </button>
-                  <view v-if="!ganttPartOptions.length" class="gantt-part-filter-empty">当前模具暂无零件</view>
-                </scroll-view>
-              </view>
             </view>
             <button class="gantt-filter-refresh" :disabled="ganttLoading || ganttBarsLoading" @click="reloadGanttView">
               <uni-icons type="refreshempty" size="15" color="#0f172a" />
@@ -695,6 +682,30 @@
             </view>
           </scroll-view>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="ganttPartPickerDialog" type="bottom" background-color="#ffffff" @change="onGanttPartPickerChange">
+      <view class="gantt-part-picker-panel">
+        <view class="gantt-part-picker-head">
+          <button @click="closeGanttPartPicker">取消</button>
+          <view>
+            <text>选择零件</text>
+            <text>{{ ganttPartDraftParts.length ? `已选 ${ganttPartDraftParts.length} 个` : '可多选' }}</text>
+          </view>
+          <button class="primary" @click="applyGanttPartPicker">完成</button>
+        </view>
+        <view class="gantt-part-picker-tools">
+          <text>{{ ganttMold ? `模具 ${ganttMold}` : '全部模具' }}</text>
+          <button :disabled="!ganttPartDraftParts.length" @click="clearGanttDraftParts">清空</button>
+        </view>
+        <scroll-view scroll-y class="gantt-part-picker-list">
+          <button v-for="part in ganttPartOptions" :key="part" :class="isGanttDraftPartSelected(part) ? 'selected' : ''" @click="toggleGanttDraftPart(part)">
+            <text class="gantt-part-check">{{ isGanttDraftPartSelected(part) ? '✓' : '' }}</text>
+            <text>{{ formatGanttSelectedPart(part) }}</text>
+          </button>
+          <view v-if="!ganttPartOptions.length" class="gantt-part-filter-empty">当前范围暂无零件</view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -1986,6 +1997,7 @@ const selectedFile = ref(null)
 const uploadType = ref('moldZip')
 const workOrderPickerPopup = ref(null)
 const ganttDialog = ref(null)
+const ganttPartPickerDialog = ref(null)
 const ganttInfoDialog = ref(null)
 const machineScheduleDialog = ref(null)
 const machineDetailDialog = ref(null)
@@ -2112,6 +2124,7 @@ const ganttBars = ref([])
 const ganttProject = ref('')
 const ganttMold = ref('')
 const ganttSelectedParts = ref([])
+const ganttPartDraftParts = ref([])
 const ganttPendingContext = ref({})
 const ganttPartFilterOpen = ref(false)
 const ganttScaleValue = ref(1)
@@ -2292,6 +2305,8 @@ const ganttPartFilterLabel = computed(() => {
   if (ganttSelectedParts.value.length === 1) return formatGanttSelectedPart(ganttSelectedParts.value[0])
   return ganttSelectedParts.value.length ? `${ganttSelectedParts.value.length} 个零件` : '选择零件'
 })
+const ganttSelectedPartKeys = computed(() => new Set(ganttSelectedParts.value.map(normalizeGanttPart)))
+const ganttPartDraftKeys = computed(() => new Set(ganttPartDraftParts.value.map(normalizeGanttPart)))
 const ganttScaleMs = computed(() => {
   const value = Math.max(1, Number(ganttScaleValue.value) || 1)
   return value * (ganttScaleUnit.value === 'hour' ? 3600000 : 86400000)
@@ -3305,6 +3320,7 @@ async function loadGanttBars(preferredParts = []) {
     ])
     const matchedParts = ganttPartOptions.value.filter((candidate) => requestedParts.some((part) => ganttPartOptionMatches(candidate, part)))
     ganttSelectedParts.value = selectDrawableGanttParts(requestedParts.length ? requestedParts : matchedParts)
+    ganttPartDraftParts.value = [...ganttSelectedParts.value]
   } catch (error) {
     toast.error(error?.message || '加载甘特工序失败')
   } finally {
@@ -3313,6 +3329,7 @@ async function loadGanttBars(preferredParts = []) {
 }
 function closeGanttView() {
   ganttPartFilterOpen.value = false
+  ganttPartPickerDialog.value?.close()
   ganttInfoDialog.value?.close()
   ganttActiveRow.value = null
   ganttDialog.value?.close()
@@ -3334,6 +3351,7 @@ async function onGanttProjectChange(event) {
   ganttMold.value = ''
   ganttBars.value = []
   ganttSelectedParts.value = []
+  ganttPartDraftParts.value = []
   ganttPartFilterOpen.value = false
   ganttPendingContext.value = { project: ganttProject.value }
   await loadGanttBars([])
@@ -3342,17 +3360,49 @@ async function onGanttMoldChange(event) {
   const index = Number(event?.detail?.value || 0)
   ganttMold.value = ganttMoldPickerOptions.value[index] === '模具' ? '' : (ganttMoldPickerOptions.value[index] || '')
   ganttSelectedParts.value = []
+  ganttPartDraftParts.value = []
   ganttPartFilterOpen.value = false
   ganttPendingContext.value = { project: ganttProject.value, mold: ganttMold.value }
   await loadGanttBars([])
 }
 function toggleGanttPartFilter() {
   if (!ganttPartOptions.value.length) return
-  ganttPartFilterOpen.value = !ganttPartFilterOpen.value
+  ganttPartDraftParts.value = [...ganttSelectedParts.value]
+  ganttPartFilterOpen.value = true
+  ganttPartPickerDialog.value?.open()
+}
+function closeGanttPartPicker() {
+  ganttPartFilterOpen.value = false
+  ganttPartPickerDialog.value?.close()
+}
+function onGanttPartPickerChange(event) {
+  ganttPartFilterOpen.value = Boolean(event?.show)
+}
+function isGanttDraftPartSelected(part) {
+  return ganttPartDraftKeys.value.has(normalizeGanttPart(part))
+}
+function toggleGanttDraftPart(part) {
+  const key = normalizeGanttPart(part)
+  if (isGanttDraftPartSelected(part)) {
+    ganttPartDraftParts.value = ganttPartDraftParts.value.filter((value) => normalizeGanttPart(value) !== key)
+  } else {
+    ganttPartDraftParts.value = [...ganttPartDraftParts.value, part]
+  }
+}
+function clearGanttDraftParts() {
+  ganttPartDraftParts.value = []
+}
+function applyGanttPartPicker() {
+  ganttSelectedParts.value = [...ganttPartDraftParts.value]
+  ganttPendingContext.value = {
+    project: ganttProject.value,
+    mold: ganttMold.value,
+    parts: [...ganttSelectedParts.value]
+  }
+  closeGanttPartPicker()
 }
 function isGanttPartSelected(part) {
-  const key = normalizeGanttPart(part)
-  return ganttSelectedParts.value.some((value) => normalizeGanttPart(value) === key)
+  return ganttSelectedPartKeys.value.has(normalizeGanttPart(part))
 }
 function toggleGanttPart(part) {
   if (isGanttPartSelected(part)) {
@@ -3368,6 +3418,7 @@ function toggleGanttPart(part) {
 }
 function clearGanttParts() {
   ganttSelectedParts.value = []
+  ganttPartDraftParts.value = []
   ganttPendingContext.value = { project: ganttProject.value, mold: ganttMold.value, parts: [] }
 }
 function latestGanttContext() {
@@ -7391,14 +7442,25 @@ onShow(() => {
 .gantt-filter-select.disabled { background:#f8fafc; color:#cbd5e1; }
 .gantt-part-filter { position:relative; width:320rpx; min-width:0; }
 .gantt-part-trigger { padding:0 14rpx; text-align:left; }
-.gantt-part-filter-panel { position:absolute; z-index:30; top:50rpx; right:0; width:440rpx; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-shadow:0 18rpx 50rpx rgba(15,23,42,.2); box-sizing:border-box; }
-.gantt-part-filter-head { height:48rpx; display:flex; align-items:center; justify-content:space-between; }
-.gantt-part-filter-head > text { color:#0f172a; font-size:21rpx; font-weight:900; }
-.gantt-part-filter-head button { width:auto; height:40rpx; min-height:40rpx; margin:0; padding:0 12rpx; border:0; background:transparent; color:#2563eb; font-size:19rpx; line-height:40rpx; }
-.gantt-part-filter-list { max-height:360rpx; }
-.gantt-part-filter-list button { width:100%; min-height:54rpx; margin:6rpx 0 0; padding:8rpx 12rpx; border:1rpx solid #e2e8f0; border-radius:9rpx; background:#f8fafc; color:#334155; font-size:20rpx; line-height:1.3; display:flex; align-items:center; gap:10rpx; text-align:left; box-sizing:border-box; }
-.gantt-part-filter-list button.selected { border-color:#9ec8bd; background:#eef8f5; color:#175d4e; }
-.gantt-part-filter-list button text { flex:1; min-width:0; word-break:break-all; }
+.gantt-part-picker-panel { height:72vh; max-height:72vh; padding-bottom:0; border-radius:22rpx 22rpx 0 0; background:#fff; overflow:hidden; box-shadow:0 -18rpx 60rpx rgba(15,23,42,.18); display:flex; flex-direction:column; box-sizing:border-box; }
+.gantt-part-picker-head { flex:0 0 auto; min-height:92rpx; padding:16rpx 24rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:96rpx minmax(0, 1fr) 96rpx; align-items:center; gap:12rpx; box-sizing:border-box; }
+.gantt-part-picker-head > view { min-width:0; display:grid; justify-items:center; gap:5rpx; }
+.gantt-part-picker-head text:first-child { color:#0f172a; font-size:28rpx; font-weight:900; line-height:1.2; }
+.gantt-part-picker-head text:last-child { color:#64748b; font-size:20rpx; line-height:1.2; }
+.gantt-part-picker-head button { width:96rpx; height:56rpx; min-height:56rpx; margin:0; padding:0; border:0; background:transparent; color:#64748b; font-size:25rpx; line-height:56rpx; text-align:left; }
+.gantt-part-picker-head button.primary { color:#2563eb; text-align:right; }
+.gantt-part-picker-tools { flex:0 0 auto; min-height:72rpx; padding:0 24rpx; border-bottom:1rpx solid #eef2f7; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.gantt-part-picker-tools text { flex:1; min-width:0; color:#64748b; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gantt-part-picker-tools button { width:auto; height:48rpx; min-height:48rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#2563eb; font-size:21rpx; line-height:48rpx; }
+.gantt-part-picker-tools button[disabled] { opacity:.45; }
+.gantt-part-picker-list { flex:1; min-height:0; height:calc(72vh - 164rpx); padding:10rpx 16rpx 18rpx; box-sizing:border-box; }
+.gantt-part-picker-list button { width:100%; min-height:68rpx; margin:8rpx 0 0; padding:12rpx 16rpx; border:1rpx solid transparent; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; line-height:1.35; display:flex; align-items:center; gap:14rpx; text-align:left; box-sizing:border-box; }
+.gantt-part-picker-list button.selected { border-color:#b7dfd0; background:#eef8f5; color:#175d4e; }
+.gantt-part-picker-list button:active { background:#f1f5f9; }
+.gantt-part-check { flex:0 0 auto !important; width:34rpx; height:34rpx; min-width:34rpx !important; border:3rpx solid #cbd5e1; border-radius:50%; background:#fff; color:transparent; font-size:23rpx; line-height:30rpx; font-weight:900; text-align:center !important; box-sizing:border-box; }
+.gantt-part-picker-list button.selected .gantt-part-check { border-color:#2f7a68; background:#2f7a68; color:#fff; }
+.gantt-part-picker-list button text { flex:1; min-width:0; word-break:break-all; text-align:left; font-weight:800; }
+.gantt-part-picker-list button:last-of-type { margin-bottom:calc(42rpx + env(safe-area-inset-bottom)); }
 .gantt-part-filter-empty { padding:28rpx 12rpx; color:#94a3b8; font-size:20rpx; text-align:center; }
 .gantt-filter-refresh { flex:0 0 auto; width:42rpx; height:42rpx; min-height:42rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; justify-content:center; }
 .gantt-dialog-body { flex:1; min-height:0; margin:14rpx 28rpx 28rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; display:flex; flex-direction:column; }
@@ -8254,8 +8316,8 @@ button::after { border:0; }
   .gantt-filter-picker { flex:1; width:auto; }
   .gantt-filter-select { height:40rpx; min-height:40rpx; padding:0 9rpx; font-size:18rpx; line-height:40rpx; }
   .gantt-part-filter { flex:1.25; width:auto; }
-  .gantt-part-filter-panel { width:min(520rpx, calc(100vw - 64rpx)); max-height:440rpx; }
-  .gantt-part-filter-list { max-height:330rpx; }
+  .gantt-part-picker-panel { height:68vh; max-height:68vh; }
+  .gantt-part-picker-list { height:calc(68vh - 164rpx); }
   .gantt-filter-refresh { width:40rpx; height:40rpx; min-height:40rpx; }
   .gantt-dialog-body { margin:0 22rpx 22rpx; }
   .gantt-dialog-toolbar { padding:14rpx 16rpx; }
