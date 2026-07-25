@@ -30,3 +30,7 @@
 [2026-07-24T07:21:11.067Z] [proxy] GET /erp-api/system/repair/quality/pending?limit=50 -> http://127.0.0.1:9099/system/repair/quality/pending?limit=50 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
 [2026-07-24T07:21:10.899Z] [proxy] GET /erp-api/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=processor -> http://127.0.0.1:9099/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=processor failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
 [2026-07-25T01:04:50.615Z] [proxy] POST /erp-api/design/upload/parse -> http://127.0.0.1:9099/design/upload/parse failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-25T02:04:30.019Z] [proxy] GET /scheduling-api/scheduling/api/monitor/data/ -> http://127.0.0.1:8010/scheduling/api/monitor/data/ failed on attempt 1: connect ECONNREFUSED 127.0.0.1:8010
+[2026-07-25T02:05:25.598Z] [proxy] GET /scheduling-api/scheduling/api/dashboard/overview/ -> http://127.0.0.1:8010/scheduling/api/dashboard/overview/ failed on attempt 1: connect ECONNREFUSED 127.0.0.1:8010
+[2026-07-25T02:05:25.693Z] [proxy] GET /scheduling-api/scheduling/api/dashboard/orders/?filter=all&page=1&page_size=10 -> http://127.0.0.1:8010/scheduling/api/dashboard/orders/?filter=all&page=1&page_size=10 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:8010
+[2026-07-25T02:06:28.445Z] [proxy] GET /scheduling-api/scheduling/api/monitor/data/ -> http://127.0.0.1:8010/scheduling/api/monitor/data/ failed on attempt 1: connect ECONNREFUSED 127.0.0.1:8010

@@ -1092,6 +1092,30 @@ export default {
         ],
       },
       {
+        key: 'erpNewMenu',
+        title: 'ERP新增菜单',
+        items: [
+          {
+            name: '长条费规则',
+            icon: '长',
+            iconBg: '#fef3c7',
+            iconColor: '#d97706',
+            path: '/pages/master/steelLongFee/index',
+            permissions: ['master:steelLongFee:list'],
+            routeKeys: [
+              'erpNewMenu|ERP新增菜单|长条费规则',
+              'erp/newMenu|erpNewMenu|长条费规则',
+              'master/steelLongFee|steelLongFee|长条费规则',
+              'master/price/steelLongFee|steelLongFee|MasterSteelLongFee|长条费规则',
+              'ERP新增菜单',
+              '长条费规则',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+        ],
+      },
+      {
         key: 'projectOrder',
         title: '项目订单',
         items: [
@@ -2136,6 +2160,8 @@ export default {
       ['工作流设置', 9],
       ['审批管理', 9],
       ['消息管理', 9],
+      ['erpNewMenu', 10],
+      ['ERP新增菜单', 10],
     ])
 
     function getMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
@@ -2974,6 +3000,10 @@ export default {
       return [...withoutWorkflow, { ...workflowGroup, displayItems: createDisplayItems(workflowGroup) }]
     }
 
+    function ensureErpNewMenuGroup(groups = []) {
+      return ensureFixedStaticGroup(groups, 'erpNewMenu')
+    }
+
     function ensureReconcileGroup(groups = []) {
       const source = menuGroups.find((group) => group.key === 'reconcile')
       const sourceItem = source?.items?.[0]
@@ -3002,7 +3032,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups))))))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureErpNewMenuGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
