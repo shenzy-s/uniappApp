@@ -40,6 +40,16 @@
           </view>
 
           <view class="agent-task-panel">
+            <view class="supplier-abnormal-strip">
+              <view class="abnormal-icon">
+                <uni-icons type="calendar" size="16" color="#9f5f63" />
+              </view>
+              <view>
+                <text class="abnormal-title">供应商异常</text>
+                <text class="abnormal-subtitle">进行中 {{ supplierAbnormalOngoingCount }} 项 · 已归档 {{ supplierAbnormalArchivedCount }} 项</text>
+              </view>
+            </view>
+
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
@@ -60,7 +70,60 @@
               </view>
             </view>
 
-            <view v-else class="task-list">
+            <view v-else class="supplier-todo-overview">
+              <view class="supplier-todo-stat">
+                <text>待处理</text>
+                <text>{{ supplierTodoPendingCount }}</text>
+              </view>
+              <view class="supplier-todo-stat">
+                <text>处理中</text>
+                <text>{{ supplierTodoProcessingCount }}</text>
+              </view>
+              <view class="supplier-todo-stat">
+                <text>外部等待</text>
+                <text>{{ supplierTodoExternalWaitingCount }}</text>
+              </view>
+            </view>
+
+            <view v-if="roleQueueItems.length && supplierAcceptanceTasks.length" class="supplier-order-todo-panel">
+              <view class="supplier-order-todo-head">
+                <view class="supplier-order-todo-title">
+                  <view class="supplier-order-todo-icon">
+                    <uni-icons type="calendar" size="16" color="#2563eb" />
+                  </view>
+                  <view>
+                    <text>我的供应商订单</text>
+                    <text>{{ supplierAcceptanceTasks.length }} 项待处理</text>
+                  </view>
+                </view>
+                <uni-icons type="up" size="16" color="#64748b" />
+              </view>
+              <view class="supplier-order-todo-section">
+                <view class="supplier-order-todo-section-head">
+                  <text>接单确认</text>
+                  <text>{{ supplierAcceptanceTasks.length }} 项 · 确认是否接订单</text>
+                </view>
+                <view class="supplier-order-todo-list">
+                  <view v-for="task in supplierAcceptanceTasks" :key="taskKey(task)" class="supplier-order-todo-card" @tap="openTask(task)">
+                    <view class="supplier-order-todo-main">
+                      <view class="supplier-order-todo-no-row">
+                        <text>采购订单号：{{ taskOrderNumber(task) }}</text>
+                        <text>{{ taskCompactStatus(task) }}</text>
+                      </view>
+                      <text class="supplier-order-todo-meta">
+                        发布时间 {{ taskPublishedTime(task) }}　{{ taskReceiveSite(task) }}　{{ taskDetailCount(task) }} 条明细　{{ taskSupplierName(task) }}
+                      </text>
+                    </view>
+                    <button class="accept-order-btn" @tap.stop.prevent="openTask(task)">
+                      <uni-icons type="calendar" size="15" color="#ffffff" />
+                      <text>确认接单</text>
+                    </button>
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <view v-else-if="roleQueueItems.length" class="task-list">
               <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card" @click="openTask(task)">
                 <view class="task-card-head">
                   <text :class="taskRequiresPrice(task) ? 'tag blue' : 'tag warning'">{{ taskCompactStatus(task) }}</text>
@@ -122,7 +185,7 @@
               <view class="group-head" @click="toggleGroup(group.moldNo)">
                 <uni-icons :type="expandedGroups[group.moldNo] ? 'bottom' : 'right'" size="14" color="#334155" />
                 <text>{{ group.moldNo }}</text>
-                <text>{{ group.orders.length }} 单</text>
+                <text>{{ orderGroupRunningText(group) }}</text>
               </view>
               <view v-if="expandedGroups[group.moldNo]" class="group-orders">
                 <view v-for="order in group.orders" :key="orderKey(order)" class="supplier-order-card">
@@ -506,6 +569,30 @@
             <text>新对话</text>
           </button>
         </view>
+        <view class="drawer-section project-drawer-section">
+          <view class="drawer-section-title">
+            <uni-icons type="folder" size="17" color="#b45309" />
+            <text>项目</text>
+          </view>
+          <scroll-view class="project-scroll" scroll-y :show-scrollbar="false">
+            <text v-if="projectLoading" class="session-empty">正在同步项目...</text>
+            <text v-else-if="projectError" class="session-empty">{{ projectError }}</text>
+            <text v-else-if="!projectRows.length" class="session-empty">暂无项目数据</text>
+            <template v-else>
+              <button v-for="project in projectRows" :key="projectSidebarKey(project)" class="project-row" @click="openProjectPrompt(project)">
+                <view class="project-row-main">
+                  <view class="project-name-line">
+                    <uni-icons type="folder" size="15" color="#d97706" />
+                    <text>{{ projectSidebarTitle(project) }}</text>
+                  </view>
+                </view>
+                <view class="project-row-side">
+                  <text v-if="projectSidebarDate(project)" class="project-date">{{ projectSidebarDate(project) }}</text>
+                </view>
+              </button>
+            </template>
+          </scroll-view>
+        </view>
         <view class="drawer-section">
           <view class="drawer-section-title">
             <uni-icons type="chat" size="17" color="#64748b" />
@@ -565,6 +652,9 @@ const roleQueueRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_QUE
 const roleQueueItems = ref([])
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const projectRows = ref([])
+const projectLoading = ref(false)
+const projectError = ref('')
 const orderRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
@@ -647,12 +737,16 @@ const orderStatusResultRows = computed(() => {
 const orderStatusRelatedCount = computed(() => orderStatusResultRows.value.length)
 const orderStatusShippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment === 'shipped').length)
 const orderStatusUnshippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment !== 'shipped').length)
+const supplierAbnormalOngoingCount = computed(() => roleQueueItems.value.filter(isSupplierAbnormalTask).length)
+const supplierAbnormalArchivedCount = computed(() => 0)
+const supplierTodoProcessingCount = computed(() => roleQueueItems.value.filter(isSupplierProcessingTask).length)
+const supplierTodoExternalWaitingCount = computed(() => roleQueueItems.value.filter(isSupplierExternalWaitingTask).length)
+const supplierTodoPendingCount = computed(() => Math.max(roleQueueItems.value.length - supplierTodoProcessingCount.value - supplierTodoExternalWaitingCount.value, 0))
+const supplierAcceptanceTasks = computed(() => roleQueueItems.value.filter(isSupplierAcceptanceTask))
 
 const filteredOrderRows = computed(() => {
   const query = trimText(orderQuery.value).toLowerCase()
   return orderRows.value.filter((row) => {
-    // Pending supplier acceptance belongs to the todo queue, not the shipment order center.
-    if (isSupplierTodoOrder(row)) return false
     return orderMatchesQuery(row, query) && orderMatchesShipmentStatus(row, shipmentStatus.value)
   })
 })
@@ -660,7 +754,7 @@ const filteredOrderRows = computed(() => {
 const groupedSupplierOrders = computed(() => {
   const map = new Map()
   filteredOrderRows.value.forEach((row) => {
-    const moldNo = firstText(row.moldNo, row.mold_no, row.modelNo, row.model_no, '未分组')
+    const moldNo = supplierOrderGroupTitle(row)
     if (!map.has(moldNo)) map.set(moldNo, [])
     map.get(moldNo).push(row)
   })
@@ -808,6 +902,8 @@ function success(res) {
 function normalizeList(response) {
   if (Array.isArray(response)) return response
   if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.projects)) return response.projects
+  if (Array.isArray(response?.data?.projects)) return response.data.projects
   if (Array.isArray(response?.rows)) return response.rows
   if (Array.isArray(response?.items)) return response.items
   if (Array.isArray(response?.data?.rows)) return response.data.rows
@@ -1014,6 +1110,42 @@ function taskRequiresPrice(task) {
   return status.includes('quote')
 }
 
+function taskTypeRawText(task) {
+  const payload = taskPayload(task)
+  return firstText(task.taskType, task.task_type, task.sourceBizType, task.source_biz_type, payload.taskType, payload.task_type).toLowerCase()
+}
+
+function taskStatusText(task) {
+  const payload = taskPayload(task)
+  return firstText(task.status, task.statusText, task.status_text, task.stage, payload.status, payload.statusText, payload.status_text, payload.stage).toLowerCase()
+}
+
+function isSupplierAcceptanceTask(task) {
+  if (taskRequiresPrice(task)) return false
+  const type = taskTypeRawText(task)
+  const status = taskStatusText(task)
+  if (type.includes('delivery') || type.includes('shipment') || status.includes('delivery') || status.includes('shipment')) return false
+  if (type.includes('order') || type.includes('supplier')) return true
+  return ['pending_acceptance', 'accept_pending', 'pending_supplier_acceptance', 'awaiting_supplier_acceptance'].includes(status)
+}
+
+function isSupplierProcessingTask(task) {
+  const status = taskStatusText(task)
+  return ['processing', 'in_progress', 'handling'].some((item) => status.includes(item)) || status.includes('处理中')
+}
+
+function isSupplierExternalWaitingTask(task) {
+  const status = taskStatusText(task)
+  return ['external_waiting', 'waiting_external', 'external'].some((item) => status.includes(item)) || status.includes('外部等待')
+}
+
+function isSupplierAbnormalTask(task) {
+  const type = taskTypeRawText(task)
+  const status = taskStatusText(task)
+  const title = firstText(task.title, task.name).toLowerCase()
+  return type.includes('exception') || type.includes('abnormal') || status.includes('exception') || title.includes('异常')
+}
+
 function taskCompactStatus(task) {
   if (taskRequiresPrice(task)) return '待报价'
   const type = firstText(task.taskType, task.task_type, task.sourceBizType, task.source_biz_type).toLowerCase()
@@ -1095,6 +1227,97 @@ function taskCompactSummary(task) {
   if (requiredDate) parts.push(`要求交期 ${requiredDate}`)
   if (detailCount !== null) parts.push(`${detailCount} 条明细`)
   return parts.join(' · ') || '点击查看订单详情'
+}
+
+function taskPublishedTime(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const value = firstText(
+    task.publishedAt,
+    task.published_at,
+    task.createdAt,
+    task.created_at,
+    payload.publishedAt,
+    payload.published_at,
+    payload.createdAt,
+    payload.created_at,
+    erpItem.publishedAt,
+    erpItem.published_at,
+    erpItem.createdAt,
+    erpItem.created_at
+  )
+  return formatDateTimeText(value)
+}
+
+function taskReceiveSite(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  return firstText(
+    task.receiveSiteName,
+    task.receive_site_name,
+    task.receivingSiteName,
+    task.receiving_site_name,
+    payload.receiveSiteName,
+    payload.receive_site_name,
+    payload.receivingSiteName,
+    payload.receiving_site_name,
+    erpItem.receiveSiteName,
+    erpItem.receive_site_name,
+    erpItem.receivingSiteName,
+    erpItem.receiving_site_name,
+    '公司仓库收货'
+  )
+}
+
+function taskSupplierName(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  return firstText(
+    task.supplierName,
+    task.supplier_name,
+    task.companyName,
+    task.company_name,
+    payload.supplierName,
+    payload.supplier_name,
+    payload.companyName,
+    payload.company_name,
+    erpItem.supplierName,
+    erpItem.supplier_name,
+    erpItem.companyName,
+    erpItem.company_name,
+    '供应商'
+  )
+}
+
+function taskDetailCount(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const nestedOrder = getObject(payload.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const detailCandidates = [
+    payload.details,
+    payload.detailList,
+    payload.detail_list,
+    erpItem.details,
+    erpItem.detailList,
+    nestedOrder.details,
+    nestedOrder.detailList,
+    nestedPayload.details,
+    nestedPayload.detailList
+  ]
+  const rows = detailCandidates.find(Array.isArray)
+  if (rows) return rows.length
+  const count = firstText(task.detailCount, task.detail_count, payload.detailCount, payload.detail_count, erpItem.detailCount, erpItem.detail_count)
+  const parsed = Number(count)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+}
+
+function formatDateTimeText(value) {
+  const text = trimText(value)
+  if (!text) return '-'
+  const matched = text.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/)
+  if (matched) return `${matched[1]}/${matched[2]}/${matched[3]} ${matched[4]}:${matched[5]}`
+  return formatDateOnly(text) || text
 }
 
 function formatDateOnly(value) {
@@ -1238,12 +1461,30 @@ function orderKey(order) {
 }
 
 function supplierOrderId(order) {
-  return firstText(order.orderSupplierId, order.order_supplier_id, order.id)
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return firstText(
+    order.orderSupplierId,
+    order.order_supplier_id,
+    order.supplierOrderId,
+    order.supplier_order_id,
+    payload.orderSupplierId,
+    payload.order_supplier_id,
+    payload.supplierOrderId,
+    payload.supplier_order_id,
+    nestedPayload.orderSupplierId,
+    nestedPayload.order_supplier_id,
+    nestedPayload.supplierOrderId,
+    nestedPayload.supplier_order_id,
+    order.id
+  )
 }
 
 function supplierOrderErpId(order = {}) {
   const payload = getObject(order.payload)
   const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const erpItem = supplierOrderErpItem(order)
   const value = firstText(
     order.purchaseOrderId,
     order.purchase_order_id,
@@ -1253,8 +1494,18 @@ function supplierOrderErpId(order = {}) {
     payload.purchase_order_id,
     payload.orderId,
     payload.order_id,
+    payload.erpOrderId,
+    payload.erp_order_id,
     nestedOrder.purchaseOrderId,
     nestedOrder.purchase_order_id,
+    nestedPayload.purchaseOrderId,
+    nestedPayload.purchase_order_id,
+    nestedPayload.orderId,
+    nestedPayload.order_id,
+    erpItem.purchaseOrderId,
+    erpItem.purchase_order_id,
+    erpItem.orderId,
+    erpItem.order_id,
     nestedOrder.id,
     order.id
   )
@@ -1299,11 +1550,36 @@ function taskErpOrderId(task) {
   return matched?.[1] || ''
 }
 
+function supplierOrderFromTask(task = {}, fallbackId = '') {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const details = getArray(
+    payload.details ||
+    payload.detailList ||
+    payload.detail_list ||
+    erpItem.details ||
+    erpItem.detailList ||
+    erpItem.detail_list
+  )
+  return {
+    ...erpItem,
+    ...payload,
+    ...task,
+    id: fallbackId || taskErpOrderId(task),
+    orderNo: taskOrderNumber(task),
+    purchaseOrderNo: taskOrderNumber(task),
+    requiredDeliveryDate: firstText(payload.requiredDeliveryDate, payload.required_delivery_date, erpItem.requiredDeliveryDate, erpItem.required_delivery_date),
+    details,
+    detailList: details
+  }
+}
+
 function orderNo(order) {
   const nestedOrder = getObject(order.order)
   const payload = getObject(order.payload)
   const nestedPayload = getObject(nestedOrder.payload)
-  return firstText(
+  const erpItem = supplierOrderErpItem(order)
+  const value = firstText(
     order.orderNo,
     order.order_no,
     order.purchaseOrderNo,
@@ -1312,28 +1588,177 @@ function orderNo(order) {
     nestedOrder.order_no,
     payload.orderNo,
     payload.order_no,
+    payload.purchaseOrderNo,
+    payload.purchase_order_no,
     nestedPayload.orderNo,
     nestedPayload.order_no,
-    order.id,
-    '-'
+    erpItem.orderNo,
+    erpItem.order_no,
   )
+  if (value) return value
+  const id = firstText(order.id)
+  return id && !id.includes(':') ? id : '-'
+}
+
+function supplierOrderPayload(order = {}) {
+  return getObject(order.payload)
+}
+
+function supplierOrderNestedPayload(order = {}) {
+  return getObject(getObject(order.order).payload)
+}
+
+function supplierOrderErpItem(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return getObject(
+    payload.erpExecutionItem ||
+    payload.erp_execution_item ||
+    nestedPayload.erpExecutionItem ||
+    nestedPayload.erp_execution_item
+  )
+}
+
+function supplierOrderSupplierName(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  return firstText(
+    order.supplierName,
+    order.supplier_name,
+    order.partnerName,
+    order.partner_name,
+    order.companyName,
+    order.company_name,
+    payload.supplierName,
+    payload.supplier_name,
+    payload.partnerName,
+    payload.partner_name,
+    nestedOrder.supplierName,
+    nestedOrder.supplier_name,
+    nestedPayload.supplierName,
+    nestedPayload.supplier_name,
+    erpItem.supplierName,
+    erpItem.supplier_name,
+    erpItem.partnerName,
+    erpItem.partner_name
+  )
+}
+
+function supplierOrderGroupTitle(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const firstDetail = supplierOrderDetails(order)[0] || {}
+  return firstText(
+    order.moldNo,
+    order.mold_no,
+    order.modelNo,
+    order.model_no,
+    payload.moldNo,
+    payload.mold_no,
+    payload.moldCode,
+    payload.mold_code,
+    nestedPayload.moldNo,
+    nestedPayload.mold_no,
+    erpItem.moldNo,
+    erpItem.mold_no,
+    erpItem.modelNo,
+    erpItem.model_no,
+    firstDetail.moldNo,
+    firstDetail.mold_no,
+    firstDetail.modelNo,
+    firstDetail.model_no,
+    '未标明模号'
+  )
+}
+
+function supplierOrderReceiveSite(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  return firstText(
+    order.receiveSiteName,
+    order.receive_site_name,
+    order.receiveModeLabel,
+    order.receive_mode_label,
+    payload.receiveSiteName,
+    payload.receive_site_name,
+    payload.receiveModeLabel,
+    payload.receive_mode_label,
+    nestedPayload.receiveSiteName,
+    nestedPayload.receive_site_name,
+    erpItem.receiveSiteName,
+    erpItem.receive_site_name,
+    erpItem.receiveModeLabel,
+    erpItem.receive_mode_label,
+    '公司仓库收货'
+  )
+}
+
+function supplierOrderPublishedTime(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const time = firstText(
+    order.publishedAt,
+    order.published_at,
+    order.createdAt,
+    order.created_at,
+    payload.publishedAt,
+    payload.published_at,
+    payload.createdAt,
+    payload.created_at,
+    nestedOrder.publishedAt,
+    nestedOrder.published_at,
+    nestedOrder.createdAt,
+    nestedOrder.created_at,
+    nestedPayload.publishedAt,
+    nestedPayload.published_at,
+    erpItem.publishedAt,
+    erpItem.published_at,
+    erpItem.createdAt,
+    erpItem.created_at
+  )
+  return time ? `发布时间 ${formatDateTimeText(time)}` : ''
+}
+
+function supplierOrderActions(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return [
+    ...getArray(order.actions),
+    ...getArray(payload.actions),
+    ...getArray(nestedPayload.actions)
+  ].map((item) => String(item || '').toLowerCase())
+}
+
+function orderGroupRunningText(group = {}) {
+  return `${getArray(group.orders).length} 单进行中`
 }
 
 function orderMeta(order) {
   return [
-    firstText(order.moldNo, order.mold_no, order.modelNo, order.model_no),
-    firstText(order.supplierName, order.supplier_name, order.partnerName, order.partner_name),
-    `${detailCount(order)} 条明细`
+    supplierOrderPublishedTime(order),
+    supplierOrderReceiveSite(order),
+    `${detailCount(order)} 条明细`,
+    supplierOrderSupplierName(order)
   ].filter(Boolean).join(' · ')
 }
 
 function orderMatchesQuery(order, query) {
   if (!query) return true
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
   return [
     orderNo(order),
-    firstText(order.moldNo, order.mold_no, order.modelNo, order.model_no),
+    supplierOrderGroupTitle(order),
     firstText(order.projectNo, order.project_no, order.projectCode, order.project_code),
-    firstText(order.supplierName, order.supplier_name, order.partnerName, order.partner_name, order.companyName, order.company_name)
+    firstText(payload.projectNo, payload.project_no, nestedPayload.projectNo, nestedPayload.project_no, erpItem.projectNo, erpItem.project_no),
+    supplierOrderSupplierName(order)
   ].some((value) => String(value || '').toLowerCase().includes(query))
 }
 
@@ -1429,26 +1854,112 @@ function orderStatusMeta(order) {
 }
 
 function detailCount(order) {
-  return getArray(order.details || order.items || order.lines || order.detailRows).length || Number(order.detailCount || order.detail_count || 0)
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const rows = supplierOrderDetails(order)
+  if (rows.length) return rows.length
+  return Number(firstText(
+    order.detailCount,
+    order.detail_count,
+    order.itemCount,
+    order.item_count,
+    payload.detailCount,
+    payload.detail_count,
+    payload.itemCount,
+    payload.item_count,
+    nestedOrder.detailCount,
+    nestedOrder.detail_count,
+    nestedPayload.detailCount,
+    nestedPayload.detail_count,
+    erpItem.detailCount,
+    erpItem.detail_count
+  ) || 0)
 }
 
 function supplierOrderStatusText(order) {
-  const status = firstText(order.statusLabel, order.status_label, order.status, order.confirmStatus, order.confirm_status)
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const status = firstText(
+    order.statusLabel,
+    order.status_label,
+    payload.statusLabel,
+    payload.status_label,
+    nestedPayload.statusLabel,
+    nestedPayload.status_label,
+    order.status,
+    payload.status,
+    nestedPayload.status,
+    erpItem.status,
+    order.confirmStatus,
+    order.confirm_status
+  )
   const map = {
     pending: '待处理',
     pending_quote: '待报价',
+    quote_pending: '待报价',
+    pending_acceptance: '待接单',
+    accept_pending: '待接单',
     awaiting_supplier_acceptance: '待接单',
-    accepted: '已接单',
+    pending_supplier_acceptance: '待接单',
+    accepted: '跟单中',
+    partial_accepted: '跟单中',
+    followup_active: '跟单中',
+    in_progress: '跟单中',
+    exception_reported: '异常已上报',
     shipped: '已发货',
+    delivered: '已发货',
     completed: '已完成'
   }
-  return map[status] || status || '-'
+  return map[status.toLowerCase()] || status || '-'
 }
 
 function supplierOrderShipmentStatus(order) {
-  const status = firstText(order.shipmentStatus, order.shipment_status, order.deliveryStatus, order.delivery_status, order.status).toLowerCase()
-  if (['shipped', 'delivered', '已发货', '已送货'].includes(status)) return 'shipped'
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const status = firstText(
+    order.shipmentStatus,
+    order.shipment_status,
+    order.deliveryStatus,
+    order.delivery_status,
+    payload.shipmentStatus,
+    payload.shipment_status,
+    payload.deliveryStatus,
+    payload.delivery_status,
+    nestedPayload.shipmentStatus,
+    nestedPayload.shipment_status,
+    order.status,
+    payload.status,
+    nestedPayload.status
+  ).toLowerCase()
+  if (['shipped', 'delivered', 'shipping', 'partial', 'partial_delivery', '已发货', '已送货', '部分发货'].includes(status)) return 'shipped'
+  if (supplierOrderHasShipment(order)) return 'shipped'
   return 'not_shipped'
+}
+
+function supplierOrderHasShipment(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const shipmentRows = [
+    ...getArray(order.shipments),
+    ...getArray(order.deliveries),
+    ...getArray(payload.shipments),
+    ...getArray(payload.deliveries),
+    ...getArray(nestedPayload.shipments),
+    ...getArray(nestedPayload.deliveries)
+  ]
+  if (shipmentRows.length) return true
+  const deliveredQuantity = toNumber(
+    order.deliveredQuantity ??
+    order.delivered_quantity ??
+    payload.deliveredQuantity ??
+    payload.delivered_quantity ??
+    nestedPayload.deliveredQuantity ??
+    nestedPayload.delivered_quantity
+  )
+  return deliveredQuantity > 0
 }
 
 function supplierOrderDetails(order = {}) {
@@ -1592,44 +2103,44 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    if (!roleQueueRemoteUnavailable.value) {
-      const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
-      if (success(queueRes)) {
-        roleQueueItems.value = normalizeList(queueRes.data || queueRes).map(supplierTodoOrderToTask)
-        return
-      }
-      if (isForbiddenError(queueRes)) {
-        roleQueueRemoteUnavailable.value = true
-        markSupplierRoleApiForbidden(SUPPLIER_QUEUE_403_KEY)
-      } else {
-        roleQueueError.value = queueRes?.message || '加载供应商待办失败'
-      }
-    }
-    await loadSupplierTodoFallback()
+    const loadedFromErp = await loadSupplierTodoFallback()
+    if (loadedFromErp) return
+    await loadSupplierAgentQueueFallback()
   } catch (error) {
-    if (isForbiddenError(error)) {
-      roleQueueRemoteUnavailable.value = true
-      markSupplierRoleApiForbidden(SUPPLIER_QUEUE_403_KEY)
-    }
-    await loadSupplierTodoFallback()
+    roleQueueError.value = error?.message || '加载供应商待办失败'
   } finally {
     roleQueueLoading.value = false
   }
 }
 
 async function loadSupplierTodoFallback() {
-  const res = await supplierResidentAiConversationApi.listSupplierOrders({
-    pageNum: 1,
-    pageSize: 200
-  })
+  const res = await supplierResidentAiConversationApi.listSupplierTodoOrders()
   if (!success(res)) {
     roleQueueItems.value = []
     roleQueueError.value = res?.message || '加载供应商待办失败'
-    return
+    return false
   }
   const rows = normalizeList(res)
-  roleQueueItems.value = rows.filter(supplierOrderNeedsTodo).map(supplierErpOrderToTask)
+  roleQueueItems.value = rows.map(supplierErpOrderToTask)
   roleQueueError.value = ''
+  return true
+}
+
+async function loadSupplierAgentQueueFallback() {
+  if (roleQueueRemoteUnavailable.value) return false
+  const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
+  if (success(queueRes)) {
+    roleQueueItems.value = normalizeList(queueRes.data || queueRes).map(supplierTodoOrderToTask)
+    roleQueueError.value = ''
+    return true
+  }
+  if (isForbiddenError(queueRes)) {
+    roleQueueRemoteUnavailable.value = true
+    markSupplierRoleApiForbidden(SUPPLIER_QUEUE_403_KEY)
+  } else {
+    roleQueueError.value = queueRes?.message || '加载供应商待办失败'
+  }
+  return false
 }
 
 async function loadSupplierOrders() {
@@ -1637,16 +2148,25 @@ async function loadSupplierOrders() {
   orderError.value = ''
   orderNotice.value = ''
   try {
-    const res = await supplierResidentAiConversationApi.listSupplierOrders({
-      pageNum: 1,
-      pageSize: 200
+    const query = trimText(orderQuery.value || orderQueryDraft.value)
+    const res = await supplierResidentAiConversationApi.listSupplierOrderCenter({
+      q: query,
+      shipmentStatus: shipmentStatus.value,
+      limit: 200,
+      includeDetails: shipmentStatus.value !== 'all'
     })
     if (!success(res)) {
       orderRows.value = []
       orderNotice.value = '当前 ERP 角色不能查看供应商订单。'
       return
     }
-    orderRows.value = normalizeList(res)
+    const rows = normalizeList(res)
+    orderRows.value = rows
+    const nextExpandedGroups = {}
+    rows.forEach((row) => {
+      nextExpandedGroups[supplierOrderGroupTitle(row)] = true
+    })
+    expandedGroups.value = nextExpandedGroups
     const message = firstText(res.raw?.message, res.raw?.msg, res.data?.message, res.data?.msg)
     orderNotice.value = message.includes('不能查看') ? message : ''
   } catch (error) {
@@ -1674,6 +2194,57 @@ async function loadHistory() {
   } finally {
     historyLoading = false
   }
+}
+
+async function loadProjectSidebarTree() {
+  projectLoading.value = true
+  projectError.value = ''
+  try {
+    const response = await supplierResidentAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    if (!success(response)) {
+      throw new Error(response?.message || '加载供应商项目列表失败')
+    }
+    projectRows.value = normalizeProjectTreeRows(response.data)
+  } catch (error) {
+    projectRows.value = []
+    projectError.value = error?.message || '加载供应商项目列表失败'
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+function normalizeProjectTreeRows(data = {}) {
+  return normalizeList(data)
+    .map((project, index) => ({ ...getObject(project), _treeIndex: index }))
+    .filter((project) => projectSidebarTitle(project) !== '-')
+}
+
+function projectSidebarKey(project = {}) {
+  return firstText(project.projectNo, project.project_no, project.label, project._treeIndex, String(project._treeIndex || 0))
+}
+
+function projectSidebarTitle(project = {}) {
+  return firstText(project.projectNo, project.project_no, project.label, project.projectName, project.project_name, '-')
+}
+
+function projectSidebarDate(project = {}) {
+  const date = firstText(project.deliveryDate, project.delivery_date, project.updatedAt, project.updated_at, project.lastConversationAt, project.last_conversation_at)
+  return date ? date.slice(0, 10) : ''
+}
+
+function openProjectPrompt(project = {}) {
+  const projectNo = projectSidebarTitle(project)
+  if (!projectNo || projectNo === '-') return
+  closeSessionDrawer()
+  currentMode.value = 'orderCenter'
+  activeHistoryId.value = ''
+  sessionId.value = ''
+  clearActiveSupplierOrder()
+  messages.value = []
+  orderQueryDraft.value = projectNo
+  orderQuery.value = projectNo
+  shipmentStatus.value = 'all'
+  loadSupplierOrders()
 }
 
 async function ensureChatSession() {
@@ -1858,6 +2429,7 @@ function startNewChatFromDrawer() {
 
 function openSessionDrawer() {
   loadHistory()
+  loadProjectSidebarTree()
   drawerPopup.value?.open?.()
 }
 
@@ -2280,11 +2852,47 @@ async function openSupplierAcceptanceTask(task) {
   }
 }
 
+async function openSupplierAcceptanceTodo(task) {
+  const targetOrderId = taskErpOrderId(task)
+  if (!targetOrderId || busy.value) {
+    if (!targetOrderId) uni.showToast({ title: '缺少订单标识，无法查看接单信息', icon: 'none' })
+    return
+  }
+
+  activeSupplierOrderId.value = targetOrderId
+  activeSupplierOrder.value = supplierOrderFromTask(task, targetOrderId)
+  busy.value = true
+  uni.showLoading({ title: '加载接单信息', mask: true })
+  try {
+    const detailRes = await supplierApi.getPurchaseOrder(targetOrderId)
+    if (Number(detailRes?.code) === API_CODE_SUCCESS && detailRes?.data) {
+      const detailOrder = getObject(detailRes.data)
+      activeSupplierOrder.value = {
+        ...activeSupplierOrder.value,
+        ...detailOrder
+      }
+      if (!supplierOrderDetails(activeSupplierOrder.value).length) {
+        activeSupplierOrder.value = {
+          ...activeSupplierOrder.value,
+          ...supplierOrderFromTask(task, targetOrderId)
+        }
+      }
+    }
+  } finally {
+    uni.hideLoading()
+    busy.value = false
+  }
+  if (activeSupplierOrderId.value === targetOrderId) {
+    await nextTick()
+    acceptanceSheet.value?.open?.()
+  }
+}
+
 function openTask(task) {
   if (taskRequiresPrice(task)) {
     return openSupplierOrderConversation(taskSupplierOrderId(task), taskTitle(task))
   }
-  return openSupplierAcceptanceTask(task)
+  return openSupplierAcceptanceTodo(task)
 }
 
 async function initPage() {
@@ -2298,7 +2906,7 @@ async function initPage() {
     ], ['supplier'])
     if (!authorized) return false
     initialized.value = true
-    await Promise.all([loadRoleQueue(), loadHistory()])
+    await Promise.all([loadRoleQueue(), loadHistory(), loadProjectSidebarTree()])
     return true
   })()
   try {
@@ -2352,15 +2960,44 @@ onShow(() => {
 .small-btn,.query-btn { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
 .primary-small { border:0; background:#2f6f5f; color:#fff; }
 .agent-task-panel,.order-panel { background:#fff; border:1rpx solid #d5e0ec; border-radius:12rpx; overflow:hidden; }
+.supplier-abnormal-strip { margin:18rpx 18rpx 0; padding:18rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff7f7; display:flex; align-items:center; gap:16rpx; }
+.abnormal-icon { width:54rpx; height:54rpx; border-radius:12rpx; background:#f9e7e8; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.abnormal-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.3; }
+.abnormal-subtitle { display:block; margin-top:3rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
 .panel-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .panel-title,.order-title { display:block; color:#0f172a; font-size:29rpx; font-weight:900; line-height:1.3; }
 .panel-subtitle,.order-subtitle { display:block; color:#64748b; font-size:22rpx; line-height:1.35; }
+.supplier-todo-overview { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); border-top:1rpx solid #dbe4ef; border-bottom:1rpx solid #dbe4ef; background:#fff; }
+.supplier-todo-stat { min-width:0; padding:18rpx 20rpx; border-right:1rpx solid #e2e8f0; box-sizing:border-box; }
+.supplier-todo-stat:last-child { border-right:0; }
+.supplier-todo-stat text { display:block; }
+.supplier-todo-stat text:first-child { color:#64748b; font-size:21rpx; line-height:1.3; }
+.supplier-todo-stat text:last-child { margin-top:4rpx; color:#0f172a; font-size:34rpx; line-height:1; font-weight:900; }
 .state-card { margin:20rpx; padding:20rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#475569; font-size:24rpx; }
 .state-card.error { border-color:#fecaca; background:#fff1f2; color:#dc2626; }
 .agent-empty-card { margin:22rpx; padding:26rpx 24rpx; border:1rpx dashed #bfcee0; border-radius:10rpx; background:#f8fbff; display:flex; align-items:center; gap:20rpx; }
 .agent-empty-card text { display:block; }
 .agent-empty-card text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
 .agent-empty-card text:last-child { margin-top:5rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
+.supplier-order-todo-panel { margin:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
+.supplier-order-todo-head { padding:18rpx; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.supplier-order-todo-title { display:flex; align-items:center; gap:14rpx; min-width:0; }
+.supplier-order-todo-icon { width:54rpx; height:54rpx; border-radius:12rpx; background:#eaf2ff; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.supplier-order-todo-title text { display:block; }
+.supplier-order-todo-title text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.25; }
+.supplier-order-todo-title text:last-child { margin-top:3rpx; color:#64748b; font-size:21rpx; line-height:1.3; }
+.supplier-order-todo-section { padding:18rpx; }
+.supplier-order-todo-section-head { margin-bottom:14rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.supplier-order-todo-section-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
+.supplier-order-todo-section-head text:last-child { color:#64748b; font-size:21rpx; }
+.supplier-order-todo-list { display:grid; gap:14rpx; }
+.supplier-order-todo-card { width:100%; min-width:0; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; grid-template-columns:minmax(0, 1fr); gap:14rpx; box-sizing:border-box; }
+.supplier-order-todo-main { flex:1; min-width:0; }
+.supplier-order-todo-no-row { display:flex; align-items:center; gap:10rpx; min-width:0; }
+.supplier-order-todo-no-row text:first-child { flex:1; min-width:0; color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.supplier-order-todo-no-row text:last-child { flex:0 0 auto; padding:4rpx 10rpx; border:1rpx solid #bbf7d0; border-radius:999rpx; background:#f0fdf4; color:#047857; font-size:19rpx; font-weight:900; }
+.supplier-order-todo-meta { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.accept-order-btn { width:100%; height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:10rpx; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:23rpx; font-weight:900; box-sizing:border-box; }
 .task-list { padding:18rpx; display:grid; gap:18rpx; }
 .task-card { padding:20rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
 .task-card-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
@@ -2591,8 +3228,17 @@ onShow(() => {
 .drawer-link.active { background:#dce8f5; }
 .drawer-link text { margin-left:12rpx; color:#0f172a; font-size:25rpx; font-weight:900; }
 .drawer-section { flex:1; min-height:0; padding-top:18rpx; overflow:hidden; }
+.project-drawer-section { flex:0 0 auto; max-height:260rpx; padding-bottom:14rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-section-title { display:flex; align-items:center; padding:0 14rpx 12rpx; }
 .drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
+.project-scroll { max-height:200rpx; }
+.project-row { width:100%; min-height:68rpx; margin:0; padding:8rpx 14rpx; border:0; border-radius:10rpx; background:transparent; display:flex; align-items:center; justify-content:space-between; gap:10rpx; text-align:left; box-sizing:border-box; }
+.project-row:active { background:#eaf2fb; }
+.project-row-main { min-width:0; display:grid; gap:4rpx; }
+.project-name-line { min-width:0; display:flex; align-items:center; gap:8rpx; }
+.project-name-line text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:25rpx; font-weight:900; color:#0f172a; }
+.project-row-side { flex:0 0 auto; min-width:88rpx; display:flex; align-items:center; justify-content:flex-end; }
+.project-date { color:#334155; font-size:20rpx; font-weight:700; }
 .session-scroll { height:100%; min-height:0; }
 .session-empty { display:block; padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
 .session-group { margin-bottom:18rpx; }

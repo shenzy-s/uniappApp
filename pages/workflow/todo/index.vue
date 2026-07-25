@@ -270,6 +270,37 @@ const timelineNodes = computed(() => detailData.value.nodes || detailData.value.
 const records = computed(() => detailData.value.records || detailData.value.recordList || [])
 const detailTitle = computed(() => displayText(detailInstance.value.title || currentRow.value.title || detailInstance.value.processName, '待办详情'))
 
+function firstText(...values) {
+  for (const value of values) {
+    if (value == null) continue
+    const text = String(value).trim()
+    if (text) return text
+  }
+  return ''
+}
+
+function resolveApprovalVersion(detail = {}, row = {}) {
+  const instance = detail.instance || detail.processInstance || {}
+  const data = detail.data || {}
+  const payload = instance.payload || detail.payload || data.payload || {}
+  const businessData = detail.businessData || detail.business_data || data.businessData || data.business_data || {}
+  return firstText(
+    detail.approvalVersion,
+    detail.approval_version,
+    instance.approvalVersion,
+    instance.approval_version,
+    data.approvalVersion,
+    data.approval_version,
+    payload.approvalVersion,
+    payload.approval_version,
+    businessData.approvalVersion,
+    businessData.approval_version,
+    row.approvalVersion,
+    row.approval_version,
+    row.version
+  )
+}
+
 function normalizeRows(res) {
   const source = res?.rows ?? res?.data?.rows ?? res?.data?.list ?? res?.data ?? []
   if (Array.isArray(source)) return source
@@ -381,7 +412,7 @@ async function openDetail(row, mode = 'view') {
   try {
     const res = await workflowTodoApi.detail(item.instanceId)
     detailData.value = res?.data || res || detailData.value
-    approveForm.approvalVersion = detailData.value?.instance?.approvalVersion || detailData.value?.instance?.approval_version || ''
+    approveForm.approvalVersion = resolveApprovalVersion(detailData.value, item)
   } catch (error) {
     toast.showErrorToast(error.message || '加载待办详情失败')
   }
@@ -401,6 +432,11 @@ function submitApprove(action) {
       if (!res.confirm) return
       saving.value = true
       try {
+        const businessType = detailInstance.value.businessType || detailInstance.value.business_type
+        if (businessType === 'design_order' && !approveForm.approvalVersion) {
+          toast.showErrorToast('审批详情缺少物料版本，请刷新详情后再审批')
+          return
+        }
         await workflowTodoApi.approve({
           taskId: approveForm.taskId,
           action,

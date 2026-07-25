@@ -220,24 +220,34 @@ function formatMoney(value, withCurrency = true) {
 }
 
 function normalizeOrder(row = {}) {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {}
+  const order = row.order && typeof row.order === 'object' ? row.order : {}
+  const status = String(row.status ?? payload.status ?? '').trim().toLowerCase()
+  const isQuoteTask = String(row.id ?? row.orderSupplierId ?? '').startsWith('dispatch:') || status.includes('quote')
+  const normalizedStatus = isQuoteTask
+    ? 'quote_pending'
+    : (row.supplierConfirmStatus ?? row.supplier_confirm_status ?? 0)
+
   return {
-    id: row.id,
-    orderNo: row.orderNo ?? row.order_no,
-    projectNo: row.projectNo ?? row.project_no,
-    moldNo: row.moldNo ?? row.mold_no,
-    partNo: row.partNo ?? row.part_no ?? row.materialNo ?? row.material_no,
-    partnerName: row.partnerName ?? row.partner_name,
-    expectedDate: row.expectedDate ?? row.expected_date,
-    totalAmount: row.totalAmount ?? row.total_amount ?? 0,
-    supplierConfirmStatus: row.supplierConfirmStatus ?? row.supplier_confirm_status ?? 0,
-    supplierConfirmRemark: row.supplierConfirmRemark ?? row.supplier_confirm_remark,
-    orderQuantity: row.orderQuantity ?? row.order_quantity ?? 0,
-    supplierDeliveryQuantity: row.supplierDeliveryQuantity ?? row.supplier_delivery_quantity ?? 0,
-    supplyRemainingQuantity: row.supplyRemainingQuantity ?? row.supply_remaining_quantity ?? 0,
+    id: row.id ?? row.orderSupplierId ?? row.order_supplier_id,
+    orderNo: row.orderNo ?? row.order_no ?? payload.orderNo ?? payload.groupNo ?? order.orderNo,
+    projectNo: row.projectNo ?? row.project_no ?? payload.projectNo ?? payload.requestNo ?? order.requestNo,
+    moldNo: row.moldNo ?? row.mold_no ?? payload.moldNo ?? order.moldNo,
+    partNo: row.partNo ?? row.part_no ?? row.materialNo ?? row.material_no ?? payload.categoryName ?? payload.materialNo,
+    partnerName: row.partnerName ?? row.partner_name ?? row.supplierName ?? payload.supplierName,
+    expectedDate: row.expectedDate ?? row.expected_date ?? payload.deliveryDate ?? row.deadlineAt ?? row.publishedAt,
+    totalAmount: row.totalAmount ?? row.total_amount ?? payload.totalAmount ?? 0,
+    supplierConfirmStatus: normalizedStatus,
+    supplierConfirmRemark: row.supplierConfirmRemark ?? row.supplier_confirm_remark ?? (isQuoteTask ? '待报价任务，请进入供应商 AI 待办处理' : ''),
+    orderQuantity: row.orderQuantity ?? row.order_quantity ?? payload.totalQuantity ?? payload.quantity ?? 0,
+    supplierDeliveryQuantity: row.supplierDeliveryQuantity ?? row.supplier_delivery_quantity ?? payload.deliveredQuantity ?? 0,
+    supplyRemainingQuantity: row.supplyRemainingQuantity ?? row.supply_remaining_quantity ?? payload.remainingQuantity ?? 0,
+    taskType: isQuoteTask ? 'supplier_quote' : 'supplier_order',
   }
 }
 
 function statusText(value) {
+  if (String(value) === 'quote_pending') return '待报价'
   const status = Number(value)
   if (status === 1) return '已接单'
   if (status === 2) return '已拒绝'
@@ -245,6 +255,7 @@ function statusText(value) {
 }
 
 function statusClass(value) {
+  if (String(value) === 'quote_pending') return 'status-pill status-primary'
   const status = Number(value)
   if (status === 1) return 'status-pill status-success'
   if (status === 2) return 'status-pill status-danger'
@@ -252,6 +263,7 @@ function statusClass(value) {
 }
 
 function statusIcon(value) {
+  if (String(value) === 'quote_pending') return 'compose'
   const status = Number(value)
   if (status === 1) return 'checkmarkempty'
   if (status === 2) return 'closeempty'
@@ -259,6 +271,7 @@ function statusIcon(value) {
 }
 
 function statusColor(value) {
+  if (String(value) === 'quote_pending') return '#2563eb'
   const status = Number(value)
   if (status === 1) return '#16a34a'
   if (status === 2) return '#dc2626'
@@ -266,6 +279,7 @@ function statusColor(value) {
 }
 
 function entryText(item) {
+  if (item?.taskType === 'supplier_quote') return '报价 / 待办处理'
   return Number(item?.supplierConfirmStatus) === 0 ? '详情 / 接单处理' : '详情 / 进度'
 }
 
@@ -308,30 +322,25 @@ function onStatusChange(event) {
 }
 
 function buildQuery(pageNo, pageSize) {
-  const query = {
-    pageNum: pageNo,
-    pageSize,
+  return {
+    limit: pageSize,
+    offset: Math.max(0, (Number(pageNo || 1) - 1) * Number(pageSize || PAGE_SIZE)),
+    q: trimText(queryForm.orderNo) || undefined,
   }
-  if (trimText(queryForm.orderNo)) {
-    query.orderNo = trimText(queryForm.orderNo)
-  }
-  if (queryForm.supplierConfirmStatus !== '') {
-    query.supplierConfirmStatus = queryForm.supplierConfirmStatus
-  }
-  return query
 }
 
 async function queryOrders(pageNo = 1, pageSize = PAGE_SIZE) {
   loading.value = true
   try {
-    const response = await supplierApi.listPurchaseOrders(buildQuery(pageNo, pageSize))
+    const response = await supplierApi.listSupplierBusinessTasks(buildQuery(pageNo, pageSize))
     if (response.code !== API_CODE_SUCCESS) {
       completePagingError(response.message || '加载采购订单失败')
       toast.showErrorToast(response.message || '加载采购订单失败')
       return
     }
 
-    const list = (Array.isArray(response.rows) ? response.rows : []).map((item) => normalizeOrder(item))
+    const rawRows = Array.isArray(response.data) ? response.data : (Array.isArray(response.rows) ? response.rows : [])
+    const list = rawRows.map((item) => normalizeOrder(item))
     total.value = normalizeNumber(response.total ?? list.length)
     loaded.value = true
     completePaging(list, total.value, pageSize)
@@ -382,6 +391,10 @@ function resetFilter() {
 }
 
 function goDetail(item) {
+  if (item?.taskType === 'supplier_quote') {
+    uni.navigateTo({ url: '/pages/supplier/residentAiConversation/index' })
+    return
+  }
   if (!item?.id) {
     toast.showToast('当前订单缺少主键，暂时无法查看')
     return
@@ -562,6 +575,11 @@ onShow(() => {
   background: #fffbeb;
   border-color: #fde68a;
   color: #d97706;
+}
+.status-primary {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
 }
 .status-success {
   background: #ecfdf5;

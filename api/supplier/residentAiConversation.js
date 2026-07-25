@@ -154,6 +154,23 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
+  async listSupplierOrderCenter(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/supplier-orders${buildQuery({
+          scope: 'order_center',
+          q: params.q,
+          shipmentStatus: params.shipmentStatus && params.shipmentStatus !== 'all' ? params.shipmentStatus : undefined,
+          limit: params.limit || 200,
+          includeDetails: params.includeDetails ?? true
+        })}`
+      })
+      return success(normalizeList(data), { raw: data })
+    } catch (error) {
+      return failure(error, 'load supplier order center failed', { data: [], raw: {} })
+    }
+  },
+
   async listAgentTasks(params = {}) {
     try {
       const data = await caigouRequest({
@@ -173,6 +190,20 @@ export const supplierResidentAiConversationApi = {
       return success(normalizeList(data))
     } catch (error) {
       return failure(error, '加载历史会话失败', { data: [] })
+    }
+  },
+
+  async getProjectSidebarTree(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/supplier/sidebar-tree${buildQuery({
+          state: params.state || 'active',
+          keyword: params.keyword
+        })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加载供应商项目列表失败', { data: { projects: [] } })
     }
   },
 
