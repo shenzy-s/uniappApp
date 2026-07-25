@@ -473,9 +473,9 @@
           </view>
           <view class="planner-picker-body">
           <view class="planner-picker-left">
-            <view v-if="selectedPickerItem" class="picker-context">
-              <text>已带入：{{ pickerMode === 'workOrder' ? '当前工单' : '当前机台' }}：{{ pickerItemTitle(selectedPickerItem) }}</text>
-              <button @click="selectedPickerItem = null"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
+            <view v-if="hasPickerSelection" class="picker-context">
+              <text>已带入：{{ pickerSelectionSummary }}</text>
+              <button @click="clearPickerSelection"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
             </view>
             <view class="planner-picker-tabs">
               <button :class="pickerMode === 'workOrder' ? 'active' : ''" @click="switchPickerMode('workOrder')">工单</button>
@@ -502,29 +502,29 @@
               <button
                 v-for="item in pickerMode === 'workOrder' ? pickerOrderRows : pickerDeviceRows"
                 :key="pickerItemKey(item)"
-                :class="['picker-item', selectedPickerKey === pickerItemKey(item) ? 'active' : '']"
+                :class="['picker-item', isPickerItemSelected(item) ? 'active' : '']"
                 @click="selectPickerItem(item)"
               >
-                <view class="picker-item-indicator"><uni-icons :type="selectedPickerKey === pickerItemKey(item) ? 'checkbox-filled' : 'circle'" size="16" :color="selectedPickerKey === pickerItemKey(item) ? '#2f7a68' : '#94a3b8'" /></view>
+                <view class="picker-item-indicator"><uni-icons :type="isPickerItemSelected(item) ? 'checkbox-filled' : 'circle'" size="16" :color="isPickerItemSelected(item) ? '#2f7a68' : '#94a3b8'" /></view>
                 <view class="picker-item-copy">
                   <text>{{ pickerItemTitle(item) }}</text>
                   <text>{{ pickerItemSubtitle(item) }}</text>
                 </view>
-                <uni-icons type="right" size="15" :color="selectedPickerKey === pickerItemKey(item) ? '#2f7a68' : '#64748b'" />
+                <uni-icons type="right" size="15" :color="isPickerItemSelected(item) ? '#2f7a68' : '#64748b'" />
               </button>
             </scroll-view>
           </view>
-          <view :class="['planner-picker-right', !selectedPickerItem ? 'is-empty' : '']">
-            <view :class="['picker-current', selectedPickerItem ? 'has-selection' : '']">
+          <view :class="['planner-picker-right', !hasPickerSelection ? 'is-empty' : '']">
+            <view :class="['picker-current', hasPickerSelection ? 'has-selection' : '']">
               <view class="picker-current-copy">
                 <text>当前选择</text>
-                <text>{{ selectedPickerItem ? `${pickerMode === 'workOrder' ? '当前工单' : '当前机台'}：${pickerItemTitle(selectedPickerItem)}` : '请先在左侧选择工单或设备。' }}</text>
+                <text>{{ hasPickerSelection ? pickerSelectionSummary : '请先在左侧选择工单或设备。' }}</text>
               </view>
-              <button v-if="selectedPickerItem" class="picker-current-insert" @click="insertPickerPrompt">
+              <button v-if="hasPickerSelection" class="picker-current-insert" @click="insertPickerPrompt">
                 <uni-icons type="compose" size="15" color="#2f7a68" />插入输入
               </button>
             </view>
-            <view :class="['picker-detail-card', !selectedPickerItem ? 'is-empty' : '']">
+            <view :class="['picker-detail-card', !hasPickerSelection ? 'is-empty' : '']">
               <view class="picker-detail-head">
                 <text>{{ pickerMode === 'device' ? '关联工单' : '工单零件' }}</text>
                 <text>{{ selectedPickerRows.length ? `${selectedPickerRows.length} 项` : '未选择' }}</text>
@@ -544,21 +544,21 @@
               </scroll-view>
             </view>
             <view class="picker-desktop-actions">
-              <button :disabled="!selectedPickerItem" @click="openPickerGantt">
+              <button :disabled="!hasPickerSelection" @click="openPickerGantt">
                 <view class="picker-desktop-action-icon"><uni-icons type="bars" size="19" color="#2f7a68" /></view>
                 <view><text>甘特图</text><text>按当前工单、模具或零件上下文筛选</text></view>
                 <text class="picker-open-label">打开</text>
               </button>
-              <button :disabled="!selectedPickerItem" @click="openPickerMachine">
+              <button :disabled="!hasPickerSelection" @click="openPickerMachine">
                 <view class="picker-desktop-action-icon"><uni-icons type="settings" size="19" color="#2f7a68" /></view>
                 <view><text>机台排程</text><text>按当前设备或工单查看排程</text></view>
                 <text class="picker-open-label">打开</text>
               </button>
             </view>
             <view class="picker-action-grid">
-              <button :disabled="!selectedPickerItem" @click="insertPickerPrompt"><uni-icons type="compose" size="16" color="currentColor" />插入到输入</button>
-              <button :disabled="!selectedPickerItem" @click="openPickerGantt"><uni-icons type="bars" size="16" color="currentColor" />打开甘特图</button>
-              <button :disabled="!selectedPickerItem" @click="openPickerMachine"><uni-icons type="settings" size="16" color="currentColor" />打开机台排程</button>
+              <button :disabled="!hasPickerSelection" @click="insertPickerPrompt"><uni-icons type="compose" size="16" color="currentColor" />插入到输入</button>
+              <button :disabled="!hasPickerSelection" @click="openPickerGantt"><uni-icons type="bars" size="16" color="currentColor" />打开甘特图</button>
+              <button :disabled="!hasPickerSelection" @click="openPickerMachine"><uni-icons type="settings" size="16" color="currentColor" />打开机台排程</button>
             </view>
           </view>
         </view>
@@ -582,14 +582,14 @@
                 <uni-icons type="down" size="12" color="#64748b" />
               </view>
             </picker>
-            <picker class="gantt-filter-picker" mode="selector" :range="ganttMoldPickerOptions" :value="ganttMoldPickerIndex" :disabled="!ganttProject" @change="onGanttMoldChange">
-              <view :class="['gantt-filter-select', !ganttMold ? 'placeholder' : '', !ganttProject ? 'disabled' : '']">
+            <picker class="gantt-filter-picker" mode="selector" :range="ganttMoldPickerOptions" :value="ganttMoldPickerIndex" :disabled="!ganttMoldPickerOptions.length" @change="onGanttMoldChange">
+              <view :class="['gantt-filter-select', !ganttMold ? 'placeholder' : '', !ganttMoldPickerOptions.length ? 'disabled' : '']">
                 <text>{{ ganttMold || '模具' }}</text>
                 <uni-icons type="down" size="12" color="#64748b" />
               </view>
             </picker>
             <view class="gantt-part-filter">
-              <button class="gantt-filter-select gantt-part-trigger" :class="!ganttSelectedParts.length ? 'placeholder' : ''" :disabled="!ganttMold" @click="toggleGanttPartFilter">
+              <button class="gantt-filter-select gantt-part-trigger" :class="!ganttSelectedParts.length ? 'placeholder' : ''" :disabled="!ganttPartOptions.length" @click="toggleGanttPartFilter">
                 <text>{{ ganttPartFilterLabel }}</text>
                 <uni-icons type="down" size="12" color="#64748b" />
               </button>
@@ -2089,6 +2089,7 @@ const exceptionReportForm = ref(createExceptionReportForm())
 const pickerMode = ref('workOrder')
 const pickerSearch = ref('')
 const selectedPickerItem = ref(null)
+const selectedPickerItems = ref([])
 const costSheetPreviewDialog = ref(null)
 const activeCostSheetPreview = ref({})
 const preplanDialog = ref(null)
@@ -2300,10 +2301,7 @@ const ganttVisibleRange = computed(() => {
   return ganttTimelineRange(sourceRows)
 })
 const ganttChartRows = computed(() => {
-  const selected = ganttSelectedParts.value
-  const rows = (selected.length
-    ? ganttBars.value.filter((item) => selected.some((part) => ganttPartMatches(item, part)))
-    : []).filter((item) => ganttTimeValue(item, 'start') > 0)
+  const rows = ganttChartSourceRows()
   const { min, max } = ganttVisibleRange.value
   const range = Math.max(max - min, 1)
   return rows
@@ -2387,6 +2385,7 @@ const ganttSectionTitle = computed(() => {
 const ganttScopeText = computed(() => {
   if (ganttMold.value && ganttSelectedParts.value.length) return `模具 ${ganttMold.value} · ${ganttSelectedParts.value.length} 个零件`
   if (ganttMold.value) return `模具 ${ganttMold.value} · 请选择零件`
+  if (ganttSelectedParts.value.length) return `全部模具 · ${ganttSelectedParts.value.length} 个零件`
   return '全部模具 · 请选择零件'
 })
 const pickerDeviceRows = computed(() => {
@@ -2403,13 +2402,31 @@ const pickerDeviceRows = computed(() => {
   return Array.from(map.values()).filter((item) => !keyword || pickerSearchText(item).includes(keyword))
 })
 const selectedPickerKey = computed(() => selectedPickerItem.value ? pickerItemKey(selectedPickerItem.value) : '')
+const selectedPickerKeys = computed(() => new Set(selectedPickerItems.value.map(pickerItemKey)))
+const hasPickerSelection = computed(() => pickerMode.value === 'workOrder' ? selectedPickerItems.value.length > 0 : Boolean(selectedPickerItem.value))
+const pickerSelectionSummary = computed(() => {
+  if (pickerMode.value === 'device') {
+    return selectedPickerItem.value ? `当前机台：${pickerItemTitle(selectedPickerItem.value)}` : '未选择'
+  }
+  const titles = selectedPickerItems.value.map(pickerItemTitle).filter(Boolean)
+  if (!titles.length) return '未选择'
+  const visibleTitles = titles.slice(0, 3).join('、')
+  return titles.length > 3 ? `已选工单：${visibleTitles} 等 ${titles.length} 个` : `已选工单：${visibleTitles}`
+})
 const selectedPickerRows = computed(() => {
-  const item = selectedPickerItem.value
-  if (!item) return []
-  if (item.type === 'device') return normalizeList(item.rows)
-  const workOrder = firstText(item.workOrder, item.work_order, item.orderNo, item.order_no, item.order)
-  if (!workOrder) return [item]
-  return orderRows.value.filter((row) => firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order) === workOrder)
+  if (pickerMode.value === 'device') {
+    const item = selectedPickerItem.value
+    return item ? normalizeList(item.rows) : []
+  }
+  const selected = normalizeList(selectedPickerItems.value)
+  if (!selected.length) return []
+  const workOrders = new Set(selected.map((item) => firstText(item.workOrder, item.work_order, item.orderNo, item.order_no, item.order)).filter(Boolean))
+  const rows = workOrders.size
+    ? orderRows.value.filter((row) => workOrders.has(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)))
+    : selected
+  const byKey = new Map()
+  rows.forEach((row) => byKey.set(orderRowKey(row), row))
+  return Array.from(byKey.values())
 })
 const activePreplanRows = computed(() => normalizeList(activePreplanSection.value?.rows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
@@ -2697,7 +2714,7 @@ function normalizeGanttSelections(value) {
   if (nested.length) return nested
   if (typeof value === 'number') return [value]
   if (typeof value !== 'string') return []
-  return value.split(',').map((item) => item.trim()).filter(Boolean)
+  return value.split(/[,，、]/).map((item) => item.trim()).filter(Boolean)
 }
 function firstText(...values) {
   for (const value of values) {
@@ -3052,12 +3069,12 @@ function ganttPartName(item = {}) {
   return operation.match(/^([A-Za-z0-9]+(?:-[A-Za-z0-9()]+)+)/)?.[1] || ''
 }
 function ganttPartMatches(item = {}, part = '') {
-  const target = normalizeGanttPart(part)
+  const target = String(part || '').trim()
   if (!target) return false
   const names = [ganttPartName(item), ...normalizeList(item.shared_parts || item.sharedParts)]
-    .map(normalizeGanttPart)
+    .map((value) => String(value || '').trim())
     .filter(Boolean)
-  return names.some((name) => name === target || name.includes(target) || target.includes(name))
+  return names.includes(target)
 }
 function normalizeGanttPart(value = '') {
   return String(value || '').trim().replace(/\s+/g, '').toUpperCase()
@@ -3074,23 +3091,51 @@ function uniqueGanttValues(values = []) {
   })
   return result.sort((left, right) => left.localeCompare(right, 'zh-CN', { numeric: true }))
 }
+function ganttPartOptionMatches(candidate, part) {
+  const normalizedCandidate = normalizeGanttPart(candidate)
+  const normalizedPart = normalizeGanttPart(part)
+  return normalizedCandidate === normalizedPart
+    || normalizedCandidate.endsWith(`-${normalizedPart}`)
+    || normalizedPart.endsWith(`-${normalizedCandidate}`)
+    || normalizedCandidate.includes(normalizedPart)
+    || normalizedPart.includes(normalizedCandidate)
+}
 function formatGanttSelectedPart(part = '') {
   const value = String(part || '').trim()
   if (!value || !ganttMold.value || normalizeGanttPart(value).includes(normalizeGanttPart(ganttMold.value))) return value
   return `${ganttMold.value}-${value.replace(/^-+/, '')}`
 }
+function parseGanttTime(value) {
+  if (!value) return 0
+  let timestamp = new Date(value).getTime()
+  if (!Number.isFinite(timestamp)) {
+    timestamp = new Date(String(value).replace(/-/g, '/').replace('T', ' ')).getTime()
+  }
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
 function ganttTimeValue(item = {}, type = 'start') {
   const value = type === 'end'
-    ? firstText(item.enddate, item.endDate, item.end, item.end_time, item.endTime)
-    : firstText(item.startdate, item.startDate, item.start, item.start_time, item.startTime)
-  const timestamp = new Date(value).getTime()
-  return Number.isFinite(timestamp) ? timestamp : 0
+    ? firstText(item.occupied_enddate, item.occupiedEndDate, item.occupied_end, item.enddate, item.endDate, item.visible_enddate, item.visibleEnddate, item.visibleEndDate, item.end, item.end_time, item.endTime)
+    : firstText(item.startdate, item.startDate, item.occupied_startdate, item.occupiedStartDate, item.occupied_start, item.visible_startdate, item.visibleStartdate, item.visibleStartDate, item.start, item.start_time, item.startTime)
+  return parseGanttTime(value)
 }
 function ganttChartSourceRows() {
   const selected = ganttSelectedParts.value
-  return (selected.length
+  const timedRows = ganttBars.value.filter((item) => ganttTimeValue(item, 'start') > 0)
+  const selectedRows = (selected.length
     ? ganttBars.value.filter((item) => selected.some((part) => ganttPartMatches(item, part)))
     : []).filter((item) => ganttTimeValue(item, 'start') > 0)
+  return selectedRows.length ? selectedRows : (selected.length ? timedRows : [])
+}
+function selectDrawableGanttParts(preferredParts = []) {
+  const barParts = uniqueGanttValues(ganttParts.value)
+  if (!barParts.length) return []
+  const requestedParts = uniqueGanttValues(preferredParts)
+  if (!requestedParts.length) return barParts
+  const matchedBarParts = barParts.filter((candidate) => requestedParts.some((part) => ganttPartOptionMatches(candidate, part)))
+  const nextParts = matchedBarParts.length ? matchedBarParts : barParts
+  const hasDrawableRows = ganttBars.value.some((item) => nextParts.some((part) => ganttPartMatches(item, part)) && ganttTimeValue(item, 'start') > 0)
+  return hasDrawableRows ? nextParts : barParts
 }
 function ganttTimelineRange(rows = []) {
   const timedRows = normalizeList(rows).map((item) => {
@@ -3160,20 +3205,34 @@ function ganttRowTooltip(row) {
 function ganttDurationValue(item = {}) {
   const direct = Number(firstText(item.duration_hours, item.durationHour, item.duration_hour))
   if (Number.isFinite(direct) && direct > 0) return direct
-  const start = new Date(firstText(item.startdate, item.start, item.start_time)).getTime()
-  const end = new Date(firstText(item.enddate, item.end, item.end_time)).getTime()
+  const start = ganttTimeValue(item, 'start')
+  const end = ganttTimeValue(item, 'end')
   if (Number.isFinite(start) && Number.isFinite(end) && end > start) return (end - start) / 3600000
   const textNum = Number(String(firstText(item.duration_display, item.duration) || '').match(/\d+(?:\.\d+)?/)?.[0])
   return Number.isFinite(textNum) && textNum > 0 ? textNum : 1
 }
 function normalizeGanttBars(rows = []) {
-  return normalizeList(rows).map((item) => ({
-    ...item,
-    item: ganttPartName(item),
-    mold_code: firstText(item.mold_code, item.mold, ganttMold.value),
-    project_code: firstText(item.project_code, item.project, ganttProject.value),
-    reference: firstText(item.reference, item.mo_ref, item.order_ref, item.gongdan_id)
-  }))
+  return normalizeList(rows).map((item) => {
+    const partName = ganttPartName(item)
+    const startdate = firstText(item.startdate, item.startDate, item.occupied_startdate, item.occupiedStartDate, item.occupied_start, item.visible_startdate, item.visibleStartdate, item.visibleStartDate, item.start, item.start_time, item.startTime)
+    const enddate = firstText(item.enddate, item.endDate, item.visible_enddate, item.visibleEnddate, item.visibleEndDate, item.end, item.end_time, item.endTime)
+    return {
+      ...item,
+      item: partName,
+      label: firstText(item.label, item.operation_label, item.operation_name, item.name),
+      operation_name: firstText(item.operation_name, item.operation, item.name, item.label),
+      startdate,
+      enddate,
+      occupied_enddate: firstText(item.occupied_enddate, item.occupiedEndDate, item.occupied_end, enddate),
+      duration_display: firstText(item.duration_display, item.duration, item.duration_hours, '-'),
+      resource: firstText(item.resource, item.resource_id, item.machine, item.machine_id),
+      status: firstText(item.status, item.business_status, item.mo_status),
+      shared_parts: normalizeList(item.shared_parts || item.sharedParts),
+      mold_code: firstText(item.mold_code, item.mold, ganttMold.value),
+      project_code: firstText(item.project_code, item.project, ganttProject.value),
+      reference: firstText(item.reference, item.mo_ref, item.order_ref, item.gongdan_id)
+    }
+  })
 }
 function resolveGanttPlanContext(context = {}) {
   const keyword = [context.keyword, context.mold, context.project, context.part].filter(Boolean).join(' ').toLowerCase()
@@ -3200,7 +3259,7 @@ async function loadGanttPlan(context = {}) {
     }
     ganttProject.value = target.project || ''
     ganttMold.value = target.mold || ''
-    ganttPendingContext.value = target
+    ganttPendingContext.value = { ...context, ...target }
     await loadGanttBars(normalizeGanttSelections(context.parts || context.selectedParts || target.part))
   } catch (error) {
     toast.error(error?.message || '加载甘特图失败')
@@ -3209,28 +3268,43 @@ async function loadGanttPlan(context = {}) {
   }
 }
 async function loadGanttBars(preferredParts = []) {
-  if (!ganttMold.value) {
-    ganttBars.value = []
-    ganttSelectedParts.value = []
-    return
-  }
   ganttBarsLoading.value = true
   try {
-    const res = await ganttApi.bars({ project: ganttProject.value, mold: ganttMold.value })
+    const pending = ganttPendingContext.value || {}
+    const params = {
+      project: ganttProject.value,
+      mold: ganttMold.value,
+      order: firstText(pending.order),
+      orders: firstText(pending.orders),
+      resource: firstText(pending.resource, pending.machine),
+      resources: firstText(pending.resources)
+    }
+    let res = await ganttApi.bars(params)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载甘特工序失败')
-    ganttBars.value = normalizeGanttBars(res.data?.bars)
+    let bars = normalizeGanttBars(res.data?.bars || res.data)
+    if (!bars.length && (params.project || params.mold) && (params.order || params.orders || params.resource || params.resources)) {
+      res = await ganttApi.bars({
+        order: params.order,
+        orders: params.orders,
+        resource: params.resource,
+        resources: params.resources
+      })
+      if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载甘特工序失败')
+      bars = normalizeGanttBars(res.data?.bars || res.data)
+    }
+    if (!bars.length && (params.project || params.mold)) {
+      res = await ganttApi.bars({})
+      if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载甘特工序失败')
+      bars = normalizeGanttBars(res.data?.bars || res.data)
+    }
+    ganttBars.value = bars
     const requestedParts = uniqueGanttValues([
       ...normalizeGanttSelections(preferredParts),
       ...normalizeGanttSelections(ganttPendingContext.value?.parts),
       firstText(ganttPendingContext.value?.part)
     ])
-    ganttSelectedParts.value = ganttPartOptions.value.filter((candidate) => requestedParts.some((part) => {
-      const normalizedCandidate = normalizeGanttPart(candidate)
-      const normalizedPart = normalizeGanttPart(part)
-      return normalizedCandidate === normalizedPart
-        || normalizedCandidate.endsWith(`-${normalizedPart}`)
-        || normalizedPart.endsWith(`-${normalizedCandidate}`)
-    }))
+    const matchedParts = ganttPartOptions.value.filter((candidate) => requestedParts.some((part) => ganttPartOptionMatches(candidate, part)))
+    ganttSelectedParts.value = selectDrawableGanttParts(requestedParts.length ? requestedParts : matchedParts)
   } catch (error) {
     toast.error(error?.message || '加载甘特工序失败')
   } finally {
@@ -3254,7 +3328,7 @@ async function reloadGanttView() {
     part: ''
   })
 }
-function onGanttProjectChange(event) {
+async function onGanttProjectChange(event) {
   const index = Number(event?.detail?.value || 0)
   ganttProject.value = ganttProjectPickerOptions.value[index] === '项目' ? '' : (ganttProjectPickerOptions.value[index] || '')
   ganttMold.value = ''
@@ -3262,6 +3336,7 @@ function onGanttProjectChange(event) {
   ganttSelectedParts.value = []
   ganttPartFilterOpen.value = false
   ganttPendingContext.value = { project: ganttProject.value }
+  await loadGanttBars([])
 }
 async function onGanttMoldChange(event) {
   const index = Number(event?.detail?.value || 0)
@@ -3272,7 +3347,7 @@ async function onGanttMoldChange(event) {
   await loadGanttBars([])
 }
 function toggleGanttPartFilter() {
-  if (!ganttMold.value) return
+  if (!ganttPartOptions.value.length) return
   ganttPartFilterOpen.value = !ganttPartFilterOpen.value
 }
 function isGanttPartSelected(part) {
@@ -3340,6 +3415,7 @@ function closeWorkOrderPicker() {
 function switchPickerMode(mode) {
   pickerMode.value = mode
   selectedPickerItem.value = null
+  selectedPickerItems.value = []
 }
 async function searchPickerItems() {
   orderQuery.value = pickerSearch.value.trim()
@@ -3410,38 +3486,80 @@ function pickerItemSubtitle(item = {}) {
     firstText(item.machineName, item.machine_name, item.deviceName, item.device_name, item.resource)
   ].filter(Boolean).join(' / ') || '暂无明细'
 }
+function isPickerItemSelected(item = {}) {
+  const key = pickerItemKey(item)
+  return pickerMode.value === 'workOrder' ? selectedPickerKeys.value.has(key) : selectedPickerKey.value === key
+}
+function clearPickerSelection() {
+  selectedPickerItem.value = null
+  selectedPickerItems.value = []
+}
 function selectPickerItem(item) {
+  if (pickerMode.value !== 'workOrder') {
+    selectedPickerItem.value = item
+    return
+  }
+  const key = pickerItemKey(item)
+  const selected = selectedPickerItems.value
+  if (selected.some((entry) => pickerItemKey(entry) === key)) {
+    selectedPickerItems.value = selected.filter((entry) => pickerItemKey(entry) !== key)
+    selectedPickerItem.value = selectedPickerItems.value[0] || null
+    return
+  }
+  selectedPickerItems.value = [...selected, item]
   selectedPickerItem.value = item
 }
 function pickerTargetText() {
+  if (pickerMode.value === 'workOrder') {
+    return selectedPickerItems.value.map(pickerItemTitle).filter(Boolean).join('、')
+  }
   const item = selectedPickerItem.value
-  if (!item) return ''
-  if (item.type === 'device') return item.deviceName
-  return pickerItemTitle(item)
+  return item?.type === 'device' ? item.deviceName : ''
+}
+function pickerGanttPartText(row = {}) {
+  return firstText(
+    row.partNo, row.part_no, row.partCode, row.part_code, row.materialCode, row.material_code,
+    row.itemCode, row.item_code, row.partName, row.part_name, row.item
+  )
+}
+function pickerGanttContextRows(project = '', mold = '') {
+  const rows = selectedPickerRows.value.length ? selectedPickerRows.value : selectedPickerItems.value
+  return rows.filter((row) => {
+    const rowProject = firstText(row.projectNo, row.project_no, row.project)
+    const rowMold = firstText(row.moldNo, row.mold_no, row.mold)
+    return (!project || !rowProject || rowProject === project) && (!mold || !rowMold || rowMold === mold)
+  })
+}
+function pickerGanttContext() {
+  if (pickerMode.value !== 'workOrder') {
+    return { keyword: pickerTargetText() }
+  }
+  const rows = selectedPickerRows.value.length ? selectedPickerRows.value : selectedPickerItems.value
+  const primary = rows[0] || selectedPickerItems.value[0] || {}
+  const project = firstText(primary.projectNo, primary.project_no, primary.project)
+  const mold = firstText(primary.moldNo, primary.mold_no, primary.mold)
+  const scopeRows = pickerGanttContextRows(project, mold)
+  const parts = uniqueGanttValues(scopeRows.map(pickerGanttPartText))
+  const orders = uniqueGanttValues(selectedPickerItems.value.map((item) => firstText(item.workOrder, item.work_order, item.orderNo, item.order_no, item.order)))
+  return {
+    keyword: selectedPickerItems.value.length === 1 ? pickerItemTitle(selectedPickerItems.value[0]) : '',
+    project,
+    mold,
+    order: orders.length === 1 ? orders[0] : '',
+    orders: orders.length > 1 ? orders.join(',') : '',
+    parts,
+    part: parts[0] || pickerGanttPartText(primary)
+  }
 }
 function insertPickerPrompt() {
   const target = pickerTargetText()
   if (!target) return
-  inputText.value = selectedPickerItem.value?.type === 'device' ? `查看 ${target} 的机台排程` : `查询 ${target} 的工序进度`
+  inputText.value = pickerMode.value === 'device' ? `查看 ${target} 的机台排程` : `查询 ${target} 的工序进度`
   closeWorkOrderPicker()
 }
 function openPickerGantt() {
-  const target = pickerTargetText()
-  const item = selectedPickerItem.value || {}
-  const detail = selectedPickerRows.value[0] || {}
   closeWorkOrderPicker()
-  openGanttView({
-    keyword: target,
-    mold: firstText(item.moldNo, item.mold_no, item.mold, detail.moldNo, detail.mold_no, detail.mold),
-    project: firstText(item.projectNo, item.project_no, item.project, detail.projectNo, detail.project_no, detail.project),
-    part: firstText(
-      item.partNo, item.part_no, item.partCode, item.part_code, item.materialCode, item.material_code,
-      item.itemCode, item.item_code, item.partName, item.part_name, item.item,
-      detail.partNo, detail.part_no, detail.partCode, detail.part_code,
-      detail.materialCode, detail.material_code, detail.itemCode, detail.item_code,
-      detail.partName, detail.part_name, detail.item
-    )
-  })
+  openGanttView(pickerGanttContext())
 }
 function openPickerMachine() {
   const target = pickerTargetText()
