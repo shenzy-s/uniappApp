@@ -1086,8 +1086,8 @@ export default {
         ],
       },
       {
-        key: 'dataManagement',
-        title: '数据管理',
+        key: 'projectOrder',
+        title: '项目订单',
         items: [
           {
             name: '合同管理',
@@ -1130,17 +1130,6 @@ export default {
             path: '/pages/system/part/index',
             permissions: ['system:part:list'],
             routeKeys: ['system/part|part|Part|零件管理'],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: 'BOM管理',
-            icon: 'B',
-            iconBg: '#ecfeff',
-            iconColor: '#0891b2',
-            path: '/pages/system/bom/index',
-            permissions: ['system:bom:list'],
-            routeKeys: ['system/bom|bom|Bom|BOM管理'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
@@ -2132,6 +2121,10 @@ export default {
       ['supplier', 7],
       ['purchase', 7],
       ['采购管理', 7],
+      ['projectOrder', 8],
+      ['项目订单', 8],
+      ['dataManagement', 8],
+      ['数据管理', 8],
     ])
 
     function getMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
@@ -2933,6 +2926,10 @@ export default {
       return ensureFixedStaticGroup(groups, 'basicData')
     }
 
+    function ensureProjectOrderGroup(groups = []) {
+      return ensureFixedStaticGroup(groups, 'projectOrder')
+    }
+
     function ensurePurchaseManagementGroup(groups = []) {
       return ensureFixedStaticGroup(groups, 'supplier')
     }
@@ -2965,7 +2962,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensurePurchaseManagementGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups))))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
