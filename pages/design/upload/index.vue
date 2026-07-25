@@ -903,8 +903,8 @@ async function uploadSelectedFile(file) {
   uploading.value = true
   try {
     const response = sheetType.value === 'mold_repair'
-      ? await designUploadApi.uploadMoldRepair(file.path)
-      : await designUploadApi.parse(file.path, sheetType.value)
+      ? await designUploadApi.uploadMoldRepair(file.path, file.name)
+      : await designUploadApi.parse(file.path, sheetType.value, file.name)
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '设计上传处理失败')
       return
@@ -916,6 +916,8 @@ async function uploadSelectedFile(file) {
       applyCard(response.data || response)
       toast.showSuccessToast(`已解析文件：${file.name}`)
     }
+  } catch (error) {
+    toast.showErrorToast(error?.message || '设计上传处理失败')
   } finally {
     uploading.value = false
   }

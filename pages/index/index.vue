@@ -148,8 +148,10 @@ function normalizeMenuGroupTitle(title, route = {}) {
     || routePath === 'workflow'
     || normalizedTitle === '审批管理'
     || normalizedTitle === '审批中心'
+    || normalizedTitle === '消息管理'
+    || normalizedTitle === '工作流设置'
   ) {
-    return '消息管理'
+    return '工作流设置'
   }
   if (normalizedTitle === 'AI 管理') {
     return 'AI智能对话'
@@ -1036,19 +1038,34 @@ export default {
         ],
       },
       {
-        key: 'message',
-        title: '消息管理',
+        key: 'workflowSettings',
+        title: '工作流设置',
         items: [
           {
-            name: '流程定义',
-            icon: '流',
-            iconBg: '#eff6ff',
-            iconColor: '#2563eb',
-            path: '/pages/workflow/process-definition/index',
-            permissions: ['workflow:process:list', 'workflow:process:query', 'workflow:list', 'workflow:processDefinition:list'],
-            routeKeys: ['workflow/processDefinition|workflow/process|processDefinition|流程定义'],
+            name: '运维调度',
+            icon: '调',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            permissions: ['workflow:list'],
+            routeKeys: ['workflow/opsSchedule|opsSchedule|运维调度'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
+            disabled: true,
+            badgeText: '建设中',
+          },
+          {
+            name: '归档任务',
+            icon: '档',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            permissions: ['workflow:list'],
+            routeKeys: ['workflow/archiveTask|archiveTask|归档任务'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            disabled: true,
+            badgeText: '建设中',
           },
           {
             name: '我的待办',
@@ -1062,24 +1079,13 @@ export default {
             forceStaticGroup: true,
           },
           {
-            name: '消息中心',
-            icon: '消',
+            name: '审批消息',
+            icon: '审',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
             path: '/pages/message/index',
             permissions: ['system:message:list', 'system:message:query', 'system:notice:list', 'workflow:list'],
-            routeKeys: ['message|MessageCenter|system/message|消息中心'],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: '我的申请',
-            icon: '申',
-            iconBg: '#f0fdf4',
-            iconColor: '#16a34a',
-            path: '/pages/workflow/application/index',
-            permissions: ['workflow:application:list', 'workflow:myApplication:list', 'workflow:list', 'workflow:process:query'],
-            routeKeys: ['workflow/myApplication|myApplication|MyApplication|我的申请|申请'],
+            routeKeys: ['workflow/approvalMessage|approvalMessage|message|MessageCenter|system/message|审批消息|消息中心'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
@@ -2125,6 +2131,11 @@ export default {
       ['项目订单', 8],
       ['dataManagement', 8],
       ['数据管理', 8],
+      ['workflowSettings', 9],
+      ['workflow', 9],
+      ['工作流设置', 9],
+      ['审批管理', 9],
+      ['消息管理', 9],
     ])
 
     function getMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
@@ -2794,10 +2805,13 @@ export default {
       const todoBadge = formatBadgeCount(todoPendingCount.value)
       const messageBadge = formatBadgeCount(unreadMessageCount.value)
       const applicationBadge = formatBadgeCount(applicationCount.value)
-      const groupBadge = formatBadgeCount(todoPendingCount.value + unreadMessageCount.value + applicationCount.value)
+      const groupBadge = formatBadgeCount(todoPendingCount.value + unreadMessageCount.value)
       const normalizedGroupTitle = normalizeMenuGroupTitle(group.title, { path: group.key, name: group.key })
       const isMessageGroup = group.key === 'message'
+        || group.key === 'workflowSettings'
         || group.sourceGroupKey === 'message'
+        || group.sourceGroupKey === 'workflowSettings'
+        || normalizedGroupTitle === '工作流设置'
         || normalizedGroupTitle === '消息管理'
         || normalizeRoutePath(group.key) === 'workflow'
       if (!isMessageGroup) {
@@ -2934,6 +2948,32 @@ export default {
       return ensureFixedStaticGroup(groups, 'supplier')
     }
 
+    function ensureWorkflowSettingsGroup(groups = []) {
+      const source = menuGroups.find((group) => group.key === 'workflowSettings')
+      if (!source?.items?.length) return groups
+      const sourceIndex = menuGroups.findIndex((group) => group.key === 'workflowSettings')
+      const groupOrder = getMenuGroupDisplayOrder(source, sourceIndex)
+      const items = source.items.map((item, itemIndex) => ({
+        ...item,
+        sourceGroupKey: source.key,
+        sourceGroupTitle: source.title,
+        orderPath: createStaticOrderPath(groupOrder, itemIndex),
+        parentOrderPath: [],
+      }))
+      const workflowGroup = {
+        ...source,
+        order: groupOrder,
+        orderPath: createStaticOrderPath(groupOrder),
+        items,
+      }
+      const withoutWorkflow = groups.filter((group) => {
+        const key = normalizeText(group.key)
+        const title = normalizeMenuGroupTitle(group.title, { path: group.key, name: group.key })
+        return key !== 'message' && key !== 'workflow' && key !== 'workflowSettings' && title !== '工作流设置' && title !== '消息管理'
+      })
+      return [...withoutWorkflow, { ...workflowGroup, displayItems: createDisplayItems(workflowGroup) }]
+    }
+
     function ensureReconcileGroup(groups = []) {
       const source = menuGroups.find((group) => group.key === 'reconcile')
       const sourceItem = source?.items?.[0]
@@ -2962,7 +3002,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups))))))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))

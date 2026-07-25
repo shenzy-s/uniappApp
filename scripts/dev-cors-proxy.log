@@ -29,3 +29,4 @@
 [2026-07-24T07:21:10.790Z] [proxy] GET /erp-api/entrust/todo/list?status=pending&page_num=1&page_size=50 -> http://127.0.0.1:9099/entrust/todo/list?status=pending&page_num=1&page_size=50 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
 [2026-07-24T07:21:11.067Z] [proxy] GET /erp-api/system/repair/quality/pending?limit=50 -> http://127.0.0.1:9099/system/repair/quality/pending?limit=50 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
 [2026-07-24T07:21:10.899Z] [proxy] GET /erp-api/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=processor -> http://127.0.0.1:9099/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=processor failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-25T01:04:50.615Z] [proxy] POST /erp-api/design/upload/parse -> http://127.0.0.1:9099/design/upload/parse failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
