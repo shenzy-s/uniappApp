@@ -49,7 +49,7 @@
       </view>
 
       <view v-else class="card-list">
-        <view v-for="item in displayRows" :key="item.invitation_id" class="inquiry-card">
+        <view v-for="item in displayRows" :key="item.record_key || item.invitation_id" class="inquiry-card">
           <view class="card-head">
             <view class="card-main">
               <text class="card-title">{{ displayText(item.title) }}</text>
@@ -85,7 +85,7 @@
               <uni-icons type="folder-add" size="15" color="#334155" />
               <text>图纸</text>
             </button>
-            <button v-if="hasDraft(item)" class="quick-btn warning" @click="openQuotationPreview(item)">
+            <button v-if="hasDraft(item) && !isErpQuoteTask(item)" class="quick-btn warning" @click="openQuotationPreview(item)">
               <uni-icons type="paperclip" size="15" color="#d97706" />
               <text>报价单</text>
             </button>
@@ -98,7 +98,7 @@
           <view class="action-row">
             <button v-if="canQuote(item)" class="primary-btn action-btn" @click="openQuote(item)">{{ item.invitation_status === 'draft_quoted' ? '继续报价' : '填写报价' }}</button>
             <button v-if="item.invitation_status === 'draft_quoted'" class="success-btn action-btn" @click="sendDraftQuote(item)">发送报价</button>
-            <button v-if="canQuote(item)" class="danger-btn action-btn" @click="openDecline(item)">拒绝</button>
+            <button v-if="canQuote(item) && !isErpQuoteTask(item)" class="danger-btn action-btn" @click="openDecline(item)">拒绝</button>
             <view v-if="item.invitation_status === 'quoted'" class="result-text success">已发送报价</view>
             <view v-if="item.invitation_status === 'declined'" class="result-text danger">已拒绝询价</view>
           </view>
@@ -131,6 +131,10 @@
             <text class="context-label">截止</text>
             <text class="context-value">{{ formatDateText(currentItem.deadline) }}</text>
           </view>
+        </view>
+
+        <view v-if="isErpQuoteTask(currentItem)" class="erp-quote-tip">
+          当前报价按含税价提交，默认税率 13%
         </view>
 
         <view class="quote-mode">
@@ -185,7 +189,7 @@
         </view>
 
         <view class="sheet-actions">
-          <button class="ghost-btn action-btn" :disabled="submitting" @click="saveDraft">保存草稿</button>
+          <button v-if="!isErpQuoteTask(currentItem)" class="ghost-btn action-btn" :disabled="submitting" @click="saveDraft">保存草稿</button>
           <button class="primary-btn action-btn" :disabled="submitting" @click="submitQuote">发送报价</button>
         </view>
       </view>
@@ -384,6 +388,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { authGuard } from '../../../router/guard'
 import { entrustQuotationApi } from '../../../api/entrust/quotation'
+import { supplierQuoteApi } from '../../../api/supplier/quote'
 import { useToast } from '../../../hooks/useToast'
 import {
   displayText,
@@ -461,6 +466,58 @@ const quotationPreviewTotal = computed(() => {
 function statusCount(status) {
   if (!status) return rows.value.length
   return rows.value.filter((item) => item.invitation_status === status).length
+}
+
+function isErpQuoteTask(item = {}) {
+  return item.record_type === 'supplier_quote_task'
+}
+
+function erpInvitationStatus(status) {
+  if (status === 'quote_replied') return 'quoted'
+  if (['closed', 'cancelled'].includes(status)) return 'declined'
+  return 'sent'
+}
+
+function normalizeErpTaskDetails(item = {}) {
+  const payload = item.payload && typeof item.payload === 'object' ? item.payload : {}
+  const details = Array.isArray(item.details) && item.details.length
+    ? item.details
+    : (Array.isArray(payload.details) ? payload.details : [])
+  return details.map((detail = {}) => ({
+    request_detail_id: detail.requestDetailId ?? detail.request_detail_id,
+    part_no: detail.materialNo || detail.material_no || detail.part_no || '',
+    part_name: detail.materialName || detail.material_name || detail.part_name || '',
+    material: detail.material || detail.materialMark || detail.material_mark || '',
+    spec: detail.specification || detail.spec || '',
+    qty: detail.quantity ?? detail.groupQuantity ?? detail.group_quantity ?? detail.qty ?? 1,
+    mold_code: detail.moldNo || detail.mold_no || item.moldNo || item.mold_no || payload.moldNo || payload.mold_no || '',
+    processes: Array.isArray(detail.processes) ? detail.processes : [],
+    unit_price: 0,
+    total_amount: 0,
+  }))
+}
+
+function normalizeErpQuoteTask(item = {}) {
+  const taskId = item.id
+  const payload = item.payload && typeof item.payload === 'object' ? item.payload : {}
+  const sourceNo = item.sourceNo || item.source_no || payload.groupNo || payload.group_no || `报价任务 ${taskId}`
+  return {
+    ...item,
+    record_type: 'supplier_quote_task',
+    record_key: `supplier-quote-${taskId}`,
+    quote_task_id: taskId,
+    invitation_id: `supplier-quote-${taskId}`,
+    invitation_status: erpInvitationStatus(item.status),
+    title: `采购询价 - ${sourceNo}`,
+    customer_name: '采购',
+    order_no: sourceNo,
+    deadline: item.deadlineAt || item.deadline_at,
+    delivery_date: item.requiredDeliveryDate || item.required_delivery_date,
+    inquiry_date: item.publishedAt || item.published_at,
+    material_preparation: 'our_side',
+    scope_json: normalizeErpTaskDetails(item),
+    draft_quote_json: [],
+  }
 }
 
 function statusTagType(status) {
@@ -590,13 +647,24 @@ async function queryList() {
     return
   }
   try {
-    const res = await entrustQuotationApi.listInvitations()
-    if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '加载询价失败')
+    const [erpRes, legacyRes] = await Promise.all([
+      supplierQuoteApi.listTasks({ pageNum: 1, pageSize: 200 }),
+      entrustQuotationApi.listInvitations(),
+    ])
+    const erpSucceeded = Number(erpRes?.code) === API_CODE_SUCCESS
+    const legacySucceeded = Number(legacyRes?.code) === API_CODE_SUCCESS
+    if (!erpSucceeded && !legacySucceeded) {
+      toast.showErrorToast(erpRes?.message || legacyRes?.message || '加载询价失败')
       completePaging(false)
       return
     }
-    rows.value = res.data || []
+    const erpRows = erpSucceeded
+      ? (erpRes.rows || erpRes.data?.rows || []).map(normalizeErpQuoteTask)
+      : []
+    const legacyRows = legacySucceeded
+      ? (Array.isArray(legacyRes.data) ? legacyRes.data : legacyRes.rows || [])
+      : []
+    rows.value = [...erpRows, ...legacyRows]
     displayRows.value = filteredList.value
     loaded.value = true
     completePaging(true)
@@ -739,6 +807,36 @@ async function submitQuote() {
   if (!(await confirmDeliveryDateIfNeeded(currentItem.value.delivery_date, quoteForm.deliveryDate))) return
   submitting.value = true
   try {
+    if (isErpQuoteTask(currentItem.value)) {
+      const linePrices = quoteMode.value === 'item'
+        ? quoteLines.value.map((line, index) => ({
+          requestDetailId: line.request_detail_id,
+          detailIndex: index + 1,
+          materialNo: line.part_no,
+          materialName: line.part_name,
+          specification: line.spec,
+          quantity: Number(line.qty || 1),
+          quotedPrice: parseNumberInput(line.unitPriceText) || 0,
+        }))
+        : []
+      const erpRes = await supplierQuoteApi.submitTask(currentItem.value.quote_task_id, {
+        totalPrice: quoteTotal(),
+        linePrices,
+        deliveryDate: `${quoteForm.deliveryDate}T00:00:00`,
+        taxIncluded: true,
+        taxRate: 13,
+        remark: `${quoteMode.value === 'lump' ? '【整单总价】' : ''}${trimText(quoteForm.note)}`,
+        attachments: [],
+      })
+      if (Number(erpRes?.code) !== API_CODE_SUCCESS) {
+        toast.showErrorToast(erpRes?.message || '发送失败')
+        return
+      }
+      toast.showSuccessToast(erpRes?.message || '报价已发送')
+      closeQuote()
+      refreshList()
+      return
+    }
     await entrustQuotationApi.saveDraftQuote(currentItem.value.invitation_id, { draft_quote_json: buildDraftJson() })
     const res = await entrustQuotationApi.submitQuote(currentItem.value.invitation_id, {
       unit_price: quoteTotal(),
@@ -847,23 +945,32 @@ function goDrawingByScope(scope) {
 
 function applyPendingRoute() {
   const options = pendingOptions || {}
-  if (options.status) queryStatus.value = String(options.status)
-  if (options.projectNo || options.project_no) routeProjectNo.value = String(options.projectNo || options.project_no)
+  if (options.status) queryStatus.value = String(options.status) === 'quote_pending' ? 'sent' : String(options.status)
+  if (options.projectNo || options.project_no || options.groupNo || options.group_no) {
+    routeProjectNo.value = String(options.projectNo || options.project_no || options.groupNo || options.group_no)
+  }
   displayRows.value = filteredList.value
   const routeInvitationId = options.invitationId || options.invitation_id
-  if (routeInvitationId && options.action === 'quote') {
-    const target = rows.value.find((item) => String(item.invitation_id) === String(routeInvitationId))
+  const routeTaskId = options.taskId || options.task_id || options.dispatchId || options.dispatch_id
+  if ((routeInvitationId || routeTaskId || routeProjectNo.value) && options.action === 'quote') {
+    const target = rows.value.find((item) => (
+      (routeInvitationId && String(item.invitation_id) === String(routeInvitationId))
+      || (routeTaskId && String(item.quote_task_id) === String(routeTaskId))
+      || (routeProjectNo.value && String(item.order_no) === routeProjectNo.value)
+    ))
     if (target && canQuote(target)) openQuote(target)
     pendingOptions = {}
   }
 }
 
 async function initPage(options = {}) {
-  const passed = await authGuard(['entrust:quotation:list', 'entrust:processor:inquiry'])
+  const passed = await authGuard(['supplier:quote:list', 'entrust:quotation:list', 'entrust:processor:inquiry'])
   if (!passed) return
   pendingOptions = options || {}
-  if (options.status) queryStatus.value = String(options.status)
-  if (options.projectNo || options.project_no) routeProjectNo.value = String(options.projectNo || options.project_no)
+  if (options.status) queryStatus.value = String(options.status) === 'quote_pending' ? 'sent' : String(options.status)
+  if (options.projectNo || options.project_no || options.groupNo || options.group_no) {
+    routeProjectNo.value = String(options.projectNo || options.project_no || options.groupNo || options.group_no)
+  }
   initialized.value = true
   nextTick(refreshList)
 }
@@ -887,6 +994,7 @@ onShow(() => {
 .summary-card { padding: 24rpx; }
 .summary-head, .card-head, .quick-actions, .action-row, .sheet-head, .quote-mode, .line-head, .line-input-row, .quote-summary, .sheet-actions, .deadline-row, .info-line, .quote-context { display: flex; align-items: center; }
 .summary-head, .card-head, .sheet-head, .quote-summary { justify-content: space-between; gap: 16rpx; }
+.erp-quote-tip { margin:16rpx 0; padding:14rpx 18rpx; border-radius:12rpx; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.5; }
 .page-title { display:block; font-size: 38rpx; font-weight: 800; color:#162033; }
 .page-subtitle, .card-subtitle, .meta-label, .empty-desc, .sheet-subtitle, .line-subtitle, .line-meta, .mini-text { display:block; margin-top: 8rpx; font-size: 23rpx; line-height: 1.45; color:#64748b; }
 .summary-badge { flex-shrink:0; height:52rpx; padding:0 20rpx; border-radius:999rpx; background:#eef4ff; display:flex; align-items:center; justify-content:center; }

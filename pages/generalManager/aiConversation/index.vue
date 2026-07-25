@@ -860,6 +860,33 @@ function firstText(...values) {
   return ''
 }
 
+function erpApprovalResponseError(response = {}, fallback = 'ERP 审批请求失败') {
+  const data = record(response.data)
+  const nested = record(data.data)
+  const errorCode = firstText(
+    response.errorCode,
+    data.errorCode,
+    data.error_code,
+    nested.errorCode,
+    nested.error_code
+  )
+  const traceId = firstText(response.traceId, data.traceId, data.trace_id, nested.traceId, nested.trace_id)
+  return Object.assign(new Error(response.message || fallback), { code: errorCode, traceId })
+}
+
+function erpApprovalFailureMessage(error, fallback) {
+  const code = firstText(error?.code)
+  const message = {
+    ERP_APPROVAL_UNAUTHORIZED: '登录凭证已失效，请重新登录后读取 ERP 审批。',
+    ERP_APPROVAL_FORBIDDEN: '当前 ERP 账号无权访问总经理审批，请确认 management-system 已分配总经理或代理总经理角色。',
+    ERP_APPROVAL_VERSION_CONFLICT: '审批任务版本已变化，请刷新后重试。',
+    ERP_APPROVAL_TASK_NOT_FOUND: '审批任务状态已变化，请刷新列表。',
+    ERP_APPROVAL_COMMENT_REQUIRED: '请填写 ERP 要求的审批意见后重试。'
+  }[code] || error?.message || fallback
+  const traceId = firstText(error?.traceId)
+  return traceId ? `${message}（追踪号：${traceId}）` : message
+}
+
 function firstNumber(...values) {
   for (const value of values) {
     if (value === undefined || value === null || value === '') continue
@@ -1834,12 +1861,12 @@ async function loadPriceApprovalInbox() {
   try {
     const response = await generalManagerAiConversationApi.listErpApprovals()
     if (response.code !== API_CODE_SUCCESS) {
-      throw new Error(response.message || '读取总经理 ERP 审批待办失败')
+      throw erpApprovalResponseError(response, '读取总经理 ERP 审批待办失败')
     }
     applyPriceApprovalRoleQueue(response.data)
   } catch (error) {
     priceApprovalState.value = {}
-    priceApprovalError.value = error?.message || '读取总经理 ERP 审批待办失败'
+    priceApprovalError.value = erpApprovalFailureMessage(error, '读取总经理 ERP 审批待办失败')
   } finally {
     priceApprovalLoading.value = false
   }
@@ -1887,7 +1914,7 @@ async function openPriceApproval(row = {}) {
     }
     const response = await generalManagerAiConversationApi.getErpApprovalDetail(taskId)
     if (response.code !== API_CODE_SUCCESS) {
-      throw new Error(response.message || '读取 ERP 审批详情失败')
+      throw erpApprovalResponseError(response, '读取 ERP 审批详情失败')
     }
     const detail = extractPriceApprovalDetail(response)
     if (!Object.keys(detail).length) {
@@ -1895,7 +1922,7 @@ async function openPriceApproval(row = {}) {
     }
     priceApprovalDetail.value = detail
   } catch (error) {
-    priceApprovalDetailError.value = error?.message || '读取 ERP 审批详情失败'
+    priceApprovalDetailError.value = erpApprovalFailureMessage(error, '读取 ERP 审批详情失败')
     toast.showErrorToast(priceApprovalDetailError.value)
   } finally {
     priceApprovalDetailLoading.value = false
@@ -1977,14 +2004,14 @@ async function submitPriceApproval(action) {
     })
     const response = await generalManagerAiConversationApi.submitErpApprovalAction(todoId, action, payload)
     if (response.code !== API_CODE_SUCCESS) {
-      throw new Error(response.message || 'ERP 审批提交失败')
+      throw erpApprovalResponseError(response, 'ERP 审批提交失败')
     }
     toast.showSuccessToast(action === 'approve' ? 'ERP 审批已通过' : 'ERP 审批已驳回')
     priceApprovalPopup.value?.close()
     resetPriceApprovalDetail()
     await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo()])
   } catch (error) {
-    toast.showErrorToast(error?.message || 'ERP 审批提交失败')
+    toast.showErrorToast(erpApprovalFailureMessage(error, 'ERP 审批提交失败'))
     if (isStalePriceApprovalError(error)) await loadPriceApprovalInbox()
   } finally {
     priceApprovalActionLoading.value = false

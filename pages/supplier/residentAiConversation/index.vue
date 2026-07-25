@@ -395,6 +395,87 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="quotePopup" type="bottom" background-color="#ffffff" :is-mask-click="!quoteSubmitting">
+      <view class="supplier-quote-sheet">
+        <view class="supplier-quote-head">
+          <view>
+            <text class="supplier-quote-title">填写报价单</text>
+            <text class="supplier-quote-subtitle">{{ quoteTaskSourceNo || '供应商报价任务' }}</text>
+          </view>
+          <button class="icon-btn" :disabled="quoteSubmitting" @click="closeSupplierQuote">
+            <uni-icons type="closeempty" size="23" color="#64748b" />
+          </button>
+        </view>
+
+        <view v-if="quoteLoading" class="supplier-quote-loading">正在加载 ERP 报价任务...</view>
+        <template v-else>
+          <view class="supplier-quote-meta">
+            <view><text>模具号</text><text>{{ quoteTaskMoldNo }}</text></view>
+            <view><text>报价截止</text><text>{{ quoteTaskDeadline }}</text></view>
+            <view><text>要求交期</text><text>{{ quoteTaskRequiredDate }}</text></view>
+            <view><text>物料数</text><text>{{ quoteLineRows.length }} 项</text></view>
+          </view>
+
+          <view class="supplier-quote-tax-tip">当前报价按含税价提交，默认税率 13%</view>
+
+          <view v-if="quoteLineRows.length" class="supplier-quote-mode-hint">
+            按明细报价：请为每项物料填写含税单价
+          </view>
+          <view v-else class="supplier-quote-mode-hint supplier-quote-mode-error">
+            报价任务缺少物料明细，暂时无法报价
+          </view>
+
+          <view class="supplier-quote-field">
+            <text>承诺交付日期</text>
+            <picker mode="date" :value="quoteDeliveryDate" @change="onQuoteDeliveryDateChange">
+              <view :class="quoteDeliveryDate ? 'supplier-quote-picker' : 'supplier-quote-picker placeholder'">
+                {{ quoteDeliveryDate || '请选择承诺交付日期' }}
+              </view>
+            </picker>
+          </view>
+
+          <scroll-view v-if="quoteLineRows.length" class="supplier-quote-lines" scroll-y :show-scrollbar="false">
+            <view v-for="(line, index) in quoteLineRows" :key="line.requestDetailId || `${line.materialNo}-${index}`" class="supplier-quote-line">
+              <view class="supplier-quote-line-main">
+                <text>{{ line.materialNo || '-' }}</text>
+                <text>{{ line.materialName || '-' }} / {{ line.specification || '-' }}</text>
+                <text>数量：{{ line.quantity }}</text>
+              </view>
+              <view class="supplier-quote-line-price">
+                <text>含税单价</text>
+                <input
+                  :value="line.unitPriceText"
+                  type="text"
+                  inputmode="decimal"
+                  maxlength="19"
+                  placeholder="0.00"
+                  @input="onQuoteUnitPriceInput($event, index)"
+                />
+                <text>小计 {{ quoteMoney(quoteLineAmount(line)) }}</text>
+              </view>
+            </view>
+          </scroll-view>
+
+          <view class="supplier-quote-total">
+            <text>报价合计</text>
+            <text>{{ quoteMoney(quoteTotalAmount) }}</text>
+          </view>
+
+          <view class="supplier-quote-field">
+            <text>报价备注</text>
+            <textarea v-model="quoteRemark" maxlength="300" placeholder="选填" />
+          </view>
+
+          <view class="supplier-quote-actions">
+            <button :disabled="quoteSubmitting" @click="closeSupplierQuote">取消</button>
+            <button :disabled="quoteSubmitting || !quoteLineRows.length" @click="submitSupplierQuote">
+              {{ quoteSubmitting ? '正在提交...' : '提交报价' }}
+            </button>
+          </view>
+        </template>
+      </view>
+    </uni-popup>
+
     <supplier-order-acceptance-sheet
       ref="acceptanceSheet"
       :order="activeSupplierOrderView"
@@ -492,6 +573,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
 import { supplierApi } from '../../../api/supplier/supplier'
+import { supplierQuoteApi } from '../../../api/supplier/quote'
 import { authGuard } from '../../../router/guard'
 
 const API_CODE_SUCCESS = 200
@@ -541,6 +623,14 @@ const processForm = ref({ logisticsNo: '', expectedArrivalTime: '', remark: '' }
 const scrollIntoView = ref('')
 const drawerPopup = ref(null)
 const acceptanceSheet = ref(null)
+const quotePopup = ref(null)
+const quoteLoading = ref(false)
+const quoteSubmitting = ref(false)
+const activeQuoteTask = ref({})
+const activeQuoteTodo = ref({})
+const quoteDeliveryDate = ref('')
+const quoteRemark = ref('')
+const quoteLineRows = ref([])
 const aiRejectPopup = ref(null)
 let initializePromise = null
 let historyLoading = false
@@ -619,6 +709,28 @@ const sessionGroups = computed(() => {
 
 const activeSupplierOrderDetails = computed(() => supplierOrderDetails(activeSupplierOrder.value))
 const activeSupplierOrderView = computed(() => normalizeSupplierOrderView(activeSupplierOrder.value))
+const quoteTaskSourceNo = computed(() => firstText(
+  activeQuoteTask.value.sourceNo,
+  activeQuoteTask.value.source_no,
+  getObject(activeQuoteTask.value.payload).groupNo,
+  getObject(activeQuoteTask.value.payload).group_no
+))
+const quoteTaskMoldNo = computed(() => firstText(
+  activeQuoteTask.value.moldNo,
+  activeQuoteTask.value.mold_no,
+  getObject(activeQuoteTask.value.payload).moldNo,
+  getObject(activeQuoteTask.value.payload).mold_no,
+  '-'
+))
+const quoteTaskDeadline = computed(() => formatDateTimeText(
+  activeQuoteTask.value.deadlineAt || activeQuoteTask.value.deadline_at
+))
+const quoteTaskRequiredDate = computed(() => formatDateOnly(
+  activeQuoteTask.value.requiredDeliveryDate || activeQuoteTask.value.required_delivery_date
+) || '-')
+const quoteTotalAmount = computed(() => Number(
+  quoteLineRows.value.reduce((sum, line) => sum + quoteLineAmount(line), 0).toFixed(2)
+))
 const processOrderDetails = computed(() => supplierOrderDetails(processOrder.value))
 const processSelectedDestination = computed(() => processDestinations.value.find((item) => item.key === processSelectedDestinationKey.value) || null)
 const processDestinationLabels = computed(() => processDestinations.value.map(processDestinationText))
@@ -955,6 +1067,239 @@ function taskRequiresPrice(task) {
   return status.includes('quote')
 }
 
+function taskQuoteDispatchId(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  return firstText(
+    task.dispatchId,
+    task.dispatch_id,
+    task.erpDispatchId,
+    task.erp_dispatch_id,
+    task.quoteTaskId,
+    task.quote_task_id,
+    payload.dispatchId,
+    payload.dispatch_id,
+    payload.erpDispatchId,
+    payload.erp_dispatch_id,
+    payload.quoteTaskId,
+    payload.quote_task_id,
+    erpItem.dispatchId,
+    erpItem.dispatch_id,
+    erpItem.erpDispatchId,
+    erpItem.erp_dispatch_id
+  )
+}
+
+function positiveQuoteNumber(value) {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? number : 0
+}
+
+function sanitizeQuotePriceInput(value) {
+  const rawText = String(value ?? '')
+  const exponentIndex = rawText.search(/[eE+-]/)
+  const decimalText = (exponentIndex >= 0 ? rawText.slice(0, exponentIndex) : rawText)
+    .replace(/[^\d.]/g, '')
+  const dotIndex = decimalText.indexOf('.')
+  const integerText = (dotIndex >= 0 ? decimalText.slice(0, dotIndex) : decimalText)
+    .replace(/^0+(?=\d)/, '')
+    .slice(0, 12)
+  if (dotIndex < 0) return integerText
+  const fractionText = decimalText.slice(dotIndex + 1).replace(/\./g, '').slice(0, 6)
+  return `${integerText || '0'}.${fractionText}`
+}
+
+function normalizeStoredQuotePrice(value) {
+  const text = trimText(value)
+  if (!text) return ''
+  const number = Number(text)
+  if (!Number.isFinite(number) || number <= 0) return ''
+  return number.toFixed(6).replace(/\.?0+$/, '')
+}
+
+function onQuoteUnitPriceInput(event, index) {
+  const value = sanitizeQuotePriceInput(event?.detail?.value ?? event?.target?.value)
+  const line = quoteLineRows.value[index]
+  if (line) line.unitPriceText = value
+  return value
+}
+
+function quoteMoney(value) {
+  return `¥${positiveQuoteNumber(value).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`
+}
+
+function quoteLineAmount(line = {}) {
+  return Number((positiveQuoteNumber(line.unitPriceText) * positiveQuoteNumber(line.quantity || 1)).toFixed(2))
+}
+
+function formatDateTimeText(value) {
+  const text = trimText(value)
+  if (!text) return '-'
+  const matched = text.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/)
+  if (matched) return `${matched[1]}-${matched[2]}-${matched[3]} ${matched[4]}:${matched[5]}`
+  return text
+}
+
+function quoteLineForDetail(lines = [], detail = {}, index = 0) {
+  const requestDetailId = detail.requestDetailId ?? detail.request_detail_id
+  return lines.find((line = {}) => {
+    const lineDetailId = line.requestDetailId ?? line.request_detail_id
+    const lineIndex = line.detailIndex ?? line.detail_index
+    return (
+      (requestDetailId != null && String(lineDetailId) === String(requestDetailId))
+      || Number(lineIndex) === index + 1
+      || Number(lineIndex) === index
+    )
+  }) || {}
+}
+
+function buildQuoteLineRows(task = {}) {
+  const payload = getObject(task.payload)
+  const details = Array.isArray(task.details) && task.details.length
+    ? task.details
+    : (Array.isArray(payload.details) ? payload.details : [])
+  const editableQuote = getObject(task.pendingQuote || task.pending_quote || task.reply)
+  const existingLines = Array.isArray(editableQuote.linePrices)
+    ? editableQuote.linePrices
+    : (Array.isArray(editableQuote.line_prices) ? editableQuote.line_prices : [])
+  return details.map((detail = {}, index) => {
+    const existing = quoteLineForDetail(existingLines, detail, index)
+    return {
+      requestDetailId: detail.requestDetailId ?? detail.request_detail_id,
+      materialNo: firstText(detail.materialNo, detail.material_no, detail.partNo, detail.part_no),
+      materialName: firstText(detail.materialName, detail.material_name, detail.partName, detail.part_name),
+      specification: firstText(detail.specification, detail.spec),
+      quantity: positiveQuoteNumber(detail.quantity ?? detail.groupQuantity ?? detail.group_quantity ?? detail.qty) || 1,
+      unitPriceText: normalizeStoredQuotePrice(firstText(
+        existing.quotedPrice,
+        existing.quoted_price,
+        existing.unitPrice,
+        existing.unit_price
+      ))
+    }
+  })
+}
+
+function prepareSupplierQuote(task) {
+  activeQuoteTask.value = task
+  const editableQuote = getObject(task.pendingQuote || task.pending_quote || task.reply)
+  quoteLineRows.value = buildQuoteLineRows(task)
+  quoteDeliveryDate.value = formatDateOnly(firstText(
+    editableQuote.deliveryDate,
+    editableQuote.delivery_date,
+    task.requiredDeliveryDate,
+    task.required_delivery_date
+  ))
+  quoteRemark.value = firstText(editableQuote.remark)
+}
+
+async function openSupplierQuoteTask(task) {
+  if (quoteLoading.value || quoteSubmitting.value) return
+  const dispatchId = taskQuoteDispatchId(task)
+  const groupNo = taskOrderNumber(task)
+  activeQuoteTodo.value = task
+  activeQuoteTask.value = {}
+  quoteLineRows.value = []
+  quoteLoading.value = true
+  await nextTick()
+  quotePopup.value?.open?.()
+  try {
+    const response = await supplierQuoteApi.listTasks({
+      pageNum: 1,
+      pageSize: 200,
+      status: 'quote_pending'
+    })
+    if (Number(response?.code) !== API_CODE_SUCCESS) {
+      uni.showToast({ title: response?.message || '加载报价单失败', icon: 'none' })
+      closeSupplierQuote()
+      return
+    }
+    const rows = response?.rows || response?.data?.rows || []
+    const target = rows.find((item) => groupNo !== '-' && firstText(
+      item.sourceNo,
+      item.source_no,
+      getObject(item.payload).groupNo,
+      getObject(item.payload).group_no
+    ) === groupNo) || rows.find((item) => dispatchId && String(item.id) === String(dispatchId))
+    if (!target) {
+      uni.showToast({ title: 'ERP 中未找到对应的待报价任务', icon: 'none' })
+      closeSupplierQuote()
+      return
+    }
+    prepareSupplierQuote(target)
+  } finally {
+    quoteLoading.value = false
+  }
+}
+
+function closeSupplierQuote() {
+  if (quoteSubmitting.value) return
+  quotePopup.value?.close?.()
+}
+
+function onQuoteDeliveryDateChange(event) {
+  quoteDeliveryDate.value = event?.detail?.value || ''
+}
+
+async function submitSupplierQuote() {
+  if (!activeQuoteTask.value?.id || quoteSubmitting.value) return
+  if (!quoteLineRows.value.length) {
+    uni.showToast({ title: '报价任务缺少物料明细', icon: 'none' })
+    return
+  }
+  if (!quoteDeliveryDate.value) {
+    uni.showToast({ title: '请选择承诺交付日期', icon: 'none' })
+    return
+  }
+  if (quoteLineRows.value.some((line) => positiveQuoteNumber(line.unitPriceText) <= 0)) {
+    uni.showToast({ title: '请填写所有物料的含税单价', icon: 'none' })
+    return
+  }
+  if (quoteTotalAmount.value <= 0) {
+    uni.showToast({ title: '请填写有效报价', icon: 'none' })
+    return
+  }
+
+  quoteSubmitting.value = true
+  try {
+    const linePrices = quoteLineRows.value.map((line, index) => ({
+      requestDetailId: line.requestDetailId,
+      detailIndex: index + 1,
+      materialNo: line.materialNo,
+      materialName: line.materialName,
+      specification: line.specification,
+      quantity: line.quantity,
+      quotedPrice: positiveQuoteNumber(line.unitPriceText)
+    }))
+    const response = await supplierQuoteApi.submitTask(activeQuoteTask.value.id, {
+      linePrices,
+      deliveryDate: `${quoteDeliveryDate.value}T00:00:00`,
+      taxIncluded: true,
+      taxRate: 13,
+      remark: trimText(quoteRemark.value),
+      attachments: []
+    })
+    if (Number(response?.code) !== API_CODE_SUCCESS) {
+      uni.showToast({ title: response?.message || '提交报价失败', icon: 'none' })
+      return
+    }
+    const completedTaskId = String(activeQuoteTask.value.id)
+    const completedSourceNo = quoteTaskSourceNo.value
+    quotePopup.value?.close?.()
+    roleQueueItems.value = roleQueueItems.value.filter((item) => (
+      String(taskQuoteDispatchId(item)) !== completedTaskId
+      && taskOrderNumber(item) !== completedSourceNo
+    ))
+    uni.showToast({ title: response?.message || '报价已提交', icon: 'success' })
+    await loadRoleQueue()
+  } finally {
+    quoteSubmitting.value = false
+  }
+}
+
 function taskCompactStatus(task) {
   const payload = taskPayload(task)
   const erpItem = taskErpItem(task)
@@ -1244,6 +1589,21 @@ function isSupplierTodoOrder(order = {}) {
     'pending_supplier_acceptance',
     'awaiting_supplier_acceptance'
   ].includes(status)
+}
+
+function matchesPendingErpQuoteTask(task, quoteRows = []) {
+  if (!taskRequiresPrice(task)) return true
+  const dispatchId = taskQuoteDispatchId(task)
+  const groupNo = taskOrderNumber(task)
+  return quoteRows.some((row = {}) => (
+    (dispatchId && String(row.id) === String(dispatchId))
+    || (groupNo !== '-' && firstText(
+      row.sourceNo,
+      row.source_no,
+      getObject(row.payload).groupNo,
+      getObject(row.payload).group_no
+    ) === groupNo)
+  ))
 }
 
 function taskMeta(task) {
@@ -1545,11 +1905,18 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
+    const [queueRes, quoteRes] = await Promise.all([
+      supplierResidentAiConversationApi.getRoleQueueSummary(),
+      supplierQuoteApi.listTasks({ pageNum: 1, pageSize: 200, status: 'quote_pending' })
+    ])
     if (success(queueRes)) {
+      const pendingQuoteRows = Number(quoteRes?.code) === API_CODE_SUCCESS
+        ? (quoteRes?.rows || quoteRes?.data?.rows || [])
+        : null
       roleQueueItems.value = normalizeList(queueRes.data || queueRes)
         .filter(isSupplierTodoOrder)
         .map(supplierTodoOrderToTask)
+        .filter((task) => pendingQuoteRows === null || matchesPendingErpQuoteTask(task, pendingQuoteRows))
       return
     }
     roleQueueItems.value = []
@@ -2176,7 +2543,7 @@ async function openSupplierAcceptanceTask(task) {
 
 function openTask(task) {
   if (taskRequiresPrice(task)) {
-    return openSupplierOrderConversation(taskSupplierOrderId(task), taskTitle(task))
+    return openSupplierQuoteTask(task)
   }
   return openSupplierAcceptanceTask(task)
 }
@@ -2425,6 +2792,43 @@ onShow(() => {
 .order-process-footer { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; }
 .order-process-footer button { width:100%; height:74rpx; min-height:74rpx; margin:0; border:0; border-radius:12rpx; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:9rpx; font-size:26rpx; font-weight:900; }
 .order-process-footer button[disabled] { background:#94b0a9; color:#fff; opacity:1; }
+.supplier-quote-sheet { max-height:88vh; padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); background:#fff; display:flex; flex-direction:column; }
+.supplier-quote-head { flex:0 0 auto; padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
+.supplier-quote-title { display:block; color:#0f172a; font-size:31rpx; font-weight:900; }
+.supplier-quote-subtitle { display:block; margin-top:5rpx; color:#64748b; font-size:23rpx; }
+.supplier-quote-loading { min-height:280rpx; display:flex; align-items:center; justify-content:center; color:#64748b; font-size:24rpx; }
+.supplier-quote-meta { flex:0 0 auto; padding:18rpx 24rpx 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.supplier-quote-meta view { min-width:0; padding:13rpx 15rpx; border:1rpx solid #e2e8f0; border-radius:11rpx; background:#f8fafc; }
+.supplier-quote-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.supplier-quote-meta text:first-child { color:#64748b; font-size:20rpx; }
+.supplier-quote-meta text:last-child { margin-top:4rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.supplier-quote-tax-tip { flex:0 0 auto; margin:14rpx 24rpx 0; padding:13rpx 16rpx; border-radius:11rpx; background:#eff6ff; color:#1d4ed8; font-size:22rpx; }
+.supplier-quote-mode-hint { flex:0 0 auto; margin:14rpx 24rpx 0; padding:13rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:11rpx; background:#f8fafc; color:#475569; font-size:22rpx; font-weight:800; }
+.supplier-quote-mode-error { border-color:#fed7aa; background:#fff7ed; color:#c2410c; }
+.supplier-quote-field { flex:0 0 auto; margin:14rpx 24rpx 0; }
+.supplier-quote-field > text { display:block; margin-bottom:7rpx; color:#334155; font-size:22rpx; font-weight:800; }
+.supplier-quote-field input,.supplier-quote-field textarea,.supplier-quote-picker { width:100%; border:1rpx solid #cbd5e1; border-radius:11rpx; background:#fff; color:#0f172a; font-size:23rpx; box-sizing:border-box; }
+.supplier-quote-field input,.supplier-quote-picker { height:68rpx; padding:0 16rpx; line-height:68rpx; }
+.supplier-quote-field textarea { min-height:100rpx; padding:14rpx 16rpx; }
+.supplier-quote-picker.placeholder { color:#94a3b8; }
+.supplier-quote-lines { flex:1 1 auto; min-height:180rpx; max-height:430rpx; margin-top:14rpx; padding:0 24rpx; box-sizing:border-box; }
+.supplier-quote-line { margin-bottom:10rpx; padding:15rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:14rpx; }
+.supplier-quote-line-main { flex:1; min-width:0; }
+.supplier-quote-line-main text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.supplier-quote-line-main text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.supplier-quote-line-main text:nth-child(2) { margin-top:4rpx; color:#475569; font-size:20rpx; }
+.supplier-quote-line-main text:last-child { margin-top:5rpx; color:#64748b; font-size:19rpx; }
+.supplier-quote-line-price { flex:0 0 190rpx; }
+.supplier-quote-line-price text { display:block; color:#64748b; font-size:19rpx; text-align:right; }
+.supplier-quote-line-price input { width:190rpx; height:58rpx; margin:5rpx 0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; text-align:right; box-sizing:border-box; }
+.supplier-quote-total { flex:0 0 auto; margin:12rpx 24rpx 0; padding:14rpx 16rpx; border-radius:11rpx; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; }
+.supplier-quote-total text:first-child { color:#475569; font-size:23rpx; font-weight:800; }
+.supplier-quote-total text:last-child { color:#dc2626; font-size:28rpx; font-weight:900; }
+.supplier-quote-actions { flex:0 0 auto; padding:16rpx 24rpx 0; display:grid; grid-template-columns:1fr 1.4fr; gap:12rpx; }
+.supplier-quote-actions button { height:72rpx; min-height:72rpx; margin:0; border-radius:12rpx; font-size:25rpx; font-weight:900; }
+.supplier-quote-actions button:first-child { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
+.supplier-quote-actions button:last-child { border:0; background:#2563eb; color:#fff; }
+.supplier-quote-actions button[disabled] { opacity:.55; }
 .ai-reject-panel { padding-bottom:env(safe-area-inset-bottom); background:#fff; }
 .ai-reject-head { padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; }
 .ai-reject-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }

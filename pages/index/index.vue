@@ -2269,7 +2269,7 @@ export default {
       ['purchase/supplier-delivery-exception', '/pages/purchase/supplierDeliveryException/index'],
       ['purchase/arrivalConfirm', '/pages/purchase/supplierInbound/index'],
       ['supplier/query', '/pages/supplier/order/index'],
-      ['supplier/quote', '/pages/processor/inquiry/index'],
+      ['supplier/quote', '/pages/entrust/quotation/index'],
       ['supplier/processConfirm', '/pages/processor/progress/index'],
       ['entrust/processor/workbench', '/pages/processor/workbench/index'],
       ['entrust/processor/inquiry', '/pages/processor/inquiry/index'],
