@@ -3,7 +3,7 @@
     <workbench-reminder />
     <view class="top-bar" :style="topBarStyle">
       <button class="menu-trigger" @click="openMenuDrawer">
-        <uni-icons type="list" size="24" color="#0f172a" />
+        <uni-icons type="list" size="28" color="#111827" />
       </button>
       <view class="top-title">
         <text>首页</text>
@@ -16,11 +16,11 @@
     </view>
 
     <view v-if="drawerVisible" class="drawer-mask" @click="closeMenuDrawer"></view>
-    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'">
+    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'" :style="sideDrawerStyle">
       <view class="drawer-head">
         <view class="drawer-brand">
           <view class="drawer-logo">
-            <text>模</text>
+            <image src="/static/logo2.png" mode="aspectFit" />
           </view>
           <view class="drawer-brand-text">
             <text class="drawer-title">模具项目管理系统</text>
@@ -238,7 +238,10 @@ export default {
       paddingTop: `${statusBarHeight.value}px`
     }))
     const indexPageStyle = computed(() => ({
-      top: `calc(${statusBarHeight.value}px + 96rpx)`
+      top: `${statusBarHeight.value + 44}px`
+    }))
+    const sideDrawerStyle = computed(() => ({
+      paddingTop: `${statusBarHeight.value}px`
     }))
     const menuGroups = [
       {
@@ -2620,6 +2623,7 @@ export default {
       roleLabel,
       topBarStyle,
       indexPageStyle,
+      sideDrawerStyle,
     }
   },
 }
@@ -2627,13 +2631,14 @@ export default {
 
 <style scoped>
 .index-layout { min-height: 100vh; background:#f4f7fb; }
-.top-bar { position:fixed; left:0; right:0; top:0; z-index:40; height:96rpx; padding:0 24rpx; padding-top:env(safe-area-inset-top); background:#fff; border-bottom:2rpx solid #e6ebf2; display:flex; align-items:center; box-sizing:content-box; }
-.menu-trigger,.drawer-close { width:68rpx; height:68rpx; margin:0; padding:0; border:0; border-radius:18rpx; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.top-bar { position:fixed; left:0; right:0; top:0; z-index:40; height:44px; padding:0 8px; padding-top:env(safe-area-inset-top); background:#f8f8f8; border-bottom:0; display:flex; align-items:center; box-sizing:content-box; }
+.menu-trigger { width:44px; height:44px; margin:0; padding:0; border:0; border-radius:0; background:transparent; display:flex; align-items:center; justify-content:center; }
+.drawer-close { width:36px; height:36px; margin:0; padding:0; border:0; border-radius:10px; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
 .top-title { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
-.top-title text:first-child { color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.1; }
-.top-title text:last-child { margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1; }
-.top-spacer { width:68rpx; height:68rpx; }
-.index-page { position:fixed; left:0; right:0; top:calc(96rpx + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
+.top-title text:first-child { color:#000; font-size:18px; font-weight:600; line-height:44px; }
+.top-title text:last-child { display:none; }
+.top-spacer { width:44px; height:44px; }
+.index-page { position:fixed; left:0; right:0; top:calc(44px + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
 .index-page :deep(.page.embedded) { height:100%; min-height:0; }
 .index-page :deep(.page.embedded .bottom-space) { height:24rpx; }
 .count-badge { flex-shrink:0; min-width:38rpx; height:30rpx; margin-left:10rpx; padding:0 10rpx; border-radius:999rpx; background:#2f7df6; color:#fff; font-size:19rpx; line-height:30rpx; font-weight:900; text-align:center; box-sizing:border-box; }
@@ -2642,8 +2647,8 @@ export default {
 .side-drawer.open { transform:translateX(0); box-shadow:28rpx 0 56rpx rgba(15,23,42,.22); }
 .drawer-head { padding:28rpx 22rpx 24rpx; border-bottom:2rpx solid #eef2f7; background:#fff; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .drawer-brand { flex:1; min-width:0; display:flex; align-items:center; }
-.drawer-logo { width:68rpx; height:68rpx; margin-right:16rpx; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 12rpx 22rpx rgba(37,99,235,.2); flex-shrink:0; }
-.drawer-logo text { font-size:30rpx; font-weight:900; }
+.drawer-logo { width:68rpx; height:68rpx; margin-right:16rpx; border-radius:18rpx; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 10rpx 22rpx rgba(15,23,42,.1); flex-shrink:0; overflow:hidden; }
+.drawer-logo image { width:100%; height:100%; display:block; }
 .drawer-brand-text { min-width:0; }
 .drawer-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawer-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
