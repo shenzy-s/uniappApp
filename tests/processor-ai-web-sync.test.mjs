@@ -12,9 +12,11 @@ test("processor mobile todo uses the same web todo sources", () => {
   assert.match(pageSource, /processorApi\.listQualityDispatchTodos\(50\)/, "mobile todo should request web quality dispatch todos");
   assert.match(pageSource, /todoTaskWidgets = computed/, "mobile todo should render resident session task-board widgets");
   assert.match(pageSource, /isProcessorTodoWidget/, "mobile todo should filter the web processor task board");
-  assert.match(pageSource, /<text>品质分发待办<\/text>/, "mobile todo should render the web quality dispatch panel");
+  assert.match(pageSource, /v-if="qualityDispatchTodos\.length"\s+class="quality-dispatch-mobile-panel"/, "mobile todo should only show the quality dispatch panel when web rows exist");
   assert.match(pageSource, /qualityDispatchWorkflowSteps/, "quality dispatch todos should include web time nodes");
   assert.match(pageSource, /当前没有需要报价、接单、回复、上报进度或确认来料的任务/, "empty state should match the web processor todo panel");
+  assert.doesNotMatch(pageSource, /processorTodoError\.value = res\.message/, "processor todo sync failures should fall back to the empty state instead of showing backend errors");
+  assert.doesNotMatch(pageSource, /processorTodoError\.value = error\?\.message/, "processor todo request errors should not replace the empty state");
 });
 
 test("processor mobile order center uses the web flow trace source", () => {
@@ -22,6 +24,8 @@ test("processor mobile order center uses the web flow trace source", () => {
   assert.match(pageSource, /processorApi\.listFlowTraces\(\{\s*limit:\s*40\s*\}\)/, "mobile order center should request flow traces like web");
   assert.match(pageSource, /加工流程追踪/, "mobile order center should show the web processor trace title");
   assert.match(pageSource, /暂无已接单项目/, "empty state should match the web processor trace empty text");
+  assert.doesNotMatch(pageSource, /processorTraceError\.value = res\.message/, "processor order-center sync failures should fall back to the empty state instead of showing backend errors");
+  assert.doesNotMatch(pageSource, /processorTraceError\.value = error\?\.message/, "processor order-center request errors should not replace the empty state");
   assert.match(pageSource, /groupProcessorTraces/, "mobile order center should group traces by mold like web");
 });
 

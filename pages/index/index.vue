@@ -1158,6 +1158,23 @@ export default {
             forceStaticGroup: true,
           },
           {
+            name: '供应商AI对话',
+            parentName: '供应商协同',
+            icon: 'AI',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/supplier/residentAiConversation/index?entry=supply-chain-ai',
+            permissions: [
+              'ai:procurementConversation:supplier',
+              'supplier:aiConversation:list',
+              'supplier:purchaseOrder:list',
+            ],
+            exactRoles: [SUPPLIER_ROLE_KEY],
+            routeKeys: ['ai:supplier'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '采购报价任务',
             parentName: '供应商协同',
             icon: '报',

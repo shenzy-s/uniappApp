@@ -82,7 +82,7 @@
             </view>
           </view>
 
-          <view class="quality-dispatch-mobile-panel">
+          <view v-if="qualityDispatchTodos.length" class="quality-dispatch-mobile-panel">
             <view class="quality-dispatch-mobile-head">
               <view>
                 <text>品质分发待办</text>
@@ -1643,13 +1643,13 @@ async function loadProcessorTodos() {
     const res = await processorApi.listTodos({ status: 'pending', page_num: 1, page_size: 50 })
     if (res.code !== API_CODE_SUCCESS) {
       processorTodos.value = []
-      processorTodoError.value = res.message || '加载加工方待办失败'
+      console.warn('[processor-ai] load processor todos ignored:', res.message || res.code)
       return
     }
     processorTodos.value = responseRows(res).map(normalizeProcessorTodo).filter(Boolean)
   } catch (error) {
     processorTodos.value = []
-    processorTodoError.value = error?.message || '加载加工方待办失败'
+    console.warn('[processor-ai] load processor todos ignored:', error?.message || error)
   } finally {
     processorTodoLoading.value = false
   }
@@ -1685,7 +1685,7 @@ async function refreshOrderCenter() {
     const res = await processorApi.listFlowTraces({ limit: 40 })
     if (res.code !== API_CODE_SUCCESS) {
       processorTraceRows.value = []
-      processorTraceError.value = res.message || '加载加工流程追踪失败'
+      console.warn('[processor-ai] load processor flow traces ignored:', res.message || res.code)
       return
     }
     processorTraceRows.value = responseRows(res).map(normalizeProcessorTrace).filter(Boolean)
@@ -1695,7 +1695,7 @@ async function refreshOrderCenter() {
     }
   } catch (error) {
     processorTraceRows.value = []
-    processorTraceError.value = error?.message || '加载加工流程追踪失败'
+    console.warn('[processor-ai] load processor flow traces ignored:', error?.message || error)
   } finally {
     processorTraceLoading.value = false
   }

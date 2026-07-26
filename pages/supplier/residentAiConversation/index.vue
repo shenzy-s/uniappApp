@@ -33,7 +33,7 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">供应商待办事项</text>
-            <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+            <button class="small-btn" :disabled="roleQueueLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
@@ -55,7 +55,7 @@
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+              <button class="small-btn" :disabled="roleQueueLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -134,6 +134,87 @@
                 <view class="task-note">
                   <text>等待供应商处理</text>
                   <uni-icons type="right" size="16" color="#64748b" />
+                </view>
+              </view>
+            </view>
+
+            <view class="archived-reconcile-panel">
+              <view class="archived-reconcile-head">
+                <view>
+                  <text>已归档对账记录</text>
+                  <text>{{ archivedReconcileLoading ? '正在读取' : `${archivedReconcileRows.length} 条，可预览或下载 Excel` }}</text>
+                </view>
+                <button class="small-btn" :disabled="archivedReconcileLoading" @click="loadArchivedReconcileRows">刷新</button>
+              </view>
+              <view class="archived-reconcile-tools">
+                <view class="archived-reconcile-search">
+                  <uni-icons type="search" size="15" color="#64748b" />
+                  <input v-model="archivedReconcileQueryDraft" confirm-type="search" placeholder="采购方" @confirm="applyArchivedReconcileQuery" />
+                </view>
+                <button class="query-btn" :disabled="archivedReconcileLoading" @click="applyArchivedReconcileQuery">搜索</button>
+                <button class="small-btn" @click="archivedReconcileCollapsed = !archivedReconcileCollapsed">
+                  {{ archivedReconcileCollapsed ? '展开' : '收起' }}
+                </button>
+              </view>
+              <view v-if="!archivedReconcileCollapsed">
+                <view v-if="archivedReconcileLoading && !archivedReconcileRows.length" class="state-card">正在读取对账记录...</view>
+                <view v-else-if="!archivedReconcileRows.length" class="agent-empty-card">
+                  <uni-icons type="list" size="19" color="#334155" />
+                  <view>
+                    <text>暂无已归档对账记录</text>
+                    <text>当前没有网页端可同步的供应商归档对账记录。</text>
+                  </view>
+                </view>
+                <view v-else class="archived-reconcile-list">
+                  <view v-for="item in archivedReconcileRows" :key="archivedReconcileKey(item)" class="archived-reconcile-card">
+                    <view class="archived-reconcile-main" @tap="previewArchivedReconcile(item)">
+                      <text>已归档：{{ archivedReconcileNo(item) }}</text>
+                      <text>采购方：{{ archivedReconcilePartner(item) }} / {{ archivedReconcileMonth(item) }}</text>
+                    </view>
+                    <view class="archived-reconcile-tags">
+                      <text>已完成</text>
+                      <text>外部已确认</text>
+                      <text>{{ archivedReconcileTime(item) }}</text>
+                    </view>
+                    <view class="archived-reconcile-actions">
+                      <button @tap.stop="previewArchivedReconcile(item)">预览</button>
+                      <button @tap.stop="toggleArchivedReconcileExpanded(item)">展开</button>
+                    </view>
+                    <view v-if="expandedArchivedReconcileKey === archivedReconcileKey(item)" class="archived-reconcile-expanded">
+                      <view v-if="archivedReconcileDetailLoading" class="detail-state">正在加载对账详情...</view>
+                      <view v-else>
+                        <view class="archived-reconcile-summary-grid">
+                          <view><text>未税金额</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithoutTax) }}</text></view>
+                          <view><text>税额</text><text>{{ moneyText(activeArchivedReconcileStatement.taxAmount) }}</text></view>
+                          <view><text>价税合计</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithTax) }}</text></view>
+                          <view><text>税率</text><text>{{ percentText(activeArchivedReconcileStatement.taxRate) }}</text></view>
+                        </view>
+                        <view class="archived-reconcile-timeline">
+                          <view v-for="node in archivedReconcileWorkflowNodes" :key="node.key" class="archived-reconcile-node">
+                            <view class="archived-reconcile-node-head">
+                              <view>
+                                <text>{{ node.title }}</text>
+                                <text>{{ node.status }}</text>
+                              </view>
+                              <text>{{ node.time }}</text>
+                            </view>
+                            <view v-if="node.actors.length" class="archived-reconcile-actor-list">
+                              <view v-for="actor in node.actors" :key="actor.key" class="archived-reconcile-actor-card">
+                                <text>{{ actor.name }}</text>
+                                <text>{{ actor.comment }}</text>
+                              </view>
+                            </view>
+                          </view>
+                        </view>
+                        <view class="archived-reconcile-mini-list">
+                          <view v-for="detail in activeArchivedReconcileRows.slice(0, 3)" :key="detail.id || detail.ledgerNo">
+                            <text>{{ reconcileDetailTitle(detail) }}</text>
+                            <text>{{ moneyText(detail.amountWithTax) }}</text>
+                          </view>
+                        </view>
+                      </view>
+                    </view>
+                  </view>
                 </view>
               </view>
             </view>
@@ -260,6 +341,7 @@
                 </view>
               </view>
             </view>
+
           </view>
           <template v-if="messages.length">
             <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', isUserMessage(message) ? 'is-user' : 'is-assistant']">
@@ -547,6 +629,77 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="reconcilePreviewPopup" type="bottom" background-color="#ffffff">
+      <view class="reconcile-preview-dialog">
+        <view class="reconcile-preview-head">
+          <view>
+            <text>对账单预览</text>
+            <text>{{ archivedReconcileNo(activeArchivedReconcileStatement) }}</text>
+          </view>
+          <button class="icon-btn" @click="closeReconcilePreview">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="reconcile-preview-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="archivedReconcileDetailLoading" class="process-loading">正在加载对账详情...</view>
+          <template v-else>
+            <view class="reconcile-preview-section">
+              <text class="reconcile-preview-section-title">预览结果</text>
+              <view class="archived-reconcile-summary-grid">
+                <view><text>月份</text><text>{{ archivedReconcileMonth(activeArchivedReconcileStatement) }}</text></view>
+                <view><text>币种</text><text>{{ firstText(activeArchivedReconcileStatement.currency, '人民币') }}</text></view>
+                <view><text>未税金额</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithoutTax) }}</text></view>
+                <view><text>税额</text><text>{{ moneyText(activeArchivedReconcileStatement.taxAmount) }}</text></view>
+                <view><text>价税合计</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithTax) }}</text></view>
+                <view><text>税率</text><text>{{ percentText(activeArchivedReconcileStatement.taxRate) }}</text></view>
+              </view>
+            </view>
+            <view class="reconcile-preview-section">
+              <view class="reconcile-preview-section-head">
+                <text class="reconcile-preview-section-title">对账明细</text>
+                <text>{{ activeArchivedReconcileRows.length }} 条</text>
+              </view>
+              <view v-if="!activeArchivedReconcileRows.length" class="detail-state">暂无明细</view>
+              <view v-for="detail in activeArchivedReconcileRows" :key="detail.id || detail.ledgerNo" class="reconcile-preview-row">
+                <view>
+                  <text>{{ reconcileDetailTitle(detail) }}</text>
+                  <text>{{ reconcileDetailSubtitle(detail) }}</text>
+                </view>
+                <text>{{ moneyText(detail.amountWithTax) }}</text>
+              </view>
+            </view>
+            <view class="reconcile-preview-section">
+              <view class="reconcile-preview-section-head">
+                <text class="reconcile-preview-section-title">流程节点</text>
+                <text>仅采购内部查看</text>
+              </view>
+              <view class="archived-reconcile-timeline">
+                <view v-for="node in archivedReconcileWorkflowNodes" :key="node.key" class="archived-reconcile-node">
+                  <view class="archived-reconcile-node-head">
+                    <view>
+                      <text>{{ node.title }}</text>
+                      <text>{{ node.status }}</text>
+                    </view>
+                    <text>{{ node.time }}</text>
+                  </view>
+                  <view v-if="node.actors.length" class="archived-reconcile-actor-list">
+                    <view v-for="actor in node.actors" :key="actor.key" class="archived-reconcile-actor-card">
+                      <text>{{ actor.name }}</text>
+                      <text>{{ actor.comment }}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </template>
+        </scroll-view>
+        <view class="reconcile-preview-actions">
+          <button @click="downloadArchivedReconcile(activeArchivedReconcileStatement)">下载 Excel</button>
+          <button @click="closeReconcilePreview">关闭</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="drawerPopup" type="left" background-color="transparent">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -579,17 +732,38 @@
             <text v-else-if="projectError" class="session-empty">{{ projectError }}</text>
             <text v-else-if="!projectRows.length" class="session-empty">暂无项目数据</text>
             <template v-else>
-              <button v-for="project in projectRows" :key="projectSidebarKey(project)" class="project-row" @click="openProjectPrompt(project)">
-                <view class="project-row-main">
-                  <view class="project-name-line">
-                    <uni-icons type="folder" size="15" color="#d97706" />
-                    <text>{{ projectSidebarTitle(project) }}</text>
+              <view v-for="project in projectRows" :key="projectSidebarKey(project)" class="project-tree-project">
+                <button class="project-row" @click="openProjectPrompt(project)">
+                  <view class="project-row-main">
+                    <view class="project-name-line">
+                      <uni-icons type="folder" size="15" color="#d97706" />
+                      <text>{{ projectSidebarTitle(project) }}</text>
+                    </view>
                   </view>
+                  <view class="project-row-side">
+                    <text v-if="projectSidebarDate(project)" class="project-date">{{ projectSidebarDate(project) }}</text>
+                  </view>
+                </button>
+                <view v-for="mold in projectSidebarMolds(project)" :key="projectSidebarMoldKey(project, mold)" class="project-tree-mold">
+                  <button class="project-mold-row" @click="openMoldPrompt(mold, project)">
+                    <view class="project-name-line">
+                      <uni-icons type="settings" size="14" color="#2563eb" />
+                      <text>{{ projectSidebarMoldTitle(mold) }}</text>
+                    </view>
+                    <text v-if="projectSidebarDate(mold)" class="project-date">{{ projectSidebarDate(mold) }}</text>
+                  </button>
+                  <button v-for="order in projectSidebarOrders(mold)" :key="projectSidebarOrderKey(order)" class="project-order-row" @click="openTreeOrderPrompt(order)">
+                    <view class="project-name-line">
+                      <uni-icons type="chatboxes" size="13" color="#64748b" />
+                      <text>{{ projectSidebarOrderTitle(order) }}</text>
+                    </view>
+                    <view class="project-order-side">
+                      <text v-if="projectSidebarStatus(order)">{{ projectSidebarStatus(order) }}</text>
+                      <text v-if="projectSidebarDate(order)" class="project-date">{{ projectSidebarDate(order) }}</text>
+                    </view>
+                  </button>
                 </view>
-                <view class="project-row-side">
-                  <text v-if="projectSidebarDate(project)" class="project-date">{{ projectSidebarDate(project) }}</text>
-                </view>
-              </button>
+              </view>
             </template>
           </scroll-view>
         </view>
@@ -628,6 +802,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
 import { supplierApi } from '../../../api/supplier/supplier'
+import { reconcileStatementApi } from '../../../api/reconcile/statement'
 import { authGuard } from '../../../router/guard'
 
 const API_CODE_SUCCESS = 200
@@ -652,6 +827,16 @@ const roleQueueRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_QUE
 const roleQueueItems = ref([])
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const archivedReconcileRows = ref([])
+const archivedReconcileLoading = ref(false)
+const archivedReconcileQueryDraft = ref('')
+const archivedReconcileQuery = ref('')
+const archivedReconcileCollapsed = ref(false)
+const archivedReconcileDetailLoading = ref(false)
+const expandedArchivedReconcileKey = ref('')
+const activeArchivedReconcileStatement = ref({})
+const activeArchivedReconcileRows = ref([])
+const reconcilePreviewPopup = ref(null)
 const projectRows = ref([])
 const projectLoading = ref(false)
 const projectError = ref('')
@@ -911,6 +1096,233 @@ function normalizeList(response) {
   if (Array.isArray(response?.raw?.data)) return response.raw.data
   if (Array.isArray(response?.raw?.rows)) return response.raw.rows
   return []
+}
+
+function archivedReconcileKey(item = {}) {
+  return item.id || item.statementId || item.statement_id || item.statementNo || item.statement_no || JSON.stringify(item)
+}
+
+function archivedReconcileNo(item = {}) {
+  return firstText(item.statementNo, item.statement_no, item.no, '-')
+}
+
+function archivedReconcileMonth(item = {}) {
+  return firstText(item.statementMonth, item.statement_month, item.month, '-')
+}
+
+function archivedReconcilePartner(item = {}) {
+  return firstText(item.partnerName, item.partner_name, item.supplierName, item.supplier_name, item.counterpartyName, '-')
+}
+
+function archivedReconcileTime(item = {}) {
+  return formatDateTimeText(firstText(item.archivedAt, item.archived_at, item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+}
+
+function moneyText(value) {
+  const number = Number(value ?? 0)
+  if (!Number.isFinite(number)) return firstText(value, '0.00')
+  return number.toFixed(2)
+}
+
+function percentText(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return firstText(value, '-')
+  return `${(number > 1 ? number : number * 100).toFixed(2)}%`
+}
+
+function normalizeArchivedReconcileStatement(item = {}) {
+  return {
+    ...item,
+    id: item.id ?? item.ID ?? item.statementId ?? item.statement_id,
+    statementNo: item.statementNo ?? item.statement_no,
+    statementMonth: item.statementMonth ?? item.statement_month,
+    partnerName: item.partnerName ?? item.partner_name ?? item.supplierName ?? item.supplier_name,
+    amountWithoutTax: item.amountWithoutTax ?? item.amount_without_tax,
+    taxAmount: item.taxAmount ?? item.tax_amount,
+    amountWithTax: item.amountWithTax ?? item.amount_with_tax,
+    taxRate: item.taxRate ?? item.tax_rate,
+    status: item.status,
+    statusLabel: item.statusLabel ?? item.status_label,
+    archiveStatus: item.archiveStatus ?? item.archive_status,
+    archivedAt: item.archivedAt ?? item.archived_at,
+    createdAt: item.createdAt ?? item.created_at,
+    updatedAt: item.updatedAt ?? item.updated_at,
+    workflowNodes: item.workflowNodes ?? item.workflow_nodes ?? item.approvalSteps ?? item.approval_steps ?? item.approvalNodes ?? item.approval_nodes ?? item.flowNodes ?? item.flow_nodes
+  }
+}
+
+function normalizeArchivedReconcileDetail(item = {}) {
+  return {
+    ...item,
+    id: item.id ?? item.ID,
+    ledgerNo: item.ledgerNo ?? item.ledger_no,
+    sourceChainText: item.sourceChainText ?? item.source_chain_text,
+    materialName: item.materialName ?? item.material_name,
+    materialNo: item.materialNo ?? item.material_no,
+    partName: item.partName ?? item.part_name,
+    partNo: item.partNo ?? item.part_no,
+    businessAction: item.businessAction ?? item.business_action,
+    businessActionLabel: item.businessActionLabel ?? item.business_action_label,
+    quantity: item.quantity ?? item.qty,
+    unit: item.unit,
+    unitPrice: item.unitPrice ?? item.unit_price,
+    amountWithTax: item.amountWithTax ?? item.amount_with_tax,
+    purchaseOrderNo: item.purchaseOrderNo ?? item.purchase_order_no,
+    deliveryNo: item.deliveryNo ?? item.delivery_no,
+    inboundNo: item.inboundNo ?? item.inbound_no,
+    returnNo: item.returnNo ?? item.return_no
+  }
+}
+
+function reconcileDetailTitle(item = {}) {
+  return firstText(item.ledgerNo, item.sourceChainText, item.purchaseOrderNo, item.deliveryNo, '未维护流水号')
+}
+
+function reconcileDetailSubtitle(item = {}) {
+  return [
+    firstText(item.materialName, item.materialNo, item.partName, item.partNo, '-'),
+    firstText(item.businessActionLabel, item.businessAction),
+    `数量 ${firstText(item.quantity, '0')}${item.unit || ''}`
+  ].filter(Boolean).join(' · ')
+}
+
+const archivedReconcileWorkflowNodes = computed(() => {
+  const source = activeArchivedReconcileStatement.value.workflowNodes
+  const nodes = Array.isArray(source) ? source : []
+  if (nodes.length) {
+    return nodes.map((node, index) => normalizeArchivedReconcileWorkflowNode(node, index))
+  }
+  const statement = activeArchivedReconcileStatement.value
+  const actorName = firstText(statement.archivedByName, statement.archived_by_name, statement.externalConfirmedByName, statement.external_confirmed_by_name, archivedReconcilePartner(statement))
+  return [
+    {
+      key: 'archived',
+      title: firstText(statement.statusLabel, statement.archiveStatus === 'archived' ? '外部已确认' : '已完成'),
+      status: firstText(statement.archiveStatusLabel, statement.archive_status_label, '已完成'),
+      time: archivedReconcileTime(statement),
+      actors: actorName ? [{ key: 'archived-actor', name: actorName, comment: firstText(statement.archiveReason, statement.archive_reason, '已确认') }] : []
+    }
+  ]
+})
+
+function normalizeArchivedReconcileWorkflowNode(node = {}, index = 0) {
+  const actors = normalizeArchivedReconcileActors(node, index)
+  return {
+    key: node.key || node.id || node.stepCode || node.step_code || index,
+    title: firstText(node.title, node.name, node.nodeName, node.node_name, node.stepName, node.step_name, node.action, '流程节点'),
+    status: firstText(node.statusLabel, node.status_label, node.status, '已通过'),
+    time: formatDateTimeText(firstText(node.time, node.operatedAt, node.operated_at, node.completedAt, node.completed_at, node.createdAt, node.created_at, node.updatedAt, node.updated_at)),
+    actors
+  }
+}
+
+function normalizeArchivedReconcileActors(node = {}, nodeIndex = 0) {
+  const list = [
+    node.actors,
+    node.actorList,
+    node.actor_list,
+    node.participants,
+    node.approvers,
+    node.users,
+    node.children,
+    node.items,
+    node.records,
+    node.tasks
+  ].find(Array.isArray) || []
+  const actors = list
+    .map((item, index) => normalizeArchivedReconcileActor(item, `${nodeIndex}-${index}`))
+    .filter((item) => item.name || item.comment)
+  const single = normalizeArchivedReconcileActor(node, `${nodeIndex}-self`)
+  if (!actors.length && (single.name || single.comment)) return [single]
+  return actors
+}
+
+function normalizeArchivedReconcileActor(item = {}, key = '') {
+  const name = firstText(
+    item.operatorName,
+    item.operator_name,
+    item.approverName,
+    item.approver_name,
+    item.assigneeName,
+    item.assignee_name,
+    item.userName,
+    item.user_name,
+    item.name,
+    item.nickName,
+    item.nick_name
+  )
+  return {
+    key: firstText(item.key, item.id, item.userId, item.user_id, item.operatorId, item.operator_id, key),
+    name,
+    comment: firstText(item.comment, item.remark, item.message, item.statusLabel, item.status_label, item.actionLabel, item.action_label, item.status, '已通过')
+  }
+}
+
+function applyArchivedReconcileQuery() {
+  archivedReconcileQuery.value = trimText(archivedReconcileQueryDraft.value)
+  archivedReconcileCollapsed.value = false
+  loadArchivedReconcileRows()
+}
+
+async function loadArchivedReconcileDetail(item = {}) {
+  const statement = normalizeArchivedReconcileStatement(item)
+  activeArchivedReconcileStatement.value = statement
+  activeArchivedReconcileRows.value = []
+  if (!statement.id) return
+  archivedReconcileDetailLoading.value = true
+  try {
+    const res = await reconcileStatementApi.detail(statement.id, true)
+    const payload = res?.data || res || {}
+    const nextStatement = normalizeArchivedReconcileStatement(payload.statement || payload.data?.statement || statement)
+    const approvalSteps = payload.approvalSteps || payload.approval_steps || payload.data?.approvalSteps || payload.data?.approval_steps
+    const rows = normalizeList(payload.details || payload.rows || payload.data?.details || payload.data?.rows || [])
+    activeArchivedReconcileStatement.value = {
+      ...statement,
+      ...nextStatement,
+      workflowNodes: Array.isArray(approvalSteps) && approvalSteps.length ? approvalSteps : nextStatement.workflowNodes
+    }
+    activeArchivedReconcileRows.value = rows.map(normalizeArchivedReconcileDetail)
+  } catch (error) {
+    activeArchivedReconcileStatement.value = statement
+    activeArchivedReconcileRows.value = []
+    console.warn('[supplier-ai] load archived reconcile detail ignored:', error?.message || error)
+  } finally {
+    archivedReconcileDetailLoading.value = false
+  }
+}
+
+async function previewArchivedReconcile(item = {}) {
+  reconcilePreviewPopup.value?.open?.('bottom')
+  expandedArchivedReconcileKey.value = archivedReconcileKey(item)
+  await loadArchivedReconcileDetail(item)
+}
+
+async function toggleArchivedReconcileExpanded(item = {}) {
+  const key = archivedReconcileKey(item)
+  if (expandedArchivedReconcileKey.value === key) {
+    expandedArchivedReconcileKey.value = ''
+    return
+  }
+  expandedArchivedReconcileKey.value = key
+  await loadArchivedReconcileDetail(item)
+}
+
+function closeReconcilePreview() {
+  reconcilePreviewPopup.value?.close?.()
+}
+
+async function downloadArchivedReconcile(item = {}) {
+  const statement = normalizeArchivedReconcileStatement(item)
+  if (!statement.id) {
+    console.warn('[supplier-ai] download archived reconcile ignored: missing statement id')
+    return
+  }
+  try {
+    await reconcileStatementApi.downloadExport(statement.id, true, `${archivedReconcileNo(statement)}.xlsx`)
+  } catch (error) {
+    console.warn('[supplier-ai] download archived reconcile ignored:', error?.message || error)
+  }
 }
 
 function normalizeSessionState(payload = {}) {
@@ -1480,12 +1892,62 @@ function supplierOrderId(order) {
   )
 }
 
+const SUPPLIER_ORDER_ERP_ID_KEYS = [
+  'purchaseOrderId',
+  'purchase_order_id',
+  'purchaseOrderErpId',
+  'purchase_order_erp_id',
+  'erpPurchaseOrderId',
+  'erp_purchase_order_id',
+  'erpOrderId',
+  'erp_order_id',
+  'orderId',
+  'order_id',
+  'sourceOrderId',
+  'source_order_id',
+  'bizOrderId',
+  'biz_order_id',
+  'poId',
+  'po_id'
+]
+
+function normalizeSupplierOrderErpId(value) {
+  const text = firstText(value)
+  if (!text) return ''
+  if (/^\d+$/.test(text)) return text
+  const matched = text.match(/(?:erp-order-supplier|purchase-order|purchase_order|order):(\d+)/)
+  return matched?.[1] || ''
+}
+
+function findSupplierOrderErpId(source, depth = 0, seen = new Set()) {
+  if (!source || depth > 5) return ''
+  if (Array.isArray(source)) {
+    for (const item of source) {
+      const found = findSupplierOrderErpId(item, depth + 1, seen)
+      if (found) return found
+    }
+    return ''
+  }
+  if (typeof source !== 'object') return ''
+  if (seen.has(source)) return ''
+  seen.add(source)
+  for (const key of SUPPLIER_ORDER_ERP_ID_KEYS) {
+    const found = normalizeSupplierOrderErpId(source[key])
+    if (found) return found
+  }
+  for (const value of Object.values(source)) {
+    const found = findSupplierOrderErpId(value, depth + 1, seen)
+    if (found) return found
+  }
+  return ''
+}
+
 function supplierOrderErpId(order = {}) {
   const payload = getObject(order.payload)
   const nestedOrder = getObject(order.order)
   const nestedPayload = getObject(nestedOrder.payload)
   const erpItem = supplierOrderErpItem(order)
-  const value = firstText(
+  const candidates = [
     order.purchaseOrderId,
     order.purchase_order_id,
     order.erpOrderId,
@@ -1506,12 +1968,15 @@ function supplierOrderErpId(order = {}) {
     erpItem.purchase_order_id,
     erpItem.orderId,
     erpItem.order_id,
-    nestedOrder.id,
-    order.id
-  )
-  if (/^\d+$/.test(value)) return value
-  const matched = value.match(/(?:erp-order-supplier|purchase-order|purchase_order|order):(\d+)/)
-  return matched?.[1] || ''
+    findSupplierOrderErpId(order),
+    normalizeSupplierOrderErpId(nestedOrder.id),
+    normalizeSupplierOrderErpId(order.id)
+  ]
+  for (const candidate of candidates) {
+    const value = normalizeSupplierOrderErpId(candidate)
+    if (value) return value
+  }
+  return ''
 }
 
 function taskSupplierOrderId(task) {
@@ -2113,6 +2578,30 @@ async function loadRoleQueue() {
   }
 }
 
+async function refreshSupplierTodoPage() {
+  await Promise.all([loadRoleQueue(), loadArchivedReconcileRows()])
+}
+
+async function loadArchivedReconcileRows() {
+  if (archivedReconcileLoading.value) return
+  archivedReconcileLoading.value = true
+  try {
+    const query = trimText(archivedReconcileQuery.value || archivedReconcileQueryDraft.value)
+    const res = await reconcileStatementApi.list({
+      pageNum: 1,
+      pageSize: 3,
+      archiveStatus: 'archived',
+      partnerName: query
+    }, true)
+    archivedReconcileRows.value = normalizeList(res).slice(0, 3)
+  } catch (error) {
+    archivedReconcileRows.value = []
+    console.warn('[supplier-ai] load archived reconcile rows ignored:', error?.message || error)
+  } finally {
+    archivedReconcileLoading.value = false
+  }
+}
+
 async function loadSupplierTodoFallback() {
   const res = await supplierResidentAiConversationApi.listSupplierTodoOrders()
   if (!success(res)) {
@@ -2232,6 +2721,34 @@ function projectSidebarDate(project = {}) {
   return date ? date.slice(0, 10) : ''
 }
 
+function projectSidebarMolds(project = {}) {
+  return getArray(project.molds || project.children)
+}
+
+function projectSidebarMoldKey(project = {}, mold = {}) {
+  return `${projectSidebarKey(project)}:${firstText(mold.moldNo, mold.mold_no, mold.label, JSON.stringify(mold))}`
+}
+
+function projectSidebarMoldTitle(mold = {}) {
+  return firstText(mold.moldNo, mold.mold_no, mold.label, '-')
+}
+
+function projectSidebarOrders(mold = {}) {
+  return getArray(mold.orders || mold.children)
+}
+
+function projectSidebarOrderKey(order = {}) {
+  return firstText(order.orderSupplierId, order.order_supplier_id, order.orderId, order.order_id, order.orderNo, order.order_no, order.label, JSON.stringify(order))
+}
+
+function projectSidebarOrderTitle(order = {}) {
+  return firstText(order.orderNo, order.order_no, order.label, '-')
+}
+
+function projectSidebarStatus(order = {}) {
+  return firstText(order.statusLabel, order.status_label, order.status)
+}
+
 function openProjectPrompt(project = {}) {
   const projectNo = projectSidebarTitle(project)
   if (!projectNo || projectNo === '-') return
@@ -2243,6 +2760,38 @@ function openProjectPrompt(project = {}) {
   messages.value = []
   orderQueryDraft.value = projectNo
   orderQuery.value = projectNo
+  shipmentStatus.value = 'all'
+  loadSupplierOrders()
+}
+
+function openMoldPrompt(mold = {}, project = {}) {
+  const moldNo = projectSidebarMoldTitle(mold)
+  const fallback = projectSidebarTitle(project)
+  const keyword = moldNo && moldNo !== '-' ? moldNo : fallback
+  if (!keyword || keyword === '-') return
+  closeSessionDrawer()
+  currentMode.value = 'orderCenter'
+  activeHistoryId.value = ''
+  sessionId.value = ''
+  clearActiveSupplierOrder()
+  messages.value = []
+  orderQueryDraft.value = keyword
+  orderQuery.value = keyword
+  shipmentStatus.value = 'all'
+  loadSupplierOrders()
+}
+
+function openTreeOrderPrompt(order = {}) {
+  const targetOrderNo = projectSidebarOrderTitle(order)
+  if (!targetOrderNo || targetOrderNo === '-') return
+  closeSessionDrawer()
+  currentMode.value = 'orderCenter'
+  activeHistoryId.value = ''
+  sessionId.value = ''
+  clearActiveSupplierOrder()
+  messages.value = []
+  orderQueryDraft.value = targetOrderNo
+  orderQuery.value = targetOrderNo
   shipmentStatus.value = 'all'
   loadSupplierOrders()
 }
@@ -2556,18 +3105,50 @@ async function loadProcessAvailableDetails() {
   }
 }
 
-async function openShipmentRegistration(order) {
-  const erpOrderId = supplierOrderErpId(order)
-  if (!erpOrderId || orderProcessLoading.value) {
-    if (!erpOrderId) uni.showToast({ title: '缺少订单标识，无法登记发货', icon: 'none' })
-    return
+function sameSupplierPurchaseOrder(left = {}, rightNo = '') {
+  const expectedNo = trimText(rightNo)
+  if (!expectedNo || expectedNo === '-') return false
+  return trimText(orderNo(left)) === expectedNo
+    || trimText(firstText(left.orderNo, left.order_no, left.purchaseOrderNo, left.purchase_order_no)) === expectedNo
+}
+
+async function resolveSupplierShipmentOrder(order = {}) {
+  if (supplierOrderErpId(order)) return getObject(order)
+  const targetOrderNo = orderNo(order)
+  if (!targetOrderNo || targetOrderNo === '-') return getObject(order)
+  try {
+    const response = await supplierApi.listPurchaseOrders({
+      q: targetOrderNo,
+      orderNo: targetOrderNo,
+      purchaseOrderNo: targetOrderNo,
+      pageNum: 1,
+      pageSize: 10,
+      limit: 10
+    })
+    if (!success(response)) return getObject(order)
+    const rows = normalizeList(response)
+    const matched = rows.find((row) => sameSupplierPurchaseOrder(row, targetOrderNo)) || rows[0]
+    return matched ? { ...getObject(order), ...getObject(matched) } : getObject(order)
+  } catch (error) {
+    console.warn('[supplier-ai] resolve shipment order ignored:', error)
+    return getObject(order)
   }
+}
+
+async function openShipmentRegistration(order) {
+  if (orderProcessLoading.value) return
   resetOrderProcess()
   processOrder.value = getObject(order)
   orderProcessLoading.value = true
   await nextTick()
   orderProcessPopup.value?.open?.('center')
   try {
+    const resolvedOrder = await resolveSupplierShipmentOrder(order)
+    const erpOrderId = supplierOrderErpId(resolvedOrder)
+    if (!erpOrderId) {
+      uni.showToast({ title: '未找到可登记发货的采购订单', icon: 'none' })
+      return
+    }
     const [orderResponse, destinationResponse] = await Promise.all([
       supplierApi.getPurchaseOrder(erpOrderId),
       supplierApi.listAvailableDeliveryDestinations({ limit: 500 })
@@ -2576,7 +3157,7 @@ async function openShipmentRegistration(order) {
       uni.showToast({ title: orderResponse?.message || '加载订单详情失败', icon: 'none' })
       return
     }
-    processOrder.value = { ...getObject(order), ...getObject(orderResponse.data) }
+    processOrder.value = { ...getObject(order), ...getObject(resolvedOrder), ...getObject(orderResponse.data) }
     processDestinations.value = success(destinationResponse)
       ? normalizeList(destinationResponse).map(normalizeProcessDestination).filter((item) => item.key)
       : []
@@ -2906,7 +3487,7 @@ async function initPage() {
     ], ['supplier'])
     if (!authorized) return false
     initialized.value = true
-    await Promise.all([loadRoleQueue(), loadHistory(), loadProjectSidebarTree()])
+    await Promise.all([loadRoleQueue(), loadArchivedReconcileRows(), loadHistory(), loadProjectSidebarTree()])
     return true
   })()
   try {
@@ -2921,7 +3502,7 @@ onMounted(() => {
   if (!initialized.value) initPage()
 })
 onShow(() => {
-  if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
+  if (initialized.value && currentMode.value === 'todo') refreshSupplierTodoPage()
 })
 </script>
 
@@ -3014,6 +3595,65 @@ onShow(() => {
 .task-meta text:first-child { color:#94a3b8; font-size:20rpx; }
 .task-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:23rpx; font-weight:900; word-break:break-word; }
 .task-note { margin-top:16rpx; padding-top:14rpx; border-top:1rpx solid #e2e8f0; color:#475569; font-size:22rpx; line-height:1.45; display:flex; align-items:center; justify-content:space-between; }
+.archived-reconcile-panel { margin:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
+.archived-reconcile-head { padding:18rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.archived-reconcile-head > view { min-width:0; display:grid; gap:4rpx; }
+.archived-reconcile-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
+.archived-reconcile-head text:last-child { color:#64748b; font-size:21rpx; }
+.archived-reconcile-tools { padding:14rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:10rpx; align-items:center; }
+.archived-reconcile-search { min-width:0; height:56rpx; padding:0 12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
+.archived-reconcile-search input { flex:1; min-width:0; height:52rpx; color:#0f172a; font-size:22rpx; }
+.archived-reconcile-list { padding:14rpx; display:grid; gap:12rpx; }
+.archived-reconcile-card { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:12rpx; }
+.archived-reconcile-main { min-width:0; display:grid; gap:6rpx; }
+.archived-reconcile-main text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-main text:last-child { color:#475569; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-tags { display:flex; flex-wrap:wrap; gap:8rpx; align-items:center; }
+.archived-reconcile-tags text { padding:4rpx 10rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; font-weight:900; }
+.archived-reconcile-tags text:first-child { border-color:#bbf7d0; background:#f0fdf4; color:#047857; }
+.archived-reconcile-tags text:last-child { margin-left:auto; border:0; background:transparent; color:#64748b; font-weight:500; }
+.archived-reconcile-actions { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
+.archived-reconcile-actions button { height:56rpx; min-height:56rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:900; }
+.archived-reconcile-expanded { padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; gap:12rpx; }
+.archived-reconcile-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.archived-reconcile-summary-grid view { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; }
+.archived-reconcile-summary-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-summary-grid text:first-child { color:#64748b; font-size:20rpx; }
+.archived-reconcile-summary-grid text:last-child { margin-top:4rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.archived-reconcile-timeline { display:grid; gap:10rpx; padding-left:16rpx; border-left:4rpx solid #86efac; }
+.archived-reconcile-node { position:relative; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:10rpx; }
+.archived-reconcile-node::before { content:''; position:absolute; left:-26rpx; top:18rpx; width:16rpx; height:16rpx; border:4rpx solid #bbf7d0; border-radius:50%; background:#22c55e; box-sizing:border-box; }
+.archived-reconcile-node-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.archived-reconcile-node-head > view { flex:1; min-width:0; display:grid; gap:4rpx; }
+.archived-reconcile-node-head > view text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.archived-reconcile-node-head > view text:last-child { color:#64748b; font-size:20rpx; }
+.archived-reconcile-node-head > text { flex:0 0 auto; color:#64748b; font-size:20rpx; }
+.archived-reconcile-actor-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.archived-reconcile-actor-card { min-width:0; padding:12rpx; border:1rpx solid #dbeafe; border-radius:10rpx; background:#f8fbff; display:grid; gap:4rpx; }
+.archived-reconcile-actor-card text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-actor-card text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-mini-list { display:grid; gap:8rpx; }
+.archived-reconcile-mini-list view { padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; justify-content:space-between; gap:12rpx; }
+.archived-reconcile-mini-list text:first-child { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-mini-list text:last-child { color:#0f172a; font-size:21rpx; font-weight:900; }
+.reconcile-preview-dialog { width:100vw; height:88vh; max-height:88vh; border-radius:18rpx 18rpx 0 0; background:#f8fafc; display:flex; flex-direction:column; overflow:hidden; }
+.reconcile-preview-head { flex:0 0 auto; min-height:92rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.reconcile-preview-head > view { min-width:0; display:grid; gap:4rpx; }
+.reconcile-preview-head text:first-child { color:#0f172a; font-size:29rpx; font-weight:900; }
+.reconcile-preview-head text:last-child { color:#64748b; font-size:21rpx; }
+.reconcile-preview-scroll { flex:1 1 0; min-height:0; height:0; }
+.reconcile-preview-section { margin:18rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; }
+.reconcile-preview-section-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.reconcile-preview-section-title { color:#0f172a; font-size:26rpx; font-weight:900; }
+.reconcile-preview-section-head > text:last-child { color:#64748b; font-size:21rpx; }
+.reconcile-preview-row { padding:14rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; align-items:flex-start; gap:12rpx; }
+.reconcile-preview-row > view { flex:1; min-width:0; display:grid; gap:5rpx; }
+.reconcile-preview-row > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reconcile-preview-row > view text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; }
+.reconcile-preview-row > text { color:#0f172a; font-size:22rpx; font-weight:900; }
+.reconcile-preview-actions { flex:0 0 auto; padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
+.reconcile-preview-actions button { height:70rpx; min-height:70rpx; margin:0; border:1rpx solid #2f6f5f; border-radius:12rpx; background:#fff; color:#2f6f5f; font-size:24rpx; font-weight:900; }
+.reconcile-preview-actions button:last-child { background:#2f6f5f; color:#fff; }
 .top-notice { margin-bottom:14rpx; color:#475569; font-size:23rpx; text-align:center; }
 .order-head-row { align-items:center; }
 .order-head-row > view:first-child { flex:1; min-width:0; }
@@ -3228,10 +3868,12 @@ onShow(() => {
 .drawer-link.active { background:#dce8f5; }
 .drawer-link text { margin-left:12rpx; color:#0f172a; font-size:25rpx; font-weight:900; }
 .drawer-section { flex:1; min-height:0; padding-top:18rpx; overflow:hidden; }
-.project-drawer-section { flex:0 0 auto; max-height:260rpx; padding-bottom:14rpx; border-bottom:1rpx solid #e2e8f0; }
+.project-drawer-section { flex:0 0 auto; max-height:46vh; padding-bottom:14rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-section-title { display:flex; align-items:center; padding:0 14rpx 12rpx; }
 .drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
-.project-scroll { max-height:200rpx; }
+.project-scroll { max-height:calc(46vh - 54rpx); }
+.project-tree-project { padding:4rpx 0 8rpx; border:1rpx solid #dbeafe; border-radius:12rpx; background:#fff; }
+.project-tree-project + .project-tree-project { margin-top:10rpx; }
 .project-row { width:100%; min-height:68rpx; margin:0; padding:8rpx 14rpx; border:0; border-radius:10rpx; background:transparent; display:flex; align-items:center; justify-content:space-between; gap:10rpx; text-align:left; box-sizing:border-box; }
 .project-row:active { background:#eaf2fb; }
 .project-row-main { min-width:0; display:grid; gap:4rpx; }
@@ -3239,6 +3881,16 @@ onShow(() => {
 .project-name-line text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:25rpx; font-weight:900; color:#0f172a; }
 .project-row-side { flex:0 0 auto; min-width:88rpx; display:flex; align-items:center; justify-content:flex-end; }
 .project-date { color:#334155; font-size:20rpx; font-weight:700; }
+.project-tree-mold { margin:0 10rpx 8rpx 24rpx; padding-left:12rpx; border-left:1rpx solid #bfdbfe; }
+.project-mold-row,
+.project-order-row { width:100%; min-height:58rpx; margin:0; padding:6rpx 10rpx; border:0; border-radius:10rpx; background:transparent; display:flex; align-items:center; justify-content:space-between; gap:10rpx; text-align:left; box-sizing:border-box; }
+.project-mold-row:active,
+.project-order-row:active { background:#eff6ff; }
+.project-mold-row .project-name-line text { font-size:23rpx; }
+.project-order-row { margin-left:20rpx; width:calc(100% - 20rpx); min-height:52rpx; }
+.project-order-row .project-name-line text { max-width:210rpx; color:#334155; font-size:21rpx; font-weight:800; }
+.project-order-side { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; min-width:0; }
+.project-order-side text:first-child:not(.project-date) { max-width:76rpx; padding:3rpx 8rpx; border:1rpx solid #99f6e4; border-radius:999rpx; background:#f0fdfa; color:#0f766e; font-size:18rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .session-scroll { height:100%; min-height:0; }
 .session-empty { display:block; padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
 .session-group { margin-bottom:18rpx; }
