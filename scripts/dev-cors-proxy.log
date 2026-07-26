@@ -1,0 +1,5 @@
+[2026-07-25T10:02:16.488Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-25T10:02:16.555Z] [proxy] GET /erp-api/workflow/myTodo?pageNum=1&pageSize=1 -> http://127.0.0.1:9099/workflow/myTodo?pageNum=1&pageSize=1 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-25T10:02:16.603Z] [proxy] GET /erp-api/workflow/myApplication?pageNum=1&pageSize=1&status=pending -> http://127.0.0.1:9099/workflow/myApplication?pageNum=1&pageSize=1&status=pending failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-25T10:02:16.580Z] [proxy] GET /erp-api/system/message/list?pageNum=1&pageSize=1&readStatus=unread -> http://127.0.0.1:9099/system/message/list?pageNum=1&pageSize=1&readStatus=unread failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-26T01:24:37.298Z] [proxy] GET /scheduling-api/scheduling/api/monitor/data/ -> http://127.0.0.1:8010/scheduling/api/monitor/data/ failed on attempt 1: connect ECONNREFUSED 127.0.0.1:8010

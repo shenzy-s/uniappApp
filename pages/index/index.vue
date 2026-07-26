@@ -194,6 +194,7 @@ function getRouteKey(route = {}) {
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('supplier')) return 'ai:supplier'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('processor')) return 'ai:processor'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('quality_user')) return 'ai:qualityUser'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('finance_user')) return 'ai:financeUser'
   if (
     path === 'inspection-record' ||
     routeName === 'QualityInspectionRecord' ||
@@ -2348,6 +2349,20 @@ export default {
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
+          {
+            name: '财务人员AI对话',
+            icon: '财',
+            iconBg: '#ecfdf5',
+            iconColor: '#047857',
+            path: '/pages/finance/aiConversation/index',
+            permissions: [
+              'ai:procurementConversation:financeUser',
+              'reconcile:statement:approve:finance',
+            ],
+            routeKeys: ['ai:financeUser'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
         ],
       },
     ]
@@ -3239,14 +3254,20 @@ export default {
 
     function ensureReconcileGroup(groups = []) {
       const source = menuGroups.find((group) => group.key === 'reconcile')
-      const sourceItem = source?.items?.[0]
-      if (!source || !sourceItem) return groups
+      if (!source?.items?.length) return groups
       const withoutReconcile = groups.filter((group) => group.key !== 'reconcile' && normalizeText(group.title) !== '对账管理')
+      const staticGroupIndex = getMenuGroupDisplayOrder(source, menuGroups.findIndex((group) => group.key === 'reconcile'))
       const group = {
         ...source,
         order: Number.MAX_SAFE_INTEGER,
         orderPath: createStaticOrderPath(Number.MAX_SAFE_INTEGER),
-        items: [{ ...sourceItem, orderPath: createStaticOrderPath(Number.MAX_SAFE_INTEGER, 0) }],
+        items: source.items.map((item, itemIndex) => ({
+          ...item,
+          sourceGroupKey: source.key,
+          sourceGroupTitle: source.title,
+          orderPath: createStaticOrderPath(staticGroupIndex, itemIndex),
+          parentOrderPath: [],
+        })),
       }
       return [...withoutReconcile, {
         ...group,
