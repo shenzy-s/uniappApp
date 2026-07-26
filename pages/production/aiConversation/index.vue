@@ -1465,7 +1465,9 @@
               </view>
               <view class="exception-report-field">
                 <text>来源模块</text>
-                <input v-model="exceptionReportForm.sourceModule" placeholder="请选择或输入来源模块" />
+                <picker mode="selector" :range="exceptionSourceModuleLabels" :value="exceptionSourceModuleIndex" @change="changeExceptionSourceModule">
+                  <view>{{ exceptionSourceModuleLabel }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>项目号</text>
@@ -1487,6 +1489,12 @@
                 <text>关联单据</text>
                 <picker mode="selector" :range="exceptionDocTypeLabels" :value="exceptionDocTypeIndex" @change="changeExceptionDocType">
                   <view>{{ exceptionDocTypeLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>单据号</text>
+                <picker mode="selector" :range="exceptionRelatedDocLabels" :value="exceptionRelatedDocIndex" @change="changeExceptionRelatedDoc">
+                  <view>{{ exceptionRelatedDocLabel }}</view>
                 </picker>
               </view>
             </view>
@@ -1517,6 +1525,12 @@
                 <text>零件</text>
                 <picker mode="selector" :range="exceptionPartLabels" :value="exceptionPartIndex" @change="changeExceptionPart">
                   <view>{{ exceptionPartLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>源单明细</text>
+                <picker mode="selector" :range="exceptionSourceLineLabels" :value="exceptionSourceLineIndex" @change="changeExceptionSourceLine">
+                  <view>{{ exceptionSourceLineLabel }}</view>
                 </picker>
               </view>
               <view class="exception-report-field">
@@ -1556,23 +1570,33 @@
               </view>
               <view class="exception-report-field">
                 <text>责任部门</text>
-                <input v-model="exceptionReportForm.ownerDept" placeholder="责任部门" />
+                <picker mode="selector" :range="exceptionDeptLabels" :value="exceptionDeptIndex" @change="changeExceptionDept">
+                  <view>{{ exceptionDeptLabel }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>责任人</text>
-                <view class="exception-report-readonly">{{ displayValue(exceptionReportForm.ownerUser) }}</view>
+                <picker mode="selector" :range="exceptionUserLabels" :value="exceptionUserIndex" @change="changeExceptionUser">
+                  <view>{{ exceptionUserLabel }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>需整修</text>
-                <switch :checked="exceptionReportForm.needRepair" color="#2f7a68" @change="exceptionReportForm.needRepair = $event.detail.value" />
+                <picker mode="selector" :range="exceptionDecisionLabels" :value="exceptionDecisionIndex(exceptionReportForm.needRepair)" @change="changeExceptionDecision('needRepair', $event)">
+                  <view>{{ exceptionDecisionLabel(exceptionReportForm.needRepair) }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>需修模改模</text>
-                <switch :checked="exceptionReportForm.needRemold" color="#2f7a68" @change="exceptionReportForm.needRemold = $event.detail.value" />
+                <picker mode="selector" :range="exceptionDecisionLabels" :value="exceptionDecisionIndex(exceptionReportForm.needRemold)" @change="changeExceptionDecision('needRemold', $event)">
+                  <view>{{ exceptionDecisionLabel(exceptionReportForm.needRemold) }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>需排产</text>
-                <switch :checked="exceptionReportForm.needPlan" color="#2f7a68" @change="exceptionReportForm.needPlan = $event.detail.value" />
+                <picker mode="selector" :range="exceptionDecisionLabels" :value="exceptionDecisionIndex(exceptionReportForm.needPlan)" @change="changeExceptionDecision('needPlan', $event)">
+                  <view>{{ exceptionDecisionLabel(exceptionReportForm.needPlan) }}</view>
+                </picker>
               </view>
             </view>
           </view>
@@ -2097,6 +2121,10 @@ const exceptionMolds = ref([])
 const exceptionParts = ref([])
 const exceptionWorkOrders = ref([])
 const exceptionResources = ref([])
+const exceptionDepartments = ref([])
+const exceptionUsers = ref([])
+const exceptionRelatedDocs = ref([])
+const exceptionSourceLines = ref([])
 const exceptionReportForm = ref(createExceptionReportForm())
 const pickerMode = ref('workOrder')
 const pickerSearch = ref('')
@@ -2636,21 +2664,50 @@ const routeAdjustActionOptions = [
   { text: '移动', value: 'move' },
 ]
 const exceptionStageOptions = [
-  { text: '人工跟进', value: 'manual_followup' },
-  { text: '生产执行', value: 'production' },
-  { text: '设备异常', value: 'equipment' },
-  { text: '质量异常', value: 'quality' },
+  { text: '设计/设变', value: 'design', ownerDept: '设计' },
+  { text: '采购', value: 'purchase', ownerDept: '采购' },
+  { text: '原材料', value: 'material', ownerDept: '采购/仓库' },
+  { text: '五金件', value: 'hardware', ownerDept: '采购/仓库' },
+  { text: '仓库', value: 'warehouse', ownerDept: '仓库' },
+  { text: '委外', value: 'outsourcing', ownerDept: '委外' },
+  { text: '品质', value: 'quality', ownerDept: '品质' },
+  { text: '加工', value: 'production', ownerDept: '生产/排产' },
+  { text: '装配', value: 'assembly', ownerDept: '装配' },
+  { text: '试模', value: 'trial', ownerDept: '试模/项目' },
+  { text: '报废/返修', value: 'scrap_rework', ownerDept: '生产/排产' },
+  { text: '人工跟进', value: 'manual', ownerDept: '项目' },
 ]
-const exceptionTypeOptions = [
-  { text: '机台故障', value: 'machine_fault' },
-  { text: '刀具异常', value: 'tool_broken' },
-  { text: '刀具不兼容', value: 'tool_incompatible' },
-  { text: '物料短缺', value: 'material_short' },
-  { text: '工序延期', value: 'delay' },
-  { text: '质量异常', value: 'quality_issue' },
-  { text: '零件报废', value: 'scrap' },
-  { text: '零件返修', value: 'rework' },
-  { text: '其他异常', value: 'other_issue' },
+const exceptionTypeBaseOptions = [
+  { text: '修模改模', value: 'mold_repair_modify', sourceTypes: ['design'] },
+  { text: '图纸/版本变更', value: 'design_change', sourceTypes: ['design'] },
+  { text: '资料缺失/不一致', value: 'design_data_issue', sourceTypes: ['design'] },
+  { text: '采购延期', value: 'purchase_delay', sourceTypes: ['purchase', 'material', 'hardware'] },
+  { text: '供应商异常', value: 'supplier_issue', sourceTypes: ['purchase', 'material', 'hardware'] },
+  { text: '采购单据异常', value: 'purchase_doc_issue', sourceTypes: ['purchase'] },
+  { text: '到货异常', value: 'delivery_exception', sourceTypes: ['warehouse', 'material', 'hardware'] },
+  { text: '仓库签收异常', value: 'warehouse_receipt', sourceTypes: ['warehouse'] },
+  { text: '入库/复核异常', value: 'warehouse_check_issue', sourceTypes: ['warehouse'] },
+  { text: '委外延期', value: 'outsourcing_delay', sourceTypes: ['outsourcing'] },
+  { text: '委外质量异常', value: 'outsourcing_quality_issue', sourceTypes: ['outsourcing'] },
+  { text: '委外单据异常', value: 'outsourcing_issue', sourceTypes: ['outsourcing'] },
+  { text: '材料余量异常', value: 'outsourcing_material_margin', sourceTypes: ['outsourcing'] },
+  { text: '材料公差异常', value: 'outsourcing_material_tolerance', sourceTypes: ['outsourcing'] },
+  { text: '材料材质异常', value: 'outsourcing_material_quality', sourceTypes: ['outsourcing'] },
+  { text: '材料可用性确认', value: 'outsourcing_material_can_use', sourceTypes: ['outsourcing'] },
+  { text: '委外材料异常', value: 'outsourcing_material_issue', sourceTypes: ['outsourcing'] },
+  { text: '机台故障', value: 'machine_fault', sourceTypes: ['production'] },
+  { text: '刀具异常', value: 'tool_broken', sourceTypes: ['production'] },
+  { text: '刀具不兼容预警', value: 'tool_incompatible', sourceTypes: ['production'] },
+  { text: '物料短缺', value: 'material_short', sourceTypes: ['production', 'material', 'hardware'] },
+  { text: '入库后退货', value: 'post_inbound_return', sourceTypes: ['purchase', 'material', 'hardware', 'warehouse'] },
+  { text: '工序延期', value: 'delay', sourceTypes: ['production'] },
+  { text: '内部质量异常', value: 'quality_issue', sourceTypes: ['quality', 'production'] },
+  { text: '装配缺件/干涉', value: 'assembly_issue', sourceTypes: ['assembly'] },
+  { text: '试模异常', value: 'trial_issue', sourceTypes: ['trial'] },
+  { text: '零件报废', value: 'scrap', sourceTypes: ['scrap_rework'] },
+  { text: '零件返修', value: 'rework', sourceTypes: ['scrap_rework'] },
+  { text: '人工跟进事项', value: 'manual_followup_issue', sourceTypes: ['manual'] },
+  { text: '其他异常', value: 'other_issue', sourceTypes: ['manual', 'design', 'purchase', 'material', 'hardware', 'warehouse', 'outsourcing', 'quality', 'production', 'assembly', 'trial', 'scrap_rework'] },
 ]
 const exceptionLevelOptions = [
   { text: '一般', value: 'normal' },
@@ -2658,17 +2715,51 @@ const exceptionLevelOptions = [
   { text: '紧急', value: 'urgent' },
 ]
 const exceptionDocTypeOptions = [
-  { text: '手工记录', value: 'manual_record' },
-  { text: '生产工单', value: 'work_order' },
   { text: '采购单', value: 'purchase_order' },
-  { text: '委外单', value: 'outsource_order' },
+  { text: '采购交付计划', value: 'purchase_delivery_plan' },
+  { text: '送货单', value: 'supplier_delivery' },
+  { text: '到货签收', value: 'arrival_confirm' },
+  { text: '退货单', value: 'purchase_supplier_return' },
+  { text: '委外单', value: 'outsourcing_order' },
+  { text: '委外批次', value: 'outsource_batch' },
+  { text: '仓库单据', value: 'warehouse_doc' },
+  { text: '零件库存', value: 'part_inventory' },
+  { text: '生产工单', value: 'work_order' },
+  { text: '报工记录', value: 'work_report' },
+  { text: '整修单', value: 'repair_order' },
+  { text: '设变单', value: 'design_change' },
+  { text: '试模单', value: 'trial_order' },
+  { text: '设计上传', value: 'design_upload' },
+  { text: '采购对账单', value: 'purchase_reconcile_statement' },
+  { text: '仓库流水', value: 'warehouse_mold_ledger' },
+  { text: '对账异议', value: 'purchase_reconcile_dispute' },
+  { text: '手工记录', value: 'manual_record' },
 ]
 const exceptionHandleOptions = [
   { text: '人工跟进', value: 'manual_followup' },
   { text: '自动排产', value: 'auto_schedule' },
   { text: '生产工单重排', value: 'work_order_reschedule' },
-  { text: '协商扣款', value: 'deduct_payment' },
+  { text: '协商扣款', value: 'deduction' },
 ]
+const exceptionSourceModuleMap = {
+  design: ['设计清单', '设计上传-修模改模', '图纸版本', '设变申请'],
+  purchase: ['采购聊天', '采购单', '供应商交期', '采购工作台'],
+  material: ['原材料采购', '钢料入库', '物料齐套'],
+  hardware: ['五金件采购', '五金件入库', '物料齐套'],
+  warehouse: ['仓库签收', '入库复核', '库存盘点'],
+  outsourcing: ['委外订单', '委外供应商', '委外回厂', '材料异常上报'],
+  quality: ['品质检验', '质量判定', '让步接收'],
+  production: ['加工报工', '工单执行', '设备点检', '排产执行'],
+  assembly: ['装配现场', '装配检验'],
+  trial: ['试模现场', '试模报告'],
+  scrap_rework: ['报废申请', '返修申请', '整修单'],
+  manual: ['人工记录', '现场反馈', '客户沟通'],
+}
+const exceptionDecisionOptions = [
+  { text: '否', value: 0 },
+  { text: '是', value: 1 },
+]
+const exceptionDecisionLabels = computed(() => exceptionDecisionOptions.map((item) => item.text))
 const routeAdjustRequiresOperation = computed(() => ['replace', 'delete', 'move'].includes(routeAdjustForm.value.action))
 const routeAdjustRequiresProcessType = computed(() => ['replace', 'insert'].includes(routeAdjustForm.value.action))
 const routeAdjustRequiresTargetIndex = computed(() => ['insert', 'move'].includes(routeAdjustForm.value.action))
@@ -2681,35 +2772,89 @@ const routeAdjustProcessLabel = computed(() => routeAdjustProcessLabels.value[ro
 const exceptionStageLabels = computed(() => exceptionStageOptions.map((item) => item.text))
 const exceptionStageIndex = computed(() => Math.max(0, exceptionStageOptions.findIndex((item) => item.value === exceptionReportForm.value.stage)))
 const exceptionStageLabel = computed(() => exceptionStageOptions[exceptionStageIndex.value]?.text || '人工跟进')
-const exceptionTypeLabels = computed(() => exceptionTypeOptions.map((item) => item.text))
-const exceptionTypeIndex = computed(() => Math.max(0, exceptionTypeOptions.findIndex((item) => item.value === exceptionReportForm.value.type)))
-const exceptionTypeLabel = computed(() => exceptionTypeOptions[exceptionTypeIndex.value]?.text || '请选择异常类型')
+const exceptionSourceModuleOptions = computed(() => [{ text: '请选择或输入来源模块', value: '' }, ...(exceptionSourceModuleMap[exceptionReportForm.value.stage] || exceptionSourceModuleMap.manual).map((value) => ({ text: value, value }))])
+const exceptionSourceModuleLabels = computed(() => exceptionSourceModuleOptions.value.map((item) => item.text))
+const exceptionSourceModuleIndex = computed(() => Math.max(0, exceptionSourceModuleOptions.value.findIndex((item) => item.value === exceptionReportForm.value.sourceModule)))
+const exceptionSourceModuleLabel = computed(() => exceptionSourceModuleOptions.value[exceptionSourceModuleIndex.value]?.text || '请选择或输入来源模块')
+const exceptionTypeOptions = computed(() => [
+  { text: '请先按环节选择类型', value: '' },
+  ...exceptionTypeBaseOptions.filter((item) => !item.sourceTypes?.length || item.sourceTypes.includes(exceptionReportForm.value.stage))
+])
+const exceptionTypeLabels = computed(() => exceptionTypeOptions.value.map((item) => item.text))
+const exceptionTypeIndex = computed(() => Math.max(0, exceptionTypeOptions.value.findIndex((item) => item.value === exceptionReportForm.value.type)))
+const exceptionTypeLabel = computed(() => exceptionTypeOptions.value[exceptionTypeIndex.value]?.text || '请选择异常类型')
 const exceptionLevelLabels = computed(() => exceptionLevelOptions.map((item) => item.text))
 const exceptionLevelIndex = computed(() => Math.max(0, exceptionLevelOptions.findIndex((item) => item.value === exceptionReportForm.value.level)))
 const exceptionLevelLabel = computed(() => exceptionLevelOptions[exceptionLevelIndex.value]?.text || '一般')
-const exceptionDocTypeLabels = computed(() => exceptionDocTypeOptions.map((item) => item.text))
-const exceptionDocTypeIndex = computed(() => Math.max(0, exceptionDocTypeOptions.findIndex((item) => item.value === exceptionReportForm.value.relatedDocType)))
-const exceptionDocTypeLabel = computed(() => exceptionDocTypeOptions[exceptionDocTypeIndex.value]?.text || '手工记录')
-const exceptionProjectOptions = computed(() => [{ text: '请选择项目号', value: '' }, ...exceptionProjects.value.map((row) => ({ text: exceptionProjectLabelText(row), value: firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.code, row.id) }))])
+const exceptionDocTypePickerOptions = computed(() => [{ text: '单据类型', value: '' }, ...exceptionDocTypeOptions])
+const exceptionDocTypeLabels = computed(() => exceptionDocTypePickerOptions.value.map((item) => item.text))
+const exceptionDocTypeIndex = computed(() => Math.max(0, exceptionDocTypePickerOptions.value.findIndex((item) => item.value === exceptionReportForm.value.relatedDocType)))
+const exceptionDocTypeLabel = computed(() => exceptionDocTypePickerOptions.value[exceptionDocTypeIndex.value]?.text || '单据类型')
+const exceptionProjectOptions = computed(() => [{ text: '请选择项目号', value: '', row: null }, ...exceptionProjects.value.map((row) => ({ text: exceptionProjectLabelText(row), value: exceptionProjectValue(row), row })).filter((item) => item.value)])
 const exceptionProjectLabels = computed(() => exceptionProjectOptions.value.map((item) => item.text))
 const exceptionProjectIndex = computed(() => Math.max(0, exceptionProjectOptions.value.findIndex((item) => item.value === exceptionReportForm.value.projectNo)))
 const exceptionProjectLabel = computed(() => exceptionProjectOptions.value[exceptionProjectIndex.value]?.text || '请选择项目号')
-const exceptionMoldOptions = computed(() => [{ text: '请选择模具号', value: '' }, ...exceptionMolds.value.map((row) => ({ text: exceptionMoldLabelText(row), value: firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.code, row.id) }))])
+const exceptionMoldOptions = computed(() => {
+  const projectNo = exceptionReportForm.value.projectNo
+  if (!projectNo) return [{ text: '请先选择项目号', value: '', row: null }]
+  const rows = exceptionMolds.value
+    .filter((row) => !exceptionMoldProjectValue(row) || exceptionMoldProjectValue(row) === projectNo)
+    .map((row) => ({ text: exceptionMoldLabelText(row), value: exceptionMoldValue(row), row }))
+    .filter((item) => item.value)
+  return [{ text: rows.length ? '请选择模具号' : '当前项目暂无模具', value: '', row: null }, ...rows]
+})
 const exceptionMoldLabels = computed(() => exceptionMoldOptions.value.map((item) => item.text))
 const exceptionMoldIndex = computed(() => Math.max(0, exceptionMoldOptions.value.findIndex((item) => item.value === exceptionReportForm.value.moldNo)))
 const exceptionMoldLabel = computed(() => exceptionMoldOptions.value[exceptionMoldIndex.value]?.text || '请选择模具号')
-const exceptionPartOptions = computed(() => [{ text: '请选择零件号', value: '' }, ...exceptionParts.value.map((row) => ({ text: exceptionPartLabelText(row), value: firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.item, row.id) }))])
+const exceptionPartOptions = computed(() => {
+  const workId = exceptionReportForm.value.workId
+  if (!workId) return [{ text: '请先选择关联工单', value: '', row: null }]
+  const workOrder = exceptionWorkOrderOptions.value.find((item) => item.value === workId)?.row || {}
+  const workPart = exceptionWorkOrderPartValue(workOrder)
+  const rows = exceptionParts.value
+    .filter((row) => !workPart || exceptionPartValue(row) === workPart)
+    .map((row) => ({ text: exceptionPartLabelText(row), value: exceptionPartValue(row), row }))
+    .filter((item) => item.value)
+  if (!rows.length && workPart) rows.push({ text: workPart, value: workPart, row: workOrder })
+  return [{ text: rows.length ? '请选择零件号' : '当前工单暂无零件', value: '', row: null }, ...rows]
+})
 const exceptionPartLabels = computed(() => exceptionPartOptions.value.map((item) => item.text))
 const exceptionPartIndex = computed(() => Math.max(0, exceptionPartOptions.value.findIndex((item) => item.value === exceptionReportForm.value.partNo)))
-const exceptionPartLabel = computed(() => exceptionPartOptions.value[exceptionPartIndex.value]?.text || '请选择零件号')
-const exceptionWorkOrderOptions = computed(() => [{ text: '生产异常可选择工单', value: '' }, ...exceptionWorkOrders.value.map((row) => ({ text: exceptionWorkOrderLabelText(row), value: firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.gongdanId, row.gongdan_id, row.id) }))])
+const exceptionPartLabel = computed(() => exceptionPartOptions.value[exceptionPartIndex.value]?.text || (exceptionReportForm.value.workId ? '请选择零件号' : '请先选择关联工单'))
+const exceptionWorkOrderOptions = computed(() => [{ text: '请选择关联工单', value: '', row: null }, ...exceptionWorkOrders.value.map((row) => ({ text: exceptionWorkOrderLabelText(row), value: exceptionWorkOrderValue(row), row })).filter((item) => item.value)])
 const exceptionWorkOrderLabels = computed(() => exceptionWorkOrderOptions.value.map((item) => item.text))
 const exceptionWorkOrderIndex = computed(() => Math.max(0, exceptionWorkOrderOptions.value.findIndex((item) => item.value === exceptionReportForm.value.workId)))
-const exceptionWorkOrderLabel = computed(() => exceptionWorkOrderOptions.value[exceptionWorkOrderIndex.value]?.text || '生产异常可选择工单')
+const exceptionWorkOrderLabel = computed(() => exceptionWorkOrderOptions.value[exceptionWorkOrderIndex.value]?.text || '请选择关联工单')
 const exceptionResourceOptions = computed(() => [{ text: '机台、工序或资源名称', value: '' }, ...exceptionResources.value.map((row) => ({ text: exceptionResourceLabelText(row), value: firstText(row.equipmentCode, row.equipment_code, row.equipmentNo, row.equipment_no, row.code, row.name, row.id) }))])
 const exceptionResourceLabels = computed(() => exceptionResourceOptions.value.map((item) => item.text))
 const exceptionResourceIndex = computed(() => Math.max(0, exceptionResourceOptions.value.findIndex((item) => item.value === exceptionReportForm.value.affectedResource)))
 const exceptionResourceLabel = computed(() => exceptionResourceOptions.value[exceptionResourceIndex.value]?.text || '机台、工序或资源名称')
+const exceptionRelatedDocOptions = computed(() => {
+  const docType = exceptionReportForm.value.relatedDocType
+  if (!docType) return [{ text: '请选择单据类型', value: '', row: null }]
+  const rows = docType === 'work_order'
+    ? exceptionWorkOrders.value.map((row) => ({ text: exceptionWorkOrderLabelText(row), value: exceptionWorkOrderValue(row), row }))
+    : exceptionRelatedDocs.value.map((row) => ({ text: exceptionRelatedDocLabelText(row), value: exceptionRelatedDocValue(row), row }))
+  return [{ text: docType === 'manual_record' ? '手工记录' : '请选择或输入单据号', value: '', row: null }, ...rows.filter((item) => item.value)]
+})
+const exceptionRelatedDocLabels = computed(() => exceptionRelatedDocOptions.value.map((item) => item.text))
+const exceptionRelatedDocIndex = computed(() => Math.max(0, exceptionRelatedDocOptions.value.findIndex((item) => item.value === exceptionReportForm.value.relatedDocNo)))
+const exceptionRelatedDocLabel = computed(() => exceptionRelatedDocOptions.value[exceptionRelatedDocIndex.value]?.text || '请选择或输入单据号')
+const exceptionSourceLineOptions = computed(() => [{ text: '选择源单后自动匹配', value: '', row: null }, ...exceptionSourceLines.value.map((row) => ({ text: exceptionSourceLineLabelText(row), value: exceptionSourceLineValue(row), row })).filter((item) => item.value)])
+const exceptionSourceLineLabels = computed(() => exceptionSourceLineOptions.value.map((item) => item.text))
+const exceptionSourceLineIndex = computed(() => Math.max(0, exceptionSourceLineOptions.value.findIndex((item) => item.value === exceptionReportForm.value.sourceLineId)))
+const exceptionSourceLineLabel = computed(() => exceptionSourceLineOptions.value[exceptionSourceLineIndex.value]?.text || '选择源单后自动匹配')
+const exceptionDeptOptions = computed(() => [{ text: '请选择责任部门', value: '', row: null }, ...exceptionDepartments.value.map((row) => ({ text: exceptionDeptLabelText(row), value: exceptionDeptValue(row), row })).filter((item) => item.value)])
+const exceptionDeptLabels = computed(() => exceptionDeptOptions.value.map((item) => item.text))
+const exceptionDeptIndex = computed(() => Math.max(0, exceptionDeptOptions.value.findIndex((item) => item.value === exceptionReportForm.value.ownerDept)))
+const exceptionDeptLabel = computed(() => exceptionDeptOptions.value[exceptionDeptIndex.value]?.text || '请选择责任部门')
+const exceptionUserOptions = computed(() => {
+  if (!exceptionReportForm.value.ownerDept) return [{ text: '请先选择责任部门', value: '', row: null }]
+  return [{ text: '请选择责任人', value: '', row: null }, ...exceptionUsers.value.map((row) => ({ text: exceptionUserLabelText(row), value: exceptionUserValue(row), row })).filter((item) => item.value)]
+})
+const exceptionUserLabels = computed(() => exceptionUserOptions.value.map((item) => item.text))
+const exceptionUserIndex = computed(() => Math.max(0, exceptionUserOptions.value.findIndex((item) => item.value === exceptionReportForm.value.ownerUser)))
+const exceptionUserLabel = computed(() => exceptionUserOptions.value[exceptionUserIndex.value]?.text || '请选择责任人')
 function modeClass(mode, base = 'mode-tab') {
   return currentMode.value === mode ? `${base} active` : base
 }
@@ -4751,13 +4896,17 @@ async function applyCapacityReserve() {
 
 function createExceptionReportForm() {
   return {
-    stage: 'manual_followup',
-    sourceModule: '排产执行',
+    stage: 'manual',
+    sourceModule: '',
     projectNo: '',
     moldNo: '',
     drawingVersion: '',
-    relatedDocType: 'manual_record',
-    type: 'other_issue',
+    relatedDocType: '',
+    relatedDocNo: '',
+    relatedDocId: undefined,
+    sourceLineId: '',
+    sourceLineName: '',
+    type: '',
     level: 'normal',
     workId: '',
     partNo: '',
@@ -4767,11 +4916,11 @@ function createExceptionReportForm() {
     description: '',
     handleType: 'manual_followup',
     estHours: 0,
-    ownerDept: '生产',
-    ownerUser: currentRouteAdjustUser(),
-    needRepair: false,
-    needRemold: false,
-    needPlan: false,
+    ownerDept: '',
+    ownerUser: '',
+    needRepair: 0,
+    needRemold: 0,
+    needPlan: 0,
   }
 }
 
@@ -4795,9 +4944,170 @@ function exceptionResourceLabelText(row = {}) {
   return [firstText(row.equipmentCode, row.equipment_code, row.equipmentNo, row.equipment_no, row.code), firstText(row.equipmentName, row.equipment_name, row.name), firstText(row.category, row.type)].filter(Boolean).join(' / ') || '未命名资源'
 }
 
+function exceptionProjectValue(row = {}) {
+  return firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.no, row.number, row.code, row.name, row.id)
+}
+
+function exceptionMoldValue(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.no, row.number, row.code, row.name, row.id)
+}
+
+function exceptionMoldProjectValue(row = {}) {
+  return firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.project_id, row.projectId, row.project, row.projectName, row.project_name)
+}
+
+function exceptionPartValue(row = {}) {
+  return firstText(row.partNo, row.part_no, row.partId, row.part_id, row.partCode, row.part_code, row.item, row.item_id, row.product_id, row.productId, row.code, row.name)
+}
+
+function exceptionPartMoldValue(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mold_id, row.moldId)
+}
+
+function exceptionWorkOrderValue(row = {}) {
+  return firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.workId, row.work_id, row.gongdanId, row.gongdan_id, row.reference, row.name, row.code, row.id)
+}
+
+function exceptionWorkOrderPartValue(row = {}) {
+  return firstText(row.partNo, row.part_no, row.partId, row.part_id, row.partCode, row.part_code, row.item, row.item_id, row.materialNo, row.material_no, row.product_id, row.productId)
+}
+
+function exceptionDeptValue(row = {}) {
+  return firstText(row.deptName, row.dept_name, row.name, row.label)
+}
+
+function exceptionDeptLabelText(row = {}) {
+  return firstText(row.deptName, row.dept_name, row.name, row.label, row.deptId, row.dept_id, row.id) || '未命名部门'
+}
+
+function exceptionUserValue(row = {}) {
+  return firstText(row.nickName, row.nick_name, row.name, row.userName, row.user_name, row.loginName, row.login_name)
+}
+
+function exceptionUserLabelText(row = {}) {
+  return [firstText(row.nickName, row.nick_name, row.name), firstText(row.userName, row.user_name, row.loginName, row.login_name)].filter(Boolean).join(' / ') || '未命名责任人'
+}
+
+function exceptionRelatedDocValue(row = {}) {
+  const docType = exceptionReportForm.value.relatedDocType
+  const fieldMap = {
+    purchase_order: ['orderNo', 'order_no', 'purchaseOrderNo', 'purchase_order_no'],
+    purchase_delivery_plan: ['planNo', 'plan_no', 'externalOrderNo', 'external_order_no', 'deliveryNo', 'delivery_no'],
+    supplier_delivery: ['deliveryNo', 'delivery_no'],
+    arrival_confirm: ['arrivalConfirmNo', 'arrival_confirm_no', 'deliveryNo', 'delivery_no'],
+    outsourcing_order: ['orderNo', 'order_no', 'outsourceOrderNo', 'outsource_order_no'],
+    outsource_batch: ['batchNo', 'batch_no', 'orderNo', 'order_no'],
+    work_order: ['orderNo', 'order_no', 'workOrderNo', 'work_order_no', 'gongdanId', 'gongdan_id'],
+    work_report: ['reportNo', 'report_no', 'orderNo', 'order_no'],
+    repair_order: ['repairNo', 'repair_no'],
+    design_change: ['changeNo', 'change_no'],
+    trial_order: ['trialNo', 'trial_no'],
+  }
+  for (const field of fieldMap[docType] || ['docNo', 'doc_no', 'orderNo', 'order_no', 'no', 'number', 'code', 'name']) {
+    const value = firstText(row[field])
+    if (value) return value
+  }
+  return ''
+}
+
+function exceptionRelatedDocLabelText(row = {}) {
+  const docType = exceptionReportForm.value.relatedDocType
+  const docNo = exceptionRelatedDocValue(row)
+  if (docType === 'work_order') {
+    return [docNo, firstText(row.moldNo, row.mold_no), firstText(row.partNo, row.part_no), firstText(row.operationName, row.operation_name)].filter(Boolean).join(' / ') || docNo
+  }
+  if (docType === 'purchase_order') {
+    return [docNo, firstText(row.moldNo, row.mold_no), firstText(row.projectNo, row.project_no)].filter(Boolean).join(' / ') || docNo
+  }
+  if (['supplier_delivery', 'arrival_confirm'].includes(docType)) {
+    return [docNo, firstText(row.purchaseOrderNo, row.purchase_order_no), firstText(row.partnerName, row.partner_name)].filter(Boolean).join(' / ') || docNo
+  }
+  if (docType === 'purchase_delivery_plan') {
+    return [docNo, firstText(row.purchaseOrderNo, row.purchase_order_no), firstText(row.supplierName, row.supplier_name)].filter(Boolean).join(' / ') || docNo
+  }
+  if (['outsourcing_order', 'outsource_batch'].includes(docType)) {
+    return [docNo, firstText(row.moldNo, row.mold_no), firstText(row.supplierName, row.supplier_name)].filter(Boolean).join(' / ') || docNo
+  }
+  return [docNo, firstText(row.projectNo, row.project_no, row.moldNo, row.mold_no, row.partNo, row.part_no)].filter(Boolean).join(' / ') || '未命名单据'
+}
+
+function exceptionSourceLineValue(row = {}) {
+  return firstText(row.lineId, row.line_id, row.id)
+}
+
+function exceptionSourceLineLabelText(row = {}) {
+  const qty = firstText(row.qty, row.quantity, row.planQty, row.plan_qty)
+  const unit = firstText(row.unit, row.uom, exceptionReportForm.value.unit)
+  const qtyText = qty ? `${qty}${unit || ''}` : ''
+  return [
+    firstText(row.docNo, row.doc_no, row.relatedDocNo, row.related_doc_no),
+    firstText(row.moldNo, row.mold_no),
+    firstText(row.partNo, row.part_no, row.partId, row.part_id, row.itemNo, row.item_no, row.materialNo, row.material_no),
+    firstText(row.partName, row.part_name, row.itemName, row.item_name, row.materialName, row.material_name, row.name),
+    qtyText,
+    firstText(row.statusLabel, row.status_label)
+  ].filter(Boolean).join(' / ') || (exceptionSourceLineValue(row) ? `明细 ${exceptionSourceLineValue(row)}` : '源单明细')
+}
+
+function normalizeExceptionSourceLine(row = {}) {
+  return {
+    ...row,
+    lineId: firstText(row.lineId, row.line_id, row.id),
+    docId: firstText(row.docId, row.doc_id, row.relatedDocId, row.related_doc_id),
+    docNo: firstText(row.docNo, row.doc_no, row.relatedDocNo, row.related_doc_no),
+    moldNo: firstText(row.moldNo, row.mold_no),
+    partNo: firstText(row.partNo, row.part_no, row.partId, row.part_id, row.itemNo, row.item_no, row.materialNo, row.material_no),
+    partName: firstText(row.partName, row.part_name, row.itemName, row.item_name, row.materialName, row.material_name, row.name),
+    projectNo: firstText(row.projectNo, row.project_no),
+    qty: firstText(row.qty, row.quantity, row.planQty, row.plan_qty),
+    unit: firstText(row.unit, row.uom),
+    batchNo: firstText(row.batchNo, row.batch_no),
+  }
+}
+
+function firstNumericText(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') continue
+    const text = String(value).trim()
+    if (/^-?\d+(\.\d+)?$/.test(text)) return text
+  }
+  return ''
+}
+
+function exceptionQuantityValue(row = {}) {
+  if (!row || typeof row !== 'object') return ''
+  const direct = firstNumericText(row.qty, row.quantity, row.affectedQty, row.affected_qty, row.planQty, row.plan_qty, row.plannedQty, row.planned_qty, row.requiredQty, row.required_qty, row.orderQty, row.order_qty, row.workQty, row.work_qty, row.totalQty, row.total_qty, row.itemQty, row.item_qty, row.productQty, row.product_qty, row.demandQty, row.demand_qty, row.count, row.num)
+  if (direct) return direct
+  for (const nested of [row.workOrder, row.work_order, row.order, row.demand, row.detail, row.line, row.part]) {
+    const nestedQty = exceptionQuantityValue(nested)
+    if (nestedQty) return nestedQty
+  }
+  return ''
+}
+
 function exceptionResponseRows(response = {}) {
   const data = response?.rows ? response : (response?.data || response)
-  return normalizeList(data?.rows || data?.items || data?.list || data)
+  return normalizeList(data?.rows || data?.items || data?.list || data?.lines || data)
+}
+
+function flattenExceptionTreeRows(rows = []) {
+  const result = []
+  normalizeList(rows).forEach((row) => {
+    result.push(row)
+    result.push(...flattenExceptionTreeRows(row.children))
+  })
+  return result
+}
+
+function defaultExceptionOwnerDept(sourceType) {
+  if (!sourceType || sourceType === 'manual') return ''
+  const defaultDept = exceptionStageOptions.find((item) => item.value === sourceType)?.ownerDept || ''
+  const candidates = defaultDept.split('/').map((item) => item.trim()).filter(Boolean)
+  const deptNames = exceptionDepartments.value.map(exceptionDeptValue).filter(Boolean)
+  return candidates.find((item) => deptNames.includes(item))
+    || deptNames.find((name) => candidates.some((item) => name.includes(item) || item.includes(name)))
+    || candidates[0]
+    || ''
 }
 
 async function openExceptionReportDialog() {
@@ -4816,18 +5126,25 @@ function closeExceptionReportDialog() {
 async function loadExceptionReportOptions() {
   exceptionReportLoading.value = true
   try {
-    const [projectRes, moldRes, partRes, workRes, equipmentRes] = await Promise.allSettled([
-      exceptionApi.listProjects({ pageNum: 1, pageSize: 80 }),
-      exceptionApi.listMolds({ pageNum: 1, pageSize: 80 }),
-      exceptionApi.listParts({ pageNum: 1, pageSize: 80 }),
-      exceptionApi.listWorkOrders({ pageNum: 1, pageSize: 80 }),
+    const [projectRes, moldRes, partRes, workRes, equipmentRes, deptRes, userRes] = await Promise.allSettled([
+      exceptionApi.listProjects({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listMolds({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listParts({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listWorkOrders({ pageNum: 1, pageSize: 1000 }),
       equipmentApi.list({ pageNum: 1, pageSize: 80, status: 1 }),
+      exceptionApi.listDepartments({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listUsers({ pageNum: 1, pageSize: 1000, status: '0' }),
     ])
     exceptionProjects.value = projectRes.status === 'fulfilled' ? exceptionResponseRows(projectRes.value) : []
     exceptionMolds.value = moldRes.status === 'fulfilled' ? exceptionResponseRows(moldRes.value) : []
     exceptionParts.value = partRes.status === 'fulfilled' ? exceptionResponseRows(partRes.value) : []
     exceptionWorkOrders.value = workRes.status === 'fulfilled' ? exceptionResponseRows(workRes.value) : []
     exceptionResources.value = equipmentRes.status === 'fulfilled' ? exceptionResponseRows(equipmentRes.value) : []
+    exceptionDepartments.value = deptRes.status === 'fulfilled' ? flattenExceptionTreeRows(exceptionResponseRows(deptRes.value)) : []
+    exceptionUsers.value = userRes.status === 'fulfilled' ? exceptionResponseRows(userRes.value) : []
+    exceptionReportForm.value.ownerDept = defaultExceptionOwnerDept(exceptionReportForm.value.stage)
+    await loadExceptionUsersByDept(exceptionReportForm.value.ownerDept)
+    await loadExceptionRelatedDocs(exceptionReportForm.value.relatedDocType)
   } catch (error) {
     exceptionReportError.value = error?.message || '加载异常上报候选失败'
   } finally {
@@ -4835,21 +5152,75 @@ async function loadExceptionReportOptions() {
   }
 }
 
+async function loadExceptionUsersByDept(ownerDept = exceptionReportForm.value.ownerDept) {
+  const deptName = firstText(ownerDept)
+  const dept = exceptionDepartments.value.find((row) => exceptionDeptValue(row) === deptName)
+  const deptId = firstText(dept?.deptId, dept?.dept_id, dept?.id)
+  if (!deptId) return
+  try {
+    const response = await exceptionApi.listUsers({ pageNum: 1, pageSize: 1000, deptId, status: '0' })
+    exceptionUsers.value = exceptionResponseRows(response)
+  } catch {
+    // Keep the existing user list when department filtering is unavailable.
+  }
+}
+
+async function loadExceptionRelatedDocs(docType = exceptionReportForm.value.relatedDocType) {
+  exceptionRelatedDocs.value = []
+  const params = { pageNum: 1, pageSize: 1000 }
+  const loaders = {
+    purchase_order: exceptionApi.listPurchaseOrders,
+    purchase_delivery_plan: exceptionApi.listPurchaseDeliveryPlans,
+    supplier_delivery: exceptionApi.listSupplierDeliveries,
+    arrival_confirm: exceptionApi.listArrivalConfirms,
+    outsourcing_order: exceptionApi.listOutsourceOrders,
+    outsource_batch: exceptionApi.listOutsourceBatches,
+    repair_order: exceptionApi.listRepairs,
+    design_change: exceptionApi.listDesignChanges,
+    trial_order: exceptionApi.listTrialOrders,
+  }
+  const loader = loaders[docType]
+  if (!loader) return
+  try {
+    const response = await loader(params)
+    exceptionRelatedDocs.value = exceptionResponseRows(response)
+  } catch {
+    exceptionRelatedDocs.value = []
+  }
+}
+
 function changeExceptionStage(event) {
   const index = Number(event?.detail?.value || 0)
-  exceptionReportForm.value.stage = exceptionStageOptions[index]?.value || 'manual_followup'
+  const option = exceptionStageOptions[index] || exceptionStageOptions.find((item) => item.value === 'manual')
+  const previousDefaultDept = defaultExceptionOwnerDept(exceptionReportForm.value.stage)
+  exceptionReportForm.value.stage = option?.value || 'manual'
+  if (!exceptionTypeOptions.value.some((item) => item.value === exceptionReportForm.value.type)) exceptionReportForm.value.type = ''
+  if (!exceptionSourceModuleOptions.value.some((item) => item.value === exceptionReportForm.value.sourceModule)) exceptionReportForm.value.sourceModule = ''
+  if (!exceptionReportForm.value.ownerDept || exceptionReportForm.value.ownerDept === previousDefaultDept) {
+    exceptionReportForm.value.ownerDept = defaultExceptionOwnerDept(exceptionReportForm.value.stage)
+    exceptionReportForm.value.ownerUser = ''
+    loadExceptionUsersByDept(exceptionReportForm.value.ownerDept)
+  }
+  if (exceptionReportForm.value.stage === 'purchase' && !exceptionReportForm.value.relatedDocType) exceptionReportForm.value.relatedDocType = 'purchase_order'
+  if (exceptionReportForm.value.stage === 'outsourcing' && !exceptionReportForm.value.relatedDocType) exceptionReportForm.value.relatedDocType = 'outsourcing_order'
+  if (exceptionReportForm.value.relatedDocType) loadExceptionRelatedDocs(exceptionReportForm.value.relatedDocType)
+}
+
+function changeExceptionSourceModule(event) {
+  const index = Number(event?.detail?.value || 0)
+  exceptionReportForm.value.sourceModule = exceptionSourceModuleOptions.value[index]?.value || ''
 }
 
 function changeExceptionType(event) {
   const index = Number(event?.detail?.value || 0)
-  const value = exceptionTypeOptions[index]?.value || 'other_issue'
+  const value = exceptionTypeOptions.value[index]?.value || ''
   exceptionReportForm.value.type = value
   if (value === 'scrap' || value === 'rework') {
     exceptionReportForm.value.relatedDocType = 'work_order'
     exceptionReportForm.value.handleType = 'work_order_reschedule'
   }
-  exceptionReportForm.value.needRepair = value === 'rework' || exceptionReportForm.value.needRepair
-  exceptionReportForm.value.needPlan = ['delay', 'scrap', 'rework'].includes(value) || exceptionReportForm.value.needPlan
+  if (value === 'rework') exceptionReportForm.value.needRepair = 1
+  if (['delay', 'scrap', 'rework'].includes(value)) exceptionReportForm.value.needPlan = 1
 }
 
 function changeExceptionLevel(event) {
@@ -4859,44 +5230,108 @@ function changeExceptionLevel(event) {
 
 function changeExceptionDocType(event) {
   const index = Number(event?.detail?.value || 0)
-  exceptionReportForm.value.relatedDocType = exceptionDocTypeOptions[index]?.value || 'manual_record'
+  exceptionReportForm.value.relatedDocType = exceptionDocTypePickerOptions.value[index]?.value || ''
+  exceptionReportForm.value.relatedDocNo = ''
+  exceptionReportForm.value.relatedDocId = undefined
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  exceptionReportForm.value.workId = ''
+  exceptionReportForm.value.partNo = ''
+  exceptionReportForm.value.affectedQty = ''
+  exceptionSourceLines.value = []
+  loadExceptionRelatedDocs(exceptionReportForm.value.relatedDocType)
 }
 
-function changeExceptionProject(event) {
+async function changeExceptionProject(event) {
   const option = exceptionProjectOptions.value[Number(event?.detail?.value || 0)]
   exceptionReportForm.value.projectNo = option?.value || ''
+  exceptionReportForm.value.moldNo = ''
+  exceptionReportForm.value.partNo = ''
+  if (exceptionReportForm.value.projectNo) await reloadExceptionMoldsByProject()
 }
 
 async function changeExceptionMold(event) {
   const option = exceptionMoldOptions.value[Number(event?.detail?.value || 0)]
   exceptionReportForm.value.moldNo = option?.value || ''
   exceptionReportForm.value.partNo = ''
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
   if (exceptionReportForm.value.moldNo) await reloadExceptionPartsByMold()
+  await loadExceptionSourceLines(false)
+}
+
+async function reloadExceptionMoldsByProject() {
+  try {
+    const response = await exceptionApi.listMolds({ pageNum: 1, pageSize: 1000, projectNo: exceptionReportForm.value.projectNo })
+    const rows = exceptionResponseRows(response)
+    if (rows.length) exceptionMolds.value = rows
+  } catch {
+    // Keep existing mold candidates when scoped query is unavailable.
+  }
 }
 
 async function reloadExceptionPartsByMold() {
   try {
-    const response = await exceptionApi.listParts({ pageNum: 1, pageSize: 80, moldNo: exceptionReportForm.value.moldNo })
+    const response = await exceptionApi.listParts({ pageNum: 1, pageSize: 1000, moldNo: exceptionReportForm.value.moldNo })
     exceptionParts.value = exceptionResponseRows(response)
   } catch {
     // Keep existing part candidates when scoped query is unavailable.
   }
 }
 
-function changeExceptionPart(event) {
+async function changeExceptionPart(event) {
+  if (!exceptionReportForm.value.workId) {
+    exceptionReportForm.value.partNo = ''
+    return
+  }
   const option = exceptionPartOptions.value[Number(event?.detail?.value || 0)]
   exceptionReportForm.value.partNo = option?.value || ''
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  applyExceptionQuantityFallback(option?.row || {})
+  await loadExceptionSourceLines(true, option?.row || {})
 }
 
-function changeExceptionWorkOrder(event) {
+async function changeExceptionWorkOrder(event) {
   const index = Number(event?.detail?.value || 0)
   const option = exceptionWorkOrderOptions.value[index]
-  const row = index > 0 ? exceptionWorkOrders.value[index - 1] || {} : {}
+  const row = option?.row || {}
   exceptionReportForm.value.workId = option?.value || ''
   exceptionReportForm.value.relatedDocType = exceptionReportForm.value.workId ? 'work_order' : exceptionReportForm.value.relatedDocType
+  exceptionReportForm.value.relatedDocNo = exceptionReportForm.value.workId || ''
+  exceptionReportForm.value.relatedDocId = firstText(row.id, row.workOrderId, row.work_order_id) || undefined
   exceptionReportForm.value.moldNo = firstText(row.moldNo, row.mold_no, exceptionReportForm.value.moldNo)
-  exceptionReportForm.value.partNo = firstText(row.partNo, row.part_no, row.item, exceptionReportForm.value.partNo)
+  exceptionReportForm.value.partNo = firstText(exceptionWorkOrderPartValue(row), exceptionReportForm.value.partNo)
   exceptionReportForm.value.projectNo = firstText(row.projectNo, row.project_no, exceptionReportForm.value.projectNo)
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  exceptionReportForm.value.affectedQty = ''
+  if (exceptionReportForm.value.moldNo) await reloadExceptionPartsByMold()
+  await loadExceptionSourceLines(true, row)
+}
+
+async function changeExceptionRelatedDoc(event) {
+  const option = exceptionRelatedDocOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.relatedDocNo = option?.value || ''
+  exceptionReportForm.value.relatedDocId = firstText(option?.row?.id, option?.row?.docId, option?.row?.doc_id) || undefined
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  exceptionReportForm.value.affectedQty = ''
+  if (exceptionReportForm.value.relatedDocType === 'work_order') {
+    const workIndex = exceptionWorkOrderOptions.value.findIndex((item) => item.value === option?.value)
+    await changeExceptionWorkOrder({ detail: { value: workIndex >= 0 ? workIndex : 0 } })
+    return
+  }
+  const row = option?.row || {}
+  exceptionReportForm.value.projectNo = firstText(row.projectNo, row.project_no, exceptionReportForm.value.projectNo)
+  exceptionReportForm.value.moldNo = firstText(row.moldNo, row.mold_no, exceptionReportForm.value.moldNo)
+  exceptionReportForm.value.partNo = firstText(row.partNo, row.part_no, row.materialNo, row.material_no, exceptionReportForm.value.partNo)
+  await loadExceptionSourceLines(true, row)
+}
+
+function changeExceptionSourceLine(event) {
+  const option = exceptionSourceLineOptions.value[Number(event?.detail?.value || 0)]
+  applyExceptionSourceLine(option)
 }
 
 function changeExceptionResource(event) {
@@ -4904,20 +5339,112 @@ function changeExceptionResource(event) {
   exceptionReportForm.value.affectedResource = option?.value || ''
 }
 
+function changeExceptionDept(event) {
+  const option = exceptionDeptOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.ownerDept = option?.value || ''
+  exceptionReportForm.value.ownerUser = ''
+  loadExceptionUsersByDept(exceptionReportForm.value.ownerDept)
+}
+
+function changeExceptionUser(event) {
+  const option = exceptionUserOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.ownerUser = option?.value || ''
+}
+
+function exceptionDecisionIndex(value) {
+  const index = exceptionDecisionOptions.findIndex((item) => Number(item.value) === Number(value))
+  return Math.max(0, index)
+}
+
+function exceptionDecisionLabel(value) {
+  return exceptionDecisionOptions[exceptionDecisionIndex(value)]?.text || '否'
+}
+
+function changeExceptionDecision(key, event) {
+  const option = exceptionDecisionOptions[Number(event?.detail?.value || 0)] || exceptionDecisionOptions[0]
+  exceptionReportForm.value[key] = option.value
+}
+
 function stepExceptionHours(delta) {
   exceptionReportForm.value.estHours = Math.max(0, Math.round((numberValue(exceptionReportForm.value.estHours) + delta) * 10) / 10)
+}
+
+async function loadExceptionSourceLines(autoPick = true, fallbackRow = {}) {
+  const form = exceptionReportForm.value
+  const relatedDocType = firstText(form.relatedDocType)
+  const relatedDocNo = firstText(form.relatedDocNo, form.workId)
+  if (!relatedDocType || !relatedDocNo || relatedDocType === 'manual_record') {
+    exceptionSourceLines.value = []
+    if (autoPick) applyExceptionQuantityFallback(fallbackRow)
+    return []
+  }
+  try {
+    const response = await exceptionApi.listSourceLines({
+      sourceType: form.stage || undefined,
+      sourceModule: form.sourceModule || undefined,
+      relatedDocType,
+      relatedDocNo,
+      moldNo: form.moldNo || undefined,
+      partNo: form.partNo || undefined,
+    })
+    exceptionSourceLines.value = exceptionResponseRows(response)
+      .map(normalizeExceptionSourceLine)
+      .filter((row) => exceptionSourceLineValue(row) && exceptionSourceLineLabelText(row))
+    if (autoPick) {
+      const current = exceptionSourceLines.value.find((row) => exceptionSourceLineValue(row) === form.sourceLineId)
+      const matched = current || findAutoExceptionSourceLine(fallbackRow)
+      if (matched) applyExceptionSourceLine({ row: matched, value: exceptionSourceLineValue(matched), text: exceptionSourceLineLabelText(matched) })
+      else applyExceptionQuantityFallback(fallbackRow)
+    }
+    return exceptionSourceLines.value
+  } catch {
+    exceptionSourceLines.value = []
+    if (autoPick) applyExceptionQuantityFallback(fallbackRow)
+    return []
+  }
+}
+
+function findAutoExceptionSourceLine(fallbackRow = {}) {
+  const partNo = firstText(exceptionReportForm.value.partNo, exceptionWorkOrderPartValue(fallbackRow))
+  const docNo = firstText(exceptionReportForm.value.relatedDocNo, exceptionReportForm.value.workId)
+  const rows = exceptionSourceLines.value
+  return rows.find((row) => {
+    const rowPart = firstText(row.partNo, row.part_no)
+    const rowDoc = firstText(row.docNo, row.doc_no, row.relatedDocNo, row.related_doc_no, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.workId, row.work_id, row.gongdanId, row.gongdan_id)
+    return (!partNo || rowPart === partNo) && (!docNo || !rowDoc || rowDoc === docNo)
+  }) || (rows.length === 1 ? rows[0] : null)
+}
+
+function applyExceptionSourceLine(option = {}) {
+  const row = option?.row || {}
+  exceptionReportForm.value.sourceLineId = option?.value || ''
+  exceptionReportForm.value.sourceLineName = option?.text || ''
+  exceptionReportForm.value.relatedDocId = firstText(row.docId, row.doc_id, exceptionReportForm.value.relatedDocId) || undefined
+  exceptionReportForm.value.projectNo = firstText(row.projectNo, row.project_no, exceptionReportForm.value.projectNo)
+  exceptionReportForm.value.partNo = firstText(row.partNo, row.part_no, exceptionReportForm.value.partNo)
+  exceptionReportForm.value.moldNo = firstText(row.moldNo, row.mold_no, exceptionReportForm.value.moldNo)
+  exceptionReportForm.value.affectedQty = firstText(row.qty, exceptionQuantityValue(row), exceptionReportForm.value.affectedQty)
+  exceptionReportForm.value.unit = firstText(row.unit, row.uom, exceptionReportForm.value.unit)
+}
+
+function applyExceptionQuantityFallback(row = {}) {
+  const workId = firstText(exceptionReportForm.value.workId, exceptionWorkOrderValue(row))
+  const qty = exceptionQuantityValue(row) || (workId ? '1' : '')
+  if (qty) exceptionReportForm.value.affectedQty = qty
 }
 
 function buildExceptionReportPayload() {
   const form = exceptionReportForm.value
   const payload = {
-    sourceType: ['scrap', 'rework'].includes(form.type) ? 'scrap_rework' : 'production',
-    sourceModule: form.sourceModule || '排产执行',
+    sourceType: form.stage || 'manual',
+    sourceModule: form.sourceModule || undefined,
     type: form.type,
     level: form.level || 'normal',
     handleType: form.handleType || 'manual_followup',
     relatedDocType: form.relatedDocType || (form.workId ? 'work_order' : 'manual_record'),
-    relatedDocNo: form.workId || undefined,
+    relatedDocNo: firstText(form.relatedDocNo, form.workId) || undefined,
+    relatedDocId: form.relatedDocId || undefined,
+    relatedDocLineId: form.sourceLineId || undefined,
     projectNo: form.projectNo || undefined,
     moldNo: form.moldNo || undefined,
     drawingVersion: form.drawingVersion || undefined,
@@ -4930,12 +5457,12 @@ function buildExceptionReportPayload() {
     affectedQty: form.affectedQty !== '' ? Number(form.affectedQty) : undefined,
     unit: form.unit || '件',
     description: form.description,
-    ownerDept: form.ownerDept || '生产',
+    ownerDept: form.ownerDept || undefined,
     ownerUser: form.ownerUser || undefined,
     estHours: Number(form.estHours) || undefined,
-    needRepair: form.needRepair ? 1 : 0,
-    needRemold: form.needRemold ? 1 : 0,
-    needPlan: form.needPlan ? 1 : 0,
+    needRepair: Number(form.needRepair) || 0,
+    needRemold: Number(form.needRemold) || 0,
+    needPlan: Number(form.needPlan) || 0,
   }
   Object.keys(payload).forEach((key) => {
     if (payload[key] === undefined || payload[key] === null || payload[key] === '') delete payload[key]
