@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 const homeSource = readFileSync(new URL("../pages/index/index.vue", import.meta.url), "utf8");
 const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversation/index.vue", import.meta.url), "utf8");
+const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
 
 test("mobile supply-chain drawer exposes the supplier AI conversation", () => {
   assert.match(homeSource, /title:\s*'供应链协同管理'[\s\S]*?name:\s*'供应商AI对话'/, "supply-chain group should include supplier AI");
@@ -49,5 +50,36 @@ test("mobile supplier AI drawer renders the same project tree levels as the web 
   assert.match(pageSource, /v-for="order in projectSidebarOrders\(mold\)"/, "supplier AI drawer should render order nodes below molds");
   assert.match(pageSource, /function projectSidebarMolds\(project = \{\}\)[\s\S]*?project\.molds/, "supplier AI drawer should read backend mold children");
   assert.match(pageSource, /function projectSidebarOrders\(mold = \{\}\)[\s\S]*?mold\.orders/, "supplier AI drawer should read backend order children");
-  assert.match(pageSource, /function openTreeOrderPrompt\(order = \{\}\)[\s\S]*?orderQuery\.value = targetOrderNo/, "supplier AI drawer order nodes should open the matching order-center query");
+  assert.match(pageSource, /function firstProjectTreeOrder\(project = \{\}\)[\s\S]*?projectSidebarMolds\(project\)[\s\S]*?projectSidebarOrders\(mold\)\[0\]/, "supplier AI project nodes should resolve their first tree order");
+  assert.match(pageSource, /async function openProjectPrompt\(project = \{\}\)[\s\S]*?await openTreeOrderConversation\(order\)/, "supplier AI project clicks should open the order conversation directly when an order exists");
+  assert.match(pageSource, /async function openMoldPrompt\(mold = \{\}, project = \{\}\)[\s\S]*?await openTreeOrderConversation\(order\)/, "supplier AI mold clicks should open the order conversation directly when an order exists");
+  assert.match(pageSource, /function openOrderCenterQuery\(keyword = ''\)[\s\S]*?orderQuery\.value = query/, "supplier AI tree should keep order-center query only as a fallback");
+  assert.match(pageSource, /@click="openTreeOrderConversation\(order\)"/, "supplier AI drawer order nodes should open the matching order conversation");
+  assert.match(pageSource, /function treeOrderSupplierSessionId\(order = \{\}\)[\s\S]*?order\.orderSupplierId/, "supplier AI drawer should use the tree order supplier-session id");
+  assert.match(pageSource, /async function activateTreeSupplierOrderDetail\(order = \{\}\)[\s\S]*?supplierApi\.getPurchaseOrder\(targetOrderId\)/, "supplier AI tree orders should load ERP purchase-order detail by the matching id");
+  assert.match(pageSource, /activeSupplierOrderReadonly \? '查看订单明细' : '查看接单信息'/, "supplier AI tree orders should show a readonly order-detail entry");
+  assert.match(pageSource, /inputText\.value = ''[\s\S]*?await activateTreeSupplierOrderDetail\(order\)/, "supplier AI tree orders should not prefill an AI query message");
+  assert.match(pageSource, /function shouldOpenActiveOrderDetail\(content = ''\)[\s\S]*?text\.includes\('订单明细'\)/, "supplier AI should intercept order-detail query text locally");
+  assert.match(pageSource, /if \(shouldOpenActiveOrderDetail\(content\)\)[\s\S]*?await openActiveAcceptance\(\)[\s\S]*?return/, "supplier AI should open the order detail sheet instead of sending order-detail queries to AI");
+  assert.match(pageSource, /class="tree-order-query-card"[\s\S]*?查看订单明细[\s\S]*?采购订单号：\{\{ orderNo\(activeSupplierOrderView\) \}\}/, "supplier AI should show the web-style order detail card directly in the chat area");
+  assert.match(pageSource, /await openSupplierOrderConversation\(targetSessionId\)[\s\S]*?messages\.value = \[\]/, "supplier AI tree orders should hide stale AI replies and show only the direct order-detail card");
+});
+
+test("mobile supplier order detail sheet supports readonly web-style detail viewing", () => {
+  assert.match(pageSource, /:readonly="activeSupplierOrderReadonly"/, "supplier AI should pass readonly state to the order detail sheet");
+  assert.match(acceptanceSheetSource, /readonly\s*:\s*\{[\s\S]*?type:\s*Boolean[\s\S]*?default:\s*false/, "order detail sheet should expose a readonly prop");
+  assert.match(acceptanceSheetSource, /readonly \? '订单明细' : '确认接单'/, "readonly sheet title should match order detail viewing");
+  assert.match(acceptanceSheetSource, /v-if="!readonly" class="form-row"/, "readonly sheet should hide acceptance-only promised date input");
+  assert.match(acceptanceSheetSource, /v-if="readonly" class="sheet-actions readonly-actions"/, "readonly sheet should hide accept/reject actions");
+  assert.match(acceptanceSheetSource, /@click="requestShipment"[\s\S]*?登记发货/, "readonly sheet should open shipment registration instead of only closing");
+  assert.match(pageSource, /@ship="openAiShipmentRegistration"/, "supplier AI readonly order detail should route shipment registration to the page");
+  assert.match(pageSource, /async function openAiShipmentRegistration\([\s\S]*?acceptanceSheet\.value\?\.close\?\.\(\)[\s\S]*?openShipmentRegistration\(order\)/, "supplier AI should close detail sheet and open the web-style shipment registration flow");
+  assert.match(acceptanceSheetSource, /class="readonly-summary"[\s\S]*?订单总览[\s\S]*?采购订单号：/, "readonly sheet should render the web-style order overview");
+  assert.match(acceptanceSheetSource, /class="readonly-meta-grid"[\s\S]*?采购方[\s\S]*?来源申请[\s\S]*?订单交期[\s\S]*?明细数/, "readonly sheet should render the web-style meta cards");
+  assert.match(acceptanceSheetSource, /const DEFAULT_BUYER_COMPANY_NAME = '青岛瑞利杰金属有限公司'/, "readonly sheet should share the web default buyer company");
+  assert.match(acceptanceSheetSource, /const buyerName = computed\(\(\) => \{[\s\S]*?props\.order\.buyerCompanyName[\s\S]*?payload\.buyerCompanyName[\s\S]*?nestedOrder\.buyerCompanyName[\s\S]*?nestedPayload\.buyerCompanyName[\s\S]*?DEFAULT_BUYER_COMPANY_NAME/, "readonly sheet should read buyer company fields like the web detail modal");
+  assert.doesNotMatch(acceptanceSheetSource, /props\.order\.companyName|props\.order\.company_name/, "readonly sheet should not use account companyName as purchase-party fallback");
+  assert.doesNotMatch(acceptanceSheetSource, /const buyerName = computed\(\(\) => firstText\([\s\S]*?supplierName/, "readonly sheet should not use supplier fields as purchase-party fallback");
+  assert.match(acceptanceSheetSource, /class="readonly-amounts"[\s\S]*?报价口径[\s\S]*?税率[\s\S]*?合计/, "readonly sheet should render pricing summary like the web detail modal");
+  assert.match(acceptanceSheetSource, /class="readonly-table-row readonly-table-head"[\s\S]*?物料号[\s\S]*?物料名称[\s\S]*?规格\/型号[\s\S]*?材质[\s\S]*?单位[\s\S]*?单价[\s\S]*?数量[\s\S]*?小计/, "readonly sheet should render the full order detail table columns");
 });

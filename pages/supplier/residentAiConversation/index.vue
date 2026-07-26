@@ -321,14 +321,24 @@
         <view v-else class="chat-page">
           <view v-if="activeSupplierOrderId" class="active-order-bar">
             <view>
-              <text class="active-order-label">待接单</text>
+              <text class="active-order-label">{{ activeSupplierOrderReadonly ? '订单查询' : '待接单' }}</text>
               <text class="active-order-number">{{ orderNo(activeSupplierOrderView) }}</text>
             </view>
             <button class="active-order-button" :disabled="acceptanceSubmitting" @click="openActiveAcceptance">
-              查看接单信息
+              {{ activeSupplierOrderReadonly ? '查看订单明细' : '查看接单信息' }}
             </button>
           </view>
-          <view v-if="!messages.length" class="supplier-chat-home">
+          <view v-if="activeSupplierOrderReadonly && activeSupplierOrderId" class="tree-order-query-card">
+            <view class="tree-order-query-icon">
+              <uni-icons type="calendar" size="17" color="#2f6f5f" />
+            </view>
+            <button class="tree-order-query-button" @click="openActiveAcceptance">
+              <uni-icons type="compose" size="16" color="#2f6f5f" />
+              <text>查看订单明细</text>
+              <text>采购订单号：{{ orderNo(activeSupplierOrderView) }}</text>
+            </button>
+          </view>
+          <view v-if="!messages.length && !activeSupplierOrderReadonly" class="supplier-chat-home">
             <view class="supplier-chat-title-wrap">
               <text class="supplier-chat-title">有什么我能帮你的吗？</text>
               <text class="supplier-chat-subtitle">AI 可能会犯错，请核实重要信息。</text>
@@ -594,8 +604,10 @@
       :order="activeSupplierOrderView"
       :details="activeSupplierOrderDetails"
       :submitting="acceptanceSubmitting"
+      :readonly="activeSupplierOrderReadonly"
       @accept="submitAiAcceptance"
       @reject="openAiRejectDialog"
+      @ship="openAiShipmentRegistration"
     />
 
     <uni-popup ref="aiRejectPopup" type="bottom" background-color="#ffffff">
@@ -752,7 +764,7 @@
                     </view>
                     <text v-if="projectSidebarDate(mold)" class="project-date">{{ projectSidebarDate(mold) }}</text>
                   </button>
-                  <button v-for="order in projectSidebarOrders(mold)" :key="projectSidebarOrderKey(order)" class="project-order-row" @click="openTreeOrderPrompt(order)">
+                  <button v-for="order in projectSidebarOrders(mold)" :key="projectSidebarOrderKey(order)" class="project-order-row" @click="openTreeOrderConversation(order)">
                     <view class="project-name-line">
                       <uni-icons type="chatboxes" size="13" color="#64748b" />
                       <text>{{ projectSidebarOrderTitle(order) }}</text>
@@ -816,6 +828,7 @@ const inputText = ref('')
 const messages = ref([])
 const activeSupplierOrderId = ref('')
 const activeSupplierOrder = ref({})
+const activeSupplierOrderReadonly = ref(false)
 const acceptanceSubmitting = ref(false)
 const aiRejectReason = ref('')
 const sessionSummaries = ref([])
@@ -2749,51 +2762,107 @@ function projectSidebarStatus(order = {}) {
   return firstText(order.statusLabel, order.status_label, order.status)
 }
 
-function openProjectPrompt(project = {}) {
-  const projectNo = projectSidebarTitle(project)
-  if (!projectNo || projectNo === '-') return
+function firstProjectTreeOrder(project = {}) {
+  for (const mold of projectSidebarMolds(project)) {
+    const order = projectSidebarOrders(mold)[0]
+    if (order) return order
+  }
+  return null
+}
+
+function openOrderCenterQuery(keyword = '') {
+  const query = trimText(keyword)
+  if (!query || query === '-') return
   closeSessionDrawer()
   currentMode.value = 'orderCenter'
   activeHistoryId.value = ''
   sessionId.value = ''
   clearActiveSupplierOrder()
   messages.value = []
-  orderQueryDraft.value = projectNo
-  orderQuery.value = projectNo
+  orderQueryDraft.value = query
+  orderQuery.value = query
   shipmentStatus.value = 'all'
   loadSupplierOrders()
 }
 
-function openMoldPrompt(mold = {}, project = {}) {
+async function openProjectPrompt(project = {}) {
+  const order = firstProjectTreeOrder(project)
+  if (order) {
+    await openTreeOrderConversation(order)
+    return
+  }
+  openOrderCenterQuery(projectSidebarTitle(project))
+}
+
+async function openMoldPrompt(mold = {}, project = {}) {
+  const order = projectSidebarOrders(mold)[0]
+  if (order) {
+    await openTreeOrderConversation(order)
+    return
+  }
   const moldNo = projectSidebarMoldTitle(mold)
-  const fallback = projectSidebarTitle(project)
-  const keyword = moldNo && moldNo !== '-' ? moldNo : fallback
-  if (!keyword || keyword === '-') return
-  closeSessionDrawer()
-  currentMode.value = 'orderCenter'
-  activeHistoryId.value = ''
-  sessionId.value = ''
-  clearActiveSupplierOrder()
-  messages.value = []
-  orderQueryDraft.value = keyword
-  orderQuery.value = keyword
-  shipmentStatus.value = 'all'
-  loadSupplierOrders()
+  openOrderCenterQuery(moldNo && moldNo !== '-' ? moldNo : projectSidebarTitle(project))
 }
 
-function openTreeOrderPrompt(order = {}) {
+function treeOrderSupplierSessionId(order = {}) {
+  return firstText(
+    order.orderSupplierId,
+    order.order_supplier_id,
+    order.supplierOrderId,
+    order.supplier_order_id,
+    order.context?.orderSupplierId,
+    order.context?.order_supplier_id,
+    order.id
+  )
+}
+
+async function activateTreeSupplierOrderDetail(order = {}) {
+  const resolvedOrder = await resolveSupplierShipmentOrder(order)
+  const targetOrderId = supplierOrderErpId(resolvedOrder)
+  if (!targetOrderId) {
+    uni.showToast({ title: '未找到对应采购订单明细', icon: 'none' })
+    return
+  }
+  activeSupplierOrderId.value = targetOrderId
+  activeSupplierOrderReadonly.value = true
+  activeSupplierOrder.value = { ...getObject(order), ...getObject(resolvedOrder) }
+  const detailRes = await supplierApi.getPurchaseOrder(targetOrderId)
+  if (Number(detailRes?.code) !== API_CODE_SUCCESS) {
+    uni.showToast({ title: detailRes?.message || '加载订单明细失败', icon: 'none' })
+    return
+  }
+  activeSupplierOrder.value = {
+    ...getObject(order),
+    ...getObject(resolvedOrder),
+    ...getObject(detailRes.data)
+  }
+}
+
+async function openTreeOrderConversation(order = {}) {
   const targetOrderNo = projectSidebarOrderTitle(order)
-  if (!targetOrderNo || targetOrderNo === '-') return
+  const targetSessionId = treeOrderSupplierSessionId(order)
+  if ((!targetSessionId && (!targetOrderNo || targetOrderNo === '-')) || busy.value) return
   closeSessionDrawer()
-  currentMode.value = 'orderCenter'
-  activeHistoryId.value = ''
-  sessionId.value = ''
-  clearActiveSupplierOrder()
-  messages.value = []
-  orderQueryDraft.value = targetOrderNo
-  orderQuery.value = targetOrderNo
-  shipmentStatus.value = 'all'
-  loadSupplierOrders()
+  if (targetSessionId) {
+    await openSupplierOrderConversation(targetSessionId)
+    messages.value = []
+  } else {
+    currentMode.value = 'chat'
+    activeHistoryId.value = ''
+    sessionId.value = ''
+    messages.value = []
+  }
+  inputText.value = ''
+  await activateTreeSupplierOrderDetail(order)
+}
+
+function shouldOpenActiveOrderDetail(content = '') {
+  if (!activeSupplierOrderReadonly.value || !activeSupplierOrderId.value) return false
+  const text = trimText(content)
+  if (!text) return false
+  const targetOrderNo = orderNo(activeSupplierOrderView.value)
+  const asksOrderDetail = text.includes('订单明细') || text.toLowerCase().includes('order detail')
+  return asksOrderDetail && (!targetOrderNo || targetOrderNo === '-' || text.includes(targetOrderNo))
 }
 
 async function ensureChatSession() {
@@ -2833,6 +2902,12 @@ async function openSession(sessionIdValue) {
 async function sendMessage() {
   const content = trimText(inputText.value)
   if (!content || sending.value) return
+  if (shouldOpenActiveOrderDetail(content)) {
+    inputText.value = ''
+    currentMode.value = 'chat'
+    await openActiveAcceptance()
+    return
+  }
   sending.value = true
   inputText.value = ''
   currentMode.value = 'chat'
@@ -3173,6 +3248,12 @@ async function openShipmentRegistration(order) {
   await loadProcessAvailableDetails()
 }
 
+async function openAiShipmentRegistration(order = activeSupplierOrderView.value) {
+  acceptanceSheet.value?.close?.()
+  await nextTick()
+  await openShipmentRegistration(order)
+}
+
 async function changeProcessDestination(event) {
   const index = Number(event?.detail?.value ?? 0)
   processSelectedDestinationKey.value = processDestinations.value[index]?.key || ''
@@ -3300,6 +3381,7 @@ async function openExceptionConsultation(order) {
 function clearActiveSupplierOrder() {
   activeSupplierOrderId.value = ''
   activeSupplierOrder.value = {}
+  activeSupplierOrderReadonly.value = false
   aiRejectReason.value = ''
 }
 
@@ -3422,6 +3504,7 @@ async function openSupplierAcceptanceTask(task) {
       return
     }
     activeSupplierOrderId.value = targetOrderId
+    activeSupplierOrderReadonly.value = false
     activeSupplierOrder.value = getObject(detailRes.data)
   } finally {
     uni.hideLoading()
@@ -3441,6 +3524,7 @@ async function openSupplierAcceptanceTodo(task) {
   }
 
   activeSupplierOrderId.value = targetOrderId
+  activeSupplierOrderReadonly.value = false
   activeSupplierOrder.value = supplierOrderFromTask(task, targetOrderId)
   busy.value = true
   uni.showLoading({ title: '加载接单信息', mask: true })
@@ -3535,6 +3619,11 @@ onShow(() => {
 .active-order-label { display:block; color:#c2410c; font-size:22rpx; font-weight:900; }
 .active-order-number { display:block; margin-top:4rpx; color:#0f172a; font-size:26rpx; font-weight:900; }
 .active-order-button { flex:0 0 auto; height:58rpx; min-height:58rpx; margin:0; padding:0 16rpx; border:0; border-radius:10rpx; background:#2563eb; color:#fff; font-size:23rpx; font-weight:800; }
+.tree-order-query-card { margin:76rpx 12rpx 28rpx; display:flex; align-items:flex-start; gap:16rpx; }
+.tree-order-query-icon { flex:0 0 auto; width:58rpx; height:58rpx; border-radius:50%; background:#eef7f4; display:flex; align-items:center; justify-content:center; }
+.tree-order-query-button { flex:1; min-height:74rpx; margin:0; padding:0 22rpx; border:1rpx solid #9fc5bb; border-radius:14rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:flex-start; gap:10rpx; text-align:left; box-sizing:border-box; }
+.tree-order-query-button text { font-size:24rpx; font-weight:900; }
+.tree-order-query-button text:last-child { color:#0f172a; }
 .page-title-row,.order-head-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; margin:8rpx 0 18rpx; }
 .view-title { color:#001432; font-size:36rpx; font-weight:900; line-height:1.25; }
 .small-btn,.primary-small,.query-btn { margin:0; padding:0 18rpx; height:58rpx; min-height:58rpx; border-radius:12rpx; font-size:23rpx; font-weight:900; display:flex; align-items:center; justify-content:center; gap:8rpx; box-sizing:border-box; }
