@@ -2180,6 +2180,21 @@ export default {
             routeKeys: ['entrust/processor|processor|outsource/processor|加工方工作台'],
           },
           {
+            name: '加工商AI对话',
+            icon: 'AI',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/processor/aiConversation/index?entry=outsourcing-ai',
+            permissions: [
+              'ai:procurementConversation:processor',
+              'entrust:processor:view',
+            ],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['ai:processor'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '图纸查看',
             icon: '图',
             iconBg: '#f5f0ff',
@@ -3252,6 +3267,40 @@ export default {
       return ensureFixedStaticGroup(groups, 'supplyChainCollaboration')
     }
 
+    function ensureProcessorAiShortcut(groups = []) {
+      const source = menuGroups.find((group) => group.key === 'processor')
+      const sourceItem = source?.items?.find((item) => normalizeText(item.name) === '加工商AI对话')
+      if (!sourceItem || !hasMenuItemAccess(sourceItem) || !hasExactRole(sourceItem.exactRoles || [])) return groups
+      const sourceIndex = menuGroups.findIndex((group) => group.key === 'processor')
+      const groupOrder = getMenuGroupDisplayOrder(source, sourceIndex)
+      const itemIndex = source.items.findIndex((item) => normalizeText(item.name) === '加工商AI对话')
+      const targetIndex = groups.findIndex((group) => group.key === 'processor' || normalizeText(group.title) === '委外管理')
+      const targetGroup = targetIndex >= 0
+        ? groups[targetIndex]
+        : {
+            key: source.key,
+            title: source.title,
+            order: groupOrder,
+            orderPath: createStaticOrderPath(groupOrder),
+            items: [],
+          }
+      if (targetGroup.items.some((item) => normalizeText(item.name) === '加工商AI对话')) return groups
+      const nextItem = {
+        ...sourceItem,
+        sourceGroupKey: source.key,
+        sourceGroupTitle: source.title,
+        orderPath: createStaticOrderPath(groupOrder, itemIndex >= 0 ? itemIndex : targetGroup.items.length),
+        parentOrderPath: [],
+      }
+      const nextGroup = {
+        ...targetGroup,
+        items: [...targetGroup.items, nextItem].sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
+      }
+      nextGroup.displayItems = createDisplayItems(nextGroup)
+      if (targetIndex < 0) return [...groups, nextGroup]
+      return groups.map((group, index) => (index === targetIndex ? nextGroup : group))
+    }
+
     function ensureReconcileGroup(groups = []) {
       const source = menuGroups.find((group) => group.key === 'reconcile')
       if (!source?.items?.length) return groups
@@ -3286,7 +3335,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups))))))))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureProcessorAiShortcut(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
