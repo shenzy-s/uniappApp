@@ -1028,22 +1028,34 @@
             <text>批量委外</text>
           </view>
           <view class="outsource-batch-head-stats">
-            <text>{{ outsourceBatchGroups.length }} 工序</text>
-            <text>{{ outsourceBatchSelectedParts.length }} 整件</text>
-            <text>{{ outsourceBatchSelectedVisibleCount }} 工序已选</text>
+            <text>{{ outsourceBatchTreeStats.operationCount }} 工序</text>
+            <text>{{ outsourceBatchStats.leafCount }} 已选</text>
+            <text>{{ outsourceBatchStats.operationCount }} 工序/面别已选</text>
           </view>
           <button @click="closeOutsourceBatchDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <view class="outsource-batch-toolbar">
           <view class="outsource-batch-field">
+            <text>项目</text>
+            <picker mode="selector" :range="outsourceBatchProjectLabels" :value="outsourceBatchProjectIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProjectOptions.length" @change="changeOutsourceBatchProject">
+              <view class="outsource-batch-select">{{ outsourceBatchProjectLabel }}</view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field">
+            <text>模具</text>
+            <picker mode="selector" :range="outsourceBatchMoldLabels" :value="outsourceBatchMoldIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProjectNo || !outsourceBatchMoldOptions.length" @change="changeOutsourceBatchMold">
+              <view class="outsource-batch-select">{{ outsourceBatchMoldLabel }}</view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field">
             <text>工单</text>
-            <picker mode="selector" :range="outsourceBatchOrderLabels" :value="outsourceBatchOrderIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving" @change="changeOutsourceBatchOrder">
+            <picker mode="selector" :range="outsourceBatchOrderLabels" :value="outsourceBatchOrderIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProjectNo || !outsourceBatchMoldNo || !outsourceBatchOrderOptions.length" @change="changeOutsourceBatchOrder">
               <view class="outsource-batch-select">{{ outsourceBatchOrderLabel }}</view>
             </picker>
           </view>
           <view class="outsource-batch-field">
             <text>工序类型</text>
-            <picker mode="selector" :range="outsourceBatchProcessLabels" :value="outsourceBatchProcessIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchRows.length" @change="changeOutsourceBatchProcessType">
+            <picker mode="selector" :range="outsourceBatchProcessLabels" :value="outsourceBatchProcessIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProcessOptions.length" @change="changeOutsourceBatchProcessType">
               <view class="outsource-batch-select">{{ outsourceBatchProcessLabel }}</view>
             </picker>
           </view>
@@ -1053,16 +1065,16 @@
           </button>
         </view>
         <view class="outsource-batch-preview">
-          <text>批次号: {{ outsourceBatchNo || '-' }}</text>
-          <text>按工单和工序类型选择委外工序，首道可立即进入委外中，其余工序等待前序完成后自动委外。</text>
+          <text>批次号：{{ outsourceBatchNo || '-' }}</text>
+          <text>{{ outsourceBatchHelpText }}</text>
         </view>
         <view v-if="outsourceBatchError" class="outsource-batch-notice error">{{ outsourceBatchError }}</view>
         <view class="outsource-batch-tree-panel">
           <view class="outsource-batch-tree-title">
-            <text>{{ outsourceBatchLoading ? '加载中...' : '工序明细 ' + outsourceBatchGroups.length + ' 项' }}</text>
+            <text>{{ outsourceBatchLoading ? '加载中...' : '工序明细 ' + outsourceBatchTreeStats.operationCount + ' 项' }}</text>
             <view>
               <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchCheckedKeys.length" @click="clearOutsourceBatchSelection">清除建议</button>
-              <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchGroups.length" @click="selectAllOutsourceBatchLeaves">{{ outsourceBatchAllSelected ? '取消全选工序' : '全选工序' }}</button>
+              <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchLeafKeys.length" @click="selectAllOutsourceBatchLeaves">{{ outsourceBatchAllSelected ? '取消全选' : '全选工序' }}</button>
             </view>
           </view>
           <scroll-view scroll-y class="outsource-batch-tree-scroll">
@@ -1072,18 +1084,18 @@
               <view
                 v-for="row in outsourceBatchVisibleRows"
                 :key="row.key"
-                :class="['outsource-batch-node', 'level-' + row.level, !row.selectable && !row.children.length ? 'disabled' : '', isOutsourceBatchRowChecked(row) ? 'active' : '']"
+                :class="['outsource-batch-node', 'level-' + row.level, !canToggleOutsourceBatchRow(row) && !row.children.length ? 'disabled' : '', isOutsourceBatchRowChecked(row) ? 'active' : '']"
                 :style="{ paddingLeft: (12 + row.level * 22) + 'rpx' }"
               >
                 <button v-if="row.children.length" class="outsource-batch-expand" @click.stop="toggleOutsourceBatchNode(row.key)">
                   <uni-icons :type="outsourceBatchCollapsedKeys.includes(row.key) ? 'right' : 'down'" size="14" color="#64748b" />
                 </button>
                 <view v-else class="outsource-batch-expand ghost"></view>
-                <button v-if="row.selectable" class="outsource-batch-check" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click.stop="toggleOutsourceBatchRow(row)">
+                <button v-if="canToggleOutsourceBatchRow(row)" class="outsource-batch-check" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click.stop="toggleOutsourceBatchRow(row)">
                   <uni-icons v-if="isOutsourceBatchRowChecked(row)" type="checkmarkempty" size="15" color="#ffffff" />
                 </button>
                 <view v-else class="outsource-batch-check ghost"></view>
-                <view class="outsource-batch-copy" @click="row.children.length ? toggleOutsourceBatchNode(row.key) : toggleOutsourceBatchRow(row)">
+                <view class="outsource-batch-copy" @click="canToggleOutsourceBatchRow(row) ? toggleOutsourceBatchRow(row) : (row.children.length ? toggleOutsourceBatchNode(row.key) : null)">
                   <view>
                     <text :class="['outsource-batch-tag', row.type]">{{ outsourceBatchNodeTypeLabel(row.type) }}</text>
                     <text>{{ row.title || '-' }}</text>
@@ -1113,8 +1125,8 @@
         </view>
         <view class="outsource-batch-foot">
           <button class="outsource-batch-cancel" :disabled="outsourceBatchSaving" @click="closeOutsourceBatchDialog">取消</button>
-          <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || (!outsourceBatchSelectedParts.length && !outsourceBatchSelectedGroups.length) || !outsourceBatchDueDate" @click="submitOutsourceBatch">
-            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchSelectedParts.length + ' 个零件、' + outsourceBatchSelectedGroups.length + ' 个工序（' + outsourceBatchSelectedOperationCount + ' 道面别）' }}
+          <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedLeafKeys.length || !outsourceBatchDueDate" @click="submitOutsourceBatch">
+            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchStats.leafCount + ' 项（' + outsourceBatchStats.operationCount + ' 工序/面别）' }}
           </button>
         </view>
       </view>
@@ -2073,6 +2085,8 @@ const outsourceBatchDueDate = ref('')
 const outsourceBatchRemark = ref('')
 const outsourceBatchProcessType = ref('')
 const outsourceBatchProcessOptions = ref([])
+const outsourceBatchProjectNo = ref('')
+const outsourceBatchMoldNo = ref('')
 const outsourceBatchOrderNo = ref('')
 const routeAdjustDialog = ref(null)
 const routeAdjustSearch = ref('')
@@ -2596,41 +2610,92 @@ const outsourceBatchProcessIndex = computed(() => {
   return index >= 0 ? index + 1 : 0
 })
 const outsourceBatchProcessLabel = computed(() => outsourceBatchProcessOptions.value.find((item) => item.value === outsourceBatchProcessType.value)?.label || '全部工序类型')
-const outsourceBatchOrderOptions = computed(() => Array.from(new Set(outsourceBatchRows.value.map((row) => row.orderNo).filter(Boolean))).sort(compareUndoText))
-const outsourceBatchOrderLabels = computed(() => ['全部工单', ...outsourceBatchOrderOptions.value])
+const outsourceBatchProjectOptions = computed(() => {
+  if (outsourceBatchRows.value.length) {
+    return Array.from(new Set(outsourceBatchRows.value.map((row) => row.projectNo).filter(Boolean))).sort(compareUndoText)
+  }
+  const treeOptions = collectOutsourceBatchProjectOptionsFromTree(buildOutsourceBatchHierarchyTree(outsourceBatchTree.value))
+  if (treeOptions.length || normalizeList(outsourceBatchTree.value).length) return treeOptions
+  return []
+})
+const outsourceBatchProjectLabels = computed(() => ['请选择项目', ...outsourceBatchProjectOptions.value])
+const outsourceBatchProjectIndex = computed(() => {
+  const index = outsourceBatchProjectOptions.value.indexOf(outsourceBatchProjectNo.value)
+  return index >= 0 ? index + 1 : 0
+})
+const outsourceBatchProjectLabel = computed(() => outsourceBatchProjectNo.value || '请选择项目')
+const outsourceBatchMoldOptions = computed(() => {
+  if (outsourceBatchRows.value.length) {
+    return Array.from(new Set(outsourceBatchRows.value
+      .filter((row) => !outsourceBatchProjectNo.value || row.projectNo === outsourceBatchProjectNo.value)
+      .map((row) => row.moldNo)
+      .filter(Boolean))).sort(compareUndoText)
+  }
+  const treeOptions = collectOutsourceBatchMoldOptionsFromTree(buildOutsourceBatchHierarchyTree(outsourceBatchTree.value), outsourceBatchProjectNo.value)
+  if (treeOptions.length || normalizeList(outsourceBatchTree.value).length) return treeOptions
+  return []
+})
+const outsourceBatchMoldLabels = computed(() => ['请选择模具', ...outsourceBatchMoldOptions.value])
+const outsourceBatchMoldIndex = computed(() => {
+  const index = outsourceBatchMoldOptions.value.indexOf(outsourceBatchMoldNo.value)
+  return index >= 0 ? index + 1 : 0
+})
+const outsourceBatchMoldLabel = computed(() => outsourceBatchMoldNo.value || '请选择模具')
+const outsourceBatchOrderOptions = computed(() => {
+  if (outsourceBatchRows.value.length) {
+    return Array.from(new Set(outsourceBatchRows.value
+      .filter((row) => (!outsourceBatchProjectNo.value || row.projectNo === outsourceBatchProjectNo.value)
+        && (!outsourceBatchMoldNo.value || row.moldNo === outsourceBatchMoldNo.value))
+      .map((row) => row.orderNo)
+      .filter(Boolean))).sort(compareUndoText)
+  }
+  const treeOptions = collectOutsourceBatchOrderOptionsFromTree(buildOutsourceBatchHierarchyTree(outsourceBatchTree.value), outsourceBatchProjectNo.value, outsourceBatchMoldNo.value)
+  if (treeOptions.length || normalizeList(outsourceBatchTree.value).length) return treeOptions
+  return []
+})
+const outsourceBatchOrderLabels = computed(() => ['请选择工单', ...outsourceBatchOrderOptions.value])
 const outsourceBatchOrderIndex = computed(() => {
   const index = outsourceBatchOrderOptions.value.indexOf(outsourceBatchOrderNo.value)
   return index >= 0 ? index + 1 : 0
 })
-const outsourceBatchOrderLabel = computed(() => outsourceBatchOrderNo.value || '全部工单')
+const outsourceBatchOrderLabel = computed(() => outsourceBatchOrderNo.value || '请选择工单')
 const outsourceBatchFilteredRows = computed(() => outsourceBatchRows.value.filter((row) => {
+  const projectMatched = !outsourceBatchProjectNo.value || row.projectNo === outsourceBatchProjectNo.value
+  const moldMatched = !outsourceBatchMoldNo.value || row.moldNo === outsourceBatchMoldNo.value
   const orderMatched = !outsourceBatchOrderNo.value || row.orderNo === outsourceBatchOrderNo.value
   const processMatched = !outsourceBatchProcessType.value || row.operationType === outsourceBatchProcessType.value
-  return orderMatched && processMatched
+  return projectMatched && moldMatched && orderMatched && processMatched
 }))
 const outsourceBatchGroups = computed(() => groupBatchOutsourceOperations(outsourceBatchFilteredRows.value))
-const outsourceBatchTreeData = computed(() => buildBatchOutsourceTree(outsourceBatchGroups.value))
+const outsourceBatchTreeData = computed(() => {
+  const serverTree = normalizeList(outsourceBatchTree.value)
+  const sourceTree = outsourceBatchRows.value.length ? buildBatchOutsourceTree(outsourceBatchGroups.value) : buildOutsourceBatchHierarchyTree(serverTree)
+  return filterOutsourceBatchTree(normalizeOutsourceBatchDisplayTree(sourceTree))
+})
 const outsourceBatchLeafKeys = computed(() => collectOutsourceBatchLeafKeys(outsourceBatchTreeData.value))
+const outsourceBatchSelectableKeys = computed(() => collectOutsourceBatchSelectableKeys(outsourceBatchTreeData.value))
+const outsourceBatchLeafKeySet = computed(() => new Set(outsourceBatchSelectableKeys.value))
+const outsourceBatchCheckedLeafKeys = computed(() => outsourceBatchCheckedKeys.value.filter((key) => outsourceBatchLeafKeySet.value.has(String(key || '').trim())))
 const outsourceBatchVisibleRows = computed(() => flattenOutsourceBatchRows(outsourceBatchTreeData.value))
 const outsourceBatchSelectedParts = computed(() => collectOutsourceBatchSelectedNodes(outsourceBatchTreeData.value, 'part'))
 const outsourceBatchSelectedPartGroupKeys = computed(() => new Set(outsourceBatchSelectedParts.value.flatMap((part) => normalizeList(part.groups).map((group) => group.key))))
 const outsourceBatchSelectedGroups = computed(() => outsourceBatchGroups.value.filter((group) => (
   outsourceBatchCheckedKeys.value.includes(group.key) && !outsourceBatchSelectedPartGroupKeys.value.has(group.key)
 )))
-const outsourceBatchSelectedVisibleCount = computed(() => outsourceBatchGroups.value.filter((group) => outsourceBatchCheckedKeys.value.includes(group.key)).length)
-const outsourceBatchSelectedOperationCount = computed(() => outsourceBatchSelectedGroups.value.reduce((total, group) => total + numberValue(group.faceCount), 0))
-const outsourceBatchAllSelected = computed(() => outsourceBatchGroups.value.length > 0 && outsourceBatchGroups.value.every((group) => outsourceBatchCheckedKeys.value.includes(group.key)))
+const outsourceBatchSelectedVisibleCount = computed(() => outsourceBatchCheckedKeys.value.length)
+const outsourceBatchSelectedLeafNodes = computed(() => collectOutsourceBatchSelectedLeafNodes(outsourceBatchTreeData.value))
+const outsourceBatchSelectedOperationCount = computed(() => outsourceBatchSelectedLeafNodes.value.reduce((total, node) => total + numberValue(node.faceCount, node.type === 'part' ? normalizeList(node.groups).length : 1), 0))
+const outsourceBatchAllSelected = computed(() => outsourceBatchLeafKeys.value.length > 0 && outsourceBatchLeafKeys.value.every((key) => outsourceBatchCheckedKeys.value.includes(key)))
 const outsourceBatchTreeStats = computed(() => ({
   leafCount: outsourceBatchLeafKeys.value.length,
-  operationCount: outsourceBatchGroups.value.length,
+  operationCount: countOutsourceBatchOperationNodes(outsourceBatchTreeData.value) || outsourceBatchGroups.value.length,
 }))
-const outsourceBatchStats = computed(() => ({
-  orderCount: new Set(outsourceBatchSelectedGroups.value.map((group) => group.orderNo).filter(Boolean)).size,
-  partCount: outsourceBatchSelectedParts.value.length,
-  leafCount: outsourceBatchCheckedKeys.value.length,
-  operationCount: outsourceBatchSelectedGroups.value.length,
-}))
-const outsourceBatchHelpText = computed(() => '按工单和工序类型选择委外工序，首道可立即进入委外中，其余工序等待前序完成后自动委外。')
+const outsourceBatchStats = computed(() => collectOutsourceBatchStats(outsourceBatchTreeData.value, outsourceBatchCheckedLeafKeys.value))
+const outsourceBatchHelpText = computed(() => (
+  outsourceBatchScope.value === 'part'
+    ? '零件委外仅展示到零件层；勾选零件表示该零件全部未完成工序一起委外。'
+    : '批量委外等同于多选执行工单进度报表的委外操作：各零件首道工序立即进入委外中，其余工序等待上一道完成后自动委外。'
+))
 const routeAdjustPageCount = computed(() => Math.max(1, Math.ceil(Number(routeAdjustTotal.value || routeAdjustWorkOrders.value.length || 0) / Math.max(Number(routeAdjustPageSize.value) || 1, 1))))
 const routeAdjustSteps = computed(() => normalizeList(routeAdjustDetail.value?.steps))
 const routeAdjustProcesses = computed(() => normalizeList(routeAdjustDetail.value?.available_processes))
@@ -4275,19 +4340,19 @@ function normalizeOutsourceBatchProcessOptions(options = []) {
 
 function normalizeOutsourceBatchRow(row = {}, index = 0) {
   const raw = row.raw && typeof row.raw === 'object' ? row.raw : row
-  const orderNo = firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, raw.orderNo, raw.order_no)
-  const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, raw.partNo, raw.part_no)
-  const partName = firstText(row.partName, row.part_name, row.part, raw.partName, raw.part_name, partNo)
+  const orderNo = firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.demand_id, raw.orderNo, raw.order_no, raw.work_order_no, raw.demand_id)
+  const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.item_id, row.product_id, raw.partNo, raw.part_no, raw.item_id, raw.product_id)
+  const partName = firstText(row.partName, row.part_name, row.part, row.description, raw.partName, raw.part_name, raw.description, partNo)
   const operationName = firstText(row.operationName, row.operation_name, row.processName, row.process_name, raw.operationName, raw.operation_name, raw.processName, raw.process_name)
   const operationType = firstText(row.operationType, row.operation_type, row.processType, row.process_type, row.processCategory, row.process_category, operationName)
-  const faceDetail = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, raw.faceDetail, raw.face_detail)
-  const reference = firstText(row.reference, row.id, row.assignmentId, row.assignment_id, row.operationId, row.operation_id, raw.reference, raw.id, index)
+  const faceDetail = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, raw.faceDetail, raw.face_detail, raw.face_name)
+  const reference = firstText(row.reference, row.id, row.assignmentId, row.assignment_id, row.operationId, row.operation_id, raw.reference, raw.id, raw.operation_id, index)
   return {
     ...row,
     reference,
     orderNo,
-    projectNo: firstText(row.projectNo, row.project_no, row.project, raw.projectNo, raw.project_no),
-    moldNo: firstText(row.moldNo, row.mold_no, row.mold, raw.moldNo, raw.mold_no),
+    projectNo: firstText(row.projectNo, row.project_no, row.project, row.projectCode, row.project_code, raw.projectNo, raw.project_no, raw.projectCode, raw.project_code),
+    moldNo: firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code, raw.moldNo, raw.mold_no, raw.moldCode, raw.mold_code),
     partNo,
     partName,
     operationName,
@@ -4307,7 +4372,9 @@ function outsourceBatchHierarchyLabel(value, fallback) {
 function groupBatchOutsourceOperations(rows = []) {
   const grouped = new Map()
   normalizeList(rows).forEach((row) => {
-    const key = JSON.stringify([row.orderNo || '', row.partNo || row.partName || '', row.operationName || '', row.operationType || ''])
+    const part = row.partNo || row.partName || ''
+    const process = row.operationType || row.operationName || ''
+    const key = ['process', row.orderNo || '', part, process].join(':')
     grouped.set(key, [...(grouped.get(key) || []), row])
   })
   return Array.from(grouped.entries()).map(([key, operationRows]) => {
@@ -4323,6 +4390,7 @@ function groupBatchOutsourceOperations(rows = []) {
       operationType: first.operationType || '',
       equipmentNos,
       faceCount: operationRows.length,
+      status: first.status || '',
       rows: operationRows,
     }
   }).sort((left, right) => {
@@ -4374,7 +4442,7 @@ function buildBatchOutsourceTree(groups = []) {
               meta: new Set(orderGroups.map((group) => group.partName).filter(Boolean)).size + ' 个零件 · ' + orderGroups.length + ' 个工序',
               selectable: false,
               children: Array.from(parts.entries()).sort(([left], [right]) => compareUndoText(left, right)).map(([part, partGroups]) => ({
-                key: 'part:' + project + ':' + mold + ':' + order + ':' + part,
+                key: 'part:' + order + ':' + part,
                 type: 'part',
                 title: part,
                 meta: partGroups.length + ' 个工序',
@@ -4388,11 +4456,11 @@ function buildBatchOutsourceTree(groups = []) {
                   selectable: true,
                   group,
                   children: normalizeList(group.rows).map((row, index) => ({
-                    key: group.key + ':face:' + index + ':' + (row.reference || row.faceDetail || index),
+                    key: 'operation:' + (row.reference || index),
                     type: 'face',
                     title: row.faceDetail || '无面别',
                     meta: [row.equipmentNo || row.equipmentName, row.status || '已排未开工'].filter(Boolean).join(' · '),
-                    selectable: false,
+                    selectable: true,
                     row,
                     children: [],
                   })),
@@ -4413,17 +4481,427 @@ function visitOutsourceBatchNodes(nodes = [], visitor) {
   })
 }
 
+function normalizeOutsourceBatchTreeNodes(nodes = []) {
+  return normalizeList(nodes).map((node) => {
+    const children = normalizeOutsourceBatchTreeNodes(node.children || [])
+    const key = firstText(node.key, node.id, node.value)
+    const type = firstText(node.type, node.node_type, node.nodeType)
+    const title = firstText(node.title, node.label, node.name)
+    const disabledReason = firstText(node.disabledReason, node.disabled_reason)
+    const alreadyBatched = Boolean(node.alreadyBatched || node.already_batched)
+    const projectNo = firstText(node.projectNo, node.project_no, node.project, node.projectCode, node.project_code)
+    const moldNo = firstText(node.moldNo, node.mold_no, node.mold, node.moldCode, node.mold_code)
+    const orderNo = firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no)
+    const selectable = Boolean(node.selectable) && isOutsourceBatchNodeTypeSelectable(type)
+    return {
+      ...node,
+      key,
+      type,
+      title,
+      meta: firstText(node.meta, node.description, node.status_label, node.statusLabel),
+      selectable,
+      completed: Boolean(node.completed),
+      alreadyBatched,
+      already_batched: alreadyBatched,
+      disabledReason,
+      disabled_reason: disabledReason,
+      statusLabel: firstText(node.statusLabel, node.status_label),
+      status_label: firstText(node.statusLabel, node.status_label),
+      processType: firstText(node.processType, node.process_type, node.operationType, node.operation_type),
+      projectNo,
+      project_no: projectNo,
+      moldNo,
+      mold_no: moldNo,
+      orderNo,
+      order_no: orderNo,
+      faceCount: numberValue(node.faceCount, node.face_count || 1),
+      children,
+    }
+  }).filter((node) => node.key || node.title || normalizeList(node.children).length)
+}
+
+function isOutsourceBatchNodeTypeSelectable(type = '') {
+  if (outsourceBatchScope.value === 'operation') return ['part', 'operation', 'face'].includes(type)
+  if (outsourceBatchScope.value === 'part') return type === 'part'
+  return false
+}
+
+function normalizeOutsourceBatchDisplayTree(nodes = []) {
+  function visit(node = {}, context = {}) {
+    const nodeType = firstText(node.type)
+    const nodeTitle = firstText(node.title)
+    const nextContext = {
+      projectNo: firstText(node.projectNo, node.project_no, context.projectNo, nodeType === 'project' ? nodeTitle : ''),
+      moldNo: firstText(node.moldNo, node.mold_no, context.moldNo, nodeType === 'mold' ? nodeTitle : ''),
+      orderNo: firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, context.orderNo, nodeType === 'order' ? nodeTitle : ''),
+      partNo: firstText(node.partNo, node.part_no, context.partNo, nodeType === 'part' ? nodeTitle : ''),
+      partName: firstText(node.partName, node.part_name, context.partName, nodeType === 'part' ? nodeTitle : ''),
+    }
+    const children = normalizeList(node.children).flatMap((child) => visit(child, nextContext))
+
+    return [{
+      ...node,
+      projectNo: firstText(node.projectNo, node.project_no, nextContext.projectNo),
+      project_no: firstText(node.projectNo, node.project_no, nextContext.projectNo),
+      moldNo: firstText(node.moldNo, node.mold_no, nextContext.moldNo),
+      mold_no: firstText(node.moldNo, node.mold_no, nextContext.moldNo),
+      orderNo: firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, nextContext.orderNo),
+      order_no: firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, nextContext.orderNo),
+      partNo: firstText(node.partNo, node.part_no, nextContext.partNo),
+      part_no: firstText(node.partNo, node.part_no, nextContext.partNo),
+      partName: firstText(node.partName, node.part_name, nextContext.partName),
+      part_name: firstText(node.partName, node.part_name, nextContext.partName),
+      selectable: Boolean(node.selectable) && isOutsourceBatchNodeTypeSelectable(nodeType),
+      children,
+    }]
+  }
+
+  return normalizeList(nodes).flatMap((node) => visit(node))
+}
+
+function buildOutsourceBatchHierarchyTree(nodes = []) {
+  const sourceNodes = normalizeList(nodes)
+  if (sourceNodes.length && sourceNodes.every((node) => node.type === 'project')) return sourceNodes
+  const projects = new Map()
+
+  function ensureProject(projectNo) {
+    const key = projectNo || '未关联项目'
+    if (!projects.has(key)) {
+      projects.set(key, {
+        key: 'project:' + key,
+        type: 'project',
+        title: key,
+        projectNo: key,
+        project_no: key,
+        selectable: false,
+        children: [],
+      })
+    }
+    return projects.get(key)
+  }
+
+  function ensureMold(project, moldNo) {
+    const key = moldNo || '未关联模具'
+    let mold = project.children.find((item) => item.type === 'mold' && item.title === key)
+    if (!mold) {
+      mold = {
+        key: project.key + ':mold:' + key,
+        type: 'mold',
+        title: key,
+        projectNo: project.projectNo,
+        project_no: project.projectNo,
+        moldNo: key,
+        mold_no: key,
+        selectable: false,
+        children: [],
+      }
+      project.children.push(mold)
+    }
+    return mold
+  }
+
+  function addOrder(orderNode, context = {}) {
+    const orderNo = firstText(orderNode.orderNo, orderNode.order_no, orderNode.workOrderNo, orderNode.work_order_no, orderNode.title, context.orderNo)
+    const projectNo = firstText(orderNode.projectNo, orderNode.project_no, context.projectNo, findOutsourceBatchDescendantValue(orderNode, ['projectNo', 'project_no', 'project']))
+    const moldNo = firstText(orderNode.moldNo, orderNode.mold_no, context.moldNo, findOutsourceBatchDescendantValue(orderNode, ['moldNo', 'mold_no', 'mold']))
+    const project = ensureProject(projectNo)
+    const mold = ensureMold(project, moldNo)
+    const order = {
+      ...orderNode,
+      key: orderNode.key || mold.key + ':order:' + orderNo,
+      type: 'order',
+      title: orderNo,
+      orderNo,
+      order_no: orderNo,
+      projectNo: project.title,
+      project_no: project.title,
+      moldNo: mold.title,
+      mold_no: mold.title,
+      selectable: false,
+      children: normalizeList(orderNode.children),
+    }
+    if (!mold.children.some((item) => item.key === order.key)) mold.children.push(order)
+  }
+
+  function visit(node = {}, context = {}) {
+    const next = {
+      projectNo: firstText(node.projectNo, node.project_no, context.projectNo, node.type === 'project' ? node.title : ''),
+      moldNo: firstText(node.moldNo, node.mold_no, context.moldNo, node.type === 'mold' ? node.title : ''),
+      orderNo: firstText(node.orderNo, node.order_no, context.orderNo, node.type === 'order' ? node.title : ''),
+    }
+    if (node.type === 'order') {
+      addOrder(node, next)
+      return
+    }
+    normalizeList(node.children).forEach((child) => visit(child, next))
+  }
+
+  sourceNodes.forEach((node) => visit(node))
+  return Array.from(projects.values()).map((project) => {
+    project.children.sort((left, right) => compareUndoText(left.title, right.title))
+    project.children.forEach((mold) => mold.children.sort((left, right) => compareUndoText(left.title, right.title)))
+    project.meta = project.children.length + ' 个模具 · ' + project.children.reduce((total, mold) => total + normalizeList(mold.children).length, 0) + ' 个工单'
+    project.children.forEach((mold) => { mold.meta = mold.children.length + ' 个工单' })
+    return project
+  }).sort((left, right) => compareUndoText(left.title, right.title))
+}
+
+function findOutsourceBatchDescendantValue(node = {}, keys = []) {
+  const stack = [...normalizeList(node.children)]
+  while (stack.length) {
+    const current = stack.shift()
+    const value = firstText(...keys.map((key) => current?.[key]))
+    if (value) return value
+    stack.push(...normalizeList(current?.children))
+  }
+  return ''
+}
+
+function filterOutsourceBatchTree(nodes = []) {
+  const projectNo = outsourceBatchProjectNo.value
+  const moldNo = outsourceBatchMoldNo.value
+  const orderNo = outsourceBatchOrderNo.value
+  const visit = (node) => {
+    const nodeProject = firstText(node.projectNo, node.project_no, node.title)
+    if (projectNo && node.type === 'project' && nodeProject !== projectNo) return null
+    const nodeMold = firstText(node.moldNo, node.mold_no, node.title)
+    if (moldNo && node.type === 'mold' && nodeMold !== moldNo) return null
+    const nodeOrder = firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, node.title)
+    if (orderNo && node.type === 'order' && nodeOrder !== orderNo) return null
+    const children = normalizeList(node.children).map(visit).filter(Boolean)
+    const hasFilter = Boolean(projectNo || moldNo || orderNo)
+    if (children.length || !hasFilter) return { ...node, children }
+    return null
+  }
+  return normalizeList(nodes).map(visit).filter(Boolean)
+}
+
+function collectOutsourceBatchProcessOptionsFromTree(nodes = []) {
+  const values = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type !== 'operation' || !hasOutsourceBatchSelectableDescendant(node)) return
+    values.push(firstText(node.processType, node.process_type, node.operationType, node.operation_type, node.title))
+  })
+  return normalizeOutsourceBatchProcessOptions(Array.from(new Set(values.filter(Boolean))).sort(compareUndoText))
+}
+
+function collectOutsourceBatchProjectOptionsFromTree(nodes = []) {
+  const values = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type !== 'project' || !hasOutsourceBatchSelectableDescendant(node)) return
+    values.push(firstText(node.projectNo, node.project_no, node.title))
+  })
+  return Array.from(new Set(values.filter(Boolean))).sort(compareUndoText)
+}
+
+function collectOutsourceBatchMoldOptionsFromTree(nodes = [], projectNo = '') {
+  const values = []
+  let currentProject = ''
+  function visit(nodes = []) {
+    normalizeList(nodes).forEach((node) => {
+      const previousProject = currentProject
+      if (node.type === 'project') currentProject = firstText(node.projectNo, node.project_no, node.title)
+      if (node.type === 'mold' && (!projectNo || currentProject === projectNo) && hasOutsourceBatchSelectableDescendant(node)) {
+        values.push(firstText(node.moldNo, node.mold_no, node.title))
+      }
+      if (normalizeList(node.children).length) visit(node.children)
+      currentProject = previousProject
+    })
+  }
+  visit(nodes)
+  return Array.from(new Set(values.filter(Boolean))).sort(compareUndoText)
+}
+
+function collectOutsourceBatchOrderOptionsFromTree(nodes = [], projectNo = '', moldNo = '') {
+  const values = []
+  let currentProject = ''
+  let currentMold = ''
+  function visit(nodes = []) {
+    normalizeList(nodes).forEach((node) => {
+      const previousProject = currentProject
+      const previousMold = currentMold
+      if (node.type === 'project') currentProject = firstText(node.projectNo, node.project_no, node.title)
+      if (node.type === 'mold') currentMold = firstText(node.moldNo, node.mold_no, node.title)
+      if (node.type === 'order'
+        && (!projectNo || currentProject === projectNo)
+        && (!moldNo || currentMold === moldNo)
+        && hasOutsourceBatchSelectableDescendant(node)) {
+        values.push(firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, node.title))
+      }
+      if (normalizeList(node.children).length) visit(node.children)
+      currentProject = previousProject
+      currentMold = previousMold
+    })
+  }
+  visit(nodes)
+  return Array.from(new Set(values.filter(Boolean))).sort(compareUndoText)
+}
+
+function hasOutsourceBatchSelectableDescendant(node = {}) {
+  if (isOutsourceBatchSelectableTarget(node)) return true
+  return normalizeList(node.children).some(hasOutsourceBatchSelectableDescendant)
+}
+
+function isOutsourceBatchSelectableTarget(node = {}) {
+  if (!node.selectable || !node.key) return false
+  return isOutsourceBatchNodeTypeSelectable(node.type)
+}
+
+function collectOutsourceBatchTargetKeys(nodes = []) {
+  const keys = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+  })
+  return keys
+}
+
+function canToggleOutsourceBatchRow(row = {}) {
+  return isOutsourceBatchSelectableTarget(row)
+}
+
 function collectOutsourceBatchLeafKeys(nodes = []) {
   const keys = []
   visitOutsourceBatchNodes(nodes, (node) => {
-    if (node.selectable && node.key) keys.push(node.key)
+    if (outsourceBatchScope.value === 'operation' && node.type === 'operation' && isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+    if (outsourceBatchScope.value === 'part' && node.type === 'part' && isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+  })
+  return keys
+}
+
+function collectOutsourceBatchSelectableKeys(nodes = []) {
+  const keys = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
   })
   return keys
 }
 
 function collectOutsourceBatchRowLeafKeys(row = {}) {
-  if (row.selectable && row.key) return [row.key]
+  if (isOutsourceBatchSelectableTarget(row)) return [row.key]
   return normalizeList(row.children).flatMap(collectOutsourceBatchRowLeafKeys)
+}
+
+function collectOutsourceBatchPartAncestorKeys(targetKey = '') {
+  const normalizedTarget = String(targetKey || '').trim()
+  const ancestors = []
+  function visit(nodes = [], partKey = '', operationKey = '') {
+    normalizeList(nodes).forEach((node) => {
+      const nodeKey = String(node.key || '').trim()
+      const nextPartKey = node.type === 'part' && nodeKey ? nodeKey : partKey
+      const nextOperationKey = node.type === 'operation' && nodeKey ? nodeKey : operationKey
+      if (nodeKey === normalizedTarget) {
+        if (nextPartKey && nextPartKey !== normalizedTarget) ancestors.push(nextPartKey)
+        if (nextOperationKey && nextOperationKey !== normalizedTarget) ancestors.push(nextOperationKey)
+      }
+      if (normalizeList(node.children).length) visit(node.children, nextPartKey, nextOperationKey)
+    })
+  }
+  visit(outsourceBatchTreeData.value)
+  return ancestors
+}
+
+function findOutsourceBatchNodeByKey(nodes = [], targetKey = '') {
+  const normalizedTarget = String(targetKey || '').trim()
+  if (!normalizedTarget) return null
+  for (const node of normalizeList(nodes)) {
+    if (String(node.key || '').trim() === normalizedTarget) return node
+    const child = findOutsourceBatchNodeByKey(node.children, normalizedTarget)
+    if (child) return child
+  }
+  return null
+}
+
+function hasOutsourceBatchSelectedAncestor(row = {}) {
+  const rowKey = String(row.key || '').trim()
+  if (!rowKey) return false
+  return collectOutsourceBatchPartAncestorKeys(rowKey).some((key) => {
+    const ancestor = findOutsourceBatchNodeByKey(outsourceBatchTreeData.value, key)
+    return ancestor?.type === 'operation' && outsourceBatchCheckedKeys.value.includes(key)
+  })
+}
+
+function normalizeOutsourceBatchCheckedKeys(keys = []) {
+  const selected = new Set(normalizeList(keys).map((key) => String(key || '').trim()).filter(Boolean))
+
+  function visit(node = {}) {
+    const nodeKey = String(node.key || '').trim()
+    const children = normalizeList(node.children)
+    children.forEach(visit)
+
+    if (node.type === 'part' && isOutsourceBatchSelectableTarget(node) && selected.has(nodeKey)) {
+      collectOutsourceBatchTargetKeys(children).forEach((key) => selected.delete(key))
+      return
+    }
+
+    if (node.type === 'operation' && isOutsourceBatchSelectableTarget(node)) {
+      const childKeys = collectOutsourceBatchTargetKeys(children)
+      if (!childKeys.length) return
+      if (selected.has(nodeKey)) {
+        childKeys.forEach((key) => selected.delete(key))
+        return
+      }
+      if (childKeys.every((key) => selected.has(key))) {
+        childKeys.forEach((key) => selected.delete(key))
+        selected.add(nodeKey)
+      }
+    }
+  }
+
+  normalizeList(outsourceBatchTreeData.value).forEach(visit)
+  return Array.from(selected).filter((key) => outsourceBatchSelectableKeys.value.includes(key))
+}
+
+function collectOutsourceBatchSelectedLeafNodes(nodes = []) {
+  const selected = []
+  const selectedKeys = new Set(outsourceBatchCheckedKeys.value)
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (isOutsourceBatchSelectableTarget(node) && selectedKeys.has(node.key)) selected.push(node)
+  })
+  return selected
+}
+
+function countOutsourceBatchOperationNodes(nodes = []) {
+  let total = 0
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type === 'operation') total += 1
+  })
+  return total
+}
+
+function collectOutsourceBatchStats(nodes = [], checkedKeys = []) {
+  const selectedLeaves = new Set(checkedKeys.map((key) => String(key || '').trim()).filter(Boolean))
+  const selectedOrders = new Set()
+  const selectedParts = new Set()
+  let operationCount = 0
+
+  function visit(nodes = [], orderKey = '', partKey = '') {
+    normalizeList(nodes).forEach((node) => {
+      const nodeKey = String(node.key || '').trim()
+      const nodeType = String(node.type || '').trim()
+      const children = normalizeList(node.children)
+      const nextOrderKey = nodeType === 'order' ? nodeKey : orderKey
+      const nextPartKey = nodeType === 'part' ? nodeKey : partKey
+
+      if (nodeType === 'part' && isOutsourceBatchSelectableTarget(node) && selectedLeaves.has(nodeKey)) {
+        if (nextOrderKey) selectedOrders.add(nextOrderKey)
+        if (nodeKey) selectedParts.add(nodeKey)
+      } else if (isOutsourceBatchSelectableTarget(node) && selectedLeaves.has(nodeKey)) {
+        if (nextOrderKey) selectedOrders.add(nextOrderKey)
+        if (nextPartKey) selectedParts.add(nextPartKey)
+        operationCount += 1
+      }
+
+      if (children.length) visit(children, nextOrderKey, nextPartKey)
+    })
+  }
+
+  visit(nodes)
+  return {
+    orderCount: selectedOrders.size,
+    partCount: selectedParts.size,
+    leafCount: selectedLeaves.size,
+    operationCount,
+  }
 }
 
 function collectOutsourceBatchSelectedNodes(nodes = [], type = '') {
@@ -4447,6 +4925,8 @@ function outsourceBatchNodeTypeLabel(type = '') {
 }
 
 function isOutsourceBatchRowChecked(row = {}) {
+  if (!canToggleOutsourceBatchRow(row)) return false
+  if (row.type === 'face' && hasOutsourceBatchSelectedAncestor(row)) return true
   const keys = collectOutsourceBatchRowLeafKeys(row)
   return keys.length > 0 && keys.every((key) => outsourceBatchCheckedKeys.value.includes(key))
 }
@@ -4462,17 +4942,22 @@ function toggleOutsourceBatchRow(row = {}) {
   if (!keys.length) return
   const selected = new Set(outsourceBatchCheckedKeys.value)
   const allChecked = keys.every((key) => selected.has(key))
+  const childTargetKeys = (row.type === 'part' || row.type === 'operation') ? collectOutsourceBatchTargetKeys(row.children) : []
   keys.forEach((key) => {
     if (allChecked) selected.delete(key)
-    else selected.add(key)
+    else {
+      selected.add(key)
+      collectOutsourceBatchPartAncestorKeys(key).forEach((ancestorKey) => selected.delete(ancestorKey))
+    }
   })
-  if (!allChecked && row.type === 'part') normalizeList(row.groups).forEach((group) => selected.add(group.key))
-  if (allChecked && row.type === 'part') normalizeList(row.groups).forEach((group) => selected.delete(group.key))
-  outsourceBatchCheckedKeys.value = Array.from(selected).filter((key) => outsourceBatchLeafKeys.value.includes(key))
+  if ((row.type === 'part' || row.type === 'operation') && !allChecked) {
+    childTargetKeys.forEach((key) => selected.delete(key))
+  }
+  outsourceBatchCheckedKeys.value = normalizeOutsourceBatchCheckedKeys(Array.from(selected))
 }
 
 function selectAllOutsourceBatchLeaves() {
-  outsourceBatchCheckedKeys.value = outsourceBatchAllSelected.value ? [] : [...outsourceBatchLeafKeys.value]
+  outsourceBatchCheckedKeys.value = outsourceBatchAllSelected.value ? [] : normalizeOutsourceBatchCheckedKeys([...outsourceBatchLeafKeys.value])
 }
 
 function clearOutsourceBatchSelection() {
@@ -4491,6 +4976,8 @@ async function openOutsourceBatchDialog() {
   outsourceBatchRemark.value = ''
   outsourceBatchDueDate.value = ''
   outsourceBatchProcessType.value = ''
+  outsourceBatchProjectNo.value = ''
+  outsourceBatchMoldNo.value = ''
   outsourceBatchOrderNo.value = ''
   outsourceBatchProcessOptions.value = []
   outsourceBatchDialog.value?.open?.()
@@ -4506,22 +4993,36 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   outsourceBatchError.value = ''
   if (!keepSelection) outsourceBatchCheckedKeys.value = []
   try {
-    const response = await schedulingDashboardApi.outsourceBatchCandidates({ limit: 5000, outsource_scope: 'operation' })
+    const params = { outsource_scope: outsourceBatchScope.value }
+    if (outsourceBatchScope.value === 'operation' && outsourceBatchProcessType.value) params.process_type = outsourceBatchProcessType.value
+    const response = await schedulingDashboardApi.outsourceBatchCandidates(params)
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载批量委外候选失败')
     const data = response.data || {}
-    const sourceRows = normalizeList(data.candidates || data.rows || data.items || data)
+    outsourceBatchTree.value = normalizeOutsourceBatchTreeNodes(data.tree || data.nodes || [])
+    const sourceRows = Array.isArray(data) ? data : normalizeList(data.candidates || data.rows || data.items || [])
     const rows = sourceRows.map(normalizeOutsourceBatchRow).filter((row) => row.reference && row.operationName)
     outsourceBatchRows.value = rows
     outsourceBatchNo.value = firstText(data.batch_no_preview, data.batchNoPreview, data.batch_no)
     const serverOptions = normalizeOutsourceBatchProcessOptions(data.process_options || data.processOptions)
+    const treeOptions = collectOutsourceBatchProcessOptionsFromTree(outsourceBatchTree.value)
     const rowOptions = normalizeOutsourceBatchProcessOptions(Array.from(new Set(rows.map((row) => row.operationType).filter(Boolean))).sort(compareUndoText))
-    outsourceBatchProcessOptions.value = serverOptions.length ? serverOptions : rowOptions
+    outsourceBatchProcessOptions.value = serverOptions.length ? serverOptions : (treeOptions.length ? treeOptions : rowOptions)
+    if (!outsourceBatchProjectOptions.value.includes(outsourceBatchProjectNo.value)) {
+      outsourceBatchProjectNo.value = ''
+      outsourceBatchMoldNo.value = ''
+      outsourceBatchOrderNo.value = ''
+    }
+    if (!outsourceBatchMoldOptions.value.includes(outsourceBatchMoldNo.value)) {
+      outsourceBatchMoldNo.value = ''
+      outsourceBatchOrderNo.value = ''
+    }
     if (!outsourceBatchOrderOptions.value.includes(outsourceBatchOrderNo.value)) outsourceBatchOrderNo.value = ''
     if (!outsourceBatchProcessOptions.value.some((option) => option.value === outsourceBatchProcessType.value)) outsourceBatchProcessType.value = ''
     if (keepSelection) {
       outsourceBatchCheckedKeys.value = outsourceBatchCheckedKeys.value.filter((key) => outsourceBatchLeafKeys.value.includes(key))
     }
   } catch (error) {
+    outsourceBatchTree.value = []
     outsourceBatchRows.value = []
     outsourceBatchNo.value = ''
     outsourceBatchError.value = error?.message || '加载批量委外候选失败'
@@ -4530,42 +5031,54 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   }
 }
 
+function changeOutsourceBatchProject(event) {
+  const index = Number(event?.detail?.value || 0)
+  outsourceBatchProjectNo.value = index > 0 ? outsourceBatchProjectOptions.value[index - 1] || '' : ''
+  outsourceBatchMoldNo.value = ''
+  outsourceBatchOrderNo.value = ''
+  outsourceBatchCheckedKeys.value = []
+}
+
+function changeOutsourceBatchMold(event) {
+  const index = Number(event?.detail?.value || 0)
+  outsourceBatchMoldNo.value = index > 0 ? outsourceBatchMoldOptions.value[index - 1] || '' : ''
+  outsourceBatchOrderNo.value = ''
+  outsourceBatchCheckedKeys.value = []
+}
+
 function changeOutsourceBatchOrder(event) {
   const index = Number(event?.detail?.value || 0)
   outsourceBatchOrderNo.value = index > 0 ? outsourceBatchOrderOptions.value[index - 1] || '' : ''
   outsourceBatchCheckedKeys.value = []
 }
 
-function changeOutsourceBatchProcessType(event) {
+async function changeOutsourceBatchProcessType(event) {
   const index = Number(event?.detail?.value || 0)
   outsourceBatchProcessType.value = index > 0 ? outsourceBatchProcessOptions.value[index - 1]?.value || '' : ''
   outsourceBatchCheckedKeys.value = []
+  await loadOutsourceBatchCandidates({ keepSelection: false })
 }
 
 function changeOutsourceBatchDueDate(event) {
   outsourceBatchDueDate.value = event?.detail?.value || outsourceBatchDueDate.value
 }
 
-function outsourceBatchSubmitPayload(row = {}, scope = 'operation') {
-  return {
-    reference: row.reference,
-    order: row.orderNo,
-    part: row.partNo && row.partNo !== '-' ? row.partNo : row.partName,
-    operation: row.operationName,
-    faceDetail: row.faceDetail,
-    outsourceScope: scope,
-    outsource_scope: scope,
-    plannedDueTime: outsourceBatchDueDate.value,
-    planned_due_time: outsourceBatchDueDate.value,
-    reason: outsourceBatchRemark.value.trim() || (scope === 'part' ? '排产工具整件委外' : '排产工具按工单和工序类型批量委外'),
-    manual_batch_outsource: scope === 'operation',
-    deferUntilPredecessorCompleted: true,
-    defer_until_predecessor_completed: true,
-  }
+function getOutsourceBatchConflictMessage(conflicts = []) {
+  const rows = normalizeList(conflicts).slice(0, 3).map((item) => {
+    const parts = [
+      firstText(item.part_no, item.partNo, item.part, item.key),
+      firstText(item.process_type, item.processType, item.operation_name, item.operationName),
+      firstText(item.batch_no, item.batchNo),
+    ].filter(Boolean)
+    return parts.join(' / ')
+  }).filter(Boolean)
+  if (!rows.length) return ''
+  const more = normalizeList(conflicts).length > rows.length ? ` 等 ${normalizeList(conflicts).length} 项` : ''
+  return `存在冲突：${rows.join('；')}${more}`
 }
 
 async function submitOutsourceBatch() {
-  if (!outsourceBatchSelectedParts.value.length && !outsourceBatchSelectedGroups.value.length) {
+  if (!outsourceBatchCheckedLeafKeys.value.length) {
     uni.showToast({ title: '请至少选择一个委外工序', icon: 'none' })
     return
   }
@@ -4576,33 +5089,28 @@ async function submitOutsourceBatch() {
   outsourceBatchSaving.value = true
   outsourceBatchError.value = ''
   try {
-    let submittedCount = 0
-    for (const part of outsourceBatchSelectedParts.value) {
-      const row = normalizeList(part.groups).flatMap((group) => normalizeList(group.rows))[0]
-      if (!row) continue
-      const response = await schedulingDashboardApi.outsourceOperation(outsourceBatchSubmitPayload(row, 'part'))
-      if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '整件委外提交失败')
-      submittedCount += 1
+    const payload = {
+      outsource_scope: outsourceBatchScope.value,
+      selected_keys: [...outsourceBatchCheckedLeafKeys.value],
+      due_date: outsourceBatchDueDate.value,
     }
-    for (const group of outsourceBatchSelectedGroups.value) {
-      const row = normalizeList(group.rows)[0]
-      if (!row) continue
-      const response = await schedulingDashboardApi.outsourceOperation(outsourceBatchSubmitPayload(row, 'operation'))
-      if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '工序委外提交失败')
-      submittedCount += 1
-    }
-    uni.showToast({ title: '批量委外提交成功', icon: 'success' })
+    const remark = outsourceBatchRemark.value.trim()
+    if (remark) payload.remark = remark
+    const response = await schedulingDashboardApi.createOutsourceBatch(payload)
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '批量委外提交失败')
+    const data = response.data || {}
+    const conflictMessage = getOutsourceBatchConflictMessage(data.conflicts)
+    if (data.success === false || data.error) throw new Error([data.error || data.message || '批量委外提交失败', conflictMessage].filter(Boolean).join('；'))
+    uni.showToast({ title: data.message || '批量委外提交成功', icon: 'success' })
     outsourceBatchCheckedKeys.value = []
     outsourceBatchRemark.value = ''
     await loadOutsourceBatchCandidates({ keepSelection: false })
-    if (!submittedCount) outsourceBatchError.value = '没有可提交的委外数据'
   } catch (error) {
     outsourceBatchError.value = error?.message || '批量委外提交失败'
   } finally {
     outsourceBatchSaving.value = false
   }
 }
-
 function routeWorkId(row = {}) {
   return firstText(row.work_id, row.workId, row.work_order, row.workOrder)
 }
@@ -8379,7 +8887,7 @@ onShow(() => {
 .outsource-batch-head-stats { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
 .outsource-batch-head-stats text { height:42rpx; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#1e3a8a; font-size:19rpx; line-height:40rpx; font-weight:900; }
 .outsource-batch-head button { width:48rpx; height:48rpx; min-height:48rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
-.outsource-batch-toolbar { flex:0 0 auto; padding:12rpx 20rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) auto; gap:10rpx; align-items:end; box-sizing:border-box; }
+.outsource-batch-toolbar { flex:0 0 auto; padding:12rpx 20rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)) auto; gap:10rpx; align-items:end; box-sizing:border-box; }
 .outsource-batch-field { min-width:0; display:grid; gap:7rpx; }
 .outsource-batch-field > text { color:#334155; font-size:18rpx; font-weight:900; }
 .outsource-batch-tabs { height:50rpx; padding:3rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:3rpx; box-sizing:border-box; }
@@ -8994,37 +9502,38 @@ button::after { border:0; }
   .machine-detail-body { max-height:calc(82vh - 64rpx); padding:12rpx; }
   .machine-detail-grid { grid-template-columns:1fr; }
   .machine-detail-grid > view { grid-template-columns:122rpx minmax(0, 1fr); border-right:0; }
-  .outsource-batch-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
-  .outsource-batch-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
-  .outsource-batch-head > view:first-child text:first-child { font-size:16rpx; }
-  .outsource-batch-head > view:first-child text:last-child { font-size:24rpx; }
-  .outsource-batch-head-stats { gap:5rpx; }
-  .outsource-batch-head-stats text { height:34rpx; padding:0 8rpx; font-size:16rpx; line-height:32rpx; }
-  .outsource-batch-head button { width:44rpx; height:44rpx; min-height:44rpx; }
-  .outsource-batch-toolbar { padding:9rpx 12rpx; grid-template-columns:1fr 1fr 92rpx; gap:8rpx; }
-  .outsource-batch-field { gap:5rpx; }
-  .outsource-batch-field > text { font-size:17rpx; }
-  .outsource-batch-tabs,.outsource-batch-select,.outsource-batch-reload { height:48rpx; min-height:48rpx; }
-  .outsource-batch-tabs button { height:40rpx; min-height:40rpx; line-height:40rpx; font-size:18rpx; }
-  .outsource-batch-select { font-size:18rpx; line-height:46rpx; }
-  .outsource-batch-reload { padding:0 8rpx; font-size:17rpx; line-height:48rpx; }
-  .outsource-batch-preview { padding:8rpx 12rpx; grid-template-columns:1fr; gap:4rpx; font-size:17rpx; }
-  .outsource-batch-notice { margin:8rpx 10rpx 0; padding:8rpx 10rpx; font-size:18rpx; }
-  .outsource-batch-tree-panel { margin:8rpx 10rpx 0; border-radius:9rpx; }
-  .outsource-batch-tree-title { height:48rpx; padding:0 12rpx; }
-  .outsource-batch-tree-title > text { font-size:19rpx; }
-  .outsource-batch-tree-title button { height:34rpx; min-height:34rpx; padding:0 9rpx; font-size:17rpx; line-height:32rpx; }
-  .outsource-batch-tree-scroll { padding:8rpx; }
-  .outsource-batch-node { min-height:48rpx; grid-template-columns:30rpx 30rpx minmax(0, 1fr); gap:5rpx; }
-  .outsource-batch-expand,.outsource-batch-check { width:28rpx; height:28rpx; min-height:28rpx; }
-  .outsource-batch-copy { padding:7rpx 8rpx 7rpx 0; }
-  .outsource-batch-copy > view:first-child text:last-child { font-size:18rpx; }
-  .outsource-batch-copy > view:last-child text { max-width:150rpx; font-size:15rpx; }
-  .outsource-batch-tag { height:28rpx; padding:0 8rpx; font-size:16rpx; line-height:28rpx; }
-  .outsource-batch-submit-panel { padding:9rpx 10rpx; grid-template-columns:1fr; gap:8rpx; }
-  .outsource-batch-submit-panel input { height:50rpx; font-size:18rpx; }
-  .outsource-batch-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.6fr; gap:8rpx; }
-  .outsource-batch-foot button { height:52rpx; min-height:52rpx; padding:0 8rpx; font-size:19rpx; line-height:52rpx; }
+  .outsource-batch-dialog { width:calc(100vw - 36rpx); height:84vh; max-height:84vh; border-radius:16rpx; }
+  .outsource-batch-head { position:relative; min-height:108rpx; padding:12rpx 76rpx 12rpx 18rpx; align-items:flex-start; flex-wrap:wrap; }
+  .outsource-batch-head > view:first-child text:first-child { font-size:21rpx; }
+  .outsource-batch-head > view:first-child text:last-child { font-size:32rpx; }
+  .outsource-batch-head-stats { flex:1 1 100%; gap:6rpx; flex-wrap:wrap; }
+  .outsource-batch-head-stats text { height:42rpx; padding:0 10rpx; font-size:21rpx; line-height:40rpx; }
+  .outsource-batch-head button { position:absolute; top:12rpx; right:14rpx; width:54rpx; height:54rpx; min-height:54rpx; }
+  .outsource-batch-toolbar { padding:13rpx 14rpx; grid-template-columns:1fr 1fr; gap:10rpx; }
+  .outsource-batch-field { gap:8rpx; }
+  .outsource-batch-field > text { font-size:25rpx; }
+  .outsource-batch-tabs,.outsource-batch-select,.outsource-batch-reload { height:66rpx; min-height:66rpx; }
+  .outsource-batch-tabs button { height:58rpx; min-height:58rpx; line-height:58rpx; font-size:24rpx; }
+  .outsource-batch-select { padding:0 14rpx; font-size:25rpx; line-height:64rpx; }
+  .outsource-batch-reload { grid-column:1 / -1; padding:0 12rpx; font-size:24rpx; line-height:66rpx; }
+  .outsource-batch-preview { padding:13rpx 14rpx; grid-template-columns:1fr; gap:7rpx; font-size:24rpx; line-height:1.45; }
+  .outsource-batch-notice { margin:10rpx 12rpx 0; padding:11rpx 12rpx; font-size:23rpx; }
+  .outsource-batch-tree-panel { margin:10rpx 12rpx 0; border-radius:11rpx; }
+  .outsource-batch-tree-title { height:66rpx; padding:0 12rpx; }
+  .outsource-batch-tree-title > text { font-size:27rpx; }
+  .outsource-batch-tree-title button { height:46rpx; min-height:46rpx; padding:0 12rpx; font-size:22rpx; line-height:44rpx; }
+  .outsource-batch-tree-scroll { padding:12rpx; }
+  .outsource-batch-node { min-height:76rpx; grid-template-columns:44rpx 44rpx minmax(0, 1fr); gap:8rpx; margin-bottom:9rpx; }
+  .outsource-batch-expand,.outsource-batch-check { width:40rpx; height:40rpx; min-height:40rpx; border-radius:9rpx; }
+  .outsource-batch-copy { padding:12rpx 10rpx 12rpx 0; gap:6rpx; }
+  .outsource-batch-copy > view { gap:8rpx; }
+  .outsource-batch-copy > view:first-child text:last-child { font-size:26rpx; }
+  .outsource-batch-copy > view:last-child text { max-width:210rpx; font-size:21rpx; line-height:1.35; }
+  .outsource-batch-tag { height:38rpx; padding:0 11rpx; font-size:21rpx; line-height:38rpx; }
+  .outsource-batch-submit-panel { padding:12rpx 12rpx; grid-template-columns:1fr; gap:11rpx; }
+  .outsource-batch-submit-panel input { height:66rpx; font-size:25rpx; }
+  .outsource-batch-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.7fr; gap:10rpx; }
+  .outsource-batch-foot button { height:68rpx; min-height:68rpx; padding:0 8rpx; font-size:25rpx; line-height:68rpx; }
   .route-adjust-dialog { width:calc(100vw - 14rpx); height:86vh; max-height:86vh; border-radius:14rpx; }
   .route-adjust-head { min-height:0; padding:12rpx 62rpx 12rpx 12rpx; align-items:flex-start; flex-direction:column; gap:10rpx; }
   .route-adjust-head > text { font-size:30rpx; }
