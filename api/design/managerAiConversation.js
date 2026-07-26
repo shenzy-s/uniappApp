@@ -407,42 +407,6 @@ export const designManagerAiConversationApi = {
     }
   },
 
-  async listErpApprovals() {
-    try {
-      const data = await caigouRequest({
-        url: '/api/erp-approvals/me?profile=design_manager_approval'
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '设计主管 ERP 审批待办读取失败', { data: { items: [] } })
-    }
-  },
-
-  async getErpApprovalDetail(taskId) {
-    try {
-      const data = await caigouRequest({
-        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}?profile=design_manager_approval`
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '设计主管 ERP 审批详情读取失败', { data: {} })
-    }
-  },
-
-  async submitErpApprovalAction(taskId, action, payload = {}) {
-    try {
-      const data = await caigouRequest({
-        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}?profile=design_manager_approval`,
-        method: 'POST',
-        data: payload,
-        timeout: 120000
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '设计主管 ERP 审批提交失败', { data: {} })
-    }
-  },
-
   async bootstrapApproval(sessionId) {
     try {
       const data = await caigouRequest({

@@ -250,7 +250,7 @@ export const generalManagerAiConversationApi = {
   async listAiTodos() {
     try {
       const data = await caigouRequest({
-        url: `/api/ai-todos/me?roleKey=${encodeURIComponent(ROLE_CONTEXT.key)}&itemLimit=200`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}?itemLimit=200`
       })
       return success(data)
     } catch (error) {

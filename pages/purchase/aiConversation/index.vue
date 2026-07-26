@@ -42,64 +42,57 @@
             {{ procurementContextError }}，委外采购操作已关闭。
           </view>
 
-          <view v-if="roleQueueLoading || roleQueueError || roleQueueItems.length" class="todo-sync-panel">
-            <view class="panel-head">
-              <view>
-                <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '暂无角色待办' }}</text>
-              </view>
-              <button class="small-outline-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
-            </view>
-            <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
-            <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取当前待办...</view>
-            <view v-else class="synced-todo-list">
-              <button
-                v-for="(item, index) in roleQueueItems"
-                :key="roleQueueItemKey(item, index)"
-                class="synced-todo-card"
-                @click="openRoleQueueItem(item)"
-              >
-                <view class="synced-todo-head">
-                  <text>{{ roleQueueItemTitle(item) }}</text>
-                  <text>{{ roleQueueTaskLabel(item) }}</text>
-                </view>
-                <text class="synced-todo-content">{{ roleQueueItemSubtitle(item) }}</text>
-              </button>
-            </view>
-          </view>
-
           <view class="supplier-exception-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">供应商异常</text>
                 <text class="panel-subtitle">进行中 {{ supplierExceptionRows.length }} 项 · 已归档 {{ supplierExceptionArchivedRows.length }} 项</text>
               </view>
-              <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
+              <view class="panel-actions">
+                <button class="small-outline-btn" @click="startSupplierExceptionConversation">
+                  <uni-icons type="plusempty" size="15" color="#334155" />
+                  <text>发起异常协商</text>
+                </button>
+                <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
+                <button class="small-outline-btn" @click="supplierExceptionExpanded = !supplierExceptionExpanded">
+                  <text>{{ supplierExceptionExpanded ? '收起' : '展开' }}</text>
+                  <uni-icons :type="supplierExceptionExpanded ? 'up' : 'down'" size="15" color="#334155" />
+                </button>
+              </view>
             </view>
-            <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
-            <view v-else-if="supplierExceptionLoading && !supplierExceptionRows.length" class="state-card">正在读取供应商异常...</view>
-            <view v-else-if="supplierExceptionRows.length" class="synced-todo-list">
-              <button v-for="item in supplierExceptionRows" :key="supplierExceptionKey(item)" class="synced-todo-card supplier-exception-card" @click="openSupplierExceptionTodo(item)">
-                <view class="synced-todo-head">
-                  <text>{{ supplierExceptionTitle(item) }}</text>
-                  <text>{{ supplierExceptionStatus(item) }}</text>
-                </view>
-                <text class="synced-todo-content">{{ supplierExceptionContent(item) }}</text>
-                <view class="synced-todo-meta">
-                  <text v-for="meta in supplierExceptionMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
-                </view>
-              </button>
+            <view v-if="supplierExceptionExpanded">
+              <view class="todo-filter-tabs">
+                <button :class="{ active: supplierExceptionFilter === 'active' }" @click="supplierExceptionFilter = 'active'">
+                  进行中 {{ supplierExceptionRows.length }}
+                </button>
+                <button :class="{ active: supplierExceptionFilter === 'archived' }" @click="supplierExceptionFilter = 'archived'">
+                  已归档 {{ supplierExceptionArchivedRows.length }}
+                </button>
+              </view>
+              <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
+              <view v-else-if="supplierExceptionLoading && !supplierExceptionVisibleRows.length" class="state-card">正在读取供应商异常...</view>
+              <view v-else-if="supplierExceptionVisibleRows.length" class="synced-todo-list">
+                <button v-for="item in supplierExceptionVisibleRows" :key="supplierExceptionKey(item)" class="synced-todo-card supplier-exception-card" @click="openSupplierExceptionTodo(item)">
+                  <view class="synced-todo-head">
+                    <text>{{ supplierExceptionTitle(item) }}</text>
+                    <text>{{ supplierExceptionStatus(item) }}</text>
+                  </view>
+                  <text class="synced-todo-content">{{ supplierExceptionContent(item) }}</text>
+                  <view class="synced-todo-meta">
+                    <text v-for="meta in supplierExceptionMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
+                  </view>
+                </button>
+              </view>
+              <view v-else class="state-card dashed">
+                {{ supplierExceptionFilter === 'archived' ? '暂无已归档供应商异常' : '暂无供应商异常待办' }}
+              </view>
             </view>
-            <view v-else class="state-card dashed">暂无供应商异常待办</view>
           </view>
 
-          <view class="quality-dispatch-panel todo-sync-panel">
+          <view v-if="qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
@@ -127,30 +120,38 @@
             <view v-else class="state-card dashed">暂无品质分发待办</view>
           </view>
 
-          <view v-if="drawingAnomalyLoading || drawingAnomalyError || drawingAnomalyRows.length" class="drawing-anomaly-panel todo-sync-panel">
+          <view v-if="drawingAnomalyRows.length" class="drawing-anomaly-panel todo-sync-panel">
             <view class="panel-head">
               <view>
-                <text class="panel-title">图纸型号异常</text>
-                <text class="panel-subtitle">{{ drawingAnomalyRows.length ? `${drawingAnomalyRows.length} 条待核对` : '暂无图纸型号异常' }}</text>
+                <text class="panel-title">图纸型号异常待办</text>
+                <text class="panel-subtitle">{{ drawingAnomalyRows.length ? `${drawingAnomalyRows.length} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
               </view>
-              <button class="small-outline-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
+              <view class="panel-actions">
+                <button class="small-outline-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
+                <button class="small-outline-btn" @click="drawingAnomalyExpanded = !drawingAnomalyExpanded">
+                  <text>{{ drawingAnomalyExpanded ? '收起' : '展开' }}</text>
+                  <uni-icons :type="drawingAnomalyExpanded ? 'up' : 'down'" size="15" color="#334155" />
+                </button>
+              </view>
             </view>
-            <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
-            <view v-else-if="drawingAnomalyLoading && !drawingAnomalyRows.length" class="state-card">正在读取图纸型号异常...</view>
-            <view v-else-if="drawingAnomalyRows.length" class="synced-todo-list">
-              <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="synced-todo-card drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
-                <view class="synced-todo-head">
-                  <text>{{ drawingAnomalyTitle(item) }}</text>
-                  <text>待核对</text>
-                </view>
-                <text class="synced-todo-content">{{ drawingAnomalyContent(item) }}</text>
-                <view class="synced-todo-meta">
-                  <text v-for="meta in drawingAnomalyMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
-                </view>
-              </button>
+            <view v-if="drawingAnomalyExpanded">
+              <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
+              <view v-else-if="drawingAnomalyLoading && !drawingAnomalyRows.length" class="state-card">正在读取图纸型号异常...</view>
+              <view v-else-if="drawingAnomalyRows.length" class="synced-todo-list">
+                <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="synced-todo-card drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
+                  <view class="synced-todo-head">
+                    <text>{{ drawingAnomalyTitle(item) }}</text>
+                    <text>待核对</text>
+                  </view>
+                  <text class="synced-todo-content">{{ drawingAnomalyContent(item) }}</text>
+                  <view class="synced-todo-meta">
+                    <text v-for="meta in drawingAnomalyMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
+                  </view>
+                </button>
+              </view>
             </view>
           </view>
 
@@ -737,30 +738,42 @@
             <text>新对话</text>
           </button>
         </view>
-        <view class="drawer-section">
-          <view class="drawer-section-title">
-            <uni-icons type="chat" size="17" color="#64748b" />
-            <text>历史记录</text>
-          </view>
-          <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
-          <view v-else-if="!localSessions.length" class="session-empty">暂无历史会话</view>
-          <template v-else>
-            <view
-              v-for="item in localSessions"
-              :key="item.sessionId"
-              :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'"
-              @click="openHistorySession(item)"
-            >
-              <view class="session-item-main">
-                <text class="session-title">{{ item.title }}</text>
-                <text class="session-time">{{ item.timeLabel }}</text>
-              </view>
-              <button class="session-delete" @click.stop="deleteHistorySession(item)">
-                <uni-icons type="trash" size="16" color="#94a3b8" />
-              </button>
+        <scroll-view class="drawer-content-scroll" scroll-y>
+          <procurement-project-tree
+            :role-key="roleKey"
+            :tree="projectTree"
+            :loading="projectTreeLoading"
+            :error="projectTreeError"
+            :active-session-id="sessionId"
+            :opening-key="projectOpeningKey"
+            @refresh="loadProjectTree(true)"
+            @open-session="openProjectBusinessSession"
+          />
+          <view class="drawer-section">
+            <view class="drawer-section-title">
+              <uni-icons type="chat" size="17" color="#64748b" />
+              <text>对话</text>
             </view>
-          </template>
-        </view>
+            <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
+            <view v-else-if="!localSessions.length" class="session-empty">暂无对话</view>
+            <template v-else>
+              <view
+                v-for="item in localSessions"
+                :key="item.sessionId"
+                :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'"
+                @click="openHistorySession(item)"
+              >
+                <view class="session-item-main">
+                  <text class="session-title">{{ item.title }}</text>
+                  <text class="session-time">{{ item.timeLabel }}</text>
+                </view>
+                <button class="session-delete" @click.stop="deleteHistorySession(item)">
+                  <uni-icons type="trash" size="16" color="#94a3b8" />
+                </button>
+              </view>
+            </template>
+          </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -1164,21 +1177,33 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 import { authGuard } from '../../../router/guard'
 import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
+import {
+  isProcurementProjectSessionSummary,
+  procurementProjectTreeApi
+} from '../../../api/purchase/procurementProjectTree'
 import { procurementRoleContextApi } from '../../../api/purchase/procurementRoleContext'
 import { outsourceScopeApi } from '../../../api/purchase/outsourceScope'
 import { agentNotificationApi } from '../../../api/common/agentNotification'
 import { useToast } from '../../../hooks/useToast'
+import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectTree'
 import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
 import { openAiNotification } from '../../../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
+import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 
 const roleKey = ref('purchase_user')
+const {
+  projectTree,
+  projectTreeLoading,
+  projectTreeError,
+  loadProjectTree
+} = useProcurementProjectTree(roleKey)
 const isPurchaseManager = computed(() => roleKey.value === 'purchase_manager')
 const procurementContext = ref(null)
 const procurementContextLoading = ref(false)
@@ -1285,9 +1310,17 @@ const outsourcePurchasePromptGroups = [
     ]
   }
 ]
+const OUTSOURCE_TODO_ACTIONS = {
+  outsource_confirmation: 'outsource.inquiry.open',
+  outsource_material_supply_task: 'outsource.material_ship.open',
+  outsource_exception: 'outsource.exception.open',
+  outsource_project_decision_needed: 'outsource.project.open'
+}
 const toast = useToast()
 
 const currentMode = ref('todo')
+let workbenchRefreshTimer = null
+let workbenchRefreshInFlight = false
 const sessionId = ref('')
 const residentSessionId = ref('')
 const sessionState = ref({})
@@ -1327,19 +1360,18 @@ const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
 const supplierExceptionLoading = ref(false)
 const supplierExceptionError = ref('')
+const supplierExceptionExpanded = ref(false)
+const supplierExceptionFilter = ref('active')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
+const drawingAnomalyExpanded = ref(false)
 const expandedWorkbenchGroups = ref({})
 const expandedWorkbenchRows = ref({})
 const expandedTodoDetails = ref({})
-const roleQueueItems = ref([])
-const roleQueuePendingCount = ref(0)
-const roleQueueLoading = ref(false)
-const roleQueueError = ref('')
 const actionBusyKey = ref('')
 const priceApprovalTarget = ref(null)
 const priceApprovalReason = ref('')
@@ -1377,6 +1409,7 @@ const selectedTraceKey = ref('')
 
 const localSessions = ref([])
 const historyLoading = ref(false)
+const projectOpeningKey = ref('')
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
 const purchasePromptGroups = computed(() => isOutsourceOnlyBuyer.value
@@ -1390,10 +1423,15 @@ const pageTitle = computed(() => {
   if (currentMode.value === 'orderCenter') return `${roleLabelText.value}订单中心`
   return `${roleLabelText.value}工作台`
 })
+const supplierExceptionVisibleRows = computed(() => (
+  supplierExceptionFilter.value === 'archived'
+    ? supplierExceptionArchivedRows.value
+    : supplierExceptionRows.value
+))
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
-const workbenchRequestCount = computed(() => workbenchGroups.value.length)
+const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
 )))
@@ -1559,6 +1597,42 @@ function supplierExceptionMeta(item = {}) {
     { label: '类型', value: firstText(item.exceptionTypeLabel, item.exception_type_label, item.exceptionType, item.exception_type) }
   ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
+
+function supplierExceptionSourceRecords(item = {}) {
+  const latestNegotiation = record(item.latestNegotiation || item.latest_negotiation || item.negotiation)
+  const supplierReply = record(
+    latestNegotiation.supplierReply ||
+    latestNegotiation.supplier_reply ||
+    item.supplierReply ||
+    item.supplier_reply
+  )
+  return [latestNegotiation, supplierReply, item]
+}
+
+function supplierExceptionIsArchived(item = {}) {
+  const sources = supplierExceptionSourceRecords(item)
+  const archiveStatus = firstRecordText(sources, ['archiveStatus', 'archive_status']).toLowerCase()
+  const todoStatus = firstRecordText(sources, ['todoStatus', 'todo_status']).toLowerCase()
+  const status = firstRecordText(sources, ['status', 'processStatus', 'process_status']).toLowerCase()
+  return ['archived', 'closed', 'completed', 'cancelled'].includes(archiveStatus) ||
+    ['done', 'closed', 'completed', 'cancelled'].includes(todoStatus) ||
+    ['archived', 'closed', 'completed', 'cancelled'].includes(status)
+}
+
+function normalizeSupplierExceptionRows(rows = [], archiveMode = 'active') {
+  return normalizeList(rows).filter((item) => {
+    const sources = supplierExceptionSourceRecords(item)
+    const exceptionId = firstRecordText(sources, [
+      'exceptionId',
+      'exception_id',
+      'businessId',
+      'business_id'
+    ])
+    if (!exceptionId) return false
+    return (archiveMode === 'archived') === supplierExceptionIsArchived(item)
+  })
+}
+
 function qualityDispatchKey(item) {
   return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
 }
@@ -1573,9 +1647,50 @@ function qualityDispatchStageLabel(item) {
   const map = { pending_quality_dispatch: '待品质分发', pending_solution: '待填解决方法', pending_procurement_review: '待采购发起', pending_supplier_reply: '待供应商回复', pending_buyer_confirmation: '待采购确认', pending_supplier_ack: '待供应商确认', pending_procurement_archive: '待采购归档', pending_reporter_confirm: '待上报方确认', pending_quality_archive: '待品质归档', closed: '已关闭', archived: '已归档' }
   return map[stage] || stage || '品质处理'
 }
+
+function numericUserId(value) {
+  const number = Number(firstText(value))
+  return Number.isFinite(number) && number > 0 ? number : null
+}
+
+function qualityDispatchResponsibleUserIds(item = {}) {
+  const values = normalizeList(item.responsibleUserIds || item.responsible_user_ids)
+  const primary = numericUserId(item.responsibleUserId || item.responsible_user_id)
+  const ids = values.map(numericUserId).filter(Boolean)
+  if (primary) ids.push(primary)
+  return new Set(ids)
+}
+
+function viewerCanSeeQualityDispatch(item = {}) {
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  const openStages = new Set([
+    'pending_quality_dispatch',
+    'pending_solution',
+    'pending_procurement_review',
+    'pending_supplier_reply',
+    'pending_buyer_confirmation',
+    'pending_supplier_ack',
+    'pending_procurement_archive',
+    'pending_reporter_confirm',
+    'pending_quality_archive'
+  ])
+  if (!openStages.has(stage)) return false
+
+  const viewerUserId = numericUserId(procurementContext.value?.userId)
+  const reporterUserId = numericUserId(item.reporterUserId || item.reporter_user_id)
+  if (viewerUserId && reporterUserId && viewerUserId === reporterUserId) return true
+  if (stage === 'pending_solution') {
+    return Boolean(viewerUserId && qualityDispatchResponsibleUserIds(item).has(viewerUserId))
+  }
+  if (stage === 'pending_reporter_confirm') {
+    return Boolean(viewerUserId && reporterUserId && viewerUserId === reporterUserId)
+  }
+  return false
+}
+
 function qualityDispatchVisibleRows(rows = []) {
   const byRepair = new Map()
-  normalizeList(rows).forEach((item, index) => {
+  normalizeList(rows).filter(viewerCanSeeQualityDispatch).forEach((item, index) => {
     const key = firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, `quality:${index}`)
     const current = byRepair.get(key)
     if (!current) {
@@ -1602,7 +1717,22 @@ function qualityDispatchMeta(item) {
   ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
 function drawingAnomalyRowsFromNotifications(rows) {
-  return normalizeList(rows).filter((item) => notificationType(item) === 'processor_drawing_anomaly_reported')
+  const byOrder = new Map()
+  normalizeList(rows)
+    .filter((item) => notificationType(item) === 'processor_drawing_anomaly_reported')
+    .forEach((item, index) => {
+      const payload = notificationPayload(item)
+      const orderNo = firstText(payload.orderNo, payload.order_no, item.orderNo, item.order_no)
+      const source = firstText(item.notificationType, item.notification_type) ? 'erp' : 'role'
+      const key = orderNo || `${source}:${firstText(item.id, item.notificationId, item.notification_id, index)}`
+      if (source === 'erp' && byOrder.has(key)) return
+      byOrder.set(key, item)
+    })
+  return Array.from(byOrder.values()).sort((left, right) => {
+    const leftTime = new Date(firstText(left.createdAt, left.created_at)).getTime() || 0
+    const rightTime = new Date(firstText(right.createdAt, right.created_at)).getTime() || 0
+    return rightTime - leftTime
+  })
 }
 function drawingAnomalyKey(item) {
   const payload = notificationPayload(item)
@@ -3792,75 +3922,6 @@ async function submitPriceApprovalConfirm() {
   }
 }
 
-function roleQueueItemKey(item = {}, index = 0) {
-  return firstText(item.id, item.key, `${item.kind || 'queue'}:${index}`)
-}
-
-function roleQueueItemTitle(item = {}) {
-  return displayValue(firstText(item.title, item.name), '当前待办任务')
-}
-
-function roleQueueItemSubtitle(item = {}) {
-  return displayValue(firstText(item.subtitle, item.summary, item.kind), '点击进入对话处理')
-}
-
-function roleQueueTaskType(item = {}) {
-  const payload = payloadOf(item)
-  return firstText(
-    item.taskType,
-    item.task_type,
-    item.todoType,
-    item.todo_type,
-    item.kind,
-    payload.taskType,
-    payload.task_type,
-    payload.todoType,
-    payload.todo_type,
-    payload.notificationType,
-    payload.notification_type
-  ).toLowerCase()
-}
-
-function isApprovalRoleQueueItem(item = {}) {
-  const type = roleQueueTaskType(item)
-  return [
-    'approval',
-    'approval_todo',
-    'erp_approval',
-    'workflow_approval',
-    'outsource_order_approval_pending',
-    'purchase_approval_todo'
-  ].includes(type)
-}
-
-function outsourceRoleQueueAction(item = {}) {
-  const type = roleQueueTaskType(item)
-  return {
-    outsource_confirmation: 'outsource.inquiry.open',
-    outsource_material_supply_task: 'outsource.material_ship.open',
-    outsource_exception: 'outsource.exception.open',
-    outsource_project_decision_needed: 'outsource.project.open'
-  }[type] || ''
-}
-
-function roleQueueTaskLabel(item = {}) {
-  const type = roleQueueTaskType(item)
-  return {
-    outsource_confirmation: '委外确认',
-    outsource_material_supply_task: '委外发料',
-    outsource_exception: '委外异常',
-    outsource_followup: '委外跟进',
-    outsource_project_decision_needed: '委外项目',
-    purchase_execution: '采购执行'
-  }[type] || '待处理'
-}
-
-function roleQueueDisplayNo(item = {}) {
-  const title = firstText(item.title)
-  const parts = title.split(/[：:]/)
-  return firstText(parts.length > 1 ? parts.slice(1).join(':') : '', title)
-}
-
 function numericIdFromItemKey(value, expectedKind = '') {
   const text = firstText(value)
   if (!text) return ''
@@ -3869,68 +3930,6 @@ function numericIdFromItemKey(value, expectedKind = '') {
     return parts[1]
   }
   return ''
-}
-
-function isPurchaseExecutionQueueItem(item = {}) {
-  return firstText(item.kind, item.task_type, item.taskType) === 'purchase_execution'
-}
-
-function roleQueuePurchaseExecutionInput(item = {}) {
-  const payload = payloadOf(item)
-  const erpItem = record(payload.erpExecutionItem || payload.erp_execution_item)
-  const itemKey = firstText(item.id, item.key, payload.itemKey, payload.item_key, erpItem.itemKey)
-  const requestId = firstText(
-    item.requestId,
-    item.request_id,
-    payload.requestId,
-    payload.request_id,
-    payload.purchaseRequestId,
-    erpItem.requestId,
-    numericIdFromItemKey(itemKey, 'request')
-  )
-  const requestNo = firstText(item.requestNo, item.request_no, payload.requestNo, payload.request_no, erpItem.requestNo)
-  const orderNo = firstText(item.orderNo, item.order_no, payload.orderNo, payload.order_no, erpItem.orderNo, roleQueueDisplayNo(item))
-  return cleanRecord({
-    requestId,
-    requestNo,
-    orderNo,
-    action: firstText(payload.stage, erpItem.stage, item.task_type, item.taskType, item.kind)
-  })
-}
-
-function roleQueueLaunchPrompt(item = {}) {
-  return `${roleQueueItemTitle(item)} ${roleQueueItemSubtitle(item)} 请帮我处理下一步`
-}
-
-async function openRoleQueueItem(item = {}) {
-  const outsourceAction = outsourceRoleQueueAction(item)
-  if (outsourceAction) {
-    await handleAiUiAction({ actionType: outsourceAction, payload: payloadOf(item) })
-    return
-  }
-  if (isPurchaseExecutionQueueItem(item)) {
-    const input = roleQueuePurchaseExecutionInput(item)
-    if (input.requestId || input.requestNo) {
-      try {
-        const res = await purchaseAiWorkbenchApi.ensurePurchaseExecutionSession(input)
-        if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '打开采购执行会话失败')
-        currentMode.value = 'chat'
-        sessionId.value = firstText(res.data?.session_id, res.data?.id)
-        applySession(res)
-        inputText.value = roleQueueLaunchPrompt(item)
-        upsertLocalSession({
-          sessionId: sessionId.value,
-          title: res.data?.title || roleQueueItemTitle(item),
-          updatedAt: new Date().toISOString()
-        })
-        return
-      } catch (error) {
-        toast.showErrorToast(error?.message || '打开采购执行会话失败')
-      }
-    }
-  }
-  currentMode.value = 'chat'
-  inputText.value = roleQueueLaunchPrompt(item)
 }
 
 function purchaseWorkbenchExecutionInput(row = {}) {
@@ -4290,7 +4289,6 @@ async function loadTodoPage() {
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
-      loadRoleQueue(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
@@ -4310,8 +4308,11 @@ async function loadSupplierExceptionTodos() {
   try {
     const res = await purchaseAiWorkbenchApi.listProductionExceptionTodos()
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '供应商异常待办读取失败')
-    supplierExceptionRows.value = normalizeList(res.data?.items)
-    supplierExceptionArchivedRows.value = normalizeList(res.data?.archivedItems || res.data?.archived_items)
+    supplierExceptionRows.value = normalizeSupplierExceptionRows(res.data?.items, 'active')
+    supplierExceptionArchivedRows.value = normalizeSupplierExceptionRows(
+      res.data?.archivedItems || res.data?.archived_items,
+      'archived'
+    )
   } catch (error) {
     supplierExceptionRows.value = []
     supplierExceptionArchivedRows.value = []
@@ -4340,9 +4341,23 @@ async function loadDrawingAnomalyTodos() {
   drawingAnomalyLoading.value = true
   drawingAnomalyError.value = ''
   try {
-    const res = await agentNotificationApi.listUnread({ roleResident: roleKey.value, limit: 50 })
+    const [res, sessionRes] = await Promise.all([
+      agentNotificationApi.listUnread({ roleResident: roleKey.value, limit: 30 }),
+      residentSessionId.value
+        ? purchaseAiWorkbenchApi.getSession(residentSessionId.value)
+        : Promise.resolve(null)
+    ])
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '图纸型号异常读取失败')
-    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications(res.data)
+    if (sessionRes?.code === API_CODE_SUCCESS) {
+      sessionState.value = record(sessionRes.state || sessionRes.data?.state || sessionRes.data?.session?.state)
+    }
+    const roleNotifications = normalizeList(
+      sessionState.value.role_notifications || sessionState.value.roleNotifications
+    )
+    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications([
+      ...roleNotifications,
+      ...normalizeList(res.data)
+    ])
   } catch (error) {
     drawingAnomalyRows.value = []
     drawingAnomalyError.value = error?.message || '图纸型号异常读取失败'
@@ -4354,6 +4369,11 @@ async function loadDrawingAnomalyTodos() {
 function openSupplierExceptionTodo(item) {
   currentMode.value = 'chat'
   inputText.value = `${supplierExceptionTitle(item)}：${supplierExceptionContent(item)}。请协助跟进供应商异常。`
+}
+
+function startSupplierExceptionConversation() {
+  currentMode.value = 'chat'
+  inputText.value = '我要发起供应商异常协商，请先列出当前处于跟单状态、可发起协商的供应商采购单。'
 }
 
 function openQualityDispatchTodo(item) {
@@ -4436,24 +4456,6 @@ function buildPurchaseOrderRows(rows = [], requestKey = '') {
   return Array.from(summaries.values())
 }
 
-async function loadRoleQueue() {
-  roleQueueLoading.value = true
-  roleQueueError.value = ''
-  try {
-    const res = await purchaseAiWorkbenchApi.getRoleQueueSummary(roleKey.value)
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载当前待办任务失败')
-    roleQueueItems.value = normalizeList(res.data?.items || res.data?.tasks || res.data)
-      .filter((item) => !isApprovalRoleQueueItem(item))
-    roleQueuePendingCount.value = roleQueueItems.value.length
-  } catch (error) {
-    roleQueueError.value = error?.message || '加载当前待办任务失败'
-    roleQueueItems.value = []
-    roleQueuePendingCount.value = 0
-  } finally {
-    roleQueueLoading.value = false
-  }
-}
-
 function normalizeScopedOutsourceTrace(raw = {}, index = 0) {
   const source = record(raw)
   const traceKeyValue = firstText(source.traceKey, source.trace_key, `outsource-trace-${index}`)
@@ -4501,6 +4503,35 @@ function normalizeScopedOutsourceTrace(raw = {}, index = 0) {
     },
     events
   }
+}
+
+async function refreshPurchaseWorkbench() {
+  if (workbenchRefreshInFlight || todoLoading.value || currentMode.value !== 'todo') return
+  workbenchRefreshInFlight = true
+  try {
+    const rows = await loadPurchaseWorkbenchRows()
+    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
+    syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
+    todoError.value = ''
+  } catch (error) {
+    todoError.value = error?.message || '采购待办刷新失败'
+  } finally {
+    workbenchRefreshInFlight = false
+  }
+}
+
+function stopTodoAutoRefresh() {
+  if (workbenchRefreshTimer !== null) {
+    clearInterval(workbenchRefreshTimer)
+    workbenchRefreshTimer = null
+  }
+}
+
+function startTodoAutoRefresh() {
+  stopTodoAutoRefresh()
+  workbenchRefreshTimer = setInterval(() => {
+    void refreshPurchaseWorkbench()
+  }, 5000)
 }
 
 async function loadTraces() {
@@ -4833,14 +4864,14 @@ async function sendMessage() {
     let id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
     if (!id) return
     let res = isPurchaseManager.value
-      ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+      ? await purchaseManagerAiConversationApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
       : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
     if (res.code !== API_CODE_SUCCESS && isSessionNotFoundError(res)) {
       sessionId.value = ''
       id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
       if (!id) return
       res = isPurchaseManager.value
-        ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+        ? await purchaseManagerAiConversationApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
         : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
     }
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
@@ -5139,6 +5170,14 @@ async function handleNotificationOpen(notification = {}) {
     toast.showToast('该审批由采购主管在采购主管 AI 页面处理。')
     return
   }
+  const outsourceAction = OUTSOURCE_TODO_ACTIONS[type]
+  if (outsourceAction) {
+    await handleAiUiAction({
+      actionType: outsourceAction,
+      payload: notificationPayload(notification)
+    })
+    return
+  }
   const result = await openAiNotification(notification, {
     roleKey: 'purchase_user',
     sessionId: sessionId.value
@@ -5148,6 +5187,7 @@ async function handleNotificationOpen(notification = {}) {
 
 function openSessionDrawer() {
   loadLocalSessions()
+  loadProjectTree()
   sessionDrawer.value?.open('left')
 }
 
@@ -5158,9 +5198,21 @@ function closeSessionDrawer() {
 async function loadLocalSessions() {
   historyLoading.value = true
   try {
-    const stored = normalizeList(uni.getStorageSync(localSessionsKey.value)).map(normalizeSessionSummary)
+    const storedRows = normalizeList(uni.getStorageSync(localSessionsKey.value))
     const res = await purchaseAiWorkbenchApi.listSidebarSessionSummaries(roleKey.value)
-    const remote = res.code === API_CODE_SUCCESS ? normalizeList(res.data).map(normalizeSessionSummary) : []
+    const remoteRows = res.code === API_CODE_SUCCESS ? normalizeList(res.data) : []
+    const projectSessionIds = new Set(
+      remoteRows
+        .filter(isProcurementProjectSessionSummary)
+        .map((item) => firstText(item.sessionId, item.session_id, item.id))
+        .filter(Boolean)
+    )
+    const stored = storedRows
+      .filter((item) => !item.isProjectBusiness && !projectSessionIds.has(firstText(item.sessionId, item.session_id, item.id)))
+      .map(normalizeSessionSummary)
+    const remote = remoteRows
+      .filter((item) => !isProcurementProjectSessionSummary(item))
+      .map(normalizeSessionSummary)
     const merged = [...remote, ...stored].filter((item, index, rows) => (
       item.sessionId && rows.findIndex((row) => row.sessionId === item.sessionId) === index
     ))
@@ -5170,6 +5222,38 @@ async function loadLocalSessions() {
     uni.setStorageSync(localSessionsKey.value, localSessions.value)
   } finally {
     historyLoading.value = false
+  }
+}
+
+async function openProjectBusinessSession(payload = {}) {
+  const key = firstText(payload.key, payload.node?.key)
+  if (!key || projectOpeningKey.value) return
+  projectOpeningKey.value = key
+  loading.value = true
+  try {
+    const opened = await procurementProjectTreeApi.openBusinessSession({
+      roleKey: roleKey.value,
+      node: payload.node,
+      context: payload.context,
+      title: payload.title
+    })
+    if (opened.code !== API_CODE_SUCCESS) throw new Error(opened.message || '打开项目业务会话失败')
+    const id = firstText(opened.data?.sessionId, opened.data?.session?.sessionId, opened.data?.session?.id)
+    if (!id) throw new Error('项目业务会话缺少会话编号')
+    const sessionRes = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.getSession(id)
+      : await purchaseAiWorkbenchApi.getSession(id)
+    if (sessionRes.code !== API_CODE_SUCCESS) throw new Error(sessionRes.message || '加载项目业务会话失败')
+    closeSessionDrawer()
+    currentMode.value = 'chat'
+    sessionId.value = id
+    applySession(sessionRes)
+    await loadProjectTree(true)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '打开项目业务会话失败')
+  } finally {
+    projectOpeningKey.value = ''
+    loading.value = false
   }
 }
 
@@ -5224,7 +5308,8 @@ function normalizeSessionSummary(session = {}) {
     sessionId: firstText(session.sessionId, session.session_id, session.id),
     title: firstText(session.title, session.name, `${roleLabelText.value}对话`),
     updatedAt,
-    timeLabel: relativeTime(updatedAt)
+    timeLabel: relativeTime(updatedAt),
+    isProjectBusiness: isProcurementProjectSessionSummary(session)
   }
 }
 
@@ -5303,12 +5388,19 @@ onShow(async () => {
   initialized.value = true
   await loadProcurementContext()
   await loadTodoPage()
+  startTodoAutoRefresh()
   if (pendingDeepLinkPrompt.value) {
     startNewChat()
     inputText.value = pendingDeepLinkPrompt.value
     pendingDeepLinkPrompt.value = ''
   }
 })
+
+onHide(() => {
+  stopTodoAutoRefresh()
+  initialized.value = false
+})
+onUnload(stopTodoAutoRefresh)
 </script>
 
 <style scoped>
@@ -5556,6 +5648,42 @@ onShow(async () => {
   display: block;
   color: #64748b;
   font-size: 21rpx;
+}
+.panel-head > view:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10rpx;
+  flex-shrink: 0;
+}
+.panel-actions .small-outline-btn {
+  padding: 0 14rpx;
+  font-size: 20rpx;
+}
+.todo-filter-tabs {
+  padding: 14rpx 22rpx 0;
+  display: flex;
+  gap: 12rpx;
+}
+.todo-filter-tabs button {
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #64748b;
+  font-size: 21rpx;
+  font-weight: 800;
+}
+.todo-filter-tabs button.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 .todo-sync-panel {
   width: 100%;
@@ -6889,11 +7017,14 @@ onShow(async () => {
 .drawer-link.active {
   background: #dbe7f6;
 }
-.drawer-section {
+.drawer-content-scroll {
   flex: 1;
   min-height: 0;
-  padding-top: 18rpx;
-  overflow-y: auto;
+}
+.drawer-section {
+  display: block;
+  padding: 18rpx 0 30rpx;
+  overflow: visible;
 }
 .drawer-section-title {
   display: flex;

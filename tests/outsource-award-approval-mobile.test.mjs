@@ -79,16 +79,18 @@ test('委外下单审批发起与排产交互使用独立处理函数', () => {
   assert.match(schedulingHandler, /outsourceScopeApi\.submitSchedulingAction/)
 })
 
-test('委外审批处理统一由采购主管正式 ERP 审批接口承接', () => {
+test('委外审批处理统一由采购主管正式会话审批接口承接', () => {
   const managerApi = read('api/purchase/managerAiConversation.js')
   const managerPage = read('pages/purchase/managerAiConversation/index.vue')
 
-  assert.match(managerApi, /\/api\/erp-approvals\/me\?profile=purchase_manager/)
-  assert.match(managerApi, /\/api\/erp-approvals\/tasks\/\$\{encodeURIComponent\(taskId\)\}/)
+  assert.match(managerApi, /\/procurement\/approval\/bootstrap/)
+  assert.match(managerApi, /\/procurement\/approval\/detail/)
+  assert.match(managerApi, /\/procurement\/approval\/action/)
+  assert.match(managerApi, /approvalVersion: payload\.approvalVersion/)
+  assert.doesNotMatch(managerApi, /\/api\/erp-approvals\//)
   assert.match(managerPage, /outsource_order: '委外订单'/)
   assert.match(managerPage, /outsource_order_approval: '委外订单审批'/)
   assert.match(managerPage, /label: businessType\.includes\('outsource'\) \? '加工商' : '供应商'/)
-  assert.doesNotMatch(managerApi, /\/procurement\/approval\/bootstrap/)
 })
 
 test('独立委外 AI 入口和可执行角色已退役，旧路径仅安全跳转', () => {

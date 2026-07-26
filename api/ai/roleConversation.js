@@ -8,7 +8,11 @@ function urlFor(path) {
 export function roleConversationRequest({ url, method = 'GET', data, timeout = TIMEOUT }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = { Accept: 'application/json', 'Content-Type': 'application/json' }
-  if (token !== undefined && token !== null && String(token).trim()) header['x-procurement-token'] = `Bearer ${token}`
+  if (token !== undefined && token !== null && String(token).trim()) {
+    header['x-procurement-token'] = `Bearer ${token}`
+    header['x-erp-token'] = `Bearer ${token}`
+    header['x-erp-authorization'] = `Bearer ${token}`
+  }
   return new Promise((resolve, reject) => {
     uni.request({
       url: urlFor(url), method, data, header, timeout,

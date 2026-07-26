@@ -10,7 +10,7 @@ test('总经理 ERP 审批与 AI 待办使用独立权威接口', () => {
   const api = read('api/generalManager/aiConversation.js')
 
   assert.match(api, /\/api\/erp-approvals\/me\?profile=general_manager/)
-  assert.match(api, /\/api\/ai-todos\/me\?roleKey=/)
+  assert.match(api, /\/api\/sessions\/role-queue\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}\?itemLimit=200/)
   assert.match(api, /\/api\/erp-approvals\/tasks\/\$\{encodeURIComponent\(String\(taskId\)\)\}\?profile=general_manager/)
   assert.match(api, /submitErpApprovalAction/)
   assert.match(api, /'x-client-surface': 'uniapp'/)

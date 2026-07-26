@@ -104,6 +104,21 @@ function normalizeList(response = {}) {
   return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
 }
 
+function normalizeApprovalAgentResponse(data = {}) {
+  const rawState = data?.data?.approvalState || data?.data?.approval_state
+  if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
+    return success(data, { state: {} })
+  }
+  const rows = normalizeList(rawState.rows)
+  const approvalState = {
+    ...rawState,
+    source: 'erp_workflow',
+    rows,
+    total: rows.length
+  }
+  return success(data, { state: { approvalState } })
+}
+
 function buildQuery(params = {}) {
   const query = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
@@ -144,10 +159,11 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary() {
+  async getRoleQueueSummary(itemLimit = 100) {
     try {
+      const safeLimit = Math.min(Math.max(Number(itemLimit) || 100, 1), 200)
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({ itemLimit: safeLimit })}`
       })
       return success(data)
     } catch (error) {
@@ -158,11 +174,131 @@ export const purchaseManagerAiConversationApi = {
   async listAiTodos() {
     try {
       const data = await caigouRequest({
-        url: `/api/ai-todos/me?roleKey=${encodeURIComponent(ROLE_CONTEXT.key)}&itemLimit=200`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}?itemLimit=200`
       })
       return success(data)
     } catch (error) {
       return failure(error, '加载采购主管 AI 待办失败', { data: { items: [] } })
+    }
+  },
+
+  async listReconcileTasks(limit = 100) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 200)
+      const data = await caigouRequest({
+        url: `/api/reconcile/tasks${buildQuery({ role_key: ROLE_CONTEXT.key, limit: safeLimit })}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '对账待办加载失败', { data: [] })
+    }
+  },
+
+  async listReconcileLaunchOptions() {
+    try {
+      const data = await caigouRequest({ url: '/api/reconcile/launch/options' })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '读取对账发起对象失败', { data: [] })
+    }
+  },
+
+  async previewReconcileLaunch(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/reconcile/launch/preview',
+        method: 'POST',
+        data,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '对账预览失败')
+    }
+  },
+
+  async generateReconcileLaunch(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/reconcile/launch/generate',
+        method: 'POST',
+        data,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '生成对账单失败')
+    }
+  },
+
+  async listReconcileAutoRules() {
+    try {
+      const data = await caigouRequest({ url: '/api/reconcile/auto-rules' })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '读取自动对账规则失败', { data: [] })
+    }
+  },
+
+  async saveReconcileAutoRule(input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/reconcile/auto-rules',
+        method: 'PUT',
+        data: input
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存自动对账规则失败')
+    }
+  },
+
+  async getReconcileStatement(statementId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ role_key: ROLE_CONTEXT.key })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取对账单明细失败')
+    }
+  },
+
+  async downloadReconcileStatement(statementId) {
+    const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+    const header = {}
+    if (hasText(token)) {
+      header['x-procurement-token'] = `Bearer ${token}`
+      header['x-erp-token'] = `Bearer ${token}`
+      header['x-erp-authorization'] = `Bearer ${token}`
+    }
+    try {
+      const tempFilePath = await new Promise((resolve, reject) => {
+        uni.downloadFile({
+          url: caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export${buildQuery({ role_key: ROLE_CONTEXT.key })}`),
+          header,
+          timeout: 120000,
+          success: (res) => {
+            if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
+              resolve(res.tempFilePath)
+              return
+            }
+            reject(new Error(`下载对账单失败 (${res.statusCode})`))
+          },
+          fail: (error) => reject(new Error(error.errMsg || '下载对账单失败'))
+        })
+      })
+      await new Promise((resolve, reject) => {
+        uni.openDocument({
+          filePath: tempFilePath,
+          showMenu: true,
+          success: resolve,
+          fail: (error) => reject(new Error(error.errMsg || '打开对账单失败'))
+        })
+      })
+      return success({ tempFilePath })
+    } catch (error) {
+      return failure(error, '下载对账单失败')
     }
   },
 
@@ -210,12 +346,17 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
-  async sendMessage(sessionId, content, attachments = []) {
+  async sendMessage(sessionId, content, attachments = [], options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
         method: 'POST',
-        data: { content, attachments },
+        data: {
+          content,
+          attachments,
+          activeRoleKey: options.activeRoleKey || ROLE_CONTEXT.key,
+          displayContent: options.displayContent || undefined
+        },
         timeout: 120000
       })
       return success(data)
@@ -226,26 +367,19 @@ export const purchaseManagerAiConversationApi = {
 
   async bootstrapApproval(sessionId) {
     try {
+      if (!sessionId) throw new Error('采购主管常驻会话缺少 sessionId')
       const data = await caigouRequest({
-        url: '/api/erp-approvals/me?profile=purchase_manager',
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/bootstrap`,
+        method: 'POST',
         timeout: 120000
       })
-      const approvalState = {
-        status: 'listed',
-        source: data.source,
-        profile: data.profile,
-        rows: normalizeList(data.items),
-        total: Number(data.total || 0),
-        rawTotal: data.rawTotal,
-        normalizedTotal: data.normalizedTotal,
-        traceId: data.traceId,
-        updatedAt: data.updatedAt
+      if (String(data?.decision || '').endsWith('.missing_token')) {
+        const error = new Error(data?.assistant_message || '登录凭证已失效，请重新登录后读取 ERP 审批。')
+        error.statusCode = API_CODE_TOKEN_EXPIRED
+        error.code = 'ERP_APPROVAL_UNAUTHORIZED'
+        throw error
       }
-      return success({
-        decision: `${data.profile}.listed`,
-        assistant_message: '',
-        approvalState
-      }, { state: { approvalState } })
+      return normalizeApprovalAgentResponse(data)
     } catch (error) {
       return failure(error, '采购主管审批待办读取失败', { state: {} })
     }
@@ -254,18 +388,18 @@ export const purchaseManagerAiConversationApi = {
   async openApprovalDetail(sessionId, payload = {}) {
     try {
       const taskId = payload.taskId || payload.task_id
+      if (!sessionId) throw new Error('采购主管常驻会话缺少 sessionId')
       if (!taskId) throw new Error('ERP 审批详情缺少 taskId')
       const data = await caigouRequest({
-        url: `/api/erp-approvals/tasks/${encodeURIComponent(taskId)}?profile=purchase_manager`,
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/detail`,
+        method: 'POST',
+        data: {
+          ...payload,
+          taskId
+        },
         timeout: 120000
       })
-      const approvalState = { status: 'detail_loaded', profile: data.profile, detail: data }
-      return success({
-        decision: `${data.profile}.detail_loaded`,
-        assistant_message: '',
-        approvalState,
-        data: { interaction: data.interaction || {} }
-      }, { state: { approvalState } })
+      return normalizeApprovalAgentResponse(data)
     } catch (error) {
       return failure(error, '采购主管审批详情打开失败', { state: {} })
     }
@@ -275,23 +409,23 @@ export const purchaseManagerAiConversationApi = {
     try {
       const taskId = payload.taskId || payload.task_id
       const action = String(payload.action || '').trim().toLowerCase()
+      if (!sessionId) throw new Error('采购主管常驻会话缺少 sessionId')
       if (!taskId) throw new Error('ERP 审批提交缺少 taskId')
       if (!['approve', 'reject'].includes(action)) throw new Error('ERP 审批动作无效')
       const data = await caigouRequest({
-        url: `/api/erp-approvals/tasks/${encodeURIComponent(taskId)}/${encodeURIComponent(action)}?profile=purchase_manager`,
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/action`,
         method: 'POST',
         data: {
+          ...payload,
+          taskId,
+          action,
           comment: payload.comment,
-          version: payload.version || payload.approvalVersion || payload.approval_version,
+          approvalVersion: payload.approvalVersion || payload.approval_version || payload.version,
           idempotencyKey: payload.idempotencyKey || payload.idempotency_key
         },
         timeout: 120000
       })
-      return success({
-        decision: `${data.profile}.submitted`,
-        assistant_message: '',
-        approvalResult: data
-      })
+      return normalizeApprovalAgentResponse(data)
     } catch (error) {
       return failure(error, '采购主管审批提交失败', { state: {} })
     }

@@ -133,7 +133,7 @@
                 <text class="panel-title">ERP 业务待办</text>
                 <text class="panel-subtitle">{{ erpTodoLoading ? '正在读取' : `${displayErpTodoRows.length} 项需要处理` }}</text>
               </view>
-              <button class="small-btn" :disabled="todoBusy" @click="loadTodoPage">
+              <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
                 <uni-icons type="list" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -878,7 +878,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../../../constants/app'
 import { designManagerAiConversationApi } from '../../../api/design/managerAiConversation'
 import { designDensityApi } from '../../../api/design/density'
 import { useToast } from '../../../hooks/useToast'
@@ -908,6 +908,7 @@ const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const expandedQualityDispatchItems = ref({})
+let todoLoadPromise = null
 const roleQueueItems = ref([])
 const roleQueuePendingCount = ref(0)
 const roleQueueLoading = ref(false)
@@ -1134,6 +1135,66 @@ function toggleQualityDispatchItem(item) {
 }
 function qualityDispatchStage(item) {
   return firstText(item.stage, item.currentNode, item.current_node, item.status)
+}
+function currentViewerUserId() {
+  const user = record(uni.getStorageSync(STORAGE_KEY_USER_INFO))
+  const userId = numberValue(firstText(user.userId, user.user_id, user.id))
+  return userId > 0 ? userId : 0
+}
+function qualityDispatchResponsibleUserIds(item = {}) {
+  const rawIds = item.responsibleUserIds ?? item.responsible_user_ids
+  const values = Array.isArray(rawIds)
+    ? rawIds
+    : firstText(rawIds).split(/[,，\s]+/).filter(Boolean)
+  const primaryId = firstText(item.responsibleUserId, item.responsible_user_id)
+  return new Set([...values, primaryId].map((value) => numberValue(value)).filter((value) => value > 0))
+}
+function qualityDispatchVisibleToDesignManager(item = {}) {
+  const viewerUserId = currentViewerUserId()
+  if (!viewerUserId) return false
+
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  const openStages = new Set([
+    'pending_quality_dispatch',
+    'pending_solution',
+    'pending_procurement_review',
+    'pending_supplier_reply',
+    'pending_buyer_confirmation',
+    'pending_supplier_ack',
+    'pending_procurement_archive',
+    'pending_reporter_confirm',
+    'pending_quality_archive'
+  ])
+  if (!openStages.has(stage)) return false
+
+  const reporterUserId = numberValue(firstText(item.reporterUserId, item.reporter_user_id))
+  if (reporterUserId > 0 && reporterUserId === viewerUserId) return true
+  if (stage === 'pending_solution') {
+    return qualityDispatchResponsibleUserIds(item).has(viewerUserId)
+  }
+  if (stage === 'pending_reporter_confirm') {
+    return reporterUserId > 0 && reporterUserId === viewerUserId
+  }
+  return false
+}
+function qualityDispatchVisibleRows(rows = []) {
+  const byRepair = new Map()
+  normalizeList(rows).forEach((item, index) => {
+    if (!qualityDispatchVisibleToDesignManager(item)) return
+    const key = firstText(
+      item.repairOrderId,
+      item.repair_order_id,
+      item.repairNo,
+      item.repair_no,
+      `quality:${index}`
+    )
+    byRepair.set(key, item)
+  })
+  return Array.from(byRepair.values()).sort((left, right) => {
+    const leftTime = new Date(firstText(left.updatedAt, left.updated_at, left.createdAt, left.created_at)).getTime()
+    const rightTime = new Date(firstText(right.updatedAt, right.updated_at, right.createdAt, right.created_at)).getTime()
+    return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime)
+  })
 }
 function qualityDispatchStageLabel(item) {
   const stage = qualityDispatchStage(item)
@@ -1872,33 +1933,8 @@ function approvalTaskIdFromSource(row = {}) {
     pendingTask.taskId, pendingTask.task_id, pendingTask.id
   )
 }
-function approvalTaskVersionFromSource(row = {}) {
-  const source = record(row)
-  const payload = payloadOf(source)
-  const task = approvalTaskInfo(source)
-  const selected = record(source.selected)
-  return firstText(
-    source.version, source.taskVersion, source.task_version,
-    payload.version, payload.taskVersion, payload.task_version,
-    task.version, task.taskVersion, task.task_version,
-    selected.version, selected.taskVersion, selected.task_version
-  )
-}
 function approvalBusinessVersionFromSource(row = {}) {
-  const source = record(row)
-  const payload = payloadOf(source)
-  const businessDetail = record(source.businessDetail || source.business_detail)
-  const erpDetail = record(source.erpDetail || source.erp_detail)
-  const data = record(source.data)
-  const selected = record(source.selected)
-  return firstText(
-    source.approvalVersion, source.approval_version,
-    businessDetail.approvalVersion, businessDetail.approval_version,
-    erpDetail.approvalVersion, erpDetail.approval_version,
-    data.approvalVersion, data.approval_version,
-    payload.approvalVersion, payload.approval_version,
-    selected.approvalVersion, selected.approval_version
-  )
+  return firstText(findFirstDeep(record(row), ['approvalVersion', 'approval_version'], 6))
 }
 function approvalInstanceIdFromSource(row = {}) {
   const source = record(row)
@@ -2045,20 +2081,12 @@ async function loadErpRoleTodos() {
 async function loadApprovalInbox() {
   approvalLoading.value = true
   try {
-    let res = await designManagerAiConversationApi.listErpApprovals()
-    let usedLegacyApprovalApi = false
-    let inbox = res.code === API_CODE_SUCCESS ? extractApprovalRows(res.data) : { rows: [], total: 0 }
-    if (res.code !== API_CODE_SUCCESS || !inbox.rows.length) {
-      const id = await ensureResidentSession()
-      if (!id) throw new Error(res.message || '审批工具加载失败')
-      res = await designManagerAiConversationApi.bootstrapApproval(id)
-      usedLegacyApprovalApi = true
-    }
+    const id = await ensureResidentSession()
+    if (!id) throw new Error('审批工具加载失败')
+    const res = await designManagerAiConversationApi.bootstrapApproval(id)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批工具加载失败')
     const nextState = res.state || res.data?.state || res.data?.session?.state || sessionState.value
-    inbox = usedLegacyApprovalApi
-      ? extractApprovalRows({ data: res.data, state: nextState, sessionState: nextState })
-      : inbox
+    const inbox = extractApprovalRows({ data: res.data, state: nextState, sessionState: nextState })
     if (res.state || res.data?.state || res.data?.session?.state) sessionState.value = nextState
     approvalRows.value = inbox.rows
     approvalTotal.value = inbox.total
@@ -2092,7 +2120,7 @@ async function loadQualityDispatchTodos() {
   try {
     const res = await designManagerAiConversationApi.listPendingQualityDispatch(50)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '品质分发待办读取失败')
-    qualityDispatchRows.value = normalizeList(res.data)
+    qualityDispatchRows.value = qualityDispatchVisibleRows(res.data)
   } catch (error) {
     qualityDispatchRows.value = []
     qualityDispatchError.value = error?.message || '品质分发待办读取失败'
@@ -2100,9 +2128,16 @@ async function loadQualityDispatchTodos() {
     qualityDispatchLoading.value = false
   }
 }
-async function loadTodoPage() {
-  await Promise.all([loadQualityDispatchTodos(), loadErpRoleTodos(), loadApprovalInbox()])
-  await loadRoleQueue()
+function loadTodoPage() {
+  if (todoLoadPromise) return todoLoadPromise
+
+  todoLoadPromise = (async () => {
+    await Promise.all([loadQualityDispatchTodos(), loadErpRoleTodos(), loadApprovalInbox()])
+    await loadRoleQueue()
+  })()
+  return todoLoadPromise.finally(() => {
+    todoLoadPromise = null
+  })
 }
 async function openQualityDispatchTodo(item) {
   const orderKeyword = firstText(
@@ -3325,15 +3360,9 @@ async function openApprovalDetail(row) {
   approvalDetailLoading.value = true
   approvalPopup.value?.open('bottom')
   try {
-    let res
-    if (taskId) {
-      res = await designManagerAiConversationApi.getErpApprovalDetail(taskId)
-    }
-    if (!taskId || res.code !== API_CODE_SUCCESS) {
-      const id = await ensureResidentSession()
-      if (!id) throw new Error('缺少设计主管会话')
-      res = await designManagerAiConversationApi.openApprovalDetail(id, approvalDetailPayload(resolvedRow))
-    }
+    const id = await ensureResidentSession()
+    if (!id) throw new Error('缺少设计主管会话')
+    const res = await designManagerAiConversationApi.openApprovalDetail(id, approvalDetailPayload(resolvedRow))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || approvalLabels.detailOpenFailed)
     const parsed = extractApprovalDetailResponse(res, resolvedRow)
     const detailMatches = sameApprovalIdentity(parsed.detail, resolvedRow)
@@ -3376,47 +3405,31 @@ async function submitApproval(action) {
       taskId ? 'workflow' : 'design_order_direct'
     )
     if (sourceMode === 'workflow' && !taskId) throw new Error('未找到当前审批任务 ID，请刷新待办后重试')
-    let res
-    if (taskId && sourceMode === 'workflow') {
-      const taskVersion = firstText(
-        detailMatches ? approvalTaskVersionFromSource(detail) : '',
-        approvalTaskVersionFromSource(resolvedRow)
-      )
-      const businessVersion = firstText(
-        detailMatches ? approvalBusinessVersionFromSource(detail) : '',
-        approvalBusinessVersionFromSource(resolvedRow)
-      )
-      if (!taskVersion) throw new Error('审批任务版本缺失，请刷新详情后重试')
-      if (action === 'approve' && !businessVersion) throw new Error('物料明细版本缺失，请刷新详情后重试')
-      if (taskVersion) {
-        res = await designManagerAiConversationApi.submitErpApprovalAction(taskId, action, {
-          comment: approvalComment.value.trim() || '同意',
-          version: taskVersion,
-          ...(businessVersion ? { approvalVersion: businessVersion } : {}),
-          idempotencyKey: `design-manager-approval-${taskId}-${action}-${Date.now()}`
-        })
-      }
-      if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'ERP 审批提交失败')
-    } else {
-      if (!requestId) throw new Error('未找到当前审批单的业务 ID，请刷新待办后重试')
-      const id = await ensureResidentSession()
-      if (!id) throw new Error('缺少设计主管会话')
-      res = await designManagerAiConversationApi.submitApprovalAction(id, {
-        action,
-        comment: approvalComment.value || (action === 'reject' ? '设计主管驳回' : '设计主管通过'),
-        requestNo: firstText(identity.requestNo, approvalRequestNo(resolvedRow)),
-        requestId,
-        ...(taskId ? { taskId } : {}),
-        sourceMode,
-        instanceId: firstText(approvalInstanceIdFromSource(resolvedRow), detailMatches ? approvalInstanceIdFromSource(detail) : ''),
-        processCode: firstText(approvalProcessCodeFromSource(resolvedRow), detailMatches ? approvalProcessCodeFromSource(detail) : ''),
-        version: firstText(detailMatches ? approvalTaskVersionFromSource(detail) : '', approvalTaskVersionFromSource(resolvedRow)),
-        approvalVersion: firstText(detailMatches ? approvalBusinessVersionFromSource(detail) : '', approvalBusinessVersionFromSource(resolvedRow))
-      })
-    }
+    if (!requestId) throw new Error('未找到当前审批单的业务 ID，请刷新待办后重试')
+    const businessVersion = firstText(
+      approvalBusinessVersionFromSource(values),
+      detailMatches ? approvalBusinessVersionFromSource(detail) : '',
+      approvalBusinessVersionFromSource(resolvedRow)
+    )
+    const id = await ensureResidentSession()
+    if (!id) throw new Error('缺少设计主管会话')
+    const res = await designManagerAiConversationApi.submitApprovalAction(id, {
+      ...values,
+      action,
+      comment: approvalComment.value || (action === 'reject' ? '设计主管驳回' : '设计主管通过'),
+      requestNo: firstText(identity.requestNo, approvalRequestNo(resolvedRow)),
+      requestId,
+      ...(taskId ? { taskId } : {}),
+      sourceMode,
+      instanceId: firstText(approvalInstanceIdFromSource(resolvedRow), detailMatches ? approvalInstanceIdFromSource(detail) : ''),
+      processCode: firstText(approvalProcessCodeFromSource(resolvedRow), detailMatches ? approvalProcessCodeFromSource(detail) : ''),
+      businessType: firstText(resolvedRow.businessType, resolvedRow.business_type, detail.businessType, detail.business_type, 'design_order'),
+      ...(businessVersion ? { approvalVersion: businessVersion } : {}),
+      idempotencyKey: `design-manager-approval-${taskId || requestId}-${action}-${Date.now()}`
+    })
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批提交失败')
     approvalPopup.value?.close()
-    await loadTodoPage()
+    await Promise.all([loadErpRoleTodos(), loadApprovalInbox(), loadRoleQueue()])
   } catch (error) {
     toast.showErrorToast(error?.message || '审批提交失败')
   } finally {
@@ -3478,7 +3491,6 @@ onLoad(async () => {
 })
 onShow(() => {
   if (!initialized.value) return
-  if (currentMode.value === 'todo') loadTodoPage()
   if (currentMode.value === 'orderCenter') loadDesignOrders()
 })
 </script>
