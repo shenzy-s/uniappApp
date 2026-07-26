@@ -432,17 +432,13 @@ function submitApprove(action) {
       if (!res.confirm) return
       saving.value = true
       try {
-        const businessType = detailInstance.value.businessType || detailInstance.value.business_type
-        if (businessType === 'design_order' && !approveForm.approvalVersion) {
-          toast.showErrorToast('审批详情缺少物料版本，请刷新详情后再审批')
-          return
-        }
-        await workflowTodoApi.approve({
+        const payload = {
           taskId: approveForm.taskId,
           action,
-          comment: approveForm.comment,
-          approvalVersion: approveForm.approvalVersion
-        })
+          comment: approveForm.comment
+        }
+        if (approveForm.approvalVersion) payload.approvalVersion = approveForm.approvalVersion
+        await workflowTodoApi.approve(payload)
         toast.showSuccessToast('处理成功')
         closeDetail()
         reload()

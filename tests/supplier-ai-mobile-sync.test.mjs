@@ -45,7 +45,9 @@ test("mobile supplier AI shipment registration resolves ERP orders before openin
 });
 
 test("mobile supplier AI drawer renders the same project tree levels as the web sidebar", () => {
-  assert.match(pageSource, /getProjectSidebarTree\(\{ state: 'active' \}\)/, "supplier AI drawer should load the shared supplier sidebar tree");
+  assert.doesNotMatch(pageSource, /getProjectSidebarTree\(\{ state: 'active' \}\)/, "supplier AI drawer should not call the missing supplier sidebar-tree endpoint");
+  assert.match(pageSource, /listSupplierOrderCenter\(\{[\s\S]*?shipmentStatus:\s*'all'[\s\S]*?includeDetails:\s*false[\s\S]*?\}\)/, "supplier AI drawer should build its project tree from the available supplier order center source");
+  assert.match(pageSource, /function buildProjectTreeRowsFromSupplierOrders\(orders = \[\]\)[\s\S]*?projectMap[\s\S]*?mold\.orders\.push/, "supplier AI drawer should aggregate supplier orders into project/mold/order tree rows");
   assert.match(pageSource, /v-for="mold in projectSidebarMolds\(project\)"/, "supplier AI drawer should render mold nodes below projects");
   assert.match(pageSource, /v-for="order in projectSidebarOrders\(mold\)"/, "supplier AI drawer should render order nodes below molds");
   assert.match(pageSource, /function projectSidebarMolds\(project = \{\}\)[\s\S]*?project\.molds/, "supplier AI drawer should read backend mold children");

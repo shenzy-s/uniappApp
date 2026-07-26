@@ -2702,17 +2702,91 @@ async function loadProjectSidebarTree() {
   projectLoading.value = true
   projectError.value = ''
   try {
-    const response = await supplierResidentAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    const response = await supplierResidentAiConversationApi.listSupplierOrderCenter({
+      q: '',
+      shipmentStatus: 'all',
+      limit: 200,
+      includeDetails: false
+    })
     if (!success(response)) {
       throw new Error(response?.message || '加载供应商项目列表失败')
     }
-    projectRows.value = normalizeProjectTreeRows(response.data)
+    projectRows.value = buildProjectTreeRowsFromSupplierOrders(normalizeList(response))
   } catch (error) {
     projectRows.value = []
     projectError.value = error?.message || '加载供应商项目列表失败'
   } finally {
     projectLoading.value = false
   }
+}
+
+function buildProjectTreeRowsFromSupplierOrders(orders = []) {
+  const projectMap = new Map()
+  normalizeList(orders).forEach((order) => {
+    const moldNo = supplierOrderGroupTitle(order)
+    const projectNo = supplierOrderProjectNo(order, moldNo)
+    if (!projectMap.has(projectNo)) {
+      projectMap.set(projectNo, {
+        projectNo,
+        label: projectNo,
+        deliveryDate: supplierOrderProjectDate(order),
+        molds: []
+      })
+    }
+    const project = projectMap.get(projectNo)
+    const existingDate = project.deliveryDate || ''
+    const nextDate = supplierOrderProjectDate(order)
+    if (nextDate && (!existingDate || nextDate > existingDate)) project.deliveryDate = nextDate
+
+    let mold = project.molds.find((item) => projectSidebarMoldTitle(item) === moldNo)
+    if (!mold) {
+      mold = { moldNo, label: moldNo, deliveryDate: nextDate, orders: [] }
+      project.molds.push(mold)
+    }
+    if (nextDate && (!mold.deliveryDate || nextDate > mold.deliveryDate)) mold.deliveryDate = nextDate
+    mold.orders.push({
+      ...getObject(order),
+      orderNo: orderNo(order),
+      label: orderNo(order),
+      statusLabel: supplierOrderStatusText(order),
+      deliveryDate: nextDate
+    })
+  })
+  return Array.from(projectMap.values()).filter((project) => projectSidebarTitle(project) !== '-')
+}
+
+function supplierOrderProjectNo(order = {}, moldNo = '') {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const explicit = firstText(
+    order.projectNo,
+    order.project_no,
+    order.projectCode,
+    order.project_code,
+    payload.projectNo,
+    payload.project_no,
+    nestedPayload.projectNo,
+    nestedPayload.project_no,
+    erpItem.projectNo,
+    erpItem.project_no
+  )
+  if (explicit) return explicit
+  const matched = String(moldNo || '').match(/^(M\d{5,7})/i)
+  return matched ? matched[1].toUpperCase() : '未标明项目'
+}
+
+function supplierOrderProjectDate(order = {}) {
+  return firstText(
+    order.deliveryDate,
+    order.delivery_date,
+    order.requiredDeliveryDate,
+    order.required_delivery_date,
+    order.updatedAt,
+    order.updated_at,
+    order.createdAt,
+    order.created_at
+  )
 }
 
 function normalizeProjectTreeRows(data = {}) {

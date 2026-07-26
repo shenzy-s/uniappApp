@@ -83,11 +83,25 @@ export const designUploadApi = {
         url: '/design/upload/parse',
         filePath,
         fileName,
-        formData: { sheetType, originalFilename: fileName },
+        formData: {
+          sheetType,
+          originalFilename: fileName,
+          designOrderType: 'new_model',
+          designOrderSubType: '',
+        },
       })
       return normalizeResponse(response, '设计上传解析成功', { data: {} })
     } catch (error) {
       return normalizeError(error, '设计上传解析失败', { data: {} })
+    }
+  },
+
+  async validate(data = {}) {
+    try {
+      const response = await http.post('/design/upload/ai-check', data, { timeout: TIMEOUT })
+      return normalizeResponse(response, '设计上传校验成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '设计上传校验失败', { data: {} })
     }
   },
 

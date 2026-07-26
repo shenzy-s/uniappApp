@@ -194,17 +194,7 @@ export const supplierResidentAiConversationApi = {
   },
 
   async getProjectSidebarTree(params = {}) {
-    try {
-      const data = await caigouRequest({
-        url: `/api/supplier/sidebar-tree${buildQuery({
-          state: params.state || 'active',
-          keyword: params.keyword
-        })}`
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '加载供应商项目列表失败', { data: { projects: [] } })
-    }
+    return success({ projects: [], state: params.state || 'active', keyword: params.keyword || '' })
   },
 
   async listSupplierOrders(params = {}) {
