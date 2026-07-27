@@ -274,12 +274,14 @@ test('审批详情通过独立弹框查看采购明细', () => {
   assert.match(page, /ref="approvalMaterialPopup"/)
   assert.match(page, /approvalMaterialSections/)
   assert.match(page, /detailWidget/)
+  assert.match(page, /const detailWidget = record\(nested\.detailWidget \|\| nested\.detail_widget\)/)
+  assert.match(page, /Object\.keys\(detailWidget\)\.length \? \{ detailWidget \} : \{\}/)
   assert.match(page, /materialName/)
   assert.match(page, /supplierName/)
   assert.doesNotMatch(page, /<text class="detail-section-title">业务明细<\/text>/)
 })
 
-test('审批操作必须使用 ERP taskId、版本和幂等键', () => {
+test('审批操作必须使用 ERP taskId、按业务要求校验版本并携带幂等键', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const adapter = read('api/purchase/managerAiConversationAdapter.js')
 
@@ -288,6 +290,7 @@ test('审批操作必须使用 ERP taskId、版本和幂等键', () => {
   assert.match(page, /const taskId = firstText\(row\.taskId, row\.task_id\)/)
   assert.match(page, /taskId,/)
   assert.match(page, /version: approvalVersion\.value/)
+  assert.match(page, /approvalVersionRequired\.value && !approvalVersion\.value/)
   assert.match(page, /approvalIdempotencyKeys/)
   assert.match(page, /再次提交将复用同一幂等键/)
   assert.match(page, /hasApprovalAction\('approve'\)/)
@@ -656,6 +659,75 @@ test('采购人员移动端同步网页待办事项', () => {
   assert.match(page, /\.synced-todo-card \{/)
 })
 
+test('采购拆单分组同步网页端名称、价格状态和单行摘要', async () => {
+  const source = read('api/purchase/splitGroupDisplayAdapter.js')
+  const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+  const component = read('components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
+  const adjustment = read('components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue')
+  const api = read('api/purchase/aiWorkbench.js')
+  const page = read('pages/purchase/aiConversation/index.vue')
+
+  assert.equal(adapter.splitGroupDisplayName({ groupName: 'hardware_standard' }), '标准五金')
+  assert.equal(adapter.splitGroupDisplayName({
+    categoryName: '五金',
+    candidateSuppliers: [
+      { supplierName: '青岛琛达' },
+      { supplierName: '宁波山本' },
+      { supplierName: '上海淞盛' }
+    ]
+  }), '青岛琛达 / 宁波山本 / 上海淞盛')
+  assert.equal(adapter.splitGroupDisplayName({
+    originType: 'manual_temporary',
+    groupName: '临时加急组'
+  }), '临时加急组')
+  assert.deepEqual(adapter.splitGroupPriceStatus({ priceStatus: 'unpriced' }), {
+    key: 'unpriced',
+    label: '未定价'
+  })
+  assert.match(component, /group-price-status/)
+  assert.match(component, /group-detail-count/)
+  assert.match(component, /class="group-chevron"/)
+  assert.match(component, /\.group-chevron \{ flex:none; \}/)
+  assert.match(component, /\.group-head \{[\s\S]*?flex-wrap:nowrap/)
+  assert.match(component, /\.group-head \{[\s\S]*?min-height:116rpx[\s\S]*?flex-direction:column/)
+  assert.match(component, /\.site-options \{[\s\S]*?justify-content:flex-end/)
+  assert.match(component, /\.group-name \{[\s\S]*?text-overflow:ellipsis/)
+  assert.match(component, /维护临时分组/)
+  assert.match(component, /\$emit\('maintain'\)/)
+  assert.doesNotMatch(component, />\s*刷新拆单\s*</)
+  assert.match(adjustment, /保存拆单分组/)
+  assert.match(adjustment, /saveSplitTemporaryGroup/)
+  assert.match(adjustment, /previewSplitAdjustment/)
+  assert.match(api, /\/api\/procurement\/split-adjustments\/context\//)
+  assert.match(api, /\/api\/procurement\/split-adjustments\/preview/)
+  assert.match(page, /split-group-price-status/)
+  assert.match(page, /@maintain="openSplitAdjustment/)
+  assert.match(page, /PurchaseAgentSplitAdjustment/)
+  assert.match(page, /\.split-group-head-row \{[\s\S]*?flex-wrap: nowrap/)
+  assert.match(page, /function toggleTodoDetailGroup\(/)
+  assert.match(page, /function todoDetailGroupExpanded\(/)
+  assert.match(page, /class="detail-group-chevron"/)
+  assert.match(page, /v-if="todoDetailGroupExpanded\(row, group, groupIndex\)"/)
+  assert.match(page, /\.detail-group-chevron,[\s\S]*?flex: none/)
+})
+
+test('手机端报价详情同步网页端全部供应商询价状态', () => {
+  const page = read('pages/purchase/aiConversation/index.vue')
+  const component = read('components/purchase-agent-quote-status/purchase-agent-quote-status.vue')
+
+  assert.match(page, /'candidateSuppliers'/)
+  assert.match(page, /'supplierQueue'/)
+  assert.match(page, /'dispatches'/)
+  assert.match(page, /const progressCandidates =/)
+  assert.match(page, /statusLabel = hasQuote[\s\S]*?'已报价'[\s\S]*?'已询价'/)
+  assert.match(page, /displayLines: lines\.length \? quoteDisplayLines/)
+  assert.equal((page.match(/<purchase-agent-quote-status/g) || []).length, 2)
+  assert.match(component, /供应商询价状态/)
+  assert.match(component, /\{\{ quotedCount \}\}\/\{\{ candidates\.length \}\} 已完成/)
+  assert.match(component, /优先级/)
+  assert.match(component, /尚未返回逐项报价/)
+})
+
 test('审批、AI 待办和会话适配器执行稳定业务契约', async () => {
   const source = read('api/purchase/managerAiConversationAdapter.js')
   const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -671,6 +743,31 @@ test('审批、AI 待办和会话适配器执行稳定业务契约', async () =>
   assert.deepEqual(adapter.approvalActions(approval), ['approve'])
   assert.equal(adapter.canOpenApproval({ ...approval, taskId: '' }), false)
   assert.equal(adapter.canOpenApproval({ ...approval, status: 'completed' }), false)
+  const workflowApprovalWithoutActions = {
+    taskId: 'task-2',
+    instanceId: 'instance-2',
+    businessNo: 'PR-2',
+    sourceMode: 'workflow',
+    status: 'pending'
+  }
+  assert.deepEqual(adapter.approvalActions(workflowApprovalWithoutActions), ['approve', 'reject'])
+  assert.equal(adapter.canOpenApproval(workflowApprovalWithoutActions), true)
+  assert.deepEqual(adapter.approvalActions({ ...workflowApprovalWithoutActions, actions: [] }), [])
+  assert.equal(adapter.canOpenApproval({ ...workflowApprovalWithoutActions, actions: [] }), false)
+  assert.deepEqual(adapter.approvalActions({
+    ...workflowApprovalWithoutActions,
+    interaction: {
+      schema: [{
+        name: 'action',
+        options: [{ label: '通过', value: 'approve' }, { label: '驳回', value: 'reject' }]
+      }]
+    }
+  }), ['approve', 'reject'])
+  assert.equal(adapter.approvalRequiresVersion(workflowApprovalWithoutActions), false)
+  assert.equal(adapter.approvalRequiresVersion({
+    ...workflowApprovalWithoutActions,
+    request: { designOrderType: 'purchase_manual_dispatch' }
+  }), true)
   assert.throws(
     () => adapter.authoritativeApprovalRows({ source: 'erp_workflow', total: 1, rows: [] }),
     (error) => error.code === 'ERP_APPROVAL_CONTRACT_INVALID'

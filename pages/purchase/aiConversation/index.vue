@@ -296,51 +296,40 @@
                               <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
                             </view>
                           </view>
-                          <view v-else-if="isQuoteWorkbenchRow(purchaseOrder)" class="mobile-quote-detail">
-                            <view v-for="candidate in todoQuoteCandidates(purchaseOrder)" :key="candidate.key" class="mobile-quote-supplier">
-                              <view class="mobile-quote-supplier-head">
-                                <view>
-                                  <text>{{ candidate.supplierName }}</text>
-                                  <text>{{ candidate.supplierCode || '-' }}</text>
-                                </view>
-                                <text>{{ candidate.priceLabel }}</text>
-                              </view>
-                              <view class="mobile-quote-summary">
-                                <text>交期 {{ formatQuoteDate(candidate.deliveryDate) }}</text>
-                                <text>共 {{ candidate.detailCount || workbenchDetailRows(purchaseOrder).length }} 条</text>
-                              </view>
-                              <view v-for="(line, lineIndex) in quoteDisplayLines(purchaseOrder, candidate)" :key="`${candidate.key}-${line.requestDetailId || lineIndex}`" class="mobile-quote-line">
-                                <view>
-                                  <text>{{ line.materialName }}</text>
-                                  <text>{{ line.specification }}</text>
-                                </view>
-                                <view>
-                                  <text>数量 {{ line.quantity }}</text>
-                                  <text>单价 {{ line.unitPrice }}</text>
-                                </view>
-                              </view>
-                            </view>
-                          </view>
+                          <purchase-agent-quote-status
+                            v-else-if="isQuoteWorkbenchRow(purchaseOrder)"
+                            :candidates="todoQuoteCandidates(purchaseOrder)"
+                            :detail-count="workbenchDetailRows(purchaseOrder).length"
+                          />
                           <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
                             <view
                               v-for="(group, groupIndex) in todoDetailGroups(purchaseOrder)"
                               :key="todoDetailGroupKey(group, groupIndex)"
                               class="purchase-todo-detail-group"
                             >
-                              <view class="purchase-todo-detail-group-head">
-                                <text>{{ todoDetailGroupLabel(group, groupIndex) }}</text>
-                                <text>{{ todoGroupDetails(group).length }} 条明细</text>
-                              </view>
-                              <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
-                                <view>
-                                  <text>{{ todoDetailName(detail) }}</text>
-                                  <text>{{ todoDetailMeta(detail) }}</text>
+                              <button class="purchase-todo-detail-group-head" @click.stop="toggleTodoDetailGroup(purchaseOrder, group, groupIndex)">
+                                <uni-icons class="detail-group-chevron" :type="todoDetailGroupExpanded(purchaseOrder, group, groupIndex) ? 'bottom' : 'right'" size="15" color="#475569" />
+                                <text class="detail-group-name">{{ todoDetailGroupLabel(group, groupIndex) }}</text>
+                                <text
+                                  v-if="publishGroupPriceStatus(group)"
+                                  :class="`detail-group-price-status ${publishGroupPriceStatus(group).key}`"
+                                >
+                                  {{ publishGroupPriceStatus(group).label }}
+                                </text>
+                                <text class="detail-group-count">{{ todoGroupDetails(group).length }} 条明细</text>
+                              </button>
+                              <template v-if="todoDetailGroupExpanded(purchaseOrder, group, groupIndex)">
+                                <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
+                                  <view>
+                                    <text>{{ todoDetailName(detail) }}</text>
+                                    <text>{{ todoDetailMeta(detail) }}</text>
+                                  </view>
+                                  <view>
+                                    <text>{{ todoDetailSplitBasis(detail, group) }}</text>
+                                    <text>{{ todoDetailReceiveSite(detail, group) }}</text>
+                                  </view>
                                 </view>
-                                <view>
-                                  <text>{{ todoDetailSplitBasis(detail, group) }}</text>
-                                  <text>{{ todoDetailReceiveSite(detail, group) }}</text>
-                                </view>
-                              </view>
+                              </template>
                             </view>
                           </view>
                           <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
@@ -358,6 +347,7 @@
                           :submitting="publishInquirySubmitting"
                           @close="closePublishInquiryPopup"
                           @download="downloadTodoDetailDrawing"
+                          @maintain="openSplitAdjustment(purchaseOrder)"
                           @preview="previewTodoDetailDrawing"
                           @refresh="refreshPublishSplitDetail"
                           @select-site="handleInlineSelectSite"
@@ -378,26 +368,40 @@
                       </button>
                     </view>
                     <view v-if="todoDetailExpanded(row)" class="purchase-todo-detail-panel">
-                      <view v-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
+                      <purchase-agent-quote-status
+                        v-if="isQuoteWorkbenchRow(row)"
+                        :candidates="todoQuoteCandidates(row)"
+                        :detail-count="workbenchDetailRows(row).length"
+                      />
+                      <view v-else-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
                         <view
                           v-for="(group, groupIndex) in todoDetailGroups(row)"
                           :key="todoDetailGroupKey(group, groupIndex)"
                           class="purchase-todo-detail-group"
                         >
-                          <view class="purchase-todo-detail-group-head">
-                            <text>{{ todoDetailGroupLabel(group, groupIndex) }}</text>
-                            <text>{{ todoGroupDetails(group).length }} 条明细</text>
-                          </view>
-                          <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
-                            <view>
-                              <text>{{ todoDetailName(detail) }}</text>
-                              <text>{{ todoDetailMeta(detail) }}</text>
+                          <button class="purchase-todo-detail-group-head" @click.stop="toggleTodoDetailGroup(row, group, groupIndex)">
+                            <uni-icons class="detail-group-chevron" :type="todoDetailGroupExpanded(row, group, groupIndex) ? 'bottom' : 'right'" size="15" color="#475569" />
+                            <text class="detail-group-name">{{ todoDetailGroupLabel(group, groupIndex) }}</text>
+                            <text
+                              v-if="publishGroupPriceStatus(group)"
+                              :class="`detail-group-price-status ${publishGroupPriceStatus(group).key}`"
+                            >
+                              {{ publishGroupPriceStatus(group).label }}
+                            </text>
+                            <text class="detail-group-count">{{ todoGroupDetails(group).length }} 条明细</text>
+                          </button>
+                          <template v-if="todoDetailGroupExpanded(row, group, groupIndex)">
+                            <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
+                              <view>
+                                <text>{{ todoDetailName(detail) }}</text>
+                                <text>{{ todoDetailMeta(detail) }}</text>
+                              </view>
+                              <view>
+                                <text>{{ todoDetailSplitBasis(detail, group) }}</text>
+                                <text>{{ todoDetailReceiveSite(detail, group) }}</text>
+                              </view>
                             </view>
-                            <view>
-                              <text>{{ todoDetailSplitBasis(detail, group) }}</text>
-                              <text>{{ todoDetailReceiveSite(detail, group) }}</text>
-                            </view>
-                          </view>
+                          </template>
                         </view>
                       </view>
                       <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
@@ -415,6 +419,7 @@
                       :submitting="publishInquirySubmitting"
                       @close="closePublishInquiryPopup"
                       @download="downloadTodoDetailDrawing"
+                      @maintain="openSplitAdjustment(row)"
                       @preview="previewTodoDetailDrawing"
                       @refresh="refreshPublishSplitDetail"
                       @select-site="handleInlineSelectSite"
@@ -1065,9 +1070,15 @@
               <view class="split-group-head-row">
                 <button class="split-group-toggle" @click="togglePublishGroup(group, index)">
                   <uni-icons :type="publishGroupExpanded(group, index) ? 'bottom' : 'right'" size="16" color="#475569" />
-                  <view>
-                    <text>{{ publishGroupLabel(group, index) }}</text>
-                    <text>{{ publishGroupDetailText(group) }}</text>
+                  <view class="split-group-summary">
+                    <text class="split-group-name">{{ publishGroupLabel(group, index) }}</text>
+                    <text
+                      v-if="publishGroupPriceStatus(group)"
+                      :class="`split-group-price-status ${publishGroupPriceStatus(group).key}`"
+                    >
+                      {{ publishGroupPriceStatus(group).label }}
+                    </text>
+                    <text class="split-group-detail-count">· {{ publishGroupDetailText(group) }}</text>
                   </view>
                 </button>
                 <view class="split-receive-sites">
@@ -1118,6 +1129,14 @@
 
         <view class="split-workbench-footer">
           <button
+            class="split-maintain-btn"
+            :disabled="publishInquirySubmitting"
+            @click="openSplitAdjustment(publishInquiryTarget)"
+          >
+            <uni-icons type="list" size="17" color="#ffffff" />
+            <text>维护临时分组</text>
+          </button>
+          <button
             class="primary-wide-btn"
             :disabled="publishInquirySubmitting || !publishInquiryGroups.length"
             @click="submitPublishInquiry"
@@ -1128,6 +1147,14 @@
         </view>
       </view>
     </uni-popup>
+
+    <purchase-agent-split-adjustment
+      v-if="splitAdjustmentTarget"
+      :request-id="splitAdjustmentTarget.requestId"
+      :task-id="splitAdjustmentTarget.taskId"
+      @close="closeSplitAdjustment"
+      @saved="handleSplitAdjustmentSaved"
+    />
 
     <uni-popup ref="approvalPopup" type="bottom">
       <view class="manager-approval-popup">
@@ -1194,6 +1221,12 @@ import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectT
 import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
 import { openAiNotification } from '../../../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
+import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
+import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
+import {
+  splitGroupDisplayName as splitGroupDisplayLabel,
+  splitGroupPriceStatus as splitGroupPricePresentation
+} from '../../../api/purchase/splitGroupDisplayAdapter'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 
@@ -1372,6 +1405,7 @@ const drawingAnomalyExpanded = ref(false)
 const expandedWorkbenchGroups = ref({})
 const expandedWorkbenchRows = ref({})
 const expandedTodoDetails = ref({})
+const expandedTodoDetailGroups = ref({})
 const actionBusyKey = ref('')
 const priceApprovalTarget = ref(null)
 const priceApprovalReason = ref('')
@@ -1388,6 +1422,7 @@ const receiveSiteOptions = ref([])
 const receiveSiteLoading = ref(false)
 const publishInquirySubmitting = ref(false)
 const publishInquiryRefreshing = ref(false)
+const splitAdjustmentTarget = ref(null)
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -2926,7 +2961,7 @@ function todoDetailGroupLabel(group = {}, index = 0) {
 }
 
 function splitGroupDisplayName(group = {}, index = 0) {
-  return displayValue(firstText(group.groupName, group.group_name, group.name, group.groupNo, group.group_no), `拆单分组 ${index + 1}`)
+  return splitGroupDisplayLabel(group, index)
 }
 
 function todoDetailKey(detail = {}, index = 0) {
@@ -3167,6 +3202,22 @@ function toggleTodoDetails(todo = {}) {
   }
 }
 
+function todoDetailGroupExpansionKey(todo = {}, group = {}, index = 0) {
+  return `${todoKey(todo)}:${todoDetailGroupKey(group, index)}`
+}
+
+function todoDetailGroupExpanded(todo = {}, group = {}, index = 0) {
+  return expandedTodoDetailGroups.value[todoDetailGroupExpansionKey(todo, group, index)] === true
+}
+
+function toggleTodoDetailGroup(todo = {}, group = {}, index = 0) {
+  const key = todoDetailGroupExpansionKey(todo, group, index)
+  expandedTodoDetailGroups.value = {
+    ...expandedTodoDetailGroups.value,
+    [key]: !todoDetailGroupExpanded(todo, group, index)
+  }
+}
+
 function isPendingSplitTodo(todo = {}) {
   return workbenchRowTone(todo) === 'pending'
 }
@@ -3255,22 +3306,39 @@ function todoBuyerTaskId(todo = {}) {
 
 function todoQuoteCandidateSources(todo = {}) {
   const { payload, order, orderPayload, quote, erpPayload } = todoSource(todo)
-  const dispatchCandidates = uniqueRecordRows(recordArrayByKeys(workbenchSourceRecords(todo), ['dispatches']))
-    .filter((dispatch) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(firstText(dispatch.status).toLowerCase()))
-    .map((dispatch) => {
-      const reply = record(dispatch.reply)
-      const dispatchPayload = record(dispatch.payload)
+  const progressRecords = [
+    ...workbenchSourceRecords(todo),
+    ...workbenchSplitGroupRecords(todo)
+  ]
+  const progressCandidates = uniqueRecordRows(recordArrayByKeys(progressRecords, [
+    'dispatches',
+    'assignments',
+    'candidateSuppliers',
+    'candidate_suppliers',
+    'suppliers',
+    'supplierQueue',
+    'supplier_queue',
+    'supplierAssignments',
+    'supplier_assignments'
+  ]))
+    .map((candidate) => {
+      const reply = record(candidate.reply || candidate.quoteResult || candidate.quote_result)
+      const candidatePayload = record(candidate.payload)
       return {
-        ...dispatchPayload,
+        ...candidatePayload,
         ...reply,
-        ...dispatch,
-        supplierId: firstText(dispatch.supplier_id, dispatch.supplierId, dispatchPayload.supplierId),
-        supplierName: firstText(dispatch.supplier_name, dispatch.supplierName, dispatchPayload.supplierName, reply.submittedBy),
-        supplierCode: firstText(dispatch.supplier_code, dispatch.supplierCode, dispatchPayload.supplierCode),
-        linePrices: normalizeList(reply.linePrices || reply.line_prices),
+        ...candidate,
+        supplierId: firstText(candidate.supplier_id, candidate.supplierId, candidate.partnerId, candidate.partner_id, candidatePayload.supplierId),
+        supplierName: firstText(candidate.supplier_name, candidate.supplierName, candidate.partnerName, candidate.partner_name, candidatePayload.supplierName, reply.submittedBy),
+        supplierCode: firstText(candidate.supplier_code, candidate.supplierCode, candidate.partnerCode, candidate.partner_code, candidatePayload.supplierCode),
+        linePrices: normalizeList(reply.linePrices || reply.line_prices || candidate.linePrices || candidate.line_prices),
         totalPrice: firstText(reply.totalPrice, reply.total_price, reply.finalConfirmedPrice),
-        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, dispatchPayload.deliveryDate),
-        submittedAt: firstText(reply.submittedAt, dispatch.replied_at, dispatch.updated_at)
+        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, candidatePayload.deliveryDate, candidate.deliveryDate, candidate.delivery_date),
+        submittedAt: firstText(candidate.submittedAt, candidate.submitted_at, candidate.dispatchAt, candidate.dispatch_at, candidate.sentAt, candidate.sent_at),
+        quotedAt: firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at, reply.submittedAt, reply.submitted_at),
+        deadlineAt: firstText(candidate.deadlineAt, candidate.deadline_at, candidate.replyDeadlineAt, candidate.reply_deadline_at, candidate.quoteExpiresAt, candidate.quote_expires_at),
+        priorityIndex: firstText(candidate.priorityIndex, candidate.priority_index, candidate.rank, candidate.rankNo, candidate.rank_no),
+        dispatchId: firstText(candidate.dispatchId, candidate.dispatch_id, candidate.erpDispatchId, candidate.erp_dispatch_id)
       }
     })
   return [
@@ -3278,7 +3346,7 @@ function todoQuoteCandidateSources(todo = {}) {
     ...normalizeList(order.quoteResults || order.quote_results || order.supplierQuotes || order.supplier_quotes || order.quotes),
     ...normalizeList(orderPayload.quoteResults || orderPayload.quote_results || orderPayload.supplierQuotes || orderPayload.supplier_quotes || orderPayload.quotes),
     ...normalizeList(erpPayload.quoteResults || erpPayload.quote_results || erpPayload.supplierQuotes || erpPayload.supplier_quotes || erpPayload.quotes),
-    ...dispatchCandidates,
+    ...progressCandidates,
     ...(Object.keys(quote).length ? [quote] : [])
   ].map(record).filter((item) => Object.keys(item).length)
 }
@@ -3353,23 +3421,52 @@ function todoQuoteCandidates(todo = {}) {
   return todoQuoteCandidateSources(todo).map((candidate, index) => {
     const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
     const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
+    const supplierCode = firstText(candidate.supplierCode, candidate.supplier_code, candidate.partnerCode, candidate.partner_code, candidate.vendorCode, candidate.vendor_code)
     const price = quoteCandidatePrice(candidate)
     const deliveryDate = firstText(candidate.deliveryDate, candidate.delivery_date, candidate.promisedDeliveryDate, candidate.promised_delivery_date, candidate.quoteDeliveryDate, candidate.quote_delivery_date)
     const lines = quoteCandidateLines(candidate)
-    const key = firstText(candidate.id, candidate.orderSupplierId, candidate.order_supplier_id, `${supplierId || supplierName}:${price ?? '-'}:${deliveryDate || index}`)
+    const status = firstText(candidate.status, candidate.statusCode, candidate.status_code).toLowerCase()
+    const quotedAt = firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at, candidate.replyAt, candidate.reply_at)
+    const submittedAt = firstText(candidate.submittedAt, candidate.submitted_at, candidate.dispatchAt, candidate.dispatch_at, candidate.sentAt, candidate.sent_at)
+    const deadlineAt = firstText(candidate.deadlineAt, candidate.deadline_at, candidate.replyDeadlineAt, candidate.reply_deadline_at, candidate.quoteExpiresAt, candidate.quote_expires_at)
+    const hasQuotedState = ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(status)
+    const hasLinePrice = lines.some((line) => Number(quoteLinePriceValue(line) || 0) > 0)
+    const hasQuote = hasQuotedState || Number(price || 0) > 0 || hasLinePrice || Boolean(quotedAt)
+    const inquiryDispatched = Boolean(
+      firstText(candidate.dispatchId, candidate.dispatch_id, candidate.erpDispatchId, candidate.erp_dispatch_id, submittedAt) ||
+      ['published', 'quote_pending', 'quote_collecting', 'pending_quote', 'inquiry_sent'].includes(status)
+    )
+    const key = firstText(supplierId, supplierCode, supplierName, candidate.id, candidate.orderSupplierId, candidate.order_supplier_id, `supplier:${index}`)
     if (seen.has(key)) return null
     seen.add(key)
+    const statusLabel = hasQuote
+      ? '已报价'
+      : inquiryDispatched
+        ? '已询价'
+        : displayValue(firstText(candidate.statusLabel, candidate.status_label), '待报价')
+    const priorityIndex = Number(firstText(candidate.priorityIndex, candidate.priority_index, candidate.rank, candidate.rankNo, candidate.rank_no))
     return {
       ...candidate,
       key,
       supplierId,
+      supplierCode,
       supplierName,
       price,
-      priceLabel: price === null ? '价格待确认' : `¥${price.toFixed(2)}`,
+      priceLabel: price === null ? '0' : `¥${price.toFixed(2)}`,
+      statusLabel,
+      statusTone: hasQuote ? 'quoted' : inquiryDispatched ? 'inquired' : 'pending',
+      priorityIndex: Number.isFinite(priorityIndex) && priorityIndex > 0 ? priorityIndex : index + 1,
+      replyLabel: hasQuote
+        ? (quotedAt ? `报价 ${formatQuoteDateTime(quotedAt)}` : '正式报价已返回')
+        : (submittedAt ? `询价 ${formatQuoteDateTime(submittedAt)}` : '等待供应商报价'),
+      deadlineAt,
+      deadlineLabel: deadlineAt ? formatQuoteDateTime(deadlineAt) : '-',
       deliveryDate,
       deliveryLabel: deliveryDate ? `交期：${deliveryDate}` : '交期待确认',
       lines,
-      detailCount: lines.length
+      displayLines: lines.length ? quoteDisplayLines(todo, { ...candidate, lines }) : [],
+      detailCount: lines.length,
+      hasQuote
     }
   }).filter(Boolean)
 }
@@ -3679,6 +3776,19 @@ function publishGroupLabel(group = {}, index = 0) {
   return splitGroupDisplayName(group, index)
 }
 
+function formatQuoteDateTime(value) {
+  const text = firstText(value)
+  if (!text) return '-'
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text.replace('T', ' ').slice(0, 16).replace(/-/g, '/')
+  const pad = (part) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function publishGroupPriceStatus(group = {}) {
+  return splitGroupPricePresentation(group)
+}
+
 function publishGroupDetailText(group = {}) {
   const details = normalizeList(group.details || group.groupDetails || group.group_details || group.splitDetails || group.split_details)
   return `${details.length} 条物料明细`
@@ -3812,9 +3922,30 @@ async function openPublishInquiryPopup(todo) {
 
 function closePublishInquiryPopup() {
   publishInquiryPopup.value?.close?.()
+  splitAdjustmentTarget.value = null
   publishInquiryTarget.value = null
   publishInquiryGroups.value = []
   expandedPublishGroups.value = {}
+}
+
+function openSplitAdjustment(todo = {}) {
+  const requestId = todoRequestId(todo)
+  if (!requestId) {
+    toast.showErrorToast('缺少采购申请 ID，无法维护临时分组。')
+    return
+  }
+  splitAdjustmentTarget.value = {
+    requestId,
+    taskId: todoBuyerTaskId(todo)
+  }
+}
+
+function closeSplitAdjustment() {
+  splitAdjustmentTarget.value = null
+}
+
+async function handleSplitAdjustmentSaved() {
+  await refreshPublishSplitDetail()
 }
 
 function handleInlineSelectSite({ groupIndex, site } = {}) {
@@ -4283,6 +4414,7 @@ async function loadTodoPage() {
   todoLoading.value = true
   todoError.value = ''
   expandedTodoDetails.value = {}
+  expandedTodoDetailGroups.value = {}
   try {
     const [rows] = await Promise.all([
       loadPurchaseWorkbenchRows(),
@@ -6309,23 +6441,70 @@ onUnload(stopTodoAutoRefresh)
   border-radius: 10rpx;
   background: #fff;
 }
-.purchase-todo-detail-group-head,
 .purchase-todo-detail-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14rpx;
 }
 .purchase-todo-detail-group-head {
+  width: 100%;
+  min-height: 62rpx;
+  margin: 0;
   padding: 12rpx 14rpx;
+  border: 0;
+  border-radius: 0;
   background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  overflow: hidden;
+  line-height: 1.35;
+  text-align: left;
 }
-.purchase-todo-detail-group-head text:first-child,
+.purchase-todo-detail-group-head::after {
+  border: 0;
+}
+.detail-group-chevron,
+.detail-group-count,
+.detail-group-price-status {
+  flex: none;
+}
+.detail-group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-group-count {
+  color: #64748b;
+  font-size: 19rpx;
+  white-space: nowrap;
+}
+.detail-group-price-status {
+  padding: 1rpx 8rpx;
+  border: 1rpx solid #d6b98e;
+  border-radius: 999rpx;
+  background: #fffaf0;
+  color: #8a5a20;
+  font-size: 17rpx;
+  font-weight: 800;
+  line-height: 27rpx;
+  white-space: nowrap;
+}
+.detail-group-price-status.priced {
+  border-color: #9fd5bc;
+  background: #effaf4;
+  color: #187354;
+}
 .purchase-todo-detail-row > view:first-child text:first-child {
   color: #0f172a;
   font-size: 22rpx;
   font-weight: 900;
 }
-.purchase-todo-detail-group-head text:last-child,
 .purchase-todo-detail-row text,
 .purchase-todo-detail-empty {
   color: #64748b;
@@ -7190,11 +7369,12 @@ onUnload(stopTodoAutoRefresh)
   padding: 12rpx 14rpx;
   justify-content: space-between;
   gap: 12rpx;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .split-group-toggle {
-  width: auto;
-  min-width: 220rpx;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 58rpx;
   margin: 0;
   padding: 0;
@@ -7203,35 +7383,66 @@ onUnload(stopTodoAutoRefresh)
   display: flex;
   align-items: center;
   gap: 8rpx;
+  overflow: hidden;
   text-align: left;
 }
-.split-group-toggle view {
-  display: grid;
-  gap: 2rpx;
+.split-group-summary {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7rpx;
+  overflow: hidden;
+  white-space: nowrap;
 }
-.split-group-toggle text:first-child {
+.split-group-name {
+  min-width: 0;
+  overflow: hidden;
   color: #0f172a;
   font-size: 23rpx;
   font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.split-group-toggle text:last-child {
+.split-group-detail-count {
+  flex: none;
   color: #64748b;
   font-size: 20rpx;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.split-group-price-status {
+  flex: none;
+  padding: 1rpx 9rpx;
+  border: 1rpx solid #d6b98e;
+  border-radius: 999rpx;
+  background: #fffaf0;
+  color: #8a5a20;
+  font-size: 18rpx;
+  font-weight: 800;
+  line-height: 28rpx;
+  white-space: nowrap;
+}
+.split-group-price-status.priced {
+  border-color: #9fd5bc;
+  background: #effaf4;
+  color: #187354;
 }
 .split-receive-sites {
+  flex: none;
   gap: 8rpx;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .split-site-option {
   width: auto;
   min-height: 54rpx;
   margin: 0;
-  padding: 0 16rpx;
+  padding: 0 12rpx;
   border: 1rpx solid #cbd5e1;
   border-radius: 10rpx;
   background: #fff;
   color: #334155;
-  font-size: 21rpx;
+  font-size: 19rpx;
+  white-space: nowrap;
 }
 .split-site-option.active {
   border-color: #86c9ae;
@@ -7321,13 +7532,29 @@ onUnload(stopTodoAutoRefresh)
   padding: 14rpx 22rpx calc(14rpx + env(safe-area-inset-bottom));
   border-top: 1rpx solid #e2e8f0;
   background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10rpx;
 }
-.split-workbench-footer .primary-wide-btn {
+.split-workbench-footer .primary-wide-btn,
+.split-maintain-btn {
+  width: auto;
   margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8rpx;
+}
+.split-maintain-btn {
+  min-height: 68rpx;
+  padding: 0 18rpx;
+  border: 0;
+  border-radius: 10rpx;
+  background: #0f594d;
+  color: #fff;
+  font-size: 21rpx;
+  font-weight: 900;
 }
 .popup-head {
   display: flex;

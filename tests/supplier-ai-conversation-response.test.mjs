@@ -58,7 +58,7 @@ test('供应商对话待办只保留待报价和待接单，已接单由订单�
 test('供应商待报价卡片打开报价管理弹窗而不是订单对话', () => {
   assert.match(page, /function openSupplierQuoteTask\(task\)/)
   assert.match(page, /ref="quotePopup"/)
-  assert.match(page, /supplierQuoteApi\.listTasks\(/)
+  assert.match(page, /supplierQuoteApi\.listAllTasks\(/)
   assert.match(page, /quotePopup\.value\?\.open\?\.\(\)/)
   assert.match(page, /supplierQuoteApi\.submitTask\(activeQuoteTask\.value\.id/)
   assert.doesNotMatch(page, /uni\.navigateTo\(\{ url: `\/pages\/entrust\/quotation\/index/)
@@ -89,7 +89,7 @@ test('供应商报价只按物料明细填单价，总价自动计算且输入�
 })
 
 test('供应商 Agent 待报价状态以 ERP 报价任务为准，提交后不会被旧队列重新带回', () => {
-  assert.match(page, /supplierQuoteApi\.listTasks\(\{ pageNum: 1, pageSize: 200, status: 'quote_pending' \}\)/)
+  assert.match(page, /supplierQuoteApi\.listAllTasks\(\{ status: 'quote_pending' \}\)/)
   assert.match(page, /function matchesPendingErpQuoteTask\(task, quoteRows = \[\]\)/)
   assert.match(page, /\.filter\(\(task\) => pendingQuoteRows === null \|\| matchesPendingErpQuoteTask\(task, pendingQuoteRows\)\)/)
   assert.match(page, /roleQueueItems\.value = roleQueueItems\.value\.filter/)

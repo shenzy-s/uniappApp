@@ -10,7 +10,7 @@
         <text class="chat-title">供应商AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell role-resident="supplier" />
+      <agent-notification-bell role-resident="supplier" @open="handleNotificationOpen" />
     </view>
 
     <view class="mode-tabs">
@@ -575,6 +575,8 @@ import { supplierResidentAiConversationApi } from '../../../api/supplier/residen
 import { supplierApi } from '../../../api/supplier/supplier'
 import { supplierQuoteApi } from '../../../api/supplier/quote'
 import { authGuard } from '../../../router/guard'
+import { AI_ACTION_FALLBACK_MESSAGE } from '../../../services/aiActionRouter'
+import { openAiNotification } from '../../../services/aiNotificationRouter'
 
 const API_CODE_SUCCESS = 200
 const currentMode = ref('todo')
@@ -1207,11 +1209,7 @@ async function openSupplierQuoteTask(task) {
   await nextTick()
   quotePopup.value?.open?.()
   try {
-    const response = await supplierQuoteApi.listTasks({
-      pageNum: 1,
-      pageSize: 200,
-      status: 'quote_pending'
-    })
+    const response = await supplierQuoteApi.listAllTasks({ status: 'quote_pending' })
     if (Number(response?.code) !== API_CODE_SUCCESS) {
       uni.showToast({ title: response?.message || '加载报价单失败', icon: 'none' })
       closeSupplierQuote()
@@ -1907,7 +1905,7 @@ async function loadRoleQueue() {
   try {
     const [queueRes, quoteRes] = await Promise.all([
       supplierResidentAiConversationApi.getRoleQueueSummary(),
-      supplierQuoteApi.listTasks({ pageNum: 1, pageSize: 200, status: 'quote_pending' })
+      supplierQuoteApi.listAllTasks({ status: 'quote_pending' })
     ])
     if (success(queueRes)) {
       const pendingQuoteRows = Number(quoteRes?.code) === API_CODE_SUCCESS
@@ -1975,6 +1973,17 @@ async function loadHistory() {
   } finally {
     historyLoading = false
   }
+}
+
+async function handleNotificationOpen(notification, complete) {
+  const result = await openAiNotification(notification, { roleKey: 'supplier' })
+  if (!result.handled) {
+    uni.showToast({
+      title: result.error?.message || AI_ACTION_FALLBACK_MESSAGE,
+      icon: 'none'
+    })
+  }
+  await complete?.(result.handled)
 }
 
 async function ensureChatSession() {

@@ -280,6 +280,7 @@ import {
   approvalBusinessKey,
   approvalInstanceId,
   approvalIsPending,
+  approvalRequiresVersion,
   authoritativeApprovalRows,
   canOpenApproval,
   firstText,
@@ -599,7 +600,17 @@ const approvalNodes = computed(() => normalizeList(approvalDetail.value.nodes ||
 const approvalRecords = computed(() => normalizeList(approvalDetail.value.records || approvalDetail.value.workflow?.records))
 const commentRequired = computed(() => Boolean(approvalInteraction.value.commentRequired || approvalInteraction.value.comment_required))
 const approvalVersion = computed(() => firstText(approvalDetail.value.version, approvalDetail.value.task?.version, selectedApproval.value?.version, selectedApproval.value?.approvalVersion, selectedApproval.value?.approval_version))
-const approvalActionDisabled = computed(() => detailLoading.value || actionLoading.value || detailStale.value || !approvalVersion.value || !canOpenApproval(selectedApproval.value || {}))
+const approvalVersionRequired = computed(() => (
+  approvalRequiresVersion(approvalDetail.value) ||
+  approvalRequiresVersion(selectedApproval.value || {})
+))
+const approvalActionDisabled = computed(() => (
+  detailLoading.value ||
+  actionLoading.value ||
+  detailStale.value ||
+  (approvalVersionRequired.value && !approvalVersion.value) ||
+  !canOpenApproval(selectedApproval.value || {})
+))
 
 function approvalKey(row = {}) { return firstText(row.taskId, row.task_id, row.requestId, row.request_id, row.businessKey, row.businessNo, JSON.stringify(row)) }
 function approvalNo(row = {}) { return firstText(row.businessNo, row.business_no, row.requestNo, row.request_no, row.businessKey, row.orderNo, row.order_no, '待审批单据') }
@@ -1233,16 +1244,26 @@ async function openApprovalDetail(row) {
     if (result.code !== API_CODE_SUCCESS || !String(data.decision || '').endsWith('.detail_loaded') || !state.detail) {
       throw Object.assign(new Error(firstText(data.assistant_message, result.message, 'ERP 审批详情读取失败')), { code: responseErrorCode(result) })
     }
-    approvalDetail.value = record(state.detail)
+    const detailWidget = record(nested.detailWidget || nested.detail_widget)
+    approvalDetail.value = {
+      ...record(state.detail),
+      ...(Object.keys(detailWidget).length ? { detailWidget } : {})
+    }
     approvalInteraction.value = record(nested.interaction)
     const detailTaskId = firstText(approvalDetail.value.task?.taskId, approvalDetail.value.task?.id)
     if (detailTaskId !== taskId || approvalDetail.value.taskStillPending === false) {
       detailStale.value = true
       throw Object.assign(new Error('该审批任务状态已变化，请刷新列表。'), { code: 'ERP_APPROVAL_TASK_NOT_FOUND' })
     }
-    const detailActions = normalizeList(approvalDetail.value.actions || approvalInteraction.value.actions)
+    const detailActions = approvalActions({
+      ...row,
+      ...approvalDetail.value,
+      interaction: approvalInteraction.value
+    })
     selectedApproval.value = { ...row, actions: detailActions, status: 'pending' }
-    if (!approvalVersion.value) actionError.value = 'ERP 审批详情缺少当前版本号，已禁止提交。'
+    if (approvalVersionRequired.value && !approvalVersion.value) {
+      actionError.value = 'ERP 重采审批详情缺少当前版本号，已禁止提交。'
+    }
   } catch (error) {
     actionError.value = approvalFailureMessage(firstText(error?.code), error?.message || 'ERP 审批详情读取失败')
     detailStale.value = true
