@@ -125,15 +125,17 @@
               <text class="table-cell outsourced">{{ item.outsourcedText }}</text>
               <view class="table-cell status"><text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text></view>
               <text class="table-cell qty">{{ item.quantity }}</text>
-              <view class="table-cell action action-links">
-                <text @tap.stop="openDetail(item.raw)">详情</text>
-                <text
+              <view class="table-cell action action-buttons">
+                <button class="table-action-btn info" @tap.stop="openDetail(item.raw)">详情</button>
+                <button
                   v-for="action in item.actions"
                   :key="action.value"
+                  :class="['table-action-btn', action.danger ? 'danger' : '', action.primary ? 'primary' : '']"
+                  :disabled="action.disabled || action.loading"
                   @tap.stop="handleAction(item.raw, action.value)"
                 >
                   {{ action.loading ? '处理中' : action.label }}
-                </text>
+                </button>
               </view>
             </view>
           </view>
@@ -203,7 +205,10 @@ const ACTION_LABELS = {
   finish: '完成',
   cancel: '取消',
   pause: '暂停',
+  outsource: '委外',
 }
+
+const ORDER_ACTIONS = ['start', 'sendback', 'finish', 'cancel', 'pause', 'outsource']
 
 function pick(record, keys, fallback = '-') {
   for (const key of keys) {
@@ -230,14 +235,28 @@ function normalizeStatus(value) {
 function getOrderStatusState(record) {
   const dbStatus = normalizeStatus(record?.db_status)
   const businessStatus = normalizeStatus(record?.business_status || record?.status)
+  const outsourceIntentStatus = normalizeStatus(record?.outsource_intent_status || record?.outsourceIntentStatus)
+  const requiresOutsource = Boolean(
+    record?.is_outsourced
+    || record?.isOutsourced
+    || record?.requires_outsource
+    || record?.requiresOutsource
+    || ['pending', 'ready', 'triggering', 'triggered'].includes(outsourceIntentStatus)
+  )
   if (businessStatus === 'completed' || businessStatus === 'closed') {
     return { dbStatus, businessStatus, displayStatus: businessStatus }
   }
   if (!businessStatus && (dbStatus === 'completed' || dbStatus === 'closed')) {
     return { dbStatus, businessStatus, displayStatus: dbStatus }
   }
-  if (record?.is_outsourced) {
-    return { dbStatus, businessStatus, displayStatus: 'outsourced' }
+  if (dbStatus === 'paused') {
+    return { dbStatus, businessStatus: 'paused', displayStatus: 'paused' }
+  }
+  if (requiresOutsource) {
+    if (record?.outsource_started || record?.outsourceStarted || outsourceIntentStatus === 'triggered') {
+      return { dbStatus, businessStatus, displayStatus: businessStatus === 'outsource_completed' ? businessStatus : 'outsource_in_progress' }
+    }
+    return { dbStatus, businessStatus, displayStatus: 'outsource_pending' }
   }
   return { dbStatus, businessStatus, displayStatus: businessStatus || dbStatus || 'pending' }
 }
@@ -248,25 +267,50 @@ function isOrderDone(record) {
 }
 
 function canOrderAction(record, action) {
+  if (record?.read_only || record?.readOnly || record?.is_history || record?.isHistory) return false
+  if (action === 'outsource') return canOutsourceAction(record)
   const { dbStatus, businessStatus } = getOrderStatusState(record)
   if (isOrderDone(record)) return false
-  if (record?.is_outsourced) {
-    return action === 'finish'
-      && record?.is_last_outsource_process
-      && !['completed', 'closed'].includes(dbStatus)
-      && !['completed', 'closed'].includes(businessStatus)
-  }
+  if (record?.is_outsourced || record?.isOutsourced || record?.requires_outsource || record?.requiresOutsource) return false
   if (record?.start_blocked && action === 'start') return false
   if (action === 'start') {
-    return ['proposed', 'approved'].includes(dbStatus)
+    return ['proposed', 'pending', 'open', 'approved', 'scheduled'].includes(dbStatus)
       || (dbStatus === 'confirmed' && businessStatus === 'scheduled')
-      || ['paused', 'sendback', 'canceled'].includes(businessStatus)
+      || dbStatus === 'paused'
+      || ['paused', 'sendback'].includes(businessStatus)
   }
   if (action === 'sendback') return ['approved', 'confirmed'].includes(dbStatus) || ['running', 'paused'].includes(businessStatus)
   if (action === 'finish') return ['running', 'paused'].includes(businessStatus)
-  if (action === 'cancel') return ['proposed', 'approved', 'confirmed'].includes(dbStatus) || ['running', 'paused', 'sendback'].includes(businessStatus)
+  if (action === 'cancel') {
+    return !record?.cancel_blocked_by_started_face
+      && !record?.cancelBlockedByStartedFace
+      && record?.actual_start == null
+      && record?.actualStart == null
+      && record?.actual_end == null
+      && record?.actualEnd == null
+      && Number(record?.quantity_completed || record?.quantityCompleted || 0) <= 0
+      && ['approved', 'scheduled'].includes(dbStatus)
+  }
   if (action === 'pause') return businessStatus === 'running'
   return false
+}
+
+function canOutsourceAction(record) {
+  if (isOrderDone(record)) return false
+  return Boolean(record?.reference || record?.gongdan_id || record?.order_no)
+    && !record?.part_outsource_active
+    && !record?.partOutsourceActive
+    && !record?.outsource_blocked_by_started_face
+    && !record?.outsourceBlockedByStartedFace
+    && !record?.is_outsourced
+    && !record?.isOutsourced
+    && !record?.requires_outsource
+    && !record?.requiresOutsource
+}
+
+function getStartActionText(record) {
+  const { dbStatus, businessStatus, displayStatus } = getOrderStatusState(record)
+  return [dbStatus, businessStatus, displayStatus].includes('paused') ? '继续' : '开始'
 }
 
 function statusText(record) {
@@ -283,6 +327,10 @@ function statusText(record) {
     completed: '完成',
     closed: '关闭',
     outsourced: '委外',
+    outsource_pending: '待委外',
+    outsource_in_progress: '委外中',
+    outsource_completed: '委外完成',
+    outsource_failed: '委外失败',
     pending: '待处理',
   }
   return map[status] || formatText(status)
@@ -292,7 +340,7 @@ function statusClass(record) {
   const status = getOrderStatusState(record).displayStatus
   if (['completed', 'closed'].includes(status)) return 'success'
   if (['running'].includes(status)) return 'primary'
-  if (['outsourced', 'paused', 'sendback'].includes(status)) return 'warning'
+  if (['outsourced', 'outsource_pending', 'outsource_in_progress', 'paused', 'sendback'].includes(status)) return 'warning'
   if (['canceled'].includes(status)) return 'danger'
   return 'default'
 }
@@ -388,13 +436,15 @@ export default {
     function normalizeOrder(row, index) {
       const reference = pick(row, ['reference', 'gongdan_id', 'order_no', 'id'], index)
       const processLabel = formatText(pick(row, ['process_label', 'operation', 'process']))
-      const actions = Object.keys(ACTION_LABELS)
-        .filter((action) => canOrderAction(row, action))
-        .map((action) => ({
-          value: action,
-          label: ACTION_LABELS[action],
-          loading: actionLoading.value[reference] === action,
-        }))
+      const rowLoading = actionLoading.value[reference]
+      const actions = ORDER_ACTIONS.map((action) => ({
+        value: action,
+        label: action === 'start' ? getStartActionText(row) : ACTION_LABELS[action],
+        loading: rowLoading === action,
+        disabled: Boolean(rowLoading) || !canOrderAction(row, action),
+        primary: action === 'start',
+        danger: action === 'outsource',
+      }))
 
       return {
         key: `${reference}-${index}`,
@@ -440,7 +490,7 @@ export default {
         page_size: pageSizeValue || pageSize,
       })
       if (res.code !== API_CODE_SUCCESS) {
-        toast.error(res.msg || '加载排产工单失败')
+        toast.showErrorToast(res.msg || '加载排产工单失败')
         pagingRef.value?.complete(false)
         return
       }
@@ -468,7 +518,7 @@ export default {
           page_size: pageSize,
         })
         if (res.code !== API_CODE_SUCCESS) {
-          toast.error(res.msg || '加载排产工单失败')
+          toast.showErrorToast(res.msg || '加载排产工单失败')
           return
         }
         const rows = normalizeRows(res.data).map(normalizeOrder)
@@ -507,14 +557,18 @@ export default {
     async function handleAction(record, action) {
       const reference = pick(record, ['reference', 'gongdan_id', 'order_no'], '')
       if (!reference || !canOrderAction(record, action)) return
+      if (action === 'outsource') {
+        toast.showToast('请在排产人员AI对话中使用“批量委外”处理工序委外')
+        return
+      }
       actionLoading.value = { ...actionLoading.value, [reference]: action }
       const res = await schedulingWorkbenchApi.orderAction({ reference, action })
       actionLoading.value = { ...actionLoading.value, [reference]: '' }
       if (res.code !== API_CODE_SUCCESS) {
-        toast.error(res.msg || '工单操作失败')
+        toast.showErrorToast(res.msg || '工单操作失败')
         return
       }
-      toast.success(res.data?.message || `${ACTION_LABELS[action]}成功`)
+      toast.showSuccessToast(res.data?.message || `${ACTION_LABELS[action]}成功`)
       reload()
     }
 
@@ -1035,7 +1089,7 @@ export default {
 }
 
 .order-table {
-  min-width: 2580rpx;
+  min-width: 3060rpx;
   background: #fff;
 }
 
@@ -1133,7 +1187,7 @@ export default {
 }
 
 .table-cell.action {
-  width: 300rpx;
+  width: 520rpx;
 }
 
 .link-text {
@@ -1141,16 +1195,55 @@ export default {
   font-weight: 900;
 }
 
-.action-links {
+.action-buttons {
   display: flex;
   align-items: center;
+  gap: 8rpx;
+  flex-wrap: nowrap;
 }
 
-.action-links text {
-  margin-right: 14rpx;
+.table-action-btn {
+  height: 44rpx;
+  min-height: 44rpx;
+  margin: 0;
+  padding: 0 12rpx;
+  border: 1rpx solid #dbeafe;
+  border-radius: 8rpx;
+  background: #fff;
   color: #2563eb;
-  font-size: 23rpx;
+  font-size: 21rpx;
+  line-height: 42rpx;
   font-weight: 900;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+.table-action-btn::after {
+  border: 0;
+}
+
+.table-action-btn.primary {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.table-action-btn.info {
+  color: #475569;
+  border-color: #e2e8f0;
+  background: #f8fafc;
+}
+
+.table-action-btn.danger {
+  color: #dc2626;
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+
+.table-action-btn[disabled] {
+  color: #94a3b8;
+  border-color: #e2e8f0;
+  background: #f1f5f9;
+  opacity: 0.72;
 }
 
 .loading-dot {
