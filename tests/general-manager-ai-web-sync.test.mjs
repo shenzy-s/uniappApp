@@ -30,6 +30,28 @@ test("general manager mobile syncs web project tree and query entry", () => {
   assert.match(pageSource, /sendSuggestion\('查 M250238 整体进度'\)/, "bottom tool should trigger full-chain query");
 });
 
+test("general manager mobile role queue requests the full web todo list", () => {
+  assert.match(apiSource, /getRoleQueueSummary\(options\s*=\s*\{\}\)/, "role queue API should accept options");
+  assert.match(apiSource, /itemLimit\s*\|\|\s*options\.limit\s*\|\|\s*200/, "role queue should default to the backend maximum item limit");
+  assert.match(apiSource, /role-queue\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}\$\{buildQuery\(\{\s*itemLimit\s*\}\)\}/, "role queue request should include itemLimit query");
+});
+
+test("general manager mobile renders price approval queue metadata from web payloads", () => {
+  assert.match(pageSource, /payload\.routeQuery\s*\|\|\s*payload\.route_query/, "price approval cards should read routeQuery metadata");
+  assert.match(pageSource, /route\.supplierName/, "price approval supplier should support routeQuery supplierName");
+  assert.match(pageSource, /approvalIds\s*\|\|\s*row\.approval_ids/, "price approval count should support approvalIds from the web queue payload");
+  assert.match(pageSource, /priceApprovalSupplierFromSubtitle/, "price approval supplier should fall back to subtitle parsing");
+  assert.match(pageSource, /\\d\+\\s\*条/, "price approval count should parse the web subtitle count such as 55条");
+});
+
+test("general manager mobile project sidebar expands nodes like the web tree", () => {
+  assert.match(pageSource, /visibleProjectTreeRows/, "project sidebar should render flattened visible tree rows");
+  assert.match(pageSource, /handleProjectTreeNode\(node\)/, "project sidebar row clicks should use tree-node handling");
+  assert.match(pageSource, /if\s*\(node\.hasChildren\)\s*\{[\s\S]*toggleProjectTreeNode\(node\.key\)/, "parent project nodes should expand instead of opening chat");
+  assert.match(pageSource, /expandedProjectTreeKeys/, "project sidebar should keep expanded node state");
+  assert.doesNotMatch(pageSource, /v-for="project in projectRows"[\s\S]{0,220}@click="openProjectPrompt\(project\)"/, "project rows must not directly start a new chat");
+});
+
 test("general manager mobile opens web full-chain widget details", () => {
   assert.match(pageSource, /ref="fullChainPopup"/, "missing full-chain detail popup");
   assert.match(pageSource, /selectedFullChainWidget/, "full-chain widget data should be selectable");

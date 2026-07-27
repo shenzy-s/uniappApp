@@ -110,10 +110,11 @@ export const generalManagerAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary() {
+  async getRoleQueueSummary(options = {}) {
+    const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 200) || 200, 1), 200)
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({ itemLimit })}`
       })
       return success(data)
     } catch (error) {

@@ -3,3 +3,32 @@
 [2026-07-25T10:02:16.603Z] [proxy] GET /erp-api/workflow/myApplication?pageNum=1&pageSize=1&status=pending -> http://127.0.0.1:9099/workflow/myApplication?pageNum=1&pageSize=1&status=pending failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
 [2026-07-25T10:02:16.580Z] [proxy] GET /erp-api/system/message/list?pageNum=1&pageSize=1&readStatus=unread -> http://127.0.0.1:9099/system/message/list?pageNum=1&pageSize=1&readStatus=unread failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
 [2026-07-26T01:24:37.298Z] [proxy] GET /scheduling-api/scheduling/api/monitor/data/ -> http://127.0.0.1:8010/scheduling/api/monitor/data/ failed on attempt 1: connect ECONNREFUSED 127.0.0.1:8010
+[2026-07-26T06:56:55.700Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-26T06:56:55.730Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://127.0.0.1:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-26T06:56:56.106Z] [proxy] GET /erp-api/system/user/profile -> http://127.0.0.1:9099/system/user/profile failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-26T09:57:58.038Z] dev cors proxy listening on http://localhost:19199
+[2026-07-27T00:26:47.893Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:47.933Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://127.0.0.1:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:47.941Z] [proxy] GET /erp-api/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=supplier -> http://127.0.0.1:9099/api/ai/agent-notification/list?since_id=0&limit=30&role_resident=supplier failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:50.853Z] [proxy] GET /erp-api/workflow/myTodo?pageNum=1&pageSize=1 -> http://127.0.0.1:9099/workflow/myTodo?pageNum=1&pageSize=1 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:50.910Z] [proxy] GET /erp-api/system/message/list?pageNum=1&pageSize=1&readStatus=unread -> http://127.0.0.1:9099/system/message/list?pageNum=1&pageSize=1&readStatus=unread failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:50.968Z] [proxy] GET /erp-api/workflow/myApplication?pageNum=1&pageSize=1&status=pending -> http://127.0.0.1:9099/workflow/myApplication?pageNum=1&pageSize=1&status=pending failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:51.004Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:51.057Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://127.0.0.1:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:52.366Z] [proxy] GET /erp-api/system/user/profile -> http://127.0.0.1:9099/system/user/profile failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:52.390Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:52.411Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://127.0.0.1:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.007Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.015Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://127.0.0.1:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.321Z] [proxy] GET /erp-api/system/user/profile -> http://127.0.0.1:9099/system/user/profile failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.357Z] [proxy] GET /erp-api/purchase/approval/todo/list?pageNum=1&pageSize=8 -> http://127.0.0.1:9099/purchase/approval/todo/list?pageNum=1&pageSize=8 failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.369Z] [proxy] GET /erp-api/production/workOrder/overview?period_type=today -> http://127.0.0.1:9099/production/workOrder/overview?period_type=today failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.402Z] [proxy] GET /erp-api/getInfo -> http://127.0.0.1:9099/getInfo failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.802Z] [proxy] GET /erp-api/getInfo -> http://127.0.0.1:9099/getInfo failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:26:56.954Z] [proxy] GET /erp-api/captchaImage -> http://127.0.0.1:9099/captchaImage failed on attempt 1: connect ECONNREFUSED 127.0.0.1:9099
+[2026-07-27T00:33:06.039Z] [proxy] GET /erp-api/purchase/workbench/summary -> http://127.0.0.1:9099/purchase/workbench/summary failed on attempt 1: Proxy request timed out
+[2026-07-27T00:33:43.381Z] [proxy] GET /erp-api/purchase/workbench/summary -> http://127.0.0.1:9099/purchase/workbench/summary failed on attempt 1: Proxy request timed out
+[2026-07-27T00:34:35.749Z] [proxy] GET /erp-api/purchase/workbench/summary -> http://127.0.0.1:9099/purchase/workbench/summary failed on attempt 1: Proxy request timed out
+[2026-07-27T00:34:47.331Z] [proxy] GET /erp-api/purchase/workbench/summary -> http://127.0.0.1:9099/purchase/workbench/summary failed on attempt 1: Proxy request timed out
+[2026-07-27T00:40:39.488Z] [proxy] GET /agent-api/api/sessions/sidebar-summaries/general_manager -> http://127.0.0.1:19080/api/sessions/sidebar-summaries/general_manager failed on attempt 1: Proxy request timed out
+[2026-07-27T00:41:09.695Z] [proxy] GET /agent-api/api/sessions/sidebar-summaries/general_manager -> http://localhost:19080/api/sessions/sidebar-summaries/general_manager failed on attempt 2: Proxy request timed out

@@ -586,17 +586,25 @@
           <view v-else-if="projectError" class="session-empty">{{ projectError }}</view>
           <view v-else-if="!projectRows.length" class="session-empty">暂无项目数据</view>
           <template v-else>
-            <button v-for="project in projectRows" :key="projectSidebarKey(project)" class="project-row" @click="openProjectPrompt(project)">
+            <button
+              v-for="node in visibleProjectTreeRows"
+              :key="node.key"
+              class="project-row project-tree-row"
+              :class="`level-${node.level}`"
+              :style="{ paddingLeft: `${14 + node.level * 24}rpx` }"
+              @click="handleProjectTreeNode(node)"
+            >
               <view class="project-row-main">
                 <view class="project-name-line">
-                  <uni-icons type="folder" size="15" color="#d97706" />
-                  <text>{{ projectSidebarTitle(project) }}</text>
+                  <uni-icons :type="projectTreeIcon(node)" size="15" :color="projectTreeIconColor(node)" />
+                  <text>{{ node.title }}</text>
+                  <uni-icons v-if="node.hasChildren" :type="node.expanded ? 'bottom' : 'right'" size="13" color="#94a3b8" />
                 </view>
-                <text>{{ projectSidebarSubtitle(project) }}</text>
+                <text>{{ node.subtitle }}</text>
               </view>
               <view class="project-row-side">
-                <text v-if="projectSidebarProgress(project)" class="project-progress">{{ projectSidebarProgress(project) }}</text>
-                <text v-if="projectSidebarDate(project)" class="project-date">{{ projectSidebarDate(project) }}</text>
+                <text v-if="node.badge" class="project-progress">{{ node.badge }}</text>
+                <text v-if="node.date" class="project-date">{{ node.date }}</text>
               </view>
             </button>
           </template>
@@ -668,6 +676,7 @@ const traceRows = ref([])
 const projectRows = ref([])
 const projectLoading = ref(false)
 const projectError = ref('')
+const expandedProjectTreeKeys = ref([])
 const historyRows = ref([])
 const historyLoading = ref(false)
 const scrollIntoView = ref('')
@@ -1299,6 +1308,7 @@ function priceApprovalKey(row = {}) {
 function priceApprovalBusinessNo(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
   return firstText(
     row.businessNo,
     row.business_no,
@@ -1312,6 +1322,10 @@ function priceApprovalBusinessNo(row = {}) {
     payload.business_no,
     payload.requestNo,
     payload.request_no,
+    route.businessNo,
+    route.business_no,
+    route.requestNo,
+    route.request_no,
     row.title,
     '-'
   )
@@ -1321,30 +1335,80 @@ function priceApprovalTitle(row = {}) {
   return firstText(row.title, record(row.summary).title, record(row.payload).title, '价格审批')
 }
 
+function priceApprovalSubtitle(row = {}) {
+  const payload = record(row.payload)
+  return firstText(row.subtitle, row.description, payload.subtitle, payload.description)
+}
+
+function priceApprovalSupplierFromSubtitle(row = {}) {
+  const subtitle = priceApprovalSubtitle(row)
+  const businessNo = priceApprovalBusinessNo(row)
+  if (!subtitle || !businessNo || !subtitle.includes(businessNo)) return ''
+  const tail = subtitle.slice(subtitle.indexOf(businessNo) + businessNo.length).trim()
+  return tail.replace(/\s*\d+\s*条\s*$/, '').trim()
+}
+
 function priceApprovalSupplier(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
-  return firstText(row.supplierName, row.supplier_name, summary.supplierName, summary.supplier_name, payload.supplierName, payload.supplier_name, '-')
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstText(
+    row.supplierName,
+    row.supplier_name,
+    summary.supplierName,
+    summary.supplier_name,
+    payload.supplierName,
+    payload.supplier_name,
+    route.supplierName,
+    route.supplier_name,
+    priceApprovalSupplierFromSubtitle(row),
+    '-'
+  )
 }
 
 function priceApprovalMaterialCount(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const subtitleCount = firstNumber((priceApprovalSubtitle(row).match(/(\d+)\s*条/) || [])[1])
   return firstNumber(
     row.materialCount,
     row.material_count,
+    row.detailCount,
+    row.detail_count,
     summary.materialCount,
     summary.material_count,
+    summary.detailCount,
+    summary.detail_count,
     payload.materialCount,
     payload.material_count,
-    normalizeList(row.rows || row.items || payload.rows || payload.items).length
+    payload.detailCount,
+    payload.detail_count,
+    route.materialCount,
+    route.material_count,
+    route.detailCount,
+    route.detail_count,
+    normalizeList(row.approvalIds || row.approval_ids || payload.approvalIds || payload.approval_ids || route.approvalIds || route.approval_ids).length,
+    normalizeList(row.rows || row.items || payload.rows || payload.items).length,
+    subtitleCount
   ) ?? 0
 }
 
 function priceApprovalPendingCount(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
-  return firstNumber(row.pendingCount, row.pending_count, summary.pendingCount, summary.pending_count, payload.pendingCount, payload.pending_count, priceApprovalMaterialCount(row)) ?? 0
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstNumber(
+    row.pendingCount,
+    row.pending_count,
+    summary.pendingCount,
+    summary.pending_count,
+    payload.pendingCount,
+    payload.pending_count,
+    route.pendingCount,
+    route.pending_count,
+    priceApprovalMaterialCount(row)
+  ) ?? 0
 }
 
 function priceApprovalNode(row = {}) {
@@ -1890,6 +1954,8 @@ function normalizeProjectTreeRows(data = {}) {
     .filter((project) => projectSidebarTitle(project) !== '-')
 }
 
+const visibleProjectTreeRows = computed(() => flattenProjectTreeRows(projectRows.value))
+
 function projectSidebarKey(project = {}) {
   return displayText(project.projectNo || project.project_no || project.label || project._treeIndex, String(project._treeIndex || 0))
 }
@@ -1919,6 +1985,160 @@ function projectSidebarDate(project = {}) {
     firstNestedText(project, ['deliveryDate', 'delivery_date', 'lastConversationAt', 'last_conversation_at', 'updatedAt', 'updated_at'])
   )
   return date ? date.slice(0, 10) : ''
+}
+
+function projectTreeChildren(node = {}, type = 'project') {
+  if (type === 'project') return normalizeList(node.molds || node.children)
+  if (type === 'mold') return normalizeList(node.categories || node.categoryNodes || node.children)
+  if (type === 'category') return normalizeList(node.splitGroups || node.groups || node.children || node.items)
+  if (type === 'split') return normalizeList(node.suppliers || node.supplierGroups || node.children || node.items)
+  if (type === 'supplier') return normalizeList(node.conversations || node.sessions || node.children || node.items)
+  return normalizeList(node.children || node.items)
+}
+
+function projectTreeChildType(type = 'project') {
+  return {
+    project: 'mold',
+    mold: 'category',
+    category: 'split',
+    split: 'supplier',
+    supplier: 'leaf'
+  }[type] || 'leaf'
+}
+
+function projectTreeNodeKey(node = {}, type = 'project', index = 0, parentKey = '') {
+  const value = firstText(
+    node.projectNo,
+    node.project_no,
+    node.moldNo,
+    node.mold_no,
+    node.key,
+    node.groupId,
+    node.group_id,
+    node.groupNo,
+    node.group_no,
+    node.supplierId,
+    node.supplier_id,
+    node.sessionId,
+    node.id,
+    node.label,
+    node.name,
+    index
+  )
+  return `${parentKey}/${type}:${value}`
+}
+
+function projectTreeNodeTitle(node = {}, type = 'project') {
+  if (type === 'project') return projectSidebarTitle(node)
+  return displayText(firstText(
+    node.label,
+    node.title,
+    node.moldNo,
+    node.mold_no,
+    node.categoryName,
+    node.category_name,
+    node.materialCategory,
+    node.material_category,
+    node.groupNo,
+    node.group_no,
+    node.supplierName,
+    node.supplier_name,
+    node.name,
+    node.sessionTitle,
+    node.session_title
+  ), '-')
+}
+
+function projectTreeNodeSubtitle(node = {}, type = 'project', children = []) {
+  if (type === 'project') return projectSidebarSubtitle(node)
+  const status = firstText(node.statusLabel, node.status_label, node.statusName, node.status_name, node.status)
+  const count = firstNumber(
+    node.businessCount,
+    node.business_count,
+    node.detailCount,
+    node.detail_count,
+    node.pendingQuoteCount,
+    node.pending_quote_count,
+    node.total,
+    children.length
+  )
+  if (status && count !== null) return `${status} / ${count}项业务`
+  if (status) return status
+  if (count !== null && count > 0) return `${count}项业务`
+  return type === 'mold' ? '点击展开模具业务' : type === 'category' ? '点击展开分类业务' : '点击查看业务'
+}
+
+function projectTreeNodeBadge(node = {}, type = 'project', children = []) {
+  if (type === 'project') return projectSidebarProgress(node)
+  const status = firstText(node.quoteStatusLabel, node.quote_status_label, node.priceStatusLabel, node.price_status_label, node.badge, node.statusLabel, node.status_label)
+  const count = firstNumber(node.pendingQuoteCount, node.pending_quote_count, node.businessCount, node.business_count, node.detailCount, node.detail_count)
+  if (status && count !== null) return `${status} ${count}`
+  if (status) return status
+  return children.length ? `${children.length}项业务` : ''
+}
+
+function projectTreeNodeDate(node = {}, type = 'project') {
+  if (type === 'project') return projectSidebarDate(node)
+  const date = firstText(node.deliveryDate, node.delivery_date, node.updatedAt, node.updated_at, node.lastConversationAt, node.last_conversation_at)
+  return date ? date.slice(0, 10) : ''
+}
+
+function isProjectTreeExpanded(key) {
+  return expandedProjectTreeKeys.value.includes(key)
+}
+
+function flattenProjectTreeRows(nodes = [], type = 'project', parentKey = '', level = 0, context = {}) {
+  return normalizeList(nodes).flatMap((raw, index) => {
+    const node = record(raw)
+    const key = projectTreeNodeKey(node, type, index, parentKey)
+    const children = projectTreeChildren(node, type)
+    const expanded = isProjectTreeExpanded(key)
+    const nextContext = {
+      ...context,
+      projectNo: firstText(context.projectNo, node.projectNo, node.project_no),
+      moldNo: firstText(context.moldNo, node.moldNo, node.mold_no)
+    }
+    const row = {
+      key,
+      type,
+      level,
+      raw: node,
+      context: nextContext,
+      title: projectTreeNodeTitle(node, type),
+      subtitle: projectTreeNodeSubtitle(node, type, children),
+      badge: projectTreeNodeBadge(node, type, children),
+      date: projectTreeNodeDate(node, type),
+      hasChildren: children.length > 0,
+      expanded
+    }
+    const childRows = expanded
+      ? flattenProjectTreeRows(children, projectTreeChildType(type), key, level + 1, nextContext)
+      : []
+    return [row, ...childRows]
+  })
+}
+
+function toggleProjectTreeNode(key) {
+  const next = new Set(expandedProjectTreeKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedProjectTreeKeys.value = Array.from(next)
+}
+
+function handleProjectTreeNode(node = {}) {
+  if (node.hasChildren) {
+    toggleProjectTreeNode(node.key)
+    return
+  }
+  openProjectPrompt({ ...record(node.raw), projectNo: node.context?.projectNo, moldNo: node.context?.moldNo, label: node.title })
+}
+
+function projectTreeIcon(node = {}) {
+  return node.type === 'project' ? 'folder' : node.type === 'mold' ? 'gear' : node.type === 'category' ? 'list' : 'paperclip'
+}
+
+function projectTreeIconColor(node = {}) {
+  return node.type === 'project' ? '#d97706' : node.type === 'mold' ? '#2563eb' : node.type === 'category' ? '#64748b' : '#94a3b8'
 }
 
 function openProjectPrompt(project = {}) {
@@ -2648,7 +2868,7 @@ onShow(() => {
 .statement-flow-content{display:grid;gap:6rpx}.statement-flow-content>text:first-child{font-size:23rpx;font-weight:900}.statement-flow-content>text:nth-child(2){color:#16a34a;font-size:20rpx}.statement-flow-actors{display:grid!important;gap:8rpx!important;padding:0!important;border:0!important;background:transparent!important}.statement-flow-actor-card{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:8rpx;background:#f8fafc;display:grid;grid-template-columns:38rpx minmax(0,1fr);align-items:start;gap:10rpx}.statement-flow-actor-card .statement-flow-role-badge{width:32rpx;height:32rpx;border-radius:50%;background:#e8f1ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18rpx;font-weight:900;line-height:32rpx}.statement-flow-actor-body{display:grid;gap:4rpx;min-width:0}.statement-flow-actor-body text:first-child{font-weight:900;color:#0f172a}.statement-flow-actor-body text:last-child{color:#64748b;font-size:20rpx}
 .message-row.user-row{flex-direction:row;justify-content:flex-end;align-items:flex-start}.user-row .message-main{margin-left:0;margin-right:12rpx;display:flex;flex-direction:column;align-items:flex-end}.user-row .message-meta{justify-content:flex-end}.user-avatar{flex-shrink:0;background:#2563eb}.me-badge{display:none!important}.bubble{word-break:break-word}.ai-bubble{border-top-left-radius:6rpx}.user-bubble{max-width:100%;border-top-right-radius:6rpx;box-shadow:0 8rpx 18rpx rgba(37,99,235,.18)}.message-content{display:grid;gap:12rpx}.message-paragraph,.message-inline{font-size:27rpx;line-height:1.62;color:inherit;word-break:break-word}.message-bullet{display:flex;align-items:flex-start;gap:10rpx}.bullet-dot{width:16rpx;line-height:1.62;font-size:27rpx;color:#0f172a;font-weight:900;flex-shrink:0}.message-inline{flex:1;min-width:0}.inline-strong{font-weight:900;color:#0f172a}.inline-code{margin:0 4rpx;padding:1rpx 8rpx;border-radius:6rpx;background:#eef2f7;color:#334155;font-family:monospace;font-size:24rpx}
 .price-approval-panel{overflow:hidden}.price-approval-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.price-approval-card{width:100%;min-height:176rpx;margin:0;padding:18rpx;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff;display:grid;gap:12rpx;text-align:left;box-sizing:border-box}.price-approval-card-head,.price-approval-card-foot,.price-approval-detail-row-head,.price-approval-popup-head,.price-approval-detail-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx}.price-approval-card-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-card-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-card-title{color:#0f172a!important;font-size:27rpx!important;font-weight:900;white-space:normal!important}.price-approval-status{flex-shrink:0;padding:5rpx 12rpx;border:1rpx solid #f4c96b;border-radius:999rpx;background:#fff7db;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-supplier{color:#334155;font-size:23rpx;line-height:1.45}.price-approval-card-meta{display:flex;flex-wrap:wrap;gap:10rpx 22rpx;color:#475569;font-size:22rpx}.price-approval-card-foot{align-items:center;padding-top:10rpx;border-top:1rpx solid #eef2f7;color:#64748b;font-size:21rpx}.price-approval-card-foot>view{display:flex;align-items:center;gap:4rpx;color:#2563eb;font-weight:900;white-space:nowrap}.error-state{color:#b91c1c;background:#fff1f2}.price-approval-detail-popup{width:100vw;max-width:960rpx;height:88vh;max-height:88vh;margin:0 auto;border-radius:18rpx 18rpx 0 0;background:#f4f7fb;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}.price-approval-popup-head{min-height:94rpx;padding:17rpx 22rpx;border-bottom:1rpx solid #dbe4ef;background:#fff;align-items:center;box-sizing:border-box}.price-approval-popup-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-popup-head>view>text:first-child{font-size:30rpx;font-weight:900}.price-approval-popup-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-popup-head button{width:52rpx;height:52rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7;display:flex;align-items:center;justify-content:center}.price-approval-detail-scroll{flex:1;min-height:0;height:0}.price-approval-detail-content{padding:20rpx 20rpx 30rpx;display:grid;gap:18rpx;box-sizing:border-box}.price-approval-detail-hero{padding:20rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.price-approval-detail-hero>view{min-width:0;display:grid;gap:5rpx}.price-approval-detail-hero>view>text:first-child{font-size:28rpx;font-weight:900;line-height:1.35}.price-approval-detail-hero>view>text:last-child{color:#64748b;font-size:22rpx;word-break:break-all}.price-approval-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-summary-grid>view{min-height:92rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;align-content:center;gap:5rpx;box-sizing:border-box}.price-approval-summary-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-summary-grid>view>text:last-child{font-size:23rpx;font-weight:900;line-height:1.4;word-break:break-word}.price-approval-detail-list{display:grid;gap:12rpx}.price-approval-section-title{font-size:27rpx;font-weight:900}.price-approval-detail-row{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:12rpx}.price-approval-detail-row-head>text:first-child{min-width:0;font-size:26rpx;font-weight:900;line-height:1.4}.price-approval-detail-row-head>text:last-child{flex-shrink:0;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-detail-field{display:grid;grid-template-columns:110rpx minmax(0,1fr);gap:10rpx;font-size:22rpx;line-height:1.45}.price-approval-detail-field>text:first-child{color:#64748b}.price-approval-detail-field>text:last-child{color:#334155;word-break:break-word}.price-approval-price-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-price-grid>view{padding:13rpx;border-radius:8rpx;background:#f1f5f9;display:grid;gap:5rpx}.price-approval-price-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-price-grid>view>text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;word-break:break-all}.price-approval-comment{display:grid;gap:10rpx}.price-approval-comment>text{font-size:26rpx;font-weight:900}.price-approval-comment textarea{width:100%;min-height:128rpx;padding:16rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;font-size:24rpx;line-height:1.5;box-sizing:border-box}.price-approval-comment-placeholder{color:#94a3b8}.price-approval-actions{display:grid;grid-template-columns:1fr 1fr;gap:14rpx;padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#fff}.price-approval-actions button{width:100%;height:76rpx;margin:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.price-approval-actions button[disabled]{opacity:.5}.price-approval-reject-btn{border:1rpx solid #fca5a5;background:#fff;color:#b91c1c}.price-approval-approve-btn{border:1rpx solid #2563eb;background:#2563eb;color:#fff}
-.drawer{overflow-y:auto}.compact-panel-head{border-bottom:1rpx solid #eef2f7}.general-manager-prompt-groups{width:100%;max-width:760rpx;display:grid;gap:18rpx}.general-manager-prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;gap:18rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.general-manager-prompt-title{color:#4772a8;font-size:24rpx;font-weight:800;text-align:left}.general-manager-prompt-title:before{content:"•";margin-right:10rpx}.general-manager-prompt-list{min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.general-manager-prompt-list button{width:auto;min-height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx;line-height:1.2}.project-row{width:100%;min-height:72rpx;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.project-row:active{background:#eaf2fb}.project-row-main{min-width:0;display:grid;gap:4rpx}.project-name-line{min-width:0;display:flex;align-items:center;gap:8rpx}.project-name-line text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:25rpx;font-weight:900}.project-row-main>text{color:#64748b;font-size:20rpx}.project-row-side{min-width:86rpx;display:flex;align-items:center;justify-content:flex-end;gap:8rpx;flex-wrap:wrap}.project-progress{padding:2rpx 8rpx;border-radius:999rpx;background:#dcfce7;color:#047857;font-size:19rpx;font-weight:900}.project-date{color:#334155;font-size:20rpx;font-weight:700}.trace-result-card{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:grid;gap:12rpx}.trace-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.trace-result-head text:first-child{min-width:0;font-size:26rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trace-result-head text:last-child{padding:4rpx 12rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:900}.trace-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.trace-result-grid view{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.trace-result-grid text:first-child{color:#64748b;font-size:20rpx}.trace-result-grid text:last-child{font-size:22rpx;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-modal{width:92vw;max-width:780rpx;max-height:84vh;background:#fff;border-radius:16rpx;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28rpx 70rpx rgba(15,23,42,.28)}.full-chain-head{min-height:92rpx;padding:20rpx 24rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:18rpx;box-sizing:border-box}.full-chain-head>view{min-width:0;display:grid;gap:4rpx}.full-chain-title{font-size:29rpx;font-weight:900;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-subtitle{color:#64748b;font-size:21rpx}.full-chain-close{width:56rpx;height:56rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:50%;background:#fff;color:#64748b;font-size:38rpx;line-height:48rpx}.full-chain-body{height:calc(84vh - 92rpx);background:#f8fafc}.full-chain-stats{padding:18rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.full-chain-stats view{min-height:84rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.full-chain-stats text:first-child{color:#64748b;font-size:20rpx}.full-chain-stats text:last-child{font-size:28rpx;font-weight:900;color:#0f172a}.full-chain-section{margin:0 18rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;overflow:hidden}.full-chain-section-head{height:66rpx;padding:0 18rpx;border-bottom:1rpx solid #e2e8f0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between}.full-chain-section-head text:first-child{font-size:25rpx;font-weight:900}.full-chain-section-head text:last-child{color:#64748b;font-size:21rpx}.full-chain-empty{padding:26rpx;color:#64748b;font-size:23rpx}.full-chain-table-scroll{width:100%}.full-chain-table{width:max-content}.full-chain-table-row{display:grid}.full-chain-table-row text{min-height:58rpx;padding:12rpx 14rpx;border-right:1rpx solid #e2e8f0;border-bottom:1rpx solid #e2e8f0;font-size:22rpx;line-height:1.35;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-table-head text{background:#f8fafc;color:#64748b;font-weight:900}
+.drawer{overflow-y:auto}.compact-panel-head{border-bottom:1rpx solid #eef2f7}.general-manager-prompt-groups{width:100%;max-width:760rpx;display:grid;gap:18rpx}.general-manager-prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;gap:18rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.general-manager-prompt-title{color:#4772a8;font-size:24rpx;font-weight:800;text-align:left}.general-manager-prompt-title:before{content:"•";margin-right:10rpx}.general-manager-prompt-list{min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.general-manager-prompt-list button{width:auto;min-height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx;line-height:1.2}.project-row{width:100%;min-height:72rpx;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.project-row:active{background:#eaf2fb}.project-tree-row.level-1,.project-tree-row.level-2,.project-tree-row.level-3{background:#f8fbff;border-left:2rpx solid #dbeafe}.project-tree-row.level-2,.project-tree-row.level-3{min-height:64rpx}.project-row-main{min-width:0;display:grid;gap:4rpx}.project-name-line{min-width:0;display:flex;align-items:center;gap:8rpx}.project-name-line text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:25rpx;font-weight:900}.project-row-main>text{color:#64748b;font-size:20rpx}.project-tree-row.level-2 .project-name-line text,.project-tree-row.level-3 .project-name-line text{font-size:23rpx}.project-row-side{min-width:86rpx;display:flex;align-items:center;justify-content:flex-end;gap:8rpx;flex-wrap:wrap}.project-progress{padding:2rpx 8rpx;border-radius:999rpx;background:#dcfce7;color:#047857;font-size:19rpx;font-weight:900}.project-date{color:#334155;font-size:20rpx;font-weight:700}.trace-result-card{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:grid;gap:12rpx}.trace-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.trace-result-head text:first-child{min-width:0;font-size:26rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trace-result-head text:last-child{padding:4rpx 12rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:900}.trace-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.trace-result-grid view{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.trace-result-grid text:first-child{color:#64748b;font-size:20rpx}.trace-result-grid text:last-child{font-size:22rpx;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-modal{width:92vw;max-width:780rpx;max-height:84vh;background:#fff;border-radius:16rpx;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28rpx 70rpx rgba(15,23,42,.28)}.full-chain-head{min-height:92rpx;padding:20rpx 24rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:18rpx;box-sizing:border-box}.full-chain-head>view{min-width:0;display:grid;gap:4rpx}.full-chain-title{font-size:29rpx;font-weight:900;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-subtitle{color:#64748b;font-size:21rpx}.full-chain-close{width:56rpx;height:56rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:50%;background:#fff;color:#64748b;font-size:38rpx;line-height:48rpx}.full-chain-body{height:calc(84vh - 92rpx);background:#f8fafc}.full-chain-stats{padding:18rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.full-chain-stats view{min-height:84rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.full-chain-stats text:first-child{color:#64748b;font-size:20rpx}.full-chain-stats text:last-child{font-size:28rpx;font-weight:900;color:#0f172a}.full-chain-section{margin:0 18rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;overflow:hidden}.full-chain-section-head{height:66rpx;padding:0 18rpx;border-bottom:1rpx solid #e2e8f0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between}.full-chain-section-head text:first-child{font-size:25rpx;font-weight:900}.full-chain-section-head text:last-child{color:#64748b;font-size:21rpx}.full-chain-empty{padding:26rpx;color:#64748b;font-size:23rpx}.full-chain-table-scroll{width:100%}.full-chain-table{width:max-content}.full-chain-table-row{display:grid}.full-chain-table-row text{min-height:58rpx;padding:12rpx 14rpx;border-right:1rpx solid #e2e8f0;border-bottom:1rpx solid #e2e8f0;font-size:22rpx;line-height:1.35;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-table-head text{background:#f8fafc;color:#64748b;font-weight:900}
 </style>
 
 
