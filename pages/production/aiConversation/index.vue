@@ -746,8 +746,12 @@
             <uni-icons type="search" size="16" color="#64748b" />
             <input v-model="machineSearch" confirm-type="search" placeholder="搜索模具号 / 零件 / 任务号" @confirm="reloadMachineSchedule(true)" />
           </view>
+          <button class="machine-search-btn" :disabled="machineLoading" @click="reloadMachineSchedule(true)">
+            <uni-icons type="search" size="15" color="currentColor" />
+            <text>搜索</text>
+          </button>
           <view class="machine-scale-tabs">
-            <button v-for="item in machineScaleOptions" :key="item.value" :class="machineScale === item.value ? 'active' : ''" @click="machineScale = item.value">{{ item.label }}</button>
+            <button v-for="item in machineScaleOptions" :key="item.value" :class="machineScale === item.value ? 'active' : ''" @click="changeMachineScale(item.value)">{{ item.label }}</button>
           </view>
           <picker class="machine-date-picker" mode="date" :value="machineDateFrom" @change="changeMachineDateFrom">
             <view class="machine-date-input">{{ machineDateFrom }}</view>
@@ -789,8 +793,11 @@
               <view v-else-if="!machineScheduleRows.length" class="machine-empty"><uni-icons type="info" size="34" color="#cbd5e1" /><text>暂无数据</text></view>
               <view v-for="machine in machineScheduleRows" :key="machine.key" class="machine-list-group">
                 <view class="machine-list-group-head" @click="toggleMachineGroup(machine.key)">
-                  <uni-icons :type="machine.expanded ? 'down' : 'right'" size="14" color="#64748b" />
-                  <text>{{ machine.name }}</text><text>{{ machine.tasks.length }}件 / {{ machineTaskHours(machine) }}h</text>
+                  <text v-if="machine.tasks.length" class="machine-expand-symbol">{{ machine.expanded ? '▼' : '▶' }}</text>
+                  <text v-else class="machine-expand-symbol ghost"></text>
+                  <text class="machine-group-name">{{ machine.name }}</text>
+                  <text v-if="machine.statusText" :class="machine.statusBlocked ? 'machine-status-chip blocked' : 'machine-status-chip'">{{ machine.statusText }}</text>
+                  <text class="machine-group-count">{{ machine.tasks.length }}件 / {{ machineTaskHours(machine) }}h</text>
                 </view>
                 <view v-if="machine.expanded" class="machine-task-list">
                   <view v-for="task in machine.tasks" :key="task.key" :class="activeMachineTaskKey === task.key ? 'machine-task-row active' : 'machine-task-row'" @click="focusMachineTaskContext(machine, task)">
@@ -809,9 +816,10 @@
               <view class="machine-timeline-header">
                 <view class="machine-timeline-label-head"></view>
                 <view class="machine-timeline-header-track">
-                  <view v-for="tick in machineTimeTicks" :key="tick.key" :class="tick.dayStart ? 'machine-time-tick day-start' : 'machine-time-tick'" :style="{ left: `${tick.left}rpx` }">
+                  <view v-for="tick in machineTimeTicks" :key="tick.key" :class="tick.dayStart ? 'machine-time-tick day-start' : 'machine-time-tick'" :style="{ left: `${tick.left}rpx`, width: `${tick.width}rpx` }">
                     <text>{{ tick.text }}</text>
                   </view>
+                  <view v-if="machineNowLineVisible" class="machine-now-line header" :style="machineNowLineStyle" />
                 </view>
               </view>
               <view v-if="!machineLoading && !machineScheduleRows.length" class="machine-timeline-empty">暂无排程数据</view>
@@ -819,11 +827,13 @@
                 <text :class="row.type === 'task' ? 'task-label' : ''">{{ row.label }}</text>
                 <view class="machine-timeline-track">
                   <view v-for="tick in machineTimeTicks" :key="`${row.key}-grid-${tick.key}`" :class="tick.dayStart ? 'machine-time-grid day-start' : 'machine-time-grid'" :style="{ left: `${tick.left}rpx` }" />
-                  <view v-if="row.type === 'task' && machineTaskBarWidth(row.task) > 0 && machineTaskBarWidth(row.task) <= 90" class="machine-bar-time-label" :style="{ left: `${machineTaskBarLeft(row.task)}rpx` }">
+                  <view v-if="machineNowLineVisible" class="machine-now-line" :style="machineNowLineStyle" />
+                  <view v-for="segment in row.summarySegments" :key="segment.key" :class="[segment.active ? 'machine-timeline-bar summary active' : 'machine-timeline-bar summary', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, segment.task)"></view>
+                  <view v-if="machineTimelineTaskVisible(row) && machineTaskBarTotalWidth(row.task) > 0 && machineTaskBarTotalWidth(row.task) <= 90" class="machine-bar-time-label" :style="machineTaskLabelStyle(row.task)">
                     {{ machineCompactTaskTime(row.task) }}
                   </view>
-                  <view v-if="row.type === 'task' && machineTaskBarWidth(row.task) > 0" :class="activeMachineTaskKey === row.task.key ? 'machine-timeline-bar active' : 'machine-timeline-bar'" :style="machineTaskBarStyle(row.task)" @click.stop="openMachineTaskDetail(row.machine, row.task)">
-                    <text v-if="machineTaskBarWidth(row.task) > 90">{{ machineCompactTaskTime(row.task) }}</text>
+                  <view v-for="segment in machineTaskBarSegments(row.task)" :key="segment.key" :class="[activeMachineTaskKey === row.task.key ? 'machine-timeline-bar active' : 'machine-timeline-bar', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, row.task)">
+                    <text v-if="segment.showText">{{ machineCompactTaskTime(row.task) }}</text>
                   </view>
                 </view>
               </view>
@@ -838,7 +848,7 @@
         <view class="machine-detail-head">
           <view>
             <text>零件详情</text>
-            <text>{{ displayValue(machineDetailTask.item || machineDetailPart.item || machineDetailTask.reference, '任务详情') }}</text>
+            <text>{{ displayValue(machineDetailPartItem || machineDetailTaskItem || machineDetailTask.reference, '任务详情') }}</text>
           </view>
           <button @click="closeMachineTaskDetail"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
@@ -848,32 +858,32 @@
         </view>
         <scroll-view v-else scroll-y class="machine-detail-body">
           <view class="machine-detail-section">
-            <text class="machine-detail-title">当前工序</text>
+            <text class="machine-detail-title">工件信息</text>
             <view class="machine-detail-grid">
-              <view><text>工单</text><text>{{ displayValue(machineDetailTask.reference || machineDetailTask.gongdan_id) }}</text></view>
-              <view><text>工序</text><text>{{ machineStageLabel(machineDetailTask.process_type || machineDetailTask.processText) }}</text></view>
-              <view><text>当前工序面别</text><text>{{ displayValue(machineDetailTask.face_name || machineDetailTask.faceName) }}</text></view>
-              <view><text>设备</text><text>{{ displayValue(machineDetailTask.resource || machineDetailMachine.name, '委外/未分配') }}</text></view>
-              <view><text>设备说明</text><text>{{ displayValue(machineDetailTask.resource_desc || machineDetailTask.resourceDesc) }}</text></view>
-              <view><text>设备类型</text><text>{{ displayValue(machineDetailTask.resource_category || machineDetailTask.resourceCategory) }}</text></view>
-              <view><text>所属车间</text><text>{{ displayValue(machineDetailTask.resource_workshop || machineDetailTask.resourceWorkshop) }}</text></view>
-              <view><text>数量</text><text>{{ displayValue(machineDetailTask.quantity) }}</text></view>
-              <view><text>工时</text><text>{{ formatMachineHours(machineDetailTask.hours || machineDetailTask.visible_hours || machineDetailTask.duration) || '-' }}</text></view>
-              <view><text>状态</text><text>{{ machineStatusText(machineDetailTask.status) }}</text></view>
-              <view><text>开始时间</text><text>{{ formatTime(machineDetailTask.startdate || machineDetailTask.startText) || '-' }}</text></view>
-              <view><text>结束时间</text><text>{{ formatTime(machineDetailTask.enddate || machineDetailTask.endText) || '-' }}</text></view>
+              <view><text>零件</text><text>{{ displayValue(machineDetailPartItem) }}</text></view>
+              <view><text>零件说明</text><text>{{ displayValue(machineDetailPartDesc) }}</text></view>
+              <view><text>模具</text><text>{{ displayValue(machineDetailMoldCode) }}</text></view>
+              <view><text>项目</text><text>{{ displayValue(machineDetailProjectCode) }}</text></view>
+              <view><text>分类</text><text>{{ displayValue(machineDetailPartCategory) }}</text></view>
+              <view><text>计划类型</text><text>{{ displayValue(machineDetailPlanType) }}</text></view>
             </view>
           </view>
 
           <view class="machine-detail-section">
-            <text class="machine-detail-title">工件信息</text>
+            <text class="machine-detail-title">当前工序</text>
             <view class="machine-detail-grid">
-              <view><text>零件</text><text>{{ displayValue(machineDetailPart.item || machineDetailTask.item) }}</text></view>
-              <view><text>零件说明</text><text>{{ displayValue(machineDetailPart.description) }}</text></view>
-              <view><text>模具</text><text>{{ displayValue(machineDetailPart.mold_code || machineDetailTask.moldCode) }}</text></view>
-              <view><text>项目</text><text>{{ displayValue(machineDetailPart.project_code || machineDetailTask.projectCode) }}</text></view>
-              <view><text>分类</text><text>{{ displayValue(machineDetailPart.category || machineDetailPart.subcategory) }}</text></view>
-              <view><text>计划类型</text><text>{{ displayValue(machineDetailPart.plan_type) }}</text></view>
+              <view><text>工单</text><text>{{ displayValue(machineDetailOrderCode) }}</text></view>
+              <view><text>工序</text><text>{{ machineStageLabel(machineDetailProcessCode) }}</text></view>
+              <view><text>当前工序面别</text><text>{{ displayValue(machineDetailFaceName) }}</text></view>
+              <view><text>设备</text><text>{{ displayValue(machineDetailResourceName, '委外/未分配') }}</text></view>
+              <view><text>设备说明</text><text>{{ displayValue(machineDetailResourceDesc) }}</text></view>
+              <view><text>设备类型</text><text>{{ displayValue(machineDetailResourceCategory) }}</text></view>
+              <view><text>所属车间</text><text>{{ displayValue(machineDetailResourceWorkshop) }}</text></view>
+              <view><text>数量</text><text>{{ displayValue(machineDetailQuantity) }}</text></view>
+              <view><text>工时</text><text>{{ formatMachineHours(machineDetailHours) || '-' }}</text></view>
+              <view><text>状态</text><text>{{ machineDetailStatusText }}</text></view>
+              <view><text>开始时间</text><text>{{ formatTime(machineDetailStartTime) || '-' }}</text></view>
+              <view><text>结束时间</text><text>{{ formatTime(machineDetailEndTime) || '-' }}</text></view>
             </view>
           </view>
 
@@ -2057,6 +2067,8 @@ const machinePage = ref(1)
 const machinePageSize = ref(8)
 const machineTotal = ref(0)
 const machineWindowDays = ref(1)
+const machineLoadSummary = ref({})
+const machineNowTime = ref(Date.now())
 const activeMachineTaskKey = ref('')
 const machineTimelineScrollLeft = ref(0)
 const machineFocusSnapshot = ref(null)
@@ -2228,6 +2240,19 @@ const machineScaleOptions = [
   { value: 'day', label: '按天' }
 ]
 const MACHINE_TIMELINE_LABEL_WIDTH = 150
+const MACHINE_TIMELINE_MOBILE_LABEL_WIDTH = 210
+const MACHINE_PROCESS_COLOR_MAP = {
+  S: '#1677ff', SS: '#2f54eb', SS_PIN: '#4096ff',
+  Z: '#8c8c8c', X: '#597ef7',
+  CM: '#52c41a', JM: '#73d13d', M: '#389e0d', PM: '#95de64',
+  YM: '#b7eb8f', MZ: '#d9f7be',
+  PTR: '#cf1322', ZKR: '#a8071a', SL: '#ff4d4f', CSL: '#ff7875',
+  CK: '#13c2c2',
+  WZ: '#faad14', WC: '#ffc53d', WE: '#fa8c16',
+  DK: '#722ed1', EDM: '#9254de',
+  QC: '#bfbfbf', BH: '#d48806', DH: '#d48806', PG: '#eb2f96', DG: '#8c8c8c',
+  NH: '#cf1322', CJNH: '#cf1322', PVD: '#cf1322', DYG: '#cf1322', DLC: '#cf1322', NHGL: '#cf1322'
+}
 const machinePageSizeOptions = [6, 8, 12, 16, 50]
 const plannerToolGroups = [
   {
@@ -2514,12 +2539,15 @@ const machineScheduleRows = computed(() => normalizeList(machineRows.value).map(
       key: firstText(task.key, task.id, task.assignmentId, task.assignment_id, task.taskId, task.task_id, task.reference, `${machineIndex}-${taskIndex}`),
       itemText: item,
       barText: `${shortMachineTaskName(item)} ${formatMachineHours(hours)}`.trim(),
+      processCode: process,
       processText: machineStageLabel(process),
       moldCode: firstText(task.mold_code, task.moldCode, task.mold, task.mould_code, task.mouldCode),
       projectCode: firstText(task.project_code, task.projectCode, task.project, task.projectName, task.project_name),
       orderCode,
-      reference: firstText(orderCode, task.reference),
+      gongdan_id: firstText(task.gongdan_id, orderCode),
+      reference: firstText(task.reference, task.operationplan_reference, task.operationPlanReference),
       quantity: firstText(task.quantity, task.qty, task.count),
+      hours,
       hoursText: formatMachineHours(hours),
       statusText: machineStatusText(task.status),
       startText: start,
@@ -2528,11 +2556,14 @@ const machineScheduleRows = computed(() => normalizeList(machineRows.value).map(
     }
   })
   const key = firstText(machine.key, machine.id, machine.resourceId, machine.resource_id, machine.name, machine.machineName, machine.machine_name, machineIndex)
+  const resourceStatus = machineResourceStatus(machine)
   return {
     ...machine,
     key,
     name: firstText(machine.name, machine.machineName, machine.machine_name, machine.resource, machine.resourceName, machine.resource_name, '未命名机台'),
-    expanded: !machineCollapsedKeys.value.includes(key),
+    statusText: resourceStatus.text,
+    statusBlocked: resourceStatus.blocked,
+    expanded: !machineCollapsedKeys.value.map((item) => firstText(item)).includes(firstText(key)),
     tasks
   }
 }))
@@ -2542,8 +2573,31 @@ const machinePageSizeLabels = computed(() => machinePageSizeOptions.map((item) =
 const machinePageSizeIndex = computed(() => Math.max(machinePageSizeOptions.indexOf(Number(machinePageSize.value)), 0))
 const machineFocusedContextLabel = computed(() => [machineFocusedContext.value.resource, machineFocusedContext.value.order].filter(Boolean).join(' / '))
 const machineLoadRate = computed(() => {
-  const days = Math.max(Number(machineWindowDays.value) || 1, 1)
-  const used = machineScheduleRows.value.reduce((sum, machine) => sum + Number(machineTaskHours(machine) || 0), 0)
+  const summary = record(machineLoadSummary.value)
+  const explicitRate = machineNumericValue(firstText(
+    summary.loadRate,
+    summary.load_rate,
+    summary.utilization,
+    summary.utilizationRate,
+    summary.utilization_rate,
+    summary.rate,
+    summary.percent,
+    summary.load_percent
+  ), NaN)
+  if (Number.isFinite(explicitRate)) {
+    const normalizedRate = explicitRate > 0 && explicitRate <= 1 ? explicitRate * 100 : explicitRate
+    return Math.round(normalizedRate * 10) / 10
+  }
+  const usedHours = machineNumericValue(firstText(summary.usedHours, summary.used_hours, summary.scheduledHours, summary.scheduled_hours, summary.totalHours, summary.total_hours), NaN)
+  const capacityHours = machineNumericValue(firstText(summary.capacityHours, summary.capacity_hours, summary.availableHours, summary.available_hours), NaN)
+  if (Number.isFinite(usedHours) && Number.isFinite(capacityHours) && capacityHours > 0) {
+    return Math.round((usedHours / capacityHours) * 1000) / 10
+  }
+  const days = machineSelectedWindowDays()
+  const used = machineScheduleRows.value.reduce((sum, machine) => {
+    const explicitHours = machineNumericValue(firstText(machine.total_hours, machine.totalHours, machine.usedHours, machine.used_hours), NaN)
+    return sum + (Number.isFinite(explicitHours) ? explicitHours : Number(machineTaskHours(machine) || 0))
+  }, 0)
   const capacity = machineScheduleRows.value.length * 24 * days
   return capacity > 0 ? Math.round((used / capacity) * 1000) / 10 : 0
 })
@@ -2553,10 +2607,35 @@ const machineDetailTask = computed(() => ({
   ...(record(machineDetailData.value?.current_task) || {})
 }))
 const machineDetailMachine = computed(() => record(machineDetailFallbackMachine.value) || {})
+const machineDetailPartItem = computed(() => shortMachineTaskName(firstText(machineDetailPart.value.item, machineDetailPart.value.part_no, machineDetailPart.value.partNo, machineDetailTask.value.item, machineDetailTask.value.itemText)))
+const machineDetailTaskItem = computed(() => shortMachineTaskName(firstText(machineDetailTask.value.item, machineDetailTask.value.itemText, machineDetailTask.value.part_no, machineDetailTask.value.partNo)))
+const machineDetailPartDesc = computed(() => firstText(machineDetailPart.value.description, machineDetailPart.value.item_description, machineDetailPart.value.itemDescription, machineDetailTask.value.description, machineDetailTask.value.part_description, machineDetailTask.value.partDescription, machineDetailPartItem.value))
+const machineDetailMoldCode = computed(() => firstText(machineDetailPart.value.mold_code, machineDetailPart.value.moldCode, machineDetailTask.value.mold_code, machineDetailTask.value.moldCode))
+const machineDetailProjectCode = computed(() => firstText(machineDetailPart.value.project_code, machineDetailPart.value.projectCode, machineDetailTask.value.project_code, machineDetailTask.value.projectCode))
+const machineDetailPartCategory = computed(() => firstText(machineDetailPart.value.category, machineDetailPart.value.subcategory, machineDetailTask.value.category, machineDetailTask.value.subcategory))
+const machineDetailPlanType = computed(() => firstText(machineDetailPart.value.plan_type, machineDetailPart.value.planType, machineDetailPart.value.source, machineDetailTask.value.plan_type, machineDetailTask.value.planType, machineDetailTask.value.source))
+const machineDetailOrderCode = computed(() => firstText(machineDetailTask.value.reference, machineDetailTask.value.operationplan_reference, machineDetailTask.value.operationPlanReference, machineDetailTask.value.gongdan_id, machineDetailTask.value.work_order, machineDetailTask.value.workOrder, machineDetailTask.value.work_order_no, machineDetailTask.value.orderCode, machineDetailTask.value.order_id, machineDetailTask.value.orderNo, machineDetailTask.value.order_no))
+const machineDetailProcessCode = computed(() => firstText(machineDetailTask.value.process_type, machineDetailTask.value.processCode, machineDetailTask.value.processType, machineDetailTask.value.operationCode, machineDetailTask.value.operation_code, machineDetailTask.value.processText))
+const machineDetailFaceName = computed(() => firstText(machineDetailTask.value.face_name, machineDetailTask.value.faceName))
+const machineDetailResourceName = computed(() => firstText(machineDetailTask.value.resource, machineDetailTask.value.resource_id, machineDetailTask.value.resourceId, machineDetailMachine.value.name))
+const machineDetailResourceDesc = computed(() => firstText(machineDetailTask.value.resource_desc, machineDetailTask.value.resourceDesc, machineDetailTask.value.resource_description, machineDetailTask.value.resourceDescription, machineDetailResourceName.value))
+const machineDetailResourceCategory = computed(() => firstText(machineDetailTask.value.resource_category, machineDetailTask.value.resourceCategory, machineDetailTask.value.machine_category, machineDetailTask.value.machineCategory, machineDetailTask.value.resource_type, machineDetailTask.value.resourceType))
+const machineDetailResourceWorkshop = computed(() => firstText(machineDetailTask.value.resource_workshop, machineDetailTask.value.resourceWorkshop, machineDetailTask.value.workshop))
+const machineDetailQuantity = computed(() => firstText(machineDetailTask.value.quantity, machineDetailTask.value.qty, machineDetailTask.value.count))
+const machineDetailHours = computed(() => firstText(machineDetailTask.value.hours, machineDetailTask.value.visible_hours, machineDetailTask.value.visibleHours, machineDetailTask.value.duration_hours, machineDetailTask.value.durationHours, machineDetailTask.value.duration))
+const machineDetailStatusText = computed(() => machineDetailTask.value.is_outsourced || machineDetailTask.value.isOutsourced ? '委外' : machineStatusText(machineDetailTask.value.status))
+const machineDetailStartTime = computed(() => firstText(machineDetailTask.value.startdate, machineDetailTask.value.startDate, machineDetailTask.value.startText, machineDetailTask.value.visible_startdate, machineDetailTask.value.visibleStartdate))
+const machineDetailEndTime = computed(() => firstText(machineDetailTask.value.enddate, machineDetailTask.value.endDate, machineDetailTask.value.endText, machineDetailTask.value.visible_enddate, machineDetailTask.value.visibleEnddate))
 const machineDetailResources = computed(() => normalizeList(machineDetailData.value?.resources))
 const machineDetailOperations = computed(() => normalizeList(machineDetailData.value?.operations))
 const machineTimelineRows = computed(() => machineScheduleRows.value.flatMap((machine) => {
-  const rows = [{ key: `machine-${machine.key}`, type: 'machine', machine, label: machine.name }]
+  const rows = [{
+    key: `machine-${machine.key}`,
+    type: 'machine',
+    machine,
+    label: machine.name,
+    summarySegments: machineTimelineSummarySegments(machine)
+  }]
   if (machine.expanded) {
     machine.tasks.forEach((task, index) => {
       rows.push({ key: `task-${machine.key}-${task.key}-${index}`, type: 'task', machine, task, label: machineTimelineTaskLabel(task) })
@@ -2564,45 +2643,95 @@ const machineTimelineRows = computed(() => machineScheduleRows.value.flatMap((ma
   }
   return rows
 }))
-const machineTimelineTrackWidth = computed(() => Math.max(680, machineTimeTickCount.value * machineTickWidth.value))
+function machineTimelineTaskVisible(row = {}) {
+  if (row.type !== 'task') return false
+  const key = firstText(row.machine?.key)
+  if (!key) return true
+  return !machineCollapsedKeys.value.map((item) => firstText(item)).includes(key)
+}
+
+function machineTimelineSummaryTasks(row = {}) {
+  if (row.type !== 'machine') return []
+  return normalizeList(row.machine?.tasks).filter((task) => machineTaskBarTotalWidth(task) > 0)
+}
+
+function machineTimelineSummarySegments(machine = {}) {
+  if (machine.expanded) return []
+  return normalizeList(machine.tasks).flatMap((task) => machineTaskBarSegments(task).map((segment) => ({
+    ...segment,
+    task,
+    key: `summary-${firstText(machine.key, machine.name)}-${firstText(task.key, task.reference)}-${segment.key}`,
+    active: activeMachineTaskKey.value === task.key
+  })))
+}
+
+function isMachineCompactScreen() {
+  try {
+    return Number(uni.getSystemInfoSync?.().windowWidth) <= 430
+  } catch (error) {
+    return false
+  }
+}
+
+const machineTimelineLabelWidth = computed(() => isMachineCompactScreen() ? MACHINE_TIMELINE_MOBILE_LABEL_WIDTH : MACHINE_TIMELINE_LABEL_WIDTH)
+const machineTimelineTrackWidth = computed(() => {
+  const minWidth = isMachineCompactScreen() ? 492 : 680
+  return Math.max(minWidth, machineTimeTickCount.value * machineTickWidth.value)
+})
 const machineTimelineMinWidth = computed(() => {
-  return MACHINE_TIMELINE_LABEL_WIDTH + machineTimelineTrackWidth.value
+  return machineTimelineLabelWidth.value + machineTimelineTrackWidth.value
 })
 const machineTimeRange = computed(() => {
   const from = new Date(`${machineDateFrom.value}T00:00:00`).getTime()
   const to = new Date(`${machineDateTo.value}T23:59:59`).getTime()
-  const taskTimes = machineScheduleRows.value.flatMap((machine) => normalizeList(machine.tasks).flatMap((task) => {
-    const start = parseMachineTime(firstText(task.startText, task.startdate, task.startDate, task.visible_startdate, task.startTime, task.start_time, task.start))
-    const end = parseMachineTime(firstText(task.endText, task.enddate, task.endDate, task.visible_enddate, task.endTime, task.end_time, task.end))
-    return [start, end].filter(Boolean)
-  }))
-  const taskMin = taskTimes.length ? Math.min(...taskTimes) : 0
-  const taskMax = taskTimes.length ? Math.max(...taskTimes) : 0
-  const minCandidates = [from, taskMin].filter(Number.isFinite).filter(Boolean)
-  const maxCandidates = [to, taskMax].filter(Number.isFinite).filter(Boolean)
-  const rawMin = minCandidates.length ? Math.min(...minCandidates) : Date.now()
+  const rawMin = Number.isFinite(from) ? from : Date.now()
   const min = alignMachineRangeStart(rawMin)
-  const maxValue = maxCandidates.length ? alignMachineRangeEnd(Math.max(...maxCandidates)) : min + 86400000
+  const maxValue = Number.isFinite(to) ? alignMachineRangeEnd(to) : min + 86400000
   const max = maxValue > min ? maxValue : min + 86400000
   return { min, max }
 })
 const machineTickStep = computed(() => ({ '4h': 4 * 3600000, half: 12 * 3600000, day: 24 * 3600000 }[machineScale.value] || 24 * 3600000))
 const machineTickWidth = computed(() => ({ '4h': 210, half: 170, day: 150 }[machineScale.value] || 150))
-const machineTimeTickCount = computed(() => Math.max(Math.ceil((machineTimeRange.value.max - machineTimeRange.value.min) / machineTickStep.value) + 1, 4))
+const machineTimeTickCount = computed(() => {
+  const count = Math.ceil((machineTimeRange.value.max - machineTimeRange.value.min) / machineTickStep.value) + 1
+  return Math.max(count, isMachineCompactScreen() ? 1 : 4)
+})
 const machineTimeTicks = computed(() => {
   const ticks = []
   let cursor = alignMachineTick(machineTimeRange.value.min)
-  while (cursor <= machineTimeRange.value.max) {
+  while (cursor < machineTimeRange.value.max) {
     const date = new Date(cursor)
+    const left = machineTimeToX(cursor)
+    const next = Math.min(cursor + machineTickStep.value, machineTimeRange.value.max)
+    const width = Math.max(machineTimeToX(next) - left, 80)
     ticks.push({
       key: cursor,
-      left: machineTimeToX(cursor),
+      left,
+      width,
       text: machineScale.value === 'day' ? formatDateLabel(cursor, 'MM/DD') : formatDateLabel(cursor, 'MM/DD HH:mm'),
       dayStart: date.getHours() === 0
     })
     cursor += machineTickStep.value
   }
   return ticks
+})
+const machineNowLineVisible = computed(() => {
+  if (machineRangeStartCrossingTask.value) return true
+  const now = Number(machineNowTime.value)
+  const { min, max } = machineTimeRange.value
+  return Number.isFinite(now) && now >= min && now <= max
+})
+const machineNowLineStyle = computed(() => ({
+  left: `${machineNowLineLeft()}rpx`
+}))
+const machineRangeStartCrossingTask = computed(() => {
+  const { min } = machineTimeRange.value
+  return machineScheduleRows.value.flatMap((machine) => normalizeList(machine.tasks))
+    .find((task) => {
+      const start = parseMachineTime(task.startText)
+      const end = parseMachineTime(task.endText)
+      return start && end && start < min && end > min
+    }) || null
 })
 const undoGroups = computed(() => groupUndoScheduleRows(undoRows.value))
 const undoTree = computed(() => buildUndoScheduleTree(undoGroups.value))
@@ -4148,13 +4277,23 @@ function preparePlannerToolPrompt(prompt) {
 
 async function openMachineSchedule(context = {}) {
   closePlannerTools()
+  refreshMachineNowTime()
   const keyword = firstText(context.keyword, context.machine, context.resource)
   if (keyword) machineSearch.value = keyword
   machineFocusSnapshot.value = null
   machineFocusedContext.value = {}
   machinePage.value = 1
+  machineLoadSummary.value = {}
   machineScheduleDialog.value?.open?.()
   await reloadMachineSchedule()
+}
+
+function refreshMachineNowTime() {
+  machineNowTime.value = Date.now()
+}
+
+function resetMachineTimelineScroll() {
+  machineTimelineScrollLeft.value = 0
 }
 
 function closeMachineSchedule() {
@@ -6266,6 +6405,8 @@ async function applyRouteAdjust() {
 }
 
 function changeMachineDateFrom(event) {
+  refreshMachineNowTime()
+  resetMachineTimelineScroll()
   machineDateFrom.value = event?.detail?.value || machineDateFrom.value
   if (machineDateTo.value < machineDateFrom.value) machineDateTo.value = machineDateFrom.value
   machinePage.value = 1
@@ -6273,13 +6414,23 @@ function changeMachineDateFrom(event) {
 }
 
 function changeMachineDateTo(event) {
+  refreshMachineNowTime()
+  resetMachineTimelineScroll()
   machineDateTo.value = event?.detail?.value || machineDateTo.value
   if (machineDateFrom.value > machineDateTo.value) machineDateFrom.value = machineDateTo.value
   machinePage.value = 1
   reloadMachineSchedule()
 }
 
+function changeMachineScale(value) {
+  if (machineScale.value === value) return
+  machineScale.value = value
+  resetMachineTimelineScroll()
+}
+
 async function reloadMachineSchedule(resetPage = false) {
+  refreshMachineNowTime()
+  resetMachineTimelineScroll()
   if (resetPage) machinePage.value = 1
   machineLoading.value = true
   machineError.value = ''
@@ -6298,6 +6449,7 @@ async function reloadMachineSchedule(resetPage = false) {
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载机台排程失败')
     const data = res.data || {}
     const rows = normalizeList(data.machines || data.resources || data.rows || data.items || data)
+    machineLoadSummary.value = record(data.summary) || record(data.load) || record(data.loadSummary) || record(data.load_summary) || data || {}
     machineRows.value = rows.map((machine) => ({
       ...machine,
       tasks: normalizeList(machine.tasks || machine.items || machine.assignments || machine.schedules || machine.taskList || machine.task_list)
@@ -6315,6 +6467,7 @@ async function reloadMachineSchedule(resetPage = false) {
   } catch (error) {
     machineRows.value = []
     machineTotal.value = 0
+    machineLoadSummary.value = {}
     machineError.value = error?.message || '加载机台排程失败'
   } finally {
     machineLoading.value = false
@@ -6385,7 +6538,8 @@ async function focusMachineTaskContext(machine = {}, task = {}) {
       collapsedKeys: [...machineCollapsedKeys.value],
       rows: normalizeList(machineRows.value),
       total: machineTotal.value,
-      windowDays: machineWindowDays.value
+      windowDays: machineWindowDays.value,
+      loadSummary: record(machineLoadSummary.value)
     }
   }
   const context = {
@@ -6423,6 +6577,7 @@ function returnMachineTaskContext() {
   machineRows.value = normalizeList(snapshot.rows)
   machineTotal.value = Number(snapshot.total) || machineRows.value.length
   machineWindowDays.value = Number(snapshot.windowDays) || machineWindowDays.value
+  machineLoadSummary.value = record(snapshot.loadSummary) || {}
   activeMachineTaskKey.value = ''
   machineTimelineScrollLeft.value = 0
 }
@@ -6443,9 +6598,12 @@ async function openMachineTaskDetail(machine = {}, task = {}) {
   machineDetailFallbackTask.value = {
     ...task,
     item: firstText(task.item, task.itemText),
-    process_type: firstText(task.process_type, task.processText),
+    process_type: firstText(task.process_type, task.processCode, task.processText),
     moldCode: task.moldCode,
     projectCode: task.projectCode,
+    gongdan_id: firstText(task.gongdan_id, task.orderCode, task.workOrder, task.work_order, task.order_id),
+    quantity: firstText(task.quantity, task.qty, task.count),
+    hours: firstText(task.hours, task.visible_hours, task.duration),
     resource: firstText(task.resource, machine.name),
     startdate: firstText(task.startdate, task.startText),
     enddate: firstText(task.enddate, task.endText)
@@ -6464,7 +6622,7 @@ async function openMachineTaskDetail(machine = {}, task = {}) {
   machineDetailLoading.value = true
   try {
     const response = await machineScheduleApi.detail({
-      reference: firstText(task.reference, task.gongdan_id, task.workOrder, task.work_order),
+      reference: firstText(task.reference, task.operationplan_reference, task.operationPlanReference),
       item: firstText(task.item, task.itemText, task.partNo, task.part_no),
       resource: firstText(machine.name, task.resource)
     })
@@ -6487,9 +6645,10 @@ function closeMachineTaskDetail() {
 }
 
 function toggleMachineGroup(key) {
-  machineCollapsedKeys.value = machineCollapsedKeys.value.includes(key)
-    ? machineCollapsedKeys.value.filter((item) => item !== key)
-    : [...machineCollapsedKeys.value, key]
+  const textKey = firstText(key)
+  machineCollapsedKeys.value = machineCollapsedKeys.value.map((item) => firstText(item)).includes(textKey)
+    ? machineCollapsedKeys.value.filter((item) => firstText(item) !== textKey)
+    : [...machineCollapsedKeys.value, textKey]
 }
 
 function toggleAllMachineGroups() {
@@ -6558,11 +6717,171 @@ function machineTaskBarWidth(task = {}) {
   return Math.max(machineTimeToX(safeEnd) - machineTimeToX(safeStart), 14)
 }
 
+function machineTaskDurationWidth(start = 0, end = 0) {
+  const { min, max } = machineTimeRange.value
+  const span = Math.max(max - min, 1)
+  return Math.max(Math.round(((end - start) / span) * machineTimelineTrackWidth.value), 14)
+}
+
+function machineTaskCrossesRangeStart(task = {}) {
+  const start = parseMachineTime(task.startText)
+  const end = parseMachineTime(task.endText)
+  const { min } = machineTimeRange.value
+  return Boolean(start && end && start < min && end > min)
+}
+
+function machineTaskBarTotalWidth(task = {}) {
+  const start = parseMachineTime(task.startText)
+  const end = parseMachineTime(task.endText)
+  if (!start || !end || end <= start) return 0
+  const { min, max } = machineTimeRange.value
+  if (end < min || start > max) return 0
+  if (machineTaskCrossesRangeStart(task)) {
+    return Math.min(machineTaskDurationWidth(start, end), machineTimelineTrackWidth.value)
+  }
+  return machineTaskBarWidth(task)
+}
+
 function machineTaskBarStyle(task) {
+  const background = machineTaskBarColor(task)
   return {
     left: `${machineTaskBarLeft(task)}rpx`,
-    width: `${Math.min(machineTaskBarWidth(task), machineTimelineTrackWidth.value - machineTaskBarLeft(task))}rpx`
+    width: `${Math.min(machineTaskBarWidth(task), machineTimelineTrackWidth.value - machineTaskBarLeft(task))}rpx`,
+    background,
+    borderColor: background
   }
+}
+
+function machineTaskLabelStyle(task = {}) {
+  return {
+    left: `${machineTaskCrossesRangeStart(task) ? 0 : machineTaskBarLeft(task)}rpx`
+  }
+}
+
+function machineTaskBarSegments(task = {}) {
+  if (!machineTaskBarTotalWidth(task)) return []
+  const start = parseMachineTime(task.startText)
+  const end = parseMachineTime(task.endText)
+  const { min } = machineTimeRange.value
+  if (!machineTaskCrossesRangeStart(task)) {
+    const width = machineTaskBarWidth(task)
+    return [{
+      key: 'current',
+      className: '',
+      style: machineTaskBarStyle(task),
+      showText: width > 90
+    }]
+  }
+  const totalWidth = machineTaskBarTotalWidth(task)
+  const pastRatio = Math.max(0, Math.min((min - start) / Math.max(end - start, 1), 1))
+  const pastWidth = Math.min(Math.max(Math.round(totalWidth * pastRatio), 16), Math.max(totalWidth - 14, 0))
+  const currentWidth = Math.max(totalWidth - pastWidth, 14)
+  return [
+    {
+      key: 'past',
+      className: 'past',
+      style: {
+        left: '0rpx',
+        width: `${pastWidth}rpx`,
+        background: machineTaskPastBarColor(task),
+        borderColor: machineTaskPastBarColor(task)
+      },
+      showText: false
+    },
+    {
+      key: 'current',
+      className: 'current-slice',
+      style: {
+        left: `${pastWidth}rpx`,
+        width: `${currentWidth}rpx`,
+        background: machineTaskBarColor(task),
+        borderColor: machineTaskBarColor(task)
+      },
+      showText: totalWidth > 90 && currentWidth > 72
+    }
+  ]
+}
+
+function machineTaskBarColor(task = {}) {
+  if (task.is_outsourced || task.isOutsourced) return '#cf1322'
+  if (task.status_blocked || task.blocked) return '#ff4d4f'
+  const code = normalizeMachineProcessCode(firstText(
+    task.processCode,
+    task.process_type,
+    task.processType,
+    task.operationCode,
+    task.operation_code,
+    task.operationType,
+    task.operation_type,
+    task.processText,
+    task.operationName,
+    task.operation_name,
+    task.processName,
+    task.process_name
+  ))
+  return MACHINE_PROCESS_COLOR_MAP[code] || '#1677ff'
+}
+
+function machineTaskPastBarColor(task = {}) {
+  const color = machineTaskBarColor(task)
+  const lightMap = {
+    '#1677ff': '#e8f1ff',
+    '#2f54eb': '#edf1ff',
+    '#4096ff': '#edf6ff',
+    '#8c8c8c': '#f3f4f6',
+    '#597ef7': '#eef2ff',
+    '#52c41a': '#ecfdf3',
+    '#73d13d': '#f0fdf4',
+    '#389e0d': '#eaf7e5',
+    '#95de64': '#f4fde8',
+    '#b7eb8f': '#f7fee7',
+    '#d9f7be': '#f7fee7',
+    '#cf1322': '#fff1f0',
+    '#a8071a': '#fff1f0',
+    '#ff4d4f': '#fff1f0',
+    '#ff7875': '#fff2f0',
+    '#13c2c2': '#e6fffb',
+    '#faad14': '#fff7e6',
+    '#ffc53d': '#fffbe6',
+    '#fa8c16': '#fff7e6',
+    '#722ed1': '#f9f0ff',
+    '#9254de': '#f9f0ff',
+    '#bfbfbf': '#f5f5f5',
+    '#d48806': '#fff7e6',
+    '#eb2f96': '#fff0f6'
+  }
+  return lightMap[color] || '#e8f1ff'
+}
+
+function normalizeMachineProcessCode(value) {
+  const text = firstText(value).trim()
+  if (!text) return ''
+  const upper = text.toUpperCase()
+  if (MACHINE_PROCESS_COLOR_MAP[upper]) return upper
+  if (/CNC\s*开粗|开粗/.test(text)) return 'S'
+  if (/CNC\s*钻孔|钻孔|钻/.test(text)) return 'Z'
+  if (/CNC\s*精铣|精铣/.test(text)) return 'SS'
+  if (/大水磨|水磨/.test(text)) return 'M'
+  if (/快丝|线切割/.test(text)) return 'WC'
+  if (/中丝/.test(text)) return 'WZ'
+  if (/电火花|火花机/.test(text)) return 'EDM'
+  if (/热处理/.test(text)) return 'PTR'
+  if (/车床/.test(text)) return 'CK'
+  if (/质检|检验/.test(text)) return 'QC'
+  return upper
+}
+
+function machineNowLineLeft() {
+  const crossingTask = machineRangeStartCrossingTask.value
+  if (crossingTask) {
+    const start = parseMachineTime(crossingTask.startText)
+    const end = parseMachineTime(crossingTask.endText)
+    const { min } = machineTimeRange.value
+    const totalWidth = machineTaskBarTotalWidth(crossingTask)
+    const pastRatio = Math.max(0, Math.min((min - start) / Math.max(end - start, 1), 1))
+    return Math.min(Math.max(Math.round(totalWidth * pastRatio), 16), Math.max(totalWidth - 14, 0))
+  }
+  return machineTimeToX(machineNowTime.value)
 }
 
 function machineCompactTaskTime(task = {}) {
@@ -6577,6 +6896,22 @@ function machineCompactTaskTime(task = {}) {
 function machineTaskHours(machine = {}) {
   const total = normalizeList(machine.tasks).reduce((sum, task) => sum + (Number(firstText(task.hours, task.visible_hours, task.duration, task.workHours, task.work_hours)) || 0), 0)
   return Number.isFinite(total) ? total.toFixed(1) : '0.0'
+}
+
+function machineNumericValue(value, fallback = 0) {
+  const text = firstText(value)
+  if (!text) return fallback
+  const number = Number(String(text).replace('%', '').trim())
+  return Number.isFinite(number) ? number : fallback
+}
+
+function machineSelectedWindowDays() {
+  const from = new Date(`${machineDateFrom.value}T00:00:00`).getTime()
+  const to = new Date(`${machineDateTo.value}T00:00:00`).getTime()
+  if (Number.isFinite(from) && Number.isFinite(to) && to >= from) {
+    return Math.max(Math.floor((to - from) / 86400000) + 1, 1)
+  }
+  return Math.max(Number(machineWindowDays.value) || 1, 1)
 }
 
 function shortMachineTaskName(name) {
@@ -6634,6 +6969,29 @@ function machineStatusText(value) {
     closed: '关闭'
   }
   return map[firstText(value)] || displayValue(value, '待排')
+}
+
+function machineResourceStatus(machine = {}) {
+  const raw = firstText(
+    machine.machine_status,
+    machine.machineStatus,
+    machine.status_text,
+    machine.statusText,
+    machine.status,
+    machine.resource_status,
+    machine.resourceStatus,
+    machine.state
+  )
+  const normalized = raw.toLowerCase()
+  const blocked = Boolean(machine.status_blocked || machine.statusBlocked || machine.blocked || machine.disabled || /停用|维修|故障|异常|不可用|blocked|disabled|down|repair|maintenance|inactive/.test(normalized))
+  if (blocked) {
+    if (/维修|repair|maintenance/.test(normalized)) return { text: '维修', blocked: true }
+    if (/故障|异常|down/.test(normalized)) return { text: '故障', blocked: true }
+    return { text: '停用', blocked: true }
+  }
+  if (/在用|运行|启用|可用|active|available|running|enabled|normal/.test(normalized)) return { text: '在用', blocked: false }
+  if (/空闲|idle/.test(normalized)) return { text: '空闲', blocked: false }
+  return raw ? { text: displayValue(raw), blocked: false } : { text: '', blocked: false }
 }
 
 function formatDateLabel(value, pattern = 'MM/DD HH:mm') {
@@ -9123,6 +9481,8 @@ onShow(() => {
 .machine-back-btn { flex:0 0 auto; height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#0f172a; font-size:19rpx; line-height:44rpx; font-weight:900; }
 .machine-search { flex:1 1 330rpx; min-width:240rpx; height:48rpx; padding:0 13rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
 .machine-search input { flex:1; min-width:0; height:44rpx; color:#0f172a; font-size:20rpx; }
+.machine-search-btn { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:20rpx; line-height:48rpx; font-weight:900; box-sizing:border-box; }
+.machine-search-btn[disabled] { opacity:.55; }
 .machine-scale-tabs { flex:0 0 auto; height:48rpx; padding:3rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; box-sizing:border-box; }
 .machine-scale-tabs button { height:40rpx; min-height:40rpx; margin:0; padding:0 12rpx; border:0; border-radius:7rpx; background:transparent; color:#475569; font-size:19rpx; line-height:40rpx; }
 .machine-scale-tabs button.active { background:#2f7a68; color:#fff; }
@@ -9155,9 +9515,13 @@ onShow(() => {
 .machine-empty.error { color:#dc2626; }
 .machine-empty button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #fecaca; border-radius:8rpx; background:#fff; color:#dc2626; font-size:19rpx; line-height:44rpx; }
 .machine-list-group { margin-bottom:10rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; overflow:hidden; }
-.machine-list-group-head { min-height:50rpx; padding:0 12rpx; background:#f1f5f9; display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:8rpx; }
-.machine-list-group-head text:nth-child(2) { color:#0f172a; font-size:20rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.machine-list-group-head text:last-child { color:#64748b; font-size:18rpx; }
+.machine-list-group-head { min-height:50rpx; padding:0 12rpx; background:#f1f5f9; display:grid; grid-template-columns:auto minmax(0, 1fr) auto auto; align-items:center; gap:8rpx; }
+.machine-expand-symbol { width:24rpx; height:24rpx; display:flex; align-items:center; justify-content:center; color:#64748b; font-size:18rpx; line-height:24rpx; font-weight:900; }
+.machine-expand-symbol.ghost { visibility:hidden; }
+.machine-group-name { color:#0f172a; font-size:20rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.machine-status-chip { min-width:54rpx; padding:2rpx 8rpx; border:1rpx solid #b7eb8f; border-radius:7rpx; background:#f6ffed; color:#389e0d; font-size:17rpx; line-height:24rpx; text-align:center; font-weight:900; box-sizing:border-box; }
+.machine-status-chip.blocked { border-color:#ffccc7; background:#fff1f0; color:#ff4d4f; }
+.machine-group-count { color:#64748b; font-size:18rpx; white-space:nowrap; }
 .machine-task-list { padding:8rpx; display:grid; gap:6rpx; }
 .machine-task-row { padding:9rpx 10rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#fff; display:grid; gap:4rpx; }
 .machine-task-row.active { border-color:#2563eb; background:#eff6ff; box-shadow:0 0 0 2rpx rgba(37,99,235,.12); }
@@ -9171,7 +9535,8 @@ onShow(() => {
 .machine-timeline-header { position:sticky; top:0; z-index:3; height:54rpx; display:grid; grid-template-columns:150rpx minmax(680rpx, 1fr); border-bottom:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
 .machine-timeline-label-head { position:sticky; left:0; z-index:12; border-right:1rpx solid #dbe4ef; background:#f8fafc; box-shadow:8rpx 0 12rpx rgba(255,255,255,.96); }
 .machine-timeline-header-track { position:relative; min-width:0; height:54rpx; overflow:hidden; }
-.machine-time-tick { position:absolute; top:0; bottom:0; min-width:108rpx; padding-left:8rpx; border-left:1rpx solid #e2e8f0; color:#64748b; font-size:17rpx; line-height:54rpx; box-sizing:border-box; }
+.machine-time-tick { position:absolute; top:0; bottom:0; min-width:108rpx; padding:0 8rpx; border-left:1rpx solid #e2e8f0; color:#64748b; font-size:17rpx; line-height:54rpx; text-align:center; box-sizing:border-box; }
+.machine-time-tick text { display:block; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .machine-time-tick.day-start { border-left:2rpx solid #94a3b8; color:#334155; font-weight:900; }
 .machine-timeline-empty { min-height:420rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:22rpx; }
 .machine-timeline-row { height:68rpx; min-height:68rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:150rpx minmax(680rpx, 1fr); align-items:stretch; }
@@ -9184,9 +9549,19 @@ onShow(() => {
 .machine-row .machine-timeline-track { height:48rpx; min-height:48rpx; }
 .machine-time-grid { position:absolute; top:0; bottom:0; border-left:1rpx solid rgba(226,232,240,.9); pointer-events:none; }
 .machine-time-grid.day-start { border-left:2rpx solid rgba(148,163,184,.75); }
+.machine-now-line { position:absolute; top:0; bottom:0; width:0; border-left:3rpx solid #2563eb; transform:translateX(-1rpx); z-index:5; pointer-events:none; box-shadow:0 0 0 1rpx rgba(37,99,235,.12); }
+.machine-now-line.header { z-index:8; }
+.machine-now-line.header::before { content:''; position:absolute; top:6rpx; left:-7rpx; width:12rpx; height:12rpx; border-radius:50%; background:#2563eb; box-shadow:0 0 0 4rpx rgba(37,99,235,.14); }
 .machine-bar-time-label { position:absolute; top:4rpx; transform:none; max-width:180rpx; margin-left:8rpx; padding:0 6rpx; border-radius:5rpx; background:rgba(255,255,255,.92); color:#334155; font-size:15rpx; line-height:20rpx; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; z-index:3; pointer-events:none; }
-.machine-timeline-bar { position:absolute; top:22rpx; height:24rpx; min-width:14rpx; margin-left:2rpx; padding:0 8rpx; border:1rpx solid #93c5fd; border-radius:7rpx; background:#2563eb; color:#fff; font-size:15rpx; line-height:24rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; z-index:2; }
-.machine-timeline-bar.active { box-shadow:0 0 0 4rpx rgba(37,99,235,.18); z-index:4; }
+.machine-timeline-bar { position:absolute; top:22rpx; height:24rpx; min-width:14rpx; margin-left:2rpx; padding:0 8rpx; border:1rpx solid #1677ff; border-radius:7rpx; background:#1677ff; color:#fff; opacity:.9; font-size:15rpx; line-height:24rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; z-index:2; }
+.machine-timeline-bar.past { border-color:#e5e7eb; border-right:0; border-radius:7rpx 0 0 7rpx; background:#f3f4f6; color:#9ca3af; opacity:.7; box-shadow:none; }
+.machine-timeline-bar.current-slice { border-radius:0 7rpx 7rpx 0; }
+.machine-timeline-bar.active { color:#fff; opacity:1; box-shadow:0 0 0 4rpx rgba(15,23,42,.08); z-index:4; }
+.machine-timeline-bar.active.past { border-color:#e5e7eb; background:#f3f4f6; color:#9ca3af; opacity:.7; }
+.machine-timeline-bar.summary { top:17rpx; height:16rpx; min-width:8rpx; padding:0; border-radius:5rpx; line-height:16rpx; opacity:.78; }
+.machine-timeline-bar.summary.current-slice { border-radius:0 5rpx 5rpx 0; }
+.machine-timeline-bar.summary.past { border-radius:5rpx 0 0 5rpx; opacity:.58; }
+.machine-timeline-bar.summary.active { opacity:1; box-shadow:0 0 0 3rpx rgba(15,23,42,.1); }
 .machine-detail-dialog { width:min(88vw, 920rpx); max-height:78vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .machine-detail-head { flex:0 0 auto; min-height:72rpx; padding:12rpx 18rpx 12rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
 .machine-detail-head > view { flex:1; min-width:0; display:grid; gap:2rpx; }
@@ -9802,32 +10177,52 @@ button::after { border:0; }
   .exception-report-stepper button,.exception-report-stepper input { height:54rpx; min-height:54rpx; line-height:54rpx; font-size:22rpx; }
   .exception-report-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:160rpx minmax(0, 1fr); gap:10rpx; }
   .exception-report-foot button { height:58rpx; min-height:58rpx; padding:0 10rpx; font-size:23rpx; line-height:56rpx; }
-  .machine-schedule-dialog { width:calc(100vw - 28rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
+  .machine-schedule-dialog { width:calc(100vw - 48rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .machine-schedule-head { height:66rpx; padding:0 16rpx 0 20rpx; }
   .machine-schedule-toolbar { min-height:auto; padding:12rpx 14rpx; flex-wrap:wrap; gap:8rpx; }
-  .machine-search { flex:1 1 100%; min-width:0; }
+  .machine-search { flex:1 1 calc(100% - 122rpx); min-width:0; height:54rpx; padding:0 14rpx; }
+  .machine-search input { height:50rpx; font-size:22rpx; }
+  .machine-search-btn { flex:0 0 112rpx; height:54rpx; min-height:54rpx; padding:0 12rpx; font-size:22rpx; line-height:54rpx; }
   .machine-scale-tabs { flex:1 1 auto; }
-  .machine-scale-tabs button { flex:1; padding:0 8rpx; }
+  .machine-scale-tabs button { flex:1; padding:0 8rpx; font-size:21rpx; }
   .machine-date-picker { flex:1 1 130rpx; width:auto; min-width:0; }
-  .machine-load-chip { order:8; height:38rpx; line-height:38rpx; font-size:17rpx; }
+  .machine-date-input { height:52rpx; font-size:21rpx; line-height:50rpx; }
+  .machine-date-separator { font-size:21rpx; }
+  .machine-load-chip { order:8; height:42rpx; line-height:42rpx; font-size:20rpx; }
+  .machine-reload { height:52rpx; min-height:52rpx; font-size:21rpx; line-height:52rpx; }
   .readonly-chip { display:none; }
   .machine-pager { order:9; margin-left:auto; }
   .machine-pager picker view { min-width:86rpx; }
   .machine-schedule-body { grid-template-columns:1fr; grid-template-rows:minmax(210rpx, 42%) minmax(0, 1fr); }
   .machine-task-panel { border-right:0; border-bottom:1rpx solid #dbe4ef; }
+  .machine-panel-title { height:60rpx; padding:0 16rpx; }
+  .machine-panel-title > text { font-size:24rpx; }
+  .machine-panel-title > view text { font-size:21rpx; }
+  .machine-panel-title button { height:42rpx; min-height:42rpx; font-size:20rpx; line-height:42rpx; }
   .machine-list-scroll { padding:10rpx 12rpx; }
-  .machine-timeline-header { grid-template-columns:210rpx minmax(760rpx, 1fr); }
-  .machine-timeline-row { height:62rpx; min-height:62rpx; grid-template-columns:210rpx minmax(760rpx, 1fr); }
+  .machine-list-group-head { min-height:58rpx; padding:0 14rpx; }
+  .machine-group-name { font-size:23rpx; }
+  .machine-status-chip { min-width:62rpx; padding:2rpx 10rpx; font-size:20rpx; line-height:28rpx; }
+  .machine-group-count { font-size:21rpx; }
+  .machine-task-row { padding:13rpx 14rpx; gap:7rpx; border-radius:10rpx; }
+  .machine-task-row > view { font-size:20rpx; line-height:1.35; }
+  .machine-task-row > view:first-child text:first-child { font-size:23rpx; }
+  .machine-task-row > view:first-child text:last-child { max-width:150rpx; font-size:19rpx; }
+  .machine-task-row > text { font-size:20rpx; }
+  .machine-timeline-header { grid-template-columns:210rpx minmax(492rpx, 1fr); }
+  .machine-timeline-row { height:62rpx; min-height:62rpx; grid-template-columns:210rpx minmax(492rpx, 1fr); }
   .machine-timeline-row.machine-row { height:46rpx; min-height:46rpx; }
-  .machine-timeline-row > text { padding:0 10rpx; font-size:17rpx; line-height:62rpx; }
+  .machine-time-tick { font-size:19rpx; }
+  .machine-timeline-row > text { padding:0 10rpx; font-size:20rpx; line-height:62rpx; }
   .machine-timeline-row.machine-row > text { line-height:46rpx; }
-  .machine-timeline-row > text.task-label { font-size:15rpx; }
+  .machine-timeline-row > text.task-label { font-size:18rpx; }
   .machine-timeline-label-head,
   .machine-timeline-row > text { box-shadow:12rpx 0 16rpx rgba(255,255,255,.98); }
   .machine-timeline-track { height:62rpx; min-height:62rpx; }
   .machine-row .machine-timeline-track { height:46rpx; min-height:46rpx; }
-  .machine-bar-time-label { top:3rpx; max-width:150rpx; font-size:14rpx; line-height:18rpx; }
-  .machine-timeline-bar { top:24rpx; height:24rpx; line-height:24rpx; font-size:14rpx; }
+  .machine-bar-time-label { top:3rpx; max-width:170rpx; font-size:17rpx; line-height:22rpx; }
+  .machine-timeline-bar { top:23rpx; height:28rpx; line-height:28rpx; font-size:17rpx; }
+  .machine-timeline-bar.summary { top:15rpx; height:16rpx; line-height:16rpx; }
   .machine-detail-dialog { width:calc(100vw - 28rpx); max-height:82vh; border-radius:14rpx; }
   .machine-detail-head { min-height:64rpx; padding:10rpx 12rpx 10rpx 16rpx; }
   .machine-detail-head text:last-child { font-size:23rpx; }
