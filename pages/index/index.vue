@@ -243,6 +243,7 @@ export default {
     const drawerVisible = ref(false)
     const expandedMenuGroups = ref([])
     const expandedMenuParents = ref([])
+    let homeBadgeCountPromise = null
 
     const userInfo = computed(() => userStore.userInfo.value || {})
     const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeRoleKey).filter(Boolean))
@@ -3389,7 +3390,6 @@ export default {
         const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
         todoPendingCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
       } catch (error) {
-        console.error('Load workflow todo count failed:', error)
         todoPendingCount.value = 0
       }
     }
@@ -3404,7 +3404,6 @@ export default {
         const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
         unreadMessageCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
       } catch (error) {
-        console.error('Load unread message count failed:', error)
         unreadMessageCount.value = 0
       }
     }
@@ -3419,9 +3418,20 @@ export default {
         const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
         applicationCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
       } catch (error) {
-        console.error('Load workflow application count failed:', error)
         applicationCount.value = 0
       }
+    }
+
+    function loadHomeBadgeCounts() {
+      if (homeBadgeCountPromise) return homeBadgeCountPromise
+      homeBadgeCountPromise = Promise.allSettled([
+        loadTodoPendingCount(),
+        loadUnreadMessageCount(),
+        loadApplicationCount(),
+      ]).finally(() => {
+        homeBadgeCountPromise = null
+      })
+      return homeBadgeCountPromise
     }
 
     function navigateTo(path) {
@@ -3492,16 +3502,12 @@ export default {
     onMounted(() => {
       checkAuth()
       loadRouterMenus()
-      loadTodoPendingCount()
-      loadUnreadMessageCount()
-      loadApplicationCount()
+      loadHomeBadgeCounts()
     })
 
     onShow(() => {
       uni.hideTabBar()
-      loadTodoPendingCount()
-      loadUnreadMessageCount()
-      loadApplicationCount()
+      loadHomeBadgeCounts()
     })
 
     return {

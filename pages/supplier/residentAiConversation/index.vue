@@ -788,13 +788,16 @@
             <text v-if="!sessionGroups.length" class="session-empty">暂无历史会话</text>
             <view v-for="group in sessionGroups" :key="group.label" class="session-group">
               <text class="session-group-label">{{ group.label }}</text>
-              <view v-for="item in group.sessions" :key="item.sessionId" :class="activeHistoryId === item.sessionId ? 'session-item active' : 'session-item'" @click="openHistorySession(item)">
+              <view v-for="item in group.sessions" :key="item.sessionId" :class="sessionItemClass(item)" @click="openHistorySession(item)">
                 <view class="session-item-main">
-                  <text class="session-title">{{ item.title }}</text>
+                  <view class="session-title-line">
+                    <text class="session-title">{{ item.title }}</text>
+                    <text v-if="item.pinned" class="session-pin">置顶</text>
+                  </view>
                   <text class="session-time">{{ relativeTime(item.updatedAt) }}</text>
                 </view>
-                <button class="session-delete" @click.stop="deleteSession(item)">
-                  <uni-icons type="trash" size="15" color="#94a3b8" />
+                <button class="session-action" @click.stop="openSessionActions(item)">
+                  <uni-icons type="more-filled" size="18" color="#64748b" />
                 </button>
               </view>
             </view>
@@ -835,6 +838,8 @@ const sessionSummaries = ref([])
 const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
 const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
 const SUPPLIER_QUEUE_403_KEY = 'supplier_ai_queue_403_at'
+const SUPPLIER_PINNED_SESSION_IDS_KEY = 'supplier_ai_pinned_session_ids'
+const pinnedSessionIds = ref([])
 const historyRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_HISTORY_403_KEY))
 const roleQueueRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_QUEUE_403_KEY))
 const roleQueueItems = ref([])
@@ -964,8 +969,14 @@ const sessionGroups = computed(() => {
     .filter((item) => !isResidentSummary(item))
     .map(normalizeSessionSummary)
     .filter((item) => item.sessionId)
+    .sort(sortSessionSummary)
   if (!visible.length) return []
-  return [{ label: '正在对话中的会话', sessions: visible }]
+  const pinned = visible.filter((item) => item.pinned)
+  const regular = visible.filter((item) => !item.pinned)
+  return [
+    pinned.length ? { label: '置顶', sessions: pinned } : null,
+    regular.length ? { label: '正在对话中的会话', sessions: regular } : null
+  ].filter(Boolean)
 })
 
 const activeSupplierOrderDetails = computed(() => supplierOrderDetails(activeSupplierOrder.value))
@@ -2532,12 +2543,56 @@ function isResidentSummary(item) {
 }
 
 function normalizeSessionSummary(item) {
+  const sessionIdValue = firstText(item.sessionId, item.session_id, item.id)
   return {
     ...item,
-    sessionId: firstText(item.sessionId, item.session_id, item.id),
+    sessionId: sessionIdValue,
     title: firstText(item.title, item.name, '供应商对话'),
-    updatedAt: firstText(item.updatedAt, item.updated_at, item.lastMessageAt, item.last_message_at, item.createdAt, item.created_at)
+    updatedAt: firstText(item.updatedAt, item.updated_at, item.lastMessageAt, item.last_message_at, item.createdAt, item.created_at),
+    pinned: isPinnedSessionId(sessionIdValue)
   }
+}
+
+function sortSessionSummary(a, b) {
+  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+  return sessionTimeValue(b.updatedAt) - sessionTimeValue(a.updatedAt)
+}
+
+function sessionTimeValue(value) {
+  const timestamp = new Date(value).getTime()
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
+
+function readPinnedSessionIds() {
+  try {
+    const raw = uni.getStorageSync(SUPPLIER_PINNED_SESSION_IDS_KEY)
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw
+    return Array.isArray(parsed) ? parsed.map((item) => String(item)).filter(Boolean) : []
+  } catch (error) {
+    return []
+  }
+}
+
+function savePinnedSessionIds(ids = pinnedSessionIds.value) {
+  pinnedSessionIds.value = [...new Set(ids.map((item) => String(item)).filter(Boolean))]
+  uni.setStorageSync(SUPPLIER_PINNED_SESSION_IDS_KEY, JSON.stringify(pinnedSessionIds.value))
+}
+
+function loadPinnedSessionIds() {
+  pinnedSessionIds.value = readPinnedSessionIds()
+}
+
+function isPinnedSessionId(value) {
+  const id = String(value || '')
+  return Boolean(id && pinnedSessionIds.value.includes(id))
+}
+
+function sessionItemClass(item = {}) {
+  return [
+    'session-item',
+    activeHistoryId.value === item.sessionId ? 'active' : '',
+    item.pinned ? 'pinned' : ''
+  ].filter(Boolean).join(' ')
 }
 
 function formatTime(value) {
@@ -3141,15 +3196,65 @@ function openHistorySession(item) {
   openSession(item.sessionId)
 }
 
+function openSessionActions(item = {}) {
+  const pinned = isPinnedSessionId(item.sessionId)
+  uni.showActionSheet({
+    itemList: [pinned ? '取消置顶' : '置顶', '归档', '删除'],
+    success: (event) => {
+      if (event.tapIndex === 0) toggleSessionPinned(item)
+      if (event.tapIndex === 1) archiveSession(item)
+      if (event.tapIndex === 2) deleteSession(item)
+    }
+  })
+}
+
+function toggleSessionPinned(item = {}) {
+  const id = String(item.sessionId || '')
+  if (!id) return
+  const current = pinnedSessionIds.value.filter((sessionIdValue) => sessionIdValue !== id)
+  const nextPinned = current.length === pinnedSessionIds.value.length
+  savePinnedSessionIds(nextPinned ? [id, ...current] : current)
+  sessionSummaries.value = [...sessionSummaries.value]
+  uni.showToast({ title: nextPinned ? '已置顶' : '已取消置顶', icon: 'none' })
+}
+
+function archiveSession(item = {}) {
+  uni.showModal({
+    title: '归档会话',
+    content: `确认归档“${item.title}”？`,
+    confirmText: '归档',
+    success: async (res) => {
+      if (!res.confirm) return
+      const response = await supplierResidentAiConversationApi.archiveSession(item.sessionId, true)
+      if (!success(response)) {
+        uni.showToast({ title: response?.message || '归档会话失败', icon: 'none' })
+        return
+      }
+      savePinnedSessionIds(pinnedSessionIds.value.filter((sessionIdValue) => sessionIdValue !== String(item.sessionId || '')))
+      sessionSummaries.value = sessionSummaries.value.filter((session) => firstText(session.sessionId, session.session_id, session.id) !== item.sessionId)
+      if (activeHistoryId.value === item.sessionId) startNewChat()
+      await loadHistory()
+      uni.showToast({ title: '已归档', icon: 'none' })
+    }
+  })
+}
+
 function deleteSession(item) {
   uni.showModal({
     title: '删除会话',
     content: `确认删除“${item.title}”？`,
     success: async (res) => {
       if (!res.confirm) return
-      await supplierResidentAiConversationApi.deleteSession(item.sessionId)
+      const response = await supplierResidentAiConversationApi.deleteSession(item.sessionId)
+      if (!success(response)) {
+        uni.showToast({ title: response?.message || '删除会话失败', icon: 'none' })
+        return
+      }
+      savePinnedSessionIds(pinnedSessionIds.value.filter((sessionIdValue) => sessionIdValue !== String(item.sessionId || '')))
+      sessionSummaries.value = sessionSummaries.value.filter((session) => firstText(session.sessionId, session.session_id, session.id) !== item.sessionId)
       if (activeHistoryId.value === item.sessionId) startNewChat()
       await loadHistory()
+      uni.showToast({ title: '已删除', icon: 'none' })
     }
   })
 }
@@ -3638,6 +3743,7 @@ async function initPage() {
   if (initialized.value) return true
   if (initializePromise) return initializePromise
   initializePromise = (async () => {
+    loadPinnedSessionIds()
     const authorized = await authGuard([
       'ai:procurementConversation:supplier',
       'supplier:aiConversation:list',
@@ -4060,10 +4166,15 @@ onShow(() => {
 .session-group-label { display:block; padding:8rpx 14rpx; color:#94a3b8; font-size:21rpx; }
 .session-item { min-height:72rpx; padding:12rpx 10rpx 12rpx 18rpx; border-radius:14rpx; display:flex; align-items:center; background:transparent; }
 .session-item.active { background:#eaf2ff; }
+.session-item.pinned { background:#fff7ed; }
+.session-item.pinned.active { background:#eaf2ff; }
 .session-item-main { flex:1; min-width:0; }
-.session-title { display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.session-title-line { display:flex; align-items:center; gap:8rpx; min-width:0; }
+.session-title { flex:1; min-width:0; display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.session-pin { flex:0 0 auto; padding:2rpx 8rpx; border:1rpx solid #fed7aa; border-radius:999rpx; background:#fff7ed; color:#c2410c; font-size:18rpx; font-weight:900; }
 .session-time { display:block; margin-top:4rpx; color:#94a3b8; font-size:21rpx; }
-.session-delete { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.session-action { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.session-action:active { background:#e2e8f0; }
 .drawer-foot { flex:0 0 auto; height:70rpx; padding:0 14rpx; border-top:1rpx solid #e2e8f0; display:flex; align-items:center; color:#64748b; }
 .drawer-foot text { margin-left:12rpx; font-size:25rpx; font-weight:800; }
 @media (max-width: 600px) {

@@ -5,12 +5,25 @@ import { test } from "node:test";
 const homeSource = readFileSync(new URL("../pages/index/index.vue", import.meta.url), "utf8");
 const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversation/index.vue", import.meta.url), "utf8");
 const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
+const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConversation.js", import.meta.url), "utf8");
 
 test("mobile supply-chain drawer exposes the supplier AI conversation", () => {
   assert.match(homeSource, /title:\s*'供应链协同管理'[\s\S]*?name:\s*'供应商AI对话'/, "supply-chain group should include supplier AI");
   assert.match(homeSource, /path:\s*'\/pages\/supplier\/residentAiConversation\/index\?entry=supply-chain-ai'/, "supplier AI shortcut should avoid path dedupe with the AI group");
   assert.match(homeSource, /'ai:procurementConversation:supplier'/, "supplier AI permission should reveal the shortcut");
   assert.match(homeSource, /exactRoles:\s*\[SUPPLIER_ROLE_KEY\]/, "supplier AI shortcut should stay supplier-only");
+});
+
+test("mobile supplier AI history menu syncs web pin archive delete actions", () => {
+  assert.match(pageSource, /@click\.stop="openSessionActions\(item\)"/, "session rows should open a web-style action menu instead of only deleting");
+  assert.match(pageSource, /itemList:\s*\[pinned \? '取消置顶' : '置顶',\s*'归档',\s*'删除'\]/, "session action menu should expose pin, archive, and delete");
+  assert.match(pageSource, /function toggleSessionPinned\(item = \{\}\)[\s\S]*?savePinnedSessionIds/, "pinning should persist locally like the web sidebar");
+  assert.match(pageSource, /const SUPPLIER_PINNED_SESSION_IDS_KEY = 'supplier_ai_pinned_session_ids'/, "supplier pinned sessions should have a stable storage key");
+  assert.match(pageSource, /pinned\.length \? \{ label: '置顶', sessions: pinned \}/, "pinned sessions should render in a separate top group");
+  assert.match(pageSource, /function archiveSession\(item = \{\}\)[\s\S]*?supplierResidentAiConversationApi\.archiveSession\(item\.sessionId,\s*true\)/, "archive should call the session archive endpoint");
+  assert.match(pageSource, /savePinnedSessionIds\(pinnedSessionIds\.value\.filter/, "archive/delete should clean up local pin state");
+  assert.match(pageSource, /function deleteSession\(item\)[\s\S]*?supplierResidentAiConversationApi\.deleteSession\(item\.sessionId\)[\s\S]*?已删除/, "delete should remain available and refresh the local list");
+  assert.match(supplierApiSource, /async archiveSession\(sessionId, archived = true\)[\s\S]*?\/api\/sessions\/\$\{encodeURIComponent\(sessionId\)\}\/archive[\s\S]*?method:\s*'PATCH'[\s\S]*?data:\s*\{ archived \}/, "supplier API should expose the shared session archive endpoint");
 });
 
 test("mobile supplier AI todo syncs archived reconcile records from the web source", () => {

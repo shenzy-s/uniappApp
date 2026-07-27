@@ -260,6 +260,19 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
+  async archiveSession(sessionId, archived = true) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/archive`,
+        method: 'PATCH',
+        data: { archived }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, archived ? '归档会话失败' : '取消归档失败')
+    }
+  },
+
   async createSupplierExceptionSession(orderSupplierId, title) {
     try {
       const data = await caigouRequest({

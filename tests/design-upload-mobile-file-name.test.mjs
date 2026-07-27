@@ -19,3 +19,14 @@ test("design upload mobile preserves the selected file name during upload", () =
   assert.match(pageSource, /async function confirmImport\(\)[\s\S]*?const checkedCard = await validateCurrentCard\(currentCard\)[\s\S]*?if \(checkedCard\.errors\.length \|\| !checkedCard\.canImport\)/, "mobile design upload should revalidate before opening approval");
   assert.match(pageSource, /designUploadApi\.uploadMoldRepair\(file\.path,\s*file\.name\)/, "mold repair upload should pass the selected file name");
 });
+
+test("design upload mobile handles generic interface errors and alternate row payloads", () => {
+  assert.match(pageSource, /function resolvePreviewRows\(source = \{\}\)/, "upload page should centralize parse-row extraction");
+  assert.match(pageSource, /source\.rows[\s\S]*source\.items[\s\S]*source\.details[\s\S]*source\.materials/, "parse preview should accept common backend row aliases");
+  assert.match(pageSource, /data\.previewRows[\s\S]*data\.preview_rows[\s\S]*data\.rows[\s\S]*data\.items[\s\S]*data\.details[\s\S]*data\.materials/, "parse preview should also unwrap nested data payloads");
+  assert.match(pageSource, /function designUploadFailureMessage\(source = \{\}, fallback = '设计上传处理失败'\)/, "upload page should format upload failures itself");
+  assert.match(pageSource, /text === '接口异常'/, "generic backend interface errors should be recognized");
+  assert.match(pageSource, /请确认上传的是\$\{sheetTypeLabel\.value\} Excel\/CSV/, "generic parse errors should become sheet-specific guidance");
+  assert.match(pageSource, /response\.code !== API_CODE_SUCCESS && !responseHasUsableDesignPayload\(response\)/, "usable parse payloads should not be discarded only because the business code is generic failure");
+  assert.doesNotMatch(pageSource, /toast\.showErrorToast\(response\.message \|\| '设计上传处理失败'\)/, "mobile should not directly toast a generic backend message during upload");
+});

@@ -629,10 +629,30 @@ function filterImportablePreviewRows(rows = []) {
   return Array.isArray(rows) ? rows.filter((row) => !isEffectivelyEmptyPreviewRow(row)) : []
 }
 
+function firstArrayValue(...values) {
+  return values.find((value) => Array.isArray(value)) || []
+}
+
+function resolvePreviewRows(source = {}) {
+  const data = source?.data && typeof source.data === 'object' ? source.data : {}
+  return firstArrayValue(
+    source.previewRows,
+    source.preview_rows,
+    source.rows,
+    source.items,
+    source.details,
+    source.materials,
+    data.previewRows,
+    data.preview_rows,
+    data.rows,
+    data.items,
+    data.details,
+    data.materials,
+  )
+}
+
 function normalizeCard(source = {}) {
-  const sourceRows = Array.isArray(source.previewRows)
-    ? source.previewRows
-    : (Array.isArray(source.preview_rows) ? source.preview_rows : [])
+  const sourceRows = resolvePreviewRows(source)
   const importableRows = filterImportablePreviewRows(sourceRows)
   return {
     ...createEmptyCard(),
@@ -718,10 +738,33 @@ function validatePayloadFromCard(card = currentCard) {
 async function validateCurrentCard(card = currentCard) {
   const response = await designUploadApi.validate(validatePayloadFromCard(card))
   if (response.code !== API_CODE_SUCCESS) {
-    const message = response.message || '设计上传校验失败'
+    const message = designUploadFailureMessage(response, '设计上传校验失败')
     return mergeValidationResult(card, { errors: [message], warnings: [message], canImport: false })
   }
   return mergeValidationResult(card, response.data || response || {})
+}
+
+function isGenericInterfaceError(message) {
+  const text = trimText(message)
+  return text === '接口异常' || /^interface error$/i.test(text)
+}
+
+function designUploadFailureMessage(source = {}, fallback = '设计上传处理失败') {
+  const message = trimText(source.message || source.msg || source.error || source.detail)
+  if (message && !isGenericInterfaceError(message)) return message
+  if (sheetType.value === 'mold_repair') {
+    return '解析失败：请确认上传的是修模改模图纸文件，或稍后重试'
+  }
+  return `解析失败：请确认上传的是${sheetTypeLabel.value} Excel/CSV，文件内容与当前类型一致`
+}
+
+function responseHasUsableDesignPayload(response = {}) {
+  if (sheetType.value === 'mold_repair') {
+    const payload = response.data || response
+    return Boolean(payload?.factoryModel || payload?.factory_model || Number(payload?.totalExceptions || payload?.total_exceptions || 0) > 0 || Array.isArray(payload?.exceptions))
+  }
+  const parsedCard = normalizeCard(response.data || response)
+  return Boolean(parsedCard.sessionId || parsedCard.previewRows.length)
 }
 
 function applyRepairCard(source, fileName) {
@@ -966,8 +1009,8 @@ async function uploadSelectedFile(file) {
     const response = sheetType.value === 'mold_repair'
       ? await designUploadApi.uploadMoldRepair(file.path, file.name)
       : await designUploadApi.parse(file.path, sheetType.value, file.name)
-    if (response.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(response.message || '设计上传处理失败')
+    if (response.code !== API_CODE_SUCCESS && !responseHasUsableDesignPayload(response)) {
+      toast.showErrorToast(designUploadFailureMessage(response, '设计上传处理失败'))
       return
     }
     if (sheetType.value === 'mold_repair') {
@@ -984,7 +1027,7 @@ async function uploadSelectedFile(file) {
       }
     }
   } catch (error) {
-    toast.showErrorToast(error?.message || '设计上传处理失败')
+    toast.showErrorToast(designUploadFailureMessage(error, '设计上传处理失败'))
   } finally {
     uploading.value = false
   }

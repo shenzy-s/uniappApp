@@ -32,3 +32,5 @@
 [2026-07-27T00:34:47.331Z] [proxy] GET /erp-api/purchase/workbench/summary -> http://127.0.0.1:9099/purchase/workbench/summary failed on attempt 1: Proxy request timed out
 [2026-07-27T00:40:39.488Z] [proxy] GET /agent-api/api/sessions/sidebar-summaries/general_manager -> http://127.0.0.1:19080/api/sessions/sidebar-summaries/general_manager failed on attempt 1: Proxy request timed out
 [2026-07-27T00:41:09.695Z] [proxy] GET /agent-api/api/sessions/sidebar-summaries/general_manager -> http://localhost:19080/api/sessions/sidebar-summaries/general_manager failed on attempt 2: Proxy request timed out
+[2026-07-27T01:23:40.233Z] [proxy] GET /erp-api/purchase/workbench/summary -> http://127.0.0.1:9099/purchase/workbench/summary failed on attempt 1: Proxy request timed out
+[2026-07-27T01:26:34.108Z] [proxy] GET /erp-api/purchase/workbench/summary -> http://127.0.0.1:9099/purchase/workbench/summary failed on attempt 1: Proxy request timed out
