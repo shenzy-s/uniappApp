@@ -10,6 +10,23 @@ function messageText(value, fallback) {
   return text.length > 0 ? text : fallback
 }
 
+function isGenericInterfaceError(value) {
+  const text = normalizeText(value)
+  return text.includes('接口异常') || /interface\s+error/i.test(text)
+}
+
+function failureFallbackText(fallback) {
+  return String(fallback || '操作失败')
+    .replace('成功', '失败')
+    .replace('已处理', '处理失败')
+}
+
+function responseMessage(response, fallback, code) {
+  const defaultMessage = Number(code) === API_CODE_SUCCESS ? fallback : failureFallbackText(fallback)
+  const message = messageText(response?.msg || response?.message, defaultMessage)
+  return isGenericInterfaceError(message) ? defaultMessage : message
+}
+
 function buildUrl(path) {
   return path.startsWith('http') ? path : `${BASE_URL}${path}`
 }
@@ -20,11 +37,14 @@ function getUploadHeader() {
 }
 
 function normalizeResponse(response, fallback = 'success', defaults = {}) {
+  const rawCode = response?.code ?? API_CODE_SUCCESS
+  const numericCode = Number(rawCode)
+  const code = Number.isFinite(numericCode) ? numericCode : rawCode
   return {
-    code: response?.code ?? API_CODE_SUCCESS,
-    message: messageText(response?.msg || response?.message, fallback),
     ...defaults,
     ...response,
+    code,
+    message: responseMessage(response, fallback, code),
   }
 }
 

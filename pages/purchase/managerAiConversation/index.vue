@@ -302,7 +302,13 @@ const approvalNodes = computed(() => normalizeList(approvalDetail.value.nodes ||
 const approvalRecords = computed(() => normalizeList(approvalDetail.value.records || approvalDetail.value.workflow?.records))
 const commentRequired = computed(() => Boolean(approvalInteraction.value.commentRequired || approvalInteraction.value.comment_required))
 const approvalVersion = computed(() => firstText(approvalDetail.value.version, approvalDetail.value.task?.version, selectedApproval.value?.version, selectedApproval.value?.approvalVersion, selectedApproval.value?.approval_version))
-const approvalActionDisabled = computed(() => detailLoading.value || actionLoading.value || detailStale.value || !approvalVersion.value || !canOpenApproval(selectedApproval.value || {}))
+const approvalRequiresVersion = computed(() => {
+  const row = selectedApproval.value || {}
+  const businessType = firstText(row.businessType, row.business_type, approvalDetailValue(approvalDetail.value, 'businessType', 'business_type'))
+  const processCode = firstText(row.processCode, row.process_code, approvalDetailValue(approvalDetail.value, 'processCode', 'process_code', 'templateCode', 'template_code'))
+  return businessType === 'purchase_manual_dispatch' || processCode === 'purchase_manual_dispatch_approval'
+})
+const approvalActionDisabled = computed(() => detailLoading.value || actionLoading.value || detailStale.value || (approvalRequiresVersion.value && !approvalVersion.value) || !canOpenApproval(selectedApproval.value || {}))
 
 function approvalKey(row = {}) { return firstText(row.taskId, row.task_id, row.requestId, row.request_id, row.businessKey, row.businessNo, JSON.stringify(row)) }
 function approvalNo(row = {}) { return firstText(row.businessNo, row.business_no, row.requestNo, row.request_no, row.businessKey, row.orderNo, row.order_no, '待审批单据') }
@@ -479,7 +485,7 @@ async function openApprovalDetail(row) {
     }
     const detailActions = normalizeList(approvalDetail.value.actions || approvalInteraction.value.actions)
     selectedApproval.value = { ...row, actions: detailActions, status: 'pending' }
-    if (!approvalVersion.value) actionError.value = 'ERP 审批详情缺少当前版本号，已禁止提交。'
+    if (approvalRequiresVersion.value && !approvalVersion.value) actionError.value = 'ERP 审批详情缺少当前版本号，已禁止提交。'
   } catch (error) {
     actionError.value = approvalFailureMessage(firstText(error?.code), error?.message || 'ERP 审批详情读取失败')
     detailStale.value = true
