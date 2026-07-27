@@ -53,6 +53,12 @@ function success(data, defaults = {}) {
   }
 }
 
+function unwrapDataEnvelope(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  if (value.data !== undefined && (value.code !== undefined || value.success !== undefined)) return value.data
+  return value
+}
+
 function failure(error, fallback, defaults = {}) {
   return {
     code: 500,
@@ -390,6 +396,59 @@ export const purchaseAiWorkbenchApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '刷新 ERP 拆单分组失败', { state: {} })
+    }
+  },
+
+  async getSplitAdjustmentContext(requestId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}`,
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '读取 ERP 临时分组信息失败')
+    }
+  },
+
+  async saveSplitTemporaryGroup(requestId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups`,
+        method: 'PUT',
+        data: payload,
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '保存 ERP 临时分组失败')
+    }
+  },
+
+  async deleteSplitTemporaryGroup(requestId, clientGroupKey) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups/${encodeURIComponent(clientGroupKey)}`,
+        method: 'DELETE',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '删除 ERP 临时分组失败')
+    }
+  },
+
+  async previewSplitAdjustment(payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/procurement/split-adjustments/preview',
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '保存 ERP 拆单分组方案失败')
     }
   },
 

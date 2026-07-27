@@ -77,7 +77,14 @@ const countLabel = computed(() => unreadCount.value >= 30 ? '30+' : String(unrea
 const ariaLabel = computed(() => unreadCount.value ? `AI 通知，${countLabel.value} 条未读` : 'AI 通知，暂无未读')
 
 function payloadOf(notification = {}) {
-  return notification?.payload && typeof notification.payload === 'object' ? notification.payload : {}
+  if (notification?.payload && typeof notification.payload === 'object') return notification.payload
+  if (typeof notification?.payload !== 'string' || !notification.payload.trim()) return {}
+  try {
+    const payload = JSON.parse(notification.payload)
+    return payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}
+  } catch {
+    return {}
+  }
 }
 
 function notificationId(notification = {}) {
@@ -106,7 +113,14 @@ function notificationMessage(notification = {}) {
 function notificationTypeLabel(notification = {}) {
   const payload = payloadOf(notification)
   const type = text(notification.notificationType || notification.notification_type || payload.type)
-  return ({ rejected: '驳回', delete: '删除', deleted: '删除', follow: '跟进', follow_up: '跟进' })[type] || type || '待处理'
+  return ({
+    purchase_quote_pending: '采购待报价',
+    rejected: '驳回',
+    delete: '删除',
+    deleted: '删除',
+    follow: '跟进',
+    follow_up: '跟进'
+  })[type] || type || '待处理'
 }
 
 function formatTime(value) {

@@ -49,7 +49,7 @@
       </view>
 
       <view v-else class="card-list">
-        <view v-for="item in displayRows" :key="item.invitation_id" class="inquiry-card">
+        <view v-for="item in displayRows" :key="item.record_key || item.invitation_id" class="inquiry-card">
           <view class="card-head">
             <view class="card-main">
               <text class="card-title">{{ displayText(item.title) }}</text>
@@ -85,7 +85,7 @@
               <uni-icons type="folder-add" size="15" color="#334155" />
               <text>图纸</text>
             </button>
-            <button v-if="hasDraft(item)" class="quick-btn warning" @click="openQuotationPreview(item)">
+            <button v-if="hasDraft(item) && !isErpQuoteTask(item)" class="quick-btn warning" @click="openQuotationPreview(item)">
               <uni-icons type="paperclip" size="15" color="#d97706" />
               <text>报价单</text>
             </button>
@@ -98,7 +98,7 @@
           <view class="action-row">
             <button v-if="canQuote(item)" class="primary-btn action-btn" @click="openQuote(item)">{{ item.invitation_status === 'draft_quoted' ? '继续报价' : '填写报价' }}</button>
             <button v-if="item.invitation_status === 'draft_quoted'" class="success-btn action-btn" @click="sendDraftQuote(item)">发送报价</button>
-            <button v-if="canQuote(item)" class="danger-btn action-btn" @click="openDecline(item)">拒绝</button>
+            <button v-if="canQuote(item) && !isErpQuoteTask(item)" class="danger-btn action-btn" @click="openDecline(item)">拒绝</button>
             <view v-if="item.invitation_status === 'quoted'" class="result-text success">已发送报价</view>
             <view v-if="item.invitation_status === 'declined'" class="result-text danger">已拒绝询价</view>
           </view>
@@ -107,7 +107,7 @@
     </z-paging>
 
     <uni-popup ref="quotePopup" type="bottom" background-color="#ffffff">
-      <view class="sheet">
+      <view class="sheet quote-sheet">
         <view class="sheet-head">
           <view class="sheet-main">
             <text class="sheet-title">填写报价</text>
@@ -118,6 +118,7 @@
           </button>
         </view>
 
+        <scroll-view class="quote-form-scroll" scroll-y :show-scrollbar="false">
         <view class="quote-context">
           <view class="context-item">
             <text class="context-label">客户</text>
@@ -133,17 +134,21 @@
           </view>
         </view>
 
-        <view class="quote-mode">
-          <button :class="quoteMode === 'item' ? 'mode-btn active' : 'mode-btn'" @click="setQuoteMode('item')">分项报价</button>
-          <button :class="quoteMode === 'lump' ? 'mode-btn active' : 'mode-btn'" @click="setQuoteMode('lump')">整单总价</button>
+        <view v-if="isErpQuoteTask(currentItem)" class="erp-quote-tip">
+          当前报价按含税价提交，默认税率 13%
         </view>
 
-        <view v-if="quoteMode === 'lump'" class="field-block">
-          <text class="field-label required">整单总价</text>
-          <input v-model="quoteForm.totalText" class="input" type="digit" placeholder="请输入含税总价" placeholder-class="placeholder" />
+        <view class="field-block">
+          <text class="field-label required">承诺交付日期</text>
+          <picker mode="date" :value="quoteForm.deliveryDate" @change="onDeliveryDateChange">
+            <view :class="quoteForm.deliveryDate ? 'date-picker' : 'date-picker placeholder'">
+              {{ quoteForm.deliveryDate || '请选择承诺交付日期' }}
+            </view>
+          </picker>
+          <text v-if="currentItem.delivery_date" class="date-hint">询价要求：{{ formatDateText(currentItem.delivery_date) }}</text>
         </view>
 
-        <scroll-view class="quote-scroll" scroll-y>
+        <view class="quote-lines">
           <view v-for="(line, index) in quoteLines" :key="lineKey(line, index)" class="line-card">
             <view class="line-head">
               <view class="line-main">
@@ -156,13 +161,13 @@
               <text>模具 {{ displayText(line.mold_code) }}</text>
               <text>参考 {{ formatMoney(line.total_amount) }}</text>
             </view>
-            <view v-if="quoteMode === 'item'" class="line-input-row">
+            <view class="line-input-row">
               <text class="field-label">单价</text>
               <input v-model="line.unitPriceText" class="line-input" type="digit" placeholder="0.00" placeholder-class="placeholder" />
               <text class="line-total">{{ lineTotalText(line) }}</text>
             </view>
           </view>
-        </scroll-view>
+        </view>
 
         <view class="quote-summary">
           <text>报价合计</text>
@@ -173,10 +178,11 @@
           <text class="field-label">备注</text>
           <textarea v-model="quoteForm.note" class="textarea" placeholder="选填" placeholder-class="placeholder" />
         </view>
+        </scroll-view>
 
         <view class="sheet-actions">
-          <button class="ghost-btn action-btn" :disabled="submitting" @click="saveDraft">保存草稿</button>
-          <button class="primary-btn action-btn" :disabled="submitting" @click="submitQuote">发送报价</button>
+          <button v-if="!isErpQuoteTask(currentItem)" class="ghost-btn action-btn" :disabled="submitting" @click="saveDraft">保存草稿</button>
+          <button class="primary-btn action-btn" :disabled="submitting" @click="submitQuote">{{ submitting ? '提交中...' : '提交报价' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -337,8 +343,8 @@
               </view>
             </view>
 
-            <view :class="quotationLumpMode ? 'preview-total-row quotation' : 'preview-total-row'">
-              <text>{{ quotationLumpMode ? '整单报价' : '报价合计' }}</text>
+            <view class="preview-total-row">
+              <text>报价合计</text>
               <text>{{ formatMoney(quotationPreviewTotal) }}</text>
             </view>
           </template>
@@ -375,6 +381,7 @@ import { API_CODE_SUCCESS } from '../../../constants/app'
 import { authGuard } from '../../../router/guard'
 import { entrustQuotationApi } from '../../../api/entrust/quotation'
 import { supplierApi } from '../../../api/supplier/supplier'
+import { supplierQuoteApi } from '../../../api/supplier/quote'
 import { useToast } from '../../../hooks/useToast'
 import {
   displayText,
@@ -401,9 +408,8 @@ const submitting = ref(false)
 const queryStatus = ref('')
 const routeProjectNo = ref('')
 const currentItem = ref({})
-const quoteMode = ref('item')
 const quoteLines = ref([])
-const quoteForm = reactive({ totalText: '', note: '' })
+const quoteForm = reactive({ deliveryDate: '', note: '' })
 const previewMode = ref('inquiry')
 const declineRemark = ref('')
 let pendingOptions = {}
@@ -442,12 +448,9 @@ const previewRefTotal = computed(() =>
   (currentItem.value.scope_json || []).reduce((sum, item) => sum + Number(item.total_amount || 0), 0)
 )
 const quotationPreviewLines = computed(() => buildQuotationPreviewLines(currentItem.value))
-const quotationLumpMode = computed(() => parseDraftMeta(currentItem.value.draft_quote_json)?.quote_mode === 'lump')
-const quotationPreviewTotal = computed(() => {
-  const meta = parseDraftMeta(currentItem.value.draft_quote_json)
-  if (meta?.quote_mode === 'lump') return Number(meta.lump_sum || 0)
-  return quotationPreviewLines.value.reduce((sum, line) => sum + quotationLineTotal(line), 0)
-})
+const quotationPreviewTotal = computed(() =>
+  quotationPreviewLines.value.reduce((sum, line) => sum + quotationLineTotal(line), 0)
+)
 
 function firstText(...values) {
   for (const value of values) {
@@ -573,6 +576,58 @@ async function loadSupplierQuoteRows() {
 function statusCount(status) {
   if (!status) return rows.value.length
   return rows.value.filter((item) => item.invitation_status === status).length
+}
+
+function isErpQuoteTask(item = {}) {
+  return item.record_type === 'supplier_quote_task'
+}
+
+function erpInvitationStatus(status) {
+  if (status === 'quote_replied') return 'quoted'
+  if (['closed', 'cancelled'].includes(status)) return 'declined'
+  return 'sent'
+}
+
+function normalizeErpTaskDetails(item = {}) {
+  const payload = item.payload && typeof item.payload === 'object' ? item.payload : {}
+  const details = Array.isArray(item.details) && item.details.length
+    ? item.details
+    : (Array.isArray(payload.details) ? payload.details : [])
+  return details.map((detail = {}) => ({
+    request_detail_id: detail.requestDetailId ?? detail.request_detail_id,
+    part_no: detail.materialNo || detail.material_no || detail.part_no || '',
+    part_name: detail.materialName || detail.material_name || detail.part_name || '',
+    material: detail.material || detail.materialMark || detail.material_mark || '',
+    spec: detail.specification || detail.spec || '',
+    qty: detail.quantity ?? detail.groupQuantity ?? detail.group_quantity ?? detail.qty ?? 1,
+    mold_code: detail.moldNo || detail.mold_no || item.moldNo || item.mold_no || payload.moldNo || payload.mold_no || '',
+    processes: Array.isArray(detail.processes) ? detail.processes : [],
+    unit_price: 0,
+    total_amount: 0,
+  }))
+}
+
+function normalizeErpQuoteTask(item = {}) {
+  const taskId = item.id
+  const payload = item.payload && typeof item.payload === 'object' ? item.payload : {}
+  const sourceNo = item.sourceNo || item.source_no || payload.groupNo || payload.group_no || `报价任务 ${taskId}`
+  return {
+    ...item,
+    record_type: 'supplier_quote_task',
+    record_key: `supplier-quote-${taskId}`,
+    quote_task_id: taskId,
+    invitation_id: `supplier-quote-${taskId}`,
+    invitation_status: erpInvitationStatus(item.status),
+    title: `采购询价 - ${sourceNo}`,
+    customer_name: '采购',
+    order_no: sourceNo,
+    deadline: item.deadlineAt || item.deadline_at,
+    delivery_date: item.requiredDeliveryDate || item.required_delivery_date,
+    inquiry_date: item.publishedAt || item.published_at,
+    material_preparation: 'our_side',
+    scope_json: normalizeErpTaskDetails(item),
+    draft_quote_json: [],
+  }
 }
 
 function statusTagType(status) {
@@ -713,17 +768,25 @@ async function queryList() {
     return
   }
   try {
-    const [res, supplierRows] = await Promise.all([
+    const [erpRes, legacyRes, supplierRows] = await Promise.all([
+      supplierQuoteApi.listAllTasks(),
       entrustQuotationApi.listInvitations(),
       loadSupplierQuoteRows(),
     ])
-    const legacyRows = res.code === API_CODE_SUCCESS && Array.isArray(res.data) ? res.data : []
-    if (res.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(res.message || '加载询价失败')
+    const erpSucceeded = Number(erpRes?.code) === API_CODE_SUCCESS
+    const legacySucceeded = Number(legacyRes?.code) === API_CODE_SUCCESS
+    if (!erpSucceeded && !legacySucceeded && !supplierRows.length) {
+      toast.showErrorToast(erpRes?.message || legacyRes?.message || '加载询价失败')
       completePaging(false)
       return
     }
-    rows.value = [...supplierRows, ...legacyRows]
+    const erpRows = erpSucceeded
+      ? (erpRes.rows || erpRes.data?.rows || []).map(normalizeErpQuoteTask)
+      : []
+    const legacyRows = legacySucceeded
+      ? (Array.isArray(legacyRes.data) ? legacyRes.data : legacyRes.rows || [])
+      : []
+    rows.value = [...erpRows, ...supplierRows, ...legacyRows]
     displayRows.value = filteredList.value
     loaded.value = true
     completePaging(true)
@@ -738,9 +801,26 @@ function parseDraftMeta(draftList) {
   return (draftList || []).find((line) => line.part_no === QUOTE_META_PART_NO) || null
 }
 
-function setQuoteMode(mode) {
-  quoteMode.value = mode
-  if (mode === 'lump' && !quoteForm.totalText && quoteTotal() > 0) quoteForm.totalText = String(quoteTotal())
+function dateValue(value) {
+  return trimText(value).slice(0, 10)
+}
+
+function onDeliveryDateChange(event) {
+  quoteForm.deliveryDate = event?.detail?.value || ''
+}
+
+function confirmDeliveryDateIfNeeded(requiredDate, promisedDate) {
+  const required = dateValue(requiredDate)
+  const promised = dateValue(promisedDate)
+  if (!required || !promised || promised <= required) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '确认承诺交期',
+      content: `承诺交付日 ${promised} 晚于询价要求 ${required}，提交后将通知委外相关人员审批，是否继续？`,
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false),
+    })
+  })
 }
 
 function buildQuoteLines(item) {
@@ -763,8 +843,7 @@ function openQuote(item) {
   }
   currentItem.value = item
   const meta = parseDraftMeta(item.draft_quote_json)
-  quoteMode.value = meta?.quote_mode === 'lump' ? 'lump' : 'item'
-  quoteForm.totalText = meta?.quote_mode === 'lump' && meta.lump_sum ? String(meta.lump_sum) : ''
+  quoteForm.deliveryDate = dateValue(meta?.delivery_date || item.delivery_date)
   quoteForm.note = ''
   quoteLines.value = buildQuoteLines(item)
   quotePopup.value?.open()
@@ -785,7 +864,6 @@ function lineTotalText(line) {
 }
 
 function quoteTotal() {
-  if (quoteMode.value === 'lump') return parseNumberInput(quoteForm.totalText) || 0
   return quoteLines.value.reduce((sum, line) => sum + lineTotal(line), 0)
 }
 
@@ -794,13 +872,11 @@ function buildDraftJson() {
     part_no: line.part_no,
     part_name: line.part_name || '',
     qty: line.qty || 1,
-    unit_price: quoteMode.value === 'item' ? (parseNumberInput(line.unitPriceText) || 0) : 0,
-    total_price: quoteMode.value === 'item' ? lineTotal(line) : 0,
+    unit_price: parseNumberInput(line.unitPriceText) || 0,
+    total_price: lineTotal(line),
   }))
-  if (quoteMode.value === 'lump') {
-    return [{ part_no: QUOTE_META_PART_NO, quote_mode: 'lump', lump_sum: quoteTotal() }, ...lines]
-  }
-  return lines
+  const meta = { part_no: QUOTE_META_PART_NO, delivery_date: quoteForm.deliveryDate || null }
+  return [meta, ...lines]
 }
 
 function buildSubmitLines() {
@@ -808,13 +884,17 @@ function buildSubmitLines() {
     part_no: line.part_no,
     part_name: line.part_name || '',
     qty: line.qty || 1,
-    unit_price: quoteMode.value === 'item' ? (parseNumberInput(line.unitPriceText) || 0) : 0,
-    total_price: quoteMode.value === 'item' ? lineTotal(line) : 0,
-    quote_mode: quoteMode.value,
+    unit_price: parseNumberInput(line.unitPriceText) || 0,
+    total_price: lineTotal(line),
+    quote_mode: 'item',
   }))
 }
 
 function validateQuote() {
+  if (quoteLines.value.length && quoteLines.value.some((line) => !(parseNumberInput(line.unitPriceText) > 0))) {
+    toast.showToast('请填写所有明细单价')
+    return false
+  }
   if (quoteTotal() <= 0) {
     toast.showToast('请填写报价')
     return false
@@ -841,13 +921,47 @@ async function saveDraft() {
 
 async function submitQuote() {
   if (!validateQuote()) return
+  if (!quoteForm.deliveryDate) {
+    toast.showToast('请选择承诺交付日期')
+    return
+  }
+  if (!(await confirmDeliveryDateIfNeeded(currentItem.value.delivery_date, quoteForm.deliveryDate))) return
   submitting.value = true
   try {
+    if (isErpQuoteTask(currentItem.value)) {
+      const linePrices = quoteLines.value.map((line, index) => ({
+        requestDetailId: line.request_detail_id,
+        detailIndex: index + 1,
+        materialNo: line.part_no,
+        materialName: line.part_name,
+        specification: line.spec,
+        quantity: Number(line.qty || 1),
+        quotedPrice: parseNumberInput(line.unitPriceText) || 0,
+      }))
+      const erpRes = await supplierQuoteApi.submitTask(currentItem.value.quote_task_id, {
+        totalPrice: quoteTotal(),
+        linePrices,
+        deliveryDate: `${quoteForm.deliveryDate}T00:00:00`,
+        taxIncluded: true,
+        taxRate: 13,
+        remark: trimText(quoteForm.note),
+        attachments: [],
+      })
+      if (Number(erpRes?.code) !== API_CODE_SUCCESS) {
+        toast.showErrorToast(erpRes?.message || '发送失败')
+        return
+      }
+      toast.showSuccessToast(erpRes?.message || '报价已发送')
+      closeQuote()
+      refreshList()
+      return
+    }
     await entrustQuotationApi.saveDraftQuote(currentItem.value.invitation_id, { draft_quote_json: buildDraftJson() })
     const res = await entrustQuotationApi.submitQuote(currentItem.value.invitation_id, {
       unit_price: quoteTotal(),
+      delivery_date: quoteForm.deliveryDate,
       lines: buildSubmitLines(),
-      note: `${quoteMode.value === 'lump' ? '【整单总价】' : ''}${trimText(quoteForm.note)}`,
+      note: trimText(quoteForm.note),
     })
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '发送失败')
@@ -864,17 +978,23 @@ async function submitQuote() {
 async function sendDraftQuote(item) {
   const meta = parseDraftMeta(item.draft_quote_json)
   const lines = (item.draft_quote_json || []).filter((line) => line.part_no !== QUOTE_META_PART_NO)
-  const total = meta?.quote_mode === 'lump'
-    ? Number(meta.lump_sum || 0)
-    : lines.reduce((sum, line) => sum + Number(line.total_price || 0), 0)
+  const total = lines.reduce((sum, line) => sum + Number(line.total_price || 0), 0)
   if (!total) {
     toast.showToast('请先填写报价')
     return
   }
+  const deliveryDate = dateValue(meta?.delivery_date || item.delivery_date)
+  if (!deliveryDate) {
+    toast.showToast('请选择承诺交付日期后再发送')
+    openQuote(item)
+    return
+  }
+  if (!(await confirmDeliveryDateIfNeeded(item.delivery_date, deliveryDate))) return
   const res = await entrustQuotationApi.submitQuote(item.invitation_id, {
     unit_price: total,
+    delivery_date: deliveryDate,
     lines,
-    note: meta?.quote_mode === 'lump' ? '【整单总价】' : '',
+    note: '',
   })
   if (res.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(res.message || '发送失败')
@@ -950,23 +1070,32 @@ function goDrawingByScope(scope) {
 
 function applyPendingRoute() {
   const options = pendingOptions || {}
-  if (options.status) queryStatus.value = String(options.status)
-  if (options.projectNo || options.project_no) routeProjectNo.value = String(options.projectNo || options.project_no)
+  if (options.status) queryStatus.value = String(options.status) === 'quote_pending' ? 'sent' : String(options.status)
+  if (options.projectNo || options.project_no || options.groupNo || options.group_no) {
+    routeProjectNo.value = String(options.projectNo || options.project_no || options.groupNo || options.group_no)
+  }
   displayRows.value = filteredList.value
   const routeInvitationId = options.invitationId || options.invitation_id
-  if (routeInvitationId && options.action === 'quote') {
-    const target = rows.value.find((item) => String(item.invitation_id) === String(routeInvitationId))
+  const routeTaskId = options.taskId || options.task_id || options.dispatchId || options.dispatch_id
+  if ((routeInvitationId || routeTaskId || routeProjectNo.value) && options.action === 'quote') {
+    const target = rows.value.find((item) => (
+      (routeInvitationId && String(item.invitation_id) === String(routeInvitationId))
+      || (routeTaskId && String(item.quote_task_id) === String(routeTaskId))
+      || (routeProjectNo.value && String(item.order_no) === routeProjectNo.value)
+    ))
     if (target && canQuote(target)) openQuote(target)
     pendingOptions = {}
   }
 }
 
 async function initPage(options = {}) {
-  const passed = await authGuard(['entrust:quotation:list', 'entrust:processor:inquiry'])
+  const passed = await authGuard(['supplier:quote:list', 'entrust:quotation:list', 'entrust:processor:inquiry'])
   if (!passed) return
   pendingOptions = options || {}
-  if (options.status) queryStatus.value = String(options.status)
-  if (options.projectNo || options.project_no) routeProjectNo.value = String(options.projectNo || options.project_no)
+  if (options.status) queryStatus.value = String(options.status) === 'quote_pending' ? 'sent' : String(options.status)
+  if (options.projectNo || options.project_no || options.groupNo || options.group_no) {
+    routeProjectNo.value = String(options.projectNo || options.project_no || options.groupNo || options.group_no)
+  }
   initialized.value = true
   nextTick(refreshList)
 }
@@ -988,8 +1117,9 @@ onShow(() => {
 .top-panel { padding: 20rpx 24rpx 10rpx; }
 .summary-card, .inquiry-card, .empty-card { background: #fff; border: 2rpx solid #e6ebf2; border-radius: 16rpx; box-shadow: 0 10rpx 26rpx rgba(15,23,42,.06); }
 .summary-card { padding: 24rpx; }
-.summary-head, .card-head, .quick-actions, .action-row, .sheet-head, .quote-mode, .line-head, .line-input-row, .quote-summary, .sheet-actions, .deadline-row, .info-line, .quote-context { display: flex; align-items: center; }
+.summary-head, .card-head, .quick-actions, .action-row, .sheet-head, .line-head, .line-input-row, .quote-summary, .sheet-actions, .deadline-row, .info-line, .quote-context { display: flex; align-items: center; }
 .summary-head, .card-head, .sheet-head, .quote-summary { justify-content: space-between; gap: 16rpx; }
+.erp-quote-tip { margin:16rpx 0; padding:14rpx 18rpx; border-radius:12rpx; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.5; }
 .page-title { display:block; font-size: 38rpx; font-weight: 800; color:#162033; }
 .page-subtitle, .card-subtitle, .meta-label, .empty-desc, .sheet-subtitle, .line-subtitle, .line-meta, .mini-text { display:block; margin-top: 8rpx; font-size: 23rpx; line-height: 1.45; color:#64748b; }
 .summary-badge { flex-shrink:0; height:52rpx; padding:0 20rpx; border-radius:999rpx; background:#eef4ff; display:flex; align-items:center; justify-content:center; }
@@ -1035,23 +1165,25 @@ onShow(() => {
 .result-text.danger { color:#dc2626; }
 .empty-card { min-height: 300rpx; margin-left:24rpx; margin-right:24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; }
 .empty-title { margin-top:14rpx; font-size:28rpx; font-weight:700; color:#334155; }
-.sheet { padding: 28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); max-height: 88vh; border-radius: 28rpx 28rpx 0 0; background:#fff; }
+.sheet { padding: 28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); max-height: 88vh; box-sizing:border-box; border-radius: 28rpx 28rpx 0 0; background:#fff; }
+.quote-sheet { height:88vh; display:flex; flex-direction:column; overflow:hidden; }
+.quote-form-scroll { flex:1; width:100%; height:0; min-height:0; margin-top:18rpx; overflow:hidden; }
 .sheet-close { width:60rpx; height:60rpx; min-height:0; padding:0; margin:0; border:none; background:#f8fafc; border-radius:999rpx; display:flex; align-items:center; justify-content:center; }
-.quote-mode { gap:12rpx; margin-top:22rpx; padding:8rpx; border-radius:14rpx; background:#f8fafc; }
-.quote-context { gap:12rpx; margin-top:22rpx; }
+.quote-context { gap:12rpx; }
 .context-item { flex:1; min-width:0; padding:14rpx; border-radius:12rpx; background:#f8fafc; }
 .context-label { display:block; font-size:21rpx; color:#94a3b8; }
 .context-value { display:block; margin-top:6rpx; font-size:23rpx; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mode-btn { flex:1; height:62rpx; min-height:0; margin:0; border:none; border-radius:12rpx; background:transparent; color:#64748b; font-size:24rpx; }
-.mode-btn.active { background:#2f7df6; color:#fff; font-weight:700; }
 .field-block { margin-top:20rpx; }
 .field-label { display:block; margin-bottom:10rpx; font-size:24rpx; color:#334155; font-weight:700; }
 .required::before { content:'* '; color:#dc2626; }
 .input, .textarea, .line-input { width:100%; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
 .input { height:76rpx; padding:0 18rpx; }
+.date-picker { display:flex; align-items:center; height:76rpx; padding:0 18rpx; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
+.date-hint { display:block; margin-top:8rpx; color:#94a3b8; font-size:22rpx; }
 .textarea { min-height:118rpx; padding:18rpx; }
 .placeholder { color:#94a3b8; }
-.quote-scroll, .preview-scroll { max-height: 44vh; margin-top:18rpx; }
+.quote-lines, .preview-scroll { margin-top:18rpx; }
+.preview-scroll { max-height:44vh; }
 .line-card { padding:18rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #e6ebf2; }
 .line-card + .line-card { margin-top:14rpx; }
 .qty-text { flex-shrink:0; font-size:24rpx; color:#2f7df6; font-weight:700; }
@@ -1063,7 +1195,7 @@ onShow(() => {
 .line-total { flex-shrink:0; min-width:130rpx; text-align:right; font-size:24rpx; color:#dc2626; font-weight:800; }
 .quote-summary { margin-top:18rpx; padding:18rpx; border-radius:14rpx; background:#fff7ed; color:#9a3412; font-size:26rpx; font-weight:800; }
 .quote-total { color:#dc2626; }
-.sheet-actions { gap:12rpx; margin-top:22rpx; }
+.sheet-actions { flex-shrink:0; gap:12rpx; padding-top:18rpx; border-top:2rpx solid #eef2f7; background:#fff; }
 .preview-info { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; margin-top:18rpx; }
 .preview-info-item { min-width:0; padding:14rpx; border-radius:12rpx; background:#f8fafc; }
 .preview-label { display:block; font-size:21rpx; color:#94a3b8; line-height:1.2; }
@@ -1085,8 +1217,8 @@ onShow(() => {
 button::after { border:none; }
 
 /* #ifdef APP-PLUS */
-.quick-actions, .action-row, .quote-mode, .line-input-row, .sheet-actions, .deadline-row, .info-line, .quote-context { gap:0; }
-.quick-actions > * + *, .action-row > * + *, .quote-mode > * + *, .line-input-row > * + *, .sheet-actions > * + *, .deadline-row > * + *, .info-line > * + *, .quote-context > * + * { margin-left:12rpx; }
+.quick-actions, .action-row, .line-input-row, .sheet-actions, .deadline-row, .info-line, .quote-context { gap:0; }
+.quick-actions > * + *, .action-row > * + *, .line-input-row > * + *, .sheet-actions > * + *, .deadline-row > * + *, .info-line > * + *, .quote-context > * + * { margin-left:12rpx; }
 .preview-info, .preview-detail-grid { gap:0; }
 .preview-info > *:not(:nth-child(2n + 1)), .preview-detail-grid > *:not(:nth-child(2n + 1)) { margin-left:14rpx; }
 .preview-info > *:nth-child(n + 3), .preview-detail-grid > *:nth-child(n + 3) { margin-top:14rpx; }

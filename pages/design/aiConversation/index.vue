@@ -43,7 +43,7 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
-                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 含时间节点` : '暂无品质分发待办' }}</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 点击任务查看详情` : '暂无品质分发待办' }}</text>
               </view>
               <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -52,28 +52,44 @@
             </view>
             <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
             <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
-              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card" @click="openQualityDispatchTodo(item)">
-                <view class="quality-dispatch-card-head">
-                  <view>
-                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
-                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
+                <view class="quality-dispatch-summary" hover-class="quality-dispatch-summary-hover" @click="toggleQualityDispatchItem(item)">
+                  <view class="quality-dispatch-summary-fields">
+                    <view>
+                      <text>模号/零件</text>
+                      <text>{{ qualityDispatchMoldPart(item) }}</text>
+                    </view>
+                    <view>
+                      <text>上报方</text>
+                      <text>{{ qualityDispatchReporter(item) }}</text>
+                    </view>
                   </view>
-                  <text class="quality-dispatch-status">跟进中</text>
+                  <uni-icons :type="qualityDispatchItemExpanded(item) ? 'top' : 'bottom'" size="17" color="#64748b" />
                 </view>
-                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
-                <view class="quality-dispatch-meta">
-                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
-                    <text>{{ meta.label }}</text>
-                    <text>{{ meta.value }}</text>
+                <view v-if="qualityDispatchItemExpanded(item)" class="quality-dispatch-detail">
+                  <view class="quality-dispatch-card-head">
+                    <view>
+                      <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                      <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+                    </view>
+                    <text class="quality-dispatch-status">跟进中</text>
                   </view>
-                </view>
-                <view class="quality-dispatch-timeline">
-                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
-                    <text>{{ step.label }}</text>
-                    <text>{{ step.note }}</text>
+                  <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                  <view class="quality-dispatch-meta">
+                    <view v-for="meta in qualityDispatchDetailMeta(item)" :key="meta.label">
+                      <text>{{ meta.label }}</text>
+                      <text>{{ meta.value }}</text>
+                    </view>
                   </view>
+                  <view class="quality-dispatch-timeline">
+                    <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                      <text>{{ step.label }}</text>
+                      <text>{{ step.note }}</text>
+                    </view>
+                  </view>
+                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">进入处理</button>
                 </view>
-              </button>
+              </view>
             </view>
             <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
           </view>
@@ -84,14 +100,20 @@
                 <text class="panel-title">图纸型号异常待办</text>
                 <text class="panel-subtitle">{{ drawingAnomalyLoading ? '正在读取' : drawingAnomalyRows.length > 0 ? `${drawingAnomalyRows.length} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
               </view>
-              <button class="small-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
+              <view class="panel-actions">
+                <button class="small-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
+                <button class="small-btn" @click="drawingAnomalyExpanded = !drawingAnomalyExpanded">
+                  <text>{{ drawingAnomalyExpanded ? '收起' : '展开' }}</text>
+                  <uni-icons :type="drawingAnomalyExpanded ? 'top' : 'bottom'" size="15" color="#334155" />
+                </button>
+              </view>
             </view>
             <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
-            <view v-else-if="drawingAnomalyRows.length" class="drawing-anomaly-list">
-              <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
+            <view v-else-if="drawingAnomalyExpanded && drawingAnomalyRows.length" class="drawing-anomaly-list">
+              <view v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card">
                 <view class="drawing-anomaly-card-head">
                   <view>
                     <text class="drawing-anomaly-title">{{ drawingAnomalyTitle(item) }}</text>
@@ -106,36 +128,12 @@
                     <text>{{ meta.value }}</text>
                   </view>
                 </view>
-              </button>
+              </view>
             </view>
             <view v-else-if="drawingAnomalyLoading" class="state-card">正在读取待办...</view>
           </view>
 
-          <view v-if="erpTodoLoading || erpTodoError || erpTodoRows.length" class="erp-todo-panel">
-            <view class="panel-head">
-              <view>
-                <text class="panel-title">AI 业务待办</text>
-                <text class="panel-subtitle">{{ erpTodoLoading ? '正在读取' : erpTodoRows.length > 0 ? `${erpTodoRows.length} 项需要处理` : '暂无 AI 业务待办' }}</text>
-              </view>
-              <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
-            </view>
-            <view v-if="erpTodoError" class="state-card error">{{ erpTodoError }}</view>
-            <view v-else-if="erpTodoRows.length" class="erp-todo-list">
-              <button v-for="todo in erpTodoRows" :key="erpTodoKey(todo)" class="erp-todo-card" @click="openErpTodo(todo)">
-                <view>
-                  <text>{{ erpTodoPrimaryLabel(todo) }}</text>
-                  <text>{{ erpTodoSecondaryLabel(todo) }}</text>
-                </view>
-                <text>{{ erpTodoSideLabel(todo) }}</text>
-              </button>
-            </view>
-            <view v-else-if="erpTodoLoading" class="state-card">正在读取待办...</view>
-          </view>
-
-          <view v-if="roleQueuePanelVisible" class="agent-task-panel legacy-task-panel">
+          <view class="agent-task-panel legacy-task-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
@@ -148,6 +146,13 @@
             </view>
             <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
             <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
+            <view v-else-if="!roleQueueItems.length" class="task-empty-card">
+              <uni-icons type="list" size="20" color="#64748b" />
+              <view>
+                <text>暂无待办任务</text>
+                <text>当前没有需要处理的设计上传或图纸补充任务。</text>
+              </view>
+            </view>
             <view v-else class="task-list">
               <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card">
               <view class="task-card-head">
@@ -176,11 +181,6 @@
             </view>
           </view>
 
-          <view v-if="todoEmpty" class="todo-empty-state">
-            <uni-icons type="checkbox" size="32" color="#94a3b8" />
-            <text>暂无待办事项</text>
-            <text>有新的可处理任务时会显示在这里。</text>
-          </view>
         </view>
 
         <view v-else-if="currentMode === 'orderCenter'" class="order-page">
@@ -738,15 +738,14 @@ const localSessions = ref([])
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
-const erpTodoRows = ref([])
-const erpTodoLoading = ref(false)
-const erpTodoError = ref('')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
+const expandedQualityDispatchItems = ref({})
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
+const drawingAnomalyExpanded = ref(true)
 const orderRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
@@ -833,22 +832,7 @@ const designPromptGroups = [
 ]
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
-const roleQueuePanelVisible = computed(() => roleQueueLoading.value || roleQueueError.value || roleQueueItems.value.length > 0)
-const todoRefreshing = computed(() => qualityDispatchLoading.value || drawingAnomalyLoading.value || erpTodoLoading.value || roleQueueLoading.value)
-const todoEmpty = computed(() => (
-  !qualityDispatchLoading.value &&
-  !drawingAnomalyLoading.value &&
-  !erpTodoLoading.value &&
-  !roleQueueLoading.value &&
-  !qualityDispatchError.value &&
-  !drawingAnomalyError.value &&
-  !erpTodoError.value &&
-  !roleQueueError.value &&
-  !qualityDispatchRows.value.length &&
-  !drawingAnomalyRows.value.length &&
-  !erpTodoRows.value.length &&
-  !roleQueueItems.value.length
-))
+const todoRefreshing = computed(() => qualityDispatchLoading.value || drawingAnomalyLoading.value || roleQueueLoading.value)
 const todoSummary = computed(() => {
   const items = roleQueueItems.value
   return {
@@ -902,20 +886,40 @@ function firstText(...values) { for (const value of values) if (value !== undefi
 function displayValue(value, fallback = '-') { return firstText(value) || fallback }
 function record(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
 function isAgentUnavailableMessage(value) { return /502|bad gateway|econnrefused|无法连接|agent 后端/i.test(String(value || '')) }
-function todoPayload(todo) { return record(todo?.payload || todo?.data || todo?.metadata || todo?.meta) }
-function todoField(todo, ...keys) {
-  const payload = todoPayload(todo)
-  for (const key of keys) {
-    const value = firstText(todo?.[key], payload?.[key])
-    if (value) return value
-  }
-  return ''
-}
 function qualityDispatchKey(item) {
-  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
+  return firstText(
+    item.repairOrderId,
+    item.repair_order_id,
+    item.repairNo,
+    item.repair_no,
+    item.exceptionId,
+    item.exception_id,
+    [
+      firstText(item.moldNo, item.mold_no),
+      firstText(item.partNo, item.part_no, item.partName, item.part_name),
+      firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept),
+      firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)
+    ].filter(Boolean).join('|')
+  )
 }
 function qualityDispatchTitle(item) {
   return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
+}
+function qualityDispatchMoldPart(item) {
+  return displayValue([firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / '))
+}
+function qualityDispatchReporter(item) {
+  return displayValue([firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / '))
+}
+function qualityDispatchItemExpanded(item) {
+  return Boolean(expandedQualityDispatchItems.value[qualityDispatchKey(item)])
+}
+function toggleQualityDispatchItem(item) {
+  const key = qualityDispatchKey(item)
+  expandedQualityDispatchItems.value = {
+    ...expandedQualityDispatchItems.value,
+    [key]: !expandedQualityDispatchItems.value[key]
+  }
 }
 function qualityDispatchStage(item) {
   return firstText(item.stage, item.currentNode, item.current_node, item.status)
@@ -952,6 +956,9 @@ function qualityDispatchMeta(item) {
     { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) }
   ]
   return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function qualityDispatchDetailMeta(item) {
+  return qualityDispatchMeta(item).filter((entry) => !['模号/零件', '上报方'].includes(entry.label))
 }
 function qualityDispatchTimeline(item) {
   const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
@@ -1357,7 +1364,7 @@ async function loadRoleQueue() {
   }
 }
 async function loadTodoData() {
-  await Promise.all([loadQualityDispatchTodos(), loadDrawingAnomalyTodos(), loadErpRoleTodos(), loadRoleQueue()])
+  await Promise.all([loadQualityDispatchTodos(), loadDrawingAnomalyTodos(), loadRoleQueue()])
 }
 async function loadQualityDispatchTodos() {
   qualityDispatchLoading.value = true
@@ -1377,98 +1384,23 @@ async function loadDrawingAnomalyTodos() {
   drawingAnomalyLoading.value = true
   drawingAnomalyError.value = ''
   try {
-    const res = await agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '图纸型号异常待办读取失败')
-    drawingAnomalyRows.value = normalizeDrawingAnomalyTodos(res.data)
+    const [residentRes, erpRes] = await Promise.all([
+      designAiConversationApi.getResidentSession(),
+      agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
+    ])
+    const residentState = residentRes.code === API_CODE_SUCCESS ? extractState(residentRes) : {}
+    const roleNotifications = normalizeList(residentState.role_notifications || residentState.roleNotifications)
+    const erpNotifications = erpRes.code === API_CODE_SUCCESS ? normalizeList(erpRes.data) : []
+    if (residentRes.code !== API_CODE_SUCCESS && erpRes.code !== API_CODE_SUCCESS) {
+      throw new Error(residentRes.message || erpRes.message || '图纸型号异常待办读取失败')
+    }
+    drawingAnomalyRows.value = normalizeDrawingAnomalyTodos([...roleNotifications, ...erpNotifications])
   } catch (error) {
     drawingAnomalyRows.value = []
     drawingAnomalyError.value = error?.message || '图纸型号异常待办读取失败'
   } finally {
     drawingAnomalyLoading.value = false
   }
-}
-async function loadErpRoleTodos() {
-  erpTodoLoading.value = true
-  erpTodoError.value = ''
-  try {
-    const res = await designAiConversationApi.listAiTodos('design_user')
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 业务待办读取失败')
-    erpTodoRows.value = normalizeList(res.data).filter((todo) => todo.todoVisible !== false)
-  } catch (error) {
-    erpTodoRows.value = []
-    erpTodoError.value = error?.message || 'AI 业务待办读取失败'
-  } finally {
-    erpTodoLoading.value = false
-  }
-}
-function erpTodoKey(todo) {
-  return firstText(todo.todoId, todo.todo_id, todo.id, todo.businessId, todo.businessNo, todo.designOrderNo, todoField(todo, 'orderNo', 'projectNo', 'moldNo'), Math.random())
-}
-function erpTodoPathLabel(todo, type) {
-  const found = normalizeList(todo.businessTreePath).find((item) => item?.type === type && firstText(item?.label))
-  return firstText(found?.label)
-}
-function erpTodoPrimaryLabel(todo) {
-  return displayValue(firstText(
-    todo.title,
-    todoField(todo, 'title', 'name', 'moldNo', 'mold_no', 'orderNo', 'order_no', 'projectNo', 'project_no'),
-    erpTodoPathLabel(todo, 'mold'),
-    todo.businessNo,
-    todo.designOrderNo,
-    todo.businessType
-  ), '设计待办')
-}
-function erpTodoSubtitle(todo) {
-  const orderNo = firstText(todo.businessNo, todoField(todo, 'orderNo', 'order_no', 'designOrderNo', 'design_order_no'))
-  const projectNo = todoField(todo, 'projectNo', 'project_no')
-  const moldNo = firstText(todo.moldNo, todoField(todo, 'moldNo', 'mold_no'))
-  const supplierName = todoField(todo, 'supplierName', 'supplier_name')
-  return [
-    todo.subtitle,
-    orderNo ? `单号 ${orderNo}` : '',
-    projectNo ? `项目 ${projectNo}` : '',
-    moldNo ? `模号 ${moldNo}` : '',
-    supplierName ? `对象 ${supplierName}` : '',
-    todo.purchaseOrderNo ? `采购单 ${todo.purchaseOrderNo}` : ''
-  ].filter(Boolean).join(' · ')
-}
-function erpTodoSecondaryLabel(todo) {
-  const primary = erpTodoPrimaryLabel(todo)
-  return [
-    todo.summary,
-    todo.description,
-    todoField(todo, 'summary', 'message', 'content', 'description'),
-    erpTodoSubtitle(todo),
-    todo.statusLabel,
-    todo.status,
-    todo.stageCode
-  ].map((value) => firstText(value)).find((value) => value && value !== primary) || '待处理'
-}
-function erpTodoSideLabel(todo) {
-  if (todo.actionCode === 'resubmit_design_order' || todo.stageScope === 'design_rework') return '请补充资料后重新提交'
-  return [todo.statusLabel, todo.status, todo.actionType, todo.action_type, todo.todoType, todo.todo_type, todo.actionCode, todo.stageCode, todo.businessType].map((value) => statusLabel(firstText(value))).find((value) => value && value !== '-') || '待处理'
-}
-function openErpTodo(todo) {
-  const requestId = firstText(todo.businessId, todo.businessNo, todo.designOrderNo, todo.id, todo.todoId, todo.todo_id)
-  const orderKeyword = firstText(todoField(todo, 'requestNo', 'request_no', 'designOrderNo', 'design_order_no', 'orderNo', 'order_no', 'moldNo', 'mold_no', 'projectNo', 'project_no'), todo.moldNo, todo.businessNo, todo.designOrderNo)
-  if (!orderKeyword) {
-    currentMode.value = 'chat'
-    inputText.value = `${erpTodoPrimaryLabel(todo)}：${erpTodoSecondaryLabel(todo)}。请给出下一步处理建议。`
-    closeSessionDrawer()
-    return
-  }
-  currentMode.value = 'orderCenter'
-  orderQueryDraft.value = orderKeyword
-  orderQuery.value = orderQueryDraft.value
-  closeSessionDrawer()
-  loadDesignOrders().then(() => {
-    const row = orderRows.value.find((item) => firstText(item.requestId, item.request_id, item.requestNo, item.request_no, item.id) === requestId)
-    if (row) {
-      const moldNo = displayValue(firstText(row.moldNo, row.mold_no, row.projectNo, row.project_no), '未分组')
-      expandedMolds.value = { ...expandedMolds.value, [moldNo]: true }
-      toggleOrderDetail(row)
-    }
-  })
 }
 async function openQualityDispatchTodo(item) {
   const orderKeyword = firstText(item.projectNo, item.project_no, item.moldNo, item.mold_no, item.repairNo, item.repair_no, item.exceptionId, item.exception_id)
@@ -1482,21 +1414,6 @@ async function openQualityDispatchTodo(item) {
   }
   currentMode.value = 'chat'
   inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
-  closeSessionDrawer()
-}
-async function openDrawingAnomalyTodo(item) {
-  const payload = drawingNotificationPayload(item)
-  const orderKeyword = firstText(payload.requestNo, payload.request_no, payload.designOrderNo, payload.design_order_no, payload.orderNo, payload.order_no, payload.projectNo, payload.project_no, payload.moldNo, payload.mold_no)
-  if (orderKeyword) {
-    currentMode.value = 'orderCenter'
-    orderQueryDraft.value = orderKeyword
-    orderQuery.value = orderKeyword
-    closeSessionDrawer()
-    await loadDesignOrders()
-    return
-  }
-  currentMode.value = 'chat'
-  inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请核对图纸型号异常并回复加工方。`
   closeSessionDrawer()
 }
 function agentNotificationPayload(notification) { return record(notification.payload) }
@@ -2938,15 +2855,23 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .summary-card view:last-child { border-right:0; }
 .summary-card text { display:block; color:#64748b; font-size:21rpx; }
 .summary-card text:last-child { margin-top:6rpx; color:#0f172a; font-size:34rpx; font-weight:900; }
-.quality-dispatch-panel,.drawing-anomaly-panel,.erp-todo-panel,.agent-task-panel { margin-top:18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; }
+.quality-dispatch-panel,.drawing-anomaly-panel,.agent-task-panel { margin-top:18rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; }
 .panel-head { padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .panel-head > view { flex:1; min-width:0; }
 .panel-actions { flex:0 0 auto !important; display:flex; align-items:center; gap:10rpx; }
 .state-card { margin-top:18rpx; padding:24rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; }
-.quality-dispatch-panel .state-card,.drawing-anomaly-panel .state-card,.erp-todo-panel .state-card,.agent-task-panel .state-card { margin:14rpx; }
+.quality-dispatch-panel .state-card,.drawing-anomaly-panel .state-card,.agent-task-panel .state-card { margin:14rpx; }
 .state-card.error { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
 .quality-dispatch-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
-.quality-dispatch-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
+.quality-dispatch-card { width:100%; margin:0; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; overflow:hidden; box-sizing:border-box; }
+.quality-dispatch-summary { min-height:94rpx; padding:14rpx 16rpx; display:flex; align-items:center; gap:12rpx; cursor:pointer; box-sizing:border-box; }
+.quality-dispatch-summary-hover { background:#f8fafc; }
+.quality-dispatch-summary-fields { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr); gap:12rpx; }
+.quality-dispatch-summary-fields > view { min-width:0; }
+.quality-dispatch-summary-fields text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-summary-fields text:first-child { color:#64748b; font-size:19rpx; }
+.quality-dispatch-summary-fields text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.quality-dispatch-detail { padding:18rpx; border-top:1rpx solid #e2e8f0; display:grid; gap:14rpx; }
 .quality-dispatch-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
 .quality-dispatch-card-head > view { flex:1; min-width:0; display:grid; gap:8rpx; }
 .quality-dispatch-title { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; word-break:break-word; }
@@ -2964,6 +2889,7 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .quality-dispatch-timeline view.active { border-left-color:#2563eb; background:#eff6ff; }
 .quality-dispatch-timeline text { display:block; color:#64748b; font-size:19rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .quality-dispatch-timeline text:first-child { color:#0f172a; font-weight:900; }
+.quality-dispatch-action { width:100%; height:62rpx; min-height:62rpx; margin:0; border:0; border-radius:10rpx; background:#2563eb; color:#fff; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
 .drawing-anomaly-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
 .drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
 .drawing-anomaly-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
@@ -2977,12 +2903,10 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .drawing-anomaly-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawing-anomaly-meta text:first-child { color:#64748b; font-size:19rpx; }
 .drawing-anomaly-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
-.erp-todo-list { padding:18rpx 22rpx; display:grid; gap:12rpx; }
-.erp-todo-card { width:100%; min-height:92rpx; margin:0; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; text-align:left; box-sizing:border-box; }
-.erp-todo-card view { flex:1; min-width:0; display:grid; gap:6rpx; }
-.erp-todo-card view text:first-child { color:#0f172a; font-size:26rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.erp-todo-card view text:last-child { color:#64748b; font-size:21rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.erp-todo-card > text { flex:0 1 auto; max-width:42%; color:#334155; font-size:21rpx; line-height:1.35; text-align:right; word-break:break-word; }
+.task-empty-card { margin:18rpx 22rpx; padding:22rpx; border:1rpx dashed #cbd5e1; border-radius:12rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:14rpx; }
+.task-empty-card > view { min-width:0; display:grid; gap:6rpx; }
+.task-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.task-empty-card text:last-child { color:#64748b; font-size:20rpx; line-height:1.45; }
 .agent-empty-card { margin:18rpx 22rpx; padding:18rpx; border:1rpx dashed #cbd5e1; border-radius:12rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:14rpx; }
 .agent-empty-card view { flex:1; min-width:0; display:grid; gap:5rpx; }
 .agent-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }

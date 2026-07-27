@@ -259,7 +259,7 @@ export const designAiConversationApi = {
   async listProcurementRoleTodos(roleKey = ROLE_CONTEXT.key) {
     try {
       const data = await caigouRequest({
-        url: `/api/ai-todos/me${buildQuery({ roleKey, itemLimit: 200 })}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(roleKey)}${buildQuery({ itemLimit: 200 })}`
       })
       return success(data)
     } catch (error) {

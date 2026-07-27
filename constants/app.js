@@ -2,11 +2,6 @@ const ERP_API_URL = 'http://192.168.3.66:9099'
 const SCHEDULING_BACKEND_URL = ''
 const CAIGOU_BACKEND_URL = 'http://192.168.3.66:19080'
 const DEFAULT_API_HOST = '192.168.3.66'
-const H5_PROXY_PORT = 19199
-
-function trimTrailingSlash(value) {
-  return String(value || '').trim().replace(/\/+$/, '')
-}
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -16,30 +11,14 @@ function resolveRuntimeUrl(port) {
   return `${protocol}//${runtimeHost}:${port}`
 }
 
-function resolveH5ProxyUrl() {
-  const explicitProxyUrl =
-    globalThis?.__UNIAPP_H5_PROXY_URL__ ||
-    globalThis?.process?.env?.UNIAPP_H5_PROXY_URL ||
-    globalThis?.process?.env?.VITE_UNIAPP_H5_PROXY_URL
-  if (explicitProxyUrl) {
-    return trimTrailingSlash(explicitProxyUrl)
-  }
-  return ''
-}
-
-const standaloneSchedulingBackendUrl = trimTrailingSlash(SCHEDULING_BACKEND_URL)
-
-let resolvedBaseUrl = trimTrailingSlash(ERP_API_URL) || resolveRuntimeUrl(9099)
-let resolvedSchedulingApiUrl = standaloneSchedulingBackendUrl || resolvedBaseUrl
-let resolvedCaiGouApiUrl = trimTrailingSlash(CAIGOU_BACKEND_URL) || resolveRuntimeUrl(19080)
+let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(9099)
+let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
 
 // #ifdef H5
-const h5ProxyUrl = resolveH5ProxyUrl()
-if (h5ProxyUrl) {
-  resolvedBaseUrl = `${h5ProxyUrl}/erp-api`
-  resolvedSchedulingApiUrl = standaloneSchedulingBackendUrl ? `${h5ProxyUrl}/scheduling-api` : resolvedBaseUrl
-  resolvedCaiGouApiUrl = `${h5ProxyUrl}/agent-api`
-}
+resolvedBaseUrl = resolveRuntimeUrl(9099)
+resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
 // #endif
 
 export const BASE_URL = resolvedBaseUrl

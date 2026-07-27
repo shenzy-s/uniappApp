@@ -352,7 +352,7 @@
     {
       "path": "pages/purchase/outsourceAiConversation/index",
       "style": {
-        "navigationBarTitleText": "委外AI对话",
+        "navigationBarTitleText": "采购人员AI对话",
         "app-plus": {
           "softinputMode": "adjustResize"
         }
@@ -780,6 +780,12 @@
       "path": "pages/material-inbound/recent",
       "style": {
         "navigationBarTitleText": "入库确认"
+      }
+    },
+    {
+      "path": "pages/material-inbound/modify-delivery",
+      "style": {
+        "navigationBarTitleText": "修改发货单"
       }
     },
     {

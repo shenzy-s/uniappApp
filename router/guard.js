@@ -47,12 +47,12 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
   const userStore = useUserStore()
   const isLoggedIn = await userStore.checkLoginStatus()
   if (!isLoggedIn) {
-    uni.redirectTo({ url: '/pages/login/login' })
+    uni.reLaunch({ url: '/pages/login/login' })
     return false
   }
   if (!hasAnyPermission(requiredPermissions) || !hasAnyRole(requiredRoles)) {
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
-    uni.redirectTo({ url: '/pages/index/index' })
+    uni.reLaunch({ url: '/pages/index/index' })
     return false
   }
   return true

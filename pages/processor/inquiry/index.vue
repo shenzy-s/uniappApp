@@ -141,6 +141,16 @@
           <input v-model="quoteForm.totalText" class="input" type="digit" placeholder="请输入含税总价" placeholder-class="placeholder" />
         </view>
 
+        <view class="field-block">
+          <text class="field-label required">承诺交付日期</text>
+          <picker mode="date" :value="quoteForm.deliveryDate" @change="onDeliveryDateChange">
+            <view :class="quoteForm.deliveryDate ? 'date-picker' : 'date-picker placeholder'">
+              {{ quoteForm.deliveryDate || '请选择承诺交付日期' }}
+            </view>
+          </picker>
+          <text v-if="currentItem.delivery_date" class="date-hint">询价要求：{{ formatDateText(currentItem.delivery_date) }}</text>
+        </view>
+
         <scroll-view class="quote-scroll" scroll-y>
           <view v-for="(line, index) in quoteLines" :key="lineKey(line, index)" class="line-card">
             <view class="line-head">
@@ -399,7 +409,7 @@ const routeKeyword = ref('')
 const currentItem = ref({})
 const quoteMode = ref('item')
 const quoteLines = ref([])
-const quoteForm = reactive({ totalText: '', note: '' })
+const quoteForm = reactive({ totalText: '', deliveryDate: '', note: '' })
 const previewMode = ref('inquiry')
 const declineRemark = ref('')
 let pendingOptions = {}
@@ -599,6 +609,28 @@ function parseDraftMeta(draftList) {
   return (draftList || []).find((line) => line.part_no === QUOTE_META_PART_NO) || null
 }
 
+function dateValue(value) {
+  return trimText(value).slice(0, 10)
+}
+
+function onDeliveryDateChange(event) {
+  quoteForm.deliveryDate = event?.detail?.value || ''
+}
+
+function confirmDeliveryDateIfNeeded(requiredDate, promisedDate) {
+  const required = dateValue(requiredDate)
+  const promised = dateValue(promisedDate)
+  if (!required || !promised || promised <= required) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '确认承诺交期',
+      content: `承诺交付日 ${promised} 晚于询价要求 ${required}，提交后将通知委外相关人员审批，是否继续？`,
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false),
+    })
+  })
+}
+
 function setQuoteMode(mode) {
   quoteMode.value = mode
   if (mode === 'lump' && !quoteForm.totalText && quoteTotal() > 0) quoteForm.totalText = String(quoteTotal())
@@ -622,6 +654,7 @@ function openQuote(item) {
   const meta = parseDraftMeta(item.draft_quote_json)
   quoteMode.value = meta?.quote_mode === 'lump' ? 'lump' : 'item'
   quoteForm.totalText = meta?.quote_mode === 'lump' && meta.lump_sum ? String(meta.lump_sum) : ''
+  quoteForm.deliveryDate = dateValue(meta?.delivery_date || item.delivery_date)
   quoteForm.note = ''
   quoteLines.value = buildQuoteLines(item)
   quotePopup.value?.open()
@@ -654,10 +687,9 @@ function buildDraftJson() {
     unit_price: quoteMode.value === 'item' ? (parseNumberInput(line.unitPriceText) || 0) : 0,
     total_price: quoteMode.value === 'item' ? lineTotal(line) : 0,
   }))
-  if (quoteMode.value === 'lump') {
-    return [{ part_no: QUOTE_META_PART_NO, quote_mode: 'lump', lump_sum: quoteTotal() }, ...lines]
-  }
-  return lines
+  const meta = { part_no: QUOTE_META_PART_NO, delivery_date: quoteForm.deliveryDate || null }
+  if (quoteMode.value === 'lump') return [{ ...meta, quote_mode: 'lump', lump_sum: quoteTotal() }, ...lines]
+  return [meta, ...lines]
 }
 
 function buildSubmitLines() {
@@ -698,11 +730,17 @@ async function saveDraft() {
 
 async function submitQuote() {
   if (!validateQuote()) return
+  if (!quoteForm.deliveryDate) {
+    toast.showToast('请选择承诺交付日期')
+    return
+  }
+  if (!(await confirmDeliveryDateIfNeeded(currentItem.value.delivery_date, quoteForm.deliveryDate))) return
   submitting.value = true
   try {
     await processorApi.saveDraftQuote(currentItem.value.invitation_id, { draft_quote_json: buildDraftJson() })
     const res = await processorApi.submitQuote(currentItem.value.invitation_id, {
       unit_price: quoteTotal(),
+      delivery_date: quoteForm.deliveryDate,
       lines: buildSubmitLines(),
       note: `${quoteMode.value === 'lump' ? '【整单总价】' : ''}${trimText(quoteForm.note)}`,
     })
@@ -728,8 +766,16 @@ async function sendDraftQuote(item) {
     toast.showToast('请先填写报价')
     return
   }
+  const deliveryDate = dateValue(meta?.delivery_date || item.delivery_date)
+  if (!deliveryDate) {
+    toast.showToast('请选择承诺交付日期后再发送')
+    openQuote(item)
+    return
+  }
+  if (!(await confirmDeliveryDateIfNeeded(item.delivery_date, deliveryDate))) return
   const res = await processorApi.submitQuote(item.invitation_id, {
     unit_price: total,
+    delivery_date: deliveryDate,
     lines,
     note: meta?.quote_mode === 'lump' ? '【整单总价】' : '',
   })
@@ -899,6 +945,8 @@ onShow(() => {
 .required::before { content:'* '; color:#dc2626; }
 .input, .textarea, .line-input { width:100%; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
 .input { height:76rpx; padding:0 18rpx; }
+.date-picker { display:flex; align-items:center; height:76rpx; padding:0 18rpx; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
+.date-hint { display:block; margin-top:8rpx; color:#94a3b8; font-size:22rpx; }
 .textarea { min-height:118rpx; padding:18rpx; }
 .placeholder { color:#94a3b8; }
 .quote-scroll, .preview-scroll { max-height: 44vh; margin-top:18rpx; }

@@ -187,7 +187,7 @@ function getRouteKey(route = {}) {
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('design_manager')) return 'ai:designManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_user')) return 'ai:purchaseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_manager')) return 'ai:purchaseManager'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:outsourceManager'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:purchaseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('general_manager')) return 'ai:generalManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('warehouse_user')) return 'ai:warehouseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('production_planner')) return 'ai:productionPlanner'
@@ -1441,7 +1441,15 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/purchase/aiConversation/index',
             permissions: ['ai:procurementConversation:purchaseUser'],
-            routeKeys: ['ai:purchaseUser'],
+            exactRoles: ['purchase_user'],
+            routeKeys: [
+              'ai:purchaseUser',
+              'ai:purchase_user',
+              'ai/procurementConversation|procurementConversation|采购 AI 会话',
+            ],
+            keepName: true,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
           },
           {
             name: '采购主管AI页面',
@@ -1450,23 +1458,11 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/purchase/managerAiConversation/index',
             permissions: ['ai:procurementConversation:purchaseManager'],
+            exactRoles: ['purchase_manager'],
             routeKeys: ['ai:purchaseManager'],
-          },
-          {
-            name: '委外AI对话',
-            icon: '委',
-            iconBg: '#f0f7ff',
-            iconColor: '#1677ff',
-            path: '/pages/purchase/outsourceAiConversation/index',
-            routeKeys: ['ai:outsourceManager'],
-            permissions: [
-              'ai:procurementConversation:outsourceManager',
-              'entrust:project:list',
-              'system:outsourceOrder:list',
-              'system:outsourceBatch:list',
-              'purchase:workbench:list',
-              'purchase:request:list',
-            ],
+            keepName: true,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
           },
           {
             name: '仓库人员AI对话',
@@ -2124,18 +2120,6 @@ export default {
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
-          {
-            name: '采购 AI 会话',
-            parentName: '采购 AI 会话',
-            icon: 'AI',
-            iconBg: '#eef4ff',
-            iconColor: '#2563eb',
-            path: '/pages/purchase/aiConversation/index',
-            permissions: ['ai:procurementConversation:purchaseUser'],
-            routeKeys: ['ai:purchase_user', 'ai/procurementConversation|procurementConversation|采购 AI 会话'],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
         ],
       },
       {
@@ -2602,7 +2586,7 @@ export default {
       ['supplier/delivery-exception', '/pages/supplier/deliveryException/index'],
       ['supplier/reconcile', '/pages/reconcile/statement/index?entry=supplier'],
       ['supplier/query', '/pages/supplier/order/index'],
-      ['supplier/quote', '/pages/processor/inquiry/index'],
+      ['supplier/quote', '/pages/entrust/quotation/index'],
       ['supplier/processConfirm', '/pages/processor/progress/index'],
       ['entrust/processor/workbench', '/pages/processor/workbench/index'],
       ['entrust/processor/inquiry', '/pages/processor/inquiry/index'],
@@ -2638,7 +2622,7 @@ export default {
       ['design_manager', '/pages/design/managerAiConversation/index'],
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
-      ['outsource_manager', '/pages/purchase/outsourceAiConversation/index'],
+      ['outsource_manager', '/pages/purchase/aiConversation/index'],
       ['finance_user', '/pages/finance/aiConversation/index'],
       ['general_manager', '/pages/generalManager/aiConversation/index'],
       ['warehouse_user', '/pages/warehouse/aiConversation/index'],
@@ -3070,7 +3054,21 @@ export default {
     }
 
     function canDisplayMenuItem(item = {}) {
-      return !item.hidden && !isHiddenInDrawer(item) && hasMenuItemAccess(item) && hasExactRole(item.exactRoles || [])
+      return !item.hidden
+        && !isHiddenInDrawer(item)
+        && hasMenuItemAccess(item)
+        && hasExactRole(item.exactRoles || [])
+        && hasProcurementAiPageAccess(item)
+    }
+
+    function hasProcurementAiPageAccess(item = {}) {
+      if (item.path === '/pages/purchase/aiConversation/index') {
+        return hasAnyRole(['purchase_user'])
+      }
+      if (item.path === '/pages/purchase/managerAiConversation/index') {
+        return hasAnyRole(['purchase_manager'])
+      }
+      return true
     }
 
     function filterVisibleItems(group) {
@@ -3367,7 +3365,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureProcessorAiShortcut(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureProcessorAiShortcut(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureBasicDataGroup(ensureTraceCenterGroup(ensureProjectOrderGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))

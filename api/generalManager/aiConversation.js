@@ -1,4 +1,10 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import {
+  API_CODE_TOKEN_EXPIRED,
+  CAIGOU_API_URL,
+  STORAGE_KEY_TOKEN,
+  STORAGE_KEY_USER_INFO,
+  TIMEOUT
+} from '../../constants/app'
 import { reconcileStatementApi } from '../reconcile/statement'
 
 const ROLE_CONTEXT = {
@@ -6,9 +12,57 @@ const ROLE_CONTEXT = {
   label: '总经理',
   title: '总经理AI对话'
 }
+let authRedirecting = false
+
+function handleExpiredSession() {
+  uni.removeStorageSync(STORAGE_KEY_TOKEN)
+  uni.removeStorageSync(STORAGE_KEY_USER_INFO)
+  if (authRedirecting) return
+  authRedirecting = true
+  uni.redirectTo({
+    url: '/pages/login/login',
+    complete: () => {
+      setTimeout(() => { authRedirecting = false }, 1000)
+    }
+  })
+}
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function firstNonEmptyText(...values) {
+  for (const value of values) {
+    if (hasText(value)) return String(value).trim()
+  }
+  return ''
+}
+
+function errorDetailMessage(detail) {
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (!item || typeof item !== 'object') return firstNonEmptyText(item)
+        const loc = Array.isArray(item.loc) ? item.loc.filter((part) => part !== 'body').join('.') : ''
+        const message = firstNonEmptyText(item.msg, item.message, item.detail)
+        return [loc, message].filter(Boolean).join(': ')
+      })
+      .filter(Boolean)
+      .join('；')
+  }
+  if (detail && typeof detail === 'object') {
+    return firstNonEmptyText(detail.msg, detail.message, detail.detail) || JSON.stringify(detail)
+  }
+  return firstNonEmptyText(detail)
+}
+
+function responseErrorMessage(payload, fallback) {
+  return firstNonEmptyText(
+    errorDetailMessage(payload?.detail),
+    payload?.message,
+    payload?.msg,
+    fallback
+  )
 }
 
 function caigouUrl(path) {
@@ -28,7 +82,8 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
     header['x-procurement-token'] = `Bearer ${token}`
@@ -48,8 +103,23 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAIGOU 璇锋眰澶辫触 (${res.statusCode})`
-        reject(new Error(String(message)))
+        if (res.statusCode === API_CODE_TOKEN_EXPIRED) handleExpiredSession()
+        const detail = res.data?.detail
+        const error = new Error(
+          responseErrorMessage(res.data, `CAIGOU 请求失败 (${res.statusCode})`)
+        )
+        error.statusCode = res.statusCode
+        error.code = detail?.code
+          || res.data?.code
+          || res.data?.errorCode
+          || res.data?.error_code
+          || (res.statusCode === API_CODE_TOKEN_EXPIRED
+            ? 'ERP_APPROVAL_UNAUTHORIZED'
+            : res.statusCode === 403
+              ? 'ERP_APPROVAL_FORBIDDEN'
+              : null)
+        error.traceId = detail?.traceId || detail?.trace_id || res.data?.traceId || res.data?.trace_id || ''
+        reject(error)
       },
       fail: (error) => reject(new Error(error.errMsg || 'CAIGOU 缃戠粶璇锋眰澶辫触'))
     })
@@ -57,11 +127,20 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
 }
 
 function success(data, defaults = {}) {
+  const semanticCode = data?.errorCode || data?.error_code || data?.data?.errorCode || data?.data?.error_code
+  if (semanticCode === 'ERP_APPROVAL_UNAUTHORIZED') handleExpiredSession()
   return { code: 200, message: 'success', ...defaults, data }
 }
 
 function failure(error, fallback, defaults = {}) {
-  return { code: 500, message: error?.message || fallback, ...defaults }
+  if (error?.code === 'ERP_APPROVAL_UNAUTHORIZED') handleExpiredSession()
+  return {
+    code: Number(error?.statusCode || 500),
+    errorCode: error?.code || null,
+    message: error?.message || fallback,
+    traceId: error?.traceId || '',
+    ...defaults
+  }
 }
 
 function normalizeState(response = {}) {
@@ -170,6 +249,53 @@ export const generalManagerAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '鍙戦€佽储鍔′汉鍛?AI 娑堟伅澶辫触', { state: {} })
+    }
+  },
+
+  async listErpApprovals() {
+    try {
+      const data = await caigouRequest({
+        url: '/api/erp-approvals/me?profile=general_manager'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '总经理 ERP 审批待办读取失败', { data: { items: [] } })
+    }
+  },
+
+  async listAiTodos() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}?itemLimit=200`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '总经理 AI 待办读取失败', { data: { items: [] } })
+    }
+  },
+
+  async getErpApprovalDetail(taskId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}?profile=general_manager`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '总经理 ERP 审批详情读取失败', { data: {} })
+    }
+  },
+
+  async submitErpApprovalAction(taskId, action, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}?profile=general_manager`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '总经理 ERP 审批提交失败', { data: {} })
     }
   },
 

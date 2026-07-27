@@ -1,0 +1,129 @@
+<template>
+  <view class="quote-status">
+    <view class="quote-status-head">
+      <view class="quote-status-title">
+        <uni-icons type="list" size="17" color="#334155" />
+        <text>供应商询价状态</text>
+      </view>
+      <text>{{ quotedCount }}/{{ candidates.length }} 已完成</text>
+    </view>
+
+    <view v-if="candidates.length" class="supplier-list">
+      <view v-for="candidate in candidates" :key="candidate.key" class="supplier-card">
+        <button class="supplier-row" @click="toggle(candidate)">
+          <uni-icons
+            class="supplier-chevron"
+            :type="expanded(candidate) ? 'bottom' : 'right'"
+            size="15"
+            color="#64748b"
+          />
+          <view class="supplier-identity">
+            <text>{{ candidate.supplierName }}</text>
+            <text>{{ supplierMeta(candidate) }}</text>
+          </view>
+          <view class="supplier-state">
+            <text :class="`state-${candidate.statusTone}`">{{ candidate.statusLabel }}</text>
+            <text>{{ candidate.replyLabel }}</text>
+          </view>
+          <view class="supplier-price">
+            <text>{{ candidate.priceLabel }}</text>
+            <text>{{ candidate.deadlineLabel }}</text>
+          </view>
+        </button>
+
+        <view v-if="expanded(candidate)" class="supplier-detail">
+          <view class="supplier-detail-summary">
+            <text>报价交期 {{ candidate.deliveryDate ? formatDate(candidate.deliveryDate) : '-' }}</text>
+            <text>{{ candidate.displayLines.length || detailCount }} 条明细</text>
+          </view>
+          <view v-if="candidate.displayLines.length">
+            <view
+              v-for="(line, lineIndex) in candidate.displayLines"
+              :key="`${candidate.key}:${line.requestDetailId || lineIndex}`"
+              class="quote-line"
+            >
+              <view>
+                <text>{{ line.materialName }}</text>
+                <text>{{ line.specification }}</text>
+              </view>
+              <view>
+                <text>数量 {{ line.quantity }}</text>
+                <text>单价 {{ line.unitPrice }}</text>
+              </view>
+            </view>
+          </view>
+          <view v-else class="pending-detail">
+            该供应商尚未返回逐项报价，当前仅显示询价派发状态。
+          </view>
+        </view>
+      </view>
+    </view>
+    <view v-else class="empty-status">
+      当前拆单组暂未返回候选供应商或询价派发记录，请刷新订单中心后重试。
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+
+const props = defineProps({
+  candidates: { type: Array, default: () => [] },
+  detailCount: { type: Number, default: 0 }
+})
+const expandedRows = ref({})
+const quotedCount = computed(() => props.candidates.filter((candidate) => candidate.hasQuote).length)
+
+function expanded(candidate = {}) {
+  return expandedRows.value[candidate.key] === true
+}
+
+function toggle(candidate = {}) {
+  expandedRows.value = {
+    ...expandedRows.value,
+    [candidate.key]: !expanded(candidate)
+  }
+}
+
+function supplierMeta(candidate = {}) {
+  const code = candidate.supplierCode || candidate.supplierId || '-'
+  return `${code} / 优先级 ${candidate.priorityIndex || '-'}`
+}
+
+function formatDate(value) {
+  const text = String(value || '').trim()
+  if (!text) return '-'
+  return text.replace('T', ' ').slice(0, 16).replace(/-/g, '/')
+}
+</script>
+
+<style scoped>
+.quote-status { overflow:hidden; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; }
+.quote-status-head { min-height:66rpx; padding:0 16rpx; border-bottom:1rpx solid #dbe4ef; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; color:#64748b; font-size:20rpx; }
+.quote-status-title { display:flex; align-items:center; gap:8rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.supplier-list { display:grid; }
+.supplier-card + .supplier-card { border-top:1rpx solid #dbe4ef; }
+.supplier-row { width:100%; min-height:102rpx; margin:0; padding:12rpx 14rpx; border:0; border-radius:0; background:#fff; display:grid; grid-template-columns:auto minmax(0,1.45fr) minmax(0,.9fr) minmax(92rpx,.65fr); align-items:center; gap:9rpx; text-align:left; }
+.supplier-row::after { border:0; }
+.supplier-chevron { flex:none; }
+.supplier-identity,.supplier-state,.supplier-price { min-width:0; }
+.supplier-identity text,.supplier-state text,.supplier-price text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.supplier-identity text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.supplier-identity text:last-child,.supplier-state text:last-child,.supplier-price text:last-child { margin-top:4rpx; color:#64748b; font-size:18rpx; }
+.supplier-state text:first-child { color:#334155; font-size:21rpx; font-weight:900; }
+.supplier-state text:first-child.state-quoted { color:#047857; }
+.supplier-state text:first-child.state-inquired { color:#0f766e; }
+.supplier-state text:first-child.state-pending { color:#b45309; }
+.supplier-price { text-align:right; }
+.supplier-price text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.supplier-detail { border-top:1rpx solid #e2e8f0; background:#f8fafc; }
+.supplier-detail-summary { padding:10rpx 14rpx; display:flex; align-items:center; justify-content:space-between; color:#64748b; font-size:19rpx; }
+.quote-line { padding:12rpx 14rpx; border-top:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.quote-line > view { min-width:0; }
+.quote-line > view:first-child { flex:1; }
+.quote-line > view:last-child { flex:none; text-align:right; }
+.quote-line text { display:block; color:#64748b; font-size:19rpx; }
+.quote-line > view:first-child text:first-child { color:#0f172a; font-size:21rpx; font-weight:800; }
+.quote-line > view:last-child text:last-child { color:#1d4ed8; font-weight:900; }
+.pending-detail,.empty-status { padding:22rpx 16rpx; color:#64748b; font-size:20rpx; line-height:1.55; text-align:center; }
+</style>

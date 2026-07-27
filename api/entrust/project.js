@@ -48,6 +48,13 @@ export const entrustProjectApi = {
     return ensureSuccess(await http.get(`/entrust/project/${encodeURIComponent(projectId || '')}/match-result`), '加载候选加工商失败')
   },
 
+  async batchInquiry(projectId, data = {}) {
+    return ensureSuccess(
+      await http.post(`/entrust/project/${encodeURIComponent(projectId || '')}/batch-inquiry`, data),
+      '批量询价失败'
+    )
+  },
+
   async listProcessMethods() {
     return ensureSuccess(await http.get('/entrust/project/process-methods'), '加载工艺方法失败')
   }
