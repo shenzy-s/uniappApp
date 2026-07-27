@@ -372,7 +372,10 @@
                   </view>
                 </view>
                 <view v-if="message.uiActions.length" class="message-action-block">
-                  <view :class="['agent-primary-action', isQuoteInquiryAction(message.uiActions[0]) ? 'is-inquiry-link' : '']" @click="handlePrimaryUiAction(message.uiActions[0])">
+                  <button v-if="isSchedulingViewOpenAction(message.uiActions[0]) && message.uiActions.length === 1" class="message-primary-button" @click="handlePrimaryUiAction(message.uiActions[0])">
+                    {{ message.uiActions[0].label }}
+                  </button>
+                  <view v-else :class="['agent-primary-action', isQuoteInquiryAction(message.uiActions[0]) ? 'is-inquiry-link' : '']" @click="handlePrimaryUiAction(message.uiActions[0])">
                     <view>
                       <uni-icons type="list" size="16" color="#334155" />
                       <text>{{ message.uiActions[0].label }}</text>
@@ -2967,14 +2970,22 @@ function normalizeMessage(raw = {}) {
   const costSheetDueConfirmationResult = sourceWidgets.map(costSheetDueConfirmationResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanResult = costSheetDueConfirmationResult ? null : sourceWidgets.map(costSheetPreplanResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanProgress = sourceWidgets.map(costSheetPreplanProgressDataFromWidget).find(Boolean) || null
-  const widgets = sourceWidgets.filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
+  let widgets = sourceWidgets
+    .filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
+    .map(normalizeSchedulingDisplayWidget)
+  const uiActions = normalizeMessageUiActions(raw, widgets)
+  if (uiActions.some(isSchedulingViewOpenAction)) widgets = []
+  const content = normalizeSchedulingViewContent(
+    normalizeSchedulingDisplayContent(firstText(raw.content, raw.text, raw.displayContent), widgets),
+    uiActions
+  )
   return {
     ...raw,
     role,
-    content: firstText(raw.content, raw.text, raw.displayContent),
+    content,
     createdAt: raw.createdAt || raw.created_at || raw.timestamp || new Date().toISOString(),
     widgets,
-    uiActions: widgetActions(raw),
+    uiActions,
     costSheetPreview,
     costSheetPreplanResult,
     costSheetPreplanProgress
@@ -2984,7 +2995,7 @@ function messageHasDisplayContent(message) {
   return Boolean(message.content || message.widgets.length || message.uiActions.length || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
 }
 function applySessionState(state = {}, options = {}) {
-  messages.value = normalizeList(state.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+  messages.value = normalizeSchedulingViewHistoryMessages(normalizeList(state.messages).map(normalizeMessage)).filter(messageHasDisplayContent)
   sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
   saveLocalSession({
     sessionId: sessionId.value,
@@ -3009,6 +3020,11 @@ async function sendMessage() {
   if ((!content && !file) || sending.value) return
   if (file) {
     await uploadFileAsNewChat(file, content)
+    return
+  }
+  const schedulingView = schedulingViewIntentFromText(content)
+  if (schedulingView) {
+    await sendSchedulingViewOpenMessage(content, schedulingView)
     return
   }
   inputText.value = ''
@@ -3095,13 +3111,82 @@ function isUploadTaskDone(status) {
 function isUploadTaskFailed(status) {
   return ['failed', 'error', 'cancelled', 'canceled'].includes(status)
 }
+function schedulingViewIntentFromText(content = '') {
+  const text = String(content || '').trim()
+  if (!text || !/(查看|打开|看|弹窗|窗口|页面|图|计划|排程|插单|急单)/.test(text)) return ''
+  if (/(紧急)?插单|急单/.test(text)) return 'urgent_order'
+  if (/甘特图|甘特计划|甘特/.test(text)) return 'gantt'
+  if (/机台排程|机台计划|设备排程|设备计划|机器排程|资源排程/.test(text)) return 'machine_schedule'
+  return ''
+}
+function schedulingViewTitle(view = '') {
+  if (view === 'gantt') return '甘特图'
+  if (view === 'machine_schedule') return '机台排程'
+  if (view === 'urgent_order') return '紧急插单'
+  return '排产视图'
+}
+function schedulingViewSubmitLabel(view = '') {
+  const title = schedulingViewTitle(view)
+  return `${view === 'urgent_order' ? '打开' : '查看'}${title}`
+}
+function schedulingViewOpenAction(view = '') {
+  const title = schedulingViewTitle(view)
+  return {
+    id: `scheduling-view-open-${view}-${Date.now()}`,
+    label: schedulingViewSubmitLabel(view),
+    title: schedulingViewSubmitLabel(view),
+    description: view === 'urgent_order' ? '在当前页面打开紧急插单弹窗' : '在当前页面打开只读查看窗口',
+    actionType: 'scheduling.view.open',
+    values: {
+      view,
+      title,
+      query: {
+        fromAgent: '1',
+        ...(view === 'urgent_order' ? {} : { readOnly: '1' })
+      }
+    }
+  }
+}
+function schedulingViewReplyText(view = '') {
+  const title = schedulingViewTitle(view)
+  return `可以，点击下方按钮即可在弹窗中${view === 'urgent_order' ? '打开' : '查看'}${title}。`
+}
+async function sendSchedulingViewOpenMessage(content = '', view = '') {
+  inputText.value = ''
+  currentMode.value = 'chat'
+  const userMessage = normalizeMessage({ role: 'user', content, createdAt: new Date().toISOString() })
+  messages.value = [...messages.value, userMessage]
+  sending.value = true
+  scrollToBottom()
+  try {
+    await ensureSession(content.slice(0, 30) || '排产人员对话')
+    await productionPlannerAiConversationApi.persistLocalMessage(sessionId.value, {
+      id: `local-user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      role: 'user',
+      content
+    })
+    await persistAssistantMessage(schedulingViewReplyText(view), {
+      uiActions: [schedulingViewOpenAction(view)]
+    })
+    syncSidebarSummaries()
+  } catch (error) {
+    appendAssistantMessage(schedulingViewReplyText(view), {
+      uiActions: [schedulingViewOpenAction(view)]
+    })
+    toast.error(error?.message || '保存会话失败，已在本地打开操作入口')
+  } finally {
+    sending.value = false
+    scrollToBottom()
+  }
+}
 function appendAssistantMessage(content, options = {}) {
   const message = normalizeMessage({
     id: options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     role: 'assistant',
     content,
     createdAt: new Date().toISOString(),
-    widgets: options.widgets || []
+    widgets: options.widgets || [],
+    uiActions: options.uiActions || options.ui_actions || []
   })
   messages.value = [...messages.value, message]
   scrollToBottom()
@@ -3110,12 +3195,14 @@ function appendAssistantMessage(content, options = {}) {
 async function persistAssistantMessage(content, options = {}) {
   const id = options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const widgets = options.widgets || []
+  const uiActions = options.uiActions || options.ui_actions || []
   if (sessionId.value) {
     const res = await productionPlannerAiConversationApi.persistLocalMessage(sessionId.value, {
       id,
       role: 'assistant',
       content,
-      widgets
+      widgets,
+      uiActions
     })
     if (res.code === API_CODE_SUCCESS || res.code === 200) {
       const payload = record(res.data?.payload) || null
@@ -3131,7 +3218,7 @@ async function persistAssistantMessage(content, options = {}) {
       return id
     }
   }
-  return appendAssistantMessage(content, { id, widgets })
+  return appendAssistantMessage(content, { id, widgets, uiActions })
 }
 function removeLocalMessage(messageId) {
   if (!messageId) return
@@ -7176,31 +7263,260 @@ function orderRowKey(row) {
 function messageKey(message, index) {
   return firstText(message.id, message.messageId, `${message.role}-${index}`)
 }
+function widgetData(widget = {}) {
+  return record(widget.data) || widget || {}
+}
+function isSchedulingPreplanWidget(widget = {}) {
+  const data = widgetData(widget)
+  const type = firstText(widget.type, data.type)
+  const intent = firstText(widget.intent, data.intent)
+  const title = firstText(widget.title, data.title)
+  return type === 'scheduling.preplan.preview' || ['preplan_preview', 'preplan_result'].includes(intent) || /预排产方案/.test(title)
+}
+function preplanStatValue(widget = {}, labels = []) {
+  const data = widgetData(widget)
+  const stats = normalizeList(widget.stats || widget.metrics || data.stats || data.metrics)
+  const target = stats.find((item) => labels.includes(firstText(item.label, item.title, item.name)))
+  return target ? firstText(target.value, target.count, target.total) : ''
+}
+function preplanStatNumber(widget = {}, labels = [], fallback = 0) {
+  const text = preplanStatValue(widget, labels)
+  return text ? numberValue(text, fallback) : fallback
+}
+function schedulingPreplanSections(widget = {}) {
+  const data = widgetData(widget)
+  return normalizeList(widget.sections || data.sections || widget.groups || data.groups)
+}
+function schedulingPreplanRows(widget = {}) {
+  const data = widgetData(widget)
+  const directRows = normalizeList(data.rows || data.tasks || widget.rows || widget.tasks)
+  if (directRows.length) return directRows
+  const sections = schedulingPreplanSections(widget)
+  const section = sections.find((item) => /工序|安排|明细/.test(firstText(item.title, item.name, item.label))) || sections[0]
+  return normalizeList(section?.rows || section?.items || section?.data)
+}
+function schedulingPreplanSummary(widget = {}) {
+  const data = widgetData(widget)
+  return record(data.summary) || record(widget.summary) || record(data.riskSummary) || record(data.risk_summary) || {}
+}
+function schedulingPreplanSessionId(widget = {}) {
+  const data = widgetData(widget)
+  const statValue = preplanStatValue(widget, ['会话', '预排会话'])
+  const subtitle = firstText(widget.subtitle, data.subtitle)
+  const subtitleMatch = subtitle.match(/(?:预排产?会话|会话)\s*[:：]?\s*(\d+)/)
+  const idMatch = firstText(widget.id, data.id).match(/(?:preplan|preview)-(\d+)$/i)
+  return firstText(data.sessionId, data.session_id, data.preplanSessionId, data.preplan_session_id, widget.sessionId, widget.session_id, statValue, subtitleMatch?.[1], idMatch?.[1])
+}
+function schedulingPreplanOrderNo(widget = {}) {
+  const data = widgetData(widget)
+  const title = firstText(widget.title, data.title)
+  const titleMatch = title.match(/\b(?:WO|URG)-[A-Za-z0-9-]+|\bWO\d{8,}\b/i)
+  const rows = schedulingPreplanRows(widget)
+  const rowOrder = rows.map((row) => firstText(row.order, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no)).find(Boolean)
+  return firstText(data.order, data.orderNo, data.order_no, data.workOrderNo, data.work_order_no, widget.order, widget.orderNo, titleMatch?.[0], rowOrder)
+}
+function schedulingPreplanNumber(widget = {}, keys = [], fallback = 0) {
+  const data = widgetData(widget)
+  const summary = schedulingPreplanSummary(widget)
+  for (const source of [data, widget, summary]) {
+    for (const key of keys) {
+      const value = source?.[key]
+      if (value !== undefined && value !== null && value !== '') return numberValue(value, fallback)
+    }
+  }
+  return fallback
+}
+function formatPreplanDateTimeText(value) {
+  const text = firstText(value)
+  if (!text || text === '-') return '-'
+  const date = new Date(text.includes('T') ? text : text.replace(' ', 'T'))
+  if (Number.isNaN(date.getTime())) return text.replace('T', ' ').replace(/([+-]\d{2}:?\d{2}|Z)$/i, '').trim()
+  const year = date.getFullYear()
+  const currentYear = new Date().getFullYear()
+  const day = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return `${year !== currentYear ? `${year}-` : ''}${day} ${time}`
+}
+function formatPreplanRiskText(value) {
+  const text = firstText(value).toLowerCase()
+  if (text === 'low') return '低'
+  if (text === 'medium') return '中'
+  if (text === 'high') return '高'
+  return firstText(value, '-')
+}
+function schedulingPreplanExpectedFinish(widget = {}) {
+  const data = widgetData(widget)
+  const summary = schedulingPreplanSummary(widget)
+  return firstText(
+    data.expectedFinish,
+    data.expected_finish,
+    data.estimatedFinish,
+    data.estimated_finish,
+    data.estimatedCompletion,
+    data.estimated_completion,
+    summary.expectedFinish,
+    summary.expected_finish,
+    summary.estimatedCompletionTime,
+    summary.estimated_completion_time,
+    preplanStatValue(widget, ['完成时间', '预计完成'])
+  )
+}
+function schedulingPreplanStats(widget = {}) {
+  const data = widgetData(widget)
+  const rows = schedulingPreplanRows(widget)
+  const sessionIdValue = schedulingPreplanSessionId(widget)
+  const success = schedulingPreplanNumber(widget, ['successCount', 'success_count', 'successOrderCount', 'success_order_count'], preplanStatNumber(widget, ['成功工单'], rows.length ? 1 : 0))
+  const failure = schedulingPreplanNumber(widget, ['failureCount', 'failure_count', 'failedCount', 'failed_count', 'failureOrderCount', 'failure_order_count'], preplanStatNumber(widget, ['失败工单'], 0))
+  const operationCount = schedulingPreplanNumber(widget, ['taskCount', 'task_count', 'operationCount', 'operation_count', 'totalCount', 'total_count'], preplanStatNumber(widget, ['工序数'], rows.length))
+  const outsourceSuggestions = normalizeList(data.outsourceSuggestions || data.outsource_suggestions || data.suggestions || widget.outsourceSuggestions || widget.outsource_suggestions)
+  const outsourceRows = normalizeList(data.outsourceRows || data.outsource_rows || data.outsourceOperations || data.outsource_operations)
+  const supplierRows = normalizeList(data.outsourceSupplierCandidates || data.outsource_supplier_candidates || data.candidateSuppliers || data.candidate_suppliers)
+  const risk = firstText(data.riskLevel, data.risk_level, schedulingPreplanSummary(widget).riskLevel, schedulingPreplanSummary(widget).risk_level, preplanStatValue(widget, ['风险', '风险等级']))
+  const finish = schedulingPreplanExpectedFinish(widget)
+  return [
+    ...(sessionIdValue ? [{ label: '会话', value: sessionIdValue }] : []),
+    { label: '成功工单', value: success },
+    { label: '失败工单', value: failure },
+    { label: '工序数', value: operationCount },
+    { label: '完成时间', value: formatPreplanDateTimeText(finish) },
+    { label: '风险', value: formatPreplanRiskText(risk) },
+    { label: '委外工序', value: schedulingPreplanNumber(widget, ['outsourceOperationCount', 'outsource_operation_count'], preplanStatNumber(widget, ['委外工序'], outsourceRows.length)) },
+    { label: '额外建议', value: schedulingPreplanNumber(widget, ['outsourceSuggestionCount', 'outsource_suggestion_count'], preplanStatNumber(widget, ['额外建议', '委外建议'], outsourceSuggestions.length)) },
+    { label: '候选供应商', value: preplanStatNumber(widget, ['候选供应商'], supplierRows.length) }
+  ]
+}
+function normalizeSchedulingPreplanWidget(widget = {}) {
+  const data = widgetData(widget)
+  const order = schedulingPreplanOrderNo(widget)
+  const mode = firstText(data.modeText, data.mode_text, data.mode, widget.mode, preplanStatValue(widget, ['模式']))
+  const modeText = mode === 'forward' ? '正排' : mode === 'backward' ? '倒排' : firstText(mode, '自动')
+  return {
+    ...widget,
+    type: firstText(widget.type, data.type, 'scheduling.preplan.preview'),
+    title: order ? `${order} 预排产方案` : firstText(widget.title, data.title, '预排产方案'),
+    subtitle: firstText(widget.subtitle, data.subtitle, 'management-system 内嵌排产通道返回的预排产结果'),
+    badge: firstText(widget.badge, data.badge, `预排产 · ${modeText}`),
+    stats: schedulingPreplanStats(widget)
+  }
+}
+function normalizeSchedulingDisplayWidget(widget = {}) {
+  return isSchedulingPreplanWidget(widget) ? normalizeSchedulingPreplanWidget(widget) : widget
+}
+function normalizeSchedulingDisplayContent(content = '', widgets = []) {
+  const preplan = widgets.find(isSchedulingPreplanWidget)
+  if (!preplan) return content
+  if (/management-system|内嵌排产通道/.test(content)) return content
+  const order = schedulingPreplanOrderNo(preplan)
+  const stats = schedulingPreplanStats(preplan)
+  const valueOf = (label, fallback = '0') => firstText(stats.find((item) => item.label === label)?.value, fallback)
+  const mode = firstText(widgetBadge(preplan).replace(/^预排产\s*·\s*/, ''), '自动')
+  const finish = valueOf('完成时间', '-')
+  const finishText = finish && finish !== '-' ? finish : '未返回完整时间窗'
+  return [
+    `已通过 management-system 内嵌排产通道生成${order ? `工单 ${order} 的` : ''}预排分析。`,
+    `模式：${mode}，成功 ${valueOf('成功工单')} 个，失败 ${valueOf('失败工单')} 个；共排出 ${valueOf('工序数')} 道工序。`,
+    `排程落点：${finishText}；设备/资源：未返回设备分配。`,
+    `风险判断：风险 ${valueOf('风险', '-')}；延期工序 0；未排工序 0。`,
+    `委外判断：${Number(valueOf('额外建议')) > 0 ? `额外委外建议 ${valueOf('额外建议')} 条` : '暂无委外工序，也没有额外委外建议'}。`,
+    `预排会话：${valueOf('会话', '-')}。`
+  ].join('\n')
+}
+function normalizeMessageUiActions(raw = {}, widgets = []) {
+  const actions = widgetActions(raw)
+  if (actions.some(isSchedulingViewOpenAction)) return actions.filter(isSchedulingViewOpenAction)
+  if (!widgets.some(isSchedulingPreplanWidget)) return actions
+  return actions.filter((action) => {
+    const text = firstText(action.label, action.title, action.description, action.prompt)
+    return !/正式排产确认|查看委外建议|发起工序委外|发起零件委外|读取预排结果|读取预排产方案/.test(text)
+  })
+}
+function schedulingActionView(action = {}) {
+  const payload = actionPayload(action)
+  const query = actionQuery(action)
+  const text = firstText(action.label, action.title, action.description, action.prompt, action.message)
+  return firstText(
+    action.view,
+    action.schedulingView,
+    action.scheduling_view,
+    payload.view,
+    payload.schedulingView,
+    payload.scheduling_view,
+    query.view,
+    /紧急插单|急单/.test(text) ? 'urgent_order' : '',
+    /甘特/.test(text) ? 'gantt' : '',
+    /机台|设备排程|资源排程/.test(text) ? 'machine_schedule' : ''
+  )
+}
+function isSchedulingViewOpenAction(action = {}) {
+  const actionType = firstText(action.actionType, action.action_type, action.type, action.action)
+  return actionType === 'scheduling.view.open' || Boolean(schedulingActionView(action))
+}
+function normalizeSchedulingViewContent(content = '', actions = []) {
+  const action = actions.find(isSchedulingViewOpenAction)
+  if (!action) return content
+  const view = schedulingActionView(action)
+  if (/点击下方按钮|弹窗中打开|弹窗中查看/.test(content)) return content
+  if (view) return schedulingViewReplyText(view)
+  return content
+}
+function isSchedulingListOrdersWidget(widget = {}) {
+  const data = widgetData(widget)
+  return firstText(widget.type, data.type) === 'scheduling.list_orders' || firstText(widget.intent, data.intent) === 'list_orders'
+}
+function normalizeSchedulingViewHistoryMessages(rows = []) {
+  let lastUserContent = ''
+  return rows.map((message) => {
+    if (message.role === 'user') {
+      lastUserContent = firstText(message.content)
+      return message
+    }
+    const view = schedulingViewIntentFromText(lastUserContent)
+    if (view && message.role === 'assistant' && normalizeList(message.widgets).some(isSchedulingListOrdersWidget)) {
+      return {
+        ...message,
+        content: schedulingViewReplyText(view),
+        widgets: [],
+        uiActions: [schedulingViewOpenAction(view)]
+      }
+    }
+    return message
+  })
+}
 function widgetTitle(widget) {
+  if (isSchedulingPreplanWidget(widget)) return normalizeSchedulingPreplanWidget(widget).title
   return displayValue(firstText(widget.title, widget.name, widget.label), '排产结果')
 }
 function widgetSubtitle(widget) {
+  if (isSchedulingPreplanWidget(widget)) return normalizeSchedulingPreplanWidget(widget).subtitle
   return firstText(widget.subtitle, widget.description, widget.summary)
 }
 function widgetBadge(widget) {
+  if (isSchedulingPreplanWidget(widget)) {
+    const badges = normalizeList(widget.badges || widgetData(widget).badges).map((item) => firstText(item)).filter(Boolean)
+    return firstText(widget.badge, badges.join(' · '), normalizeSchedulingPreplanWidget(widget).badge)
+  }
   return firstText(widget.badge, widget.status, widget.mode)
 }
 function widgetMessage(widget) {
+  if (isSchedulingPreplanWidget(widget)) return ''
   return firstText(widget.message, widget.content, widget.note)
 }
 function widgetStats(widget = {}) {
+  if (isSchedulingPreplanWidget(widget)) return schedulingPreplanStats(widget)
   return normalizeList(widget.stats || widget.metrics).map((item) => ({
     label: firstText(item.label, item.title, item.name),
     value: displayValue(firstText(item.value, item.count, item.total), '0')
   })).filter((item) => item.label)
 }
 function widgetSections(widget = {}) {
+  if (isSchedulingPreplanWidget(widget)) return []
   return normalizeList(widget.sections || widget.groups).map((section) => ({
     title: firstText(section.title, section.name, section.label, '结果'),
     rows: normalizeList(section.rows || section.items || section.data)
   })).filter((section) => section.rows.length)
 }
 function widgetActions(widget = {}) {
+  if (isSchedulingPreplanWidget(widget)) return []
   return normalizeList(widget.actions || widget.uiActions || widget.ui_actions).map((action) => ({
     ...action,
     id: firstText(action.id, action.actionId, action.action_id, action.key),
@@ -7314,6 +7630,21 @@ async function submitAwardConfirm() {
 async function handleWidgetAction(action = {}, source = 'primary') {
   const actionType = firstText(action.actionType, action.action_type, action.type, action.action)
   const prompt = firstText(action.prompt, action.description)
+  if (isSchedulingViewOpenAction(action)) {
+    const view = schedulingActionView(action)
+    if (view === 'urgent_order') {
+      openUrgentOrderDialog()
+      return
+    }
+    if (view === 'gantt') {
+      openGanttView(actionQuery(action))
+      return
+    }
+    if (view === 'machine_schedule') {
+      openMachineSchedule(actionQuery(action))
+      return
+    }
+  }
   if (source === 'suggestion') {
     const suggestionText = firstText(action.prompt, action.message, action.label, action.title, action.description)
     if (suggestionText) {
@@ -8385,6 +8716,7 @@ onShow(() => {
 .widget-action-row,.message-action-row { margin-top:12rpx; display:flex; flex-wrap:wrap; gap:10rpx; }
 .widget-action-row button,.message-action-row button { width:auto; height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:20rpx; font-weight:900; line-height:44rpx; }
 .message-action-block { margin-top:12rpx; padding-top:12rpx; border-top:1rpx dashed #dbe4ef; }
+.message-primary-button { width:auto; min-width:180rpx; height:58rpx; min-height:58rpx; margin:0 0 0 auto; padding:0 24rpx; border:0; border-radius:12rpx; background:#2f7a68; color:#fff; font-size:24rpx; font-weight:900; line-height:58rpx; box-shadow:0 10rpx 24rpx rgba(47,122,104,.2); }
 .agent-primary-action { width:100%; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f1f5f9; box-sizing:border-box; text-align:left; }
 .agent-primary-action.is-inquiry-link { border-color:#c7d7ec; background:#f7fafd; box-shadow:0 6rpx 14rpx rgba(15,23,42,.04); }
 .agent-primary-action:active { background:#eaf2ff; }
