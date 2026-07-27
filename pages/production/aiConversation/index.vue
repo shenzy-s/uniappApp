@@ -179,12 +179,12 @@
                 </view>
                 <view v-if="!orderRows.length" class="schedule-empty">暂无已排产工单。</view>
                 <view v-for="row in orderRows" :key="orderRowKey(row)" class="schedule-row">
-                  <text>{{ displayValue(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)) }}</text>
-                  <text>{{ displayValue(firstText(row.moldNo, row.mold_no, row.mold, row.partName, row.part_name, row.item)) }}</text>
-                  <text>{{ displayValue(firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation)) }}</text>
-                  <text>{{ displayValue(firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource)) }}</text>
-                  <text>{{ displayValue(firstText(row.planTime, row.plan_time, row.startTime, row.start_time, row.scheduleTime, row.schedule_time)) }}</text>
-                  <text>{{ displayValue(firstText(row.statusLabel, row.status_label, row.status, row.schedulingStatus, row.scheduling_status)) }}</text>
+                  <text>{{ scheduleWorkOrderText(row) }}</text>
+                  <text>{{ scheduleMoldPartText(row) }}</text>
+                  <text>{{ scheduleOperationText(row) }}</text>
+                  <text>{{ scheduleDeviceText(row) }}</text>
+                  <text>{{ schedulePlanTimeText(row) }}</text>
+                  <text>{{ scheduleStatusText(row) }}</text>
                 </view>
               </view>
             </scroll-view>
@@ -372,7 +372,10 @@
                   </view>
                 </view>
                 <view v-if="message.uiActions.length" class="message-action-block">
-                  <view :class="['agent-primary-action', isQuoteInquiryAction(message.uiActions[0]) ? 'is-inquiry-link' : '']" @click="handlePrimaryUiAction(message.uiActions[0])">
+                  <button v-if="isSchedulingViewOpenAction(message.uiActions[0]) && message.uiActions.length === 1" class="message-primary-button" @click="handlePrimaryUiAction(message.uiActions[0])">
+                    {{ message.uiActions[0].label }}
+                  </button>
+                  <view v-else :class="['agent-primary-action', isQuoteInquiryAction(message.uiActions[0]) ? 'is-inquiry-link' : '']" @click="handlePrimaryUiAction(message.uiActions[0])">
                     <view>
                       <uni-icons type="list" size="16" color="#334155" />
                       <text>{{ message.uiActions[0].label }}</text>
@@ -473,9 +476,9 @@
           </view>
           <view class="planner-picker-body">
           <view class="planner-picker-left">
-            <view v-if="selectedPickerItem" class="picker-context">
-              <text>已带入：{{ pickerMode === 'workOrder' ? '当前工单' : '当前机台' }}：{{ pickerItemTitle(selectedPickerItem) }}</text>
-              <button @click="selectedPickerItem = null"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
+            <view v-if="hasPickerSelection" class="picker-context">
+              <text>已带入：{{ pickerSelectionSummary }}</text>
+              <button @click="clearPickerSelection"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
             </view>
             <view class="planner-picker-tabs">
               <button :class="pickerMode === 'workOrder' ? 'active' : ''" @click="switchPickerMode('workOrder')">工单</button>
@@ -502,29 +505,29 @@
               <button
                 v-for="item in pickerMode === 'workOrder' ? pickerOrderRows : pickerDeviceRows"
                 :key="pickerItemKey(item)"
-                :class="['picker-item', selectedPickerKey === pickerItemKey(item) ? 'active' : '']"
+                :class="['picker-item', isPickerItemSelected(item) ? 'active' : '']"
                 @click="selectPickerItem(item)"
               >
-                <view class="picker-item-indicator"><uni-icons :type="selectedPickerKey === pickerItemKey(item) ? 'checkbox-filled' : 'circle'" size="16" :color="selectedPickerKey === pickerItemKey(item) ? '#2f7a68' : '#94a3b8'" /></view>
+                <view class="picker-item-indicator"><uni-icons :type="isPickerItemSelected(item) ? 'checkbox-filled' : 'circle'" size="16" :color="isPickerItemSelected(item) ? '#2f7a68' : '#94a3b8'" /></view>
                 <view class="picker-item-copy">
                   <text>{{ pickerItemTitle(item) }}</text>
                   <text>{{ pickerItemSubtitle(item) }}</text>
                 </view>
-                <uni-icons type="right" size="15" :color="selectedPickerKey === pickerItemKey(item) ? '#2f7a68' : '#64748b'" />
+                <uni-icons type="right" size="15" :color="isPickerItemSelected(item) ? '#2f7a68' : '#64748b'" />
               </button>
             </scroll-view>
           </view>
-          <view :class="['planner-picker-right', !selectedPickerItem ? 'is-empty' : '']">
-            <view :class="['picker-current', selectedPickerItem ? 'has-selection' : '']">
+          <view :class="['planner-picker-right', !hasPickerSelection ? 'is-empty' : '']">
+            <view :class="['picker-current', hasPickerSelection ? 'has-selection' : '']">
               <view class="picker-current-copy">
                 <text>当前选择</text>
-                <text>{{ selectedPickerItem ? `${pickerMode === 'workOrder' ? '当前工单' : '当前机台'}：${pickerItemTitle(selectedPickerItem)}` : '请先在左侧选择工单或设备。' }}</text>
+                <text>{{ hasPickerSelection ? pickerSelectionSummary : '请先在左侧选择工单或设备。' }}</text>
               </view>
-              <button v-if="selectedPickerItem" class="picker-current-insert" @click="insertPickerPrompt">
+              <button v-if="hasPickerSelection" class="picker-current-insert" @click="insertPickerPrompt">
                 <uni-icons type="compose" size="15" color="#2f7a68" />插入输入
               </button>
             </view>
-            <view :class="['picker-detail-card', !selectedPickerItem ? 'is-empty' : '']">
+            <view :class="['picker-detail-card', !hasPickerSelection ? 'is-empty' : '']">
               <view class="picker-detail-head">
                 <text>{{ pickerMode === 'device' ? '关联工单' : '工单零件' }}</text>
                 <text>{{ selectedPickerRows.length ? `${selectedPickerRows.length} 项` : '未选择' }}</text>
@@ -544,21 +547,21 @@
               </scroll-view>
             </view>
             <view class="picker-desktop-actions">
-              <button :disabled="!selectedPickerItem" @click="openPickerGantt">
+              <button :disabled="!hasPickerSelection" @click="openPickerGantt">
                 <view class="picker-desktop-action-icon"><uni-icons type="bars" size="19" color="#2f7a68" /></view>
                 <view><text>甘特图</text><text>按当前工单、模具或零件上下文筛选</text></view>
                 <text class="picker-open-label">打开</text>
               </button>
-              <button :disabled="!selectedPickerItem" @click="openPickerMachine">
+              <button :disabled="!hasPickerSelection" @click="openPickerMachine">
                 <view class="picker-desktop-action-icon"><uni-icons type="settings" size="19" color="#2f7a68" /></view>
                 <view><text>机台排程</text><text>按当前设备或工单查看排程</text></view>
                 <text class="picker-open-label">打开</text>
               </button>
             </view>
             <view class="picker-action-grid">
-              <button :disabled="!selectedPickerItem" @click="insertPickerPrompt"><uni-icons type="compose" size="16" color="currentColor" />插入到输入</button>
-              <button :disabled="!selectedPickerItem" @click="openPickerGantt"><uni-icons type="bars" size="16" color="currentColor" />打开甘特图</button>
-              <button :disabled="!selectedPickerItem" @click="openPickerMachine"><uni-icons type="settings" size="16" color="currentColor" />打开机台排程</button>
+              <button :disabled="!hasPickerSelection" @click="insertPickerPrompt"><uni-icons type="compose" size="16" color="currentColor" />插入到输入</button>
+              <button :disabled="!hasPickerSelection" @click="openPickerGantt"><uni-icons type="bars" size="16" color="currentColor" />打开甘特图</button>
+              <button :disabled="!hasPickerSelection" @click="openPickerMachine"><uni-icons type="settings" size="16" color="currentColor" />打开机台排程</button>
             </view>
           </view>
         </view>
@@ -582,30 +585,17 @@
                 <uni-icons type="down" size="12" color="#64748b" />
               </view>
             </picker>
-            <picker class="gantt-filter-picker" mode="selector" :range="ganttMoldPickerOptions" :value="ganttMoldPickerIndex" :disabled="!ganttProject" @change="onGanttMoldChange">
-              <view :class="['gantt-filter-select', !ganttMold ? 'placeholder' : '', !ganttProject ? 'disabled' : '']">
+            <picker class="gantt-filter-picker" mode="selector" :range="ganttMoldPickerOptions" :value="ganttMoldPickerIndex" :disabled="!ganttMoldPickerOptions.length" @change="onGanttMoldChange">
+              <view :class="['gantt-filter-select', !ganttMold ? 'placeholder' : '', !ganttMoldPickerOptions.length ? 'disabled' : '']">
                 <text>{{ ganttMold || '模具' }}</text>
                 <uni-icons type="down" size="12" color="#64748b" />
               </view>
             </picker>
             <view class="gantt-part-filter">
-              <button class="gantt-filter-select gantt-part-trigger" :class="!ganttSelectedParts.length ? 'placeholder' : ''" :disabled="!ganttMold" @click="toggleGanttPartFilter">
+              <button class="gantt-filter-select gantt-part-trigger" :class="!ganttSelectedParts.length ? 'placeholder' : ''" :disabled="!ganttPartOptions.length" @click="toggleGanttPartFilter">
                 <text>{{ ganttPartFilterLabel }}</text>
                 <uni-icons type="down" size="12" color="#64748b" />
               </button>
-              <view v-if="ganttPartFilterOpen" class="gantt-part-filter-panel">
-                <view class="gantt-part-filter-head">
-                  <text>选择零件</text>
-                  <button :disabled="!ganttSelectedParts.length" @click="clearGanttParts">清空</button>
-                </view>
-                <scroll-view scroll-y class="gantt-part-filter-list">
-                  <button v-for="part in ganttPartOptions" :key="part" :class="isGanttPartSelected(part) ? 'selected' : ''" @click="toggleGanttPart(part)">
-                    <uni-icons :type="isGanttPartSelected(part) ? 'checkbox-filled' : 'circle'" size="15" :color="isGanttPartSelected(part) ? '#2f7a68' : '#94a3b8'" />
-                    <text>{{ formatGanttSelectedPart(part) }}</text>
-                  </button>
-                  <view v-if="!ganttPartOptions.length" class="gantt-part-filter-empty">当前模具暂无零件</view>
-                </scroll-view>
-              </view>
             </view>
             <button class="gantt-filter-refresh" :disabled="ganttLoading || ganttBarsLoading" @click="reloadGanttView">
               <uni-icons type="refreshempty" size="15" color="#0f172a" />
@@ -698,6 +688,30 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="ganttPartPickerDialog" type="bottom" background-color="#ffffff" @change="onGanttPartPickerChange">
+      <view class="gantt-part-picker-panel">
+        <view class="gantt-part-picker-head">
+          <button @click="closeGanttPartPicker">取消</button>
+          <view>
+            <text>选择零件</text>
+            <text>{{ ganttPartDraftParts.length ? `已选 ${ganttPartDraftParts.length} 个` : '可多选' }}</text>
+          </view>
+          <button class="primary" @click="applyGanttPartPicker">完成</button>
+        </view>
+        <view class="gantt-part-picker-tools">
+          <text>{{ ganttMold ? `模具 ${ganttMold}` : '全部模具' }}</text>
+          <button :disabled="!ganttPartDraftParts.length" @click="clearGanttDraftParts">清空</button>
+        </view>
+        <scroll-view scroll-y class="gantt-part-picker-list">
+          <button v-for="part in ganttPartOptions" :key="part" :class="isGanttDraftPartSelected(part) ? 'selected' : ''" @click="toggleGanttDraftPart(part)">
+            <text class="gantt-part-check">{{ isGanttDraftPartSelected(part) ? '✓' : '' }}</text>
+            <text>{{ formatGanttSelectedPart(part) }}</text>
+          </button>
+          <view v-if="!ganttPartOptions.length" class="gantt-part-filter-empty">当前范围暂无零件</view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="ganttInfoDialog" type="center" background-color="transparent">
       <view v-if="ganttActiveRow" class="gantt-info-dialog">
         <view class="gantt-info-head">
@@ -732,8 +746,12 @@
             <uni-icons type="search" size="16" color="#64748b" />
             <input v-model="machineSearch" confirm-type="search" placeholder="搜索模具号 / 零件 / 任务号" @confirm="reloadMachineSchedule(true)" />
           </view>
+          <button class="machine-search-btn" :disabled="machineLoading" @click="reloadMachineSchedule(true)">
+            <uni-icons type="search" size="15" color="currentColor" />
+            <text>搜索</text>
+          </button>
           <view class="machine-scale-tabs">
-            <button v-for="item in machineScaleOptions" :key="item.value" :class="machineScale === item.value ? 'active' : ''" @click="machineScale = item.value">{{ item.label }}</button>
+            <button v-for="item in machineScaleOptions" :key="item.value" :class="machineScale === item.value ? 'active' : ''" @click="changeMachineScale(item.value)">{{ item.label }}</button>
           </view>
           <picker class="machine-date-picker" mode="date" :value="machineDateFrom" @change="changeMachineDateFrom">
             <view class="machine-date-input">{{ machineDateFrom }}</view>
@@ -775,8 +793,11 @@
               <view v-else-if="!machineScheduleRows.length" class="machine-empty"><uni-icons type="info" size="34" color="#cbd5e1" /><text>暂无数据</text></view>
               <view v-for="machine in machineScheduleRows" :key="machine.key" class="machine-list-group">
                 <view class="machine-list-group-head" @click="toggleMachineGroup(machine.key)">
-                  <uni-icons :type="machine.expanded ? 'down' : 'right'" size="14" color="#64748b" />
-                  <text>{{ machine.name }}</text><text>{{ machine.tasks.length }}件 / {{ machineTaskHours(machine) }}h</text>
+                  <text v-if="machine.tasks.length" class="machine-expand-symbol">{{ machine.expanded ? '▼' : '▶' }}</text>
+                  <text v-else class="machine-expand-symbol ghost"></text>
+                  <text class="machine-group-name">{{ machine.name }}</text>
+                  <text v-if="machine.statusText" :class="machine.statusBlocked ? 'machine-status-chip blocked' : 'machine-status-chip'">{{ machine.statusText }}</text>
+                  <text class="machine-group-count">{{ machine.tasks.length }}件 / {{ machineTaskHours(machine) }}h</text>
                 </view>
                 <view v-if="machine.expanded" class="machine-task-list">
                   <view v-for="task in machine.tasks" :key="task.key" :class="activeMachineTaskKey === task.key ? 'machine-task-row active' : 'machine-task-row'" @click="focusMachineTaskContext(machine, task)">
@@ -795,9 +816,10 @@
               <view class="machine-timeline-header">
                 <view class="machine-timeline-label-head"></view>
                 <view class="machine-timeline-header-track">
-                  <view v-for="tick in machineTimeTicks" :key="tick.key" :class="tick.dayStart ? 'machine-time-tick day-start' : 'machine-time-tick'" :style="{ left: `${tick.left}rpx` }">
+                  <view v-for="tick in machineTimeTicks" :key="tick.key" :class="tick.dayStart ? 'machine-time-tick day-start' : 'machine-time-tick'" :style="{ left: `${tick.left}rpx`, width: `${tick.width}rpx` }">
                     <text>{{ tick.text }}</text>
                   </view>
+                  <view v-if="machineNowLineVisible" class="machine-now-line header" :style="machineNowLineStyle" />
                 </view>
               </view>
               <view v-if="!machineLoading && !machineScheduleRows.length" class="machine-timeline-empty">暂无排程数据</view>
@@ -805,11 +827,13 @@
                 <text :class="row.type === 'task' ? 'task-label' : ''">{{ row.label }}</text>
                 <view class="machine-timeline-track">
                   <view v-for="tick in machineTimeTicks" :key="`${row.key}-grid-${tick.key}`" :class="tick.dayStart ? 'machine-time-grid day-start' : 'machine-time-grid'" :style="{ left: `${tick.left}rpx` }" />
-                  <view v-if="row.type === 'task' && machineTaskBarWidth(row.task) > 0 && machineTaskBarWidth(row.task) <= 90" class="machine-bar-time-label" :style="{ left: `${machineTaskBarLeft(row.task)}rpx` }">
+                  <view v-if="machineNowLineVisible" class="machine-now-line" :style="machineNowLineStyle" />
+                  <view v-for="segment in row.summarySegments" :key="segment.key" :class="[segment.active ? 'machine-timeline-bar summary active' : 'machine-timeline-bar summary', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, segment.task)"></view>
+                  <view v-if="machineTimelineTaskVisible(row) && machineTaskBarTotalWidth(row.task) > 0 && machineTaskBarTotalWidth(row.task) <= 90" class="machine-bar-time-label" :style="machineTaskLabelStyle(row.task)">
                     {{ machineCompactTaskTime(row.task) }}
                   </view>
-                  <view v-if="row.type === 'task' && machineTaskBarWidth(row.task) > 0" :class="activeMachineTaskKey === row.task.key ? 'machine-timeline-bar active' : 'machine-timeline-bar'" :style="machineTaskBarStyle(row.task)" @click.stop="openMachineTaskDetail(row.machine, row.task)">
-                    <text v-if="machineTaskBarWidth(row.task) > 90">{{ machineCompactTaskTime(row.task) }}</text>
+                  <view v-for="segment in machineTaskBarSegments(row.task)" :key="segment.key" :class="[activeMachineTaskKey === row.task.key ? 'machine-timeline-bar active' : 'machine-timeline-bar', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, row.task)">
+                    <text v-if="segment.showText">{{ machineCompactTaskTime(row.task) }}</text>
                   </view>
                 </view>
               </view>
@@ -824,7 +848,7 @@
         <view class="machine-detail-head">
           <view>
             <text>零件详情</text>
-            <text>{{ displayValue(machineDetailTask.item || machineDetailPart.item || machineDetailTask.reference, '任务详情') }}</text>
+            <text>{{ displayValue(machineDetailPartItem || machineDetailTaskItem || machineDetailTask.reference, '任务详情') }}</text>
           </view>
           <button @click="closeMachineTaskDetail"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
@@ -834,32 +858,32 @@
         </view>
         <scroll-view v-else scroll-y class="machine-detail-body">
           <view class="machine-detail-section">
-            <text class="machine-detail-title">当前工序</text>
+            <text class="machine-detail-title">工件信息</text>
             <view class="machine-detail-grid">
-              <view><text>工单</text><text>{{ displayValue(machineDetailTask.reference || machineDetailTask.gongdan_id) }}</text></view>
-              <view><text>工序</text><text>{{ machineStageLabel(machineDetailTask.process_type || machineDetailTask.processText) }}</text></view>
-              <view><text>当前工序面别</text><text>{{ displayValue(machineDetailTask.face_name || machineDetailTask.faceName) }}</text></view>
-              <view><text>设备</text><text>{{ displayValue(machineDetailTask.resource || machineDetailMachine.name, '委外/未分配') }}</text></view>
-              <view><text>设备说明</text><text>{{ displayValue(machineDetailTask.resource_desc || machineDetailTask.resourceDesc) }}</text></view>
-              <view><text>设备类型</text><text>{{ displayValue(machineDetailTask.resource_category || machineDetailTask.resourceCategory) }}</text></view>
-              <view><text>所属车间</text><text>{{ displayValue(machineDetailTask.resource_workshop || machineDetailTask.resourceWorkshop) }}</text></view>
-              <view><text>数量</text><text>{{ displayValue(machineDetailTask.quantity) }}</text></view>
-              <view><text>工时</text><text>{{ formatMachineHours(machineDetailTask.hours || machineDetailTask.visible_hours || machineDetailTask.duration) || '-' }}</text></view>
-              <view><text>状态</text><text>{{ machineStatusText(machineDetailTask.status) }}</text></view>
-              <view><text>开始时间</text><text>{{ formatTime(machineDetailTask.startdate || machineDetailTask.startText) || '-' }}</text></view>
-              <view><text>结束时间</text><text>{{ formatTime(machineDetailTask.enddate || machineDetailTask.endText) || '-' }}</text></view>
+              <view><text>零件</text><text>{{ displayValue(machineDetailPartItem) }}</text></view>
+              <view><text>零件说明</text><text>{{ displayValue(machineDetailPartDesc) }}</text></view>
+              <view><text>模具</text><text>{{ displayValue(machineDetailMoldCode) }}</text></view>
+              <view><text>项目</text><text>{{ displayValue(machineDetailProjectCode) }}</text></view>
+              <view><text>分类</text><text>{{ displayValue(machineDetailPartCategory) }}</text></view>
+              <view><text>计划类型</text><text>{{ displayValue(machineDetailPlanType) }}</text></view>
             </view>
           </view>
 
           <view class="machine-detail-section">
-            <text class="machine-detail-title">工件信息</text>
+            <text class="machine-detail-title">当前工序</text>
             <view class="machine-detail-grid">
-              <view><text>零件</text><text>{{ displayValue(machineDetailPart.item || machineDetailTask.item) }}</text></view>
-              <view><text>零件说明</text><text>{{ displayValue(machineDetailPart.description) }}</text></view>
-              <view><text>模具</text><text>{{ displayValue(machineDetailPart.mold_code || machineDetailTask.moldCode) }}</text></view>
-              <view><text>项目</text><text>{{ displayValue(machineDetailPart.project_code || machineDetailTask.projectCode) }}</text></view>
-              <view><text>分类</text><text>{{ displayValue(machineDetailPart.category || machineDetailPart.subcategory) }}</text></view>
-              <view><text>计划类型</text><text>{{ displayValue(machineDetailPart.plan_type) }}</text></view>
+              <view><text>工单</text><text>{{ displayValue(machineDetailOrderCode) }}</text></view>
+              <view><text>工序</text><text>{{ machineStageLabel(machineDetailProcessCode) }}</text></view>
+              <view><text>当前工序面别</text><text>{{ displayValue(machineDetailFaceName) }}</text></view>
+              <view><text>设备</text><text>{{ displayValue(machineDetailResourceName, '委外/未分配') }}</text></view>
+              <view><text>设备说明</text><text>{{ displayValue(machineDetailResourceDesc) }}</text></view>
+              <view><text>设备类型</text><text>{{ displayValue(machineDetailResourceCategory) }}</text></view>
+              <view><text>所属车间</text><text>{{ displayValue(machineDetailResourceWorkshop) }}</text></view>
+              <view><text>数量</text><text>{{ displayValue(machineDetailQuantity) }}</text></view>
+              <view><text>工时</text><text>{{ formatMachineHours(machineDetailHours) || '-' }}</text></view>
+              <view><text>状态</text><text>{{ machineDetailStatusText }}</text></view>
+              <view><text>开始时间</text><text>{{ formatTime(machineDetailStartTime) || '-' }}</text></view>
+              <view><text>结束时间</text><text>{{ formatTime(machineDetailEndTime) || '-' }}</text></view>
             </view>
           </view>
 
@@ -1017,22 +1041,34 @@
             <text>批量委外</text>
           </view>
           <view class="outsource-batch-head-stats">
-            <text>{{ outsourceBatchGroups.length }} 工序</text>
-            <text>{{ outsourceBatchSelectedParts.length }} 整件</text>
-            <text>{{ outsourceBatchSelectedVisibleCount }} 工序已选</text>
+            <text>{{ outsourceBatchTreeStats.operationCount }} 工序</text>
+            <text>{{ outsourceBatchStats.leafCount }} 已选</text>
+            <text>{{ outsourceBatchStats.operationCount }} 工序/面别已选</text>
           </view>
           <button @click="closeOutsourceBatchDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
         <view class="outsource-batch-toolbar">
           <view class="outsource-batch-field">
+            <text>项目</text>
+            <picker mode="selector" :range="outsourceBatchProjectLabels" :value="outsourceBatchProjectIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProjectOptions.length" @change="changeOutsourceBatchProject">
+              <view class="outsource-batch-select">{{ outsourceBatchProjectLabel }}</view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field">
+            <text>模具</text>
+            <picker mode="selector" :range="outsourceBatchMoldLabels" :value="outsourceBatchMoldIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProjectNo || !outsourceBatchMoldOptions.length" @change="changeOutsourceBatchMold">
+              <view class="outsource-batch-select">{{ outsourceBatchMoldLabel }}</view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field">
             <text>工单</text>
-            <picker mode="selector" :range="outsourceBatchOrderLabels" :value="outsourceBatchOrderIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving" @change="changeOutsourceBatchOrder">
+            <picker mode="selector" :range="outsourceBatchOrderLabels" :value="outsourceBatchOrderIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProjectNo || !outsourceBatchMoldNo || !outsourceBatchOrderOptions.length" @change="changeOutsourceBatchOrder">
               <view class="outsource-batch-select">{{ outsourceBatchOrderLabel }}</view>
             </picker>
           </view>
           <view class="outsource-batch-field">
             <text>工序类型</text>
-            <picker mode="selector" :range="outsourceBatchProcessLabels" :value="outsourceBatchProcessIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchRows.length" @change="changeOutsourceBatchProcessType">
+            <picker mode="selector" :range="outsourceBatchProcessLabels" :value="outsourceBatchProcessIndex" :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchProcessOptions.length" @change="changeOutsourceBatchProcessType">
               <view class="outsource-batch-select">{{ outsourceBatchProcessLabel }}</view>
             </picker>
           </view>
@@ -1042,16 +1078,16 @@
           </button>
         </view>
         <view class="outsource-batch-preview">
-          <text>批次号: {{ outsourceBatchNo || '-' }}</text>
-          <text>按工单和工序类型选择委外工序，首道可立即进入委外中，其余工序等待前序完成后自动委外。</text>
+          <text>批次号：{{ outsourceBatchNo || '-' }}</text>
+          <text>{{ outsourceBatchHelpText }}</text>
         </view>
         <view v-if="outsourceBatchError" class="outsource-batch-notice error">{{ outsourceBatchError }}</view>
         <view class="outsource-batch-tree-panel">
           <view class="outsource-batch-tree-title">
-            <text>{{ outsourceBatchLoading ? '加载中...' : '工序明细 ' + outsourceBatchGroups.length + ' 项' }}</text>
+            <text>{{ outsourceBatchLoading ? '加载中...' : '工序明细 ' + outsourceBatchTreeStats.operationCount + ' 项' }}</text>
             <view>
               <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchCheckedKeys.length" @click="clearOutsourceBatchSelection">清除建议</button>
-              <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchGroups.length" @click="selectAllOutsourceBatchLeaves">{{ outsourceBatchAllSelected ? '取消全选工序' : '全选工序' }}</button>
+              <button :disabled="outsourceBatchLoading || outsourceBatchSaving || !outsourceBatchLeafKeys.length" @click="selectAllOutsourceBatchLeaves">{{ outsourceBatchAllSelected ? '取消全选' : '全选工序' }}</button>
             </view>
           </view>
           <scroll-view scroll-y class="outsource-batch-tree-scroll">
@@ -1061,18 +1097,18 @@
               <view
                 v-for="row in outsourceBatchVisibleRows"
                 :key="row.key"
-                :class="['outsource-batch-node', 'level-' + row.level, !row.selectable && !row.children.length ? 'disabled' : '', isOutsourceBatchRowChecked(row) ? 'active' : '']"
+                :class="['outsource-batch-node', 'level-' + row.level, !canToggleOutsourceBatchRow(row) && !row.children.length ? 'disabled' : '', isOutsourceBatchRowChecked(row) ? 'active' : '']"
                 :style="{ paddingLeft: (12 + row.level * 22) + 'rpx' }"
               >
                 <button v-if="row.children.length" class="outsource-batch-expand" @click.stop="toggleOutsourceBatchNode(row.key)">
                   <uni-icons :type="outsourceBatchCollapsedKeys.includes(row.key) ? 'right' : 'down'" size="14" color="#64748b" />
                 </button>
                 <view v-else class="outsource-batch-expand ghost"></view>
-                <button v-if="row.selectable" class="outsource-batch-check" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click.stop="toggleOutsourceBatchRow(row)">
+                <button v-if="canToggleOutsourceBatchRow(row)" class="outsource-batch-check" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click.stop="toggleOutsourceBatchRow(row)">
                   <uni-icons v-if="isOutsourceBatchRowChecked(row)" type="checkmarkempty" size="15" color="#ffffff" />
                 </button>
                 <view v-else class="outsource-batch-check ghost"></view>
-                <view class="outsource-batch-copy" @click="row.children.length ? toggleOutsourceBatchNode(row.key) : toggleOutsourceBatchRow(row)">
+                <view class="outsource-batch-copy" @click="canToggleOutsourceBatchRow(row) ? toggleOutsourceBatchRow(row) : (row.children.length ? toggleOutsourceBatchNode(row.key) : null)">
                   <view>
                     <text :class="['outsource-batch-tag', row.type]">{{ outsourceBatchNodeTypeLabel(row.type) }}</text>
                     <text>{{ row.title || '-' }}</text>
@@ -1102,8 +1138,8 @@
         </view>
         <view class="outsource-batch-foot">
           <button class="outsource-batch-cancel" :disabled="outsourceBatchSaving" @click="closeOutsourceBatchDialog">取消</button>
-          <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || (!outsourceBatchSelectedParts.length && !outsourceBatchSelectedGroups.length) || !outsourceBatchDueDate" @click="submitOutsourceBatch">
-            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchSelectedParts.length + ' 个零件、' + outsourceBatchSelectedGroups.length + ' 个工序（' + outsourceBatchSelectedOperationCount + ' 道面别）' }}
+          <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedLeafKeys.length || !outsourceBatchDueDate" @click="submitOutsourceBatch">
+            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchStats.leafCount + ' 项（' + outsourceBatchStats.operationCount + ' 工序/面别）' }}
           </button>
         </view>
       </view>
@@ -1318,62 +1354,29 @@
           <view class="capacity-reserve-summary">
             <text>余量比例</text>
             <text>{{ capacityReservePercent }}%</text>
-            <text>为插单和异常预留可用设备余量</text>
+            <text>拖动滑块即可预留设备产能</text>
           </view>
           <view class="capacity-reserve-slider">
-            <view class="capacity-reserve-slider-top">
-              <text>拖动调节</text>
-              <text>{{ capacityReservePercent }} / 100</text>
-            </view>
             <slider
               :value="capacityReservePercent"
               :min="0"
               :max="100"
-              :step="1"
+              :step="5"
               active-color="#2f7a68"
               background-color="#d8e2ec"
               block-color="#ffffff"
-              :block-size="22"
-              @changing="changeCapacityReservePercent"
+              :block-size="28"
+              @changing="dragCapacityReservePercent"
               @change="changeCapacityReservePercent"
             />
-            <view class="capacity-reserve-meter">
-              <view :style="{ width: `${capacityReservePercent}%` }"></view>
-            </view>
-            <view class="capacity-reserve-slider-labels">
-              <text>0%</text>
-              <text>25%</text>
-              <text>50%</text>
-              <text>75%</text>
-              <text>100%</text>
-            </view>
-            <view class="capacity-reserve-quick">
-              <button
-                v-for="item in [0, 25, 50, 75, 100]"
-                :key="item"
-                :class="capacityReservePercent === item ? 'active' : ''"
-                @click="setCapacityReservePercent(item)"
-              >
-                {{ item }}%
-              </button>
-            </view>
-          </view>
-          <view class="capacity-reserve-input-wrap">
-            <text>精确输入</text>
-            <view>
-              <input v-model.number="capacityReservePercentInput" type="number" @blur="confirmCapacityReservePercent" @confirm="confirmCapacityReservePercent" />
-              <text>%</text>
-            </view>
           </view>
         </view>
 
         <view class="capacity-reserve-stats">
-          <view><text>{{ capacityReservePercent }}%</text><text>余量比例</text></view>
-          <view><text>{{ capacityReserveStatValue(capacityReservePreview?.reservedCount || capacityReservePreview?.reserved_count, capacityReserveReservedRows.length) }}</text><text>保留/停用</text></view>
+          <view><text>{{ capacityReserveStatValue(capacityReservePreview?.reservedCount || capacityReservePreview?.reserved_count, capacityReserveReservedRows.length) }}</text><text>预留设备</text></view>
           <view><text>{{ capacityReserveStatValue(capacityReservePreview?.enabledCount || capacityReservePreview?.enabled_count, capacityReserveEnabledRows.length) }}</text><text>在用设备</text></view>
           <view><text>{{ capacityReserveStatValue(capacityReservePreview?.unavailableCount || capacityReservePreview?.unavailable_count, capacityReserveUnavailableRows.length) }}</text><text>不可用</text></view>
           <view><text>{{ capacityReserveStatValue(capacityReservePreview?.totalEquipment || capacityReservePreview?.total_equipment, capacityReserveAllRows.length || '-') }}</text><text>总设备</text></view>
-          <view><text>{{ capacityReservePreview?.category || '全部' }}</text><text>类别</text></view>
         </view>
 
         <view v-if="capacityReserveError" class="capacity-reserve-alert error">{{ capacityReserveError }}</view>
@@ -1454,7 +1457,9 @@
               </view>
               <view class="exception-report-field">
                 <text>来源模块</text>
-                <input v-model="exceptionReportForm.sourceModule" placeholder="请选择或输入来源模块" />
+                <picker mode="selector" :range="exceptionSourceModuleLabels" :value="exceptionSourceModuleIndex" @change="changeExceptionSourceModule">
+                  <view>{{ exceptionSourceModuleLabel }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>项目号</text>
@@ -1476,6 +1481,12 @@
                 <text>关联单据</text>
                 <picker mode="selector" :range="exceptionDocTypeLabels" :value="exceptionDocTypeIndex" @change="changeExceptionDocType">
                   <view>{{ exceptionDocTypeLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>单据号</text>
+                <picker mode="selector" :range="exceptionRelatedDocLabels" :value="exceptionRelatedDocIndex" @change="changeExceptionRelatedDoc">
+                  <view>{{ exceptionRelatedDocLabel }}</view>
                 </picker>
               </view>
             </view>
@@ -1506,6 +1517,12 @@
                 <text>零件</text>
                 <picker mode="selector" :range="exceptionPartLabels" :value="exceptionPartIndex" @change="changeExceptionPart">
                   <view>{{ exceptionPartLabel }}</view>
+                </picker>
+              </view>
+              <view class="exception-report-field">
+                <text>源单明细</text>
+                <picker mode="selector" :range="exceptionSourceLineLabels" :value="exceptionSourceLineIndex" @change="changeExceptionSourceLine">
+                  <view>{{ exceptionSourceLineLabel }}</view>
                 </picker>
               </view>
               <view class="exception-report-field">
@@ -1545,23 +1562,33 @@
               </view>
               <view class="exception-report-field">
                 <text>责任部门</text>
-                <input v-model="exceptionReportForm.ownerDept" placeholder="责任部门" />
+                <picker mode="selector" :range="exceptionDeptLabels" :value="exceptionDeptIndex" @change="changeExceptionDept">
+                  <view>{{ exceptionDeptLabel }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>责任人</text>
-                <view class="exception-report-readonly">{{ displayValue(exceptionReportForm.ownerUser) }}</view>
+                <picker mode="selector" :range="exceptionUserLabels" :value="exceptionUserIndex" @change="changeExceptionUser">
+                  <view>{{ exceptionUserLabel }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>需整修</text>
-                <switch :checked="exceptionReportForm.needRepair" color="#2f7a68" @change="exceptionReportForm.needRepair = $event.detail.value" />
+                <picker mode="selector" :range="exceptionDecisionLabels" :value="exceptionDecisionIndex(exceptionReportForm.needRepair)" @change="changeExceptionDecision('needRepair', $event)">
+                  <view>{{ exceptionDecisionLabel(exceptionReportForm.needRepair) }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>需修模改模</text>
-                <switch :checked="exceptionReportForm.needRemold" color="#2f7a68" @change="exceptionReportForm.needRemold = $event.detail.value" />
+                <picker mode="selector" :range="exceptionDecisionLabels" :value="exceptionDecisionIndex(exceptionReportForm.needRemold)" @change="changeExceptionDecision('needRemold', $event)">
+                  <view>{{ exceptionDecisionLabel(exceptionReportForm.needRemold) }}</view>
+                </picker>
               </view>
               <view class="exception-report-field">
                 <text>需排产</text>
-                <switch :checked="exceptionReportForm.needPlan" color="#2f7a68" @change="exceptionReportForm.needPlan = $event.detail.value" />
+                <picker mode="selector" :range="exceptionDecisionLabels" :value="exceptionDecisionIndex(exceptionReportForm.needPlan)" @change="changeExceptionDecision('needPlan', $event)">
+                  <view>{{ exceptionDecisionLabel(exceptionReportForm.needPlan) }}</view>
+                </picker>
               </view>
             </view>
           </view>
@@ -1675,8 +1702,7 @@
         <view class="preplan-dialog-toolbar">
           <text>{{ preplanDialogToolbarText(activePreplanSection) }}</text>
           <view v-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-actions">
-            <button @click="preplanDueOpen = !preplanDueOpen">计划交期时间</button>
-            <button @click="preplanAddOpen = !preplanAddOpen">添加委外</button>
+            <button @click="preplanDueOpen = !preplanDueOpen">委外交期</button>
           </view>
           <text v-else-if="activePreplanSection.extra">{{ activePreplanSection.extra }}</text>
         </view>
@@ -1684,13 +1710,28 @@
           <view v-if="!activePreplanRows.length" class="preplan-dialog-empty">{{ activePreplanSection.emptyText || '暂无明细' }}</view>
           <view v-else-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-section">
             <view v-if="preplanDueOpen" class="preplan-due-panel">
-              <text>计划交期时间</text>
-              <input type="date" placeholder="年 / 月 / 日" />
+              <text>默认委外交期（必填）</text>
+              <picker mode="date" :value="preplanDefaultDueDate" @change="changePreplanDefaultDueDate">
+                <view :class="preplanDefaultDueDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                  {{ preplanDefaultDueDate || '年 / 月 / 日' }}
+                </view>
+              </picker>
+              <text>必填；单张工单未单独设置时使用默认交期</text>
             </view>
-            <view v-if="preplanAddOpen" class="preplan-add-panel">
-              <text>委外类型</text>
-              <button>零件委外</button>
-              <button class="active">工序委外</button>
+            <view v-if="preplanDueTask" class="preplan-due-progress">
+              <view class="preplan-due-progress-head">
+                <text>{{ preplanDueTaskStageText(preplanDueTask) }}</text>
+                <text>{{ preplanDueTaskPercent(preplanDueTask) }}%</text>
+              </view>
+              <view class="preplan-due-progress-track">
+                <view class="preplan-due-progress-fill" :style="{ width: `${preplanDueTaskBarPercent(preplanDueTask)}%` }"></view>
+              </view>
+              <view class="preplan-due-progress-meta">
+                <text>已处理 {{ preplanDueTaskProcessed(preplanDueTask) }}/{{ preplanDueTaskTotal(preplanDueTask) }}</text>
+                <text>转正式 {{ preplanDueTaskNumber(preplanDueTask, 'convertedCount', 'converted_count') }}</text>
+                <text>排产 {{ preplanDueTaskNumber(preplanDueTask, 'scheduledCount', 'scheduled_count') }}</text>
+                <text>失败 {{ preplanDueTaskNumber(preplanDueTask, 'failedCount', 'failed_count') }}</text>
+              </view>
             </view>
             <view v-for="(row, index) in activePreplanRows" :key="`approval-${index}`" class="preplan-approval-card">
               <view class="preplan-approval-head">
@@ -1698,6 +1739,15 @@
                 <text>{{ costSheetApprovalStatusText(row) }}</text>
               </view>
               <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
+              <label class="preplan-reason-field">
+                <text>本工单委外交期</text>
+                <picker mode="date" :value="preplanDueDateForRow(row) || preplanDefaultDueDate" @change="changePreplanDueDate(row, $event)">
+                  <view :class="effectivePreplanDueDate(row) ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                    {{ effectivePreplanDueDate(row) || '年 / 月 / 日' }}
+                  </view>
+                </picker>
+              </label>
+              <text class="preplan-due-status">{{ preplanDueDateForRow(row) ? '已单独设置交期' : (preplanDefaultDueDate ? '使用默认交期' : '待填写交期') }}</text>
               <label class="preplan-reason-field">
                 <text>委外原因</text>
                 <input :value="costSheetApprovalReason(row)" disabled />
@@ -1711,13 +1761,15 @@
                   {{ costSheetOperationText(operation) }}
                 </button>
               </view>
-              <view class="preplan-approval-actions">
-                <button>设为整件委外</button>
-                <button>删除建议</button>
-              </view>
             </view>
             <view class="preplan-approval-footer">
-              <button>全部审批</button>
+              <button
+                :class="canSubmitPreplanDue || preplanDueSubmitting ? 'preplan-due-submit active' : 'preplan-due-submit'"
+                :disabled="!canSubmitPreplanDue || preplanDueSubmitting"
+                @click="submitPreplanDueConfirmation"
+              >
+                {{ preplanDueSubmitting ? preplanDueSubmitText : '确认交期' }}
+              </button>
             </view>
           </view>
           <view v-else-if="activePreplanSection.variant === 'skipped'" class="preplan-dialog-section">
@@ -1961,6 +2013,7 @@ const selectedFile = ref(null)
 const uploadType = ref('moldZip')
 const workOrderPickerPopup = ref(null)
 const ganttDialog = ref(null)
+const ganttPartPickerDialog = ref(null)
 const ganttInfoDialog = ref(null)
 const machineScheduleDialog = ref(null)
 const machineDetailDialog = ref(null)
@@ -1981,6 +2034,8 @@ const machinePage = ref(1)
 const machinePageSize = ref(8)
 const machineTotal = ref(0)
 const machineWindowDays = ref(1)
+const machineLoadSummary = ref({})
+const machineNowTime = ref(Date.now())
 const activeMachineTaskKey = ref('')
 const machineTimelineScrollLeft = ref(0)
 const machineFocusSnapshot = ref(null)
@@ -2012,6 +2067,8 @@ const outsourceBatchDueDate = ref('')
 const outsourceBatchRemark = ref('')
 const outsourceBatchProcessType = ref('')
 const outsourceBatchProcessOptions = ref([])
+const outsourceBatchProjectNo = ref('')
+const outsourceBatchMoldNo = ref('')
 const outsourceBatchOrderNo = ref('')
 const routeAdjustDialog = ref(null)
 const routeAdjustSearch = ref('')
@@ -2043,7 +2100,6 @@ const routeAdjustForm = ref({
 })
 const capacityReserveDialog = ref(null)
 const capacityReservePercent = ref(50)
-const capacityReservePercentInput = ref(50)
 const capacityReservePreview = ref(null)
 const capacityReserveLoading = ref(false)
 const capacityReserveSaving = ref(false)
@@ -2060,16 +2116,25 @@ const exceptionMolds = ref([])
 const exceptionParts = ref([])
 const exceptionWorkOrders = ref([])
 const exceptionResources = ref([])
+const exceptionDepartments = ref([])
+const exceptionUsers = ref([])
+const exceptionRelatedDocs = ref([])
+const exceptionSourceLines = ref([])
 const exceptionReportForm = ref(createExceptionReportForm())
 const pickerMode = ref('workOrder')
 const pickerSearch = ref('')
 const selectedPickerItem = ref(null)
+const selectedPickerItems = ref([])
 const costSheetPreviewDialog = ref(null)
 const activeCostSheetPreview = ref({})
 const preplanDialog = ref(null)
 const activePreplanSection = ref({})
 const preplanDueOpen = ref(false)
-const preplanAddOpen = ref(false)
+const preplanDefaultDueDate = ref('')
+const preplanDueDateMap = ref({})
+const preplanDueSubmitting = ref(false)
+const preplanDueSubmitText = ref('确认交期')
+const preplanDueTask = ref(null)
 const openedSkippedGroups = ref([])
 const awardDialog = ref(null)
 const activeAwardAction = ref({})
@@ -2082,6 +2147,7 @@ const ganttBars = ref([])
 const ganttProject = ref('')
 const ganttMold = ref('')
 const ganttSelectedParts = ref([])
+const ganttPartDraftParts = ref([])
 const ganttPendingContext = ref({})
 const ganttPartFilterOpen = ref(false)
 const ganttScaleValue = ref(1)
@@ -2140,6 +2206,19 @@ const machineScaleOptions = [
   { value: 'day', label: '按天' }
 ]
 const MACHINE_TIMELINE_LABEL_WIDTH = 150
+const MACHINE_TIMELINE_MOBILE_LABEL_WIDTH = 210
+const MACHINE_PROCESS_COLOR_MAP = {
+  S: '#1677ff', SS: '#2f54eb', SS_PIN: '#4096ff',
+  Z: '#8c8c8c', X: '#597ef7',
+  CM: '#52c41a', JM: '#73d13d', M: '#389e0d', PM: '#95de64',
+  YM: '#b7eb8f', MZ: '#d9f7be',
+  PTR: '#cf1322', ZKR: '#a8071a', SL: '#ff4d4f', CSL: '#ff7875',
+  CK: '#13c2c2',
+  WZ: '#faad14', WC: '#ffc53d', WE: '#fa8c16',
+  DK: '#722ed1', EDM: '#9254de',
+  QC: '#bfbfbf', BH: '#d48806', DH: '#d48806', PG: '#eb2f96', DG: '#8c8c8c',
+  NH: '#cf1322', CJNH: '#cf1322', PVD: '#cf1322', DYG: '#cf1322', DLC: '#cf1322', NHGL: '#cf1322'
+}
 const machinePageSizeOptions = [6, 8, 12, 16, 50]
 const plannerToolGroups = [
   {
@@ -2262,6 +2341,8 @@ const ganttPartFilterLabel = computed(() => {
   if (ganttSelectedParts.value.length === 1) return formatGanttSelectedPart(ganttSelectedParts.value[0])
   return ganttSelectedParts.value.length ? `${ganttSelectedParts.value.length} 个零件` : '选择零件'
 })
+const ganttSelectedPartKeys = computed(() => new Set(ganttSelectedParts.value.map(normalizeGanttPart)))
+const ganttPartDraftKeys = computed(() => new Set(ganttPartDraftParts.value.map(normalizeGanttPart)))
 const ganttScaleMs = computed(() => {
   const value = Math.max(1, Number(ganttScaleValue.value) || 1)
   return value * (ganttScaleUnit.value === 'hour' ? 3600000 : 86400000)
@@ -2271,10 +2352,7 @@ const ganttVisibleRange = computed(() => {
   return ganttTimelineRange(sourceRows)
 })
 const ganttChartRows = computed(() => {
-  const selected = ganttSelectedParts.value
-  const rows = (selected.length
-    ? ganttBars.value.filter((item) => selected.some((part) => ganttPartMatches(item, part)))
-    : []).filter((item) => ganttTimeValue(item, 'start') > 0)
+  const rows = ganttChartSourceRows()
   const { min, max } = ganttVisibleRange.value
   const range = Math.max(max - min, 1)
   return rows
@@ -2358,6 +2436,7 @@ const ganttSectionTitle = computed(() => {
 const ganttScopeText = computed(() => {
   if (ganttMold.value && ganttSelectedParts.value.length) return `模具 ${ganttMold.value} · ${ganttSelectedParts.value.length} 个零件`
   if (ganttMold.value) return `模具 ${ganttMold.value} · 请选择零件`
+  if (ganttSelectedParts.value.length) return `全部模具 · ${ganttSelectedParts.value.length} 个零件`
   return '全部模具 · 请选择零件'
 })
 const pickerDeviceRows = computed(() => {
@@ -2374,16 +2453,41 @@ const pickerDeviceRows = computed(() => {
   return Array.from(map.values()).filter((item) => !keyword || pickerSearchText(item).includes(keyword))
 })
 const selectedPickerKey = computed(() => selectedPickerItem.value ? pickerItemKey(selectedPickerItem.value) : '')
+const selectedPickerKeys = computed(() => new Set(selectedPickerItems.value.map(pickerItemKey)))
+const hasPickerSelection = computed(() => pickerMode.value === 'workOrder' ? selectedPickerItems.value.length > 0 : Boolean(selectedPickerItem.value))
+const pickerSelectionSummary = computed(() => {
+  if (pickerMode.value === 'device') {
+    return selectedPickerItem.value ? `当前机台：${pickerItemTitle(selectedPickerItem.value)}` : '未选择'
+  }
+  const titles = selectedPickerItems.value.map(pickerItemTitle).filter(Boolean)
+  if (!titles.length) return '未选择'
+  const visibleTitles = titles.slice(0, 3).join('、')
+  return titles.length > 3 ? `已选工单：${visibleTitles} 等 ${titles.length} 个` : `已选工单：${visibleTitles}`
+})
 const selectedPickerRows = computed(() => {
-  const item = selectedPickerItem.value
-  if (!item) return []
-  if (item.type === 'device') return normalizeList(item.rows)
-  const workOrder = firstText(item.workOrder, item.work_order, item.orderNo, item.order_no, item.order)
-  if (!workOrder) return [item]
-  return orderRows.value.filter((row) => firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order) === workOrder)
+  if (pickerMode.value === 'device') {
+    const item = selectedPickerItem.value
+    return item ? normalizeList(item.rows) : []
+  }
+  const selected = normalizeList(selectedPickerItems.value)
+  if (!selected.length) return []
+  const workOrders = new Set(selected.map((item) => firstText(item.workOrder, item.work_order, item.orderNo, item.order_no, item.order)).filter(Boolean))
+  const rows = workOrders.size
+    ? orderRows.value.filter((row) => workOrders.has(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)))
+    : selected
+  const byKey = new Map()
+  rows.forEach((row) => byKey.set(orderRowKey(row), row))
+  return Array.from(byKey.values())
 })
 const activePreplanRows = computed(() => normalizeList(activePreplanSection.value?.rows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
+const canSubmitPreplanDue = computed(() => {
+  if (preplanDueSubmitting.value) return false
+  const rows = activePreplanRows.value
+  if (!rows.length) return false
+  if (!preplanDefaultDueDate.value) return false
+  return preplanConfirmableDueRows(rows).length > 0
+})
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
 const activePreviewRows = computed(() => normalizeList(activePreviewSheet.value?.rows))
@@ -2401,12 +2505,15 @@ const machineScheduleRows = computed(() => normalizeList(machineRows.value).map(
       key: firstText(task.key, task.id, task.assignmentId, task.assignment_id, task.taskId, task.task_id, task.reference, `${machineIndex}-${taskIndex}`),
       itemText: item,
       barText: `${shortMachineTaskName(item)} ${formatMachineHours(hours)}`.trim(),
+      processCode: process,
       processText: machineStageLabel(process),
       moldCode: firstText(task.mold_code, task.moldCode, task.mold, task.mould_code, task.mouldCode),
       projectCode: firstText(task.project_code, task.projectCode, task.project, task.projectName, task.project_name),
       orderCode,
-      reference: firstText(orderCode, task.reference),
+      gongdan_id: firstText(task.gongdan_id, orderCode),
+      reference: firstText(task.reference, task.operationplan_reference, task.operationPlanReference),
       quantity: firstText(task.quantity, task.qty, task.count),
+      hours,
       hoursText: formatMachineHours(hours),
       statusText: machineStatusText(task.status),
       startText: start,
@@ -2415,11 +2522,14 @@ const machineScheduleRows = computed(() => normalizeList(machineRows.value).map(
     }
   })
   const key = firstText(machine.key, machine.id, machine.resourceId, machine.resource_id, machine.name, machine.machineName, machine.machine_name, machineIndex)
+  const resourceStatus = machineResourceStatus(machine)
   return {
     ...machine,
     key,
     name: firstText(machine.name, machine.machineName, machine.machine_name, machine.resource, machine.resourceName, machine.resource_name, '未命名机台'),
-    expanded: !machineCollapsedKeys.value.includes(key),
+    statusText: resourceStatus.text,
+    statusBlocked: resourceStatus.blocked,
+    expanded: !machineCollapsedKeys.value.map((item) => firstText(item)).includes(firstText(key)),
     tasks
   }
 }))
@@ -2429,8 +2539,31 @@ const machinePageSizeLabels = computed(() => machinePageSizeOptions.map((item) =
 const machinePageSizeIndex = computed(() => Math.max(machinePageSizeOptions.indexOf(Number(machinePageSize.value)), 0))
 const machineFocusedContextLabel = computed(() => [machineFocusedContext.value.resource, machineFocusedContext.value.order].filter(Boolean).join(' / '))
 const machineLoadRate = computed(() => {
-  const days = Math.max(Number(machineWindowDays.value) || 1, 1)
-  const used = machineScheduleRows.value.reduce((sum, machine) => sum + Number(machineTaskHours(machine) || 0), 0)
+  const summary = record(machineLoadSummary.value)
+  const explicitRate = machineNumericValue(firstText(
+    summary.loadRate,
+    summary.load_rate,
+    summary.utilization,
+    summary.utilizationRate,
+    summary.utilization_rate,
+    summary.rate,
+    summary.percent,
+    summary.load_percent
+  ), NaN)
+  if (Number.isFinite(explicitRate)) {
+    const normalizedRate = explicitRate > 0 && explicitRate <= 1 ? explicitRate * 100 : explicitRate
+    return Math.round(normalizedRate * 10) / 10
+  }
+  const usedHours = machineNumericValue(firstText(summary.usedHours, summary.used_hours, summary.scheduledHours, summary.scheduled_hours, summary.totalHours, summary.total_hours), NaN)
+  const capacityHours = machineNumericValue(firstText(summary.capacityHours, summary.capacity_hours, summary.availableHours, summary.available_hours), NaN)
+  if (Number.isFinite(usedHours) && Number.isFinite(capacityHours) && capacityHours > 0) {
+    return Math.round((usedHours / capacityHours) * 1000) / 10
+  }
+  const days = machineSelectedWindowDays()
+  const used = machineScheduleRows.value.reduce((sum, machine) => {
+    const explicitHours = machineNumericValue(firstText(machine.total_hours, machine.totalHours, machine.usedHours, machine.used_hours), NaN)
+    return sum + (Number.isFinite(explicitHours) ? explicitHours : Number(machineTaskHours(machine) || 0))
+  }, 0)
   const capacity = machineScheduleRows.value.length * 24 * days
   return capacity > 0 ? Math.round((used / capacity) * 1000) / 10 : 0
 })
@@ -2440,10 +2573,35 @@ const machineDetailTask = computed(() => ({
   ...(record(machineDetailData.value?.current_task) || {})
 }))
 const machineDetailMachine = computed(() => record(machineDetailFallbackMachine.value) || {})
+const machineDetailPartItem = computed(() => shortMachineTaskName(firstText(machineDetailPart.value.item, machineDetailPart.value.part_no, machineDetailPart.value.partNo, machineDetailTask.value.item, machineDetailTask.value.itemText)))
+const machineDetailTaskItem = computed(() => shortMachineTaskName(firstText(machineDetailTask.value.item, machineDetailTask.value.itemText, machineDetailTask.value.part_no, machineDetailTask.value.partNo)))
+const machineDetailPartDesc = computed(() => firstText(machineDetailPart.value.description, machineDetailPart.value.item_description, machineDetailPart.value.itemDescription, machineDetailTask.value.description, machineDetailTask.value.part_description, machineDetailTask.value.partDescription, machineDetailPartItem.value))
+const machineDetailMoldCode = computed(() => firstText(machineDetailPart.value.mold_code, machineDetailPart.value.moldCode, machineDetailTask.value.mold_code, machineDetailTask.value.moldCode))
+const machineDetailProjectCode = computed(() => firstText(machineDetailPart.value.project_code, machineDetailPart.value.projectCode, machineDetailTask.value.project_code, machineDetailTask.value.projectCode))
+const machineDetailPartCategory = computed(() => firstText(machineDetailPart.value.category, machineDetailPart.value.subcategory, machineDetailTask.value.category, machineDetailTask.value.subcategory))
+const machineDetailPlanType = computed(() => firstText(machineDetailPart.value.plan_type, machineDetailPart.value.planType, machineDetailPart.value.source, machineDetailTask.value.plan_type, machineDetailTask.value.planType, machineDetailTask.value.source))
+const machineDetailOrderCode = computed(() => firstText(machineDetailTask.value.reference, machineDetailTask.value.operationplan_reference, machineDetailTask.value.operationPlanReference, machineDetailTask.value.gongdan_id, machineDetailTask.value.work_order, machineDetailTask.value.workOrder, machineDetailTask.value.work_order_no, machineDetailTask.value.orderCode, machineDetailTask.value.order_id, machineDetailTask.value.orderNo, machineDetailTask.value.order_no))
+const machineDetailProcessCode = computed(() => firstText(machineDetailTask.value.process_type, machineDetailTask.value.processCode, machineDetailTask.value.processType, machineDetailTask.value.operationCode, machineDetailTask.value.operation_code, machineDetailTask.value.processText))
+const machineDetailFaceName = computed(() => firstText(machineDetailTask.value.face_name, machineDetailTask.value.faceName))
+const machineDetailResourceName = computed(() => firstText(machineDetailTask.value.resource, machineDetailTask.value.resource_id, machineDetailTask.value.resourceId, machineDetailMachine.value.name))
+const machineDetailResourceDesc = computed(() => firstText(machineDetailTask.value.resource_desc, machineDetailTask.value.resourceDesc, machineDetailTask.value.resource_description, machineDetailTask.value.resourceDescription, machineDetailResourceName.value))
+const machineDetailResourceCategory = computed(() => firstText(machineDetailTask.value.resource_category, machineDetailTask.value.resourceCategory, machineDetailTask.value.machine_category, machineDetailTask.value.machineCategory, machineDetailTask.value.resource_type, machineDetailTask.value.resourceType))
+const machineDetailResourceWorkshop = computed(() => firstText(machineDetailTask.value.resource_workshop, machineDetailTask.value.resourceWorkshop, machineDetailTask.value.workshop))
+const machineDetailQuantity = computed(() => firstText(machineDetailTask.value.quantity, machineDetailTask.value.qty, machineDetailTask.value.count))
+const machineDetailHours = computed(() => firstText(machineDetailTask.value.hours, machineDetailTask.value.visible_hours, machineDetailTask.value.visibleHours, machineDetailTask.value.duration_hours, machineDetailTask.value.durationHours, machineDetailTask.value.duration))
+const machineDetailStatusText = computed(() => machineDetailTask.value.is_outsourced || machineDetailTask.value.isOutsourced ? '委外' : machineStatusText(machineDetailTask.value.status))
+const machineDetailStartTime = computed(() => firstText(machineDetailTask.value.startdate, machineDetailTask.value.startDate, machineDetailTask.value.startText, machineDetailTask.value.visible_startdate, machineDetailTask.value.visibleStartdate))
+const machineDetailEndTime = computed(() => firstText(machineDetailTask.value.enddate, machineDetailTask.value.endDate, machineDetailTask.value.endText, machineDetailTask.value.visible_enddate, machineDetailTask.value.visibleEnddate))
 const machineDetailResources = computed(() => normalizeList(machineDetailData.value?.resources))
 const machineDetailOperations = computed(() => normalizeList(machineDetailData.value?.operations))
 const machineTimelineRows = computed(() => machineScheduleRows.value.flatMap((machine) => {
-  const rows = [{ key: `machine-${machine.key}`, type: 'machine', machine, label: machine.name }]
+  const rows = [{
+    key: `machine-${machine.key}`,
+    type: 'machine',
+    machine,
+    label: machine.name,
+    summarySegments: machineTimelineSummarySegments(machine)
+  }]
   if (machine.expanded) {
     machine.tasks.forEach((task, index) => {
       rows.push({ key: `task-${machine.key}-${task.key}-${index}`, type: 'task', machine, task, label: machineTimelineTaskLabel(task) })
@@ -2451,45 +2609,95 @@ const machineTimelineRows = computed(() => machineScheduleRows.value.flatMap((ma
   }
   return rows
 }))
-const machineTimelineTrackWidth = computed(() => Math.max(680, machineTimeTickCount.value * machineTickWidth.value))
+function machineTimelineTaskVisible(row = {}) {
+  if (row.type !== 'task') return false
+  const key = firstText(row.machine?.key)
+  if (!key) return true
+  return !machineCollapsedKeys.value.map((item) => firstText(item)).includes(key)
+}
+
+function machineTimelineSummaryTasks(row = {}) {
+  if (row.type !== 'machine') return []
+  return normalizeList(row.machine?.tasks).filter((task) => machineTaskBarTotalWidth(task) > 0)
+}
+
+function machineTimelineSummarySegments(machine = {}) {
+  if (machine.expanded) return []
+  return normalizeList(machine.tasks).flatMap((task) => machineTaskBarSegments(task).map((segment) => ({
+    ...segment,
+    task,
+    key: `summary-${firstText(machine.key, machine.name)}-${firstText(task.key, task.reference)}-${segment.key}`,
+    active: activeMachineTaskKey.value === task.key
+  })))
+}
+
+function isMachineCompactScreen() {
+  try {
+    return Number(uni.getSystemInfoSync?.().windowWidth) <= 430
+  } catch (error) {
+    return false
+  }
+}
+
+const machineTimelineLabelWidth = computed(() => isMachineCompactScreen() ? MACHINE_TIMELINE_MOBILE_LABEL_WIDTH : MACHINE_TIMELINE_LABEL_WIDTH)
+const machineTimelineTrackWidth = computed(() => {
+  const minWidth = isMachineCompactScreen() ? 492 : 680
+  return Math.max(minWidth, machineTimeTickCount.value * machineTickWidth.value)
+})
 const machineTimelineMinWidth = computed(() => {
-  return MACHINE_TIMELINE_LABEL_WIDTH + machineTimelineTrackWidth.value
+  return machineTimelineLabelWidth.value + machineTimelineTrackWidth.value
 })
 const machineTimeRange = computed(() => {
   const from = new Date(`${machineDateFrom.value}T00:00:00`).getTime()
   const to = new Date(`${machineDateTo.value}T23:59:59`).getTime()
-  const taskTimes = machineScheduleRows.value.flatMap((machine) => normalizeList(machine.tasks).flatMap((task) => {
-    const start = parseMachineTime(firstText(task.startText, task.startdate, task.startDate, task.visible_startdate, task.startTime, task.start_time, task.start))
-    const end = parseMachineTime(firstText(task.endText, task.enddate, task.endDate, task.visible_enddate, task.endTime, task.end_time, task.end))
-    return [start, end].filter(Boolean)
-  }))
-  const taskMin = taskTimes.length ? Math.min(...taskTimes) : 0
-  const taskMax = taskTimes.length ? Math.max(...taskTimes) : 0
-  const minCandidates = [from, taskMin].filter(Number.isFinite).filter(Boolean)
-  const maxCandidates = [to, taskMax].filter(Number.isFinite).filter(Boolean)
-  const rawMin = minCandidates.length ? Math.min(...minCandidates) : Date.now()
+  const rawMin = Number.isFinite(from) ? from : Date.now()
   const min = alignMachineRangeStart(rawMin)
-  const maxValue = maxCandidates.length ? alignMachineRangeEnd(Math.max(...maxCandidates)) : min + 86400000
+  const maxValue = Number.isFinite(to) ? alignMachineRangeEnd(to) : min + 86400000
   const max = maxValue > min ? maxValue : min + 86400000
   return { min, max }
 })
 const machineTickStep = computed(() => ({ '4h': 4 * 3600000, half: 12 * 3600000, day: 24 * 3600000 }[machineScale.value] || 24 * 3600000))
 const machineTickWidth = computed(() => ({ '4h': 210, half: 170, day: 150 }[machineScale.value] || 150))
-const machineTimeTickCount = computed(() => Math.max(Math.ceil((machineTimeRange.value.max - machineTimeRange.value.min) / machineTickStep.value) + 1, 4))
+const machineTimeTickCount = computed(() => {
+  const count = Math.ceil((machineTimeRange.value.max - machineTimeRange.value.min) / machineTickStep.value) + 1
+  return Math.max(count, isMachineCompactScreen() ? 1 : 4)
+})
 const machineTimeTicks = computed(() => {
   const ticks = []
   let cursor = alignMachineTick(machineTimeRange.value.min)
-  while (cursor <= machineTimeRange.value.max) {
+  while (cursor < machineTimeRange.value.max) {
     const date = new Date(cursor)
+    const left = machineTimeToX(cursor)
+    const next = Math.min(cursor + machineTickStep.value, machineTimeRange.value.max)
+    const width = Math.max(machineTimeToX(next) - left, 80)
     ticks.push({
       key: cursor,
-      left: machineTimeToX(cursor),
+      left,
+      width,
       text: machineScale.value === 'day' ? formatDateLabel(cursor, 'MM/DD') : formatDateLabel(cursor, 'MM/DD HH:mm'),
       dayStart: date.getHours() === 0
     })
     cursor += machineTickStep.value
   }
   return ticks
+})
+const machineNowLineVisible = computed(() => {
+  if (machineRangeStartCrossingTask.value) return true
+  const now = Number(machineNowTime.value)
+  const { min, max } = machineTimeRange.value
+  return Number.isFinite(now) && now >= min && now <= max
+})
+const machineNowLineStyle = computed(() => ({
+  left: `${machineNowLineLeft()}rpx`
+}))
+const machineRangeStartCrossingTask = computed(() => {
+  const { min } = machineTimeRange.value
+  return machineScheduleRows.value.flatMap((machine) => normalizeList(machine.tasks))
+    .find((task) => {
+      const start = parseMachineTime(task.startText)
+      const end = parseMachineTime(task.endText)
+      return start && end && start < min && end > min
+    }) || null
 })
 const undoGroups = computed(() => groupUndoScheduleRows(undoRows.value))
 const undoTree = computed(() => buildUndoScheduleTree(undoGroups.value))
@@ -2500,41 +2708,92 @@ const outsourceBatchProcessIndex = computed(() => {
   return index >= 0 ? index + 1 : 0
 })
 const outsourceBatchProcessLabel = computed(() => outsourceBatchProcessOptions.value.find((item) => item.value === outsourceBatchProcessType.value)?.label || '全部工序类型')
-const outsourceBatchOrderOptions = computed(() => Array.from(new Set(outsourceBatchRows.value.map((row) => row.orderNo).filter(Boolean))).sort(compareUndoText))
-const outsourceBatchOrderLabels = computed(() => ['全部工单', ...outsourceBatchOrderOptions.value])
+const outsourceBatchProjectOptions = computed(() => {
+  if (outsourceBatchRows.value.length) {
+    return Array.from(new Set(outsourceBatchRows.value.map((row) => row.projectNo).filter(Boolean))).sort(compareUndoText)
+  }
+  const treeOptions = collectOutsourceBatchProjectOptionsFromTree(buildOutsourceBatchHierarchyTree(outsourceBatchTree.value))
+  if (treeOptions.length || normalizeList(outsourceBatchTree.value).length) return treeOptions
+  return []
+})
+const outsourceBatchProjectLabels = computed(() => ['请选择项目', ...outsourceBatchProjectOptions.value])
+const outsourceBatchProjectIndex = computed(() => {
+  const index = outsourceBatchProjectOptions.value.indexOf(outsourceBatchProjectNo.value)
+  return index >= 0 ? index + 1 : 0
+})
+const outsourceBatchProjectLabel = computed(() => outsourceBatchProjectNo.value || '请选择项目')
+const outsourceBatchMoldOptions = computed(() => {
+  if (outsourceBatchRows.value.length) {
+    return Array.from(new Set(outsourceBatchRows.value
+      .filter((row) => !outsourceBatchProjectNo.value || row.projectNo === outsourceBatchProjectNo.value)
+      .map((row) => row.moldNo)
+      .filter(Boolean))).sort(compareUndoText)
+  }
+  const treeOptions = collectOutsourceBatchMoldOptionsFromTree(buildOutsourceBatchHierarchyTree(outsourceBatchTree.value), outsourceBatchProjectNo.value)
+  if (treeOptions.length || normalizeList(outsourceBatchTree.value).length) return treeOptions
+  return []
+})
+const outsourceBatchMoldLabels = computed(() => ['请选择模具', ...outsourceBatchMoldOptions.value])
+const outsourceBatchMoldIndex = computed(() => {
+  const index = outsourceBatchMoldOptions.value.indexOf(outsourceBatchMoldNo.value)
+  return index >= 0 ? index + 1 : 0
+})
+const outsourceBatchMoldLabel = computed(() => outsourceBatchMoldNo.value || '请选择模具')
+const outsourceBatchOrderOptions = computed(() => {
+  if (outsourceBatchRows.value.length) {
+    return Array.from(new Set(outsourceBatchRows.value
+      .filter((row) => (!outsourceBatchProjectNo.value || row.projectNo === outsourceBatchProjectNo.value)
+        && (!outsourceBatchMoldNo.value || row.moldNo === outsourceBatchMoldNo.value))
+      .map((row) => row.orderNo)
+      .filter(Boolean))).sort(compareUndoText)
+  }
+  const treeOptions = collectOutsourceBatchOrderOptionsFromTree(buildOutsourceBatchHierarchyTree(outsourceBatchTree.value), outsourceBatchProjectNo.value, outsourceBatchMoldNo.value)
+  if (treeOptions.length || normalizeList(outsourceBatchTree.value).length) return treeOptions
+  return []
+})
+const outsourceBatchOrderLabels = computed(() => ['请选择工单', ...outsourceBatchOrderOptions.value])
 const outsourceBatchOrderIndex = computed(() => {
   const index = outsourceBatchOrderOptions.value.indexOf(outsourceBatchOrderNo.value)
   return index >= 0 ? index + 1 : 0
 })
-const outsourceBatchOrderLabel = computed(() => outsourceBatchOrderNo.value || '全部工单')
+const outsourceBatchOrderLabel = computed(() => outsourceBatchOrderNo.value || '请选择工单')
 const outsourceBatchFilteredRows = computed(() => outsourceBatchRows.value.filter((row) => {
+  const projectMatched = !outsourceBatchProjectNo.value || row.projectNo === outsourceBatchProjectNo.value
+  const moldMatched = !outsourceBatchMoldNo.value || row.moldNo === outsourceBatchMoldNo.value
   const orderMatched = !outsourceBatchOrderNo.value || row.orderNo === outsourceBatchOrderNo.value
   const processMatched = !outsourceBatchProcessType.value || row.operationType === outsourceBatchProcessType.value
-  return orderMatched && processMatched
+  return projectMatched && moldMatched && orderMatched && processMatched
 }))
 const outsourceBatchGroups = computed(() => groupBatchOutsourceOperations(outsourceBatchFilteredRows.value))
-const outsourceBatchTreeData = computed(() => buildBatchOutsourceTree(outsourceBatchGroups.value))
+const outsourceBatchTreeData = computed(() => {
+  const serverTree = normalizeList(outsourceBatchTree.value)
+  const sourceTree = outsourceBatchRows.value.length ? buildBatchOutsourceTree(outsourceBatchGroups.value) : buildOutsourceBatchHierarchyTree(serverTree)
+  return filterOutsourceBatchTree(normalizeOutsourceBatchDisplayTree(sourceTree))
+})
 const outsourceBatchLeafKeys = computed(() => collectOutsourceBatchLeafKeys(outsourceBatchTreeData.value))
+const outsourceBatchSelectableKeys = computed(() => collectOutsourceBatchSelectableKeys(outsourceBatchTreeData.value))
+const outsourceBatchLeafKeySet = computed(() => new Set(outsourceBatchSelectableKeys.value))
+const outsourceBatchCheckedLeafKeys = computed(() => outsourceBatchCheckedKeys.value.filter((key) => outsourceBatchLeafKeySet.value.has(String(key || '').trim())))
 const outsourceBatchVisibleRows = computed(() => flattenOutsourceBatchRows(outsourceBatchTreeData.value))
 const outsourceBatchSelectedParts = computed(() => collectOutsourceBatchSelectedNodes(outsourceBatchTreeData.value, 'part'))
 const outsourceBatchSelectedPartGroupKeys = computed(() => new Set(outsourceBatchSelectedParts.value.flatMap((part) => normalizeList(part.groups).map((group) => group.key))))
 const outsourceBatchSelectedGroups = computed(() => outsourceBatchGroups.value.filter((group) => (
   outsourceBatchCheckedKeys.value.includes(group.key) && !outsourceBatchSelectedPartGroupKeys.value.has(group.key)
 )))
-const outsourceBatchSelectedVisibleCount = computed(() => outsourceBatchGroups.value.filter((group) => outsourceBatchCheckedKeys.value.includes(group.key)).length)
-const outsourceBatchSelectedOperationCount = computed(() => outsourceBatchSelectedGroups.value.reduce((total, group) => total + numberValue(group.faceCount), 0))
-const outsourceBatchAllSelected = computed(() => outsourceBatchGroups.value.length > 0 && outsourceBatchGroups.value.every((group) => outsourceBatchCheckedKeys.value.includes(group.key)))
+const outsourceBatchSelectedVisibleCount = computed(() => outsourceBatchCheckedKeys.value.length)
+const outsourceBatchSelectedLeafNodes = computed(() => collectOutsourceBatchSelectedLeafNodes(outsourceBatchTreeData.value))
+const outsourceBatchSelectedOperationCount = computed(() => outsourceBatchSelectedLeafNodes.value.reduce((total, node) => total + numberValue(node.faceCount, node.type === 'part' ? normalizeList(node.groups).length : 1), 0))
+const outsourceBatchAllSelected = computed(() => outsourceBatchLeafKeys.value.length > 0 && outsourceBatchLeafKeys.value.every((key) => outsourceBatchCheckedKeys.value.includes(key)))
 const outsourceBatchTreeStats = computed(() => ({
   leafCount: outsourceBatchLeafKeys.value.length,
-  operationCount: outsourceBatchGroups.value.length,
+  operationCount: countOutsourceBatchOperationNodes(outsourceBatchTreeData.value) || outsourceBatchGroups.value.length,
 }))
-const outsourceBatchStats = computed(() => ({
-  orderCount: new Set(outsourceBatchSelectedGroups.value.map((group) => group.orderNo).filter(Boolean)).size,
-  partCount: outsourceBatchSelectedParts.value.length,
-  leafCount: outsourceBatchCheckedKeys.value.length,
-  operationCount: outsourceBatchSelectedGroups.value.length,
-}))
-const outsourceBatchHelpText = computed(() => '按工单和工序类型选择委外工序，首道可立即进入委外中，其余工序等待前序完成后自动委外。')
+const outsourceBatchStats = computed(() => collectOutsourceBatchStats(outsourceBatchTreeData.value, outsourceBatchCheckedLeafKeys.value))
+const outsourceBatchHelpText = computed(() => (
+  outsourceBatchScope.value === 'part'
+    ? '零件委外仅展示到零件层；勾选零件表示该零件全部未完成工序一起委外。'
+    : '批量委外等同于多选执行工单进度报表的委外操作：各零件首道工序立即进入委外中，其余工序等待上一道完成后自动委外。'
+))
 const routeAdjustPageCount = computed(() => Math.max(1, Math.ceil(Number(routeAdjustTotal.value || routeAdjustWorkOrders.value.length || 0) / Math.max(Number(routeAdjustPageSize.value) || 1, 1))))
 const routeAdjustSteps = computed(() => normalizeList(routeAdjustDetail.value?.steps))
 const routeAdjustProcesses = computed(() => normalizeList(routeAdjustDetail.value?.available_processes))
@@ -2568,21 +2827,50 @@ const routeAdjustActionOptions = [
   { text: '移动', value: 'move' },
 ]
 const exceptionStageOptions = [
-  { text: '人工跟进', value: 'manual_followup' },
-  { text: '生产执行', value: 'production' },
-  { text: '设备异常', value: 'equipment' },
-  { text: '质量异常', value: 'quality' },
+  { text: '设计/设变', value: 'design', ownerDept: '设计' },
+  { text: '采购', value: 'purchase', ownerDept: '采购' },
+  { text: '原材料', value: 'material', ownerDept: '采购/仓库' },
+  { text: '五金件', value: 'hardware', ownerDept: '采购/仓库' },
+  { text: '仓库', value: 'warehouse', ownerDept: '仓库' },
+  { text: '委外', value: 'outsourcing', ownerDept: '委外' },
+  { text: '品质', value: 'quality', ownerDept: '品质' },
+  { text: '加工', value: 'production', ownerDept: '生产/排产' },
+  { text: '装配', value: 'assembly', ownerDept: '装配' },
+  { text: '试模', value: 'trial', ownerDept: '试模/项目' },
+  { text: '报废/返修', value: 'scrap_rework', ownerDept: '生产/排产' },
+  { text: '人工跟进', value: 'manual', ownerDept: '项目' },
 ]
-const exceptionTypeOptions = [
-  { text: '机台故障', value: 'machine_fault' },
-  { text: '刀具异常', value: 'tool_broken' },
-  { text: '刀具不兼容', value: 'tool_incompatible' },
-  { text: '物料短缺', value: 'material_short' },
-  { text: '工序延期', value: 'delay' },
-  { text: '质量异常', value: 'quality_issue' },
-  { text: '零件报废', value: 'scrap' },
-  { text: '零件返修', value: 'rework' },
-  { text: '其他异常', value: 'other_issue' },
+const exceptionTypeBaseOptions = [
+  { text: '修模改模', value: 'mold_repair_modify', sourceTypes: ['design'] },
+  { text: '图纸/版本变更', value: 'design_change', sourceTypes: ['design'] },
+  { text: '资料缺失/不一致', value: 'design_data_issue', sourceTypes: ['design'] },
+  { text: '采购延期', value: 'purchase_delay', sourceTypes: ['purchase', 'material', 'hardware'] },
+  { text: '供应商异常', value: 'supplier_issue', sourceTypes: ['purchase', 'material', 'hardware'] },
+  { text: '采购单据异常', value: 'purchase_doc_issue', sourceTypes: ['purchase'] },
+  { text: '到货异常', value: 'delivery_exception', sourceTypes: ['warehouse', 'material', 'hardware'] },
+  { text: '仓库签收异常', value: 'warehouse_receipt', sourceTypes: ['warehouse'] },
+  { text: '入库/复核异常', value: 'warehouse_check_issue', sourceTypes: ['warehouse'] },
+  { text: '委外延期', value: 'outsourcing_delay', sourceTypes: ['outsourcing'] },
+  { text: '委外质量异常', value: 'outsourcing_quality_issue', sourceTypes: ['outsourcing'] },
+  { text: '委外单据异常', value: 'outsourcing_issue', sourceTypes: ['outsourcing'] },
+  { text: '材料余量异常', value: 'outsourcing_material_margin', sourceTypes: ['outsourcing'] },
+  { text: '材料公差异常', value: 'outsourcing_material_tolerance', sourceTypes: ['outsourcing'] },
+  { text: '材料材质异常', value: 'outsourcing_material_quality', sourceTypes: ['outsourcing'] },
+  { text: '材料可用性确认', value: 'outsourcing_material_can_use', sourceTypes: ['outsourcing'] },
+  { text: '委外材料异常', value: 'outsourcing_material_issue', sourceTypes: ['outsourcing'] },
+  { text: '机台故障', value: 'machine_fault', sourceTypes: ['production'] },
+  { text: '刀具异常', value: 'tool_broken', sourceTypes: ['production'] },
+  { text: '刀具不兼容预警', value: 'tool_incompatible', sourceTypes: ['production'] },
+  { text: '物料短缺', value: 'material_short', sourceTypes: ['production', 'material', 'hardware'] },
+  { text: '入库后退货', value: 'post_inbound_return', sourceTypes: ['purchase', 'material', 'hardware', 'warehouse'] },
+  { text: '工序延期', value: 'delay', sourceTypes: ['production'] },
+  { text: '内部质量异常', value: 'quality_issue', sourceTypes: ['quality', 'production'] },
+  { text: '装配缺件/干涉', value: 'assembly_issue', sourceTypes: ['assembly'] },
+  { text: '试模异常', value: 'trial_issue', sourceTypes: ['trial'] },
+  { text: '零件报废', value: 'scrap', sourceTypes: ['scrap_rework'] },
+  { text: '零件返修', value: 'rework', sourceTypes: ['scrap_rework'] },
+  { text: '人工跟进事项', value: 'manual_followup_issue', sourceTypes: ['manual'] },
+  { text: '其他异常', value: 'other_issue', sourceTypes: ['manual', 'design', 'purchase', 'material', 'hardware', 'warehouse', 'outsourcing', 'quality', 'production', 'assembly', 'trial', 'scrap_rework'] },
 ]
 const exceptionLevelOptions = [
   { text: '一般', value: 'normal' },
@@ -2590,17 +2878,51 @@ const exceptionLevelOptions = [
   { text: '紧急', value: 'urgent' },
 ]
 const exceptionDocTypeOptions = [
-  { text: '手工记录', value: 'manual_record' },
-  { text: '生产工单', value: 'work_order' },
   { text: '采购单', value: 'purchase_order' },
-  { text: '委外单', value: 'outsource_order' },
+  { text: '采购交付计划', value: 'purchase_delivery_plan' },
+  { text: '送货单', value: 'supplier_delivery' },
+  { text: '到货签收', value: 'arrival_confirm' },
+  { text: '退货单', value: 'purchase_supplier_return' },
+  { text: '委外单', value: 'outsourcing_order' },
+  { text: '委外批次', value: 'outsource_batch' },
+  { text: '仓库单据', value: 'warehouse_doc' },
+  { text: '零件库存', value: 'part_inventory' },
+  { text: '生产工单', value: 'work_order' },
+  { text: '报工记录', value: 'work_report' },
+  { text: '整修单', value: 'repair_order' },
+  { text: '设变单', value: 'design_change' },
+  { text: '试模单', value: 'trial_order' },
+  { text: '设计上传', value: 'design_upload' },
+  { text: '采购对账单', value: 'purchase_reconcile_statement' },
+  { text: '仓库流水', value: 'warehouse_mold_ledger' },
+  { text: '对账异议', value: 'purchase_reconcile_dispute' },
+  { text: '手工记录', value: 'manual_record' },
 ]
 const exceptionHandleOptions = [
   { text: '人工跟进', value: 'manual_followup' },
   { text: '自动排产', value: 'auto_schedule' },
   { text: '生产工单重排', value: 'work_order_reschedule' },
-  { text: '协商扣款', value: 'deduct_payment' },
+  { text: '协商扣款', value: 'deduction' },
 ]
+const exceptionSourceModuleMap = {
+  design: ['设计清单', '设计上传-修模改模', '图纸版本', '设变申请'],
+  purchase: ['采购聊天', '采购单', '供应商交期', '采购工作台'],
+  material: ['原材料采购', '钢料入库', '物料齐套'],
+  hardware: ['五金件采购', '五金件入库', '物料齐套'],
+  warehouse: ['仓库签收', '入库复核', '库存盘点'],
+  outsourcing: ['委外订单', '委外供应商', '委外回厂', '材料异常上报'],
+  quality: ['品质检验', '质量判定', '让步接收'],
+  production: ['加工报工', '工单执行', '设备点检', '排产执行'],
+  assembly: ['装配现场', '装配检验'],
+  trial: ['试模现场', '试模报告'],
+  scrap_rework: ['报废申请', '返修申请', '整修单'],
+  manual: ['人工记录', '现场反馈', '客户沟通'],
+}
+const exceptionDecisionOptions = [
+  { text: '否', value: 0 },
+  { text: '是', value: 1 },
+]
+const exceptionDecisionLabels = computed(() => exceptionDecisionOptions.map((item) => item.text))
 const routeAdjustRequiresOperation = computed(() => ['replace', 'delete', 'move'].includes(routeAdjustForm.value.action))
 const routeAdjustRequiresProcessType = computed(() => ['replace', 'insert'].includes(routeAdjustForm.value.action))
 const routeAdjustRequiresTargetIndex = computed(() => ['insert', 'move'].includes(routeAdjustForm.value.action))
@@ -2613,46 +2935,109 @@ const routeAdjustProcessLabel = computed(() => routeAdjustProcessLabels.value[ro
 const exceptionStageLabels = computed(() => exceptionStageOptions.map((item) => item.text))
 const exceptionStageIndex = computed(() => Math.max(0, exceptionStageOptions.findIndex((item) => item.value === exceptionReportForm.value.stage)))
 const exceptionStageLabel = computed(() => exceptionStageOptions[exceptionStageIndex.value]?.text || '人工跟进')
-const exceptionTypeLabels = computed(() => exceptionTypeOptions.map((item) => item.text))
-const exceptionTypeIndex = computed(() => Math.max(0, exceptionTypeOptions.findIndex((item) => item.value === exceptionReportForm.value.type)))
-const exceptionTypeLabel = computed(() => exceptionTypeOptions[exceptionTypeIndex.value]?.text || '请选择异常类型')
+const exceptionSourceModuleOptions = computed(() => [{ text: '请选择或输入来源模块', value: '' }, ...(exceptionSourceModuleMap[exceptionReportForm.value.stage] || exceptionSourceModuleMap.manual).map((value) => ({ text: value, value }))])
+const exceptionSourceModuleLabels = computed(() => exceptionSourceModuleOptions.value.map((item) => item.text))
+const exceptionSourceModuleIndex = computed(() => Math.max(0, exceptionSourceModuleOptions.value.findIndex((item) => item.value === exceptionReportForm.value.sourceModule)))
+const exceptionSourceModuleLabel = computed(() => exceptionSourceModuleOptions.value[exceptionSourceModuleIndex.value]?.text || '请选择或输入来源模块')
+const exceptionTypeOptions = computed(() => [
+  { text: '请先按环节选择类型', value: '' },
+  ...exceptionTypeBaseOptions.filter((item) => !item.sourceTypes?.length || item.sourceTypes.includes(exceptionReportForm.value.stage))
+])
+const exceptionTypeLabels = computed(() => exceptionTypeOptions.value.map((item) => item.text))
+const exceptionTypeIndex = computed(() => Math.max(0, exceptionTypeOptions.value.findIndex((item) => item.value === exceptionReportForm.value.type)))
+const exceptionTypeLabel = computed(() => exceptionTypeOptions.value[exceptionTypeIndex.value]?.text || '请选择异常类型')
 const exceptionLevelLabels = computed(() => exceptionLevelOptions.map((item) => item.text))
 const exceptionLevelIndex = computed(() => Math.max(0, exceptionLevelOptions.findIndex((item) => item.value === exceptionReportForm.value.level)))
 const exceptionLevelLabel = computed(() => exceptionLevelOptions[exceptionLevelIndex.value]?.text || '一般')
-const exceptionDocTypeLabels = computed(() => exceptionDocTypeOptions.map((item) => item.text))
-const exceptionDocTypeIndex = computed(() => Math.max(0, exceptionDocTypeOptions.findIndex((item) => item.value === exceptionReportForm.value.relatedDocType)))
-const exceptionDocTypeLabel = computed(() => exceptionDocTypeOptions[exceptionDocTypeIndex.value]?.text || '手工记录')
-const exceptionProjectOptions = computed(() => [{ text: '请选择项目号', value: '' }, ...exceptionProjects.value.map((row) => ({ text: exceptionProjectLabelText(row), value: firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.code, row.id) }))])
+const exceptionDocTypePickerOptions = computed(() => [{ text: '单据类型', value: '' }, ...exceptionDocTypeOptions])
+const exceptionDocTypeLabels = computed(() => exceptionDocTypePickerOptions.value.map((item) => item.text))
+const exceptionDocTypeIndex = computed(() => Math.max(0, exceptionDocTypePickerOptions.value.findIndex((item) => item.value === exceptionReportForm.value.relatedDocType)))
+const exceptionDocTypeLabel = computed(() => exceptionDocTypePickerOptions.value[exceptionDocTypeIndex.value]?.text || '单据类型')
+const exceptionProjectOptions = computed(() => [{ text: '请选择项目号', value: '', row: null }, ...exceptionProjects.value.map((row) => ({ text: exceptionProjectLabelText(row), value: exceptionProjectValue(row), row })).filter((item) => item.value)])
 const exceptionProjectLabels = computed(() => exceptionProjectOptions.value.map((item) => item.text))
 const exceptionProjectIndex = computed(() => Math.max(0, exceptionProjectOptions.value.findIndex((item) => item.value === exceptionReportForm.value.projectNo)))
 const exceptionProjectLabel = computed(() => exceptionProjectOptions.value[exceptionProjectIndex.value]?.text || '请选择项目号')
-const exceptionMoldOptions = computed(() => [{ text: '请选择模具号', value: '' }, ...exceptionMolds.value.map((row) => ({ text: exceptionMoldLabelText(row), value: firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.code, row.id) }))])
+const exceptionMoldOptions = computed(() => {
+  const projectNo = exceptionReportForm.value.projectNo
+  if (!projectNo) return [{ text: '请先选择项目号', value: '', row: null }]
+  const rows = exceptionMolds.value
+    .filter((row) => !exceptionMoldProjectValue(row) || exceptionMoldProjectValue(row) === projectNo)
+    .map((row) => ({ text: exceptionMoldLabelText(row), value: exceptionMoldValue(row), row }))
+    .filter((item) => item.value)
+  return [{ text: rows.length ? '请选择模具号' : '当前项目暂无模具', value: '', row: null }, ...rows]
+})
 const exceptionMoldLabels = computed(() => exceptionMoldOptions.value.map((item) => item.text))
 const exceptionMoldIndex = computed(() => Math.max(0, exceptionMoldOptions.value.findIndex((item) => item.value === exceptionReportForm.value.moldNo)))
 const exceptionMoldLabel = computed(() => exceptionMoldOptions.value[exceptionMoldIndex.value]?.text || '请选择模具号')
-const exceptionPartOptions = computed(() => [{ text: '请选择零件号', value: '' }, ...exceptionParts.value.map((row) => ({ text: exceptionPartLabelText(row), value: firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.item, row.id) }))])
+const exceptionPartOptions = computed(() => {
+  const workId = exceptionReportForm.value.workId
+  if (!workId) return [{ text: '请先选择关联工单', value: '', row: null }]
+  const workOrder = exceptionWorkOrderOptions.value.find((item) => item.value === workId)?.row || {}
+  const workPart = exceptionWorkOrderPartValue(workOrder)
+  const rows = exceptionParts.value
+    .filter((row) => !workPart || exceptionPartValue(row) === workPart)
+    .map((row) => ({ text: exceptionPartLabelText(row), value: exceptionPartValue(row), row }))
+    .filter((item) => item.value)
+  if (!rows.length && workPart) rows.push({ text: workPart, value: workPart, row: workOrder })
+  return [{ text: rows.length ? '请选择零件号' : '当前工单暂无零件', value: '', row: null }, ...rows]
+})
 const exceptionPartLabels = computed(() => exceptionPartOptions.value.map((item) => item.text))
 const exceptionPartIndex = computed(() => Math.max(0, exceptionPartOptions.value.findIndex((item) => item.value === exceptionReportForm.value.partNo)))
-const exceptionPartLabel = computed(() => exceptionPartOptions.value[exceptionPartIndex.value]?.text || '请选择零件号')
-const exceptionWorkOrderOptions = computed(() => [{ text: '生产异常可选择工单', value: '' }, ...exceptionWorkOrders.value.map((row) => ({ text: exceptionWorkOrderLabelText(row), value: firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.gongdanId, row.gongdan_id, row.id) }))])
+const exceptionPartLabel = computed(() => exceptionPartOptions.value[exceptionPartIndex.value]?.text || (exceptionReportForm.value.workId ? '请选择零件号' : '请先选择关联工单'))
+const exceptionWorkOrderOptions = computed(() => [{ text: '请选择关联工单', value: '', row: null }, ...exceptionWorkOrders.value.map((row) => ({ text: exceptionWorkOrderLabelText(row), value: exceptionWorkOrderValue(row), row })).filter((item) => item.value)])
 const exceptionWorkOrderLabels = computed(() => exceptionWorkOrderOptions.value.map((item) => item.text))
 const exceptionWorkOrderIndex = computed(() => Math.max(0, exceptionWorkOrderOptions.value.findIndex((item) => item.value === exceptionReportForm.value.workId)))
-const exceptionWorkOrderLabel = computed(() => exceptionWorkOrderOptions.value[exceptionWorkOrderIndex.value]?.text || '生产异常可选择工单')
+const exceptionWorkOrderLabel = computed(() => exceptionWorkOrderOptions.value[exceptionWorkOrderIndex.value]?.text || '请选择关联工单')
 const exceptionResourceOptions = computed(() => [{ text: '机台、工序或资源名称', value: '' }, ...exceptionResources.value.map((row) => ({ text: exceptionResourceLabelText(row), value: firstText(row.equipmentCode, row.equipment_code, row.equipmentNo, row.equipment_no, row.code, row.name, row.id) }))])
 const exceptionResourceLabels = computed(() => exceptionResourceOptions.value.map((item) => item.text))
 const exceptionResourceIndex = computed(() => Math.max(0, exceptionResourceOptions.value.findIndex((item) => item.value === exceptionReportForm.value.affectedResource)))
 const exceptionResourceLabel = computed(() => exceptionResourceOptions.value[exceptionResourceIndex.value]?.text || '机台、工序或资源名称')
+const exceptionRelatedDocOptions = computed(() => {
+  const docType = exceptionReportForm.value.relatedDocType
+  if (!docType) return [{ text: '请选择单据类型', value: '', row: null }]
+  const rows = docType === 'work_order'
+    ? exceptionWorkOrders.value.map((row) => ({ text: exceptionWorkOrderLabelText(row), value: exceptionWorkOrderValue(row), row }))
+    : exceptionRelatedDocs.value.map((row) => ({ text: exceptionRelatedDocLabelText(row), value: exceptionRelatedDocValue(row), row }))
+  return [{ text: docType === 'manual_record' ? '手工记录' : '请选择或输入单据号', value: '', row: null }, ...rows.filter((item) => item.value)]
+})
+const exceptionRelatedDocLabels = computed(() => exceptionRelatedDocOptions.value.map((item) => item.text))
+const exceptionRelatedDocIndex = computed(() => Math.max(0, exceptionRelatedDocOptions.value.findIndex((item) => item.value === exceptionReportForm.value.relatedDocNo)))
+const exceptionRelatedDocLabel = computed(() => exceptionRelatedDocOptions.value[exceptionRelatedDocIndex.value]?.text || '请选择或输入单据号')
+const exceptionSourceLineOptions = computed(() => [{ text: '选择源单后自动匹配', value: '', row: null }, ...exceptionSourceLines.value.map((row) => ({ text: exceptionSourceLineLabelText(row), value: exceptionSourceLineValue(row), row })).filter((item) => item.value)])
+const exceptionSourceLineLabels = computed(() => exceptionSourceLineOptions.value.map((item) => item.text))
+const exceptionSourceLineIndex = computed(() => Math.max(0, exceptionSourceLineOptions.value.findIndex((item) => item.value === exceptionReportForm.value.sourceLineId)))
+const exceptionSourceLineLabel = computed(() => exceptionSourceLineOptions.value[exceptionSourceLineIndex.value]?.text || '选择源单后自动匹配')
+const exceptionDeptOptions = computed(() => [{ text: '请选择责任部门', value: '', row: null }, ...exceptionDepartments.value.map((row) => ({ text: exceptionDeptLabelText(row), value: exceptionDeptValue(row), row })).filter((item) => item.value)])
+const exceptionDeptLabels = computed(() => exceptionDeptOptions.value.map((item) => item.text))
+const exceptionDeptIndex = computed(() => Math.max(0, exceptionDeptOptions.value.findIndex((item) => item.value === exceptionReportForm.value.ownerDept)))
+const exceptionDeptLabel = computed(() => exceptionDeptOptions.value[exceptionDeptIndex.value]?.text || '请选择责任部门')
+const exceptionUserOptions = computed(() => {
+  if (!exceptionReportForm.value.ownerDept) return [{ text: '请先选择责任部门', value: '', row: null }]
+  return [{ text: '请选择责任人', value: '', row: null }, ...exceptionUsers.value.map((row) => ({ text: exceptionUserLabelText(row), value: exceptionUserValue(row), row })).filter((item) => item.value)]
+})
+const exceptionUserLabels = computed(() => exceptionUserOptions.value.map((item) => item.text))
+const exceptionUserIndex = computed(() => Math.max(0, exceptionUserOptions.value.findIndex((item) => item.value === exceptionReportForm.value.ownerUser)))
+const exceptionUserLabel = computed(() => exceptionUserOptions.value[exceptionUserIndex.value]?.text || '请选择责任人')
 function modeClass(mode, base = 'mode-tab') {
   return currentMode.value === mode ? `${base} active` : base
 }
 function normalizeList(value) {
   if (Array.isArray(value)) return value
   if (Array.isArray(value?.data)) return value.data
+  if (Array.isArray(value?.data?.rows)) return value.data.rows
+  if (Array.isArray(value?.data?.items)) return value.data.items
+  if (Array.isArray(value?.data?.tasks)) return value.data.tasks
+  if (Array.isArray(value?.data?.list)) return value.data.list
+  if (Array.isArray(value?.data?.records)) return value.data.records
+  if (Array.isArray(value?.data?.assignments)) return value.data.assignments
   if (Array.isArray(value?.rows)) return value.rows
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.tasks)) return value.tasks
   if (Array.isArray(value?.orders)) return value.orders
   if (Array.isArray(value?.operations)) return value.operations
+  if (Array.isArray(value?.list)) return value.list
+  if (Array.isArray(value?.records)) return value.records
+  if (Array.isArray(value?.assignments)) return value.assignments
   return []
 }
 function normalizeGanttSelections(value) {
@@ -2661,7 +3046,7 @@ function normalizeGanttSelections(value) {
   if (nested.length) return nested
   if (typeof value === 'number') return [value]
   if (typeof value !== 'string') return []
-  return value.split(',').map((item) => item.trim()).filter(Boolean)
+  return value.split(/[,，、]/).map((item) => item.trim()).filter(Boolean)
 }
 function firstText(...values) {
   for (const value of values) {
@@ -2686,16 +3071,25 @@ function normalizeMessage(raw = {}) {
   const role = raw.role || raw.sender || raw.messageRole || 'assistant'
   const sourceWidgets = normalizeList(raw.widgets || raw.messageWidgets || raw.message_widgets || raw.dataWidgets || raw.data_widgets)
   const costSheetPreview = sourceWidgets.map(costSheetPreviewDataFromWidget).find(Boolean)
-  const costSheetPreplanResult = sourceWidgets.map(costSheetPreplanResultDataFromWidget).find(Boolean) || null
+  const costSheetDueConfirmationResult = sourceWidgets.map(costSheetDueConfirmationResultDataFromWidget).find(Boolean) || null
+  const costSheetPreplanResult = costSheetDueConfirmationResult ? null : sourceWidgets.map(costSheetPreplanResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanProgress = sourceWidgets.map(costSheetPreplanProgressDataFromWidget).find(Boolean) || null
-  const widgets = sourceWidgets.filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget))
+  let widgets = sourceWidgets
+    .filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
+    .map(normalizeSchedulingDisplayWidget)
+  const uiActions = normalizeMessageUiActions(raw, widgets)
+  if (uiActions.some(isSchedulingViewOpenAction)) widgets = []
+  const content = normalizeSchedulingViewContent(
+    normalizeSchedulingDisplayContent(firstText(raw.content, raw.text, raw.displayContent), widgets),
+    uiActions
+  )
   return {
     ...raw,
     role,
-    content: firstText(raw.content, raw.text, raw.displayContent),
+    content,
     createdAt: raw.createdAt || raw.created_at || raw.timestamp || new Date().toISOString(),
     widgets,
-    uiActions: widgetActions(raw),
+    uiActions,
     costSheetPreview,
     costSheetPreplanResult,
     costSheetPreplanProgress
@@ -2705,7 +3099,7 @@ function messageHasDisplayContent(message) {
   return Boolean(message.content || message.widgets.length || message.uiActions.length || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
 }
 function applySessionState(state = {}, options = {}) {
-  messages.value = normalizeList(state.messages).map(normalizeMessage).filter(messageHasDisplayContent)
+  messages.value = normalizeSchedulingViewHistoryMessages(normalizeList(state.messages).map(normalizeMessage)).filter(messageHasDisplayContent)
   sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
   saveLocalSession({
     sessionId: sessionId.value,
@@ -2730,6 +3124,11 @@ async function sendMessage() {
   if ((!content && !file) || sending.value) return
   if (file) {
     await uploadFileAsNewChat(file, content)
+    return
+  }
+  const schedulingView = schedulingViewIntentFromText(content)
+  if (schedulingView) {
+    await sendSchedulingViewOpenMessage(content, schedulingView)
     return
   }
   inputText.value = ''
@@ -2816,17 +3215,114 @@ function isUploadTaskDone(status) {
 function isUploadTaskFailed(status) {
   return ['failed', 'error', 'cancelled', 'canceled'].includes(status)
 }
+function schedulingViewIntentFromText(content = '') {
+  const text = String(content || '').trim()
+  if (!text || !/(查看|打开|看|弹窗|窗口|页面|图|计划|排程|插单|急单)/.test(text)) return ''
+  if (/(紧急)?插单|急单/.test(text)) return 'urgent_order'
+  if (/甘特图|甘特计划|甘特/.test(text)) return 'gantt'
+  if (/机台排程|机台计划|设备排程|设备计划|机器排程|资源排程/.test(text)) return 'machine_schedule'
+  return ''
+}
+function schedulingViewTitle(view = '') {
+  if (view === 'gantt') return '甘特图'
+  if (view === 'machine_schedule') return '机台排程'
+  if (view === 'urgent_order') return '紧急插单'
+  return '排产视图'
+}
+function schedulingViewSubmitLabel(view = '') {
+  const title = schedulingViewTitle(view)
+  return `${view === 'urgent_order' ? '打开' : '查看'}${title}`
+}
+function schedulingViewOpenAction(view = '') {
+  const title = schedulingViewTitle(view)
+  return {
+    id: `scheduling-view-open-${view}-${Date.now()}`,
+    label: schedulingViewSubmitLabel(view),
+    title: schedulingViewSubmitLabel(view),
+    description: view === 'urgent_order' ? '在当前页面打开紧急插单弹窗' : '在当前页面打开只读查看窗口',
+    actionType: 'scheduling.view.open',
+    values: {
+      view,
+      title,
+      query: {
+        fromAgent: '1',
+        ...(view === 'urgent_order' ? {} : { readOnly: '1' })
+      }
+    }
+  }
+}
+function schedulingViewReplyText(view = '') {
+  const title = schedulingViewTitle(view)
+  return `可以，点击下方按钮即可在弹窗中${view === 'urgent_order' ? '打开' : '查看'}${title}。`
+}
+async function sendSchedulingViewOpenMessage(content = '', view = '') {
+  inputText.value = ''
+  currentMode.value = 'chat'
+  const userMessage = normalizeMessage({ role: 'user', content, createdAt: new Date().toISOString() })
+  messages.value = [...messages.value, userMessage]
+  sending.value = true
+  scrollToBottom()
+  try {
+    await ensureSession(content.slice(0, 30) || '排产人员对话')
+    await productionPlannerAiConversationApi.persistLocalMessage(sessionId.value, {
+      id: `local-user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      role: 'user',
+      content
+    })
+    await persistAssistantMessage(schedulingViewReplyText(view), {
+      uiActions: [schedulingViewOpenAction(view)]
+    })
+    syncSidebarSummaries()
+  } catch (error) {
+    appendAssistantMessage(schedulingViewReplyText(view), {
+      uiActions: [schedulingViewOpenAction(view)]
+    })
+    toast.error(error?.message || '保存会话失败，已在本地打开操作入口')
+  } finally {
+    sending.value = false
+    scrollToBottom()
+  }
+}
 function appendAssistantMessage(content, options = {}) {
   const message = normalizeMessage({
     id: options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     role: 'assistant',
     content,
     createdAt: new Date().toISOString(),
-    widgets: options.widgets || []
+    widgets: options.widgets || [],
+    uiActions: options.uiActions || options.ui_actions || []
   })
   messages.value = [...messages.value, message]
   scrollToBottom()
   return message.id
+}
+async function persistAssistantMessage(content, options = {}) {
+  const id = options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const widgets = options.widgets || []
+  const uiActions = options.uiActions || options.ui_actions || []
+  if (sessionId.value) {
+    const res = await productionPlannerAiConversationApi.persistLocalMessage(sessionId.value, {
+      id,
+      role: 'assistant',
+      content,
+      widgets,
+      uiActions
+    })
+    if (res.code === API_CODE_SUCCESS || res.code === 200) {
+      const payload = record(res.data?.payload) || null
+      if (payload) {
+        const message = normalizeMessage(payload)
+        messages.value = [
+          ...messages.value.filter((item) => firstText(item.id, item.messageId) !== firstText(message.id, message.messageId)),
+          message
+        ].filter(messageHasDisplayContent)
+        scrollToBottom()
+        return message.id
+      }
+      return id
+    }
+  }
+  return appendAssistantMessage(content, { id, widgets, uiActions })
 }
 function removeLocalMessage(messageId) {
   if (!messageId) return
@@ -2945,6 +3441,10 @@ function useSuggestion(text) {
     composerFocused.value = true
   })
 }
+async function sendPrompt(prompt) {
+  inputText.value = prompt
+  await sendMessage()
+}
 function chooseFile() {
   const choose = uni.chooseMessageFile || uni.chooseFile
   if (!choose) {
@@ -2989,12 +3489,12 @@ function ganttPartName(item = {}) {
   return operation.match(/^([A-Za-z0-9]+(?:-[A-Za-z0-9()]+)+)/)?.[1] || ''
 }
 function ganttPartMatches(item = {}, part = '') {
-  const target = normalizeGanttPart(part)
+  const target = String(part || '').trim()
   if (!target) return false
   const names = [ganttPartName(item), ...normalizeList(item.shared_parts || item.sharedParts)]
-    .map(normalizeGanttPart)
+    .map((value) => String(value || '').trim())
     .filter(Boolean)
-  return names.some((name) => name === target || name.includes(target) || target.includes(name))
+  return names.includes(target)
 }
 function normalizeGanttPart(value = '') {
   return String(value || '').trim().replace(/\s+/g, '').toUpperCase()
@@ -3011,23 +3511,51 @@ function uniqueGanttValues(values = []) {
   })
   return result.sort((left, right) => left.localeCompare(right, 'zh-CN', { numeric: true }))
 }
+function ganttPartOptionMatches(candidate, part) {
+  const normalizedCandidate = normalizeGanttPart(candidate)
+  const normalizedPart = normalizeGanttPart(part)
+  return normalizedCandidate === normalizedPart
+    || normalizedCandidate.endsWith(`-${normalizedPart}`)
+    || normalizedPart.endsWith(`-${normalizedCandidate}`)
+    || normalizedCandidate.includes(normalizedPart)
+    || normalizedPart.includes(normalizedCandidate)
+}
 function formatGanttSelectedPart(part = '') {
   const value = String(part || '').trim()
   if (!value || !ganttMold.value || normalizeGanttPart(value).includes(normalizeGanttPart(ganttMold.value))) return value
   return `${ganttMold.value}-${value.replace(/^-+/, '')}`
 }
+function parseGanttTime(value) {
+  if (!value) return 0
+  let timestamp = new Date(value).getTime()
+  if (!Number.isFinite(timestamp)) {
+    timestamp = new Date(String(value).replace(/-/g, '/').replace('T', ' ')).getTime()
+  }
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
 function ganttTimeValue(item = {}, type = 'start') {
   const value = type === 'end'
-    ? firstText(item.enddate, item.endDate, item.end, item.end_time, item.endTime)
-    : firstText(item.startdate, item.startDate, item.start, item.start_time, item.startTime)
-  const timestamp = new Date(value).getTime()
-  return Number.isFinite(timestamp) ? timestamp : 0
+    ? firstText(item.occupied_enddate, item.occupiedEndDate, item.occupied_end, item.enddate, item.endDate, item.visible_enddate, item.visibleEnddate, item.visibleEndDate, item.end, item.end_time, item.endTime)
+    : firstText(item.startdate, item.startDate, item.occupied_startdate, item.occupiedStartDate, item.occupied_start, item.visible_startdate, item.visibleStartdate, item.visibleStartDate, item.start, item.start_time, item.startTime)
+  return parseGanttTime(value)
 }
 function ganttChartSourceRows() {
   const selected = ganttSelectedParts.value
-  return (selected.length
+  const timedRows = ganttBars.value.filter((item) => ganttTimeValue(item, 'start') > 0)
+  const selectedRows = (selected.length
     ? ganttBars.value.filter((item) => selected.some((part) => ganttPartMatches(item, part)))
     : []).filter((item) => ganttTimeValue(item, 'start') > 0)
+  return selectedRows.length ? selectedRows : (selected.length ? timedRows : [])
+}
+function selectDrawableGanttParts(preferredParts = []) {
+  const barParts = uniqueGanttValues(ganttParts.value)
+  if (!barParts.length) return []
+  const requestedParts = uniqueGanttValues(preferredParts)
+  if (!requestedParts.length) return barParts
+  const matchedBarParts = barParts.filter((candidate) => requestedParts.some((part) => ganttPartOptionMatches(candidate, part)))
+  const nextParts = matchedBarParts.length ? matchedBarParts : barParts
+  const hasDrawableRows = ganttBars.value.some((item) => nextParts.some((part) => ganttPartMatches(item, part)) && ganttTimeValue(item, 'start') > 0)
+  return hasDrawableRows ? nextParts : barParts
 }
 function ganttTimelineRange(rows = []) {
   const timedRows = normalizeList(rows).map((item) => {
@@ -3097,20 +3625,34 @@ function ganttRowTooltip(row) {
 function ganttDurationValue(item = {}) {
   const direct = Number(firstText(item.duration_hours, item.durationHour, item.duration_hour))
   if (Number.isFinite(direct) && direct > 0) return direct
-  const start = new Date(firstText(item.startdate, item.start, item.start_time)).getTime()
-  const end = new Date(firstText(item.enddate, item.end, item.end_time)).getTime()
+  const start = ganttTimeValue(item, 'start')
+  const end = ganttTimeValue(item, 'end')
   if (Number.isFinite(start) && Number.isFinite(end) && end > start) return (end - start) / 3600000
   const textNum = Number(String(firstText(item.duration_display, item.duration) || '').match(/\d+(?:\.\d+)?/)?.[0])
   return Number.isFinite(textNum) && textNum > 0 ? textNum : 1
 }
 function normalizeGanttBars(rows = []) {
-  return normalizeList(rows).map((item) => ({
-    ...item,
-    item: ganttPartName(item),
-    mold_code: firstText(item.mold_code, item.mold, ganttMold.value),
-    project_code: firstText(item.project_code, item.project, ganttProject.value),
-    reference: firstText(item.reference, item.mo_ref, item.order_ref, item.gongdan_id)
-  }))
+  return normalizeList(rows).map((item) => {
+    const partName = ganttPartName(item)
+    const startdate = firstText(item.startdate, item.startDate, item.occupied_startdate, item.occupiedStartDate, item.occupied_start, item.visible_startdate, item.visibleStartdate, item.visibleStartDate, item.start, item.start_time, item.startTime)
+    const enddate = firstText(item.enddate, item.endDate, item.visible_enddate, item.visibleEnddate, item.visibleEndDate, item.end, item.end_time, item.endTime)
+    return {
+      ...item,
+      item: partName,
+      label: firstText(item.label, item.operation_label, item.operation_name, item.name),
+      operation_name: firstText(item.operation_name, item.operation, item.name, item.label),
+      startdate,
+      enddate,
+      occupied_enddate: firstText(item.occupied_enddate, item.occupiedEndDate, item.occupied_end, enddate),
+      duration_display: firstText(item.duration_display, item.duration, item.duration_hours, '-'),
+      resource: firstText(item.resource, item.resource_id, item.machine, item.machine_id),
+      status: firstText(item.status, item.business_status, item.mo_status),
+      shared_parts: normalizeList(item.shared_parts || item.sharedParts),
+      mold_code: firstText(item.mold_code, item.mold, ganttMold.value),
+      project_code: firstText(item.project_code, item.project, ganttProject.value),
+      reference: firstText(item.reference, item.mo_ref, item.order_ref, item.gongdan_id)
+    }
+  })
 }
 function resolveGanttPlanContext(context = {}) {
   const keyword = [context.keyword, context.mold, context.project, context.part].filter(Boolean).join(' ').toLowerCase()
@@ -3137,7 +3679,7 @@ async function loadGanttPlan(context = {}) {
     }
     ganttProject.value = target.project || ''
     ganttMold.value = target.mold || ''
-    ganttPendingContext.value = target
+    ganttPendingContext.value = { ...context, ...target }
     await loadGanttBars(normalizeGanttSelections(context.parts || context.selectedParts || target.part))
   } catch (error) {
     toast.error(error?.message || '加载甘特图失败')
@@ -3146,28 +3688,44 @@ async function loadGanttPlan(context = {}) {
   }
 }
 async function loadGanttBars(preferredParts = []) {
-  if (!ganttMold.value) {
-    ganttBars.value = []
-    ganttSelectedParts.value = []
-    return
-  }
   ganttBarsLoading.value = true
   try {
-    const res = await ganttApi.bars({ project: ganttProject.value, mold: ganttMold.value })
+    const pending = ganttPendingContext.value || {}
+    const params = {
+      project: ganttProject.value,
+      mold: ganttMold.value,
+      order: firstText(pending.order),
+      orders: firstText(pending.orders),
+      resource: firstText(pending.resource, pending.machine),
+      resources: firstText(pending.resources)
+    }
+    let res = await ganttApi.bars(params)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载甘特工序失败')
-    ganttBars.value = normalizeGanttBars(res.data?.bars)
+    let bars = normalizeGanttBars(res.data?.bars || res.data)
+    if (!bars.length && (params.project || params.mold) && (params.order || params.orders || params.resource || params.resources)) {
+      res = await ganttApi.bars({
+        order: params.order,
+        orders: params.orders,
+        resource: params.resource,
+        resources: params.resources
+      })
+      if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载甘特工序失败')
+      bars = normalizeGanttBars(res.data?.bars || res.data)
+    }
+    if (!bars.length && (params.project || params.mold)) {
+      res = await ganttApi.bars({})
+      if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载甘特工序失败')
+      bars = normalizeGanttBars(res.data?.bars || res.data)
+    }
+    ganttBars.value = bars
     const requestedParts = uniqueGanttValues([
       ...normalizeGanttSelections(preferredParts),
       ...normalizeGanttSelections(ganttPendingContext.value?.parts),
       firstText(ganttPendingContext.value?.part)
     ])
-    ganttSelectedParts.value = ganttPartOptions.value.filter((candidate) => requestedParts.some((part) => {
-      const normalizedCandidate = normalizeGanttPart(candidate)
-      const normalizedPart = normalizeGanttPart(part)
-      return normalizedCandidate === normalizedPart
-        || normalizedCandidate.endsWith(`-${normalizedPart}`)
-        || normalizedPart.endsWith(`-${normalizedCandidate}`)
-    }))
+    const matchedParts = ganttPartOptions.value.filter((candidate) => requestedParts.some((part) => ganttPartOptionMatches(candidate, part)))
+    ganttSelectedParts.value = selectDrawableGanttParts(requestedParts.length ? requestedParts : matchedParts)
+    ganttPartDraftParts.value = [...ganttSelectedParts.value]
   } catch (error) {
     toast.error(error?.message || '加载甘特工序失败')
   } finally {
@@ -3176,6 +3734,7 @@ async function loadGanttBars(preferredParts = []) {
 }
 function closeGanttView() {
   ganttPartFilterOpen.value = false
+  ganttPartPickerDialog.value?.close()
   ganttInfoDialog.value?.close()
   ganttActiveRow.value = null
   ganttDialog.value?.close()
@@ -3191,30 +3750,64 @@ async function reloadGanttView() {
     part: ''
   })
 }
-function onGanttProjectChange(event) {
+async function onGanttProjectChange(event) {
   const index = Number(event?.detail?.value || 0)
   ganttProject.value = ganttProjectPickerOptions.value[index] === '项目' ? '' : (ganttProjectPickerOptions.value[index] || '')
   ganttMold.value = ''
   ganttBars.value = []
   ganttSelectedParts.value = []
+  ganttPartDraftParts.value = []
   ganttPartFilterOpen.value = false
   ganttPendingContext.value = { project: ganttProject.value }
+  await loadGanttBars([])
 }
 async function onGanttMoldChange(event) {
   const index = Number(event?.detail?.value || 0)
   ganttMold.value = ganttMoldPickerOptions.value[index] === '模具' ? '' : (ganttMoldPickerOptions.value[index] || '')
   ganttSelectedParts.value = []
+  ganttPartDraftParts.value = []
   ganttPartFilterOpen.value = false
   ganttPendingContext.value = { project: ganttProject.value, mold: ganttMold.value }
   await loadGanttBars([])
 }
 function toggleGanttPartFilter() {
-  if (!ganttMold.value) return
-  ganttPartFilterOpen.value = !ganttPartFilterOpen.value
+  if (!ganttPartOptions.value.length) return
+  ganttPartDraftParts.value = [...ganttSelectedParts.value]
+  ganttPartFilterOpen.value = true
+  ganttPartPickerDialog.value?.open()
+}
+function closeGanttPartPicker() {
+  ganttPartFilterOpen.value = false
+  ganttPartPickerDialog.value?.close()
+}
+function onGanttPartPickerChange(event) {
+  ganttPartFilterOpen.value = Boolean(event?.show)
+}
+function isGanttDraftPartSelected(part) {
+  return ganttPartDraftKeys.value.has(normalizeGanttPart(part))
+}
+function toggleGanttDraftPart(part) {
+  const key = normalizeGanttPart(part)
+  if (isGanttDraftPartSelected(part)) {
+    ganttPartDraftParts.value = ganttPartDraftParts.value.filter((value) => normalizeGanttPart(value) !== key)
+  } else {
+    ganttPartDraftParts.value = [...ganttPartDraftParts.value, part]
+  }
+}
+function clearGanttDraftParts() {
+  ganttPartDraftParts.value = []
+}
+function applyGanttPartPicker() {
+  ganttSelectedParts.value = [...ganttPartDraftParts.value]
+  ganttPendingContext.value = {
+    project: ganttProject.value,
+    mold: ganttMold.value,
+    parts: [...ganttSelectedParts.value]
+  }
+  closeGanttPartPicker()
 }
 function isGanttPartSelected(part) {
-  const key = normalizeGanttPart(part)
-  return ganttSelectedParts.value.some((value) => normalizeGanttPart(value) === key)
+  return ganttSelectedPartKeys.value.has(normalizeGanttPart(part))
 }
 function toggleGanttPart(part) {
   if (isGanttPartSelected(part)) {
@@ -3230,6 +3823,7 @@ function toggleGanttPart(part) {
 }
 function clearGanttParts() {
   ganttSelectedParts.value = []
+  ganttPartDraftParts.value = []
   ganttPendingContext.value = { project: ganttProject.value, mold: ganttMold.value, parts: [] }
 }
 function latestGanttContext() {
@@ -3277,6 +3871,7 @@ function closeWorkOrderPicker() {
 function switchPickerMode(mode) {
   pickerMode.value = mode
   selectedPickerItem.value = null
+  selectedPickerItems.value = []
 }
 async function searchPickerItems() {
   orderQuery.value = pickerSearch.value.trim()
@@ -3347,38 +3942,112 @@ function pickerItemSubtitle(item = {}) {
     firstText(item.machineName, item.machine_name, item.deviceName, item.device_name, item.resource)
   ].filter(Boolean).join(' / ') || '暂无明细'
 }
+function scheduleWorkOrderText(row = {}) {
+  return displayValue(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.order))
+}
+function scheduleMoldPartText(row = {}) {
+  const mold = firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code)
+  const part = firstText(row.partName, row.part_name, row.partNo, row.part_no, row.item, row.itemName, row.item_name)
+  return displayValue([mold, part].filter(Boolean).join(' / '))
+}
+function scheduleOperationText(row = {}) {
+  return displayValue(firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation, row.process))
+}
+function scheduleDeviceText(row = {}) {
+  return displayValue(firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.equipmentName, row.equipment_name, row.resource))
+}
+function schedulePlanTimeText(row = {}) {
+  const direct = firstText(row.planTime, row.plan_time, row.scheduleTime, row.schedule_time)
+  if (direct) return displayValue(direct)
+  const start = formatTime(firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time))
+  const end = formatTime(firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time))
+  return displayValue([start, end].filter((item) => item && item !== '-').join(' - '))
+}
+function scheduleStatusText(row = {}) {
+  const status = firstText(row.statusLabel, row.status_label, row.status, row.schedulingStatus, row.scheduling_status, row.state)
+  const map = {
+    scheduled: '已排产',
+    cancelled: '已撤销',
+    pending: '待排产',
+    processing: '排产中',
+    completed: '已完成'
+  }
+  return displayValue(map[status] || status)
+}
+function isPickerItemSelected(item = {}) {
+  const key = pickerItemKey(item)
+  return pickerMode.value === 'workOrder' ? selectedPickerKeys.value.has(key) : selectedPickerKey.value === key
+}
+function clearPickerSelection() {
+  selectedPickerItem.value = null
+  selectedPickerItems.value = []
+}
 function selectPickerItem(item) {
+  if (pickerMode.value !== 'workOrder') {
+    selectedPickerItem.value = item
+    return
+  }
+  const key = pickerItemKey(item)
+  const selected = selectedPickerItems.value
+  if (selected.some((entry) => pickerItemKey(entry) === key)) {
+    selectedPickerItems.value = selected.filter((entry) => pickerItemKey(entry) !== key)
+    selectedPickerItem.value = selectedPickerItems.value[0] || null
+    return
+  }
+  selectedPickerItems.value = [...selected, item]
   selectedPickerItem.value = item
 }
 function pickerTargetText() {
+  if (pickerMode.value === 'workOrder') {
+    return selectedPickerItems.value.map(pickerItemTitle).filter(Boolean).join('、')
+  }
   const item = selectedPickerItem.value
-  if (!item) return ''
-  if (item.type === 'device') return item.deviceName
-  return pickerItemTitle(item)
+  return item?.type === 'device' ? item.deviceName : ''
+}
+function pickerGanttPartText(row = {}) {
+  return firstText(
+    row.partNo, row.part_no, row.partCode, row.part_code, row.materialCode, row.material_code,
+    row.itemCode, row.item_code, row.partName, row.part_name, row.item
+  )
+}
+function pickerGanttContextRows(project = '', mold = '') {
+  const rows = selectedPickerRows.value.length ? selectedPickerRows.value : selectedPickerItems.value
+  return rows.filter((row) => {
+    const rowProject = firstText(row.projectNo, row.project_no, row.project)
+    const rowMold = firstText(row.moldNo, row.mold_no, row.mold)
+    return (!project || !rowProject || rowProject === project) && (!mold || !rowMold || rowMold === mold)
+  })
+}
+function pickerGanttContext() {
+  if (pickerMode.value !== 'workOrder') {
+    return { keyword: pickerTargetText() }
+  }
+  const rows = selectedPickerRows.value.length ? selectedPickerRows.value : selectedPickerItems.value
+  const primary = rows[0] || selectedPickerItems.value[0] || {}
+  const project = firstText(primary.projectNo, primary.project_no, primary.project)
+  const mold = firstText(primary.moldNo, primary.mold_no, primary.mold)
+  const scopeRows = pickerGanttContextRows(project, mold)
+  const parts = uniqueGanttValues(scopeRows.map(pickerGanttPartText))
+  const orders = uniqueGanttValues(selectedPickerItems.value.map((item) => firstText(item.workOrder, item.work_order, item.orderNo, item.order_no, item.order)))
+  return {
+    keyword: selectedPickerItems.value.length === 1 ? pickerItemTitle(selectedPickerItems.value[0]) : '',
+    project,
+    mold,
+    order: orders.length === 1 ? orders[0] : '',
+    orders: orders.length > 1 ? orders.join(',') : '',
+    parts,
+    part: parts[0] || pickerGanttPartText(primary)
+  }
 }
 function insertPickerPrompt() {
   const target = pickerTargetText()
   if (!target) return
-  inputText.value = selectedPickerItem.value?.type === 'device' ? `查看 ${target} 的机台排程` : `查询 ${target} 的工序进度`
+  inputText.value = pickerMode.value === 'device' ? `查看 ${target} 的机台排程` : `查询 ${target} 的工序进度`
   closeWorkOrderPicker()
 }
 function openPickerGantt() {
-  const target = pickerTargetText()
-  const item = selectedPickerItem.value || {}
-  const detail = selectedPickerRows.value[0] || {}
   closeWorkOrderPicker()
-  openGanttView({
-    keyword: target,
-    mold: firstText(item.moldNo, item.mold_no, item.mold, detail.moldNo, detail.mold_no, detail.mold),
-    project: firstText(item.projectNo, item.project_no, item.project, detail.projectNo, detail.project_no, detail.project),
-    part: firstText(
-      item.partNo, item.part_no, item.partCode, item.part_code, item.materialCode, item.material_code,
-      item.itemCode, item.item_code, item.partName, item.part_name, item.item,
-      detail.partNo, detail.part_no, detail.partCode, detail.part_code,
-      detail.materialCode, detail.material_code, detail.itemCode, detail.item_code,
-      detail.partName, detail.part_name, detail.item
-    )
-  })
+  openGanttView(pickerGanttContext())
 }
 function openPickerMachine() {
   const target = pickerTargetText()
@@ -3619,13 +4288,23 @@ function preparePlannerToolPrompt(prompt) {
 
 async function openMachineSchedule(context = {}) {
   closePlannerTools()
+  refreshMachineNowTime()
   const keyword = firstText(context.keyword, context.machine, context.resource)
   if (keyword) machineSearch.value = keyword
   machineFocusSnapshot.value = null
   machineFocusedContext.value = {}
   machinePage.value = 1
+  machineLoadSummary.value = {}
   machineScheduleDialog.value?.open?.()
   await reloadMachineSchedule()
+}
+
+function refreshMachineNowTime() {
+  machineNowTime.value = Date.now()
+}
+
+function resetMachineTimelineScroll() {
+  machineTimelineScrollLeft.value = 0
 }
 
 function closeMachineSchedule() {
@@ -3898,19 +4577,19 @@ function normalizeOutsourceBatchProcessOptions(options = []) {
 
 function normalizeOutsourceBatchRow(row = {}, index = 0) {
   const raw = row.raw && typeof row.raw === 'object' ? row.raw : row
-  const orderNo = firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, raw.orderNo, raw.order_no)
-  const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, raw.partNo, raw.part_no)
-  const partName = firstText(row.partName, row.part_name, row.part, raw.partName, raw.part_name, partNo)
+  const orderNo = firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.demand_id, raw.orderNo, raw.order_no, raw.work_order_no, raw.demand_id)
+  const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.item_id, row.product_id, raw.partNo, raw.part_no, raw.item_id, raw.product_id)
+  const partName = firstText(row.partName, row.part_name, row.part, row.description, raw.partName, raw.part_name, raw.description, partNo)
   const operationName = firstText(row.operationName, row.operation_name, row.processName, row.process_name, raw.operationName, raw.operation_name, raw.processName, raw.process_name)
   const operationType = firstText(row.operationType, row.operation_type, row.processType, row.process_type, row.processCategory, row.process_category, operationName)
-  const faceDetail = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, raw.faceDetail, raw.face_detail)
-  const reference = firstText(row.reference, row.id, row.assignmentId, row.assignment_id, row.operationId, row.operation_id, raw.reference, raw.id, index)
+  const faceDetail = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, raw.faceDetail, raw.face_detail, raw.face_name)
+  const reference = firstText(row.reference, row.id, row.assignmentId, row.assignment_id, row.operationId, row.operation_id, raw.reference, raw.id, raw.operation_id, index)
   return {
     ...row,
     reference,
     orderNo,
-    projectNo: firstText(row.projectNo, row.project_no, row.project, raw.projectNo, raw.project_no),
-    moldNo: firstText(row.moldNo, row.mold_no, row.mold, raw.moldNo, raw.mold_no),
+    projectNo: firstText(row.projectNo, row.project_no, row.project, row.projectCode, row.project_code, raw.projectNo, raw.project_no, raw.projectCode, raw.project_code),
+    moldNo: firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code, raw.moldNo, raw.mold_no, raw.moldCode, raw.mold_code),
     partNo,
     partName,
     operationName,
@@ -3930,7 +4609,9 @@ function outsourceBatchHierarchyLabel(value, fallback) {
 function groupBatchOutsourceOperations(rows = []) {
   const grouped = new Map()
   normalizeList(rows).forEach((row) => {
-    const key = JSON.stringify([row.orderNo || '', row.partNo || row.partName || '', row.operationName || '', row.operationType || ''])
+    const part = row.partNo || row.partName || ''
+    const process = row.operationType || row.operationName || ''
+    const key = ['process', row.orderNo || '', part, process].join(':')
     grouped.set(key, [...(grouped.get(key) || []), row])
   })
   return Array.from(grouped.entries()).map(([key, operationRows]) => {
@@ -3946,6 +4627,7 @@ function groupBatchOutsourceOperations(rows = []) {
       operationType: first.operationType || '',
       equipmentNos,
       faceCount: operationRows.length,
+      status: first.status || '',
       rows: operationRows,
     }
   }).sort((left, right) => {
@@ -3997,7 +4679,7 @@ function buildBatchOutsourceTree(groups = []) {
               meta: new Set(orderGroups.map((group) => group.partName).filter(Boolean)).size + ' 个零件 · ' + orderGroups.length + ' 个工序',
               selectable: false,
               children: Array.from(parts.entries()).sort(([left], [right]) => compareUndoText(left, right)).map(([part, partGroups]) => ({
-                key: 'part:' + project + ':' + mold + ':' + order + ':' + part,
+                key: 'part:' + order + ':' + part,
                 type: 'part',
                 title: part,
                 meta: partGroups.length + ' 个工序',
@@ -4011,11 +4693,11 @@ function buildBatchOutsourceTree(groups = []) {
                   selectable: true,
                   group,
                   children: normalizeList(group.rows).map((row, index) => ({
-                    key: group.key + ':face:' + index + ':' + (row.reference || row.faceDetail || index),
+                    key: 'operation:' + (row.reference || index),
                     type: 'face',
                     title: row.faceDetail || '无面别',
                     meta: [row.equipmentNo || row.equipmentName, row.status || '已排未开工'].filter(Boolean).join(' · '),
-                    selectable: false,
+                    selectable: true,
                     row,
                     children: [],
                   })),
@@ -4036,17 +4718,427 @@ function visitOutsourceBatchNodes(nodes = [], visitor) {
   })
 }
 
+function normalizeOutsourceBatchTreeNodes(nodes = []) {
+  return normalizeList(nodes).map((node) => {
+    const children = normalizeOutsourceBatchTreeNodes(node.children || [])
+    const key = firstText(node.key, node.id, node.value)
+    const type = firstText(node.type, node.node_type, node.nodeType)
+    const title = firstText(node.title, node.label, node.name)
+    const disabledReason = firstText(node.disabledReason, node.disabled_reason)
+    const alreadyBatched = Boolean(node.alreadyBatched || node.already_batched)
+    const projectNo = firstText(node.projectNo, node.project_no, node.project, node.projectCode, node.project_code)
+    const moldNo = firstText(node.moldNo, node.mold_no, node.mold, node.moldCode, node.mold_code)
+    const orderNo = firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no)
+    const selectable = Boolean(node.selectable) && isOutsourceBatchNodeTypeSelectable(type)
+    return {
+      ...node,
+      key,
+      type,
+      title,
+      meta: firstText(node.meta, node.description, node.status_label, node.statusLabel),
+      selectable,
+      completed: Boolean(node.completed),
+      alreadyBatched,
+      already_batched: alreadyBatched,
+      disabledReason,
+      disabled_reason: disabledReason,
+      statusLabel: firstText(node.statusLabel, node.status_label),
+      status_label: firstText(node.statusLabel, node.status_label),
+      processType: firstText(node.processType, node.process_type, node.operationType, node.operation_type),
+      projectNo,
+      project_no: projectNo,
+      moldNo,
+      mold_no: moldNo,
+      orderNo,
+      order_no: orderNo,
+      faceCount: numberValue(node.faceCount, node.face_count || 1),
+      children,
+    }
+  }).filter((node) => node.key || node.title || normalizeList(node.children).length)
+}
+
+function isOutsourceBatchNodeTypeSelectable(type = '') {
+  if (outsourceBatchScope.value === 'operation') return ['part', 'operation', 'face'].includes(type)
+  if (outsourceBatchScope.value === 'part') return type === 'part'
+  return false
+}
+
+function normalizeOutsourceBatchDisplayTree(nodes = []) {
+  function visit(node = {}, context = {}) {
+    const nodeType = firstText(node.type)
+    const nodeTitle = firstText(node.title)
+    const nextContext = {
+      projectNo: firstText(node.projectNo, node.project_no, context.projectNo, nodeType === 'project' ? nodeTitle : ''),
+      moldNo: firstText(node.moldNo, node.mold_no, context.moldNo, nodeType === 'mold' ? nodeTitle : ''),
+      orderNo: firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, context.orderNo, nodeType === 'order' ? nodeTitle : ''),
+      partNo: firstText(node.partNo, node.part_no, context.partNo, nodeType === 'part' ? nodeTitle : ''),
+      partName: firstText(node.partName, node.part_name, context.partName, nodeType === 'part' ? nodeTitle : ''),
+    }
+    const children = normalizeList(node.children).flatMap((child) => visit(child, nextContext))
+
+    return [{
+      ...node,
+      projectNo: firstText(node.projectNo, node.project_no, nextContext.projectNo),
+      project_no: firstText(node.projectNo, node.project_no, nextContext.projectNo),
+      moldNo: firstText(node.moldNo, node.mold_no, nextContext.moldNo),
+      mold_no: firstText(node.moldNo, node.mold_no, nextContext.moldNo),
+      orderNo: firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, nextContext.orderNo),
+      order_no: firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, nextContext.orderNo),
+      partNo: firstText(node.partNo, node.part_no, nextContext.partNo),
+      part_no: firstText(node.partNo, node.part_no, nextContext.partNo),
+      partName: firstText(node.partName, node.part_name, nextContext.partName),
+      part_name: firstText(node.partName, node.part_name, nextContext.partName),
+      selectable: Boolean(node.selectable) && isOutsourceBatchNodeTypeSelectable(nodeType),
+      children,
+    }]
+  }
+
+  return normalizeList(nodes).flatMap((node) => visit(node))
+}
+
+function buildOutsourceBatchHierarchyTree(nodes = []) {
+  const sourceNodes = normalizeList(nodes)
+  if (sourceNodes.length && sourceNodes.every((node) => node.type === 'project')) return sourceNodes
+  const projects = new Map()
+
+  function ensureProject(projectNo) {
+    const key = projectNo || '未关联项目'
+    if (!projects.has(key)) {
+      projects.set(key, {
+        key: 'project:' + key,
+        type: 'project',
+        title: key,
+        projectNo: key,
+        project_no: key,
+        selectable: false,
+        children: [],
+      })
+    }
+    return projects.get(key)
+  }
+
+  function ensureMold(project, moldNo) {
+    const key = moldNo || '未关联模具'
+    let mold = project.children.find((item) => item.type === 'mold' && item.title === key)
+    if (!mold) {
+      mold = {
+        key: project.key + ':mold:' + key,
+        type: 'mold',
+        title: key,
+        projectNo: project.projectNo,
+        project_no: project.projectNo,
+        moldNo: key,
+        mold_no: key,
+        selectable: false,
+        children: [],
+      }
+      project.children.push(mold)
+    }
+    return mold
+  }
+
+  function addOrder(orderNode, context = {}) {
+    const orderNo = firstText(orderNode.orderNo, orderNode.order_no, orderNode.workOrderNo, orderNode.work_order_no, orderNode.title, context.orderNo)
+    const projectNo = firstText(orderNode.projectNo, orderNode.project_no, context.projectNo, findOutsourceBatchDescendantValue(orderNode, ['projectNo', 'project_no', 'project']))
+    const moldNo = firstText(orderNode.moldNo, orderNode.mold_no, context.moldNo, findOutsourceBatchDescendantValue(orderNode, ['moldNo', 'mold_no', 'mold']))
+    const project = ensureProject(projectNo)
+    const mold = ensureMold(project, moldNo)
+    const order = {
+      ...orderNode,
+      key: orderNode.key || mold.key + ':order:' + orderNo,
+      type: 'order',
+      title: orderNo,
+      orderNo,
+      order_no: orderNo,
+      projectNo: project.title,
+      project_no: project.title,
+      moldNo: mold.title,
+      mold_no: mold.title,
+      selectable: false,
+      children: normalizeList(orderNode.children),
+    }
+    if (!mold.children.some((item) => item.key === order.key)) mold.children.push(order)
+  }
+
+  function visit(node = {}, context = {}) {
+    const next = {
+      projectNo: firstText(node.projectNo, node.project_no, context.projectNo, node.type === 'project' ? node.title : ''),
+      moldNo: firstText(node.moldNo, node.mold_no, context.moldNo, node.type === 'mold' ? node.title : ''),
+      orderNo: firstText(node.orderNo, node.order_no, context.orderNo, node.type === 'order' ? node.title : ''),
+    }
+    if (node.type === 'order') {
+      addOrder(node, next)
+      return
+    }
+    normalizeList(node.children).forEach((child) => visit(child, next))
+  }
+
+  sourceNodes.forEach((node) => visit(node))
+  return Array.from(projects.values()).map((project) => {
+    project.children.sort((left, right) => compareUndoText(left.title, right.title))
+    project.children.forEach((mold) => mold.children.sort((left, right) => compareUndoText(left.title, right.title)))
+    project.meta = project.children.length + ' 个模具 · ' + project.children.reduce((total, mold) => total + normalizeList(mold.children).length, 0) + ' 个工单'
+    project.children.forEach((mold) => { mold.meta = mold.children.length + ' 个工单' })
+    return project
+  }).sort((left, right) => compareUndoText(left.title, right.title))
+}
+
+function findOutsourceBatchDescendantValue(node = {}, keys = []) {
+  const stack = [...normalizeList(node.children)]
+  while (stack.length) {
+    const current = stack.shift()
+    const value = firstText(...keys.map((key) => current?.[key]))
+    if (value) return value
+    stack.push(...normalizeList(current?.children))
+  }
+  return ''
+}
+
+function filterOutsourceBatchTree(nodes = []) {
+  const projectNo = outsourceBatchProjectNo.value
+  const moldNo = outsourceBatchMoldNo.value
+  const orderNo = outsourceBatchOrderNo.value
+  const visit = (node) => {
+    const nodeProject = firstText(node.projectNo, node.project_no, node.title)
+    if (projectNo && node.type === 'project' && nodeProject !== projectNo) return null
+    const nodeMold = firstText(node.moldNo, node.mold_no, node.title)
+    if (moldNo && node.type === 'mold' && nodeMold !== moldNo) return null
+    const nodeOrder = firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, node.title)
+    if (orderNo && node.type === 'order' && nodeOrder !== orderNo) return null
+    const children = normalizeList(node.children).map(visit).filter(Boolean)
+    const hasFilter = Boolean(projectNo || moldNo || orderNo)
+    if (children.length || !hasFilter) return { ...node, children }
+    return null
+  }
+  return normalizeList(nodes).map(visit).filter(Boolean)
+}
+
+function collectOutsourceBatchProcessOptionsFromTree(nodes = []) {
+  const values = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type !== 'operation' || !hasOutsourceBatchSelectableDescendant(node)) return
+    values.push(firstText(node.processType, node.process_type, node.operationType, node.operation_type, node.title))
+  })
+  return normalizeOutsourceBatchProcessOptions(Array.from(new Set(values.filter(Boolean))).sort(compareUndoText))
+}
+
+function collectOutsourceBatchProjectOptionsFromTree(nodes = []) {
+  const values = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type !== 'project' || !hasOutsourceBatchSelectableDescendant(node)) return
+    values.push(firstText(node.projectNo, node.project_no, node.title))
+  })
+  return Array.from(new Set(values.filter(Boolean))).sort(compareUndoText)
+}
+
+function collectOutsourceBatchMoldOptionsFromTree(nodes = [], projectNo = '') {
+  const values = []
+  let currentProject = ''
+  function visit(nodes = []) {
+    normalizeList(nodes).forEach((node) => {
+      const previousProject = currentProject
+      if (node.type === 'project') currentProject = firstText(node.projectNo, node.project_no, node.title)
+      if (node.type === 'mold' && (!projectNo || currentProject === projectNo) && hasOutsourceBatchSelectableDescendant(node)) {
+        values.push(firstText(node.moldNo, node.mold_no, node.title))
+      }
+      if (normalizeList(node.children).length) visit(node.children)
+      currentProject = previousProject
+    })
+  }
+  visit(nodes)
+  return Array.from(new Set(values.filter(Boolean))).sort(compareUndoText)
+}
+
+function collectOutsourceBatchOrderOptionsFromTree(nodes = [], projectNo = '', moldNo = '') {
+  const values = []
+  let currentProject = ''
+  let currentMold = ''
+  function visit(nodes = []) {
+    normalizeList(nodes).forEach((node) => {
+      const previousProject = currentProject
+      const previousMold = currentMold
+      if (node.type === 'project') currentProject = firstText(node.projectNo, node.project_no, node.title)
+      if (node.type === 'mold') currentMold = firstText(node.moldNo, node.mold_no, node.title)
+      if (node.type === 'order'
+        && (!projectNo || currentProject === projectNo)
+        && (!moldNo || currentMold === moldNo)
+        && hasOutsourceBatchSelectableDescendant(node)) {
+        values.push(firstText(node.orderNo, node.order_no, node.workOrderNo, node.work_order_no, node.title))
+      }
+      if (normalizeList(node.children).length) visit(node.children)
+      currentProject = previousProject
+      currentMold = previousMold
+    })
+  }
+  visit(nodes)
+  return Array.from(new Set(values.filter(Boolean))).sort(compareUndoText)
+}
+
+function hasOutsourceBatchSelectableDescendant(node = {}) {
+  if (isOutsourceBatchSelectableTarget(node)) return true
+  return normalizeList(node.children).some(hasOutsourceBatchSelectableDescendant)
+}
+
+function isOutsourceBatchSelectableTarget(node = {}) {
+  if (!node.selectable || !node.key) return false
+  return isOutsourceBatchNodeTypeSelectable(node.type)
+}
+
+function collectOutsourceBatchTargetKeys(nodes = []) {
+  const keys = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+  })
+  return keys
+}
+
+function canToggleOutsourceBatchRow(row = {}) {
+  return isOutsourceBatchSelectableTarget(row)
+}
+
 function collectOutsourceBatchLeafKeys(nodes = []) {
   const keys = []
   visitOutsourceBatchNodes(nodes, (node) => {
-    if (node.selectable && node.key) keys.push(node.key)
+    if (outsourceBatchScope.value === 'operation' && node.type === 'operation' && isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+    if (outsourceBatchScope.value === 'part' && node.type === 'part' && isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+  })
+  return keys
+}
+
+function collectOutsourceBatchSelectableKeys(nodes = []) {
+  const keys = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
   })
   return keys
 }
 
 function collectOutsourceBatchRowLeafKeys(row = {}) {
-  if (row.selectable && row.key) return [row.key]
+  if (isOutsourceBatchSelectableTarget(row)) return [row.key]
   return normalizeList(row.children).flatMap(collectOutsourceBatchRowLeafKeys)
+}
+
+function collectOutsourceBatchPartAncestorKeys(targetKey = '') {
+  const normalizedTarget = String(targetKey || '').trim()
+  const ancestors = []
+  function visit(nodes = [], partKey = '', operationKey = '') {
+    normalizeList(nodes).forEach((node) => {
+      const nodeKey = String(node.key || '').trim()
+      const nextPartKey = node.type === 'part' && nodeKey ? nodeKey : partKey
+      const nextOperationKey = node.type === 'operation' && nodeKey ? nodeKey : operationKey
+      if (nodeKey === normalizedTarget) {
+        if (nextPartKey && nextPartKey !== normalizedTarget) ancestors.push(nextPartKey)
+        if (nextOperationKey && nextOperationKey !== normalizedTarget) ancestors.push(nextOperationKey)
+      }
+      if (normalizeList(node.children).length) visit(node.children, nextPartKey, nextOperationKey)
+    })
+  }
+  visit(outsourceBatchTreeData.value)
+  return ancestors
+}
+
+function findOutsourceBatchNodeByKey(nodes = [], targetKey = '') {
+  const normalizedTarget = String(targetKey || '').trim()
+  if (!normalizedTarget) return null
+  for (const node of normalizeList(nodes)) {
+    if (String(node.key || '').trim() === normalizedTarget) return node
+    const child = findOutsourceBatchNodeByKey(node.children, normalizedTarget)
+    if (child) return child
+  }
+  return null
+}
+
+function hasOutsourceBatchSelectedAncestor(row = {}) {
+  const rowKey = String(row.key || '').trim()
+  if (!rowKey) return false
+  return collectOutsourceBatchPartAncestorKeys(rowKey).some((key) => {
+    const ancestor = findOutsourceBatchNodeByKey(outsourceBatchTreeData.value, key)
+    return ancestor?.type === 'operation' && outsourceBatchCheckedKeys.value.includes(key)
+  })
+}
+
+function normalizeOutsourceBatchCheckedKeys(keys = []) {
+  const selected = new Set(normalizeList(keys).map((key) => String(key || '').trim()).filter(Boolean))
+
+  function visit(node = {}) {
+    const nodeKey = String(node.key || '').trim()
+    const children = normalizeList(node.children)
+    children.forEach(visit)
+
+    if (node.type === 'part' && isOutsourceBatchSelectableTarget(node) && selected.has(nodeKey)) {
+      collectOutsourceBatchTargetKeys(children).forEach((key) => selected.delete(key))
+      return
+    }
+
+    if (node.type === 'operation' && isOutsourceBatchSelectableTarget(node)) {
+      const childKeys = collectOutsourceBatchTargetKeys(children)
+      if (!childKeys.length) return
+      if (selected.has(nodeKey)) {
+        childKeys.forEach((key) => selected.delete(key))
+        return
+      }
+      if (childKeys.every((key) => selected.has(key))) {
+        childKeys.forEach((key) => selected.delete(key))
+        selected.add(nodeKey)
+      }
+    }
+  }
+
+  normalizeList(outsourceBatchTreeData.value).forEach(visit)
+  return Array.from(selected).filter((key) => outsourceBatchSelectableKeys.value.includes(key))
+}
+
+function collectOutsourceBatchSelectedLeafNodes(nodes = []) {
+  const selected = []
+  const selectedKeys = new Set(outsourceBatchCheckedKeys.value)
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (isOutsourceBatchSelectableTarget(node) && selectedKeys.has(node.key)) selected.push(node)
+  })
+  return selected
+}
+
+function countOutsourceBatchOperationNodes(nodes = []) {
+  let total = 0
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type === 'operation') total += 1
+  })
+  return total
+}
+
+function collectOutsourceBatchStats(nodes = [], checkedKeys = []) {
+  const selectedLeaves = new Set(checkedKeys.map((key) => String(key || '').trim()).filter(Boolean))
+  const selectedOrders = new Set()
+  const selectedParts = new Set()
+  let operationCount = 0
+
+  function visit(nodes = [], orderKey = '', partKey = '') {
+    normalizeList(nodes).forEach((node) => {
+      const nodeKey = String(node.key || '').trim()
+      const nodeType = String(node.type || '').trim()
+      const children = normalizeList(node.children)
+      const nextOrderKey = nodeType === 'order' ? nodeKey : orderKey
+      const nextPartKey = nodeType === 'part' ? nodeKey : partKey
+
+      if (nodeType === 'part' && isOutsourceBatchSelectableTarget(node) && selectedLeaves.has(nodeKey)) {
+        if (nextOrderKey) selectedOrders.add(nextOrderKey)
+        if (nodeKey) selectedParts.add(nodeKey)
+      } else if (isOutsourceBatchSelectableTarget(node) && selectedLeaves.has(nodeKey)) {
+        if (nextOrderKey) selectedOrders.add(nextOrderKey)
+        if (nextPartKey) selectedParts.add(nextPartKey)
+        operationCount += 1
+      }
+
+      if (children.length) visit(children, nextOrderKey, nextPartKey)
+    })
+  }
+
+  visit(nodes)
+  return {
+    orderCount: selectedOrders.size,
+    partCount: selectedParts.size,
+    leafCount: selectedLeaves.size,
+    operationCount,
+  }
 }
 
 function collectOutsourceBatchSelectedNodes(nodes = [], type = '') {
@@ -4070,6 +5162,8 @@ function outsourceBatchNodeTypeLabel(type = '') {
 }
 
 function isOutsourceBatchRowChecked(row = {}) {
+  if (!canToggleOutsourceBatchRow(row)) return false
+  if (row.type === 'face' && hasOutsourceBatchSelectedAncestor(row)) return true
   const keys = collectOutsourceBatchRowLeafKeys(row)
   return keys.length > 0 && keys.every((key) => outsourceBatchCheckedKeys.value.includes(key))
 }
@@ -4085,17 +5179,22 @@ function toggleOutsourceBatchRow(row = {}) {
   if (!keys.length) return
   const selected = new Set(outsourceBatchCheckedKeys.value)
   const allChecked = keys.every((key) => selected.has(key))
+  const childTargetKeys = (row.type === 'part' || row.type === 'operation') ? collectOutsourceBatchTargetKeys(row.children) : []
   keys.forEach((key) => {
     if (allChecked) selected.delete(key)
-    else selected.add(key)
+    else {
+      selected.add(key)
+      collectOutsourceBatchPartAncestorKeys(key).forEach((ancestorKey) => selected.delete(ancestorKey))
+    }
   })
-  if (!allChecked && row.type === 'part') normalizeList(row.groups).forEach((group) => selected.add(group.key))
-  if (allChecked && row.type === 'part') normalizeList(row.groups).forEach((group) => selected.delete(group.key))
-  outsourceBatchCheckedKeys.value = Array.from(selected).filter((key) => outsourceBatchLeafKeys.value.includes(key))
+  if ((row.type === 'part' || row.type === 'operation') && !allChecked) {
+    childTargetKeys.forEach((key) => selected.delete(key))
+  }
+  outsourceBatchCheckedKeys.value = normalizeOutsourceBatchCheckedKeys(Array.from(selected))
 }
 
 function selectAllOutsourceBatchLeaves() {
-  outsourceBatchCheckedKeys.value = outsourceBatchAllSelected.value ? [] : [...outsourceBatchLeafKeys.value]
+  outsourceBatchCheckedKeys.value = outsourceBatchAllSelected.value ? [] : normalizeOutsourceBatchCheckedKeys([...outsourceBatchLeafKeys.value])
 }
 
 function clearOutsourceBatchSelection() {
@@ -4114,6 +5213,8 @@ async function openOutsourceBatchDialog() {
   outsourceBatchRemark.value = ''
   outsourceBatchDueDate.value = ''
   outsourceBatchProcessType.value = ''
+  outsourceBatchProjectNo.value = ''
+  outsourceBatchMoldNo.value = ''
   outsourceBatchOrderNo.value = ''
   outsourceBatchProcessOptions.value = []
   outsourceBatchDialog.value?.open?.()
@@ -4129,22 +5230,36 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   outsourceBatchError.value = ''
   if (!keepSelection) outsourceBatchCheckedKeys.value = []
   try {
-    const response = await schedulingDashboardApi.outsourceBatchCandidates({ limit: 5000, outsource_scope: 'operation' })
+    const params = { outsource_scope: outsourceBatchScope.value }
+    if (outsourceBatchScope.value === 'operation' && outsourceBatchProcessType.value) params.process_type = outsourceBatchProcessType.value
+    const response = await schedulingDashboardApi.outsourceBatchCandidates(params)
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载批量委外候选失败')
     const data = response.data || {}
-    const sourceRows = normalizeList(data.candidates || data.rows || data.items || data)
+    outsourceBatchTree.value = normalizeOutsourceBatchTreeNodes(data.tree || data.nodes || [])
+    const sourceRows = Array.isArray(data) ? data : normalizeList(data.candidates || data.rows || data.items || [])
     const rows = sourceRows.map(normalizeOutsourceBatchRow).filter((row) => row.reference && row.operationName)
     outsourceBatchRows.value = rows
     outsourceBatchNo.value = firstText(data.batch_no_preview, data.batchNoPreview, data.batch_no)
     const serverOptions = normalizeOutsourceBatchProcessOptions(data.process_options || data.processOptions)
+    const treeOptions = collectOutsourceBatchProcessOptionsFromTree(outsourceBatchTree.value)
     const rowOptions = normalizeOutsourceBatchProcessOptions(Array.from(new Set(rows.map((row) => row.operationType).filter(Boolean))).sort(compareUndoText))
-    outsourceBatchProcessOptions.value = serverOptions.length ? serverOptions : rowOptions
+    outsourceBatchProcessOptions.value = serverOptions.length ? serverOptions : (treeOptions.length ? treeOptions : rowOptions)
+    if (!outsourceBatchProjectOptions.value.includes(outsourceBatchProjectNo.value)) {
+      outsourceBatchProjectNo.value = ''
+      outsourceBatchMoldNo.value = ''
+      outsourceBatchOrderNo.value = ''
+    }
+    if (!outsourceBatchMoldOptions.value.includes(outsourceBatchMoldNo.value)) {
+      outsourceBatchMoldNo.value = ''
+      outsourceBatchOrderNo.value = ''
+    }
     if (!outsourceBatchOrderOptions.value.includes(outsourceBatchOrderNo.value)) outsourceBatchOrderNo.value = ''
     if (!outsourceBatchProcessOptions.value.some((option) => option.value === outsourceBatchProcessType.value)) outsourceBatchProcessType.value = ''
     if (keepSelection) {
       outsourceBatchCheckedKeys.value = outsourceBatchCheckedKeys.value.filter((key) => outsourceBatchLeafKeys.value.includes(key))
     }
   } catch (error) {
+    outsourceBatchTree.value = []
     outsourceBatchRows.value = []
     outsourceBatchNo.value = ''
     outsourceBatchError.value = error?.message || '加载批量委外候选失败'
@@ -4153,42 +5268,54 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   }
 }
 
+function changeOutsourceBatchProject(event) {
+  const index = Number(event?.detail?.value || 0)
+  outsourceBatchProjectNo.value = index > 0 ? outsourceBatchProjectOptions.value[index - 1] || '' : ''
+  outsourceBatchMoldNo.value = ''
+  outsourceBatchOrderNo.value = ''
+  outsourceBatchCheckedKeys.value = []
+}
+
+function changeOutsourceBatchMold(event) {
+  const index = Number(event?.detail?.value || 0)
+  outsourceBatchMoldNo.value = index > 0 ? outsourceBatchMoldOptions.value[index - 1] || '' : ''
+  outsourceBatchOrderNo.value = ''
+  outsourceBatchCheckedKeys.value = []
+}
+
 function changeOutsourceBatchOrder(event) {
   const index = Number(event?.detail?.value || 0)
   outsourceBatchOrderNo.value = index > 0 ? outsourceBatchOrderOptions.value[index - 1] || '' : ''
   outsourceBatchCheckedKeys.value = []
 }
 
-function changeOutsourceBatchProcessType(event) {
+async function changeOutsourceBatchProcessType(event) {
   const index = Number(event?.detail?.value || 0)
   outsourceBatchProcessType.value = index > 0 ? outsourceBatchProcessOptions.value[index - 1]?.value || '' : ''
   outsourceBatchCheckedKeys.value = []
+  await loadOutsourceBatchCandidates({ keepSelection: false })
 }
 
 function changeOutsourceBatchDueDate(event) {
   outsourceBatchDueDate.value = event?.detail?.value || outsourceBatchDueDate.value
 }
 
-function outsourceBatchSubmitPayload(row = {}, scope = 'operation') {
-  return {
-    reference: row.reference,
-    order: row.orderNo,
-    part: row.partNo && row.partNo !== '-' ? row.partNo : row.partName,
-    operation: row.operationName,
-    faceDetail: row.faceDetail,
-    outsourceScope: scope,
-    outsource_scope: scope,
-    plannedDueTime: outsourceBatchDueDate.value,
-    planned_due_time: outsourceBatchDueDate.value,
-    reason: outsourceBatchRemark.value.trim() || (scope === 'part' ? '排产工具整件委外' : '排产工具按工单和工序类型批量委外'),
-    manual_batch_outsource: scope === 'operation',
-    deferUntilPredecessorCompleted: true,
-    defer_until_predecessor_completed: true,
-  }
+function getOutsourceBatchConflictMessage(conflicts = []) {
+  const rows = normalizeList(conflicts).slice(0, 3).map((item) => {
+    const parts = [
+      firstText(item.part_no, item.partNo, item.part, item.key),
+      firstText(item.process_type, item.processType, item.operation_name, item.operationName),
+      firstText(item.batch_no, item.batchNo),
+    ].filter(Boolean)
+    return parts.join(' / ')
+  }).filter(Boolean)
+  if (!rows.length) return ''
+  const more = normalizeList(conflicts).length > rows.length ? ` 等 ${normalizeList(conflicts).length} 项` : ''
+  return `存在冲突：${rows.join('；')}${more}`
 }
 
 async function submitOutsourceBatch() {
-  if (!outsourceBatchSelectedParts.value.length && !outsourceBatchSelectedGroups.value.length) {
+  if (!outsourceBatchCheckedLeafKeys.value.length) {
     uni.showToast({ title: '请至少选择一个委外工序', icon: 'none' })
     return
   }
@@ -4199,33 +5326,28 @@ async function submitOutsourceBatch() {
   outsourceBatchSaving.value = true
   outsourceBatchError.value = ''
   try {
-    let submittedCount = 0
-    for (const part of outsourceBatchSelectedParts.value) {
-      const row = normalizeList(part.groups).flatMap((group) => normalizeList(group.rows))[0]
-      if (!row) continue
-      const response = await schedulingDashboardApi.outsourceOperation(outsourceBatchSubmitPayload(row, 'part'))
-      if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '整件委外提交失败')
-      submittedCount += 1
+    const payload = {
+      outsource_scope: outsourceBatchScope.value,
+      selected_keys: [...outsourceBatchCheckedLeafKeys.value],
+      due_date: outsourceBatchDueDate.value,
     }
-    for (const group of outsourceBatchSelectedGroups.value) {
-      const row = normalizeList(group.rows)[0]
-      if (!row) continue
-      const response = await schedulingDashboardApi.outsourceOperation(outsourceBatchSubmitPayload(row, 'operation'))
-      if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '工序委外提交失败')
-      submittedCount += 1
-    }
-    uni.showToast({ title: '批量委外提交成功', icon: 'success' })
+    const remark = outsourceBatchRemark.value.trim()
+    if (remark) payload.remark = remark
+    const response = await schedulingDashboardApi.createOutsourceBatch(payload)
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '批量委外提交失败')
+    const data = response.data || {}
+    const conflictMessage = getOutsourceBatchConflictMessage(data.conflicts)
+    if (data.success === false || data.error) throw new Error([data.error || data.message || '批量委外提交失败', conflictMessage].filter(Boolean).join('；'))
+    uni.showToast({ title: data.message || '批量委外提交成功', icon: 'success' })
     outsourceBatchCheckedKeys.value = []
     outsourceBatchRemark.value = ''
     await loadOutsourceBatchCandidates({ keepSelection: false })
-    if (!submittedCount) outsourceBatchError.value = '没有可提交的委外数据'
   } catch (error) {
     outsourceBatchError.value = error?.message || '批量委外提交失败'
   } finally {
     outsourceBatchSaving.value = false
   }
 }
-
 function routeWorkId(row = {}) {
   return firstText(row.work_id, row.workId, row.work_order, row.workOrder)
 }
@@ -4440,7 +5562,6 @@ function capacityReserveDeviceKey(row = {}) {
 async function openCapacityReserveDialog(initialPercent = 50) {
   closePlannerTools()
   capacityReservePercent.value = clampCapacityReservePercent(initialPercent)
-  capacityReservePercentInput.value = capacityReservePercent.value
   capacityReservePreview.value = null
   capacityReserveError.value = ''
   capacityReserveNotice.value = ''
@@ -4456,23 +5577,13 @@ function closeCapacityReserveDialog() {
   if (!capacityReserveSaving.value) capacityReserveDialog.value?.close?.()
 }
 
-function changeCapacityReservePercent(event = {}) {
+function dragCapacityReservePercent(event = {}) {
   const value = clampCapacityReservePercent(event.detail?.value ?? event.target?.value ?? event)
   capacityReservePercent.value = value
-  capacityReservePercentInput.value = value
-  scheduleCapacityReservePreview()
 }
 
-function confirmCapacityReservePercent() {
-  const value = clampCapacityReservePercent(capacityReservePercentInput.value)
-  capacityReservePercent.value = value
-  capacityReservePercentInput.value = value
-  scheduleCapacityReservePreview()
-}
-
-function setCapacityReservePercent(value) {
-  capacityReservePercent.value = clampCapacityReservePercent(value)
-  capacityReservePercentInput.value = capacityReservePercent.value
+function changeCapacityReservePercent(event = {}) {
+  dragCapacityReservePercent(event)
   scheduleCapacityReservePreview()
 }
 
@@ -4519,13 +5630,17 @@ async function applyCapacityReserve() {
 
 function createExceptionReportForm() {
   return {
-    stage: 'manual_followup',
-    sourceModule: '排产执行',
+    stage: 'manual',
+    sourceModule: '',
     projectNo: '',
     moldNo: '',
     drawingVersion: '',
-    relatedDocType: 'manual_record',
-    type: 'other_issue',
+    relatedDocType: '',
+    relatedDocNo: '',
+    relatedDocId: undefined,
+    sourceLineId: '',
+    sourceLineName: '',
+    type: '',
     level: 'normal',
     workId: '',
     partNo: '',
@@ -4535,11 +5650,11 @@ function createExceptionReportForm() {
     description: '',
     handleType: 'manual_followup',
     estHours: 0,
-    ownerDept: '生产',
-    ownerUser: currentRouteAdjustUser(),
-    needRepair: false,
-    needRemold: false,
-    needPlan: false,
+    ownerDept: '',
+    ownerUser: '',
+    needRepair: 0,
+    needRemold: 0,
+    needPlan: 0,
   }
 }
 
@@ -4563,9 +5678,170 @@ function exceptionResourceLabelText(row = {}) {
   return [firstText(row.equipmentCode, row.equipment_code, row.equipmentNo, row.equipment_no, row.code), firstText(row.equipmentName, row.equipment_name, row.name), firstText(row.category, row.type)].filter(Boolean).join(' / ') || '未命名资源'
 }
 
+function exceptionProjectValue(row = {}) {
+  return firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.no, row.number, row.code, row.name, row.id)
+}
+
+function exceptionMoldValue(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.no, row.number, row.code, row.name, row.id)
+}
+
+function exceptionMoldProjectValue(row = {}) {
+  return firstText(row.projectNo, row.project_no, row.projectCode, row.project_code, row.project_id, row.projectId, row.project, row.projectName, row.project_name)
+}
+
+function exceptionPartValue(row = {}) {
+  return firstText(row.partNo, row.part_no, row.partId, row.part_id, row.partCode, row.part_code, row.item, row.item_id, row.product_id, row.productId, row.code, row.name)
+}
+
+function exceptionPartMoldValue(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mold_id, row.moldId)
+}
+
+function exceptionWorkOrderValue(row = {}) {
+  return firstText(row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.workId, row.work_id, row.gongdanId, row.gongdan_id, row.reference, row.name, row.code, row.id)
+}
+
+function exceptionWorkOrderPartValue(row = {}) {
+  return firstText(row.partNo, row.part_no, row.partId, row.part_id, row.partCode, row.part_code, row.item, row.item_id, row.materialNo, row.material_no, row.product_id, row.productId)
+}
+
+function exceptionDeptValue(row = {}) {
+  return firstText(row.deptName, row.dept_name, row.name, row.label)
+}
+
+function exceptionDeptLabelText(row = {}) {
+  return firstText(row.deptName, row.dept_name, row.name, row.label, row.deptId, row.dept_id, row.id) || '未命名部门'
+}
+
+function exceptionUserValue(row = {}) {
+  return firstText(row.nickName, row.nick_name, row.name, row.userName, row.user_name, row.loginName, row.login_name)
+}
+
+function exceptionUserLabelText(row = {}) {
+  return [firstText(row.nickName, row.nick_name, row.name), firstText(row.userName, row.user_name, row.loginName, row.login_name)].filter(Boolean).join(' / ') || '未命名责任人'
+}
+
+function exceptionRelatedDocValue(row = {}) {
+  const docType = exceptionReportForm.value.relatedDocType
+  const fieldMap = {
+    purchase_order: ['orderNo', 'order_no', 'purchaseOrderNo', 'purchase_order_no'],
+    purchase_delivery_plan: ['planNo', 'plan_no', 'externalOrderNo', 'external_order_no', 'deliveryNo', 'delivery_no'],
+    supplier_delivery: ['deliveryNo', 'delivery_no'],
+    arrival_confirm: ['arrivalConfirmNo', 'arrival_confirm_no', 'deliveryNo', 'delivery_no'],
+    outsourcing_order: ['orderNo', 'order_no', 'outsourceOrderNo', 'outsource_order_no'],
+    outsource_batch: ['batchNo', 'batch_no', 'orderNo', 'order_no'],
+    work_order: ['orderNo', 'order_no', 'workOrderNo', 'work_order_no', 'gongdanId', 'gongdan_id'],
+    work_report: ['reportNo', 'report_no', 'orderNo', 'order_no'],
+    repair_order: ['repairNo', 'repair_no'],
+    design_change: ['changeNo', 'change_no'],
+    trial_order: ['trialNo', 'trial_no'],
+  }
+  for (const field of fieldMap[docType] || ['docNo', 'doc_no', 'orderNo', 'order_no', 'no', 'number', 'code', 'name']) {
+    const value = firstText(row[field])
+    if (value) return value
+  }
+  return ''
+}
+
+function exceptionRelatedDocLabelText(row = {}) {
+  const docType = exceptionReportForm.value.relatedDocType
+  const docNo = exceptionRelatedDocValue(row)
+  if (docType === 'work_order') {
+    return [docNo, firstText(row.moldNo, row.mold_no), firstText(row.partNo, row.part_no), firstText(row.operationName, row.operation_name)].filter(Boolean).join(' / ') || docNo
+  }
+  if (docType === 'purchase_order') {
+    return [docNo, firstText(row.moldNo, row.mold_no), firstText(row.projectNo, row.project_no)].filter(Boolean).join(' / ') || docNo
+  }
+  if (['supplier_delivery', 'arrival_confirm'].includes(docType)) {
+    return [docNo, firstText(row.purchaseOrderNo, row.purchase_order_no), firstText(row.partnerName, row.partner_name)].filter(Boolean).join(' / ') || docNo
+  }
+  if (docType === 'purchase_delivery_plan') {
+    return [docNo, firstText(row.purchaseOrderNo, row.purchase_order_no), firstText(row.supplierName, row.supplier_name)].filter(Boolean).join(' / ') || docNo
+  }
+  if (['outsourcing_order', 'outsource_batch'].includes(docType)) {
+    return [docNo, firstText(row.moldNo, row.mold_no), firstText(row.supplierName, row.supplier_name)].filter(Boolean).join(' / ') || docNo
+  }
+  return [docNo, firstText(row.projectNo, row.project_no, row.moldNo, row.mold_no, row.partNo, row.part_no)].filter(Boolean).join(' / ') || '未命名单据'
+}
+
+function exceptionSourceLineValue(row = {}) {
+  return firstText(row.lineId, row.line_id, row.id)
+}
+
+function exceptionSourceLineLabelText(row = {}) {
+  const qty = firstText(row.qty, row.quantity, row.planQty, row.plan_qty)
+  const unit = firstText(row.unit, row.uom, exceptionReportForm.value.unit)
+  const qtyText = qty ? `${qty}${unit || ''}` : ''
+  return [
+    firstText(row.docNo, row.doc_no, row.relatedDocNo, row.related_doc_no),
+    firstText(row.moldNo, row.mold_no),
+    firstText(row.partNo, row.part_no, row.partId, row.part_id, row.itemNo, row.item_no, row.materialNo, row.material_no),
+    firstText(row.partName, row.part_name, row.itemName, row.item_name, row.materialName, row.material_name, row.name),
+    qtyText,
+    firstText(row.statusLabel, row.status_label)
+  ].filter(Boolean).join(' / ') || (exceptionSourceLineValue(row) ? `明细 ${exceptionSourceLineValue(row)}` : '源单明细')
+}
+
+function normalizeExceptionSourceLine(row = {}) {
+  return {
+    ...row,
+    lineId: firstText(row.lineId, row.line_id, row.id),
+    docId: firstText(row.docId, row.doc_id, row.relatedDocId, row.related_doc_id),
+    docNo: firstText(row.docNo, row.doc_no, row.relatedDocNo, row.related_doc_no),
+    moldNo: firstText(row.moldNo, row.mold_no),
+    partNo: firstText(row.partNo, row.part_no, row.partId, row.part_id, row.itemNo, row.item_no, row.materialNo, row.material_no),
+    partName: firstText(row.partName, row.part_name, row.itemName, row.item_name, row.materialName, row.material_name, row.name),
+    projectNo: firstText(row.projectNo, row.project_no),
+    qty: firstText(row.qty, row.quantity, row.planQty, row.plan_qty),
+    unit: firstText(row.unit, row.uom),
+    batchNo: firstText(row.batchNo, row.batch_no),
+  }
+}
+
+function firstNumericText(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') continue
+    const text = String(value).trim()
+    if (/^-?\d+(\.\d+)?$/.test(text)) return text
+  }
+  return ''
+}
+
+function exceptionQuantityValue(row = {}) {
+  if (!row || typeof row !== 'object') return ''
+  const direct = firstNumericText(row.qty, row.quantity, row.affectedQty, row.affected_qty, row.planQty, row.plan_qty, row.plannedQty, row.planned_qty, row.requiredQty, row.required_qty, row.orderQty, row.order_qty, row.workQty, row.work_qty, row.totalQty, row.total_qty, row.itemQty, row.item_qty, row.productQty, row.product_qty, row.demandQty, row.demand_qty, row.count, row.num)
+  if (direct) return direct
+  for (const nested of [row.workOrder, row.work_order, row.order, row.demand, row.detail, row.line, row.part]) {
+    const nestedQty = exceptionQuantityValue(nested)
+    if (nestedQty) return nestedQty
+  }
+  return ''
+}
+
 function exceptionResponseRows(response = {}) {
   const data = response?.rows ? response : (response?.data || response)
-  return normalizeList(data?.rows || data?.items || data?.list || data)
+  return normalizeList(data?.rows || data?.items || data?.list || data?.lines || data)
+}
+
+function flattenExceptionTreeRows(rows = []) {
+  const result = []
+  normalizeList(rows).forEach((row) => {
+    result.push(row)
+    result.push(...flattenExceptionTreeRows(row.children))
+  })
+  return result
+}
+
+function defaultExceptionOwnerDept(sourceType) {
+  if (!sourceType || sourceType === 'manual') return ''
+  const defaultDept = exceptionStageOptions.find((item) => item.value === sourceType)?.ownerDept || ''
+  const candidates = defaultDept.split('/').map((item) => item.trim()).filter(Boolean)
+  const deptNames = exceptionDepartments.value.map(exceptionDeptValue).filter(Boolean)
+  return candidates.find((item) => deptNames.includes(item))
+    || deptNames.find((name) => candidates.some((item) => name.includes(item) || item.includes(name)))
+    || candidates[0]
+    || ''
 }
 
 async function openExceptionReportDialog() {
@@ -4584,18 +5860,25 @@ function closeExceptionReportDialog() {
 async function loadExceptionReportOptions() {
   exceptionReportLoading.value = true
   try {
-    const [projectRes, moldRes, partRes, workRes, equipmentRes] = await Promise.allSettled([
-      exceptionApi.listProjects({ pageNum: 1, pageSize: 80 }),
-      exceptionApi.listMolds({ pageNum: 1, pageSize: 80 }),
-      exceptionApi.listParts({ pageNum: 1, pageSize: 80 }),
-      exceptionApi.listWorkOrders({ pageNum: 1, pageSize: 80 }),
+    const [projectRes, moldRes, partRes, workRes, equipmentRes, deptRes, userRes] = await Promise.allSettled([
+      exceptionApi.listProjects({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listMolds({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listParts({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listWorkOrders({ pageNum: 1, pageSize: 1000 }),
       equipmentApi.list({ pageNum: 1, pageSize: 80, status: 1 }),
+      exceptionApi.listDepartments({ pageNum: 1, pageSize: 1000 }),
+      exceptionApi.listUsers({ pageNum: 1, pageSize: 1000, status: '0' }),
     ])
     exceptionProjects.value = projectRes.status === 'fulfilled' ? exceptionResponseRows(projectRes.value) : []
     exceptionMolds.value = moldRes.status === 'fulfilled' ? exceptionResponseRows(moldRes.value) : []
     exceptionParts.value = partRes.status === 'fulfilled' ? exceptionResponseRows(partRes.value) : []
     exceptionWorkOrders.value = workRes.status === 'fulfilled' ? exceptionResponseRows(workRes.value) : []
     exceptionResources.value = equipmentRes.status === 'fulfilled' ? exceptionResponseRows(equipmentRes.value) : []
+    exceptionDepartments.value = deptRes.status === 'fulfilled' ? flattenExceptionTreeRows(exceptionResponseRows(deptRes.value)) : []
+    exceptionUsers.value = userRes.status === 'fulfilled' ? exceptionResponseRows(userRes.value) : []
+    exceptionReportForm.value.ownerDept = defaultExceptionOwnerDept(exceptionReportForm.value.stage)
+    await loadExceptionUsersByDept(exceptionReportForm.value.ownerDept)
+    await loadExceptionRelatedDocs(exceptionReportForm.value.relatedDocType)
   } catch (error) {
     exceptionReportError.value = error?.message || '加载异常上报候选失败'
   } finally {
@@ -4603,21 +5886,75 @@ async function loadExceptionReportOptions() {
   }
 }
 
+async function loadExceptionUsersByDept(ownerDept = exceptionReportForm.value.ownerDept) {
+  const deptName = firstText(ownerDept)
+  const dept = exceptionDepartments.value.find((row) => exceptionDeptValue(row) === deptName)
+  const deptId = firstText(dept?.deptId, dept?.dept_id, dept?.id)
+  if (!deptId) return
+  try {
+    const response = await exceptionApi.listUsers({ pageNum: 1, pageSize: 1000, deptId, status: '0' })
+    exceptionUsers.value = exceptionResponseRows(response)
+  } catch {
+    // Keep the existing user list when department filtering is unavailable.
+  }
+}
+
+async function loadExceptionRelatedDocs(docType = exceptionReportForm.value.relatedDocType) {
+  exceptionRelatedDocs.value = []
+  const params = { pageNum: 1, pageSize: 1000 }
+  const loaders = {
+    purchase_order: exceptionApi.listPurchaseOrders,
+    purchase_delivery_plan: exceptionApi.listPurchaseDeliveryPlans,
+    supplier_delivery: exceptionApi.listSupplierDeliveries,
+    arrival_confirm: exceptionApi.listArrivalConfirms,
+    outsourcing_order: exceptionApi.listOutsourceOrders,
+    outsource_batch: exceptionApi.listOutsourceBatches,
+    repair_order: exceptionApi.listRepairs,
+    design_change: exceptionApi.listDesignChanges,
+    trial_order: exceptionApi.listTrialOrders,
+  }
+  const loader = loaders[docType]
+  if (!loader) return
+  try {
+    const response = await loader(params)
+    exceptionRelatedDocs.value = exceptionResponseRows(response)
+  } catch {
+    exceptionRelatedDocs.value = []
+  }
+}
+
 function changeExceptionStage(event) {
   const index = Number(event?.detail?.value || 0)
-  exceptionReportForm.value.stage = exceptionStageOptions[index]?.value || 'manual_followup'
+  const option = exceptionStageOptions[index] || exceptionStageOptions.find((item) => item.value === 'manual')
+  const previousDefaultDept = defaultExceptionOwnerDept(exceptionReportForm.value.stage)
+  exceptionReportForm.value.stage = option?.value || 'manual'
+  if (!exceptionTypeOptions.value.some((item) => item.value === exceptionReportForm.value.type)) exceptionReportForm.value.type = ''
+  if (!exceptionSourceModuleOptions.value.some((item) => item.value === exceptionReportForm.value.sourceModule)) exceptionReportForm.value.sourceModule = ''
+  if (!exceptionReportForm.value.ownerDept || exceptionReportForm.value.ownerDept === previousDefaultDept) {
+    exceptionReportForm.value.ownerDept = defaultExceptionOwnerDept(exceptionReportForm.value.stage)
+    exceptionReportForm.value.ownerUser = ''
+    loadExceptionUsersByDept(exceptionReportForm.value.ownerDept)
+  }
+  if (exceptionReportForm.value.stage === 'purchase' && !exceptionReportForm.value.relatedDocType) exceptionReportForm.value.relatedDocType = 'purchase_order'
+  if (exceptionReportForm.value.stage === 'outsourcing' && !exceptionReportForm.value.relatedDocType) exceptionReportForm.value.relatedDocType = 'outsourcing_order'
+  if (exceptionReportForm.value.relatedDocType) loadExceptionRelatedDocs(exceptionReportForm.value.relatedDocType)
+}
+
+function changeExceptionSourceModule(event) {
+  const index = Number(event?.detail?.value || 0)
+  exceptionReportForm.value.sourceModule = exceptionSourceModuleOptions.value[index]?.value || ''
 }
 
 function changeExceptionType(event) {
   const index = Number(event?.detail?.value || 0)
-  const value = exceptionTypeOptions[index]?.value || 'other_issue'
+  const value = exceptionTypeOptions.value[index]?.value || ''
   exceptionReportForm.value.type = value
   if (value === 'scrap' || value === 'rework') {
     exceptionReportForm.value.relatedDocType = 'work_order'
     exceptionReportForm.value.handleType = 'work_order_reschedule'
   }
-  exceptionReportForm.value.needRepair = value === 'rework' || exceptionReportForm.value.needRepair
-  exceptionReportForm.value.needPlan = ['delay', 'scrap', 'rework'].includes(value) || exceptionReportForm.value.needPlan
+  if (value === 'rework') exceptionReportForm.value.needRepair = 1
+  if (['delay', 'scrap', 'rework'].includes(value)) exceptionReportForm.value.needPlan = 1
 }
 
 function changeExceptionLevel(event) {
@@ -4627,44 +5964,108 @@ function changeExceptionLevel(event) {
 
 function changeExceptionDocType(event) {
   const index = Number(event?.detail?.value || 0)
-  exceptionReportForm.value.relatedDocType = exceptionDocTypeOptions[index]?.value || 'manual_record'
+  exceptionReportForm.value.relatedDocType = exceptionDocTypePickerOptions.value[index]?.value || ''
+  exceptionReportForm.value.relatedDocNo = ''
+  exceptionReportForm.value.relatedDocId = undefined
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  exceptionReportForm.value.workId = ''
+  exceptionReportForm.value.partNo = ''
+  exceptionReportForm.value.affectedQty = ''
+  exceptionSourceLines.value = []
+  loadExceptionRelatedDocs(exceptionReportForm.value.relatedDocType)
 }
 
-function changeExceptionProject(event) {
+async function changeExceptionProject(event) {
   const option = exceptionProjectOptions.value[Number(event?.detail?.value || 0)]
   exceptionReportForm.value.projectNo = option?.value || ''
+  exceptionReportForm.value.moldNo = ''
+  exceptionReportForm.value.partNo = ''
+  if (exceptionReportForm.value.projectNo) await reloadExceptionMoldsByProject()
 }
 
 async function changeExceptionMold(event) {
   const option = exceptionMoldOptions.value[Number(event?.detail?.value || 0)]
   exceptionReportForm.value.moldNo = option?.value || ''
   exceptionReportForm.value.partNo = ''
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
   if (exceptionReportForm.value.moldNo) await reloadExceptionPartsByMold()
+  await loadExceptionSourceLines(false)
+}
+
+async function reloadExceptionMoldsByProject() {
+  try {
+    const response = await exceptionApi.listMolds({ pageNum: 1, pageSize: 1000, projectNo: exceptionReportForm.value.projectNo })
+    const rows = exceptionResponseRows(response)
+    if (rows.length) exceptionMolds.value = rows
+  } catch {
+    // Keep existing mold candidates when scoped query is unavailable.
+  }
 }
 
 async function reloadExceptionPartsByMold() {
   try {
-    const response = await exceptionApi.listParts({ pageNum: 1, pageSize: 80, moldNo: exceptionReportForm.value.moldNo })
+    const response = await exceptionApi.listParts({ pageNum: 1, pageSize: 1000, moldNo: exceptionReportForm.value.moldNo })
     exceptionParts.value = exceptionResponseRows(response)
   } catch {
     // Keep existing part candidates when scoped query is unavailable.
   }
 }
 
-function changeExceptionPart(event) {
+async function changeExceptionPart(event) {
+  if (!exceptionReportForm.value.workId) {
+    exceptionReportForm.value.partNo = ''
+    return
+  }
   const option = exceptionPartOptions.value[Number(event?.detail?.value || 0)]
   exceptionReportForm.value.partNo = option?.value || ''
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  applyExceptionQuantityFallback(option?.row || {})
+  await loadExceptionSourceLines(true, option?.row || {})
 }
 
-function changeExceptionWorkOrder(event) {
+async function changeExceptionWorkOrder(event) {
   const index = Number(event?.detail?.value || 0)
   const option = exceptionWorkOrderOptions.value[index]
-  const row = index > 0 ? exceptionWorkOrders.value[index - 1] || {} : {}
+  const row = option?.row || {}
   exceptionReportForm.value.workId = option?.value || ''
   exceptionReportForm.value.relatedDocType = exceptionReportForm.value.workId ? 'work_order' : exceptionReportForm.value.relatedDocType
+  exceptionReportForm.value.relatedDocNo = exceptionReportForm.value.workId || ''
+  exceptionReportForm.value.relatedDocId = firstText(row.id, row.workOrderId, row.work_order_id) || undefined
   exceptionReportForm.value.moldNo = firstText(row.moldNo, row.mold_no, exceptionReportForm.value.moldNo)
-  exceptionReportForm.value.partNo = firstText(row.partNo, row.part_no, row.item, exceptionReportForm.value.partNo)
+  exceptionReportForm.value.partNo = firstText(exceptionWorkOrderPartValue(row), exceptionReportForm.value.partNo)
   exceptionReportForm.value.projectNo = firstText(row.projectNo, row.project_no, exceptionReportForm.value.projectNo)
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  exceptionReportForm.value.affectedQty = ''
+  if (exceptionReportForm.value.moldNo) await reloadExceptionPartsByMold()
+  await loadExceptionSourceLines(true, row)
+}
+
+async function changeExceptionRelatedDoc(event) {
+  const option = exceptionRelatedDocOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.relatedDocNo = option?.value || ''
+  exceptionReportForm.value.relatedDocId = firstText(option?.row?.id, option?.row?.docId, option?.row?.doc_id) || undefined
+  exceptionReportForm.value.sourceLineId = ''
+  exceptionReportForm.value.sourceLineName = ''
+  exceptionReportForm.value.affectedQty = ''
+  if (exceptionReportForm.value.relatedDocType === 'work_order') {
+    const workIndex = exceptionWorkOrderOptions.value.findIndex((item) => item.value === option?.value)
+    await changeExceptionWorkOrder({ detail: { value: workIndex >= 0 ? workIndex : 0 } })
+    return
+  }
+  const row = option?.row || {}
+  exceptionReportForm.value.projectNo = firstText(row.projectNo, row.project_no, exceptionReportForm.value.projectNo)
+  exceptionReportForm.value.moldNo = firstText(row.moldNo, row.mold_no, exceptionReportForm.value.moldNo)
+  exceptionReportForm.value.partNo = firstText(row.partNo, row.part_no, row.materialNo, row.material_no, exceptionReportForm.value.partNo)
+  await loadExceptionSourceLines(true, row)
+}
+
+function changeExceptionSourceLine(event) {
+  const option = exceptionSourceLineOptions.value[Number(event?.detail?.value || 0)]
+  applyExceptionSourceLine(option)
 }
 
 function changeExceptionResource(event) {
@@ -4672,20 +6073,112 @@ function changeExceptionResource(event) {
   exceptionReportForm.value.affectedResource = option?.value || ''
 }
 
+function changeExceptionDept(event) {
+  const option = exceptionDeptOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.ownerDept = option?.value || ''
+  exceptionReportForm.value.ownerUser = ''
+  loadExceptionUsersByDept(exceptionReportForm.value.ownerDept)
+}
+
+function changeExceptionUser(event) {
+  const option = exceptionUserOptions.value[Number(event?.detail?.value || 0)]
+  exceptionReportForm.value.ownerUser = option?.value || ''
+}
+
+function exceptionDecisionIndex(value) {
+  const index = exceptionDecisionOptions.findIndex((item) => Number(item.value) === Number(value))
+  return Math.max(0, index)
+}
+
+function exceptionDecisionLabel(value) {
+  return exceptionDecisionOptions[exceptionDecisionIndex(value)]?.text || '否'
+}
+
+function changeExceptionDecision(key, event) {
+  const option = exceptionDecisionOptions[Number(event?.detail?.value || 0)] || exceptionDecisionOptions[0]
+  exceptionReportForm.value[key] = option.value
+}
+
 function stepExceptionHours(delta) {
   exceptionReportForm.value.estHours = Math.max(0, Math.round((numberValue(exceptionReportForm.value.estHours) + delta) * 10) / 10)
+}
+
+async function loadExceptionSourceLines(autoPick = true, fallbackRow = {}) {
+  const form = exceptionReportForm.value
+  const relatedDocType = firstText(form.relatedDocType)
+  const relatedDocNo = firstText(form.relatedDocNo, form.workId)
+  if (!relatedDocType || !relatedDocNo || relatedDocType === 'manual_record') {
+    exceptionSourceLines.value = []
+    if (autoPick) applyExceptionQuantityFallback(fallbackRow)
+    return []
+  }
+  try {
+    const response = await exceptionApi.listSourceLines({
+      sourceType: form.stage || undefined,
+      sourceModule: form.sourceModule || undefined,
+      relatedDocType,
+      relatedDocNo,
+      moldNo: form.moldNo || undefined,
+      partNo: form.partNo || undefined,
+    })
+    exceptionSourceLines.value = exceptionResponseRows(response)
+      .map(normalizeExceptionSourceLine)
+      .filter((row) => exceptionSourceLineValue(row) && exceptionSourceLineLabelText(row))
+    if (autoPick) {
+      const current = exceptionSourceLines.value.find((row) => exceptionSourceLineValue(row) === form.sourceLineId)
+      const matched = current || findAutoExceptionSourceLine(fallbackRow)
+      if (matched) applyExceptionSourceLine({ row: matched, value: exceptionSourceLineValue(matched), text: exceptionSourceLineLabelText(matched) })
+      else applyExceptionQuantityFallback(fallbackRow)
+    }
+    return exceptionSourceLines.value
+  } catch {
+    exceptionSourceLines.value = []
+    if (autoPick) applyExceptionQuantityFallback(fallbackRow)
+    return []
+  }
+}
+
+function findAutoExceptionSourceLine(fallbackRow = {}) {
+  const partNo = firstText(exceptionReportForm.value.partNo, exceptionWorkOrderPartValue(fallbackRow))
+  const docNo = firstText(exceptionReportForm.value.relatedDocNo, exceptionReportForm.value.workId)
+  const rows = exceptionSourceLines.value
+  return rows.find((row) => {
+    const rowPart = firstText(row.partNo, row.part_no)
+    const rowDoc = firstText(row.docNo, row.doc_no, row.relatedDocNo, row.related_doc_no, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.workId, row.work_id, row.gongdanId, row.gongdan_id)
+    return (!partNo || rowPart === partNo) && (!docNo || !rowDoc || rowDoc === docNo)
+  }) || (rows.length === 1 ? rows[0] : null)
+}
+
+function applyExceptionSourceLine(option = {}) {
+  const row = option?.row || {}
+  exceptionReportForm.value.sourceLineId = option?.value || ''
+  exceptionReportForm.value.sourceLineName = option?.text || ''
+  exceptionReportForm.value.relatedDocId = firstText(row.docId, row.doc_id, exceptionReportForm.value.relatedDocId) || undefined
+  exceptionReportForm.value.projectNo = firstText(row.projectNo, row.project_no, exceptionReportForm.value.projectNo)
+  exceptionReportForm.value.partNo = firstText(row.partNo, row.part_no, exceptionReportForm.value.partNo)
+  exceptionReportForm.value.moldNo = firstText(row.moldNo, row.mold_no, exceptionReportForm.value.moldNo)
+  exceptionReportForm.value.affectedQty = firstText(row.qty, exceptionQuantityValue(row), exceptionReportForm.value.affectedQty)
+  exceptionReportForm.value.unit = firstText(row.unit, row.uom, exceptionReportForm.value.unit)
+}
+
+function applyExceptionQuantityFallback(row = {}) {
+  const workId = firstText(exceptionReportForm.value.workId, exceptionWorkOrderValue(row))
+  const qty = exceptionQuantityValue(row) || (workId ? '1' : '')
+  if (qty) exceptionReportForm.value.affectedQty = qty
 }
 
 function buildExceptionReportPayload() {
   const form = exceptionReportForm.value
   const payload = {
-    sourceType: ['scrap', 'rework'].includes(form.type) ? 'scrap_rework' : 'production',
-    sourceModule: form.sourceModule || '排产执行',
+    sourceType: form.stage || 'manual',
+    sourceModule: form.sourceModule || undefined,
     type: form.type,
     level: form.level || 'normal',
     handleType: form.handleType || 'manual_followup',
     relatedDocType: form.relatedDocType || (form.workId ? 'work_order' : 'manual_record'),
-    relatedDocNo: form.workId || undefined,
+    relatedDocNo: firstText(form.relatedDocNo, form.workId) || undefined,
+    relatedDocId: form.relatedDocId || undefined,
+    relatedDocLineId: form.sourceLineId || undefined,
     projectNo: form.projectNo || undefined,
     moldNo: form.moldNo || undefined,
     drawingVersion: form.drawingVersion || undefined,
@@ -4698,12 +6191,12 @@ function buildExceptionReportPayload() {
     affectedQty: form.affectedQty !== '' ? Number(form.affectedQty) : undefined,
     unit: form.unit || '件',
     description: form.description,
-    ownerDept: form.ownerDept || '生产',
+    ownerDept: form.ownerDept || undefined,
     ownerUser: form.ownerUser || undefined,
     estHours: Number(form.estHours) || undefined,
-    needRepair: form.needRepair ? 1 : 0,
-    needRemold: form.needRemold ? 1 : 0,
-    needPlan: form.needPlan ? 1 : 0,
+    needRepair: Number(form.needRepair) || 0,
+    needRemold: Number(form.needRemold) || 0,
+    needPlan: Number(form.needPlan) || 0,
   }
   Object.keys(payload).forEach((key) => {
     if (payload[key] === undefined || payload[key] === null || payload[key] === '') delete payload[key]
@@ -4912,6 +6405,8 @@ async function applyRouteAdjust() {
 }
 
 function changeMachineDateFrom(event) {
+  refreshMachineNowTime()
+  resetMachineTimelineScroll()
   machineDateFrom.value = event?.detail?.value || machineDateFrom.value
   if (machineDateTo.value < machineDateFrom.value) machineDateTo.value = machineDateFrom.value
   machinePage.value = 1
@@ -4919,13 +6414,23 @@ function changeMachineDateFrom(event) {
 }
 
 function changeMachineDateTo(event) {
+  refreshMachineNowTime()
+  resetMachineTimelineScroll()
   machineDateTo.value = event?.detail?.value || machineDateTo.value
   if (machineDateFrom.value > machineDateTo.value) machineDateFrom.value = machineDateTo.value
   machinePage.value = 1
   reloadMachineSchedule()
 }
 
+function changeMachineScale(value) {
+  if (machineScale.value === value) return
+  machineScale.value = value
+  resetMachineTimelineScroll()
+}
+
 async function reloadMachineSchedule(resetPage = false) {
+  refreshMachineNowTime()
+  resetMachineTimelineScroll()
   if (resetPage) machinePage.value = 1
   machineLoading.value = true
   machineError.value = ''
@@ -4944,6 +6449,7 @@ async function reloadMachineSchedule(resetPage = false) {
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载机台排程失败')
     const data = res.data || {}
     const rows = normalizeList(data.machines || data.resources || data.rows || data.items || data)
+    machineLoadSummary.value = record(data.summary) || record(data.load) || record(data.loadSummary) || record(data.load_summary) || data || {}
     machineRows.value = rows.map((machine) => ({
       ...machine,
       tasks: normalizeList(machine.tasks || machine.items || machine.assignments || machine.schedules || machine.taskList || machine.task_list)
@@ -4961,6 +6467,7 @@ async function reloadMachineSchedule(resetPage = false) {
   } catch (error) {
     machineRows.value = []
     machineTotal.value = 0
+    machineLoadSummary.value = {}
     machineError.value = error?.message || '加载机台排程失败'
   } finally {
     machineLoading.value = false
@@ -5031,7 +6538,8 @@ async function focusMachineTaskContext(machine = {}, task = {}) {
       collapsedKeys: [...machineCollapsedKeys.value],
       rows: normalizeList(machineRows.value),
       total: machineTotal.value,
-      windowDays: machineWindowDays.value
+      windowDays: machineWindowDays.value,
+      loadSummary: record(machineLoadSummary.value)
     }
   }
   const context = {
@@ -5069,6 +6577,7 @@ function returnMachineTaskContext() {
   machineRows.value = normalizeList(snapshot.rows)
   machineTotal.value = Number(snapshot.total) || machineRows.value.length
   machineWindowDays.value = Number(snapshot.windowDays) || machineWindowDays.value
+  machineLoadSummary.value = record(snapshot.loadSummary) || {}
   activeMachineTaskKey.value = ''
   machineTimelineScrollLeft.value = 0
 }
@@ -5089,9 +6598,12 @@ async function openMachineTaskDetail(machine = {}, task = {}) {
   machineDetailFallbackTask.value = {
     ...task,
     item: firstText(task.item, task.itemText),
-    process_type: firstText(task.process_type, task.processText),
+    process_type: firstText(task.process_type, task.processCode, task.processText),
     moldCode: task.moldCode,
     projectCode: task.projectCode,
+    gongdan_id: firstText(task.gongdan_id, task.orderCode, task.workOrder, task.work_order, task.order_id),
+    quantity: firstText(task.quantity, task.qty, task.count),
+    hours: firstText(task.hours, task.visible_hours, task.duration),
     resource: firstText(task.resource, machine.name),
     startdate: firstText(task.startdate, task.startText),
     enddate: firstText(task.enddate, task.endText)
@@ -5110,7 +6622,7 @@ async function openMachineTaskDetail(machine = {}, task = {}) {
   machineDetailLoading.value = true
   try {
     const response = await machineScheduleApi.detail({
-      reference: firstText(task.reference, task.gongdan_id, task.workOrder, task.work_order),
+      reference: firstText(task.reference, task.operationplan_reference, task.operationPlanReference),
       item: firstText(task.item, task.itemText, task.partNo, task.part_no),
       resource: firstText(machine.name, task.resource)
     })
@@ -5133,9 +6645,10 @@ function closeMachineTaskDetail() {
 }
 
 function toggleMachineGroup(key) {
-  machineCollapsedKeys.value = machineCollapsedKeys.value.includes(key)
-    ? machineCollapsedKeys.value.filter((item) => item !== key)
-    : [...machineCollapsedKeys.value, key]
+  const textKey = firstText(key)
+  machineCollapsedKeys.value = machineCollapsedKeys.value.map((item) => firstText(item)).includes(textKey)
+    ? machineCollapsedKeys.value.filter((item) => firstText(item) !== textKey)
+    : [...machineCollapsedKeys.value, textKey]
 }
 
 function toggleAllMachineGroups() {
@@ -5204,11 +6717,171 @@ function machineTaskBarWidth(task = {}) {
   return Math.max(machineTimeToX(safeEnd) - machineTimeToX(safeStart), 14)
 }
 
+function machineTaskDurationWidth(start = 0, end = 0) {
+  const { min, max } = machineTimeRange.value
+  const span = Math.max(max - min, 1)
+  return Math.max(Math.round(((end - start) / span) * machineTimelineTrackWidth.value), 14)
+}
+
+function machineTaskCrossesRangeStart(task = {}) {
+  const start = parseMachineTime(task.startText)
+  const end = parseMachineTime(task.endText)
+  const { min } = machineTimeRange.value
+  return Boolean(start && end && start < min && end > min)
+}
+
+function machineTaskBarTotalWidth(task = {}) {
+  const start = parseMachineTime(task.startText)
+  const end = parseMachineTime(task.endText)
+  if (!start || !end || end <= start) return 0
+  const { min, max } = machineTimeRange.value
+  if (end < min || start > max) return 0
+  if (machineTaskCrossesRangeStart(task)) {
+    return Math.min(machineTaskDurationWidth(start, end), machineTimelineTrackWidth.value)
+  }
+  return machineTaskBarWidth(task)
+}
+
 function machineTaskBarStyle(task) {
+  const background = machineTaskBarColor(task)
   return {
     left: `${machineTaskBarLeft(task)}rpx`,
-    width: `${Math.min(machineTaskBarWidth(task), machineTimelineTrackWidth.value - machineTaskBarLeft(task))}rpx`
+    width: `${Math.min(machineTaskBarWidth(task), machineTimelineTrackWidth.value - machineTaskBarLeft(task))}rpx`,
+    background,
+    borderColor: background
   }
+}
+
+function machineTaskLabelStyle(task = {}) {
+  return {
+    left: `${machineTaskCrossesRangeStart(task) ? 0 : machineTaskBarLeft(task)}rpx`
+  }
+}
+
+function machineTaskBarSegments(task = {}) {
+  if (!machineTaskBarTotalWidth(task)) return []
+  const start = parseMachineTime(task.startText)
+  const end = parseMachineTime(task.endText)
+  const { min } = machineTimeRange.value
+  if (!machineTaskCrossesRangeStart(task)) {
+    const width = machineTaskBarWidth(task)
+    return [{
+      key: 'current',
+      className: '',
+      style: machineTaskBarStyle(task),
+      showText: width > 90
+    }]
+  }
+  const totalWidth = machineTaskBarTotalWidth(task)
+  const pastRatio = Math.max(0, Math.min((min - start) / Math.max(end - start, 1), 1))
+  const pastWidth = Math.min(Math.max(Math.round(totalWidth * pastRatio), 16), Math.max(totalWidth - 14, 0))
+  const currentWidth = Math.max(totalWidth - pastWidth, 14)
+  return [
+    {
+      key: 'past',
+      className: 'past',
+      style: {
+        left: '0rpx',
+        width: `${pastWidth}rpx`,
+        background: machineTaskPastBarColor(task),
+        borderColor: machineTaskPastBarColor(task)
+      },
+      showText: false
+    },
+    {
+      key: 'current',
+      className: 'current-slice',
+      style: {
+        left: `${pastWidth}rpx`,
+        width: `${currentWidth}rpx`,
+        background: machineTaskBarColor(task),
+        borderColor: machineTaskBarColor(task)
+      },
+      showText: totalWidth > 90 && currentWidth > 72
+    }
+  ]
+}
+
+function machineTaskBarColor(task = {}) {
+  if (task.is_outsourced || task.isOutsourced) return '#cf1322'
+  if (task.status_blocked || task.blocked) return '#ff4d4f'
+  const code = normalizeMachineProcessCode(firstText(
+    task.processCode,
+    task.process_type,
+    task.processType,
+    task.operationCode,
+    task.operation_code,
+    task.operationType,
+    task.operation_type,
+    task.processText,
+    task.operationName,
+    task.operation_name,
+    task.processName,
+    task.process_name
+  ))
+  return MACHINE_PROCESS_COLOR_MAP[code] || '#1677ff'
+}
+
+function machineTaskPastBarColor(task = {}) {
+  const color = machineTaskBarColor(task)
+  const lightMap = {
+    '#1677ff': '#e8f1ff',
+    '#2f54eb': '#edf1ff',
+    '#4096ff': '#edf6ff',
+    '#8c8c8c': '#f3f4f6',
+    '#597ef7': '#eef2ff',
+    '#52c41a': '#ecfdf3',
+    '#73d13d': '#f0fdf4',
+    '#389e0d': '#eaf7e5',
+    '#95de64': '#f4fde8',
+    '#b7eb8f': '#f7fee7',
+    '#d9f7be': '#f7fee7',
+    '#cf1322': '#fff1f0',
+    '#a8071a': '#fff1f0',
+    '#ff4d4f': '#fff1f0',
+    '#ff7875': '#fff2f0',
+    '#13c2c2': '#e6fffb',
+    '#faad14': '#fff7e6',
+    '#ffc53d': '#fffbe6',
+    '#fa8c16': '#fff7e6',
+    '#722ed1': '#f9f0ff',
+    '#9254de': '#f9f0ff',
+    '#bfbfbf': '#f5f5f5',
+    '#d48806': '#fff7e6',
+    '#eb2f96': '#fff0f6'
+  }
+  return lightMap[color] || '#e8f1ff'
+}
+
+function normalizeMachineProcessCode(value) {
+  const text = firstText(value).trim()
+  if (!text) return ''
+  const upper = text.toUpperCase()
+  if (MACHINE_PROCESS_COLOR_MAP[upper]) return upper
+  if (/CNC\s*开粗|开粗/.test(text)) return 'S'
+  if (/CNC\s*钻孔|钻孔|钻/.test(text)) return 'Z'
+  if (/CNC\s*精铣|精铣/.test(text)) return 'SS'
+  if (/大水磨|水磨/.test(text)) return 'M'
+  if (/快丝|线切割/.test(text)) return 'WC'
+  if (/中丝/.test(text)) return 'WZ'
+  if (/电火花|火花机/.test(text)) return 'EDM'
+  if (/热处理/.test(text)) return 'PTR'
+  if (/车床/.test(text)) return 'CK'
+  if (/质检|检验/.test(text)) return 'QC'
+  return upper
+}
+
+function machineNowLineLeft() {
+  const crossingTask = machineRangeStartCrossingTask.value
+  if (crossingTask) {
+    const start = parseMachineTime(crossingTask.startText)
+    const end = parseMachineTime(crossingTask.endText)
+    const { min } = machineTimeRange.value
+    const totalWidth = machineTaskBarTotalWidth(crossingTask)
+    const pastRatio = Math.max(0, Math.min((min - start) / Math.max(end - start, 1), 1))
+    return Math.min(Math.max(Math.round(totalWidth * pastRatio), 16), Math.max(totalWidth - 14, 0))
+  }
+  return machineTimeToX(machineNowTime.value)
 }
 
 function machineCompactTaskTime(task = {}) {
@@ -5223,6 +6896,22 @@ function machineCompactTaskTime(task = {}) {
 function machineTaskHours(machine = {}) {
   const total = normalizeList(machine.tasks).reduce((sum, task) => sum + (Number(firstText(task.hours, task.visible_hours, task.duration, task.workHours, task.work_hours)) || 0), 0)
   return Number.isFinite(total) ? total.toFixed(1) : '0.0'
+}
+
+function machineNumericValue(value, fallback = 0) {
+  const text = firstText(value)
+  if (!text) return fallback
+  const number = Number(String(text).replace('%', '').trim())
+  return Number.isFinite(number) ? number : fallback
+}
+
+function machineSelectedWindowDays() {
+  const from = new Date(`${machineDateFrom.value}T00:00:00`).getTime()
+  const to = new Date(`${machineDateTo.value}T00:00:00`).getTime()
+  if (Number.isFinite(from) && Number.isFinite(to) && to >= from) {
+    return Math.max(Math.floor((to - from) / 86400000) + 1, 1)
+  }
+  return Math.max(Number(machineWindowDays.value) || 1, 1)
 }
 
 function shortMachineTaskName(name) {
@@ -5280,6 +6969,29 @@ function machineStatusText(value) {
     closed: '关闭'
   }
   return map[firstText(value)] || displayValue(value, '待排')
+}
+
+function machineResourceStatus(machine = {}) {
+  const raw = firstText(
+    machine.machine_status,
+    machine.machineStatus,
+    machine.status_text,
+    machine.statusText,
+    machine.status,
+    machine.resource_status,
+    machine.resourceStatus,
+    machine.state
+  )
+  const normalized = raw.toLowerCase()
+  const blocked = Boolean(machine.status_blocked || machine.statusBlocked || machine.blocked || machine.disabled || /停用|维修|故障|异常|不可用|blocked|disabled|down|repair|maintenance|inactive/.test(normalized))
+  if (blocked) {
+    if (/维修|repair|maintenance/.test(normalized)) return { text: '维修', blocked: true }
+    if (/故障|异常|down/.test(normalized)) return { text: '故障', blocked: true }
+    return { text: '停用', blocked: true }
+  }
+  if (/在用|运行|启用|可用|active|available|running|enabled|normal/.test(normalized)) return { text: '在用', blocked: false }
+  if (/空闲|idle/.test(normalized)) return { text: '空闲', blocked: false }
+  return raw ? { text: displayValue(raw), blocked: false } : { text: '', blocked: false }
 }
 
 function formatDateLabel(value, pattern = 'MM/DD HH:mm') {
@@ -5909,31 +7621,260 @@ function orderRowKey(row) {
 function messageKey(message, index) {
   return firstText(message.id, message.messageId, `${message.role}-${index}`)
 }
+function widgetData(widget = {}) {
+  return record(widget.data) || widget || {}
+}
+function isSchedulingPreplanWidget(widget = {}) {
+  const data = widgetData(widget)
+  const type = firstText(widget.type, data.type)
+  const intent = firstText(widget.intent, data.intent)
+  const title = firstText(widget.title, data.title)
+  return type === 'scheduling.preplan.preview' || ['preplan_preview', 'preplan_result'].includes(intent) || /预排产方案/.test(title)
+}
+function preplanStatValue(widget = {}, labels = []) {
+  const data = widgetData(widget)
+  const stats = normalizeList(widget.stats || widget.metrics || data.stats || data.metrics)
+  const target = stats.find((item) => labels.includes(firstText(item.label, item.title, item.name)))
+  return target ? firstText(target.value, target.count, target.total) : ''
+}
+function preplanStatNumber(widget = {}, labels = [], fallback = 0) {
+  const text = preplanStatValue(widget, labels)
+  return text ? numberValue(text, fallback) : fallback
+}
+function schedulingPreplanSections(widget = {}) {
+  const data = widgetData(widget)
+  return normalizeList(widget.sections || data.sections || widget.groups || data.groups)
+}
+function schedulingPreplanRows(widget = {}) {
+  const data = widgetData(widget)
+  const directRows = normalizeList(data.rows || data.tasks || widget.rows || widget.tasks)
+  if (directRows.length) return directRows
+  const sections = schedulingPreplanSections(widget)
+  const section = sections.find((item) => /工序|安排|明细/.test(firstText(item.title, item.name, item.label))) || sections[0]
+  return normalizeList(section?.rows || section?.items || section?.data)
+}
+function schedulingPreplanSummary(widget = {}) {
+  const data = widgetData(widget)
+  return record(data.summary) || record(widget.summary) || record(data.riskSummary) || record(data.risk_summary) || {}
+}
+function schedulingPreplanSessionId(widget = {}) {
+  const data = widgetData(widget)
+  const statValue = preplanStatValue(widget, ['会话', '预排会话'])
+  const subtitle = firstText(widget.subtitle, data.subtitle)
+  const subtitleMatch = subtitle.match(/(?:预排产?会话|会话)\s*[:：]?\s*(\d+)/)
+  const idMatch = firstText(widget.id, data.id).match(/(?:preplan|preview)-(\d+)$/i)
+  return firstText(data.sessionId, data.session_id, data.preplanSessionId, data.preplan_session_id, widget.sessionId, widget.session_id, statValue, subtitleMatch?.[1], idMatch?.[1])
+}
+function schedulingPreplanOrderNo(widget = {}) {
+  const data = widgetData(widget)
+  const title = firstText(widget.title, data.title)
+  const titleMatch = title.match(/\b(?:WO|URG)-[A-Za-z0-9-]+|\bWO\d{8,}\b/i)
+  const rows = schedulingPreplanRows(widget)
+  const rowOrder = rows.map((row) => firstText(row.order, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no)).find(Boolean)
+  return firstText(data.order, data.orderNo, data.order_no, data.workOrderNo, data.work_order_no, widget.order, widget.orderNo, titleMatch?.[0], rowOrder)
+}
+function schedulingPreplanNumber(widget = {}, keys = [], fallback = 0) {
+  const data = widgetData(widget)
+  const summary = schedulingPreplanSummary(widget)
+  for (const source of [data, widget, summary]) {
+    for (const key of keys) {
+      const value = source?.[key]
+      if (value !== undefined && value !== null && value !== '') return numberValue(value, fallback)
+    }
+  }
+  return fallback
+}
+function formatPreplanDateTimeText(value) {
+  const text = firstText(value)
+  if (!text || text === '-') return '-'
+  const date = new Date(text.includes('T') ? text : text.replace(' ', 'T'))
+  if (Number.isNaN(date.getTime())) return text.replace('T', ' ').replace(/([+-]\d{2}:?\d{2}|Z)$/i, '').trim()
+  const year = date.getFullYear()
+  const currentYear = new Date().getFullYear()
+  const day = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return `${year !== currentYear ? `${year}-` : ''}${day} ${time}`
+}
+function formatPreplanRiskText(value) {
+  const text = firstText(value).toLowerCase()
+  if (text === 'low') return '低'
+  if (text === 'medium') return '中'
+  if (text === 'high') return '高'
+  return firstText(value, '-')
+}
+function schedulingPreplanExpectedFinish(widget = {}) {
+  const data = widgetData(widget)
+  const summary = schedulingPreplanSummary(widget)
+  return firstText(
+    data.expectedFinish,
+    data.expected_finish,
+    data.estimatedFinish,
+    data.estimated_finish,
+    data.estimatedCompletion,
+    data.estimated_completion,
+    summary.expectedFinish,
+    summary.expected_finish,
+    summary.estimatedCompletionTime,
+    summary.estimated_completion_time,
+    preplanStatValue(widget, ['完成时间', '预计完成'])
+  )
+}
+function schedulingPreplanStats(widget = {}) {
+  const data = widgetData(widget)
+  const rows = schedulingPreplanRows(widget)
+  const sessionIdValue = schedulingPreplanSessionId(widget)
+  const success = schedulingPreplanNumber(widget, ['successCount', 'success_count', 'successOrderCount', 'success_order_count'], preplanStatNumber(widget, ['成功工单'], rows.length ? 1 : 0))
+  const failure = schedulingPreplanNumber(widget, ['failureCount', 'failure_count', 'failedCount', 'failed_count', 'failureOrderCount', 'failure_order_count'], preplanStatNumber(widget, ['失败工单'], 0))
+  const operationCount = schedulingPreplanNumber(widget, ['taskCount', 'task_count', 'operationCount', 'operation_count', 'totalCount', 'total_count'], preplanStatNumber(widget, ['工序数'], rows.length))
+  const outsourceSuggestions = normalizeList(data.outsourceSuggestions || data.outsource_suggestions || data.suggestions || widget.outsourceSuggestions || widget.outsource_suggestions)
+  const outsourceRows = normalizeList(data.outsourceRows || data.outsource_rows || data.outsourceOperations || data.outsource_operations)
+  const supplierRows = normalizeList(data.outsourceSupplierCandidates || data.outsource_supplier_candidates || data.candidateSuppliers || data.candidate_suppliers)
+  const risk = firstText(data.riskLevel, data.risk_level, schedulingPreplanSummary(widget).riskLevel, schedulingPreplanSummary(widget).risk_level, preplanStatValue(widget, ['风险', '风险等级']))
+  const finish = schedulingPreplanExpectedFinish(widget)
+  return [
+    ...(sessionIdValue ? [{ label: '会话', value: sessionIdValue }] : []),
+    { label: '成功工单', value: success },
+    { label: '失败工单', value: failure },
+    { label: '工序数', value: operationCount },
+    { label: '完成时间', value: formatPreplanDateTimeText(finish) },
+    { label: '风险', value: formatPreplanRiskText(risk) },
+    { label: '委外工序', value: schedulingPreplanNumber(widget, ['outsourceOperationCount', 'outsource_operation_count'], preplanStatNumber(widget, ['委外工序'], outsourceRows.length)) },
+    { label: '额外建议', value: schedulingPreplanNumber(widget, ['outsourceSuggestionCount', 'outsource_suggestion_count'], preplanStatNumber(widget, ['额外建议', '委外建议'], outsourceSuggestions.length)) },
+    { label: '候选供应商', value: preplanStatNumber(widget, ['候选供应商'], supplierRows.length) }
+  ]
+}
+function normalizeSchedulingPreplanWidget(widget = {}) {
+  const data = widgetData(widget)
+  const order = schedulingPreplanOrderNo(widget)
+  const mode = firstText(data.modeText, data.mode_text, data.mode, widget.mode, preplanStatValue(widget, ['模式']))
+  const modeText = mode === 'forward' ? '正排' : mode === 'backward' ? '倒排' : firstText(mode, '自动')
+  return {
+    ...widget,
+    type: firstText(widget.type, data.type, 'scheduling.preplan.preview'),
+    title: order ? `${order} 预排产方案` : firstText(widget.title, data.title, '预排产方案'),
+    subtitle: firstText(widget.subtitle, data.subtitle, 'management-system 内嵌排产通道返回的预排产结果'),
+    badge: firstText(widget.badge, data.badge, `预排产 · ${modeText}`),
+    stats: schedulingPreplanStats(widget)
+  }
+}
+function normalizeSchedulingDisplayWidget(widget = {}) {
+  return isSchedulingPreplanWidget(widget) ? normalizeSchedulingPreplanWidget(widget) : widget
+}
+function normalizeSchedulingDisplayContent(content = '', widgets = []) {
+  const preplan = widgets.find(isSchedulingPreplanWidget)
+  if (!preplan) return content
+  if (/management-system|内嵌排产通道/.test(content)) return content
+  const order = schedulingPreplanOrderNo(preplan)
+  const stats = schedulingPreplanStats(preplan)
+  const valueOf = (label, fallback = '0') => firstText(stats.find((item) => item.label === label)?.value, fallback)
+  const mode = firstText(widgetBadge(preplan).replace(/^预排产\s*·\s*/, ''), '自动')
+  const finish = valueOf('完成时间', '-')
+  const finishText = finish && finish !== '-' ? finish : '未返回完整时间窗'
+  return [
+    `已通过 management-system 内嵌排产通道生成${order ? `工单 ${order} 的` : ''}预排分析。`,
+    `模式：${mode}，成功 ${valueOf('成功工单')} 个，失败 ${valueOf('失败工单')} 个；共排出 ${valueOf('工序数')} 道工序。`,
+    `排程落点：${finishText}；设备/资源：未返回设备分配。`,
+    `风险判断：风险 ${valueOf('风险', '-')}；延期工序 0；未排工序 0。`,
+    `委外判断：${Number(valueOf('额外建议')) > 0 ? `额外委外建议 ${valueOf('额外建议')} 条` : '暂无委外工序，也没有额外委外建议'}。`,
+    `预排会话：${valueOf('会话', '-')}。`
+  ].join('\n')
+}
+function normalizeMessageUiActions(raw = {}, widgets = []) {
+  const actions = widgetActions(raw)
+  if (actions.some(isSchedulingViewOpenAction)) return actions.filter(isSchedulingViewOpenAction)
+  if (!widgets.some(isSchedulingPreplanWidget)) return actions
+  return actions.filter((action) => {
+    const text = firstText(action.label, action.title, action.description, action.prompt)
+    return !/正式排产确认|查看委外建议|发起工序委外|发起零件委外|读取预排结果|读取预排产方案/.test(text)
+  })
+}
+function schedulingActionView(action = {}) {
+  const payload = actionPayload(action)
+  const query = actionQuery(action)
+  const text = firstText(action.label, action.title, action.description, action.prompt, action.message)
+  return firstText(
+    action.view,
+    action.schedulingView,
+    action.scheduling_view,
+    payload.view,
+    payload.schedulingView,
+    payload.scheduling_view,
+    query.view,
+    /紧急插单|急单/.test(text) ? 'urgent_order' : '',
+    /甘特/.test(text) ? 'gantt' : '',
+    /机台|设备排程|资源排程/.test(text) ? 'machine_schedule' : ''
+  )
+}
+function isSchedulingViewOpenAction(action = {}) {
+  const actionType = firstText(action.actionType, action.action_type, action.type, action.action)
+  return actionType === 'scheduling.view.open' || Boolean(schedulingActionView(action))
+}
+function normalizeSchedulingViewContent(content = '', actions = []) {
+  const action = actions.find(isSchedulingViewOpenAction)
+  if (!action) return content
+  const view = schedulingActionView(action)
+  if (/点击下方按钮|弹窗中打开|弹窗中查看/.test(content)) return content
+  if (view) return schedulingViewReplyText(view)
+  return content
+}
+function isSchedulingListOrdersWidget(widget = {}) {
+  const data = widgetData(widget)
+  return firstText(widget.type, data.type) === 'scheduling.list_orders' || firstText(widget.intent, data.intent) === 'list_orders'
+}
+function normalizeSchedulingViewHistoryMessages(rows = []) {
+  let lastUserContent = ''
+  return rows.map((message) => {
+    if (message.role === 'user') {
+      lastUserContent = firstText(message.content)
+      return message
+    }
+    const view = schedulingViewIntentFromText(lastUserContent)
+    if (view && message.role === 'assistant' && normalizeList(message.widgets).some(isSchedulingListOrdersWidget)) {
+      return {
+        ...message,
+        content: schedulingViewReplyText(view),
+        widgets: [],
+        uiActions: [schedulingViewOpenAction(view)]
+      }
+    }
+    return message
+  })
+}
 function widgetTitle(widget) {
+  if (isSchedulingPreplanWidget(widget)) return normalizeSchedulingPreplanWidget(widget).title
   return displayValue(firstText(widget.title, widget.name, widget.label), '排产结果')
 }
 function widgetSubtitle(widget) {
+  if (isSchedulingPreplanWidget(widget)) return normalizeSchedulingPreplanWidget(widget).subtitle
   return firstText(widget.subtitle, widget.description, widget.summary)
 }
 function widgetBadge(widget) {
+  if (isSchedulingPreplanWidget(widget)) {
+    const badges = normalizeList(widget.badges || widgetData(widget).badges).map((item) => firstText(item)).filter(Boolean)
+    return firstText(widget.badge, badges.join(' · '), normalizeSchedulingPreplanWidget(widget).badge)
+  }
   return firstText(widget.badge, widget.status, widget.mode)
 }
 function widgetMessage(widget) {
+  if (isSchedulingPreplanWidget(widget)) return ''
   return firstText(widget.message, widget.content, widget.note)
 }
 function widgetStats(widget = {}) {
+  if (isSchedulingPreplanWidget(widget)) return schedulingPreplanStats(widget)
   return normalizeList(widget.stats || widget.metrics).map((item) => ({
     label: firstText(item.label, item.title, item.name),
     value: displayValue(firstText(item.value, item.count, item.total), '0')
   })).filter((item) => item.label)
 }
 function widgetSections(widget = {}) {
+  if (isSchedulingPreplanWidget(widget)) return []
   return normalizeList(widget.sections || widget.groups).map((section) => ({
     title: firstText(section.title, section.name, section.label, '结果'),
     rows: normalizeList(section.rows || section.items || section.data)
   })).filter((section) => section.rows.length)
 }
 function widgetActions(widget = {}) {
+  if (isSchedulingPreplanWidget(widget)) return []
   return normalizeList(widget.actions || widget.uiActions || widget.ui_actions).map((action) => ({
     ...action,
     id: firstText(action.id, action.actionId, action.action_id, action.key),
@@ -6047,6 +7988,21 @@ async function submitAwardConfirm() {
 async function handleWidgetAction(action = {}, source = 'primary') {
   const actionType = firstText(action.actionType, action.action_type, action.type, action.action)
   const prompt = firstText(action.prompt, action.description)
+  if (isSchedulingViewOpenAction(action)) {
+    const view = schedulingActionView(action)
+    if (view === 'urgent_order') {
+      openUrgentOrderDialog()
+      return
+    }
+    if (view === 'gantt') {
+      openGanttView(actionQuery(action))
+      return
+    }
+    if (view === 'machine_schedule') {
+      openMachineSchedule(actionQuery(action))
+      return
+    }
+  }
   if (source === 'suggestion') {
     const suggestionText = firstText(action.prompt, action.message, action.label, action.title, action.description)
     if (suggestionText) {
@@ -6201,6 +8157,18 @@ function costSheetPreplanResultDataFromWidget(widget) {
   const source = record(widget)
   if (!source || firstText(source.type) !== 'production_cost_sheet_preplan_result') return null
   return record(source.data) || source
+}
+function costSheetDueConfirmationResultDataFromWidget(widget) {
+  const source = record(widget)
+  if (!source) return null
+  const type = firstText(source.type)
+  const data = record(source.data) || source
+  if (type === 'production_cost_sheet_due_confirmation_result') return data
+  if (type === 'production_cost_sheet_preplan_result') {
+    const kind = firstText(data.resultKind, data.result_kind, data.confirmationType, data.confirmation_type, data.source)
+    if (kind === 'due_confirmation' || kind === 'outsource_due_confirmation' || data.isDueConfirmation === true || data.is_due_confirmation === true) return data
+  }
+  return null
 }
 function costSheetPreplanProgressDataFromWidget(widget) {
   const source = record(widget)
@@ -6365,24 +8333,41 @@ function costSheetCount(summary, ...keys) {
   }
   return 0
 }
+function costSheetOptionalCount(summary, ...keys) {
+  for (const key of keys) {
+    const number = numberValue(summary?.[key], NaN)
+    if (Number.isFinite(number)) return number
+  }
+  return null
+}
 function costSheetPreplanFileName(result = {}) {
   return displayValue(firstText(result.fileName, result.file_name, result.name), '核算清单')
+}
+function costSheetFormalResult(result = {}) {
+  const formalResult = record(result.formalResult || result.formal_result) || {}
+  return record(formalResult.formalResult || formalResult.formal_result) || formalResult
+}
+function costSheetFormalRows(result = {}) {
+  const formalResult = costSheetFormalResult(result)
+  const rows = [
+    ...normalizeList(formalResult.generatedDetails || formalResult.generated_details),
+    ...normalizeList(formalResult.convertedPreplanOrderDetails || formalResult.converted_preplan_order_details)
+  ]
+  if (rows.length) return rows
+  return normalizeList(formalResult.generatedOrderNos || formalResult.generated_order_nos).map((orderNo) => ({ orderNo }))
 }
 function costSheetPreplanStats(result = {}) {
   const summary = costSheetPreplanSummary(result)
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
-  const formalResult = record(result.formalResult || result.formal_result) || {}
-  const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
-    ? normalizeList(result.retainedPreplans || result.retained_preplans)
-    : normalizeList(formalResult.retainedDetails || formalResult.retained_details)
+  const formalRows = costSheetFormalRows(result)
+  const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count')
   const approvalRows = costSheetApprovalRows(result)
   const suggestedApprovalRows = approvalRows.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0)
   return [
     { label: '识别', value: costSheetCount(summary, 'totalRows', 'total_rows') },
     { label: '命中', value: costSheetCount(summary, 'matchedPartCount', 'matched_part_count') },
     { label: '预排产', value: costSheetCount(summary, 'generatedPreplanCount', 'generated_preplan_count') || generated.length },
-    { label: '正式排程', value: costSheetCount(summary, 'formalScheduleCount', 'formal_schedule_count') },
-    { label: '保留预排', value: costSheetCount(summary, 'retainedPreplanCount', 'retained_preplan_count') || retained.length },
+    { label: '正式排产', value: formalCount ?? formalRows.length },
     { label: '待确认', value: costSheetCount(summary, 'outsourceApprovalCount', 'outsource_approval_count') || approvalRows.length },
     { label: '委外建议', value: suggestedApprovalRows.length },
     { label: '跳过', value: costSheetCount(summary, 'skippedCount', 'skipped_count') || normalizeList(result.skippedDetails || result.skipped_details).length }
@@ -6400,18 +8385,18 @@ function costSheetApprovalRows(result = {}) {
   return generated
 }
 function costSheetPreplanSections(result = {}) {
-  const formalResult = record(result.formalResult || result.formal_result) || {}
+  const summary = costSheetPreplanSummary(result)
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
-  const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
-    ? normalizeList(result.retainedPreplans || result.retained_preplans)
-    : normalizeList(formalResult.retainedDetails || formalResult.retained_details)
+  const formalRows = costSheetFormalRows(result)
+  const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count') ?? formalRows.length
   const approvals = costSheetApprovalRows(result)
   const skipped = normalizeList(result.skippedDetails || result.skipped_details)
   const suggested = approvals.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0).length
+  const approvalItemCount = approvals.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0) || approvals.length
   return [
     { title: '预排产明细', rows: generated, count: generated.length, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
-    { title: '保留预排产', rows: retained, count: retained.length, actionText: '打开弹窗', emptyText: '暂无保留预排产明细', variant: 'retained' },
-    { title: '委外审批', rows: approvals, count: approvals.length, actionText: suggested ? `${suggested} 个委外建议` : '打开弹窗', extra: suggested ? `${suggested} 个委外建议` : '', emptyText: '暂无委外审批明细', variant: 'approval' },
+    { title: '正式排产', rows: formalRows, count: formalCount, actionText: '打开弹窗', emptyText: '暂无正式排产明细', variant: 'formal' },
+    { title: '委外交期确认', rows: approvals, count: approvalItemCount, actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗', extra: suggested ? `${approvals.length} 个关联工单` : '', emptyText: '暂无委外交期确认明细', variant: 'approval' },
     { title: '跳过原因', rows: skipped, count: skipped.length, actionText: '打开弹窗', emptyText: '暂无跳过原因', variant: 'skipped' }
   ]
 }
@@ -6420,21 +8405,341 @@ function openPreplanDialog(section = {}) {
     ...section,
     rows: normalizeList(section.rows)
   }
-  preplanDueOpen.value = false
-  preplanAddOpen.value = false
+  preplanDueOpen.value = section.variant === 'approval'
+  preplanDefaultDueDate.value = ''
+  preplanDueDateMap.value = {}
+  preplanDueTask.value = null
+  if (section.variant === 'approval') {
+    const nextDueMap = {}
+    normalizeList(section.rows).forEach((row) => {
+      const key = costSheetPreplanRowKey(row)
+      if (!key) return
+      const dueDate = costSheetApprovalDueDate(row)
+      if (dueDate) nextDueMap[key] = dueDate
+    })
+    preplanDueDateMap.value = nextDueMap
+  }
   openedSkippedGroups.value = []
   preplanDialog.value?.open?.()
 }
 function closePreplanDialog() {
+  if (!preplanDueSubmitting.value) preplanDueTask.value = null
   preplanDialog.value?.close?.()
 }
 function preplanDialogToolbarText(section = {}) {
   if (section.variant === 'approval') {
     const rows = normalizeList(section.rows)
-    const suggested = rows.filter((row) => costSheetOutsourceItems(row).length > 0).length
-    return `${rows.length} 个待确认，${suggested} 个委外建议`
+    const outsourceItemCount = rows.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0)
+    return `${outsourceItemCount || rows.length} 个委外工序，${rows.length} 个关联工单`
   }
   return `${numberValue(section.count, 0)} 条明细`
+}
+function costSheetPreplanRowKey(row = {}) {
+  return firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id, row.preplanNo, row.preplan_no)
+}
+function costSheetPreplanOrderId(row = {}) {
+  return numberValue(firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id), NaN)
+}
+function normalizeDateText(value) {
+  const text = firstText(value)
+  if (!text) return ''
+  const match = text.match(/\d{4}-\d{1,2}-\d{1,2}/)
+  if (!match) return text
+  return match[0].split('-').map((item, index) => index === 0 ? item : item.padStart(2, '0')).join('-')
+}
+function costSheetApprovalDueDate(row = {}) {
+  const direct = firstText(
+    row.plannedDueDate,
+    row.planned_due_date,
+    row.plannedDueTime,
+    row.planned_due_time,
+    row.requiredReceiveDate,
+    row.required_receive_date,
+    row.dueDate,
+    row.due_date
+  )
+  if (direct) return normalizeDateText(direct)
+  const item = costSheetOutsourceItems(row).find((entry) => firstText(entry.plannedDueDate, entry.planned_due_date, entry.plannedDueTime, entry.planned_due_time, entry.requiredReceiveDate, entry.required_receive_date, entry.dueDate, entry.due_date))
+  return normalizeDateText(firstText(item?.plannedDueDate, item?.planned_due_date, item?.plannedDueTime, item?.planned_due_time, item?.requiredReceiveDate, item?.required_receive_date, item?.dueDate, item?.due_date))
+}
+function preplanDueDateForRow(row = {}) {
+  const key = costSheetPreplanRowKey(row)
+  return key ? firstText(preplanDueDateMap.value[key]) : ''
+}
+function effectivePreplanDueDate(row = {}) {
+  return preplanDueDateForRow(row) || preplanDefaultDueDate.value
+}
+function datePickerValue(eventOrValue = '') {
+  return normalizeDateText(
+    eventOrValue?.detail?.value ??
+    eventOrValue?.target?.value ??
+    eventOrValue
+  )
+}
+function setPreplanDefaultDueDate(value = '') {
+  preplanDefaultDueDate.value = normalizeDateText(value)
+}
+function changePreplanDefaultDueDate(event) {
+  setPreplanDefaultDueDate(datePickerValue(event))
+}
+function setPreplanDueDate(row = {}, value = '') {
+  const key = costSheetPreplanRowKey(row)
+  if (!key) return
+  preplanDueDateMap.value = {
+    ...preplanDueDateMap.value,
+    [key]: normalizeDateText(value)
+  }
+}
+function changePreplanDueDate(row = {}, event) {
+  setPreplanDueDate(row, datePickerValue(event))
+}
+function preplanDueTimeText(value) {
+  const date = normalizeDateText(value)
+  return date ? `${date}T00:00:00` : ''
+}
+function preplanConfirmableDueRows(rows = []) {
+  return normalizeList(rows).filter((row) => {
+    const preplanOrderId = costSheetPreplanOrderId(row)
+    return Number.isFinite(preplanOrderId) && costSheetOutsourceItems(row).length > 0
+  })
+}
+function buildPreplanDueItems(rows = []) {
+  return normalizeList(rows).flatMap((row) => {
+    const dueDate = effectivePreplanDueDate(row)
+    if (!dueDate) return []
+    const preplanOrderId = costSheetPreplanOrderId(row)
+    if (!Number.isFinite(preplanOrderId)) return []
+    const plannedDueTime = preplanDueTimeText(dueDate)
+    const plannedDueDate = normalizeDateText(dueDate)
+    const reason = costSheetApprovalReason(row)
+    return costSheetOutsourceItems(row).map((item) => ({
+      ...item,
+      preplanOrderId,
+      preplan_order_id: preplanOrderId,
+      reason,
+      outsourceReason: reason,
+      outsource_reason: reason,
+      plannedDueTime,
+      planned_due_time: plannedDueTime,
+      plannedDueDate,
+      planned_due_date: plannedDueDate,
+      requiredReceiveDate: plannedDueDate,
+      required_receive_date: plannedDueDate,
+      dueDate: plannedDueDate,
+      due_date: plannedDueDate
+    }))
+  }).filter((item) => item.plannedDueTime)
+}
+function preplanDueTaskText(task = {}) {
+  const stage = firstText(task.currentStage, task.current_stage, task.status)
+  const stageText = {
+    pending: '等待确认...',
+    running: '确认交期中...',
+    confirming_due: '确认交期中...',
+    approving: '转正式中...',
+    converting: '转正式中...',
+    syncing: '同步工单中...',
+    scheduling: '批量排程中...',
+    completed: '确认完成',
+    partial_failed: '部分完成',
+    failed: '确认失败'
+  }[stage] || '确认交期中...'
+  const total = numberValue(firstText(task.totalPreplanCount, task.total_preplan_count), 0)
+  const processed = numberValue(firstText(task.processedPreplanCount, task.processed_preplan_count), 0)
+  return total ? `${stageText} ${Math.min(processed, total)}/${total}` : stageText
+}
+function preplanDueTaskStageText(task = {}) {
+  const stage = firstText(task.currentStage, task.current_stage, task.status).toLowerCase()
+  return {
+    submitting: '正在提交后台任务',
+    pending: '等待后台审批任务启动',
+    running: '后台审批处理中',
+    confirming_due: '正在批量确认委外交期',
+    approving: '正在写入审批并转正式排产',
+    converting: '正在生成正式工单',
+    syncing: '正在同步正式工单',
+    scheduling: '正在执行 APS 排程',
+    completed: '委外交期确认完成',
+    partial_failed: '委外交期部分完成',
+    failed: '委外交期确认失败'
+  }[stage] || '委外交期确认处理中'
+}
+function preplanDueTaskNumber(task = {}, camelKey, snakeKey) {
+  return numberValue(firstText(task?.[camelKey], task?.[snakeKey]), 0)
+}
+function preplanDueTaskTotal(task = {}) {
+  return preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count') || preplanConfirmableDueRows(activePreplanRows.value).length || 1
+}
+function preplanDueTaskProcessed(task = {}) {
+  return Math.max(
+    preplanDueTaskNumber(task, 'processedPreplanCount', 'processed_preplan_count'),
+    preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
+    preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
+    preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'failedCount', 'failed_count')
+  )
+}
+function preplanDueTaskPercent(task = {}) {
+  const total = Math.max(preplanDueTaskTotal(task), 1)
+  const status = uploadTaskStatus(task)
+  if (status === 'completed') return 100
+  if (status === 'partial_failed') return 100
+  if (status === 'failed') return 100
+  const processed = preplanDueTaskProcessed(task)
+  const converted = preplanDueTaskNumber(task, 'convertedCount', 'converted_count')
+  const scheduled = preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count')
+  const base = Math.max(processed, converted, scheduled)
+  return Math.max(4, Math.min(96, Math.round((base / total) * 100)))
+}
+function preplanDueTaskBarPercent(task = {}) {
+  return Math.max(preplanDueTaskPercent(task), preplanDueSubmitting.value ? 4 : 0)
+}
+function preplanDueReadCount(...values) {
+  for (const value of values) {
+    const parsed = numberValue(value, NaN)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return 0
+}
+function preplanDueApprovalCompleteMessage(response = {}) {
+  const convertResult = record(response.convertResult || response.convert_result) || {}
+  const formalResult = record(response.formalResult || response.formal_result) || record(convertResult.formalResult || convertResult.formal_result) || {}
+  const confirmedDetails = normalizeList(response.confirmedDetails || response.confirmed_details)
+  const deferredDetails = normalizeList(response.deferredOutsourceDetails || response.deferred_outsource_details)
+  const missingDetails = normalizeList(response.missingDetails || response.missing_details)
+  const generatedOrderNos = normalizeList(response.generatedOrderNos || response.generated_order_nos || convertResult.generatedOrderNos || convertResult.generated_order_nos)
+  const confirmedCount = preplanDueReadCount(response.confirmedCount, response.confirmed_count, confirmedDetails.length)
+  const batchTotal = preplanDueReadCount(response.expandedPreplanCount, response.expanded_preplan_count, response.totalPreplanCount, response.total_preplan_count, confirmedCount)
+  const formalScheduleCount = preplanDueReadCount(response.formalScheduleCount, response.formal_schedule_count, convertResult.formalScheduleCount, convertResult.formal_schedule_count)
+  const generatedWorkOrderCount = preplanDueReadCount(
+    response.generatedWorkOrderCount,
+    response.generated_work_order_count,
+    convertResult.generatedWorkOrderCount,
+    convertResult.generated_work_order_count,
+    formalResult.generatedWorkOrderCount,
+    formalResult.generated_work_order_count,
+    formalScheduleCount
+  )
+  const generatedWorkOrderNoCount = preplanDueReadCount(response.generatedWorkOrderNoCount, response.generated_work_order_no_count, convertResult.generatedWorkOrderNoCount, convertResult.generated_work_order_no_count, generatedOrderNos.length)
+  const mergedWorkOrderRecordCount = preplanDueReadCount(response.mergedWorkOrderRecordCount, response.merged_work_order_record_count, convertResult.mergedWorkOrderRecordCount, convertResult.merged_work_order_record_count, Math.max(generatedWorkOrderCount - generatedWorkOrderNoCount, 0))
+  const scheduledCount = preplanDueReadCount(response.batchScheduleCount, response.batch_schedule_count, convertResult.batchScheduleCount, convertResult.batch_schedule_count)
+  const scheduledCoveredWorkOrderCount = preplanDueReadCount(response.batchScheduleCoveredWorkOrderCount, response.batch_schedule_covered_work_order_count, convertResult.batchScheduleCoveredWorkOrderCount, convertResult.batch_schedule_covered_work_order_count, scheduledCount)
+  const unscheduledOrderNos = normalizeList(response.batchScheduleUnscheduledOrderNos || response.batch_schedule_unscheduled_order_nos || convertResult.batchScheduleUnscheduledOrderNos || convertResult.batch_schedule_unscheduled_order_nos)
+  const outsourceIntentCount = preplanDueReadCount(response.outsourceIntentCount, response.outsource_intent_count, convertResult.outsourceIntentCount, convertResult.outsource_intent_count)
+  const formalOutsourceCount = preplanDueReadCount(response.formalOutsourceCount, response.formal_outsource_count, convertResult.formalOutsourceCount, convertResult.formal_outsource_count)
+  const formalOperationOutsourceCount = preplanDueReadCount(response.formalOperationOutsourceCount, response.formal_operation_outsource_count, convertResult.formalOperationOutsourceCount, convertResult.formal_operation_outsource_count)
+  const retainedPreplanCount = preplanDueReadCount(response.retainedPreplanCount, response.retained_preplan_count, convertResult.retainedPreplanCount, convertResult.retained_preplan_count)
+  const materialShortageCount = preplanDueReadCount(response.materialShortageCount, response.material_shortage_count, deferredDetails.filter((item) => firstText(item.reasonCategory, item.reason_category) === 'material_shortage').length)
+  const dueDates = normalizeList(response.outsourceDueDates || response.outsource_due_dates).map((item) => firstText(item)).filter(Boolean)
+  const reasonSummary = Array.from(new Set(deferredDetails.map((item) => firstText(item.reason)).filter(Boolean))).slice(0, 2).join('、')
+  return [
+    `委外交期确认完成：本批预排产 ${batchTotal} 个，已确认委外工序 ${confirmedCount} 个`,
+    dueDates.length === 1 ? `交期 ${dueDates[0]}` : dueDates.length > 1 ? `设置 ${dueDates.length} 个交期` : '',
+    generatedWorkOrderCount !== generatedWorkOrderNoCount || mergedWorkOrderRecordCount > 0
+      ? `生成正式工单记录 ${generatedWorkOrderCount} 条（${generatedWorkOrderNoCount} 张工单${mergedWorkOrderRecordCount > 0 ? `，其中 ${mergedWorkOrderRecordCount} 条为共料合并记录` : ''}）`
+      : `生成正式工单 ${generatedWorkOrderNoCount} 张`,
+    `APS 已排程 ${scheduledCount} 张（覆盖 ${scheduledCoveredWorkOrderCount} 条正式工单记录）`,
+    unscheduledOrderNos.length > 0 ? `未排程工单 ${unscheduledOrderNos.length} 张，请查看失败明细` : '',
+    outsourceIntentCount > 0 ? `建立自动委外意图 ${outsourceIntentCount} 条` : '',
+    formalOutsourceCount > 0 ? `整单委外 ${formalOutsourceCount} 个` : '',
+    formalOperationOutsourceCount > 0 ? `包含委外工序的工单 ${formalOperationOutsourceCount} 个` : '',
+    materialShortageCount > 0 ? `${materialShortageCount} 个预排产因物料未齐套未能转正式工单，详情请看预排产明细` : '',
+    retainedPreplanCount + deferredDetails.length > 0 ? `保留预排产 ${Math.max(retainedPreplanCount, deferredDetails.length)} 个${reasonSummary ? `（${reasonSummary}）` : ''}` : '无保留预排产',
+    missingDetails.length > 0 ? `失败或缺少交期 ${missingDetails.length} 条` : '无失败项'
+  ].filter(Boolean).join('；') + '。'
+}
+async function waitPreplanDueTask(taskId) {
+  if (!taskId) return { status: 'completed' }
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    if (attempt > 0) await wait(1200)
+    const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) continue
+    const task = uploadTask(res)
+    preplanDueTask.value = task
+    const status = uploadTaskStatus(task)
+    preplanDueSubmitText.value = preplanDueTaskText(task)
+    if (isUploadTaskFailed(status)) {
+      throw new Error(uploadTaskError(task) || '委外交期确认失败')
+    }
+    if (isUploadTaskDone(status)) {
+      return task
+    }
+  }
+  throw new Error('委外交期确认仍在后台处理中，请稍后刷新会话查看结果')
+}
+async function appendPreplanDueResultMessage(task = {}) {
+  const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
+  const message = preplanDueApprovalCompleteMessage(result)
+  if (!message) return false
+  await persistAssistantMessage(message, {
+    id: `cost-sheet-due-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
+  })
+  return true
+}
+async function submitPreplanDueConfirmation() {
+  if (preplanDueSubmitting.value) return
+  const rows = preplanConfirmableDueRows(activePreplanRows.value)
+  const ids = rows.map(costSheetPreplanOrderId).filter(Number.isFinite)
+  if (!ids.length) {
+    uni.showToast({ title: '没有可确认交期的委外工序', icon: 'none' })
+    return
+  }
+  if (!preplanDefaultDueDate.value) {
+    uni.showToast({ title: '请先设置默认委外交期', icon: 'none' })
+    preplanDueOpen.value = true
+    return
+  }
+  const dueItems = buildPreplanDueItems(rows)
+  if (!dueItems.length) {
+    uni.showToast({ title: '缺少委外工序明细，无法确认', icon: 'none' })
+    return
+  }
+  preplanDueSubmitting.value = true
+  preplanDueTask.value = {
+    status: 'pending',
+    currentStage: 'submitting',
+    totalPreplanCount: rows.length,
+    processedPreplanCount: 0,
+    approvedCount: 0,
+    convertedCount: 0,
+    scheduledCount: 0,
+    failedCount: 0
+  }
+  preplanDueSubmitText.value = '确认交期中...'
+  try {
+    const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
+    const payload = {
+      ids: Array.from(new Set(ids)),
+      outsourceItems: dueItems,
+      outsource_items: dueItems,
+      plannedDueTime: defaultDueTime,
+      planned_due_time: defaultDueTime,
+      comment: '移动端排产人员确认委外交期'
+    }
+    const res = await productionPlannerAiConversationApi.confirmCostSheetOutsourceDue(payload)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认交期失败')
+    preplanDueTask.value = uploadTask(res)
+    const taskId = uploadTaskId(res)
+    const task = await waitPreplanDueTask(taskId)
+    preplanDueTask.value = task
+    preplanDialog.value?.close?.()
+    const status = uploadTaskStatus(task)
+    uni.showToast({ title: status === 'partial_failed' ? '交期部分确认完成' : '交期确认完成', icon: status === 'partial_failed' ? 'none' : 'success' })
+    const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
+    await appendPreplanDueResultMessage(task)
+    await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
+  } catch (error) {
+    preplanDueTask.value = {
+      ...(record(preplanDueTask.value) || {}),
+      status: 'failed',
+      currentStage: 'failed',
+      errorSummary: error?.message || '确认交期失败'
+    }
+    toast.error(error?.message || '确认交期失败')
+  } finally {
+    preplanDueSubmitting.value = false
+    preplanDueSubmitText.value = '确认交期'
+  }
 }
 function toggleSkippedGroup(reason) {
   const key = String(reason || '未说明原因')
@@ -6605,6 +8910,7 @@ onLoad(initPage)
 onShow(() => {
   setPageNavigationTitle()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
+  if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
 })
 </script>
 
@@ -6769,6 +9075,7 @@ onShow(() => {
 .widget-action-row,.message-action-row { margin-top:12rpx; display:flex; flex-wrap:wrap; gap:10rpx; }
 .widget-action-row button,.message-action-row button { width:auto; height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:20rpx; font-weight:900; line-height:44rpx; }
 .message-action-block { margin-top:12rpx; padding-top:12rpx; border-top:1rpx dashed #dbe4ef; }
+.message-primary-button { width:auto; min-width:180rpx; height:58rpx; min-height:58rpx; margin:0 0 0 auto; padding:0 24rpx; border:0; border-radius:12rpx; background:#2f7a68; color:#fff; font-size:24rpx; font-weight:900; line-height:58rpx; box-shadow:0 10rpx 24rpx rgba(47,122,104,.2); }
 .agent-primary-action { width:100%; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f1f5f9; box-sizing:border-box; text-align:left; }
 .agent-primary-action.is-inquiry-link { border-color:#c7d7ec; background:#f7fafd; box-shadow:0 6rpx 14rpx rgba(15,23,42,.04); }
 .agent-primary-action:active { background:#eaf2ff; }
@@ -6861,14 +9168,25 @@ onShow(() => {
 .gantt-filter-select.disabled { background:#f8fafc; color:#cbd5e1; }
 .gantt-part-filter { position:relative; width:320rpx; min-width:0; }
 .gantt-part-trigger { padding:0 14rpx; text-align:left; }
-.gantt-part-filter-panel { position:absolute; z-index:30; top:50rpx; right:0; width:440rpx; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-shadow:0 18rpx 50rpx rgba(15,23,42,.2); box-sizing:border-box; }
-.gantt-part-filter-head { height:48rpx; display:flex; align-items:center; justify-content:space-between; }
-.gantt-part-filter-head > text { color:#0f172a; font-size:21rpx; font-weight:900; }
-.gantt-part-filter-head button { width:auto; height:40rpx; min-height:40rpx; margin:0; padding:0 12rpx; border:0; background:transparent; color:#2563eb; font-size:19rpx; line-height:40rpx; }
-.gantt-part-filter-list { max-height:360rpx; }
-.gantt-part-filter-list button { width:100%; min-height:54rpx; margin:6rpx 0 0; padding:8rpx 12rpx; border:1rpx solid #e2e8f0; border-radius:9rpx; background:#f8fafc; color:#334155; font-size:20rpx; line-height:1.3; display:flex; align-items:center; gap:10rpx; text-align:left; box-sizing:border-box; }
-.gantt-part-filter-list button.selected { border-color:#9ec8bd; background:#eef8f5; color:#175d4e; }
-.gantt-part-filter-list button text { flex:1; min-width:0; word-break:break-all; }
+.gantt-part-picker-panel { height:72vh; max-height:72vh; padding-bottom:0; border-radius:22rpx 22rpx 0 0; background:#fff; overflow:hidden; box-shadow:0 -18rpx 60rpx rgba(15,23,42,.18); display:flex; flex-direction:column; box-sizing:border-box; }
+.gantt-part-picker-head { flex:0 0 auto; min-height:92rpx; padding:16rpx 24rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:96rpx minmax(0, 1fr) 96rpx; align-items:center; gap:12rpx; box-sizing:border-box; }
+.gantt-part-picker-head > view { min-width:0; display:grid; justify-items:center; gap:5rpx; }
+.gantt-part-picker-head text:first-child { color:#0f172a; font-size:28rpx; font-weight:900; line-height:1.2; }
+.gantt-part-picker-head text:last-child { color:#64748b; font-size:20rpx; line-height:1.2; }
+.gantt-part-picker-head button { width:96rpx; height:56rpx; min-height:56rpx; margin:0; padding:0; border:0; background:transparent; color:#64748b; font-size:25rpx; line-height:56rpx; text-align:left; }
+.gantt-part-picker-head button.primary { color:#2563eb; text-align:right; }
+.gantt-part-picker-tools { flex:0 0 auto; min-height:72rpx; padding:0 24rpx; border-bottom:1rpx solid #eef2f7; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.gantt-part-picker-tools text { flex:1; min-width:0; color:#64748b; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gantt-part-picker-tools button { width:auto; height:48rpx; min-height:48rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#2563eb; font-size:21rpx; line-height:48rpx; }
+.gantt-part-picker-tools button[disabled] { opacity:.45; }
+.gantt-part-picker-list { flex:1; min-height:0; height:calc(72vh - 164rpx); padding:10rpx 16rpx 18rpx; box-sizing:border-box; }
+.gantt-part-picker-list button { width:100%; min-height:68rpx; margin:8rpx 0 0; padding:12rpx 16rpx; border:1rpx solid transparent; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; line-height:1.35; display:flex; align-items:center; gap:14rpx; text-align:left; box-sizing:border-box; }
+.gantt-part-picker-list button.selected { border-color:#b7dfd0; background:#eef8f5; color:#175d4e; }
+.gantt-part-picker-list button:active { background:#f1f5f9; }
+.gantt-part-check { flex:0 0 auto !important; width:34rpx; height:34rpx; min-width:34rpx !important; border:3rpx solid #cbd5e1; border-radius:50%; background:#fff; color:transparent; font-size:23rpx; line-height:30rpx; font-weight:900; text-align:center !important; box-sizing:border-box; }
+.gantt-part-picker-list button.selected .gantt-part-check { border-color:#2f7a68; background:#2f7a68; color:#fff; }
+.gantt-part-picker-list button text { flex:1; min-width:0; word-break:break-all; text-align:left; font-weight:800; }
+.gantt-part-picker-list button:last-of-type { margin-bottom:calc(42rpx + env(safe-area-inset-bottom)); }
 .gantt-part-filter-empty { padding:28rpx 12rpx; color:#94a3b8; font-size:20rpx; text-align:center; }
 .gantt-filter-refresh { flex:0 0 auto; width:42rpx; height:42rpx; min-height:42rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; justify-content:center; }
 .gantt-dialog-body { flex:1; min-height:0; margin:14rpx 28rpx 28rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; overflow:hidden; display:flex; flex-direction:column; }
@@ -6993,7 +9311,19 @@ onShow(() => {
 .preplan-outsource-list text:last-child { color:#9a3412; font-size:20rpx; }
 .preplan-due-panel { margin-bottom:14rpx; padding:16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; gap:10rpx; }
 .preplan-due-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
+.preplan-due-panel text:last-child { font-size:19rpx; font-weight:700; color:#64748b; }
 .preplan-due-panel input { width:50%; min-width:360rpx; height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; box-sizing:border-box; }
+.preplan-due-panel picker { width:50%; min-width:360rpx; }
+.preplan-date-picker { height:48rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; line-height:48rpx; box-sizing:border-box; }
+.preplan-date-picker.placeholder { color:#94a3b8; }
+.preplan-due-progress { margin-bottom:14rpx; padding:16rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; box-sizing:border-box; }
+.preplan-due-progress-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.preplan-due-progress-head text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-due-progress-head text:last-child { color:#2563eb; font-size:22rpx; font-weight:900; }
+.preplan-due-progress-track { height:10rpx; margin-top:12rpx; border-radius:999rpx; background:#dbeafe; overflow:hidden; }
+.preplan-due-progress-fill { height:100%; border-radius:999rpx; background:#2563eb; transition:width .2s ease; }
+.preplan-due-progress-meta { margin-top:12rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; }
+.preplan-due-progress-meta text { min-width:0; color:#475569; font-size:19rpx; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .preplan-add-panel { margin-bottom:14rpx; padding:14rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; }
 .preplan-add-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
@@ -7006,13 +9336,17 @@ onShow(() => {
 .preplan-reason-field { margin-top:12rpx; display:grid; gap:8rpx; }
 .preplan-reason-field text { color:#64748b; font-size:20rpx; font-weight:800; }
 .preplan-reason-field input { height:46rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; box-sizing:border-box; }
+.preplan-reason-field picker { width:100%; }
+.preplan-due-status { display:block; margin-top:6rpx; color:#64748b; font-size:19rpx; line-height:1.3; }
 .preplan-operation-choice-list { margin-top:10rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
 .preplan-operation-choice { height:38rpx; min-height:38rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; color:#94a3b8; font-size:20rpx; line-height:38rpx; }
 .preplan-operation-choice.active { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
 .preplan-approval-actions { margin-top:12rpx; display:flex; gap:10rpx; }
 .preplan-approval-actions button { height:40rpx; min-height:40rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; }
 .preplan-approval-footer { position:sticky; right:0; bottom:0; padding:14rpx 0 0; display:flex; justify-content:flex-end; background:linear-gradient(180deg, rgba(255,255,255,0), #fff 30%); }
-.preplan-approval-footer button { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:0; border-radius:10rpx; background:#7da2f8; color:#fff; font-size:22rpx; font-weight:900; line-height:48rpx; }
+.preplan-due-submit { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:0; border-radius:10rpx; background:#cbd5e1; color:#fff; font-size:22rpx; font-weight:900; line-height:48rpx; opacity:1; }
+.preplan-due-submit.active { background:#2563eb; box-shadow:0 8rpx 18rpx rgba(37,99,235,.22); }
+.preplan-due-submit[disabled] { opacity:1; }
 .preplan-skip-group { margin-bottom:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
 .preplan-skip-summary > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -7148,6 +9482,8 @@ onShow(() => {
 .machine-back-btn { flex:0 0 auto; height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#0f172a; font-size:19rpx; line-height:44rpx; font-weight:900; }
 .machine-search { flex:1 1 330rpx; min-width:240rpx; height:48rpx; padding:0 13rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
 .machine-search input { flex:1; min-width:0; height:44rpx; color:#0f172a; font-size:20rpx; }
+.machine-search-btn { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:20rpx; line-height:48rpx; font-weight:900; box-sizing:border-box; }
+.machine-search-btn[disabled] { opacity:.55; }
 .machine-scale-tabs { flex:0 0 auto; height:48rpx; padding:3rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; display:flex; box-sizing:border-box; }
 .machine-scale-tabs button { height:40rpx; min-height:40rpx; margin:0; padding:0 12rpx; border:0; border-radius:7rpx; background:transparent; color:#475569; font-size:19rpx; line-height:40rpx; }
 .machine-scale-tabs button.active { background:#2f7a68; color:#fff; }
@@ -7180,9 +9516,13 @@ onShow(() => {
 .machine-empty.error { color:#dc2626; }
 .machine-empty button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #fecaca; border-radius:8rpx; background:#fff; color:#dc2626; font-size:19rpx; line-height:44rpx; }
 .machine-list-group { margin-bottom:10rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; overflow:hidden; }
-.machine-list-group-head { min-height:50rpx; padding:0 12rpx; background:#f1f5f9; display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:8rpx; }
-.machine-list-group-head text:nth-child(2) { color:#0f172a; font-size:20rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.machine-list-group-head text:last-child { color:#64748b; font-size:18rpx; }
+.machine-list-group-head { min-height:50rpx; padding:0 12rpx; background:#f1f5f9; display:grid; grid-template-columns:auto minmax(0, 1fr) auto auto; align-items:center; gap:8rpx; }
+.machine-expand-symbol { width:24rpx; height:24rpx; display:flex; align-items:center; justify-content:center; color:#64748b; font-size:18rpx; line-height:24rpx; font-weight:900; }
+.machine-expand-symbol.ghost { visibility:hidden; }
+.machine-group-name { color:#0f172a; font-size:20rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.machine-status-chip { min-width:54rpx; padding:2rpx 8rpx; border:1rpx solid #b7eb8f; border-radius:7rpx; background:#f6ffed; color:#389e0d; font-size:17rpx; line-height:24rpx; text-align:center; font-weight:900; box-sizing:border-box; }
+.machine-status-chip.blocked { border-color:#ffccc7; background:#fff1f0; color:#ff4d4f; }
+.machine-group-count { color:#64748b; font-size:18rpx; white-space:nowrap; }
 .machine-task-list { padding:8rpx; display:grid; gap:6rpx; }
 .machine-task-row { padding:9rpx 10rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#fff; display:grid; gap:4rpx; }
 .machine-task-row.active { border-color:#2563eb; background:#eff6ff; box-shadow:0 0 0 2rpx rgba(37,99,235,.12); }
@@ -7196,7 +9536,8 @@ onShow(() => {
 .machine-timeline-header { position:sticky; top:0; z-index:3; height:54rpx; display:grid; grid-template-columns:150rpx minmax(680rpx, 1fr); border-bottom:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
 .machine-timeline-label-head { position:sticky; left:0; z-index:12; border-right:1rpx solid #dbe4ef; background:#f8fafc; box-shadow:8rpx 0 12rpx rgba(255,255,255,.96); }
 .machine-timeline-header-track { position:relative; min-width:0; height:54rpx; overflow:hidden; }
-.machine-time-tick { position:absolute; top:0; bottom:0; min-width:108rpx; padding-left:8rpx; border-left:1rpx solid #e2e8f0; color:#64748b; font-size:17rpx; line-height:54rpx; box-sizing:border-box; }
+.machine-time-tick { position:absolute; top:0; bottom:0; min-width:108rpx; padding:0 8rpx; border-left:1rpx solid #e2e8f0; color:#64748b; font-size:17rpx; line-height:54rpx; text-align:center; box-sizing:border-box; }
+.machine-time-tick text { display:block; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .machine-time-tick.day-start { border-left:2rpx solid #94a3b8; color:#334155; font-weight:900; }
 .machine-timeline-empty { min-height:420rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:22rpx; }
 .machine-timeline-row { height:68rpx; min-height:68rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:150rpx minmax(680rpx, 1fr); align-items:stretch; }
@@ -7209,9 +9550,19 @@ onShow(() => {
 .machine-row .machine-timeline-track { height:48rpx; min-height:48rpx; }
 .machine-time-grid { position:absolute; top:0; bottom:0; border-left:1rpx solid rgba(226,232,240,.9); pointer-events:none; }
 .machine-time-grid.day-start { border-left:2rpx solid rgba(148,163,184,.75); }
+.machine-now-line { position:absolute; top:0; bottom:0; width:0; border-left:3rpx solid #2563eb; transform:translateX(-1rpx); z-index:5; pointer-events:none; box-shadow:0 0 0 1rpx rgba(37,99,235,.12); }
+.machine-now-line.header { z-index:8; }
+.machine-now-line.header::before { content:''; position:absolute; top:6rpx; left:-7rpx; width:12rpx; height:12rpx; border-radius:50%; background:#2563eb; box-shadow:0 0 0 4rpx rgba(37,99,235,.14); }
 .machine-bar-time-label { position:absolute; top:4rpx; transform:none; max-width:180rpx; margin-left:8rpx; padding:0 6rpx; border-radius:5rpx; background:rgba(255,255,255,.92); color:#334155; font-size:15rpx; line-height:20rpx; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; z-index:3; pointer-events:none; }
-.machine-timeline-bar { position:absolute; top:22rpx; height:24rpx; min-width:14rpx; margin-left:2rpx; padding:0 8rpx; border:1rpx solid #93c5fd; border-radius:7rpx; background:#2563eb; color:#fff; font-size:15rpx; line-height:24rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; z-index:2; }
-.machine-timeline-bar.active { box-shadow:0 0 0 4rpx rgba(37,99,235,.18); z-index:4; }
+.machine-timeline-bar { position:absolute; top:22rpx; height:24rpx; min-width:14rpx; margin-left:2rpx; padding:0 8rpx; border:1rpx solid #1677ff; border-radius:7rpx; background:#1677ff; color:#fff; opacity:.9; font-size:15rpx; line-height:24rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; z-index:2; }
+.machine-timeline-bar.past { border-color:#e5e7eb; border-right:0; border-radius:7rpx 0 0 7rpx; background:#f3f4f6; color:#9ca3af; opacity:.7; box-shadow:none; }
+.machine-timeline-bar.current-slice { border-radius:0 7rpx 7rpx 0; }
+.machine-timeline-bar.active { color:#fff; opacity:1; box-shadow:0 0 0 4rpx rgba(15,23,42,.08); z-index:4; }
+.machine-timeline-bar.active.past { border-color:#e5e7eb; background:#f3f4f6; color:#9ca3af; opacity:.7; }
+.machine-timeline-bar.summary { top:17rpx; height:16rpx; min-width:8rpx; padding:0; border-radius:5rpx; line-height:16rpx; opacity:.78; }
+.machine-timeline-bar.summary.current-slice { border-radius:0 5rpx 5rpx 0; }
+.machine-timeline-bar.summary.past { border-radius:5rpx 0 0 5rpx; opacity:.58; }
+.machine-timeline-bar.summary.active { opacity:1; box-shadow:0 0 0 3rpx rgba(15,23,42,.1); }
 .machine-detail-dialog { width:min(88vw, 920rpx); max-height:78vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .machine-detail-head { flex:0 0 auto; min-height:72rpx; padding:12rpx 18rpx 12rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
 .machine-detail-head > view { flex:1; min-width:0; display:grid; gap:2rpx; }
@@ -7244,7 +9595,7 @@ onShow(() => {
 .outsource-batch-head-stats { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
 .outsource-batch-head-stats text { height:42rpx; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#1e3a8a; font-size:19rpx; line-height:40rpx; font-weight:900; }
 .outsource-batch-head button { width:48rpx; height:48rpx; min-height:48rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
-.outsource-batch-toolbar { flex:0 0 auto; padding:12rpx 20rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) auto; gap:10rpx; align-items:end; box-sizing:border-box; }
+.outsource-batch-toolbar { flex:0 0 auto; padding:12rpx 20rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)) auto; gap:10rpx; align-items:end; box-sizing:border-box; }
 .outsource-batch-field { min-width:0; display:grid; gap:7rpx; }
 .outsource-batch-field > text { color:#334155; font-size:18rpx; font-weight:900; }
 .outsource-batch-tabs { height:50rpx; padding:3rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:3rpx; box-sizing:border-box; }
@@ -7287,41 +9638,29 @@ onShow(() => {
 .outsource-batch-submit { border:0; background:#2f7a68; color:#fff; }
 .outsource-batch-submit[disabled] { background:#cbd5e1; color:#fff; }
 
-.capacity-reserve-dialog { width:min(92vw, 1420rpx); height:76vh; max-height:76vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
+.capacity-reserve-dialog { width:min(88vw, 980rpx); height:70vh; max-height:70vh; border-radius:14rpx; background:#fff; box-shadow:0 28rpx 80rpx rgba(15,23,42,.24); display:flex; flex-direction:column; overflow:hidden; }
 .capacity-reserve-head { flex:0 0 auto; min-height:82rpx; padding:14rpx 22rpx 14rpx 30rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .capacity-reserve-head > view { display:grid; gap:2rpx; }
 .capacity-reserve-head text:first-child { color:#64748b; font-size:21rpx; line-height:1.2; }
 .capacity-reserve-head text:last-child { color:#0f172a; font-size:32rpx; line-height:1.2; font-weight:900; }
 .capacity-reserve-head button { width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
-.capacity-reserve-control { flex:0 0 auto; margin:16rpx 30rpx 14rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:grid; grid-template-columns:260rpx minmax(0, 1fr) 170rpx; align-items:stretch; gap:18rpx; box-sizing:border-box; }
-.capacity-reserve-summary { min-width:0; padding:16rpx; border-radius:10rpx; background:#fff; display:grid; align-content:center; gap:6rpx; box-sizing:border-box; }
+.capacity-reserve-control { flex:0 0 auto; margin:18rpx 30rpx 14rpx; padding:20rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:grid; grid-template-columns:220rpx minmax(0, 1fr); align-items:center; gap:22rpx; box-sizing:border-box; }
+.capacity-reserve-summary { min-width:0; padding:18rpx; border-radius:10rpx; background:#fff; display:grid; align-content:center; gap:8rpx; box-sizing:border-box; }
 .capacity-reserve-summary text:first-child { color:#64748b; font-size:23rpx; line-height:1.2; font-weight:800; }
 .capacity-reserve-summary text:nth-child(2) { color:#0f172a; font-size:56rpx; line-height:1.05; font-weight:900; }
 .capacity-reserve-summary text:last-child { color:#64748b; font-size:21rpx; line-height:1.35; }
-.capacity-reserve-slider { min-width:0; padding:8rpx 0 2rpx; display:grid; gap:7rpx; box-sizing:border-box; }
+.capacity-reserve-slider { min-width:0; padding:10rpx 0 2rpx; display:grid; gap:18rpx; box-sizing:border-box; }
 .capacity-reserve-slider-top { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .capacity-reserve-slider-top text:first-child { color:#334155; font-size:24rpx; font-weight:900; }
 .capacity-reserve-slider-top text:last-child { color:#2f7a68; font-size:22rpx; font-weight:900; }
-.capacity-reserve-slider slider { width:100%; margin:0; padding:0; }
-.capacity-reserve-meter { height:12rpx; border-radius:999rpx; background:#d8e2ec; overflow:hidden; box-shadow:inset 0 2rpx 5rpx rgba(15,23,42,.1); }
-.capacity-reserve-meter view { height:100%; border-radius:999rpx; background:#2f7a68; box-shadow:inset 0 -2rpx 0 rgba(15,23,42,.1); }
-.capacity-reserve-slider-labels { display:flex; align-items:center; justify-content:space-between; color:#64748b; }
-.capacity-reserve-slider-labels text { font-size:19rpx; line-height:1.2; font-weight:800; }
-.capacity-reserve-quick { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:8rpx; }
-.capacity-reserve-quick button { height:36rpx; min-height:36rpx; margin:0; padding:0; border:1rpx solid #cbd5e1; border-radius:7rpx; background:#fff; color:#334155; font-size:18rpx; line-height:34rpx; font-weight:900; }
-.capacity-reserve-quick button.active { border-color:#2f7a68; background:#e7f3ef; color:#2f7a68; }
-.capacity-reserve-input-wrap { min-width:0; padding:18rpx 14rpx; border-radius:10rpx; background:#fff; display:grid; align-content:center; gap:10rpx; box-sizing:border-box; }
-.capacity-reserve-input-wrap > text { color:#64748b; font-size:22rpx; line-height:1.2; font-weight:900; text-align:center; }
-.capacity-reserve-input-wrap > view { height:62rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; display:grid; grid-template-columns:minmax(0, 1fr) 34rpx; align-items:center; overflow:hidden; box-sizing:border-box; }
-.capacity-reserve-input-wrap input { height:60rpx; min-height:60rpx; padding:0 0 0 12rpx; color:#0f172a; font-size:28rpx; font-weight:900; text-align:center; box-sizing:border-box; }
-.capacity-reserve-input-wrap > view text { color:#64748b; font-size:21rpx; font-weight:900; }
+.capacity-reserve-slider slider { width:100%; margin:0; padding:12rpx 0; }
 .capacity-reserve-stats { flex:0 0 auto; padding:0 30rpx 18rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12rpx; box-sizing:border-box; }
 .capacity-reserve-stats view { min-width:0; padding:16rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; gap:5rpx; box-sizing:border-box; }
 .capacity-reserve-stats text:first-child { color:#0f172a; font-size:34rpx; line-height:1.1; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .capacity-reserve-stats text:last-child { color:#64748b; font-size:21rpx; line-height:1.2; font-weight:800; }
 .capacity-reserve-alert { flex:0 0 auto; margin:0 30rpx 12rpx; padding:12rpx 16rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; line-height:1.35; font-weight:800; }
 .capacity-reserve-alert.error { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
-.capacity-reserve-body { flex:1; min-height:0; height:100%; padding:0 30rpx 20rpx; box-sizing:border-box; }
+.capacity-reserve-body { flex:1 1 auto; min-height:0; height:0; padding:0 30rpx 20rpx; box-sizing:border-box; overflow:hidden; }
 .capacity-reserve-lists { min-height:100%; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16rpx; }
 .capacity-reserve-list { min-width:0; min-height:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; overflow:hidden; }
 .capacity-reserve-list > view:first-child { height:62rpx; padding:0 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:10rpx; box-sizing:border-box; }
@@ -7655,6 +9994,8 @@ button::after { border:0; }
   .preplan-dialog-actions { gap:8rpx; }
   .preplan-dialog-actions button { padding:0 12rpx; font-size:19rpx; }
   .preplan-due-panel input { width:100%; min-width:0; }
+  .preplan-due-panel picker { width:100%; min-width:0; }
+  .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .preplan-add-panel { align-items:flex-start; flex-wrap:wrap; }
   .preplan-approval-card { padding:14rpx; }
   .preplan-approval-head { gap:10rpx; }
@@ -7706,8 +10047,8 @@ button::after { border:0; }
   .gantt-filter-picker { flex:1; width:auto; }
   .gantt-filter-select { height:40rpx; min-height:40rpx; padding:0 9rpx; font-size:18rpx; line-height:40rpx; }
   .gantt-part-filter { flex:1.25; width:auto; }
-  .gantt-part-filter-panel { width:min(520rpx, calc(100vw - 64rpx)); max-height:440rpx; }
-  .gantt-part-filter-list { max-height:330rpx; }
+  .gantt-part-picker-panel { height:68vh; max-height:68vh; }
+  .gantt-part-picker-list { height:calc(68vh - 164rpx); }
   .gantt-filter-refresh { width:40rpx; height:40rpx; min-height:40rpx; }
   .gantt-dialog-body { margin:0 22rpx 22rpx; }
   .gantt-dialog-toolbar { padding:14rpx 16rpx; }
@@ -7764,35 +10105,26 @@ button::after { border:0; }
   .composer-card { margin-top:auto; }
   .planner-tools-popover { width:calc(100vw - 32rpx); max-width:none; max-height:78vh; margin:0; border-radius:16rpx; }
   .planner-tools-scroll { max-height:calc(78vh - 68rpx); padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); }
-  .capacity-reserve-dialog { width:calc(100vw - 14rpx); height:80vh; max-height:80vh; border-radius:14rpx; }
+  .capacity-reserve-dialog { width:calc(100vw - 22rpx); height:74vh; max-height:74vh; border-radius:14rpx; }
   .capacity-reserve-head { min-height:70rpx; padding:9rpx 12rpx; }
   .capacity-reserve-head text:first-child { font-size:18rpx; }
   .capacity-reserve-head text:last-child { font-size:27rpx; }
   .capacity-reserve-head button { width:48rpx; height:48rpx; min-height:48rpx; }
-  .capacity-reserve-control { margin:9rpx 12rpx; padding:9rpx; grid-template-columns:1fr; gap:7rpx; align-items:stretch; border-radius:10rpx; }
-  .capacity-reserve-summary { padding:9rpx 12rpx; display:grid; grid-template-columns:auto auto minmax(0, 1fr); align-items:center; gap:10rpx; }
+  .capacity-reserve-control { margin:12rpx 14rpx; padding:14rpx; grid-template-columns:1fr; gap:12rpx; align-items:stretch; border-radius:10rpx; }
+  .capacity-reserve-summary { padding:14rpx 16rpx; display:grid; grid-template-columns:auto auto minmax(0, 1fr); align-items:center; gap:12rpx; }
   .capacity-reserve-summary text:first-child { font-size:20rpx; }
   .capacity-reserve-summary text:nth-child(2) { font-size:34rpx; }
   .capacity-reserve-summary text:last-child { font-size:18rpx; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .capacity-reserve-slider { padding:8rpx; gap:5rpx; border-radius:9rpx; background:#fff; }
+  .capacity-reserve-slider { padding:12rpx 12rpx 14rpx; gap:12rpx; border-radius:9rpx; background:#fff; }
   .capacity-reserve-slider-top text:first-child { font-size:21rpx; }
   .capacity-reserve-slider-top text:last-child { font-size:19rpx; }
-  .capacity-reserve-slider slider { padding:0; }
-  .capacity-reserve-meter { height:10rpx; }
-  .capacity-reserve-slider-labels text { font-size:16rpx; }
-  .capacity-reserve-quick { gap:5rpx; }
-  .capacity-reserve-quick button { height:32rpx; min-height:32rpx; border-radius:7rpx; font-size:15rpx; line-height:30rpx; }
-  .capacity-reserve-input-wrap { padding:9rpx 12rpx; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:10rpx; }
-  .capacity-reserve-input-wrap > text { font-size:20rpx; text-align:left; }
-  .capacity-reserve-input-wrap > view { height:48rpx; }
-  .capacity-reserve-input-wrap input { height:46rpx; min-height:46rpx; font-size:22rpx; }
-  .capacity-reserve-input-wrap > view text { font-size:18rpx; }
-  .capacity-reserve-stats { padding:0 12rpx 12rpx; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8rpx; }
-  .capacity-reserve-stats view { padding:10rpx 9rpx; }
+  .capacity-reserve-slider slider { padding:12rpx 0; }
+  .capacity-reserve-stats { padding:0 14rpx 12rpx; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8rpx; }
+  .capacity-reserve-stats view { padding:12rpx 10rpx; }
   .capacity-reserve-stats text:first-child { font-size:28rpx; }
   .capacity-reserve-stats text:last-child { font-size:20rpx; }
   .capacity-reserve-alert { margin:0 12rpx 9rpx; padding:9rpx 10rpx; font-size:20rpx; }
-  .capacity-reserve-body { padding:0 12rpx 12rpx; }
+  .capacity-reserve-body { height:0; padding:0 12rpx 12rpx; }
   .capacity-reserve-lists { display:block; }
   .capacity-reserve-list { margin-bottom:10rpx; }
   .capacity-reserve-list > view:first-child { height:54rpx; padding:0 10rpx; }
@@ -7825,69 +10157,90 @@ button::after { border:0; }
   .exception-report-stepper button,.exception-report-stepper input { height:54rpx; min-height:54rpx; line-height:54rpx; font-size:22rpx; }
   .exception-report-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:160rpx minmax(0, 1fr); gap:10rpx; }
   .exception-report-foot button { height:58rpx; min-height:58rpx; padding:0 10rpx; font-size:23rpx; line-height:56rpx; }
-  .machine-schedule-dialog { width:calc(100vw - 28rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
+  .machine-schedule-dialog { width:calc(100vw - 48rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .machine-schedule-head { height:66rpx; padding:0 16rpx 0 20rpx; }
   .machine-schedule-toolbar { min-height:auto; padding:12rpx 14rpx; flex-wrap:wrap; gap:8rpx; }
-  .machine-search { flex:1 1 100%; min-width:0; }
+  .machine-search { flex:1 1 calc(100% - 122rpx); min-width:0; height:54rpx; padding:0 14rpx; }
+  .machine-search input { height:50rpx; font-size:22rpx; }
+  .machine-search-btn { flex:0 0 112rpx; height:54rpx; min-height:54rpx; padding:0 12rpx; font-size:22rpx; line-height:54rpx; }
   .machine-scale-tabs { flex:1 1 auto; }
-  .machine-scale-tabs button { flex:1; padding:0 8rpx; }
+  .machine-scale-tabs button { flex:1; padding:0 8rpx; font-size:21rpx; }
   .machine-date-picker { flex:1 1 130rpx; width:auto; min-width:0; }
-  .machine-load-chip { order:8; height:38rpx; line-height:38rpx; font-size:17rpx; }
+  .machine-date-input { height:52rpx; font-size:21rpx; line-height:50rpx; }
+  .machine-date-separator { font-size:21rpx; }
+  .machine-load-chip { order:8; height:42rpx; line-height:42rpx; font-size:20rpx; }
+  .machine-reload { height:52rpx; min-height:52rpx; font-size:21rpx; line-height:52rpx; }
   .readonly-chip { display:none; }
   .machine-pager { order:9; margin-left:auto; }
   .machine-pager picker view { min-width:86rpx; }
   .machine-schedule-body { grid-template-columns:1fr; grid-template-rows:minmax(210rpx, 42%) minmax(0, 1fr); }
   .machine-task-panel { border-right:0; border-bottom:1rpx solid #dbe4ef; }
+  .machine-panel-title { height:60rpx; padding:0 16rpx; }
+  .machine-panel-title > text { font-size:24rpx; }
+  .machine-panel-title > view text { font-size:21rpx; }
+  .machine-panel-title button { height:42rpx; min-height:42rpx; font-size:20rpx; line-height:42rpx; }
   .machine-list-scroll { padding:10rpx 12rpx; }
-  .machine-timeline-header { grid-template-columns:210rpx minmax(760rpx, 1fr); }
-  .machine-timeline-row { height:62rpx; min-height:62rpx; grid-template-columns:210rpx minmax(760rpx, 1fr); }
+  .machine-list-group-head { min-height:58rpx; padding:0 14rpx; }
+  .machine-group-name { font-size:23rpx; }
+  .machine-status-chip { min-width:62rpx; padding:2rpx 10rpx; font-size:20rpx; line-height:28rpx; }
+  .machine-group-count { font-size:21rpx; }
+  .machine-task-row { padding:13rpx 14rpx; gap:7rpx; border-radius:10rpx; }
+  .machine-task-row > view { font-size:20rpx; line-height:1.35; }
+  .machine-task-row > view:first-child text:first-child { font-size:23rpx; }
+  .machine-task-row > view:first-child text:last-child { max-width:150rpx; font-size:19rpx; }
+  .machine-task-row > text { font-size:20rpx; }
+  .machine-timeline-header { grid-template-columns:210rpx minmax(492rpx, 1fr); }
+  .machine-timeline-row { height:62rpx; min-height:62rpx; grid-template-columns:210rpx minmax(492rpx, 1fr); }
   .machine-timeline-row.machine-row { height:46rpx; min-height:46rpx; }
-  .machine-timeline-row > text { padding:0 10rpx; font-size:17rpx; line-height:62rpx; }
+  .machine-time-tick { font-size:19rpx; }
+  .machine-timeline-row > text { padding:0 10rpx; font-size:20rpx; line-height:62rpx; }
   .machine-timeline-row.machine-row > text { line-height:46rpx; }
-  .machine-timeline-row > text.task-label { font-size:15rpx; }
+  .machine-timeline-row > text.task-label { font-size:18rpx; }
   .machine-timeline-label-head,
   .machine-timeline-row > text { box-shadow:12rpx 0 16rpx rgba(255,255,255,.98); }
   .machine-timeline-track { height:62rpx; min-height:62rpx; }
   .machine-row .machine-timeline-track { height:46rpx; min-height:46rpx; }
-  .machine-bar-time-label { top:3rpx; max-width:150rpx; font-size:14rpx; line-height:18rpx; }
-  .machine-timeline-bar { top:24rpx; height:24rpx; line-height:24rpx; font-size:14rpx; }
+  .machine-bar-time-label { top:3rpx; max-width:170rpx; font-size:17rpx; line-height:22rpx; }
+  .machine-timeline-bar { top:23rpx; height:28rpx; line-height:28rpx; font-size:17rpx; }
+  .machine-timeline-bar.summary { top:15rpx; height:16rpx; line-height:16rpx; }
   .machine-detail-dialog { width:calc(100vw - 28rpx); max-height:82vh; border-radius:14rpx; }
   .machine-detail-head { min-height:64rpx; padding:10rpx 12rpx 10rpx 16rpx; }
   .machine-detail-head text:last-child { font-size:23rpx; }
   .machine-detail-body { max-height:calc(82vh - 64rpx); padding:12rpx; }
   .machine-detail-grid { grid-template-columns:1fr; }
   .machine-detail-grid > view { grid-template-columns:122rpx minmax(0, 1fr); border-right:0; }
-  .outsource-batch-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
-  .outsource-batch-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
-  .outsource-batch-head > view:first-child text:first-child { font-size:16rpx; }
-  .outsource-batch-head > view:first-child text:last-child { font-size:24rpx; }
-  .outsource-batch-head-stats { gap:5rpx; }
-  .outsource-batch-head-stats text { height:34rpx; padding:0 8rpx; font-size:16rpx; line-height:32rpx; }
-  .outsource-batch-head button { width:44rpx; height:44rpx; min-height:44rpx; }
-  .outsource-batch-toolbar { padding:9rpx 12rpx; grid-template-columns:1fr 1fr 92rpx; gap:8rpx; }
-  .outsource-batch-field { gap:5rpx; }
-  .outsource-batch-field > text { font-size:17rpx; }
-  .outsource-batch-tabs,.outsource-batch-select,.outsource-batch-reload { height:48rpx; min-height:48rpx; }
-  .outsource-batch-tabs button { height:40rpx; min-height:40rpx; line-height:40rpx; font-size:18rpx; }
-  .outsource-batch-select { font-size:18rpx; line-height:46rpx; }
-  .outsource-batch-reload { padding:0 8rpx; font-size:17rpx; line-height:48rpx; }
-  .outsource-batch-preview { padding:8rpx 12rpx; grid-template-columns:1fr; gap:4rpx; font-size:17rpx; }
-  .outsource-batch-notice { margin:8rpx 10rpx 0; padding:8rpx 10rpx; font-size:18rpx; }
-  .outsource-batch-tree-panel { margin:8rpx 10rpx 0; border-radius:9rpx; }
-  .outsource-batch-tree-title { height:48rpx; padding:0 12rpx; }
-  .outsource-batch-tree-title > text { font-size:19rpx; }
-  .outsource-batch-tree-title button { height:34rpx; min-height:34rpx; padding:0 9rpx; font-size:17rpx; line-height:32rpx; }
-  .outsource-batch-tree-scroll { padding:8rpx; }
-  .outsource-batch-node { min-height:48rpx; grid-template-columns:30rpx 30rpx minmax(0, 1fr); gap:5rpx; }
-  .outsource-batch-expand,.outsource-batch-check { width:28rpx; height:28rpx; min-height:28rpx; }
-  .outsource-batch-copy { padding:7rpx 8rpx 7rpx 0; }
-  .outsource-batch-copy > view:first-child text:last-child { font-size:18rpx; }
-  .outsource-batch-copy > view:last-child text { max-width:150rpx; font-size:15rpx; }
-  .outsource-batch-tag { height:28rpx; padding:0 8rpx; font-size:16rpx; line-height:28rpx; }
-  .outsource-batch-submit-panel { padding:9rpx 10rpx; grid-template-columns:1fr; gap:8rpx; }
-  .outsource-batch-submit-panel input { height:50rpx; font-size:18rpx; }
-  .outsource-batch-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.6fr; gap:8rpx; }
-  .outsource-batch-foot button { height:52rpx; min-height:52rpx; padding:0 8rpx; font-size:19rpx; line-height:52rpx; }
+  .outsource-batch-dialog { width:calc(100vw - 36rpx); height:84vh; max-height:84vh; border-radius:16rpx; }
+  .outsource-batch-head { position:relative; min-height:108rpx; padding:12rpx 76rpx 12rpx 18rpx; align-items:flex-start; flex-wrap:wrap; }
+  .outsource-batch-head > view:first-child text:first-child { font-size:21rpx; }
+  .outsource-batch-head > view:first-child text:last-child { font-size:32rpx; }
+  .outsource-batch-head-stats { flex:1 1 100%; gap:6rpx; flex-wrap:wrap; }
+  .outsource-batch-head-stats text { height:42rpx; padding:0 10rpx; font-size:21rpx; line-height:40rpx; }
+  .outsource-batch-head button { position:absolute; top:12rpx; right:14rpx; width:54rpx; height:54rpx; min-height:54rpx; }
+  .outsource-batch-toolbar { padding:13rpx 14rpx; grid-template-columns:1fr 1fr; gap:10rpx; }
+  .outsource-batch-field { gap:8rpx; }
+  .outsource-batch-field > text { font-size:25rpx; }
+  .outsource-batch-tabs,.outsource-batch-select,.outsource-batch-reload { height:66rpx; min-height:66rpx; }
+  .outsource-batch-tabs button { height:58rpx; min-height:58rpx; line-height:58rpx; font-size:24rpx; }
+  .outsource-batch-select { padding:0 14rpx; font-size:25rpx; line-height:64rpx; }
+  .outsource-batch-reload { grid-column:1 / -1; padding:0 12rpx; font-size:24rpx; line-height:66rpx; }
+  .outsource-batch-preview { padding:13rpx 14rpx; grid-template-columns:1fr; gap:7rpx; font-size:24rpx; line-height:1.45; }
+  .outsource-batch-notice { margin:10rpx 12rpx 0; padding:11rpx 12rpx; font-size:23rpx; }
+  .outsource-batch-tree-panel { margin:10rpx 12rpx 0; border-radius:11rpx; }
+  .outsource-batch-tree-title { height:66rpx; padding:0 12rpx; }
+  .outsource-batch-tree-title > text { font-size:27rpx; }
+  .outsource-batch-tree-title button { height:46rpx; min-height:46rpx; padding:0 12rpx; font-size:22rpx; line-height:44rpx; }
+  .outsource-batch-tree-scroll { padding:12rpx; }
+  .outsource-batch-node { min-height:76rpx; grid-template-columns:44rpx 44rpx minmax(0, 1fr); gap:8rpx; margin-bottom:9rpx; }
+  .outsource-batch-expand,.outsource-batch-check { width:40rpx; height:40rpx; min-height:40rpx; border-radius:9rpx; }
+  .outsource-batch-copy { padding:12rpx 10rpx 12rpx 0; gap:6rpx; }
+  .outsource-batch-copy > view { gap:8rpx; }
+  .outsource-batch-copy > view:first-child text:last-child { font-size:26rpx; }
+  .outsource-batch-copy > view:last-child text { max-width:210rpx; font-size:21rpx; line-height:1.35; }
+  .outsource-batch-tag { height:38rpx; padding:0 11rpx; font-size:21rpx; line-height:38rpx; }
+  .outsource-batch-submit-panel { padding:12rpx 12rpx; grid-template-columns:1fr; gap:11rpx; }
+  .outsource-batch-submit-panel input { height:66rpx; font-size:25rpx; }
+  .outsource-batch-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.7fr; gap:10rpx; }
+  .outsource-batch-foot button { height:68rpx; min-height:68rpx; padding:0 8rpx; font-size:25rpx; line-height:68rpx; }
   .route-adjust-dialog { width:calc(100vw - 14rpx); height:86vh; max-height:86vh; border-radius:14rpx; }
   .route-adjust-head { min-height:0; padding:12rpx 62rpx 12rpx 12rpx; align-items:flex-start; flex-direction:column; gap:10rpx; }
   .route-adjust-head > text { font-size:30rpx; }

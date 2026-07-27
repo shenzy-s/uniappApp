@@ -380,6 +380,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { authGuard } from '../../../router/guard'
 import { entrustQuotationApi } from '../../../api/entrust/quotation'
+import { supplierApi } from '../../../api/supplier/supplier'
 import { supplierQuoteApi } from '../../../api/supplier/quote'
 import { useToast } from '../../../hooks/useToast'
 import {
@@ -450,6 +451,127 @@ const quotationPreviewLines = computed(() => buildQuotationPreviewLines(currentI
 const quotationPreviewTotal = computed(() =>
   quotationPreviewLines.value.reduce((sum, line) => sum + quotationLineTotal(line), 0)
 )
+
+function firstText(...values) {
+  for (const value of values) {
+    const text = trimText(value)
+    if (text) return text
+  }
+  return ''
+}
+
+function normalizeSupplierQuoteScope(row = {}) {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {}
+  const order = row.order && typeof row.order === 'object' ? row.order : {}
+  const source = Array.isArray(payload.details)
+    ? payload.details
+    : (Array.isArray(order.details) ? order.details : [])
+
+  if (!source.length) {
+    return [{
+      part_no: firstText(payload.materialNo, payload.partNo, payload.groupNo, row.purchaseOrderId, row.id),
+      part_name: firstText(payload.materialName, payload.categoryName, payload.partName, order.orderNo, 'supplier quote task'),
+      material: firstText(payload.materialMark, payload.materialName, payload.material),
+      qty: Number(payload.quantity || payload.totalQuantity || 1) || 1,
+      mold_code: firstText(payload.moldNo, order.moldNo),
+      spec: firstText(payload.specification, payload.spec),
+      processes: [],
+      unit_price: Number(payload.unitPrice || 0) || 0,
+      total_amount: Number(payload.totalAmount || 0) || 0,
+    }]
+  }
+
+  return source.map((detail, index) => ({
+    part_no: firstText(detail.materialNo, detail.material_no, detail.partNo, detail.part_no, detail.requestDetailId, `line-${index + 1}`),
+    part_name: firstText(detail.materialName, detail.material_name, detail.partName, detail.part_name, payload.categoryName, 'supplier quote detail'),
+    material: firstText(detail.materialMark, detail.material_mark, detail.materialName, detail.material_name, detail.material),
+    qty: Number(detail.quantity || detail.group_quantity || detail.groupQuantity || detail.qty || 1) || 1,
+    mold_code: firstText(detail.moldNo, detail.mold_no, payload.moldNo, order.moldNo),
+    spec: firstText(detail.specification, detail.spec, detail.size),
+    processes: Array.isArray(detail.processes) ? detail.processes : [],
+    unit_price: Number(detail.unitPrice || detail.unit_price || 0) || 0,
+    total_amount: Number(detail.totalPrice || detail.total_price || detail.totalAmount || 0) || 0,
+  }))
+}
+
+function normalizeSupplierQuoteTask(row = {}) {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {}
+  const order = row.order && typeof row.order === 'object' ? row.order : {}
+  const taskId = row.id ?? row.orderSupplierId ?? payload.dispatchId ?? payload.groupId ?? payload.groupNo
+  const statusText = String(row.status ?? payload.status ?? order.status ?? '').toLowerCase()
+  const invitationStatus = /quoted|submitted|replied|received/.test(statusText) ? 'quoted' : 'sent'
+
+  return {
+    invitation_id: `supplier-${taskId}`,
+    invitation_status: invitationStatus,
+    title: firstText(payload.groupNo, payload.requestNo, order.orderNo, row.purchaseOrderId, 'supplier quote task'),
+    customer_name: firstText(row.supplierName, payload.supplierName, payload.buyerName, 'supplier quote'),
+    order_no: firstText(payload.requestNo, payload.groupNo, order.requestNo, order.orderNo, row.purchaseOrderId),
+    deadline: firstText(payload.deadlineAt, row.deadlineAt, payload.deliveryDate, row.publishedAt),
+    delivery_date: firstText(payload.deliveryDate, row.deadlineAt, row.publishedAt),
+    inquiry_date: firstText(row.publishedAt, payload.publishedAt, row.createdAt),
+    material_preparation: 'supplier',
+    scope_json: normalizeSupplierQuoteScope(row),
+    draft_quote_json: [],
+    source_type: 'supplier_agent_quote',
+    task_type: 'supplier_quote',
+    raw_task: row,
+  }
+}
+
+function isSupplierQuoteTask(row = {}) {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {}
+  const order = row.order && typeof row.order === 'object' ? row.order : {}
+  const status = String(row.status ?? payload.status ?? order.status ?? '').toLowerCase()
+  const id = String(row.id ?? row.orderSupplierId ?? payload.itemKey ?? '')
+  const purchaseOrderId = String(row.purchaseOrderId ?? row.purchase_order_id ?? '')
+  const actions = Array.isArray(payload.actions) ? payload.actions.map((item) => String(item).toLowerCase()) : []
+  return (
+    id.startsWith('dispatch:') ||
+    purchaseOrderId.startsWith('group:') ||
+    status.includes('quote') ||
+    Boolean(payload.requiresPrice) ||
+    actions.includes('submit_quote')
+  )
+}
+
+function isSupplierAgentQuote(item = {}) {
+  return item.source_type === 'supplier_agent_quote' || item.task_type === 'supplier_quote'
+}
+
+function openSupplierAiTodo() {
+  uni.navigateTo({ url: '/pages/supplier/residentAiConversation/index' })
+}
+
+function supplierResponseRows(response = {}) {
+  if (typeof response === 'string') {
+    try {
+      return supplierResponseRows(JSON.parse(response))
+    } catch (_error) {
+      return []
+    }
+  }
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response.data)) return response.data
+  if (Array.isArray(response.rows)) return response.rows
+  if (Array.isArray(response.items)) return response.items
+  if (Array.isArray(response.data?.rows)) return response.data.rows
+  if (Array.isArray(response.data?.items)) return response.data.items
+  if (Array.isArray(response.data?.data)) return response.data.data
+  return []
+}
+
+async function loadSupplierQuoteRows() {
+  try {
+    const supplierRes = await supplierApi.listSupplierBusinessTasks({ limit: 200, offset: 0 })
+    if (supplierRes.code !== API_CODE_SUCCESS) return []
+    return supplierResponseRows(supplierRes)
+      .filter(isSupplierQuoteTask)
+      .map(normalizeSupplierQuoteTask)
+  } catch (_error) {
+    return []
+  }
+}
 
 function statusCount(status) {
   if (!status) return rows.value.length
@@ -609,17 +731,28 @@ function lineKey(line, index) {
 
 function completePaging(success = true) {
   if (!paging.value) return
-  if (success && typeof paging.value.completeByNoMore === 'function') {
-    paging.value.completeByNoMore(filteredList.value, true)
+  const done = (result) => {
+    if (result && typeof result.catch === 'function') result.catch(() => {})
+  }
+  if (success) displayRows.value = filteredList.value
+  const list = Array.isArray(displayRows.value) ? displayRows.value : []
+  if (success && typeof paging.value.completeByTotal === 'function') {
+    done(paging.value.completeByTotal(list, list.length))
     return
   }
-  if (success && typeof paging.value.complete === 'function') paging.value.complete(filteredList.value)
-  if (!success && typeof paging.value.completeByError === 'function') paging.value.completeByError('加载失败')
+  if (success && typeof paging.value.complete === 'function') done(paging.value.complete(list))
+  if (!success) {
+    loaded.value = true
+    displayRows.value = filteredList.value
+    const fallbackList = Array.isArray(displayRows.value) ? displayRows.value : []
+    if (typeof paging.value.completeByNoMore === 'function') done(paging.value.completeByNoMore(fallbackList, true, true))
+    else if (typeof paging.value.complete === 'function') done(paging.value.complete(fallbackList))
+    return
+  }
 }
 
 function refreshList() {
-  if (paging.value && typeof paging.value.reload === 'function') paging.value.reload()
-  else queryList()
+  queryList()
 }
 
 function selectStatus(status) {
@@ -635,13 +768,14 @@ async function queryList() {
     return
   }
   try {
-    const [erpRes, legacyRes] = await Promise.all([
+    const [erpRes, legacyRes, supplierRows] = await Promise.all([
       supplierQuoteApi.listAllTasks(),
       entrustQuotationApi.listInvitations(),
+      loadSupplierQuoteRows(),
     ])
     const erpSucceeded = Number(erpRes?.code) === API_CODE_SUCCESS
     const legacySucceeded = Number(legacyRes?.code) === API_CODE_SUCCESS
-    if (!erpSucceeded && !legacySucceeded) {
+    if (!erpSucceeded && !legacySucceeded && !supplierRows.length) {
       toast.showErrorToast(erpRes?.message || legacyRes?.message || '加载询价失败')
       completePaging(false)
       return
@@ -652,7 +786,7 @@ async function queryList() {
     const legacyRows = legacySucceeded
       ? (Array.isArray(legacyRes.data) ? legacyRes.data : legacyRes.rows || [])
       : []
-    rows.value = [...erpRows, ...legacyRows]
+    rows.value = [...erpRows, ...supplierRows, ...legacyRows]
     displayRows.value = filteredList.value
     loaded.value = true
     completePaging(true)
@@ -703,6 +837,10 @@ function buildQuoteLines(item) {
 }
 
 function openQuote(item) {
+  if (isSupplierAgentQuote(item)) {
+    openSupplierAiTodo()
+    return
+  }
   currentItem.value = item
   const meta = parseDraftMeta(item.draft_quote_json)
   quoteForm.deliveryDate = dateValue(meta?.delivery_date || item.delivery_date)
@@ -883,6 +1021,10 @@ function closePreview() {
 }
 
 function openDecline(item) {
+  if (isSupplierAgentQuote(item)) {
+    openSupplierAiTodo()
+    return
+  }
   currentItem.value = item
   declineRemark.value = ''
   declinePopup.value?.open()
@@ -913,6 +1055,10 @@ async function confirmDecline() {
 }
 
 function goChat(item) {
+  if (isSupplierAgentQuote(item)) {
+    openSupplierAiTodo()
+    return
+  }
   const contact = displayText(item.customer_name || item.created_by_name || item.created_by, '询价方')
   uni.showToast({ title: `请在电脑端联系${contact}`, icon: 'none' })
 }

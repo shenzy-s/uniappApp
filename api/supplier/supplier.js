@@ -1,8 +1,12 @@
-import { API_CODE_SUCCESS } from '../../constants/app'
+import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
+}
+
+function hasText(value) {
+  return normalizeText(value).length > 0
 }
 
 function messageText(value, fallback) {
@@ -10,12 +14,35 @@ function messageText(value, fallback) {
   return text.length > 0 ? text : fallback
 }
 
+function parseJsonPayload(response) {
+  if (typeof response !== 'string') return response
+  const text = response.trim()
+  if (!text) return response
+  if (!text.startsWith('{') && !text.startsWith('[')) return response
+  try {
+    return JSON.parse(text)
+  } catch (_error) {
+    return response
+  }
+}
+
 function successResponse(response, defaults = {}) {
+  const payload = parseJsonPayload(response)
+  if (Array.isArray(payload)) {
+    return {
+      code: API_CODE_SUCCESS,
+      message: 'success',
+      ...defaults,
+      rows: payload,
+      total: payload.length,
+      data: payload,
+    }
+  }
   return {
-    code: response?.code ?? API_CODE_SUCCESS,
-    message: messageText(response?.msg || response?.message, 'success'),
+    code: payload?.code ?? API_CODE_SUCCESS,
+    message: messageText(payload?.msg || payload?.message, 'success'),
     ...defaults,
-    ...response,
+    ...payload,
   }
 }
 
@@ -36,7 +63,67 @@ async function executeRequest(executor, fallbackMessage, defaults = {}) {
   }
 }
 
+function buildAgentQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
+}
+
+function caigouUrl(path) {
+  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
+  return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  }
+  if (hasText(token)) {
+    header['x-procurement-token'] = `Bearer ${token}`
+  }
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: caigouUrl(url),
+      method,
+      data,
+      header,
+      timeout,
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(res.data)
+          return
+        }
+        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU request failed (${res.statusCode})`
+        reject(new Error(String(message)))
+      },
+      fail: (error) => {
+        reject(new Error(error.errMsg || 'CAI_GOU network error'))
+      },
+    })
+  })
+}
+
 export const supplierApi = {
+  listSupplierBusinessTasks(query = {}) {
+    return executeRequest(
+      () => caigouRequest({
+        url: `/api/procurement/supplier-orders${buildAgentQuery({
+          scope: 'all',
+          limit: 200,
+          includeDetails: true,
+          ...query,
+        })}`,
+      }),
+      'load supplier business tasks failed',
+      { rows: [], total: 0 }
+    )
+  },
+
   listPurchaseOrders(query = {}) {
     return executeRequest(
       () => http.get('/supplier/purchase-order/list', query),

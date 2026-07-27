@@ -33,7 +33,7 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">供应商待办事项</text>
-            <button class="small-btn" :disabled="roleQueueLoading || supplierExceptionLoading" @click="refreshSupplierTodo">
+            <button class="small-btn" :disabled="roleQueueLoading || supplierExceptionLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
@@ -70,12 +70,22 @@
           </view>
 
           <view class="agent-task-panel">
+            <view class="supplier-abnormal-strip">
+              <view class="abnormal-icon">
+                <uni-icons type="calendar" size="16" color="#9f5f63" />
+              </view>
+              <view>
+                <text class="abnormal-title">供应商异常</text>
+                <text class="abnormal-subtitle">进行中 {{ supplierAbnormalOngoingCount }} 项 · 已归档 {{ supplierAbnormalArchivedCount }} 项</text>
+              </view>
+            </view>
+
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
                 <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+              <button class="small-btn" :disabled="roleQueueLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
@@ -123,6 +133,87 @@
                         <uni-icons type="list" size="15" color="#fff" />
                         <text>{{ taskRequiresPrice(task) ? '提交报价' : '确认接单' }}</text>
                       </button>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <view class="archived-reconcile-panel">
+              <view class="archived-reconcile-head">
+                <view>
+                  <text>已归档对账记录</text>
+                  <text>{{ archivedReconcileLoading ? '正在读取' : `${archivedReconcileRows.length} 条，可预览或下载 Excel` }}</text>
+                </view>
+                <button class="small-btn" :disabled="archivedReconcileLoading" @click="loadArchivedReconcileRows">刷新</button>
+              </view>
+              <view class="archived-reconcile-tools">
+                <view class="archived-reconcile-search">
+                  <uni-icons type="search" size="15" color="#64748b" />
+                  <input v-model="archivedReconcileQueryDraft" confirm-type="search" placeholder="采购方" @confirm="applyArchivedReconcileQuery" />
+                </view>
+                <button class="query-btn" :disabled="archivedReconcileLoading" @click="applyArchivedReconcileQuery">搜索</button>
+                <button class="small-btn" @click="archivedReconcileCollapsed = !archivedReconcileCollapsed">
+                  {{ archivedReconcileCollapsed ? '展开' : '收起' }}
+                </button>
+              </view>
+              <view v-if="!archivedReconcileCollapsed">
+                <view v-if="archivedReconcileLoading && !archivedReconcileRows.length" class="state-card">正在读取对账记录...</view>
+                <view v-else-if="!archivedReconcileRows.length" class="agent-empty-card">
+                  <uni-icons type="list" size="19" color="#334155" />
+                  <view>
+                    <text>暂无已归档对账记录</text>
+                    <text>当前没有网页端可同步的供应商归档对账记录。</text>
+                  </view>
+                </view>
+                <view v-else class="archived-reconcile-list">
+                  <view v-for="item in archivedReconcileRows" :key="archivedReconcileKey(item)" class="archived-reconcile-card">
+                    <view class="archived-reconcile-main" @tap="previewArchivedReconcile(item)">
+                      <text>已归档：{{ archivedReconcileNo(item) }}</text>
+                      <text>采购方：{{ archivedReconcilePartner(item) }} / {{ archivedReconcileMonth(item) }}</text>
+                    </view>
+                    <view class="archived-reconcile-tags">
+                      <text>已完成</text>
+                      <text>外部已确认</text>
+                      <text>{{ archivedReconcileTime(item) }}</text>
+                    </view>
+                    <view class="archived-reconcile-actions">
+                      <button @tap.stop="previewArchivedReconcile(item)">预览</button>
+                      <button @tap.stop="toggleArchivedReconcileExpanded(item)">展开</button>
+                    </view>
+                    <view v-if="expandedArchivedReconcileKey === archivedReconcileKey(item)" class="archived-reconcile-expanded">
+                      <view v-if="archivedReconcileDetailLoading" class="detail-state">正在加载对账详情...</view>
+                      <view v-else>
+                        <view class="archived-reconcile-summary-grid">
+                          <view><text>未税金额</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithoutTax) }}</text></view>
+                          <view><text>税额</text><text>{{ moneyText(activeArchivedReconcileStatement.taxAmount) }}</text></view>
+                          <view><text>价税合计</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithTax) }}</text></view>
+                          <view><text>税率</text><text>{{ percentText(activeArchivedReconcileStatement.taxRate) }}</text></view>
+                        </view>
+                        <view class="archived-reconcile-timeline">
+                          <view v-for="node in archivedReconcileWorkflowNodes" :key="node.key" class="archived-reconcile-node">
+                            <view class="archived-reconcile-node-head">
+                              <view>
+                                <text>{{ node.title }}</text>
+                                <text>{{ node.status }}</text>
+                              </view>
+                              <text>{{ node.time }}</text>
+                            </view>
+                            <view v-if="node.actors.length" class="archived-reconcile-actor-list">
+                              <view v-for="actor in node.actors" :key="actor.key" class="archived-reconcile-actor-card">
+                                <text>{{ actor.name }}</text>
+                                <text>{{ actor.comment }}</text>
+                              </view>
+                            </view>
+                          </view>
+                        </view>
+                        <view class="archived-reconcile-mini-list">
+                          <view v-for="detail in activeArchivedReconcileRows.slice(0, 3)" :key="detail.id || detail.ledgerNo">
+                            <text>{{ reconcileDetailTitle(detail) }}</text>
+                            <text>{{ moneyText(detail.amountWithTax) }}</text>
+                          </view>
+                        </view>
+                      </view>
                     </view>
                   </view>
                 </view>
@@ -176,7 +267,7 @@
               <view class="group-head" @click="toggleGroup(group.moldNo)">
                 <uni-icons :type="expandedGroups[group.moldNo] ? 'bottom' : 'right'" size="14" color="#334155" />
                 <text>{{ group.moldNo }}</text>
-                <text>{{ group.orders.length }} 单</text>
+                <text>{{ orderGroupRunningText(group) }}</text>
               </view>
               <view v-if="expandedGroups[group.moldNo]" class="group-orders">
                 <view v-for="order in group.orders" :key="orderKey(order)" class="supplier-order-card">
@@ -231,14 +322,24 @@
         <view v-else class="chat-page">
           <view v-if="activeSupplierOrderId" class="active-order-bar">
             <view>
-              <text class="active-order-label">待接单</text>
+              <text class="active-order-label">{{ activeSupplierOrderReadonly ? '订单查询' : '待接单' }}</text>
               <text class="active-order-number">{{ orderNo(activeSupplierOrderView) }}</text>
             </view>
             <button class="active-order-button" :disabled="acceptanceSubmitting" @click="openActiveAcceptance">
-              查看接单信息
+              {{ activeSupplierOrderReadonly ? '查看订单明细' : '查看接单信息' }}
             </button>
           </view>
-          <view v-if="!messages.length" class="supplier-chat-home">
+          <view v-if="activeSupplierOrderReadonly && activeSupplierOrderId" class="tree-order-query-card">
+            <view class="tree-order-query-icon">
+              <uni-icons type="calendar" size="17" color="#2f6f5f" />
+            </view>
+            <button class="tree-order-query-button" @click="openActiveAcceptance">
+              <uni-icons type="compose" size="16" color="#2f6f5f" />
+              <text>查看订单明细</text>
+              <text>采购订单号：{{ orderNo(activeSupplierOrderView) }}</text>
+            </button>
+          </view>
+          <view v-if="!messages.length && !activeSupplierOrderReadonly" class="supplier-chat-home">
             <view class="supplier-chat-title-wrap">
               <text class="supplier-chat-title">有什么我能帮你的吗？</text>
               <text class="supplier-chat-subtitle">AI 可能会犯错，请核实重要信息。</text>
@@ -251,6 +352,7 @@
                 </view>
               </view>
             </view>
+
           </view>
           <template v-if="messages.length">
             <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', isUserMessage(message) ? 'is-user' : 'is-assistant']">
@@ -316,6 +418,10 @@
     </scroll-view>
 
     <view v-if="currentMode === 'chat'" class="input-bar">
+      <button class="supplier-tool-chip input-tool-chip" @tap.stop.prevent="openOrderStatusQuery">
+        <uni-icons type="search" size="15" color="#475569" />
+        <text>订单状态查询</text>
+      </button>
       <view class="textbox">
         <textarea
           :value="inputText"
@@ -334,6 +440,63 @@
         <uni-icons type="up" size="20" color="#ffffff" />
       </button>
     </view>
+
+    <uni-popup ref="orderStatusQueryPopup" type="center" background-color="transparent">
+      <view class="order-status-dialog">
+        <view class="order-status-head">
+          <text class="order-status-title">订单状态查询</text>
+          <button class="icon-btn" @click="closeOrderStatusQuery">
+            <uni-icons type="closeempty" size="22" color="#475569" />
+          </button>
+        </view>
+        <view class="order-status-body">
+          <view class="order-status-form">
+            <view class="order-status-field query-field">
+              <text>模具号/订单号（可留空）</text>
+              <input v-model="statusQueryDraft" confirm-type="search" placeholder="留空查看当前供应商全部订单" @confirm="submitOrderStatusQuery" />
+            </view>
+            <view class="order-status-field status-field">
+              <text>发货状态</text>
+              <picker :range="orderStatusShipmentLabels" :value="orderStatusShipmentIndex" @change="changeOrderStatusShipment">
+                <view class="order-status-select">
+                  <text>{{ orderStatusShipmentLabel }}</text>
+                  <uni-icons type="bottom" size="14" color="#475569" />
+                </view>
+              </picker>
+            </view>
+            <button class="order-status-submit" :disabled="orderLoading" @click="submitOrderStatusQuery">查询</button>
+          </view>
+          <text class="order-status-hint">可留空查看当前供应商名下全部订单，再按已发货或未发货筛选。</text>
+          <view v-if="statusQuerySearched" class="order-status-result">
+            <text class="order-status-section-title">采购订单状态</text>
+            <view class="order-status-stats">
+              <view><text>关联订单</text><text>{{ orderStatusRelatedCount }}</text></view>
+              <view><text>已发货</text><text>{{ orderStatusShippedCount }}</text></view>
+              <view><text>未发货</text><text>{{ orderStatusUnshippedCount }}</text></view>
+            </view>
+            <view v-if="statusQueryLoading" class="order-status-state">正在查询订单...</view>
+            <view v-else-if="statusQueryError" class="order-status-state error">{{ statusQueryError }}</view>
+            <view v-else-if="!orderStatusResultRows.length" class="order-status-state">暂无匹配订单。</view>
+            <view v-else class="order-status-list">
+              <view v-for="order in orderStatusResultRows" :key="order.key" class="order-status-card">
+                <view class="order-status-card-head">
+                  <view>
+                    <text class="order-status-card-no">{{ order.title }}</text>
+                    <text class="order-status-card-status">{{ order.shipmentLabel }}</text>
+                  </view>
+                  <view>
+                    <text>{{ order.typeLabel }}</text>
+                    <text>{{ order.statusLabel }}</text>
+                  </view>
+                </view>
+                <text v-if="order.secondaryText" class="order-status-card-meta">{{ order.secondaryText }}</text>
+                <text v-if="order.actionText" class="order-status-card-meta">{{ order.actionText }}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </uni-popup>
 
     <uni-popup ref="orderProcessPopup" type="center" background-color="transparent" :is-mask-click="!orderProcessSubmitting">
       <view class="order-process-dialog">
@@ -523,8 +686,10 @@
       :order="activeSupplierOrderView"
       :details="activeSupplierOrderDetails"
       :submitting="acceptanceSubmitting"
+      :readonly="activeSupplierOrderReadonly"
       @accept="submitAiAcceptance"
       @reject="openAiRejectDialog"
+      @ship="openAiShipmentRegistration"
     />
 
     <uni-popup ref="aiRejectPopup" type="bottom" background-color="#ffffff">
@@ -558,6 +723,77 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="reconcilePreviewPopup" type="bottom" background-color="#ffffff">
+      <view class="reconcile-preview-dialog">
+        <view class="reconcile-preview-head">
+          <view>
+            <text>对账单预览</text>
+            <text>{{ archivedReconcileNo(activeArchivedReconcileStatement) }}</text>
+          </view>
+          <button class="icon-btn" @click="closeReconcilePreview">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="reconcile-preview-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="archivedReconcileDetailLoading" class="process-loading">正在加载对账详情...</view>
+          <template v-else>
+            <view class="reconcile-preview-section">
+              <text class="reconcile-preview-section-title">预览结果</text>
+              <view class="archived-reconcile-summary-grid">
+                <view><text>月份</text><text>{{ archivedReconcileMonth(activeArchivedReconcileStatement) }}</text></view>
+                <view><text>币种</text><text>{{ firstText(activeArchivedReconcileStatement.currency, '人民币') }}</text></view>
+                <view><text>未税金额</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithoutTax) }}</text></view>
+                <view><text>税额</text><text>{{ moneyText(activeArchivedReconcileStatement.taxAmount) }}</text></view>
+                <view><text>价税合计</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithTax) }}</text></view>
+                <view><text>税率</text><text>{{ percentText(activeArchivedReconcileStatement.taxRate) }}</text></view>
+              </view>
+            </view>
+            <view class="reconcile-preview-section">
+              <view class="reconcile-preview-section-head">
+                <text class="reconcile-preview-section-title">对账明细</text>
+                <text>{{ activeArchivedReconcileRows.length }} 条</text>
+              </view>
+              <view v-if="!activeArchivedReconcileRows.length" class="detail-state">暂无明细</view>
+              <view v-for="detail in activeArchivedReconcileRows" :key="detail.id || detail.ledgerNo" class="reconcile-preview-row">
+                <view>
+                  <text>{{ reconcileDetailTitle(detail) }}</text>
+                  <text>{{ reconcileDetailSubtitle(detail) }}</text>
+                </view>
+                <text>{{ moneyText(detail.amountWithTax) }}</text>
+              </view>
+            </view>
+            <view class="reconcile-preview-section">
+              <view class="reconcile-preview-section-head">
+                <text class="reconcile-preview-section-title">流程节点</text>
+                <text>仅采购内部查看</text>
+              </view>
+              <view class="archived-reconcile-timeline">
+                <view v-for="node in archivedReconcileWorkflowNodes" :key="node.key" class="archived-reconcile-node">
+                  <view class="archived-reconcile-node-head">
+                    <view>
+                      <text>{{ node.title }}</text>
+                      <text>{{ node.status }}</text>
+                    </view>
+                    <text>{{ node.time }}</text>
+                  </view>
+                  <view v-if="node.actors.length" class="archived-reconcile-actor-list">
+                    <view v-for="actor in node.actors" :key="actor.key" class="archived-reconcile-actor-card">
+                      <text>{{ actor.name }}</text>
+                      <text>{{ actor.comment }}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </template>
+        </scroll-view>
+        <view class="reconcile-preview-actions">
+          <button @click="downloadArchivedReconcile(activeArchivedReconcileStatement)">下载 Excel</button>
+          <button @click="closeReconcilePreview">关闭</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="drawerPopup" type="left" background-color="transparent">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -580,6 +816,51 @@
             <text>新对话</text>
           </button>
         </view>
+        <view class="drawer-section project-drawer-section">
+          <view class="drawer-section-title">
+            <uni-icons type="folder" size="17" color="#b45309" />
+            <text>项目</text>
+          </view>
+          <scroll-view class="project-scroll" scroll-y :show-scrollbar="false">
+            <text v-if="projectLoading" class="session-empty">正在同步项目...</text>
+            <text v-else-if="projectError" class="session-empty">{{ projectError }}</text>
+            <text v-else-if="!projectRows.length" class="session-empty">暂无项目数据</text>
+            <template v-else>
+              <view v-for="project in projectRows" :key="projectSidebarKey(project)" class="project-tree-project">
+                <button class="project-row" @click="openProjectPrompt(project)">
+                  <view class="project-row-main">
+                    <view class="project-name-line">
+                      <uni-icons type="folder" size="15" color="#d97706" />
+                      <text>{{ projectSidebarTitle(project) }}</text>
+                    </view>
+                  </view>
+                  <view class="project-row-side">
+                    <text v-if="projectSidebarDate(project)" class="project-date">{{ projectSidebarDate(project) }}</text>
+                  </view>
+                </button>
+                <view v-for="mold in projectSidebarMolds(project)" :key="projectSidebarMoldKey(project, mold)" class="project-tree-mold">
+                  <button class="project-mold-row" @click="openMoldPrompt(mold, project)">
+                    <view class="project-name-line">
+                      <uni-icons type="settings" size="14" color="#2563eb" />
+                      <text>{{ projectSidebarMoldTitle(mold) }}</text>
+                    </view>
+                    <text v-if="projectSidebarDate(mold)" class="project-date">{{ projectSidebarDate(mold) }}</text>
+                  </button>
+                  <button v-for="order in projectSidebarOrders(mold)" :key="projectSidebarOrderKey(order)" class="project-order-row" @click="openTreeOrderConversation(order)">
+                    <view class="project-name-line">
+                      <uni-icons type="chatboxes" size="13" color="#64748b" />
+                      <text>{{ projectSidebarOrderTitle(order) }}</text>
+                    </view>
+                    <view class="project-order-side">
+                      <text v-if="projectSidebarStatus(order)">{{ projectSidebarStatus(order) }}</text>
+                      <text v-if="projectSidebarDate(order)" class="project-date">{{ projectSidebarDate(order) }}</text>
+                    </view>
+                  </button>
+                </view>
+              </view>
+            </template>
+          </scroll-view>
+        </view>
         <view class="drawer-section">
           <view class="drawer-section-title">
             <uni-icons type="chat" size="17" color="#64748b" />
@@ -589,13 +870,16 @@
             <text v-if="!sessionGroups.length" class="session-empty">暂无历史会话</text>
             <view v-for="group in sessionGroups" :key="group.label" class="session-group">
               <text class="session-group-label">{{ group.label }}</text>
-              <view v-for="item in group.sessions" :key="item.sessionId" :class="activeHistoryId === item.sessionId ? 'session-item active' : 'session-item'" @click="openHistorySession(item)">
+              <view v-for="item in group.sessions" :key="item.sessionId" :class="sessionItemClass(item)" @click="openHistorySession(item)">
                 <view class="session-item-main">
-                  <text class="session-title">{{ item.title }}</text>
+                  <view class="session-title-line">
+                    <text class="session-title">{{ item.title }}</text>
+                    <text v-if="item.pinned" class="session-pin">置顶</text>
+                  </view>
                   <text class="session-time">{{ relativeTime(item.updatedAt) }}</text>
                 </view>
-                <button class="session-delete" @click.stop="deleteSession(item)">
-                  <uni-icons type="trash" size="15" color="#94a3b8" />
+                <button class="session-action" @click.stop="openSessionActions(item)">
+                  <uni-icons type="more-filled" size="18" color="#64748b" />
                 </button>
               </view>
             </view>
@@ -615,6 +899,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
 import { supplierApi } from '../../../api/supplier/supplier'
+import { reconcileStatementApi } from '../../../api/reconcile/statement'
 import { supplierQuoteApi } from '../../../api/supplier/quote'
 import { authGuard } from '../../../router/guard'
 import { AI_ACTION_FALLBACK_MESSAGE } from '../../../services/aiActionRouter'
@@ -631,12 +916,15 @@ const inputText = ref('')
 const messages = ref([])
 const activeSupplierOrderId = ref('')
 const activeSupplierOrder = ref({})
+const activeSupplierOrderReadonly = ref(false)
 const acceptanceSubmitting = ref(false)
 const aiRejectReason = ref('')
 const sessionSummaries = ref([])
 const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
 const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
 const SUPPLIER_QUEUE_403_KEY = 'supplier_ai_queue_403_at'
+const SUPPLIER_PINNED_SESSION_IDS_KEY = 'supplier_ai_pinned_session_ids'
+const pinnedSessionIds = ref([])
 const historyRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_HISTORY_403_KEY))
 const roleQueueItems = ref([])
 const roleQueueLoading = ref(false)
@@ -647,6 +935,19 @@ const supplierExceptionLoading = ref(false)
 const supplierExceptionError = ref('')
 const supplierExceptionExpanded = ref(false)
 const supplierOrdersExpanded = ref(true)
+const archivedReconcileRows = ref([])
+const archivedReconcileLoading = ref(false)
+const archivedReconcileQueryDraft = ref('')
+const archivedReconcileQuery = ref('')
+const archivedReconcileCollapsed = ref(false)
+const archivedReconcileDetailLoading = ref(false)
+const expandedArchivedReconcileKey = ref('')
+const activeArchivedReconcileStatement = ref({})
+const activeArchivedReconcileRows = ref([])
+const reconcilePreviewPopup = ref(null)
+const projectRows = ref([])
+const projectLoading = ref(false)
+const projectError = ref('')
 const orderRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
@@ -660,6 +961,13 @@ const orderDetailCache = ref({})
 const orderDetailLoading = ref({})
 const orderDetailErrors = ref({})
 const exceptionOpening = ref(false)
+const orderStatusQueryPopup = ref(null)
+const statusQueryDraft = ref('')
+const statusShipmentStatus = ref('all')
+const statusQuerySearched = ref(false)
+const statusQueryRows = ref([])
+const statusQueryLoading = ref(false)
+const statusQueryError = ref('')
 const orderProcessPopup = ref(null)
 const orderProcessLoading = ref(false)
 const orderProcessSubmitting = ref(false)
@@ -743,28 +1051,35 @@ const supplierTodoSections = computed(() => [
     tasks: roleQueueItems.value.filter((task) => !taskRequiresPrice(task))
   }
 ].filter((section) => section.tasks.length))
+const orderStatusShipmentLabels = computed(() => shipmentFilters.map((item) => item.label))
+const orderStatusShipmentIndex = computed(() => Math.max(shipmentFilters.findIndex((item) => item.value === statusShipmentStatus.value), 0))
+const orderStatusShipmentLabel = computed(() => shipmentFilters[orderStatusShipmentIndex.value]?.label || '全部')
+const orderStatusResultRows = computed(() => {
+  if (!statusQuerySearched.value) return []
+  if (shipmentStatus.value === 'all') return statusQueryRows.value
+  return statusQueryRows.value.filter((row) => row.shipment === shipmentStatus.value)
+})
+const orderStatusRelatedCount = computed(() => orderStatusResultRows.value.length)
+const orderStatusShippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment === 'shipped').length)
+const orderStatusUnshippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment !== 'shipped').length)
+const supplierAbnormalOngoingCount = computed(() => roleQueueItems.value.filter(isSupplierAbnormalTask).length)
+const supplierAbnormalArchivedCount = computed(() => 0)
+const supplierTodoProcessingCount = computed(() => roleQueueItems.value.filter(isSupplierProcessingTask).length)
+const supplierTodoExternalWaitingCount = computed(() => roleQueueItems.value.filter(isSupplierExternalWaitingTask).length)
+const supplierTodoPendingCount = computed(() => Math.max(roleQueueItems.value.length - supplierTodoProcessingCount.value - supplierTodoExternalWaitingCount.value, 0))
+const supplierAcceptanceTasks = computed(() => roleQueueItems.value.filter(isSupplierAcceptanceTask))
 
 const filteredOrderRows = computed(() => {
   const query = trimText(orderQuery.value).toLowerCase()
   return orderRows.value.filter((row) => {
-    // Pending supplier acceptance belongs to the todo queue, not the shipment order center.
-    if (isSupplierTodoOrder(row)) return false
-    const status = supplierOrderShipmentStatus(row)
-    if (shipmentStatus.value === 'not_shipped' && status === 'shipped') return false
-    if (shipmentStatus.value === 'shipped' && status !== 'shipped') return false
-    if (!query) return true
-    return [
-      orderNo(row),
-      firstText(row.moldNo, row.mold_no, row.modelNo, row.model_no),
-      firstText(row.supplierName, row.supplier_name, row.partnerName, row.partner_name)
-    ].some((value) => String(value || '').toLowerCase().includes(query))
+    return orderMatchesQuery(row, query) && orderMatchesShipmentStatus(row, shipmentStatus.value)
   })
 })
 
 const groupedSupplierOrders = computed(() => {
   const map = new Map()
   filteredOrderRows.value.forEach((row) => {
-    const moldNo = firstText(row.moldNo, row.mold_no, row.modelNo, row.model_no, '未分组')
+    const moldNo = supplierOrderGroupTitle(row)
     if (!map.has(moldNo)) map.set(moldNo, [])
     map.get(moldNo).push(row)
   })
@@ -776,8 +1091,14 @@ const sessionGroups = computed(() => {
     .filter((item) => !isResidentSummary(item))
     .map(normalizeSessionSummary)
     .filter((item) => item.sessionId)
+    .sort(sortSessionSummary)
   if (!visible.length) return []
-  return [{ label: '正在对话中的会话', sessions: visible }]
+  const pinned = visible.filter((item) => item.pinned)
+  const regular = visible.filter((item) => !item.pinned)
+  return [
+    pinned.length ? { label: '置顶', sessions: pinned } : null,
+    regular.length ? { label: '正在对话中的会话', sessions: regular } : null
+  ].filter(Boolean)
 })
 
 const activeSupplierOrderDetails = computed(() => supplierOrderDetails(activeSupplierOrder.value))
@@ -934,6 +1255,8 @@ function success(res) {
 function normalizeList(response) {
   if (Array.isArray(response)) return response
   if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.projects)) return response.projects
+  if (Array.isArray(response?.data?.projects)) return response.data.projects
   if (Array.isArray(response?.rows)) return response.rows
   if (Array.isArray(response?.items)) return response.items
   if (Array.isArray(response?.data?.rows)) return response.data.rows
@@ -941,6 +1264,233 @@ function normalizeList(response) {
   if (Array.isArray(response?.raw?.data)) return response.raw.data
   if (Array.isArray(response?.raw?.rows)) return response.raw.rows
   return []
+}
+
+function archivedReconcileKey(item = {}) {
+  return item.id || item.statementId || item.statement_id || item.statementNo || item.statement_no || JSON.stringify(item)
+}
+
+function archivedReconcileNo(item = {}) {
+  return firstText(item.statementNo, item.statement_no, item.no, '-')
+}
+
+function archivedReconcileMonth(item = {}) {
+  return firstText(item.statementMonth, item.statement_month, item.month, '-')
+}
+
+function archivedReconcilePartner(item = {}) {
+  return firstText(item.partnerName, item.partner_name, item.supplierName, item.supplier_name, item.counterpartyName, '-')
+}
+
+function archivedReconcileTime(item = {}) {
+  return formatDateTimeText(firstText(item.archivedAt, item.archived_at, item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+}
+
+function moneyText(value) {
+  const number = Number(value ?? 0)
+  if (!Number.isFinite(number)) return firstText(value, '0.00')
+  return number.toFixed(2)
+}
+
+function percentText(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return firstText(value, '-')
+  return `${(number > 1 ? number : number * 100).toFixed(2)}%`
+}
+
+function normalizeArchivedReconcileStatement(item = {}) {
+  return {
+    ...item,
+    id: item.id ?? item.ID ?? item.statementId ?? item.statement_id,
+    statementNo: item.statementNo ?? item.statement_no,
+    statementMonth: item.statementMonth ?? item.statement_month,
+    partnerName: item.partnerName ?? item.partner_name ?? item.supplierName ?? item.supplier_name,
+    amountWithoutTax: item.amountWithoutTax ?? item.amount_without_tax,
+    taxAmount: item.taxAmount ?? item.tax_amount,
+    amountWithTax: item.amountWithTax ?? item.amount_with_tax,
+    taxRate: item.taxRate ?? item.tax_rate,
+    status: item.status,
+    statusLabel: item.statusLabel ?? item.status_label,
+    archiveStatus: item.archiveStatus ?? item.archive_status,
+    archivedAt: item.archivedAt ?? item.archived_at,
+    createdAt: item.createdAt ?? item.created_at,
+    updatedAt: item.updatedAt ?? item.updated_at,
+    workflowNodes: item.workflowNodes ?? item.workflow_nodes ?? item.approvalSteps ?? item.approval_steps ?? item.approvalNodes ?? item.approval_nodes ?? item.flowNodes ?? item.flow_nodes
+  }
+}
+
+function normalizeArchivedReconcileDetail(item = {}) {
+  return {
+    ...item,
+    id: item.id ?? item.ID,
+    ledgerNo: item.ledgerNo ?? item.ledger_no,
+    sourceChainText: item.sourceChainText ?? item.source_chain_text,
+    materialName: item.materialName ?? item.material_name,
+    materialNo: item.materialNo ?? item.material_no,
+    partName: item.partName ?? item.part_name,
+    partNo: item.partNo ?? item.part_no,
+    businessAction: item.businessAction ?? item.business_action,
+    businessActionLabel: item.businessActionLabel ?? item.business_action_label,
+    quantity: item.quantity ?? item.qty,
+    unit: item.unit,
+    unitPrice: item.unitPrice ?? item.unit_price,
+    amountWithTax: item.amountWithTax ?? item.amount_with_tax,
+    purchaseOrderNo: item.purchaseOrderNo ?? item.purchase_order_no,
+    deliveryNo: item.deliveryNo ?? item.delivery_no,
+    inboundNo: item.inboundNo ?? item.inbound_no,
+    returnNo: item.returnNo ?? item.return_no
+  }
+}
+
+function reconcileDetailTitle(item = {}) {
+  return firstText(item.ledgerNo, item.sourceChainText, item.purchaseOrderNo, item.deliveryNo, '未维护流水号')
+}
+
+function reconcileDetailSubtitle(item = {}) {
+  return [
+    firstText(item.materialName, item.materialNo, item.partName, item.partNo, '-'),
+    firstText(item.businessActionLabel, item.businessAction),
+    `数量 ${firstText(item.quantity, '0')}${item.unit || ''}`
+  ].filter(Boolean).join(' · ')
+}
+
+const archivedReconcileWorkflowNodes = computed(() => {
+  const source = activeArchivedReconcileStatement.value.workflowNodes
+  const nodes = Array.isArray(source) ? source : []
+  if (nodes.length) {
+    return nodes.map((node, index) => normalizeArchivedReconcileWorkflowNode(node, index))
+  }
+  const statement = activeArchivedReconcileStatement.value
+  const actorName = firstText(statement.archivedByName, statement.archived_by_name, statement.externalConfirmedByName, statement.external_confirmed_by_name, archivedReconcilePartner(statement))
+  return [
+    {
+      key: 'archived',
+      title: firstText(statement.statusLabel, statement.archiveStatus === 'archived' ? '外部已确认' : '已完成'),
+      status: firstText(statement.archiveStatusLabel, statement.archive_status_label, '已完成'),
+      time: archivedReconcileTime(statement),
+      actors: actorName ? [{ key: 'archived-actor', name: actorName, comment: firstText(statement.archiveReason, statement.archive_reason, '已确认') }] : []
+    }
+  ]
+})
+
+function normalizeArchivedReconcileWorkflowNode(node = {}, index = 0) {
+  const actors = normalizeArchivedReconcileActors(node, index)
+  return {
+    key: node.key || node.id || node.stepCode || node.step_code || index,
+    title: firstText(node.title, node.name, node.nodeName, node.node_name, node.stepName, node.step_name, node.action, '流程节点'),
+    status: firstText(node.statusLabel, node.status_label, node.status, '已通过'),
+    time: formatDateTimeText(firstText(node.time, node.operatedAt, node.operated_at, node.completedAt, node.completed_at, node.createdAt, node.created_at, node.updatedAt, node.updated_at)),
+    actors
+  }
+}
+
+function normalizeArchivedReconcileActors(node = {}, nodeIndex = 0) {
+  const list = [
+    node.actors,
+    node.actorList,
+    node.actor_list,
+    node.participants,
+    node.approvers,
+    node.users,
+    node.children,
+    node.items,
+    node.records,
+    node.tasks
+  ].find(Array.isArray) || []
+  const actors = list
+    .map((item, index) => normalizeArchivedReconcileActor(item, `${nodeIndex}-${index}`))
+    .filter((item) => item.name || item.comment)
+  const single = normalizeArchivedReconcileActor(node, `${nodeIndex}-self`)
+  if (!actors.length && (single.name || single.comment)) return [single]
+  return actors
+}
+
+function normalizeArchivedReconcileActor(item = {}, key = '') {
+  const name = firstText(
+    item.operatorName,
+    item.operator_name,
+    item.approverName,
+    item.approver_name,
+    item.assigneeName,
+    item.assignee_name,
+    item.userName,
+    item.user_name,
+    item.name,
+    item.nickName,
+    item.nick_name
+  )
+  return {
+    key: firstText(item.key, item.id, item.userId, item.user_id, item.operatorId, item.operator_id, key),
+    name,
+    comment: firstText(item.comment, item.remark, item.message, item.statusLabel, item.status_label, item.actionLabel, item.action_label, item.status, '已通过')
+  }
+}
+
+function applyArchivedReconcileQuery() {
+  archivedReconcileQuery.value = trimText(archivedReconcileQueryDraft.value)
+  archivedReconcileCollapsed.value = false
+  loadArchivedReconcileRows()
+}
+
+async function loadArchivedReconcileDetail(item = {}) {
+  const statement = normalizeArchivedReconcileStatement(item)
+  activeArchivedReconcileStatement.value = statement
+  activeArchivedReconcileRows.value = []
+  if (!statement.id) return
+  archivedReconcileDetailLoading.value = true
+  try {
+    const res = await reconcileStatementApi.detail(statement.id, true)
+    const payload = res?.data || res || {}
+    const nextStatement = normalizeArchivedReconcileStatement(payload.statement || payload.data?.statement || statement)
+    const approvalSteps = payload.approvalSteps || payload.approval_steps || payload.data?.approvalSteps || payload.data?.approval_steps
+    const rows = normalizeList(payload.details || payload.rows || payload.data?.details || payload.data?.rows || [])
+    activeArchivedReconcileStatement.value = {
+      ...statement,
+      ...nextStatement,
+      workflowNodes: Array.isArray(approvalSteps) && approvalSteps.length ? approvalSteps : nextStatement.workflowNodes
+    }
+    activeArchivedReconcileRows.value = rows.map(normalizeArchivedReconcileDetail)
+  } catch (error) {
+    activeArchivedReconcileStatement.value = statement
+    activeArchivedReconcileRows.value = []
+    console.warn('[supplier-ai] load archived reconcile detail ignored:', error?.message || error)
+  } finally {
+    archivedReconcileDetailLoading.value = false
+  }
+}
+
+async function previewArchivedReconcile(item = {}) {
+  reconcilePreviewPopup.value?.open?.('bottom')
+  expandedArchivedReconcileKey.value = archivedReconcileKey(item)
+  await loadArchivedReconcileDetail(item)
+}
+
+async function toggleArchivedReconcileExpanded(item = {}) {
+  const key = archivedReconcileKey(item)
+  if (expandedArchivedReconcileKey.value === key) {
+    expandedArchivedReconcileKey.value = ''
+    return
+  }
+  expandedArchivedReconcileKey.value = key
+  await loadArchivedReconcileDetail(item)
+}
+
+function closeReconcilePreview() {
+  reconcilePreviewPopup.value?.close?.()
+}
+
+async function downloadArchivedReconcile(item = {}) {
+  const statement = normalizeArchivedReconcileStatement(item)
+  if (!statement.id) {
+    console.warn('[supplier-ai] download archived reconcile ignored: missing statement id')
+    return
+  }
+  try {
+    await reconcileStatementApi.downloadExport(statement.id, true, `${archivedReconcileNo(statement)}.xlsx`)
+  } catch (error) {
+    console.warn('[supplier-ai] download archived reconcile ignored:', error?.message || error)
+  }
 }
 
 function normalizeSessionState(payload = {}) {
@@ -1140,6 +1690,42 @@ function taskRequiresPrice(task) {
   return status.includes('quote')
 }
 
+function taskTypeRawText(task) {
+  const payload = taskPayload(task)
+  return firstText(task.taskType, task.task_type, task.sourceBizType, task.source_biz_type, payload.taskType, payload.task_type).toLowerCase()
+}
+
+function taskStatusText(task) {
+  const payload = taskPayload(task)
+  return firstText(task.status, task.statusText, task.status_text, task.stage, payload.status, payload.statusText, payload.status_text, payload.stage).toLowerCase()
+}
+
+function isSupplierAcceptanceTask(task) {
+  if (taskRequiresPrice(task)) return false
+  const type = taskTypeRawText(task)
+  const status = taskStatusText(task)
+  if (type.includes('delivery') || type.includes('shipment') || status.includes('delivery') || status.includes('shipment')) return false
+  if (type.includes('order') || type.includes('supplier')) return true
+  return ['pending_acceptance', 'accept_pending', 'pending_supplier_acceptance', 'awaiting_supplier_acceptance'].includes(status)
+}
+
+function isSupplierProcessingTask(task) {
+  const status = taskStatusText(task)
+  return ['processing', 'in_progress', 'handling'].some((item) => status.includes(item)) || status.includes('处理中')
+}
+
+function isSupplierExternalWaitingTask(task) {
+  const status = taskStatusText(task)
+  return ['external_waiting', 'waiting_external', 'external'].some((item) => status.includes(item)) || status.includes('外部等待')
+}
+
+function isSupplierAbnormalTask(task) {
+  const type = taskTypeRawText(task)
+  const status = taskStatusText(task)
+  const title = firstText(task.title, task.name).toLowerCase()
+  return type.includes('exception') || type.includes('abnormal') || status.includes('exception') || title.includes('异常')
+}
+
 function taskQuoteDispatchId(task) {
   const payload = taskPayload(task)
   const erpItem = taskErpItem(task)
@@ -1206,14 +1792,6 @@ function quoteMoney(value) {
 
 function quoteLineAmount(line = {}) {
   return Number((positiveQuoteNumber(line.unitPriceText) * positiveQuoteNumber(line.quantity || 1)).toFixed(2))
-}
-
-function formatDateTimeText(value) {
-  const text = trimText(value)
-  if (!text) return '-'
-  const matched = text.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/)
-  if (matched) return `${matched[1]}-${matched[2]}-${matched[3]} ${matched[4]}:${matched[5]}`
-  return text
 }
 
 function quoteLineForDetail(lines = [], detail = {}, index = 0) {
@@ -1583,6 +2161,97 @@ function taskCompactSummary(task) {
   return parts.join(' · ') || '点击查看订单详情'
 }
 
+function taskPublishedTime(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const value = firstText(
+    task.publishedAt,
+    task.published_at,
+    task.createdAt,
+    task.created_at,
+    payload.publishedAt,
+    payload.published_at,
+    payload.createdAt,
+    payload.created_at,
+    erpItem.publishedAt,
+    erpItem.published_at,
+    erpItem.createdAt,
+    erpItem.created_at
+  )
+  return formatDateTimeText(value)
+}
+
+function taskReceiveSite(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  return firstText(
+    task.receiveSiteName,
+    task.receive_site_name,
+    task.receivingSiteName,
+    task.receiving_site_name,
+    payload.receiveSiteName,
+    payload.receive_site_name,
+    payload.receivingSiteName,
+    payload.receiving_site_name,
+    erpItem.receiveSiteName,
+    erpItem.receive_site_name,
+    erpItem.receivingSiteName,
+    erpItem.receiving_site_name,
+    '公司仓库收货'
+  )
+}
+
+function taskSupplierName(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  return firstText(
+    task.supplierName,
+    task.supplier_name,
+    task.companyName,
+    task.company_name,
+    payload.supplierName,
+    payload.supplier_name,
+    payload.companyName,
+    payload.company_name,
+    erpItem.supplierName,
+    erpItem.supplier_name,
+    erpItem.companyName,
+    erpItem.company_name,
+    '供应商'
+  )
+}
+
+function taskDetailCount(task) {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const nestedOrder = getObject(payload.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  const detailCandidates = [
+    payload.details,
+    payload.detailList,
+    payload.detail_list,
+    erpItem.details,
+    erpItem.detailList,
+    nestedOrder.details,
+    nestedOrder.detailList,
+    nestedPayload.details,
+    nestedPayload.detailList
+  ]
+  const rows = detailCandidates.find(Array.isArray)
+  if (rows) return rows.length
+  const count = firstText(task.detailCount, task.detail_count, payload.detailCount, payload.detail_count, erpItem.detailCount, erpItem.detail_count)
+  const parsed = Number(count)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+}
+
+function formatDateTimeText(value) {
+  const text = trimText(value)
+  if (!text) return '-'
+  const matched = text.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/)
+  if (matched) return `${matched[1]}/${matched[2]}/${matched[3]} ${matched[4]}:${matched[5]}`
+  return formatDateOnly(text) || text
+}
+
 function formatDateOnly(value) {
   const text = trimText(value)
   if (!text) return ''
@@ -1642,6 +2311,29 @@ function supplierTodoOrderToTask(order = {}) {
       requiresPrice
     }
   }
+}
+
+function supplierErpOrderToTask(order = {}) {
+  const todoTask = supplierTodoOrderToTask(order)
+  if (isSupplierTodoOrder(order) || taskRequiresPrice(todoTask)) return todoTask
+  const targetId = supplierOrderId(order)
+  const payload = getObject(todoTask.payload)
+  return {
+    ...todoTask,
+    id: targetId,
+    sourceBizId: targetId,
+    taskType: 'supplier_delivery',
+    title: `发货：${orderNo(order)}`,
+    payload: {
+      ...payload,
+      requiresPrice: false
+    }
+  }
+}
+
+function supplierOrderNeedsTodo(row = {}) {
+  if (isSupplierTodoOrder(row)) return false
+  return supplierOrderShipmentStatus(row) !== 'shipped'
 }
 
 function isSupplierTodoOrder(order = {}) {
@@ -1716,13 +2408,81 @@ function orderKey(order) {
 }
 
 function supplierOrderId(order) {
-  return firstText(order.orderSupplierId, order.order_supplier_id, order.id)
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return firstText(
+    order.orderSupplierId,
+    order.order_supplier_id,
+    order.supplierOrderId,
+    order.supplier_order_id,
+    payload.orderSupplierId,
+    payload.order_supplier_id,
+    payload.supplierOrderId,
+    payload.supplier_order_id,
+    nestedPayload.orderSupplierId,
+    nestedPayload.order_supplier_id,
+    nestedPayload.supplierOrderId,
+    nestedPayload.supplier_order_id,
+    order.id
+  )
+}
+
+const SUPPLIER_ORDER_ERP_ID_KEYS = [
+  'purchaseOrderId',
+  'purchase_order_id',
+  'purchaseOrderErpId',
+  'purchase_order_erp_id',
+  'erpPurchaseOrderId',
+  'erp_purchase_order_id',
+  'erpOrderId',
+  'erp_order_id',
+  'orderId',
+  'order_id',
+  'sourceOrderId',
+  'source_order_id',
+  'bizOrderId',
+  'biz_order_id',
+  'poId',
+  'po_id'
+]
+
+function normalizeSupplierOrderErpId(value) {
+  const text = firstText(value)
+  if (!text) return ''
+  if (/^\d+$/.test(text)) return text
+  const matched = text.match(/(?:erp-order-supplier|purchase-order|purchase_order|order):(\d+)/)
+  return matched?.[1] || ''
+}
+
+function findSupplierOrderErpId(source, depth = 0, seen = new Set()) {
+  if (!source || depth > 5) return ''
+  if (Array.isArray(source)) {
+    for (const item of source) {
+      const found = findSupplierOrderErpId(item, depth + 1, seen)
+      if (found) return found
+    }
+    return ''
+  }
+  if (typeof source !== 'object') return ''
+  if (seen.has(source)) return ''
+  seen.add(source)
+  for (const key of SUPPLIER_ORDER_ERP_ID_KEYS) {
+    const found = normalizeSupplierOrderErpId(source[key])
+    if (found) return found
+  }
+  for (const value of Object.values(source)) {
+    const found = findSupplierOrderErpId(value, depth + 1, seen)
+    if (found) return found
+  }
+  return ''
 }
 
 function supplierOrderErpId(order = {}) {
   const payload = getObject(order.payload)
   const nestedOrder = getObject(order.order)
-  const value = firstText(
+  const nestedPayload = getObject(nestedOrder.payload)
+  const erpItem = supplierOrderErpItem(order)
+  const candidates = [
     order.purchaseOrderId,
     order.purchase_order_id,
     order.erpOrderId,
@@ -1731,14 +2491,27 @@ function supplierOrderErpId(order = {}) {
     payload.purchase_order_id,
     payload.orderId,
     payload.order_id,
+    payload.erpOrderId,
+    payload.erp_order_id,
     nestedOrder.purchaseOrderId,
     nestedOrder.purchase_order_id,
-    nestedOrder.id,
-    order.id
-  )
-  if (/^\d+$/.test(value)) return value
-  const matched = value.match(/(?:erp-order-supplier|purchase-order|purchase_order|order):(\d+)/)
-  return matched?.[1] || ''
+    nestedPayload.purchaseOrderId,
+    nestedPayload.purchase_order_id,
+    nestedPayload.orderId,
+    nestedPayload.order_id,
+    erpItem.purchaseOrderId,
+    erpItem.purchase_order_id,
+    erpItem.orderId,
+    erpItem.order_id,
+    findSupplierOrderErpId(order),
+    normalizeSupplierOrderErpId(nestedOrder.id),
+    normalizeSupplierOrderErpId(order.id)
+  ]
+  for (const candidate of candidates) {
+    const value = normalizeSupplierOrderErpId(candidate)
+    if (value) return value
+  }
+  return ''
 }
 
 function taskSupplierOrderId(task) {
@@ -1777,11 +2550,36 @@ function taskErpOrderId(task) {
   return matched?.[1] || ''
 }
 
+function supplierOrderFromTask(task = {}, fallbackId = '') {
+  const payload = taskPayload(task)
+  const erpItem = taskErpItem(task)
+  const details = getArray(
+    payload.details ||
+    payload.detailList ||
+    payload.detail_list ||
+    erpItem.details ||
+    erpItem.detailList ||
+    erpItem.detail_list
+  )
+  return {
+    ...erpItem,
+    ...payload,
+    ...task,
+    id: fallbackId || taskErpOrderId(task),
+    orderNo: taskOrderNumber(task),
+    purchaseOrderNo: taskOrderNumber(task),
+    requiredDeliveryDate: firstText(payload.requiredDeliveryDate, payload.required_delivery_date, erpItem.requiredDeliveryDate, erpItem.required_delivery_date),
+    details,
+    detailList: details
+  }
+}
+
 function orderNo(order) {
   const nestedOrder = getObject(order.order)
   const payload = getObject(order.payload)
   const nestedPayload = getObject(nestedOrder.payload)
-  return firstText(
+  const erpItem = supplierOrderErpItem(order)
+  const value = firstText(
     order.orderNo,
     order.order_no,
     order.purchaseOrderNo,
@@ -1790,42 +2588,378 @@ function orderNo(order) {
     nestedOrder.order_no,
     payload.orderNo,
     payload.order_no,
+    payload.purchaseOrderNo,
+    payload.purchase_order_no,
     nestedPayload.orderNo,
     nestedPayload.order_no,
-    order.id,
-    '-'
+    erpItem.orderNo,
+    erpItem.order_no,
   )
+  if (value) return value
+  const id = firstText(order.id)
+  return id && !id.includes(':') ? id : '-'
+}
+
+function supplierOrderPayload(order = {}) {
+  return getObject(order.payload)
+}
+
+function supplierOrderNestedPayload(order = {}) {
+  return getObject(getObject(order.order).payload)
+}
+
+function supplierOrderErpItem(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return getObject(
+    payload.erpExecutionItem ||
+    payload.erp_execution_item ||
+    nestedPayload.erpExecutionItem ||
+    nestedPayload.erp_execution_item
+  )
+}
+
+function supplierOrderSupplierName(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  return firstText(
+    order.supplierName,
+    order.supplier_name,
+    order.partnerName,
+    order.partner_name,
+    order.companyName,
+    order.company_name,
+    payload.supplierName,
+    payload.supplier_name,
+    payload.partnerName,
+    payload.partner_name,
+    nestedOrder.supplierName,
+    nestedOrder.supplier_name,
+    nestedPayload.supplierName,
+    nestedPayload.supplier_name,
+    erpItem.supplierName,
+    erpItem.supplier_name,
+    erpItem.partnerName,
+    erpItem.partner_name
+  )
+}
+
+function supplierOrderGroupTitle(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const firstDetail = supplierOrderDetails(order)[0] || {}
+  return firstText(
+    order.moldNo,
+    order.mold_no,
+    order.modelNo,
+    order.model_no,
+    payload.moldNo,
+    payload.mold_no,
+    payload.moldCode,
+    payload.mold_code,
+    nestedPayload.moldNo,
+    nestedPayload.mold_no,
+    erpItem.moldNo,
+    erpItem.mold_no,
+    erpItem.modelNo,
+    erpItem.model_no,
+    firstDetail.moldNo,
+    firstDetail.mold_no,
+    firstDetail.modelNo,
+    firstDetail.model_no,
+    '未标明模号'
+  )
+}
+
+function supplierOrderReceiveSite(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  return firstText(
+    order.receiveSiteName,
+    order.receive_site_name,
+    order.receiveModeLabel,
+    order.receive_mode_label,
+    payload.receiveSiteName,
+    payload.receive_site_name,
+    payload.receiveModeLabel,
+    payload.receive_mode_label,
+    nestedPayload.receiveSiteName,
+    nestedPayload.receive_site_name,
+    erpItem.receiveSiteName,
+    erpItem.receive_site_name,
+    erpItem.receiveModeLabel,
+    erpItem.receive_mode_label,
+    '公司仓库收货'
+  )
+}
+
+function supplierOrderPublishedTime(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const time = firstText(
+    order.publishedAt,
+    order.published_at,
+    order.createdAt,
+    order.created_at,
+    payload.publishedAt,
+    payload.published_at,
+    payload.createdAt,
+    payload.created_at,
+    nestedOrder.publishedAt,
+    nestedOrder.published_at,
+    nestedOrder.createdAt,
+    nestedOrder.created_at,
+    nestedPayload.publishedAt,
+    nestedPayload.published_at,
+    erpItem.publishedAt,
+    erpItem.published_at,
+    erpItem.createdAt,
+    erpItem.created_at
+  )
+  return time ? `发布时间 ${formatDateTimeText(time)}` : ''
+}
+
+function supplierOrderActions(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return [
+    ...getArray(order.actions),
+    ...getArray(payload.actions),
+    ...getArray(nestedPayload.actions)
+  ].map((item) => String(item || '').toLowerCase())
+}
+
+function orderGroupRunningText(group = {}) {
+  return `${getArray(group.orders).length} 单进行中`
 }
 
 function orderMeta(order) {
   return [
-    firstText(order.moldNo, order.mold_no, order.modelNo, order.model_no),
-    firstText(order.supplierName, order.supplier_name, order.partnerName, order.partner_name),
-    `${detailCount(order)} 条明细`
+    supplierOrderPublishedTime(order),
+    supplierOrderReceiveSite(order),
+    `${detailCount(order)} 条明细`,
+    supplierOrderSupplierName(order)
   ].filter(Boolean).join(' · ')
 }
 
+function orderMatchesQuery(order, query) {
+  if (!query) return true
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  return [
+    orderNo(order),
+    supplierOrderGroupTitle(order),
+    firstText(order.projectNo, order.project_no, order.projectCode, order.project_code),
+    firstText(payload.projectNo, payload.project_no, nestedPayload.projectNo, nestedPayload.project_no, erpItem.projectNo, erpItem.project_no),
+    supplierOrderSupplierName(order)
+  ].some((value) => String(value || '').toLowerCase().includes(query))
+}
+
+function orderMatchesShipmentStatus(order, statusValue) {
+  const status = supplierOrderShipmentStatus(order)
+  if (statusValue === 'not_shipped') return status !== 'shipped'
+  if (statusValue === 'shipped') return status === 'shipped'
+  return true
+}
+
+function procurementStatusRows(result = {}) {
+  return getArray(result.orders).map(procurementStatusRow)
+}
+
+function procurementStatusRow(order = {}, index = 0) {
+  const orderNoValue = firstText(order.orderNo, order.order_no, order.outsourceOrderNo, order.outsource_order_no, order.sourceNo, order.source_no)
+  const projectNo = firstText(order.projectNo, order.project_no, order.moldProjectNo, order.mold_project_no)
+  const moldNo = firstText(order.moldNo, order.mold_no, order.moldNos, order.mold_nos)
+  const partNo = firstText(order.partNo, order.part_no, order.partNos, order.part_nos)
+  const partName = firstText(order.partName, order.part_name, order.materialName, order.material_name, order.processName, order.operationName)
+  const shipment = procurementShipmentState(order)
+  const typeLabel = firstText(order.dataSourceLabel, order.data_source_label, order.outsourceScopeLabel, order.outsource_scope_label, '采购订单')
+  const secondaryText = [
+    moldNo ? `模号 ${moldNo}` : '',
+    partNo ? `零件 ${partNo}` : '',
+    partName && partName !== partNo ? partName : '',
+    projectNo ? `项目 ${projectNo}` : ''
+  ].filter(Boolean).join(' / ')
+  const partnerName = firstText(order.partnerName, order.partner_name, order.supplierName, order.supplier_name)
+  const expectedDate = firstText(order.expectedDate, order.expected_date, order.planDeliveryDate, order.plan_delivery_date, order.requiredShipDate, order.required_ship_date)
+  const actionText = [
+    partnerName ? `对象：${partnerName}` : '',
+    expectedDate ? `交期：${expectedDate}` : ''
+  ].filter(Boolean).join('；')
+  return {
+    key: `${orderNoValue || projectNo || moldNo || 'row'}-${index}`,
+    title: orderNoValue || projectNo || moldNo || '未命名单据',
+    typeLabel,
+    shipment: shipment.kind,
+    shipmentLabel: shipment.label,
+    statusLabel: procurementBusinessStatus(firstText(order.statusLabel, order.status_label, order.statusText, order.status_text, order.status)) || '状态未识别',
+    secondaryText,
+    actionText
+  }
+}
+
+function procurementShipmentState(order = {}) {
+  const deliveryStatus = firstText(order.deliveryStatus, order.delivery_status)
+  const normalized = deliveryStatus.toLowerCase()
+  if (['shipped', 'delivered', 'shipping'].includes(normalized) || ['已发货', '已发货完成'].includes(deliveryStatus)) {
+    return { kind: 'shipped', label: '已发货' }
+  }
+  if (['partial', 'partial_delivery'].includes(normalized) || deliveryStatus === '部分发货') {
+    return { kind: 'shipped', label: '部分发货' }
+  }
+  if (['not_shipped', 'unshipped'].includes(normalized) || deliveryStatus === '未发货') {
+    return { kind: 'not_shipped', label: '未发货' }
+  }
+  const deliveredQuantity = toNumber(order.deliveredQuantity ?? order.delivered_quantity ?? order.supplierDeliveryQuantity)
+  if (deliveredQuantity > 0) return { kind: 'shipped', label: '已发货' }
+  return { kind: 'not_shipped', label: '未发货' }
+}
+
+function procurementBusinessStatus(value) {
+  const text = trimText(value)
+  const map = {
+    done: '已完成',
+    current: '进行中',
+    pending: '待处理',
+    completed: '已完成',
+    closed: '已关闭',
+    created: '已创建',
+    running: '进行中',
+    finished: '已完成',
+    accepted: '已接单',
+    delivered: '已发货',
+    inbound: '已入库',
+    ordered: '已下单',
+    confirmed: '已确认'
+  }
+  return map[text.toLowerCase()] || text
+}
+
+function orderStatusMeta(order) {
+  const moldNo = firstText(order.moldNo, order.mold_no, order.modelNo, order.model_no)
+  const projectNo = firstText(order.projectNo, order.project_no, order.projectCode, order.project_code)
+  const target = firstText(order.supplierName, order.supplier_name, order.partnerName, order.partner_name, order.companyName, order.company_name)
+  const deliveryDate = firstText(order.deliveryDate, order.delivery_date, order.requiredDeliveryDate, order.required_delivery_date, order.expectedDeliveryDate, order.expected_delivery_date)
+  return [
+    [moldNo ? `模号 ${moldNo}` : '', projectNo ? `项目 ${projectNo}` : ''].filter(Boolean).join(' / '),
+    [target ? `对象：${target}` : '', deliveryDate ? `交期：${deliveryDate}` : ''].filter(Boolean).join('；')
+  ].filter(Boolean).join('\n')
+}
+
 function detailCount(order) {
-  return getArray(order.details || order.items || order.lines || order.detailRows).length || Number(order.detailCount || order.detail_count || 0)
+  const payload = supplierOrderPayload(order)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const rows = supplierOrderDetails(order)
+  if (rows.length) return rows.length
+  return Number(firstText(
+    order.detailCount,
+    order.detail_count,
+    order.itemCount,
+    order.item_count,
+    payload.detailCount,
+    payload.detail_count,
+    payload.itemCount,
+    payload.item_count,
+    nestedOrder.detailCount,
+    nestedOrder.detail_count,
+    nestedPayload.detailCount,
+    nestedPayload.detail_count,
+    erpItem.detailCount,
+    erpItem.detail_count
+  ) || 0)
 }
 
 function supplierOrderStatusText(order) {
-  const status = firstText(order.statusLabel, order.status_label, order.status, order.confirmStatus, order.confirm_status)
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const status = firstText(
+    order.statusLabel,
+    order.status_label,
+    payload.statusLabel,
+    payload.status_label,
+    nestedPayload.statusLabel,
+    nestedPayload.status_label,
+    order.status,
+    payload.status,
+    nestedPayload.status,
+    erpItem.status,
+    order.confirmStatus,
+    order.confirm_status
+  )
   const map = {
     pending: '待处理',
     pending_quote: '待报价',
+    quote_pending: '待报价',
+    pending_acceptance: '待接单',
+    accept_pending: '待接单',
     awaiting_supplier_acceptance: '待接单',
-    accepted: '已接单',
+    pending_supplier_acceptance: '待接单',
+    accepted: '跟单中',
+    partial_accepted: '跟单中',
+    followup_active: '跟单中',
+    in_progress: '跟单中',
+    exception_reported: '异常已上报',
     shipped: '已发货',
+    delivered: '已发货',
     completed: '已完成'
   }
-  return map[status] || status || '-'
+  return map[status.toLowerCase()] || status || '-'
 }
 
 function supplierOrderShipmentStatus(order) {
-  const status = firstText(order.shipmentStatus, order.shipment_status, order.deliveryStatus, order.delivery_status, order.status).toLowerCase()
-  if (['shipped', 'delivered', '已发货', '已送货'].includes(status)) return 'shipped'
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const status = firstText(
+    order.shipmentStatus,
+    order.shipment_status,
+    order.deliveryStatus,
+    order.delivery_status,
+    payload.shipmentStatus,
+    payload.shipment_status,
+    payload.deliveryStatus,
+    payload.delivery_status,
+    nestedPayload.shipmentStatus,
+    nestedPayload.shipment_status,
+    order.status,
+    payload.status,
+    nestedPayload.status
+  ).toLowerCase()
+  if (['shipped', 'delivered', 'shipping', 'partial', 'partial_delivery', '已发货', '已送货', '部分发货'].includes(status)) return 'shipped'
+  if (supplierOrderHasShipment(order)) return 'shipped'
   return 'not_shipped'
+}
+
+function supplierOrderHasShipment(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const shipmentRows = [
+    ...getArray(order.shipments),
+    ...getArray(order.deliveries),
+    ...getArray(payload.shipments),
+    ...getArray(payload.deliveries),
+    ...getArray(nestedPayload.shipments),
+    ...getArray(nestedPayload.deliveries)
+  ]
+  if (shipmentRows.length) return true
+  const deliveredQuantity = toNumber(
+    order.deliveredQuantity ??
+    order.delivered_quantity ??
+    payload.deliveredQuantity ??
+    payload.delivered_quantity ??
+    nestedPayload.deliveredQuantity ??
+    nestedPayload.delivered_quantity
+  )
+  return deliveredQuantity > 0
 }
 
 function supplierOrderDetails(order = {}) {
@@ -1920,12 +3054,56 @@ function isResidentSummary(item) {
 }
 
 function normalizeSessionSummary(item) {
+  const sessionIdValue = firstText(item.sessionId, item.session_id, item.id)
   return {
     ...item,
-    sessionId: firstText(item.sessionId, item.session_id, item.id),
+    sessionId: sessionIdValue,
     title: firstText(item.title, item.name, '供应商对话'),
-    updatedAt: firstText(item.updatedAt, item.updated_at, item.lastMessageAt, item.last_message_at, item.createdAt, item.created_at)
+    updatedAt: firstText(item.updatedAt, item.updated_at, item.lastMessageAt, item.last_message_at, item.createdAt, item.created_at),
+    pinned: isPinnedSessionId(sessionIdValue)
   }
+}
+
+function sortSessionSummary(a, b) {
+  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+  return sessionTimeValue(b.updatedAt) - sessionTimeValue(a.updatedAt)
+}
+
+function sessionTimeValue(value) {
+  const timestamp = new Date(value).getTime()
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
+
+function readPinnedSessionIds() {
+  try {
+    const raw = uni.getStorageSync(SUPPLIER_PINNED_SESSION_IDS_KEY)
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw
+    return Array.isArray(parsed) ? parsed.map((item) => String(item)).filter(Boolean) : []
+  } catch (error) {
+    return []
+  }
+}
+
+function savePinnedSessionIds(ids = pinnedSessionIds.value) {
+  pinnedSessionIds.value = [...new Set(ids.map((item) => String(item)).filter(Boolean))]
+  uni.setStorageSync(SUPPLIER_PINNED_SESSION_IDS_KEY, JSON.stringify(pinnedSessionIds.value))
+}
+
+function loadPinnedSessionIds() {
+  pinnedSessionIds.value = readPinnedSessionIds()
+}
+
+function isPinnedSessionId(value) {
+  const id = String(value || '')
+  return Boolean(id && pinnedSessionIds.value.includes(id))
+}
+
+function sessionItemClass(item = {}) {
+  return [
+    'session-item',
+    activeHistoryId.value === item.sessionId ? 'active' : '',
+    item.pinned ? 'pinned' : ''
+  ].filter(Boolean).join(' ')
 }
 
 function formatTime(value) {
@@ -1986,11 +3164,51 @@ async function loadRoleQueue() {
     roleQueueItems.value = []
     roleQueueError.value = queueRes?.message || '加载供应商待办失败'
   } catch (error) {
-    roleQueueItems.value = []
     roleQueueError.value = error?.message || '加载供应商待办失败'
   } finally {
     roleQueueLoading.value = false
   }
+}
+
+async function refreshSupplierTodoPage() {
+  await Promise.all([loadRoleQueue(), loadSupplierExceptions(), loadArchivedReconcileRows()])
+}
+
+async function loadArchivedReconcileRows() {
+  if (archivedReconcileLoading.value) return
+  archivedReconcileLoading.value = true
+  try {
+    const query = trimText(archivedReconcileQuery.value || archivedReconcileQueryDraft.value)
+    const res = await reconcileStatementApi.list({
+      pageNum: 1,
+      pageSize: 3,
+      archiveStatus: 'archived',
+      partnerName: query
+    }, true)
+    archivedReconcileRows.value = normalizeList(res).slice(0, 3)
+  } catch (error) {
+    archivedReconcileRows.value = []
+    console.warn('[supplier-ai] load archived reconcile rows ignored:', error?.message || error)
+  } finally {
+    archivedReconcileLoading.value = false
+  }
+}
+
+async function loadSupplierAgentQueueFallback() {
+  if (roleQueueRemoteUnavailable.value) return false
+  const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
+  if (success(queueRes)) {
+    roleQueueItems.value = normalizeList(queueRes.data || queueRes).map(supplierTodoOrderToTask)
+    roleQueueError.value = ''
+    return true
+  }
+  if (isForbiddenError(queueRes)) {
+    roleQueueRemoteUnavailable.value = true
+    markSupplierRoleApiForbidden(SUPPLIER_QUEUE_403_KEY)
+  } else {
+    roleQueueError.value = queueRes?.message || '加载供应商待办失败'
+  }
+  return false
 }
 
 async function loadSupplierOrders() {
@@ -1998,16 +3216,25 @@ async function loadSupplierOrders() {
   orderError.value = ''
   orderNotice.value = ''
   try {
-    const res = await supplierResidentAiConversationApi.listSupplierOrders({
-      pageNum: 1,
-      pageSize: 200
+    const query = trimText(orderQuery.value || orderQueryDraft.value)
+    const res = await supplierResidentAiConversationApi.listSupplierOrderCenter({
+      q: query,
+      shipmentStatus: shipmentStatus.value,
+      limit: 200,
+      includeDetails: shipmentStatus.value !== 'all'
     })
     if (!success(res)) {
       orderRows.value = []
       orderNotice.value = '当前 ERP 角色不能查看供应商订单。'
       return
     }
-    orderRows.value = normalizeList(res)
+    const rows = normalizeList(res)
+    orderRows.value = rows
+    const nextExpandedGroups = {}
+    rows.forEach((row) => {
+      nextExpandedGroups[supplierOrderGroupTitle(row)] = true
+    })
+    expandedGroups.value = nextExpandedGroups
     const message = firstText(res.raw?.message, res.raw?.msg, res.data?.message, res.data?.msg)
     orderNotice.value = message.includes('不能查看') ? message : ''
   } catch (error) {
@@ -2061,8 +3288,245 @@ async function loadSupplierExceptions() {
   }
 }
 
-async function refreshSupplierTodo() {
-  await Promise.all([loadRoleQueue(), loadSupplierExceptions()])
+async function loadProjectSidebarTree() {
+  projectLoading.value = true
+  projectError.value = ''
+  try {
+    const response = await supplierResidentAiConversationApi.listSupplierOrderCenter({
+      q: '',
+      shipmentStatus: 'all',
+      limit: 200,
+      includeDetails: false
+    })
+    if (!success(response)) {
+      throw new Error(response?.message || '加载供应商项目列表失败')
+    }
+    projectRows.value = buildProjectTreeRowsFromSupplierOrders(normalizeList(response))
+  } catch (error) {
+    projectRows.value = []
+    projectError.value = error?.message || '加载供应商项目列表失败'
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+function buildProjectTreeRowsFromSupplierOrders(orders = []) {
+  const projectMap = new Map()
+  normalizeList(orders).forEach((order) => {
+    const moldNo = supplierOrderGroupTitle(order)
+    const projectNo = supplierOrderProjectNo(order, moldNo)
+    if (!projectMap.has(projectNo)) {
+      projectMap.set(projectNo, {
+        projectNo,
+        label: projectNo,
+        deliveryDate: supplierOrderProjectDate(order),
+        molds: []
+      })
+    }
+    const project = projectMap.get(projectNo)
+    const existingDate = project.deliveryDate || ''
+    const nextDate = supplierOrderProjectDate(order)
+    if (nextDate && (!existingDate || nextDate > existingDate)) project.deliveryDate = nextDate
+
+    let mold = project.molds.find((item) => projectSidebarMoldTitle(item) === moldNo)
+    if (!mold) {
+      mold = { moldNo, label: moldNo, deliveryDate: nextDate, orders: [] }
+      project.molds.push(mold)
+    }
+    if (nextDate && (!mold.deliveryDate || nextDate > mold.deliveryDate)) mold.deliveryDate = nextDate
+    mold.orders.push({
+      ...getObject(order),
+      orderNo: orderNo(order),
+      label: orderNo(order),
+      statusLabel: supplierOrderStatusText(order),
+      deliveryDate: nextDate
+    })
+  })
+  return Array.from(projectMap.values()).filter((project) => projectSidebarTitle(project) !== '-')
+}
+
+function supplierOrderProjectNo(order = {}, moldNo = '') {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const explicit = firstText(
+    order.projectNo,
+    order.project_no,
+    order.projectCode,
+    order.project_code,
+    payload.projectNo,
+    payload.project_no,
+    nestedPayload.projectNo,
+    nestedPayload.project_no,
+    erpItem.projectNo,
+    erpItem.project_no
+  )
+  if (explicit) return explicit
+  const matched = String(moldNo || '').match(/^(M\d{5,7})/i)
+  return matched ? matched[1].toUpperCase() : '未标明项目'
+}
+
+function supplierOrderProjectDate(order = {}) {
+  return firstText(
+    order.deliveryDate,
+    order.delivery_date,
+    order.requiredDeliveryDate,
+    order.required_delivery_date,
+    order.updatedAt,
+    order.updated_at,
+    order.createdAt,
+    order.created_at
+  )
+}
+
+function normalizeProjectTreeRows(data = {}) {
+  return normalizeList(data)
+    .map((project, index) => ({ ...getObject(project), _treeIndex: index }))
+    .filter((project) => projectSidebarTitle(project) !== '-')
+}
+
+function projectSidebarKey(project = {}) {
+  return firstText(project.projectNo, project.project_no, project.label, project._treeIndex, String(project._treeIndex || 0))
+}
+
+function projectSidebarTitle(project = {}) {
+  return firstText(project.projectNo, project.project_no, project.label, project.projectName, project.project_name, '-')
+}
+
+function projectSidebarDate(project = {}) {
+  const date = firstText(project.deliveryDate, project.delivery_date, project.updatedAt, project.updated_at, project.lastConversationAt, project.last_conversation_at)
+  return date ? date.slice(0, 10) : ''
+}
+
+function projectSidebarMolds(project = {}) {
+  return getArray(project.molds || project.children)
+}
+
+function projectSidebarMoldKey(project = {}, mold = {}) {
+  return `${projectSidebarKey(project)}:${firstText(mold.moldNo, mold.mold_no, mold.label, JSON.stringify(mold))}`
+}
+
+function projectSidebarMoldTitle(mold = {}) {
+  return firstText(mold.moldNo, mold.mold_no, mold.label, '-')
+}
+
+function projectSidebarOrders(mold = {}) {
+  return getArray(mold.orders || mold.children)
+}
+
+function projectSidebarOrderKey(order = {}) {
+  return firstText(order.orderSupplierId, order.order_supplier_id, order.orderId, order.order_id, order.orderNo, order.order_no, order.label, JSON.stringify(order))
+}
+
+function projectSidebarOrderTitle(order = {}) {
+  return firstText(order.orderNo, order.order_no, order.label, '-')
+}
+
+function projectSidebarStatus(order = {}) {
+  return firstText(order.statusLabel, order.status_label, order.status)
+}
+
+function firstProjectTreeOrder(project = {}) {
+  for (const mold of projectSidebarMolds(project)) {
+    const order = projectSidebarOrders(mold)[0]
+    if (order) return order
+  }
+  return null
+}
+
+function openOrderCenterQuery(keyword = '') {
+  const query = trimText(keyword)
+  if (!query || query === '-') return
+  closeSessionDrawer()
+  currentMode.value = 'orderCenter'
+  activeHistoryId.value = ''
+  sessionId.value = ''
+  clearActiveSupplierOrder()
+  messages.value = []
+  orderQueryDraft.value = query
+  orderQuery.value = query
+  shipmentStatus.value = 'all'
+  loadSupplierOrders()
+}
+
+async function openProjectPrompt(project = {}) {
+  const order = firstProjectTreeOrder(project)
+  if (order) {
+    await openTreeOrderConversation(order)
+    return
+  }
+  openOrderCenterQuery(projectSidebarTitle(project))
+}
+
+async function openMoldPrompt(mold = {}, project = {}) {
+  const order = projectSidebarOrders(mold)[0]
+  if (order) {
+    await openTreeOrderConversation(order)
+    return
+  }
+  const moldNo = projectSidebarMoldTitle(mold)
+  openOrderCenterQuery(moldNo && moldNo !== '-' ? moldNo : projectSidebarTitle(project))
+}
+
+function treeOrderSupplierSessionId(order = {}) {
+  return firstText(
+    order.orderSupplierId,
+    order.order_supplier_id,
+    order.supplierOrderId,
+    order.supplier_order_id,
+    order.context?.orderSupplierId,
+    order.context?.order_supplier_id,
+    order.id
+  )
+}
+
+async function activateTreeSupplierOrderDetail(order = {}) {
+  const resolvedOrder = await resolveSupplierShipmentOrder(order)
+  const targetOrderId = supplierOrderErpId(resolvedOrder)
+  if (!targetOrderId) {
+    uni.showToast({ title: '未找到对应采购订单明细', icon: 'none' })
+    return
+  }
+  activeSupplierOrderId.value = targetOrderId
+  activeSupplierOrderReadonly.value = true
+  activeSupplierOrder.value = { ...getObject(order), ...getObject(resolvedOrder) }
+  const detailRes = await supplierApi.getPurchaseOrder(targetOrderId)
+  if (Number(detailRes?.code) !== API_CODE_SUCCESS) {
+    uni.showToast({ title: detailRes?.message || '加载订单明细失败', icon: 'none' })
+    return
+  }
+  activeSupplierOrder.value = {
+    ...getObject(order),
+    ...getObject(resolvedOrder),
+    ...getObject(detailRes.data)
+  }
+}
+
+async function openTreeOrderConversation(order = {}) {
+  const targetOrderNo = projectSidebarOrderTitle(order)
+  const targetSessionId = treeOrderSupplierSessionId(order)
+  if ((!targetSessionId && (!targetOrderNo || targetOrderNo === '-')) || busy.value) return
+  closeSessionDrawer()
+  if (targetSessionId) {
+    await openSupplierOrderConversation(targetSessionId)
+    messages.value = []
+  } else {
+    currentMode.value = 'chat'
+    activeHistoryId.value = ''
+    sessionId.value = ''
+    messages.value = []
+  }
+  inputText.value = ''
+  await activateTreeSupplierOrderDetail(order)
+}
+
+function shouldOpenActiveOrderDetail(content = '') {
+  if (!activeSupplierOrderReadonly.value || !activeSupplierOrderId.value) return false
+  const text = trimText(content)
+  if (!text) return false
+  const targetOrderNo = orderNo(activeSupplierOrderView.value)
+  const asksOrderDetail = text.includes('订单明细') || text.toLowerCase().includes('order detail')
+  return asksOrderDetail && (!targetOrderNo || targetOrderNo === '-' || text.includes(targetOrderNo))
 }
 
 async function handleNotificationOpen(notification, complete) {
@@ -2124,6 +3588,12 @@ async function refreshCurrentSessionMessages(sessionIdValue, minAssistantCount =
 async function sendMessage() {
   const content = trimText(inputText.value)
   if (!content || sending.value) return
+  if (shouldOpenActiveOrderDetail(content)) {
+    inputText.value = ''
+    currentMode.value = 'chat'
+    await openActiveAcceptance()
+    return
+  }
   const assistantCountBefore = messages.value.filter((message) => !isUserMessage(message)).length
   sending.value = true
   inputText.value = ''
@@ -2192,6 +3662,48 @@ function openOrderCenter() {
   loadSupplierOrders()
 }
 
+function openOrderStatusQuery() {
+  statusQueryDraft.value = ''
+  statusShipmentStatus.value = 'all'
+  statusQuerySearched.value = false
+  orderStatusQueryPopup.value?.open?.('center')
+}
+
+function closeOrderStatusQuery() {
+  orderStatusQueryPopup.value?.close?.()
+}
+
+function changeOrderStatusShipment(event) {
+  const index = Number(event?.detail?.value || 0)
+  statusShipmentStatus.value = shipmentFilters[index]?.value || 'all'
+}
+
+async function submitOrderStatusQuery() {
+  orderQueryDraft.value = trimText(statusQueryDraft.value)
+  orderQuery.value = orderQueryDraft.value
+  shipmentStatus.value = statusShipmentStatus.value || 'all'
+  statusQuerySearched.value = true
+  statusQueryLoading.value = true
+  statusQueryError.value = ''
+  statusQueryRows.value = []
+  try {
+    const res = await supplierResidentAiConversationApi.querySupplierOrderStatus({
+      query: orderQuery.value,
+      shipmentStatus: shipmentStatus.value,
+      pageSize: 50
+    })
+    if (!success(res)) {
+      statusQueryError.value = res?.message || '订单状态查询失败'
+      return
+    }
+    statusQueryRows.value = procurementStatusRows(res.data || {})
+  } catch (error) {
+    statusQueryError.value = error?.message || '订单状态查询失败'
+  } finally {
+    statusQueryLoading.value = false
+  }
+}
+
 function startNewChat() {
   currentMode.value = 'chat'
   activeHistoryId.value = ''
@@ -2218,6 +3730,7 @@ function startNewChatFromDrawer() {
 
 function openSessionDrawer() {
   loadHistory()
+  loadProjectSidebarTree()
   drawerPopup.value?.open?.()
 }
 
@@ -2231,15 +3744,65 @@ function openHistorySession(item) {
   openSession(item.sessionId)
 }
 
+function openSessionActions(item = {}) {
+  const pinned = isPinnedSessionId(item.sessionId)
+  uni.showActionSheet({
+    itemList: [pinned ? '取消置顶' : '置顶', '归档', '删除'],
+    success: (event) => {
+      if (event.tapIndex === 0) toggleSessionPinned(item)
+      if (event.tapIndex === 1) archiveSession(item)
+      if (event.tapIndex === 2) deleteSession(item)
+    }
+  })
+}
+
+function toggleSessionPinned(item = {}) {
+  const id = String(item.sessionId || '')
+  if (!id) return
+  const current = pinnedSessionIds.value.filter((sessionIdValue) => sessionIdValue !== id)
+  const nextPinned = current.length === pinnedSessionIds.value.length
+  savePinnedSessionIds(nextPinned ? [id, ...current] : current)
+  sessionSummaries.value = [...sessionSummaries.value]
+  uni.showToast({ title: nextPinned ? '已置顶' : '已取消置顶', icon: 'none' })
+}
+
+function archiveSession(item = {}) {
+  uni.showModal({
+    title: '归档会话',
+    content: `确认归档“${item.title}”？`,
+    confirmText: '归档',
+    success: async (res) => {
+      if (!res.confirm) return
+      const response = await supplierResidentAiConversationApi.archiveSession(item.sessionId, true)
+      if (!success(response)) {
+        uni.showToast({ title: response?.message || '归档会话失败', icon: 'none' })
+        return
+      }
+      savePinnedSessionIds(pinnedSessionIds.value.filter((sessionIdValue) => sessionIdValue !== String(item.sessionId || '')))
+      sessionSummaries.value = sessionSummaries.value.filter((session) => firstText(session.sessionId, session.session_id, session.id) !== item.sessionId)
+      if (activeHistoryId.value === item.sessionId) startNewChat()
+      await loadHistory()
+      uni.showToast({ title: '已归档', icon: 'none' })
+    }
+  })
+}
+
 function deleteSession(item) {
   uni.showModal({
     title: '删除会话',
     content: `确认删除“${item.title}”？`,
     success: async (res) => {
       if (!res.confirm) return
-      await supplierResidentAiConversationApi.deleteSession(item.sessionId)
+      const response = await supplierResidentAiConversationApi.deleteSession(item.sessionId)
+      if (!success(response)) {
+        uni.showToast({ title: response?.message || '删除会话失败', icon: 'none' })
+        return
+      }
+      savePinnedSessionIds(pinnedSessionIds.value.filter((sessionIdValue) => sessionIdValue !== String(item.sessionId || '')))
+      sessionSummaries.value = sessionSummaries.value.filter((session) => firstText(session.sessionId, session.session_id, session.id) !== item.sessionId)
       if (activeHistoryId.value === item.sessionId) startNewChat()
       await loadHistory()
+      uni.showToast({ title: '已删除', icon: 'none' })
     }
   })
 }
@@ -2344,18 +3907,50 @@ async function loadProcessAvailableDetails() {
   }
 }
 
-async function openShipmentRegistration(order) {
-  const erpOrderId = supplierOrderErpId(order)
-  if (!erpOrderId || orderProcessLoading.value) {
-    if (!erpOrderId) uni.showToast({ title: '缺少订单标识，无法登记发货', icon: 'none' })
-    return
+function sameSupplierPurchaseOrder(left = {}, rightNo = '') {
+  const expectedNo = trimText(rightNo)
+  if (!expectedNo || expectedNo === '-') return false
+  return trimText(orderNo(left)) === expectedNo
+    || trimText(firstText(left.orderNo, left.order_no, left.purchaseOrderNo, left.purchase_order_no)) === expectedNo
+}
+
+async function resolveSupplierShipmentOrder(order = {}) {
+  if (supplierOrderErpId(order)) return getObject(order)
+  const targetOrderNo = orderNo(order)
+  if (!targetOrderNo || targetOrderNo === '-') return getObject(order)
+  try {
+    const response = await supplierApi.listPurchaseOrders({
+      q: targetOrderNo,
+      orderNo: targetOrderNo,
+      purchaseOrderNo: targetOrderNo,
+      pageNum: 1,
+      pageSize: 10,
+      limit: 10
+    })
+    if (!success(response)) return getObject(order)
+    const rows = normalizeList(response)
+    const matched = rows.find((row) => sameSupplierPurchaseOrder(row, targetOrderNo)) || rows[0]
+    return matched ? { ...getObject(order), ...getObject(matched) } : getObject(order)
+  } catch (error) {
+    console.warn('[supplier-ai] resolve shipment order ignored:', error)
+    return getObject(order)
   }
+}
+
+async function openShipmentRegistration(order) {
+  if (orderProcessLoading.value) return
   resetOrderProcess()
   processOrder.value = getObject(order)
   orderProcessLoading.value = true
   await nextTick()
   orderProcessPopup.value?.open?.('center')
   try {
+    const resolvedOrder = await resolveSupplierShipmentOrder(order)
+    const erpOrderId = supplierOrderErpId(resolvedOrder)
+    if (!erpOrderId) {
+      uni.showToast({ title: '未找到可登记发货的采购订单', icon: 'none' })
+      return
+    }
     const [orderResponse, destinationResponse] = await Promise.all([
       supplierApi.getPurchaseOrder(erpOrderId),
       supplierApi.listAvailableDeliveryDestinations({ limit: 500 })
@@ -2364,7 +3959,7 @@ async function openShipmentRegistration(order) {
       uni.showToast({ title: orderResponse?.message || '加载订单详情失败', icon: 'none' })
       return
     }
-    processOrder.value = { ...getObject(order), ...getObject(orderResponse.data) }
+    processOrder.value = { ...getObject(order), ...getObject(resolvedOrder), ...getObject(orderResponse.data) }
     processDestinations.value = success(destinationResponse)
       ? normalizeList(destinationResponse).map(normalizeProcessDestination).filter((item) => item.key)
       : []
@@ -2378,6 +3973,12 @@ async function openShipmentRegistration(order) {
     orderProcessLoading.value = false
   }
   await loadProcessAvailableDetails()
+}
+
+async function openAiShipmentRegistration(order = activeSupplierOrderView.value) {
+  acceptanceSheet.value?.close?.()
+  await nextTick()
+  await openShipmentRegistration(order)
 }
 
 async function changeProcessDestination(event) {
@@ -2507,6 +4108,7 @@ async function openExceptionConsultation(order) {
 function clearActiveSupplierOrder() {
   activeSupplierOrderId.value = ''
   activeSupplierOrder.value = {}
+  activeSupplierOrderReadonly.value = false
   aiRejectReason.value = ''
 }
 
@@ -2629,7 +4231,45 @@ async function openSupplierAcceptanceTask(task) {
       return
     }
     activeSupplierOrderId.value = targetOrderId
+    activeSupplierOrderReadonly.value = false
     activeSupplierOrder.value = getObject(detailRes.data)
+  } finally {
+    uni.hideLoading()
+    busy.value = false
+  }
+  if (activeSupplierOrderId.value === targetOrderId) {
+    await nextTick()
+    acceptanceSheet.value?.open?.()
+  }
+}
+
+async function openSupplierAcceptanceTodo(task) {
+  const targetOrderId = taskErpOrderId(task)
+  if (!targetOrderId || busy.value) {
+    if (!targetOrderId) uni.showToast({ title: '缺少订单标识，无法查看接单信息', icon: 'none' })
+    return
+  }
+
+  activeSupplierOrderId.value = targetOrderId
+  activeSupplierOrderReadonly.value = false
+  activeSupplierOrder.value = supplierOrderFromTask(task, targetOrderId)
+  busy.value = true
+  uni.showLoading({ title: '加载接单信息', mask: true })
+  try {
+    const detailRes = await supplierApi.getPurchaseOrder(targetOrderId)
+    if (Number(detailRes?.code) === API_CODE_SUCCESS && detailRes?.data) {
+      const detailOrder = getObject(detailRes.data)
+      activeSupplierOrder.value = {
+        ...activeSupplierOrder.value,
+        ...detailOrder
+      }
+      if (!supplierOrderDetails(activeSupplierOrder.value).length) {
+        activeSupplierOrder.value = {
+          ...activeSupplierOrder.value,
+          ...supplierOrderFromTask(task, targetOrderId)
+        }
+      }
+    }
   } finally {
     uni.hideLoading()
     busy.value = false
@@ -2644,7 +4284,7 @@ function openTask(task) {
   if (taskRequiresPrice(task)) {
     return openSupplierQuoteTask(task)
   }
-  return openSupplierAcceptanceTask(task)
+  return openSupplierAcceptanceTodo(task)
 }
 
 function supplierTodoMeta(task = {}) {
@@ -2682,6 +4322,7 @@ async function initPage() {
   if (initialized.value) return true
   if (initializePromise) return initializePromise
   initializePromise = (async () => {
+    loadPinnedSessionIds()
     const authorized = await authGuard([
       'ai:procurementConversation:supplier',
       'supplier:aiConversation:list',
@@ -2689,7 +4330,7 @@ async function initPage() {
     ], ['supplier'])
     if (!authorized) return false
     initialized.value = true
-    await Promise.all([loadRoleQueue(), loadSupplierExceptions(), loadHistory()])
+    await Promise.all([loadRoleQueue(), loadSupplierExceptions(), loadArchivedReconcileRows(), loadHistory(), loadProjectSidebarTree()])
     return true
   })()
   try {
@@ -2704,7 +4345,7 @@ onMounted(() => {
   if (!initialized.value) initPage()
 })
 onShow(() => {
-  if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
+  if (initialized.value && currentMode.value === 'todo') refreshSupplierTodoPage()
 })
 </script>
 
@@ -2731,10 +4372,17 @@ onShow(() => {
 .supplier-prompt-list { display:flex; flex-wrap:wrap; gap:10rpx; }
 .supplier-prompt-list button { width:auto; max-width:100%; min-height:52rpx; margin:0; padding:10rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#fff; color:#334155; font-size:21rpx; line-height:1.3; text-align:left; }
 .supplier-prompt-list button:active { border-color:#93c5fd; background:#eff6ff; }
+.supplier-tool-chip { width:auto; max-width:100%; height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#fff; color:#334155; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:23rpx; font-weight:800; box-sizing:border-box; }
+.supplier-tool-chip:active { border-color:#93c5fd; background:#eff6ff; }
 .active-order-bar { margin-bottom:20rpx; padding:18rpx 20rpx; border:1rpx solid #fdba74; border-radius:10rpx; background:#fff7ed; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .active-order-label { display:block; color:#c2410c; font-size:22rpx; font-weight:900; }
 .active-order-number { display:block; margin-top:4rpx; color:#0f172a; font-size:26rpx; font-weight:900; }
 .active-order-button { flex:0 0 auto; height:58rpx; min-height:58rpx; margin:0; padding:0 16rpx; border:0; border-radius:10rpx; background:#2563eb; color:#fff; font-size:23rpx; font-weight:800; }
+.tree-order-query-card { margin:76rpx 12rpx 28rpx; display:flex; align-items:flex-start; gap:16rpx; }
+.tree-order-query-icon { flex:0 0 auto; width:58rpx; height:58rpx; border-radius:50%; background:#eef7f4; display:flex; align-items:center; justify-content:center; }
+.tree-order-query-button { flex:1; min-height:74rpx; margin:0; padding:0 22rpx; border:1rpx solid #9fc5bb; border-radius:14rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:flex-start; gap:10rpx; text-align:left; box-sizing:border-box; }
+.tree-order-query-button text { font-size:24rpx; font-weight:900; }
+.tree-order-query-button text:last-child { color:#0f172a; }
 .page-title-row,.order-head-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; margin:8rpx 0 18rpx; }
 .view-title { color:#001432; font-size:36rpx; font-weight:900; line-height:1.25; }
 .small-btn,.primary-small,.query-btn { margin:0; padding:0 18rpx; height:58rpx; min-height:58rpx; border-radius:12rpx; font-size:23rpx; font-weight:900; display:flex; align-items:center; justify-content:center; gap:8rpx; box-sizing:border-box; }
@@ -2756,6 +4404,10 @@ onShow(() => {
 .supplier-exception-card>view text:first-child { font-size:23rpx; font-weight:900; }
 .supplier-exception-card>view text:last-child { color:#64748b; font-size:20rpx; }
 .supplier-exception-card button { width:auto; height:52rpx; margin:0; padding:0 14rpx; border:0; border-radius:9rpx; background:#fff1f2; color:#b91c1c; font-size:20rpx; font-weight:900; }
+.supplier-abnormal-strip { margin:18rpx 18rpx 0; padding:18rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff7f7; display:flex; align-items:center; gap:16rpx; }
+.abnormal-icon { width:54rpx; height:54rpx; border-radius:12rpx; background:#f9e7e8; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.abnormal-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.3; }
+.abnormal-subtitle { display:block; margin-top:3rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
 .panel-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .todo-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-bottom:1rpx solid #dbe4ef; }
 .todo-stats>view { padding:16rpx 20rpx; border-right:1rpx solid #dbe4ef; display:grid; gap:4rpx; }
@@ -2784,12 +4436,37 @@ onShow(() => {
 .supplier-todo-action { grid-column:1/-1; justify-self:end; width:auto; height:56rpx; margin:0; padding:0 16rpx; border:0; border-radius:9rpx; background:#3f7d6d; color:#fff; display:flex; align-items:center; gap:7rpx; font-size:21rpx; font-weight:900; }
 .panel-title,.order-title { display:block; color:#0f172a; font-size:29rpx; font-weight:900; line-height:1.3; }
 .panel-subtitle,.order-subtitle { display:block; color:#64748b; font-size:22rpx; line-height:1.35; }
+.supplier-todo-overview { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); border-top:1rpx solid #dbe4ef; border-bottom:1rpx solid #dbe4ef; background:#fff; }
+.supplier-todo-stat { min-width:0; padding:18rpx 20rpx; border-right:1rpx solid #e2e8f0; box-sizing:border-box; }
+.supplier-todo-stat:last-child { border-right:0; }
+.supplier-todo-stat text { display:block; }
+.supplier-todo-stat text:first-child { color:#64748b; font-size:21rpx; line-height:1.3; }
+.supplier-todo-stat text:last-child { margin-top:4rpx; color:#0f172a; font-size:34rpx; line-height:1; font-weight:900; }
 .state-card { margin:20rpx; padding:20rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#475569; font-size:24rpx; }
 .state-card.error { border-color:#fecaca; background:#fff1f2; color:#dc2626; }
 .agent-empty-card { margin:22rpx; padding:26rpx 24rpx; border:1rpx dashed #bfcee0; border-radius:10rpx; background:#f8fbff; display:flex; align-items:center; gap:20rpx; }
 .agent-empty-card text { display:block; }
 .agent-empty-card text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
 .agent-empty-card text:last-child { margin-top:5rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
+.supplier-order-todo-panel { margin:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
+.supplier-order-todo-head { padding:18rpx; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.supplier-order-todo-title { display:flex; align-items:center; gap:14rpx; min-width:0; }
+.supplier-order-todo-icon { width:54rpx; height:54rpx; border-radius:12rpx; background:#eaf2ff; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.supplier-order-todo-title text { display:block; }
+.supplier-order-todo-title text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.25; }
+.supplier-order-todo-title text:last-child { margin-top:3rpx; color:#64748b; font-size:21rpx; line-height:1.3; }
+.supplier-order-todo-section { padding:18rpx; }
+.supplier-order-todo-section-head { margin-bottom:14rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.supplier-order-todo-section-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
+.supplier-order-todo-section-head text:last-child { color:#64748b; font-size:21rpx; }
+.supplier-order-todo-list { display:grid; gap:14rpx; }
+.supplier-order-todo-card { width:100%; min-width:0; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; grid-template-columns:minmax(0, 1fr); gap:14rpx; box-sizing:border-box; }
+.supplier-order-todo-main { flex:1; min-width:0; }
+.supplier-order-todo-no-row { display:flex; align-items:center; gap:10rpx; min-width:0; }
+.supplier-order-todo-no-row text:first-child { flex:1; min-width:0; color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.supplier-order-todo-no-row text:last-child { flex:0 0 auto; padding:4rpx 10rpx; border:1rpx solid #bbf7d0; border-radius:999rpx; background:#f0fdf4; color:#047857; font-size:19rpx; font-weight:900; }
+.supplier-order-todo-meta { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.accept-order-btn { width:100%; height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:10rpx; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:23rpx; font-weight:900; box-sizing:border-box; }
 .task-list { padding:18rpx; display:grid; gap:18rpx; }
 .task-card { padding:20rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
 .task-info-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14rpx; }
@@ -2806,6 +4483,65 @@ onShow(() => {
 .task-meta text:first-child { color:#94a3b8; font-size:20rpx; }
 .task-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:23rpx; font-weight:900; word-break:break-word; }
 .task-note { margin-top:16rpx; padding-top:14rpx; border-top:1rpx solid #e2e8f0; color:#475569; font-size:22rpx; line-height:1.45; display:flex; align-items:center; justify-content:space-between; }
+.archived-reconcile-panel { margin:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
+.archived-reconcile-head { padding:18rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.archived-reconcile-head > view { min-width:0; display:grid; gap:4rpx; }
+.archived-reconcile-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
+.archived-reconcile-head text:last-child { color:#64748b; font-size:21rpx; }
+.archived-reconcile-tools { padding:14rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:10rpx; align-items:center; }
+.archived-reconcile-search { min-width:0; height:56rpx; padding:0 12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
+.archived-reconcile-search input { flex:1; min-width:0; height:52rpx; color:#0f172a; font-size:22rpx; }
+.archived-reconcile-list { padding:14rpx; display:grid; gap:12rpx; }
+.archived-reconcile-card { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:12rpx; }
+.archived-reconcile-main { min-width:0; display:grid; gap:6rpx; }
+.archived-reconcile-main text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-main text:last-child { color:#475569; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-tags { display:flex; flex-wrap:wrap; gap:8rpx; align-items:center; }
+.archived-reconcile-tags text { padding:4rpx 10rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; font-weight:900; }
+.archived-reconcile-tags text:first-child { border-color:#bbf7d0; background:#f0fdf4; color:#047857; }
+.archived-reconcile-tags text:last-child { margin-left:auto; border:0; background:transparent; color:#64748b; font-weight:500; }
+.archived-reconcile-actions { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
+.archived-reconcile-actions button { height:56rpx; min-height:56rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:900; }
+.archived-reconcile-expanded { padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; gap:12rpx; }
+.archived-reconcile-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.archived-reconcile-summary-grid view { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; }
+.archived-reconcile-summary-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-summary-grid text:first-child { color:#64748b; font-size:20rpx; }
+.archived-reconcile-summary-grid text:last-child { margin-top:4rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.archived-reconcile-timeline { display:grid; gap:10rpx; padding-left:16rpx; border-left:4rpx solid #86efac; }
+.archived-reconcile-node { position:relative; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:10rpx; }
+.archived-reconcile-node::before { content:''; position:absolute; left:-26rpx; top:18rpx; width:16rpx; height:16rpx; border:4rpx solid #bbf7d0; border-radius:50%; background:#22c55e; box-sizing:border-box; }
+.archived-reconcile-node-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.archived-reconcile-node-head > view { flex:1; min-width:0; display:grid; gap:4rpx; }
+.archived-reconcile-node-head > view text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.archived-reconcile-node-head > view text:last-child { color:#64748b; font-size:20rpx; }
+.archived-reconcile-node-head > text { flex:0 0 auto; color:#64748b; font-size:20rpx; }
+.archived-reconcile-actor-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.archived-reconcile-actor-card { min-width:0; padding:12rpx; border:1rpx solid #dbeafe; border-radius:10rpx; background:#f8fbff; display:grid; gap:4rpx; }
+.archived-reconcile-actor-card text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-actor-card text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-mini-list { display:grid; gap:8rpx; }
+.archived-reconcile-mini-list view { padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; justify-content:space-between; gap:12rpx; }
+.archived-reconcile-mini-list text:first-child { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.archived-reconcile-mini-list text:last-child { color:#0f172a; font-size:21rpx; font-weight:900; }
+.reconcile-preview-dialog { width:100vw; height:88vh; max-height:88vh; border-radius:18rpx 18rpx 0 0; background:#f8fafc; display:flex; flex-direction:column; overflow:hidden; }
+.reconcile-preview-head { flex:0 0 auto; min-height:92rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.reconcile-preview-head > view { min-width:0; display:grid; gap:4rpx; }
+.reconcile-preview-head text:first-child { color:#0f172a; font-size:29rpx; font-weight:900; }
+.reconcile-preview-head text:last-child { color:#64748b; font-size:21rpx; }
+.reconcile-preview-scroll { flex:1 1 0; min-height:0; height:0; }
+.reconcile-preview-section { margin:18rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; }
+.reconcile-preview-section-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.reconcile-preview-section-title { color:#0f172a; font-size:26rpx; font-weight:900; }
+.reconcile-preview-section-head > text:last-child { color:#64748b; font-size:21rpx; }
+.reconcile-preview-row { padding:14rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; align-items:flex-start; gap:12rpx; }
+.reconcile-preview-row > view { flex:1; min-width:0; display:grid; gap:5rpx; }
+.reconcile-preview-row > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reconcile-preview-row > view text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; }
+.reconcile-preview-row > text { color:#0f172a; font-size:22rpx; font-weight:900; }
+.reconcile-preview-actions { flex:0 0 auto; padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
+.reconcile-preview-actions button { height:70rpx; min-height:70rpx; margin:0; border:1rpx solid #2f6f5f; border-radius:12rpx; background:#fff; color:#2f6f5f; font-size:24rpx; font-weight:900; }
+.reconcile-preview-actions button:last-child { background:#2f6f5f; color:#fff; }
 .top-notice { margin-bottom:14rpx; color:#475569; font-size:23rpx; text-align:center; }
 .order-head-row { align-items:center; }
 .order-head-row > view:first-child { flex:1; min-width:0; }
@@ -2895,6 +4631,39 @@ onShow(() => {
 .typing-bubble { min-width:150rpx; }
 .bottom-anchor { height:30rpx; }
 .input-bar { flex:0 0 auto; display:flex; align-items:flex-end; gap:16rpx; padding:18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
+.input-tool-chip { flex:0 0 auto; height:80rpx; min-height:80rpx; border-radius:16rpx; }
+.order-status-dialog { width:min(680rpx, calc(100vw - 56rpx)); max-height:min(1180rpx, calc(100vh - 120rpx)); border-radius:14rpx; background:#fff; box-shadow:0 30rpx 80rpx rgba(15,23,42,.25); overflow:hidden; display:flex; flex-direction:column; }
+.order-status-head { height:88rpx; padding:0 24rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.order-status-title { color:#0f172a; font-size:29rpx; font-weight:900; }
+.order-status-body { flex:1 1 auto; min-height:0; padding:22rpx 24rpx 24rpx; overflow-y:auto; box-sizing:border-box; }
+.order-status-form { display:grid; grid-template-columns:minmax(0, 1fr) 220rpx 104rpx; align-items:end; gap:12rpx; }
+.order-status-field { min-width:0; display:grid; gap:8rpx; }
+.order-status-field > text { color:#475569; font-size:22rpx; font-weight:800; }
+.order-status-field input,.order-status-select { width:100%; height:64rpx; min-height:64rpx; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#0f172a; font-size:23rpx; box-sizing:border-box; }
+.order-status-select { display:flex; align-items:center; justify-content:space-between; gap:10rpx; }
+.order-status-select text { flex:1; min-width:0; color:#0f172a; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.order-status-submit { height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:8rpx; background:#2f6f5f; color:#fff; font-size:24rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.order-status-submit[disabled] { background:#94b0a9; color:#fff; opacity:1; }
+.order-status-hint { display:block; margin-top:12rpx; color:#64748b; font-size:22rpx; line-height:1.45; }
+.order-status-result { margin-top:24rpx; padding-top:20rpx; border-top:1rpx solid #e2e8f0; }
+.order-status-section-title { display:block; color:#0f172a; font-size:26rpx; font-weight:900; }
+.order-status-stats { margin-top:14rpx; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12rpx; }
+.order-status-stats view { min-width:0; padding:16rpx 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; box-sizing:border-box; }
+.order-status-stats text { display:block; }
+.order-status-stats text:first-child { color:#64748b; font-size:21rpx; }
+.order-status-stats text:last-child { margin-top:5rpx; color:#0f172a; font-size:27rpx; font-weight:900; }
+.order-status-state { margin-top:18rpx; padding:28rpx 16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#f8fafc; color:#64748b; font-size:23rpx; text-align:center; }
+.order-status-list { margin-top:18rpx; display:grid; gap:12rpx; }
+.order-status-card { padding:16rpx 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; box-sizing:border-box; }
+.order-status-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
+.order-status-card-head > view:first-child { flex:1; min-width:0; }
+.order-status-card-head > view:last-child { flex:0 0 auto; text-align:right; }
+.order-status-card-head text { display:block; }
+.order-status-card-no { color:#0f172a; font-size:24rpx; font-weight:900; word-break:break-all; }
+.order-status-card-status { margin-top:6rpx; color:#334155; font-size:22rpx; }
+.order-status-card-head > view:last-child text:first-child { color:#64748b; font-size:21rpx; }
+.order-status-card-head > view:last-child text:last-child { margin-top:5rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.order-status-card-meta { display:block; margin-top:10rpx; color:#475569; font-size:21rpx; line-height:1.45; white-space:pre-wrap; word-break:break-word; }
 .order-process-dialog { width:min(1420rpx, calc(100vw - 40rpx)); height:min(1220rpx, calc(100vh - 80rpx)); border-radius:22rpx; background:#f8fafc; box-shadow:0 30rpx 80rpx rgba(15,23,42,.25); overflow:hidden; display:flex; flex-direction:column; }
 .order-process-head { flex:0 0 auto; padding:24rpx 30rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:flex-start; justify-content:space-between; gap:20rpx; }
 .order-process-title { display:block; color:#0f172a; font-size:31rpx; line-height:1.3; font-weight:900; }
@@ -3024,18 +4793,44 @@ onShow(() => {
 .drawer-link.active { background:#dce8f5; }
 .drawer-link text { margin-left:12rpx; color:#0f172a; font-size:25rpx; font-weight:900; }
 .drawer-section { flex:1; min-height:0; padding-top:18rpx; overflow:hidden; }
+.project-drawer-section { flex:0 0 auto; max-height:46vh; padding-bottom:14rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-section-title { display:flex; align-items:center; padding:0 14rpx 12rpx; }
 .drawer-section-title text { margin-left:10rpx; color:#64748b; font-size:24rpx; font-weight:900; }
+.project-scroll { max-height:calc(46vh - 54rpx); }
+.project-tree-project { padding:4rpx 0 8rpx; border:1rpx solid #dbeafe; border-radius:12rpx; background:#fff; }
+.project-tree-project + .project-tree-project { margin-top:10rpx; }
+.project-row { width:100%; min-height:68rpx; margin:0; padding:8rpx 14rpx; border:0; border-radius:10rpx; background:transparent; display:flex; align-items:center; justify-content:space-between; gap:10rpx; text-align:left; box-sizing:border-box; }
+.project-row:active { background:#eaf2fb; }
+.project-row-main { min-width:0; display:grid; gap:4rpx; }
+.project-name-line { min-width:0; display:flex; align-items:center; gap:8rpx; }
+.project-name-line text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:25rpx; font-weight:900; color:#0f172a; }
+.project-row-side { flex:0 0 auto; min-width:88rpx; display:flex; align-items:center; justify-content:flex-end; }
+.project-date { color:#334155; font-size:20rpx; font-weight:700; }
+.project-tree-mold { margin:0 10rpx 8rpx 24rpx; padding-left:12rpx; border-left:1rpx solid #bfdbfe; }
+.project-mold-row,
+.project-order-row { width:100%; min-height:58rpx; margin:0; padding:6rpx 10rpx; border:0; border-radius:10rpx; background:transparent; display:flex; align-items:center; justify-content:space-between; gap:10rpx; text-align:left; box-sizing:border-box; }
+.project-mold-row:active,
+.project-order-row:active { background:#eff6ff; }
+.project-mold-row .project-name-line text { font-size:23rpx; }
+.project-order-row { margin-left:20rpx; width:calc(100% - 20rpx); min-height:52rpx; }
+.project-order-row .project-name-line text { max-width:210rpx; color:#334155; font-size:21rpx; font-weight:800; }
+.project-order-side { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; min-width:0; }
+.project-order-side text:first-child:not(.project-date) { max-width:76rpx; padding:3rpx 8rpx; border:1rpx solid #99f6e4; border-radius:999rpx; background:#f0fdfa; color:#0f766e; font-size:18rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .session-scroll { height:100%; min-height:0; }
 .session-empty { display:block; padding:24rpx 14rpx; color:#94a3b8; font-size:23rpx; }
 .session-group { margin-bottom:18rpx; }
 .session-group-label { display:block; padding:8rpx 14rpx; color:#94a3b8; font-size:21rpx; }
 .session-item { min-height:72rpx; padding:12rpx 10rpx 12rpx 18rpx; border-radius:14rpx; display:flex; align-items:center; background:transparent; }
 .session-item.active { background:#eaf2ff; }
+.session-item.pinned { background:#fff7ed; }
+.session-item.pinned.active { background:#eaf2ff; }
 .session-item-main { flex:1; min-width:0; }
-.session-title { display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.session-title-line { display:flex; align-items:center; gap:8rpx; min-width:0; }
+.session-title { flex:1; min-width:0; display:block; color:#0f172a; font-size:25rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.session-pin { flex:0 0 auto; padding:2rpx 8rpx; border:1rpx solid #fed7aa; border-radius:999rpx; background:#fff7ed; color:#c2410c; font-size:18rpx; font-weight:900; }
 .session-time { display:block; margin-top:4rpx; color:#94a3b8; font-size:21rpx; }
-.session-delete { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.session-action { flex:0 0 auto; width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:transparent; display:flex; align-items:center; justify-content:center; }
+.session-action:active { background:#e2e8f0; }
 .drawer-foot { flex:0 0 auto; height:70rpx; padding:0 14rpx; border-top:1rpx solid #e2e8f0; display:flex; align-items:center; color:#64748b; }
 .drawer-foot text { margin-left:12rpx; font-size:25rpx; font-weight:800; }
 @media (max-width: 600px) {
@@ -3052,6 +4847,9 @@ onShow(() => {
   .process-detail-item { align-items:flex-start; }
   .process-qty { flex-basis:126rpx; }
   .process-qty input { width:126rpx; }
+  .order-status-dialog { width:calc(100vw - 44rpx); }
+  .order-status-form { grid-template-columns:1fr; }
+  .order-status-submit { width:100%; }
 }
 button::after { border:0; }
 </style>

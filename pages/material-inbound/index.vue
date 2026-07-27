@@ -130,7 +130,7 @@
 
       <view v-if="loadingDetails" class="state-card">
         <uni-icons type="spinner-cycle" size="26" color="#2f7df6" />
-        <text class="state-title">正在加载发货明细...</text>
+        <text class="state-title">正在加载入库明细...</text>
       </view>
 
       <view v-else-if="!displayDetails.length" class="state-card empty">
@@ -372,6 +372,56 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="orderPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel delivery-panel">
+        <view class="popup-head">
+          <view class="popup-main">
+            <text class="popup-title">选择采购订单</text>
+            <text class="popup-subtitle">选中订单后自动同步供应商并带出可入库明细</text>
+          </view>
+          <button class="popup-close" @click="closeOrderPicker">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <uni-search-bar
+          v-model="orderKeyword"
+          class="supplier-search"
+          radius="16"
+          placeholder="搜索采购订单/模具/供应商"
+          cancel-button="none"
+          bg-color="#ffffff"
+          @confirm="searchOrders"
+          @clear="searchOrders"
+        />
+        <scroll-view class="supplier-list" scroll-y>
+          <view v-if="!filteredOrderRows.length" class="supplier-empty">
+            <uni-icons type="folder-add" size="28" color="#94a3b8" />
+            <text>暂无可入库采购订单</text>
+          </view>
+          <view
+            v-for="item in filteredOrderRows"
+            :key="item.id"
+            :class="String(item.id) === String(inboundForm.orderId) ? 'delivery-card active' : 'delivery-card'"
+            @click="selectOrder(item)"
+          >
+            <view class="delivery-main">
+              <view class="delivery-head">
+                <text class="delivery-no">{{ textOf(item.orderNo) }}</text>
+                <uni-tag :text="numText(item.remainingQuantity, 3)" type="primary" size="small" :circle="true" />
+              </view>
+              <text class="delivery-meta">{{ orderMetaText(item) }}</text>
+            </view>
+            <uni-icons
+              v-if="String(item.id) === String(inboundForm.orderId)"
+              type="checkmarkempty"
+              size="22"
+              color="#2f7df6"
+            />
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="deliveryPopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel delivery-panel">
         <view class="popup-head">
@@ -512,15 +562,18 @@ const inboundTypePopup = ref(null)
 const inspectResultPopup = ref(null)
 const warehousePopup = ref(null)
 const supplierPopup = ref(null)
+const orderPopup = ref(null)
 const deliveryPopup = ref(null)
 const quantityPopup = ref(null)
 const datePopup = ref(null)
 const warehouseRows = ref([])
 const partnerRows = ref([])
+const orderRows = ref([])
 const deliveryRows = ref([])
 const displayDetails = ref([])
 const warehouseKeyword = ref('')
 const supplierKeyword = ref('')
+const orderKeyword = ref('')
 const deliveryKeyword = ref('')
 const loadingDetails = ref(false)
 const savingInbound = ref(false)
@@ -551,6 +604,8 @@ const inboundForm = reactive({
   inspectResult: 0,
   partnerId: null,
   partnerName: '',
+  orderId: null,
+  orderNo: '',
   deliveryId: null,
   deliveryNo: '',
   remark: '',
@@ -558,6 +613,8 @@ const inboundForm = reactive({
 const routePreset = ref({
   partnerId: null,
   partnerName: '',
+  orderId: null,
+  orderNo: '',
   deliveryId: null,
   deliveryNo: '',
 })
@@ -609,6 +666,15 @@ const filteredSupplierRows = computed(() => {
       .some((value) => value.includes(keyword))
   })
 })
+const filteredOrderRows = computed(() => {
+  const keyword = trim(orderKeyword.value).toLowerCase()
+  if (!keyword) return orderRows.value
+  return orderRows.value.filter((item) => {
+    return [item.orderNo, item.moldNo, item.partnerName]
+      .map((value) => trim(value).toLowerCase())
+      .some((value) => value.includes(keyword))
+  })
+})
 const filteredDeliveryRows = computed(() => {
   const keyword = trim(deliveryKeyword.value).toLowerCase()
   if (!keyword) return deliveryRows.value
@@ -631,8 +697,8 @@ const dateDayOptions = computed(() => {
   return Array.from({ length: days }, (_, index) => index + 1)
 })
 const detailTipText = computed(() => {
-  if (loadingDetails.value) return '正在按发货单加载明细'
-  if (!inboundForm.deliveryId) return '请选择发货单后带出明细'
+  if (loadingDetails.value) return '正在按采购订单加载明细'
+  if (!inboundForm.orderId) return '请选择采购订单后带出明细'
   return `共 ${inboundDetails.value.length} 条，点击明细可修改数量`
 })
 
@@ -696,6 +762,21 @@ function normalizeWarehouse(item = {}) {
   }
 }
 
+function normalizePurchaseOrder(item = {}) {
+  const orderId = item.orderId ?? item.order_id ?? item.id
+  return {
+    id: orderId,
+    orderId,
+    orderNo: item.orderNo ?? item.order_no ?? '',
+    partnerId: item.partnerId ?? item.partner_id ?? null,
+    partnerName: item.partnerName ?? item.partner_name ?? '',
+    moldId: item.moldId ?? item.mold_id ?? null,
+    moldNo: item.moldNo ?? item.mold_no ?? '',
+    detailCount: item.detailCount ?? item.detail_count ?? 0,
+    remainingQuantity: item.remainingQuantity ?? item.remaining_quantity ?? 0
+  }
+}
+
 function warehouseMetaText(item = {}) {
   return [
     item.warehouseNo,
@@ -713,6 +794,15 @@ function supplierMetaText(item = {}) {
     item.contactName,
     item.contactPhone
   ].filter((value) => has(value)).join(' / ') || '供应商主数据'
+}
+
+function orderMetaText(item = {}) {
+  return [
+    item.moldNo ? `模具 ${item.moldNo}` : '',
+    item.partnerName,
+    `${numText(item.detailCount, 0)} 项`,
+    `可入 ${numText(item.remainingQuantity, 3)}`
+  ].filter((value) => has(value)).join(' / ')
 }
 
 function deliveryMetaText(item = {}) {
@@ -870,6 +960,10 @@ async function queryDetails() {
     await loadSupplierDeliveryDetails(false)
     return
   }
+  if (inboundForm.orderId && !loadingDetails.value) {
+    await loadPurchaseInboundDetails(false)
+    return
+  }
   completeDetailsView()
 }
 
@@ -878,14 +972,15 @@ function normalizeInboundDetails(details = []) {
     .map((item, index) => {
       const remainingQuantity = num(item.remainingQuantity)
       const quantity = Math.min(Math.max(numInput(item.quantityText) ?? remainingQuantity, 0), remainingQuantity)
-      const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? item.id
+      const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? null
       const supplierDeliveryId = item.supplierDeliveryId ?? item.supplier_delivery_id ?? item.deliveryId ?? item.delivery_id ?? inboundForm.deliveryId
       const deliveryNo = item.deliveryNo ?? item.delivery_no ?? inboundForm.deliveryNo
+      const orderDetailId = item.orderDetailId ?? item.purchaseOrderDetailId ?? item.purchase_order_detail_id ?? item.order_detail_id
       return {
-        key: item.key || `delivery-${supplierDeliveryDetailId || index}`,
+        key: item.key || (supplierDeliveryDetailId != null ? `delivery-${supplierDeliveryDetailId}` : `order-${orderDetailId || index}`),
         orderId: item.orderId ?? item.purchaseOrderId ?? item.purchase_order_id,
         orderNo: item.orderNo || item.purchaseOrderNo || item.purchase_order_no || '',
-        orderDetailId: item.orderDetailId ?? item.purchaseOrderDetailId ?? item.purchase_order_detail_id,
+        orderDetailId,
         supplierDeliveryId,
         supplierDeliveryDetailId,
         deliveryNo,
@@ -900,14 +995,14 @@ function normalizeInboundDetails(details = []) {
         receivedQuantity: item.receivedQuantity ?? item.receivedQty ?? item.received_qty ?? 0,
         returnQuantity: item.returnQuantity ?? item.returnQty ?? item.return_qty ?? 0,
         remainingQuantity,
-        moldNo: item.moldNo || '',
+        moldNo: item.moldNo || item.mold_no || '',
         partName: item.partName || item.partNo || '',
         quantityText: quantity > 0 ? numText(quantity, 3) : '',
         unitPriceText: numText(item.unitPrice ?? item.unitPriceText, 2),
         remark: item.remark ?? '',
       }
     })
-    .filter((item) => item.supplierDeliveryDetailId != null && item.orderDetailId != null && (numInput(item.quantityText) || 0) > 0)
+    .filter((item) => item.orderDetailId != null && (numInput(item.quantityText) || 0) > 0)
 }
 
 function processorDeliveryDetailIdOf(item = {}) {
@@ -1059,6 +1154,8 @@ async function searchSuppliers() {
 async function selectSupplier(partner) {
   inboundForm.partnerId = partner?.id ?? null
   inboundForm.partnerName = partner?.partnerName || ''
+  inboundForm.orderId = null
+  inboundForm.orderNo = ''
   inboundForm.deliveryId = null
   inboundForm.deliveryNo = ''
   deliveryRows.value = []
@@ -1066,6 +1163,42 @@ async function selectSupplier(partner) {
   reloadDetailsView()
   closeSupplierPicker()
   await loadSupplierDeliveries(true)
+}
+
+async function openOrderPicker() {
+  if (!orderRows.value.length) {
+    await loadPurchaseInboundOrders(false)
+  }
+  if (!orderRows.value.length) {
+    toast.showToast('暂无可入库采购订单')
+    return
+  }
+  orderKeyword.value = ''
+  orderPopup.value?.open?.()
+}
+
+function closeOrderPicker() {
+  orderPopup.value?.close?.()
+}
+
+async function searchOrders() {
+  await loadPurchaseInboundOrders(false, trim(orderKeyword.value))
+}
+
+async function selectOrder(order) {
+  inboundForm.orderId = order?.orderId ?? order?.id ?? null
+  inboundForm.orderNo = order?.orderNo || ''
+  inboundForm.partnerId = order?.partnerId ?? null
+  inboundForm.partnerName = order?.partnerName || ''
+  inboundForm.deliveryId = null
+  inboundForm.deliveryNo = ''
+  deliveryRows.value = []
+  clearInboundDetails()
+  closeOrderPicker()
+  await loadPurchaseInboundDetails(true)
+  if (inboundForm.partnerId) {
+    await loadSupplierDeliveries(false)
+  }
 }
 
 async function openDeliveryPicker() {
@@ -1104,12 +1237,16 @@ function applyRoutePreset(options = {}) {
   const preset = {
     partnerId: routeId(options.partnerId || options.supplierId || options.supplier_id),
     partnerName: routeText(options.partnerName || options.supplierName || options.supplier_name),
+    orderId: routeId(options.orderId || options.purchaseOrderId || options.purchase_order_id),
+    orderNo: routeText(options.orderNo || options.purchaseOrderNo || options.purchase_order_no),
     deliveryId: routeId(options.deliveryId || options.supplierDeliveryId || options.businessId || options.id),
     deliveryNo: routeText(options.deliveryNo || options.delivery_no || options.businessNo || options.no),
   }
   routePreset.value = preset
   if (preset.partnerId) inboundForm.partnerId = preset.partnerId
   if (preset.partnerName) inboundForm.partnerName = preset.partnerName
+  if (preset.orderId) inboundForm.orderId = preset.orderId
+  if (preset.orderNo) inboundForm.orderNo = preset.orderNo
   if (preset.deliveryId) inboundForm.deliveryId = preset.deliveryId
   if (preset.deliveryNo) inboundForm.deliveryNo = preset.deliveryNo
 }
@@ -1142,6 +1279,61 @@ async function loadPartners(keyword = '', showTips = true) {
   if (!partnerLocked.value && !inboundForm.partnerId && partnerRows.value.length === 1) {
     inboundForm.partnerId = partnerRows.value[0].id
     inboundForm.partnerName = partnerRows.value[0].partnerName || ''
+  }
+}
+
+async function loadPurchaseInboundOrders(showTips = false, keyword = '') {
+  const res = await materialIOApi.listPurchaseInboundOrders({
+    query: keyword,
+    partnerId: partnerLocked.value ? userPartnerId.value : null,
+    limit: 500,
+  })
+  if (res.code !== API_CODE_SUCCESS) {
+    if (showTips) toast.showErrorToast(res.message || '加载采购订单失败')
+    return
+  }
+
+  orderRows.value = (Array.isArray(res.data) ? res.data : []).map((item) => normalizePurchaseOrder(item))
+  if (showTips && !orderRows.value.length) {
+    toast.showToast('暂无可入库采购订单')
+  }
+}
+
+async function loadPurchaseInboundDetails(showTips = false) {
+  if (!inboundForm.orderId) {
+    if (showTips) toast.showToast('请先选择采购订单')
+    return
+  }
+
+  loadingDetails.value = true
+  try {
+    const res = await materialIOApi.listPurchaseInboundDetails({
+      orderId: inboundForm.orderId,
+      limit: 500,
+    })
+    if (res.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(res.message || '加载采购订单明细失败')
+      return
+    }
+
+    const rawRows = Array.isArray(res.data) ? res.data : []
+    const first = rawRows[0] || {}
+    inboundForm.orderNo = first.orderNo || inboundForm.orderNo
+    inboundForm.partnerId = first.partnerId ?? first.partner_id ?? inboundForm.partnerId
+    inboundForm.partnerName = first.partnerName || first.partner_name || inboundForm.partnerName
+    const rows = normalizeInboundDetails(rawRows)
+    replaceInboundDetails(rows)
+    completeDetailsView(rows)
+    if (showTips) {
+      if (rows.length) {
+        toast.showSuccessToast(`已带出供应商及 ${rows.length} 条采购明细`)
+      } else {
+        toast.showToast('该采购订单暂无剩余可入库明细')
+      }
+    }
+  } finally {
+    loadingDetails.value = false
+    completeDetailsView()
   }
 }
 
@@ -1207,6 +1399,10 @@ async function loadSupplierDeliveryDetails(showTips = false) {
     const rows = isProcessorMode.value
       ? normalizeProcessorInboundDetails(res.data || [], delivery)
       : normalizeInboundDetails(delivery.detailList || delivery.detail_list || [])
+    if (!isProcessorMode.value && rows.length) {
+      inboundForm.orderId = rows[0].orderId ?? inboundForm.orderId
+      inboundForm.orderNo = rows[0].orderNo || inboundForm.orderNo
+    }
     if (isProcessorMode.value) {
       inboundForm.inboundType = 3
       inboundForm.processorInboundTarget = delivery.outsourceScope === 'operation' ? 'semi_finished' : 'finished'
@@ -1283,6 +1479,8 @@ function resetInbound() {
   inboundForm.inboundDate = today()
   inboundForm.inspectResult = 0
   inboundForm.remark = ''
+  inboundForm.orderId = null
+  inboundForm.orderNo = ''
   inboundForm.deliveryId = null
   inboundForm.deliveryNo = ''
   if (!partnerLocked.value) {
@@ -1305,8 +1503,8 @@ function validInbound() {
     toast.showToast(`请选择${partnerLabel.value}`)
     return false
   }
-  if (!inboundForm.deliveryId) {
-    toast.showToast('请选择发货单')
+  if (!isProcessorMode.value && !inboundForm.orderId) {
+    toast.showToast('请选择采购订单')
     return false
   }
   if (!has(inboundForm.warehouse)) {
@@ -1400,9 +1598,7 @@ async function submitInbound() {
 
     toast.showSuccessToast(isProcessorMode.value ? '加工商入库已提交并进入待检' : '供应商入库申请已提交')
     resetInbound()
-    if (inboundForm.partnerId) {
-      await loadSupplierDeliveries(false)
-    }
+    await loadPurchaseInboundOrders(false)
   } finally {
     savingInbound.value = false
   }
@@ -1418,9 +1614,14 @@ async function initPage(options = {}) {
   inboundForm.inboundType = isProcessorMode.value ? 3 : 1
   applyRoutePreset(options)
   await userStore.getProfile()
-  await Promise.all([loadWarehouses(), loadPartners()])
+  await Promise.all([loadWarehouses(), loadPartners(), loadPurchaseInboundOrders(false)])
   if (routePreset.value.deliveryId) {
     await loadSupplierDeliveryDetails(false)
+    if (inboundForm.partnerId) {
+      await loadSupplierDeliveries(false)
+    }
+  } else if (routePreset.value.orderId) {
+    await loadPurchaseInboundDetails(false)
     if (inboundForm.partnerId) {
       await loadSupplierDeliveries(false)
     }

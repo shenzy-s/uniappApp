@@ -485,7 +485,7 @@ const hasUploadResult = computed(() => {
   return Boolean(currentCard.sessionId || currentCard.fileName)
 })
 const summaryCount = computed(() => sheetType.value === 'mold_repair' ? repairCard.totalExceptions || repairExceptions.value.length || 0 : previewRows.value.length || 0)
-const canConfirmImport = computed(() => Boolean(currentCard.sessionId && currentCard.canImport && !currentCard.requestNo))
+const canConfirmImport = computed(() => Boolean(currentCard.sessionId && currentCard.canImport && !currentCard.errors.length && !currentCard.requestNo))
 const showFloatingActions = computed(() => hasUploadResult.value && sheetType.value !== 'mold_repair')
 const currentSheetType = computed(() => sheetTypeOptions.find((item) => item.value === sheetType.value) || sheetTypeOptions[0])
 const sheetTypeLabel = computed(() => currentSheetType.value?.text || '设计')
@@ -560,8 +560,11 @@ function createEmptyCard() {
     moldCodeMatched: false,
     warnings: [],
     errors: [],
+    validationWarnings: [],
+    validationErrors: [],
     previewRows: [],
     canImport: false,
+    parseCanImport: false,
     duplicateUpload: false,
     duplicateRequestNo: '',
     totalQuantity: 0,
@@ -612,7 +615,45 @@ function normalizeList(value) {
   return Array.isArray(value) ? value.filter((item) => trimText(item)) : []
 }
 
+function uniqueMessages(values = []) {
+  return Array.from(new Set(values.map((item) => trimText(item)).filter(Boolean)))
+}
+
+function isEffectivelyEmptyPreviewRow(row = {}) {
+  const identity = trimText(rowValue(row, 'item_name', 'itemName', 'material_name', 'materialName', 'spec_raw', 'specRaw', 'specification', 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo'))
+  const quantity = numberValue(rowValue(row, 'qty', 'quantity'))
+  return !identity && quantity <= 0
+}
+
+function filterImportablePreviewRows(rows = []) {
+  return Array.isArray(rows) ? rows.filter((row) => !isEffectivelyEmptyPreviewRow(row)) : []
+}
+
+function firstArrayValue(...values) {
+  return values.find((value) => Array.isArray(value)) || []
+}
+
+function resolvePreviewRows(source = {}) {
+  const data = source?.data && typeof source.data === 'object' ? source.data : {}
+  return firstArrayValue(
+    source.previewRows,
+    source.preview_rows,
+    source.rows,
+    source.items,
+    source.details,
+    source.materials,
+    data.previewRows,
+    data.preview_rows,
+    data.rows,
+    data.items,
+    data.details,
+    data.materials,
+  )
+}
+
 function normalizeCard(source = {}) {
+  const sourceRows = resolvePreviewRows(source)
+  const importableRows = filterImportablePreviewRows(sourceRows)
   return {
     ...createEmptyCard(),
     sessionId: Number(source.sessionId ?? source.session_id ?? 0),
@@ -622,13 +663,14 @@ function normalizeCard(source = {}) {
     moldCodeMatched: Boolean(source.moldCodeMatched ?? source.mold_code_matched),
     warnings: normalizeList(source.warnings),
     errors: normalizeList(source.errors),
-    previewRows: Array.isArray(source.previewRows)
-      ? source.previewRows
-      : (Array.isArray(source.preview_rows) ? source.preview_rows : []),
+    validationWarnings: normalizeList(source.validationWarnings || source.validation_warnings),
+    validationErrors: normalizeList(source.validationErrors || source.validation_errors),
+    previewRows: importableRows,
     canImport: Boolean(source.canImport ?? source.can_import),
+    parseCanImport: Boolean(source.parseCanImport ?? source.parse_can_import ?? source.canImport ?? source.can_import),
     duplicateUpload: Boolean(source.duplicateUpload ?? source.duplicate_upload),
     duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
-    totalQuantity: Number(source.totalQuantity ?? source.total_quantity ?? 0),
+    totalQuantity: importableRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0),
     expectedDate: source.expectedDate ?? source.expected_date ?? '',
     designOrderType: source.designOrderType ?? source.design_order_type ?? 'new_model',
     designOrderSubType: source.designOrderSubType ?? source.design_order_sub_type ?? '',
@@ -661,6 +703,68 @@ function applyCard(source) {
   previewRows.value = [...currentCard.previewRows]
   listExpanded.value = false
   loaded.value = true
+}
+
+function mergeValidationResult(card = currentCard, validation = {}) {
+  const validationErrors = uniqueMessages(validation.errors || [])
+  const validationWarnings = uniqueMessages(validation.warnings || []).filter((item) => !validationErrors.includes(item))
+  const baseErrors = uniqueMessages(card.errors || []).filter((item) => !normalizeList(card.validationErrors).includes(item))
+  const baseWarnings = uniqueMessages(card.warnings || []).filter((item) => !normalizeList(card.validationWarnings).includes(item))
+  const errors = uniqueMessages([...baseErrors, ...validationErrors])
+  const warnings = uniqueMessages([...baseWarnings, ...validationWarnings])
+    .filter((item) => !errors.includes(item))
+  const validationCanImport = validation.canImport ?? validation.can_import
+  const parseCanImport = card.parseCanImport ?? card.parse_can_import ?? card.canImport
+  return {
+    ...card,
+    errors,
+    warnings,
+    validationErrors,
+    validationWarnings,
+    parseCanImport: Boolean(parseCanImport),
+    canImport: Boolean(parseCanImport && validationCanImport !== false && !errors.length),
+  }
+}
+
+function validatePayloadFromCard(card = currentCard) {
+  return {
+    sessionId: card.sessionId,
+    sheetType: card.sheetType || sheetType.value,
+    moldCode: card.moldCode,
+    previewRows: card.previewRows,
+  }
+}
+
+async function validateCurrentCard(card = currentCard) {
+  const response = await designUploadApi.validate(validatePayloadFromCard(card))
+  if (response.code !== API_CODE_SUCCESS) {
+    const message = designUploadFailureMessage(response, '设计上传校验失败')
+    return mergeValidationResult(card, { errors: [message], warnings: [message], canImport: false })
+  }
+  return mergeValidationResult(card, response.data || response || {})
+}
+
+function isGenericInterfaceError(message) {
+  const text = trimText(message)
+  return text === '接口异常' || /^interface error$/i.test(text)
+}
+
+function designUploadFailureMessage(source = {}, fallback = '设计上传处理失败') {
+  const message = trimText(source.message || source.msg || source.error || source.detail)
+  if (message && !isGenericInterfaceError(message)) return message
+  if (sheetType.value === 'mold_repair') {
+    return '解析失败：请确认上传的是修模改模图纸文件，或稍后重试'
+  }
+  return `解析失败：请确认上传的是${sheetTypeLabel.value} Excel/CSV，文件内容与当前类型一致`
+}
+
+function responseHasUsableDesignPayload(response = {}) {
+  if (sheetType.value === 'mold_repair') {
+    const payload = response.data || response
+    return Boolean(payload?.factoryModel || payload?.factory_model || Number(payload?.totalExceptions || payload?.total_exceptions || 0) > 0 || Array.isArray(payload?.exceptions))
+  }
+  const parsedCard = normalizeCard(response.data || response)
+  return Boolean(parsedCard.sessionId || parsedCard.previewRows.length)
 }
 
 function applyRepairCard(source, fileName) {
@@ -903,19 +1007,27 @@ async function uploadSelectedFile(file) {
   uploading.value = true
   try {
     const response = sheetType.value === 'mold_repair'
-      ? await designUploadApi.uploadMoldRepair(file.path)
-      : await designUploadApi.parse(file.path, sheetType.value)
-    if (response.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(response.message || '设计上传处理失败')
+      ? await designUploadApi.uploadMoldRepair(file.path, file.name)
+      : await designUploadApi.parse(file.path, sheetType.value, file.name)
+    if (response.code !== API_CODE_SUCCESS && !responseHasUsableDesignPayload(response)) {
+      toast.showErrorToast(designUploadFailureMessage(response, '设计上传处理失败'))
       return
     }
     if (sheetType.value === 'mold_repair') {
       applyRepairCard(response.data || response, file.name)
       toast.showSuccessToast(response.message || '修模改模已处理')
     } else {
-      applyCard(response.data || response)
-      toast.showSuccessToast(`已解析文件：${file.name}`)
+      const parsedCard = normalizeCard(response.data || response)
+      const checkedCard = await validateCurrentCard(parsedCard)
+      applyCard(checkedCard)
+      if (checkedCard.errors.length) {
+        toast.showErrorToast(checkedCard.errors[0] || '设计上传校验未通过')
+      } else {
+        toast.showSuccessToast(`已解析文件：${file.name}`)
+      }
     }
+  } catch (error) {
+    toast.showErrorToast(designUploadFailureMessage(error, '设计上传处理失败'))
   } finally {
     uploading.value = false
   }
@@ -923,6 +1035,12 @@ async function uploadSelectedFile(file) {
 
 async function confirmImport() {
   if (!canConfirmImport.value || submitting.value) return
+  const checkedCard = await validateCurrentCard(currentCard)
+  applyCard(checkedCard)
+  if (checkedCard.errors.length || !checkedCard.canImport) {
+    toast.showErrorToast(checkedCard.errors[0] || '设计上传校验未通过，请先修正明细')
+    return
+  }
   approvalPickerLoading.value = true
   approvalLaunchConfig.value = null
   openPickerNodeCode.value = ''
@@ -965,10 +1083,9 @@ async function submitApprovalPicker() {
   const approverOverrides = selectableApprovalNodes.value
     .map((node) => ({
       nodeCode: launchNodeCode(node),
-      roleIds: launchNodeRoleIds(node),
       userIds: [Number(approvalOverrideForm[launchNodeCode(node)])].filter(Boolean),
     }))
-    .filter((item) => item.userIds.length || item.roleIds.length)
+    .filter((item) => item.userIds.length)
   approvalSubmitting.value = true
   try {
     await submitImport(approverOverrides)
@@ -1077,7 +1194,7 @@ function nodeCanSelectUser(node = {}) {
   const selectionMode = node.selectionMode || node.selection_mode || 'role_auto'
   const approverType = node.approverType || node.approver_type || ''
   const allowOverride = node.allowSubmitterOverride === true || node.allow_submitter_override === true
-  return launchNodeCandidateUsers(node).length > 0 && (selectionMode === 'role_user_select' || allowOverride || approverType === 'role')
+  return launchNodeCandidateUsers(node).length > 0 && (selectionMode === 'role_user_select' || allowOverride || approverType === 'dept_head')
 }
 
 function selectedApprovalUser(node = {}) {

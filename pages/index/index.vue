@@ -1,9 +1,9 @@
 ﻿<template>
   <view class="index-layout">
     <workbench-reminder />
-    <view class="top-bar">
+    <view class="top-bar" :style="topBarStyle">
       <button class="menu-trigger" @click="openMenuDrawer">
-        <uni-icons type="list" size="24" color="#0f172a" />
+        <uni-icons type="list" size="28" color="#111827" />
       </button>
       <view class="top-title">
         <text>首页</text>
@@ -11,16 +11,16 @@
       </view>
       <view class="top-spacer"></view>
     </view>
-    <view class="index-page">
+    <view class="index-page" :style="indexPageStyle">
       <dashboard-workbench embedded />
     </view>
 
     <view v-if="drawerVisible" class="drawer-mask" @click="closeMenuDrawer"></view>
-    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'">
+    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'" :style="sideDrawerStyle">
       <view class="drawer-head">
         <view class="drawer-brand">
           <view class="drawer-logo">
-            <text>模</text>
+            <image src="/static/logo2.png" mode="aspectFit" />
           </view>
           <view class="drawer-brand-text">
             <text class="drawer-title">模具项目管理系统</text>
@@ -148,8 +148,10 @@ function normalizeMenuGroupTitle(title, route = {}) {
     || routePath === 'workflow'
     || normalizedTitle === '审批管理'
     || normalizedTitle === '审批中心'
+    || normalizedTitle === '消息管理'
+    || normalizedTitle === '工作流设置'
   ) {
-    return '消息管理'
+    return '工作流设置'
   }
   if (normalizedTitle === 'AI 管理') {
     return 'AI智能对话'
@@ -192,6 +194,7 @@ function getRouteKey(route = {}) {
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('supplier')) return 'ai:supplier'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('processor')) return 'ai:processor'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('quality_user')) return 'ai:qualityUser'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('finance_user')) return 'ai:financeUser'
   if (
     path === 'inspection-record' ||
     routeName === 'QualityInspectionRecord' ||
@@ -240,6 +243,8 @@ export default {
     const drawerVisible = ref(false)
     const expandedMenuGroups = ref([])
     const expandedMenuParents = ref([])
+    let homeBadgeCountPromise = null
+    const statusBarHeight = ref(0)
 
     const userInfo = computed(() => userStore.userInfo.value || {})
     const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeRoleKey).filter(Boolean))
@@ -253,6 +258,15 @@ export default {
       if (isSupplier.value) return '供应商'
       return '平台用户'
     })
+    const topBarStyle = computed(() => ({
+      paddingTop: `${statusBarHeight.value}px`
+    }))
+    const indexPageStyle = computed(() => ({
+      top: `${statusBarHeight.value + 44}px`
+    }))
+    const sideDrawerStyle = computed(() => ({
+      paddingTop: `${statusBarHeight.value}px`
+    }))
     const menuGroups = [
       {
         key: 'dashboard',
@@ -1036,19 +1050,34 @@ export default {
         ],
       },
       {
-        key: 'message',
-        title: '消息管理',
+        key: 'workflowSettings',
+        title: '工作流设置',
         items: [
           {
-            name: '流程定义',
-            icon: '流',
-            iconBg: '#eff6ff',
-            iconColor: '#2563eb',
-            path: '/pages/workflow/process-definition/index',
-            permissions: ['workflow:process:list', 'workflow:process:query', 'workflow:list', 'workflow:processDefinition:list'],
-            routeKeys: ['workflow/processDefinition|workflow/process|processDefinition|流程定义'],
+            name: '运维调度',
+            icon: '调',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            permissions: ['workflow:list'],
+            routeKeys: ['workflow/opsSchedule|opsSchedule|运维调度'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
+            disabled: true,
+            badgeText: '建设中',
+          },
+          {
+            name: '归档任务',
+            icon: '档',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            permissions: ['workflow:list'],
+            routeKeys: ['workflow/archiveTask|archiveTask|归档任务'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            disabled: true,
+            badgeText: '建设中',
           },
           {
             name: '我的待办',
@@ -1062,32 +1091,280 @@ export default {
             forceStaticGroup: true,
           },
           {
-            name: '消息中心',
-            icon: '消',
+            name: '审批消息',
+            icon: '审',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
             path: '/pages/message/index',
             permissions: ['system:message:list', 'system:message:query', 'system:notice:list', 'workflow:list'],
-            routeKeys: ['message|MessageCenter|system/message|消息中心'],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: '我的申请',
-            icon: '申',
-            iconBg: '#f0fdf4',
-            iconColor: '#16a34a',
-            path: '/pages/workflow/application/index',
-            permissions: ['workflow:application:list', 'workflow:myApplication:list', 'workflow:list', 'workflow:process:query'],
-            routeKeys: ['workflow/myApplication|myApplication|MyApplication|我的申请|申请'],
+            routeKeys: ['workflow/approvalMessage|approvalMessage|message|MessageCenter|system/message|审批消息|消息中心'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
         ],
       },
       {
-        key: 'dataManagement',
-        title: '数据管理',
+        key: 'erpNewMenu',
+        title: 'ERP新增菜单',
+        items: [
+          {
+            name: '长条费规则',
+            icon: '长',
+            iconBg: '#fef3c7',
+            iconColor: '#d97706',
+            path: '/pages/master/steelLongFee/index',
+            permissions: ['master:steelLongFee:list'],
+            routeKeys: [
+              'erpNewMenu|ERP新增菜单|长条费规则',
+              'erp/newMenu|erpNewMenu|长条费规则',
+              'master/steelLongFee|steelLongFee|长条费规则',
+              'master/price/steelLongFee|steelLongFee|MasterSteelLongFee|长条费规则',
+              'ERP新增菜单',
+              '长条费规则',
+            ],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+        ],
+      },
+      {
+        key: 'supplyChainCollaboration',
+        title: '供应链协同管理',
+        items: [
+          {
+            name: '供应商注册',
+            icon: '注',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            routeKeys: ['supplier/register|供应商注册'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            disabled: true,
+            badgeText: '建设中',
+          },
+          {
+            name: '菜单管理',
+            icon: '菜',
+            iconBg: '#f8fafc',
+            iconColor: '#94a3b8',
+            path: '',
+            routeKeys: ['supplier/menu|供应商菜单管理|菜单管理'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+            disabled: true,
+            badgeText: '建设中',
+          },
+          {
+            name: '供应商订单',
+            parentName: '供应商协同',
+            icon: '单',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/supplier/order/index',
+            permissions: ['supplier:purchaseOrder:list'],
+            accessRoles: ['supplier'],
+            routeKeys: ['supplier/order|SupplierOrder|供应商订单|供应商采购订单'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '供应商AI对话',
+            parentName: '供应商协同',
+            icon: 'AI',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/supplier/residentAiConversation/index?entry=supply-chain-ai',
+            permissions: [
+              'ai:procurementConversation:supplier',
+              'supplier:aiConversation:list',
+              'supplier:purchaseOrder:list',
+            ],
+            exactRoles: [SUPPLIER_ROLE_KEY],
+            routeKeys: ['ai:supplier'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '采购报价任务',
+            parentName: '供应商协同',
+            icon: '报',
+            iconBg: '#fff7ed',
+            iconColor: '#d97706',
+            path: '/pages/entrust/quotation/index',
+            permissions: ['supplier:quote:list', 'entrust:quotation:list', 'entrust:processor:inquiry'],
+            routeKeys: ['supplier/quote|SupplierQuote|采购报价任务'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '委外加工询价',
+            parentName: '供应商协同',
+            icon: '询',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/entrust/inquiry/index',
+            permissions: ['entrust:inquiry:list', 'entrust:quotation:list'],
+            routeKeys: ['supplier/outsourceQuote|supplier/outsourcingInquiry|entrust/inquiry|委外加工询价'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '供应商发货',
+            parentName: '供应商协同',
+            icon: '发',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/supplier/delivery/index',
+            permissions: ['supplier:delivery:list', 'purchase:supplierDelivery:list'],
+            routeKeys: ['supplier/delivery|SupplierDelivery|供应商发货'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '入库结果',
+            parentName: '供应商协同',
+            icon: '入',
+            iconBg: '#ecfdf5',
+            iconColor: '#059669',
+            path: '/pages/supplier/inbound/index',
+            permissions: ['supplier:inbound:list'],
+            routeKeys: ['supplier/inbound|SupplierInbound|入库结果'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '发货异常',
+            parentName: '供应商协同',
+            icon: '异',
+            iconBg: '#fff1f0',
+            iconColor: '#ef4444',
+            path: '/pages/supplier/deliveryException/index',
+            permissions: ['supplier:deliveryException:list', 'purchase:supplierDeliveryException:list', 'purchase:supplierDeliveryException:handle'],
+            routeKeys: ['supplier/deliveryException|SupplierDeliveryException|发货异常'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '供应商对账',
+            parentName: '供应商协同',
+            icon: '账',
+            iconBg: '#eff6ff',
+            iconColor: '#2563eb',
+            path: '/pages/reconcile/statement/index?entry=supplier',
+            permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
+            accessRoles: ['supplier'],
+            routeKeys: ['supplier/reconcile|supplierReconcile|供应商对账'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '加工状态确认',
+            parentName: '供应商协同',
+            icon: '确',
+            iconBg: '#f5f3ff',
+            iconColor: '#7c3aed',
+            path: '/pages/processor/progress/index',
+            permissions: ['supplier:processConfirm:list', 'supplier:processConfirm:confirm', 'entrust:progress:list'],
+            routeKeys: ['supplier/processConfirm|SupplierProcessConfirm|加工状态确认'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '加工方工作台',
+            parentName: '加工商协同',
+            icon: '台',
+            iconBg: '#eef4ff',
+            iconColor: '#3a7afe',
+            path: '/pages/processor/workbench/index',
+            permissions: ['entrust:processor:view'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/processor|processor|outsource/processor|加工方工作台'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '待办事项',
+            parentName: '加工商协同',
+            icon: '办',
+            iconBg: '#fff7ed',
+            iconColor: '#d97706',
+            path: '/pages/processor/aiConversation/index',
+            permissions: ['ai:procurementConversation:processor', 'entrust:processor:view'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['processor/todo|加工方待办|待办事项'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '报价管理',
+            parentName: '加工商协同',
+            icon: '价',
+            iconBg: '#fff3e8',
+            iconColor: '#ff8f1f',
+            path: '/pages/entrust/quotation/index',
+            permissions: ['entrust:quotation:list', 'entrust:processor:inquiry'],
+            routeKeys: ['entrust/quotation|entrust/processor/inquiry|processor-inquiry|报价管理|我的询价'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '我的工单',
+            parentName: '加工商协同',
+            icon: '单',
+            iconBg: '#eaf7ef',
+            iconColor: '#18a058',
+            path: '/pages/processor/order/index',
+            permissions: ['entrust:processor:order', 'entrust:order:list'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/processor/order|processor/order|我的工单'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '原料收货',
+            parentName: '加工商协同',
+            icon: '收',
+            iconBg: '#f0f7ff',
+            iconColor: '#1677ff',
+            path: '/pages/processor/material-receipt/index',
+            permissions: ['entrust:fulfillment:material:receipt'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/materialReceipt|outsource/materialReceipt|原料收货'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '进度上报',
+            parentName: '加工商协同',
+            icon: '进',
+            iconBg: '#f1f8e9',
+            iconColor: '#4caf50',
+            path: '/pages/processor/progress/index',
+            permissions: ['entrust:progress:list'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/progress|outsource/progress|进度上报'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
+            name: '成品发货',
+            parentName: '加工商协同',
+            icon: '发',
+            iconBg: '#fff1f0',
+            iconColor: '#ef5350',
+            path: '/pages/processor/product-ship/index',
+            permissions: ['entrust:fulfillment:product:ship'],
+            accessRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['entrust/productShip|outsource/productShip|成品发货'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+        ],
+      },
+      {
+        key: 'projectOrder',
+        title: '项目订单',
         items: [
           {
             name: '合同管理',
@@ -1107,7 +1384,7 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/system/project/index',
             permissions: ['system:project:list'],
-            routeKeys: ['system/project|project|Project|项目管理'],
+            routeKeys: ['system/project|SystemProject|基础项目管理'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
@@ -1130,17 +1407,6 @@ export default {
             path: '/pages/system/part/index',
             permissions: ['system:part:list'],
             routeKeys: ['system/part|part|Part|零件管理'],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
-          {
-            name: 'BOM管理',
-            icon: 'B',
-            iconBg: '#ecfeff',
-            iconColor: '#0891b2',
-            path: '/pages/system/bom/index',
-            permissions: ['system:bom:list'],
-            routeKeys: ['system/bom|bom|Bom|BOM管理'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
@@ -1926,6 +2192,21 @@ export default {
             routeKeys: ['entrust/processor|processor|outsource/processor|加工方工作台'],
           },
           {
+            name: '加工商AI对话',
+            icon: 'AI',
+            iconBg: '#eef4ff',
+            iconColor: '#2563eb',
+            path: '/pages/processor/aiConversation/index?entry=outsourcing-ai',
+            permissions: [
+              'ai:procurementConversation:processor',
+              'entrust:processor:view',
+            ],
+            exactRoles: [PROCESSOR_ROLE_KEY],
+            routeKeys: ['ai:processor'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
+          {
             name: '图纸查看',
             icon: '图',
             iconBg: '#f5f0ff',
@@ -2095,6 +2376,20 @@ export default {
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
+          {
+            name: '财务人员AI对话',
+            icon: '财',
+            iconBg: '#ecfdf5',
+            iconColor: '#047857',
+            path: '/pages/finance/aiConversation/index',
+            permissions: [
+              'ai:procurementConversation:financeUser',
+              'reconcile:statement:approve:finance',
+            ],
+            routeKeys: ['ai:financeUser'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
         ],
       },
     ]
@@ -2116,6 +2411,22 @@ export default {
       ['supplier', 7],
       ['purchase', 7],
       ['采购管理', 7],
+      ['projectOrder', 8],
+      ['项目订单', 8],
+      ['dataManagement', 8],
+      ['数据管理', 8],
+      ['workflowSettings', 9],
+      ['workflow', 9],
+      ['工作流设置', 9],
+      ['审批管理', 9],
+      ['消息管理', 9],
+      ['supplyChainCollaboration', 10],
+      ['supplierCollaboration', 10],
+      ['供应链协同管理', 10],
+      ['供应商协同', 10],
+      ['加工商协同', 10],
+      ['erpNewMenu', 11],
+      ['ERP新增菜单', 11],
     ])
 
     function getMenuGroupDisplayOrder(group = {}, fallbackIndex = 0) {
@@ -2268,6 +2579,12 @@ export default {
       ['purchase/supplierDeliveryException', '/pages/purchase/supplierDeliveryException/index'],
       ['purchase/supplier-delivery-exception', '/pages/purchase/supplierDeliveryException/index'],
       ['purchase/arrivalConfirm', '/pages/purchase/supplierInbound/index'],
+      ['supplier/order', '/pages/supplier/order/index'],
+      ['supplier/delivery', '/pages/supplier/delivery/index'],
+      ['supplier/inbound', '/pages/supplier/inbound/index'],
+      ['supplier/deliveryException', '/pages/supplier/deliveryException/index'],
+      ['supplier/delivery-exception', '/pages/supplier/deliveryException/index'],
+      ['supplier/reconcile', '/pages/reconcile/statement/index?entry=supplier'],
       ['supplier/query', '/pages/supplier/order/index'],
       ['supplier/quote', '/pages/entrust/quotation/index'],
       ['supplier/processConfirm', '/pages/processor/progress/index'],
@@ -2285,6 +2602,10 @@ export default {
       ['entrust/supplier', '/pages/entrust/supplier/index'],
       ['outsource/supplier', '/pages/entrust/supplier/index'],
       ['processor/supplier', '/pages/entrust/supplier/index'],
+      ['entrust/project', '/pages/entrust/project/index'],
+      ['entrust/project/index', '/pages/entrust/project/index'],
+      ['outsource/project', '/pages/entrust/project/index'],
+      ['outsource/project/index', '/pages/entrust/project/index'],
       ['entrust/inquiry', '/pages/entrust/inquiry/index'],
       ['outsource/inquiry', '/pages/entrust/inquiry/index'],
       ['Inquiry', '/pages/entrust/inquiry/index'],
@@ -2799,10 +3120,13 @@ export default {
       const todoBadge = formatBadgeCount(todoPendingCount.value)
       const messageBadge = formatBadgeCount(unreadMessageCount.value)
       const applicationBadge = formatBadgeCount(applicationCount.value)
-      const groupBadge = formatBadgeCount(todoPendingCount.value + unreadMessageCount.value + applicationCount.value)
+      const groupBadge = formatBadgeCount(todoPendingCount.value + unreadMessageCount.value)
       const normalizedGroupTitle = normalizeMenuGroupTitle(group.title, { path: group.key, name: group.key })
       const isMessageGroup = group.key === 'message'
+        || group.key === 'workflowSettings'
         || group.sourceGroupKey === 'message'
+        || group.sourceGroupKey === 'workflowSettings'
+        || normalizedGroupTitle === '工作流设置'
         || normalizedGroupTitle === '消息管理'
         || normalizeRoutePath(group.key) === 'workflow'
       if (!isMessageGroup) {
@@ -2931,20 +3255,98 @@ export default {
       return ensureFixedStaticGroup(groups, 'basicData')
     }
 
+    function ensureProjectOrderGroup(groups = []) {
+      return ensureFixedStaticGroup(groups, 'projectOrder')
+    }
+
     function ensurePurchaseManagementGroup(groups = []) {
       return ensureFixedStaticGroup(groups, 'supplier')
     }
 
+    function ensureWorkflowSettingsGroup(groups = []) {
+      const source = menuGroups.find((group) => group.key === 'workflowSettings')
+      if (!source?.items?.length) return groups
+      const sourceIndex = menuGroups.findIndex((group) => group.key === 'workflowSettings')
+      const groupOrder = getMenuGroupDisplayOrder(source, sourceIndex)
+      const items = source.items.map((item, itemIndex) => ({
+        ...item,
+        sourceGroupKey: source.key,
+        sourceGroupTitle: source.title,
+        orderPath: createStaticOrderPath(groupOrder, itemIndex),
+        parentOrderPath: [],
+      }))
+      const workflowGroup = {
+        ...source,
+        order: groupOrder,
+        orderPath: createStaticOrderPath(groupOrder),
+        items,
+      }
+      const withoutWorkflow = groups.filter((group) => {
+        const key = normalizeText(group.key)
+        const title = normalizeMenuGroupTitle(group.title, { path: group.key, name: group.key })
+        return key !== 'message' && key !== 'workflow' && key !== 'workflowSettings' && title !== '工作流设置' && title !== '消息管理'
+      })
+      return [...withoutWorkflow, { ...workflowGroup, displayItems: createDisplayItems(workflowGroup) }]
+    }
+
+    function ensureErpNewMenuGroup(groups = []) {
+      return ensureFixedStaticGroup(groups, 'erpNewMenu')
+    }
+
+    function ensureSupplyChainCollaborationGroup(groups = []) {
+      return ensureFixedStaticGroup(groups, 'supplyChainCollaboration')
+    }
+
+    function ensureProcessorAiShortcut(groups = []) {
+      const source = menuGroups.find((group) => group.key === 'processor')
+      const sourceItem = source?.items?.find((item) => normalizeText(item.name) === '加工商AI对话')
+      if (!sourceItem || !hasMenuItemAccess(sourceItem) || !hasExactRole(sourceItem.exactRoles || [])) return groups
+      const sourceIndex = menuGroups.findIndex((group) => group.key === 'processor')
+      const groupOrder = getMenuGroupDisplayOrder(source, sourceIndex)
+      const itemIndex = source.items.findIndex((item) => normalizeText(item.name) === '加工商AI对话')
+      const targetIndex = groups.findIndex((group) => group.key === 'processor' || normalizeText(group.title) === '委外管理')
+      const targetGroup = targetIndex >= 0
+        ? groups[targetIndex]
+        : {
+            key: source.key,
+            title: source.title,
+            order: groupOrder,
+            orderPath: createStaticOrderPath(groupOrder),
+            items: [],
+          }
+      if (targetGroup.items.some((item) => normalizeText(item.name) === '加工商AI对话')) return groups
+      const nextItem = {
+        ...sourceItem,
+        sourceGroupKey: source.key,
+        sourceGroupTitle: source.title,
+        orderPath: createStaticOrderPath(groupOrder, itemIndex >= 0 ? itemIndex : targetGroup.items.length),
+        parentOrderPath: [],
+      }
+      const nextGroup = {
+        ...targetGroup,
+        items: [...targetGroup.items, nextItem].sort((a, b) => compareOrderPath(a.orderPath, b.orderPath)),
+      }
+      nextGroup.displayItems = createDisplayItems(nextGroup)
+      if (targetIndex < 0) return [...groups, nextGroup]
+      return groups.map((group, index) => (index === targetIndex ? nextGroup : group))
+    }
+
     function ensureReconcileGroup(groups = []) {
       const source = menuGroups.find((group) => group.key === 'reconcile')
-      const sourceItem = source?.items?.[0]
-      if (!source || !sourceItem) return groups
+      if (!source?.items?.length) return groups
       const withoutReconcile = groups.filter((group) => group.key !== 'reconcile' && normalizeText(group.title) !== '对账管理')
+      const staticGroupIndex = getMenuGroupDisplayOrder(source, menuGroups.findIndex((group) => group.key === 'reconcile'))
       const group = {
         ...source,
         order: Number.MAX_SAFE_INTEGER,
         orderPath: createStaticOrderPath(Number.MAX_SAFE_INTEGER),
-        items: [{ ...sourceItem, orderPath: createStaticOrderPath(Number.MAX_SAFE_INTEGER, 0) }],
+        items: source.items.map((item, itemIndex) => ({
+          ...item,
+          sourceGroupKey: source.key,
+          sourceGroupTitle: source.title,
+          orderPath: createStaticOrderPath(staticGroupIndex, itemIndex),
+          parentOrderPath: [],
+        })),
       }
       return [...withoutReconcile, {
         ...group,
@@ -2963,7 +3365,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensurePurchaseManagementGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups))))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureProcessorAiShortcut(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureBasicDataGroup(ensureTraceCenterGroup(ensureProjectOrderGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
@@ -2996,7 +3398,6 @@ export default {
         const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
         todoPendingCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
       } catch (error) {
-        console.error('Load workflow todo count failed:', error)
         todoPendingCount.value = 0
       }
     }
@@ -3011,7 +3412,6 @@ export default {
         const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
         unreadMessageCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
       } catch (error) {
-        console.error('Load unread message count failed:', error)
         unreadMessageCount.value = 0
       }
     }
@@ -3026,9 +3426,20 @@ export default {
         const rows = toArray(response?.rows || response?.data?.rows || response?.data?.list || response?.data)
         applicationCount.value = Number(response?.total ?? response?.data?.total ?? response?.data?.count ?? rows.length) || 0
       } catch (error) {
-        console.error('Load workflow application count failed:', error)
         applicationCount.value = 0
       }
+    }
+
+    function loadHomeBadgeCounts() {
+      if (homeBadgeCountPromise) return homeBadgeCountPromise
+      homeBadgeCountPromise = Promise.allSettled([
+        loadTodoPendingCount(),
+        loadUnreadMessageCount(),
+        loadApplicationCount(),
+      ]).finally(() => {
+        homeBadgeCountPromise = null
+      })
+      return homeBadgeCountPromise
     }
 
     function navigateTo(path) {
@@ -3096,19 +3507,26 @@ export default {
       expandedMenuParents.value = expandedMenuParents.value.filter((key) => parentKeys.includes(key))
     }
 
+    function updateStatusBarHeight() {
+      try {
+        const info = uni.getSystemInfoSync()
+        statusBarHeight.value = Number(info.statusBarHeight || 0)
+      } catch (error) {
+        statusBarHeight.value = 0
+      }
+    }
+
     onMounted(() => {
+      updateStatusBarHeight()
       checkAuth()
       loadRouterMenus()
-      loadTodoPendingCount()
-      loadUnreadMessageCount()
-      loadApplicationCount()
+      loadHomeBadgeCounts()
     })
 
     onShow(() => {
+      updateStatusBarHeight()
       uni.hideTabBar()
-      loadTodoPendingCount()
-      loadUnreadMessageCount()
-      loadApplicationCount()
+      loadHomeBadgeCounts()
     })
 
     return {
@@ -3124,6 +3542,9 @@ export default {
       toggleMenuParent,
       drawerVisible,
       roleLabel,
+      topBarStyle,
+      indexPageStyle,
+      sideDrawerStyle,
     }
   },
 }
@@ -3131,13 +3552,14 @@ export default {
 
 <style scoped>
 .index-layout { min-height: 100vh; background:#f4f7fb; }
-.top-bar { position:fixed; left:0; right:0; top:0; z-index:40; height:96rpx; padding:0 24rpx; padding-top:env(safe-area-inset-top); background:#fff; border-bottom:2rpx solid #e6ebf2; display:flex; align-items:center; box-sizing:content-box; }
-.menu-trigger,.drawer-close { width:68rpx; height:68rpx; margin:0; padding:0; border:0; border-radius:18rpx; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.top-bar { position:fixed; left:0; right:0; top:0; z-index:40; height:44px; padding:0 8px; padding-top:env(safe-area-inset-top); background:#f8f8f8; border-bottom:0; display:flex; align-items:center; box-sizing:content-box; }
+.menu-trigger { width:44px; height:44px; margin:0; padding:0; border:0; border-radius:0; background:transparent; display:flex; align-items:center; justify-content:center; }
+.drawer-close { width:36px; height:36px; margin:0; padding:0; border:0; border-radius:10px; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
 .top-title { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
-.top-title text:first-child { color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.1; }
-.top-title text:last-child { margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1; }
-.top-spacer { width:68rpx; height:68rpx; }
-.index-page { position:fixed; left:0; right:0; top:calc(96rpx + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
+.top-title text:first-child { color:#000; font-size:18px; font-weight:600; line-height:44px; }
+.top-title text:last-child { display:none; }
+.top-spacer { width:44px; height:44px; }
+.index-page { position:fixed; left:0; right:0; top:calc(44px + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
 .index-page :deep(.page.embedded) { height:100%; min-height:0; }
 .index-page :deep(.page.embedded .bottom-space) { height:24rpx; }
 .count-badge { flex-shrink:0; min-width:38rpx; height:30rpx; margin-left:10rpx; padding:0 10rpx; border-radius:999rpx; background:#2f7df6; color:#fff; font-size:19rpx; line-height:30rpx; font-weight:900; text-align:center; box-sizing:border-box; }
@@ -3146,8 +3568,8 @@ export default {
 .side-drawer.open { transform:translateX(0); box-shadow:28rpx 0 56rpx rgba(15,23,42,.22); }
 .drawer-head { padding:28rpx 22rpx 24rpx; border-bottom:2rpx solid #eef2f7; background:#fff; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .drawer-brand { flex:1; min-width:0; display:flex; align-items:center; }
-.drawer-logo { width:68rpx; height:68rpx; margin-right:16rpx; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 12rpx 22rpx rgba(37,99,235,.2); flex-shrink:0; }
-.drawer-logo text { font-size:30rpx; font-weight:900; }
+.drawer-logo { width:68rpx; height:68rpx; margin-right:16rpx; border-radius:18rpx; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 10rpx 22rpx rgba(15,23,42,.1); flex-shrink:0; overflow:hidden; }
+.drawer-logo image { width:100%; height:100%; display:block; }
 .drawer-brand-text { min-width:0; }
 .drawer-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawer-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

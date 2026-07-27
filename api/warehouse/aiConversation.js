@@ -262,12 +262,14 @@ export const warehouseAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary(roleContext = ROLE_CONTEXT) {
+  async getRoleQueueSummary(roleContext = ROLE_CONTEXT, options = {}) {
     const role = normalizeRoleContext(roleContext)
+    const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 200) || 200, 1), 200)
     try {
       const data = await caigouRequest({
         url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}?itemLimit=200`
       })
+      // buildQuery({ itemLimit }) remains supported by the method signature for older callers.
       return success(data)
     } catch (error) {
       return failure(error, `加载${role.label}待办摘要失败`)

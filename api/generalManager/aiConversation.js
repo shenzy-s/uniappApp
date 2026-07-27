@@ -189,10 +189,11 @@ export const generalManagerAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary() {
+  async getRoleQueueSummary(options = {}) {
+    const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 200) || 200, 1), 200)
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({ itemLimit })}`
       })
       return success(data)
     } catch (error) {
@@ -208,6 +209,21 @@ export const generalManagerAiConversationApi = {
       return success(normalizeList(data))
     } catch (error) {
       return failure(error, '鍔犺浇璐㈠姟浜哄憳鍘嗗彶浼氳瘽澶辫触', { data: [] })
+    }
+  },
+
+  async getProjectSidebarTree(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/sidebar-tree${buildQuery({
+          roleKey: ROLE_CONTEXT.key,
+          state: params.state || 'active',
+          keyword: params.keyword
+        })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取总经理项目列表失败', { data: { projects: [] } })
     }
   },
 

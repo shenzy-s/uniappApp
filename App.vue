@@ -1,5 +1,6 @@
 <script>
 import { checkForAppUpdateOnLaunch } from './utils/appUpdate'
+import { syncPushClientId } from './utils/pushClient'
 import { useWorkbenchReminderStore } from './store/workbenchReminder'
 
 export default {
@@ -8,6 +9,7 @@ export default {
 		// 仅在 App 端启动时检查版本更新，避免打扰页面内业务流。
 		// #ifdef APP-PLUS
 		checkForAppUpdateOnLaunch()
+		syncPushClientId().catch(() => {})
 		// #endif
 	},
 	onShow() {

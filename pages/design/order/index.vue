@@ -448,6 +448,7 @@ function createEmptyDetail() {
     currentApprovalNodeName: '',
     currentApprovalRoleLabel: '',
     approvalStatus: '',
+    approvalVersion: '',
     canDesignApprove: false,
     scrapDecisionEditable: null,
     scrapDecisionBlockedReason: '',
@@ -501,6 +502,7 @@ function normalizeDetail(source = {}) {
     currentApprovalNodeName: source.currentApprovalNodeName ?? source.current_approval_node_name ?? '',
     currentApprovalRoleLabel: source.currentApprovalRoleLabel ?? source.current_approval_role_label ?? '',
     approvalStatus: source.approvalStatus ?? source.approval_status ?? '',
+    approvalVersion: source.approvalVersion ?? source.approval_version ?? '',
     canDesignApprove: Boolean(source.canDesignApprove ?? source.can_design_approve),
     scrapDecisionEditable: booleanValue(scrapDecisionEditable),
     scrapDecisionBlockedReason: source.scrapDecisionBlockedReason ?? source.scrap_decision_blocked_reason ?? '',
@@ -942,7 +944,11 @@ function confirmApprove() {
 async function approveCurrentOrder() {
   submitting.value = true
   try {
-    const response = await designOrderApi.approve(detail.requestId)
+    if (!detail.approvalVersion) {
+      toast.showErrorToast('审批详情缺少物料版本，请刷新详情后再审批')
+      return
+    }
+    const response = await designOrderApi.approve(detail.requestId, { approvalVersion: detail.approvalVersion })
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '设计订单审批通过失败')
       return

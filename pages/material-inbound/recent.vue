@@ -53,6 +53,39 @@
               <text class="section-tip">{{ listTipText }}</text>
             </view>
           </view>
+
+          <scroll-view scroll-x class="action-scroll" show-scrollbar="false">
+            <view class="action-row">
+              <button class="toolbar-btn primary" @click="goCreateInbound('manual')">
+                <uni-icons type="plusempty" size="16" color="#2f7df6" />
+                <text>新增</text>
+              </button>
+              <button class="toolbar-btn" @click="goCreateInbound('supplier')">
+                <uni-icons type="plusempty" size="16" color="#64748b" />
+                <text>供应商入库</text>
+              </button>
+              <button class="toolbar-btn warning" @click="openDeliveryModify">
+                <uni-icons type="compose" size="16" color="#d97706" />
+                <text>修改发货单</text>
+              </button>
+              <button class="toolbar-btn" @click="goCreateInbound('processor')">
+                <uni-icons type="plusempty" size="16" color="#64748b" />
+                <text>加工商入库</text>
+              </button>
+              <button :class="singleActionDisabled ? 'toolbar-btn success disabled' : 'toolbar-btn success'" @click="updateSelectedInbound">
+                <uni-icons type="compose" size="16" :color="singleActionDisabled ? '#94a3b8' : '#16a34a'" />
+                <text>修改</text>
+              </button>
+              <button :class="singleActionDisabled ? 'toolbar-btn confirm disabled' : 'toolbar-btn confirm'" @click="confirmSelectedInbound">
+                <uni-icons type="checkmarkempty" size="16" :color="singleActionDisabled ? '#94a3b8' : '#d97706'" />
+                <text>确认实物入库</text>
+              </button>
+              <button :class="multipleActionDisabled ? 'toolbar-btn danger disabled' : 'toolbar-btn danger'" @click="deleteSelectedInbound">
+                <uni-icons type="trash" size="16" :color="multipleActionDisabled ? '#94a3b8' : '#dc2626'" />
+                <text>删除</text>
+              </button>
+            </view>
+          </scroll-view>
         </view>
       </template>
 
@@ -70,6 +103,9 @@
           class="record-card"
         >
           <view class="record-head">
+            <view :class="isSelected(item) ? 'select-box checked' : 'select-box'" @click.stop="toggleSelected(item)">
+              <uni-icons v-if="isSelected(item)" type="checkmarkempty" size="16" color="#ffffff" />
+            </view>
             <view class="record-main">
               <text class="record-title">{{ textOf(item.inboundNo) }}</text>
               <text class="record-subtitle">{{ textOf(item.partnerName, '未维护供应商') }}</text>
@@ -237,10 +273,20 @@ const rows = ref([])
 const allRows = ref([])
 const totalCount = ref(0)
 const confirmingId = ref(null)
+const selectedIds = ref([])
 const detail = reactive({ detailList: [] })
 const canAdd = computed(() => hasAnyPermission(['material:inbound:add']))
+const canEdit = computed(() => hasAnyPermission(['material:inbound:edit']))
 const canConfirm = computed(() => hasAnyPermission(['material:inbound:edit']))
+const canRemove = computed(() => hasAnyPermission(['material:inbound:remove']))
 const canModifyDelivery = computed(() => hasAnyPermission(['material:inbound:modifyDelivery']))
+const singleActionDisabled = computed(() => selectedIds.value.length !== 1)
+const multipleActionDisabled = computed(() => selectedIds.value.length === 0)
+const selectedRows = computed(() => {
+  const ids = new Set(selectedIds.value.map((item) => String(item)))
+  return rows.value.filter((item) => ids.has(String(item.id)))
+})
+const selectedRow = computed(() => selectedRows.value[0] || null)
 
 const queryForm = reactive({
   inboundNo: '',
@@ -399,6 +445,69 @@ function recordKey(item, index) {
   return item?.id || item?.inboundNo || String(index)
 }
 
+function isSelected(item) {
+  return selectedIds.value.some((id) => String(id) === String(item?.id))
+}
+
+function toggleSelected(item) {
+  if (!item?.id) return
+  const id = item.id
+  selectedIds.value = isSelected(item)
+    ? selectedIds.value.filter((value) => String(value) !== String(id))
+    : [...selectedIds.value, id]
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+function ensureSingleSelection() {
+  if (singleActionDisabled.value) {
+    toast.showToast('请先选择一条入库单')
+    return null
+  }
+  return selectedRow.value
+}
+
+function ensureAnySelection() {
+  if (multipleActionDisabled.value) {
+    toast.showToast('请先选择入库单')
+    return []
+  }
+  return selectedRows.value
+}
+
+function goCreateInbound(mode = 'supplier') {
+  if (!canAdd.value) {
+    toast.showErrorToast('暂无新增入库权限')
+    return
+  }
+  if (mode === 'manual') {
+    uni.navigateTo({ url: '/pages/material-inbound/index?mode=manual' })
+    return
+  }
+  if (mode === 'processor') {
+    uni.navigateTo({ url: '/pages/material-inbound/index?mode=processor' })
+    return
+  }
+  uni.navigateTo({ url: '/pages/material-inbound/index?mode=supplier' })
+}
+
+function updateSelectedInbound() {
+  if (!canEdit.value) {
+    toast.showErrorToast('暂无修改入库权限')
+    return
+  }
+  const row = ensureSingleSelection()
+  if (!row) return
+  if (Number(row.status) !== 0) {
+    toast.showToast('已入库记录只能查看详情')
+    openDetail(row)
+    return
+  }
+  toast.showToast('移动端编辑入库单表单待同步，请先在电脑端处理')
+}
+
 function openSupplierInbound() {
   uni.navigateTo({ url: '/pages/material-inbound/index?mode=supplier' })
 }
@@ -462,6 +571,8 @@ async function queryInboundList(pageNo = 1, pageSize = PAGE_SIZE) {
     allRows.value = pageRows
     totalCount.value = Number(res.total ?? pageRows.length)
     loaded.value = true
+    const pageIdSet = new Set(pageRows.map((item) => String(item.id)))
+    selectedIds.value = selectedIds.value.filter((id) => pageIdSet.has(String(id)))
     completePaging(pageRows, totalCount.value, pageSize)
   } catch (error) {
     loaded.value = true
@@ -491,6 +602,40 @@ function confirmInbound(row) {
       confirmingId.value = null
       if (res.code !== API_CODE_SUCCESS) return toast.showErrorToast(res.message || '确认实物入库失败')
       toast.showSuccessToast(res.message || '实物入库确认成功，已进入待质检')
+      refreshList()
+    }
+  })
+}
+
+function confirmSelectedInbound() {
+  if (!canConfirm.value) {
+    toast.showErrorToast('暂无确认入库权限')
+    return
+  }
+  const row = ensureSingleSelection()
+  if (!row) return
+  confirmInbound(row)
+}
+
+function deleteSelectedInbound() {
+  if (!canRemove.value) {
+    toast.showErrorToast('暂无删除入库权限')
+    return
+  }
+  const list = ensureAnySelection()
+  if (!list.length) return
+  const ids = list.map((item) => item.id).filter((id) => id != null)
+  uni.showModal({
+    title: '删除入库单',
+    content: `确认删除已选择的 ${ids.length} 条入库单？`,
+    confirmText: '删除',
+    confirmColor: '#dc2626',
+    success: async ({ confirm }) => {
+      if (!confirm) return
+      const res = await materialIOApi.deleteInbound(ids)
+      if (res.code !== API_CODE_SUCCESS) return toast.showErrorToast(res.message || '删除入库单失败')
+      toast.showSuccessToast(res.message || '删除成功')
+      clearSelection()
       refreshList()
     }
   })
@@ -660,6 +805,59 @@ onShow(() => {
   margin-top: 18rpx;
   padding: 0 2rpx;
 }
+.action-scroll {
+  margin-top: 16rpx;
+  width: 100%;
+  white-space: nowrap;
+}
+.action-row {
+  display: inline-flex;
+  gap: 12rpx;
+  padding: 2rpx 2rpx 8rpx;
+}
+.toolbar-btn {
+  height: 64rpx;
+  min-width: 132rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border-radius: 12rpx;
+  border: 2rpx solid #dbe5f1;
+  background: #f8fafc;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  line-height: 64rpx;
+}
+.toolbar-btn.primary {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #2f7df6;
+}
+.toolbar-btn.warning,
+.toolbar-btn.confirm {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #d97706;
+}
+.toolbar-btn.success {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #16a34a;
+}
+.toolbar-btn.danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+.toolbar-btn.disabled {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
 .section-title {
   display: block;
   font-size: 32rpx;
@@ -697,6 +895,22 @@ onShow(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16rpx;
+}
+.select-box {
+  flex: 0 0 34rpx;
+  width: 34rpx;
+  height: 34rpx;
+  margin-top: 4rpx;
+  border-radius: 8rpx;
+  border: 2rpx solid #cbd5e1;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.select-box.checked {
+  border-color: #2f7df6;
+  background: #2f7df6;
 }
 .record-main {
   flex: 1;
