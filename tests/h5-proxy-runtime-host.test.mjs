@@ -5,7 +5,7 @@ import test from 'node:test'
 
 const appConfig = readFileSync(resolve('constants/app.js'), 'utf8')
 
-test('H5 API proxy follows the current page host instead of hard-coded localhost', () => {
+test('H5 API proxy is opt-in instead of forcing every request through a local proxy', () => {
   assert.doesNotMatch(
     appConfig,
     /H5_PROXY_URL\s*=\s*['"]http:\/\/localhost:19199['"]/,
@@ -18,8 +18,13 @@ test('H5 API proxy follows the current page host instead of hard-coded localhost
   )
   assert.match(
     appConfig,
+    /if\s*\(\s*h5ProxyUrl\s*\)\s*\{/,
+    'H5 proxy should only be used when it is explicitly configured',
+  )
+  assert.doesNotMatch(
+    appConfig,
     /return\s+resolveRuntimeUrl\(H5_PROXY_PORT\)/,
-    'H5 proxy fallback should reuse the current location hostname',
+    'H5 proxy must not be enabled by default because missing proxy service makes every API unavailable',
   )
 })
 

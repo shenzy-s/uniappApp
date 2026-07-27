@@ -3,11 +3,15 @@
         <view class="login-shell">
             <view class="login-brand">
                 <view class="brand-mark">
-                    <text class="brand-mark-text">M</text>
+                    <image
+                        class="brand-mark-image"
+                        src="/static/logo2.png"
+                        mode="aspectFit"
+                    />
                 </view>
                 <view class="brand-copy">
                     <text class="login-kicker">Procurement Mobile</text>
-                    <text class="login-title">模具移动端</text>
+                    <text class="login-title">模具智采</text>
                     <text class="login-subtitle"
                         >使用平台账号进入移动工作台</text
                     >
@@ -112,7 +116,7 @@
             </uni-forms>
 
             <view class="login-footer">
-                <text class="footer-main">MOM 移动端</text>
+                <text class="footer-main">模具智采</text>
                 <text class="footer-sub">Procurement Management System</text>
             </view>
         </view>
@@ -413,18 +417,15 @@ export default {
     flex-shrink: 0;
     width: 112rpx;
     height: 112rpx;
-    border-radius: 28rpx;
-    background: linear-gradient(135deg, #2f7df6 0%, #36a3ff 100%);
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 18rpx 36rpx rgba(47, 125, 246, 0.26);
 }
 
-.brand-mark-text {
-    font-size: 52rpx;
-    font-weight: 700;
-    color: #fff;
+.brand-mark-image {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .brand-copy {

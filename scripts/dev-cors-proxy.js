@@ -4,12 +4,12 @@ const path = require('path')
 const { URL } = require('url')
 
 const PORT = Number(process.env.DEV_CORS_PROXY_PORT || 19199)
-const ERP_BACKEND_TARGET = process.env.ERP_BACKEND_PROXY_TARGET || 'http://127.0.0.1:9099'
-const SCHEDULING_BACKEND_TARGET = process.env.SCHEDULING_BACKEND_PROXY_TARGET || 'http://127.0.0.1:8010'
-const AGENT_BACKEND_TARGET = process.env.AGENT_BACKEND_PROXY_TARGET || 'http://127.0.0.1:19080'
+const ERP_BACKEND_TARGET = process.env.ERP_BACKEND_PROXY_TARGET || 'http://192.168.3.66:9099'
+const SCHEDULING_BACKEND_TARGET = process.env.SCHEDULING_BACKEND_PROXY_TARGET || ERP_BACKEND_TARGET
+const AGENT_BACKEND_TARGET = process.env.AGENT_BACKEND_PROXY_TARGET || 'http://192.168.3.66:19080'
 const AGENT_BACKEND_FALLBACK_TARGETS = [
-  'http://127.0.0.1:19080',
-  'http://localhost:19080',
+  AGENT_BACKEND_TARGET,
+  'http://192.168.3.66:19080',
 ].filter((target, index, list) => target && list.indexOf(target) === index)
 
 const targets = [
