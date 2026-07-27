@@ -33,10 +33,40 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">供应商待办事项</text>
-            <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+            <button class="small-btn" :disabled="roleQueueLoading || supplierExceptionLoading" @click="refreshSupplierTodo">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
+          </view>
+
+          <view class="supplier-exception-panel">
+            <view class="supplier-exception-head">
+              <view class="supplier-exception-icon">
+                <uni-icons type="checkbox" size="17" color="#64748b" />
+              </view>
+              <view class="supplier-exception-copy">
+                <text>供应商异常</text>
+                <text>{{ supplierExceptionLoading ? '正在读取 ERP' : `进行中 ${supplierExceptionItems.length} 项 · 已归档 ${supplierExceptionArchivedItems.length} 项` }}</text>
+              </view>
+              <button class="small-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptions">
+                <uni-icons type="refreshempty" size="14" color="#334155" />
+                <text>刷新</text>
+              </button>
+              <button class="small-btn" @click="supplierExceptionExpanded = !supplierExceptionExpanded">
+                <text>{{ supplierExceptionExpanded ? '收起' : '展开' }}</text>
+                <uni-icons :type="supplierExceptionExpanded ? 'top' : 'bottom'" size="13" color="#64748b" />
+              </button>
+            </view>
+            <view v-if="supplierExceptionExpanded" class="supplier-exception-body">
+              <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
+              <view v-else-if="!supplierExceptionItems.length" class="supplier-exception-empty">暂无进行中的异常</view>
+              <view v-else class="supplier-exception-list">
+                <view v-for="item in supplierExceptionItems" :key="supplierExceptionKey(item)" class="supplier-exception-card">
+                  <view><text>{{ supplierExceptionTitle(item) }}</text><text>{{ supplierExceptionDescription(item) }}</text></view>
+                  <button @click="openSupplierException(item)">沟通处理</button>
+                </view>
+              </view>
+            </view>
           </view>
 
           <view class="agent-task-panel">
@@ -51,7 +81,14 @@
               </button>
             </view>
 
+            <view v-if="roleQueueItems.length" class="todo-stats">
+              <view><text>待处理</text><text>{{ supplierTodoStats.pending }}</text></view>
+              <view><text>处理中</text><text>{{ supplierTodoStats.inProgress }}</text></view>
+              <view><text>外部等待</text><text>{{ supplierTodoStats.waitingExternal }}</text></view>
+            </view>
+
             <view v-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
+            <view v-else-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
             <view v-else-if="!roleQueueItems.length" class="agent-empty-card">
               <uni-icons type="list" size="19" color="#334155" />
               <view>
@@ -60,29 +97,34 @@
               </view>
             </view>
 
-            <view v-else class="task-list">
-              <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card" @click="openTask(task)">
-                <view class="task-info-grid">
-                  <view class="task-field">
-                    <text class="task-field-label">模具号</text>
-                    <text class="task-field-value">{{ taskMoldNumber(task) }}</text>
+            <view v-else class="supplier-order-todo-group">
+              <view class="supplier-order-group-head" @click="supplierOrdersExpanded = !supplierOrdersExpanded">
+                <view class="supplier-order-group-icon"><uni-icons type="list" size="17" color="#2563eb" /></view>
+                <view><text>我的供应商订单</text><text>{{ roleQueueItems.length }} 项待处理</text></view>
+                <uni-icons :type="supplierOrdersExpanded ? 'top' : 'bottom'" size="15" color="#64748b" />
+              </view>
+              <view v-if="supplierOrdersExpanded" class="supplier-order-group-body">
+                <view v-for="section in supplierTodoSections" :key="section.key" class="supplier-todo-section">
+                  <view class="supplier-todo-section-head">
+                    <text>{{ section.title }}</text>
+                    <text>{{ section.tasks.length }} 项 · {{ section.hint }}</text>
                   </view>
-                  <view class="task-field">
-                    <text class="task-field-label">订单号</text>
-                    <text class="task-field-value">{{ taskOrderNumber(task) }}</text>
+                  <view class="supplier-todo-cards">
+                    <view v-for="task in section.tasks" :key="taskKey(task)" class="supplier-todo-card">
+                      <view class="supplier-todo-card-icon"><uni-icons type="list" size="17" color="#2f6f5f" /></view>
+                      <view class="supplier-todo-card-main">
+                        <view class="supplier-todo-title">
+                          <text>采购订单号：{{ taskOrderNumber(task) }}</text>
+                          <text>{{ taskCompactStatus(task) }}</text>
+                        </view>
+                        <text class="supplier-todo-meta">{{ supplierTodoMeta(task) }}</text>
+                      </view>
+                      <button class="supplier-todo-action" :disabled="busy" @click.stop="openTask(task)">
+                        <uni-icons type="list" size="15" color="#fff" />
+                        <text>{{ taskRequiresPrice(task) ? '提交报价' : '确认接单' }}</text>
+                      </button>
+                    </view>
                   </view>
-                  <view class="task-field">
-                    <text class="task-field-label">物料数</text>
-                    <text class="task-field-value">{{ taskMaterialCount(task) }}</text>
-                  </view>
-                  <view class="task-field">
-                    <text class="task-field-label">状态</text>
-                    <text :class="taskRequiresPrice(task) ? 'tag blue' : 'tag warning'">{{ taskCompactStatus(task) }}</text>
-                  </view>
-                </view>
-                <view class="task-note">
-                  <text>查看并处理</text>
-                  <uni-icons type="right" size="16" color="#64748b" />
                 </view>
               </view>
             </view>
@@ -596,10 +638,15 @@ const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
 const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
 const SUPPLIER_QUEUE_403_KEY = 'supplier_ai_queue_403_at'
 const historyRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_HISTORY_403_KEY))
-const roleQueueRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_QUEUE_403_KEY))
 const roleQueueItems = ref([])
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const supplierExceptionItems = ref([])
+const supplierExceptionArchivedItems = ref([])
+const supplierExceptionLoading = ref(false)
+const supplierExceptionError = ref('')
+const supplierExceptionExpanded = ref(false)
+const supplierOrdersExpanded = ref(true)
 const orderRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
@@ -672,6 +719,30 @@ const supplierPromptGroups = [
 ]
 
 const sendDisabled = computed(() => sending.value || !trimText(inputText.value))
+const supplierTodoStats = computed(() => {
+  const stats = { pending: 0, inProgress: 0, waitingExternal: 0 }
+  roleQueueItems.value.forEach((task) => {
+    const status = firstText(task.status, taskPayload(task).status).toLowerCase()
+    if (status === 'in_progress') stats.inProgress += 1
+    else if (status === 'waiting_external') stats.waitingExternal += 1
+    else stats.pending += 1
+  })
+  return stats
+})
+const supplierTodoSections = computed(() => [
+  {
+    key: 'quote',
+    title: '询价报价',
+    hint: '填写报价并提交采购',
+    tasks: roleQueueItems.value.filter(taskRequiresPrice)
+  },
+  {
+    key: 'acceptance',
+    title: '接单确认',
+    hint: '确认是否承接订单',
+    tasks: roleQueueItems.value.filter((task) => !taskRequiresPrice(task))
+  }
+].filter((section) => section.tasks.length))
 
 const filteredOrderRows = computed(() => {
   const query = trimText(orderQuery.value).toLowerCase()
@@ -1895,16 +1966,11 @@ function markSupplierRoleApiForbidden(key) {
 
 async function loadRoleQueue() {
   if (roleQueueLoading.value) return
-  if (roleQueueRemoteUnavailable.value) {
-    roleQueueItems.value = []
-    roleQueueError.value = ''
-    return
-  }
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
     const [queueRes, quoteRes] = await Promise.all([
-      supplierResidentAiConversationApi.getRoleQueueSummary(),
+      supplierResidentAiConversationApi.listSupplierTodoOrders(),
       supplierQuoteApi.listAllTasks({ status: 'quote_pending' })
     ])
     if (success(queueRes)) {
@@ -1919,10 +1985,6 @@ async function loadRoleQueue() {
     }
     roleQueueItems.value = []
     roleQueueError.value = queueRes?.message || '加载供应商待办失败'
-    if (isForbiddenError(queueRes)) {
-      roleQueueRemoteUnavailable.value = true
-      markSupplierRoleApiForbidden(SUPPLIER_QUEUE_403_KEY)
-    }
   } catch (error) {
     roleQueueItems.value = []
     roleQueueError.value = error?.message || '加载供应商待办失败'
@@ -1973,6 +2035,34 @@ async function loadHistory() {
   } finally {
     historyLoading = false
   }
+}
+
+async function loadSupplierExceptions() {
+  if (supplierExceptionLoading.value) return
+  supplierExceptionLoading.value = true
+  supplierExceptionError.value = ''
+  try {
+    const res = await supplierResidentAiConversationApi.listSupplierExceptions()
+    if (!success(res)) {
+      supplierExceptionItems.value = []
+      supplierExceptionArchivedItems.value = []
+      supplierExceptionError.value = res?.message || '加载供应商异常失败'
+      return
+    }
+    const data = getObject(res.data)
+    supplierExceptionItems.value = getArray(data.items)
+    supplierExceptionArchivedItems.value = getArray(data.archivedItems)
+  } catch (error) {
+    supplierExceptionItems.value = []
+    supplierExceptionArchivedItems.value = []
+    supplierExceptionError.value = error?.message || '加载供应商异常失败'
+  } finally {
+    supplierExceptionLoading.value = false
+  }
+}
+
+async function refreshSupplierTodo() {
+  await Promise.all([loadRoleQueue(), loadSupplierExceptions()])
 }
 
 async function handleNotificationOpen(notification, complete) {
@@ -2557,6 +2647,37 @@ function openTask(task) {
   return openSupplierAcceptanceTask(task)
 }
 
+function supplierTodoMeta(task = {}) {
+  const payload = taskPayload(task)
+  const publishedAt = firstText(task.publishedAt, task.published_at, task.createdAt, task.created_at)
+  const receiveMode = firstText(payload.receiveMode, payload.receive_mode)
+  const receiveModeText = receiveMode.includes('company') ? '公司仓库收货' : firstText(payload.receiveModeLabel, payload.receive_mode_label, '公司仓库收货')
+  const supplierName = firstText(task.supplierName, task.supplier_name, payload.supplierName, payload.supplier_name)
+  return [
+    publishedAt ? `发布时间 ${formatTime(publishedAt)}` : '',
+    receiveModeText,
+    taskMaterialCount(task).replace(' 项', ' 条明细'),
+    supplierName
+  ].filter(Boolean).join(' · ')
+}
+
+function supplierExceptionKey(item = {}) {
+  return firstText(item.id, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, JSON.stringify(item))
+}
+
+function supplierExceptionTitle(item = {}) {
+  return firstText(item.title, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, '供应商异常')
+}
+
+function supplierExceptionDescription(item = {}) {
+  return firstText(item.description, item.reason, item.question, item.remark, '供应商异常待沟通处理')
+}
+
+function openSupplierException(item = {}) {
+  currentMode.value = 'chat'
+  inputText.value = `沟通供应商异常：${supplierExceptionTitle(item)}。${supplierExceptionDescription(item)}`
+}
+
 async function initPage() {
   if (initialized.value) return true
   if (initializePromise) return initializePromise
@@ -2568,7 +2689,7 @@ async function initPage() {
     ], ['supplier'])
     if (!authorized) return false
     initialized.value = true
-    await Promise.all([loadRoleQueue(), loadHistory()])
+    await Promise.all([loadRoleQueue(), loadSupplierExceptions(), loadHistory()])
     return true
   })()
   try {
@@ -2620,7 +2741,47 @@ onShow(() => {
 .small-btn,.query-btn { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
 .primary-small { border:0; background:#2f6f5f; color:#fff; }
 .agent-task-panel,.order-panel { background:#fff; border:1rpx solid #d5e0ec; border-radius:12rpx; overflow:hidden; }
+.supplier-exception-panel { margin-bottom:18rpx; border:1rpx solid #f2c6c6; border-radius:12rpx; background:#fff; overflow:hidden; }
+.supplier-exception-head { min-height:88rpx; padding:14rpx 18rpx; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
+.supplier-exception-icon,.supplier-order-group-icon,.supplier-todo-card-icon { width:50rpx; height:50rpx; border-radius:10rpx; background:#fff1f2; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.supplier-exception-copy { min-width:0; flex:1; display:grid; gap:2rpx; }
+.supplier-exception-copy text:first-child { font-size:26rpx; font-weight:900; }
+.supplier-exception-copy text:last-child { color:#64748b; font-size:20rpx; }
+.supplier-exception-head .small-btn { padding:0 12rpx; }
+.supplier-exception-body { padding:0 18rpx 18rpx; }
+.supplier-exception-empty { padding:20rpx; border:1rpx dashed #dbe4ef; border-radius:10rpx; color:#64748b; text-align:center; font-size:22rpx; }
+.supplier-exception-list { display:grid; gap:10rpx; }
+.supplier-exception-card { padding:14rpx; border:1rpx solid #fecaca; border-radius:10rpx; display:flex; align-items:center; gap:12rpx; }
+.supplier-exception-card>view { min-width:0; flex:1; display:grid; gap:4rpx; }
+.supplier-exception-card>view text:first-child { font-size:23rpx; font-weight:900; }
+.supplier-exception-card>view text:last-child { color:#64748b; font-size:20rpx; }
+.supplier-exception-card button { width:auto; height:52rpx; margin:0; padding:0 14rpx; border:0; border-radius:9rpx; background:#fff1f2; color:#b91c1c; font-size:20rpx; font-weight:900; }
 .panel-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
+.todo-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-bottom:1rpx solid #dbe4ef; }
+.todo-stats>view { padding:16rpx 20rpx; border-right:1rpx solid #dbe4ef; display:grid; gap:4rpx; }
+.todo-stats>view:last-child { border-right:0; }
+.todo-stats text:first-child { color:#64748b; font-size:20rpx; }
+.todo-stats text:last-child { font-size:31rpx; line-height:1; font-weight:900; }
+.supplier-order-todo-group { margin:20rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; }
+.supplier-order-group-head { min-height:82rpx; padding:14rpx 16rpx; background:#f1f6fb; display:flex; align-items:center; gap:12rpx; }
+.supplier-order-group-head>view:nth-child(2) { flex:1; min-width:0; display:grid; gap:3rpx; }
+.supplier-order-group-head>view:nth-child(2) text:first-child { font-size:25rpx; font-weight:900; }
+.supplier-order-group-head>view:nth-child(2) text:last-child { color:#64748b; font-size:20rpx; }
+.supplier-order-group-icon { background:#e8f1ff; }
+.supplier-order-group-body { padding:16rpx; display:grid; gap:18rpx; }
+.supplier-todo-section { display:grid; gap:10rpx; }
+.supplier-todo-section-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.supplier-todo-section-head text:first-child { font-size:23rpx; font-weight:900; }
+.supplier-todo-section-head text:last-child { color:#64748b; font-size:19rpx; text-align:right; }
+.supplier-todo-cards { display:grid; gap:10rpx; }
+.supplier-todo-card { padding:15rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; display:grid; grid-template-columns:50rpx minmax(0,1fr); gap:12rpx; align-items:start; }
+.supplier-todo-card-icon { background:#ecfdf5; }
+.supplier-todo-card-main { min-width:0; display:grid; gap:6rpx; }
+.supplier-todo-title { display:flex; align-items:center; gap:8rpx; flex-wrap:wrap; }
+.supplier-todo-title text:first-child { font-size:24rpx; font-weight:900; }
+.supplier-todo-title text:last-child { padding:3rpx 9rpx; border:1rpx solid #b7e4d4; border-radius:999rpx; background:#f0fdf8; color:#2f6f5f; font-size:18rpx; font-weight:900; }
+.supplier-todo-meta { color:#64748b; font-size:19rpx; line-height:1.45; }
+.supplier-todo-action { grid-column:1/-1; justify-self:end; width:auto; height:56rpx; margin:0; padding:0 16rpx; border:0; border-radius:9rpx; background:#3f7d6d; color:#fff; display:flex; align-items:center; gap:7rpx; font-size:21rpx; font-weight:900; }
 .panel-title,.order-title { display:block; color:#0f172a; font-size:29rpx; font-weight:900; line-height:1.3; }
 .panel-subtitle,.order-subtitle { display:block; color:#64748b; font-size:22rpx; line-height:1.35; }
 .state-card { margin:20rpx; padding:20rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#475569; font-size:24rpx; }

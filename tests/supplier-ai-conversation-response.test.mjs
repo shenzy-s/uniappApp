@@ -33,15 +33,15 @@ test('供应商 AI 回复刷新必须确认新增 assistant 消息，避免只�
 })
 
 test('供应商待办卡片显示模具号、订单号、物料数和状态', () => {
-  assert.match(page, /<text class="task-field-label">模具号<\/text>/)
-  assert.match(page, /<text class="task-field-label">订单号<\/text>/)
-  assert.match(page, /<text class="task-field-label">物料数<\/text>/)
-  assert.match(page, /<text class="task-field-label">状态<\/text>/)
-  assert.match(page, /\{\{ taskMoldNumber\(task\) \}\}/)
+  assert.match(page, /<text>我的供应商订单<\/text>/)
+  assert.match(page, /<text>待处理<\/text>/)
+  assert.match(page, /<text>处理中<\/text>/)
+  assert.match(page, /<text>外部等待<\/text>/)
+  assert.match(page, /采购订单号：\{\{ taskOrderNumber\(task\) \}\}/)
   assert.match(page, /\{\{ taskOrderNumber\(task\) \}\}/)
-  assert.match(page, /\{\{ taskMaterialCount\(task\) \}\}/)
   assert.match(page, /\{\{ taskCompactStatus\(task\) \}\}/)
-  assert.doesNotMatch(page, /class="task-title"/)
+  assert.match(page, /\{\{ taskRequiresPrice\(task\) \? '提交报价' : '确认接单' \}\}/)
+  assert.match(page, /function supplierTodoMeta\(task = \{\}\)/)
 })
 
 test('供应商对话待办只保留待报价和待接单，已接单由订单中心承接', () => {
@@ -50,6 +50,7 @@ test('供应商对话待办只保留待报价和待接单，已接单由订单�
     page.indexOf('async function loadSupplierOrders')
   )
 
+  assert.match(queueLoader, /listSupplierTodoOrders\(\)/)
   assert.match(queueLoader, /\.filter\(isSupplierTodoOrder\)/)
   assert.match(page, /'quote_pending',[\s\S]*?'pending_acceptance'/)
   assert.match(page, /if \(isSupplierTodoOrder\(row\)\) return false/)

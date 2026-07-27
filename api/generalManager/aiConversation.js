@@ -236,14 +236,16 @@ export const generalManagerAiConversationApi = {
     }
   },
 
-  async listErpApprovals() {
+  async bootstrapApproval(sessionId) {
     try {
       const data = await caigouRequest({
-        url: '/api/erp-approvals/me?profile=general_manager'
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/bootstrap`,
+        method: 'POST',
+        timeout: 120000
       })
-      return success(data)
+      return success(data, { state: normalizeState(data) })
     } catch (error) {
-      return failure(error, '总经理 ERP 审批待办读取失败', { data: { items: [] } })
+      return failure(error, '总经理审批待办读取失败', { state: {} })
     }
   },
 
@@ -255,31 +257,6 @@ export const generalManagerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '总经理 AI 待办读取失败', { data: { items: [] } })
-    }
-  },
-
-  async getErpApprovalDetail(taskId) {
-    try {
-      const data = await caigouRequest({
-        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}?profile=general_manager`
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '总经理 ERP 审批详情读取失败', { data: {} })
-    }
-  },
-
-  async submitErpApprovalAction(taskId, action, payload = {}) {
-    try {
-      const data = await caigouRequest({
-        url: `/api/erp-approvals/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}?profile=general_manager`,
-        method: 'POST',
-        data: payload,
-        timeout: 120000
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '总经理 ERP 审批提交失败', { data: {} })
     }
   },
 

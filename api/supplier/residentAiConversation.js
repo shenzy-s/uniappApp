@@ -20,10 +20,13 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
     header['x-procurement-token'] = `Bearer ${token}`
+    header['x-erp-token'] = `Bearer ${token}`
+    header['x-erp-authorization'] = `Bearer ${token}`
   }
 
   return new Promise((resolve, reject) => {
@@ -39,7 +42,9 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           return
         }
         const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
-        reject(new Error(String(message)))
+        const error = new Error(String(message))
+        error.statusCode = res.statusCode
+        reject(error)
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -59,7 +64,7 @@ function success(data, defaults = {}) {
 
 function failure(error, fallback, defaults = {}) {
   return {
-    code: 500,
+    code: Number(error?.statusCode || 500),
     message: error?.message || fallback,
     ...defaults
   }
@@ -151,6 +156,21 @@ export const supplierResidentAiConversationApi = {
       return success(normalizeList(data))
     } catch (error) {
       return failure(error, '加载供应商实时待办失败', { data: [] })
+    }
+  },
+
+  async listSupplierExceptions() {
+    try {
+      const data = await http.get('/api/agent/procurement/actions/production-exception-todos')
+      const source = data?.data && typeof data.data === 'object' ? data.data : data
+      return success({
+        items: normalizeList(source?.items || source?.rows || source),
+        archivedItems: normalizeList(source?.archivedItems || source?.archived_items)
+      })
+    } catch (error) {
+      return failure(error, '加载供应商异常失败', {
+        data: { items: [], archivedItems: [] }
+      })
     }
   },
 
