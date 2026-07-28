@@ -31,78 +31,33 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">品质人员待办事项</text>
-            <button class="small-btn" :disabled="todoLoading" @click="loadTodoPage">
-              <uni-icons type="refreshempty" size="15" color="#334155" />
-              <text>刷新</text>
-            </button>
           </view>
 
-          <view class="quality-dispatch-panel">
+          <view class="todo-panel">
             <view class="panel-head">
               <view>
-                <text class="panel-title">品质分发待办</text>
-                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 含时间节点` : '暂无品质分发待办' }}</text>
+                <text class="panel-title">当前待办任务</text>
+                <text class="panel-subtitle">{{ roleQueueItems.length > 0 ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
-              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+              <button class="small-btn" :disabled="todoLoading" @click="loadTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
                 <text>刷新</text>
               </button>
             </view>
-            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
-            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
-              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card" @click="openQualityDispatchTodo(item)">
-                <view class="quality-dispatch-card-head">
-                  <view>
-                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
-                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
-                  </view>
-                  <text class="quality-dispatch-status">{{ qualityDispatchActionLabel(item) }}</text>
-                </view>
-                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
-                <view class="quality-dispatch-meta">
-                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
-                    <text>{{ meta.label }}</text>
-                    <text>{{ meta.value }}</text>
-                  </view>
-                </view>
-                <view class="quality-dispatch-timeline">
-                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
-                    <text>{{ step.label }}</text>
-                    <text>{{ step.note || ' ' }}</text>
-                  </view>
-                </view>
-              </button>
-            </view>
-            <view v-else class="state-card">暂无品质分发待办</view>
-          </view>
 
-          <view class="todo-summary-card">
-            <view class="summary-head">
-              <text>当前待办任务</text>
-              <text>{{ todoSummary.pending }} 项需要处理</text>
-            </view>
-            <view class="summary-grid">
-              <view>
-                <text>待处理</text>
-                <text>{{ todoSummary.pending }}</text>
+            <view class="todo-panel-body">
+              <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
+              <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
+              <view v-else-if="!roleQueueItems.length" class="todo-empty">
+                <uni-icons type="compose" size="22" color="#334155" />
+                <view>
+                  <text>暂无待办任务</text>
+                  <text>当前没有需要及时处理的任务，系统提醒请查看右上角铃铛。</text>
+                </view>
               </view>
-              <view>
-                <text>处理中</text>
-                <text>{{ todoSummary.inProgress }}</text>
-              </view>
-              <view>
-                <text>外部等待</text>
-                <text>{{ todoSummary.waitingExternal }}</text>
-              </view>
-            </view>
-          </view>
 
-          <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
-          <view v-else-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
-          <view v-else-if="!roleQueueItems.length" class="state-card">暂无待办任务</view>
-
-          <view v-else class="task-list">
-            <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card">
+              <view v-else class="task-list">
+                <view v-for="task in roleQueueItems" :key="taskKey(task)" class="task-card">
               <view class="task-card-head">
                 <view>
                   <view class="tag-row">
@@ -168,7 +123,9 @@
                 </view>
                 <button class="primary-action" @click="openQualityTask(task)">{{ isQualityIssue(task) ? '查看异常' : '填写质检结果' }}</button>
               </view>
-            </view>
+                </view>
+              </view>
+          </view>
           </view>
         </view>
 
@@ -371,9 +328,6 @@ const sessionDrawer = ref(null)
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
-const qualityDispatchRows = ref([])
-const qualityDispatchLoading = ref(false)
-const qualityDispatchError = ref('')
 const workflowSubmitting = ref(false)
 const expandedQualityTasks = ref({})
 const orderTraceQueryDraft = ref('')
@@ -429,17 +383,7 @@ function filterQualityResidentSessions(sessions = []) {
 }
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value).map(normalizeRoleTask))
-const todoLoading = computed(() => roleQueueLoading.value || qualityDispatchLoading.value)
-const todoSummary = computed(() => {
-  const summary = roleQueueSummary.value || {}
-  const items = roleQueueItems.value
-  const pending = numberValue(summary.pending ?? summary.pendingCount ?? summary.todoCount, items.filter((item) => item.status !== 'in_progress' && item.status !== 'waiting_external').length)
-  return {
-    pending,
-    inProgress: numberValue(summary.inProgress ?? summary.in_progress ?? summary.processingCount, items.filter((item) => item.status === 'in_progress').length),
-    waitingExternal: numberValue(summary.waitingExternal ?? summary.waiting_external ?? summary.externalWaitingCount, items.filter((item) => item.status === 'waiting_external').length)
-  }
-})
+const todoLoading = computed(() => roleQueueLoading.value)
 
 const visibleLocalSessions = computed(() => filterQualityResidentSessions(localSessions.value))
 
@@ -1018,27 +962,8 @@ async function loadRoleQueue() {
   }
 }
 
-async function loadQualityDispatchTodos() {
-  qualityDispatchLoading.value = true
-  qualityDispatchError.value = ''
-  try {
-    const response = await qualityAiConversationApi.listPendingQualityDispatch(50)
-    if (response.code !== API_CODE_SUCCESS) {
-      qualityDispatchRows.value = []
-      qualityDispatchError.value = response.message || '品质分发待办读取失败'
-      return
-    }
-    qualityDispatchRows.value = normalizeList(response.data)
-  } catch (error) {
-    qualityDispatchRows.value = []
-    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
-  } finally {
-    qualityDispatchLoading.value = false
-  }
-}
-
 async function loadTodoPage() {
-  await Promise.all([loadQualityDispatchTodos(), loadRoleQueue()])
+  await loadRoleQueue()
 }
 
 async function sendPrompt(prompt) {
@@ -1247,17 +1172,16 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .content-scroll { flex: 1 1 0; height: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
 .content-inner { width: 100%; min-height: 100%; padding: 20rpx; box-sizing: border-box; overflow-x: hidden; }
 .page-title-row,.task-card-head,.agent-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }
+.page-title-row { justify-content: center; padding: 12rpx 0 18rpx; }
 .view-title { display: block; font-size: 38rpx; line-height: 1.25; font-weight: 900; }
 .small-btn,.query-btn { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: flex; align-items: center; justify-content: center; gap: 8rpx; color: #334155; font-size: 22rpx; font-weight: 800; }
-.todo-summary-card { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; }
-.summary-head { padding: 18rpx 22rpx; border-bottom: 1rpx solid #e2e8f0; }
-.summary-head text { display: block; color: #0f172a; font-size: 25rpx; font-weight: 900; }
-.summary-head text:last-child { margin-top: 3rpx; color: #64748b; font-size: 21rpx; font-weight: 500; }
-.summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); }
-.summary-grid view { min-width: 0; padding: 22rpx; border-right: 1rpx solid #e2e8f0; }
-.summary-grid view:last-child { border-right: 0; }
-.summary-grid text { display: block; color: #64748b; font-size: 21rpx; }
-.summary-grid text:last-child { margin-top: 6rpx; color: #0f172a; font-size: 34rpx; font-weight: 900; }
+.todo-panel { border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; overflow: hidden; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); }
+.todo-panel-body { padding: 18rpx; background: #fff; }
+.todo-panel .state-card { margin-top: 0; }
+.todo-empty { min-height: 98rpx; padding: 22rpx; border: 1rpx dashed #cbd5e1; border-radius: 14rpx; background: #f8fafc; display: flex; align-items: center; gap: 18rpx; box-sizing: border-box; }
+.todo-empty > view { flex: 1; min-width: 0; }
+.todo-empty text { display: block; color: #0f172a; font-size: 24rpx; line-height: 1.4; font-weight: 900; }
+.todo-empty text:last-child { margin-top: 4rpx; color: #64748b; font-size: 21rpx; font-weight: 500; }
 .state-card { margin-top: 18rpx; padding: 24rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; color: #64748b; font-size: 23rpx; }
 .state-card.error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 .task-list { margin-top: 18rpx; display: grid; gap: 18rpx; }
