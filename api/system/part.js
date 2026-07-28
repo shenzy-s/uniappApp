@@ -169,7 +169,7 @@ export const partApi = {
   },
 
   async launchOutsource(partId) {
-    return ensureSuccess(await http.post(`/system/part/${encodeURIComponent(partId || '')}/launch-part-outsource`), '发起零件委外失败')
+    return ensureSuccess(await http.post(`/system/part/${encodeURIComponent(partId || '')}/launch-part-outsource`, {}), '发起零件委外失败')
   },
 
   async batchLaunchOutsource(partIds = []) {

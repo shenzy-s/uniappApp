@@ -66,6 +66,18 @@ function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
 }
 
+function roleNotificationUrl(action, sessionId, notificationId) {
+  const params = []
+  if (hasText(sessionId)) {
+    params.push(`sessionId=${encodeURIComponent(String(sessionId))}`)
+  }
+  if (hasText(notificationId)) {
+    params.push(`notificationId=${encodeURIComponent(String(notificationId))}`)
+  }
+  const query = params.length ? `?${params.join('&')}` : ''
+  return `/api/role-notifications/${encodeURIComponent(ROLE_CONTEXT.key)}/${action}${query}`
+}
+
 export const processorAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
@@ -95,6 +107,30 @@ export const processorAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载加工商 AI 对话失败', { state: {} })
+    }
+  },
+
+  async markRoleNotificationRead(notificationId, sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('read', sessionId, notificationId),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加工商提醒标记已读失败')
+    }
+  },
+
+  async clearRoleNotifications(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('clear', sessionId),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加工商提醒清空失败')
     }
   },
 

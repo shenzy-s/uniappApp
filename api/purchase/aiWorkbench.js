@@ -501,6 +501,18 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async listPriceApprovalApprovers() {
+    try {
+      const data = await caigouRequest({
+        url: '/api/procurement/price-approval/approvers',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '价格审批人加载失败')
+    }
+  },
+
   async submitPriceApproval(purchaseOrderId, payload = {}) {
     try {
       const data = await caigouRequest({

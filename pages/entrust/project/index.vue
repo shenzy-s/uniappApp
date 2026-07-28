@@ -151,12 +151,32 @@
               <uni-easyinput v-model="inquiryForm.title" placeholder="请输入询价标题" :input-border="false" :styles="inputStyles" />
             </view>
             <view class="field-block">
+              <text class="label required">客户</text>
+              <uni-easyinput v-model="inquiryForm.customerName" placeholder="我方公司名称" :input-border="false" :styles="inputStyles" />
+            </view>
+            <view class="field-block">
+              <text class="label">联系人</text>
+              <uni-easyinput v-model="inquiryForm.customerContact" placeholder="请输入联系人" :input-border="false" :styles="inputStyles" />
+            </view>
+            <view class="field-block">
+              <text class="label">电话</text>
+              <uni-easyinput v-model="inquiryForm.customerPhone" placeholder="请输入联系电话" :input-border="false" :styles="inputStyles" />
+            </view>
+            <view class="field-block">
+              <text class="label">询价日期</text>
+              <uni-datetime-picker v-model="inquiryForm.inquiryDate" type="date" :clear-icon="false" />
+            </view>
+            <view class="field-block">
               <text class="label required">截止报价日期</text>
               <uni-datetime-picker v-model="inquiryForm.deadline" type="date" :clear-icon="false" />
             </view>
             <view class="field-block">
               <text class="label">要求交付日期</text>
               <uni-datetime-picker v-model="inquiryForm.deliveryDate" type="date" :clear-icon="true" />
+            </view>
+            <view class="field-block">
+              <text class="label">备料情况</text>
+              <uni-data-checkbox v-model="inquiryForm.materialPreparation" mode="button" :localdata="materialPreparationOptions" selected-color="#2f7df6" />
             </view>
 
             <view class="supplier-select-head">
@@ -303,11 +323,21 @@ const inquirySubmitting = ref(false)
 const selectedSupplierIds = ref([])
 const activeDetailTab = ref('base')
 const queryForm = reactive({ outsource_type: '', mold_no: '', status: '' })
-const inquiryForm = reactive({ title: '', deadline: '', deliveryDate: '' })
+const inquiryForm = reactive({
+  title: '',
+  customerName: '',
+  customerContact: '',
+  customerPhone: '',
+  inquiryDate: '',
+  deadline: '',
+  deliveryDate: '',
+  materialPreparation: 'our_side',
+})
 
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#e2e8f0', borderRadius: '14rpx', color: '#0f172a' }
 const outsourceTypeOptions = [{ text: '全部', value: '' }, { text: '零件委外', value: 'part' }, { text: '工序委外', value: 'operation' }, { text: '模具委外', value: 'mold' }]
 const statusOptions = [{ text: '全部', value: '' }, { text: '待决策', value: 'pending_decision' }, { text: '已确认', value: 'confirmed' }, { text: '进行中', value: 'in_progress' }, { text: '已完成', value: 'completed' }]
+const materialPreparationOptions = [{ text: '我方备料', value: 'our_side' }, { text: '加工方备料', value: 'supplier' }]
 const quickStatusOptions = statusOptions
 const detailTabs = [{ text: '基础信息', value: 'base' }, { text: '零件', value: 'parts' }, { text: '候选加工商', value: 'match' }]
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 个委外项目`)
@@ -463,8 +493,13 @@ function openBatchInquiry() {
   const deadline = new Date(today)
   deadline.setDate(deadline.getDate() + 3)
   inquiryForm.title = `${displayText(detail.value?.name, detail.value?.projectNo || '委外项目')} - 加工询价`
+  inquiryForm.customerName = '青岛瑞利杰金属有限公司'
+  inquiryForm.customerContact = ''
+  inquiryForm.customerPhone = ''
+  inquiryForm.inquiryDate = localDateText(today)
   inquiryForm.deadline = localDateText(deadline)
   inquiryForm.deliveryDate = dateText(detail.value?.requiredReceiveDate) === '-' ? '' : dateText(detail.value.requiredReceiveDate)
+  inquiryForm.materialPreparation = 'our_side'
   selectedSupplierIds.value = []
   batchInquiryOpen.value = true
 }
@@ -485,18 +520,28 @@ function toggleAllSuppliers() {
 }
 async function submitBatchInquiry() {
   const title = String(inquiryForm.title || '').trim()
+  const customerName = String(inquiryForm.customerName || '').trim()
   if (!title) return toast.showErrorToast('请填写询价标题')
+  if (!customerName) return toast.showErrorToast('请填写客户名称')
   if (!inquiryForm.deadline) return toast.showErrorToast('请选择截止报价日期')
   if (!selectedSupplierIds.value.length) return toast.showErrorToast('请至少选择一个加工方')
   inquirySubmitting.value = true
   try {
-    await entrustProjectApi.batchInquiry(detail.value.id, {
+    const res = await entrustProjectApi.batchInquiry(detail.value.id, {
       title,
+      customer_name: customerName,
+      customer_contact: String(inquiryForm.customerContact || '').trim() || null,
+      customer_phone: String(inquiryForm.customerPhone || '').trim() || null,
+      inquiry_date: inquiryForm.inquiryDate || null,
       deadline: inquiryForm.deadline,
       delivery_date: inquiryForm.deliveryDate || null,
+      material_preparation: inquiryForm.materialPreparation || 'our_side',
       supplier_ids: selectedSupplierIds.value,
     })
-    toast.showSuccessToast(`询价单已发送给 ${selectedSupplierIds.value.length} 个加工方`)
+    const sentCount = Number(res.data?.supplier_count ?? selectedSupplierIds.value.length)
+    toast.showSuccessToast(sentCount > 0
+      ? `询价单已发送给 ${sentCount} 个加工方`
+      : '所选加工方已有待回复询价，未重复发送')
     batchInquiryOpen.value = false
     selectedSupplierIds.value = []
     await loadMatch(detail.value.id)
