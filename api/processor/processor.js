@@ -79,7 +79,10 @@ export const processorApi = {
 
   submitQuote(invitationId, data) {
     return executeRequest(
-      () => http.post(`/entrust/inquiry/invitation/${invitationId}/quote`, data),
+      () => http.post(`/entrust/inquiry/invitation/${invitationId}/quote`, {
+        tax_included: true,
+        ...data,
+      }),
       'submit processor quote failed'
     )
   },

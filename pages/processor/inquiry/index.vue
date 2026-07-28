@@ -131,6 +131,10 @@
           </view>
         </view>
 
+        <view class="tax-quote-tip">
+          当前报价按含税价提交，默认税率 13%
+        </view>
+
         <view class="quote-mode">
           <button :class="quoteMode === 'item' ? 'mode-btn active' : 'mode-btn'" @click="setQuoteMode('item')">分项报价</button>
           <button :class="quoteMode === 'lump' ? 'mode-btn active' : 'mode-btn'" @click="setQuoteMode('lump')">整单总价</button>
@@ -933,6 +937,7 @@ onShow(() => {
 .empty-title { margin-top:14rpx; font-size:28rpx; font-weight:700; color:#334155; }
 .sheet { padding: 28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); max-height: 88vh; border-radius: 28rpx 28rpx 0 0; background:#fff; }
 .sheet-close { width:60rpx; height:60rpx; min-height:0; padding:0; margin:0; border:none; background:#f8fafc; border-radius:999rpx; display:flex; align-items:center; justify-content:center; }
+.tax-quote-tip { margin:16rpx 0; padding:14rpx 18rpx; border-radius:12rpx; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.5; }
 .quote-mode { gap:12rpx; margin-top:22rpx; padding:8rpx; border-radius:14rpx; background:#f8fafc; }
 .quote-context { gap:12rpx; margin-top:22rpx; }
 .context-item { flex:1; min-width:0; padding:14rpx; border-radius:12rpx; background:#f8fafc; }

@@ -1220,6 +1220,70 @@ function priceApprovalSourceMode(row = {}) {
   ).toLowerCase()
 }
 
+function approvalBusinessTypeFromRow(row = {}) {
+  const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstText(
+    row.businessType,
+    row.business_type,
+    row.sourceBizType,
+    row.source_biz_type,
+    payload.businessType,
+    payload.business_type,
+    payload.sourceBizType,
+    payload.source_biz_type,
+    route.businessType,
+    route.business_type
+  ).toLowerCase()
+}
+
+function approvalRequestId(row = {}) {
+  const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstText(
+    row.requestId,
+    row.request_id,
+    row.businessId,
+    row.business_id,
+    payload.requestId,
+    payload.request_id,
+    payload.businessId,
+    payload.business_id,
+    route.requestId,
+    route.request_id,
+    route.businessId,
+    route.business_id
+  )
+}
+
+function approvalInstanceId(row = {}) {
+  const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstText(
+    row.instanceId,
+    row.instance_id,
+    payload.instanceId,
+    payload.instance_id,
+    route.instanceId,
+    route.instance_id
+  )
+}
+
+function approvalProcessCode(row = {}) {
+  const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstText(
+    row.processCode,
+    row.process_code,
+    row.templateCode,
+    row.template_code,
+    payload.processCode,
+    payload.process_code,
+    route.processCode,
+    route.process_code
+  )
+}
+
 function priceApprovalTodoId(row = {}) {
   const payload = record(row.payload)
   const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
@@ -1891,13 +1955,27 @@ function formatPrice(value) {
 
 function buildPriceApprovalDetailPayload(row = {}) {
   const todoId = priceApprovalTodoId(row)
+  const businessType = approvalBusinessTypeFromRow(row)
+  const sourceMode = priceApprovalSourceMode(row)
+  if (
+    businessType === 'purchase_price_approval'
+    && sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE
+  ) {
+    return cleanRecord({
+      requestId: todoId,
+      taskId: todoId,
+      todoId,
+      sourceMode: PRICE_APPROVAL_TODO_SOURCE_MODE,
+      businessType: 'purchase_price_approval'
+    })
+  }
   return cleanRecord({
-    requestId: todoId,
+    requestId: approvalRequestId(row),
     taskId: todoId,
-    todoId,
-    sourceMode: PRICE_APPROVAL_TODO_SOURCE_MODE,
-    businessType: 'purchase_price_approval',
-    profile: 'general_manager_price'
+    instanceId: approvalInstanceId(row),
+    sourceMode: sourceMode || 'workflow',
+    businessType,
+    processCode: approvalProcessCode(row)
   })
 }
 
@@ -2248,15 +2326,15 @@ async function openPriceApproval(row = {}) {
   priceApprovalDetailLoading.value = true
   priceApprovalPopup.value?.open('bottom')
   try {
-    const todoId = priceApprovalTodoId(row)
-    if (!isValidPriceApprovalTodoId(todoId)) {
+    const detailPayload = buildPriceApprovalDetailPayload(row)
+    if (!isValidPriceApprovalTodoId(detailPayload.requestId)) {
       throw new Error('该 ERP 审批缺少任务标识，无法打开详情')
     }
     const residentId = await ensureResidentSession()
     if (!residentId) throw new Error('总经理常驻会话不可用，请稍后重试')
     const response = await generalManagerAiConversationApi.openPriceApprovalDetail(
       residentId,
-      buildPriceApprovalDetailPayload(row)
+      detailPayload
     )
     if (response.code !== API_CODE_SUCCESS) {
       throw erpApprovalResponseError(response, '读取 ERP 审批详情失败')
@@ -2338,14 +2416,16 @@ async function submitPriceApproval(action) {
   }
   try {
     const detail = normalizedPriceApprovalDetail.value
-    const todoId = firstText(detail.todoId, detail.taskId, detail.requestId, priceApprovalTodoId(selectedPriceApproval.value))
-    if (!isValidPriceApprovalTodoId(todoId)) {
+    const selectedIdentity = buildPriceApprovalDetailPayload(selectedPriceApproval.value)
+    const requestId = firstText(detail.requestId, selectedIdentity.requestId)
+    const taskId = firstText(detail.taskId, detail.todoId, selectedIdentity.taskId)
+    if (!isValidPriceApprovalTodoId(requestId) || !isValidPriceApprovalTodoId(taskId)) {
       throw new Error('该 ERP 审批缺少有效 taskId，请刷新待办后重试')
     }
     const payload = cleanRecord({
       comment: priceApprovalComment.value.trim() || undefined,
       version: detail.approvalVersion || undefined,
-      idempotencyKey: `general-manager-approval-${todoId}-${action}-${Date.now()}`
+      idempotencyKey: `general-manager-approval-${taskId}-${action}-${Date.now()}`
     })
     const residentId = await ensureResidentSession()
     if (!residentId) throw new Error('总经理常驻会话不可用，请稍后重试')
@@ -2354,12 +2434,11 @@ async function submitPriceApproval(action) {
       cleanRecord({
         ...payload,
         action,
-        requestId: todoId,
-        taskId: todoId,
-        todoId,
-        sourceMode: PRICE_APPROVAL_TODO_SOURCE_MODE,
-        businessType: 'purchase_price_approval',
-        profile: 'general_manager_price',
+        requestId,
+        taskId,
+        sourceMode: firstText(detail.sourceMode, selectedIdentity.sourceMode),
+        businessType: firstText(detail.businessType, selectedIdentity.businessType),
+        processCode: firstText(detail.processCode, selectedIdentity.processCode),
         approvalVersion: detail.approvalVersion || undefined
       })
     )

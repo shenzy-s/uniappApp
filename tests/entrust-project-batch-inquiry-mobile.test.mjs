@@ -27,6 +27,21 @@ test('移动端批量询价提交后刷新候选加工商状态', () => {
   assert.match(page, /row\.coverage_ratio \?\? row\.coverage_rate/)
 })
 
+test('移动端批量询价表单和 Web 端使用相同的业务字段', () => {
+  const page = read('pages/entrust/project/index.vue')
+
+  assert.match(page, /inquiryForm\.customerName/)
+  assert.match(page, /inquiryForm\.customerContact/)
+  assert.match(page, /inquiryForm\.customerPhone/)
+  assert.match(page, /inquiryForm\.inquiryDate/)
+  assert.match(page, /inquiryForm\.materialPreparation/)
+  assert.match(page, /customer_name: customerName/)
+  assert.match(page, /customer_contact:/)
+  assert.match(page, /customer_phone:/)
+  assert.match(page, /inquiry_date:/)
+  assert.match(page, /material_preparation:/)
+})
+
 test('移动端项目状态优先采用 Web 端使用的流程状态字段', () => {
   const page = read('pages/entrust/project/index.vue')
 

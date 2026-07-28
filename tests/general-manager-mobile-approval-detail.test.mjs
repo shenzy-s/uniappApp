@@ -39,3 +39,17 @@ test('总经理 ERP 审批详情消费通用流程与明细契约', () => {
   assert.match(page, /v-if="canApproveErpApproval"/)
   assert.match(page, /Promise\.allSettled\(\[loadPriceApprovalInbox\(\), loadRoleQueueTodo\(\)\]\)/)
 })
+
+test('总经理委外下单审批不会被强制路由成价格审批', () => {
+  const page = read('pages/generalManager/aiConversation/index.vue')
+
+  assert.match(page, /function approvalBusinessTypeFromRow/)
+  assert.match(page, /function approvalRequestId/)
+  assert.match(page, /businessType === 'purchase_price_approval'\s*&& sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE/)
+  assert.match(page, /requestId: approvalRequestId\(row\)/)
+  assert.match(page, /sourceMode: sourceMode \|\| 'workflow'/)
+  assert.match(page, /businessType,\s*processCode: approvalProcessCode\(row\)/)
+  assert.match(page, /const selectedIdentity = buildPriceApprovalDetailPayload\(selectedPriceApproval\.value\)/)
+  assert.match(page, /businessType: firstText\(detail\.businessType, selectedIdentity\.businessType\)/)
+  assert.doesNotMatch(page, /profile: 'general_manager_price'/)
+})

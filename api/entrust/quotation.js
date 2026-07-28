@@ -54,7 +54,10 @@ export const entrustQuotationApi = {
 
   submitQuote(invitationId, data) {
     return executeRequest(
-      () => http.post(`/entrust/inquiry/invitation/${invitationId}/quote`, data),
+      () => http.post(`/entrust/inquiry/invitation/${invitationId}/quote`, {
+        tax_included: true,
+        ...data,
+      }),
       '发送报价失败'
     )
   },
