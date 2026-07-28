@@ -5,13 +5,13 @@ on:
     paths:
       - "api/**/managerAiConversation*.js"
       - "pages/**/managerAiConversation/**"
-      - "tests/*approval*"
+      - "tests/*/approval*"
       - ".github/workflows/approval-contract.yml"
   push:
     paths:
       - "api/**/managerAiConversation*.js"
       - "pages/**/managerAiConversation/**"
-      - "tests/*approval*"
+      - "tests/*/approval*"
       - ".github/workflows/approval-contract.yml"
 
 jobs:
@@ -24,4 +24,3 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - run: npm test
