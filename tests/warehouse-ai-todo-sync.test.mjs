@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const apiSource = readFileSync(new URL("../api/warehouse/aiConversation.js", import.meta.url), "utf8");
+const pageSource = readFileSync(new URL("../pages/warehouse/aiConversation/index.vue", import.meta.url), "utf8");
+
+test("warehouse AI role queue requests the full mobile todo set", () => {
+  assert.match(
+    apiSource,
+    /getRoleQueueSummary\(roleContext = ROLE_CONTEXT, options = \{\}\)/,
+    "warehouse todo API should accept request options",
+  );
+  assert.match(apiSource, /buildQuery\(\{\s*itemLimit\s*\}\)/, "warehouse todo API should forward itemLimit");
+  assert.match(pageSource, /getRoleQueueSummary\(undefined,\s*\{\s*itemLimit:\s*200\s*\}\)/, "warehouse todo page should request all supported items");
+});
+
+test("warehouse AI todo cards show the web task fields", () => {
+  for (const label of ["工单", "明细", "数量", "来源", "入库/发货类型", "收货地址", "更新时间"]) {
+    assert.match(pageSource, new RegExp(`label:\\s*'${label}'`), `warehouse todo card should display ${label}`);
+  }
+  assert.match(pageSource, /'加工方'\s*:\s*'供应商'/, "warehouse todo card should switch between processor and supplier labels");
+  assert.match(pageSource, /payload\.processorAddress/, "warehouse todo card should display processor address");
+  assert.match(pageSource, /row\.sourceLabel/, "warehouse todo detail source should be visible");
+});
+
+test("warehouse AI mobile new chat prompts mirror the web prompt set", () => {
+  for (const prompt of [
+    "问一下青岛韩跃 M250238-P4 这单接不接",
+    "订单 PO20260716007 发货了吗？",
+    "订单 PO20260716007 的物流单号是多少？",
+    "我要拆单",
+    "说明一下待接单和催单中的区别",
+    "查一下 M250238-P4 的钢料采购状态",
+    "查看 M250238-P4 的采购订单到货进度",
+    "青岛韩跃当前有哪些未完成订单？",
+    "查看我负责的待接单采购订单",
+    "哪些钢料订单交期临近？",
+    "查看仓库列表",
+    "查 M250238-P4 在哪些仓库，有多少库存",
+    "查看物料库 M250238-P4 的零件明细",
+    "查看半成品库 M250238-P4 的库存明细",
+  ]) {
+    assert.match(pageSource, new RegExp(prompt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `mobile should include prompt: ${prompt}`);
+  }
+  assert.doesNotMatch(pageSource, /查询库存是否满足 M250238-P4/, "mobile should remove stale inventory prompt not present on web");
+});

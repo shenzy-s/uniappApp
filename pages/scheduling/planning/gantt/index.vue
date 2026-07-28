@@ -428,6 +428,25 @@ function parseTime(value) {
   }
   return Number.isFinite(time) ? time : 0
 }
+function compareGanttTimeRows(left = {}, right = {}) {
+  const leftStart = left.startTime || Number.POSITIVE_INFINITY
+  const rightStart = right.startTime || Number.POSITIVE_INFINITY
+  if (leftStart !== rightStart) return leftStart - rightStart
+
+  const leftEnd = left.endTime || Number.POSITIVE_INFINITY
+  const rightEnd = right.endTime || Number.POSITIVE_INFINITY
+  if (leftEnd !== rightEnd) return leftEnd - rightEnd
+
+  return JSON.stringify([
+    trimText(left.reference),
+    trimText(left.resource),
+    trimText(left.operation_name || left.label),
+  ]).localeCompare(JSON.stringify([
+    trimText(right.reference),
+    trimText(right.resource),
+    trimText(right.operation_name || right.label),
+  ]), 'zh-Hans-CN')
+}
 function dateText(value) {
   const time = parseTime(value)
   if (!time) return '-'
@@ -453,25 +472,6 @@ function shortTime(time) {
   const date = new Date(time)
   const pad = (num) => String(num).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-function compareGanttTimeRows(left = {}, right = {}) {
-  const leftStart = left.startTime || Number.POSITIVE_INFINITY
-  const rightStart = right.startTime || Number.POSITIVE_INFINITY
-  if (leftStart !== rightStart) return leftStart - rightStart
-
-  const leftEnd = left.endTime || Number.POSITIVE_INFINITY
-  const rightEnd = right.endTime || Number.POSITIVE_INFINITY
-  if (leftEnd !== rightEnd) return leftEnd - rightEnd
-
-  return JSON.stringify([
-    trimText(left.reference),
-    trimText(left.resource),
-    trimText(left.operation_name || left.label),
-  ]).localeCompare(JSON.stringify([
-    trimText(right.reference),
-    trimText(right.resource),
-    trimText(right.operation_name || right.label),
-  ]), 'zh-Hans-CN')
 }
 function progressPercent(value) {
   const num = Number(value)
@@ -570,18 +570,16 @@ function statusClass(status) {
   return 'default'
 }
 function barColor(row = {}) {
-  if (row.is_outsourced) return '#fa8c16'
+  if (row.is_outsourced) return '#f97316'
+  const value = trimText(row.status)
+  if (['completed', 'closed', 'confirmed'].includes(value)) return '#16a34a'
+  if (['paused', 'sendback', 'pending'].includes(value)) return '#f59e0b'
+  if (value === 'canceled') return '#ef4444'
   return {
     running: '#52c41a',
-    paused: '#fa8c16',
     scheduled: '#1677ff',
-    sendback: '#d4b106',
-    completed: '#8c8c8c',
-    canceled: '#ff4d4f',
-    confirmed: '#52c41a',
     proposed: '#1677ff',
-    closed: '#ff4d4f',
-  }[trimText(row.status)] || '#1677ff'
+  }[value] || '#1677ff'
 }
 function sharedPartsText(row = {}) {
   const parts = normalizeSharedParts(row.shared_parts || row.sharedParts)

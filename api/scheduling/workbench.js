@@ -1,5 +1,5 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
-import { http } from '../request'
+import { schedulingHttp } from '../request'
 
 function success(response = {}, fallback = {}) {
   const hasEnvelope = response && typeof response === 'object' && (
@@ -50,7 +50,7 @@ async function execute(requester, message, fallback = {}) {
 export const schedulingWorkbenchApi = {
   overview() {
     return execute(
-      () => http.get('/scheduling/api/dashboard/overview/'),
+      () => schedulingHttp.get('/scheduling/api/dashboard/overview/'),
       '加载排产管理工作台概览失败',
       { process_cards: {} }
     )
@@ -58,7 +58,7 @@ export const schedulingWorkbenchApi = {
 
   orders(query = {}) {
     return execute(
-      () => http.get('/scheduling/api/dashboard/orders/', cleanQuery(query)),
+      () => schedulingHttp.get('/scheduling/api/dashboard/orders/', cleanQuery(query)),
       '加载排产管理工作台工单失败',
       { rows: [], total: 0 }
     )
@@ -66,7 +66,7 @@ export const schedulingWorkbenchApi = {
 
   orderAction(payload = {}) {
     return execute(
-      () => http.post('/scheduling/api/dashboard/order-action/', payload),
+      () => schedulingHttp.post('/scheduling/api/dashboard/order-action/', payload),
       '执行排产工单操作失败'
     )
   },

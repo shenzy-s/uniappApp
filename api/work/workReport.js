@@ -26,6 +26,21 @@ function failure(message) {
   }
 }
 
+function normalizeDashboardPayload(res, defaultPageSize = 20) {
+  const payload = res && typeof res === 'object'
+    ? (res.data && typeof res.data === 'object' ? res.data : res)
+    : {}
+  const rows = Array.isArray(payload.rows) ? payload.rows : []
+  return {
+    rows,
+    total: Number.isFinite(Number(payload.total)) ? Number(payload.total) : rows.length,
+    page: Number.isFinite(Number(payload.page)) ? Number(payload.page) : 1,
+    pageSize: Number.isFinite(Number(payload.page_size ?? payload.pageSize))
+      ? Number(payload.page_size ?? payload.pageSize)
+      : defaultPageSize
+  }
+}
+
 function buildUploadUrl(path) {
   const base = String(BASE_URL || '').replace(/\/$/, '')
   const suffix = path.startsWith('/') ? path : `/${path}`
@@ -63,20 +78,18 @@ export const workReportApi = {
   async listDashboardOrders(query = {}) {
     try {
       const res = await http.get('/scheduling/api/dashboard/orders/', query)
-      const payload = res && typeof res === 'object'
-        ? (res.data && typeof res.data === 'object' ? res.data : res)
-        : {}
-      const rows = Array.isArray(payload.rows) ? payload.rows : []
-      return success({
-        rows,
-        total: Number.isFinite(Number(payload.total)) ? Number(payload.total) : rows.length,
-        page: Number.isFinite(Number(payload.page)) ? Number(payload.page) : 1,
-        pageSize: Number.isFinite(Number(payload.page_size ?? payload.pageSize))
-          ? Number(payload.page_size ?? payload.pageSize)
-          : 20
-      }, 'success')
+      return success(normalizeDashboardPayload(res, Number(query.page_size ?? query.pageSize ?? 20)), 'success')
     } catch (error) {
-      return failure(messageText(error?.message, '加载工序进度失败'))
+      try {
+        const keyword = normalizeText(query.q ?? query.search ?? query.keyword)
+        const limit = Number(query.page_size ?? query.pageSize ?? 1000) || 1000
+        const fallbackQuery = { limit }
+        if (keyword) fallbackQuery.q = keyword
+        const fallbackRes = await http.get('/production/procedureWorkReport/orders', fallbackQuery)
+        return success(normalizeDashboardPayload(fallbackRes, limit), 'success')
+      } catch (fallbackError) {
+        return failure(messageText(fallbackError?.message || error?.message, '加载工序进度失败'))
+      }
     }
   },
 

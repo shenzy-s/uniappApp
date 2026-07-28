@@ -68,7 +68,7 @@
               <text class="project-title">{{ displayText(item.projectNo, '未维护项目编号') }}</text>
               <text class="project-subtitle">{{ displayText(item.name, '未命名项目') }}</text>
             </view>
-            <view :class="statusClass(item.status)"><text>{{ statusText(item.status) }}</text></view>
+            <view :class="statusClass(item)"><text>{{ statusText(item) }}</text></view>
           </view>
 
           <view class="metric-grid">
@@ -136,10 +136,59 @@
 
     <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel detail-panel">
+        <template v-if="batchInquiryOpen">
+          <view class="popup-head">
+            <view>
+              <text class="popup-title">批量询价</text>
+              <text class="popup-subtitle">填写询价信息，并选择需要发送的加工方</text>
+            </view>
+            <button class="popup-close" @click="closeBatchInquiry"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
+          </view>
+
+          <scroll-view scroll-y class="inquiry-scroll">
+            <view class="field-block">
+              <text class="label required">询价标题</text>
+              <uni-easyinput v-model="inquiryForm.title" placeholder="请输入询价标题" :input-border="false" :styles="inputStyles" />
+            </view>
+            <view class="field-block">
+              <text class="label required">截止报价日期</text>
+              <uni-datetime-picker v-model="inquiryForm.deadline" type="date" :clear-icon="false" />
+            </view>
+            <view class="field-block">
+              <text class="label">要求交付日期</text>
+              <uni-datetime-picker v-model="inquiryForm.deliveryDate" type="date" :clear-icon="true" />
+            </view>
+
+            <view class="supplier-select-head">
+              <view>
+                <text class="label supplier-select-label">选择加工方</text>
+                <text class="select-tip">已选 {{ selectedSupplierIds.length }} / {{ inquiryCandidates.length }} 家</text>
+              </view>
+              <button class="select-all-btn" @click="toggleAllSuppliers">{{ allCandidatesSelected ? '清空' : '全选' }}</button>
+            </view>
+            <view v-for="item in matchSuppliers" :key="`inquiry-${matchKey(item)}`" :class="['select-supplier-card', { disabled: !canSelectSupplier(item), selected: isSupplierSelected(item) }]" @click="toggleSupplier(item)">
+              <view class="select-check">
+                <uni-icons :type="isSupplierSelected(item) ? 'checkbox-filled' : 'circle'" size="22" :color="isSupplierSelected(item) ? '#2563eb' : '#94a3b8'" />
+              </view>
+              <view class="select-supplier-main">
+                <text class="supplier-title">{{ displayText(item.supplierName) }}</text>
+                <text class="supplier-subtitle">{{ displayText(item.contactName) }} · {{ displayText(item.contactPhone) }}</text>
+              </view>
+              <view :class="inquiryStatusClass(item.inquiryStatus)"><text>{{ inquiryStatusText(item.inquiryStatus) }}</text></view>
+            </view>
+          </scroll-view>
+
+          <view class="inquiry-actions">
+            <button class="ghost-btn action-btn" :disabled="inquirySubmitting" @click="closeBatchInquiry">取消</button>
+            <button class="primary-btn action-btn" :disabled="inquirySubmitting || !selectedSupplierIds.length" @click="submitBatchInquiry">{{ inquirySubmitting ? '发送中...' : `发送询价（${selectedSupplierIds.length}）` }}</button>
+          </view>
+        </template>
+
+        <template v-else>
         <view class="popup-head">
           <view>
             <text class="popup-title">{{ displayText(detail.projectNo, '项目详情') }}</text>
-            <text class="popup-subtitle">{{ displayText(detail.name) }} · {{ statusText(detail.status) }}</text>
+            <text class="popup-subtitle">{{ displayText(detail.name) }} · {{ statusText(detail) }}</text>
           </view>
           <button class="popup-close" @click="closeDetail"><uni-icons type="closeempty" size="24" color="#64748b" /></button>
         </view>
@@ -158,7 +207,7 @@
             <view class="detail-item"><text>项目编号</text><text>{{ displayText(detail.projectNo) }}</text></view>
             <view class="detail-item"><text>项目名称</text><text>{{ displayText(detail.name) }}</text></view>
             <view class="detail-item"><text>委外类型</text><text>{{ outsourceTypeText(detail.outsourceType) }}</text></view>
-            <view class="detail-item"><text>状态</text><text>{{ statusText(detail.status) }}</text></view>
+            <view class="detail-item"><text>状态</text><text>{{ statusText(detail) }}</text></view>
             <view class="detail-item"><text>图纸状态</text><text>{{ displayText(detail.drawingStatusText) }}</text></view>
             <view class="detail-item"><text>总价</text><text>{{ moneyText(detail.totalPrice) }}</text></view>
             <view class="detail-item"><text>需求发货</text><text>{{ dateText(detail.requiredShipDate) }}</text></view>
@@ -195,6 +244,12 @@
             <view v-if="matchLoading" class="loading-text">正在加载候选加工商...</view>
             <view v-else-if="!matchSuppliers.length" class="mini-empty">暂无候选加工商</view>
             <template v-else>
+              <view v-if="noPriceSuppliers.length" class="detail-action-row">
+                <button class="batch-inquiry-btn" @click="openBatchInquiry">
+                  <uni-icons type="paperplane-filled" size="17" color="#ea580c" />
+                  <text>批量询价（{{ noPriceSuppliers.length }}个无价格加工方）</text>
+                </button>
+              </view>
               <view v-for="item in matchSuppliers" :key="matchKey(item)" class="supplier-card">
                 <view class="supplier-head">
                   <view>
@@ -213,6 +268,7 @@
             </template>
           </view>
         </scroll-view>
+        </template>
       </view>
     </uni-popup>
   </view>
@@ -242,8 +298,12 @@ const parts = ref([])
 const matchResult = ref({})
 const partLoading = ref(false)
 const matchLoading = ref(false)
+const batchInquiryOpen = ref(false)
+const inquirySubmitting = ref(false)
+const selectedSupplierIds = ref([])
 const activeDetailTab = ref('base')
 const queryForm = reactive({ outsource_type: '', mold_no: '', status: '' })
+const inquiryForm = reactive({ title: '', deadline: '', deliveryDate: '' })
 
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#e2e8f0', borderRadius: '14rpx', color: '#0f172a' }
 const outsourceTypeOptions = [{ text: '全部', value: '' }, { text: '零件委外', value: 'part' }, { text: '工序委外', value: 'operation' }, { text: '模具委外', value: 'mold' }]
@@ -256,6 +316,9 @@ const matchSuppliers = computed(() => {
   const groups = matchResult.value?.groups || {}
   return ['A', 'B', 'C'].flatMap((group) => (groups[group] || []).map((item) => normalizeSupplier(item, group)))
 })
+const noPriceSuppliers = computed(() => matchSuppliers.value.filter((item) => !item.hasPrice))
+const inquiryCandidates = computed(() => matchSuppliers.value.filter(canSelectSupplier))
+const allCandidatesSelected = computed(() => inquiryCandidates.value.length > 0 && inquiryCandidates.value.every((item) => selectedSupplierIds.value.includes(item.id)))
 
 function buildParams(pageNo, pageSize) {
   const word = String(keyword.value || '').trim()
@@ -287,6 +350,9 @@ function normalizeProject(row = {}) {
     moldNos: row.mold_nos ?? row.moldNos,
     outsourceType: row.outsource_type ?? row.outsourceType ?? 'part',
     status: row.status,
+    flowStatus: row.flow_status ?? row.flowStatus,
+    flowStatusLabel: row.flow_status_label ?? row.flowStatusLabel,
+    flowPhase: row.flow_phase ?? row.flowPhase,
     drawingStatus: row.drawing_status ?? row.drawingStatus,
     drawingStatusText: drawingStatusText(row.drawing_status ?? row.drawingStatus),
     createdAt: row.created_at ?? row.createdAt,
@@ -325,8 +391,9 @@ function normalizeSupplier(row = {}, group = '') {
     contactName: row.contact_name,
     contactPhone: row.contact_phone,
     inquiryStatus: row.inquiry_status,
-    referencePrice: row.reference_price,
-    coverageRate: row.coverage_rate,
+    hasPrice: Boolean(row.has_price),
+    referencePrice: row.base_price ?? row.reference_price,
+    coverageRate: row.coverage_ratio ?? row.coverage_rate,
     province: row.province,
     city: row.city,
     matchedProcesses: row.matched_processes || [],
@@ -342,6 +409,7 @@ function resetFilter() { Object.assign(queryForm, { outsource_type: '', mold_no:
 function confirmFilter() { closeFilter(); reload() }
 async function openDetail(row) {
   detail.value = row
+  batchInquiryOpen.value = false
   activeDetailTab.value = 'base'
   parts.value = []
   matchResult.value = {}
@@ -349,7 +417,10 @@ async function openDetail(row) {
   loadParts(row.id)
   if (!['pending_decision', 'drafted'].includes(row.status)) loadMatch(row.id)
 }
-function closeDetail() { detailPopup.value?.close() }
+function closeDetail() {
+  batchInquiryOpen.value = false
+  detailPopup.value?.close()
+}
 function switchDetailTab(value) {
   activeDetailTab.value = value
   if (value === 'parts' && detail.value?.id && !parts.value.length) loadParts(detail.value.id)
@@ -376,6 +447,63 @@ async function loadMatch(projectId) {
     matchResult.value = {}
   } finally {
     matchLoading.value = false
+  }
+}
+function localDateText(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+function canSelectSupplier(item) {
+  return !item.inquiryStatus || item.inquiryStatus === 'quoted' || item.inquiryStatus === 'declined'
+}
+function openBatchInquiry() {
+  const today = new Date()
+  const deadline = new Date(today)
+  deadline.setDate(deadline.getDate() + 3)
+  inquiryForm.title = `${displayText(detail.value?.name, detail.value?.projectNo || '委外项目')} - 加工询价`
+  inquiryForm.deadline = localDateText(deadline)
+  inquiryForm.deliveryDate = dateText(detail.value?.requiredReceiveDate) === '-' ? '' : dateText(detail.value.requiredReceiveDate)
+  selectedSupplierIds.value = []
+  batchInquiryOpen.value = true
+}
+function closeBatchInquiry() {
+  if (inquirySubmitting.value) return
+  batchInquiryOpen.value = false
+  selectedSupplierIds.value = []
+}
+function isSupplierSelected(item) { return selectedSupplierIds.value.includes(item.id) }
+function toggleSupplier(item) {
+  if (!canSelectSupplier(item)) return
+  selectedSupplierIds.value = isSupplierSelected(item)
+    ? selectedSupplierIds.value.filter((id) => id !== item.id)
+    : selectedSupplierIds.value.concat(item.id)
+}
+function toggleAllSuppliers() {
+  selectedSupplierIds.value = allCandidatesSelected.value ? [] : inquiryCandidates.value.map((item) => item.id)
+}
+async function submitBatchInquiry() {
+  const title = String(inquiryForm.title || '').trim()
+  if (!title) return toast.showErrorToast('请填写询价标题')
+  if (!inquiryForm.deadline) return toast.showErrorToast('请选择截止报价日期')
+  if (!selectedSupplierIds.value.length) return toast.showErrorToast('请至少选择一个加工方')
+  inquirySubmitting.value = true
+  try {
+    await entrustProjectApi.batchInquiry(detail.value.id, {
+      title,
+      deadline: inquiryForm.deadline,
+      delivery_date: inquiryForm.deliveryDate || null,
+      supplier_ids: selectedSupplierIds.value,
+    })
+    toast.showSuccessToast(`询价单已发送给 ${selectedSupplierIds.value.length} 个加工方`)
+    batchInquiryOpen.value = false
+    selectedSupplierIds.value = []
+    await loadMatch(detail.value.id)
+  } catch (error) {
+    toast.showErrorToast(error.message || '批量询价失败')
+  } finally {
+    inquirySubmitting.value = false
   }
 }
 async function refreshPartPrices() {
@@ -430,8 +558,21 @@ function canDelete() { return hasAnyPermission(['entrust:project:remove', 'entru
 function outsourceTypeText(value) { return ({ part: '零件委外', operation: '工序委外', mold: '模具委外' })[value] || displayText(value) }
 function outsourceTypeShort(value) { return value === 'operation' ? '序' : value === 'mold' ? '模' : '件' }
 function outsourceTypeClass(value) { return value === 'operation' ? 'warning' : value === 'mold' ? 'success' : 'primary' }
-function statusText(value) { return ({ drafted: '草稿', pending_decision: '待决策', confirmed: '已确认', in_progress: '进行中', completed: '已完成', rejected: '已驳回' })[value] || displayText(value) }
-function statusClass(value) { return value === 'completed' ? 'status-pill success' : value === 'pending_decision' || value === 'drafted' ? 'status-pill warning' : value === 'rejected' ? 'status-pill danger' : 'status-pill primary' }
+function statusText(row = {}) {
+  if (row.flowStatusLabel) return row.flowStatusLabel
+  return ({ drafted: '待决策', pending_decision: '待决策', confirmed: '已确认', in_progress: '进行中', completed: '已完成', rejected: '已驳回' })[row.status] || displayText(row.status)
+}
+function statusClass(row = {}) {
+  const label = statusText(row)
+  if (label === '待决策') return 'status-pill warning'
+  if (label === '待询价') return 'status-pill muted'
+  if (label === '待报价' || label === '待接单') return 'status-pill warning'
+  if (label === '待下单') return 'status-pill primary'
+  if (row.flowPhase === 'order') return 'status-pill success'
+  if (row.status === 'completed' || row.status === 'confirmed') return 'status-pill success'
+  if (row.status === 'rejected') return 'status-pill danger'
+  return 'status-pill primary'
+}
 function drawingStatusText(value) { return ({ splitting: '拆图中', done: '已就绪', partial: '部分就绪', error: '拆图失败' })[value] || '未拆图' }
 function inquiryStatusText(value) { return !value ? '未询价' : ({ sent: '已询价待回复', draft_quoted: '已询价待回复', quoted: '已报价', declined: '已拒绝' })[value] || value }
 function inquiryStatusClass(value) { return value === 'quoted' ? 'status-pill success' : value === 'declined' ? 'status-pill danger' : value ? 'status-pill warning' : 'status-pill muted' }
@@ -529,17 +670,32 @@ onShow(() => {
 .popup-close { width:56rpx; height:56rpx; margin:0 0 0 18rpx; padding:0; border:0; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .field-block { margin-top:22rpx; }
 .label { display:block; margin-bottom:12rpx; color:#334155; font-size:24rpx; font-weight:900; }
+.label.required::after { content:' *'; color:#ef4444; }
 .filter-actions { margin-top:26rpx; display:flex; align-items:center; }
 .action-btn { flex:1; height:76rpx; margin:0 0 0 14rpx; border-radius:18rpx; font-size:26rpx; font-weight:900; }
 .action-btn:first-child { margin-left:0; }
 .detail-panel { height:86vh; display:flex; flex-direction:column; }
 .detail-scroll { flex:1; min-height:0; margin-top:18rpx; }
+.inquiry-scroll { flex:1; min-height:0; margin-top:12rpx; }
 .detail-grid { display:grid; grid-template-columns:repeat(2, 1fr); }
 .detail-item { min-height:84rpx; margin:0 10rpx 10rpx 0; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; }
 .detail-item.wide { grid-column:1 / span 2; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
 .detail-action-row { margin-bottom:16rpx; }
+.batch-inquiry-btn { min-height:66rpx; margin:0; padding:0 20rpx; border-radius:14rpx; border:2rpx solid #fed7aa; background:#fff7ed; color:#ea580c; display:flex; align-items:center; justify-content:center; font-size:24rpx; font-weight:900; }
+.batch-inquiry-btn text { margin-left:8rpx; }
+.supplier-select-head { margin:28rpx 0 14rpx; display:flex; align-items:flex-end; justify-content:space-between; }
+.supplier-select-label { margin-bottom:4rpx; }
+.select-tip { color:#64748b; font-size:22rpx; }
+.select-all-btn { height:54rpx; margin:0; padding:0 20rpx; border-radius:16rpx; border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; font-size:23rpx; font-weight:900; line-height:50rpx; }
+.select-supplier-card { min-height:106rpx; margin-bottom:14rpx; padding:18rpx; border-radius:16rpx; border:2rpx solid #dbe5f1; background:#fff; display:flex; align-items:center; box-sizing:border-box; }
+.select-supplier-card.selected { border-color:#93c5fd; background:#eff6ff; }
+.select-supplier-card.disabled { opacity:.55; }
+.select-check { width:48rpx; flex-shrink:0; }
+.select-supplier-main { flex:1; min-width:0; }
+.inquiry-actions { padding-top:18rpx; border-top:2rpx solid #edf2f7; display:flex; align-items:center; }
+.inquiry-actions button[disabled] { opacity:.5; }
 .loading-text,.mini-empty { padding:40rpx 0; color:#94a3b8; font-size:25rpx; text-align:center; }
 .part-info,.supplier-info { margin-top:14rpx; display:grid; grid-template-columns:repeat(3, 1fr); column-gap:12rpx; color:#64748b; font-size:22rpx; }
 .part-process { display:block; margin-top:14rpx; color:#475569; font-size:23rpx; line-height:1.45; }

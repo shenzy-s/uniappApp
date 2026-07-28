@@ -63,9 +63,9 @@ export const designOrderApi = {
     )
   },
 
-  approve(requestId) {
+  approve(requestId, data = {}) {
     return executeRequest(
-      () => http.post(`/design/order/${encodeURIComponent(requestId)}/approve`),
+      () => http.post(`/design/order/${encodeURIComponent(requestId)}/approve`, data),
       '设计订单审批通过失败'
     )
   },

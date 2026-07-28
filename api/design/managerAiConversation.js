@@ -32,7 +32,9 @@ function errorDetailMessage(detail) {
       .join('；')
   }
   if (detail && typeof detail === 'object') {
-    return firstNonEmptyText(detail.msg, detail.message, detail.detail, JSON.stringify(detail))
+    const code = firstNonEmptyText(detail.code, detail.errorCode, detail.error_code)
+    const message = firstNonEmptyText(detail.msg, detail.message, detail.detail)
+    return [code, message].filter(Boolean).join(': ') || JSON.stringify(detail)
   }
   return firstNonEmptyText(detail)
 }
@@ -75,8 +77,11 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
-        reject(new Error(String(message)))
+        const message = responseErrorMessage(
+          res.data,
+          `CAI_GOU 请求失败 (${res.statusCode})`
+        )
+        reject(new Error(message))
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -303,6 +308,16 @@ export const designManagerAiConversationApi = {
       return success([])
     } catch (error) {
       return failure(error, '加载 ERP 业务待办失败', { data: [] })
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
     }
   },
 

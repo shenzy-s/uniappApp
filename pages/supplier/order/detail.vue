@@ -80,6 +80,13 @@
                 <text>拒绝</text>
               </button>
             </view>
+
+            <view v-else-if="showFulfillmentDetails" class="action-row">
+              <button class="primary-btn action-btn" @click="handleCreateDelivery">
+                <uni-icons type="paperplane" size="17" color="#ffffff" />
+                <text>新增发货单</text>
+              </button>
+            </view>
           </view>
 
           <view class="list-head">
@@ -496,6 +503,15 @@ function goItemDetail(item) {
   })
 }
 
+function handleCreateDelivery() {
+  const orderIdText = trimText(orderId.value || detailForm.value?.id || detailForm.value?.orderId)
+  const orderNoText = trimText(detailForm.value?.orderNo || detailForm.value?.order_no)
+  const params = ['mode=create']
+  if (orderIdText) params.push(`orderId=${encodeURIComponent(orderIdText)}`)
+  if (orderNoText) params.push(`orderNo=${encodeURIComponent(orderNoText)}`)
+  uni.navigateTo({ url: `/pages/supplier/delivery/detail?${params.join('&')}` })
+}
+
 function handleDetailClick(item) {
   if (!showFulfillmentDetails.value) return
   goItemDetail(item)
@@ -856,6 +872,7 @@ onShow(() => {
   height: 40rpx;
 }
 .success-btn,
+.primary-btn,
 .danger-btn,
 .ghost-btn,
 .popup-close {
@@ -864,6 +881,7 @@ onShow(() => {
   border: 0;
 }
 .success-btn,
+.primary-btn,
 .danger-btn,
 .ghost-btn {
   min-height: 78rpx;
@@ -877,6 +895,10 @@ onShow(() => {
 }
 .success-btn {
   background: #16a34a;
+  color: #ffffff;
+}
+.primary-btn {
+  background: #2563eb;
   color: #ffffff;
 }
 .danger-btn {
@@ -1040,12 +1062,14 @@ button::after {
 }
 
 .success-btn,
+.primary-btn,
 .danger-btn,
 .ghost-btn {
   gap: 0;
 }
 
 .success-btn > * + *,
+.primary-btn > * + *,
 .danger-btn > * + *,
 .ghost-btn > * + * {
   margin-left: 8rpx;

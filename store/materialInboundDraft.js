@@ -2,19 +2,37 @@ import { ref } from 'vue'
 
 const inboundDetails = ref([])
 
+function inferProcessorDeliveryDetailId(item = {}) {
+  if (item.processorDeliveryDetailId != null) return item.processorDeliveryDetailId
+  const match = /^processor-(\d+)$/.exec(String(item.key || ''))
+  return match ? Number(match[1]) : null
+}
+
 function normalizeDetails(details = []) {
   return (Array.isArray(details) ? details : [])
     .map((item, index) => ({
-      key: item.key || `inbound-${item.orderDetailId || item.materialId || index}`,
+      ...item,
+      key: item.key || `inbound-${item.processorDeliveryDetailId || item.supplierDeliveryDetailId || item.orderDetailId || item.materialId || index}`,
       orderId: item.orderId ?? null,
       orderNo: item.orderNo || '',
       orderDetailId: item.orderDetailId ?? null,
       supplierDeliveryId: item.supplierDeliveryId ?? null,
       supplierDeliveryDetailId: item.supplierDeliveryDetailId ?? null,
+      processorDeliveryId: item.processorDeliveryId ?? null,
+      processorDeliveryDetailId: inferProcessorDeliveryDetailId(item),
+      outsourceOrderId: item.outsourceOrderId ?? null,
+      outsourceScope: item.outsourceScope ?? '',
+      isLastOperation: item.isLastOperation ?? null,
+      processId: item.processId ?? null,
+      processName: item.processName || '',
+      operationId: item.operationId ?? null,
+      operationName: item.operationName || '',
       deliveryNo: item.deliveryNo || '',
+      batchNo: item.batchNo || '',
       materialId: item.materialId,
       materialNo: item.materialNo || '',
       materialName: item.materialName || '',
+      materialMark: item.materialMark || '',
       specification: item.specification || '',
       unit: item.unit || '',
       partnerId: item.partnerId ?? null,
@@ -23,7 +41,9 @@ function normalizeDetails(details = []) {
       receivedQuantity: item.receivedQuantity ?? 0,
       returnQuantity: item.returnQuantity ?? 0,
       remainingQuantity: item.remainingQuantity ?? 0,
+      moldId: item.moldId ?? null,
       moldNo: item.moldNo || '',
+      partId: item.partId ?? null,
       partName: item.partName || '',
       quantityText: item.quantityText ?? '',
       unitPriceText: item.unitPriceText ?? '',
@@ -46,6 +66,9 @@ export function useMaterialInboundDraftStore() {
 
     const next = [...inboundDetails.value]
     const existingIndex = next.findIndex((item) => {
+      if (normalized.processorDeliveryDetailId != null) {
+        return String(item.processorDeliveryDetailId) === String(normalized.processorDeliveryDetailId)
+      }
       if (normalized.supplierDeliveryDetailId != null) {
         return String(item.supplierDeliveryDetailId) === String(normalized.supplierDeliveryDetailId)
       }

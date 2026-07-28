@@ -86,13 +86,18 @@
         </view>
 
         <view class="metric-grid">
-          <view><text>产能</text><text>{{ displayText(item.rated_capacity_hours, '-') }}h</text></view>
+          <view><text>产能</text><text>{{ formatCapacity(item) }}</text></view>
           <view><text>品牌</text><text>{{ displayText(item.brand) }}</text></view>
           <view><text>型号</text><text>{{ displayText(item.equipment_model) }}</text></view>
+          <view><text>控制系统</text><text>{{ displayText(item.system_software) }}</text></view>
+          <view><text>车间</text><text>{{ displayText(item.workshop) }}</text></view>
+          <view><text>投产时间</text><text>{{ displayText(item.commission_date) }}</text></view>
         </view>
 
         <view class="process-box">
           <text>{{ processText(item) }}</text>
+          <text>行程 {{ displayText(item.machine_stroke) }} / 精度 {{ displayText(item.machining_precision) }}</text>
+          <text>加工范围 {{ displayText(item.part_size_range) }}</text>
         </view>
 
         <view class="card-footer">
@@ -135,12 +140,18 @@
             <view class="field-block"><text>品牌</text><input v-model="form.brand" class="text-input" /></view>
             <view class="field-block"><text>型号</text><input v-model="form.equipment_model" class="text-input" /></view>
           </view>
+          <view class="field-block"><text>控制系统</text><input v-model="form.system_software" class="text-input" /></view>
           <view class="field-block"><text>行程/范围</text><input v-model="form.machine_stroke" class="text-input" placeholder="如 800x500x500" /></view>
           <view class="field-block"><text>加工范围</text><input v-model="form.part_size_range" class="text-input" /></view>
+          <view class="two-grid">
+            <view class="field-block"><text>投产时间</text><input v-model="form.commission_date" class="text-input" placeholder="如 2016-03-01" /></view>
+            <view class="field-block"><text>加工精度</text><input v-model.number="form.machining_precision" class="text-input" type="digit" /></view>
+          </view>
           <view class="two-grid">
             <view class="field-block"><text>维修开始</text><uni-datetime-picker v-model="form.maintenance_start" type="datetime" :clear-icon="true" /></view>
             <view class="field-block"><text>维修结束</text><uni-datetime-picker v-model="form.maintenance_end" type="datetime" :clear-icon="true" /></view>
           </view>
+          <view class="field-block"><text>产能</text><input v-model="form.capacity_text" class="text-input" placeholder="例如 8小时/天" /></view>
           <view class="field-block">
             <text>支持工艺</text>
             <view class="process-select">
@@ -171,9 +182,13 @@
           <view><text>类别</text><text>{{ displayText(detail.category) }}</text></view>
           <view><text>状态</text><text>{{ displayText(detail.machine_status) }}</text></view>
           <view><text>品牌</text><text>{{ displayText(detail.brand) }}</text></view>
+          <view><text>控制系统</text><text>{{ displayText(detail.system_software) }}</text></view>
           <view><text>型号</text><text>{{ displayText(detail.equipment_model) }}</text></view>
+          <view><text>产能</text><text>{{ formatCapacity(detail) }}</text></view>
+          <view><text>车间</text><text>{{ displayText(detail.workshop) }}</text></view>
+          <view><text>投产时间</text><text>{{ displayText(detail.commission_date) }}</text></view>
           <view><text>精度</text><text>{{ displayText(detail.machining_precision) }}</text></view>
-          <view><text>软件</text><text>{{ displayText(detail.system_software) }}</text></view>
+          <view><text>行程</text><text>{{ displayText(detail.machine_stroke) }}</text></view>
         </view>
         <view class="detail-section">
           <text>支持工艺</text>
@@ -222,6 +237,22 @@ const inputStyles = {
   color: '#0f172a',
 }
 
+const DEVICE_CATEGORY_OPTIONS = ['数控加工中心', '磨床', '电加工']
+const DISPLAY_TEXT_MAP = new Map([
+  ['璁惧绠＄悊', '设备管理'],
+  ['璁惧绫诲埆', '设备类别'],
+  ['鏁版帶鍔犲伐涓績', '数控加工中心'],
+  ['纾ㄥ簥', '磨床'],
+  ['鐢靛姞宸?', '电加工'],
+  ['鍔犲伐閮?', '加工部'],
+  ['鍦ㄧ敤', '在用'],
+  ['寰呯淮淇?', '待维修'],
+  ['缁翠慨涓?', '维修中'],
+  ['鏁呴殰鍋滄満', '故障停机'],
+  ['缁翠慨', '维修'],
+  ['鍋滅敤', '停用'],
+])
+
 const statusOptions = [
   { text: '全部状态', value: 'all' },
   { text: '在用', value: 'active' },
@@ -232,6 +263,9 @@ const statusOptions = [
 
 const machineStatusOptions = [
   { text: '在用', value: '在用' },
+  { text: '待维修', value: '待维修' },
+  { text: '维修中', value: '维修中' },
+  { text: '故障停机', value: '故障停机' },
   { text: '停用', value: '停用' },
   { text: '维修', value: '维修' },
 ]
@@ -241,7 +275,7 @@ const inactiveCount = computed(() => rows.value.filter((item) => statusBucket(it
 const reservedCount = computed(() => rows.value.filter((item) => item.is_reserved).length)
 const categoryOptions = computed(() => [
   { text: '全部类别', value: 'all' },
-  ...Array.from(new Set(rows.value.map((item) => displayText(item.category, '')).filter(Boolean)))
+  ...Array.from(new Set([...DEVICE_CATEGORY_OPTIONS, ...rows.value.map((item) => displayText(item.category, '')).filter(Boolean)]))
     .map((value) => ({ text: value, value })),
 ])
 
@@ -269,7 +303,7 @@ function createEmptyForm() {
     name: '',
     description: '',
     category: '',
-    workshop: 'default',
+    workshop: '加工部',
     machine_status: '在用',
     rated_capacity_hours: 8,
     brand: '',
@@ -286,9 +320,30 @@ function createEmptyForm() {
   }
 }
 
+function normalizeDisplayText(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  let normalized = raw
+  for (const [source, target] of DISPLAY_TEXT_MAP.entries()) {
+    normalized = normalized.replaceAll(source, target)
+  }
+  return normalized
+}
+
 function displayText(value, fallback = '-') {
   const text = String(value ?? '').trim()
   return text || fallback
+}
+
+function formatCapacity(record = {}) {
+  const text = String(record.capacity_text || '').trim()
+  if (text) return text
+  const value = Number(record.rated_capacity_hours)
+  if (Number.isFinite(value) && value > 0) {
+    const display = Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '')
+    return `${display}小时/天`
+  }
+  return '-'
 }
 
 function dateText(value) {
@@ -324,6 +379,12 @@ function maintenanceText(item = {}) {
 function normalizeRow(row = {}) {
   return {
     ...row,
+    category: normalizeDisplayText(row.category),
+    description: normalizeDisplayText(row.description),
+    workshop: normalizeDisplayText(row.workshop),
+    machine_status: normalizeDisplayText(row.machine_status),
+    raw_machine_status: normalizeDisplayText(row.raw_machine_status),
+    supported_process_display: normalizeDisplayText(row.supported_process_display),
     supported_process_types: Array.isArray(row.supported_process_types) ? row.supported_process_types : [],
     supported_process_labels: Array.isArray(row.supported_process_labels) ? row.supported_process_labels : [],
   }
@@ -395,7 +456,14 @@ function openForm() {
 
 function editRow(item) {
   formMode.value = 'edit'
-  form.value = { ...createEmptyForm(), ...normalizeRow(item) }
+  const row = normalizeRow(item)
+  form.value = {
+    ...createEmptyForm(),
+    ...row,
+    category: normalizeDisplayText(row.category),
+    workshop: normalizeDisplayText(row.workshop),
+    machine_status: normalizeDisplayText(row.machine_status) || '在用',
+  }
   formPopup.value?.open()
 }
 
@@ -417,7 +485,12 @@ async function submitForm() {
   }
   saving.value = true
   try {
-    const response = await schedulingEquipmentApi.save({ ...form.value })
+    const response = await schedulingEquipmentApi.save({
+      ...form.value,
+      category: normalizeDisplayText(form.value.category),
+      workshop: normalizeDisplayText(form.value.workshop),
+      machine_status: normalizeDisplayText(form.value.machine_status),
+    })
     if (response.code === API_CODE_SUCCESS) {
       uni.showToast({ title: '保存成功', icon: 'success' })
       closeForm()

@@ -31,10 +31,49 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row">
             <text class="view-title">品质人员待办事项</text>
-            <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+            <button class="small-btn" :disabled="todoLoading" @click="loadTodoPage">
               <uni-icons type="refreshempty" size="15" color="#334155" />
               <text>刷新</text>
             </button>
+          </view>
+
+          <view class="quality-dispatch-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">品质分发待办</text>
+                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 含时间节点` : '暂无品质分发待办' }}</text>
+              </view>
+              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+                <text>刷新</text>
+              </button>
+            </view>
+            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
+            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
+              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card" @click="openQualityDispatchTodo(item)">
+                <view class="quality-dispatch-card-head">
+                  <view>
+                    <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
+                    <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
+                  </view>
+                  <text class="quality-dispatch-status">{{ qualityDispatchActionLabel(item) }}</text>
+                </view>
+                <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
+                <view class="quality-dispatch-meta">
+                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+                <view class="quality-dispatch-timeline">
+                  <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
+                    <text>{{ step.label }}</text>
+                    <text>{{ step.note || ' ' }}</text>
+                  </view>
+                </view>
+              </button>
+            </view>
+            <view v-else class="state-card">暂无品质分发待办</view>
           </view>
 
           <view class="todo-summary-card">
@@ -83,15 +122,22 @@
                 </view>
               </view>
 
-              <view v-if="!isQualityIssue(task)" class="detail-title">
+              <view v-if="!isQualityIssue(task)" class="quality-fold-row">
+                <button class="quality-fold-button" @click="toggleQualityTaskDetails(task)">
+                  <uni-icons :type="qualityTaskExpanded(task) ? 'up' : 'down'" size="15" color="#334155" />
+                  <text>{{ qualityTaskExpanded(task) ? '收起明细' : `展开明细（${qualityTaskDetails(task).length}）` }}</text>
+                </button>
+              </view>
+
+              <view v-if="!isQualityIssue(task) && qualityTaskExpanded(task)" class="detail-title">
                 <text>质检明细</text>
                 <text>{{ qualityTaskDetailSummary(task) }}</text>
               </view>
-              <scroll-view v-if="!isQualityIssue(task)" class="table-scroll" scroll-x>
+              <scroll-view v-if="!isQualityIssue(task) && qualityTaskExpanded(task)" class="table-scroll" scroll-x>
                 <view class="detail-table">
                   <view class="detail-row detail-head">
                     <text>物料</text>
-                    <text>物料编码</text>
+                    <text>物料编号</text>
                     <text>入库数量</text>
                     <text>单位</text>
                   </view>
@@ -141,6 +187,17 @@
 
         <view v-else class="chat-page">
           <view v-if="!messages.length && !loading" class="new-chat-home">
+            <view class="new-chat-greeting">
+              <text class="new-chat-title">有什么我能帮你的吗？</text>
+              <view v-for="group in qualityPromptGroups" :key="group.title" class="prompt-group">
+                <text class="prompt-group-title">• {{ group.title }}</text>
+                <view class="prompt-list">
+                  <button v-for="prompt in group.prompts" :key="prompt" class="prompt-chip" :disabled="sending" @click="sendPrompt(prompt)">
+                    <text>{{ prompt }}</text>
+                  </button>
+                </view>
+              </view>
+            </view>
             <view class="composer-card">
               <textarea v-model="inputText" class="home-input" auto-height maxlength="-1" :show-confirm-bar="false" placeholder="可查询质检待办、验收结果或质量异常..." />
               <button class="round-send" :disabled="sending || !inputText.trim()" @touchend.stop.prevent="sendMessage" @click.stop="sendMessage">
@@ -314,11 +371,30 @@ const sessionDrawer = ref(null)
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const qualityDispatchRows = ref([])
+const qualityDispatchLoading = ref(false)
+const qualityDispatchError = ref('')
 const workflowSubmitting = ref(false)
+const expandedQualityTasks = ref({})
 const orderTraceQueryDraft = ref('')
 const notificationBell = ref(null)
 let queueTimer = null
 let queueRefreshing = false
+
+const qualityPromptGroups = [
+  {
+    title: '项目对话',
+    prompts: ['问一下青岛韩跃 M250238-P4 这单接不接', '订单 PO20260716007 货发了吗？', '订单 PO20260716007 的物流单号是多少？']
+  },
+  {
+    title: '通用对话',
+    prompts: ['我要拆单', '说明一下待接单和催单中的区别']
+  },
+  {
+    title: '采购状态查询',
+    prompts: ['查一下 M250238-P4 的钢料采购状态', '查看 M250238-P4 的采购订单到货进度', '青岛韩跃当前有哪些未完成订单？', '查看我负责的待接单采购订单', '哪些钢料订单交期临近？']
+  }
+]
 
 const LOCAL_SESSIONS_KEY = 'quality_ai_conversation_sessions'
 const {
@@ -353,6 +429,7 @@ function filterQualityResidentSessions(sessions = []) {
 }
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value).map(normalizeRoleTask))
+const todoLoading = computed(() => roleQueueLoading.value || qualityDispatchLoading.value)
 const todoSummary = computed(() => {
   const summary = roleQueueSummary.value || {}
   const items = roleQueueItems.value
@@ -386,7 +463,15 @@ function normalizeList(value) {
   if (Array.isArray(value)) return value
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.tasks)) return value.tasks
+  if (Array.isArray(value?.rows)) return value.rows
+  if (Array.isArray(value?.list)) return value.list
+  if (Array.isArray(value?.activeTasks)) return value.activeTasks
+  if (Array.isArray(value?.active_tasks)) return value.active_tasks
   if (Array.isArray(value?.data)) return value.data
+  if (Array.isArray(value?.data?.items)) return value.data.items
+  if (Array.isArray(value?.data?.tasks)) return value.data.tasks
+  if (Array.isArray(value?.data?.rows)) return value.data.rows
+  if (Array.isArray(value?.data?.list)) return value.data.list
   return []
 }
 
@@ -514,11 +599,28 @@ function taskMeta(task) { return isQualityIssue(task) ? qualityIssueMeta(task) :
 function qualityTaskMeta(task) {
   const payload = qualityPayload(task)
   return [
-    { label: '入库单', value: displayValue(firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)) },
-    { label: '来源', value: displayValue(firstText(payload.sourceType, payload.source_type, task?.source_biz_type, task?.sourceBizType)) },
+    { label: '模具号', value: displayValue(qualityTaskMoldNos(task)) },
+    { label: '入库单号', value: displayValue(firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)) },
     { label: '供应商/加工方', value: displayValue(firstText(payload.partnerName, payload.supplierName, payload.processorName, payload.companyName, payload.partnerId)) },
-    { label: '仓库', value: displayValue(normalizedWarehouseName(payload.warehouse, payload.warehouseName, payload.warehouse_name, payload.targetWarehouse, payload.target_warehouse)) }
+    { label: '仓库', value: displayValue(normalizedWarehouseName(payload.warehouse, payload.warehouseName, payload.warehouse_name, payload.targetWarehouse, payload.target_warehouse)) },
+    { label: '数量', value: compactNumber(qualityTaskTotalQty(task)) }
   ]
+}
+
+function qualityTaskMoldNos(task) {
+  const payload = qualityPayload(task)
+  const values = [
+    firstText(payload.moldNo, payload.mold_no),
+    ...qualityTaskDetails(task).map((row) => firstText(row.moldNo, row.mold_no))
+  ].filter(Boolean)
+  return [...new Set(values)].join('、')
+}
+
+function qualityTaskTotalQty(task) {
+  return qualityTaskDetails(task).reduce(
+    (sum, row) => sum + numberValue(row.inboundQty ?? row.inbound_qty ?? row.quantity ?? row.qty, 0),
+    0
+  )
 }
 
 function normalizedWarehouseName(...values) {
@@ -543,7 +645,19 @@ function detailName(row) {
 }
 
 function detailCode(row) {
-  return displayValue(firstText(row.materialNo, row.material_no, row.partNo, row.part_no, row.materialCode, row.material_code, row.code))
+  return displayValue(firstText(row.boardPartCode, row.board_part_code, row.partNo, row.part_no, row.materialNo, row.material_no, row.materialCode, row.material_code, row.code))
+}
+
+function qualityTaskExpanded(task) {
+  return Boolean(expandedQualityTasks.value[taskKey(task)])
+}
+
+function toggleQualityTaskDetails(task) {
+  const key = taskKey(task)
+  expandedQualityTasks.value = {
+    ...expandedQualityTasks.value,
+    [key]: !expandedQualityTasks.value[key]
+  }
 }
 
 function detailInboundQty(row) {
@@ -603,7 +717,7 @@ async function claimQualityTask(task) {
     const response = await qualityAiConversationApi.claimQualityInspection({ taskId })
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '领取质检失败')
     toast.showSuccessToast(response.data?.message || response.message || '质检任务已领取')
-    await loadRoleQueue()
+    await loadTodoPage()
   } catch (error) {
     toast.showErrorToast(error?.message || '领取质检失败')
   } finally {
@@ -613,6 +727,91 @@ async function claimQualityTask(task) {
 
 function taskKey(task) {
   return firstText(task?.id, task?.task_id, task?.source_biz_id, task?.title, Math.random())
+}
+
+function qualityDispatchKey(item = {}) {
+  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionId, item.exception_id, item.id, JSON.stringify(item).slice(0, 80))
+}
+
+function qualityDispatchTitle(item = {}) {
+  return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
+}
+
+function qualityDispatchStage(item = {}) {
+  return firstText(item.stage, item.currentNode, item.current_node, item.status)
+}
+
+function qualityDispatchStageLabel(item = {}) {
+  const stage = qualityDispatchStage(item)
+  const map = {
+    pending_quality_dispatch: '待品质分发',
+    pending_solution: '待填解决方法',
+    pending_reporter_confirm: '待上报方确认',
+    pending_quality_archive: '待品质归档',
+    closed: '已关闭',
+    archived: '已归档'
+  }
+  return map[stage] || displayValue(stage, '品质处理')
+}
+
+function qualityDispatchActionLabel(item = {}) {
+  const stage = qualityDispatchStage(item)
+  const map = {
+    pending_quality_dispatch: '分发异常',
+    pending_solution: '填写方案',
+    pending_reporter_confirm: '确认方案',
+    pending_quality_archive: '品质归档'
+  }
+  return map[stage] || '分发异常'
+}
+
+function qualityDispatchContent(item = {}) {
+  return displayValue(firstText(
+    item.abnormalDesc,
+    item.abnormal_desc,
+    item.abnormalReason,
+    item.abnormal_reason,
+    item.description,
+    item.remark
+  ), '品质分发待处理')
+}
+
+function qualityDispatchMeta(item = {}) {
+  const rows = [
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
+    { label: '关联单号', value: firstText(item.relatedNo, item.related_no, item.orderNo, item.order_no, item.sourceBizNo, item.source_biz_no) },
+    { label: '异常类型', value: firstText(item.exceptionType, item.exception_type, item.abnormalType, item.abnormal_type) },
+    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) },
+    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
+    { label: '模具/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
+    { label: '严重程度', value: firstText(item.severityLabel, item.severity_label, item.severity) },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) }
+  ]
+  return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+
+function qualityDispatchTimeline(item = {}) {
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  const steps = [
+    { key: 'pending_quality_dispatch', label: '待品质分发' },
+    { key: 'pending_solution', label: '待填解决方法' },
+    { key: 'pending_reporter_confirm', label: '待上报方确认' },
+    { key: 'pending_quality_archive', label: '待品质归档' }
+  ]
+  const stageIndex = steps.findIndex((step) => step.key === stage)
+  const activeIndex = stageIndex >= 0 ? stageIndex : 0
+  const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
+  return steps.map((step, index) => ({
+    ...step,
+    className: index < activeIndex ? 'done' : index === activeIndex ? 'active' : '',
+    note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
+  }))
+}
+
+function openQualityDispatchTodo(item) {
+  currentMode.value = 'chat'
+  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助处理品质分发待办。`
+  closeSessionDrawer()
 }
 
 function normalizeMessage(raw = {}) {
@@ -717,7 +916,7 @@ async function refreshCurrentSessionMessages(minAssistantCount = 0) {
 async function openTodo() {
   currentMode.value = 'todo'
   closeSessionDrawer()
-  await loadRoleQueue()
+  await loadTodoPage()
 }
 
 function openOrderCenter() {
@@ -772,7 +971,7 @@ async function handleNotificationOpen(notification, complete) {
 }
 
 async function refreshAfterInspection() {
-  await Promise.all([loadRoleQueue(), sessionId.value ? refreshCurrentSessionMessages() : Promise.resolve(), notificationBell.value?.refresh?.()])
+  await Promise.all([loadTodoPage(), sessionId.value ? refreshCurrentSessionMessages() : Promise.resolve(), notificationBell.value?.refresh?.()])
 }
 
 function startPolling() {
@@ -780,7 +979,7 @@ function startPolling() {
   if (currentMode.value === 'todo') queueTimer = setInterval(async () => {
     if (queueRefreshing) return
     queueRefreshing = true
-    try { await loadRoleQueue() } finally { queueRefreshing = false }
+    try { await loadTodoPage() } finally { queueRefreshing = false }
   }, 15000)
 }
 
@@ -817,6 +1016,34 @@ async function loadRoleQueue() {
   } finally {
     roleQueueLoading.value = false
   }
+}
+
+async function loadQualityDispatchTodos() {
+  qualityDispatchLoading.value = true
+  qualityDispatchError.value = ''
+  try {
+    const response = await qualityAiConversationApi.listPendingQualityDispatch(50)
+    if (response.code !== API_CODE_SUCCESS) {
+      qualityDispatchRows.value = []
+      qualityDispatchError.value = response.message || '品质分发待办读取失败'
+      return
+    }
+    qualityDispatchRows.value = normalizeList(response.data)
+  } catch (error) {
+    qualityDispatchRows.value = []
+    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
+  } finally {
+    qualityDispatchLoading.value = false
+  }
+}
+
+async function loadTodoPage() {
+  await Promise.all([loadQualityDispatchTodos(), loadRoleQueue()])
+}
+
+async function sendPrompt(prompt) {
+  inputText.value = prompt
+  await sendMessage()
 }
 
 function applyOrderTraceQuery() {
@@ -975,7 +1202,7 @@ async function initPage() {
 onLoad(initPage)
 onShow(() => {
   if (!initialized.value) return
-  if (currentMode.value === 'todo') loadRoleQueue()
+  if (currentMode.value === 'todo') loadTodoPage()
   if (currentMode.value === 'chat' && sessionId.value) refreshCurrentSessionMessages()
   syncSidebarSummaries()
   notificationBell.value?.refresh?.()
@@ -1050,6 +1277,8 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .task-meta text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-meta text:first-child { color: #64748b; font-size: 20rpx; }
 .task-meta text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.quality-fold-row { margin-top: 18rpx; display: flex; justify-content: flex-end; }
+.quality-fold-button { min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; display: flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 22rpx; font-weight: 800; }
 .detail-title { margin-top: 18rpx; display: flex; align-items: center; justify-content: space-between; color: #0f172a; font-size: 23rpx; font-weight: 900; }
 .table-scroll { display: block; margin-top: 10rpx; width: 100%; max-width: 100%; overflow: hidden; }
 .detail-table { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 12rpx; overflow: hidden; background: #fff; box-sizing: border-box; }
@@ -1074,6 +1303,35 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .panel-title { display: block; color: #0f172a; font-size: 28rpx; font-weight: 900; }
 .panel-subtitle { display: block; margin-top: 8rpx; color: #64748b; font-size: 22rpx; line-height: 1.45; }
 .new-chat-home { max-width: 960rpx; margin: 36rpx auto 0; }
+.new-chat-greeting { padding: 8rpx 0 6rpx; }
+.new-chat-title { display: block; margin: 18rpx 0 34rpx; color: #0f172a; font-size: 42rpx; line-height: 1.25; font-weight: 900; text-align: center; }
+.prompt-group { padding: 20rpx 0; border-bottom: 1rpx solid #e2e8f0; }
+.prompt-group-title { display: block; color: #3b6ea8; font-size: 23rpx; line-height: 1.4; font-weight: 800; }
+.prompt-list { margin-top: 14rpx; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12rpx; }
+.prompt-chip { width: auto; max-width: 100%; min-height: 54rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 999rpx; background: #f8fafc; color: #0f172a; font-size: 22rpx; line-height: 54rpx; font-weight: 500; box-sizing: border-box; }
+.prompt-chip text { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-panel { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; overflow: hidden; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); }
+.panel-head { padding: 18rpx 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.panel-head > view { flex: 1; min-width: 0; }
+.quality-dispatch-list { display: grid; gap: 16rpx; padding: 18rpx; background: #f8fafc; }
+.quality-dispatch-card { width: 100%; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-left: 6rpx solid #0f172a; border-radius: 14rpx; background: #fff; text-align: left; box-sizing: border-box; }
+.quality-dispatch-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; min-width: 0; }
+.quality-dispatch-card-head > view { flex: 1; min-width: 0; }
+.quality-dispatch-title { display: block; color: #0f172a; font-size: 28rpx; line-height: 1.35; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-stage,.quality-dispatch-status { display: inline-flex; width: fit-content; max-width: 100%; margin-top: 6rpx; padding: 4rpx 12rpx; border-radius: 999rpx; background: #eef4ff; color: #1d4ed8; font-size: 20rpx; font-weight: 800; }
+.quality-dispatch-status { flex: 0 0 auto; margin-top: 0; background: #0f172a; color: #fff; }
+.quality-dispatch-content { display: block; margin-top: 14rpx; color: #0f172a; font-size: 23rpx; line-height: 1.55; word-break: break-word; }
+.quality-dispatch-meta { margin-top: 16rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
+.quality-dispatch-meta view { min-width: 0; padding: 12rpx; border-radius: 10rpx; background: #f8fafc; }
+.quality-dispatch-meta text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quality-dispatch-meta text:first-child { color: #64748b; font-size: 20rpx; }
+.quality-dispatch-meta text:last-child { margin-top: 6rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.quality-dispatch-timeline { margin-top: 16rpx; display: grid; grid-template-columns: 1fr; gap: 8rpx; }
+.quality-dispatch-timeline view { min-width: 0; padding: 10rpx 12rpx; border-left: 6rpx solid #e2e8f0; background: #f8fafc; }
+.quality-dispatch-timeline view.done { border-left-color: #16a34a; background: #f0fdf4; }
+.quality-dispatch-timeline view.active { border-left-color: #2563eb; background: #eff6ff; }
+.quality-dispatch-timeline text { display: block; color: #0f172a; font-size: 21rpx; font-weight: 800; }
+.quality-dispatch-timeline text:last-child { margin-top: 2rpx; color: #64748b; font-size: 19rpx; font-weight: 500; }
 .guide-card { margin-top: 18rpx; padding: 18rpx; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; display: flex; gap: 12rpx; color: #0f172a; font-size: 23rpx; line-height: 1.45; }
 .composer-card { margin-top: 24rpx; padding: 18rpx 22rpx; min-height: 210rpx; border-radius: 28rpx; display: flex; align-items: flex-start; gap: 18rpx; }
 .home-input { flex: 1; width: auto; min-width: 0; min-height: 102rpx; padding-top: 0; color: #334155; font-size: 28rpx; line-height: 1.45; }

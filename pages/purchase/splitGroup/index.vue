@@ -87,6 +87,11 @@
             <text>{{ displayText(item.processSummary, '待确认处理方式') }}</text>
           </view>
 
+          <view v-if="approvalHandoffText(item)" class="handoff-box">
+            <uni-icons type="checkbox-filled" size="15" color="#16a34a" />
+            <text>{{ approvalHandoffText(item) }}</text>
+          </view>
+
           <view class="card-actions">
             <button class="primary-btn action-btn" @click="openDetail(item)">
               {{ displayText(item.actionLabel, '拆单处理') }}
@@ -284,6 +289,9 @@ function normalizeSplitRow(item = {}) {
     requestNo: item.requestNo ?? item.request_no ?? '',
     moldNo: item.moldNo ?? item.mold_no ?? '',
     expectedDate: item.expectedDate ?? item.expected_date,
+    approvalSummary: item.approvalSummary ?? item.approval_summary ?? '',
+    approvalName: item.approvalName ?? item.approval_name ?? '',
+    approvalTime: item.approvalTime ?? item.approval_time,
     quantity: Number(item.quantity || 0),
     pendingDetailCount: Number(item.pendingDetailCount ?? item.pending_detail_count ?? 0),
     splitStatusLabel: item.splitStatusLabel ?? item.split_status_label ?? '待拆单',
@@ -292,6 +300,21 @@ function normalizeSplitRow(item = {}) {
     actionType: item.actionType ?? item.action_type ?? 'split',
     actionLabel: item.actionLabel ?? item.action_label ?? '拆单处理',
   }
+}
+
+function approvalHandoffText(item = {}) {
+  const summary = displayText(item.approvalSummary, '')
+  const name = displayText(item.approvalName, '')
+  if (!summary && !name) return ''
+  const time = dateTimeText(item.approvalTime)
+  const text = summary || `已由 ${name} 审批通过`
+  return time ? `${text} · ${time}` : text
+}
+
+function dateTimeText(value) {
+  const text = trimText(value)
+  if (!text) return ''
+  return text.replace('T', ' ').slice(0, 16)
 }
 
 function normalizeDetail(item = {}) {
@@ -545,6 +568,8 @@ button::after { border:0; }
 .metric-item.primary .metric-value { color:#2563eb; }
 .metric-label { display:block; margin-top:8rpx; font-size:21rpx; color:#64748b; }
 .process-box { margin-top:14rpx; padding:13rpx 14rpx; border-radius:14rpx; background:#f8fafc; color:#334155; font-size:23rpx; line-height:1.45; }
+.handoff-box { margin-top:12rpx; min-height:48rpx; padding:10rpx 14rpx; border-radius:14rpx; background:#f0fdf4; color:#166534; font-size:22rpx; line-height:1.35; display:flex; align-items:center; box-sizing:border-box; }
+.handoff-box text { margin-left:8rpx; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card-actions { justify-content:flex-end; margin-top:18rpx; }
 .ghost-btn,.primary-btn,.danger-btn { height:68rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }
 .ghost-btn { background:#fff; border:2rpx solid #dbe5f1; color:#334155; }

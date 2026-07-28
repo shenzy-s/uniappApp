@@ -104,7 +104,7 @@ export const materialIOApi = {
     }
   },
 
-  async listPurchaseInboundDetails({ query = '', limit = 100, partnerId = null } = {}) {
+  async listPurchaseInboundDetails({ query = '', limit = 100, partnerId = null, orderId = null } = {}) {
     try {
       const params = { limit }
       const keyword = normalizeText(query)
@@ -114,10 +114,30 @@ export const materialIOApi = {
       if (partnerId != null) {
         params.partnerId = partnerId
       }
+      if (orderId != null) {
+        params.orderId = orderId
+      }
       const res = await http.get('/material/mobile/purchase-inbound-details', params)
       return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
     } catch (error) {
       return failure(messageText(error?.message, 'load purchase inbound details failed'))
+    }
+  },
+
+  async listPurchaseInboundOrders({ query = '', limit = 200, partnerId = null } = {}) {
+    try {
+      const params = { limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) {
+        params.q = keyword
+      }
+      if (partnerId != null) {
+        params.partnerId = partnerId
+      }
+      const res = await http.get('/material/mobile/purchase-inbound-orders', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load purchase inbound orders failed'))
     }
   },
 
@@ -144,6 +164,66 @@ export const materialIOApi = {
       return success(res?.data || res || {}, 'success')
     } catch (error) {
       return failure(messageText(error?.message, 'load supplier delivery detail failed'))
+    }
+  },
+
+  async listProcessorPartners() {
+    try {
+      const res = await http.get('/entrust/arrival-confirm/suppliers')
+      return success(Array.isArray(res?.data) ? res.data : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load processor partners failed'))
+    }
+  },
+
+  async listProcessorDeliveries(partnerId = null) {
+    try {
+      const params = {}
+      if (partnerId != null) params.supplierId = partnerId
+      const res = await http.get('/entrust/arrival-confirm/inbound-pending', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load processor deliveries failed'))
+    }
+  },
+
+  async getProcessorDeliveryLines(deliveryId) {
+    try {
+      const res = await http.get(`/entrust/arrival-confirm/inbound-pending/${encodeURIComponent(deliveryId)}/lines`)
+      return success(Array.isArray(res?.rows) ? res.rows : (Array.isArray(res?.data) ? res.data : []), 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load processor delivery lines failed'))
+    }
+  },
+
+  async listModifiableSupplierDeliveries(partnerId) {
+    try {
+      const res = await http.get('/purchase/supplier-delivery/modifiable-list', {
+        pageNum: 1,
+        pageSize: 1000,
+        partnerId
+      })
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load modifiable deliveries failed'))
+    }
+  },
+
+  async getSupplierDeliveryModifyPreview(deliveryId) {
+    try {
+      const res = await http.get(`/purchase/supplier-delivery/${encodeURIComponent(deliveryId)}/modify-preview`)
+      return success(res?.data || res || {}, 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, 'load delivery modify preview failed'))
+    }
+  },
+
+  async submitSupplierDeliveryModify(deliveryId, payload) {
+    try {
+      const res = await http.post(`/purchase/supplier-delivery/${encodeURIComponent(deliveryId)}/modify-request`, payload)
+      return success(res?.data || res || {}, messageText(res?.msg || res?.message, '已提交发货单修改申请'))
+    } catch (error) {
+      return failure(messageText(error?.message, 'submit delivery modify request failed'))
     }
   },
 
@@ -179,7 +259,10 @@ export const materialIOApi = {
 
   async listInboundConfirmations(query = {}) {
     try {
-      const res = await http.get('/material/mobile/inbound/confirm-list', query)
+      const params = Object.fromEntries(
+        Object.entries(query).filter(([, value]) => value !== undefined && value !== null && value !== '')
+      )
+      const res = await http.get('/material/inbound/list', params)
       return {
         code: res?.code ?? API_CODE_SUCCESS,
         message: messageText(res?.msg || res?.message, 'success'),
@@ -209,6 +292,16 @@ export const materialIOApi = {
     }
   },
 
+  async deleteInbound(ids) {
+    try {
+      const idText = Array.isArray(ids) ? ids.join(',') : String(ids || '')
+      const res = await http.delete(`/material/inbound/${encodeURIComponent(idText)}`)
+      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, 'delete inbound success') }
+    } catch (error) {
+      return failure(messageText(error?.message, 'delete inbound failed'))
+    }
+  },
+
   async saveInbound(payload) {
     try {
       const res = await http.post('/material/mobile/inbound/save', payload)
@@ -218,6 +311,15 @@ export const materialIOApi = {
       return failure(messageText(res?.error || res?.message || res?.msg, 'save inbound failed'))
     } catch (error) {
       return failure(messageText(error?.message, 'save inbound failed'))
+    }
+  },
+
+  async saveInboundConfirmation(payload) {
+    try {
+      const res = await http.post('/material/inbound', payload)
+      return { code: res?.code ?? API_CODE_SUCCESS, message: messageText(res?.msg || res?.message, '新增成功'), data: res?.data || res }
+    } catch (error) {
+      return failure(messageText(error?.message, 'save inbound confirmation failed'))
     }
   },
 

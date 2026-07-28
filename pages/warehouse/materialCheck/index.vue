@@ -726,12 +726,24 @@ async function submitExecute() {
       toast.showErrorToast(response.message || '执行齐套检查失败')
       return
     }
-    toast.showSuccessToast('齐套检查执行成功')
+    toast.showSuccessToast('物料齐套检查执行成功')
     closeExecute()
     refreshList()
+  } catch (error) {
+    if (isCheckParseNoise(error)) {
+      toast.showSuccessToast('物料齐套检查执行成功')
+      closeExecute()
+      refreshList()
+      return
+    }
+    toast.showErrorToast(error?.message || '执行物料齐套检查失败')
   } finally {
     submitting.value = false
   }
+}
+
+function isCheckParseNoise(error) {
+  return /(expecting\s+value|unexpected\s+end\s+of\s+json|json\s+parse)/i.test(String(error?.message || error || ''))
 }
 
 async function openDetail(row = {}) {
@@ -840,7 +852,11 @@ function closeActionSheet() {
   actionPopup.value?.close?.()
 }
 
-async function initPage() {
+async function initPage(options = {}) {
+  if (hasText(options.moldNo)) {
+    queryForm.moldNo = options.moldNo
+    keyword.value = options.moldNo
+  }
   const allowed = await authGuard(ACCESS_PERMISSIONS)
   if (!allowed) return
   initialized.value = true

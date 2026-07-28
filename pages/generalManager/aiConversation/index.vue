@@ -34,7 +34,7 @@
           <view class="panel price-approval-panel">
             <view class="panel-head">
               <view>
-                <text class="panel-title">价格审批</text>
+                <text class="panel-title">ERP审批</text>
                 <text class="panel-subtitle">总经理待审批 {{ priceApprovalRows.length }} 项</text>
               </view>
               <button class="small-btn" :disabled="priceApprovalLoading" @click="loadPriceApprovalInbox">
@@ -43,12 +43,12 @@
               </button>
             </view>
             <view v-if="priceApprovalError" class="plain-state error-state">{{ priceApprovalError }}</view>
-            <view v-else-if="priceApprovalLoading && !priceApprovalRows.length" class="plain-state">正在读取价格审批待办...</view>
+            <view v-else-if="priceApprovalLoading && !priceApprovalRows.length" class="plain-state">正在读取 ERP 审批待办...</view>
             <view v-else-if="!priceApprovalRows.length" class="empty-card">
               <uni-icons type="checkbox" size="18" color="#334155" />
               <view>
-                <text>暂无价格审批待办</text>
-                <text>当前没有需要总经理处理的价格审批。</text>
+                <text>暂无 ERP 审批待办</text>
+                <text>当前没有需要总经理处理的 ERP 审批。</text>
               </view>
             </view>
             <view v-else class="price-approval-list">
@@ -58,12 +58,12 @@
                     <text class="price-approval-card-title">{{ priceApprovalTitle(row) }}</text>
                     <text>{{ priceApprovalBusinessNo(row) }}</text>
                   </view>
-                  <text class="price-approval-status">{{ priceApprovalStatus(row) }}</text>
+                  <text class="price-approval-status">{{ approvalStatusText(priceApprovalStatus(row)) }}</text>
                 </view>
-                <text class="price-approval-supplier">供应商：{{ priceApprovalSupplier(row) }}</text>
+                <text class="price-approval-supplier">业务类型：{{ approvalBusinessTypeLabel(row) }}</text>
                 <view class="price-approval-card-meta">
-                  <text>物料 {{ priceApprovalMaterialCount(row) }} 项</text>
-                  <text>待审批 {{ priceApprovalPendingCount(row) }} 项</text>
+                  <text>数据来源 ERP</text>
+                  <text>待处理</text>
                 </view>
                 <view class="price-approval-card-foot">
                   <text>当前节点：{{ priceApprovalNode(row) }}</text>
@@ -77,7 +77,7 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">没有需要处理的任务卡</text>
+                <text class="panel-subtitle">{{ todoItems.length ? `${todoItems.length} 项非审批业务待办` : '没有需要处理的任务卡' }}</text>
               </view>
               <button class="small-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
@@ -231,12 +231,61 @@
             <button :disabled="traceLoading" @click="loadTraces">查询</button>
           </view>
           <view class="panel order-panel">
-            <text class="panel-title">当前角色暂未接入流程追踪</text>
-            <text class="panel-subtitle">可通过待办事项处理任务，或新建对话查询具体业务单据。</text>
+            <view class="panel-head compact-panel-head">
+              <view>
+                <text class="panel-title">全链路查询</text>
+                <text class="panel-subtitle">同步网页端总经理项目、模具和单据状态</text>
+              </view>
             </view>
+            <view v-if="traceLoading" class="plain-state">正在查询全链路数据...</view>
+            <view v-else-if="!traceRows.length" class="empty-card">
+              <uni-icons type="search" size="18" color="#334155" />
+              <view>
+                <text>暂无查询结果</text>
+                <text>输入模号、订单号、零件号后点击查询。</text>
+              </view>
+            </view>
+            <view v-else class="trace-list">
+              <view v-for="row in traceRows" :key="traceKey(row)" class="trace-result-card">
+                <view class="trace-result-head">
+                  <text>{{ traceTitle(row) }}</text>
+                  <text>{{ traceStatus(row) }}</text>
+                </view>
+                <view class="trace-result-grid">
+                  <view>
+                    <text>项目/模号</text>
+                    <text>{{ traceProject(row) }}</text>
+                  </view>
+                  <view>
+                    <text>业务类型</text>
+                    <text>{{ traceBizType(row) }}</text>
+                  </view>
+                  <view>
+                    <text>交期</text>
+                    <text>{{ traceDate(row) }}</text>
+                  </view>
+                  <view>
+                    <text>对象</text>
+                    <text>{{ tracePartner(row) }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
         </view>
 
         <view v-else class="chat-view">
+          <view v-if="!messages.length" class="chat-home">
+            <text class="hero-title">有什么我能帮你的吗？</text>
+            <view class="general-manager-prompt-groups">
+              <view v-for="group in generalManagerPromptGroups" :key="group.title" class="general-manager-prompt-group">
+                <text class="general-manager-prompt-title">{{ group.title }}</text>
+                <view class="general-manager-prompt-list">
+                  <button v-for="prompt in group.prompts" :key="prompt" @click="sendSuggestion(prompt)">{{ prompt }}</button>
+                </view>
+              </view>
+            </view>
+          </view>
           <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="message.role === 'user' ? 'message-row user-row' : 'message-row'">
             <view v-if="message.role !== 'user'" class="avatar">AI</view>
             <view class="message-main">
@@ -304,6 +353,12 @@
     </scroll-view>
 
     <view v-if="currentTab === 'chat'" class="composer">
+      <view class="composer-tools">
+        <button class="composer-tool" @click="sendSuggestion('查 M250238 整体进度')">
+          <uni-icons type="search" size="15" color="#64748b" />
+          <text>全链路查询</text>
+        </button>
+      </view>
       <textarea v-model="inputText" class="composer-input" auto-height maxlength="-1" confirm-type="send" placeholder="可查询审批详情、整理风险或说明处理意见..." placeholder-class="composer-placeholder" @confirm="sendMessage" />
       <button class="send-btn" :disabled="!canSend" @click="sendMessage">
         <uni-icons type="up" size="22" color="#fff" />
@@ -426,7 +481,7 @@
       <view class="price-approval-detail-popup">
         <view class="price-approval-popup-head">
           <view>
-            <text>价格审批详情</text>
+            <text>ERP审批详情</text>
             <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
           </view>
           <button :disabled="priceApprovalActionLoading" @click="closePriceApprovalPopup">
@@ -434,35 +489,60 @@
           </button>
         </view>
         <scroll-view class="price-approval-detail-scroll" scroll-y>
-          <view v-if="priceApprovalDetailLoading" class="plain-state">正在读取价格审批详情...</view>
+          <view v-if="priceApprovalDetailLoading" class="plain-state">正在读取 ERP 审批详情...</view>
           <view v-else-if="priceApprovalDetailError" class="plain-state error-state">{{ priceApprovalDetailError }}</view>
           <view v-else class="price-approval-detail-content">
             <view class="price-approval-detail-hero">
               <view>
-                <text>{{ normalizedPriceApprovalDetail.summary.title || '价格审批' }}</text>
+                <text>{{ normalizedPriceApprovalDetail.summary.title || 'ERP审批' }}</text>
                 <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
               </view>
-              <text class="price-approval-status">{{ normalizedPriceApprovalDetail.summary.status || '待审批' }}</text>
+              <text class="price-approval-status">{{ approvalStatusText(normalizedPriceApprovalDetail.summary.status) }}</text>
             </view>
             <view class="price-approval-summary-grid">
-              <view><text>报价供应商</text><text>{{ normalizedPriceApprovalDetail.summary.supplierName || '-' }}</text></view>
-              <view><text>明细数</text><text>{{ normalizedPriceApprovalDetail.summary.materialCount }}</text></view>
-              <view><text>待审批</text><text>{{ normalizedPriceApprovalDetail.summary.pendingCount }}</text></view>
+              <view><text>流程名称</text><text>{{ normalizedPriceApprovalDetail.summary.processName || '-' }}</text></view>
               <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '-' }}</text></view>
+              <view><text>发起人</text><text>{{ normalizedPriceApprovalDetail.summary.initiatorName || '-' }}</text></view>
+              <view><text>发起时间</text><text>{{ formatApprovalTime(normalizedPriceApprovalDetail.summary.startTime) }}</text></view>
             </view>
-            <view class="price-approval-detail-list">
-              <text class="price-approval-section-title">价格明细</text>
-              <view v-if="!priceApprovalDetailRows.length" class="plain-state">暂无价格明细。</view>
-              <view v-for="(row, index) in priceApprovalDetailRows" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
-                <view class="price-approval-detail-row-head">
-                  <text>{{ row.materialName }}</text>
-                  <text>{{ row.status }}</text>
+
+            <view class="erp-approval-flow-section">
+              <text class="price-approval-section-title">审批流程</text>
+              <view v-if="!erpApprovalWorkflowRows.length" class="plain-state">暂未返回审批流程。</view>
+              <view v-else class="erp-approval-flow">
+                <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" :class="['erp-approval-flow-node', approvalWorkflowTone(node)]">
+                  <view class="erp-approval-flow-rail"><view></view></view>
+                  <view class="erp-approval-flow-content">
+                    <view class="erp-approval-flow-head">
+                      <view><text>{{ approvalWorkflowTitle(node) }}</text><text>{{ approvalWorkflowStatus(node) }}</text></view>
+                      <text>{{ formatApprovalTime(approvalWorkflowTime(node)) }}</text>
+                    </view>
+                    <view v-if="approvalWorkflowPeople(node)" class="erp-approval-flow-person">
+                      <text>{{ approvalPersonInitial(approvalWorkflowPeople(node)) }}</text>
+                      <view><text>{{ approvalWorkflowPeople(node) }}</text><text>{{ approvalWorkflowActorStatus(node) }}</text></view>
+                    </view>
+                    <text v-if="approvalWorkflowComment(node)" class="erp-approval-flow-comment">意见：{{ approvalWorkflowComment(node) }}</text>
+                  </view>
                 </view>
-                <view class="price-approval-detail-field"><text>规格</text><text>{{ row.specification }}</text></view>
-                <view class="price-approval-detail-field"><text>供应商</text><text>{{ row.supplierName }}</text></view>
-                <view class="price-approval-price-grid">
-                  <view><text>报价参考</text><text>{{ formatPrice(row.beforePrice) }}</text></view>
-                  <view><text>审批单价</text><text>{{ formatPrice(row.afterPrice) }}</text></view>
+              </view>
+            </view>
+
+            <view v-for="(section, sectionIndex) in erpApprovalDetailSections" :key="approvalDetailSectionKey(section, sectionIndex)" class="price-approval-detail-list">
+              <view class="erp-approval-section-head">
+                <text class="price-approval-section-title">{{ approvalDetailSectionTitle(section) }}</text>
+                <text>{{ approvalDetailSectionRows(section).length }} 条</text>
+              </view>
+              <view v-if="!approvalDetailSectionRows(section).length" class="plain-state">{{ section.emptyText || '暂无明细。' }}</view>
+              <view v-for="(row, index) in approvalDetailSectionRows(section)" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
+                <view class="price-approval-detail-row-head">
+                  <text>{{ approvalDetailPrimaryText(row, index) }}</text>
+                  <text>{{ approvalDetailStatus(row) }}</text>
+                </view>
+                <view class="erp-approval-detail-grid">
+                  <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
+                    <text>{{ field.label }}</text>
+                    <text>{{ field.value }}</text>
+                  </view>
                 </view>
               </view>
             </view>
@@ -472,10 +552,47 @@
             </view>
           </view>
         </scroll-view>
-        <view class="price-approval-actions">
-          <button class="price-approval-reject-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('reject')">驳回</button>
-          <button class="price-approval-approve-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('approve')">{{ priceApprovalActionLoading ? '提交中...' : '通过' }}</button>
+        <view v-if="canRejectErpApproval || canApproveErpApproval" class="price-approval-actions">
+          <button v-if="canRejectErpApproval" class="price-approval-reject-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('reject')">驳回</button>
+          <button v-if="canApproveErpApproval" class="price-approval-approve-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('approve')">{{ priceApprovalActionLoading ? '提交中...' : '通过' }}</button>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="fullChainPopup" type="center">
+      <view class="full-chain-modal">
+        <view class="full-chain-head">
+          <view>
+            <text class="full-chain-title">{{ fullChainWidgetTitle }}</text>
+            <text class="full-chain-subtitle">{{ fullChainWidgetSubtitle }}</text>
+          </view>
+          <button class="full-chain-close" @click="closeFullChainDetail">×</button>
+        </view>
+        <scroll-view class="full-chain-body" scroll-y>
+          <view v-if="fullChainStats.length" class="full-chain-stats">
+            <view v-for="stat in fullChainStats" :key="stat.label">
+              <text>{{ stat.label }}</text>
+              <text>{{ stat.value }}</text>
+            </view>
+          </view>
+          <view v-for="section in fullChainSections" :key="section.title" class="full-chain-section">
+            <view class="full-chain-section-head">
+              <text>{{ section.title }}</text>
+              <text>{{ section.total }}{{ section.unit }}</text>
+            </view>
+            <view v-if="!section.rows.length" class="full-chain-empty">{{ section.emptyText }}</view>
+            <scroll-view v-else class="full-chain-table-scroll" scroll-x>
+              <view class="full-chain-table" :style="{ minWidth: fullChainTableWidth(section) }">
+                <view class="full-chain-table-row full-chain-table-head" :style="{ gridTemplateColumns: fullChainGridColumns(section) }">
+                  <text v-for="column in section.columns" :key="column.key">{{ column.label }}</text>
+                </view>
+                <view v-for="(row, rowIndex) in section.rows" :key="fullChainRowKey(row, rowIndex)" class="full-chain-table-row" :style="{ gridTemplateColumns: fullChainGridColumns(section) }">
+                  <text v-for="column in section.columns" :key="column.key">{{ fullChainCell(row, column.key) }}</text>
+                </view>
+              </view>
+            </scroll-view>
+          </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -488,6 +605,35 @@
         <button :class="drawerLinkClass('todo')" @click="switchTab('todo')"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button>
         <button :class="drawerLinkClass('order')" @click="switchTab('order')"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button>
         <button :class="drawerLinkClass('chat')" @click="switchTab('chat')"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button>
+        <view class="drawer-section">
+          <view class="drawer-title"><uni-icons type="folder" size="18" color="#b45309" /><text>项目</text></view>
+          <view v-if="projectLoading" class="session-empty">正在同步项目...</view>
+          <view v-else-if="projectError" class="session-empty">{{ projectError }}</view>
+          <view v-else-if="!projectRows.length" class="session-empty">暂无项目数据</view>
+          <template v-else>
+            <button
+              v-for="node in visibleProjectTreeRows"
+              :key="node.key"
+              class="project-row project-tree-row"
+              :class="`level-${node.level}`"
+              :style="{ paddingLeft: `${14 + node.level * 24}rpx` }"
+              @click="handleProjectTreeNode(node)"
+            >
+              <view class="project-row-main">
+                <view class="project-name-line">
+                  <uni-icons :type="projectTreeIcon(node)" size="15" :color="projectTreeIconColor(node)" />
+                  <text>{{ node.title }}</text>
+                  <uni-icons v-if="node.hasChildren" :type="node.expanded ? 'bottom' : 'right'" size="13" color="#94a3b8" />
+                </view>
+                <text>{{ node.subtitle }}</text>
+              </view>
+              <view class="project-row-side">
+                <text v-if="node.badge" class="project-progress">{{ node.badge }}</text>
+                <text v-if="node.date" class="project-date">{{ node.date }}</text>
+              </view>
+            </button>
+          </template>
+        </view>
         <view class="drawer-section">
           <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>历史记录</text></view>
           <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
@@ -515,6 +661,8 @@ const toast = useToast()
 const PRICE_APPROVAL_TODO_SOURCE_MODE = 'price_approval_todo'
 const currentTab = ref('todo')
 const drawerPopup = ref(null)
+const fullChainPopup = ref(null)
+const selectedFullChainWidget = ref({})
 const statementPreviewPopup = ref(null)
 const previewStatement = ref({})
 const previewFlowVisible = ref(true)
@@ -550,35 +698,45 @@ const archiveMonth = ref('')
 const traceKeyword = ref('')
 const traceLoading = ref(false)
 const traceRows = ref([])
+const projectRows = ref([])
+const projectLoading = ref(false)
+const projectError = ref('')
+const expandedProjectTreeKeys = ref([])
 const historyRows = ref([])
 const historyLoading = ref(false)
 const scrollIntoView = ref('')
 const initialized = ref(false)
 
-const suggestions = [
-  '问一下青岛韩跃 M250238-P4 这单接不接',
-  '催一下青岛韩跃确认交期',
-  '查一下 M250238-P4 的采购状态',
-  '跟进 PO202607080001 的到货进度',
-  '汇总 M250238 五金供应商的跟单风险',
-  '看一下今天有哪些待接单供应商',
-  '帮我整理需要催单的订单',
-  '查询库存是否满足 M250238-P4',
-  '说明一下待接单和催单中的区别',
-  '汇总采购异常和下一步建议'
+const generalManagerPromptGroups = [
+  {
+    title: '全链路查询',
+    prompts: [
+      '查 M250238 整体进度',
+      '看 M250238-P4 当前进度',
+      '查看 M250238-P4 模具全链路',
+      'M250238-P4 哪些零件影响交付',
+      'M250238-P4 P6 卡在哪里',
+      '查询 M250238-P4-U2-02 的状态'
+    ]
+  }
 ]
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
 const priceApprovalRows = computed(() => priceApprovalRowsFromState(priceApprovalState.value))
 const normalizedPriceApprovalDetail = computed(() => normalizePriceApprovalDetail(priceApprovalDetail.value))
 const priceApprovalDetailRows = computed(() => normalizedPriceApprovalDetail.value.rows)
+const erpApprovalWorkflowRows = computed(() => approvalWorkflowRows(priceApprovalDetail.value))
+const erpApprovalDetailSections = computed(() => approvalBusinessDetailSections(priceApprovalDetail.value, priceApprovalDetailRows.value))
+const erpApprovalActions = computed(() => normalizedPriceApprovalDetail.value.actions.map((action) => firstText(action).toLowerCase()))
+const canApproveErpApproval = computed(() => erpApprovalActions.value.includes('approve'))
+const canRejectErpApproval = computed(() => erpApprovalActions.value.includes('reject'))
 const canSubmitPriceApproval = computed(() => {
   const detail = normalizedPriceApprovalDetail.value
   return !priceApprovalDetailLoading.value
     && !priceApprovalActionLoading.value
     && !priceApprovalDetailError.value
     && isValidPriceApprovalTodoId(detail.todoId || detail.taskId || detail.requestId)
-    && (detail.summary.pendingCount > 0 || detail.rows.some(isPendingPriceRow))
+    && (canApproveErpApproval.value || canRejectErpApproval.value)
 })
 const headTitle = computed(() => {
   if (currentTab.value === 'todo') return '总经理待办事项'
@@ -586,6 +744,14 @@ const headTitle = computed(() => {
   return '总经理工作台'
 })
 const archiveTotalText = computed(() => `${archiveTotal.value || archivedRows.value.length || 0} 条`)
+const fullChainWidgetTitle = computed(() => displayText(selectedFullChainWidget.value.title || selectedFullChainWidget.value.label, '全链路详情'))
+const fullChainWidgetSubtitle = computed(() => displayText(selectedFullChainWidget.value.subtitle || selectedFullChainWidget.value.description || selectedFullChainWidget.value.desc, '项目总览（只读）'))
+const fullChainStats = computed(() => normalizeList(selectedFullChainWidget.value.stats).map((stat, index) => ({
+  label: displayText(stat.label || stat.name || `指标${index + 1}`, `指标${index + 1}`),
+  value: displayText(stat.value ?? stat.count ?? stat.total, '0')
+})))
+const fullChainSections = computed(() => normalizeList(selectedFullChainWidget.value.sections).map(normalizeFullChainSection).filter((section) => section.title))
+const fullChainDefaultSectionTitles = ['状态节点', '零件明细']
 const previewStatementNo = computed(() => {
   const statement = statementRecord(previewStatement.value || {})
   return displayText(firstValue(statement, ['statementNo', 'statement_no', 'statementId', 'statement_id', 'no', 'code', 'id']), '对账单')
@@ -809,12 +975,35 @@ function normalizeList(value) {
   if (Array.isArray(value)) return value
   if (Array.isArray(value?.data)) return value.data
   if (Array.isArray(value?.rows)) return value.rows
+  if (Array.isArray(value?.projects)) return value.projects
+  if (Array.isArray(value?.data?.projects)) return value.data.projects
   if (Array.isArray(value?.list)) return value.list
   if (Array.isArray(value?.records)) return value.records
   if (Array.isArray(value?.activeTasks)) return value.activeTasks
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.tasks)) return value.tasks
   return []
+}
+
+function collectNestedValues(source, keys = []) {
+  const result = []
+  const walk = (value) => {
+    if (!value || typeof value !== 'object') return
+    for (const key of keys) {
+      const text = firstText(value[key])
+      if (text) result.push(text)
+    }
+    for (const childKey of ['molds', 'categories', 'splitGroups', 'suppliers', 'children', 'items']) {
+      const children = Array.isArray(value[childKey]) ? value[childKey] : []
+      children.forEach(walk)
+    }
+  }
+  walk(source)
+  return result
+}
+
+function firstNestedText(source, keys = []) {
+  return collectNestedValues(source, keys)[0] || ''
 }
 
 function record(value) {
@@ -828,6 +1017,33 @@ function firstText(...values) {
     }
   }
   return ''
+}
+
+function erpApprovalResponseError(response = {}, fallback = 'ERP 审批请求失败') {
+  const data = record(response.data)
+  const nested = record(data.data)
+  const errorCode = firstText(
+    response.errorCode,
+    data.errorCode,
+    data.error_code,
+    nested.errorCode,
+    nested.error_code
+  )
+  const traceId = firstText(response.traceId, data.traceId, data.trace_id, nested.traceId, nested.trace_id)
+  return Object.assign(new Error(response.message || fallback), { code: errorCode, traceId })
+}
+
+function erpApprovalFailureMessage(error, fallback) {
+  const code = firstText(error?.code)
+  const message = {
+    ERP_APPROVAL_UNAUTHORIZED: '登录凭证已失效，请重新登录后读取 ERP 审批。',
+    ERP_APPROVAL_FORBIDDEN: '当前 ERP 账号无权访问总经理审批，请确认 management-system 已分配总经理或代理总经理角色。',
+    ERP_APPROVAL_VERSION_CONFLICT: '审批任务版本已变化，请刷新后重试。',
+    ERP_APPROVAL_TASK_NOT_FOUND: '审批任务状态已变化，请刷新列表。',
+    ERP_APPROVAL_COMMENT_REQUIRED: '请填写 ERP 要求的审批意见后重试。'
+  }[code] || error?.message || fallback
+  const traceId = firstText(error?.traceId)
+  return traceId ? `${message}（追踪号：${traceId}）` : message
 }
 
 function firstNumber(...values) {
@@ -866,6 +1082,7 @@ function extractPriceApprovalDetail(response = {}) {
   const data = record(response.data)
   const payload = record(data.data)
   const state = extractPriceApprovalState(response)
+  if (data.task || data.detailWidget || data.interaction || data.selected) return data
   return record(
     state.detail
       || state.detailWidget
@@ -889,7 +1106,6 @@ function priceApprovalRowsFromState(state = {}) {
   const source = record(state)
   const inbox = record(source.inbox)
   return normalizeList(source.rows || source.items || source.tasks || inbox.rows)
-    .filter(isGeneralManagerPriceApprovalTodo)
 }
 
 function isGeneralManagerPriceApproval(row = {}) {
@@ -942,10 +1158,16 @@ function priceApprovalTodoId(row = {}) {
   const payload = record(row.payload)
   const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
   return firstText(
+    row.taskId,
+    row.task_id,
     row.todoId,
     row.todo_id,
+    payload.taskId,
+    payload.task_id,
     payload.todoId,
     payload.todo_id,
+    route.taskId,
+    route.task_id,
     route.todoId,
     route.todo_id
   )
@@ -971,7 +1193,16 @@ function normalizePriceApprovalDetail(value = {}) {
   const selectedRoute = record(selectedPayload.routeQuery || selectedPayload.route_query)
   const request = record(source.request || data.request)
   const task = record(source.task || data.task)
+  const authoritativeSelected = record(source.selected || data.selected)
   const summarySource = record(source.summary || data.summary)
+  const detailWidget = record(source.detailWidget || source.detail_widget || data.detailWidget || data.detail_widget)
+  const widgetSections = normalizeList(detailWidget.sections)
+  const widgetDetailRows = widgetSections
+    .filter((section) => !isApprovalWorkflowSection(section))
+    .flatMap((section) => normalizeList(section.rows))
+  const workflow = record(source.workflow || data.workflow)
+  const progress = record(source.progress || data.progress)
+  const instance = record(source.instance || data.instance || workflow.instance || progress.instance)
   const rawRows = normalizeList(
     source.rows
       || source.details
@@ -981,6 +1212,7 @@ function normalizePriceApprovalDetail(value = {}) {
       || data.details
       || data.items
       || data.materials
+      || widgetDetailRows
   )
   const rows = rawRows.map(normalizePriceApprovalRow)
   const nodes = normalizeList(source.nodes || source.workflowNodes || data.nodes || data.workflowNodes)
@@ -1029,7 +1261,7 @@ function normalizePriceApprovalDetail(value = {}) {
   )
   return {
     summary: {
-      title: firstText(summarySource.title, source.title, request.title, selected.title, '价格审批'),
+      title: firstText(summarySource.title, source.title, request.title, selected.title, detailWidget.title, '审批详情'),
       businessNo,
       supplierName: firstText(
         summarySource.supplierName,
@@ -1066,7 +1298,44 @@ function normalizePriceApprovalDetail(value = {}) {
         selected.node_name,
         pendingNode.nodeName,
         pendingNode.node_name,
-        '总经理价格审批'
+        instance.currentNodeName,
+        instance.current_node_name,
+        '总经理审批'
+      ),
+      processName: firstText(
+        instance.processName,
+        instance.process_name,
+        source.processName,
+        source.process_name,
+        request.processName,
+        request.process_name,
+        selected.processName,
+        selected.process_name,
+        approvalBusinessTypeLabel({
+          businessType: firstText(source.businessType, source.business_type, authoritativeSelected.businessType, authoritativeSelected.business_type, selected.businessType, selected.business_type)
+        })
+      ),
+      initiatorName: firstText(
+        instance.initiatorName,
+        instance.initiator_name,
+        source.initiatorName,
+        source.initiator_name,
+        request.initiatorName,
+        request.initiator_name,
+        selected.initiatorName,
+        selected.initiator_name,
+        selected.createdByName,
+        selected.created_by_name
+      ),
+      startTime: firstText(
+        instance.startTime,
+        instance.start_time,
+        source.startTime,
+        source.start_time,
+        request.createdAt,
+        request.created_at,
+        selected.createdAt,
+        selected.created_at
       )
     },
     rows,
@@ -1075,12 +1344,12 @@ function normalizePriceApprovalDetail(value = {}) {
     requestId: firstText(source.requestId, source.request_id, request.requestId, request.request_id, request.id, todoId),
     instanceId: firstText(source.instanceId, source.instance_id, request.instanceId, request.instance_id, selected.instanceId, selected.instance_id, selectedRoute.instanceId, selectedRoute.instance_id),
     processCode: firstText(source.processCode, source.process_code, request.processCode, request.process_code, selected.processCode, selected.process_code, selectedRoute.processCode, selectedRoute.process_code),
-    sourceMode: PRICE_APPROVAL_TODO_SOURCE_MODE,
     approvalVersion: firstText(
       source.approvalVersion,
       source.approval_version,
       request.approvalVersion,
       request.approval_version,
+      task.version,
       task.approvalVersion,
       task.approval_version,
       selected.approvalVersion,
@@ -1088,8 +1357,35 @@ function normalizePriceApprovalDetail(value = {}) {
       selectedPayload.approvalVersion,
       selectedPayload.approval_version,
       selectedRoute.approvalVersion,
-      selectedRoute.approval_version
-    )
+      selectedRoute.approval_version,
+      authoritativeSelected.version,
+      authoritativeSelected.updatedAt,
+      authoritativeSelected.updated_at,
+      authoritativeSelected.createdAt,
+      authoritativeSelected.created_at
+    ),
+    businessType: firstText(
+      source.businessType,
+      source.business_type,
+      request.businessType,
+      request.business_type,
+      authoritativeSelected.businessType,
+      authoritativeSelected.business_type,
+      selected.businessType,
+      selected.business_type
+    ),
+    sourceMode: firstText(
+      source.sourceMode,
+      source.source_mode,
+      task.sourceMode,
+      task.source_mode,
+      authoritativeSelected.sourceMode,
+      authoritativeSelected.source_mode,
+      selected.sourceMode,
+      selected.source_mode,
+      PRICE_APPROVAL_TODO_SOURCE_MODE
+    ),
+    actions: normalizeList(source.actions || data.actions || authoritativeSelected.actions || selected.actions)
   }
 }
 
@@ -1100,10 +1396,207 @@ function normalizePriceApprovalRow(row = {}) {
     materialName: firstText(source.materialName, source.material_name, source.itemName, source.item_name, source.name, '-'),
     specification: firstText(source.specification, source.specRaw, source.spec_raw, source.spec, source.model, source.size, '-'),
     supplierName: firstText(source.supplierName, source.supplier_name, source.supplier, '-'),
-    beforePrice: source.beforePrice ?? source.before_price ?? source.referencePrice ?? source.reference_price ?? source.quotedPrice ?? source.quoted_price,
-    afterPrice: source.afterPrice ?? source.after_price ?? source.approvalPrice ?? source.approval_price ?? source.approvedPrice ?? source.approved_price,
+    beforePrice: source.beforePrice ?? source.before_price ?? source.referencePrice ?? source.reference_price ?? source.quotedPrice ?? source.quoted_price ?? source.accountingUnitPrice ?? source.accounting_unit_price,
+    afterPrice: source.afterPrice ?? source.after_price ?? source.approvalPrice ?? source.approval_price ?? source.approvedPrice ?? source.approved_price ?? source.unitPrice ?? source.unit_price,
     status: firstText(source.statusLabel, source.status_label, source.status, source.state, '待审批')
   }
+}
+
+function approvalDetailWidget(detail = {}) {
+  const source = record(detail)
+  const data = record(source.data)
+  return record(source.detailWidget || source.detail_widget || data.detailWidget || data.detail_widget)
+}
+
+function isApprovalWorkflowSection(section = {}) {
+  const title = firstText(section.title, section.name).toLowerCase()
+  const columnKeys = normalizeList(section.columns).map((column) => firstText(column.key).toLowerCase())
+  return title.includes('审批流程')
+    || (columnKeys.includes('nodename') && columnKeys.some((key) => ['status', 'statuslabel'].includes(key)))
+}
+
+function approvalBusinessDetailSections(detail = {}, fallbackRows = []) {
+  const sections = normalizeList(approvalDetailWidget(detail).sections)
+    .filter((section) => !isApprovalWorkflowSection(section))
+    .map((section) => ({ ...section, rows: normalizeList(section.rows) }))
+  if (sections.length) return sections
+  const businessType = normalizedPriceApprovalDetail.value.businessType
+  const title = businessType === 'outsource_order'
+    ? '委外明细'
+    : businessType === 'purchase_price_approval' ? '价格明细' : '审批明细'
+  return fallbackRows.length ? [{ title, rows: fallbackRows, columns: [] }] : []
+}
+
+function approvalWorkflowRows(detail = {}) {
+  const source = record(detail)
+  const data = record(source.data)
+  const workflow = record(source.workflow || data.workflow)
+  const progress = record(source.progress || data.progress)
+  const nodes = normalizeList(source.nodes || data.nodes || workflow.nodes || progress.nodes)
+  const widgetSection = normalizeList(approvalDetailWidget(detail).sections).find(isApprovalWorkflowSection)
+  const widgetRows = normalizeList(widgetSection?.rows)
+  if (widgetRows.length) {
+    return widgetRows.map((row) => {
+      const rawNode = nodes.find((node) => firstText(node.nodeName, node.node_name) === firstText(row.nodeName, row.node_name)) || {}
+      return { ...rawNode, ...row }
+    })
+  }
+  const records = normalizeList(source.records || data.records || workflow.records || progress.records)
+  const submitRecord = records.find((item) => {
+    const action = firstText(item.action).toLowerCase()
+    const nodeName = firstText(item.nodeName, item.node_name)
+    return action === 'submit' || ['发起', '提交', '开始'].includes(nodeName)
+  })
+  const submitRow = submitRecord
+    ? [{
+        nodeName: normalizedPriceApprovalDetail.value.businessType === 'outsource_order' ? '委外下单提交' : '审批提交',
+        statusLabel: '已提交',
+        approvers: firstText(submitRecord.approverName, submitRecord.approver_name, submitRecord.operatorName, submitRecord.operator_name),
+        actionUser: firstText(submitRecord.approverName, submitRecord.approver_name, submitRecord.operatorName, submitRecord.operator_name),
+        actionComment: firstText(submitRecord.comment, submitRecord.opinion),
+        actionTime: firstText(submitRecord.actionTime, submitRecord.action_time, submitRecord.createdAt, submitRecord.created_at),
+        status: 'submitted'
+      }]
+    : []
+  return [...submitRow, ...nodes]
+}
+
+function approvalDetailSectionKey(section = {}, index = 0) {
+  return firstText(section.id, section.key, section.title, `${index}`)
+}
+
+function approvalDetailSectionTitle(section = {}) {
+  return firstText(section.title, section.name, '审批明细')
+}
+
+function approvalDetailSectionRows(section = {}) {
+  return normalizeList(section.rows)
+}
+
+function approvalColumnValue(row = {}, key = '') {
+  if (!key) return ''
+  if (row[key] !== undefined && row[key] !== null) return row[key]
+  const snakeKey = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+  return row[snakeKey]
+}
+
+function approvalDetailFields(section = {}, row = {}) {
+  const ignored = new Set(['seq', 'materialName', 'material_name', 'itemName', 'item_name', 'targetName', 'target_name', 'status', 'statusLabel', 'status_label'])
+  const fields = normalizeList(section.columns)
+    .filter((column) => !ignored.has(firstText(column.key)))
+    .map((column) => ({
+      key: firstText(column.key),
+      label: firstText(column.label, column.title, column.key),
+      value: displayApprovalValue(approvalColumnValue(row, firstText(column.key)))
+    }))
+    .filter((field) => field.key && field.value !== '-')
+  if (fields.length) return fields.slice(0, 8)
+  return [
+    { key: 'materialNo', label: '编码', value: firstText(row.materialNo, row.material_no, '-') },
+    { key: 'materialMark', label: '材质', value: firstText(row.materialMark, row.material_mark, '-') },
+    { key: 'specification', label: '规格', value: firstText(row.specification, row.spec, row.spec_raw, '-') },
+    { key: 'quantity', label: '数量', value: displayApprovalValue(row.quantity ?? row.qty) },
+    { key: 'supplierName', label: '供应商', value: firstText(row.supplierName, row.supplier_name, '-') },
+    { key: 'beforePrice', label: '报价参考', value: displayApprovalValue(row.beforePrice ?? row.before_price) },
+    { key: 'afterPrice', label: '审批单价', value: displayApprovalValue(row.afterPrice ?? row.after_price ?? row.unitPrice ?? row.unit_price) }
+  ].filter((field) => field.value !== '-')
+}
+
+function approvalDetailPrimaryText(row = {}, index = 0) {
+  return firstText(row.materialName, row.material_name, row.itemName, row.item_name, row.targetName, row.target_name, row.title, `明细 ${index + 1}`)
+}
+
+function approvalDetailStatus(row = {}) {
+  const status = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  return status ? approvalStatusText(status) : ''
+}
+
+function displayApprovalValue(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  if (Array.isArray(value)) return value.map((item) => {
+    const source = record(item)
+    return firstText(source.name, source.label, item)
+  }).filter(Boolean).join('、') || '-'
+  if (typeof value === 'object') return firstText(value.name, value.label, JSON.stringify(value))
+  return String(value)
+}
+
+function approvalStatusText(value) {
+  const raw = firstText(value, '待审批')
+  const normalized = raw.toLowerCase()
+  return {
+    pending: '审批中',
+    waiting: '待流转',
+    approved: '已通过',
+    completed: '已完成',
+    rejected: '已驳回',
+    cancelled: '已撤销',
+    submitted: '已提交'
+  }[normalized] || raw
+}
+
+function approvalWorkflowKey(node = {}, index = 0) {
+  return firstText(node.nodeCode, node.node_code, node.id, node.nodeName, node.node_name, `${index}`)
+}
+
+function approvalWorkflowTitle(node = {}) {
+  return firstText(node.nodeName, node.node_name, '审批节点')
+}
+
+function approvalWorkflowStatus(node = {}) {
+  return approvalStatusText(firstText(node.statusLabel, node.status_label, node.status, node.action))
+}
+
+function approvalWorkflowRawStatus(node = {}) {
+  return firstText(node.status, node.action, node.statusLabel, node.status_label).toLowerCase()
+}
+
+function approvalWorkflowTone(node = {}) {
+  const status = approvalWorkflowRawStatus(node)
+  if (status.includes('reject') || status.includes('驳回')) return 'rejected'
+  if (['approved', 'completed', 'submitted', 'submit'].includes(status) || status.includes('已通过') || status.includes('已提交')) return 'done'
+  if (status === 'pending' || status.includes('待审批') || status.includes('审批中')) return 'current'
+  return 'waiting'
+}
+
+function approvalWorkflowPeople(node = {}) {
+  const direct = [node.actionUserName, node.action_user_name, node.actionUser, node.action_user, node.approvers, node.approverName, node.approver_name]
+    .map((value) => firstText(value))
+    .find((value) => value && value !== '-') || ''
+  if (direct) return direct
+  const users = normalizeList(node.pendingUsers || node.pending_users || node.approverUsers || node.approver_users)
+  return users.map((user) => firstText(user.nickName, user.nick_name, user.userName, user.user_name, user.assigneeName, user.assignee_name)).filter(Boolean).join('、')
+}
+
+function approvalWorkflowActorStatus(node = {}) {
+  const status = approvalWorkflowRawStatus(node)
+  if (status === 'pending' || status.includes('待审批')) return '待审批'
+  if (status.includes('reject') || status.includes('驳回')) return '已驳回'
+  if (status === 'waiting' || status.includes('待流转')) return '待流转'
+  return '已处理'
+}
+
+function approvalWorkflowComment(node = {}) {
+  return [node.actionComment, node.action_comment, node.comment, node.opinion]
+    .map((value) => firstText(value))
+    .find((value) => value && value !== '-') || ''
+}
+
+function approvalWorkflowTime(node = {}) {
+  return firstText(node.completedAt, node.completed_at, node.startedAt, node.started_at, node.updatedAt, node.updated_at, node.actionTime, node.action_time)
+}
+
+function approvalPersonInitial(value = '') {
+  const text = firstText(value, '-')
+  return /^[A-Za-z0-9_ -]+$/.test(text) ? text.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() : text.slice(-2)
+}
+
+function formatApprovalTime(value) {
+  const text = firstText(value)
+  if (!text) return '-'
+  const normalized = text.replace('T', ' ')
+  const match = normalized.match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
+  return match ? `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]}` : normalized
 }
 
 function isPendingPriceRow(row = {}) {
@@ -1149,6 +1642,7 @@ function priceApprovalKey(row = {}) {
 function priceApprovalBusinessNo(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
   return firstText(
     row.businessNo,
     row.business_no,
@@ -1162,6 +1656,10 @@ function priceApprovalBusinessNo(row = {}) {
     payload.business_no,
     payload.requestNo,
     payload.request_no,
+    route.businessNo,
+    route.business_no,
+    route.requestNo,
+    route.request_no,
     row.title,
     '-'
   )
@@ -1171,30 +1669,80 @@ function priceApprovalTitle(row = {}) {
   return firstText(row.title, record(row.summary).title, record(row.payload).title, '价格审批')
 }
 
+function priceApprovalSubtitle(row = {}) {
+  const payload = record(row.payload)
+  return firstText(row.subtitle, row.description, payload.subtitle, payload.description)
+}
+
+function priceApprovalSupplierFromSubtitle(row = {}) {
+  const subtitle = priceApprovalSubtitle(row)
+  const businessNo = priceApprovalBusinessNo(row)
+  if (!subtitle || !businessNo || !subtitle.includes(businessNo)) return ''
+  const tail = subtitle.slice(subtitle.indexOf(businessNo) + businessNo.length).trim()
+  return tail.replace(/\s*\d+\s*条\s*$/, '').trim()
+}
+
 function priceApprovalSupplier(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
-  return firstText(row.supplierName, row.supplier_name, summary.supplierName, summary.supplier_name, payload.supplierName, payload.supplier_name, '-')
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstText(
+    row.supplierName,
+    row.supplier_name,
+    summary.supplierName,
+    summary.supplier_name,
+    payload.supplierName,
+    payload.supplier_name,
+    route.supplierName,
+    route.supplier_name,
+    priceApprovalSupplierFromSubtitle(row),
+    '-'
+  )
 }
 
 function priceApprovalMaterialCount(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const subtitleCount = firstNumber((priceApprovalSubtitle(row).match(/(\d+)\s*条/) || [])[1])
   return firstNumber(
     row.materialCount,
     row.material_count,
+    row.detailCount,
+    row.detail_count,
     summary.materialCount,
     summary.material_count,
+    summary.detailCount,
+    summary.detail_count,
     payload.materialCount,
     payload.material_count,
-    normalizeList(row.rows || row.items || payload.rows || payload.items).length
+    payload.detailCount,
+    payload.detail_count,
+    route.materialCount,
+    route.material_count,
+    route.detailCount,
+    route.detail_count,
+    normalizeList(row.approvalIds || row.approval_ids || payload.approvalIds || payload.approval_ids || route.approvalIds || route.approval_ids).length,
+    normalizeList(row.rows || row.items || payload.rows || payload.items).length,
+    subtitleCount
   ) ?? 0
 }
 
 function priceApprovalPendingCount(row = {}) {
   const summary = record(row.summary)
   const payload = record(row.payload)
-  return firstNumber(row.pendingCount, row.pending_count, summary.pendingCount, summary.pending_count, payload.pendingCount, payload.pending_count, priceApprovalMaterialCount(row)) ?? 0
+  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  return firstNumber(
+    row.pendingCount,
+    row.pending_count,
+    summary.pendingCount,
+    summary.pending_count,
+    payload.pendingCount,
+    payload.pending_count,
+    route.pendingCount,
+    route.pending_count,
+    priceApprovalMaterialCount(row)
+  ) ?? 0
 }
 
 function priceApprovalNode(row = {}) {
@@ -1206,6 +1754,23 @@ function priceApprovalNode(row = {}) {
 function priceApprovalStatus(row = {}) {
   const payload = record(row.payload)
   return firstText(row.statusLabel, row.status_label, row.status, row.state, payload.statusLabel, payload.status_label, payload.status, '待审批')
+}
+
+function approvalBusinessTypeLabel(row = {}) {
+  const payload = record(row.payload)
+  const type = firstText(
+    row.businessType,
+    row.business_type,
+    row.sourceBizType,
+    row.source_biz_type,
+    payload.businessType,
+    payload.business_type
+  ).toLowerCase()
+  return {
+    design_order: '设计订单审批',
+    outsource_order: '委外下单审批',
+    purchase_price_approval: '价格审批'
+  }[type] || 'ERP审批'
 }
 
 function priceApprovalDetailKey(row = {}, index = 0) {
@@ -1412,19 +1977,32 @@ function isReadonlyReconcileReceipt(task = {}) {
     && String(task.task_type || task.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
 }
 
+function isApprovalWorkbenchCoveredTask(task = {}) {
+  const payload = taskPayload(task)
+  const domain = firstText(task.domain, payload.domain).toLowerCase()
+  if (domain === 'reconcile') return false
+  const taskType = firstText(task.taskType, task.task_type, payload.taskType, payload.task_type).toLowerCase()
+  const businessType = firstText(task.sourceBizType, task.source_biz_type, task.businessType, task.business_type, payload.businessType, payload.business_type).toLowerCase()
+  const title = firstText(task.title, payload.title).toLowerCase()
+  return domain === 'approval'
+    || taskType.includes('approval')
+    || ['purchase_price_approval', 'outsource_order', 'design_order'].includes(businessType)
+    || title.includes('审批')
+}
+
 function normalizeRoleQueueSummary(data = {}) {
   const source = data?.data && typeof data.data === 'object' ? data.data : data
   const directActive = normalizeList(source.activeTasks || source.active_tasks)
   const directReadonly = normalizeList(source.readonlyTasks || source.readonly_tasks)
   if (directActive.length || directReadonly.length) {
     return {
-      activeTasks: directActive.filter(isActiveFinanceTask),
+      activeTasks: directActive.filter(isActiveFinanceTask).filter((task) => !isApprovalWorkbenchCoveredTask(task)),
       readonlyTasks: directReadonly
     }
   }
   const allTasks = normalizeList(source.items || source.tasks || source)
   return {
-    activeTasks: allTasks.filter(isActiveFinanceTask),
+    activeTasks: allTasks.filter(isActiveFinanceTask).filter((task) => !isApprovalWorkbenchCoveredTask(task)),
     readonlyTasks: allTasks.filter(isReadonlyReconcileReceipt)
   }
 }
@@ -1445,7 +2023,9 @@ function normalizeFinanceCards(raw = {}) {
   return widgets.map((widget) => ({
     title: displayText(widget.title || widget.label, '审批查询'),
     desc: displayText(widget.description || widget.desc || widget.subtitle, '查看对账、扣款或付款确认事项'),
-    action: widget.action || widget.type || ''
+    action: widget.action || widget.type || '',
+    type: widget.type || '',
+    widget
   })).filter((card) => card.title)
 }
 
@@ -1463,6 +2043,7 @@ function switchTab(tab) {
 
 function openDrawer() {
   loadHistory()
+  loadProjectSidebarTree()
   drawerPopup.value?.open('left')
 }
 
@@ -1486,7 +2067,7 @@ async function ensureChatSession(title = '总经理AI对话') {
 
 function applyPriceApprovalRoleQueue(summary = {}) {
   priceApprovalState.value = {
-    rows: normalizeList(summary.activeTasks).filter(isGeneralManagerPriceApprovalTodo)
+    rows: normalizeList(summary.items || summary.rows || summary.activeTasks)
   }
 }
 
@@ -1495,45 +2076,42 @@ async function loadPriceApprovalInbox() {
   priceApprovalLoading.value = true
   priceApprovalError.value = ''
   try {
-    const response = await generalManagerAiConversationApi.getRoleQueueSummary()
+    const response = await generalManagerAiConversationApi.listErpApprovals()
     if (response.code !== API_CODE_SUCCESS) {
-      throw new Error(response.message || '读取总经理价格审批待办失败')
+      throw erpApprovalResponseError(response, '读取总经理 ERP 审批待办失败')
     }
-    applyPriceApprovalRoleQueue(normalizeRoleQueueSummary(response.data))
+    applyPriceApprovalRoleQueue(response.data)
   } catch (error) {
     priceApprovalState.value = {}
-    priceApprovalError.value = error?.message || '读取总经理价格审批待办失败'
+    priceApprovalError.value = erpApprovalFailureMessage(error, '读取总经理 ERP 审批待办失败')
   } finally {
     priceApprovalLoading.value = false
   }
 }
 
 async function loadRoleQueueTodo({ syncPriceApprovals = false } = {}) {
-  const response = await generalManagerAiConversationApi.getRoleQueueSummary()
+  const response = await generalManagerAiConversationApi.listAiTodos()
   if (response.code !== API_CODE_SUCCESS) {
     throw new Error(response.message || '读取总经理待办失败')
   }
   const summary = normalizeRoleQueueSummary(response.data)
-  if (syncPriceApprovals) applyPriceApprovalRoleQueue(summary)
-  todoItems.value = summary.activeTasks.filter((item) => !isGeneralManagerPriceApproval(item))
+  if (syncPriceApprovals) await loadPriceApprovalInbox()
+  todoItems.value = summary.activeTasks
 }
 
 async function loadTodo() {
   todoLoading.value = true
-  priceApprovalLoading.value = true
   priceApprovalError.value = ''
   try {
     const results = await Promise.allSettled([
-      loadRoleQueueTodo({ syncPriceApprovals: true }),
+      loadRoleQueueTodo(),
+      loadPriceApprovalInbox(),
       loadArchivedStatements()
     ])
     if (results[0].status === 'rejected') {
       todoItems.value = []
-      priceApprovalState.value = {}
-      priceApprovalError.value = results[0].reason?.message || '读取总经理价格审批待办失败'
     }
   } finally {
-    priceApprovalLoading.value = false
     todoLoading.value = false
   }
 }
@@ -1547,23 +2125,21 @@ async function openPriceApproval(row = {}) {
   priceApprovalDetailLoading.value = true
   priceApprovalPopup.value?.open('bottom')
   try {
-    const id = await ensureResidentSession()
-    if (!id) throw new Error('总经理常驻会话不可用，请重新登录后重试')
-    const payload = buildPriceApprovalDetailPayload(row)
-    if (!payload.requestId && !payload.taskId && !payload.todoId) {
-      throw new Error('该价格审批缺少业务标识，无法打开详情')
+    const taskId = priceApprovalTodoId(row)
+    if (!isValidPriceApprovalTodoId(taskId)) {
+      throw new Error('该 ERP 审批缺少任务标识，无法打开详情')
     }
-    const response = await generalManagerAiConversationApi.openPriceApprovalDetail(id, payload)
+    const response = await generalManagerAiConversationApi.getErpApprovalDetail(taskId)
     if (response.code !== API_CODE_SUCCESS) {
-      throw new Error(response.message || '读取价格审批详情失败')
+      throw erpApprovalResponseError(response, '读取 ERP 审批详情失败')
     }
     const detail = extractPriceApprovalDetail(response)
     if (!Object.keys(detail).length) {
-      throw new Error(priceApprovalApiMessage(response, '价格审批详情为空'))
+      throw new Error(priceApprovalApiMessage(response, 'ERP 审批详情为空'))
     }
     priceApprovalDetail.value = detail
   } catch (error) {
-    priceApprovalDetailError.value = error?.message || '读取价格审批详情失败'
+    priceApprovalDetailError.value = erpApprovalFailureMessage(error, '读取 ERP 审批详情失败')
     toast.showErrorToast(priceApprovalDetailError.value)
   } finally {
     priceApprovalDetailLoading.value = false
@@ -1591,7 +2167,7 @@ function confirmPriceApproval(action) {
   return new Promise((resolve) => {
     uni.showModal({
       title: action === 'approve' ? '确认通过' : '确认驳回',
-      content: action === 'approve' ? '确认通过当前价格审批吗？' : '确认驳回当前价格审批吗？',
+      content: action === 'approve' ? '确认通过当前 ERP 审批吗？' : '确认驳回当前 ERP 审批吗？',
       confirmColor: action === 'approve' ? '#2563eb' : '#dc2626',
       success: (result) => resolve(Boolean(result.confirm)),
       fail: () => resolve(false)
@@ -1633,35 +2209,26 @@ async function submitPriceApproval(action) {
     return
   }
   try {
-    const id = await ensureResidentSession()
-    if (!id) throw new Error('总经理常驻会话不可用，请重新登录后重试')
     const detail = normalizedPriceApprovalDetail.value
     const todoId = firstText(detail.todoId, detail.taskId, detail.requestId, priceApprovalTodoId(selectedPriceApproval.value))
     if (!isValidPriceApprovalTodoId(todoId)) {
-      throw new Error('该价格审批缺少有效 todoId，请刷新待办后重试')
+      throw new Error('该 ERP 审批缺少有效 taskId，请刷新待办后重试')
     }
     const payload = cleanRecord({
-      action,
-      requestId: todoId,
-      taskId: todoId,
-      todoId,
-      sourceMode: PRICE_APPROVAL_TODO_SOURCE_MODE,
-      businessType: 'purchase_price_approval',
-      profile: 'general_manager_price',
       comment: priceApprovalComment.value.trim() || undefined,
-      approvalVersion: detail.approvalVersion || undefined,
-      idempotencyKey: `general-manager-price-${todoId}-${action}-${Date.now()}`
+      version: detail.approvalVersion || undefined,
+      idempotencyKey: `general-manager-approval-${todoId}-${action}-${Date.now()}`
     })
-    const response = await generalManagerAiConversationApi.submitPriceApprovalAction(id, payload)
+    const response = await generalManagerAiConversationApi.submitErpApprovalAction(todoId, action, payload)
     if (response.code !== API_CODE_SUCCESS) {
-      throw new Error(response.message || '价格审批提交失败')
+      throw erpApprovalResponseError(response, 'ERP 审批提交失败')
     }
-    toast.showSuccessToast(action === 'approve' ? '价格审批已通过' : '价格审批已驳回')
+    toast.showSuccessToast(action === 'approve' ? 'ERP 审批已通过' : 'ERP 审批已驳回')
     priceApprovalPopup.value?.close()
     resetPriceApprovalDetail()
-    await loadPriceApprovalInbox()
+    await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo()])
   } catch (error) {
-    toast.showErrorToast(error?.message || '价格审批提交失败')
+    toast.showErrorToast(erpApprovalFailureMessage(error, 'ERP 审批提交失败'))
     if (isStalePriceApprovalError(error)) await loadPriceApprovalInbox()
   } finally {
     priceApprovalActionLoading.value = false
@@ -1694,10 +2261,273 @@ async function loadArchivedStatements() {
 async function loadTraces() {
   traceLoading.value = true
   try {
+    const keyword = traceKeyword.value.trim()
+    const response = keyword
+      ? await generalManagerAiConversationApi.searchFlowTraces({ keyword, limit: 30 })
+      : await generalManagerAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    if (response.code !== API_CODE_SUCCESS) {
+      throw new Error(response.message || '查询全链路数据失败')
+    }
+    const rows = keyword ? normalizeList(response.data) : normalizeProjectTreeRows(response.data)
+    traceRows.value = rows
+    if (keyword && !rows.length) {
+      toast.showToast('没有查到匹配的全链路数据')
+    }
+  } catch (error) {
     traceRows.value = []
+    toast.showErrorToast(error?.message || '查询全链路数据失败')
   } finally {
     traceLoading.value = false
   }
+}
+
+async function loadProjectSidebarTree() {
+  projectLoading.value = true
+  projectError.value = ''
+  try {
+    const response = await generalManagerAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    if (response.code !== API_CODE_SUCCESS) {
+      throw new Error(response.message || '读取总经理项目列表失败')
+    }
+    projectRows.value = normalizeProjectTreeRows(response.data)
+  } catch (error) {
+    projectRows.value = []
+    projectError.value = error?.message || '读取总经理项目列表失败'
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+function normalizeProjectTreeRows(data = {}) {
+  return normalizeList(data)
+    .map((project, index) => ({ ...record(project), _treeIndex: index }))
+    .filter((project) => projectSidebarTitle(project) !== '-')
+}
+
+const visibleProjectTreeRows = computed(() => flattenProjectTreeRows(projectRows.value))
+
+function projectSidebarKey(project = {}) {
+  return displayText(project.projectNo || project.project_no || project.label || project._treeIndex, String(project._treeIndex || 0))
+}
+
+function projectSidebarTitle(project = {}) {
+  return displayText(firstValue(project, ['projectNo', 'project_no', 'label', 'projectName', 'project_name']), '-')
+}
+
+function projectSidebarSubtitle(project = {}) {
+  const moldCount = normalizeList(project.molds).length
+  const activeCount = firstNumber(project.activeCount, project.active_count)
+  if (moldCount || activeCount !== null) {
+    return `${moldCount || 0} 模具 / ${activeCount || 0} 进行中`
+  }
+  return '点击查询项目全链路'
+}
+
+function projectSidebarProgress(project = {}) {
+  const value = firstNumber(project.progressPercent, project.progress_percent, project.progress)
+  if (value === null) return ''
+  return `${Math.round(value)}%`
+}
+
+function projectSidebarDate(project = {}) {
+  const date = firstText(
+    firstValue(project, ['deliveryDate', 'delivery_date', 'updatedAt', 'updated_at']),
+    firstNestedText(project, ['deliveryDate', 'delivery_date', 'lastConversationAt', 'last_conversation_at', 'updatedAt', 'updated_at'])
+  )
+  return date ? date.slice(0, 10) : ''
+}
+
+function projectTreeChildren(node = {}, type = 'project') {
+  if (type === 'project') return normalizeList(node.molds || node.children)
+  if (type === 'mold') return normalizeList(node.categories || node.categoryNodes || node.children)
+  if (type === 'category') return normalizeList(node.splitGroups || node.groups || node.children || node.items)
+  if (type === 'split') return normalizeList(node.suppliers || node.supplierGroups || node.children || node.items)
+  if (type === 'supplier') return normalizeList(node.conversations || node.sessions || node.children || node.items)
+  return normalizeList(node.children || node.items)
+}
+
+function projectTreeChildType(type = 'project') {
+  return {
+    project: 'mold',
+    mold: 'category',
+    category: 'split',
+    split: 'supplier',
+    supplier: 'leaf'
+  }[type] || 'leaf'
+}
+
+function projectTreeNodeKey(node = {}, type = 'project', index = 0, parentKey = '') {
+  const value = firstText(
+    node.projectNo,
+    node.project_no,
+    node.moldNo,
+    node.mold_no,
+    node.key,
+    node.groupId,
+    node.group_id,
+    node.groupNo,
+    node.group_no,
+    node.supplierId,
+    node.supplier_id,
+    node.sessionId,
+    node.id,
+    node.label,
+    node.name,
+    index
+  )
+  return `${parentKey}/${type}:${value}`
+}
+
+function projectTreeNodeTitle(node = {}, type = 'project') {
+  if (type === 'project') return projectSidebarTitle(node)
+  return displayText(firstText(
+    node.label,
+    node.title,
+    node.moldNo,
+    node.mold_no,
+    node.categoryName,
+    node.category_name,
+    node.materialCategory,
+    node.material_category,
+    node.groupNo,
+    node.group_no,
+    node.supplierName,
+    node.supplier_name,
+    node.name,
+    node.sessionTitle,
+    node.session_title
+  ), '-')
+}
+
+function projectTreeNodeSubtitle(node = {}, type = 'project', children = []) {
+  if (type === 'project') return projectSidebarSubtitle(node)
+  const status = firstText(node.statusLabel, node.status_label, node.statusName, node.status_name, node.status)
+  const count = firstNumber(
+    node.businessCount,
+    node.business_count,
+    node.detailCount,
+    node.detail_count,
+    node.pendingQuoteCount,
+    node.pending_quote_count,
+    node.total,
+    children.length
+  )
+  if (status && count !== null) return `${status} / ${count}项业务`
+  if (status) return status
+  if (count !== null && count > 0) return `${count}项业务`
+  return type === 'mold' ? '点击展开模具业务' : type === 'category' ? '点击展开分类业务' : '点击查看业务'
+}
+
+function projectTreeNodeBadge(node = {}, type = 'project', children = []) {
+  if (type === 'project') return projectSidebarProgress(node)
+  const status = firstText(node.quoteStatusLabel, node.quote_status_label, node.priceStatusLabel, node.price_status_label, node.badge, node.statusLabel, node.status_label)
+  const count = firstNumber(node.pendingQuoteCount, node.pending_quote_count, node.businessCount, node.business_count, node.detailCount, node.detail_count)
+  if (status && count !== null) return `${status} ${count}`
+  if (status) return status
+  return children.length ? `${children.length}项业务` : ''
+}
+
+function projectTreeNodeDate(node = {}, type = 'project') {
+  if (type === 'project') return projectSidebarDate(node)
+  const date = firstText(node.deliveryDate, node.delivery_date, node.updatedAt, node.updated_at, node.lastConversationAt, node.last_conversation_at)
+  return date ? date.slice(0, 10) : ''
+}
+
+function isProjectTreeExpanded(key) {
+  return expandedProjectTreeKeys.value.includes(key)
+}
+
+function flattenProjectTreeRows(nodes = [], type = 'project', parentKey = '', level = 0, context = {}) {
+  return normalizeList(nodes).flatMap((raw, index) => {
+    const node = record(raw)
+    const key = projectTreeNodeKey(node, type, index, parentKey)
+    const children = projectTreeChildren(node, type)
+    const expanded = isProjectTreeExpanded(key)
+    const nextContext = {
+      ...context,
+      projectNo: firstText(context.projectNo, node.projectNo, node.project_no),
+      moldNo: firstText(context.moldNo, node.moldNo, node.mold_no)
+    }
+    const row = {
+      key,
+      type,
+      level,
+      raw: node,
+      context: nextContext,
+      title: projectTreeNodeTitle(node, type),
+      subtitle: projectTreeNodeSubtitle(node, type, children),
+      badge: projectTreeNodeBadge(node, type, children),
+      date: projectTreeNodeDate(node, type),
+      hasChildren: children.length > 0,
+      expanded
+    }
+    const childRows = expanded
+      ? flattenProjectTreeRows(children, projectTreeChildType(type), key, level + 1, nextContext)
+      : []
+    return [row, ...childRows]
+  })
+}
+
+function toggleProjectTreeNode(key) {
+  const next = new Set(expandedProjectTreeKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedProjectTreeKeys.value = Array.from(next)
+}
+
+function handleProjectTreeNode(node = {}) {
+  if (node.hasChildren) {
+    toggleProjectTreeNode(node.key)
+    return
+  }
+  openProjectPrompt({ ...record(node.raw), projectNo: node.context?.projectNo, moldNo: node.context?.moldNo, label: node.title })
+}
+
+function projectTreeIcon(node = {}) {
+  return node.type === 'project' ? 'folder' : node.type === 'mold' ? 'gear' : node.type === 'category' ? 'list' : 'paperclip'
+}
+
+function projectTreeIconColor(node = {}) {
+  return node.type === 'project' ? '#d97706' : node.type === 'mold' ? '#2563eb' : node.type === 'category' ? '#64748b' : '#94a3b8'
+}
+
+function openProjectPrompt(project = {}) {
+  const projectNo = projectSidebarTitle(project)
+  if (!projectNo || projectNo === '-') return
+  drawerPopup.value?.close()
+  currentTab.value = 'chat'
+  sessionId.value = ''
+  messages.value = []
+  inputText.value = ''
+  sendSuggestion(`查 ${projectNo} 整体进度`)
+}
+
+function traceKey(row = {}) {
+  return displayText(firstValue(row, ['id', 'traceId', 'trace_id', 'businessNo', 'business_no', 'orderNo', 'order_no', 'projectNo', 'project_no', 'moldNo', 'mold_no']) || JSON.stringify(row).slice(0, 60), '')
+}
+
+function traceTitle(row = {}) {
+  return displayText(firstValue(row, ['businessNo', 'business_no', 'orderNo', 'order_no', 'requestNo', 'request_no', 'projectNo', 'project_no', 'moldNo', 'mold_no', 'title', 'label']), '全链路节点')
+}
+
+function traceStatus(row = {}) {
+  return displayText(firstValue(row, ['statusLabel', 'status_label', 'statusName', 'status_name', 'status', 'nodeName', 'node_name']), '-')
+}
+
+function traceProject(row = {}) {
+  return displayText(firstValue(row, ['projectNo', 'project_no', 'moldNo', 'mold_no', 'modelNo', 'model_no']), '-')
+}
+
+function traceBizType(row = {}) {
+  return displayText(firstValue(row, ['businessType', 'business_type', 'bizType', 'biz_type', 'type', 'conversationKind', 'conversation_kind']), '-')
+}
+
+function traceDate(row = {}) {
+  return displayText(firstValue(row, ['deliveryDate', 'delivery_date', 'dueDate', 'due_date', 'updatedAt', 'updated_at', 'createdAt', 'created_at']), '-').slice(0, 10)
+}
+
+function tracePartner(row = {}) {
+  return displayText(firstValue(row, ['supplierName', 'supplier_name', 'supplierShortName', 'supplier_short_name', 'partnerName', 'partner_name', 'customerName', 'customer_name']), '-')
 }
 
 async function loadHistory() {
@@ -1901,9 +2731,67 @@ function buildFallbackReply(content) {
 }
 
 function handleFinanceCard(card) {
+  if (isFullChainWidget(card)) {
+    openFullChainDetail(card)
+    return
+  }
   if (card.action === 'reconcile' || card.title.includes('对账')) {
     uni.navigateTo({ url: '/pages/reconcile/statement/index' })
   }
+}
+
+function isFullChainWidget(card = {}) {
+  const type = displayText(card.type || card.action || card.widget?.type, '')
+  return type.includes('s14.mold_full_chain')
+    || displayText(card.title, '').includes('项目进度详情')
+    || normalizeList(card.widget?.sections).length > 0
+}
+
+function openFullChainDetail(card = {}) {
+  selectedFullChainWidget.value = record(card.widget || card)
+  fullChainPopup.value?.open('center')
+}
+
+function closeFullChainDetail() {
+  fullChainPopup.value?.close()
+}
+
+function normalizeFullChainSection(section = {}) {
+  const rows = normalizeList(section.rows)
+  const columns = normalizeList(section.columns)
+  const fallbackColumns = rows.length ? Object.keys(record(rows[0])).slice(0, 8).map((key) => ({ key, label: key })) : []
+  return {
+    title: displayText(section.title || section.label, ''),
+    total: Number(section.total ?? rows.length) || 0,
+    unit: displayText(section.unit, section.title?.includes('状态') ? '个' : '条'),
+    emptyText: displayText(section.emptyText || section.empty_text, '暂无数据'),
+    columns: (columns.length ? columns : fallbackColumns).map((column) => ({
+      key: displayText(column.key || column.dataIndex || column.prop, ''),
+      label: displayText(column.label || column.title || column.name || column.key, '')
+    })).filter((column) => column.key),
+    rows
+  }
+}
+
+function fullChainGridColumns(section = {}) {
+  const count = Math.max(normalizeList(section.columns).length, 1)
+  return `repeat(${count}, minmax(150rpx, 1fr))`
+}
+
+function fullChainTableWidth(section = {}) {
+  const count = Math.max(normalizeList(section.columns).length, 1)
+  return `${Math.max(count * 150, 620)}rpx`
+}
+
+function fullChainRowKey(row = {}, index = 0) {
+  return displayText(firstValue(row, ['id', 'key', 'node', 'partNo', 'part_no', 'materialNo', 'material_no', 'moldNo', 'mold_no']) || index, String(index))
+}
+
+function fullChainCell(row = {}, key = '') {
+  const value = row?.[key]
+  if (Array.isArray(value)) return value.map((item) => displayText(item, '')).filter(Boolean).join('、') || '-'
+  if (value && typeof value === 'object') return displayText(value.label || value.name || value.title || value.value, '-')
+  return displayText(value, '-')
 }
 
 function fillTodoPrompt(item) {
@@ -2232,10 +3120,6 @@ function todoKey(item = {}) {
   return displayText(item.id || item.taskId || item.statementNo || JSON.stringify(item), Math.random())
 }
 
-function traceKey(item = {}) {
-  return displayText(item.id || item.trace_key || item.orderNo || item.requestNo || JSON.stringify(item), Math.random())
-}
-
 function messageKey(message, index) {
   return `${message.createdAt || ''}-${index}`
 }
@@ -2304,6 +3188,7 @@ function scrollToBottom() {
 
 onLoad(() => {
   loadHistory()
+  loadProjectSidebarTree()
 })
 
 onShow(() => {
@@ -2333,6 +3218,8 @@ onShow(() => {
 .statement-flow-content{display:grid;gap:6rpx}.statement-flow-content>text:first-child{font-size:23rpx;font-weight:900}.statement-flow-content>text:nth-child(2){color:#16a34a;font-size:20rpx}.statement-flow-actors{display:grid!important;gap:8rpx!important;padding:0!important;border:0!important;background:transparent!important}.statement-flow-actor-card{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:8rpx;background:#f8fafc;display:grid;grid-template-columns:38rpx minmax(0,1fr);align-items:start;gap:10rpx}.statement-flow-actor-card .statement-flow-role-badge{width:32rpx;height:32rpx;border-radius:50%;background:#e8f1ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18rpx;font-weight:900;line-height:32rpx}.statement-flow-actor-body{display:grid;gap:4rpx;min-width:0}.statement-flow-actor-body text:first-child{font-weight:900;color:#0f172a}.statement-flow-actor-body text:last-child{color:#64748b;font-size:20rpx}
 .message-row.user-row{flex-direction:row;justify-content:flex-end;align-items:flex-start}.user-row .message-main{margin-left:0;margin-right:12rpx;display:flex;flex-direction:column;align-items:flex-end}.user-row .message-meta{justify-content:flex-end}.user-avatar{flex-shrink:0;background:#2563eb}.me-badge{display:none!important}.bubble{word-break:break-word}.ai-bubble{border-top-left-radius:6rpx}.user-bubble{max-width:100%;border-top-right-radius:6rpx;box-shadow:0 8rpx 18rpx rgba(37,99,235,.18)}.message-content{display:grid;gap:12rpx}.message-paragraph,.message-inline{font-size:27rpx;line-height:1.62;color:inherit;word-break:break-word}.message-bullet{display:flex;align-items:flex-start;gap:10rpx}.bullet-dot{width:16rpx;line-height:1.62;font-size:27rpx;color:#0f172a;font-weight:900;flex-shrink:0}.message-inline{flex:1;min-width:0}.inline-strong{font-weight:900;color:#0f172a}.inline-code{margin:0 4rpx;padding:1rpx 8rpx;border-radius:6rpx;background:#eef2f7;color:#334155;font-family:monospace;font-size:24rpx}
 .price-approval-panel{overflow:hidden}.price-approval-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.price-approval-card{width:100%;min-height:176rpx;margin:0;padding:18rpx;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff;display:grid;gap:12rpx;text-align:left;box-sizing:border-box}.price-approval-card-head,.price-approval-card-foot,.price-approval-detail-row-head,.price-approval-popup-head,.price-approval-detail-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx}.price-approval-card-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-card-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-card-title{color:#0f172a!important;font-size:27rpx!important;font-weight:900;white-space:normal!important}.price-approval-status{flex-shrink:0;padding:5rpx 12rpx;border:1rpx solid #f4c96b;border-radius:999rpx;background:#fff7db;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-supplier{color:#334155;font-size:23rpx;line-height:1.45}.price-approval-card-meta{display:flex;flex-wrap:wrap;gap:10rpx 22rpx;color:#475569;font-size:22rpx}.price-approval-card-foot{align-items:center;padding-top:10rpx;border-top:1rpx solid #eef2f7;color:#64748b;font-size:21rpx}.price-approval-card-foot>view{display:flex;align-items:center;gap:4rpx;color:#2563eb;font-weight:900;white-space:nowrap}.error-state{color:#b91c1c;background:#fff1f2}.price-approval-detail-popup{width:100vw;max-width:960rpx;height:88vh;max-height:88vh;margin:0 auto;border-radius:18rpx 18rpx 0 0;background:#f4f7fb;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}.price-approval-popup-head{min-height:94rpx;padding:17rpx 22rpx;border-bottom:1rpx solid #dbe4ef;background:#fff;align-items:center;box-sizing:border-box}.price-approval-popup-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-popup-head>view>text:first-child{font-size:30rpx;font-weight:900}.price-approval-popup-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-popup-head button{width:52rpx;height:52rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7;display:flex;align-items:center;justify-content:center}.price-approval-detail-scroll{flex:1;min-height:0;height:0}.price-approval-detail-content{padding:20rpx 20rpx 30rpx;display:grid;gap:18rpx;box-sizing:border-box}.price-approval-detail-hero{padding:20rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.price-approval-detail-hero>view{min-width:0;display:grid;gap:5rpx}.price-approval-detail-hero>view>text:first-child{font-size:28rpx;font-weight:900;line-height:1.35}.price-approval-detail-hero>view>text:last-child{color:#64748b;font-size:22rpx;word-break:break-all}.price-approval-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-summary-grid>view{min-height:92rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;align-content:center;gap:5rpx;box-sizing:border-box}.price-approval-summary-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-summary-grid>view>text:last-child{font-size:23rpx;font-weight:900;line-height:1.4;word-break:break-word}.price-approval-detail-list{display:grid;gap:12rpx}.price-approval-section-title{font-size:27rpx;font-weight:900}.price-approval-detail-row{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:12rpx}.price-approval-detail-row-head>text:first-child{min-width:0;font-size:26rpx;font-weight:900;line-height:1.4}.price-approval-detail-row-head>text:last-child{flex-shrink:0;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-detail-field{display:grid;grid-template-columns:110rpx minmax(0,1fr);gap:10rpx;font-size:22rpx;line-height:1.45}.price-approval-detail-field>text:first-child{color:#64748b}.price-approval-detail-field>text:last-child{color:#334155;word-break:break-word}.price-approval-price-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-price-grid>view{padding:13rpx;border-radius:8rpx;background:#f1f5f9;display:grid;gap:5rpx}.price-approval-price-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-price-grid>view>text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;word-break:break-all}.price-approval-comment{display:grid;gap:10rpx}.price-approval-comment>text{font-size:26rpx;font-weight:900}.price-approval-comment textarea{width:100%;min-height:128rpx;padding:16rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;font-size:24rpx;line-height:1.5;box-sizing:border-box}.price-approval-comment-placeholder{color:#94a3b8}.price-approval-actions{display:grid;grid-template-columns:1fr 1fr;gap:14rpx;padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#fff}.price-approval-actions button{width:100%;height:76rpx;margin:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.price-approval-actions button[disabled]{opacity:.5}.price-approval-reject-btn{border:1rpx solid #fca5a5;background:#fff;color:#b91c1c}.price-approval-approve-btn{border:1rpx solid #2563eb;background:#2563eb;color:#fff}
+.drawer{overflow-y:auto}.compact-panel-head{border-bottom:1rpx solid #eef2f7}.general-manager-prompt-groups{width:100%;max-width:760rpx;display:grid;gap:18rpx}.general-manager-prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;gap:18rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.general-manager-prompt-title{color:#4772a8;font-size:24rpx;font-weight:800;text-align:left}.general-manager-prompt-title:before{content:"•";margin-right:10rpx}.general-manager-prompt-list{min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.general-manager-prompt-list button{width:auto;min-height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx;line-height:1.2}.project-row{width:100%;min-height:72rpx;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.project-row:active{background:#eaf2fb}.project-tree-row.level-1,.project-tree-row.level-2,.project-tree-row.level-3{background:#f8fbff;border-left:2rpx solid #dbeafe}.project-tree-row.level-2,.project-tree-row.level-3{min-height:64rpx}.project-row-main{min-width:0;display:grid;gap:4rpx}.project-name-line{min-width:0;display:flex;align-items:center;gap:8rpx}.project-name-line text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:25rpx;font-weight:900}.project-row-main>text{color:#64748b;font-size:20rpx}.project-tree-row.level-2 .project-name-line text,.project-tree-row.level-3 .project-name-line text{font-size:23rpx}.project-row-side{min-width:86rpx;display:flex;align-items:center;justify-content:flex-end;gap:8rpx;flex-wrap:wrap}.project-progress{padding:2rpx 8rpx;border-radius:999rpx;background:#dcfce7;color:#047857;font-size:19rpx;font-weight:900}.project-date{color:#334155;font-size:20rpx;font-weight:700}.trace-result-card{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:grid;gap:12rpx}.trace-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.trace-result-head text:first-child{min-width:0;font-size:26rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trace-result-head text:last-child{padding:4rpx 12rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:900}.trace-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.trace-result-grid view{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.trace-result-grid text:first-child{color:#64748b;font-size:20rpx}.trace-result-grid text:last-child{font-size:22rpx;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-modal{width:92vw;max-width:780rpx;max-height:84vh;background:#fff;border-radius:16rpx;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28rpx 70rpx rgba(15,23,42,.28)}.full-chain-head{min-height:92rpx;padding:20rpx 24rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:18rpx;box-sizing:border-box}.full-chain-head>view{min-width:0;display:grid;gap:4rpx}.full-chain-title{font-size:29rpx;font-weight:900;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-subtitle{color:#64748b;font-size:21rpx}.full-chain-close{width:56rpx;height:56rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:50%;background:#fff;color:#64748b;font-size:38rpx;line-height:48rpx}.full-chain-body{height:calc(84vh - 92rpx);background:#f8fafc}.full-chain-stats{padding:18rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.full-chain-stats view{min-height:84rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.full-chain-stats text:first-child{color:#64748b;font-size:20rpx}.full-chain-stats text:last-child{font-size:28rpx;font-weight:900;color:#0f172a}.full-chain-section{margin:0 18rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;overflow:hidden}.full-chain-section-head{height:66rpx;padding:0 18rpx;border-bottom:1rpx solid #e2e8f0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between}.full-chain-section-head text:first-child{font-size:25rpx;font-weight:900}.full-chain-section-head text:last-child{color:#64748b;font-size:21rpx}.full-chain-empty{padding:26rpx;color:#64748b;font-size:23rpx}.full-chain-table-scroll{width:100%}.full-chain-table{width:max-content}.full-chain-table-row{display:grid}.full-chain-table-row text{min-height:58rpx;padding:12rpx 14rpx;border-right:1rpx solid #e2e8f0;border-bottom:1rpx solid #e2e8f0;font-size:22rpx;line-height:1.35;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-table-head text{background:#f8fafc;color:#64748b;font-weight:900}
+.erp-approval-flow-section{display:grid;gap:14rpx}.erp-approval-flow{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.erp-approval-flow-node{position:relative;display:grid;grid-template-columns:34rpx minmax(0,1fr);gap:10rpx;padding-bottom:24rpx}.erp-approval-flow-node:last-child{padding-bottom:0}.erp-approval-flow-rail{position:relative}.erp-approval-flow-rail:after{content:'';position:absolute;left:10rpx;top:20rpx;bottom:-24rpx;width:2rpx;background:#cbd5e1}.erp-approval-flow-node:last-child .erp-approval-flow-rail:after{display:none}.erp-approval-flow-rail>view{position:absolute;left:1rpx;top:4rpx;width:20rpx;height:20rpx;border:4rpx solid #94a3b8;border-radius:50%;background:#fff;box-sizing:border-box}.erp-approval-flow-node.done .erp-approval-flow-rail>view{border-color:#22c55e;background:#dcfce7}.erp-approval-flow-node.current .erp-approval-flow-rail>view{border-color:#2563eb;background:#dbeafe}.erp-approval-flow-node.rejected .erp-approval-flow-rail>view{border-color:#dc2626;background:#fee2e2}.erp-approval-flow-content{min-width:0;display:grid;gap:10rpx}.erp-approval-flow-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.erp-approval-flow-head>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.erp-approval-flow-head>view>text:last-child{font-size:20rpx;color:#64748b}.erp-approval-flow-head>text{flex-shrink:0;font-size:19rpx;color:#94a3b8}.erp-approval-flow-person{padding:12rpx;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:12rpx}.erp-approval-flow-person>text{flex:0 0 auto;width:42rpx;height:42rpx;border-radius:50%;background:#e8f1ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18rpx;font-weight:900}.erp-approval-flow-person>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-person>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-word}.erp-approval-flow-person>view>text:last-child{font-size:19rpx;color:#16a34a}.erp-approval-flow-comment{padding:9rpx 12rpx;border-radius:8rpx;background:#f1f5f9;color:#475569;font-size:21rpx;line-height:1.45}.erp-approval-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.erp-approval-section-head>text:last-child{padding:4rpx 10rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.erp-approval-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.erp-approval-detail-grid>view{min-width:0;padding:11rpx;border-radius:8rpx;background:#f8fafc;display:grid;gap:4rpx}.erp-approval-detail-grid text:first-child{font-size:19rpx;color:#64748b}.erp-approval-detail-grid text:last-child{font-size:22rpx;font-weight:800;color:#334155;line-height:1.4;word-break:break-word}
 </style>
 
 

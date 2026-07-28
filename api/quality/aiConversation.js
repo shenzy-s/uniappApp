@@ -1,6 +1,7 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { AI_ROLE_PROFILES } from '../../config/aiRoleProfiles'
 import { roleHistoryApi } from '../ai/roleHistory'
+import { inspectionApi } from './inspection'
 
 const ROLE_CONTEXT = AI_ROLE_PROFILES.quality_user
 
@@ -105,11 +106,21 @@ export const qualityAiConversationApi = {
   async getRoleQueueSummary() {
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}?itemLimit=200`
       })
       return success(data)
     } catch (error) {
       return failure(error, '加载品质人员待办失败')
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
     }
   },
 
@@ -174,30 +185,15 @@ export const qualityAiConversationApi = {
   },
 
   async claimQualityInspection(input = {}) {
-    try {
-      const data = await caigouRequest({
-        url: '/api/quality/actions/claim-inspection',
-        method: 'POST',
-        data: input,
-        timeout: 120000
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '领取质检任务失败')
-    }
+    const taskId = input.taskId ?? input.task_id
+    if (!hasText(taskId)) return failure(null, '质检任务缺少 ERP 任务 ID')
+    return inspectionApi.claim(taskId)
   },
 
   async submitQualityInspection(input = {}) {
-    try {
-      const data = await caigouRequest({
-        url: '/api/quality/actions/submit-inspection',
-        method: 'POST',
-        data: input,
-        timeout: 120000
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '提交质检结果失败')
-    }
+    const taskId = input.taskId ?? input.task_id
+    if (!hasText(taskId)) return failure(null, '质检任务缺少 ERP 任务 ID')
+    const { taskId: _taskId, task_id: _taskIdSnake, ...payload } = input
+    return inspectionApi.submit(taskId, payload)
   }
 }

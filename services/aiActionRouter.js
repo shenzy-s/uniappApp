@@ -11,6 +11,7 @@ const ROUTES = Object.freeze({
   '/entrust/production': '/pages/processor/progress/index',
   '/entrust/production/list': '/pages/processor/progress/index',
   '/entrust/drawing': '/pages/processor/drawing/index',
+  '/supplier/quote': '/pages/entrust/quotation/index',
   '/entrust/inquiry/order/my-orders': '/pages/processor/order/index',
   '/entrust/fulfillment/material-shipment/list': '/pages/processor/material-receipt/index',
   '/warehouse/outsource-delivery': '/pages/warehouse/outsourceDelivery/index',
@@ -46,6 +47,7 @@ const ACTION_ROUTES = Object.freeze({
   'quality.inspection.open': '/pages/quality/inspectionTask/index',
   'quality.exception.open': '/pages/quality/exceptionCenter/index',
   'processor.inquiry_quote.open': '/pages/processor/inquiry/index',
+  'supplier.quote.open': '/pages/entrust/quotation/index',
   'processor.order_accept.open': '/pages/processor/order/index',
   'processor.material_receipt.open': '/pages/processor/material-receipt/index',
   'processor.progress_report.open': '/pages/processor/progress/index',
@@ -104,12 +106,17 @@ export async function navigateAiRoute(path, query = {}) {
 function actionQuery(action = {}) {
   const payload = getRecord(action.payload)
   const actionType = firstText(action.actionType)
+  const routePath = firstText(action.routePath, payload.routePath, payload.route_path)
+  const routeQuery = getRecord(action.routeQuery)
+  const supplierQuoteRoute = actionType === 'supplier.quote.open' || routePath === '/supplier/quote'
   return {
-    ...getRecord(action.routeQuery),
+    ...routeQuery,
     keyword: firstText(payload.keyword),
     invitationId: firstText(payload.invitationId, payload.invitation_id),
     orderId: firstText(payload.orderId, payload.order_id),
     orderNo: firstText(payload.orderNo, payload.order_no),
+    groupNo: firstText(payload.groupNo, payload.group_no),
+    supplierId: firstText(payload.supplierId, payload.supplier_id),
     shipmentId: firstText(payload.shipmentId, payload.shipment_id),
     projectNo: firstText(payload.projectNo, payload.project_no),
     moldCode: firstText(payload.moldCode, payload.mold_code, payload.moldNo, payload.mold_no),
@@ -118,7 +125,11 @@ function actionQuery(action = {}) {
     inspectionNo: firstText(payload.inspectionNo, payload.inspection_no),
     exceptionId: firstText(payload.exceptionId, payload.exception_id),
     todoId: firstText(payload.todoId, payload.todo_id),
-    action: firstText(payload.action, actionType === 'processor.inquiry_quote.open' ? 'quote' : ''),
+    action: firstText(
+      routeQuery.action,
+      payload.action,
+      actionType === 'processor.inquiry_quote.open' || supplierQuoteRoute ? 'quote' : ''
+    ),
     stage: firstText(payload.stage, actionType === 'processor.order_accept.open' ? 'pending_accept' : ''),
     mode: firstText(payload.mode, actionType === 'processor.exception_report.open' ? 'processor' : ''),
     autoOpen: firstText(payload.autoOpen, payload.auto_open, '1')

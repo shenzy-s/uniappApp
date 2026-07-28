@@ -37,6 +37,10 @@ export const preplanOrderApi = {
   },
 
   async convert(id) {
-    return ensureSuccess(await http.post(`/production/preplanOrder/convert/${encodeURIComponent(id)}`), '转正式工单失败')
+    return ensureSuccess(await http.post('/production/preplanOrder/convert', { ids: [id] }), '转正式工单失败')
+  },
+
+  async convertBatch(data = {}) {
+    return ensureSuccess(await http.post('/production/preplanOrder/convert', data), '转正式工单失败')
   },
 }

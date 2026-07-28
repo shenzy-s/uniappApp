@@ -53,6 +53,12 @@ function success(data, defaults = {}) {
   }
 }
 
+function unwrapDataEnvelope(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  if (value.data !== undefined && (value.code !== undefined || value.success !== undefined)) return value.data
+  return value
+}
+
 function failure(error, fallback, defaults = {}) {
   return {
     code: 500,
@@ -258,6 +264,29 @@ export const purchaseAiWorkbenchApi = {
       return failure(error, '加载 ERP 业务待办失败', { data: [] })
     }
   },
+
+  async listProductionExceptionTodos() {
+    try {
+      const data = await http.get('/api/agent/procurement/actions/production-exception-todos')
+      return success({
+        items: normalizeList(data?.data?.items || data?.items || data?.rows || data),
+        archivedItems: normalizeList(data?.data?.archivedItems || data?.data?.archived_items || data?.archivedItems || data?.archived_items)
+      })
+    } catch (error) {
+      return failure(error, '供应商异常待办读取失败', { data: { items: [], archivedItems: [] } })
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(normalizeList(data?.data?.rows || data?.rows || data?.data || data))
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
   async listPurchaseOrders(params = {}) {
     try {
       const data = await caigouRequest({ url: `/api/procurement/purchase-orders${buildQuery(params)}` })
@@ -367,6 +396,59 @@ export const purchaseAiWorkbenchApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '刷新 ERP 拆单分组失败', { state: {} })
+    }
+  },
+
+  async getSplitAdjustmentContext(requestId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}`,
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '读取 ERP 临时分组信息失败')
+    }
+  },
+
+  async saveSplitTemporaryGroup(requestId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups`,
+        method: 'PUT',
+        data: payload,
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '保存 ERP 临时分组失败')
+    }
+  },
+
+  async deleteSplitTemporaryGroup(requestId, clientGroupKey) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups/${encodeURIComponent(clientGroupKey)}`,
+        method: 'DELETE',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '删除 ERP 临时分组失败')
+    }
+  },
+
+  async previewSplitAdjustment(payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: '/api/procurement/split-adjustments/preview',
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '保存 ERP 拆单分组方案失败')
     }
   },
 

@@ -614,14 +614,9 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
     })
     updateDisplayRows()
 
-    const failed = [workflowRes, purchaseRes, workOrderRes, messageRes, designOrderRes, designRepairRes].filter((res) => res?.code && res.code !== 200)
-    if (failed.length) {
-      toast.showErrorToast(failed[0].message || '工作台部分数据加载失败')
-    }
   } catch (error) {
-    console.error('[dashboard-workbench] query failed', error)
-    toast.showErrorToast(error?.message || '工作台接口请求失败')
     updateDisplayRows()
+    return
   } finally {
     loading.value = false
   }

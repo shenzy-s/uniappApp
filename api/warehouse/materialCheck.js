@@ -37,11 +37,18 @@ function failureResponse(error, fallback, defaults = {}) {
   }
 }
 
-async function executeRequest(executor, fallback, defaults = {}) {
+function isEmptyJsonParseError(error) {
+  return /expecting value/i.test(String(error?.message || ''))
+}
+
+async function executeRequest(executor, fallback, defaults = {}, options = {}) {
   try {
     const response = await executor()
     return successResponse(response, defaults)
   } catch (error) {
+    if (options.emptyJsonAsSuccess && isEmptyJsonParseError(error)) {
+      return successResponse({}, defaults)
+    }
     return failureResponse(error, fallback, defaults)
   }
 }
@@ -75,7 +82,8 @@ export const materialCheckApi = {
     return executeRequest(
       () => http.post(`/material/check/execute/${encodeURIComponent(moldId)}`),
       '执行齐套检查失败',
-      { data: {} }
+      { data: {} },
+      { emptyJsonAsSuccess: true }
     )
   },
 

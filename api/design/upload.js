@@ -29,9 +29,13 @@ function normalizeResponse(response, fallback = 'success', defaults = {}) {
 }
 
 function normalizeError(error, fallback, defaults = {}) {
+  const rawMessage = messageText(error?.message, fallback)
+  const message = /502|bad gateway|econnrefused|proxy request timed out|无法连接|连接失败/i.test(rawMessage)
+    ? 'ERP 后端服务未连接或正在重启，请稍后重试'
+    : rawMessage
   return {
     code: 500,
-    message: messageText(error?.message, fallback),
+    message,
     ...defaults,
   }
 }
@@ -45,9 +49,9 @@ function parseUploadPayload(data) {
   }
 }
 
-function uploadFile({ url, filePath, formData = {}, timeout = 600000 }) {
+function uploadFile({ url, filePath, fileName = '', formData = {}, timeout = 600000 }) {
   return new Promise((resolve, reject) => {
-    uni.uploadFile({
+    const options = {
       url: buildUrl(url),
       filePath,
       name: 'file',
@@ -66,17 +70,25 @@ function uploadFile({ url, filePath, formData = {}, timeout = 600000 }) {
       fail: (error) => {
         reject(new Error(error?.errMsg || '文件上传失败'))
       },
-    })
+    }
+    if (fileName) options.fileName = fileName
+    uni.uploadFile(options)
   })
 }
 
 export const designUploadApi = {
-  async parse(filePath, sheetType) {
+  async parse(filePath, sheetType, fileName = '') {
     try {
       const response = await uploadFile({
         url: '/design/upload/parse',
         filePath,
-        formData: { sheetType },
+        fileName,
+        formData: {
+          sheetType,
+          originalFilename: fileName,
+          designOrderType: 'new_model',
+          designOrderSubType: '',
+        },
       })
       return normalizeResponse(response, '设计上传解析成功', { data: {} })
     } catch (error) {
@@ -84,11 +96,22 @@ export const designUploadApi = {
     }
   },
 
-  async uploadMoldRepair(filePath) {
+  async validate(data = {}) {
+    try {
+      const response = await http.post('/design/upload/ai-check', data, { timeout: TIMEOUT })
+      return normalizeResponse(response, '设计上传校验成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '设计上传校验失败', { data: {} })
+    }
+  },
+
+  async uploadMoldRepair(filePath, fileName = '') {
     try {
       const response = await uploadFile({
         url: '/design/upload/mold-repair',
         filePath,
+        fileName,
+        formData: { originalFilename: fileName },
       })
       return normalizeResponse(response, '修模改模处理成功', { data: {} })
     } catch (error) {

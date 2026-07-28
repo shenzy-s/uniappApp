@@ -1,3 +1,6 @@
+const ERP_API_URL = 'http://192.168.3.66:9099'
+const SCHEDULING_BACKEND_URL = ''
+const CAIGOU_BACKEND_URL = 'http://192.168.3.66:19080'
 const DEFAULT_API_HOST = '192.168.3.66'
 
 function resolveRuntimeUrl(port) {
@@ -8,16 +11,29 @@ function resolveRuntimeUrl(port) {
   return `${protocol}//${runtimeHost}:${port}`
 }
 
-export const BASE_URL = resolveRuntimeUrl(9099)
-export const SCHEDULING_API_URL = BASE_URL
+let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(9099)
+let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
+
+// #ifdef H5
+resolvedBaseUrl = resolveRuntimeUrl(9099)
+resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
+// #endif
+
+export const BASE_URL = resolvedBaseUrl
+export const SCHEDULING_API_URL = resolvedSchedulingApiUrl
 
 function resolveCaiGouApiUrl() {
+  if (resolvedCaiGouApiUrl) {
+    return resolvedCaiGouApiUrl
+  }
   const base = String(BASE_URL || '').trim()
   const match = base.match(/^(https?:\/\/)(\[[^\]]+\]|[^/:?#]+)(?::\d+)?/i)
   if (match) {
     return `${match[1]}${match[2]}:19080`
   }
-  return 'http://192.168.3.66:19080'
+  return resolveRuntimeUrl(19080)
 }
 
 export const CAIGOU_API_URL = resolveCaiGouApiUrl()

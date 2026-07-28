@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const pageSource = readFileSync(new URL("../pages/dashboard/workbench.vue", import.meta.url), "utf8");
+
+test("dashboard workbench query failures do not show repeated error toasts on home", () => {
+  assert.doesNotMatch(pageSource, /const\s+failed\s*=\s*\[workflowRes,\s*purchaseRes,\s*workOrderRes,\s*messageRes,\s*designOrderRes,\s*designRepairRes\]/, "partial workbench source failures should not trigger a toast branch");
+  assert.match(pageSource, /\}\s*catch\s*\(error\)\s*\{\s*updateDisplayRows\(\)\s*return\s*\}\s*finally/, "workbench request exceptions should update visible rows and skip error toasts");
+  assert.doesNotMatch(pageSource, /toast\.showErrorToast\(error\?\.message\s*\|\|\s*'工作台接口请求失败'\)/, "workbench request exceptions should not toast on timeout");
+});

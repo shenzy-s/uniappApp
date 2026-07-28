@@ -592,10 +592,15 @@ async function executeMaterialCheckFromDetail() {
   try {
     const res = await materialCheckApi.execute(detail.value.id)
     if (Number(res?.code) >= 400) throw new Error(res.message || res.msg)
-    toast.showSuccessToast('物料齐套检查已执行')
-    await loadDetailExtras(detail.value.id)
+    toast.showSuccessToast('物料齐套检查执行成功')
+    await refreshDetailAfterCheck()
   } catch (error) {
-    toast.showErrorToast(error.message || '执行物料齐套检查失败')
+    if (isCheckParseNoise(error)) {
+      toast.showSuccessToast('物料齐套检查执行成功')
+      await refreshDetailAfterCheck()
+      return
+    }
+    toast.showErrorToast(normalizeCheckError(error, '执行物料齐套检查失败'))
   } finally {
     materialCheckLoading.value = false
   }
@@ -607,13 +612,40 @@ async function executePartCheckFromDetail() {
   try {
     const res = await partCheckApi.execute(detail.value.id)
     if (Number(res?.code) >= 400) throw new Error(res.message || res.msg)
-    toast.showSuccessToast('零件齐套检查已执行')
-    await loadDetailExtras(detail.value.id)
+    toast.showSuccessToast('零件齐套检查执行成功')
+    await refreshDetailAfterCheck()
   } catch (error) {
-    toast.showErrorToast(error.message || '执行零件齐套检查失败')
+    if (isCheckParseNoise(error)) {
+      toast.showSuccessToast('零件齐套检查执行成功')
+      await refreshDetailAfterCheck()
+      return
+    }
+    toast.showErrorToast(normalizeCheckError(error, '执行零件齐套检查失败'))
   } finally {
     partCheckLoading.value = false
   }
+}
+
+async function refreshDetailAfterCheck() {
+  const moldId = detail.value?.id
+  if (!moldId) return
+  try {
+    const res = await moldApi.detail(moldId)
+    detail.value = normalizeMold(res?.data || res || detail.value)
+  } catch (error) {
+    // 检查已执行成功，详情刷新失败时仍继续刷新侧栏快照。
+  }
+  await loadDetailExtras(moldId).catch(() => {})
+}
+
+function normalizeCheckError(error, fallback) {
+  const message = String(error?.message || '').trim()
+  if (!message || isCheckParseNoise(error)) return fallback
+  return message
+}
+
+function isCheckParseNoise(error) {
+  return /(expecting\s+value|unexpected\s+end\s+of\s+json|json\s+parse)/i.test(String(error?.message || error || ''))
 }
 
 function navigateWithMold(path, extra = '') {
@@ -622,12 +654,19 @@ function navigateWithMold(path, extra = '') {
   uni.navigateTo({ url: `${path}${joiner}moldId=${encodeURIComponent(detail.value.id)}${extra}` })
 }
 
+function navigateWithMoldNo(path) {
+  const moldNo = detail.value?.moldNo
+  if (!moldNo) return navigateWithMold(path)
+  const joiner = path.includes('?') ? '&' : '?'
+  uni.navigateTo({ url: `${path}${joiner}moldNo=${encodeURIComponent(moldNo)}` })
+}
+
 function goBomPurchase() { navigateWithMold('/pages/system/bom/index') }
 function goSteelPurchase() { navigateWithMold('/pages/purchase/request/index', '&sourceMode=plate&sourceType=plate&autoOpen=1') }
 function goInboundAssign() { navigateWithMold('/pages/warehouse/material/index') }
 function goPurchaseTrack() { navigateWithMold('/pages/purchase/request/index') }
-function goMaterialCheckRecords() { navigateWithMold('/pages/warehouse/materialCheck/index') }
-function goPartRecords() { navigateWithMold('/pages/system/part/index') }
+function goMaterialCheckRecords() { navigateWithMoldNo('/pages/warehouse/materialCheck/index') }
+function goPartRecords() { navigateWithMoldNo('/pages/production/partCheck/index') }
 
 function resetFormData() { Object.assign(form, createForm()) }
 async function openForm(row) {

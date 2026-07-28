@@ -118,7 +118,8 @@
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">预览</button>
               <button class="primary-soft-btn mini-btn" @click.stop="openDetail(item)">详情</button>
-              <button v-if="canShowSupplyBtn(item)" class="warning-btn mini-btn" @click.stop="goSupply(item)">供料</button>
+              <button v-if="canShowSupplyBtn(item)" class="warning-btn mini-btn" @click.stop="openSupply(item)">供料</button>
+              <button v-if="item.status === 'open' && item.stage !== 'shipping' && item.stage !== 'delivered'" class="danger-soft-btn mini-btn" @click.stop="openCancel(item)">撤单</button>
             </view>
           </view>
         </view>
@@ -213,8 +214,88 @@
 
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button class="primary-soft-btn action-btn" @click="exportOrder(detail)">导出工单</button>
-          <button v-if="canShowSupplyBtn(detail)" class="warning-btn action-btn" @click="goSupply(detail)">供料处理</button>
+          <button class="primary-soft-btn action-btn" :disabled="exporting" @click="exportOrder(detail)">
+            {{ exporting ? '导出中' : '导出工单' }}
+          </button>
+          <button v-if="canShowSupplyBtn(detail)" class="warning-btn action-btn" @click="openSupply(detail)">供料处理</button>
+          <button v-if="detail.status === 'open' && detail.stage !== 'shipping' && detail.stage !== 'delivered'" class="danger-soft-btn action-btn" @click="openCancel(detail)">撤单</button>
+        </view>
+      </view>
+    </uni-popup>
+    <uni-popup ref="supplyPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel detail-panel">
+        <view class="popup-head">
+          <view class="popup-title-wrap">
+            <text class="popup-title">供料处理</text>
+            <text class="popup-subtitle">{{ supplyOrderNo }} · {{ supplySourceText }}</text>
+          </view>
+          <button class="popup-close" @click="closeSupply">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="detail-scroll">
+          <view class="field-block">
+            <text class="label">供料来源</text>
+            <uni-data-checkbox v-model="supplySourceType" mode="button" :localdata="supplySourceOptions" selected-color="#f97316" @change="autoFillSupply" />
+          </view>
+          <view v-if="supplyLoading" class="empty-mini">正在加载供料数据...</view>
+          <view v-else-if="!supplyParts.length" class="empty-mini">当前工单暂无可供料明细</view>
+          <view v-for="part in supplyParts" :key="part.id" class="part-card">
+            <view class="part-head">
+              <view>
+                <text class="part-title">{{ displayText(part.part_no || part.partNo) }}</text>
+                <text class="part-subtitle">{{ displayText(part.mold_code || part.moldCode) }} · {{ displayText(part.part_name || part.partName) }}</text>
+              </view>
+              <text class="qty-text">余 {{ numberText(part.remaining_qty ?? part.remainingQty) }}</text>
+            </view>
+            <view class="part-meta">
+              <text>物料库 {{ numberText(part.inventory_qty ?? part.inventoryQty) }}</text>
+              <text>半成品 {{ numberText(part.semi_finished_qty ?? part.semiFinishedQty) }}</text>
+            </view>
+            <view class="field-block compact-field">
+              <text class="label">本次发货量（最多 {{ numberText(supplyMaxQty(part)) }}）</text>
+              <uni-easyinput v-model="part._ship_qty" type="number" placeholder="0" :input-border="false" :styles="inputStyles" />
+            </view>
+          </view>
+          <view class="field-block">
+            <text class="label">物流公司</text>
+            <uni-easyinput v-model="supplyForm.logisticsCompany" placeholder="可选" :input-border="false" :styles="inputStyles" />
+          </view>
+          <view class="field-block">
+            <text class="label">运单号</text>
+            <uni-easyinput v-model="supplyForm.trackingNo" placeholder="可选" :input-border="false" :styles="inputStyles" />
+          </view>
+          <view class="field-block">
+            <text class="label">备注</text>
+            <uni-easyinput v-model="supplyForm.remark" type="textarea" placeholder="可选" :input-border="false" :styles="inputStyles" />
+          </view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" @click="closeSupply">关闭</button>
+          <button class="warning-btn action-btn" :disabled="supplySubmitting || !hasValidSupplyLines" @click="submitSupply">{{ supplySubmitting ? '提交中...' : '确认供料' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="cancelPopup" type="bottom" background-color="#ffffff">
+      <view class="popup-panel">
+        <view class="popup-head">
+          <view class="popup-title-wrap">
+            <text class="popup-title">撤单</text>
+            <text class="popup-subtitle">{{ displayText(cancelRow.orderNo) }}</text>
+          </view>
+          <button class="popup-close" @click="closeCancel">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <view class="empty-mini">{{ cancelInfo.message || '请填写撤单原因，确认后将同步网页端撤单逻辑处理库存和待办。' }}</view>
+        <view class="field-block">
+          <text class="label">撤单原因</text>
+          <uni-easyinput v-model="cancelReason" type="textarea" placeholder="请输入撤单原因" :input-border="false" :styles="inputStyles" />
+        </view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" @click="closeCancel">取消</button>
+          <button class="danger-soft-btn action-btn" :disabled="cancelSubmitting || cancelInfo.can_cancel === false" @click="submitCancel">确认撤单</button>
         </view>
       </view>
     </uni-popup>
@@ -236,6 +317,8 @@ const toast = useToast()
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const supplyPopup = ref(null)
+const cancelPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -245,9 +328,19 @@ const filterVisible = ref(false)
 const initialized = ref(false)
 const loaded = ref(false)
 const loading = ref(false)
+const exporting = ref(false)
+const supplyLoading = ref(false)
+const supplySubmitting = ref(false)
+const cancelSubmitting = ref(false)
 const detail = ref({})
+const supplyData = ref({})
+const supplySourceType = ref('material_stock')
+const cancelRow = ref({})
+const cancelInfo = ref({})
+const cancelReason = ref('')
 
 const queryForm = reactive({ status: '', stage: '', orderNo: '', projectNo: '' })
+const supplyForm = reactive({ logisticsCompany: '', trackingNo: '', remark: '' })
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
 const statusOptions = [
   { text: '全部', value: '' },
@@ -278,6 +371,29 @@ const activeFilterCount = computed(() => {
 const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 张委外工单`)
 const showEmpty = computed(() => loaded.value && !loading.value && rows.value.length === 0)
+const supplyParts = computed(() => Array.isArray(supplyData.value.parts) ? supplyData.value.parts : [])
+const supplyOrderNo = computed(() => supplyData.value.order?.order_no || supplyData.value.order?.orderNo || '-')
+const supplySourceText = computed(() => sourceText(supplySourceType.value))
+const supplySourceOptions = computed(() => {
+  const sources = new Set()
+  supplyParts.value.forEach((part) => {
+    const allowed = Array.isArray(part.allowed_sources) ? part.allowed_sources : (part.allowedSources || [])
+    allowed.forEach((item) => sources.add(item))
+  })
+  const all = [
+    { text: '物料库', value: 'material_stock' },
+    { text: '半成品库', value: 'semi_finished_stock' },
+    { text: '采购直发', value: 'purchase_direct' },
+  ]
+  const filtered = all.filter((item) => !sources.size || sources.has(item.value))
+  return filtered.length ? filtered : all
+})
+const hasValidSupplyLines = computed(() => {
+  return supplyParts.value.some((part) => {
+    const qty = Number(part._ship_qty || 0)
+    return qty > 0 && qty <= supplyMaxQty(part)
+  })
+})
 
 function hasText(value) { return trimText(value).length > 0 }
 function pick(row, keys, fallback = '') {
@@ -427,6 +543,16 @@ function moneyText(value) {
   const num = Number(value || 0)
   return num > 0 ? `CNY ${formatNumberText(num, 2)}` : '-'
 }
+function numberText(value) {
+  const num = Number(value || 0)
+  return Number.isInteger(num) ? String(num) : formatNumberText(num, 3).replace(/\.?0+$/, '')
+}
+function sourceText(value) {
+  if (value === 'material_stock') return '物料库'
+  if (value === 'semi_finished_stock') return '半成品库'
+  if (value === 'purchase_direct') return '采购直发'
+  return displayText(value)
+}
 function orderAmount(order = {}) {
   const total = Number(order.totalAmount || 0)
   if (total > 0) return total
@@ -443,10 +569,182 @@ function canShowSupplyBtn(order = {}) {
   if (order.status === 'open') return ['accepted', 'material_receiving', 'producing'].includes(order.stage)
   return order.status === 'cancelled' || order.status === 'returning'
 }
-function goSupply(order = {}) {
-  uni.navigateTo({ url: `/pages/warehouse/outsourceDelivery/index?order_id=${encodeURIComponent(order.id || '')}&orderNo=${encodeURIComponent(order.orderNo || '')}` })
+function canCancelOrder(order = {}) {
+  if (order.status !== 'open') return false
+  return !['shipping', 'delivered'].includes(order.stage)
 }
-function exportOrder() { toast.showToast('移动端暂不支持导出 PDF，请在电脑端导出工单') }
+function supplyMaxQty(part = {}) {
+  const remaining = Number(part.remaining_qty ?? part.remainingQty ?? 0)
+  if (supplySourceType.value === 'purchase_direct') {
+    return Math.min(remaining, Number(part.purchase_qty ?? part.purchaseQty ?? 0))
+  }
+  if (supplySourceType.value === 'semi_finished_stock') {
+    return Math.min(remaining, Number(part.semi_finished_qty ?? part.semiFinishedQty ?? 0))
+  }
+  return Math.min(remaining, Number(part.inventory_qty ?? part.inventoryQty ?? 0))
+}
+function autoFillSupply() {
+  supplyParts.value.forEach((part) => {
+    part._ship_qty = supplyMaxQty(part) > 0 ? supplyMaxQty(part) : 0
+  })
+}
+async function openSupply(order = {}) {
+  const target = normalizeOrder(order)
+  if (!target.id) return
+  supplyPopup.value?.open?.('bottom')
+  supplyLoading.value = true
+  supplyData.value = {}
+  supplySourceType.value = 'material_stock'
+  Object.assign(supplyForm, { logisticsCompany: '', trackingNo: '', remark: '' })
+  try {
+    const response = await entrustMyOrderApi.getSupplyInfo(target.id)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '加载供料数据失败')
+      return
+    }
+    supplyData.value = response.data || {}
+    supplyParts.value.forEach((part) => { part._ship_qty = 0 })
+    const first = supplyParts.value.find((part) => part.default_source_type || part.defaultSourceType)
+    supplySourceType.value = first?.default_source_type || first?.defaultSourceType || supplySourceOptions.value[0]?.value || 'material_stock'
+    autoFillSupply()
+  } finally {
+    supplyLoading.value = false
+  }
+}
+function closeSupply() {
+  if (!supplySubmitting.value) supplyPopup.value?.close?.()
+}
+async function submitSupply() {
+  const invalidPart = supplyParts.value.find((part) => {
+    const qty = Number(part._ship_qty || 0)
+    return qty > 0 && qty > supplyMaxQty(part)
+  })
+  if (invalidPart) {
+    toast.showErrorToast(`零件 ${displayText(invalidPart.part_no || invalidPart.partNo)} ${sourceText(supplySourceType.value)}可发 ${numberText(supplyMaxQty(invalidPart))}，不能发 ${numberText(invalidPart._ship_qty)}`)
+    return
+  }
+  const lines = supplyParts.value
+    .filter((part) => Number(part._ship_qty || 0) > 0 && Number(part._ship_qty || 0) <= supplyMaxQty(part))
+    .map((part) => ({ order_part_id: part.id, qty: Number(part._ship_qty || 0) }))
+  if (!lines.length) {
+    const noStockPart = supplyParts.value.find((part) => supplyMaxQty(part) <= 0)
+    if (noStockPart) {
+      toast.showErrorToast(`零件 ${displayText(noStockPart.part_no || noStockPart.partNo)} ${sourceText(supplySourceType.value)}库存不足：可发 0`)
+      return
+    }
+    toast.showToast('请填写发货数量')
+    return
+  }
+  supplySubmitting.value = true
+  try {
+    const response = await entrustMyOrderApi.createSupplyShipment(supplyData.value.order?.id, {
+      lines,
+      source_type: supplySourceType.value,
+      logistics_company: trimText(supplyForm.logisticsCompany) || undefined,
+      tracking_no: trimText(supplyForm.trackingNo) || undefined,
+      remark: trimText(supplyForm.remark) || undefined,
+    })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '供料发货失败')
+      return
+    }
+    toast.showSuccessToast(response.message && response.message !== 'success' ? response.message : '供料发货成功')
+    closeSupply()
+    closeDetail()
+    refreshList()
+  } finally {
+    supplySubmitting.value = false
+  }
+}
+async function openCancel(order = {}) {
+  cancelRow.value = normalizeOrder(order)
+  cancelInfo.value = {}
+  cancelReason.value = ''
+  cancelPopup.value?.open?.('bottom')
+  try {
+    const response = await entrustMyOrderApi.getCancelInfo(cancelRow.value.id)
+    cancelInfo.value = response.data || {}
+    if (response.code !== API_CODE_SUCCESS) toast.showErrorToast(response.message || '加载撤单信息失败')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '加载撤单信息失败')
+  }
+}
+function closeCancel() {
+  if (!cancelSubmitting.value) cancelPopup.value?.close?.()
+}
+async function submitCancel() {
+  if (!trimText(cancelReason.value)) {
+    toast.showToast('请填写撤单原因')
+    return
+  }
+  cancelSubmitting.value = true
+  try {
+    const response = await entrustMyOrderApi.cancelOrder(cancelRow.value.id, { reason: trimText(cancelReason.value) })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '撤单失败')
+      return
+    }
+    toast.showSuccessToast(response.message && response.message !== 'success' ? response.message : '撤单成功')
+    closeCancel()
+    closeDetail()
+    refreshList()
+  } finally {
+    cancelSubmitting.value = false
+  }
+}
+async function exportOrder(order = {}) {
+  if (!order?.id || exporting.value) return
+  exporting.value = true
+  uni.showLoading({ title: '正在导出', mask: true })
+  try {
+    const file = await entrustMyOrderApi.downloadExport(order)
+    uni.hideLoading()
+    openExportedFile(file, order)
+    toast.showSuccessToast('委外工单导出成功')
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '委外工单导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
+
+function openExportedFile(file, order = {}) {
+  const filePath = typeof file === 'string' ? file : file?.tempFilePath
+  const fileName = typeof file === 'string'
+    ? `${order.orderNo || 'outsource_order'}_委外工单.xlsx`
+    : (file?.fileName || `${order.orderNo || 'outsource_order'}_委外工单.xlsx`)
+  if (!filePath) {
+    toast.showToast('文件已生成，当前环境不支持自动打开')
+    return
+  }
+  if (typeof document !== 'undefined' && String(filePath).startsWith('blob:')) {
+    const link = document.createElement('a')
+    link.href = filePath
+    link.download = fileName
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => {
+      if (typeof URL !== 'undefined') URL.revokeObjectURL(filePath)
+    }, 30000)
+    return
+  }
+  uni.openDocument({
+    filePath,
+    showMenu: true,
+    fail: () => {
+      if (typeof uni.saveFile === 'function') {
+        uni.saveFile({
+          tempFilePath: filePath,
+          success: () => toast.showSuccessToast('文件已保存'),
+          fail: () => toast.showToast('文件已导出，请在下载目录查看')
+        })
+      }
+    }
+  })
+}
 
 onLoad(async (options = {}) => {
   initialized.value = await authGuard(['entrust:order:list'])
@@ -476,7 +774,7 @@ onShow(() => { if (initialized.value && loaded.value) refreshList() })
 .search-bar :deep(.uni-searchbar) { padding:0 !important; }
 .search-bar :deep(.uni-searchbar__box) { height:76rpx; border:2rpx solid #dbe5f1; box-sizing:border-box; }
 button::after { border:0; }
-.filter-btn,.popup-close,.ghost-btn,.primary-btn,.primary-soft-btn,.warning-btn,.refresh-btn,.mini-btn { margin:0; padding:0; border:0; }
+.filter-btn,.popup-close,.ghost-btn,.primary-btn,.primary-soft-btn,.warning-btn,.danger-soft-btn,.refresh-btn,.mini-btn { margin:0; padding:0; border:0; }
 .filter-btn { width:148rpx; height:76rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:800; color:#334155; box-sizing:border-box; }
 .filter-btn.active { background:#eff6ff; border-color:#93c5fd; color:#2f7df6; }
 .stage-tabs { width:100%; margin-top:18rpx; white-space:nowrap; }
@@ -515,11 +813,12 @@ button::after { border:0; }
 .card-foot { align-items:center; justify-content:space-between; gap:14rpx; margin-top:18rpx; }
 .card-actions { align-items:center; gap:8rpx; flex-wrap:wrap; justify-content:flex-end; }
 .foot-text { flex:1; min-width:0; color:#94a3b8; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ghost-btn,.primary-btn,.primary-soft-btn,.warning-btn { height:68rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; box-sizing:border-box; }
+.ghost-btn,.primary-btn,.primary-soft-btn,.warning-btn,.danger-soft-btn { height:68rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; box-sizing:border-box; }
 .ghost-btn { background:#fff; border:2rpx solid #dbe5f1; color:#334155; }
 .primary-btn { background:#2563eb; color:#fff; }
 .primary-soft-btn { background:#eff6ff; color:#2563eb; border:2rpx solid #bfdbfe; }
 .warning-btn { background:#fff7ed; color:#f97316; border:2rpx solid #fed7aa; }
+.danger-soft-btn { background:#fef2f2; color:#ef4444; border:2rpx solid #fecaca; }
 .mini-btn { width:92rpx; height:56rpx; font-size:22rpx; }
 .action-btn { flex:1; }
 .empty-card { min-height:360rpx; margin:80rpx 40rpx; padding:40rpx 24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
@@ -528,6 +827,7 @@ button::after { border:0; }
 .popup-head { align-items:flex-start; justify-content:space-between; gap:16rpx; margin-bottom:22rpx; }
 .popup-close { width:56rpx; height:56rpx; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
 .field-block { margin-top:18rpx; }
+.compact-field { margin-top:12rpx; }
 .field-grid { display:grid; grid-template-columns:1fr 1fr; gap:14rpx; }
 .label { display:block; margin-bottom:10rpx; color:#334155; font-size:24rpx; font-weight:900; }
 .filter-actions,.form-actions { gap:14rpx; margin-top:24rpx; }

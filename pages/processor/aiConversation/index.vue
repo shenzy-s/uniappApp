@@ -17,6 +17,21 @@
       </view>
     </view>
 
+    <view class="mode-tabs">
+      <button :class="modeClass('todo')" @click="openResidentSession">
+        <uni-icons type="checkbox" size="16" color="#334155" />
+        <text>待办事项</text>
+      </button>
+      <button :class="modeClass('orderCenter')" @click="openOrderCenter">
+        <uni-icons type="list" size="16" color="#334155" />
+        <text>订单中心</text>
+      </button>
+      <button :class="modeClass('chat')" @click="startNewChat">
+        <uni-icons type="plusempty" size="16" color="#334155" />
+        <text>新对话</text>
+      </button>
+    </view>
+
     <scroll-view
       class="message-scroll"
       scroll-y
@@ -24,74 +39,227 @@
       :scroll-with-animation="true"
     >
       <view class="message-content-inner">
-        <view class="home-panel">
-          <view class="role-mark">
-            <uni-icons type="compose" size="24" color="#2f7df6" />
-          </view>
-          <text class="home-badge">ERP AI 管理入口 · 加工商</text>
-          <text class="home-title">加工商工作台</text>
-          <text class="home-desc">输入一句话，跟进加工任务、交期进度、异常反馈或外协协同确认。</text>
-
-          <view class="lane-grid">
-            <view class="lane-card">
-              <text class="lane-title">加工任务</text>
-              <text class="lane-desc">查看当前加工任务、图纸要求和交付节点。</text>
+        <template v-if="currentMode === 'todo'">
+        <view class="processor-todo-page">
+          <view class="processor-page-head">
+            <view>
+              <text class="processor-page-title">加工商待办事项</text>
+              <text class="processor-page-subtitle">{{ processorTodoSummaryText }}</text>
             </view>
-            <view class="lane-card">
-              <text class="lane-title">进度反馈</text>
-              <text class="lane-desc">更新交付进度和加工异常。</text>
-            </view>
+            <button class="small-action" :disabled="loading || processorTodoLoading" @click="loadTodoPage">刷新</button>
           </view>
 
-          <view class="feature-row">
-            <text>加工订单</text>
-            <text>加工进度</text>
-            <text>主动提醒</text>
+          <view v-if="todoTaskWidgets.length" class="processor-widget-list">
+            <view v-for="(widget, widgetIndex) in todoTaskWidgets" :key="widget.id || `${widget.type || 'widget'}-${widgetIndex}`" :class="['ai-widget-card', widgetTypeClass(widget)]">
+              <view class="ai-widget-head">
+                <view class="ai-widget-icon"><uni-icons type="compose" size="16" color="#2563eb" /></view>
+                <view class="ai-widget-title-wrap">
+                  <text class="ai-widget-title">{{ widgetTitle(widget) }}</text>
+                  <text v-if="widgetSubtitle(widget)" class="ai-widget-subtitle">{{ widgetSubtitle(widget) }}</text>
+                </view>
+                <view v-if="widgetBadges(widget).length" class="ai-widget-badges">
+                  <text v-for="(badge, badgeIndex) in widgetBadges(widget)" :key="`${badge}-${badgeIndex}`">{{ badge }}</text>
+                </view>
+              </view>
+              <text v-if="widgetMessage(widget)" class="ai-widget-message">{{ widgetMessage(widget) }}</text>
+              <view v-for="(section, sectionIndex) in widgetSections(widget)" :key="`${widgetSectionTitle(section)}-${sectionIndex}`" class="ai-widget-section">
+                <view class="ai-widget-section-head">
+                  <text>{{ widgetSectionTitle(section) }}</text>
+                  <text v-if="widgetSectionMeta(section)">{{ widgetSectionMeta(section) }}</text>
+                </view>
+                <scroll-view v-if="widgetRows(section).length" class="ai-widget-table-scroll" scroll-x>
+                  <view class="ai-widget-table" :style="widgetTableStyle(section)">
+                    <view class="ai-widget-row ai-widget-row-head" :style="widgetRowStyle(section)">
+                      <text v-for="column in widgetColumns(section)" :key="column.key">{{ column.label }}</text>
+                    </view>
+                    <view v-for="(row, rowIndex) in widgetRows(section)" :key="`todo-widget-row-${rowIndex}`" class="ai-widget-row" :style="widgetRowStyle(section)">
+                      <text v-for="column in widgetColumns(section)" :key="column.key">{{ cellText(row[column.key], column.key) }}</text>
+                    </view>
+                  </view>
+                </scroll-view>
+                <text v-else class="ai-widget-empty">{{ widgetEmptyText(section) }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="qualityDispatchTodos.length" class="quality-dispatch-mobile-panel">
+            <view class="quality-dispatch-mobile-head">
+              <view>
+                <text>品质分发待办</text>
+                <text>{{ qualityDispatchLoading ? '正在读取' : `${qualityDispatchTodos.length} 条待处理 · 含时间节点` }}</text>
+              </view>
+              <button class="small-action" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">刷新</button>
+            </view>
+            <view v-if="qualityDispatchError" class="empty-state inline-state">
+              <text>{{ qualityDispatchError }}</text>
+            </view>
+            <view v-else-if="!qualityDispatchLoading && !qualityDispatchTodos.length" class="processor-empty-card">
+              <uni-icons type="list" size="18" color="#64748b" />
+              <view>
+                <text>暂无品质分发待办</text>
+                <text>当前没有网页端品质分发待处理数据。</text>
+              </view>
+            </view>
+            <view v-if="qualityDispatchTodos.length" class="quality-dispatch-mobile-list">
+              <view v-for="item in qualityDispatchTodos" :key="qualityDispatchKey(item)" class="quality-dispatch-mobile-card">
+                <view class="quality-dispatch-mobile-top">
+                  <view>
+                    <text>{{ qualityDispatchRepairNo(item) }}</text>
+                    <text>{{ qualityDispatchStageLabel(item) }}</text>
+                  </view>
+                  <button @click="openQualityDispatchTodo(item)">跟进中</button>
+                </view>
+                <text class="quality-dispatch-mobile-desc">{{ qualityDispatchContent(item) }}</text>
+                <view v-if="qualityDispatchMeta(item).length" class="quality-dispatch-mobile-meta">
+                  <view v-for="meta in qualityDispatchMeta(item)" :key="meta.label">
+                    <text>{{ meta.label }}</text>
+                    <text>{{ meta.value }}</text>
+                  </view>
+                </view>
+                <view v-if="qualityDispatchAttachments(item).length" class="quality-dispatch-mobile-attachments">
+                  <text>附件（{{ qualityDispatchAttachments(item).length }}）</text>
+                  <view>
+                    <button v-for="attachment in qualityDispatchAttachments(item)" :key="attachment.url || attachment.name" @click="openQualityAttachment(attachment)">
+                      {{ attachment.name || '查看附件' }}
+                    </button>
+                  </view>
+                </view>
+                <view class="quality-dispatch-mobile-timeline">
+                  <view v-for="(step, index) in qualityDispatchWorkflowSteps(item)" :key="step.key" :class="qualityDispatchStepClass(item, index)">
+                    <text>{{ step.label }}</text>
+                    <text v-if="index === qualityDispatchStageIndex(item)">到达 {{ formatDateTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at)) }}{{ qualityDispatchDueTime(item) ? ` · 截止 ${qualityDispatchDueTime(item)}` : '' }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <view class="queue-panel processor-todo-panel">
+            <view class="queue-head">
+              <view>
+                <text class="queue-title">加工方待办</text>
+                <text class="queue-subtitle">{{ processorTodoLoading ? '正在读取' : `${processorTodos.length} 项待处理` }}</text>
+              </view>
+            </view>
+
+            <view v-if="processorTodoError" class="empty-state inline-state">
+              <text>{{ processorTodoError }}</text>
+            </view>
+            <view v-else-if="!processorTodoLoading && !processorTodos.length" class="processor-empty-card">
+              <uni-icons type="list" size="18" color="#64748b" />
+              <view>
+                <text>暂无加工待办</text>
+                <text>当前没有需要报价、接单、回复、上报进度或确认来料的任务。</text>
+              </view>
+            </view>
+
+            <view v-if="processorTodos.length" class="processor-todo-list">
+              <view v-for="todo in processorTodos" :key="todo.id" class="processor-todo-card">
+                <view class="processor-todo-main">
+                  <text class="processor-todo-eyebrow">{{ todoTypeLabel(todo.todoType) }}{{ todo.remindCount > 0 ? ` · 已催办 ${todo.remindCount} 次` : '' }}</text>
+                  <text class="processor-todo-title">{{ todo.title }}</text>
+                  <text v-if="todo.description" class="processor-todo-desc">{{ todo.description }}</text>
+                </view>
+                <view class="processor-todo-side">
+                  <text>{{ todo.dueAt ? `截止 ${formatDateTime(todo.dueAt)}` : '待处理' }}</text>
+                  <button class="primary-action compact" @click="openProcessorTodo(todo)">去处理</button>
+                </view>
+              </view>
+            </view>
           </view>
         </view>
 
-        <view class="workflow-panel">
-          <view class="workflow-head">
+        </template>
+
+        <view v-else-if="currentMode === 'orderCenter'" class="processor-order-page">
+          <view class="processor-page-head">
             <view>
-              <text class="workflow-title">加工商待办工作台</text>
-              <text class="workflow-subtitle">同步 ERP AI 管理“加工商 AI 对话”，角色参数为 processor。</text>
+              <text class="processor-page-title">加工流程追踪</text>
+              <text class="processor-page-subtitle">{{ processorTraceSummaryText }}</text>
+            </view>
+            <button class="small-action" :disabled="processorTraceLoading" @click="refreshOrderCenter">刷新</button>
+          </view>
+          <view v-if="processorTraceError" class="empty-state inline-state">
+            <text>{{ processorTraceError }}</text>
+          </view>
+          <view v-else-if="!processorTraceLoading && !processorTraceRows.length" class="processor-empty-card trace-empty">
+            <uni-icons type="list" size="18" color="#64748b" />
+            <view>
+              <text>暂无已接单项目</text>
+              <text>接单后这里会按模号、项目号展示加工进度。</text>
             </view>
           </view>
-
-          <view class="workflow-section">
-            <view class="section-title">
-              <text>常用事项</text>
-              <text>对应 AI 管理中的加工商角色入口。</text>
-            </view>
-            <view class="task-tabs">
-              <button v-for="item in actionCards" :key="item.key" class="task-tab" :disabled="busy" @click="handleAction(item)">
-                <text>{{ item.title }}</text>
-                <text>{{ item.desc }}</text>
+          <view v-if="processorTraceGroups.length" class="processor-trace-groups">
+            <view v-for="group in processorTraceGroups" :key="group.key" class="processor-trace-group">
+              <button class="processor-trace-group-head" @click="toggleProcessorTraceGroup(group.key)">
+                <view>
+                  <text>模号</text>
+                  <text>{{ group.moldNo }}</text>
+                </view>
+                <view>
+                  <text>{{ group.projectCount }} 个项目</text>
+                  <text>{{ group.latestStatus }}</text>
+                </view>
               </button>
+              <view v-if="expandedTraceGroupKey === group.key" class="processor-trace-list">
+                <view v-for="trace in group.traces" :key="trace.traceKey" class="processor-trace-card">
+                  <button class="processor-trace-card-head" @click="toggleProcessorTrace(trace.traceKey)">
+                    <view>
+                      <text>加工项目</text>
+                      <text>{{ trace.projectNo }}</text>
+                      <text v-if="trace.orderNo">工单 {{ trace.orderNo }}</text>
+                    </view>
+                    <view>
+                      <text>{{ trace.flowStatusLabel || trace.flowStatus || '进行中' }}</text>
+                      <text>{{ trace.nextAction || '跟进项目进度' }}</text>
+                    </view>
+                  </button>
+                  <view v-if="selectedTraceKey === trace.traceKey" class="processor-trace-detail">
+                    <view class="processor-trace-meta">
+                      <view v-for="item in traceMeta(trace)" :key="item.label">
+                        <text>{{ item.label }}</text>
+                        <text>{{ item.value }}</text>
+                      </view>
+                    </view>
+                    <text v-if="trace.blocker" class="processor-trace-error">{{ trace.blocker }}</text>
+                    <view class="processor-trace-events">
+                      <text>流程记录</text>
+                      <view v-if="trace.events.length">
+                        <view v-for="(event, eventIndex) in trace.events" :key="`${event.step}-${eventIndex}`" class="processor-trace-event">
+                          <text>{{ event.label || event.step }}</text>
+                          <text>{{ event.content }}</text>
+                          <text v-if="event.occurredAt">{{ formatDateTime(event.occurredAt) }}</text>
+                        </view>
+                      </view>
+                      <text v-else class="processor-trace-empty">暂无流程记录</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
             </view>
           </view>
         </view>
 
-        <view v-if="currentMode === 'todo' && roleQueueItems.length" class="queue-panel">
-          <view class="queue-head">
-            <view>
-              <text class="queue-title">{{ roleQueueSummary?.label || '加工商待办' }}</text>
-              <text class="queue-subtitle">待处理 {{ roleQueueSummary?.pendingCount || roleQueueItems.length }} 项</text>
-            </view>
+        <view v-else-if="currentMode === 'chat' && !messages.length" class="processor-chat-home">
+          <view class="processor-chat-title-wrap">
+            <text class="processor-chat-title">有什么我能帮你的吗？</text>
+            <text class="processor-chat-subtitle">AI 可能会犯错，请核实重要信息。</text>
           </view>
-          <view class="queue-list">
-            <view v-for="item in roleQueueItems" :key="item.id || item.title" class="queue-item">
-              <text>{{ item.title }}</text>
-              <text>{{ item.subtitle || item.kind || '待跟进' }}</text>
+          <view class="processor-prompt-groups">
+            <view v-for="group in processorPromptGroups" :key="group.title" class="processor-prompt-group">
+              <text class="processor-prompt-title">{{ group.title }}</text>
+              <view class="processor-prompt-list">
+                <button v-for="prompt in group.items" :key="prompt" @click="sendPrompt(prompt)">{{ prompt }}</button>
+              </view>
             </view>
           </view>
         </view>
 
-        <view v-if="loading && !messages.length" class="empty-state">
+        <view v-if="currentMode === 'chat' && loading && !messages.length" class="empty-state">
           <text>加载加工商 AI 对话中...</text>
         </view>
 
-        <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
+        <view v-if="currentMode === 'chat'" v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
           <view class="avatar">
             <text>{{ message.role === 'user' ? '加' : 'AI' }}</text>
           </view>
@@ -193,7 +361,7 @@
             </view>
           </view>
         </view>
-        <view v-if="isAwaitingAiReply" class="message-row is-assistant typing-row">
+        <view v-if="currentMode === 'chat' && isAwaitingAiReply" class="message-row is-assistant typing-row">
           <view class="avatar">
             <text>AI</text>
           </view>
@@ -214,6 +382,56 @@
         <view id="message-bottom" class="bottom-anchor"></view>
       </view>
     </scroll-view>
+
+    <view v-if="currentMode === 'chat'" class="processor-composer-wrap">
+      <view v-if="processorToolsOpen" class="processor-tool-popover">
+        <view class="processor-tool-head">
+          <text>快捷查询</text>
+          <text>加工商</text>
+        </view>
+        <view class="processor-tool-grid">
+          <button
+            v-for="tool in processorQueryTools"
+            :key="tool.id"
+            class="processor-tool-item"
+            @click="runProcessorTool(tool)"
+          >
+            <view class="processor-tool-icon">
+              <uni-icons :type="tool.icon" size="15" color="#3f7f70" />
+            </view>
+            <view>
+              <text>{{ tool.label }}</text>
+              <text>{{ tool.description }}</text>
+            </view>
+          </button>
+        </view>
+        <view class="processor-tool-section">
+          <text>常用操作</text>
+          <view class="processor-tool-grid">
+            <button
+              v-for="tool in processorActionTools"
+              :key="tool.id"
+              class="processor-tool-item"
+              @click="runProcessorTool(tool)"
+            >
+              <view class="processor-tool-icon">
+                <uni-icons :type="tool.icon" size="15" color="#3f7f70" />
+              </view>
+              <view>
+                <text>{{ tool.label }}</text>
+                <text>{{ tool.description }}</text>
+              </view>
+            </button>
+          </view>
+        </view>
+      </view>
+      <view class="composer-toolbar">
+        <button class="composer-tool-btn" @click="toggleProcessorTools">
+          <uni-icons type="settings" size="15" color="#334155" />
+          <text>工具</text>
+        </button>
+      </view>
+    </view>
 
     <view v-if="currentMode === 'chat'" class="input-bar">
       <view class="textbox">
@@ -252,21 +470,13 @@
             <uni-icons type="plusempty" size="17" color="#334155" />
             <text>新对话</text>
           </button>
-          <button class="drawer-link" @click="orderCenterVisible = !orderCenterVisible">
+          <button :class="currentMode === 'orderCenter' ? 'drawer-link active' : 'drawer-link'" @click="openOrderCenter">
             <uni-icons type="list" size="17" color="#334155" />
             <text>订单中心</text>
           </button>
-          <button v-for="item in actionCards" :key="`drawer-${item.key}`" class="drawer-link" @click="handleAction(item)">
-            <uni-icons :type="item.icon || 'list'" size="17" color="#334155" />
-            <text>{{ item.title }}</text>
-          </button>
-        </view>
-        <view v-if="orderCenterVisible" class="drawer-section order-center">
-          <input v-model="orderCenterKeyword" placeholder="搜索订单、项目或模号" />
-          <button v-for="item in processorOrderEntries" :key="item.path" class="drawer-link" @click="openOrderCenterEntry(item)">{{ item.label }}</button>
         </view>
 
-        <view class="drawer-section">
+        <scroll-view class="drawer-section session-scroll" scroll-y :show-scrollbar="true">
           <view class="drawer-section-title">
             <uni-icons type="chatbubble" size="17" color="#64748b" />
             <text>会话</text>
@@ -295,7 +505,7 @@
               </button>
             </view>
           </view>
-        </view>
+        </scroll-view>
 
         <view class="drawer-foot">
           <uni-icons type="gear" size="17" color="#64748b" />
@@ -314,8 +524,8 @@ import { processorAiConversationApi } from '../../../api/processor/aiConversatio
 import { processorApi } from '../../../api/processor/processor'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
-import { normalizeAiMessage as contractNormalizeMessage, normalizeRoleTask, resolveSessionId, resolveSessionState } from '../../../utils/aiConversationContract'
-import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction, navigateAiRoute } from '../../../services/aiActionRouter'
+import { normalizeAiMessage as contractNormalizeMessage, resolveSessionId, resolveSessionState } from '../../../utils/aiConversationContract'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
 import { openAiNotification } from '../../../services/aiNotificationRouter'
 import { useRoleAiConversation } from '../../../hooks/useRoleAiConversation'
 
@@ -329,11 +539,20 @@ const initialized = ref(false)
 const scrollIntoView = ref('')
 const currentMode = ref('todo')
 const sessionDrawer = ref(null)
-const roleQueueSummary = ref(null)
 const sessionState = ref({})
 const notificationBell = ref(null)
-const orderCenterVisible = ref(false)
-const orderCenterKeyword = ref('')
+const processorTodos = ref([])
+const processorTodoLoading = ref(false)
+const processorTodoError = ref('')
+const qualityDispatchTodos = ref([])
+const qualityDispatchLoading = ref(false)
+const qualityDispatchError = ref('')
+const processorTraceRows = ref([])
+const processorTraceLoading = ref(false)
+const processorTraceError = ref('')
+const expandedTraceGroupKey = ref('')
+const selectedTraceKey = ref('')
+const processorToolsOpen = ref(false)
 let queueTimer = null
 let queueRefreshing = false
 const STORAGE_KEY_PROCESSOR_AI_SESSIONS = 'processor_ai_conversation_sessions'
@@ -346,23 +565,89 @@ const {
   togglePinned: sharedTogglePinned
 } = useRoleAiConversation({ roleKey: 'processor', storageKey: STORAGE_KEY_PROCESSOR_AI_SESSIONS })
 
-const actionCards = [
-  { key: 'processor-order', title: '加工订单', desc: '查看当前加工任务和加工要求。', path: '/pages/processor/order/index', icon: 'list' },
-  { key: 'processor-progress', title: '加工进度', desc: '更新交付进度和反馈加工异常。', path: '/pages/processor/progress/index', icon: 'paperplane' },
-  { key: 'processor-inquiry', title: '询价报价', desc: '处理待报价询价。', path: '/pages/processor/inquiry/index', icon: 'compose' },
-  { key: 'processor-receipt', title: '原料收货', desc: '确认委外发料到货。', path: '/pages/processor/material-receipt/index', icon: 'shop' }
+const processorPromptGroups = [
+  {
+    title: '项目对话',
+    items: ['查看我接单的全部委外项目', '查看待报价的询价邀请', '查看成品未发货项目']
+  },
+  {
+    title: '通用对话',
+    items: ['上报进度', '异常上报', '查看零件图纸']
+  },
+  {
+    title: '委外状态查询',
+    items: ['查一下 E26-0002 的项目状态', '查看我需要回复的询价', '哪些委外订单交期临近？']
+  }
 ]
-const processorOrderEntries = [
-  { label: '我的加工订单', path: '/pages/processor/order/index' },
-  { label: '加工进度', path: '/pages/processor/progress/index' },
-  { label: '询价报价', path: '/pages/processor/inquiry/index' },
-  { label: '图纸', path: '/pages/processor/drawing/index' },
-  { label: '成品发货', path: '/pages/processor/product-ship/index' }
+
+const processorToolbarTools = [
+  {
+    id: 'view-projects',
+    label: '查看所有项目',
+    prompt: '查看我接单的全部委外项目',
+    description: '列出当前加工商已接单的全部委外项目',
+    kind: 'query',
+    icon: 'list'
+  },
+  {
+    id: 'view-pending-product-shipment',
+    label: '查看成品未发货项目',
+    prompt: '查看成品未发货项目',
+    description: '列出待发回瑞利杰本厂（成品库）的项目',
+    kind: 'query',
+    icon: 'folder-add'
+  },
+  {
+    id: 'report-progress',
+    label: '上报进度',
+    prompt: '上报进度',
+    description: '打开生产进度填报表单',
+    kind: 'action',
+    icon: 'paperplane',
+    route: '/pages/processor/progress/index'
+  },
+  {
+    id: 'product-ship',
+    label: '成品发货',
+    prompt: '成品发货',
+    description: '打开成品发货表单，发回瑞利杰本厂（成品库）',
+    kind: 'action',
+    icon: 'upload',
+    route: '/pages/processor/product-ship/index'
+  },
+  {
+    id: 'report-exception',
+    label: '异常上报',
+    prompt: '异常上报',
+    description: '上报委外加工异常',
+    kind: 'action',
+    icon: 'info',
+    route: '/pages/entrust/exceptionReport/index'
+  }
 ]
+
+const processorQueryTools = computed(() => processorToolbarTools.filter((tool) => tool.kind === 'query'))
+const processorActionTools = computed(() => processorToolbarTools.filter((tool) => tool.kind === 'action'))
 
 const busy = computed(() => sending.value || loading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
-const roleQueueItems = computed(() => getArray(roleQueueSummary.value?.items).map(normalizeRoleTask))
+const todoTaskWidgets = computed(() => messages.value.flatMap((message) => messageWidgetsToRender(message)).filter(isProcessorTodoWidget))
+const processorTodoSummaryText = computed(() => {
+  const widgetCount = todoTaskWidgets.value.reduce((total, widget) => total + widgetSections(widget).reduce((sum, section) => sum + widgetRows(section).length, 0), 0)
+  const todoCount = processorTodos.value.length + qualityDispatchTodos.value.length
+  if (loading.value || processorTodoLoading.value || qualityDispatchLoading.value) return '正在同步网页端加工商待办'
+  if (widgetCount || todoCount) return `${widgetCount + todoCount} 项待处理`
+  return '暂无需要处理的加工任务'
+})
+const processorTraceGroups = computed(() => groupProcessorTraces(processorTraceRows.value))
+const processorOrderEntries = computed(() => processorTraceGroups.value)
+const processorTraceSummaryText = computed(() => {
+  if (processorTraceError.value) return '加载失败'
+  if (processorTraceLoading.value && !processorTraceRows.value.length) return '加载中'
+  if (!processorTraceRows.value.length) return '暂无已接单项目'
+  const blockers = processorTraceRows.value.filter((trace) => trace.blocker).length
+  return blockers > 0 ? `${processorTraceRows.value.length} 个项目，${blockers} 个需关注` : `${processorTraceRows.value.length} 个已接单项目`
+})
 const groupedLocalSessions = computed(() => {
   const groups = []
   const labels = ['今天', '昨天', '近七天', '更早']
@@ -372,6 +657,10 @@ const groupedLocalSessions = computed(() => {
   })
   return groups
 })
+
+function modeClass(mode) {
+  return currentMode.value === mode ? 'mode-tab active' : 'mode-tab'
+}
 
 function displayText(value, fallback = '-') {
   const text = value === undefined || value === null ? '' : String(value).trim()
@@ -393,6 +682,237 @@ function text(value, fallback = '') {
 
 function compactText(value) {
   return text(value, '')
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    const result = compactText(value)
+    if (result) return result
+  }
+  return ''
+}
+
+function responseRows(value) {
+  const record = getRecord(value) || {}
+  if (Array.isArray(value)) return value
+  if (Array.isArray(record.rows)) return record.rows
+  if (Array.isArray(getRecord(record.data)?.rows)) return getRecord(record.data).rows
+  if (Array.isArray(record.data)) return record.data
+  return []
+}
+
+function normalizeProcessorTodo(value) {
+  const row = getRecord(value)
+  const id = Number(row?.id)
+  if (!row || !Number.isFinite(id)) return null
+  return {
+    id,
+    todoType: compactText(row.todoType || row.todo_type),
+    title: compactText(row.title) || '加工待办',
+    description: compactText(row.description),
+    dueAt: compactText(row.dueAt || row.due_at),
+    remindCount: Number(row.remindCount ?? row.remind_count ?? 0) || 0
+  }
+}
+
+function todoTypeLabel(value) {
+  return {
+    inquiry_response: '询价回复',
+    order_accept: '工单接单',
+    followup_response: '催单回复',
+    progress_report: '进度上报',
+    material_receipt_confirm: '来料确认'
+  }[compactText(value)] || '加工任务'
+}
+
+function qualityDispatchKey(item = {}) {
+  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, JSON.stringify(item).slice(0, 80))
+}
+
+function qualityDispatchRepairNo(item = {}) {
+  return firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no, '品质分发单')
+}
+
+function qualityDispatchStage(item = {}) {
+  return firstText(item.stage, item.currentNode, item.current_node, item.status, 'pending_quality_dispatch')
+}
+
+function qualityDispatchStageLabel(item = {}) {
+  return {
+    pending_quality_dispatch: '待品质分发',
+    pending_solution: '待填解决方法',
+    pending_procurement_review: '待采购发起',
+    pending_supplier_reply: '待供应商回复',
+    pending_buyer_confirmation: '待采购确认',
+    pending_supplier_ack: '待供应商确认',
+    pending_procurement_archive: '待采购归档',
+    pending_reporter_confirm: '待上报方确认',
+    pending_quality_archive: '待品质归档'
+  }[qualityDispatchStage(item)] || '品质处理'
+}
+
+function qualityDispatchContent(item = {}) {
+  return displayText(firstText(item.abnormalReason, item.abnormal_reason, item.abnormalDesc, item.abnormal_desc, item.description, item.remark), '品质分发待处理')
+}
+
+function qualityDispatchMeta(item = {}) {
+  const rows = [
+    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name), firstText(item.reporterUserName, item.reporter_user_name)].filter(Boolean).join(' / ') },
+    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
+    { label: '关联单号', value: firstText(item.relatedDocNo, item.related_doc_no, item.sourceNo, item.source_no) },
+    { label: '责任供应商', value: firstText(item.supplierName, item.supplier_name, getRecord(item.supplierCollaboration)?.supplierName, getRecord(item.supplier_collaboration)?.supplier_name) },
+    { label: '采购单', value: firstText(item.orderNo, item.order_no, getRecord(item.supplierCollaboration)?.orderNo, getRecord(item.supplier_collaboration)?.order_no) },
+    { label: '模具/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
+    { label: '异常类型', value: qualityExceptionTypeLabel(firstText(item.exceptionType, item.exception_type)) },
+    { label: '严重程度', value: qualityExceptionLevelLabel(firstText(item.exceptionLevel, item.exception_level, item.severity, item.severityLabel, item.severity_label)) },
+    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) },
+    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id) ? `#${firstText(item.exceptionId, item.exception_id)}` : '' },
+    { label: '责任处理', value: [firstText(item.dispatchDeptLabel, item.dispatch_dept_label, item.responsibleDeptName, item.responsible_dept_name), firstText(item.responsibleUserName, item.responsible_user_name)].filter(Boolean).join(' / ') },
+    { label: '解决方法', value: qualityDispatchStage(item) !== 'pending_quality_dispatch' ? firstText(item.solutionContent, item.solution_content) : '' }
+  ]
+  return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayText(entry.value) }))
+}
+
+function qualityExceptionTypeLabel(value) {
+  return {
+    outsourcing_delay: '委外延期',
+    outsourcing_quality_issue: '委外质量异常',
+    outsourcing_issue: '委外单据异常',
+    outsourcing_material_margin: '材料余量异常',
+    outsourcing_material_tolerance: '材料公差异常',
+    outsourcing_material_quality: '材料材质异常',
+    outsourcing_material_can_use: '材料可用性确认',
+    outsourcing_material_issue: '委外材料异常',
+    machine_fault: '机台故障',
+    quality_issue: '质量异常',
+    other_issue: '其他异常',
+    mold_repair_modify: '修模改模-修改'
+  }[value] || value
+}
+
+function qualityExceptionLevelLabel(value) {
+  return { normal: '一般', important: '重要', urgent: '紧急' }[value] || value
+}
+
+function qualityDispatchAttachments(item = {}) {
+  const raw = item.attachments || item.attachment || item.files || ''
+  if (Array.isArray(raw)) {
+    return raw.map((entry) => {
+      const record = getRecord(entry) || {}
+      return { name: firstText(record.name, record.fileName, record.file_name, record.title, record.url), url: firstText(record.url, record.href, record.path) }
+    }).filter((entry) => entry.name || entry.url)
+  }
+  return compactText(raw).split(',').map((url) => url.trim()).filter(Boolean).map((url) => ({ name: url.split('/').pop() || url, url }))
+}
+
+function qualityDispatchWorkflowType(item = {}) {
+  const collaboration = getRecord(item.supplierCollaboration || item.supplier_collaboration)
+  return collaboration ? 'supplier_collaboration' : 'department'
+}
+
+function qualityDispatchWorkflowSteps(item = {}) {
+  if (qualityDispatchWorkflowType(item) === 'supplier_collaboration') {
+    return [
+      { key: 'pending_quality_dispatch', label: '待品质分发' },
+      { key: 'pending_procurement_review', label: '待采购发起' },
+      { key: 'pending_supplier_reply', label: '待供应商回复' },
+      { key: 'pending_buyer_confirmation', label: '待采购确认' },
+      { key: 'pending_supplier_ack', label: '待供应商确认' },
+      { key: 'pending_procurement_archive', label: '待采购归档' },
+      { key: 'pending_quality_archive', label: '待品质归档' }
+    ]
+  }
+  return [
+    { key: 'pending_quality_dispatch', label: '待品质分发' },
+    { key: 'pending_solution', label: '待填解决方法' },
+    { key: 'pending_reporter_confirm', label: '待上报方确认' },
+    { key: 'pending_quality_archive', label: '待品质归档' }
+  ]
+}
+
+function qualityDispatchStageIndex(item = {}) {
+  const index = qualityDispatchWorkflowSteps(item).findIndex((step) => step.key === qualityDispatchStage(item))
+  return index >= 0 ? index : 0
+}
+
+function qualityDispatchStepClass(item = {}, index) {
+  const current = qualityDispatchStageIndex(item)
+  if (index < current) return 'done'
+  if (index === current) return 'active'
+  return ''
+}
+
+function qualityDispatchDueTime(item = {}) {
+  return firstText(item.dueTime, item.due_time) ? formatDateTime(firstText(item.dueTime, item.due_time)) : ''
+}
+
+function isProcessorTodoWidget(widget = {}) {
+  const type = compactText(widget.type || widget.widgetType || widget.widget_type).toLowerCase()
+  const title = compactText(widget.title || widget.name)
+  return type === 'processor-task-board' || type === 'processor_task_board' || title.includes('加工商待办') || title.includes('品质分发待办')
+}
+
+function normalizeTraceEvent(value) {
+  const row = getRecord(value) || {}
+  return {
+    step: compactText(row.step),
+    label: compactText(row.label),
+    content: compactText(row.content),
+    occurredAt: compactText(row.occurredAt || row.occurred_at),
+    isBlocker: Boolean(row.isBlocker || row.is_blocker)
+  }
+}
+
+function normalizeProcessorTrace(value) {
+  const row = getRecord(value)
+  if (!row) return null
+  const projectNo = compactText(row.projectNo || row.project_no)
+  if (!projectNo) return null
+  const traceKey = compactText(row.traceKey || row.trace_key || `processor:project:${row.projectId || row.project_id || projectNo}`)
+  return {
+    traceKey,
+    projectId: Number(row.projectId ?? row.project_id ?? 0) || 0,
+    projectNo,
+    projectName: compactText(row.projectName || row.project_name),
+    moldNo: compactText(row.moldNo || row.mold_no),
+    projectStatus: compactText(row.projectStatus || row.project_status),
+    flowStatus: compactText(row.flowStatus || row.flow_status),
+    flowStatusLabel: compactText(row.flowStatusLabel || row.flow_status_label),
+    orderNo: compactText(row.orderNo || row.order_no),
+    orderId: row.orderId ?? row.order_id ?? null,
+    inquiryId: row.inquiryId ?? row.inquiry_id ?? null,
+    orchestrationStageLabel: compactText(row.orchestrationStageLabel || row.orchestration_stage_label),
+    orchestrationStatusLabel: compactText(row.orchestrationStatusLabel || row.orchestration_status_label),
+    sourceSystem: compactText(row.sourceSystem || row.source_system),
+    nextAction: compactText(row.nextAction || row.next_action),
+    blocker: compactText(row.blocker || row.orchestrationError || row.orchestration_error),
+    events: getArray(row.events).map(normalizeTraceEvent).filter((event) => event.step || event.label || event.content),
+    updatedAt: compactText(row.updatedAt || row.updated_at)
+  }
+}
+
+function groupProcessorTraces(rows = []) {
+  const groups = new Map()
+  rows.forEach((trace) => {
+    const moldNo = compactText(trace.moldNo) || '未关联模号'
+    const key = moldNo.toLowerCase()
+    const existing = groups.get(key)
+    if (existing) {
+      existing.traces.push(trace)
+      existing.projectCount += 1
+      existing.hasBlocker = existing.hasBlocker || Boolean(trace.blocker)
+      return
+    }
+    groups.set(key, {
+      key,
+      moldNo,
+      traces: [trace],
+      projectCount: 1,
+      hasBlocker: Boolean(trace.blocker),
+      latestStatus: trace.flowStatusLabel || trace.flowStatus || '进行中'
+    })
+  })
+  return Array.from(groups.values())
 }
 
 function normalizeUiActions(message = {}) {
@@ -637,30 +1157,88 @@ function closeSessionDrawer() {
 async function openResidentSession() {
   currentMode.value = 'todo'
   closeSessionDrawer()
-  await loadResidentSession()
+  await loadTodoPage()
+}
+
+async function openOrderCenter() {
+  currentMode.value = 'orderCenter'
+  sessionId.value = ''
+  messages.value = []
+  closeSessionDrawer()
+  await syncSidebarSummaries()
+  await refreshOrderCenter()
 }
 
 function startNewChat() {
   currentMode.value = 'chat'
   sessionId.value = ''
-  roleQueueSummary.value = null
   sessionState.value = {}
   messages.value = []
   inputText.value = ''
+  processorToolsOpen.value = false
   closeSessionDrawer()
 }
 
-function handleAction(item = {}) {
-  closeSessionDrawer()
-  if (item.path) {
-    uni.navigateTo({ url: item.path })
+async function sendPrompt(prompt) {
+  processorToolsOpen.value = false
+  inputText.value = prompt
+  await sendMessage()
+}
+
+function toggleProcessorTools() {
+  processorToolsOpen.value = !processorToolsOpen.value
+}
+
+async function runProcessorTool(tool = {}) {
+  processorToolsOpen.value = false
+  if (tool.kind === 'query') {
+    await sendPrompt(tool.prompt || tool.label)
+    return
   }
+  if (tool.route) {
+    uni.navigateTo({ url: tool.route })
+    return
+  }
+  await sendPrompt(tool.prompt || tool.label)
+}
+
+async function openProcessorTodo(todo = {}) {
+  const route = {
+    inquiry_response: '/pages/processor/inquiry/index',
+    order_accept: '/pages/processor/order/index',
+    followup_response: '/pages/processor/order/index',
+    progress_report: '/pages/processor/progress/index',
+    material_receipt_confirm: '/pages/processor/material-receipt/index'
+  }[todo.todoType] || '/pages/processor/order/index'
+  uni.navigateTo({ url: route })
+}
+
+function openQualityDispatchTodo(item = {}) {
+  const prompt = `${qualityDispatchRepairNo(item)} ${qualityDispatchStageLabel(item)}：${qualityDispatchContent(item)}。请协助跟进这个品质分发待办。`
+  currentMode.value = 'chat'
+  inputText.value = prompt
+  closeSessionDrawer()
+}
+
+function openQualityAttachment(attachment = {}) {
+  const url = compactText(attachment.url)
+  if (!url) return
+  if (typeof uni.openDocument === 'function' && (url.startsWith('http') || url.startsWith('file'))) {
+    uni.downloadFile({
+      url,
+      success: (res) => {
+        if (res.tempFilePath) uni.openDocument({ filePath: res.tempFilePath, showMenu: true, fail: () => toast.showToast('附件链接已获取，当前端暂不支持预览') })
+      },
+      fail: () => uni.setClipboardData({ data: url, success: () => toast.showToast('附件链接已复制') })
+    })
+    return
+  }
+  uni.setClipboardData({ data: url, success: () => toast.showToast('附件链接已复制') })
 }
 
 async function openHistorySession(item = {}) {
   if (!item.sessionId) return
   currentMode.value = 'chat'
-  roleQueueSummary.value = null
   closeSessionDrawer()
   loading.value = true
   try {
@@ -704,6 +1282,24 @@ function formatTime(value) {
   if (Number.isNaN(date.getTime())) return String(value).slice(0, 16)
   const pad = (current) => String(current).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function formatDateTime(value) {
+  const textValue = compactText(value)
+  if (!textValue) return '-'
+  return textValue.replace('T', ' ').slice(0, 16)
+}
+
+function traceMeta(trace = {}) {
+  return [
+    { label: '项目号', value: trace.projectNo },
+    { label: '模号', value: trace.moldNo },
+    { label: '工单号', value: trace.orderNo },
+    { label: '询价单', value: trace.inquiryId ? `#${trace.inquiryId}` : '' },
+    { label: '自动化阶段', value: trace.orchestrationStageLabel },
+    { label: '编排状态', value: trace.orchestrationStatusLabel },
+    { label: '来源', value: trace.sourceSystem }
+  ].filter((item) => compactText(item.value)).map((item) => ({ ...item, value: displayText(item.value) }))
 }
 
 function cellText(value, key) {
@@ -1013,7 +1609,7 @@ async function handleOrderResponse({ action }) {
 }
 
 async function refreshAfterAction() {
-  await Promise.all([sessionId.value ? refreshCurrentSessionMessages() : Promise.resolve(), loadRoleQueueSummary(), notificationBell.value?.refresh?.()])
+  await Promise.all([sessionId.value ? refreshCurrentSessionMessages() : Promise.resolve(), loadTodoPage(), notificationBell.value?.refresh?.()])
 }
 
 function scrollBottom() {
@@ -1028,11 +1624,7 @@ function scrollBottom() {
 async function loadResidentSession() {
   loading.value = true
   try {
-    const [res, queueRes] = await Promise.all([
-      processorAiConversationApi.getResidentSession(),
-      processorAiConversationApi.getRoleQueueSummary()
-    ])
-    roleQueueSummary.value = queueRes.code === API_CODE_SUCCESS ? queueRes.data : null
+    const res = await processorAiConversationApi.getResidentSession()
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '加载加工商 AI 对话失败')
       return
@@ -1045,9 +1637,78 @@ async function loadResidentSession() {
   }
 }
 
-async function loadRoleQueueSummary() {
-  const response = await processorAiConversationApi.getRoleQueueSummary()
-  if (response.code === API_CODE_SUCCESS) roleQueueSummary.value = response.data || {}
+async function loadProcessorTodos() {
+  processorTodoLoading.value = true
+  processorTodoError.value = ''
+  try {
+    const res = await processorApi.listTodos({ status: 'pending', page_num: 1, page_size: 50 })
+    if (res.code !== API_CODE_SUCCESS) {
+      processorTodos.value = []
+      console.warn('[processor-ai] load processor todos ignored:', res.message || res.code)
+      return
+    }
+    processorTodos.value = responseRows(res).map(normalizeProcessorTodo).filter(Boolean)
+  } catch (error) {
+    processorTodos.value = []
+    console.warn('[processor-ai] load processor todos ignored:', error?.message || error)
+  } finally {
+    processorTodoLoading.value = false
+  }
+}
+
+async function loadQualityDispatchTodos() {
+  qualityDispatchLoading.value = true
+  qualityDispatchError.value = ''
+  try {
+    const res = await processorApi.listQualityDispatchTodos(50)
+    if (res.code !== API_CODE_SUCCESS) {
+      qualityDispatchTodos.value = []
+      qualityDispatchError.value = res.message || '加载品质分发待办失败'
+      return
+    }
+    qualityDispatchTodos.value = responseRows(res).filter((row) => getRecord(row))
+  } catch (error) {
+    qualityDispatchTodos.value = []
+    qualityDispatchError.value = error?.message || '加载品质分发待办失败'
+  } finally {
+    qualityDispatchLoading.value = false
+  }
+}
+
+async function loadTodoPage() {
+  await Promise.all([loadResidentSession(), loadProcessorTodos(), loadQualityDispatchTodos()])
+}
+
+async function refreshOrderCenter() {
+  processorTraceLoading.value = true
+  processorTraceError.value = ''
+  try {
+    const res = await processorApi.listFlowTraces({ limit: 40 })
+    if (res.code !== API_CODE_SUCCESS) {
+      processorTraceRows.value = []
+      console.warn('[processor-ai] load processor flow traces ignored:', res.message || res.code)
+      return
+    }
+    processorTraceRows.value = responseRows(res).map(normalizeProcessorTrace).filter(Boolean)
+    if (!processorTraceRows.value.some((trace) => trace.traceKey === selectedTraceKey.value)) selectedTraceKey.value = ''
+    if (!processorTraceGroups.value.some((group) => group.key === expandedTraceGroupKey.value)) {
+      expandedTraceGroupKey.value = processorTraceGroups.value[0]?.key || ''
+    }
+  } catch (error) {
+    processorTraceRows.value = []
+    console.warn('[processor-ai] load processor flow traces ignored:', error?.message || error)
+  } finally {
+    processorTraceLoading.value = false
+  }
+}
+
+function toggleProcessorTraceGroup(key) {
+  expandedTraceGroupKey.value = expandedTraceGroupKey.value === key ? '' : key
+  selectedTraceKey.value = ''
+}
+
+function toggleProcessorTrace(key) {
+  selectedTraceKey.value = selectedTraceKey.value === key ? '' : key
 }
 
 async function refreshCurrentSessionMessages() {
@@ -1130,17 +1791,12 @@ async function handleNotificationOpen(notification, complete) {
   await complete?.(result.handled)
 }
 
-async function openOrderCenterEntry(item) {
-  const result = await navigateAiRoute(item.path, { keyword: orderCenterKeyword.value })
-  if (!result.handled) toast.showToast('未能打开业务页面')
-}
-
 function startPolling() {
   stopPolling()
   if (currentMode.value === 'todo') queueTimer = setInterval(async () => {
     if (queueRefreshing) return
     queueRefreshing = true
-    try { await loadRoleQueueSummary() } finally { queueRefreshing = false }
+    try { await loadTodoPage() } finally { queueRefreshing = false }
   }, 15000)
 }
 
@@ -1160,7 +1816,7 @@ async function initPage() {
   initialized.value = true
   loadLocalSessions()
   await processorApi.syncMaterialNotifications()
-  await loadResidentSession()
+  await loadTodoPage()
   await syncSidebarSummaries()
   startPolling()
 }
@@ -1168,7 +1824,8 @@ async function initPage() {
 onLoad(initPage)
 onShow(() => {
   if (!initialized.value) return
-  if (currentMode.value === 'todo') loadResidentSession()
+  if (currentMode.value === 'todo') loadTodoPage()
+  else if (currentMode.value === 'orderCenter') refreshOrderCenter()
   else if (sessionId.value) refreshCurrentSessionMessages()
   syncSidebarSummaries()
   notificationBell.value?.refresh?.()
@@ -1184,11 +1841,63 @@ onUnload(stopPolling)
 .chat-title-wrap { flex:1; min-width:0; }
 .chat-title { display:block; font-size:31rpx; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-subtitle { display:block; margin-top:6rpx; font-size:23rpx; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mode-tabs { flex:0 0 auto; padding:14rpx 20rpx; background:#eef3f9; border-bottom:1rpx solid #dbe4ef; display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; }
+.mode-tab { min-width:0; height:70rpx; min-height:70rpx; margin:0; padding:0 8rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:center; gap:8rpx; }
+.mode-tab text { color:#334155; font-size:24rpx; font-weight:800; }
+.mode-tab.active { background:#dde7f3; }
 .icon-btn { width:64rpx; height:64rpx; min-height:64rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
 .menu-btn { flex:0 0 auto; width:58rpx; height:58rpx; min-height:58rpx; margin-left:-6rpx; border-radius:14rpx; background:transparent; }
 .menu-btn:active { background:#eef4ff; }
 .message-scroll { flex:1 1 0; height:0; min-height:0; box-sizing:border-box; }
 .message-content-inner { min-height:100%; padding:26rpx 0 20rpx; box-sizing:border-box; }
+.processor-todo-page { margin:0 24rpx; }
+.processor-page-head { display:flex; align-items:center; justify-content:space-between; gap:14rpx; padding:8rpx 0 18rpx; }
+.processor-page-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }
+.processor-page-subtitle { display:block; margin-top:5rpx; color:#64748b; font-size:22rpx; }
+.processor-widget-list { display:grid; gap:14rpx; margin-bottom:18rpx; }
+.processor-todo-panel { margin:0 0 22rpx; }
+.processor-empty-card { min-height:110rpx; margin-top:14rpx; padding:20rpx; border:1rpx dashed #bfdbfe; border-radius:14rpx; background:#f8fafc; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
+.processor-empty-card view { flex:1; min-width:0; display:grid; gap:5rpx; }
+.processor-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.processor-empty-card text:last-child { color:#64748b; font-size:21rpx; line-height:1.4; }
+.trace-empty { margin:0 0 18rpx; }
+.processor-todo-list { margin-top:14rpx; display:grid; gap:12rpx; }
+.processor-todo-card { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.processor-todo-main { flex:1; min-width:0; display:grid; gap:6rpx; }
+.processor-todo-eyebrow { color:#2563eb; font-size:20rpx; line-height:1.35; font-weight:800; }
+.processor-todo-title { color:#0f172a; font-size:25rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.processor-todo-desc { color:#64748b; font-size:21rpx; line-height:1.45; word-break:break-word; }
+.processor-todo-side { flex:0 0 142rpx; display:grid; justify-items:end; gap:10rpx; }
+.processor-todo-side > text { color:#64748b; font-size:20rpx; line-height:1.35; text-align:right; }
+.primary-action.compact { width:auto; height:52rpx; min-height:52rpx; padding:0 16rpx; font-size:21rpx; border-radius:10rpx; }
+.quality-dispatch-mobile-panel { margin:0 0 18rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:16rpx; background:#fff; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
+.quality-dispatch-mobile-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.quality-dispatch-mobile-head view { flex:1; min-width:0; display:grid; gap:5rpx; }
+.quality-dispatch-mobile-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
+.quality-dispatch-mobile-head text:last-child { color:#64748b; font-size:21rpx; }
+.quality-dispatch-mobile-list { margin-top:14rpx; display:grid; gap:14rpx; }
+.quality-dispatch-mobile-card { padding:16rpx; border:1rpx solid #dbe4ef; border-left:5rpx solid #0f172a; border-radius:14rpx; background:#fff; display:grid; gap:12rpx; box-sizing:border-box; }
+.quality-dispatch-mobile-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.quality-dispatch-mobile-top view { flex:1; min-width:0; display:flex; align-items:center; flex-wrap:wrap; gap:8rpx; }
+.quality-dispatch-mobile-top text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.35; }
+.quality-dispatch-mobile-top text:last-child { padding:4rpx 10rpx; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; font-weight:900; }
+.quality-dispatch-mobile-top button { flex:0 0 auto; width:auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; font-weight:900; }
+.quality-dispatch-mobile-desc { color:#334155; font-size:22rpx; line-height:1.45; word-break:break-word; }
+.quality-dispatch-mobile-meta { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8rpx; }
+.quality-dispatch-mobile-meta view { min-width:0; padding:10rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; }
+.quality-dispatch-mobile-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quality-dispatch-mobile-meta text:first-child { color:#64748b; font-size:19rpx; }
+.quality-dispatch-mobile-meta text:last-child { margin-top:4rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.quality-dispatch-mobile-attachments { display:grid; gap:8rpx; }
+.quality-dispatch-mobile-attachments > text { color:#64748b; font-size:20rpx; }
+.quality-dispatch-mobile-attachments view { display:flex; flex-wrap:wrap; gap:8rpx; }
+.quality-dispatch-mobile-attachments button { width:auto; max-width:100%; min-height:44rpx; margin:0; padding:6rpx 13rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; line-height:1.35; }
+.quality-dispatch-mobile-timeline { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8rpx; }
+.quality-dispatch-mobile-timeline view { min-width:0; padding-top:10rpx; border-top:3rpx solid #cbd5e1; display:grid; gap:4rpx; }
+.quality-dispatch-mobile-timeline view.done,
+.quality-dispatch-mobile-timeline view.active { border-top-color:#0f172a; }
+.quality-dispatch-mobile-timeline text:first-child { color:#0f172a; font-size:19rpx; font-weight:900; }
+.quality-dispatch-mobile-timeline text:last-child { color:#64748b; font-size:18rpx; line-height:1.35; }
 .home-panel,.workflow-panel { margin:0 24rpx 20rpx; padding:24rpx; border:1rpx solid #d9e2ef; border-radius:16rpx; background:#fff; box-shadow:0 12rpx 30rpx rgba(15,23,42,.06); }
 .role-mark { width:72rpx; height:72rpx; margin:0 auto 12rpx; border-radius:20rpx; border:1rpx solid #d9e2ef; display:flex; align-items:center; justify-content:center; }
 .home-badge { display:block; align-self:center; max-width:100%; margin:0 auto 10rpx; padding:6rpx 18rpx; border-radius:999rpx; background:#eaf2ff; border:1rpx solid #93c5fd; color:#1d4ed8; font-size:22rpx; font-weight:800; text-align:center; box-sizing:border-box; }
@@ -1221,6 +1930,46 @@ onUnload(stopPolling)
 .queue-item text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .queue-item text:first-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; }
 .queue-item text:last-child { margin-top:4rpx; color:#64748b; font-size:20rpx; line-height:1.35; }
+.processor-order-page { margin:0 24rpx; }
+.small-action { width:auto; height:56rpx; min-height:56rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; color:#334155; font-size:22rpx; }
+.processor-trace-groups { display:grid; gap:14rpx; }
+.processor-trace-group { border:1rpx solid #dbe4ef; border-radius:15rpx; background:#fff; overflow:hidden; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
+.processor-trace-group-head,
+.processor-trace-card-head { width:100%; margin:0; padding:16rpx; border:0; border-radius:0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; text-align:left; box-sizing:border-box; }
+.processor-trace-group-head view,
+.processor-trace-card-head view { min-width:0; display:grid; gap:5rpx; }
+.processor-trace-group-head view:last-child,
+.processor-trace-card-head view:last-child { flex:0 0 188rpx; justify-items:end; text-align:right; }
+.processor-trace-group-head text,
+.processor-trace-card-head text { display:block; color:#64748b; font-size:20rpx; line-height:1.35; word-break:break-word; }
+.processor-trace-group-head text:nth-child(2),
+.processor-trace-card-head view:first-child text:nth-child(2) { color:#0f172a; font-size:25rpx; font-weight:900; }
+.processor-trace-card-head view:last-child text:first-child { color:#2563eb; font-weight:900; }
+.processor-trace-list { padding:0 12rpx 12rpx; display:grid; gap:10rpx; }
+.processor-trace-card { border:1rpx solid #e2e8f0; border-radius:13rpx; background:#fff; overflow:hidden; }
+.processor-trace-detail { padding:0 14rpx 14rpx; display:grid; gap:12rpx; }
+.processor-trace-meta { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8rpx; }
+.processor-trace-meta view { min-width:0; padding:10rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; }
+.processor-trace-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.processor-trace-meta text:first-child { color:#64748b; font-size:19rpx; }
+.processor-trace-meta text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.processor-trace-error { display:block; padding:12rpx; border-radius:10rpx; background:#fff7ed; color:#c2410c; font-size:21rpx; line-height:1.4; }
+.processor-trace-events { display:grid; gap:8rpx; }
+.processor-trace-events > text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.processor-trace-event { padding:10rpx 0 10rpx 18rpx; border-left:3rpx solid #bfdbfe; display:grid; gap:4rpx; }
+.processor-trace-event text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; }
+.processor-trace-event text:nth-child(2) { color:#334155; font-size:21rpx; line-height:1.4; }
+.processor-trace-event text:last-child { color:#94a3b8; font-size:19rpx; }
+.processor-trace-empty { display:block; padding:14rpx; border-radius:10rpx; background:#f8fafc; color:#94a3b8; font-size:21rpx; text-align:center; }
+.processor-chat-home { min-height:calc(100vh - 300rpx); margin:0 24rpx; display:flex; flex-direction:column; justify-content:center; }
+.processor-chat-title-wrap { padding:32rpx 0 22rpx; text-align:center; }
+.processor-chat-title { display:block; color:#0f172a; font-size:42rpx; line-height:1.25; font-weight:900; }
+.processor-chat-subtitle { display:block; margin-top:8rpx; color:#94a3b8; font-size:20rpx; }
+.processor-prompt-groups { display:grid; gap:14rpx; }
+.processor-prompt-group { display:grid; grid-template-columns:150rpx minmax(0,1fr); gap:12rpx; padding:12rpx 0; border-bottom:1rpx solid #e2e8f0; align-items:start; }
+.processor-prompt-title { padding-top:12rpx; color:#2563eb; font-size:22rpx; font-weight:900; }
+.processor-prompt-list { display:flex; flex-wrap:wrap; gap:10rpx; }
+.processor-prompt-list button { width:auto; max-width:100%; min-height:52rpx; margin:0; padding:10rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#fff; color:#334155; font-size:21rpx; line-height:1.3; text-align:left; }
 .card-actions { margin-top:14rpx; display:flex; justify-content:flex-end; gap:10rpx; }
 .primary-action { height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:0; border-radius:12rpx; background:#2563eb; color:#fff; font-size:22rpx; font-weight:900; }
 .primary-action[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }
@@ -1334,7 +2083,22 @@ onUnload(stopPolling)
   40% { opacity:1; transform:translateY(-5rpx); }
 }
 .bottom-anchor { height:24rpx; }
-.input-bar { flex:0 0 auto; align-items:flex-end; gap:18rpx; padding:20rpx 26rpx calc(20rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
+.processor-composer-wrap { position:relative; flex:0 0 auto; padding:0 26rpx; border-top:1rpx solid #dbe4ef; background:#f8fafc; box-sizing:border-box; }
+.composer-toolbar { height:58rpx; display:flex; align-items:center; justify-content:flex-start; }
+.composer-tool-btn { width:auto; height:38rpx; min-height:38rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#fff; color:#334155; font-size:22rpx; font-weight:800; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
+.processor-tool-popover { position:absolute; left:26rpx; bottom:58rpx; z-index:20; width:min(690rpx, calc(100vw - 52rpx)); max-height:70vh; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 22rpx 60rpx rgba(15,23,42,.18); box-sizing:border-box; overflow-y:auto; }
+.processor-tool-head { height:42rpx; padding:0 4rpx 12rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.processor-tool-head text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.processor-tool-head text:last-child { color:#64748b; font-size:21rpx; }
+.processor-tool-grid { display:grid; gap:10rpx; padding-top:12rpx; }
+.processor-tool-section { padding-top:14rpx; }
+.processor-tool-section > text { display:block; color:#64748b; font-size:22rpx; font-weight:900; }
+.processor-tool-item { width:100%; min-height:84rpx; margin:0; padding:12rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; text-align:left; box-sizing:border-box; }
+.processor-tool-icon { flex:0 0 48rpx; width:48rpx; height:48rpx; border-radius:10rpx; background:#e6f4ef; display:flex; align-items:center; justify-content:center; }
+.processor-tool-item view:last-child { flex:1; min-width:0; display:grid; gap:4rpx; }
+.processor-tool-item text:first-child { color:#0f172a; font-size:23rpx; line-height:1.3; font-weight:900; }
+.processor-tool-item text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; word-break:break-word; }
+.input-bar { flex:0 0 auto; align-items:flex-end; gap:18rpx; padding:0 26rpx calc(20rpx + env(safe-area-inset-bottom)); border-top:0; background:#f8fafc; box-sizing:border-box; }
 .textbox { flex:1; min-width:0; min-height:40px; max-height:220px; padding:10rpx 16rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; overflow-y:auto; display:flex; flex-direction:column; align-items:stretch; }
 .message-input { width:100%; height:24px; min-height:24px; padding:0; border:0; background:transparent; font-size:27rpx; line-height:24px; color:#0f172a; box-sizing:border-box; }
 .message-input-placeholder { color:#94a3b8; font-size:27rpx; line-height:24px; }

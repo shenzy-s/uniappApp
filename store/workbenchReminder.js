@@ -7,6 +7,38 @@ import { hasAnyPermission } from '../router/guard'
 
 const SUPPRESS_KEY = 'workbench_pending_reminder_suppressed'
 
+function getUniRuntime() {
+  if (typeof uni !== 'undefined') return uni
+  return globalThis?.uni || null
+}
+
+function getStorageSync(key) {
+  const runtime = getUniRuntime()
+  if (runtime?.getStorageSync) return runtime.getStorageSync(key)
+  try {
+    const value = globalThis?.localStorage?.getItem(key)
+    if (value == null || value === '') return ''
+    try { return JSON.parse(value) } catch (error) { return value }
+  } catch (error) {
+    return ''
+  }
+}
+
+function setStorageSync(key, value) {
+  const runtime = getUniRuntime()
+  if (runtime?.setStorageSync) return runtime.setStorageSync(key, value)
+  try {
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    globalThis?.localStorage?.setItem(key, text)
+  } catch (error) {}
+}
+
+function removeStorageSync(key) {
+  const runtime = getUniRuntime()
+  if (runtime?.removeStorageSync) return runtime.removeStorageSync(key)
+  try { globalThis?.localStorage?.removeItem(key) } catch (error) {}
+}
+
 const approvalItems = ref([])
 const approvalTotal = ref(0)
 const workOrderItems = ref([])
@@ -15,7 +47,7 @@ const loading = ref(false)
 const loaded = ref(false)
 const lastLoadedAt = ref(0)
 const errorMessage = ref('')
-const suppressedSignature = ref(uni.getStorageSync(SUPPRESS_KEY) || '')
+const suppressedSignature = ref(getStorageSync(SUPPRESS_KEY) || '')
 const panelOpen = ref(false)
 
 function toArray(value) {
@@ -23,7 +55,7 @@ function toArray(value) {
 }
 
 function currentUserKey() {
-  const user = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
+  const user = getStorageSync(STORAGE_KEY_USER_INFO) || {}
   return user.userId || user.user_id || user.id || user.userName || user.username || 'guest'
 }
 
@@ -175,8 +207,8 @@ export function useWorkbenchReminderStore() {
     if (!currentSignature) return
     panelOpen.value = false
     suppressedSignature.value = currentSignature
-    uni.setStorageSync(SUPPRESS_KEY, currentSignature)
-    uni.setStorageSync(`${SUPPRESS_KEY}_items:${currentUserKey()}`, JSON.stringify({
+    setStorageSync(SUPPRESS_KEY, currentSignature)
+    setStorageSync(`${SUPPRESS_KEY}_items:${currentUserKey()}`, JSON.stringify({
       signature: currentSignature,
       itemKeys: currentItemKeys,
       acknowledgedAt: new Date().toISOString(),
@@ -263,7 +295,7 @@ export function useWorkbenchReminderStore() {
 
   function clearSuppress() {
     suppressedSignature.value = ''
-    uni.removeStorageSync(SUPPRESS_KEY)
+    removeStorageSync(SUPPRESS_KEY)
   }
 
   function openPanel() {

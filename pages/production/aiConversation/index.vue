@@ -179,12 +179,12 @@
                 </view>
                 <view v-if="!orderRows.length" class="schedule-empty">暂无已排产工单。</view>
                 <view v-for="row in orderRows" :key="orderRowKey(row)" class="schedule-row">
-                  <text>{{ displayValue(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)) }}</text>
-                  <text>{{ displayValue(firstText(row.moldNo, row.mold_no, row.mold, row.partName, row.part_name, row.item)) }}</text>
-                  <text>{{ displayValue(firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation)) }}</text>
-                  <text>{{ displayValue(firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource)) }}</text>
-                  <text>{{ displayValue(firstText(row.planTime, row.plan_time, row.startTime, row.start_time, row.scheduleTime, row.schedule_time)) }}</text>
-                  <text>{{ displayValue(firstText(row.statusLabel, row.status_label, row.status, row.schedulingStatus, row.scheduling_status)) }}</text>
+                  <text>{{ scheduleWorkOrderText(row) }}</text>
+                  <text>{{ scheduleMoldPartText(row) }}</text>
+                  <text>{{ scheduleOperationText(row) }}</text>
+                  <text>{{ scheduleDeviceText(row) }}</text>
+                  <text>{{ schedulePlanTimeText(row) }}</text>
+                  <text>{{ scheduleStatusText(row) }}</text>
                 </view>
               </view>
             </scroll-view>
@@ -3028,11 +3028,20 @@ function modeClass(mode, base = 'mode-tab') {
 function normalizeList(value) {
   if (Array.isArray(value)) return value
   if (Array.isArray(value?.data)) return value.data
+  if (Array.isArray(value?.data?.rows)) return value.data.rows
+  if (Array.isArray(value?.data?.items)) return value.data.items
+  if (Array.isArray(value?.data?.tasks)) return value.data.tasks
+  if (Array.isArray(value?.data?.list)) return value.data.list
+  if (Array.isArray(value?.data?.records)) return value.data.records
+  if (Array.isArray(value?.data?.assignments)) return value.data.assignments
   if (Array.isArray(value?.rows)) return value.rows
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.tasks)) return value.tasks
   if (Array.isArray(value?.orders)) return value.orders
   if (Array.isArray(value?.operations)) return value.operations
+  if (Array.isArray(value?.list)) return value.list
+  if (Array.isArray(value?.records)) return value.records
+  if (Array.isArray(value?.assignments)) return value.assignments
   return []
 }
 function normalizeGanttSelections(value) {
@@ -3467,6 +3476,10 @@ function useSuggestion(text) {
   nextTick(() => {
     composerFocused.value = true
   })
+}
+async function sendPrompt(prompt) {
+  inputText.value = prompt
+  await sendMessage()
 }
 function chooseFile() {
   const choose = uni.chooseMessageFile || uni.chooseFile
@@ -3967,6 +3980,38 @@ function pickerItemSubtitle(item = {}) {
     firstText(item.operationName, item.operation_name, item.processName, item.process_name, item.operation),
     firstText(item.machineName, item.machine_name, item.deviceName, item.device_name, item.resource)
   ].filter(Boolean).join(' / ') || '暂无明细'
+}
+function scheduleWorkOrderText(row = {}) {
+  return displayValue(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no, row.order))
+}
+function scheduleMoldPartText(row = {}) {
+  const mold = firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code)
+  const part = firstText(row.partName, row.part_name, row.partNo, row.part_no, row.item, row.itemName, row.item_name)
+  return displayValue([mold, part].filter(Boolean).join(' / '))
+}
+function scheduleOperationText(row = {}) {
+  return displayValue(firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation, row.process))
+}
+function scheduleDeviceText(row = {}) {
+  return displayValue(firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.equipmentName, row.equipment_name, row.resource))
+}
+function schedulePlanTimeText(row = {}) {
+  const direct = firstText(row.planTime, row.plan_time, row.scheduleTime, row.schedule_time)
+  if (direct) return displayValue(direct)
+  const start = formatTime(firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time))
+  const end = formatTime(firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time))
+  return displayValue([start, end].filter((item) => item && item !== '-').join(' - '))
+}
+function scheduleStatusText(row = {}) {
+  const status = firstText(row.statusLabel, row.status_label, row.status, row.schedulingStatus, row.scheduling_status, row.state)
+  const map = {
+    scheduled: '已排产',
+    cancelled: '已撤销',
+    pending: '待排产',
+    processing: '排产中',
+    completed: '已完成'
+  }
+  return displayValue(map[status] || status)
 }
 function isPickerItemSelected(item = {}) {
   const key = pickerItemKey(item)
@@ -8904,6 +8949,7 @@ onLoad(initPage)
 onShow(() => {
   setPageNavigationTitle()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
+  if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
 })
 </script>
 

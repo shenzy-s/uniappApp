@@ -117,9 +117,15 @@ function normalizeList(response = {}) {
   if (Array.isArray(response?.data?.rows)) return response.data.rows
   if (Array.isArray(response?.data?.items)) return response.data.items
   if (Array.isArray(response?.data?.tasks)) return response.data.tasks
+  if (Array.isArray(response?.data?.list)) return response.data.list
+  if (Array.isArray(response?.data?.records)) return response.data.records
+  if (Array.isArray(response?.data?.assignments)) return response.data.assignments
   if (Array.isArray(response?.rows)) return response.rows
   if (Array.isArray(response?.items)) return response.items
   if (Array.isArray(response?.tasks)) return response.tasks
+  if (Array.isArray(response?.list)) return response.list
+  if (Array.isArray(response?.records)) return response.records
+  if (Array.isArray(response?.assignments)) return response.assignments
   return []
 }
 
@@ -159,6 +165,8 @@ function normalizeSchedulingAssignmentRow(row = {}, index = 0) {
   const plannedStartTime = firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time)
   const plannedEndTime = firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time)
   const statusText = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  const moldNo = firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code)
+  const partText = firstText(row.partName, row.part_name, row.partNo, row.part_no, row.item, row.itemName, row.item_name)
   const detailId = firstText(row.detailId, row.detail_id, row.scheduleDetailId, row.schedule_detail_id)
   const workOrderId = firstText(row.workOrderId, row.work_order_id)
   const assignmentId = firstText(row.assignmentId, row.assignment_id)
@@ -172,9 +180,9 @@ function normalizeSchedulingAssignmentRow(row = {}, index = 0) {
     workOrderId,
     workOrder: orderNo,
     orderNo,
-    moldNo: firstText(row.moldNo, row.mold_no, row.mold),
+    moldNo,
     partNo: firstText(row.partNo, row.part_no),
-    partName: firstText(row.partName, row.part_name, row.item),
+    partName: partText,
     operationName: firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation),
     machineName: equipmentName,
     deviceName: equipmentName,

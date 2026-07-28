@@ -33,6 +33,23 @@
             </button>
           </view>
 
+          <view class="operation-card">
+            <view class="operation-main">
+              <text class="operation-title">接单与发货</text>
+              <text class="operation-desc">先在供应商订单中确认接单，已接单订单可直接登记发货。</text>
+            </view>
+            <view class="operation-actions">
+              <button class="operation-btn primary" @click="goOrderList">
+                <uni-icons type="list" size="16" color="#ffffff" />
+                <text>处理订单</text>
+              </button>
+              <button class="operation-btn" @click="goCreate">
+                <uni-icons type="paperplane" size="16" color="#2f7df6" />
+                <text>新增发货</text>
+              </button>
+            </view>
+          </view>
+
           <view class="list-head">
             <view>
               <text class="section-title">物料商发货</text>
@@ -428,6 +445,10 @@ function goCreate() {
   uni.navigateTo({ url: '/pages/supplier/delivery/detail?mode=create' })
 }
 
+function goOrderList() {
+  uni.navigateTo({ url: '/pages/supplier/order/index' })
+}
+
 function openActionConfirm(type, item) {
   if (actionLoading.value) return
   pendingAction.type = type
@@ -496,7 +517,7 @@ onLoad(async () => {
   const passed = await authGuard(['supplier:delivery:list'], ['supplier'])
   if (!passed) return
   await nextTick()
-  if (!paging.value) refreshList()
+  refreshList()
 })
 
 onShow(() => {
@@ -528,6 +549,57 @@ onShow(() => {
 .query-toolbar {
   align-items: center;
   gap: 14rpx;
+}
+.operation-card {
+  margin-top: 18rpx;
+  padding: 20rpx;
+  border-radius: 20rpx;
+  background: #ffffff;
+  border: 2rpx solid #dbe5f1;
+  box-shadow: 0 10rpx 28rpx rgba(15, 23, 42, 0.04);
+}
+.operation-main {
+  min-width: 0;
+}
+.operation-title {
+  display: block;
+  font-size: 30rpx;
+  line-height: 1.3;
+  font-weight: 800;
+  color: #0f172a;
+}
+.operation-desc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  line-height: 1.45;
+  color: #64748b;
+}
+.operation-actions {
+  margin-top: 16rpx;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+}
+.operation-btn {
+  margin: 0;
+  padding: 0;
+  min-height: 72rpx;
+  border-radius: 18rpx;
+  border: 2rpx solid #bfdbfe;
+  background: #eff6ff;
+  color: #2f7df6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  font-size: 25rpx;
+  font-weight: 800;
+}
+.operation-btn.primary {
+  background: #2f7df6;
+  border-color: #2f7df6;
+  color: #ffffff;
 }
 .search-bar {
   flex: 1;

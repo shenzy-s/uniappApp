@@ -1,11 +1,4 @@
 export const AI_ROLE_PROFILES = Object.freeze({
-  outsource_manager: Object.freeze({
-    key: 'outsource_manager',
-    label: '委外主管',
-    title: '委外主管常驻会话',
-    chatTitle: '委外主管对话',
-    permission: 'ai:procurementConversation:outsourceManager'
-  }),
   quality_user: Object.freeze({
     key: 'quality_user',
     label: '品质人员',
@@ -23,5 +16,5 @@ export const AI_ROLE_PROFILES = Object.freeze({
 })
 
 export function aiRoleProfile(roleKey) {
-  return AI_ROLE_PROFILES[roleKey] || AI_ROLE_PROFILES.outsource_manager
+  return AI_ROLE_PROFILES[roleKey] || null
 }
