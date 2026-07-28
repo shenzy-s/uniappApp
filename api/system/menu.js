@@ -37,6 +37,20 @@ function failureResponse(error, fallback, defaults = {}) {
   }
 }
 
+function responseRows(response = {}) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.menus)) return response.menus
+  if (Array.isArray(response?.records)) return response.records
+  if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.menus)) return response.data.menus
+  if (Array.isArray(response?.data?.records)) return response.data.records
+  if (Array.isArray(response?.data?.data)) return response.data.data
+  if (Array.isArray(response?.data?.children)) return response.data.children
+  return []
+}
+
 async function executeRequest(executor, fallback, defaults = {}) {
   try {
     const response = await executor()
@@ -49,9 +63,13 @@ async function executeRequest(executor, fallback, defaults = {}) {
 export const menuApi = {
   list(query = {}) {
     return executeRequest(
-      () => http.get('/system/menu/list', cleanQuery(query)),
+      async () => {
+        const response = await http.get('/system/menu/list', cleanQuery(query))
+        const rows = responseRows(response)
+        return { ...response, rows, data: rows }
+      },
       '加载菜单列表失败',
-      { data: [] }
+      { data: [], rows: [] }
     )
   },
 

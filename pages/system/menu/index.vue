@@ -94,8 +94,12 @@
               <text class="metric-label">排序</text>
             </view>
             <view class="metric-item">
-              <text class="metric-value">{{ visibleText(item.visible) }}</text>
-              <text class="metric-label">显示</text>
+              <text class="metric-value">{{ displayText(item.icon) }}</text>
+              <text class="metric-label">图标</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ statusText(item.status) }}</text>
+              <text class="metric-label">状态</text>
             </view>
             <view class="metric-item primary">
               <text class="metric-value">{{ item.childrenCount || 0 }}</text>
@@ -104,6 +108,14 @@
           </view>
 
           <view class="info-grid">
+            <view class="info-item">
+              <text class="info-label">路由地址</text>
+              <text class="info-value">{{ displayText(item.path) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">路由名称</text>
+              <text class="info-value">{{ displayText(item.routeName) }}</text>
+            </view>
             <view class="info-item">
               <text class="info-label">组件路径</text>
               <text class="info-value">{{ displayText(item.component) }}</text>
@@ -263,12 +275,23 @@
           </button>
         </view>
         <view class="detail-grid">
+          <view class="detail-item"><text>菜单ID</text><text>{{ displayText(detail.menuId) }}</text></view>
+          <view class="detail-item"><text>上级路径</text><text>{{ displayText(detail.parentPath, '主类目') }}</text></view>
+          <view class="detail-item"><text>菜单图标</text><text>{{ displayText(detail.icon) }}</text></view>
           <view class="detail-item"><text>路由地址</text><text>{{ displayText(detail.path) }}</text></view>
+          <view class="detail-item"><text>路由名称</text><text>{{ displayText(detail.routeName) }}</text></view>
           <view class="detail-item"><text>组件路径</text><text>{{ displayText(detail.component) }}</text></view>
+          <view class="detail-item"><text>路由参数</text><text>{{ displayText(detail.query) }}</text></view>
           <view class="detail-item"><text>权限字符</text><text>{{ displayText(detail.perms) }}</text></view>
           <view class="detail-item"><text>显示状态</text><text>{{ visibleText(detail.visible) }}</text></view>
+          <view class="detail-item"><text>外链</text><text>{{ frameText(detail.isFrame) }}</text></view>
+          <view class="detail-item"><text>缓存</text><text>{{ cacheText(detail.isCache) }}</text></view>
           <view class="detail-item"><text>排序</text><text>{{ displayText(detail.orderNum, '0') }}</text></view>
           <view class="detail-item"><text>创建时间</text><text>{{ dateTimeText(detail.createTime) }}</text></view>
+          <view class="detail-item"><text>创建人</text><text>{{ displayText(detail.createBy) }}</text></view>
+          <view class="detail-item"><text>更新时间</text><text>{{ dateTimeText(detail.updateTime) }}</text></view>
+          <view class="detail-item"><text>更新人</text><text>{{ displayText(detail.updateBy) }}</text></view>
+          <view class="detail-item detail-item-full"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
         </view>
         <view class="form-actions">
           <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
@@ -406,7 +429,29 @@ function normalizeMenu(row = {}) {
     icon: row.icon,
     query: row.query,
     createTime: row.createTime ?? row.create_time,
+    updateTime: row.updateTime ?? row.update_time,
+    createBy: row.createBy ?? row.create_by,
+    updateBy: row.updateBy ?? row.update_by,
+    remark: row.remark,
   }
+}
+function collectMenuRows(list = [], fallbackParentId = 0) {
+  return (Array.isArray(list) ? list : []).flatMap((row) => {
+    const menuId = row.menuId ?? row.menu_id ?? row.id
+    const parentId = row.parentId ?? row.parent_id ?? fallbackParentId
+    const children = Array.isArray(row.children) ? row.children : []
+    const node = { ...row, parentId, parent_id: parentId, children: [] }
+    return [node, ...collectMenuRows(children, menuId ?? parentId)]
+  })
+}
+function normalizeMenuRows(list = []) {
+  const map = new Map()
+  collectMenuRows(list).forEach((row) => {
+    const normalized = normalizeMenu(row)
+    if (normalized.menuId == null) return
+    map.set(String(normalized.menuId), normalized)
+  })
+  return Array.from(map.values())
 }
 function buildTree(list = []) {
   const normalized = (Array.isArray(list) ? list : []).map(normalizeMenu)
@@ -460,14 +505,15 @@ async function queryRows() {
   if (!initialized.value) { completePaging([]); return }
   loading.value = true
   try {
-    const response = await menuApi.list(buildQuery())
+    const response = await menuApi.list()
     if (response.code !== API_CODE_SUCCESS) {
       loaded.value = true
       completePagingError(response.message || '加载菜单列表失败')
       toast.showErrorToast(response.message || '加载菜单列表失败')
       return
     }
-    rows.value = Array.isArray(response.data) ? response.data.map(normalizeMenu) : []
+    const sourceRows = Array.isArray(response.rows) ? response.rows : response.data
+    rows.value = normalizeMenuRows(sourceRows)
     loaded.value = true
     expandRootNodes()
     completePaging(visibleRows.value)
@@ -613,6 +659,8 @@ function confirmRemove(row = {}) {
 }
 function statusText(value) { return String(value) === '0' ? '正常' : String(value) === '1' ? '停用' : displayText(value) }
 function visibleText(value) { return String(value) === '0' ? '显示' : String(value) === '1' ? '隐藏' : displayText(value) }
+function frameText(value) { return Number(value) === 0 ? '是' : Number(value) === 1 ? '否' : displayText(value) }
+function cacheText(value) { return Number(value) === 0 ? '缓存' : Number(value) === 1 ? '不缓存' : displayText(value) }
 function menuTypeText(value) {
   if (value === 'M') return '目录'
   if (value === 'C') return '菜单'
@@ -681,7 +729,7 @@ button::after { border:0; }
 .status-pill { flex-shrink:0; max-width:120rpx; min-height:42rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid transparent; box-sizing:border-box; font-size:21rpx; font-weight:900; }
 .status-success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
 .status-warning { background:#fff7ed; border-color:#fed7aa; color:#f97316; }
-.metric-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12rpx; margin-top:18rpx; }
+.metric-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12rpx; margin-top:18rpx; }
 .metric-item { min-width:0; padding:16rpx 12rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }
 .metric-value { display:block; font-size:25rpx; line-height:1.2; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -715,6 +763,7 @@ button::after { border:0; }
 .detail-panel,.form-panel { min-height:72vh; }
 .form-scroll { max-height:66vh; }
 .detail-item { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }
+.detail-item-full { grid-column:1 / -1; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
 .page-bottom-space { height:120rpx; }
