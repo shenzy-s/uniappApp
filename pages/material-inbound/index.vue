@@ -64,21 +64,49 @@
               </view>
             </view>
 
-            <view class="field-block">
-              <text class="label required">{{ partnerLabel }}</text>
-              <view :class="partnerLocked ? 'picker-box disabled' : 'picker-box'" @click="openSupplierPicker">
-                <text class="picker-text">{{ textOf(inboundForm.partnerName, `请选择${partnerLabel}`) }}</text>
-                <uni-icons type="right" size="16" color="#94a3b8" />
+            <template v-if="isProcessorMode">
+              <view class="field-block">
+                <text class="label required">{{ partnerLabel }}</text>
+                <view :class="partnerLocked ? 'picker-box disabled' : 'picker-box'" @click="openSupplierPicker">
+                  <text class="picker-text">{{ textOf(inboundForm.partnerName, `请选择${partnerLabel}`) }}</text>
+                  <uni-icons type="right" size="16" color="#94a3b8" />
+                </view>
               </view>
-            </view>
 
-            <view class="field-block">
-              <text class="label required">{{ deliveryLabel }}</text>
-              <view class="picker-box" @click="openDeliveryPicker">
-                <text class="picker-text">{{ textOf(inboundForm.deliveryNo, `请选择${deliveryLabel}`) }}</text>
-                <uni-icons type="right" size="16" color="#94a3b8" />
+              <view class="field-block">
+                <text class="label required">{{ deliveryLabel }}</text>
+                <view class="picker-box" @click="openDeliveryPicker">
+                  <text class="picker-text">{{ textOf(inboundForm.deliveryNo, `请选择${deliveryLabel}`) }}</text>
+                  <uni-icons type="right" size="16" color="#94a3b8" />
+                </view>
               </view>
-            </view>
+            </template>
+
+            <template v-else>
+              <view class="field-block">
+                <text class="label required">采购订单</text>
+                <view class="picker-box" @click="openOrderPicker">
+                  <text class="picker-text">{{ textOf(inboundForm.orderNo, '请选择采购订单') }}</text>
+                  <uni-icons type="right" size="16" color="#94a3b8" />
+                </view>
+              </view>
+
+              <view class="field-block">
+                <text class="label required">{{ partnerLabel }}</text>
+                <view :class="supplierPickerDisabled ? 'picker-box disabled' : 'picker-box'" @click="openSupplierPicker">
+                  <text class="picker-text">{{ textOf(inboundForm.partnerName, inboundForm.orderId ? `请选择${partnerLabel}` : '请先选择采购订单') }}</text>
+                  <uni-icons type="right" size="16" color="#94a3b8" />
+                </view>
+              </view>
+
+              <view class="field-block">
+                <text class="label">{{ deliveryLabel }}</text>
+                <view :class="!inboundForm.partnerId ? 'picker-box disabled' : 'picker-box'" @click="openDeliveryPicker">
+                  <text class="picker-text">{{ textOf(inboundForm.deliveryNo, '可选：按发货单带出') }}</text>
+                  <uni-icons type="right" size="16" color="#94a3b8" />
+                </view>
+              </view>
+            </template>
 
             <view class="field-row">
               <view class="field-block">
@@ -136,7 +164,7 @@
       <view v-else-if="!displayDetails.length" class="state-card empty">
         <uni-icons type="folder-add" size="30" color="#94a3b8" />
         <text class="state-title">暂无可入库明细</text>
-        <text class="state-desc">请选择{{ partnerLabel }}和{{ deliveryLabel }}</text>
+        <text class="state-desc">{{ emptyDetailHint }}</text>
       </view>
 
       <view v-else class="detail-list">
@@ -151,7 +179,7 @@
               <text class="detail-title">{{ textOf(item.materialName) }}</text>
               <text class="detail-subtitle">{{ textOf(item.materialNo) }} / {{ textOf(item.specification) }}</text>
             </view>
-            <uni-tag :text="isProcessorMode ? '加工商发货' : '供应商发货'" type="success" size="small" :circle="true" />
+            <uni-tag :text="detailSourceTagText" type="success" size="small" :circle="true" />
           </view>
 
           <view class="metric-grid">
@@ -630,11 +658,12 @@ const userInfo = computed(() => userStore.userInfo.value || {})
 const userPartnerId = computed(() => userInfo.value.partnerId ?? userInfo.value.partner_id ?? null)
 const userPartnerName = computed(() => userInfo.value.partnerName ?? userInfo.value.partner_name ?? '')
 const isProcessorMode = computed(() => entryMode.value === 'processor')
-const pageTitle = computed(() => isProcessorMode.value ? '加工商入库' : '供应商入库')
-const pageDescription = computed(() => isProcessorMode.value ? '按加工商发货单带出待入库零件' : '按供应商发货单带出待入库明细')
+const pageTitle = computed(() => isProcessorMode.value ? '加工商入库' : '采购入库')
+const pageDescription = computed(() => isProcessorMode.value ? '按加工商发货单带出待入库零件' : '先选择采购订单，由订单带出供应商和待入库明细')
 const partnerLabel = computed(() => isProcessorMode.value ? '加工商' : '供应商')
 const deliveryLabel = computed(() => isProcessorMode.value ? '加工商发货单' : '供应商发货单')
 const partnerLocked = computed(() => !isProcessorMode.value && userPartnerId.value != null)
+const supplierPickerDisabled = computed(() => !isProcessorMode.value && (!inboundForm.orderId || partnerLocked.value))
 const filteredWarehouseRows = computed(() => {
   const keyword = trim(warehouseKeyword.value).toLowerCase()
   if (!keyword) return warehouseRows.value
@@ -697,9 +726,19 @@ const dateDayOptions = computed(() => {
   return Array.from({ length: days }, (_, index) => index + 1)
 })
 const detailTipText = computed(() => {
-  if (loadingDetails.value) return '正在按采购订单加载明细'
-  if (!inboundForm.orderId) return '请选择采购订单后带出明细'
+  if (loadingDetails.value) return inboundForm.deliveryId ? '正在按发货单加载明细' : '正在按采购订单加载明细'
+  if (isProcessorMode.value && !inboundForm.deliveryId) return `请选择${partnerLabel.value}和${deliveryLabel.value}`
+  if (!isProcessorMode.value && !inboundForm.orderId) return '请选择采购订单后带出供应商和明细'
   return `共 ${inboundDetails.value.length} 条，点击明细可修改数量`
+})
+const emptyDetailHint = computed(() => {
+  if (isProcessorMode.value) return `请选择${partnerLabel.value}和${deliveryLabel.value}`
+  if (!inboundForm.orderId) return '请先选择采购订单'
+  return '当前采购订单暂无可入库明细'
+})
+const detailSourceTagText = computed(() => {
+  if (isProcessorMode.value) return '加工商发货'
+  return inboundForm.deliveryId ? '供应商发货' : '采购订单'
 })
 
 function trim(value) {
@@ -1131,6 +1170,14 @@ function selectWarehouse(warehouse) {
 }
 
 function openSupplierPicker() {
+  if (!isProcessorMode.value) {
+    if (!inboundForm.orderId) {
+      toast.showToast('请先选择采购订单')
+      return
+    }
+    toast.showToast('供应商由采购订单自动带出')
+    return
+  }
   if (partnerLocked.value) {
     toast.showToast('当前账号已绑定供应商')
     return
@@ -1152,6 +1199,10 @@ async function searchSuppliers() {
 }
 
 async function selectSupplier(partner) {
+  if (!isProcessorMode.value) {
+    closeSupplierPicker()
+    return
+  }
   inboundForm.partnerId = partner?.id ?? null
   inboundForm.partnerName = partner?.partnerName || ''
   inboundForm.orderId = null
@@ -1202,6 +1253,10 @@ async function selectOrder(order) {
 }
 
 async function openDeliveryPicker() {
+  if (!isProcessorMode.value && !inboundForm.orderId) {
+    toast.showToast('请先选择采购订单')
+    return
+  }
   if (!inboundForm.partnerId) {
     toast.showToast(`请先选择${partnerLabel.value}`)
     return
@@ -1276,7 +1331,7 @@ async function loadPartners(keyword = '', showTips = true) {
 
   partnerRows.value = (Array.isArray(res.data) ? res.data : []).map((item) => normalizePartner(item))
   applyBoundPartner()
-  if (!partnerLocked.value && !inboundForm.partnerId && partnerRows.value.length === 1) {
+  if (isProcessorMode.value && !partnerLocked.value && !inboundForm.partnerId && partnerRows.value.length === 1) {
     inboundForm.partnerId = partnerRows.value[0].id
     inboundForm.partnerName = partnerRows.value[0].partnerName || ''
   }
@@ -1483,10 +1538,10 @@ function resetInbound() {
   inboundForm.orderNo = ''
   inboundForm.deliveryId = null
   inboundForm.deliveryNo = ''
+  deliveryRows.value = []
   if (!partnerLocked.value) {
     inboundForm.partnerId = null
     inboundForm.partnerName = ''
-    deliveryRows.value = []
   } else {
     applyBoundPartner()
   }
@@ -1524,7 +1579,9 @@ function validInbound() {
     const quantity = numInput(item.quantityText)
     const missingSource = isProcessorMode.value
       ? processorDeliveryDetailIdOf(item) == null
-      : item.supplierDeliveryDetailId == null || item.orderDetailId == null
+      : inboundForm.deliveryId
+        ? item.supplierDeliveryDetailId == null || item.orderDetailId == null
+        : item.orderDetailId == null
     return missingSource || quantity == null || quantity <= 0 || quantity > num(item.remainingQuantity)
   })
 
@@ -1625,7 +1682,7 @@ async function initPage(options = {}) {
     if (inboundForm.partnerId) {
       await loadSupplierDeliveries(false)
     }
-  } else if (inboundForm.partnerId) {
+  } else if (isProcessorMode.value && inboundForm.partnerId) {
     await loadSupplierDeliveries(false)
     if (routePreset.value.deliveryNo) {
       const matchedDelivery = deliveryRows.value.find((item) => trim(item.deliveryNo) === routePreset.value.deliveryNo)

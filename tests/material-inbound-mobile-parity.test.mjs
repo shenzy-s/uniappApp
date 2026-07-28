@@ -14,6 +14,18 @@ test('移动端入库确认提供与 Web 端一致的三个业务入口', () => 
   assert.match(source, /material:inbound:modifyDelivery/)
 })
 
+test('mobile purchase inbound selects purchase order before supplier and accepts order details', () => {
+  const page = read('pages/material-inbound/index.vue')
+  const orderFieldIndex = page.indexOf('请选择采购订单')
+  const supplierFieldIndex = page.indexOf('请先选择采购订单')
+  assert.ok(orderFieldIndex >= 0)
+  assert.ok(supplierFieldIndex > orderFieldIndex)
+  assert.match(page, /async function selectOrder\(order\)[\s\S]*inboundForm\.partnerId = order\?\.partnerId/)
+  assert.match(page, /async function selectOrder\(order\)[\s\S]*await loadPurchaseInboundDetails\(true\)/)
+  assert.match(page, /toast\.showToast\('供应商由采购订单自动带出'\)/)
+  assert.match(page, /inboundForm\.deliveryId[\s\S]*item\.supplierDeliveryDetailId == null \|\| item\.orderDetailId == null[\s\S]*item\.orderDetailId == null/)
+})
+
 test('加工商入库使用委外待入库接口并提交完整来源字段', () => {
   const api = read('api/warehouse/materialIO.js')
   const page = read('pages/material-inbound/index.vue')
