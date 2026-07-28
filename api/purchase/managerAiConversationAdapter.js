@@ -28,10 +28,34 @@ export function normalizeList(value) {
   return []
 }
 
-export function approvalActions(row = {}) {
-  return normalizeList(row.actions)
-    .map((action) => String(action).trim().toLowerCase())
+function normalizeApprovalActions(value) {
+  return normalizeList(value)
+    .map((action) => String(action?.value ?? action).trim().toLowerCase())
     .filter((action) => action === 'approve' || action === 'reject')
+}
+
+export function approvalActions(row = {}) {
+  for (const source of [row.actions, row.availableActions, row.available_actions]) {
+    if (Array.isArray(source)) return normalizeApprovalActions(source)
+  }
+
+  const interaction = record(row.interaction)
+  for (const source of [interaction.actions, interaction.availableActions, interaction.available_actions]) {
+    if (Array.isArray(source)) return normalizeApprovalActions(source)
+  }
+
+  const actionField = normalizeList(interaction.schema)
+    .find((field) => firstText(field?.name).toLowerCase() === 'action')
+  const schemaActions = normalizeApprovalActions(actionField?.options)
+  if (schemaActions.length) return schemaActions
+
+  // Web 端对正式 workflow 待办直接提供通过/驳回；Agent 列表目前不返回
+  // actions 字段，因此在没有显式动作声明时按同一规则补齐。显式 [] 仍表示只读。
+  const sourceMode = firstText(row.sourceMode, row.source_mode).toLowerCase()
+  if (sourceMode === 'workflow' && hasStableApprovalIdentity(row) && approvalIsPending(row)) {
+    return ['approve', 'reject']
+  }
+  return []
 }
 
 export function approvalBusinessKey(row = {}) {
@@ -56,6 +80,23 @@ export function approvalInstanceId(row = {}) {
 
 export function approvalIsPending(row = {}) {
   return firstText(row.status, 'pending').toLowerCase() === 'pending'
+}
+
+export function approvalRequiresVersion(row = {}) {
+  const request = record(row.request)
+  const task = record(row.task)
+  return firstText(
+    row.businessType,
+    row.business_type,
+    row.designOrderType,
+    row.design_order_type,
+    request.businessType,
+    request.business_type,
+    request.designOrderType,
+    request.design_order_type,
+    task.businessType,
+    task.business_type
+  ).toLowerCase() === 'purchase_manual_dispatch'
 }
 
 export function hasStableApprovalIdentity(row = {}) {

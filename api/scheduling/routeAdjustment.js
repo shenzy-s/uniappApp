@@ -2,16 +2,12 @@ import { API_CODE_SUCCESS } from '../../constants/app'
 import { schedulingHttp } from '../request'
 
 function success(response = {}, fallback = {}) {
-  const hasEnvelope = response && typeof response === 'object' && (
-    Object.prototype.hasOwnProperty.call(response, 'code')
-    || Object.prototype.hasOwnProperty.call(response, 'msg')
-    || Object.prototype.hasOwnProperty.call(response, 'message')
-    || Object.prototype.hasOwnProperty.call(response, 'data')
-  )
-  const data = hasEnvelope ? (response.data ?? fallback) : (response || fallback)
+  const hasCodeEnvelope = response && typeof response === 'object' && Object.prototype.hasOwnProperty.call(response, 'code')
+  const hasDataEnvelope = response && typeof response === 'object' && Object.prototype.hasOwnProperty.call(response, 'data')
+  const data = hasDataEnvelope ? (response.data ?? fallback) : (response || fallback)
   return {
-    code: response?.code ?? API_CODE_SUCCESS,
-    msg: response?.msg || response?.message || '操作成功',
+    code: hasCodeEnvelope ? response.code : API_CODE_SUCCESS,
+    msg: response?.msg || response?.message || '????',
     data,
   }
 }

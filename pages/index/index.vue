@@ -1,9 +1,9 @@
 ﻿<template>
   <view class="index-layout">
     <workbench-reminder />
-    <view class="top-bar">
+    <view class="top-bar" :style="topBarStyle">
       <button class="menu-trigger" @click="openMenuDrawer">
-        <uni-icons type="list" size="24" color="#0f172a" />
+        <uni-icons type="list" size="28" color="#111827" />
       </button>
       <view class="top-title">
         <text>首页</text>
@@ -11,16 +11,16 @@
       </view>
       <view class="top-spacer"></view>
     </view>
-    <view class="index-page">
+    <view class="index-page" :style="indexPageStyle">
       <dashboard-workbench embedded />
     </view>
 
     <view v-if="drawerVisible" class="drawer-mask" @click="closeMenuDrawer"></view>
-    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'">
+    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'" :style="sideDrawerStyle">
       <view class="drawer-head">
         <view class="drawer-brand">
           <view class="drawer-logo">
-            <text>模</text>
+            <image src="/static/logo2.png" mode="aspectFit" />
           </view>
           <view class="drawer-brand-text">
             <text class="drawer-title">模具项目管理系统</text>
@@ -187,7 +187,7 @@ function getRouteKey(route = {}) {
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('design_manager')) return 'ai:designManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_user')) return 'ai:purchaseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_manager')) return 'ai:purchaseManager'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:outsourceManager'
+  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:purchaseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('general_manager')) return 'ai:generalManager'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('warehouse_user')) return 'ai:warehouseUser'
   if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('production_planner')) return 'ai:productionPlanner'
@@ -244,6 +244,7 @@ export default {
     const expandedMenuGroups = ref([])
     const expandedMenuParents = ref([])
     let homeBadgeCountPromise = null
+    const statusBarHeight = ref(0)
 
     const userInfo = computed(() => userStore.userInfo.value || {})
     const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeRoleKey).filter(Boolean))
@@ -257,6 +258,15 @@ export default {
       if (isSupplier.value) return '供应商'
       return '平台用户'
     })
+    const topBarStyle = computed(() => ({
+      paddingTop: `${statusBarHeight.value}px`
+    }))
+    const indexPageStyle = computed(() => ({
+      top: `${statusBarHeight.value + 44}px`
+    }))
+    const sideDrawerStyle = computed(() => ({
+      paddingTop: `${statusBarHeight.value}px`
+    }))
     const menuGroups = [
       {
         key: 'dashboard',
@@ -1431,7 +1441,15 @@ export default {
             iconColor: '#16a34a',
             path: '/pages/purchase/aiConversation/index',
             permissions: ['ai:procurementConversation:purchaseUser'],
-            routeKeys: ['ai:purchaseUser'],
+            exactRoles: ['purchase_user'],
+            routeKeys: [
+              'ai:purchaseUser',
+              'ai:purchase_user',
+              'ai/procurementConversation|procurementConversation|采购 AI 会话',
+            ],
+            keepName: true,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
           },
           {
             name: '采购主管AI页面',
@@ -1440,23 +1458,11 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/purchase/managerAiConversation/index',
             permissions: ['ai:procurementConversation:purchaseManager'],
+            exactRoles: ['purchase_manager'],
             routeKeys: ['ai:purchaseManager'],
-          },
-          {
-            name: '委外AI对话',
-            icon: '委',
-            iconBg: '#f0f7ff',
-            iconColor: '#1677ff',
-            path: '/pages/purchase/outsourceAiConversation/index',
-            routeKeys: ['ai:outsourceManager'],
-            permissions: [
-              'ai:procurementConversation:outsourceManager',
-              'entrust:project:list',
-              'system:outsourceOrder:list',
-              'system:outsourceBatch:list',
-              'purchase:workbench:list',
-              'purchase:request:list',
-            ],
+            keepName: true,
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
           },
           {
             name: '仓库人员AI对话',
@@ -2114,18 +2120,6 @@ export default {
             alwaysShowInHome: true,
             forceStaticGroup: true,
           },
-          {
-            name: '采购 AI 会话',
-            parentName: '采购 AI 会话',
-            icon: 'AI',
-            iconBg: '#eef4ff',
-            iconColor: '#2563eb',
-            path: '/pages/purchase/aiConversation/index',
-            permissions: ['ai:procurementConversation:purchaseUser'],
-            routeKeys: ['ai:purchase_user', 'ai/procurementConversation|procurementConversation|采购 AI 会话'],
-            alwaysShowInHome: true,
-            forceStaticGroup: true,
-          },
         ],
       },
       {
@@ -2592,7 +2586,7 @@ export default {
       ['supplier/delivery-exception', '/pages/supplier/deliveryException/index'],
       ['supplier/reconcile', '/pages/reconcile/statement/index?entry=supplier'],
       ['supplier/query', '/pages/supplier/order/index'],
-      ['supplier/quote', '/pages/processor/inquiry/index'],
+      ['supplier/quote', '/pages/entrust/quotation/index'],
       ['supplier/processConfirm', '/pages/processor/progress/index'],
       ['entrust/processor/workbench', '/pages/processor/workbench/index'],
       ['entrust/processor/inquiry', '/pages/processor/inquiry/index'],
@@ -2628,7 +2622,7 @@ export default {
       ['design_manager', '/pages/design/managerAiConversation/index'],
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
-      ['outsource_manager', '/pages/purchase/outsourceAiConversation/index'],
+      ['outsource_manager', '/pages/purchase/aiConversation/index'],
       ['finance_user', '/pages/finance/aiConversation/index'],
       ['general_manager', '/pages/generalManager/aiConversation/index'],
       ['warehouse_user', '/pages/warehouse/aiConversation/index'],
@@ -3060,7 +3054,21 @@ export default {
     }
 
     function canDisplayMenuItem(item = {}) {
-      return !item.hidden && !isHiddenInDrawer(item) && hasMenuItemAccess(item) && hasExactRole(item.exactRoles || [])
+      return !item.hidden
+        && !isHiddenInDrawer(item)
+        && hasMenuItemAccess(item)
+        && hasExactRole(item.exactRoles || [])
+        && hasProcurementAiPageAccess(item)
+    }
+
+    function hasProcurementAiPageAccess(item = {}) {
+      if (item.path === '/pages/purchase/aiConversation/index') {
+        return hasAnyRole(['purchase_user'])
+      }
+      if (item.path === '/pages/purchase/managerAiConversation/index') {
+        return hasAnyRole(['purchase_manager'])
+      }
+      return true
     }
 
     function filterVisibleItems(group) {
@@ -3357,7 +3365,7 @@ export default {
         .map(filterVisibleItems)
         .map(withMenuBadges)
         .filter((group) => group.items.length > 0)
-      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureProcessorAiShortcut(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureProjectOrderGroup(ensureBasicDataGroup(ensureTraceCenterGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))))
+      return moveReconcileGroupToEnd(placeTraceCenterBetweenAiAndData(ensureReconcileGroup(ensureProcessorAiShortcut(ensureErpNewMenuGroup(ensureSupplyChainCollaborationGroup(ensureWorkflowSettingsGroup(ensurePurchaseManagementGroup(ensureBasicDataGroup(ensureTraceCenterGroup(ensureProjectOrderGroup(reorderManagementGroups(dedupeGroupsByPath(groups)))))))))))))
     })
 
     const visibleGroupKeys = computed(() => groupedMenus.value.map((group) => group.key))
@@ -3499,13 +3507,24 @@ export default {
       expandedMenuParents.value = expandedMenuParents.value.filter((key) => parentKeys.includes(key))
     }
 
+    function updateStatusBarHeight() {
+      try {
+        const info = uni.getSystemInfoSync()
+        statusBarHeight.value = Number(info.statusBarHeight || 0)
+      } catch (error) {
+        statusBarHeight.value = 0
+      }
+    }
+
     onMounted(() => {
+      updateStatusBarHeight()
       checkAuth()
       loadRouterMenus()
       loadHomeBadgeCounts()
     })
 
     onShow(() => {
+      updateStatusBarHeight()
       uni.hideTabBar()
       loadHomeBadgeCounts()
     })
@@ -3523,6 +3542,9 @@ export default {
       toggleMenuParent,
       drawerVisible,
       roleLabel,
+      topBarStyle,
+      indexPageStyle,
+      sideDrawerStyle,
     }
   },
 }
@@ -3530,13 +3552,14 @@ export default {
 
 <style scoped>
 .index-layout { min-height: 100vh; background:#f4f7fb; }
-.top-bar { position:fixed; left:0; right:0; top:0; z-index:40; height:96rpx; padding:0 24rpx; padding-top:env(safe-area-inset-top); background:#fff; border-bottom:2rpx solid #e6ebf2; display:flex; align-items:center; box-sizing:content-box; }
-.menu-trigger,.drawer-close { width:68rpx; height:68rpx; margin:0; padding:0; border:0; border-radius:18rpx; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.top-bar { position:fixed; left:0; right:0; top:0; z-index:40; height:44px; padding:0 8px; padding-top:env(safe-area-inset-top); background:#f8f8f8; border-bottom:0; display:flex; align-items:center; box-sizing:content-box; }
+.menu-trigger { width:44px; height:44px; margin:0; padding:0; border:0; border-radius:0; background:transparent; display:flex; align-items:center; justify-content:center; }
+.drawer-close { width:36px; height:36px; margin:0; padding:0; border:0; border-radius:10px; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
 .top-title { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
-.top-title text:first-child { color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.1; }
-.top-title text:last-child { margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1; }
-.top-spacer { width:68rpx; height:68rpx; }
-.index-page { position:fixed; left:0; right:0; top:calc(96rpx + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
+.top-title text:first-child { color:#000; font-size:18px; font-weight:600; line-height:44px; }
+.top-title text:last-child { display:none; }
+.top-spacer { width:44px; height:44px; }
+.index-page { position:fixed; left:0; right:0; top:calc(44px + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
 .index-page :deep(.page.embedded) { height:100%; min-height:0; }
 .index-page :deep(.page.embedded .bottom-space) { height:24rpx; }
 .count-badge { flex-shrink:0; min-width:38rpx; height:30rpx; margin-left:10rpx; padding:0 10rpx; border-radius:999rpx; background:#2f7df6; color:#fff; font-size:19rpx; line-height:30rpx; font-weight:900; text-align:center; box-sizing:border-box; }
@@ -3545,8 +3568,8 @@ export default {
 .side-drawer.open { transform:translateX(0); box-shadow:28rpx 0 56rpx rgba(15,23,42,.22); }
 .drawer-head { padding:28rpx 22rpx 24rpx; border-bottom:2rpx solid #eef2f7; background:#fff; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
 .drawer-brand { flex:1; min-width:0; display:flex; align-items:center; }
-.drawer-logo { width:68rpx; height:68rpx; margin-right:16rpx; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 12rpx 22rpx rgba(37,99,235,.2); flex-shrink:0; }
-.drawer-logo text { font-size:30rpx; font-weight:900; }
+.drawer-logo { width:68rpx; height:68rpx; margin-right:16rpx; border-radius:18rpx; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 10rpx 22rpx rgba(15,23,42,.1); flex-shrink:0; overflow:hidden; }
+.drawer-logo image { width:100%; height:100%; display:block; }
 .drawer-brand-text { min-width:0; }
 .drawer-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawer-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

@@ -640,6 +640,7 @@ const processorTodoSummaryText = computed(() => {
   return '暂无需要处理的加工任务'
 })
 const processorTraceGroups = computed(() => groupProcessorTraces(processorTraceRows.value))
+const processorOrderEntries = computed(() => processorTraceGroups.value)
 const processorTraceSummaryText = computed(() => {
   if (processorTraceError.value) return '加载失败'
   if (processorTraceLoading.value && !processorTraceRows.value.length) return '加载中'

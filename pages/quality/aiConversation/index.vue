@@ -122,15 +122,22 @@
                 </view>
               </view>
 
-              <view v-if="!isQualityIssue(task)" class="detail-title">
+              <view v-if="!isQualityIssue(task)" class="quality-fold-row">
+                <button class="quality-fold-button" @click="toggleQualityTaskDetails(task)">
+                  <uni-icons :type="qualityTaskExpanded(task) ? 'up' : 'down'" size="15" color="#334155" />
+                  <text>{{ qualityTaskExpanded(task) ? '收起明细' : `展开明细（${qualityTaskDetails(task).length}）` }}</text>
+                </button>
+              </view>
+
+              <view v-if="!isQualityIssue(task) && qualityTaskExpanded(task)" class="detail-title">
                 <text>质检明细</text>
                 <text>{{ qualityTaskDetailSummary(task) }}</text>
               </view>
-              <scroll-view v-if="!isQualityIssue(task)" class="table-scroll" scroll-x>
+              <scroll-view v-if="!isQualityIssue(task) && qualityTaskExpanded(task)" class="table-scroll" scroll-x>
                 <view class="detail-table">
                   <view class="detail-row detail-head">
                     <text>物料</text>
-                    <text>物料编码</text>
+                    <text>物料编号</text>
                     <text>入库数量</text>
                     <text>单位</text>
                   </view>
@@ -368,6 +375,7 @@ const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const workflowSubmitting = ref(false)
+const expandedQualityTasks = ref({})
 const orderTraceQueryDraft = ref('')
 const notificationBell = ref(null)
 let queueTimer = null
@@ -591,11 +599,28 @@ function taskMeta(task) { return isQualityIssue(task) ? qualityIssueMeta(task) :
 function qualityTaskMeta(task) {
   const payload = qualityPayload(task)
   return [
-    { label: '入库单', value: displayValue(firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)) },
-    { label: '来源', value: displayValue(firstText(payload.sourceType, payload.source_type, task?.source_biz_type, task?.sourceBizType)) },
+    { label: '模具号', value: displayValue(qualityTaskMoldNos(task)) },
+    { label: '入库单号', value: displayValue(firstText(payload.inboundNo, payload.inbound_no, payload.inboundId)) },
     { label: '供应商/加工方', value: displayValue(firstText(payload.partnerName, payload.supplierName, payload.processorName, payload.companyName, payload.partnerId)) },
-    { label: '仓库', value: displayValue(normalizedWarehouseName(payload.warehouse, payload.warehouseName, payload.warehouse_name, payload.targetWarehouse, payload.target_warehouse)) }
+    { label: '仓库', value: displayValue(normalizedWarehouseName(payload.warehouse, payload.warehouseName, payload.warehouse_name, payload.targetWarehouse, payload.target_warehouse)) },
+    { label: '数量', value: compactNumber(qualityTaskTotalQty(task)) }
   ]
+}
+
+function qualityTaskMoldNos(task) {
+  const payload = qualityPayload(task)
+  const values = [
+    firstText(payload.moldNo, payload.mold_no),
+    ...qualityTaskDetails(task).map((row) => firstText(row.moldNo, row.mold_no))
+  ].filter(Boolean)
+  return [...new Set(values)].join('、')
+}
+
+function qualityTaskTotalQty(task) {
+  return qualityTaskDetails(task).reduce(
+    (sum, row) => sum + numberValue(row.inboundQty ?? row.inbound_qty ?? row.quantity ?? row.qty, 0),
+    0
+  )
 }
 
 function normalizedWarehouseName(...values) {
@@ -620,7 +645,19 @@ function detailName(row) {
 }
 
 function detailCode(row) {
-  return displayValue(firstText(row.materialNo, row.material_no, row.partNo, row.part_no, row.materialCode, row.material_code, row.code))
+  return displayValue(firstText(row.boardPartCode, row.board_part_code, row.partNo, row.part_no, row.materialNo, row.material_no, row.materialCode, row.material_code, row.code))
+}
+
+function qualityTaskExpanded(task) {
+  return Boolean(expandedQualityTasks.value[taskKey(task)])
+}
+
+function toggleQualityTaskDetails(task) {
+  const key = taskKey(task)
+  expandedQualityTasks.value = {
+    ...expandedQualityTasks.value,
+    [key]: !expandedQualityTasks.value[key]
+  }
 }
 
 function detailInboundQty(row) {
@@ -1240,6 +1277,8 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .task-meta text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-meta text:first-child { color: #64748b; font-size: 20rpx; }
 .task-meta text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.quality-fold-row { margin-top: 18rpx; display: flex; justify-content: flex-end; }
+.quality-fold-button { min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; display: flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 22rpx; font-weight: 800; }
 .detail-title { margin-top: 18rpx; display: flex; align-items: center; justify-content: space-between; color: #0f172a; font-size: 23rpx; font-weight: 900; }
 .table-scroll { display: block; margin-top: 10rpx; width: 100%; max-width: 100%; overflow: hidden; }
 .detail-table { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 12rpx; overflow: hidden; background: #fff; box-sizing: border-box; }

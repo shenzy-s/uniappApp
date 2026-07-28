@@ -10,7 +10,7 @@
         <text class="chat-title">{{ pageTitle }}</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell :role-resident="roleKey" />
+      <agent-notification-bell :role-resident="roleKey" @open="handleNotificationOpen" />
     </view>
 
     <view class="mode-tabs">
@@ -38,35 +38,61 @@
         <view v-if="currentMode === 'todo'" class="todo-page">
           <text class="view-title">{{ roleLabelText }}待办事项</text>
 
+          <view v-if="procurementContextError" class="state-card error">
+            {{ procurementContextError }}，委外采购操作已关闭。
+          </view>
+
           <view class="supplier-exception-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">供应商异常</text>
                 <text class="panel-subtitle">进行中 {{ supplierExceptionRows.length }} 项 · 已归档 {{ supplierExceptionArchivedRows.length }} 项</text>
               </view>
-              <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
+              <view class="panel-actions">
+                <button class="small-outline-btn" @click="startSupplierExceptionConversation">
+                  <uni-icons type="plusempty" size="15" color="#334155" />
+                  <text>发起异常协商</text>
+                </button>
+                <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
+                <button class="small-outline-btn" @click="supplierExceptionExpanded = !supplierExceptionExpanded">
+                  <text>{{ supplierExceptionExpanded ? '收起' : '展开' }}</text>
+                  <uni-icons :type="supplierExceptionExpanded ? 'up' : 'down'" size="15" color="#334155" />
+                </button>
+              </view>
             </view>
-            <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
-            <view v-else-if="supplierExceptionLoading && !supplierExceptionRows.length" class="state-card">正在读取供应商异常...</view>
-            <view v-else-if="supplierExceptionRows.length" class="synced-todo-list">
-              <button v-for="item in supplierExceptionRows" :key="supplierExceptionKey(item)" class="synced-todo-card supplier-exception-card" @click="openSupplierExceptionTodo(item)">
-                <view class="synced-todo-head">
-                  <text>{{ supplierExceptionTitle(item) }}</text>
-                  <text>{{ supplierExceptionStatus(item) }}</text>
-                </view>
-                <text class="synced-todo-content">{{ supplierExceptionContent(item) }}</text>
-                <view class="synced-todo-meta">
-                  <text v-for="meta in supplierExceptionMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
-                </view>
-              </button>
+            <view v-if="supplierExceptionExpanded">
+              <view class="todo-filter-tabs">
+                <button :class="{ active: supplierExceptionFilter === 'active' }" @click="supplierExceptionFilter = 'active'">
+                  进行中 {{ supplierExceptionRows.length }}
+                </button>
+                <button :class="{ active: supplierExceptionFilter === 'archived' }" @click="supplierExceptionFilter = 'archived'">
+                  已归档 {{ supplierExceptionArchivedRows.length }}
+                </button>
+              </view>
+              <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
+              <view v-else-if="supplierExceptionLoading && !supplierExceptionVisibleRows.length" class="state-card">正在读取供应商异常...</view>
+              <view v-else-if="supplierExceptionVisibleRows.length" class="synced-todo-list">
+                <button v-for="item in supplierExceptionVisibleRows" :key="supplierExceptionKey(item)" class="synced-todo-card supplier-exception-card" @click="openSupplierExceptionTodo(item)">
+                  <view class="synced-todo-head">
+                    <text>{{ supplierExceptionTitle(item) }}</text>
+                    <text>{{ supplierExceptionStatus(item) }}</text>
+                  </view>
+                  <text class="synced-todo-content">{{ supplierExceptionContent(item) }}</text>
+                  <view class="synced-todo-meta">
+                    <text v-for="meta in supplierExceptionMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
+                  </view>
+                </button>
+              </view>
+              <view v-else class="state-card dashed">
+                {{ supplierExceptionFilter === 'archived' ? '暂无已归档供应商异常' : '暂无供应商异常待办' }}
+              </view>
             </view>
-            <view v-else class="state-card dashed">暂无供应商异常待办</view>
           </view>
 
-          <view class="quality-dispatch-panel todo-sync-panel">
+          <view v-if="qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel todo-sync-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
@@ -94,30 +120,38 @@
             <view v-else class="state-card dashed">暂无品质分发待办</view>
           </view>
 
-          <view v-if="drawingAnomalyLoading || drawingAnomalyError || drawingAnomalyRows.length" class="drawing-anomaly-panel todo-sync-panel">
+          <view v-if="drawingAnomalyRows.length" class="drawing-anomaly-panel todo-sync-panel">
             <view class="panel-head">
               <view>
-                <text class="panel-title">图纸型号异常</text>
-                <text class="panel-subtitle">{{ drawingAnomalyRows.length ? `${drawingAnomalyRows.length} 条待核对` : '暂无图纸型号异常' }}</text>
+                <text class="panel-title">图纸型号异常待办</text>
+                <text class="panel-subtitle">{{ drawingAnomalyRows.length ? `${drawingAnomalyRows.length} 条待跟进 · 请核对图纸后回复加工方` : '暂无图纸型号异常待办' }}</text>
               </view>
-              <button class="small-outline-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
+              <view class="panel-actions">
+                <button class="small-outline-btn" :disabled="drawingAnomalyLoading" @click="loadDrawingAnomalyTodos">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
+                <button class="small-outline-btn" @click="drawingAnomalyExpanded = !drawingAnomalyExpanded">
+                  <text>{{ drawingAnomalyExpanded ? '收起' : '展开' }}</text>
+                  <uni-icons :type="drawingAnomalyExpanded ? 'up' : 'down'" size="15" color="#334155" />
+                </button>
+              </view>
             </view>
-            <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
-            <view v-else-if="drawingAnomalyLoading && !drawingAnomalyRows.length" class="state-card">正在读取图纸型号异常...</view>
-            <view v-else-if="drawingAnomalyRows.length" class="synced-todo-list">
-              <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="synced-todo-card drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
-                <view class="synced-todo-head">
-                  <text>{{ drawingAnomalyTitle(item) }}</text>
-                  <text>待核对</text>
-                </view>
-                <text class="synced-todo-content">{{ drawingAnomalyContent(item) }}</text>
-                <view class="synced-todo-meta">
-                  <text v-for="meta in drawingAnomalyMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
-                </view>
-              </button>
+            <view v-if="drawingAnomalyExpanded">
+              <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
+              <view v-else-if="drawingAnomalyLoading && !drawingAnomalyRows.length" class="state-card">正在读取图纸型号异常...</view>
+              <view v-else-if="drawingAnomalyRows.length" class="synced-todo-list">
+                <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="synced-todo-card drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
+                  <view class="synced-todo-head">
+                    <text>{{ drawingAnomalyTitle(item) }}</text>
+                    <text>待核对</text>
+                  </view>
+                  <text class="synced-todo-content">{{ drawingAnomalyContent(item) }}</text>
+                  <view class="synced-todo-meta">
+                    <text v-for="meta in drawingAnomalyMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
+                  </view>
+                </button>
+              </view>
             </view>
           </view>
 
@@ -262,51 +296,40 @@
                               <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
                             </view>
                           </view>
-                          <view v-else-if="isQuoteWorkbenchRow(purchaseOrder)" class="mobile-quote-detail">
-                            <view v-for="candidate in todoQuoteCandidates(purchaseOrder)" :key="candidate.key" class="mobile-quote-supplier">
-                              <view class="mobile-quote-supplier-head">
-                                <view>
-                                  <text>{{ candidate.supplierName }}</text>
-                                  <text>{{ candidate.supplierCode || '-' }}</text>
-                                </view>
-                                <text>{{ candidate.priceLabel }}</text>
-                              </view>
-                              <view class="mobile-quote-summary">
-                                <text>交期 {{ formatQuoteDate(candidate.deliveryDate) }}</text>
-                                <text>共 {{ candidate.detailCount || workbenchDetailRows(purchaseOrder).length }} 条</text>
-                              </view>
-                              <view v-for="(line, lineIndex) in quoteDisplayLines(purchaseOrder, candidate)" :key="`${candidate.key}-${line.requestDetailId || lineIndex}`" class="mobile-quote-line">
-                                <view>
-                                  <text>{{ line.materialName }}</text>
-                                  <text>{{ line.specification }}</text>
-                                </view>
-                                <view>
-                                  <text>数量 {{ line.quantity }}</text>
-                                  <text>单价 {{ line.unitPrice }}</text>
-                                </view>
-                              </view>
-                            </view>
-                          </view>
+                          <purchase-agent-quote-status
+                            v-else-if="isQuoteWorkbenchRow(purchaseOrder)"
+                            :candidates="todoQuoteCandidates(purchaseOrder)"
+                            :detail-count="workbenchDetailRows(purchaseOrder).length"
+                          />
                           <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
                             <view
                               v-for="(group, groupIndex) in todoDetailGroups(purchaseOrder)"
                               :key="todoDetailGroupKey(group, groupIndex)"
                               class="purchase-todo-detail-group"
                             >
-                              <view class="purchase-todo-detail-group-head">
-                                <text>{{ todoDetailGroupLabel(group, groupIndex) }}</text>
-                                <text>{{ todoGroupDetails(group).length }} 条明细</text>
-                              </view>
-                              <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
-                                <view>
-                                  <text>{{ todoDetailName(detail) }}</text>
-                                  <text>{{ todoDetailMeta(detail) }}</text>
+                              <button class="purchase-todo-detail-group-head" @click.stop="toggleTodoDetailGroup(purchaseOrder, group, groupIndex)">
+                                <uni-icons class="detail-group-chevron" :type="todoDetailGroupExpanded(purchaseOrder, group, groupIndex) ? 'bottom' : 'right'" size="15" color="#475569" />
+                                <text class="detail-group-name">{{ todoDetailGroupLabel(group, groupIndex) }}</text>
+                                <text
+                                  v-if="publishGroupPriceStatus(group)"
+                                  :class="`detail-group-price-status ${publishGroupPriceStatus(group).key}`"
+                                >
+                                  {{ publishGroupPriceStatus(group).label }}
+                                </text>
+                                <text class="detail-group-count">{{ todoGroupDetails(group).length }} 条明细</text>
+                              </button>
+                              <template v-if="todoDetailGroupExpanded(purchaseOrder, group, groupIndex)">
+                                <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
+                                  <view>
+                                    <text>{{ todoDetailName(detail) }}</text>
+                                    <text>{{ todoDetailMeta(detail) }}</text>
+                                  </view>
+                                  <view>
+                                    <text>{{ todoDetailSplitBasis(detail, group) }}</text>
+                                    <text>{{ todoDetailReceiveSite(detail, group) }}</text>
+                                  </view>
                                 </view>
-                                <view>
-                                  <text>{{ todoDetailSplitBasis(detail, group) }}</text>
-                                  <text>{{ todoDetailReceiveSite(detail, group) }}</text>
-                                </view>
-                              </view>
+                              </template>
                             </view>
                           </view>
                           <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
@@ -324,6 +347,7 @@
                           :submitting="publishInquirySubmitting"
                           @close="closePublishInquiryPopup"
                           @download="downloadTodoDetailDrawing"
+                          @maintain="openSplitAdjustment(purchaseOrder)"
                           @preview="previewTodoDetailDrawing"
                           @refresh="refreshPublishSplitDetail"
                           @select-site="handleInlineSelectSite"
@@ -344,26 +368,40 @@
                       </button>
                     </view>
                     <view v-if="todoDetailExpanded(row)" class="purchase-todo-detail-panel">
-                      <view v-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
+                      <purchase-agent-quote-status
+                        v-if="isQuoteWorkbenchRow(row)"
+                        :candidates="todoQuoteCandidates(row)"
+                        :detail-count="workbenchDetailRows(row).length"
+                      />
+                      <view v-else-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
                         <view
                           v-for="(group, groupIndex) in todoDetailGroups(row)"
                           :key="todoDetailGroupKey(group, groupIndex)"
                           class="purchase-todo-detail-group"
                         >
-                          <view class="purchase-todo-detail-group-head">
-                            <text>{{ todoDetailGroupLabel(group, groupIndex) }}</text>
-                            <text>{{ todoGroupDetails(group).length }} 条明细</text>
-                          </view>
-                          <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
-                            <view>
-                              <text>{{ todoDetailName(detail) }}</text>
-                              <text>{{ todoDetailMeta(detail) }}</text>
+                          <button class="purchase-todo-detail-group-head" @click.stop="toggleTodoDetailGroup(row, group, groupIndex)">
+                            <uni-icons class="detail-group-chevron" :type="todoDetailGroupExpanded(row, group, groupIndex) ? 'bottom' : 'right'" size="15" color="#475569" />
+                            <text class="detail-group-name">{{ todoDetailGroupLabel(group, groupIndex) }}</text>
+                            <text
+                              v-if="publishGroupPriceStatus(group)"
+                              :class="`detail-group-price-status ${publishGroupPriceStatus(group).key}`"
+                            >
+                              {{ publishGroupPriceStatus(group).label }}
+                            </text>
+                            <text class="detail-group-count">{{ todoGroupDetails(group).length }} 条明细</text>
+                          </button>
+                          <template v-if="todoDetailGroupExpanded(row, group, groupIndex)">
+                            <view v-for="(detail, detailIndex) in todoGroupDetails(group)" :key="todoDetailKey(detail, detailIndex)" class="purchase-todo-detail-row">
+                              <view>
+                                <text>{{ todoDetailName(detail) }}</text>
+                                <text>{{ todoDetailMeta(detail) }}</text>
+                              </view>
+                              <view>
+                                <text>{{ todoDetailSplitBasis(detail, group) }}</text>
+                                <text>{{ todoDetailReceiveSite(detail, group) }}</text>
+                              </view>
                             </view>
-                            <view>
-                              <text>{{ todoDetailSplitBasis(detail, group) }}</text>
-                              <text>{{ todoDetailReceiveSite(detail, group) }}</text>
-                            </view>
-                          </view>
+                          </template>
                         </view>
                       </view>
                       <view v-else class="purchase-todo-detail-empty">当前任务暂未返回逐条物料明细，请先刷新拆单分组。</view>
@@ -381,6 +419,7 @@
                       :submitting="publishInquirySubmitting"
                       @close="closePublishInquiryPopup"
                       @download="downloadTodoDetailDrawing"
+                      @maintain="openSplitAdjustment(row)"
                       @preview="previewTodoDetailDrawing"
                       @refresh="refreshPublishSplitDetail"
                       @select-site="handleInlineSelectSite"
@@ -403,13 +442,13 @@
             <input
               v-model="traceQueryDraft"
               confirm-type="search"
-              placeholder="查询设计单、模号、采购申请、订单、零件、供应商"
+              :placeholder="isOutsourceOnlyBuyer ? '查询项目号、模号、项目名称或委外工单' : '查询设计单、模号、采购申请、订单、零件、供应商'"
               @confirm="applyTraceQuery"
             />
             <button class="query-btn" :disabled="traceLoading" @click="applyTraceQuery">查询</button>
           </view>
 
-          <view class="trace-filters">
+          <view v-if="!isOutsourceOnlyBuyer" class="trace-filters">
             <view class="filter-row">
               <button
                 v-for="option in traceViewOptions"
@@ -435,7 +474,7 @@
           <view class="trace-panel">
             <view class="trace-title-row">
               <view>
-                <text class="panel-title">订单流程追踪</text>
+                <text class="panel-title">{{ isOutsourceOnlyBuyer ? '委外流程追踪' : '订单流程追踪' }}</text>
                 <text class="panel-subtitle">{{ traceSummaryText }}</text>
               </view>
               <button class="icon-refresh" :disabled="traceLoading" @click="loadTraces">
@@ -571,7 +610,7 @@
                 auto-height
                 maxlength="-1"
                 confirm-type="send"
-                placeholder="可查询采购订单、跟进供应商报价或整理异常..."
+                :placeholder="chatPlaceholder"
                 placeholder-class="home-input-placeholder"
                 @confirm="sendMessage"
               />
@@ -625,6 +664,24 @@
                   </view>
                 </view>
               </view>
+              <view v-if="message.uiActions && message.uiActions.length" class="message-action-list">
+                <button
+                  v-for="(action, actionIndex) in message.uiActions"
+                  :key="action.id || `${action.actionType || 'action'}-${actionIndex}`"
+                  class="message-action-button"
+                  @click="handleAiUiAction(action)"
+                >
+                  <text>{{ action.title || action.label || '打开业务操作' }}</text>
+                  <text v-if="action.description">{{ action.description }}</text>
+                </button>
+              </view>
+              <outsource-interaction-panel
+                v-if="isOutsourceOnlyBuyer && message.interaction"
+                :interaction="message.interaction"
+                :session-id="sessionId"
+                :enabled="outsourceOperationsEnabled && !procurementContextError"
+                @session-updated="applySession"
+              />
             </view>
           </view>
           <view id="bottom-anchor" class="bottom-anchor" />
@@ -654,7 +711,7 @@
           auto-height
           maxlength="-1"
           confirm-type="send"
-          :placeholder="`输入${roleLabelText}相关问题...`"
+          :placeholder="chatPlaceholder"
           placeholder-class="message-input-placeholder"
           @confirm="sendMessage"
         />
@@ -686,30 +743,42 @@
             <text>新对话</text>
           </button>
         </view>
-        <view class="drawer-section">
-          <view class="drawer-section-title">
-            <uni-icons type="chat" size="17" color="#64748b" />
-            <text>历史记录</text>
-          </view>
-          <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
-          <view v-else-if="!localSessions.length" class="session-empty">暂无历史会话</view>
-          <template v-else>
-            <view
-              v-for="item in localSessions"
-              :key="item.sessionId"
-              :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'"
-              @click="openHistorySession(item)"
-            >
-              <view class="session-item-main">
-                <text class="session-title">{{ item.title }}</text>
-                <text class="session-time">{{ item.timeLabel }}</text>
-              </view>
-              <button class="session-delete" @click.stop="deleteHistorySession(item)">
-                <uni-icons type="trash" size="16" color="#94a3b8" />
-              </button>
+        <scroll-view class="drawer-content-scroll" scroll-y>
+          <procurement-project-tree
+            :role-key="roleKey"
+            :tree="projectTree"
+            :loading="projectTreeLoading"
+            :error="projectTreeError"
+            :active-session-id="sessionId"
+            :opening-key="projectOpeningKey"
+            @refresh="loadProjectTree(true)"
+            @open-session="openProjectBusinessSession"
+          />
+          <view class="drawer-section">
+            <view class="drawer-section-title">
+              <uni-icons type="chat" size="17" color="#64748b" />
+              <text>对话</text>
             </view>
-          </template>
-        </view>
+            <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
+            <view v-else-if="!localSessions.length" class="session-empty">暂无对话</view>
+            <template v-else>
+              <view
+                v-for="item in localSessions"
+                :key="item.sessionId"
+                :class="sessionId === item.sessionId && currentMode === 'chat' ? 'session-item active' : 'session-item'"
+                @click="openHistorySession(item)"
+              >
+                <view class="session-item-main">
+                  <text class="session-title">{{ item.title }}</text>
+                  <text class="session-time">{{ item.timeLabel }}</text>
+                </view>
+                <button class="session-delete" @click.stop="deleteHistorySession(item)">
+                  <uni-icons type="trash" size="16" color="#94a3b8" />
+                </button>
+              </view>
+            </template>
+          </view>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -1001,9 +1070,15 @@
               <view class="split-group-head-row">
                 <button class="split-group-toggle" @click="togglePublishGroup(group, index)">
                   <uni-icons :type="publishGroupExpanded(group, index) ? 'bottom' : 'right'" size="16" color="#475569" />
-                  <view>
-                    <text>{{ publishGroupLabel(group, index) }}</text>
-                    <text>{{ publishGroupDetailText(group) }}</text>
+                  <view class="split-group-summary">
+                    <text class="split-group-name">{{ publishGroupLabel(group, index) }}</text>
+                    <text
+                      v-if="publishGroupPriceStatus(group)"
+                      :class="`split-group-price-status ${publishGroupPriceStatus(group).key}`"
+                    >
+                      {{ publishGroupPriceStatus(group).label }}
+                    </text>
+                    <text class="split-group-detail-count">· {{ publishGroupDetailText(group) }}</text>
                   </view>
                 </button>
                 <view class="split-receive-sites">
@@ -1054,6 +1129,14 @@
 
         <view class="split-workbench-footer">
           <button
+            class="split-maintain-btn"
+            :disabled="publishInquirySubmitting"
+            @click="openSplitAdjustment(publishInquiryTarget)"
+          >
+            <uni-icons type="list" size="17" color="#ffffff" />
+            <text>维护临时分组</text>
+          </button>
+          <button
             class="primary-wide-btn"
             :disabled="publishInquirySubmitting || !publishInquiryGroups.length"
             @click="submitPublishInquiry"
@@ -1064,6 +1147,14 @@
         </view>
       </view>
     </uni-popup>
+
+    <purchase-agent-split-adjustment
+      v-if="splitAdjustmentTarget"
+      :request-id="splitAdjustmentTarget.requestId"
+      :task-id="splitAdjustmentTarget.taskId"
+      @close="closeSplitAdjustment"
+      @saved="handleSplitAdjustmentSaved"
+    />
 
     <uni-popup ref="approvalPopup" type="bottom">
       <view class="manager-approval-popup">
@@ -1113,17 +1204,55 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
+import { authGuard } from '../../../router/guard'
 import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
+import {
+  isProcurementProjectSessionSummary,
+  procurementProjectTreeApi
+} from '../../../api/purchase/procurementProjectTree'
+import { procurementRoleContextApi } from '../../../api/purchase/procurementRoleContext'
+import { outsourceScopeApi } from '../../../api/purchase/outsourceScope'
 import { agentNotificationApi } from '../../../api/common/agentNotification'
 import { useToast } from '../../../hooks/useToast'
+import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectTree'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
+import { openAiNotification } from '../../../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
+import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
+import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
+import {
+  splitGroupDisplayName as splitGroupDisplayLabel,
+  splitGroupPriceStatus as splitGroupPricePresentation
+} from '../../../api/purchase/splitGroupDisplayAdapter'
+import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
+import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 
 const roleKey = ref('purchase_user')
+const {
+  projectTree,
+  projectTreeLoading,
+  projectTreeError,
+  loadProjectTree
+} = useProcurementProjectTree(roleKey)
 const isPurchaseManager = computed(() => roleKey.value === 'purchase_manager')
-const roleLabelText = computed(() => isPurchaseManager.value ? '采购主管' : '采购人员')
+const procurementContext = ref(null)
+const procurementContextLoading = ref(false)
+const procurementContextError = ref('')
+const isOutsourceOnlyBuyer = computed(() => Boolean(procurementContext.value?.isOutsourceOnlyBuyer))
+const procurementAllowedSkills = computed(() => Array.isArray(procurementContext.value?.allowedSkills) ? procurementContext.value.allowedSkills : [])
+const outsourceOperationsEnabled = computed(() => (
+  isOutsourceOnlyBuyer.value &&
+  procurementContext.value?.roleAvailable === true &&
+  procurementContext.value?.capabilities?.outsourceManagement === true &&
+  procurementAllowedSkills.value.includes('outsource_query')
+))
+const roleLabelText = computed(() => {
+  if (isPurchaseManager.value) return '采购主管'
+  return isOutsourceOnlyBuyer.value ? '委外采购人员' : '采购人员'
+})
 const localSessionsKey = computed(() => `${roleKey.value}_ai_conversation_sessions`)
 
 const traceViewOptions = [
@@ -1158,7 +1287,7 @@ const defaultBuyerReceiveSites = [
   { receiveSiteId: 2, receiveSiteName: '江苏', receiveSiteType: 'outsource', receiveSiteTypeLabel: '委外点', receiveAddressSnapshot: '江苏' },
   { receiveSiteId: 1, receiveSiteName: '青岛', receiveSiteType: 'factory', receiveSiteTypeLabel: '本厂', receiveAddressSnapshot: '青岛' }
 ]
-const purchasePromptGroups = [
+const basePurchasePromptGroups = [
   {
     title: '项目对话',
     prompts: [
@@ -1194,9 +1323,45 @@ const purchasePromptGroups = [
     ]
   }
 ]
+const outsourcePurchasePromptGroups = [
+  {
+    title: '委外项目',
+    prompts: [
+      '查看全部委外项目',
+      '查询指定委外工单和批次进度',
+      '查看 M250238-P4 的委外流程',
+      '有哪些委外项目存在交付风险？'
+    ]
+  },
+  {
+    title: '委外跟进',
+    prompts: [
+      '有哪些委外异常需要处理？',
+      '催一下加工商确认交期',
+      '汇总当前加工商匹配和接单情况',
+      '查看需要发料或补料的委外任务'
+    ]
+  }
+]
+const OUTSOURCE_TODO_ACTIONS = {
+  outsource_confirmation: 'outsource.inquiry.open',
+  outsource_material_supply_task: 'outsource.material_ship.open',
+  outsource_exception: 'outsource.exception.open',
+  outsource_project_decision_needed: 'outsource.project.open'
+}
+const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
+  pageNum: 1,
+  pageSize: 30,
+  enrichSplitDetails: false,
+  enrichDrawings: false
+})
+const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 15000
+const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 15000
 const toast = useToast()
 
 const currentMode = ref('todo')
+let workbenchRefreshTimer = null
+let workbenchRefreshInFlight = false
 const sessionId = ref('')
 const residentSessionId = ref('')
 const sessionState = ref({})
@@ -1206,6 +1371,7 @@ const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
 let redirectingToManager = false
+const pendingDeepLinkPrompt = ref('')
 const scrollIntoView = ref('')
 
 const sessionDrawer = ref(null)
@@ -1235,19 +1401,19 @@ const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
 const supplierExceptionLoading = ref(false)
 const supplierExceptionError = ref('')
+const supplierExceptionExpanded = ref(false)
+const supplierExceptionFilter = ref('active')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
+const drawingAnomalyExpanded = ref(false)
 const expandedWorkbenchGroups = ref({})
 const expandedWorkbenchRows = ref({})
 const expandedTodoDetails = ref({})
-const roleQueueItems = ref([])
-const roleQueuePendingCount = ref(0)
-const roleQueueLoading = ref(false)
-const roleQueueError = ref('')
+const expandedTodoDetailGroups = ref({})
 const actionBusyKey = ref('')
 const priceApprovalTarget = ref(null)
 const priceApprovalReason = ref('')
@@ -1264,6 +1430,7 @@ const receiveSiteOptions = ref([])
 const receiveSiteLoading = ref(false)
 const publishInquirySubmitting = ref(false)
 const publishInquiryRefreshing = ref(false)
+const splitAdjustmentTarget = ref(null)
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -1285,17 +1452,29 @@ const selectedTraceKey = ref('')
 
 const localSessions = ref([])
 const historyLoading = ref(false)
+const projectOpeningKey = ref('')
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
+const purchasePromptGroups = computed(() => isOutsourceOnlyBuyer.value
+  ? outsourcePurchasePromptGroups
+  : basePurchasePromptGroups)
+const chatPlaceholder = computed(() => isOutsourceOnlyBuyer.value
+  ? '可查询委外项目、工单批次、加工商匹配或交付风险...'
+  : '可查询采购订单、跟进供应商报价或整理异常...')
 const pageTitle = computed(() => {
   if (currentMode.value === 'todo') return `${roleLabelText.value}待办事项`
   if (currentMode.value === 'orderCenter') return `${roleLabelText.value}订单中心`
   return `${roleLabelText.value}工作台`
 })
+const supplierExceptionVisibleRows = computed(() => (
+  supplierExceptionFilter.value === 'archived'
+    ? supplierExceptionArchivedRows.value
+    : supplierExceptionRows.value
+))
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
-const workbenchRequestCount = computed(() => workbenchGroups.value.length)
+const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
 )))
@@ -1461,6 +1640,42 @@ function supplierExceptionMeta(item = {}) {
     { label: '类型', value: firstText(item.exceptionTypeLabel, item.exception_type_label, item.exceptionType, item.exception_type) }
   ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
+
+function supplierExceptionSourceRecords(item = {}) {
+  const latestNegotiation = record(item.latestNegotiation || item.latest_negotiation || item.negotiation)
+  const supplierReply = record(
+    latestNegotiation.supplierReply ||
+    latestNegotiation.supplier_reply ||
+    item.supplierReply ||
+    item.supplier_reply
+  )
+  return [latestNegotiation, supplierReply, item]
+}
+
+function supplierExceptionIsArchived(item = {}) {
+  const sources = supplierExceptionSourceRecords(item)
+  const archiveStatus = firstRecordText(sources, ['archiveStatus', 'archive_status']).toLowerCase()
+  const todoStatus = firstRecordText(sources, ['todoStatus', 'todo_status']).toLowerCase()
+  const status = firstRecordText(sources, ['status', 'processStatus', 'process_status']).toLowerCase()
+  return ['archived', 'closed', 'completed', 'cancelled'].includes(archiveStatus) ||
+    ['done', 'closed', 'completed', 'cancelled'].includes(todoStatus) ||
+    ['archived', 'closed', 'completed', 'cancelled'].includes(status)
+}
+
+function normalizeSupplierExceptionRows(rows = [], archiveMode = 'active') {
+  return normalizeList(rows).filter((item) => {
+    const sources = supplierExceptionSourceRecords(item)
+    const exceptionId = firstRecordText(sources, [
+      'exceptionId',
+      'exception_id',
+      'businessId',
+      'business_id'
+    ])
+    if (!exceptionId) return false
+    return (archiveMode === 'archived') === supplierExceptionIsArchived(item)
+  })
+}
+
 function qualityDispatchKey(item) {
   return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
 }
@@ -1475,9 +1690,50 @@ function qualityDispatchStageLabel(item) {
   const map = { pending_quality_dispatch: '待品质分发', pending_solution: '待填解决方法', pending_procurement_review: '待采购发起', pending_supplier_reply: '待供应商回复', pending_buyer_confirmation: '待采购确认', pending_supplier_ack: '待供应商确认', pending_procurement_archive: '待采购归档', pending_reporter_confirm: '待上报方确认', pending_quality_archive: '待品质归档', closed: '已关闭', archived: '已归档' }
   return map[stage] || stage || '品质处理'
 }
+
+function numericUserId(value) {
+  const number = Number(firstText(value))
+  return Number.isFinite(number) && number > 0 ? number : null
+}
+
+function qualityDispatchResponsibleUserIds(item = {}) {
+  const values = normalizeList(item.responsibleUserIds || item.responsible_user_ids)
+  const primary = numericUserId(item.responsibleUserId || item.responsible_user_id)
+  const ids = values.map(numericUserId).filter(Boolean)
+  if (primary) ids.push(primary)
+  return new Set(ids)
+}
+
+function viewerCanSeeQualityDispatch(item = {}) {
+  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
+  const openStages = new Set([
+    'pending_quality_dispatch',
+    'pending_solution',
+    'pending_procurement_review',
+    'pending_supplier_reply',
+    'pending_buyer_confirmation',
+    'pending_supplier_ack',
+    'pending_procurement_archive',
+    'pending_reporter_confirm',
+    'pending_quality_archive'
+  ])
+  if (!openStages.has(stage)) return false
+
+  const viewerUserId = numericUserId(procurementContext.value?.userId)
+  const reporterUserId = numericUserId(item.reporterUserId || item.reporter_user_id)
+  if (viewerUserId && reporterUserId && viewerUserId === reporterUserId) return true
+  if (stage === 'pending_solution') {
+    return Boolean(viewerUserId && qualityDispatchResponsibleUserIds(item).has(viewerUserId))
+  }
+  if (stage === 'pending_reporter_confirm') {
+    return Boolean(viewerUserId && reporterUserId && viewerUserId === reporterUserId)
+  }
+  return false
+}
+
 function qualityDispatchVisibleRows(rows = []) {
   const byRepair = new Map()
-  normalizeList(rows).forEach((item, index) => {
+  normalizeList(rows).filter(viewerCanSeeQualityDispatch).forEach((item, index) => {
     const key = firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, `quality:${index}`)
     const current = byRepair.get(key)
     if (!current) {
@@ -1504,7 +1760,22 @@ function qualityDispatchMeta(item) {
   ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
 function drawingAnomalyRowsFromNotifications(rows) {
-  return normalizeList(rows).filter((item) => notificationType(item) === 'processor_drawing_anomaly_reported')
+  const byOrder = new Map()
+  normalizeList(rows)
+    .filter((item) => notificationType(item) === 'processor_drawing_anomaly_reported')
+    .forEach((item, index) => {
+      const payload = notificationPayload(item)
+      const orderNo = firstText(payload.orderNo, payload.order_no, item.orderNo, item.order_no)
+      const source = firstText(item.notificationType, item.notification_type) ? 'erp' : 'role'
+      const key = orderNo || `${source}:${firstText(item.id, item.notificationId, item.notification_id, index)}`
+      if (source === 'erp' && byOrder.has(key)) return
+      byOrder.set(key, item)
+    })
+  return Array.from(byOrder.values()).sort((left, right) => {
+    const leftTime = new Date(firstText(left.createdAt, left.created_at)).getTime() || 0
+    const rightTime = new Date(firstText(right.createdAt, right.created_at)).getTime() || 0
+    return rightTime - leftTime
+  })
 }
 function drawingAnomalyKey(item) {
   const payload = notificationPayload(item)
@@ -2383,7 +2654,6 @@ function openOrToggleWorkbenchRow(row = {}) {
 function groupPurchaseWorkbenchRows(rows = []) {
   const groups = new Map()
   rows.forEach((row) => {
-    if (!purchaseWorkbenchRowVisible(row)) return
     const label = workbenchProjectLabel(row)
     const key = label || 'unknown'
     const current = groups.get(key) || {
@@ -2408,12 +2678,6 @@ function groupPurchaseWorkbenchRows(rows = []) {
       rows: group.rows.sort((left, right) => workbenchRowTitle(left).localeCompare(workbenchRowTitle(right), 'zh-CN'))
     }))
     .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
-}
-
-function purchaseWorkbenchRowVisible(row = {}) {
-  const label = firstText(workbenchProjectLabel(row), workbenchRowTitle(row))
-  if (/M250238[-.]P7/i.test(label)) return false
-  return true
 }
 
 function workbenchGroupStatus(group = {}) {
@@ -2705,7 +2969,7 @@ function todoDetailGroupLabel(group = {}, index = 0) {
 }
 
 function splitGroupDisplayName(group = {}, index = 0) {
-  return displayValue(firstText(group.groupName, group.group_name, group.name, group.groupNo, group.group_no), `拆单分组 ${index + 1}`)
+  return splitGroupDisplayLabel(group, index)
 }
 
 function todoDetailKey(detail = {}, index = 0) {
@@ -2946,6 +3210,22 @@ function toggleTodoDetails(todo = {}) {
   }
 }
 
+function todoDetailGroupExpansionKey(todo = {}, group = {}, index = 0) {
+  return `${todoKey(todo)}:${todoDetailGroupKey(group, index)}`
+}
+
+function todoDetailGroupExpanded(todo = {}, group = {}, index = 0) {
+  return expandedTodoDetailGroups.value[todoDetailGroupExpansionKey(todo, group, index)] === true
+}
+
+function toggleTodoDetailGroup(todo = {}, group = {}, index = 0) {
+  const key = todoDetailGroupExpansionKey(todo, group, index)
+  expandedTodoDetailGroups.value = {
+    ...expandedTodoDetailGroups.value,
+    [key]: !todoDetailGroupExpanded(todo, group, index)
+  }
+}
+
 function isPendingSplitTodo(todo = {}) {
   return workbenchRowTone(todo) === 'pending'
 }
@@ -3034,22 +3314,39 @@ function todoBuyerTaskId(todo = {}) {
 
 function todoQuoteCandidateSources(todo = {}) {
   const { payload, order, orderPayload, quote, erpPayload } = todoSource(todo)
-  const dispatchCandidates = uniqueRecordRows(recordArrayByKeys(workbenchSourceRecords(todo), ['dispatches']))
-    .filter((dispatch) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(firstText(dispatch.status).toLowerCase()))
-    .map((dispatch) => {
-      const reply = record(dispatch.reply)
-      const dispatchPayload = record(dispatch.payload)
+  const progressRecords = [
+    ...workbenchSourceRecords(todo),
+    ...workbenchSplitGroupRecords(todo)
+  ]
+  const progressCandidates = uniqueRecordRows(recordArrayByKeys(progressRecords, [
+    'dispatches',
+    'assignments',
+    'candidateSuppliers',
+    'candidate_suppliers',
+    'suppliers',
+    'supplierQueue',
+    'supplier_queue',
+    'supplierAssignments',
+    'supplier_assignments'
+  ]))
+    .map((candidate) => {
+      const reply = record(candidate.reply || candidate.quoteResult || candidate.quote_result)
+      const candidatePayload = record(candidate.payload)
       return {
-        ...dispatchPayload,
+        ...candidatePayload,
         ...reply,
-        ...dispatch,
-        supplierId: firstText(dispatch.supplier_id, dispatch.supplierId, dispatchPayload.supplierId),
-        supplierName: firstText(dispatch.supplier_name, dispatch.supplierName, dispatchPayload.supplierName, reply.submittedBy),
-        supplierCode: firstText(dispatch.supplier_code, dispatch.supplierCode, dispatchPayload.supplierCode),
-        linePrices: normalizeList(reply.linePrices || reply.line_prices),
+        ...candidate,
+        supplierId: firstText(candidate.supplier_id, candidate.supplierId, candidate.partnerId, candidate.partner_id, candidatePayload.supplierId),
+        supplierName: firstText(candidate.supplier_name, candidate.supplierName, candidate.partnerName, candidate.partner_name, candidatePayload.supplierName, reply.submittedBy),
+        supplierCode: firstText(candidate.supplier_code, candidate.supplierCode, candidate.partnerCode, candidate.partner_code, candidatePayload.supplierCode),
+        linePrices: normalizeList(reply.linePrices || reply.line_prices || candidate.linePrices || candidate.line_prices),
         totalPrice: firstText(reply.totalPrice, reply.total_price, reply.finalConfirmedPrice),
-        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, dispatchPayload.deliveryDate),
-        submittedAt: firstText(reply.submittedAt, dispatch.replied_at, dispatch.updated_at)
+        deliveryDate: firstText(reply.deliveryDate, reply.delivery_date, candidatePayload.deliveryDate, candidate.deliveryDate, candidate.delivery_date),
+        submittedAt: firstText(candidate.submittedAt, candidate.submitted_at, candidate.dispatchAt, candidate.dispatch_at, candidate.sentAt, candidate.sent_at),
+        quotedAt: firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at, reply.submittedAt, reply.submitted_at),
+        deadlineAt: firstText(candidate.deadlineAt, candidate.deadline_at, candidate.replyDeadlineAt, candidate.reply_deadline_at, candidate.quoteExpiresAt, candidate.quote_expires_at),
+        priorityIndex: firstText(candidate.priorityIndex, candidate.priority_index, candidate.rank, candidate.rankNo, candidate.rank_no),
+        dispatchId: firstText(candidate.dispatchId, candidate.dispatch_id, candidate.erpDispatchId, candidate.erp_dispatch_id)
       }
     })
   return [
@@ -3057,7 +3354,7 @@ function todoQuoteCandidateSources(todo = {}) {
     ...normalizeList(order.quoteResults || order.quote_results || order.supplierQuotes || order.supplier_quotes || order.quotes),
     ...normalizeList(orderPayload.quoteResults || orderPayload.quote_results || orderPayload.supplierQuotes || orderPayload.supplier_quotes || orderPayload.quotes),
     ...normalizeList(erpPayload.quoteResults || erpPayload.quote_results || erpPayload.supplierQuotes || erpPayload.supplier_quotes || erpPayload.quotes),
-    ...dispatchCandidates,
+    ...progressCandidates,
     ...(Object.keys(quote).length ? [quote] : [])
   ].map(record).filter((item) => Object.keys(item).length)
 }
@@ -3132,23 +3429,52 @@ function todoQuoteCandidates(todo = {}) {
   return todoQuoteCandidateSources(todo).map((candidate, index) => {
     const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
     const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
+    const supplierCode = firstText(candidate.supplierCode, candidate.supplier_code, candidate.partnerCode, candidate.partner_code, candidate.vendorCode, candidate.vendor_code)
     const price = quoteCandidatePrice(candidate)
     const deliveryDate = firstText(candidate.deliveryDate, candidate.delivery_date, candidate.promisedDeliveryDate, candidate.promised_delivery_date, candidate.quoteDeliveryDate, candidate.quote_delivery_date)
     const lines = quoteCandidateLines(candidate)
-    const key = firstText(candidate.id, candidate.orderSupplierId, candidate.order_supplier_id, `${supplierId || supplierName}:${price ?? '-'}:${deliveryDate || index}`)
+    const status = firstText(candidate.status, candidate.statusCode, candidate.status_code).toLowerCase()
+    const quotedAt = firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at, candidate.replyAt, candidate.reply_at)
+    const submittedAt = firstText(candidate.submittedAt, candidate.submitted_at, candidate.dispatchAt, candidate.dispatch_at, candidate.sentAt, candidate.sent_at)
+    const deadlineAt = firstText(candidate.deadlineAt, candidate.deadline_at, candidate.replyDeadlineAt, candidate.reply_deadline_at, candidate.quoteExpiresAt, candidate.quote_expires_at)
+    const hasQuotedState = ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(status)
+    const hasLinePrice = lines.some((line) => Number(quoteLinePriceValue(line) || 0) > 0)
+    const hasQuote = hasQuotedState || Number(price || 0) > 0 || hasLinePrice || Boolean(quotedAt)
+    const inquiryDispatched = Boolean(
+      firstText(candidate.dispatchId, candidate.dispatch_id, candidate.erpDispatchId, candidate.erp_dispatch_id, submittedAt) ||
+      ['published', 'quote_pending', 'quote_collecting', 'pending_quote', 'inquiry_sent'].includes(status)
+    )
+    const key = firstText(supplierId, supplierCode, supplierName, candidate.id, candidate.orderSupplierId, candidate.order_supplier_id, `supplier:${index}`)
     if (seen.has(key)) return null
     seen.add(key)
+    const statusLabel = hasQuote
+      ? '已报价'
+      : inquiryDispatched
+        ? '已询价'
+        : displayValue(firstText(candidate.statusLabel, candidate.status_label), '待报价')
+    const priorityIndex = Number(firstText(candidate.priorityIndex, candidate.priority_index, candidate.rank, candidate.rankNo, candidate.rank_no))
     return {
       ...candidate,
       key,
       supplierId,
+      supplierCode,
       supplierName,
       price,
-      priceLabel: price === null ? '价格待确认' : `¥${price.toFixed(2)}`,
+      priceLabel: price === null ? '0' : `¥${price.toFixed(2)}`,
+      statusLabel,
+      statusTone: hasQuote ? 'quoted' : inquiryDispatched ? 'inquired' : 'pending',
+      priorityIndex: Number.isFinite(priorityIndex) && priorityIndex > 0 ? priorityIndex : index + 1,
+      replyLabel: hasQuote
+        ? (quotedAt ? `报价 ${formatQuoteDateTime(quotedAt)}` : '正式报价已返回')
+        : (submittedAt ? `询价 ${formatQuoteDateTime(submittedAt)}` : '等待供应商报价'),
+      deadlineAt,
+      deadlineLabel: deadlineAt ? formatQuoteDateTime(deadlineAt) : '-',
       deliveryDate,
       deliveryLabel: deliveryDate ? `交期：${deliveryDate}` : '交期待确认',
       lines,
-      detailCount: lines.length
+      displayLines: lines.length ? quoteDisplayLines(todo, { ...candidate, lines }) : [],
+      detailCount: lines.length,
+      hasQuote
     }
   }).filter(Boolean)
 }
@@ -3458,6 +3784,19 @@ function publishGroupLabel(group = {}, index = 0) {
   return splitGroupDisplayName(group, index)
 }
 
+function formatQuoteDateTime(value) {
+  const text = firstText(value)
+  if (!text) return '-'
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text.replace('T', ' ').slice(0, 16).replace(/-/g, '/')
+  const pad = (part) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function publishGroupPriceStatus(group = {}) {
+  return splitGroupPricePresentation(group)
+}
+
 function publishGroupDetailText(group = {}) {
   const details = normalizeList(group.details || group.groupDetails || group.group_details || group.splitDetails || group.split_details)
   return `${details.length} 条物料明细`
@@ -3591,9 +3930,30 @@ async function openPublishInquiryPopup(todo) {
 
 function closePublishInquiryPopup() {
   publishInquiryPopup.value?.close?.()
+  splitAdjustmentTarget.value = null
   publishInquiryTarget.value = null
   publishInquiryGroups.value = []
   expandedPublishGroups.value = {}
+}
+
+function openSplitAdjustment(todo = {}) {
+  const requestId = todoRequestId(todo)
+  if (!requestId) {
+    toast.showErrorToast('缺少采购申请 ID，无法维护临时分组。')
+    return
+  }
+  splitAdjustmentTarget.value = {
+    requestId,
+    taskId: todoBuyerTaskId(todo)
+  }
+}
+
+function closeSplitAdjustment() {
+  splitAdjustmentTarget.value = null
+}
+
+async function handleSplitAdjustmentSaved() {
+  await refreshPublishSplitDetail()
 }
 
 function handleInlineSelectSite({ groupIndex, site } = {}) {
@@ -3701,24 +4061,6 @@ async function submitPriceApprovalConfirm() {
   }
 }
 
-function roleQueueItemKey(item = {}, index = 0) {
-  return firstText(item.id, item.key, `${item.kind || 'queue'}:${index}`)
-}
-
-function roleQueueItemTitle(item = {}) {
-  return displayValue(firstText(item.title, item.name), '当前待办任务')
-}
-
-function roleQueueItemSubtitle(item = {}) {
-  return displayValue(firstText(item.subtitle, item.summary, item.kind), '点击进入对话处理')
-}
-
-function roleQueueDisplayNo(item = {}) {
-  const title = firstText(item.title)
-  const parts = title.split(/[：:]/)
-  return firstText(parts.length > 1 ? parts.slice(1).join(':') : '', title)
-}
-
 function numericIdFromItemKey(value, expectedKind = '') {
   const text = firstText(value)
   if (!text) return ''
@@ -3727,63 +4069,6 @@ function numericIdFromItemKey(value, expectedKind = '') {
     return parts[1]
   }
   return ''
-}
-
-function isPurchaseExecutionQueueItem(item = {}) {
-  return firstText(item.kind, item.task_type, item.taskType) === 'purchase_execution'
-}
-
-function roleQueuePurchaseExecutionInput(item = {}) {
-  const payload = payloadOf(item)
-  const erpItem = record(payload.erpExecutionItem || payload.erp_execution_item)
-  const itemKey = firstText(item.id, item.key, payload.itemKey, payload.item_key, erpItem.itemKey)
-  const requestId = firstText(
-    item.requestId,
-    item.request_id,
-    payload.requestId,
-    payload.request_id,
-    payload.purchaseRequestId,
-    erpItem.requestId,
-    numericIdFromItemKey(itemKey, 'request')
-  )
-  const requestNo = firstText(item.requestNo, item.request_no, payload.requestNo, payload.request_no, erpItem.requestNo)
-  const orderNo = firstText(item.orderNo, item.order_no, payload.orderNo, payload.order_no, erpItem.orderNo, roleQueueDisplayNo(item))
-  return cleanRecord({
-    requestId,
-    requestNo,
-    orderNo,
-    action: firstText(payload.stage, erpItem.stage, item.task_type, item.taskType, item.kind)
-  })
-}
-
-function roleQueueLaunchPrompt(item = {}) {
-  return `${roleQueueItemTitle(item)} ${roleQueueItemSubtitle(item)} 请帮我处理下一步`
-}
-
-async function openRoleQueueItem(item = {}) {
-  if (isPurchaseExecutionQueueItem(item)) {
-    const input = roleQueuePurchaseExecutionInput(item)
-    if (input.requestId || input.requestNo) {
-      try {
-        const res = await purchaseAiWorkbenchApi.ensurePurchaseExecutionSession(input)
-        if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '打开采购执行会话失败')
-        currentMode.value = 'chat'
-        sessionId.value = firstText(res.data?.session_id, res.data?.id)
-        applySession(res)
-        inputText.value = roleQueueLaunchPrompt(item)
-        upsertLocalSession({
-          sessionId: sessionId.value,
-          title: res.data?.title || roleQueueItemTitle(item),
-          updatedAt: new Date().toISOString()
-        })
-        return
-      } catch (error) {
-        toast.showErrorToast(error?.message || '打开采购执行会话失败')
-      }
-    }
-  }
-  currentMode.value = 'chat'
-  inputText.value = roleQueueLaunchPrompt(item)
 }
 
 function purchaseWorkbenchExecutionInput(row = {}) {
@@ -3857,7 +4142,44 @@ function normalizeMessage(raw = {}) {
     role: firstText(raw.role, raw.type).includes('user') ? 'user' : firstText(raw.role, raw.type, 'assistant'),
     content: firstText(raw.content, raw.text, raw.message),
     createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()),
-    widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets).map((widget) => record(widget))
+    widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets).map((widget) => record(widget)),
+    uiActions: normalizeList(raw.uiActions || raw.ui_actions || raw.actions || meta.uiActions || meta.ui_actions)
+      .map((action, index) => normalizeAiUiAction(action, index))
+      .filter(Boolean),
+    interaction: normalizeOutsourceInteraction(raw.interaction || raw.interaction_request || meta.interaction || meta.interaction_request)
+  }
+}
+
+function normalizeAiUiAction(value, index = 0) {
+  const source = record(value)
+  if (!Object.keys(source).length) return null
+  const payload = record(source.payload)
+  return {
+    ...source,
+    id: firstText(source.id, source.key, `action-${index}`),
+    title: firstText(source.title, source.label, source.name),
+    label: firstText(source.label, source.title, source.name),
+    description: firstText(source.description, source.desc, source.summary),
+    actionType: firstText(source.actionType, source.action_type, source.type),
+    prompt: firstText(source.prompt, source.question, source.content, payload.prompt, payload.question, payload.content),
+    riskLevel: firstText(source.riskLevel, source.risk_level, 'low'),
+    payload
+  }
+}
+
+function normalizeOutsourceInteraction(value) {
+  const source = record(value)
+  if (!Object.keys(source).length) return null
+  return {
+    ...source,
+    actionType: firstText(source.actionType, source.action_type, source.type),
+    riskLevel: firstText(source.riskLevel, source.risk_level, 'medium'),
+    submitLabel: firstText(source.submitLabel, source.submit_label),
+    summaryItems: normalizeList(source.summaryItems || source.summary_items),
+    previewRows: normalizeList(source.previewRows || source.preview_rows),
+    tableColumns: normalizeList(source.tableColumns || source.table_columns),
+    options: normalizeList(source.options),
+    values: record(source.values || source.draftData || source.draft_data)
   }
 }
 
@@ -4073,11 +4395,34 @@ async function ensureCurrentSession(title = `${roleLabelText.value}对话`) {
   return sessionId.value
 }
 
+async function loadProcurementContext() {
+  if (procurementContextLoading.value) return procurementContext.value
+  procurementContextLoading.value = true
+  procurementContextError.value = ''
+  try {
+    const res = await procurementRoleContextApi.get('purchase_user')
+    procurementContext.value = res.data
+    if (res.code !== API_CODE_SUCCESS) {
+      throw new Error(res.message || 'ERP 角色上下文读取失败')
+    }
+    if (!res.data?.roleAvailable) {
+      throw new Error('当前账号没有采购人员 AI 角色权限')
+    }
+    return procurementContext.value
+  } catch (error) {
+    procurementContextError.value = error?.message || 'ERP 角色上下文读取失败'
+    return procurementContext.value
+  } finally {
+    procurementContextLoading.value = false
+  }
+}
+
 async function loadTodoPage() {
   await ensureResidentSession()
   todoLoading.value = true
   todoError.value = ''
   expandedTodoDetails.value = {}
+  expandedTodoDetailGroups.value = {}
   try {
     const [rows] = await Promise.all([
       loadPurchaseWorkbenchRows(),
@@ -4086,12 +4431,11 @@ async function loadTodoPage() {
       loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false).slice(0, 80)
+    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
   } catch (error) {
-    todoError.value = error?.message || '采购待办读取失败'
-    erpTodoRows.value = []
-    expandedWorkbenchGroups.value = {}
+    todoError.value = workbenchRequestErrorMessage(error, '采购待办读取失败')
+    if (!erpTodoRows.value.length) expandedWorkbenchGroups.value = {}
   } finally {
     todoLoading.value = false
   }
@@ -4103,8 +4447,11 @@ async function loadSupplierExceptionTodos() {
   try {
     const res = await purchaseAiWorkbenchApi.listProductionExceptionTodos()
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '供应商异常待办读取失败')
-    supplierExceptionRows.value = normalizeList(res.data?.items)
-    supplierExceptionArchivedRows.value = normalizeList(res.data?.archivedItems || res.data?.archived_items)
+    supplierExceptionRows.value = normalizeSupplierExceptionRows(res.data?.items, 'active')
+    supplierExceptionArchivedRows.value = normalizeSupplierExceptionRows(
+      res.data?.archivedItems || res.data?.archived_items,
+      'archived'
+    )
   } catch (error) {
     supplierExceptionRows.value = []
     supplierExceptionArchivedRows.value = []
@@ -4133,9 +4480,23 @@ async function loadDrawingAnomalyTodos() {
   drawingAnomalyLoading.value = true
   drawingAnomalyError.value = ''
   try {
-    const res = await agentNotificationApi.listUnread({ roleResident: roleKey.value, limit: 50 })
+    const [res, sessionRes] = await Promise.all([
+      agentNotificationApi.listUnread({ roleResident: roleKey.value, limit: 30 }),
+      residentSessionId.value
+        ? purchaseAiWorkbenchApi.getSession(residentSessionId.value)
+        : Promise.resolve(null)
+    ])
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '图纸型号异常读取失败')
-    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications(res.data)
+    if (sessionRes?.code === API_CODE_SUCCESS) {
+      sessionState.value = record(sessionRes.state || sessionRes.data?.state || sessionRes.data?.session?.state)
+    }
+    const roleNotifications = normalizeList(
+      sessionState.value.role_notifications || sessionState.value.roleNotifications
+    )
+    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications([
+      ...roleNotifications,
+      ...normalizeList(res.data)
+    ])
   } catch (error) {
     drawingAnomalyRows.value = []
     drawingAnomalyError.value = error?.message || '图纸型号异常读取失败'
@@ -4147,6 +4508,11 @@ async function loadDrawingAnomalyTodos() {
 function openSupplierExceptionTodo(item) {
   currentMode.value = 'chat'
   inputText.value = `${supplierExceptionTitle(item)}：${supplierExceptionContent(item)}。请协助跟进供应商异常。`
+}
+
+function startSupplierExceptionConversation() {
+  currentMode.value = 'chat'
+  inputText.value = '我要发起供应商异常协商，请先列出当前处于跟单状态、可发起协商的供应商采购单。'
 }
 
 function openQualityDispatchTodo(item) {
@@ -4166,9 +4532,20 @@ async function loadLegacyProcurementTodos() {
 }
 
 async function loadPurchaseWorkbenchRows() {
-  const res = await purchaseAiWorkbenchApi.listPurchaseOrders()
+  const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
+    PURCHASE_WORKBENCH_LIST_PARAMS,
+    { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
+  )
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
   return buildPurchaseWorkbenchRows(normalizeList(res.data))
+}
+
+function workbenchRequestErrorMessage(error, fallback = '采购待办读取失败') {
+  const message = firstText(error?.message, error)
+  if (/timeout|timed out/i.test(message)) {
+    return `${fallback}：接口响应超时，请稍后刷新。`
+  }
+  return message || fallback
 }
 
 function buildPurchaseWorkbenchRows(orders = []) {
@@ -4229,39 +4606,108 @@ function buildPurchaseOrderRows(rows = [], requestKey = '') {
   return Array.from(summaries.values())
 }
 
-async function loadRoleQueue() {
-  roleQueueLoading.value = true
-  roleQueueError.value = ''
-  try {
-    const res = await purchaseAiWorkbenchApi.getRoleQueueSummary(roleKey.value)
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载当前待办任务失败')
-    roleQueueItems.value = normalizeList(res.data?.items || res.data?.tasks || res.data)
-    roleQueuePendingCount.value = Number(res.data?.pendingCount ?? res.data?.pending_count ?? roleQueueItems.value.length) || 0
-  } catch (error) {
-    roleQueueError.value = error?.message || '加载当前待办任务失败'
-    roleQueueItems.value = []
-    roleQueuePendingCount.value = 0
-  } finally {
-    roleQueueLoading.value = false
+function normalizeScopedOutsourceTrace(raw = {}, index = 0) {
+  const source = record(raw)
+  const traceKeyValue = firstText(source.traceKey, source.trace_key, `outsource-trace-${index}`)
+  const projectNo = firstText(source.projectNo, source.project_no)
+  const projectName = firstText(source.projectName, source.project_name)
+  const moldNo = firstText(source.moldNo, source.mold_no)
+  const orderNo = firstText(source.orderNo, source.order_no)
+  const flowStatus = firstText(source.flowStatusLabel, source.flow_status_label, source.flowStatus, source.flow_status, '待跟进')
+  const nextAction = firstText(source.nextAction, source.next_action, '跟进项目进度')
+  const blocker = firstText(source.blocker, source.orchestrationError, source.orchestration_error)
+  const processorName = firstText(source.processorName, source.processor_name, source.supplierName, source.supplier_name, source.partnerName, source.partner_name)
+  const events = normalizeList(source.events).map((rawEvent, eventIndex) => {
+    const event = record(rawEvent)
+    const isBlocker = Boolean(event.isBlocker ?? event.is_blocker)
+    const content = firstText(event.content, event.nextAction, event.next_action)
+    return {
+      ...event,
+      id: firstText(event.id, `${traceKeyValue}:event:${eventIndex}`),
+      stage: firstText(event.step, event.stage, `outsource_${eventIndex}`),
+      status_label: firstText(event.label, event.statusLabel, event.status_label, '流程更新'),
+      next_action: isBlocker ? '' : content,
+      blocker: isBlocker ? content : firstText(event.blocker),
+      occurred_at: firstText(event.occurredAt, event.occurred_at)
+    }
+  })
+  return {
+    ...source,
+    trace_key: traceKeyValue,
+    current_status_label: flowStatus,
+    current_stage: firstText(source.orchestrationStageLabel, source.orchestration_stage_label, source.flowStatus, source.flow_status),
+    next_action: nextAction,
+    blocker,
+    responsible_role: 'purchase_user',
+    identifiers: {
+      ...record(source.identifiers),
+      projectNo,
+      projectName,
+      moldNo,
+      orderNo,
+      inquiryId: source.inquiryId ?? source.inquiry_id,
+      processorName,
+      partnerName: processorName,
+      orchestrationStageLabel: firstText(source.orchestrationStageLabel, source.orchestration_stage_label),
+      orchestrationStatusLabel: firstText(source.orchestrationStatusLabel, source.orchestration_status_label)
+    },
+    events
   }
+}
+
+async function refreshPurchaseWorkbench() {
+  if (workbenchRefreshInFlight || todoLoading.value || currentMode.value !== 'todo') return
+  workbenchRefreshInFlight = true
+  try {
+    const rows = await loadPurchaseWorkbenchRows()
+    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
+    syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
+    todoError.value = ''
+  } catch (error) {
+    const message = workbenchRequestErrorMessage(error, '采购待办刷新失败')
+    todoError.value = erpTodoRows.value.length ? `${message}已保留当前列表。` : message
+  } finally {
+    workbenchRefreshInFlight = false
+  }
+}
+
+function stopTodoAutoRefresh() {
+  if (workbenchRefreshTimer !== null) {
+    clearInterval(workbenchRefreshTimer)
+    workbenchRefreshTimer = null
+  }
+}
+
+function startTodoAutoRefresh() {
+  stopTodoAutoRefresh()
+  workbenchRefreshTimer = setInterval(() => {
+    void refreshPurchaseWorkbench()
+  }, PURCHASE_WORKBENCH_REFRESH_INTERVAL)
 }
 
 async function loadTraces() {
   traceLoading.value = true
   traceError.value = ''
   try {
-    const res = await purchaseAiWorkbenchApi.listProcurementTraces({
-      q: traceQuery.value || null,
-      role_key: roleKey.value,
-      limit: traceQuery.value ? 80 : 160,
-      completed_only: true,
-      search_payload: false,
-      include_reconcile: traceView.value !== 'active',
-      reconcile_only: traceView.value === 'reconciled',
-      shipment_status: traceShipmentStatus.value === 'all' ? null : traceShipmentStatus.value
-    })
+    const res = isOutsourceOnlyBuyer.value
+      ? await outsourceScopeApi.listFlowTraces({
+          q: traceQuery.value || null,
+          limit: traceQuery.value ? 80 : 160
+        })
+      : await purchaseAiWorkbenchApi.listProcurementTraces({
+          q: traceQuery.value || null,
+          role_key: roleKey.value,
+          limit: traceQuery.value ? 80 : 160,
+          completed_only: true,
+          search_payload: false,
+          include_reconcile: traceView.value !== 'active',
+          reconcile_only: traceView.value === 'reconciled',
+          shipment_status: traceShipmentStatus.value === 'all' ? null : traceShipmentStatus.value
+        })
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '订单中心加载失败')
-    traceRows.value = normalizeList(res.data)
+    traceRows.value = isOutsourceOnlyBuyer.value
+      ? normalizeList(res.data).map(normalizeScopedOutsourceTrace)
+      : normalizeList(res.data)
     if (!selectedTraceKey.value && traceRows.value[0]) selectedTraceKey.value = traceKey(traceRows.value[0])
     const firstGroup = groupTracesByMold(traceRows.value)[0]
     if (firstGroup && expandedTraceGroups.value[firstGroup.key] === undefined) {
@@ -4384,7 +4830,7 @@ function traceMoldNo(trace = {}) {
 function traceOrderTitle(trace = {}) {
   const ids = traceIdentifiers(trace)
   return displayValue(
-    firstText(ids.orderNo, ids.order_no, ids.requestNo, ids.request_no, trace.orderNo, trace.requestNo, trace.trace_key),
+    firstText(ids.orderNo, ids.order_no, ids.projectNo, ids.project_no, ids.requestNo, ids.request_no, trace.orderNo, trace.requestNo, trace.trace_key),
     '流程单据'
   )
 }
@@ -4392,6 +4838,7 @@ function traceOrderTitle(trace = {}) {
 function traceOrderType(trace = {}) {
   const ids = traceIdentifiers(trace)
   if (firstText(ids.orderNo, ids.order_no)) return '订单'
+  if (firstText(ids.projectNo, ids.project_no)) return '委外项目'
   if (firstText(ids.requestNo, ids.request_no)) return '采购申请'
   return '流程单据'
 }
@@ -4400,9 +4847,11 @@ function traceSecondary(trace = {}) {
   const ids = traceIdentifiers(trace)
   const part = firstText(ids.partNo, ids.part_no)
   const req = firstText(ids.requestNo, ids.request_no)
+  const project = firstText(ids.projectNo, ids.project_no)
   const supplier = tracePartyName(trace)
   return [
     part ? `零件 ${part}` : '',
+    project && traceOrderType(trace) !== '委外项目' ? `项目 ${project}` : '',
     supplier && supplier !== '未关联对象' ? supplier : '',
     traceIsReconcileCompleted(trace) ? '已完成对账' : '',
     req && traceOrderType(trace) === '订单' ? `申请 ${req}` : ''
@@ -4412,6 +4861,7 @@ function traceSecondary(trace = {}) {
 function tracePartyKind(trace = {}) {
   const ids = traceIdentifiers(trace)
   const role = firstText(trace.responsible_role, trace.current_responsible_role, currentTraceEvent(trace).responsible_role)
+  if (firstText(ids.processorName, ids.processor_name)) return '加工商'
   if (role === 'supplier' || firstText(ids.supplierName, ids.supplier_name, trace.supplierName)) return '供应商'
   if (role === 'warehouse_user') return '仓库'
   if (role === 'design_user') return '设计'
@@ -4472,11 +4922,14 @@ function traceIdentifierItems(trace = {}) {
     ? firstText(trace.current_status_label, currentTraceEvent(trace).next_action, '已完成对账')
     : ''
   return [
+    { key: 'project', label: '项目', value: firstText(ids.projectNo, ids.project_no) },
     { key: 'mold', label: '模号', value: firstText(ids.moldNo, ids.mold_no) },
     { key: 'part', label: '零件', value: firstText(ids.partNo, ids.part_no) },
     { key: 'request', label: '申请', value: firstText(ids.requestNo, ids.request_no) },
     { key: 'order', label: '订单', value: firstText(ids.orderNo, ids.order_no) },
     { key: 'supplier', label: '供应商', value: supplier === '未关联对象' ? '' : supplier },
+    { key: 'inquiry', label: '询价单', value: firstText(ids.inquiryId, ids.inquiry_id) },
+    { key: 'stage', label: '流程阶段', value: firstText(ids.orchestrationStageLabel, ids.orchestration_stage_label) },
     { key: 'statement', label: '对账单', value: firstText(ids.statementNo, ids.statement_no) },
     { key: 'reconcile', label: '对账状态', value: reconcileLabel }
   ].filter((item) => item.value)
@@ -4562,14 +5015,14 @@ async function sendMessage() {
     let id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
     if (!id) return
     let res = isPurchaseManager.value
-      ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+      ? await purchaseManagerAiConversationApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
       : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
     if (res.code !== API_CODE_SUCCESS && isSessionNotFoundError(res)) {
       sessionId.value = ''
       id = await ensureCurrentSession(content.slice(0, 30) || `${roleLabelText.value}对话`)
       if (!id) return
       res = isPurchaseManager.value
-        ? await purchaseManagerAiConversationApi.sendMessage(id, content)
+        ? await purchaseManagerAiConversationApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
         : await purchaseAiWorkbenchApi.sendMessage(id, content, [], { activeRoleKey: roleKey.value })
     }
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
@@ -4846,8 +5299,46 @@ function handleWidgetAction(widget = {}) {
   openTodo()
 }
 
+async function handleAiUiAction(action = {}) {
+  const result = await executeAiAction({
+    roleKey: 'purchase_user',
+    sessionId: sessionId.value,
+    action,
+    sendPrompt: async (prompt) => {
+      inputText.value = firstText(prompt)
+      await sendMessage()
+    }
+  })
+  if (!result.handled) {
+    if (result.error) toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE)
+    else toast.showToast(AI_ACTION_FALLBACK_MESSAGE)
+  }
+}
+
+async function handleNotificationOpen(notification = {}) {
+  const type = notificationType(notification).toLowerCase()
+  if (['outsource_order_approval_pending', 'purchase_approval_todo'].includes(type)) {
+    toast.showToast('该审批由采购主管在采购主管 AI 页面处理。')
+    return
+  }
+  const outsourceAction = OUTSOURCE_TODO_ACTIONS[type]
+  if (outsourceAction) {
+    await handleAiUiAction({
+      actionType: outsourceAction,
+      payload: notificationPayload(notification)
+    })
+    return
+  }
+  const result = await openAiNotification(notification, {
+    roleKey: 'purchase_user',
+    sessionId: sessionId.value
+  })
+  if (!result.handled) toast.showToast(AI_ACTION_FALLBACK_MESSAGE)
+}
+
 function openSessionDrawer() {
   loadLocalSessions()
+  loadProjectTree()
   sessionDrawer.value?.open('left')
 }
 
@@ -4858,9 +5349,21 @@ function closeSessionDrawer() {
 async function loadLocalSessions() {
   historyLoading.value = true
   try {
-    const stored = normalizeList(uni.getStorageSync(localSessionsKey.value)).map(normalizeSessionSummary)
+    const storedRows = normalizeList(uni.getStorageSync(localSessionsKey.value))
     const res = await purchaseAiWorkbenchApi.listSidebarSessionSummaries(roleKey.value)
-    const remote = res.code === API_CODE_SUCCESS ? normalizeList(res.data).map(normalizeSessionSummary) : []
+    const remoteRows = res.code === API_CODE_SUCCESS ? normalizeList(res.data) : []
+    const projectSessionIds = new Set(
+      remoteRows
+        .filter(isProcurementProjectSessionSummary)
+        .map((item) => firstText(item.sessionId, item.session_id, item.id))
+        .filter(Boolean)
+    )
+    const stored = storedRows
+      .filter((item) => !item.isProjectBusiness && !projectSessionIds.has(firstText(item.sessionId, item.session_id, item.id)))
+      .map(normalizeSessionSummary)
+    const remote = remoteRows
+      .filter((item) => !isProcurementProjectSessionSummary(item))
+      .map(normalizeSessionSummary)
     const merged = [...remote, ...stored].filter((item, index, rows) => (
       item.sessionId && rows.findIndex((row) => row.sessionId === item.sessionId) === index
     ))
@@ -4870,6 +5373,38 @@ async function loadLocalSessions() {
     uni.setStorageSync(localSessionsKey.value, localSessions.value)
   } finally {
     historyLoading.value = false
+  }
+}
+
+async function openProjectBusinessSession(payload = {}) {
+  const key = firstText(payload.key, payload.node?.key)
+  if (!key || projectOpeningKey.value) return
+  projectOpeningKey.value = key
+  loading.value = true
+  try {
+    const opened = await procurementProjectTreeApi.openBusinessSession({
+      roleKey: roleKey.value,
+      node: payload.node,
+      context: payload.context,
+      title: payload.title
+    })
+    if (opened.code !== API_CODE_SUCCESS) throw new Error(opened.message || '打开项目业务会话失败')
+    const id = firstText(opened.data?.sessionId, opened.data?.session?.sessionId, opened.data?.session?.id)
+    if (!id) throw new Error('项目业务会话缺少会话编号')
+    const sessionRes = isPurchaseManager.value
+      ? await purchaseManagerAiConversationApi.getSession(id)
+      : await purchaseAiWorkbenchApi.getSession(id)
+    if (sessionRes.code !== API_CODE_SUCCESS) throw new Error(sessionRes.message || '加载项目业务会话失败')
+    closeSessionDrawer()
+    currentMode.value = 'chat'
+    sessionId.value = id
+    applySession(sessionRes)
+    await loadProjectTree(true)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '打开项目业务会话失败')
+  } finally {
+    projectOpeningKey.value = ''
+    loading.value = false
   }
 }
 
@@ -4883,6 +5418,11 @@ async function openHistorySession(item = {}) {
       ? await purchaseManagerAiConversationApi.getSession(item.sessionId)
       : await purchaseAiWorkbenchApi.getSession(item.sessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载历史会话失败')
+    const loadedState = record(res.state || res.data?.state || res.data?.session?.state)
+    const loadedRole = firstText(loadedState.roleResidentKey, loadedState.roleContextKey).toLowerCase()
+    if (loadedRole && loadedRole !== 'purchase_user') {
+      throw new Error('该会话不属于采购人员，已阻止打开。')
+    }
     sessionId.value = item.sessionId
     applySession(res)
   } catch (error) {
@@ -4919,7 +5459,8 @@ function normalizeSessionSummary(session = {}) {
     sessionId: firstText(session.sessionId, session.session_id, session.id),
     title: firstText(session.title, session.name, `${roleLabelText.value}对话`),
     updatedAt,
-    timeLabel: relativeTime(updatedAt)
+    timeLabel: relativeTime(updatedAt),
+    isProjectBusiness: isProcurementProjectSessionSummary(session)
   }
 }
 
@@ -4980,14 +5521,37 @@ onLoad((options = {}) => {
     return
   }
   roleKey.value = 'purchase_user'
+  const supplierName = firstText(options.supplierName, options.supplier_name)
+  const supplierId = firstText(options.supplier_id, options.supplierId)
+  if (supplierName || supplierId) {
+    pendingDeepLinkPrompt.value = `查看加工商${supplierName ? ` ${supplierName}` : ''}${supplierId ? `（ID ${supplierId}）` : ''}的委外项目、询价和交付风险`
+  }
   loadLocalSessions()
 })
 
 onShow(async () => {
   if (redirectingToManager || initialized.value) return
+  const authorized = await authGuard(
+    ['ai:procurementConversation:purchaseUser'],
+    ['purchase_user']
+  )
+  if (!authorized) return
   initialized.value = true
+  await loadProcurementContext()
   await loadTodoPage()
+  startTodoAutoRefresh()
+  if (pendingDeepLinkPrompt.value) {
+    startNewChat()
+    inputText.value = pendingDeepLinkPrompt.value
+    pendingDeepLinkPrompt.value = ''
+  }
 })
+
+onHide(() => {
+  stopTodoAutoRefresh()
+  initialized.value = false
+})
+onUnload(stopTodoAutoRefresh)
 </script>
 
 <style scoped>
@@ -5235,6 +5799,42 @@ onShow(async () => {
   display: block;
   color: #64748b;
   font-size: 21rpx;
+}
+.panel-head > view:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10rpx;
+  flex-shrink: 0;
+}
+.panel-actions .small-outline-btn {
+  padding: 0 14rpx;
+  font-size: 20rpx;
+}
+.todo-filter-tabs {
+  padding: 14rpx 22rpx 0;
+  display: flex;
+  gap: 12rpx;
+}
+.todo-filter-tabs button {
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #64748b;
+  font-size: 21rpx;
+  font-weight: 800;
+}
+.todo-filter-tabs button.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 .todo-sync-panel {
   width: 100%;
@@ -5860,23 +6460,70 @@ onShow(async () => {
   border-radius: 10rpx;
   background: #fff;
 }
-.purchase-todo-detail-group-head,
 .purchase-todo-detail-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14rpx;
 }
 .purchase-todo-detail-group-head {
+  width: 100%;
+  min-height: 62rpx;
+  margin: 0;
   padding: 12rpx 14rpx;
+  border: 0;
+  border-radius: 0;
   background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  overflow: hidden;
+  line-height: 1.35;
+  text-align: left;
 }
-.purchase-todo-detail-group-head text:first-child,
+.purchase-todo-detail-group-head::after {
+  border: 0;
+}
+.detail-group-chevron,
+.detail-group-count,
+.detail-group-price-status {
+  flex: none;
+}
+.detail-group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-group-count {
+  color: #64748b;
+  font-size: 19rpx;
+  white-space: nowrap;
+}
+.detail-group-price-status {
+  padding: 1rpx 8rpx;
+  border: 1rpx solid #d6b98e;
+  border-radius: 999rpx;
+  background: #fffaf0;
+  color: #8a5a20;
+  font-size: 17rpx;
+  font-weight: 800;
+  line-height: 27rpx;
+  white-space: nowrap;
+}
+.detail-group-price-status.priced {
+  border-color: #9fd5bc;
+  background: #effaf4;
+  color: #187354;
+}
 .purchase-todo-detail-row > view:first-child text:first-child {
   color: #0f172a;
   font-size: 22rpx;
   font-weight: 900;
 }
-.purchase-todo-detail-group-head text:last-child,
 .purchase-todo-detail-row text,
 .purchase-todo-detail-empty {
   color: #64748b;
@@ -6397,6 +7044,35 @@ onShow(async () => {
   gap: 12rpx;
   margin-top: 14rpx;
 }
+.message-action-list {
+  display: grid;
+  gap: 10rpx;
+  width: 100%;
+  margin-top: 14rpx;
+}
+.message-action-button {
+  width: 100%;
+  min-height: 62rpx;
+  margin: 0;
+  padding: 12rpx 18rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 12rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  text-align: left;
+  line-height: 1.35;
+}
+.message-action-button text {
+  display: block;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.message-action-button text + text {
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 20rpx;
+  font-weight: 500;
+}
 .widget-card {
   padding: 16rpx;
   border: 1rpx solid #dbe4ef;
@@ -6539,11 +7215,14 @@ onShow(async () => {
 .drawer-link.active {
   background: #dbe7f6;
 }
-.drawer-section {
+.drawer-content-scroll {
   flex: 1;
   min-height: 0;
-  padding-top: 18rpx;
-  overflow-y: auto;
+}
+.drawer-section {
+  display: block;
+  padding: 18rpx 0 30rpx;
+  overflow: visible;
 }
 .drawer-section-title {
   display: flex;
@@ -6709,11 +7388,12 @@ onShow(async () => {
   padding: 12rpx 14rpx;
   justify-content: space-between;
   gap: 12rpx;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .split-group-toggle {
-  width: auto;
-  min-width: 220rpx;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 58rpx;
   margin: 0;
   padding: 0;
@@ -6722,35 +7402,66 @@ onShow(async () => {
   display: flex;
   align-items: center;
   gap: 8rpx;
+  overflow: hidden;
   text-align: left;
 }
-.split-group-toggle view {
-  display: grid;
-  gap: 2rpx;
+.split-group-summary {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7rpx;
+  overflow: hidden;
+  white-space: nowrap;
 }
-.split-group-toggle text:first-child {
+.split-group-name {
+  min-width: 0;
+  overflow: hidden;
   color: #0f172a;
   font-size: 23rpx;
   font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.split-group-toggle text:last-child {
+.split-group-detail-count {
+  flex: none;
   color: #64748b;
   font-size: 20rpx;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.split-group-price-status {
+  flex: none;
+  padding: 1rpx 9rpx;
+  border: 1rpx solid #d6b98e;
+  border-radius: 999rpx;
+  background: #fffaf0;
+  color: #8a5a20;
+  font-size: 18rpx;
+  font-weight: 800;
+  line-height: 28rpx;
+  white-space: nowrap;
+}
+.split-group-price-status.priced {
+  border-color: #9fd5bc;
+  background: #effaf4;
+  color: #187354;
 }
 .split-receive-sites {
+  flex: none;
   gap: 8rpx;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .split-site-option {
   width: auto;
   min-height: 54rpx;
   margin: 0;
-  padding: 0 16rpx;
+  padding: 0 12rpx;
   border: 1rpx solid #cbd5e1;
   border-radius: 10rpx;
   background: #fff;
   color: #334155;
-  font-size: 21rpx;
+  font-size: 19rpx;
+  white-space: nowrap;
 }
 .split-site-option.active {
   border-color: #86c9ae;
@@ -6840,13 +7551,29 @@ onShow(async () => {
   padding: 14rpx 22rpx calc(14rpx + env(safe-area-inset-bottom));
   border-top: 1rpx solid #e2e8f0;
   background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10rpx;
 }
-.split-workbench-footer .primary-wide-btn {
+.split-workbench-footer .primary-wide-btn,
+.split-maintain-btn {
+  width: auto;
   margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8rpx;
+}
+.split-maintain-btn {
+  min-height: 68rpx;
+  padding: 0 18rpx;
+  border: 0;
+  border-radius: 10rpx;
+  background: #0f594d;
+  color: #fff;
+  font-size: 21rpx;
+  font-weight: 900;
 }
 .popup-head {
   display: flex;

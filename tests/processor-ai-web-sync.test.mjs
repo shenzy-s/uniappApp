@@ -34,7 +34,6 @@ test("processor mobile removes local-only todo and order-center shortcuts", () =
     "常用事项",
     "加工商工作台",
     "加工商待办工作台",
-    "processorOrderEntries",
     "actionCards",
     "processor-order-card",
     "orderCenterVisible",

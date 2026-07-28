@@ -21,10 +21,16 @@
       <view v-for="(group, groupIndex) in groups" :key="groupKey(group, groupIndex)" class="group-card">
         <view class="group-head">
           <button class="group-toggle" @click="$emit('toggle-group', { group, groupIndex })">
-            <uni-icons :type="isExpanded(group, groupIndex) ? 'bottom' : 'right'" size="16" color="#475569" />
-            <view>
-              <text>{{ groupLabel(group, groupIndex) }}</text>
-              <text>{{ groupDetails(group).length }} 条明细</text>
+            <uni-icons class="group-chevron" :type="isExpanded(group, groupIndex) ? 'bottom' : 'right'" size="16" color="#475569" />
+            <view class="group-summary">
+              <text class="group-name">{{ groupLabel(group, groupIndex) }}</text>
+              <text
+                v-if="groupPriceStatus(group)"
+                :class="`group-price-status ${groupPriceStatus(group).key}`"
+              >
+                {{ groupPriceStatus(group).label }}
+              </text>
+              <text class="group-detail-count">· {{ groupDetails(group).length }} 条明细</text>
             </view>
           </button>
 
@@ -69,8 +75,9 @@
     <view v-else class="empty-groups">当前任务没有可处理的拆单分组。</view>
 
     <view class="split-actions">
-      <button class="refresh-btn" :disabled="refreshing" @click="$emit('refresh')">
-        {{ refreshing ? '刷新中...' : '刷新拆单' }}
+      <button class="maintain-btn" :disabled="submitting" @click="$emit('maintain')">
+        <uni-icons type="list" size="16" color="#ffffff" />
+        <text>维护临时分组</text>
       </button>
       <button class="submit-btn" :disabled="submitting || !groups.length" @click="$emit('submit')">
         <uni-icons type="paperplane" size="16" color="#fff" />
@@ -81,6 +88,11 @@
 </template>
 
 <script setup>
+import {
+  splitGroupDisplayName,
+  splitGroupPriceStatus
+} from '../../api/purchase/splitGroupDisplayAdapter'
+
 const props = defineProps({
   detailCount: { type: Number, default: 0 },
   expandedGroups: { type: Object, default: () => ({}) },
@@ -93,7 +105,7 @@ const props = defineProps({
   submitting: { type: Boolean, default: false }
 })
 
-defineEmits(['close', 'download', 'preview', 'refresh', 'select-site', 'submit', 'toggle-group'])
+defineEmits(['close', 'download', 'maintain', 'preview', 'refresh', 'select-site', 'submit', 'toggle-group'])
 
 function firstText(...values) {
   const value = values.find((item) => item !== undefined && item !== null && String(item).trim())
@@ -105,7 +117,11 @@ function groupKey(group = {}, index = 0) {
 }
 
 function groupLabel(group = {}, index = 0) {
-  return firstText(group.groupName, group.group_name, group.name, group.groupNo, group.group_no, `拆单分组 ${index + 1}`)
+  return splitGroupDisplayName(group, index)
+}
+
+function groupPriceStatus(group = {}) {
+  return splitGroupPriceStatus(group)
 }
 
 function groupDetails(group = {}) {
@@ -186,13 +202,16 @@ function drawingDownloadUrl(detail = {}) {
 .summary-grid text:last-child { color:#0f172a; font-size:23rpx; font-weight:900; }
 .group-list { display:grid; gap:12rpx; }
 .group-card { overflow:hidden; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; }
-.group-head { min-height:78rpx; padding:10rpx 12rpx; justify-content:space-between; gap:10rpx; flex-wrap:wrap; }
-.group-toggle { width:auto; min-width:180rpx; min-height:52rpx; margin:0; padding:0; border:0; background:transparent; display:flex; align-items:center; gap:7rpx; text-align:left; }
-.group-toggle view { display:grid; gap:2rpx; }
-.group-toggle text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
-.group-toggle text:last-child { color:#64748b; font-size:19rpx; }
-.site-options { gap:7rpx; flex-wrap:wrap; }
-.site-btn { width:auto; min-height:48rpx; margin:0; padding:0 13rpx; border:1rpx solid #cbd5e1; border-radius:9rpx; background:#fff; color:#334155; font-size:19rpx; }
+.group-head { min-height:116rpx; padding:14rpx 16rpx; align-items:stretch; flex-direction:column; justify-content:center; gap:10rpx; flex-wrap:nowrap; }
+.group-toggle { flex:1; width:100%; min-width:0; min-height:58rpx; margin:0; padding:0; border:0; background:transparent; display:flex; align-items:center; gap:9rpx; overflow:hidden; text-align:left; }
+.group-chevron { flex:none; }
+.group-summary { flex:1; display:flex; min-width:0; align-items:center; gap:8rpx; overflow:hidden; white-space:nowrap; }
+.group-name { flex:1; min-width:0; overflow:hidden; color:#0f172a; font-size:25rpx; font-weight:900; text-overflow:ellipsis; white-space:nowrap; }
+.group-detail-count { flex:none; color:#64748b; font-size:20rpx; font-weight:500; white-space:nowrap; }
+.group-price-status { flex:none; padding:2rpx 10rpx; border:1rpx solid #d6b98e; border-radius:999rpx; background:#fffaf0; color:#8a5a20; font-size:19rpx; font-weight:800; line-height:30rpx; white-space:nowrap; }
+.group-price-status.priced { border-color:#9fd5bc; background:#effaf4; color:#187354; }
+.site-options { flex:none; justify-content:flex-end; gap:9rpx; flex-wrap:nowrap; }
+.site-btn { width:auto; min-height:52rpx; margin:0; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; white-space:nowrap; }
 .site-btn.active { border-color:#86c9ae; background:#ecfdf5; color:#187354; }
 .table-scroll { width:100%; border-top:1rpx solid #e2e8f0; background:#f8fafc; }
 .detail-table { width:980rpx; padding:8rpx; box-sizing:border-box; }
@@ -207,8 +226,8 @@ function drawingDownloadUrl(detail = {}) {
 .drawing-cell button { width:38rpx; height:38rpx; margin:0; padding:0; border:1rpx solid #bfdbfe; border-radius:7rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
 .empty-detail,.empty-groups { padding:20rpx; color:#64748b; font-size:21rpx; }
 .split-actions { justify-content:flex-end; gap:10rpx; margin-top:14rpx; }
-.refresh-btn,.submit-btn { width:auto; min-height:58rpx; margin:0; padding:0 17rpx; border-radius:9rpx; font-size:21rpx; font-weight:900; }
-.refresh-btn { border:1rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; }
+.maintain-btn,.submit-btn { width:auto; min-height:58rpx; margin:0; padding:0 17rpx; border-radius:9rpx; background:#0f594d; color:#fff; display:flex; align-items:center; justify-content:center; gap:7rpx; font-size:21rpx; font-weight:900; }
+.maintain-btn { border:0; }
 .submit-btn { border:0; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:7rpx; }
-.refresh-btn[disabled],.submit-btn[disabled] { opacity:.55; }
+.maintain-btn[disabled],.submit-btn[disabled] { opacity:.55; }
 </style>

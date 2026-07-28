@@ -244,7 +244,7 @@ export function useWorkbenchReminderStore() {
       return false
     }
 
-    if (!force && loading.value) return false
+    if (loading.value) return false
     if (!force && lastLoadedAt.value && now - lastLoadedAt.value < 30000) return true
 
     loading.value = true

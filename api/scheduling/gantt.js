@@ -45,7 +45,7 @@ async function execute(requester, message, fallback = {}) {
 export const ganttApi = {
   plan() {
     return execute(
-      () => schedulingHttp.get('/scheduling/api/gantt/plan/'),
+      () => schedulingHttp.get('/scheduling/api/gantt/plan/', null, { timeout: 120000 }),
       '加载甘特计划失败',
       { plan_rows: [] }
     )
@@ -53,7 +53,7 @@ export const ganttApi = {
 
   bars(query = {}) {
     return execute(
-      () => schedulingHttp.get('/scheduling/api/gantt/bars/', cleanQuery(query)),
+      () => schedulingHttp.get('/scheduling/api/gantt/bars/', cleanQuery(query), { timeout: 120000 }),
       '加载甘特工序失败',
       { bars: [] }
     )

@@ -1,20 +1,13 @@
 <template>
-  <view class="workbench-reminder">
+  <view class="workbench-reminder" :style="safeAreaStyle">
     <button v-if="props.showTrigger" class="workbench-reminder-trigger" @click.stop="openPanel">
       <uni-icons type="notification-filled" size="20" color="#28725f" />
       <text v-if="triggerBadgeCount" class="workbench-reminder-badge">{{ triggerBadgeText }}</text>
     </button>
 
-    <uni-popup
-      ref="messagePopup"
-      type="message"
-      background-color="transparent"
-      mask-background-color="rgba(15, 23, 42, 0.36)"
-      :is-mask-click="false"
-      :mask-click="false"
-      @change="onMessagePopupChange"
-    >
-      <uni-popup-message type="warn" :duration="0" :mask-show="false">
+    <view v-if="bannerVisible" :class="expanded ? 'message-layer expanded' : 'message-layer'" :style="messageLayerStyle">
+      <view v-if="expanded" class="message-mask"></view>
+      <view class="message-box">
         <view class="message-wrap">
           <view class="message-summary" @click="toggleInline">
             <view class="message-icon">
@@ -135,8 +128,8 @@
             </view>
           </view>
         </view>
-      </uni-popup-message>
-    </uni-popup>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -164,6 +157,12 @@ const submitting = ref(false)
 const expanded = ref(false)
 const viewMode = ref('list')
 const viewportHeight = ref(0)
+const statusBarHeight = ref(0)
+const currentRoute = ref('')
+let isH5Runtime = false
+// #ifdef H5
+isH5Runtime = true
+// #endif
 
 const items = computed(() => reminderStore.items.value)
 const bannerVisible = computed(() => reminderStore.bannerVisible.value)
@@ -197,6 +196,22 @@ const scrollMaxHeight = computed(() => {
   const height = viewportHeight.value || 680
   return `${Math.max(150, height - 420)}px`
 })
+const safeAreaStyle = computed(() => ({
+  '--workbench-status-bar-height': `${statusBarHeight.value}px`
+}))
+const isCustomNavigationPage = computed(() => currentRoute.value === 'pages/index/index')
+const messageLayerStyle = computed(() => {
+  if (isH5Runtime) {
+    return {
+      top: '54px',
+      bottom: 'auto'
+    }
+  }
+  return {
+    top: isCustomNavigationPage.value ? `${statusBarHeight.value + 54}px` : '10px',
+    bottom: 'auto'
+  }
+})
 const activeItemTitle = computed(() => activeItem.value?.title || '待处理事项')
 const activeItemSubtitle = computed(() => activeItem.value?.subtitle || activeItem.value?.groupLabel || '请及时处理')
 const activeItemLabel = computed(() => activeItem.value?.groupLabel || activeItem.value?.label || '待处理事项')
@@ -215,8 +230,13 @@ function updateViewportHeight() {
   try {
     const info = uni.getSystemInfoSync()
     viewportHeight.value = Number(info.windowHeight || info.screenHeight || 0) || 0
+    statusBarHeight.value = Number(info.statusBarHeight || 0)
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+    currentRoute.value = pages.length ? (pages[pages.length - 1]?.route || '') : ''
   } catch (error) {
     viewportHeight.value = 0
+    statusBarHeight.value = 0
+    currentRoute.value = ''
   }
 }
 
@@ -443,10 +463,16 @@ onShow(() => {
 .workbench-reminder-trigger { position: relative; width: 60rpx; height: 60rpx; min-height: 60rpx; margin: 0; padding: 0; border: 1rpx solid #b7ead8; border-radius: 999rpx; background: #ecfdf5; display: flex; align-items: center; justify-content: center; line-height: 60rpx; box-shadow: 0 8rpx 18rpx rgba(40,114,95,.12); box-sizing: border-box; }
 .workbench-reminder-trigger::after { border: 0; }
 .workbench-reminder-badge { position: absolute; top: -7rpx; right: -8rpx; min-width: 28rpx; height: 28rpx; padding: 0 7rpx; border-radius: 999rpx; background: #ef4444; color: #fff; font-size: 18rpx; line-height: 28rpx; font-weight: 900; box-sizing: border-box; text-align: center; border: 2rpx solid #fff; }
-:deep(.uni-popup.top), :deep(.uni-popup.fixforpc-top) { top:calc(var(--status-bar-height, 0px) + 44px); z-index:320; }
+.message-layer { position:fixed; left:0; right:0; z-index:320; pointer-events:none; }
+.message-mask { position:fixed; left:0; right:0; top:0; bottom:0; z-index:0; background:rgba(15,23,42,.36); pointer-events:auto; }
+.message-box { position:relative; z-index:1; padding:12rpx 20rpx 0; box-sizing:border-box; pointer-events:auto; }
+.message-layer.expanded .message-box { width:100%; max-height:calc(100vh - 180rpx); }
+:deep(.uni-popup.top), :deep(.uni-popup.fixforpc-top) { top:calc(var(--workbench-status-bar-height, 0px) + 44px); z-index:320; }
+:deep(.uni-popup.top .uni-transition), :deep(.uni-popup.fixforpc-top .uni-transition) { top:calc(var(--workbench-status-bar-height, 0px) + 44px) !important; }
+:deep(.uni-popup.top .uni-popup__wrapper), :deep(.uni-popup.fixforpc-top .uni-popup__wrapper) { top:0 !important; }
 :deep(.uni-popup-message) { padding:12rpx 20rpx 0; box-sizing:border-box; }
 :deep(.uni-popup-message__box) { width:100%; max-width:none; margin:0; padding:0; border:0; border-radius:20rpx; background:transparent; box-shadow:0 16rpx 40rpx rgba(15,23,42,.18); overflow:hidden; }
-.message-wrap { padding:0; background:#fff; border:2rpx solid #f1d7b3; border-radius:20rpx; overflow:hidden; }
+.message-wrap { padding:0; background:#fff; border:2rpx solid #f1d7b3; border-radius:20rpx; overflow:hidden; box-shadow:0 16rpx 40rpx rgba(15,23,42,.18); }
 .message-summary { padding:18rpx 20rpx; display:flex; align-items:center; gap:14rpx; background:#fffaf0; }
 .message-summary:active { background:#fff7e6; }
 .message-icon { width:44rpx; height:44rpx; border-radius:50%; background:#f59e0b; display:flex; align-items:center; justify-content:center; flex-shrink:0; box-shadow:0 8rpx 16rpx rgba(245,158,11,.24); }
@@ -468,7 +494,7 @@ onShow(() => {
   border-top-width:0;
 }
 .inline-panel.expanded {
-  max-height:72vh;
+  max-height:68vh;
   opacity:1;
 }
 .inline-panel-inner {
@@ -587,7 +613,6 @@ onShow(() => {
 .primary-action.danger:active { background:#dc2626; }
 .primary-action[disabled] { opacity:.65; }
 /* #ifdef APP-PLUS */
-:deep(.uni-popup.top), :deep(.uni-popup.fixforpc-top) { top:12rpx; }
 .message-summary,.inline-head,.todo-list,.todo-item,.todo-item-title-row,.action-switch,.panel-actions { gap:0; }
 .message-summary > * + * { margin-left:14rpx; }
 .inline-head > * + *,.todo-item > * + *,.todo-item-title-row > * + *,.action-switch > * + *,.panel-actions > * + * { margin-left:12rpx; }

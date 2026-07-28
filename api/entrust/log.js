@@ -46,6 +46,13 @@ function cleanQuery(params = {}) {
 }
 
 export const entrustLogApi = {
+  recordClientMigrationEvent(payload = {}) {
+    return executeRequest(
+      () => http.post('/entrust/log/client-event', payload, { timeout: 1500 }),
+      '记录客户端迁移事件失败'
+    )
+  },
+
   list(params = {}) {
     return executeRequest(
       () => http.get('/entrust/log/list', cleanQuery(params)),

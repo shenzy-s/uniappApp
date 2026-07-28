@@ -352,7 +352,7 @@
     {
       "path": "pages/purchase/outsourceAiConversation/index",
       "style": {
-        "navigationBarTitleText": "委外AI对话",
+        "navigationBarTitleText": "采购人员AI对话",
         "app-plus": {
           "softinputMode": "adjustResize"
         }
@@ -783,6 +783,12 @@
       }
     },
     {
+      "path": "pages/material-inbound/modify-delivery",
+      "style": {
+        "navigationBarTitleText": "修改发货单"
+      }
+    },
+    {
       "path": "pages/material-outbound/index",
       "style": {
         "navigationBarTitleText": "物料出库"
@@ -899,7 +905,7 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarTitleText": "模具排产系统",
+    "navigationBarTitleText": "模具智采",
     "navigationBarBackgroundColor": "#F8F8F8",
     "backgroundColor": "#F8F8F8"
   },
