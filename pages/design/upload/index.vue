@@ -633,50 +633,88 @@ function firstArrayValue(...values) {
   return values.find((value) => Array.isArray(value)) || []
 }
 
+function designPayloadObjects(source = {}) {
+  const queue = [source]
+  const result = []
+  const seen = new Set()
+  while (queue.length && result.length < 12) {
+    const item = queue.shift()
+    if (!item || typeof item !== 'object' || seen.has(item)) continue
+    seen.add(item)
+    result.push(item)
+    ;['data', 'result', 'payload', 'state', 'card', 'parseResult', 'parse_result', 'designUpload', 'design_upload'].forEach((key) => {
+      if (item[key] && typeof item[key] === 'object') queue.push(item[key])
+    })
+  }
+  return result
+}
+
+function resolveDesignPayload(source = {}) {
+  return designPayloadObjects(source).find((item) => {
+    return [
+      item.previewRows,
+      item.preview_rows,
+      item.rows,
+      item.items,
+      item.details,
+      item.materials,
+      item.errors,
+      item.warnings,
+      item.sessionId,
+      item.session_id,
+      item.fileName,
+      item.file_name,
+      item.moldCode,
+      item.mold_code,
+    ].some((value) => value !== undefined && value !== null)
+  }) || source
+}
+
+function payloadValue(source = {}, ...keys) {
+  for (const item of designPayloadObjects(source)) {
+    for (const key of keys) {
+      const value = item[key]
+      if (value !== undefined && value !== null && value !== '') return value
+    }
+  }
+  return undefined
+}
+
 function resolvePreviewRows(source = {}) {
-  const data = source?.data && typeof source.data === 'object' ? source.data : {}
-  return firstArrayValue(
-    source.previewRows,
-    source.preview_rows,
-    source.rows,
-    source.items,
-    source.details,
-    source.materials,
-    data.previewRows,
-    data.preview_rows,
-    data.rows,
-    data.items,
-    data.details,
-    data.materials,
-  )
+  for (const item of designPayloadObjects(source)) {
+    const rows = firstArrayValue(item.previewRows, item.preview_rows, item.rows, item.items, item.details, item.materials)
+    if (rows.length) return rows
+  }
+  return []
 }
 
 function normalizeCard(source = {}) {
+  const payload = resolveDesignPayload(source)
   const sourceRows = resolvePreviewRows(source)
   const importableRows = filterImportablePreviewRows(sourceRows)
   return {
     ...createEmptyCard(),
-    sessionId: Number(source.sessionId ?? source.session_id ?? 0),
-    fileName: source.fileName ?? source.file_name ?? '',
-    sheetType: source.sheetType ?? source.sheet_type ?? sheetType.value,
-    moldCode: source.moldCode ?? source.mold_code ?? '',
-    moldCodeMatched: Boolean(source.moldCodeMatched ?? source.mold_code_matched),
-    warnings: normalizeList(source.warnings),
-    errors: normalizeList(source.errors),
-    validationWarnings: normalizeList(source.validationWarnings || source.validation_warnings),
-    validationErrors: normalizeList(source.validationErrors || source.validation_errors),
+    sessionId: Number(payload.sessionId ?? payload.session_id ?? 0),
+    fileName: payload.fileName ?? payload.file_name ?? '',
+    sheetType: payload.sheetType ?? payload.sheet_type ?? sheetType.value,
+    moldCode: payload.moldCode ?? payload.mold_code ?? '',
+    moldCodeMatched: Boolean(payload.moldCodeMatched ?? payload.mold_code_matched),
+    warnings: normalizeList(payload.warnings),
+    errors: normalizeList(payload.errors),
+    validationWarnings: normalizeList(payload.validationWarnings || payload.validation_warnings),
+    validationErrors: normalizeList(payload.validationErrors || payload.validation_errors),
     previewRows: importableRows,
-    canImport: Boolean(source.canImport ?? source.can_import),
-    parseCanImport: Boolean(source.parseCanImport ?? source.parse_can_import ?? source.canImport ?? source.can_import),
-    duplicateUpload: Boolean(source.duplicateUpload ?? source.duplicate_upload),
-    duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
+    canImport: Boolean(payload.canImport ?? payload.can_import),
+    parseCanImport: Boolean(payload.parseCanImport ?? payload.parse_can_import ?? payload.canImport ?? payload.can_import),
+    duplicateUpload: Boolean(payload.duplicateUpload ?? payload.duplicate_upload),
+    duplicateRequestNo: payload.duplicateRequestNo ?? payload.duplicate_request_no ?? '',
     totalQuantity: importableRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0),
-    expectedDate: source.expectedDate ?? source.expected_date ?? '',
-    designOrderType: source.designOrderType ?? source.design_order_type ?? 'new_model',
-    designOrderSubType: source.designOrderSubType ?? source.design_order_sub_type ?? '',
-    urgencyLevel: source.urgencyLevel ?? source.urgency_level ?? 'normal',
-    requestNo: source.requestNo ?? source.request_no ?? '',
-    statusText: source.statusText ?? source.status_text ?? '',
+    expectedDate: payload.expectedDate ?? payload.expected_date ?? '',
+    designOrderType: payload.designOrderType ?? payload.design_order_type ?? 'new_model',
+    designOrderSubType: payload.designOrderSubType ?? payload.design_order_sub_type ?? '',
+    urgencyLevel: payload.urgencyLevel ?? payload.urgency_level ?? 'normal',
+    requestNo: payload.requestNo ?? payload.request_no ?? '',
+    statusText: payload.statusText ?? payload.status_text ?? '',
   }
 }
 
@@ -746,11 +784,13 @@ async function validateCurrentCard(card = currentCard) {
 
 function isGenericInterfaceError(message) {
   const text = trimText(message)
-  return text === '接口异常' || /^interface error$/i.test(text)
+  return text.includes('接口异常') || /interface\s+error/i.test(text)
 }
 
 function designUploadFailureMessage(source = {}, fallback = '设计上传处理失败') {
-  const message = trimText(source.message || source.msg || source.error || source.detail)
+  const errors = normalizeList(payloadValue(source, 'errors'))
+  const warnings = normalizeList(payloadValue(source, 'warnings'))
+  const message = trimText(errors[0] || warnings[0] || payloadValue(source, 'message', 'msg', 'error', 'detail'))
   if (message && !isGenericInterfaceError(message)) return message
   if (sheetType.value === 'mold_repair') {
     return '解析失败：请确认上传的是修模改模图纸文件，或稍后重试'
@@ -764,7 +804,7 @@ function responseHasUsableDesignPayload(response = {}) {
     return Boolean(payload?.factoryModel || payload?.factory_model || Number(payload?.totalExceptions || payload?.total_exceptions || 0) > 0 || Array.isArray(payload?.exceptions))
   }
   const parsedCard = normalizeCard(response.data || response)
-  return Boolean(parsedCard.sessionId || parsedCard.previewRows.length)
+  return Boolean(parsedCard.previewRows.length)
 }
 
 function applyRepairCard(source, fileName) {
@@ -982,7 +1022,7 @@ function normalizeChosenFile(result = {}) {
   if (typeof file === 'string') return { path: file, name: file.split(/[\\/]/).pop() || '设计上传文件' }
   return {
     path: file?.path || file?.tempFilePath || '',
-    name: file?.name || file?.path?.split(/[\\/]/).pop() || file?.tempFilePath?.split(/[\\/]/).pop() || '设计上传文件',
+    name: file?.name || file?.file?.name || file?.path?.split(/[\\/]/).pop() || file?.tempFilePath?.split(/[\\/]/).pop() || '设计上传文件',
   }
 }
 
@@ -1018,6 +1058,11 @@ async function uploadSelectedFile(file) {
       toast.showSuccessToast(response.message || '修模改模已处理')
     } else {
       const parsedCard = normalizeCard(response.data || response)
+      if (!parsedCard.previewRows.length) {
+        applyCard(parsedCard)
+        toast.showErrorToast(designUploadFailureMessage(response, '设计上传解析失败'))
+        return
+      }
       const checkedCard = await validateCurrentCard(parsedCard)
       applyCard(checkedCard)
       if (checkedCard.errors.length) {

@@ -1103,6 +1103,7 @@
               </scroll-view>
             </view>
           </view>
+          <view v-else-if="publishInquiryRefreshing" class="state-card dashed">正在同步拆单明细...</view>
           <view v-else class="state-card dashed">当前任务没有可处理的拆单分组。</view>
           <view class="split-scroll-bottom-space" />
         </scroll-view>
@@ -1110,7 +1111,7 @@
         <view class="split-workbench-footer">
           <button
             class="split-maintain-btn"
-            :disabled="publishInquirySubmitting"
+            :disabled="publishInquirySubmitting || publishInquiryRefreshing"
             @click="openSplitAdjustment(publishInquiryTarget)"
           >
             <uni-icons type="list" size="17" color="#ffffff" />
@@ -1118,7 +1119,7 @@
           </button>
           <button
             class="primary-wide-btn"
-            :disabled="publishInquirySubmitting || !publishInquiryGroups.length"
+            :disabled="publishInquirySubmitting || publishInquiryRefreshing || !publishInquiryGroups.length"
             @click="submitPublishInquiry"
           >
             <uni-icons type="paperplane" size="17" color="#ffffff" />
@@ -1329,11 +1330,20 @@ const OUTSOURCE_TODO_ACTIONS = {
   outsource_exception: 'outsource.exception.open',
   outsource_project_decision_needed: 'outsource.project.open'
 }
+const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
+  pageNum: 1,
+  pageSize: 30,
+  enrichSplitDetails: false,
+  enrichDrawings: false
+})
+const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 15000
+const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 15000
 const toast = useToast()
 
 const currentMode = ref('todo')
 let workbenchRefreshTimer = null
 let workbenchRefreshInFlight = false
+const splitWorkbenchDetailCache = new Map()
 const sessionId = ref('')
 const residentSessionId = ref('')
 const sessionState = ref({})
@@ -2930,6 +2940,314 @@ function todoGroupEffectiveDetails(group = {}, todo = {}, groupIndex = 0) {
   ))
 }
 
+function firstRecordRows(values = []) {
+  for (const value of values) {
+    const rows = uniqueRecordRows(normalizeList(value))
+    if (rows.length) return rows
+  }
+  return []
+}
+
+function splitDetailPendingRows(detail = {}) {
+  const requestId = detail.requestId ?? detail.request_id
+  const requestNo = detail.requestNo ?? detail.request_no
+  const rows = firstRecordRows([
+    detail.pendingDetails,
+    detail.pending_details,
+    detail.details,
+    detail.requestDetails,
+    detail.request_details,
+    detail.groupDetails,
+    detail.group_details
+  ])
+  return rows.map((row, index) => {
+    const requestDetailId = firstText(
+      row.requestDetailId,
+      row.request_detail_id,
+      row.detailId,
+      row.detail_id,
+      row.id
+    )
+    return {
+      ...row,
+      id: row.id ?? requestDetailId ?? index + 1,
+      index: row.index ?? index + 1,
+      requestDetailId: requestDetailId || row.requestDetailId,
+      request_detail_id: requestDetailId || row.request_detail_id,
+      requestId: row.requestId ?? row.request_id ?? requestId,
+      request_id: row.request_id ?? row.requestId ?? requestId,
+      requestNo: row.requestNo ?? row.request_no ?? requestNo,
+      request_no: row.request_no ?? row.requestNo ?? requestNo,
+      materialName: row.materialName ?? row.material_name ?? row.name,
+      material_name: row.material_name ?? row.materialName ?? row.name,
+      specification: row.specification ?? row.spec,
+      spec: row.spec ?? row.specification,
+      quantity: row.quantity ?? row.remainingQuantity ?? row.remaining_quantity
+    }
+  })
+}
+
+function splitDetailListValues(value) {
+  const values = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/[,\s;，；]+/)
+      : []
+  return uniqueTexts(values.map((item) => firstText(item)))
+}
+
+function splitDetailIdentityTexts(detail = {}) {
+  return uniqueTexts([
+    detail.requestDetailId,
+    detail.request_detail_id,
+    detail.detailId,
+    detail.detail_id,
+    detail.id
+  ])
+}
+
+function splitDetailByIdentity(details = []) {
+  const result = new Map()
+  details.forEach((detail) => {
+    splitDetailIdentityTexts(detail).forEach((value) => {
+      result.set(value, detail)
+    })
+  })
+  return result
+}
+
+function splitGroupIndexValues(group = {}, detailCount = 0) {
+  return splitDetailListValues(group.detailIndexes ?? group.detail_indexes)
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value >= 0 && value < detailCount)
+}
+
+function splitGroupDetailsFromPending(group = {}, pendingDetails = [], fallbackAll = false) {
+  const explicitDetails = firstRecordRows([
+    group.pendingDetails,
+    group.pending_details,
+    group.details,
+    group.detailList,
+    group.detail_list,
+    group.rows
+  ])
+  if (explicitDetails.length) return explicitDetails
+
+  const byId = splitDetailByIdentity(pendingDetails)
+  const selectedByIds = uniqueRecordRows([
+    ...splitDetailListValues(group.detailIds),
+    ...splitDetailListValues(group.requestDetailIds),
+    ...splitDetailListValues(group.detail_ids),
+    ...splitDetailListValues(group.request_detail_ids)
+  ].map((value) => byId.get(value)).filter(recordHasValues))
+  if (selectedByIds.length) return selectedByIds
+
+  const selectedByIndexes = splitGroupIndexValues(group, pendingDetails.length)
+    .map((index) => pendingDetails[index])
+    .filter(recordHasValues)
+  if (selectedByIndexes.length) return uniqueRecordRows(selectedByIndexes)
+
+  return fallbackAll ? pendingDetails : []
+}
+
+function splitGroupDetailIndexes(group = {}, pendingDetails = [], groupDetails = []) {
+  const explicitIndexes = splitGroupIndexValues(group, pendingDetails.length)
+  if (explicitIndexes.length) return explicitIndexes
+
+  const detailIds = new Set(groupDetails.flatMap(splitDetailIdentityTexts))
+  if (!detailIds.size) return []
+
+  return pendingDetails
+    .map((detail, index) => splitDetailIdentityTexts(detail).some((value) => detailIds.has(value)) ? index : null)
+    .filter((value) => value !== null)
+}
+
+function detailWithSplitGroupContext(detail = {}, group = {}) {
+  return {
+    ...detail,
+    materialName: detail.materialName ?? detail.material_name ?? detail.name,
+    material_name: detail.material_name ?? detail.materialName ?? detail.name,
+    specification: detail.specification ?? detail.spec,
+    spec: detail.spec ?? detail.specification,
+    quantity: detail.quantity ?? detail.remainingQuantity ?? detail.remaining_quantity,
+    moldNo: detail.moldNo ?? detail.mold_no ?? group.moldNo ?? group.mold_no,
+    mold_no: detail.mold_no ?? detail.moldNo ?? group.mold_no ?? group.moldNo,
+    bizType: detail.bizType ?? detail.biz_type ?? group.bizType ?? group.biz_type,
+    biz_type: detail.biz_type ?? detail.bizType ?? group.biz_type ?? group.bizType,
+    receiveSiteId: detail.receiveSiteId ?? detail.receive_site_id ?? group.receiveSiteId ?? group.receive_site_id,
+    receive_site_id: detail.receive_site_id ?? detail.receiveSiteId ?? group.receive_site_id ?? group.receiveSiteId,
+    receiveSiteName: detail.receiveSiteName ?? detail.receive_site_name ?? group.receiveSiteName ?? group.receive_site_name,
+    receive_site_name: detail.receive_site_name ?? detail.receiveSiteName ?? group.receive_site_name ?? group.receiveSiteName,
+    receiveSiteType: detail.receiveSiteType ?? detail.receive_site_type ?? group.receiveSiteType ?? group.receive_site_type,
+    receive_site_type: detail.receive_site_type ?? detail.receiveSiteType ?? group.receive_site_type ?? group.receiveSiteType,
+    receiveAddressSnapshot:
+      detail.receiveAddressSnapshot ??
+      detail.receive_address_snapshot ??
+      group.receiveAddressSnapshot ??
+      group.receive_address_snapshot,
+    receive_address_snapshot:
+      detail.receive_address_snapshot ??
+      detail.receiveAddressSnapshot ??
+      group.receive_address_snapshot ??
+      group.receiveAddressSnapshot
+  }
+}
+
+function splitGroupsFromSplitWorkbenchDetail(detail = {}) {
+  const pendingDetails = splitDetailPendingRows(detail)
+  const sourceGroups = firstRecordRows([
+    detail.groups,
+    detail.splitGroups,
+    detail.split_groups
+  ])
+  const groups = sourceGroups.map((group, index) => {
+    const groupKey = firstText(
+      group.groupKey,
+      group.group_key,
+      group.targetGroupKey,
+      group.target_group_key,
+      group.erpGroupKey,
+      group.erp_group_key,
+      group.erpSplitGroupKey,
+      group.erp_split_group_key,
+      group.erpGroupId,
+      group.erp_group_id,
+      group.erpSplitGroupId,
+      group.erp_split_group_id,
+      group.groupNo,
+      group.group_no,
+      group.id,
+      `split-${index + 1}`
+    )
+    const groupDetails = splitGroupDetailsFromPending(group, pendingDetails, sourceGroups.length === 1)
+    const detailIds = uniqueTexts([
+      ...splitDetailListValues(group.detailIds),
+      ...splitDetailListValues(group.requestDetailIds),
+      ...splitDetailListValues(group.detail_ids),
+      ...splitDetailListValues(group.request_detail_ids),
+      ...groupDetails.flatMap(splitDetailIdentityTexts)
+    ])
+    const suppliers = uniqueRecordRows([
+      ...normalizeList(group.candidateSuppliers),
+      ...normalizeList(group.candidate_suppliers),
+      ...normalizeList(group.suppliers)
+    ])
+    return {
+      ...group,
+      groupKey,
+      targetGroupKey: firstText(group.targetGroupKey, group.target_group_key, groupKey),
+      details: groupDetails.map((row) => detailWithSplitGroupContext(row, group)),
+      detailIds,
+      requestDetailIds: detailIds,
+      detailIndexes: splitGroupDetailIndexes(group, pendingDetails, groupDetails),
+      candidateSuppliers: suppliers,
+      suppliers,
+      detailCount: numericValue(group.detailCount ?? group.detail_count) ?? groupDetails.length
+    }
+  })
+  return { groups, pendingDetails }
+}
+
+function publishSplitDetailLookupValue(todo = {}) {
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  const details = [...todoTaskDetails(todo), ...workbenchDetailRows(todo)]
+  return firstText(
+    todoRequestId(todo),
+    numericIdFromItemKey(todo.itemKey, 'request'),
+    numericIdFromItemKey(todo.item_key, 'request'),
+    numericIdFromItemKey(payload.itemKey, 'request'),
+    numericIdFromItemKey(payload.item_key, 'request'),
+    numericIdFromItemKey(order.itemKey, 'request'),
+    numericIdFromItemKey(order.item_key, 'request'),
+    ...details.flatMap((detail) => [
+      detail.requestId,
+      detail.request_id,
+      detail.purchaseRequestId,
+      detail.purchase_request_id,
+      detail.externalRequestId,
+      detail.external_request_id
+    ]),
+    todoRequestNo(todo),
+    payload.purchaseRequestNo,
+    payload.purchase_request_no,
+    orderPayload.purchaseRequestNo,
+    orderPayload.purchase_request_no,
+    erpPayload.purchaseRequestNo,
+    erpPayload.purchase_request_no,
+    ...details.flatMap((detail) => [
+      detail.requestNo,
+      detail.request_no,
+      detail.purchaseRequestNo,
+      detail.purchase_request_no
+    ])
+  )
+}
+
+function splitWorkbenchDetailCacheKey(value) {
+  const text = firstText(value)
+  return text ? text.toUpperCase() : ''
+}
+
+async function loadPublishSplitDetail(todo = {}, options = {}) {
+  const lookup = publishSplitDetailLookupValue(todo)
+  if (!lookup) return { detail: {}, groups: [], pendingDetails: [] }
+  const cacheKey = splitWorkbenchDetailCacheKey(lookup)
+  let detail = options.force ? null : splitWorkbenchDetailCache.get(cacheKey)
+  if (!detail) {
+    const res = await purchaseAiWorkbenchApi.getSplitDetail(lookup)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载拆单详情失败')
+    detail = record(res.data)
+  }
+  const { groups, pendingDetails } = splitGroupsFromSplitWorkbenchDetail(detail)
+  if (cacheKey && groups.length) splitWorkbenchDetailCache.set(cacheKey, detail)
+  return { detail, groups, pendingDetails }
+}
+
+function todoWithRemoteSplitDetail(todo = {}, detail = {}, groups = [], pendingDetails = []) {
+  const payload = payloadOf(todo)
+  const erpPayload = record(payload.erpPayload || payload.erp_payload)
+  const requestId = detail.requestId ?? detail.request_id
+  const requestNo = detail.requestNo ?? detail.request_no
+  return {
+    ...record(todo),
+    requestId: todo.requestId ?? todo.request_id ?? requestId,
+    requestNo: todo.requestNo ?? todo.request_no ?? requestNo,
+    details: pendingDetails.length ? pendingDetails : todo.details,
+    splitGroups: groups.length ? groups : todo.splitGroups,
+    payload: {
+      ...payload,
+      requestId: payload.requestId ?? payload.request_id ?? requestId,
+      requestNo: payload.requestNo ?? payload.request_no ?? requestNo,
+      details: pendingDetails.length ? pendingDetails : payload.details,
+      splitGroups: groups.length ? groups : payload.splitGroups,
+      erpPayload: {
+        ...erpPayload,
+        requestId: erpPayload.requestId ?? erpPayload.request_id ?? requestId,
+        requestNo: erpPayload.requestNo ?? erpPayload.request_no ?? requestNo,
+        splitDetail: detail,
+        erpSplitDetail: detail
+      }
+    }
+  }
+}
+
+async function syncPublishSplitDetailFromErp(todo = {}, options = {}) {
+  if (!todo || (!options.preferRemote && publishInquiryGroups.value.length)) return false
+  const { detail, groups, pendingDetails } = await loadPublishSplitDetail(todo, {
+    force: Boolean(options.force)
+  })
+  if (!groups.length) return false
+  const target = todoWithRemoteSplitDetail(
+    publishInquiryTarget.value || todo,
+    detail,
+    groups,
+    pendingDetails
+  )
+  publishInquiryTarget.value = target
+  publishInquiryGroups.value = groups.map((group, index) => normalizePublishGroup(group, target, index))
+  return true
+}
+
 function todoDetailIdentity(detail = {}) {
   return firstText(detail.requestDetailId, detail.request_detail_id, detail.detailId, detail.detail_id, detail.id)
 }
@@ -3738,11 +4056,11 @@ async function handleTodoAction(todo, action) {
     return
   }
   if (action === 'split') {
-    openPublishInquiryPopup(todo)
+    await openPublishInquiryPopup(todo)
     return
   }
   if (action === 'publish_inquiry') {
-    openPublishInquiryPopup(todo)
+    await openPublishInquiryPopup(todo)
     return
   }
   if (action === 'submit_quotes') {
@@ -3988,8 +4306,21 @@ async function openPublishInquiryPopup(todo) {
   const sourceGroups = directGroups.length ? directGroups : workbenchSplitGroupRecords(todo)
   publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
   resetExpandedPublishGroups()
-  await loadReceiveSites()
-  applyDefaultPublishReceiveSites()
+  const shouldLoadRemoteSplitDetail = !publishInquiryGroups.value.length &&
+    Boolean(publishSplitDetailLookupValue(todo))
+  publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail
+  try {
+    await loadReceiveSites()
+    if (shouldLoadRemoteSplitDetail) {
+      await syncPublishSplitDetailFromErp(todo, { preferRemote: true })
+      resetExpandedPublishGroups()
+    }
+    applyDefaultPublishReceiveSites()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '同步拆单详情失败')
+  } finally {
+    publishInquiryRefreshing.value = false
+  }
 }
 
 function closePublishInquiryPopup() {
@@ -4038,22 +4369,48 @@ async function refreshPublishSplitDetail() {
   const taskId = publishRefreshTaskId.value
   publishInquiryRefreshing.value = true
   try {
+    let synced = false
     if (taskId) {
       const res = await purchaseAiWorkbenchApi.refreshSplitDetail(taskId)
       if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '刷新拆单分组失败')
       const refreshed = record(res.data)
       const groups = normalizeList(refreshed.groups || refreshed.splitGroups || refreshed.split_groups)
-      if (groups.length) publishInquiryGroups.value = groups.map((group, index) => normalizePublishGroup(group, publishInquiryTarget.value, index))
+      if (groups.length) {
+        publishInquiryGroups.value = groups.map((group, index) => normalizePublishGroup(group, publishInquiryTarget.value, index))
+        synced = true
+      }
     }
     await loadTodoPage()
-    if (!taskId) {
+    if (!synced) {
       const currentRequestId = todoRequestId(publishInquiryTarget.value)
-      const current = erpTodoRows.value.find((item) => todoRequestId(item) === currentRequestId)
-      if (current) publishInquiryGroups.value = todoPublishGroups(current).map((group, index) => normalizePublishGroup(group, current, index))
+      const currentRequestNo = todoRequestNo(publishInquiryTarget.value)
+      const current = erpTodoRows.value.find((item) => {
+        const itemRequestId = todoRequestId(item)
+        const itemRequestNo = todoRequestNo(item)
+        return Boolean(
+          (currentRequestId && itemRequestId === currentRequestId) ||
+          (currentRequestNo && itemRequestNo === currentRequestNo)
+        )
+      })
+      if (current) {
+        const directGroups = todoPublishGroups(current)
+        const sourceGroups = directGroups.length ? directGroups : workbenchSplitGroupRecords(current)
+        if (sourceGroups.length) {
+          publishInquiryTarget.value = current
+          publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, current, index))
+          synced = true
+        }
+      }
+    }
+    if (!synced) {
+      synced = await syncPublishSplitDetailFromErp(publishInquiryTarget.value, {
+        preferRemote: true,
+        force: true
+      })
     }
     resetExpandedPublishGroups()
     applyDefaultPublishReceiveSites()
-    toast.showSuccessToast('拆单已刷新')
+    toast.showSuccessToast(synced ? '拆单已刷新' : '未同步到新的拆单分组')
   } catch (error) {
     toast.showErrorToast(error?.message || '刷新拆单分组失败')
   } finally {
@@ -4536,9 +4893,8 @@ async function loadTodoPage() {
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
   } catch (error) {
-    todoError.value = error?.message || '采购待办读取失败'
-    erpTodoRows.value = []
-    expandedWorkbenchGroups.value = {}
+    todoError.value = workbenchRequestErrorMessage(error, '采购待办读取失败')
+    if (!erpTodoRows.value.length) expandedWorkbenchGroups.value = {}
   } finally {
     todoLoading.value = false
   }
@@ -4635,9 +4991,20 @@ async function loadLegacyProcurementTodos() {
 }
 
 async function loadPurchaseWorkbenchRows() {
-  const res = await purchaseAiWorkbenchApi.listPurchaseOrders({ pageSize: 100 })
+  const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
+    PURCHASE_WORKBENCH_LIST_PARAMS,
+    { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
+  )
   if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
   return buildPurchaseWorkbenchRows(normalizeList(res.data))
+}
+
+function workbenchRequestErrorMessage(error, fallback = '采购待办读取失败') {
+  const message = firstText(error?.message, error)
+  if (/timeout|timed out/i.test(message)) {
+    return `${fallback}：接口响应超时，请稍后刷新。`
+  }
+  return message || fallback
 }
 
 function buildPurchaseWorkbenchRows(orders = []) {
@@ -4756,7 +5123,8 @@ async function refreshPurchaseWorkbench() {
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
     todoError.value = ''
   } catch (error) {
-    todoError.value = error?.message || '采购待办刷新失败'
+    const message = workbenchRequestErrorMessage(error, '采购待办刷新失败')
+    todoError.value = erpTodoRows.value.length ? `${message}已保留当前列表。` : message
   } finally {
     workbenchRefreshInFlight = false
   }
@@ -4773,7 +5141,7 @@ function startTodoAutoRefresh() {
   stopTodoAutoRefresh()
   workbenchRefreshTimer = setInterval(() => {
     void refreshPurchaseWorkbench()
-  }, 5000)
+  }, PURCHASE_WORKBENCH_REFRESH_INTERVAL)
 }
 
 async function loadTraces() {

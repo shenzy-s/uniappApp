@@ -600,10 +600,15 @@ const approvalNodes = computed(() => normalizeList(approvalDetail.value.nodes ||
 const approvalRecords = computed(() => normalizeList(approvalDetail.value.records || approvalDetail.value.workflow?.records))
 const commentRequired = computed(() => Boolean(approvalInteraction.value.commentRequired || approvalInteraction.value.comment_required))
 const approvalVersion = computed(() => firstText(approvalDetail.value.version, approvalDetail.value.task?.version, selectedApproval.value?.version, selectedApproval.value?.approvalVersion, selectedApproval.value?.approval_version))
-const approvalVersionRequired = computed(() => (
-  approvalRequiresVersion(approvalDetail.value) ||
-  approvalRequiresVersion(selectedApproval.value || {})
-))
+const approvalVersionRequired = computed(() => {
+  const row = selectedApproval.value || {}
+  const processCode = firstText(row.processCode, row.process_code, approvalDetailValue(approvalDetail.value, 'processCode', 'process_code', 'templateCode', 'template_code'))
+  return (
+    approvalRequiresVersion(approvalDetail.value) ||
+    approvalRequiresVersion(row) ||
+    processCode.toLowerCase() === 'purchase_manual_dispatch_approval'
+  )
+})
 const approvalActionDisabled = computed(() => (
   detailLoading.value ||
   actionLoading.value ||

@@ -1,6 +1,7 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { AI_ROLE_PROFILES } from '../../config/aiRoleProfiles'
 import { roleHistoryApi } from '../ai/roleHistory'
+import { http } from '../request'
 import { inspectionApi } from './inspection'
 
 const ROLE_CONTEXT = AI_ROLE_PROFILES.quality_user

@@ -15,7 +15,7 @@ export default {
 	onShow() {
 		console.log('App Show')
 		const workbenchReminderStore = useWorkbenchReminderStore()
-		workbenchReminderStore.refresh({ force: true })
+		workbenchReminderStore.refresh()
 	},
 	onHide() {
 		console.log('App Hide')
