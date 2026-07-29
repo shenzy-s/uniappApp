@@ -134,7 +134,7 @@
           </view>
         </view>
 
-        <view v-if="isErpQuoteTask(currentItem)" class="erp-quote-tip">
+        <view class="erp-quote-tip">
           当前报价按含税价提交，默认税率 13%
         </view>
 

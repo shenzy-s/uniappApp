@@ -1292,6 +1292,20 @@ async function submitApproval(action) {
       requestId: firstText(row.requestId, row.request_id, row.businessId, row.business_id),
       taskId,
       sourceMode: 'workflow',
+      instanceId: firstText(
+        approvalDetailValue(approvalDetail.value, 'instanceId', 'instance_id'),
+        approvalInstanceId(row)
+      ),
+      businessType: firstText(
+        approvalDetailValue(approvalDetail.value, 'businessType', 'business_type'),
+        row.businessType,
+        row.business_type
+      ),
+      processCode: firstText(
+        approvalDetailValue(approvalDetail.value, 'processCode', 'process_code', 'templateCode', 'template_code'),
+        row.processCode,
+        row.process_code
+      ),
       comment: comment || undefined,
       version: approvalVersion.value,
       idempotencyKey
