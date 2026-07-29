@@ -72,14 +72,15 @@
         </scroll-view>
       </view>
     </view>
+    <view v-else-if="refreshing" class="empty-groups">正在同步拆单明细...</view>
     <view v-else class="empty-groups">当前任务没有可处理的拆单分组。</view>
 
     <view class="split-actions">
-      <button class="maintain-btn" :disabled="submitting" @click="$emit('maintain')">
+      <button class="maintain-btn" :disabled="submitting || refreshing" @click="$emit('maintain')">
         <uni-icons type="list" size="16" color="#ffffff" />
         <text>维护临时分组</text>
       </button>
-      <button class="submit-btn" :disabled="submitting || !groups.length" @click="$emit('submit')">
+      <button class="submit-btn" :disabled="submitting || refreshing || !groups.length" @click="$emit('submit')">
         <uni-icons type="paperplane" size="16" color="#fff" />
         <text>{{ submitting ? '提交中...' : '确认拆单，自动询价/派单' }}</text>
       </button>

@@ -75,6 +75,10 @@ function normalizeList(response = {}) {
   return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
 }
 
+function record(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+}
+
 function buildQuery(params = {}) {
   const query = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
@@ -100,6 +104,87 @@ function numericScalar(value) {
   if (!text) return null
   const number = Number(text)
   return Number.isFinite(number) ? number : null
+}
+
+function purchaseWorkbenchSplitRowsFromResponse(response = {}) {
+  const payload = unwrapDataEnvelope(response)
+  if (Array.isArray(payload)) return getRecordArray(payload)
+  const source = record(payload)
+  for (const key of ['rows', 'items', 'records', 'list', 'results', 'data']) {
+    const rows = getRecordArray(source[key])
+    if (rows.length) return rows
+  }
+  return []
+}
+
+function splitWorkbenchNumericRequestId(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const text = String(value).trim()
+  if (/^\d+$/.test(text)) return text
+  const match = text.match(/(?:erp:request:|request[:#-]?)(\d+)$/i)
+  return match?.[1] || null
+}
+
+async function resolvePurchaseWorkbenchSplitRequestId(requestIdOrNo) {
+  const directRequestId = splitWorkbenchNumericRequestId(requestIdOrNo)
+  if (directRequestId) return directRequestId
+  const requestNo = String(requestIdOrNo || '').trim().toUpperCase()
+  if (!requestNo) throw new Error('缺少采购申请号，无法加载拆单详情。')
+  const response = await http.get('/purchase/workbench/split/list')
+  const matched = purchaseWorkbenchSplitRowsFromResponse(response)
+    .find((row) => String(row.requestNo ?? row.request_no ?? '').trim().toUpperCase() === requestNo)
+  const resolvedRequestId = splitWorkbenchNumericRequestId(matched?.requestId ?? matched?.request_id ?? matched?.id)
+  if (!resolvedRequestId) {
+    throw new Error(`未找到 ${requestNo} 对应的待拆单申请，请刷新订单中心后重试。`)
+  }
+  return resolvedRequestId
+}
+
+function splitDetailCandidateRecords(root = {}) {
+  const source = record(root)
+  const payload = record(source.payload)
+  const data = record(source.data)
+  return [
+    source,
+    record(source.detail),
+    record(source.splitDetail),
+    record(source.split_detail),
+    record(source.erpSplitDetail),
+    record(source.erp_split_detail),
+    data,
+    record(data.detail),
+    record(data.splitDetail),
+    record(data.split_detail),
+    record(data.erpSplitDetail),
+    record(data.erp_split_detail),
+    payload,
+    record(payload.detail),
+    record(payload.splitDetail),
+    record(payload.split_detail),
+    record(payload.erpSplitDetail),
+    record(payload.erp_split_detail)
+  ].filter((item) => Object.keys(item).length)
+}
+
+function purchaseWorkbenchSplitDetailHasData(detail = {}) {
+  return [
+    detail.pendingDetails,
+    detail.pending_details,
+    detail.details,
+    detail.requestDetails,
+    detail.request_details,
+    detail.groupDetails,
+    detail.group_details,
+    detail.groups,
+    detail.splitGroups,
+    detail.split_groups
+  ].some((value) => getRecordArray(value).length > 0)
+}
+
+function purchaseWorkbenchSplitDetailFromResponse(response = {}) {
+  const payload = unwrapDataEnvelope(response)
+  const root = record(payload)
+  return splitDetailCandidateRecords(root).find(purchaseWorkbenchSplitDetailHasData) || root
 }
 
 function buyerSplitConfirmAssignments(groups = []) {
@@ -399,6 +484,18 @@ export const purchaseAiWorkbenchApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '刷新 ERP 拆单分组失败', { state: {} })
+    }
+  },
+
+  async getSplitDetail(requestIdOrNo) {
+    try {
+      const requestId = await resolvePurchaseWorkbenchSplitRequestId(requestIdOrNo)
+      const data = await http.get(`/purchase/workbench/split/${encodeURIComponent(requestId)}`, null, {
+        timeout: 120000
+      })
+      return success(purchaseWorkbenchSplitDetailFromResponse(data))
+    } catch (error) {
+      return failure(error, '加载 ERP 拆单详情失败', { data: {} })
     }
   },
 
