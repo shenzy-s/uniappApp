@@ -1,5 +1,5 @@
 ﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
-import { http } from '../request'
+import { erpApiUrl, http } from '../request'
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -568,7 +568,7 @@ export const purchaseAiWorkbenchApi = {
 
   async publishInquiry(requestId, payload = {}) {
     try {
-      const response = await http.post('/purchase/workbench/split/confirm', {
+      const response = await http.post(erpApiUrl('/purchase/workbench/split/confirm'), {
         requestId: Number(requestId),
         assignments: buyerSplitConfirmAssignments(payload.groups),
         autoRoute: true

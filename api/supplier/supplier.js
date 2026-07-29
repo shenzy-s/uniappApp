@@ -5,6 +5,19 @@ function normalizeText(value) {
   return value == null ? '' : String(value).trim()
 }
 
+export function normalizeSupplierPurchaseOrderId(value) {
+  const text = value == null ? '' : String(value).trim()
+  if (/^\d+$/.test(text)) return text
+  const matched = text.match(/(?:erp-order-supplier|purchase-order|purchase_order|order):(\d+)(?::|$)/i)
+  return matched?.[1] || ''
+}
+
+function supplierPurchaseOrderPath(id, suffix = '') {
+  const orderId = normalizeSupplierPurchaseOrderId(id)
+  if (!orderId) throw new Error('invalid supplier purchase order id')
+  return `/supplier/purchase-order/${encodeURIComponent(orderId)}${suffix}`
+}
+
 function hasText(value) {
   return normalizeText(value).length > 0
 }
@@ -134,7 +147,7 @@ export const supplierApi = {
 
   getPurchaseOrder(id) {
     return executeRequest(
-      () => http.get(`/supplier/purchase-order/${id}`),
+      () => http.get(supplierPurchaseOrderPath(id)),
       'load supplier purchase order detail failed',
       { data: null }
     )
@@ -142,14 +155,14 @@ export const supplierApi = {
 
   acceptPurchaseOrder(id, data) {
     return executeRequest(
-      () => http.put(`/supplier/purchase-order/${id}/accept`, data),
+      () => http.put(supplierPurchaseOrderPath(id, '/accept'), data),
       'accept supplier purchase order failed'
     )
   },
 
   rejectPurchaseOrder(id, data) {
     return executeRequest(
-      () => http.put(`/supplier/purchase-order/${id}/reject`, data),
+      () => http.put(supplierPurchaseOrderPath(id, '/reject'), data),
       'reject supplier purchase order failed'
     )
   },

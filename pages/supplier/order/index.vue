@@ -171,7 +171,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { useToast } from '../../../hooks/useToast'
 import { authGuard } from '../../../router/guard'
-import { supplierApi } from '../../../api/supplier/supplier'
+import { normalizeSupplierPurchaseOrderId, supplierApi } from '../../../api/supplier/supplier'
 import { displayText, formatDateText, formatNumberText, hasText, trimText } from '../shared'
 
 const PAGE_SIZE = 20
@@ -223,13 +223,30 @@ function normalizeOrder(row = {}) {
   const payload = row.payload && typeof row.payload === 'object' ? row.payload : {}
   const order = row.order && typeof row.order === 'object' ? row.order : {}
   const status = String(row.status ?? payload.status ?? '').trim().toLowerCase()
-  const isQuoteTask = String(row.id ?? row.orderSupplierId ?? '').startsWith('dispatch:') || status.includes('quote')
+  const sourceId = row.id ?? row.orderSupplierId ?? row.order_supplier_id
+  const isQuoteTask = String(sourceId ?? '').startsWith('dispatch:') || status.includes('quote')
+  const erpOrderId = [
+    row.purchaseOrderId,
+    row.purchase_order_id,
+    row.erpOrderId,
+    row.erp_order_id,
+    payload.purchaseOrderId,
+    payload.purchase_order_id,
+    payload.orderId,
+    payload.order_id,
+    order.id,
+    order.purchaseOrderId,
+    order.purchase_order_id,
+    sourceId,
+  ].map((value) => normalizeSupplierPurchaseOrderId(value)).find(Boolean) || ''
   const normalizedStatus = isQuoteTask
     ? 'quote_pending'
     : (row.supplierConfirmStatus ?? row.supplier_confirm_status ?? 0)
 
   return {
-    id: row.id ?? row.orderSupplierId ?? row.order_supplier_id,
+    id: isQuoteTask ? sourceId : (erpOrderId || sourceId),
+    sourceId,
+    erpOrderId,
     orderNo: row.orderNo ?? row.order_no ?? payload.orderNo ?? payload.groupNo ?? order.orderNo,
     projectNo: row.projectNo ?? row.project_no ?? payload.projectNo ?? payload.requestNo ?? order.requestNo,
     moldNo: row.moldNo ?? row.mold_no ?? payload.moldNo ?? order.moldNo,
@@ -395,11 +412,12 @@ function goDetail(item) {
     uni.navigateTo({ url: '/pages/supplier/residentAiConversation/index' })
     return
   }
-  if (!item?.id) {
+  const orderId = normalizeSupplierPurchaseOrderId(item?.erpOrderId || item?.id)
+  if (!orderId) {
     toast.showToast('当前订单缺少主键，暂时无法查看')
     return
   }
-  uni.navigateTo({ url: `/pages/supplier/order/detail?id=${encodeURIComponent(item.id)}` })
+  uni.navigateTo({ url: `/pages/supplier/order/detail?id=${encodeURIComponent(orderId)}` })
 }
 
 function goCreateDelivery(item) {
