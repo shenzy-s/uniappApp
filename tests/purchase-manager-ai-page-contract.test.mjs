@@ -519,7 +519,7 @@ test('供应商页面访问供应商接口前执行角色权限校验', () => {
   assert.match(page, /if \(initialized\.value\) return/)
 })
 
-test('供应商待办使用 Web 同源供应商订单接口并限制历史403重试', () => {
+test('供应商待办合并 Web 同源订单与角色队列并限制历史403重试', () => {
   const page = read('pages/supplier/residentAiConversation/index.vue')
   const api = read('api/supplier/residentAiConversation.js')
   const exceptionApi = api.slice(
@@ -528,8 +528,18 @@ test('供应商待办使用 Web 同源供应商订单接口并限制历史403重
   )
 
   assert.match(page, /listSupplierTodoOrders\(\)/)
+  assert.match(page, /getRoleQueueSummary\(\{\s*itemLimit:\s*200\s*\}\)/)
+  assert.match(page, /normalizeList\(agentQueueRes\.data \|\| agentQueueRes\)\.filter\(isSupplierSupplyTask\)/)
+  assert.match(page, /type === 'outsource_material_supply_task'/)
+  assert.match(page, /<text>委外供料发货<\/text>/)
+  assert.match(page, /确认发货并生成发货单/)
+  assert.match(page, /confirmOutsourceMaterialShipment\(\{/)
   assert.doesNotMatch(page.slice(page.indexOf('async function loadRoleQueue'), page.indexOf('async function loadSupplierOrders')), /listSupplierOrders\(/)
   assert.match(api, /scope: 'todo'/)
+  assert.match(api, /itemLimit: options\.itemLimit \|\| options\.limit/)
+  assert.match(api, /\/entrust\/material-supply\/supplier-tasks\/confirm-shipped/)
+  assert.match(api, /logistics_company: input\.logisticsCompany/)
+  assert.match(api, /tracking_no: input\.trackingNo/)
   assert.match(api, /'x-erp-token'/)
   assert.match(api, /'x-erp-authorization'/)
   assert.match(exceptionApi, /http\.get\('\/api\/agent\/procurement\/actions\/production-exception-todos'\)/)

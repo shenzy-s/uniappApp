@@ -76,6 +76,24 @@
             </view>
           </view>
 
+          <view v-if="taskDetails(item).length" class="task-material-list">
+            <view class="task-material-head">
+              <text>物料明细</text>
+              <text>{{ taskDetails(item).length }} 项</text>
+            </view>
+            <view v-for="(material, materialIndex) in taskDetails(item).slice(0, 2)" :key="detailRowKey(material, materialIndex)" class="task-material-row">
+              <view>
+                <text class="material-field-label">物料编码</text>
+                <text class="material-field-value">{{ displayText(material.materialNo) }}</text>
+              </view>
+              <view>
+                <text class="material-field-label">物料名称</text>
+                <text class="material-field-value">{{ displayText(material.materialName) }}</text>
+              </view>
+            </view>
+            <text v-if="taskDetails(item).length > 2" class="task-material-more">另有 {{ taskDetails(item).length - 2 }} 项，点击详情查看</text>
+          </view>
+
           <view class="metric-grid">
             <view class="metric-item primary">
               <text class="metric-value">{{ inspectionTypeText(item.inspectionType) }}</text>
@@ -181,8 +199,18 @@
             </view>
             <view v-for="(item, index) in detailDetails" :key="detailRowKey(item, index)" class="detail-line">
               <view class="detail-line-head">
-                <text>{{ displayText(item.materialName || item.materialNo, '物料') }}</text>
+                <text>物料 {{ index + 1 }}</text>
                 <text>{{ detailResultText(item) }}</text>
+              </view>
+              <view class="detail-material-grid">
+                <view>
+                  <text class="material-field-label">物料编码</text>
+                  <text class="material-field-value">{{ displayText(item.materialNo) }}</text>
+                </view>
+                <view>
+                  <text class="material-field-label">物料名称</text>
+                  <text class="material-field-value">{{ displayText(item.materialName) }}</text>
+                </view>
               </view>
               <view class="detail-line-grid">
                 <text>入库 {{ qtyText(item.inboundQty) }}</text>
@@ -230,7 +258,16 @@
 
           <view v-if="inspectForm.inspectionType !== 'exempt'" class="inspect-detail-list">
             <view v-for="(item, index) in inspectForm.details" :key="detailRowKey(item, index)" class="inspect-detail-card">
-              <text class="inspect-material">{{ displayText(item.materialName || item.materialNo, '物料') }}</text>
+              <view class="detail-material-grid inspect-material-grid">
+                <view>
+                  <text class="material-field-label">物料编码</text>
+                  <text class="material-field-value">{{ displayText(item.materialNo) }}</text>
+                </view>
+                <view>
+                  <text class="material-field-label">物料名称</text>
+                  <text class="material-field-value">{{ displayText(item.materialName) }}</text>
+                </view>
+              </view>
               <view class="field-grid">
                 <view class="field-block"><text class="label">入库数量</text><uni-easyinput :model-value="qtyText(item.inboundQty)" disabled :input-border="false" :styles="inputStyles" /></view>
                 <view class="field-block"><text class="label">抽检数量</text><uni-easyinput v-model="item.sampleQty" type="digit" :disabled="inspectForm.inspectionType === 'full'" :input-border="false" :styles="inputStyles" /></view>
@@ -332,7 +369,7 @@ function normalizeTask(row = {}) {
     createdAt: row.createdAt ?? row.created_at,
     claimedAt: row.claimedAt ?? row.claimed_at,
     completedAt: row.completedAt ?? row.completed_at,
-    details: row.details || [],
+    details: (Array.isArray(row.details) ? row.details : []).map(normalizeDetail),
   }
 }
 function normalizeDetail(row = {}) {
@@ -353,7 +390,14 @@ function normalizeDetail(row = {}) {
 }
 function rowKey(item, index) { return item.id || item.inspectionNo || String(index) }
 function detailRowKey(item, index) { return item.inboundDetailId || item.materialNo || String(index) }
+function taskDetails(item = {}) { return Array.isArray(item.details) ? item.details : [] }
 function canInspect(item = {}) { return ['pending', 'inspecting'].includes(item.status) }
+async function hydrateTaskDetails(task = {}) {
+  if (!task.id || taskDetails(task).length) return task
+  const response = await inspectionApi.detail(task.id)
+  if (response.code !== API_CODE_SUCCESS) return task
+  return normalizeTask({ ...task, ...(response.data || response) })
+}
 function buildQuery(pageNo, pageSize) {
   const query = { pageNum: pageNo, pageSize }
   const text = trimText(keyword.value)
@@ -376,10 +420,16 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
       return
     }
     const pageRows = (Array.isArray(response.rows) ? response.rows : []).map(normalizeTask)
+    const hydratedPageRows = await Promise.all(pageRows.map(hydrateTaskDetails))
     total.value = Number(response.total ?? pageRows.length) || 0
     loaded.value = true
-    completePaging(pageNo === 1 ? pageRows : [...rows.value, ...pageRows], total.value, pageSize, pageRows)
-    if (pageNo === 1) await applyRouteTarget(pageRows)
+    completePaging(
+      pageNo === 1 ? hydratedPageRows : [...rows.value, ...hydratedPageRows],
+      total.value,
+      pageSize,
+      hydratedPageRows
+    )
+    if (pageNo === 1) await applyRouteTarget(hydratedPageRows)
   } catch (error) {
     loaded.value = true
     completePagingError(error?.message || '加载质检任务失败')
@@ -635,6 +685,14 @@ button::after { border:0; }
 .source-default { background:#eff6ff; color:#2563eb; }
 .task-title,.popup-title,.empty-title,.overview-title { display:block; font-size:30rpx; line-height:1.35; font-weight:900; color:#0f172a; word-break:break-all; }
 .task-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.task-material-list { margin-top:18rpx; padding:14rpx 16rpx; border:2rpx solid #e2e8f0; border-radius:16rpx; background:#f8fafc; }
+.task-material-head { display:flex; align-items:center; justify-content:space-between; color:#334155; font-size:22rpx; font-weight:900; }
+.task-material-head text:last-child { color:#64748b; font-size:20rpx; }
+.task-material-row { display:grid; grid-template-columns:1fr 1fr; gap:14rpx; margin-top:12rpx; padding-top:12rpx; border-top:2rpx solid #e8eef5; }
+.task-material-row > view,.detail-material-grid > view { min-width:0; }
+.material-field-label { display:block; color:#64748b; font-size:20rpx; font-weight:800; }
+.material-field-value { display:block; margin-top:5rpx; color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.task-material-more { display:block; margin-top:12rpx; color:#64748b; font-size:20rpx; }
 .status-pill { flex-shrink:0; max-width:132rpx; min-height:42rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid transparent; box-sizing:border-box; }
 .status-pill text { font-size:21rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .status-success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
@@ -682,6 +740,8 @@ button::after { border:0; }
 .detail-line,.inspect-detail-card { margin-top:12rpx; padding:16rpx; border-radius:16rpx; background:#fff; border:2rpx solid #e2e8f0; }
 .detail-line-head { justify-content:space-between; gap:12rpx; color:#0f172a; font-size:24rpx; font-weight:900; }
 .detail-line-head text:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-material-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:12rpx; padding:14rpx; border-radius:12rpx; background:#f8fafc; }
+.inspect-material-grid { margin-top:0; margin-bottom:14rpx; }
 .detail-line-grid { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:12rpx; color:#475569; font-size:22rpx; }
 .line-reason { display:block; margin-top:10rpx; color:#dc2626; font-size:22rpx; }
 .handling-card { margin-top:18rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; }

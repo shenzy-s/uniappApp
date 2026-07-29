@@ -14,11 +14,14 @@ const backendSource = readFileSync(
   "utf8",
 );
 
-test("product shipment keeps in-transit orders available for another shipment", () => {
+test("product shipment only lists eligible orders that still have quantity to ship", () => {
   assert.match(
     pageSource,
-    /\['accepted', 'material_receiving', 'producing', 'shipping'\]\.includes\(order\.stage\)/,
+    /\['producing', 'shipping'\]\.includes\(order\.stage\)/,
   );
+  assert.doesNotMatch(pageSource, /\['accepted', 'material_receiving', 'producing', 'shipping'\]/);
+  assert.match(pageSource, /candidates\.map\(async \(order\) => \(\{ order, parts: await fetchOrderParts\(order\.id\) \}\)\)/);
+  assert.match(pageSource, /\.filter\(\(\{ parts \}\) => parts\.some\(\(part\) => remainQty\(part\) > 0\)\)/);
 });
 
 test("product shipment always sends every selected part's remaining quantity", () => {
@@ -35,6 +38,10 @@ test("product shipment always sends every selected part's remaining quantity", (
 });
 
 test("server serializes quantity checks and rejects totals above the order quantity", () => {
+  assert.match(
+    backendSource,
+    /if order\.stage not in \('producing', 'shipping'\):/,
+  );
   assert.match(
     backendSource,
     /EntrustOrderPart\.order_id == order\.id,\s*\)\.with_for_update\(\)/,

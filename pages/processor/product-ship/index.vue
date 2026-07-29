@@ -211,6 +211,7 @@ const loaded = ref(false)
 const initialized = ref(false)
 const submitting = ref(false)
 const routeKeyword = ref('')
+const orderPartsCache = new Map()
 const shipForm = reactive({
   logisticsCompany: '',
   trackingNo: '',
@@ -235,7 +236,20 @@ const bottomHintText = computed(() => {
 })
 
 function availableOrder(order = {}) {
-  return order.status === 'open' && ['accepted', 'material_receiving', 'producing', 'shipping'].includes(order.stage)
+  return order.status === 'open' && ['producing', 'shipping'].includes(order.stage)
+}
+
+async function fetchOrderParts(orderId) {
+  const cacheKey = String(orderId)
+  if (orderPartsCache.has(cacheKey)) return orderPartsCache.get(cacheKey)
+
+  const res = await processorApi.getOrderParts(orderId)
+  if (res.code !== API_CODE_SUCCESS) {
+    throw new Error(res.message || '加载工单零件失败')
+  }
+  const parts = Array.isArray(res.data) ? res.data : []
+  orderPartsCache.set(cacheKey, parts)
+  return parts
 }
 
 function completePaging(success = true) {
@@ -270,7 +284,17 @@ async function queryOrders() {
       return
     }
     const word = routeKeyword.value.toLowerCase()
-    orders.value = (res.data || []).filter((order) => availableOrder(order) && (!word || [order.id, order.order_no, order.project_no, order.project_name].join(' ').toLowerCase().includes(word)))
+    const candidates = (res.data || []).filter((order) =>
+      availableOrder(order)
+      && (!word || [order.id, order.order_no, order.project_no, order.project_name].join(' ').toLowerCase().includes(word))
+    )
+    orderPartsCache.clear()
+    const candidateDetails = await Promise.all(
+      candidates.map(async (order) => ({ order, parts: await fetchOrderParts(order.id) }))
+    )
+    orders.value = candidateDetails
+      .filter(({ parts }) => parts.some((part) => remainQty(part) > 0))
+      .map(({ order }) => order)
     selectedOrderIds.value = selectedOrderIds.value.filter((id) => orders.value.some((order) => String(order.id) === String(id)))
     loaded.value = true
     completePaging(true)
@@ -320,7 +344,7 @@ async function loadSelectedDetails() {
   try {
     const selected = selectedOrders()
     const [partsResults, shipmentResults] = await Promise.all([
-      Promise.all(selected.map((order) => processorApi.getOrderParts(order.id).then((res) => ({ order, parts: res.data || [] })))),
+      Promise.all(selected.map((order) => fetchOrderParts(order.id).then((parts) => ({ order, parts })))),
       Promise.all(selected.map((order) => processorApi.listProductShipments(order.id).then((res) => ({ order, shipments: res.data || [] })))),
     ])
     allParts.value = partsResults.flatMap(({ order, parts }) =>

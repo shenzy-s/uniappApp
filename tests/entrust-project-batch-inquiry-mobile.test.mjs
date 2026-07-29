@@ -21,7 +21,9 @@ test('移动端批量询价提交后刷新候选加工商状态', () => {
 
   assert.match(api, /\/entrust\/project\/\$\{encodeURIComponent\(projectId \|\| ''\)\}\/batch-inquiry/)
   assert.match(page, /entrustProjectApi\.batchInquiry\(detail\.value\.id/)
-  assert.match(page, /supplier_ids: selectedSupplierIds\.value/)
+  assert.match(page, /const supplierIds = \[\.\.\.new Set\(selectedSupplierIds\.value\)\]/)
+  assert.match(page, /supplier_ids: supplierIds/)
+  assert.match(page, /skipped_supplier_ids/)
   assert.match(page, /await loadMatch\(detail\.value\.id\)/)
   assert.match(page, /row\.base_price \?\? row\.reference_price/)
   assert.match(page, /row\.coverage_ratio \?\? row\.coverage_rate/)

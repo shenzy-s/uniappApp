@@ -132,10 +132,12 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary() {
+  async getRoleQueueSummary(options = {}) {
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({
+          itemLimit: options.itemLimit || options.limit
+        })}`
       })
       return success(data)
     } catch (error) {
@@ -177,11 +179,31 @@ export const supplierResidentAiConversationApi = {
   async listAgentTasks(params = {}) {
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(params.roleResident || params.roleContextKey || ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(params.roleResident || params.roleContextKey || ROLE_CONTEXT.key)}${buildQuery({
+          itemLimit: params.itemLimit || params.limit
+        })}`
       })
       return success(normalizeList(data.items || data.tasks || data))
     } catch (error) {
       return failure(error, '加载供应商待办任务失败', { data: [] })
+    }
+  },
+
+  async confirmOutsourceMaterialShipment(input = {}) {
+    try {
+      const data = await http.post(
+        '/entrust/material-supply/supplier-tasks/confirm-shipped',
+        {
+          task_ids: input.taskIds ?? input.task_ids ?? [],
+          logistics_company: input.logisticsCompany ?? input.logistics_company ?? null,
+          tracking_no: input.trackingNo ?? input.tracking_no ?? null,
+          remark: input.remark ?? null
+        },
+        { timeout: 120000 }
+      )
+      return success(data)
+    } catch (error) {
+      return failure(error, '委外原料发货确认失败')
     }
   },
 

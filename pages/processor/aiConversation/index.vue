@@ -473,6 +473,12 @@
       @rejected="handleOrderHandled"
       @close="closeOrderDialog"
     />
+    <processor-material-receipt-dialog
+      v-if="materialReceiptDialogVisible"
+      :todo="activeMaterialReceiptTodo"
+      @received="handleMaterialReceiptHandled"
+      @close="closeMaterialReceiptDialog"
+    />
 
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
@@ -571,6 +577,8 @@ const activeQuoteTodo = ref({})
 const quoteOpenRequest = ref(0)
 const activeOrderTodo = ref({})
 const orderDialogVisible = ref(false)
+const activeMaterialReceiptTodo = ref({})
+const materialReceiptDialogVisible = ref(false)
 const qualityDispatchTodos = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
@@ -1364,10 +1372,14 @@ async function openProcessorTodo(todo = {}) {
     orderDialogVisible.value = true
     return
   }
+  if (todo.todoType === 'material_receipt_confirm') {
+    activeMaterialReceiptTodo.value = todo
+    materialReceiptDialogVisible.value = true
+    return
+  }
   const route = {
     followup_response: '/pages/processor/order/index',
-    progress_report: '/pages/processor/progress/index',
-    material_receipt_confirm: '/pages/processor/material-receipt/index'
+    progress_report: '/pages/processor/progress/index'
   }[todo.todoType] || '/pages/processor/order/index'
   uni.navigateTo({ url: route })
 }
@@ -1392,6 +1404,22 @@ async function handleOrderHandled() {
 
 function closeOrderDialog() {
   orderDialogVisible.value = false
+}
+
+async function handleMaterialReceiptHandled() {
+  materialReceiptDialogVisible.value = false
+  activeMaterialReceiptTodo.value = {}
+  await Promise.all([
+    loadProcessorTodos(),
+    refreshOrderCenter(),
+    loadResidentSession(),
+    notificationBell.value?.refresh?.()
+  ])
+}
+
+function closeMaterialReceiptDialog() {
+  materialReceiptDialogVisible.value = false
+  activeMaterialReceiptTodo.value = {}
 }
 
 function openQualityDispatchTodo(item = {}) {

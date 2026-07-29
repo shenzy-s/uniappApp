@@ -107,10 +107,86 @@
               </view>
             </view>
 
-            <view v-else class="supplier-order-todo-group">
+            <view v-if="supplierSupplyTasks.length" class="supplier-supply-todo-group">
+              <view class="supplier-supply-group-head">
+                <view class="supplier-order-group-icon"><uni-icons type="paperplane" size="17" color="#2563eb" /></view>
+                <view>
+                  <text>委外供料发货</text>
+                  <text>{{ supplierSupplyTasks.length }} 项，确认后生成发货单</text>
+                </view>
+              </view>
+              <view class="supplier-supply-list">
+                <view v-for="task in supplierSupplyTasks" :key="taskKey(task)" class="supplier-supply-card">
+                  <view class="supplier-supply-card-head">
+                    <view>
+                      <view class="supplier-supply-badges">
+                        <text>待处理</text>
+                        <text>{{ supplierSupplySourceLabel(task) }}</text>
+                      </view>
+                      <text class="supplier-supply-title">{{ supplierSupplyTitle(task) }}</text>
+                      <text class="supplier-supply-summary">{{ supplierSupplySummary(task) }}</text>
+                    </view>
+                    <text>{{ formatTime(firstText(task.updated_at, task.updatedAt, task.created_at, task.createdAt)) }}</text>
+                  </view>
+
+                  <view class="supplier-supply-meta">
+                    <view><text>工单</text><text>{{ supplierSupplyOrderNo(task) }}</text></view>
+                    <view><text>加工方</text><text>{{ supplierSupplyProcessorName(task) }}</text></view>
+                    <view><text>明细</text><text>{{ supplierSupplyDetails(task).length }} 条</text></view>
+                    <view><text>数量</text><text>{{ supplierSupplyQuantity(task) }}</text></view>
+                  </view>
+
+                  <view class="supplier-supply-metrics">
+                    <view><text>来源</text><text>{{ supplierSupplySourceLabel(task) }}</text></view>
+                    <view><text>收货地址</text><text>{{ supplierSupplyAddress(task) }}</text></view>
+                  </view>
+
+                  <view class="supplier-supply-detail-head">
+                    <text>待发货明细</text>
+                    <text>{{ supplierSupplyDetails(task).length }} 条</text>
+                  </view>
+                  <view class="supplier-supply-detail-table">
+                    <view class="supplier-supply-detail-row supplier-supply-detail-header">
+                      <text>零件号</text><text>名称</text><text>数量</text>
+                    </view>
+                    <view v-if="!supplierSupplyDetails(task).length" class="supplier-supply-detail-empty">当前任务没有返回明细。</view>
+                    <view v-for="(row, index) in supplierSupplyDetails(task)" :key="`${taskKey(task)}-line-${index}`" class="supplier-supply-detail-row">
+                      <text>{{ supplierSupplyPartNo(row) }}</text>
+                      <text>{{ supplierSupplyPartName(row) }}</text>
+                      <text>{{ supplierSupplyLineQuantity(row) }}</text>
+                    </view>
+                  </view>
+
+                  <view class="supplier-supply-form">
+                    <view>
+                      <text>物流公司</text>
+                      <input v-model="supplierSupplyForms[taskKey(task)].logisticsCompany" placeholder="可选" />
+                    </view>
+                    <view>
+                      <text>运单号</text>
+                      <input v-model="supplierSupplyForms[taskKey(task)].trackingNo" placeholder="可选" />
+                    </view>
+                    <view>
+                      <text>备注</text>
+                      <input v-model="supplierSupplyForms[taskKey(task)].remark" placeholder="可选" />
+                    </view>
+                  </view>
+                  <button
+                    class="supplier-supply-submit"
+                    :disabled="supplierSupplySubmittingKey === taskKey(task)"
+                    @click="submitSupplierSupplyTask(task)"
+                  >
+                    <uni-icons type="checkbox" size="15" color="#fff" />
+                    <text>{{ supplierSupplySubmittingKey === taskKey(task) ? '提交中' : '确认发货并生成发货单' }}</text>
+                  </button>
+                </view>
+              </view>
+            </view>
+
+            <view v-if="supplierOrderTodoTasks.length" class="supplier-order-todo-group">
               <view class="supplier-order-group-head" @click="supplierOrdersExpanded = !supplierOrdersExpanded">
                 <view class="supplier-order-group-icon"><uni-icons type="list" size="17" color="#2563eb" /></view>
-                <view><text>我的供应商订单</text><text>{{ roleQueueItems.length }} 项待处理</text></view>
+                <view><text>我的供应商订单</text><text>{{ supplierOrderTodoTasks.length }} 项待处理</text></view>
                 <uni-icons :type="supplierOrdersExpanded ? 'top' : 'bottom'" size="15" color="#64748b" />
               </view>
               <view v-if="supplierOrdersExpanded" class="supplier-order-group-body">
@@ -922,13 +998,14 @@ const aiRejectReason = ref('')
 const sessionSummaries = ref([])
 const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
 const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
-const SUPPLIER_QUEUE_403_KEY = 'supplier_ai_queue_403_at'
 const SUPPLIER_PINNED_SESSION_IDS_KEY = 'supplier_ai_pinned_session_ids'
 const pinnedSessionIds = ref([])
 const historyRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_HISTORY_403_KEY))
 const roleQueueItems = ref([])
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const supplierSupplyForms = ref({})
+const supplierSupplySubmittingKey = ref('')
 const supplierExceptionItems = ref([])
 const supplierExceptionArchivedItems = ref([])
 const supplierExceptionLoading = ref(false)
@@ -1037,18 +1114,20 @@ const supplierTodoStats = computed(() => {
   })
   return stats
 })
+const supplierSupplyTasks = computed(() => roleQueueItems.value.filter(isSupplierSupplyTask))
+const supplierOrderTodoTasks = computed(() => roleQueueItems.value.filter((task) => !isSupplierSupplyTask(task)))
 const supplierTodoSections = computed(() => [
   {
     key: 'quote',
     title: '询价报价',
     hint: '填写报价并提交采购',
-    tasks: roleQueueItems.value.filter(taskRequiresPrice)
+    tasks: supplierOrderTodoTasks.value.filter(taskRequiresPrice)
   },
   {
     key: 'acceptance',
     title: '接单确认',
     hint: '确认是否承接订单',
-    tasks: roleQueueItems.value.filter((task) => !taskRequiresPrice(task))
+    tasks: supplierOrderTodoTasks.value.filter((task) => !taskRequiresPrice(task))
   }
 ].filter((section) => section.tasks.length))
 const orderStatusShipmentLabels = computed(() => shipmentFilters.map((item) => item.label))
@@ -1067,7 +1146,7 @@ const supplierAbnormalArchivedCount = computed(() => 0)
 const supplierTodoProcessingCount = computed(() => roleQueueItems.value.filter(isSupplierProcessingTask).length)
 const supplierTodoExternalWaitingCount = computed(() => roleQueueItems.value.filter(isSupplierExternalWaitingTask).length)
 const supplierTodoPendingCount = computed(() => Math.max(roleQueueItems.value.length - supplierTodoProcessingCount.value - supplierTodoExternalWaitingCount.value, 0))
-const supplierAcceptanceTasks = computed(() => roleQueueItems.value.filter(isSupplierAcceptanceTask))
+const supplierAcceptanceTasks = computed(() => supplierOrderTodoTasks.value.filter(isSupplierAcceptanceTask))
 
 const filteredOrderRows = computed(() => {
   const query = trimText(orderQuery.value).toLowerCase()
@@ -1724,6 +1803,149 @@ function isSupplierAbnormalTask(task) {
   const status = taskStatusText(task)
   const title = firstText(task.title, task.name).toLowerCase()
   return type.includes('exception') || type.includes('abnormal') || status.includes('exception') || title.includes('异常')
+}
+
+function isSupplierSupplyTask(task = {}) {
+  const payload = taskPayload(task)
+  const type = firstText(
+    task.task_type,
+    task.taskType,
+    task.kind,
+    payload.notificationType,
+    payload.notification_type,
+    payload.todoType,
+    payload.todo_type
+  ).toLowerCase()
+  return type === 'outsource_material_supply_task'
+}
+
+function supplierSupplyPayload(task = {}) {
+  const payload = taskPayload(task)
+  const nested = getObject(payload.outsource)
+  return Object.keys(nested).length ? { ...payload, ...nested } : payload
+}
+
+function supplierSupplyDetails(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  return [
+    getArray(payload.lines),
+    getArray(payload.details),
+    getArray(payload.detailList),
+    getArray(payload.detail_list),
+    getArray(payload.items)
+  ].find((rows) => rows.length) || []
+}
+
+function supplierSupplyTitle(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  return firstText(task.title, `委外原料待发货：${firstText(payload.orderNo, payload.order_no, '-')}`)
+}
+
+function supplierSupplySummary(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  return firstText(task.subtitle, task.summary, payload.summary, payload.lineText, payload.line_text, '需向加工方发出原料。')
+}
+
+function supplierSupplyOrderNo(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  return firstText(payload.orderNo, payload.order_no, task.source_biz_id, task.sourceBizId, '-')
+}
+
+function supplierSupplyProcessorName(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  return firstText(payload.processorName, payload.processor_name, '-')
+}
+
+function supplierSupplySourceLabel(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  return firstText(payload.sourceLabel, payload.source_label, '供应商委外直发')
+}
+
+function supplierSupplyAddress(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  return firstText(payload.processorAddress, payload.processor_address, payload.deliveryAddress, payload.delivery_address, '-')
+}
+
+function supplierSupplyQuantity(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  const rows = supplierSupplyDetails(task)
+  const total = firstText(payload.qty, payload.quantity, payload.totalQty, payload.total_qty)
+  if (total) return total
+  const summed = rows.reduce((sum, row) => sum + toNumber(row.qty ?? row.quantity), 0)
+  return summed ? displayQuantity(summed) : '-'
+}
+
+function supplierSupplyPartNo(row = {}) {
+  return firstText(row.partNo, row.part_no, row.materialNo, row.material_no, '-')
+}
+
+function supplierSupplyPartName(row = {}) {
+  return firstText(row.partName, row.part_name, row.materialName, row.material_name, '-')
+}
+
+function supplierSupplyLineQuantity(row = {}) {
+  return firstText(row.qty, row.quantity, row.quantityLabel, row.quantity_label, '-')
+}
+
+function supplierSupplyTaskIds(task = {}) {
+  const payload = supplierSupplyPayload(task)
+  const raw = getArray(payload.taskIds).length
+    ? getArray(payload.taskIds)
+    : getArray(payload.supplyTaskIds).length
+      ? getArray(payload.supplyTaskIds)
+      : getArray(payload.task_ids).length
+        ? getArray(payload.task_ids)
+        : getArray(payload.supply_task_ids)
+  const values = raw.length
+    ? raw
+    : [firstText(payload.taskId, payload.task_id, payload.supplyTaskId, payload.supply_task_id, task.source_biz_id, task.sourceBizId)]
+  return values.map((value) => Number(value)).filter((value) => Number.isFinite(value) && value > 0)
+}
+
+function hydrateSupplierSupplyForms(tasks = []) {
+  const next = { ...supplierSupplyForms.value }
+  tasks.filter(isSupplierSupplyTask).forEach((task) => {
+    const key = taskKey(task)
+    if (next[key]) return
+    const payload = supplierSupplyPayload(task)
+    next[key] = {
+      logisticsCompany: firstText(payload.logisticsCompany, payload.logistics_company),
+      trackingNo: firstText(payload.trackingNo, payload.tracking_no),
+      remark: firstText(payload.remark, payload.note)
+    }
+  })
+  supplierSupplyForms.value = next
+}
+
+async function submitSupplierSupplyTask(task = {}) {
+  const key = taskKey(task)
+  if (!key || supplierSupplySubmittingKey.value) return
+  const taskIds = supplierSupplyTaskIds(task)
+  if (!taskIds.length) {
+    uni.showToast({ title: '缺少发货任务ID，无法提交 ERP', icon: 'none' })
+    return
+  }
+  const form = supplierSupplyForms.value[key] || {}
+  supplierSupplySubmittingKey.value = key
+  try {
+    const response = await supplierResidentAiConversationApi.confirmOutsourceMaterialShipment({
+      taskIds,
+      logisticsCompany: trimText(form.logisticsCompany) || null,
+      trackingNo: trimText(form.trackingNo) || null,
+      remark: trimText(form.remark) || null
+    })
+    if (!success(response)) {
+      uni.showToast({ title: response?.message || '委外原料发货确认失败', icon: 'none' })
+      return
+    }
+    uni.showToast({
+      title: firstText(response?.data?.msg, response?.data?.message, response?.message, '委外原料发货已提交 ERP'),
+      icon: 'success'
+    })
+    await loadRoleQueue()
+  } finally {
+    supplierSupplySubmittingKey.value = ''
+  }
 }
 
 function taskQuoteDispatchId(task) {
@@ -3147,22 +3369,33 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const [queueRes, quoteRes] = await Promise.all([
+    const [orderQueueRes, agentQueueRes, quoteRes] = await Promise.all([
       supplierResidentAiConversationApi.listSupplierTodoOrders(),
+      supplierResidentAiConversationApi.getRoleQueueSummary({ itemLimit: 200 }),
       supplierQuoteApi.listAllTasks({ status: 'quote_pending' })
     ])
-    if (success(queueRes)) {
+    const orderQueueLoaded = success(orderQueueRes)
+    const agentQueueLoaded = success(agentQueueRes)
+    if (orderQueueLoaded || agentQueueLoaded) {
       const pendingQuoteRows = Number(quoteRes?.code) === API_CODE_SUCCESS
         ? (quoteRes?.rows || quoteRes?.data?.rows || [])
         : null
-      roleQueueItems.value = normalizeList(queueRes.data || queueRes)
-        .filter(isSupplierTodoOrder)
-        .map(supplierTodoOrderToTask)
-        .filter((task) => pendingQuoteRows === null || matchesPendingErpQuoteTask(task, pendingQuoteRows))
+      const orderTasks = orderQueueLoaded
+        ? normalizeList(orderQueueRes.data || orderQueueRes)
+          .filter(isSupplierTodoOrder)
+          .map(supplierTodoOrderToTask)
+          .filter((task) => pendingQuoteRows === null || matchesPendingErpQuoteTask(task, pendingQuoteRows))
+        : []
+      const supplyTasks = agentQueueLoaded
+        ? normalizeList(agentQueueRes.data || agentQueueRes).filter(isSupplierSupplyTask)
+        : []
+      const mergedTasks = [...supplyTasks, ...orderTasks]
+      hydrateSupplierSupplyForms(mergedTasks)
+      roleQueueItems.value = mergedTasks
       return
     }
     roleQueueItems.value = []
-    roleQueueError.value = queueRes?.message || '加载供应商待办失败'
+    roleQueueError.value = firstText(agentQueueRes?.message, orderQueueRes?.message, '加载供应商待办失败')
   } catch (error) {
     roleQueueError.value = error?.message || '加载供应商待办失败'
   } finally {
@@ -3192,23 +3425,6 @@ async function loadArchivedReconcileRows() {
   } finally {
     archivedReconcileLoading.value = false
   }
-}
-
-async function loadSupplierAgentQueueFallback() {
-  if (roleQueueRemoteUnavailable.value) return false
-  const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
-  if (success(queueRes)) {
-    roleQueueItems.value = normalizeList(queueRes.data || queueRes).map(supplierTodoOrderToTask)
-    roleQueueError.value = ''
-    return true
-  }
-  if (isForbiddenError(queueRes)) {
-    roleQueueRemoteUnavailable.value = true
-    markSupplierRoleApiForbidden(SUPPLIER_QUEUE_403_KEY)
-  } else {
-    roleQueueError.value = queueRes?.message || '加载供应商待办失败'
-  }
-  return false
 }
 
 async function loadSupplierOrders() {
@@ -4434,6 +4650,43 @@ onShow(() => {
 .supplier-todo-title text:last-child { padding:3rpx 9rpx; border:1rpx solid #b7e4d4; border-radius:999rpx; background:#f0fdf8; color:#2f6f5f; font-size:18rpx; font-weight:900; }
 .supplier-todo-meta { color:#64748b; font-size:19rpx; line-height:1.45; }
 .supplier-todo-action { grid-column:1/-1; justify-self:end; width:auto; height:56rpx; margin:0; padding:0 16rpx; border:0; border-radius:9rpx; background:#3f7d6d; color:#fff; display:flex; align-items:center; gap:7rpx; font-size:21rpx; font-weight:900; }
+.supplier-supply-todo-group { margin:20rpx; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#fff; overflow:hidden; }
+.supplier-supply-group-head { min-height:82rpx; padding:14rpx 16rpx; background:#eff6ff; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
+.supplier-supply-group-head>view:nth-child(2) { flex:1; min-width:0; display:grid; gap:3rpx; }
+.supplier-supply-group-head>view:nth-child(2) text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
+.supplier-supply-group-head>view:nth-child(2) text:last-child { color:#64748b; font-size:20rpx; }
+.supplier-supply-list { padding:16rpx; display:grid; gap:16rpx; }
+.supplier-supply-card { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:16rpx; }
+.supplier-supply-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.supplier-supply-card-head>view { min-width:0; flex:1; display:grid; gap:7rpx; }
+.supplier-supply-card-head>text { flex:0 0 auto; color:#64748b; font-size:19rpx; }
+.supplier-supply-badges { display:flex; flex-wrap:wrap; gap:8rpx; }
+.supplier-supply-badges text { padding:3rpx 9rpx; border:1rpx solid #fdba74; border-radius:999rpx; background:#fff7ed; color:#c2410c; font-size:18rpx; font-weight:900; }
+.supplier-supply-badges text:last-child { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
+.supplier-supply-title { color:#0f172a; font-size:25rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.supplier-supply-summary { color:#475569; font-size:21rpx; line-height:1.45; }
+.supplier-supply-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.supplier-supply-meta view,.supplier-supply-metrics view { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; }
+.supplier-supply-meta text,.supplier-supply-metrics text { display:block; word-break:break-word; }
+.supplier-supply-meta text:first-child,.supplier-supply-metrics text:first-child { color:#64748b; font-size:19rpx; }
+.supplier-supply-meta text:last-child,.supplier-supply-metrics text:last-child { margin-top:4rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.supplier-supply-metrics { display:grid; gap:10rpx; }
+.supplier-supply-detail-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.supplier-supply-detail-head text:last-child { color:#64748b; font-size:19rpx; font-weight:500; }
+.supplier-supply-detail-table { border:1rpx solid #dbe4ef; border-radius:10rpx; overflow:hidden; }
+.supplier-supply-detail-row { min-height:56rpx; display:grid; grid-template-columns:1.15fr 1fr .55fr; border-bottom:1rpx solid #e2e8f0; }
+.supplier-supply-detail-row:last-child { border-bottom:0; }
+.supplier-supply-detail-row text { min-width:0; padding:11rpx 9rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:19rpx; line-height:1.35; word-break:break-word; }
+.supplier-supply-detail-row text:last-child { border-right:0; }
+.supplier-supply-detail-header { background:#f8fafc; }
+.supplier-supply-detail-header text { color:#64748b; font-weight:900; }
+.supplier-supply-detail-empty { padding:18rpx; color:#64748b; font-size:21rpx; }
+.supplier-supply-form { display:grid; gap:10rpx; }
+.supplier-supply-form>view { display:grid; gap:6rpx; }
+.supplier-supply-form text { color:#475569; font-size:20rpx; font-weight:800; }
+.supplier-supply-form input { width:100%; height:60rpx; padding:0 13rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; box-sizing:border-box; }
+.supplier-supply-submit { width:100%; height:64rpx; min-height:64rpx; margin:0; padding:0 16rpx; border:0; border-radius:10rpx; background:#3f7d6d; color:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:22rpx; font-weight:900; box-sizing:border-box; }
+.supplier-supply-submit[disabled] { opacity:.65; }
 .panel-title,.order-title { display:block; color:#0f172a; font-size:29rpx; font-weight:900; line-height:1.3; }
 .panel-subtitle,.order-subtitle { display:block; color:#64748b; font-size:22rpx; line-height:1.35; }
 .supplier-todo-overview { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); border-top:1rpx solid #dbe4ef; border-bottom:1rpx solid #dbe4ef; background:#fff; }

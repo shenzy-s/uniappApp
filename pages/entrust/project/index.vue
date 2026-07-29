@@ -521,10 +521,11 @@ function toggleAllSuppliers() {
 async function submitBatchInquiry() {
   const title = String(inquiryForm.title || '').trim()
   const customerName = String(inquiryForm.customerName || '').trim()
+  const supplierIds = [...new Set(selectedSupplierIds.value)]
   if (!title) return toast.showErrorToast('请填写询价标题')
   if (!customerName) return toast.showErrorToast('请填写客户名称')
   if (!inquiryForm.deadline) return toast.showErrorToast('请选择截止报价日期')
-  if (!selectedSupplierIds.value.length) return toast.showErrorToast('请至少选择一个加工方')
+  if (!supplierIds.length) return toast.showErrorToast('请至少选择一个加工方')
   inquirySubmitting.value = true
   try {
     const res = await entrustProjectApi.batchInquiry(detail.value.id, {
@@ -536,11 +537,14 @@ async function submitBatchInquiry() {
       deadline: inquiryForm.deadline,
       delivery_date: inquiryForm.deliveryDate || null,
       material_preparation: inquiryForm.materialPreparation || 'our_side',
-      supplier_ids: selectedSupplierIds.value,
+      supplier_ids: supplierIds,
     })
-    const sentCount = Number(res.data?.supplier_count ?? selectedSupplierIds.value.length)
+    const sentCount = Number(res.data?.supplier_count ?? supplierIds.length)
+    const skippedCount = Array.isArray(res.data?.skipped_supplier_ids)
+      ? res.data.skipped_supplier_ids.length
+      : Math.max(0, supplierIds.length - sentCount)
     toast.showSuccessToast(sentCount > 0
-      ? `询价单已发送给 ${sentCount} 个加工方`
+      ? `已发送 ${sentCount} 个加工方${skippedCount ? `，跳过 ${skippedCount} 个` : ''}`
       : '所选加工方已有待回复询价，未重复发送')
     batchInquiryOpen.value = false
     selectedSupplierIds.value = []
