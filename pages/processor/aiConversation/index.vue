@@ -90,6 +90,12 @@
             </view>
           </view>
 
+          <external-reconcile-task-panel
+            :tasks="processorReconcileTasks"
+            :loading="processorReconcileLoading"
+            @refresh="loadTodoPage"
+          />
+
           <view v-if="qualityDispatchTodos.length" class="quality-dispatch-mobile-panel">
             <view class="quality-dispatch-mobile-head">
               <view>
@@ -536,6 +542,7 @@ import { normalizeAiMessage as contractNormalizeMessage, resolveSessionId, resol
 import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
 import { openAiNotification } from '../../../services/aiNotificationRouter'
 import { useRoleAiConversation } from '../../../hooks/useRoleAiConversation'
+import ExternalReconcileTaskPanel from '../../../components/external-reconcile-task-panel/external-reconcile-task-panel.vue'
 
 const toast = useToast()
 const sessionId = ref('')
@@ -553,6 +560,8 @@ const notificationBell = ref(null)
 const processorTodos = ref([])
 const processorTodoLoading = ref(false)
 const processorTodoError = ref('')
+const processorReconcileTasks = ref([])
+const processorReconcileLoading = ref(false)
 const qualityDispatchTodos = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
@@ -711,8 +720,8 @@ const processorRoleNotifications = computed(() => {
 const todoTaskWidgets = computed(() => messages.value.flatMap((message) => messageWidgetsToRender(message)).filter(isProcessorTodoWidget))
 const processorTodoSummaryText = computed(() => {
   const widgetCount = todoTaskWidgets.value.reduce((total, widget) => total + widgetSections(widget).reduce((sum, section) => sum + widgetRows(section).length, 0), 0)
-  const todoCount = processorTodos.value.length + qualityDispatchTodos.value.length
-  if (loading.value || processorTodoLoading.value || qualityDispatchLoading.value) return '正在同步网页端加工商待办'
+  const todoCount = processorTodos.value.length + qualityDispatchTodos.value.length + processorReconcileTasks.value.length
+  if (loading.value || processorTodoLoading.value || processorReconcileLoading.value || qualityDispatchLoading.value) return '正在同步网页端加工商待办'
   if (widgetCount || todoCount) return `${widgetCount + todoCount} 项待处理`
   return '暂无需要处理的加工任务'
 })
@@ -772,7 +781,9 @@ function firstText(...values) {
 function responseRows(value) {
   const record = getRecord(value) || {}
   if (Array.isArray(value)) return value
+  if (Array.isArray(record.items)) return record.items
   if (Array.isArray(record.rows)) return record.rows
+  if (Array.isArray(getRecord(record.data)?.items)) return getRecord(record.data).items
   if (Array.isArray(getRecord(record.data)?.rows)) return getRecord(record.data).rows
   if (Array.isArray(record.data)) return record.data
   return []
@@ -1787,6 +1798,36 @@ async function loadProcessorTodos() {
   }
 }
 
+async function loadProcessorReconcileTasks() {
+  processorReconcileLoading.value = true
+  try {
+    const res = await processorAiConversationApi.getRoleQueueSummary({ itemLimit: 200 })
+    if (res.code !== API_CODE_SUCCESS) {
+      processorReconcileTasks.value = []
+      console.warn('[processor-ai] load reconcile tasks ignored:', res.message || res.code)
+      return
+    }
+    processorReconcileTasks.value = responseRows(res.data || res)
+      .filter((task) => {
+        const payload = getRecord(task.payload) || {}
+        const viewCode = firstText(payload.viewCode, payload.view_code)
+        return firstText(task.taskType, task.task_type) === 'reconcile_statement_external_confirm'
+          || viewCode === 'reconcile_external_confirm'
+      })
+      .filter((task) => {
+        const payload = getRecord(task.payload) || {}
+        const statement = getRecord(payload.statement) || {}
+        const status = firstText(statement.status, payload.status).toLowerCase()
+        return !status || status === 'internal_confirmed'
+      })
+  } catch (error) {
+    processorReconcileTasks.value = []
+    console.warn('[processor-ai] load reconcile tasks ignored:', error?.message || error)
+  } finally {
+    processorReconcileLoading.value = false
+  }
+}
+
 async function loadQualityDispatchTodos() {
   qualityDispatchLoading.value = true
   qualityDispatchError.value = ''
@@ -1807,7 +1848,7 @@ async function loadQualityDispatchTodos() {
 }
 
 async function loadTodoPage() {
-  await Promise.all([loadResidentSession(), loadProcessorTodos(), loadQualityDispatchTodos()])
+  await Promise.all([loadResidentSession(), loadProcessorTodos(), loadProcessorReconcileTasks(), loadQualityDispatchTodos()])
 }
 
 async function refreshOrderCenter() {

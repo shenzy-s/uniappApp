@@ -276,6 +276,42 @@ export const generalManagerAiConversationApi = {
     }
   },
 
+  async getReconcileStatement(statementId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取总经理对账明细失败', { data: null })
+    }
+  },
+
+  async getReconcileStatementDetailDocumentChain(statementId, detailId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/document-chain`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败', { data: null })
+    }
+  },
+
+  async submitReconcileWorkflowTask(taskId, action, input = {}) {
+    try {
+      if (!['approve', 'reject'].includes(action)) throw new Error('总经理对账审批动作无效')
+      const data = await caigouRequest({
+        url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'POST',
+        data: input
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, action === 'approve' ? '总经理确认对账失败' : '总经理退回对账失败')
+    }
+  },
+
   async openPriceApprovalDetail(sessionId, payload = {}) {
     try {
       const data = await caigouRequest({

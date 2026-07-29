@@ -83,7 +83,7 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">{{ roleQueueItems.length ? `${roleQueueItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
+                <text class="panel-subtitle">{{ supplierTodoTotal ? `${supplierTodoTotal} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
               <button class="small-btn" :disabled="roleQueueLoading || archivedReconcileLoading" @click="refreshSupplierTodoPage">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -91,15 +91,15 @@
               </button>
             </view>
 
-            <view v-if="roleQueueItems.length" class="todo-stats">
+            <view v-if="supplierTodoTotal" class="todo-stats">
               <view><text>待处理</text><text>{{ supplierTodoStats.pending }}</text></view>
               <view><text>处理中</text><text>{{ supplierTodoStats.inProgress }}</text></view>
               <view><text>外部等待</text><text>{{ supplierTodoStats.waitingExternal }}</text></view>
             </view>
 
-            <view v-if="roleQueueLoading && !roleQueueItems.length" class="state-card">正在读取待办...</view>
+            <view v-if="roleQueueLoading && !supplierTodoTotal" class="state-card">正在读取待办...</view>
             <view v-else-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
-            <view v-else-if="!roleQueueItems.length" class="agent-empty-card">
+            <view v-else-if="!supplierTodoTotal" class="agent-empty-card">
               <uni-icons type="list" size="19" color="#334155" />
               <view>
                 <text>暂无待办任务</text>
@@ -107,7 +107,7 @@
               </view>
             </view>
 
-            <view v-else class="supplier-order-todo-group">
+            <view v-if="roleQueueItems.length" class="supplier-order-todo-group">
               <view class="supplier-order-group-head" @click="supplierOrdersExpanded = !supplierOrdersExpanded">
                 <view class="supplier-order-group-icon"><uni-icons type="list" size="17" color="#2563eb" /></view>
                 <view><text>我的供应商订单</text><text>{{ roleQueueItems.length }} 项待处理</text></view>
@@ -139,81 +139,94 @@
               </view>
             </view>
 
+            <view v-if="supplierReconcileTasks.length" class="supplier-order-todo-group reconcile-todo-group">
+              <view class="supplier-order-group-head" @click="supplierReconcileExpanded = !supplierReconcileExpanded">
+                <view class="supplier-order-group-icon reconcile-group-icon"><uni-icons type="compose" size="17" color="#2f6f5f" /></view>
+                <view><text>对账待处理</text><text>{{ supplierReconcileTasks.length }} 项对账任务，展开后处理</text></view>
+                <uni-icons :type="supplierReconcileExpanded ? 'top' : 'bottom'" size="15" color="#64748b" />
+              </view>
+              <view v-if="supplierReconcileExpanded" class="supplier-reconcile-list">
+                <view v-for="task in supplierReconcileTasks" :key="supplierReconcileTaskKey(task)" class="supplier-reconcile-card">
+                  <view class="supplier-reconcile-card-head">
+                    <view>
+                      <text>{{ supplierReconcileTitle(task) }}</text>
+                      <text>{{ supplierReconcileBusinessTitle(task) }}</text>
+                    </view>
+                    <text>待处理</text>
+                  </view>
+                  <view class="supplier-reconcile-card-meta">
+                    <text>{{ supplierReconcileMonth(task) }}</text>
+                    <text>{{ supplierReconcilePartner(task) }}</text>
+                    <text>{{ supplierReconcileLedgerCount(task) }} 条明细</text>
+                  </view>
+                  <view class="supplier-reconcile-actions">
+                    <button :disabled="activeReconcileLoading || reconcileSubmitting" @click="previewSupplierReconcile(task)">预览</button>
+                    <button :disabled="activeReconcileLoading || reconcileSubmitting || reconcileLineDisputeCountForTask(task) > 0" @click="confirmSupplierReconcile(task)">确认对账</button>
+                    <button :disabled="activeReconcileLoading || reconcileSubmitting" @click="openSupplierReconcileDispute(task)">提出异议</button>
+                  </view>
+                  <text v-if="reconcileLineDisputeCountForTask(task)" class="supplier-reconcile-line-notice">
+                    已暂存 {{ reconcileLineDisputeCountForTask(task) }} 条明细异议，请点击“提出异议”检查后统一提交。
+                  </text>
+                  <view v-if="supplierReconcileDisputeTaskKey === supplierReconcileTaskKey(task)" class="supplier-reconcile-dispute">
+                    <view>
+                      <text>整单扣款/调整金额（选填）</text>
+                      <input v-model="supplierReconcileDisputeAmount" type="digit" :disabled="reconcileLineDisputeCountForTask(task) > 0" placeholder="仅整单异议时填写" />
+                    </view>
+                    <view>
+                      <text>整单异议原因</text>
+                      <textarea v-model="supplierReconcileDisputeReason" maxlength="500" :placeholder="reconcileLineDisputeCountForTask(task) ? '已选择明细异议，可补充整单说明' : '请说明异议原因'" :show-confirm-bar="false" />
+                    </view>
+                    <view class="supplier-reconcile-dispute-actions">
+                      <button :disabled="reconcileSubmitting" @click="cancelSupplierReconcileDispute">取消</button>
+                      <button :disabled="reconcileSubmitting" @click="submitSupplierReconcileDispute(task)">{{ reconcileSubmitting ? '提交中...' : '提交异议' }}</button>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+
             <view class="archived-reconcile-panel">
               <view class="archived-reconcile-head">
                 <view>
-                  <text>已归档对账记录</text>
-                  <text>{{ archivedReconcileLoading ? '正在读取' : `${archivedReconcileRows.length} 条，可预览或下载 Excel` }}</text>
+                  <text>已归档对账</text>
+                  <text>{{ archivedReconcileLoading ? '正在读取' : `${filteredArchivedReconcileRows.length} 张对账单，可预览或下载 Excel` }}</text>
                 </view>
                 <button class="small-btn" :disabled="archivedReconcileLoading" @click="loadArchivedReconcileRows">刷新</button>
               </view>
               <view class="archived-reconcile-tools">
-                <view class="archived-reconcile-search">
-                  <uni-icons type="search" size="15" color="#64748b" />
-                  <input v-model="archivedReconcileQueryDraft" confirm-type="search" placeholder="采购方" @confirm="applyArchivedReconcileQuery" />
-                </view>
-                <button class="query-btn" :disabled="archivedReconcileLoading" @click="applyArchivedReconcileQuery">搜索</button>
+                <picker :range="archivedReconcileMonthOptions" :value="archivedReconcileMonthIndex" @change="changeArchivedReconcileMonth">
+                  <view class="archived-reconcile-month-picker">
+                    <view><text>对账月份</text><text>{{ archivedReconcileMonthLabel }}</text></view>
+                    <uni-icons type="bottom" size="14" color="#64748b" />
+                  </view>
+                </picker>
                 <button class="small-btn" @click="archivedReconcileCollapsed = !archivedReconcileCollapsed">
                   {{ archivedReconcileCollapsed ? '展开' : '收起' }}
                 </button>
               </view>
               <view v-if="!archivedReconcileCollapsed">
                 <view v-if="archivedReconcileLoading && !archivedReconcileRows.length" class="state-card">正在读取对账记录...</view>
-                <view v-else-if="!archivedReconcileRows.length" class="agent-empty-card">
+                <view v-else-if="!filteredArchivedReconcileRows.length" class="agent-empty-card">
                   <uni-icons type="list" size="19" color="#334155" />
                   <view>
-                    <text>暂无已归档对账记录</text>
-                    <text>当前没有网页端可同步的供应商归档对账记录。</text>
+                    <text>暂无已归档对账单</text>
+                    <text>{{ archivedReconcileMonthFilter ? '当前账期暂无已归档对账单。' : '当前账户暂无已归档对账单。' }}</text>
                   </view>
                 </view>
                 <view v-else class="archived-reconcile-list">
-                  <view v-for="item in archivedReconcileRows" :key="archivedReconcileKey(item)" class="archived-reconcile-card">
+                  <view v-for="item in filteredArchivedReconcileRows" :key="archivedReconcileKey(item)" class="archived-reconcile-card">
                     <view class="archived-reconcile-main" @tap="previewArchivedReconcile(item)">
-                      <text>已归档：{{ archivedReconcileNo(item) }}</text>
-                      <text>采购方：{{ archivedReconcilePartner(item) }} / {{ archivedReconcileMonth(item) }}</text>
+                      <text>{{ archivedReconcilePartner(item) }}</text>
+                      <text>{{ archivedReconcileMonth(item) }} · {{ archivedReconcileNo(item) }}</text>
                     </view>
                     <view class="archived-reconcile-tags">
-                      <text>已完成</text>
-                      <text>外部已确认</text>
+                      <text>{{ firstText(item.statusLabel, '已归档') }}</text>
+                      <text>{{ Number(item.ledgerCount || 0) }} 条明细</text>
+                      <text>¥{{ moneyText(item.amountWithTax) }}</text>
                       <text>{{ archivedReconcileTime(item) }}</text>
                     </view>
                     <view class="archived-reconcile-actions">
-                      <button @tap.stop="previewArchivedReconcile(item)">预览</button>
-                      <button @tap.stop="toggleArchivedReconcileExpanded(item)">展开</button>
-                    </view>
-                    <view v-if="expandedArchivedReconcileKey === archivedReconcileKey(item)" class="archived-reconcile-expanded">
-                      <view v-if="archivedReconcileDetailLoading" class="detail-state">正在加载对账详情...</view>
-                      <view v-else>
-                        <view class="archived-reconcile-summary-grid">
-                          <view><text>未税金额</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithoutTax) }}</text></view>
-                          <view><text>税额</text><text>{{ moneyText(activeArchivedReconcileStatement.taxAmount) }}</text></view>
-                          <view><text>价税合计</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithTax) }}</text></view>
-                          <view><text>税率</text><text>{{ percentText(activeArchivedReconcileStatement.taxRate) }}</text></view>
-                        </view>
-                        <view class="archived-reconcile-timeline">
-                          <view v-for="node in archivedReconcileWorkflowNodes" :key="node.key" class="archived-reconcile-node">
-                            <view class="archived-reconcile-node-head">
-                              <view>
-                                <text>{{ node.title }}</text>
-                                <text>{{ node.status }}</text>
-                              </view>
-                              <text>{{ node.time }}</text>
-                            </view>
-                            <view v-if="node.actors.length" class="archived-reconcile-actor-list">
-                              <view v-for="actor in node.actors" :key="actor.key" class="archived-reconcile-actor-card">
-                                <text>{{ actor.name }}</text>
-                                <text>{{ actor.comment }}</text>
-                              </view>
-                            </view>
-                          </view>
-                        </view>
-                        <view class="archived-reconcile-mini-list">
-                          <view v-for="detail in activeArchivedReconcileRows.slice(0, 3)" :key="detail.id || detail.ledgerNo">
-                            <text>{{ reconcileDetailTitle(detail) }}</text>
-                            <text>{{ moneyText(detail.amountWithTax) }}</text>
-                          </view>
-                        </view>
-                      </view>
+                      <button @tap.stop="previewArchivedReconcile(item)">查看明细</button>
                     </view>
                   </view>
                 </view>
@@ -735,17 +748,19 @@
           </button>
         </view>
         <scroll-view class="reconcile-preview-scroll" scroll-y :show-scrollbar="false">
-          <view v-if="archivedReconcileDetailLoading" class="process-loading">正在加载对账详情...</view>
+          <view v-if="activeReconcileLoading || archivedReconcileDetailLoading" class="process-loading">正在加载对账详情...</view>
           <template v-else>
             <view class="reconcile-preview-section">
               <text class="reconcile-preview-section-title">预览结果</text>
               <view class="archived-reconcile-summary-grid">
-                <view><text>月份</text><text>{{ archivedReconcileMonth(activeArchivedReconcileStatement) }}</text></view>
-                <view><text>币种</text><text>{{ firstText(activeArchivedReconcileStatement.currency, '人民币') }}</text></view>
-                <view><text>未税金额</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithoutTax) }}</text></view>
-                <view><text>税额</text><text>{{ moneyText(activeArchivedReconcileStatement.taxAmount) }}</text></view>
-                <view><text>价税合计</text><text>{{ moneyText(activeArchivedReconcileStatement.amountWithTax) }}</text></view>
-                <view><text>税率</text><text>{{ percentText(activeArchivedReconcileStatement.taxRate) }}</text></view>
+                <view><text>对账单位</text><text>{{ archivedReconcilePartner(activeArchivedReconcileStatement) }}</text></view>
+                <view><text>对账月份</text><text>{{ archivedReconcileMonth(activeArchivedReconcileStatement) }}</text></view>
+                <view><text>{{ reconcileStatementIsOutsource ? '委外类型' : '业务分类' }}</text><text>{{ reconcileBizTypeLabel(activeArchivedReconcileStatement.bizType) }}</text></view>
+                <view><text>明细数量</text><text>{{ activeArchivedReconcileRows.length }} 条</text></view>
+                <view><text>价税合计</text><text>¥{{ moneyText(activeArchivedReconcileStatement.amountWithTax) }}</text></view>
+                <view><text>协商扣款</text><text>¥{{ moneyText(activeArchivedReconcileStatement.adjustmentAmount) }}</text></view>
+                <view><text>抹零</text><text>¥{{ moneyText(activeArchivedReconcileStatement.roundingAmount) }}</text></view>
+                <view><text>开票金额</text><text>¥{{ moneyText(activeArchivedReconcileStatement.invoiceAmount) }}</text></view>
               </view>
             </view>
             <view class="reconcile-preview-section">
@@ -758,11 +773,18 @@
                 <view>
                   <text>{{ reconcileDetailTitle(detail) }}</text>
                   <text>{{ reconcileDetailSubtitle(detail) }}</text>
+                  <text class="reconcile-preview-row-extra">
+                    {{ reconcileDetailMoldAssembly(detail) }} · {{ reconcileBizTypeLabel(detail.purchaseType || activeArchivedReconcileStatement.bizType) }} · {{ reconcileDetailAdjustmentText(detail) }}
+                  </text>
                 </view>
-                <text>{{ moneyText(detail.amountWithTax) }}</text>
+                <view class="reconcile-preview-row-side">
+                  <text>¥{{ moneyText(detail.amountWithTax) }}</text>
+                  <text v-if="reconcileLineDisputeFor(detail)" class="reconcile-preview-dispute-tag">本次有异议</text>
+                  <button @click="openReconcileDocumentChain(detail)">查看单据链</button>
+                </view>
               </view>
             </view>
-            <view class="reconcile-preview-section">
+            <view v-if="!activeReconcileExternalMode" class="reconcile-preview-section">
               <view class="reconcile-preview-section-head">
                 <text class="reconcile-preview-section-title">流程节点</text>
                 <text>仅采购内部查看</text>
@@ -789,7 +811,86 @@
         </scroll-view>
         <view class="reconcile-preview-actions">
           <button @click="downloadArchivedReconcile(activeArchivedReconcileStatement)">下载 Excel</button>
-          <button @click="closeReconcilePreview">关闭</button>
+          <button v-if="activeReconcileExternalMode" :disabled="reconcileSubmitting || reconcileLineDisputes.length > 0" @click="confirmActiveSupplierReconcile">
+            {{ reconcileSubmitting ? '提交中...' : '确认对账' }}
+          </button>
+          <button v-else @click="closeReconcilePreview">关闭</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="reconcileDocumentChainPopup" type="bottom" background-color="#ffffff">
+      <view class="reconcile-chain-dialog">
+        <view class="reconcile-preview-head">
+          <view>
+            <text>业务单据链</text>
+            <text>{{ reconcileDetailTitle(activeReconcileChainDetail) }}</text>
+          </view>
+          <button class="icon-btn" @click="closeReconcileDocumentChain">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="reconcile-chain-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="reconcileChainLoading" class="process-loading">正在读取单据链...</view>
+          <view v-else-if="!activeReconcileChainNodes.length" class="agent-empty-card">
+            <uni-icons type="list" size="19" color="#334155" />
+            <view><text>暂无单据链</text><text>该流水暂未返回关联业务单据。</text></view>
+          </view>
+          <template v-else>
+            <view class="reconcile-chain-summary">
+              <view><text>物料</text><text>{{ reconcileChainSubject(activeReconcileChainDetail) }}</text></view>
+              <view><text>模具/组装</text><text>{{ reconcileDetailMoldAssembly(activeReconcileChainDetail) }}</text></view>
+              <view><text>含税金额</text><text>¥{{ moneyText(activeReconcileChainDetail.amountWithTax) }}</text></view>
+              <view v-if="reconcileLineDisputeFor(activeReconcileChainDetail)">
+                <text>异议后金额</text>
+                <text>¥{{ moneyText(reconcileLineDisputeFor(activeReconcileChainDetail).requestedAdjustmentAmount) }}</text>
+              </view>
+            </view>
+            <view class="reconcile-chain-overview">
+              <text>流转概览</text>
+              <text>{{ activeReconcileChainNodes.map(reconcileChainNodeTitle).join(' → ') }}</text>
+              <text>共关联 {{ activeReconcileChainNodes.length }} 个业务节点，单号用于追溯原始业务单据。</text>
+            </view>
+            <view class="reconcile-chain-list">
+              <view v-for="(node, index) in activeReconcileChainNodes" :key="reconcileChainNodeKey(node, index)" class="reconcile-chain-node">
+                <text>{{ index + 1 }}</text>
+                <view>
+                  <view class="reconcile-chain-node-title">
+                    <text>{{ reconcileChainNodeTitle(node) }}</text>
+                    <text>{{ reconcileChainNodeStatus(node) }}</text>
+                  </view>
+                  <text>{{ reconcileChainNodeNo(node) }}</text>
+                  <text>{{ reconcileChainNodeTime(node) }}</text>
+                  <text v-if="node.note" class="reconcile-chain-node-note">{{ node.note }}</text>
+                </view>
+              </view>
+            </view>
+            <view v-if="activeReconcileExternalMode" class="reconcile-chain-dispute">
+              <text class="reconcile-preview-section-title">此明细金额异议</text>
+              <input v-model="reconcileLineDisputeAmount" type="digit" placeholder="异议后的最终含税金额" />
+              <textarea v-model="reconcileLineDisputeReason" maxlength="500" placeholder="填写异议说明，例如单价不一致、扣款金额需要重新核对" :show-confirm-bar="false" />
+              <view v-if="reconcileLineDisputeAttachments.length" class="reconcile-chain-attachments">
+                <view v-for="(attachment, index) in reconcileLineDisputeAttachments" :key="`${attachment.url}:${index}`">
+                  <text>{{ attachment.name }}</text>
+                  <button :disabled="reconcileAttachmentUploading" @click="removeReconcileLineAttachment(index)">移除</button>
+                </view>
+              </view>
+              <view class="reconcile-chain-dispute-actions">
+                <button :disabled="reconcileAttachmentUploading || reconcileSubmitting" @click="chooseReconcileLineAttachments">
+                  {{ reconcileAttachmentUploading ? '上传中...' : '附件上传' }}
+                </button>
+                <button :disabled="reconcileSubmitting" @click="saveReconcileLineDispute">
+                  {{ reconcileLineDisputeFor(activeReconcileChainDetail) ? '更新本次异议' : '加入本次异议' }}
+                </button>
+                <button v-if="reconcileLineDisputeFor(activeReconcileChainDetail)" :disabled="reconcileSubmitting" @click="removeReconcileLineDispute">
+                  移除本次异议
+                </button>
+              </view>
+            </view>
+          </template>
+        </scroll-view>
+        <view class="reconcile-preview-actions single">
+          <button @click="closeReconcileDocumentChain">关闭</button>
         </view>
       </view>
     </uni-popup>
@@ -899,7 +1000,6 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
 import { supplierApi } from '../../../api/supplier/supplier'
-import { reconcileStatementApi } from '../../../api/reconcile/statement'
 import { supplierQuoteApi } from '../../../api/supplier/quote'
 import { authGuard } from '../../../router/guard'
 import { AI_ACTION_FALLBACK_MESSAGE } from '../../../services/aiActionRouter'
@@ -927,6 +1027,15 @@ const SUPPLIER_PINNED_SESSION_IDS_KEY = 'supplier_ai_pinned_session_ids'
 const pinnedSessionIds = ref([])
 const historyRemoteUnavailable = ref(isSupplierRoleApiCoolingDown(SUPPLIER_HISTORY_403_KEY))
 const roleQueueItems = ref([])
+const supplierReconcileTasks = ref([])
+const supplierReconcileExpanded = ref(true)
+const supplierReconcileDisputeTaskKey = ref('')
+const supplierReconcileDisputeReason = ref('')
+const supplierReconcileDisputeAmount = ref('')
+const reconcileSubmitting = ref(false)
+const activeReconcileExternalMode = ref(false)
+const activeReconcileTask = ref({})
+const activeReconcileLoading = ref(false)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
 const supplierExceptionItems = ref([])
@@ -937,14 +1046,21 @@ const supplierExceptionExpanded = ref(false)
 const supplierOrdersExpanded = ref(true)
 const archivedReconcileRows = ref([])
 const archivedReconcileLoading = ref(false)
-const archivedReconcileQueryDraft = ref('')
-const archivedReconcileQuery = ref('')
+const archivedReconcileMonthFilter = ref('')
 const archivedReconcileCollapsed = ref(false)
 const archivedReconcileDetailLoading = ref(false)
-const expandedArchivedReconcileKey = ref('')
 const activeArchivedReconcileStatement = ref({})
 const activeArchivedReconcileRows = ref([])
 const reconcilePreviewPopup = ref(null)
+const reconcileDocumentChainPopup = ref(null)
+const reconcileChainLoading = ref(false)
+const activeReconcileChainDetail = ref({})
+const activeReconcileChainNodes = ref([])
+const reconcileLineDisputes = ref([])
+const reconcileLineDisputeAmount = ref('')
+const reconcileLineDisputeReason = ref('')
+const reconcileLineDisputeAttachments = ref([])
+const reconcileAttachmentUploading = ref(false)
 const projectRows = ref([])
 const projectLoading = ref(false)
 const projectError = ref('')
@@ -1027,8 +1143,9 @@ const supplierPromptGroups = [
 ]
 
 const sendDisabled = computed(() => sending.value || !trimText(inputText.value))
+const supplierTodoTotal = computed(() => roleQueueItems.value.length + supplierReconcileTasks.value.length)
 const supplierTodoStats = computed(() => {
-  const stats = { pending: 0, inProgress: 0, waitingExternal: 0 }
+  const stats = { pending: supplierReconcileTasks.value.length, inProgress: 0, waitingExternal: 0 }
   roleQueueItems.value.forEach((task) => {
     const status = firstText(task.status, taskPayload(task).status).toLowerCase()
     if (status === 'in_progress') stats.inProgress += 1
@@ -1037,6 +1154,25 @@ const supplierTodoStats = computed(() => {
   })
   return stats
 })
+const archivedReconcileMonthOptions = computed(() => {
+  const months = Array.from(new Set(archivedReconcileRows.value.map(archivedReconcileMonth).filter((month) => month && month !== '-')))
+    .sort()
+    .reverse()
+  return ['全部账期', ...months]
+})
+const archivedReconcileMonthIndex = computed(() => {
+  if (!archivedReconcileMonthFilter.value) return 0
+  return Math.max(archivedReconcileMonthOptions.value.indexOf(archivedReconcileMonthFilter.value), 0)
+})
+const archivedReconcileMonthLabel = computed(() => archivedReconcileMonthFilter.value || '全部账期')
+const filteredArchivedReconcileRows = computed(() => {
+  if (!archivedReconcileMonthFilter.value) return archivedReconcileRows.value
+  return archivedReconcileRows.value.filter((item) => archivedReconcileMonth(item) === archivedReconcileMonthFilter.value)
+})
+const reconcileStatementIsOutsource = computed(() => firstText(activeArchivedReconcileStatement.value.bizType)
+  .toLowerCase()
+  .split(/[,，、|/]+/)
+  .some((item) => ['part_outsource', 'process_outsource'].includes(item.trim())))
 const supplierTodoSections = computed(() => [
   {
     key: 'quote',
@@ -1266,6 +1402,151 @@ function normalizeList(response) {
   return []
 }
 
+function supplierReconcileTaskKey(task = {}) {
+  return firstText(task.id, task.taskId, task.task_id, task.statementId, task.statement_id, JSON.stringify(task))
+}
+
+function supplierReconcileTaskStatement(task = {}) {
+  const payload = getObject(task.payload)
+  return normalizeArchivedReconcileStatement(
+    getObject(task.statement || payload.statement || task.data?.statement)
+  )
+}
+
+function supplierReconcileStatementId(task = {}) {
+  const statement = supplierReconcileTaskStatement(task)
+  return firstText(task.statementId, task.statement_id, getObject(task.payload).statementId, getObject(task.payload).statement_id, statement.id)
+}
+
+function supplierReconcileTitle(task = {}) {
+  const statement = supplierReconcileTaskStatement(task)
+  return `供应商确认：${firstText(task.statementNo, task.statement_no, statement.statementNo, '-')}`
+}
+
+function supplierReconcileBusinessTitle(task = {}) {
+  const statement = supplierReconcileTaskStatement(task)
+  const statementTitle = firstText(statement.businessTitle)
+  const specificStatementTitle = statementTitle && statementTitle !== '对账单位对账'
+    ? statementTitle
+    : ''
+  const generatedTitle = [
+    archivedReconcilePartner(statement),
+    archivedReconcileMonth(statement) === '-' ? '' : archivedReconcileMonth(statement),
+    firstText(statement.bizTypeLabel, statement.biz_type_label)
+  ].filter(Boolean).join(' · ')
+  return firstText(specificStatementTitle, generatedTitle ? `${generatedTitle}对账` : '', task.businessTitle, task.business_title, '对账单位对账')
+}
+
+function supplierReconcileMonth(task = {}) {
+  return archivedReconcileMonth(supplierReconcileTaskStatement(task))
+}
+
+function supplierReconcilePartner(task = {}) {
+  return archivedReconcilePartner(supplierReconcileTaskStatement(task))
+}
+
+function supplierReconcileLedgerCount(task = {}) {
+  const statement = supplierReconcileTaskStatement(task)
+  return Number(task.ledgerCount ?? task.ledger_count ?? statement.ledgerCount ?? statement.ledger_count ?? 0)
+}
+
+function normalizeSupplierReconcileTasks(response = {}) {
+  return normalizeList(response)
+    .filter((task) => firstText(task.type, task.taskType, task.task_type) === 'reconcile_statement_external_confirm')
+    .filter((task) => {
+      const status = firstText(supplierReconcileTaskStatement(task).status).toLowerCase()
+      return !status || status === 'internal_confirmed'
+    })
+}
+
+function parseTracePayload(value) {
+  if (value && typeof value === 'object') return value
+  if (!trimText(value)) return {}
+  try {
+    const parsed = JSON.parse(String(value))
+    return getObject(parsed)
+  } catch {
+    return {}
+  }
+}
+
+function reconcileTraceLatestEvent(trace = {}) {
+  return getArray(trace.events)
+    .slice()
+    .sort((left, right) => new Date(firstText(right.occurredAt, right.occurred_at, right.createdAt, right.created_at, 0)).getTime()
+      - new Date(firstText(left.occurredAt, left.occurred_at, left.createdAt, left.created_at, 0)).getTime())[0] || {}
+}
+
+function normalizeArchivedReconcileTraces(traces = []) {
+  const archivedPattern = /reconcile_completed|external_confirmed|confirmed|archived|已归档|对账已完成/i
+  const grouped = new Map()
+  traces.forEach((trace) => {
+    const event = reconcileTraceLatestEvent(trace)
+    const payload = parseTracePayload(event.payload)
+    const traceKey = firstText(trace.traceKey, trace.trace_key)
+    const sourceType = firstText(payload.sourceType, payload.source_type)
+    const entryType = firstText(payload.entryType, payload.entry_type)
+    const isReconcile = traceKey.startsWith('reconcile:') || sourceType === 'erp_reconcile' || entryType.startsWith('purchase_reconcile_')
+    const statusText = [
+      trace.currentStage,
+      trace.current_stage,
+      trace.currentStatusLabel,
+      trace.current_status_label,
+      event.stage,
+      event.statusLabel,
+      event.status_label
+    ].map(trimText).join(' ')
+    if (!isReconcile || !archivedPattern.test(statusText)) return
+    const statementId = firstText(payload.statementId, payload.statement_id)
+    const statementNo = firstText(payload.statementNo, payload.statement_no, getObject(trace.identifiers).orderNo)
+    const key = firstText(statementId, statementNo, traceKey)
+    if (!key) return
+    const explicitDetailCount = toNumber(
+      payload.statementLedgerCount ?? payload.statement_ledger_count ?? payload.ledgerCount ?? payload.ledger_count
+    )
+    const lineAmount = toNumber(
+      payload.statementAmountWithTax ?? payload.statement_amount_with_tax ?? payload.amountWithTax ?? payload.amount_with_tax
+    )
+    const occurredAt = firstText(event.occurredAt, event.occurred_at, event.createdAt, event.created_at)
+    const statusLabel = firstText(trace.currentStatusLabel, trace.current_status_label, event.statusLabel, event.status_label)
+    const current = grouped.get(key)
+    if (!current) {
+      grouped.set(key, {
+        id: statementId,
+        statementId,
+        statementNo,
+        statementMonth: firstText(payload.statementMonth, payload.statement_month),
+        partnerId: payload.partnerId ?? payload.partner_id,
+        partnerName: firstText(payload.partnerName, payload.partner_name, payload.supplierName, payload.supplier_name, payload.processorName, payload.processor_name),
+        ledgerCount: Math.max(explicitDetailCount, 1),
+        explicitDetailCount,
+        amountWithTax: lineAmount,
+        statusLabel,
+        archiveStatus: 'archived',
+        archivedAt: occurredAt,
+        occurredAt,
+        traceKeys: new Set([traceKey])
+      })
+      return
+    }
+    if (!current.traceKeys.has(traceKey)) {
+      current.traceKeys.add(traceKey)
+      if (!current.explicitDetailCount) current.ledgerCount += 1
+      current.amountWithTax += lineAmount
+    }
+    current.explicitDetailCount = Math.max(current.explicitDetailCount, explicitDetailCount)
+    current.ledgerCount = Math.max(current.ledgerCount, current.explicitDetailCount, current.traceKeys.size)
+    if (occurredAt > current.occurredAt) {
+      current.occurredAt = occurredAt
+      current.archivedAt = occurredAt
+      current.statusLabel = statusLabel
+    }
+  })
+  return Array.from(grouped.values())
+    .map(({ traceKeys, explicitDetailCount, ...record }) => normalizeArchivedReconcileStatement(record))
+    .sort((left, right) => String(right.occurredAt || '').localeCompare(String(left.occurredAt || '')))
+}
+
 function archivedReconcileKey(item = {}) {
   return item.id || item.statementId || item.statement_id || item.statementNo || item.statement_no || JSON.stringify(item)
 }
@@ -1305,10 +1586,18 @@ function normalizeArchivedReconcileStatement(item = {}) {
     id: item.id ?? item.ID ?? item.statementId ?? item.statement_id,
     statementNo: item.statementNo ?? item.statement_no,
     statementMonth: item.statementMonth ?? item.statement_month,
+    businessTitle: item.businessTitle ?? item.business_title,
+    bizType: item.bizType ?? item.biz_type,
+    bizTypeLabel: item.bizTypeLabel ?? item.biz_type_label,
     partnerName: item.partnerName ?? item.partner_name ?? item.supplierName ?? item.supplier_name,
+    ledgerCount: item.ledgerCount ?? item.ledger_count,
     amountWithoutTax: item.amountWithoutTax ?? item.amount_without_tax,
     taxAmount: item.taxAmount ?? item.tax_amount,
     amountWithTax: item.amountWithTax ?? item.amount_with_tax,
+    adjustmentAmount: item.adjustmentAmount ?? item.adjustment_amount,
+    roundingAmount: item.roundingAmount ?? item.rounding_amount,
+    invoiceAmount: item.invoiceAmount ?? item.invoice_amount,
+    occurredAt: item.occurredAt ?? item.occurred_at,
     taxRate: item.taxRate ?? item.tax_rate,
     status: item.status,
     statusLabel: item.statusLabel ?? item.status_label,
@@ -1324,14 +1613,21 @@ function normalizeArchivedReconcileDetail(item = {}) {
   return {
     ...item,
     id: item.id ?? item.ID,
+    ledgerId: item.ledgerId ?? item.ledger_id,
     ledgerNo: item.ledgerNo ?? item.ledger_no,
     sourceChainText: item.sourceChainText ?? item.source_chain_text,
     materialName: item.materialName ?? item.material_name,
+    materialCode: item.materialCode ?? item.material_code,
     materialNo: item.materialNo ?? item.material_no,
     partName: item.partName ?? item.part_name,
     partNo: item.partNo ?? item.part_no,
+    moldNo: item.moldNo ?? item.mold_no,
+    assemblyNo: item.assemblyNo ?? item.assembly_no,
+    purchaseRequestNo: item.purchaseRequestNo ?? item.purchase_request_no,
     businessAction: item.businessAction ?? item.business_action,
     businessActionLabel: item.businessActionLabel ?? item.business_action_label,
+    purchaseType: item.purchaseType ?? item.purchase_type,
+    purchaseTypeLabel: item.purchaseTypeLabel ?? item.purchase_type_label,
     quantity: item.quantity ?? item.qty,
     unit: item.unit,
     unitPrice: item.unitPrice ?? item.unit_price,
@@ -1339,7 +1635,11 @@ function normalizeArchivedReconcileDetail(item = {}) {
     purchaseOrderNo: item.purchaseOrderNo ?? item.purchase_order_no,
     deliveryNo: item.deliveryNo ?? item.delivery_no,
     inboundNo: item.inboundNo ?? item.inbound_no,
-    returnNo: item.returnNo ?? item.return_no
+    inspectionNo: item.inspectionNo ?? item.inspection_no,
+    returnNo: item.returnNo ?? item.return_no,
+    outsourceOrderNo: item.outsourceOrderNo ?? item.outsource_order_no,
+    operationName: item.operationName ?? item.operation_name ?? item.processName ?? item.process_name,
+    currency: item.currency
   }
 }
 
@@ -1348,11 +1648,63 @@ function reconcileDetailTitle(item = {}) {
 }
 
 function reconcileDetailSubtitle(item = {}) {
+  const purchaseType = firstText(item.purchaseType, item.purchase_type).toLowerCase()
+  const subject = purchaseType === 'material'
+    ? `物料 ${firstText(item.materialName, item.material_name, item.materialCode, item.materialNo, '-')}`
+    : `零件 ${[firstText(item.partNo), firstText(item.partName)].filter(Boolean).join(' / ') || '-'}`
   return [
-    firstText(item.materialName, item.materialNo, item.partName, item.partNo, '-'),
+    subject,
     firstText(item.businessActionLabel, item.businessAction),
     `数量 ${firstText(item.quantity, '0')}${item.unit || ''}`
   ].filter(Boolean).join(' · ')
+}
+
+function reconcileBizTypeLabel(value) {
+  const labels = {
+    material: '原材',
+    hardware: '五金',
+    part_outsource: '零件委外',
+    process_outsource: '工序委外',
+    outsource: '委外'
+  }
+  const values = Array.from(new Set(firstText(value).split(/[,，、|\/]+/).map((item) => item.trim()).filter(Boolean)))
+  return values.length ? values.map((item) => labels[item] || item).join('、') : '-'
+}
+
+function reconcileDetailMoldAssembly(item = {}) {
+  return [firstText(item.moldNo, item.mold_no), firstText(item.assemblyNo, item.assembly_no)].filter(Boolean).join(' / ') || '-'
+}
+
+function reconcileDetailAdjustmentRows(item = {}) {
+  const ledgerId = firstText(item.ledgerId, item.ledger_id)
+  return normalizeList(activeArchivedReconcileStatement.value.adjustmentBreakdown)
+    .filter((row) => ledgerId && firstText(row.ledgerId, row.ledger_id) === ledgerId)
+}
+
+function reconcileDetailAdjustmentText(item = {}) {
+  const dispute = reconcileLineDisputeFor(item)
+  if (dispute) {
+    const amount = dispute.requestedAdjustmentAmount
+    return amount === undefined || amount === null ? '有异议' : `异议后 ¥${moneyText(amount)}`
+  }
+  const amount = reconcileDetailAdjustmentRows(item).reduce((sum, row) => sum + toNumber(row.amount), 0)
+  if (!amount) return '扣款/调整 —'
+  return amount > 0 ? `扣款/调整 -¥${moneyText(amount)}` : `扣款/调整 +¥${moneyText(Math.abs(amount))}`
+}
+
+function reconcileLineDisputeFor(item = {}) {
+  const detailId = firstText(item.id, item.detailId, item.detail_id)
+  return reconcileLineDisputes.value.find((row) => firstText(row.detailId, row.detail_id) === detailId) || null
+}
+
+function reconcileLineDisputeCountForTask(task = {}) {
+  const taskKey = supplierReconcileTaskKey(task)
+  const activeTaskKey = supplierReconcileTaskKey(activeReconcileTask.value)
+  return taskKey && taskKey === activeTaskKey ? reconcileLineDisputes.value.length : 0
+}
+
+function reconcileChainSubject(item = {}) {
+  return firstText(item.materialName, item.material_name, item.partName, item.part_name, '-')
 }
 
 const archivedReconcileWorkflowNodes = computed(() => {
@@ -1427,20 +1779,24 @@ function normalizeArchivedReconcileActor(item = {}, key = '') {
   }
 }
 
-function applyArchivedReconcileQuery() {
-  archivedReconcileQuery.value = trimText(archivedReconcileQueryDraft.value)
+function changeArchivedReconcileMonth(event = {}) {
+  const index = Number(event.detail?.value || 0)
+  archivedReconcileMonthFilter.value = index > 0 ? archivedReconcileMonthOptions.value[index] : ''
   archivedReconcileCollapsed.value = false
-  loadArchivedReconcileRows()
 }
 
-async function loadArchivedReconcileDetail(item = {}) {
+async function loadArchivedReconcileDetail(item = {}, options = {}) {
   const statement = normalizeArchivedReconcileStatement(item)
   activeArchivedReconcileStatement.value = statement
   activeArchivedReconcileRows.value = []
   if (!statement.id) return
-  archivedReconcileDetailLoading.value = true
+  const externalMode = Boolean(options.externalMode)
+  activeReconcileExternalMode.value = externalMode
+  if (externalMode) activeReconcileLoading.value = true
+  else archivedReconcileDetailLoading.value = true
   try {
-    const res = await reconcileStatementApi.detail(statement.id, true)
+    const res = await supplierResidentAiConversationApi.getReconcileStatement(statement.id, externalMode ? undefined : 'supplier')
+    if (!success(res)) throw new Error(res?.message || '加载对账单详情失败')
     const payload = res?.data || res || {}
     const nextStatement = normalizeArchivedReconcileStatement(payload.statement || payload.data?.statement || statement)
     const approvalSteps = payload.approvalSteps || payload.approval_steps || payload.data?.approvalSteps || payload.data?.approval_steps
@@ -1448,7 +1804,10 @@ async function loadArchivedReconcileDetail(item = {}) {
     activeArchivedReconcileStatement.value = {
       ...statement,
       ...nextStatement,
-      workflowNodes: Array.isArray(approvalSteps) && approvalSteps.length ? approvalSteps : nextStatement.workflowNodes
+      workflowNodes: Array.isArray(approvalSteps) && approvalSteps.length ? approvalSteps : nextStatement.workflowNodes,
+      exceptions: normalizeList(payload.exceptions || payload.exceptionGroups || payload.exception_groups),
+      adjustmentBreakdown: normalizeList(payload.adjustmentBreakdown || payload.adjustment_breakdown),
+      disputes: normalizeList(payload.disputes)
     }
     activeArchivedReconcileRows.value = rows.map(normalizeArchivedReconcileDetail)
   } catch (error) {
@@ -1456,28 +1815,22 @@ async function loadArchivedReconcileDetail(item = {}) {
     activeArchivedReconcileRows.value = []
     console.warn('[supplier-ai] load archived reconcile detail ignored:', error?.message || error)
   } finally {
-    archivedReconcileDetailLoading.value = false
+    if (externalMode) activeReconcileLoading.value = false
+    else archivedReconcileDetailLoading.value = false
   }
 }
 
 async function previewArchivedReconcile(item = {}) {
+  activeReconcileTask.value = {}
+  activeReconcileExternalMode.value = false
   reconcilePreviewPopup.value?.open?.('bottom')
-  expandedArchivedReconcileKey.value = archivedReconcileKey(item)
-  await loadArchivedReconcileDetail(item)
-}
-
-async function toggleArchivedReconcileExpanded(item = {}) {
-  const key = archivedReconcileKey(item)
-  if (expandedArchivedReconcileKey.value === key) {
-    expandedArchivedReconcileKey.value = ''
-    return
-  }
-  expandedArchivedReconcileKey.value = key
   await loadArchivedReconcileDetail(item)
 }
 
 function closeReconcilePreview() {
   reconcilePreviewPopup.value?.close?.()
+  activeReconcileExternalMode.value = false
+  activeReconcileTask.value = {}
 }
 
 async function downloadArchivedReconcile(item = {}) {
@@ -1487,10 +1840,346 @@ async function downloadArchivedReconcile(item = {}) {
     return
   }
   try {
-    await reconcileStatementApi.downloadExport(statement.id, true, `${archivedReconcileNo(statement)}.xlsx`)
+    const result = await supplierResidentAiConversationApi.downloadReconcileStatement(statement.id)
+    if (result?.tempFilePath && typeof uni.openDocument === 'function') {
+      await new Promise((resolve, reject) => {
+        uni.openDocument({
+          filePath: result.tempFilePath,
+          fileType: 'xlsx',
+          showMenu: true,
+          success: resolve,
+          fail: reject
+        })
+      })
+    }
   } catch (error) {
     console.warn('[supplier-ai] download archived reconcile ignored:', error?.message || error)
   }
+}
+
+async function previewSupplierReconcile(task = {}) {
+  const statement = supplierReconcileTaskStatement(task)
+  const statementId = supplierReconcileStatementId(task)
+  if (!statementId) {
+    uni.showToast({ title: '缺少对账单标识', icon: 'none' })
+    return
+  }
+  if (supplierReconcileTaskKey(activeReconcileTask.value) !== supplierReconcileTaskKey(task)) {
+    reconcileLineDisputes.value = []
+  }
+  activeReconcileTask.value = task
+  activeReconcileExternalMode.value = true
+  reconcilePreviewPopup.value?.open?.('bottom')
+  await loadArchivedReconcileDetail({ ...statement, id: statementId }, { externalMode: true })
+}
+
+async function confirmSupplierReconcile(task = {}) {
+  if (reconcileLineDisputeCountForTask(task)) {
+    uni.showToast({ title: '已有明细异议，请提交或移除后再确认', icon: 'none' })
+    return
+  }
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: '确认对账',
+      content: `确认对账单 ${supplierReconcileTitle(task).replace('供应商确认：', '')} 无异议？确认后将自动归档。`,
+      confirmText: '确认对账',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+  if (!confirmed) return
+  await submitSupplierReconcileAction(task, 'confirm', {
+    reason: '',
+    detailIds: [],
+    detailItems: [],
+    requestedAdjustmentAmount: null,
+    attachments: undefined
+  })
+}
+
+async function confirmActiveSupplierReconcile() {
+  if (!supplierReconcileTaskKey(activeReconcileTask.value)) return
+  await confirmSupplierReconcile(activeReconcileTask.value)
+}
+
+function openSupplierReconcileDispute(task = {}) {
+  if (supplierReconcileTaskKey(activeReconcileTask.value) !== supplierReconcileTaskKey(task)) {
+    reconcileLineDisputes.value = []
+  }
+  activeReconcileTask.value = task
+  supplierReconcileDisputeTaskKey.value = supplierReconcileTaskKey(task)
+  supplierReconcileDisputeReason.value = ''
+  supplierReconcileDisputeAmount.value = ''
+}
+
+function cancelSupplierReconcileDispute() {
+  supplierReconcileDisputeTaskKey.value = ''
+  supplierReconcileDisputeReason.value = ''
+  supplierReconcileDisputeAmount.value = ''
+}
+
+async function submitSupplierReconcileDispute(task = {}) {
+  const reason = trimText(supplierReconcileDisputeReason.value)
+  const cleanDetailItems = reconcileLineDisputes.value.map(({ attachments, ...item }) => item)
+  const hasLineReason = cleanDetailItems.some((item) => trimText(item.reason))
+  if (!reason && !hasLineReason) {
+    uni.showToast({ title: '请填写整单异议原因，或在单据链中加入单条异议', icon: 'none' })
+    return
+  }
+  const amountText = trimText(supplierReconcileDisputeAmount.value)
+  const requestedAdjustmentAmount = amountText ? Number(amountText) : undefined
+  if (amountText && !Number.isFinite(requestedAdjustmentAmount)) {
+    uni.showToast({ title: '调整金额格式不正确', icon: 'none' })
+    return
+  }
+  if (amountText && cleanDetailItems.length) {
+    uni.showToast({ title: '整单扣款/调整与单条异议不能同时提交', icon: 'none' })
+    return
+  }
+  let attachments
+  try {
+    attachments = serializeReconcileLineAttachments(reconcileLineDisputes.value)
+  } catch (error) {
+    uni.showToast({ title: error?.message || '异议附件信息过长', icon: 'none' })
+    return
+  }
+  const detailItems = amountText ? [] : cleanDetailItems
+  await submitSupplierReconcileAction(task, 'dispute', {
+    reason: reason || '明细金额异议',
+    detailIds: detailItems.map((item) => Number(item.detailId)).filter((item) => Number.isFinite(item) && item > 0),
+    detailItems,
+    requestedAdjustmentAmount,
+    attachments
+  })
+}
+
+async function submitSupplierReconcileAction(task = {}, action, payload) {
+  const statementId = supplierReconcileStatementId(task)
+  if (!statementId || reconcileSubmitting.value) return
+  reconcileSubmitting.value = true
+  try {
+    const res = await supplierResidentAiConversationApi.submitReconcileExternalAction(statementId, action, payload)
+    if (!success(res)) throw new Error(res?.message || (action === 'confirm' ? '确认对账失败' : '提交异议失败'))
+    uni.showToast({ title: action === 'confirm' ? '对账已确认' : '异议已提交', icon: 'success' })
+    reconcileLineDisputes.value = []
+    cancelSupplierReconcileDispute()
+    closeReconcilePreview()
+    await Promise.all([loadRoleQueue(), loadArchivedReconcileRows()])
+  } catch (error) {
+    uni.showToast({ title: error?.message || '提交失败', icon: 'none' })
+  } finally {
+    reconcileSubmitting.value = false
+  }
+}
+
+async function openReconcileDocumentChain(detail = {}) {
+  const statementId = firstText(activeArchivedReconcileStatement.value.id, activeArchivedReconcileStatement.value.statementId)
+  const detailId = firstText(detail.id, detail.detailId, detail.detail_id)
+  if (!statementId || !detailId) {
+    uni.showToast({ title: '缺少明细标识', icon: 'none' })
+    return
+  }
+  activeReconcileChainDetail.value = detail
+  activeReconcileChainNodes.value = []
+  reconcileDocumentChainPopup.value?.open?.('bottom')
+  reconcileChainLoading.value = true
+  try {
+    const res = await supplierResidentAiConversationApi.getReconcileDocumentChain(statementId, detailId)
+    if (!success(res)) throw new Error(res?.message || '加载单据链失败')
+    const payload = res?.data || {}
+    const authoritativeDetail = normalizeArchivedReconcileDetail(payload.detail || {})
+    activeReconcileChainDetail.value = { ...detail, ...authoritativeDetail }
+    const rawNodes = normalizeList(payload.nodes || payload.chain?.nodes || payload.items || payload)
+    activeReconcileChainNodes.value = buildReconcileDocumentChain(activeReconcileChainDetail.value, rawNodes)
+    loadReconcileLineDisputeDraft(activeReconcileChainDetail.value)
+  } catch (error) {
+    uni.showToast({ title: error?.message || '加载单据链失败', icon: 'none' })
+  } finally {
+    reconcileChainLoading.value = false
+  }
+}
+
+function closeReconcileDocumentChain() {
+  reconcileDocumentChainPopup.value?.close?.()
+}
+
+function reconcileChainNodeKey(node = {}, index = 0) {
+  return firstText(node.key, node.id, node.nodeId, node.node_id, node.documentNo, node.document_no, `${index}`)
+}
+
+function reconcileChainNodeTitle(node = {}) {
+  return firstText(node.title, node.name, node.label, node.documentTypeLabel, node.document_type_label, node.documentType, node.document_type, node.typeLabel, node.type_label, '业务单据')
+}
+
+function reconcileChainNodeNo(node = {}) {
+  return firstText(node.value, node.documentNo, node.document_no, node.bizNo, node.biz_no, node.no, node.code, '-')
+}
+
+function reconcileChainNodeStatus(node = {}) {
+  return firstText(node.statusLabel, node.status_label, node.status, '已关联')
+}
+
+function reconcileChainNodeTime(node = {}) {
+  return `${firstText(node.timeLabel, '时间')} · ${formatReconcileChainTime(node.occurredAt || node.occurred_at)}`
+}
+
+function formatReconcileChainTime(value) {
+  const text = firstText(value)
+  if (!text) return '时间未记录'
+  const normalized = text.replace('T', ' ').replace(/Z$/, '')
+  return normalized.length >= 16 ? normalized.slice(0, 16) : normalized
+}
+
+function reconcileDetailExceptions(detail = {}) {
+  const ledgerId = firstText(detail.ledgerId, detail.ledger_id)
+  return normalizeList(activeArchivedReconcileStatement.value.exceptions)
+    .filter((group) => ledgerId && firstText(group.ledgerId, group.ledger_id) === ledgerId)
+    .flatMap((group) => normalizeList(group.items))
+}
+
+function buildReconcileDocumentChain(detail = {}, rawNodes = []) {
+  const nodeTime = (type) => {
+    const node = rawNodes.find((item) => firstText(item.type) === type)
+    return node?.createdAt || node?.created_at
+  }
+  const businessNodes = [
+    { key: 'request', label: '采购申请', value: detail.purchaseRequestNo, timeLabel: '申请时间', occurredAt: nodeTime('purchase_request') },
+    { key: 'purchase', label: '采购下单', value: detail.purchaseOrderNo, timeLabel: '下单时间', occurredAt: nodeTime('purchase_order') },
+    { key: 'outsource', label: '委外任务', value: detail.outsourceOrderNo, timeLabel: '下单时间', occurredAt: nodeTime('outsource_order') },
+    { key: 'delivery', label: '供应商发货', value: detail.deliveryNo, timeLabel: '发货时间', occurredAt: nodeTime('delivery') },
+    { key: 'inbound', label: '仓库入库', value: detail.inboundNo, timeLabel: '入库时间', occurredAt: nodeTime('inbound') },
+    { key: 'inspection', label: '品质检验', value: detail.inspectionNo, timeLabel: '检验时间', occurredAt: nodeTime('inspection') },
+    { key: 'return', label: '退货处理', value: detail.returnNo, timeLabel: '退货时间', occurredAt: nodeTime('return'), tone: 'deduction' }
+  ]
+    .filter((item) => firstText(item.value))
+    .map((item) => ({ ...item, status: '已关联' }))
+  const exceptionNodes = reconcileDetailExceptions(detail).map((item, index) => {
+    const impactType = firstText(item.settlementImpactType, item.settlement_impact_type)
+    const impactStatus = firstText(item.settlementImpactStatus, item.settlement_impact_status)
+    const archiveStatus = firstText(item.archiveStatus, item.archive_status)
+    const status = firstText(item.status)
+    const amount = toNumber(item.settlementAmount ?? item.settlement_amount ?? item.deductionAmount ?? item.deduction_amount)
+    const isDeduction = impactType === 'deduction' || ['supplier_refund', 'processor_refund'].includes(firstText(item.type))
+    const isArchived = archiveStatus === 'archived'
+    return {
+      key: `exception-${firstText(item.id, index)}`,
+      label: isDeduction ? '协商退款' : '品质异常处理',
+      value: firstText(item.relatedDocNo, item.related_doc_no, item.exceptionNo, item.exception_no, `异常记录 ${index + 1}`),
+      status: isArchived ? '已归档' : (status === 'closed' ? '已完成' : '处理中'),
+      timeLabel: isArchived ? '归档时间' : '处理时间',
+      occurredAt: item.archivedAt || item.archived_at || item.createdAt || item.created_at,
+      note: isDeduction && impactStatus === 'confirmed_to_reconcile' && amount > 0
+        ? `本次对账扣款 ¥${moneyText(amount)}`
+        : (impactType === 'none' || impactStatus === 'confirmed_no_adjustment' ? '已确认，不影响本次对账金额' : '')
+    }
+  })
+  return [...businessNodes, ...exceptionNodes]
+}
+
+function loadReconcileLineDisputeDraft(detail = {}) {
+  const draft = reconcileLineDisputeFor(detail)
+  reconcileLineDisputeAmount.value = draft?.requestedAdjustmentAmount === undefined || draft?.requestedAdjustmentAmount === null
+    ? ''
+    : String(draft.requestedAdjustmentAmount)
+  reconcileLineDisputeReason.value = firstText(draft?.reason)
+  reconcileLineDisputeAttachments.value = normalizeList(draft?.attachments)
+}
+
+function saveReconcileLineDispute() {
+  const detailId = Number(firstText(activeReconcileChainDetail.value.id, activeReconcileChainDetail.value.detailId, activeReconcileChainDetail.value.detail_id))
+  if (!Number.isFinite(detailId) || detailId <= 0) {
+    uni.showToast({ title: '当前明细缺少业务明细编号', icon: 'none' })
+    return
+  }
+  const amountText = trimText(reconcileLineDisputeAmount.value)
+  const amount = amountText ? Number(amountText) : undefined
+  if (amountText && !Number.isFinite(amount)) {
+    uni.showToast({ title: '异议后的最终金额格式不正确', icon: 'none' })
+    return
+  }
+  const reason = trimText(reconcileLineDisputeReason.value)
+  if (!reason) {
+    uni.showToast({ title: '请填写单条异议说明', icon: 'none' })
+    return
+  }
+  reconcileLineDisputes.value = [
+    ...reconcileLineDisputes.value.filter((item) => Number(item.detailId) !== detailId),
+    {
+      detailId,
+      requestedAdjustmentAmount: amount,
+      reason,
+      attachments: reconcileLineDisputeAttachments.value.slice()
+    }
+  ]
+  supplierReconcileDisputeTaskKey.value = supplierReconcileTaskKey(activeReconcileTask.value)
+}
+
+function removeReconcileLineDispute() {
+  const detailId = Number(firstText(activeReconcileChainDetail.value.id, activeReconcileChainDetail.value.detailId, activeReconcileChainDetail.value.detail_id))
+  reconcileLineDisputes.value = reconcileLineDisputes.value.filter((item) => Number(item.detailId) !== detailId)
+  loadReconcileLineDisputeDraft(activeReconcileChainDetail.value)
+}
+
+function removeReconcileLineAttachment(index) {
+  reconcileLineDisputeAttachments.value = reconcileLineDisputeAttachments.value.filter((_, itemIndex) => itemIndex !== index)
+}
+
+async function chooseReconcileLineAttachments() {
+  const remaining = 5 - reconcileLineDisputeAttachments.value.length
+  if (remaining <= 0) {
+    uni.showToast({ title: '每次异议最多上传 5 个附件', icon: 'none' })
+    return
+  }
+  if (typeof uni.chooseFile !== 'function') {
+    uni.showToast({ title: '当前环境不支持附件选择', icon: 'none' })
+    return
+  }
+  const selected = await new Promise((resolve) => {
+    uni.chooseFile({
+      count: remaining,
+      extension: ['png', 'jpg', 'jpeg', 'gif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt', 'zip'],
+      success: (result) => resolve(normalizeList(result.tempFiles)),
+      fail: () => resolve([])
+    })
+  })
+  if (!selected.length) return
+  reconcileAttachmentUploading.value = true
+  try {
+    for (const file of selected) {
+      const size = toNumber(file.size)
+      if (size > 5 * 1024 * 1024) throw new Error(`附件 ${firstText(file.name, '文件')} 超过 5MB`)
+      const filePath = firstText(file.path, file.tempFilePath)
+      const name = firstText(file.name, filePath.split('/').pop(), '附件')
+      const res = await supplierResidentAiConversationApi.uploadReconcileAttachment(filePath, name)
+      if (!success(res)) throw new Error(res?.message || '附件上传失败')
+      reconcileLineDisputeAttachments.value.push({
+        name,
+        url: res.data.url,
+        contentType: firstText(file.type),
+        size
+      })
+    }
+  } catch (error) {
+    uni.showToast({ title: error?.message || '附件上传失败', icon: 'none' })
+  } finally {
+    reconcileAttachmentUploading.value = false
+  }
+}
+
+function serializeReconcileLineAttachments(detailItems = []) {
+  const items = detailItems.flatMap((detailItem) => normalizeList(detailItem.attachments)
+    .filter((attachment) => firstText(attachment.url))
+    .map((attachment) => ({
+      detailId: Number(detailItem.detailId),
+      name: firstText(attachment.name, '附件'),
+      url: firstText(attachment.url),
+      ...(firstText(attachment.contentType) ? { contentType: firstText(attachment.contentType) } : {}),
+      ...(Number.isFinite(Number(attachment.size)) ? { size: Number(attachment.size) } : {})
+    })))
+  if (!items.length) return undefined
+  const serialized = JSON.stringify(items)
+  if (serialized.length > 2000) throw new Error('附件信息超过系统限制，请减少附件数量或缩短文件名后重试')
+  return serialized
 }
 
 function normalizeSessionState(payload = {}) {
@@ -3147,10 +3836,14 @@ async function loadRoleQueue() {
   roleQueueLoading.value = true
   roleQueueError.value = ''
   try {
-    const [queueRes, quoteRes] = await Promise.all([
+    const [queueRes, quoteRes, formalQueueRes] = await Promise.all([
       supplierResidentAiConversationApi.listSupplierTodoOrders(),
-      supplierQuoteApi.listAllTasks({ status: 'quote_pending' })
+      supplierQuoteApi.listAllTasks({ status: 'quote_pending' }),
+      supplierResidentAiConversationApi.getRoleQueueSummary({ itemLimit: 200 })
     ])
+    supplierReconcileTasks.value = success(formalQueueRes)
+      ? normalizeSupplierReconcileTasks(formalQueueRes.data || formalQueueRes)
+      : []
     if (success(queueRes)) {
       const pendingQuoteRows = Number(quoteRes?.code) === API_CODE_SUCCESS
         ? (quoteRes?.rows || quoteRes?.data?.rows || [])
@@ -3159,11 +3852,16 @@ async function loadRoleQueue() {
         .filter(isSupplierTodoOrder)
         .map(supplierTodoOrderToTask)
         .filter((task) => pendingQuoteRows === null || matchesPendingErpQuoteTask(task, pendingQuoteRows))
+      if (!success(formalQueueRes)) {
+        roleQueueError.value = formalQueueRes?.message || '加载供应商对账待办失败'
+      }
       return
     }
     roleQueueItems.value = []
+    supplierReconcileTasks.value = []
     roleQueueError.value = queueRes?.message || '加载供应商待办失败'
   } catch (error) {
+    supplierReconcileTasks.value = []
     roleQueueError.value = error?.message || '加载供应商待办失败'
   } finally {
     roleQueueLoading.value = false
@@ -3178,14 +3876,12 @@ async function loadArchivedReconcileRows() {
   if (archivedReconcileLoading.value) return
   archivedReconcileLoading.value = true
   try {
-    const query = trimText(archivedReconcileQuery.value || archivedReconcileQueryDraft.value)
-    const res = await reconcileStatementApi.list({
-      pageNum: 1,
-      pageSize: 3,
-      archiveStatus: 'archived',
-      partnerName: query
-    }, true)
-    archivedReconcileRows.value = normalizeList(res).slice(0, 3)
+    const res = await supplierResidentAiConversationApi.listArchivedReconcileTraces()
+    if (!success(res)) throw new Error(res?.message || '加载已归档对账失败')
+    archivedReconcileRows.value = normalizeArchivedReconcileTraces(normalizeList(res.data || res))
+    if (archivedReconcileMonthFilter.value && !archivedReconcileMonthOptions.value.includes(archivedReconcileMonthFilter.value)) {
+      archivedReconcileMonthFilter.value = ''
+    }
   } catch (error) {
     archivedReconcileRows.value = []
     console.warn('[supplier-ai] load archived reconcile rows ignored:', error?.message || error)
@@ -3198,7 +3894,11 @@ async function loadSupplierAgentQueueFallback() {
   if (roleQueueRemoteUnavailable.value) return false
   const queueRes = await supplierResidentAiConversationApi.getRoleQueueSummary()
   if (success(queueRes)) {
-    roleQueueItems.value = normalizeList(queueRes.data || queueRes).map(supplierTodoOrderToTask)
+    const tasks = normalizeList(queueRes.data || queueRes)
+    supplierReconcileTasks.value = normalizeSupplierReconcileTasks(tasks)
+    roleQueueItems.value = tasks
+      .filter((task) => firstText(task.type, task.taskType, task.task_type) !== 'reconcile_statement_external_confirm')
+      .map(supplierTodoOrderToTask)
     roleQueueError.value = ''
     return true
   }
@@ -4434,6 +5134,30 @@ onShow(() => {
 .supplier-todo-title text:last-child { padding:3rpx 9rpx; border:1rpx solid #b7e4d4; border-radius:999rpx; background:#f0fdf8; color:#2f6f5f; font-size:18rpx; font-weight:900; }
 .supplier-todo-meta { color:#64748b; font-size:19rpx; line-height:1.45; }
 .supplier-todo-action { grid-column:1/-1; justify-self:end; width:auto; height:56rpx; margin:0; padding:0 16rpx; border:0; border-radius:9rpx; background:#3f7d6d; color:#fff; display:flex; align-items:center; gap:7rpx; font-size:21rpx; font-weight:900; }
+.reconcile-todo-group { border-color:#b9d4cd; }
+.reconcile-group-icon { background:#e9f5f1; }
+.supplier-reconcile-list { padding:14rpx; display:grid; gap:12rpx; }
+.supplier-reconcile-card { padding:16rpx; border:1rpx solid #b9d4cd; border-radius:12rpx; background:#fff; display:grid; gap:12rpx; }
+.supplier-reconcile-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; }
+.supplier-reconcile-card-head > view { min-width:0; flex:1; display:grid; gap:5rpx; }
+.supplier-reconcile-card-head > view text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; word-break:break-all; }
+.supplier-reconcile-card-head > view text:last-child { color:#64748b; font-size:20rpx; line-height:1.4; }
+.supplier-reconcile-card-head > text { flex:0 0 auto; padding:5rpx 11rpx; border-radius:999rpx; background:#ecfdf5; color:#047857; font-size:19rpx; font-weight:900; }
+.supplier-reconcile-card-meta { display:flex; flex-wrap:wrap; gap:8rpx; }
+.supplier-reconcile-card-meta text { padding:4rpx 9rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; color:#475569; font-size:19rpx; }
+.supplier-reconcile-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9rpx; }
+.supplier-reconcile-actions button,.supplier-reconcile-dispute-actions button { min-width:0; height:58rpx; min-height:58rpx; margin:0; padding:0 8rpx; border:1rpx solid #9fc5bb; border-radius:10rpx; background:#fff; color:#2f6f5f; font-size:21rpx; font-weight:900; }
+.supplier-reconcile-actions button:nth-child(2),.supplier-reconcile-dispute-actions button:last-child { border-color:#2f6f5f; background:#2f6f5f; color:#fff; }
+.supplier-reconcile-actions button:last-child { border-color:#f59e0b; color:#b45309; }
+.supplier-reconcile-actions button[disabled] { border-color:#dbe4ef; background:#eef2f7; color:#94a3b8; opacity:1; }
+.supplier-reconcile-line-notice { padding:10rpx 12rpx; border-radius:9rpx; background:#fff7ed; color:#b45309; font-size:20rpx; line-height:1.4; }
+.supplier-reconcile-dispute { padding:14rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fffaf5; display:grid; gap:12rpx; }
+.supplier-reconcile-dispute > view:not(.supplier-reconcile-dispute-actions) { display:grid; gap:7rpx; }
+.supplier-reconcile-dispute > view > text { color:#475569; font-size:20rpx; font-weight:800; }
+.supplier-reconcile-dispute input,.supplier-reconcile-dispute textarea { width:100%; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#0f172a; font-size:22rpx; box-sizing:border-box; }
+.supplier-reconcile-dispute input { height:62rpx; }
+.supplier-reconcile-dispute textarea { height:120rpx; }
+.supplier-reconcile-dispute-actions { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
 .panel-title,.order-title { display:block; color:#0f172a; font-size:29rpx; font-weight:900; line-height:1.3; }
 .panel-subtitle,.order-subtitle { display:block; color:#64748b; font-size:22rpx; line-height:1.35; }
 .supplier-todo-overview { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); border-top:1rpx solid #dbe4ef; border-bottom:1rpx solid #dbe4ef; background:#fff; }
@@ -4488,7 +5212,12 @@ onShow(() => {
 .archived-reconcile-head > view { min-width:0; display:grid; gap:4rpx; }
 .archived-reconcile-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
 .archived-reconcile-head text:last-child { color:#64748b; font-size:21rpx; }
-.archived-reconcile-tools { padding:14rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:10rpx; align-items:center; }
+.archived-reconcile-tools { padding:14rpx; border-bottom:1rpx solid #e2e8f0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10rpx; align-items:center; }
+.archived-reconcile-tools picker { min-width:0; }
+.archived-reconcile-month-picker { min-width:0; height:70rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:10rpx; box-sizing:border-box; }
+.archived-reconcile-month-picker > view { flex:1; min-width:0; display:grid; gap:2rpx; }
+.archived-reconcile-month-picker text:first-child { color:#64748b; font-size:18rpx; }
+.archived-reconcile-month-picker text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; }
 .archived-reconcile-search { min-width:0; height:56rpx; padding:0 12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
 .archived-reconcile-search input { flex:1; min-width:0; height:52rpx; color:#0f172a; font-size:22rpx; }
 .archived-reconcile-list { padding:14rpx; display:grid; gap:12rpx; }
@@ -4500,9 +5229,8 @@ onShow(() => {
 .archived-reconcile-tags text { padding:4rpx 10rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; font-weight:900; }
 .archived-reconcile-tags text:first-child { border-color:#bbf7d0; background:#f0fdf4; color:#047857; }
 .archived-reconcile-tags text:last-child { margin-left:auto; border:0; background:transparent; color:#64748b; font-weight:500; }
-.archived-reconcile-actions { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
+.archived-reconcile-actions { display:grid; grid-template-columns:1fr; gap:10rpx; }
 .archived-reconcile-actions button { height:56rpx; min-height:56rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:900; }
-.archived-reconcile-expanded { padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; gap:12rpx; }
 .archived-reconcile-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
 .archived-reconcile-summary-grid view { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; }
 .archived-reconcile-summary-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -4520,10 +5248,6 @@ onShow(() => {
 .archived-reconcile-actor-card { min-width:0; padding:12rpx; border:1rpx solid #dbeafe; border-radius:10rpx; background:#f8fbff; display:grid; gap:4rpx; }
 .archived-reconcile-actor-card text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .archived-reconcile-actor-card text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.archived-reconcile-mini-list { display:grid; gap:8rpx; }
-.archived-reconcile-mini-list view { padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; justify-content:space-between; gap:12rpx; }
-.archived-reconcile-mini-list text:first-child { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.archived-reconcile-mini-list text:last-child { color:#0f172a; font-size:21rpx; font-weight:900; }
 .reconcile-preview-dialog { width:100vw; height:88vh; max-height:88vh; border-radius:18rpx 18rpx 0 0; background:#f8fafc; display:flex; flex-direction:column; overflow:hidden; }
 .reconcile-preview-head { flex:0 0 auto; min-height:92rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
 .reconcile-preview-head > view { min-width:0; display:grid; gap:4rpx; }
@@ -4537,11 +5261,50 @@ onShow(() => {
 .reconcile-preview-row { padding:14rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; align-items:flex-start; gap:12rpx; }
 .reconcile-preview-row > view { flex:1; min-width:0; display:grid; gap:5rpx; }
 .reconcile-preview-row > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.reconcile-preview-row > view text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; }
+.reconcile-preview-row > view > text:nth-child(2) { color:#475569; font-size:20rpx; line-height:1.35; }
+.reconcile-preview-row > view > .reconcile-preview-row-extra { color:#64748b; font-size:19rpx; line-height:1.4; }
 .reconcile-preview-row > text { color:#0f172a; font-size:22rpx; font-weight:900; }
+.reconcile-preview-row > .reconcile-preview-row-side { flex:0 0 auto; display:grid; justify-items:end; gap:8rpx; }
+.reconcile-preview-row-side > text { color:#0f172a; font-size:22rpx; font-weight:900; }
+.reconcile-preview-row-side > .reconcile-preview-dispute-tag { padding:3rpx 8rpx; border-radius:999rpx; background:#fff7ed; color:#c2410c; font-size:18rpx; }
+.reconcile-preview-row-side button { width:auto; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #93c5fd; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; font-weight:900; }
 .reconcile-preview-actions { flex:0 0 auto; padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
 .reconcile-preview-actions button { height:70rpx; min-height:70rpx; margin:0; border:1rpx solid #2f6f5f; border-radius:12rpx; background:#fff; color:#2f6f5f; font-size:24rpx; font-weight:900; }
 .reconcile-preview-actions button:last-child { background:#2f6f5f; color:#fff; }
+.reconcile-preview-actions.single { grid-template-columns:1fr; }
+.reconcile-chain-dialog { width:100vw; height:72vh; max-height:72vh; border-radius:18rpx 18rpx 0 0; background:#f8fafc; display:flex; flex-direction:column; overflow:hidden; }
+.reconcile-chain-scroll { flex:1 1 0; min-height:0; height:0; }
+.reconcile-chain-summary { margin:18rpx 18rpx 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10rpx; }
+.reconcile-chain-summary > view { min-width:0; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; }
+.reconcile-chain-summary text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reconcile-chain-summary text:first-child { color:#64748b; font-size:18rpx; }
+.reconcile-chain-summary text:last-child { margin-top:4rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.reconcile-chain-overview { margin:14rpx 18rpx 0; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; gap:5rpx; }
+.reconcile-chain-overview text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.reconcile-chain-overview text:nth-child(2) { color:#2f6f5f; font-size:20rpx; line-height:1.45; }
+.reconcile-chain-overview text:last-child { color:#64748b; font-size:18rpx; }
+.reconcile-chain-list { padding:20rpx; display:grid; gap:12rpx; }
+.reconcile-chain-node { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:flex-start; gap:14rpx; }
+.reconcile-chain-node > text { width:42rpx; height:42rpx; border-radius:50%; background:#e9f5f1; color:#2f6f5f; display:flex; align-items:center; justify-content:center; font-size:20rpx; font-weight:900; }
+.reconcile-chain-node > view { flex:1; min-width:0; display:grid; gap:4rpx; }
+.reconcile-chain-node-title { display:flex; align-items:center; justify-content:space-between; gap:10rpx; }
+.reconcile-chain-node-title text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.reconcile-chain-node-title text:last-child { padding:3rpx 8rpx; border-radius:999rpx; background:#ecfdf5; color:#047857; font-size:17rpx; }
+.reconcile-chain-node > view > text:nth-child(2) { color:#334155; font-size:21rpx; word-break:break-all; }
+.reconcile-chain-node > view > text:nth-child(3) { color:#64748b; font-size:18rpx; }
+.reconcile-chain-node > view > .reconcile-chain-node-note { padding:7rpx 9rpx; border-radius:8rpx; background:#fff7ed; color:#b45309; font-size:18rpx; }
+.reconcile-chain-dispute { margin:0 18rpx 20rpx; padding:16rpx; border:1rpx solid #fed7aa; border-radius:12rpx; background:#fffaf5; display:grid; gap:12rpx; }
+.reconcile-chain-dispute input,.reconcile-chain-dispute textarea { width:100%; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#0f172a; font-size:21rpx; box-sizing:border-box; }
+.reconcile-chain-dispute input { height:62rpx; }
+.reconcile-chain-dispute textarea { height:120rpx; }
+.reconcile-chain-dispute-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8rpx; }
+.reconcile-chain-dispute-actions button { min-width:0; height:56rpx; min-height:56rpx; margin:0; padding:0 8rpx; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#334155; font-size:19rpx; font-weight:900; }
+.reconcile-chain-dispute-actions button:nth-child(2) { border-color:#f59e0b; color:#b45309; }
+.reconcile-chain-dispute-actions button:last-child { color:#dc2626; }
+.reconcile-chain-attachments { display:grid; gap:7rpx; }
+.reconcile-chain-attachments > view { padding:9rpx 10rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; display:flex; align-items:center; gap:8rpx; }
+.reconcile-chain-attachments text { flex:1; min-width:0; color:#475569; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reconcile-chain-attachments button { width:auto; height:42rpx; min-height:42rpx; margin:0; padding:0 9rpx; border:0; background:transparent; color:#dc2626; font-size:18rpx; }
 .top-notice { margin-bottom:14rpx; color:#475569; font-size:23rpx; text-align:center; }
 .order-head-row { align-items:center; }
 .order-head-row > view:first-child { flex:1; min-width:0; }

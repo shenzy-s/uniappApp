@@ -110,7 +110,45 @@
               </view>
             </view>
             <view v-if="todoItems.length" class="todo-list">
-              <view v-for="item in todoItems" :key="todoKey(item)" class="todo-row-block">
+              <view v-if="generalManagerReconcileTasks.length" class="gm-reconcile-group">
+                <button class="gm-reconcile-group-head" @click="generalManagerReconcileOpen = !generalManagerReconcileOpen">
+                  <view>
+                    <uni-icons type="paperclip" size="18" color="#2563eb" />
+                    <view><text>对账待处理</text><text>{{ generalManagerReconcileTasks.length }} 项对账任务，展开后处理</text></view>
+                  </view>
+                  <uni-icons :type="generalManagerReconcileOpen ? 'up' : 'down'" size="17" color="#64748b" />
+                </button>
+                <view v-if="generalManagerReconcileOpen" class="gm-reconcile-task-list">
+                  <view v-for="task in generalManagerReconcileTasks" :key="todoKey(task)" class="gm-reconcile-task-card" @click="openGeneralManagerReconcilePreview(task)">
+                    <view class="gm-reconcile-task-head">
+                      <view>
+                        <text>{{ generalManagerReconcileBusinessTitle(task) }}</text>
+                        <text>{{ generalManagerReconcileStepName(task) }}：{{ generalManagerReconcileStatementNo(task) }}</text>
+                      </view>
+                      <view>
+                        <text class="todo-status">{{ generalManagerReconcileStatusLabel(task) }}</text>
+                        <text class="gm-reconcile-stage">{{ generalManagerReconcileStepName(task) }}</text>
+                        <button :disabled="generalManagerReconcileLoading" @click.stop="openGeneralManagerReconcilePreview(task)">
+                          <uni-icons type="eye" size="15" color="#2563eb" />
+                          <text>{{ generalManagerReconcileLoading && activeGeneralManagerReconcileTask === task ? '读取中' : '预览' }}</text>
+                        </button>
+                      </view>
+                    </view>
+                    <text class="gm-reconcile-task-summary">请核对完整对账明细及审批流程后，完成总经理确认。</text>
+                    <view class="gm-reconcile-task-meta">
+                      <view><text>对账单</text><text>{{ generalManagerReconcileStatementNo(task) }}</text></view>
+                      <view><text>当前节点</text><text>{{ generalManagerReconcileStepName(task) }}</text></view>
+                      <view><text>复核范围</text><text>当前节点相关明细</text></view>
+                      <view><text>数据来源</text><text>实时业务数据</text></view>
+                    </view>
+                    <view class="gm-reconcile-task-actions">
+                      <button :disabled="Boolean(generalManagerReconcileSubmitting) || generalManagerReconcileLoading" @click.stop="approveGeneralManagerReconcile(task)">确认通过</button>
+                      <button :disabled="Boolean(generalManagerReconcileSubmitting) || generalManagerReconcileLoading" @click.stop="openGeneralManagerReconcileReject(task)">整单退回</button>
+                    </view>
+                  </view>
+                </view>
+              </view>
+              <view v-for="item in generalManagerOtherTasks" :key="todoKey(item)" class="todo-row-block">
                 <view v-if="isErpPriceApprovalRoleTask(item)" class="approval-task-card">
                   <view class="approval-task-head">
                     <view class="approval-task-tags">
@@ -416,6 +454,85 @@
     </view>
     <text v-if="currentTab === 'chat'" class="risk-tip">AI 可能会犯错，请核实重要信息。</text>
 
+    <uni-popup ref="generalManagerReconcilePreviewPopup" type="bottom" background-color="#ffffff">
+      <view class="gm-reconcile-dialog">
+        <view class="gm-reconcile-dialog-head">
+          <view><text>对账单预览</text><text>{{ generalManagerReconcileStatementNo(activeGeneralManagerReconcileTask) }}</text></view>
+          <button @click="closeGeneralManagerReconcilePreview"><uni-icons type="closeempty" size="19" color="#64748b" /></button>
+        </view>
+        <scroll-view class="gm-reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="activeGeneralManagerReconcileDetail" class="gm-reconcile-dialog-content">
+            <view class="gm-reconcile-overview-card">
+              <text>{{ generalManagerReconcileBusinessTitle(activeGeneralManagerReconcileTask) }}</text>
+              <view class="gm-reconcile-summary-grid">
+                <view><text>对账单</text><text>{{ generalManagerReconcileStatementNo(activeGeneralManagerReconcileTask) }}</text></view>
+                <view><text>对账月份</text><text>{{ generalManagerReconcileStatementValue('statementMonth') }}</text></view>
+                <view><text>对账对象</text><text>{{ generalManagerReconcileStatementValue('partnerName') }}</text></view>
+                <view><text>当前状态</text><text>{{ generalManagerReconcileStatementValue('statusLabel') }}</text></view>
+                <view><text>未税金额</text><text>{{ generalManagerReconcileMoney(generalManagerReconcileStatementValue('amountWithoutTax', 0)) }}</text></view>
+                <view><text>税额</text><text>{{ generalManagerReconcileMoney(generalManagerReconcileStatementValue('taxAmount', 0)) }}</text></view>
+                <view><text>价税合计</text><text>{{ generalManagerReconcileMoney(generalManagerReconcileStatementValue('amountWithTax', 0)) }}</text></view>
+                <view><text>协商扣款</text><text>{{ generalManagerReconcileMoney(generalManagerReconcileStatementValue('adjustmentAmount', 0)) }}</text></view>
+              </view>
+            </view>
+            <view class="gm-reconcile-dialog-section">
+              <view class="gm-reconcile-section-head"><text>对账明细</text><text>{{ activeGeneralManagerReconcileRows.length }} 条</text></view>
+              <view v-for="(row, index) in activeGeneralManagerReconcileRows" :key="`gm-reconcile-${generalManagerReconcileDetailId(row)}`" class="gm-reconcile-preview-row">
+                <view><text>{{ index + 1 }}. {{ generalManagerReconcileRowTitle(row) }}</text><text>{{ generalManagerReconcileMoney(row.amountWithTax || row.amount_with_tax) }}</text></view>
+                <text>{{ generalManagerReconcileRowMeta(row) }}</text>
+                <text>扣款/调整：{{ generalManagerReconcileAdjustmentText(activeGeneralManagerReconcileDetail, row) }}</text>
+                <button :disabled="generalManagerReconcileChainLoading" @click="openGeneralManagerReconcileDocumentChain(row)">查看单据链</button>
+              </view>
+            </view>
+            <view class="gm-reconcile-dialog-section">
+              <view class="gm-reconcile-section-head"><text>审批流程</text><text>{{ activeGeneralManagerReconcileApprovalSteps.length }} 个节点</text></view>
+              <view v-for="step in activeGeneralManagerReconcileApprovalSteps" :key="`${step.stepCode || step.step_code}-${step.id || step.stepOrder}`" class="gm-reconcile-flow-row">
+                <view><text>{{ step.stepName || step.step_name || '流程节点' }}</text><text>{{ generalManagerReconcileApproverNames(step) }}</text></view>
+                <text>{{ step.statusLabel || generalManagerReconcileStepStatusLabel(step.status) }}</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="gm-reconcile-dialog-footer">
+          <button @click="closeGeneralManagerReconcilePreview">关闭</button>
+          <button :disabled="Boolean(generalManagerReconcileSubmitting)" @click="approveGeneralManagerReconcile(activeGeneralManagerReconcileTask)">确认通过</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="generalManagerReconcileChainPopup" type="bottom" background-color="#ffffff">
+      <view class="gm-reconcile-chain-dialog">
+        <view class="gm-reconcile-dialog-head">
+          <view><text>业务单据链</text><text>{{ generalManagerReconcileChainTitle }}</text></view>
+          <button @click="closeGeneralManagerReconcileDocumentChain"><uni-icons type="closeempty" size="19" color="#64748b" /></button>
+        </view>
+        <scroll-view class="gm-reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
+          <view class="gm-reconcile-dialog-content">
+            <view v-if="generalManagerReconcileChainLoading" class="gm-reconcile-message">正在读取 ERP 单据节点...</view>
+            <view v-else-if="generalManagerReconcileChainError" class="gm-reconcile-message error">{{ generalManagerReconcileChainError }}</view>
+            <view v-else-if="!generalManagerReconcileChainNodes.length" class="gm-reconcile-message">当前流水没有返回单据链节点。</view>
+            <template v-else>
+              <view v-for="(node, index) in generalManagerReconcileChainNodes" :key="`${generalManagerReconcileChainNodeNo(node)}-${index}`" class="gm-reconcile-chain-node">
+                <text>{{ index + 1 }}</text>
+                <view><text>{{ generalManagerReconcileChainNodeTitle(node) }}</text><text>{{ generalManagerReconcileChainNodeNo(node) }} · {{ generalManagerReconcileChainNodeStatus(node) }}</text><text>{{ generalManagerReconcileChainNodeTime(node) }}</text></view>
+              </view>
+            </template>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="generalManagerReconcileRejectPopup" type="center">
+      <view class="gm-reconcile-reject-dialog">
+        <view><text>整单退回</text><text>{{ generalManagerReconcileStatementNo(activeGeneralManagerReconcileTask) }}</text></view>
+        <textarea v-model="generalManagerReconcileRejectReason" maxlength="500" auto-height placeholder="请输入整单退回原因" />
+        <view>
+          <button :disabled="Boolean(generalManagerReconcileSubmitting)" @click="closeGeneralManagerReconcileReject">取消</button>
+          <button :disabled="Boolean(generalManagerReconcileSubmitting) || !generalManagerReconcileRejectReason.trim()" @click="rejectGeneralManagerReconcile">{{ generalManagerReconcileSubmitting ? '提交中' : '确认退回' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="statementPreviewPopup" type="center">
       <view class="statement-preview-modal">
         <view class="statement-preview-head">
@@ -714,6 +831,9 @@ const drawerPopup = ref(null)
 const fullChainPopup = ref(null)
 const selectedFullChainWidget = ref({})
 const statementPreviewPopup = ref(null)
+const generalManagerReconcilePreviewPopup = ref(null)
+const generalManagerReconcileChainPopup = ref(null)
+const generalManagerReconcileRejectPopup = ref(null)
 const previewStatement = ref({})
 const previewFlowVisible = ref(true)
 const previewLoading = ref(false)
@@ -726,6 +846,16 @@ const residentSessionId = ref('')
 const sending = ref(false)
 const todoLoading = ref(false)
 const todoItems = ref([])
+const generalManagerReconcileOpen = ref(false)
+const activeGeneralManagerReconcileTask = ref(null)
+const activeGeneralManagerReconcileDetail = ref(null)
+const generalManagerReconcileLoading = ref(false)
+const generalManagerReconcileSubmitting = ref('')
+const generalManagerReconcileRejectReason = ref('')
+const generalManagerReconcileChainRow = ref(null)
+const generalManagerReconcileChainNodes = ref([])
+const generalManagerReconcileChainLoading = ref(false)
+const generalManagerReconcileChainError = ref('')
 const priceApprovalPopup = ref(null)
 const priceApprovalLoading = ref(false)
 const priceApprovalError = ref('')
@@ -808,6 +938,23 @@ const todoTaskStats = computed(() => {
   })
   return stats
 })
+const generalManagerReconcileTasks = computed(() => todoItems.value.filter(isGeneralManagerReconcileTask))
+const generalManagerOtherTasks = computed(() => todoItems.value.filter((task) => !isGeneralManagerReconcileTask(task)))
+const activeGeneralManagerReconcileRows = computed(() => {
+  const detail = activeGeneralManagerReconcileDetail.value || {}
+  return normalizeList(detail.details || detail.detailList || detail.detail_list || detail.rows)
+})
+const activeGeneralManagerReconcileApprovalSteps = computed(() => {
+  const detail = activeGeneralManagerReconcileDetail.value || {}
+  return normalizeList(detail.approvalSteps || detail.approval_steps || detail.workflowSteps || detail.workflow_steps || detail.steps)
+})
+const generalManagerReconcileChainTitle = computed(() => displayText(
+  generalManagerReconcileChainRow.value?.ledgerNo ||
+  generalManagerReconcileChainRow.value?.ledger_no ||
+  generalManagerReconcileChainRow.value?.partName ||
+  generalManagerReconcileChainRow.value?.part_name,
+  '对账流水'
+))
 const archiveTotalText = computed(() => `${archiveTotal.value || archivedRows.value.length || 0} 条`)
 const fullChainWidgetTitle = computed(() => displayText(selectedFullChainWidget.value.title || selectedFullChainWidget.value.label, '全链路详情'))
 const fullChainWidgetSubtitle = computed(() => displayText(selectedFullChainWidget.value.subtitle || selectedFullChainWidget.value.description || selectedFullChainWidget.value.desc, '项目总览（只读）'))
@@ -2161,6 +2308,11 @@ function isReadonlyReconcileReceipt(task = {}) {
     && String(task.task_type || task.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
 }
 
+function isGeneralManagerReconcileTask(task = {}) {
+  const type = firstText(task.task_type, task.taskType, taskPayload(task).task_type, taskPayload(task).taskType).toLowerCase()
+  return firstText(task.domain, taskPayload(task).domain).toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
+}
+
 function isApprovalWorkbenchCoveredTask(task = {}) {
   const payload = taskPayload(task)
   const domain = firstText(task.domain, payload.domain).toLowerCase()
@@ -2204,6 +2356,315 @@ function normalizeRoleQueueSummary(data = {}) {
     activeTasks: allTasks.filter(isActiveFinanceTask).filter(isGeneralManagerVisibleTask),
     readonlyTasks: allTasks.filter(isReadonlyReconcileReceipt)
   }
+}
+
+function generalManagerReconcilePayload(task = {}) {
+  return taskPayload(task)
+}
+
+function generalManagerReconcileStatementRecord(task = {}) {
+  const statement = generalManagerReconcilePayload(task).statement
+  return statement && typeof statement === 'object' ? statement : {}
+}
+
+function generalManagerReconcileWorkflowRecord(task = {}) {
+  const workflow = generalManagerReconcilePayload(task).workflow
+  return workflow && typeof workflow === 'object' ? workflow : {}
+}
+
+function generalManagerReconcileStatementId(task = {}) {
+  const payload = generalManagerReconcilePayload(task)
+  const statement = generalManagerReconcileStatementRecord(task)
+  const value = Number(
+    statement.statementId ??
+    statement.statement_id ??
+    payload.statementId ??
+    payload.statement_id ??
+    payload.businessId ??
+    payload.business_id ??
+    task.source_biz_id ??
+    task.sourceBizId
+  )
+  return value > 0 ? value : 0
+}
+
+function generalManagerReconcileStatementNo(task = {}) {
+  const payload = generalManagerReconcilePayload(task)
+  const statement = generalManagerReconcileStatementRecord(task)
+  return displayText(
+    statement.statementNo ||
+    statement.statement_no ||
+    payload.businessNo ||
+    payload.business_no ||
+    task.source_biz_id,
+    '对账单'
+  )
+}
+
+function generalManagerReconcileWorkflowTaskId(task = {}) {
+  const payload = generalManagerReconcilePayload(task)
+  const workflow = generalManagerReconcileWorkflowRecord(task)
+  return displayText(workflow.taskId || workflow.task_id || payload.taskId || payload.task_id, '')
+}
+
+function generalManagerReconcileStepName(task = {}) {
+  const payload = generalManagerReconcilePayload(task)
+  const workflow = generalManagerReconcileWorkflowRecord(task)
+  return displayText(workflow.stepName || workflow.step_name || payload.nodeName || payload.node_name, '总经理确认')
+}
+
+function generalManagerReconcileBusinessTitle(task = {}) {
+  const payload = generalManagerReconcilePayload(task)
+  const statement = generalManagerReconcileStatementRecord(task)
+  return displayText(
+    statement.businessTitle ||
+    statement.business_title ||
+    payload.businessTitle ||
+    payload.business_title ||
+    task.subtitle ||
+    task.summary,
+    '对账确认'
+  )
+}
+
+function generalManagerReconcileStatusLabel(task = {}) {
+  const status = firstText(task.status).toLowerCase()
+  return {
+    pending: '待处理',
+    in_progress: '处理中',
+    waiting_external: '外部等待'
+  }[status] || displayText(task.statusLabel || task.status_label, '待处理')
+}
+
+function generalManagerReconcileStatementRevision(detail = {}) {
+  const statement = detail.statement && typeof detail.statement === 'object' ? detail.statement : {}
+  const revision = Number(
+    statement.statementRevision ??
+    statement.statement_revision ??
+    detail.statementRevision ??
+    detail.statement_revision
+  )
+  return Number.isInteger(revision) && revision > 0 ? revision : 0
+}
+
+function generalManagerReconcileDetailId(row = {}) {
+  return displayText(row.id || row.detailId || row.detail_id, '')
+}
+
+async function ensureGeneralManagerReconcileDetail(task = {}) {
+  const statementId = generalManagerReconcileStatementId(task)
+  if (!statementId) throw new Error('当前总经理对账待办缺少对账单信息')
+  if (
+    activeGeneralManagerReconcileTask.value === task &&
+    activeGeneralManagerReconcileDetail.value?.statement
+  ) {
+    return activeGeneralManagerReconcileDetail.value
+  }
+  activeGeneralManagerReconcileTask.value = task
+  activeGeneralManagerReconcileDetail.value = null
+  generalManagerReconcileLoading.value = true
+  try {
+    const result = await generalManagerAiConversationApi.getReconcileStatement(statementId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取总经理对账明细失败')
+    const detail = result.data && typeof result.data === 'object' ? result.data : {}
+    if (!detail.statement || typeof detail.statement !== 'object') throw new Error('总经理对账明细未返回正式对账单信息')
+    activeGeneralManagerReconcileDetail.value = detail
+    return detail
+  } finally {
+    generalManagerReconcileLoading.value = false
+  }
+}
+
+async function openGeneralManagerReconcilePreview(task = {}) {
+  try {
+    await ensureGeneralManagerReconcileDetail(task)
+    generalManagerReconcilePreviewPopup.value?.open?.('bottom')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取总经理对账明细失败')
+  }
+}
+
+function closeGeneralManagerReconcilePreview() {
+  generalManagerReconcilePreviewPopup.value?.close?.()
+  closeGeneralManagerReconcileDocumentChain()
+}
+
+function generalManagerReconcileStatementValue(key, fallback = '-') {
+  const statement = activeGeneralManagerReconcileDetail.value?.statement || {}
+  const snake = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+  return displayText(statement[key] ?? statement[snake], fallback)
+}
+
+function generalManagerReconcileMoney(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return '—'
+  return `¥${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function generalManagerReconcileRowIsOutsource(row = {}) {
+  const statement = activeGeneralManagerReconcileDetail.value?.statement || {}
+  const type = firstText(row.purchaseType, row.purchase_type, statement.bizType, statement.biz_type).toLowerCase()
+  return ['part_outsource', 'process_outsource', 'outsource'].includes(type)
+}
+
+function generalManagerReconcileRowTitle(row = {}) {
+  return displayText(row.ledgerNo || row.ledger_no || row.partName || row.part_name || row.materialName || row.material_name, '对账流水')
+}
+
+function generalManagerReconcileRowMeta(row = {}) {
+  const outsource = generalManagerReconcileRowIsOutsource(row)
+  return [
+    firstText(row.moldNo, row.mold_no) ? `模具 ${firstText(row.moldNo, row.mold_no)}` : '',
+    firstText(row.assemblyNo, row.assembly_no) ? `组装 ${firstText(row.assemblyNo, row.assembly_no)}` : '',
+    outsource && firstText(row.partNo, row.part_no) ? `零件号 ${firstText(row.partNo, row.part_no)}` : '',
+    outsource && firstText(row.partName, row.part_name) ? `零件名称 ${firstText(row.partName, row.part_name)}` : '',
+    !outsource && firstText(row.materialName, row.material_name) ? `物料 ${firstText(row.materialName, row.material_name)}` : '',
+    firstText(row.quantity) ? `数量 ${firstText(row.quantity)}${firstText(row.unit)}` : '',
+    Number.isFinite(Number(row.unitPrice ?? row.unit_price)) ? `单价 ${generalManagerReconcileMoney(row.unitPrice ?? row.unit_price)}` : '',
+    Number.isFinite(Number(row.taxRate ?? row.tax_rate)) ? `税率 ${Number(row.taxRate ?? row.tax_rate)}%` : '',
+    firstText(row.occurTime, row.occur_time) ? firstText(row.occurTime, row.occur_time).replace('T', ' ').slice(0, 16) : ''
+  ].filter(Boolean).join(' · ')
+}
+
+function generalManagerReconcileAdjustmentRecords(detail = {}, row = {}) {
+  const ledgerId = firstText(row.ledgerId, row.ledger_id)
+  return normalizeList(detail.adjustmentBreakdown || detail.adjustment_breakdown).filter((item) => {
+    const itemLedgerId = firstText(item.ledgerId, item.ledger_id)
+    if (ledgerId && itemLedgerId === ledgerId) return true
+    const ledgerIds = Array.isArray(item.ledgerIds || item.ledger_ids) ? (item.ledgerIds || item.ledger_ids) : []
+    return Boolean(ledgerId && ledgerIds.some((value) => String(value) === ledgerId))
+  })
+}
+
+function generalManagerReconcileAdjustmentText(detail = {}, row = {}) {
+  const records = generalManagerReconcileAdjustmentRecords(detail, row)
+  const dispute = records.find((item) => firstText(item.kind) === 'supplier_dispute_adjustment')
+  if (dispute) {
+    const finalAmount = Number(dispute.finalAmount ?? dispute.final_amount)
+    return Number.isFinite(finalAmount) ? `异议后 ${generalManagerReconcileMoney(finalAmount)}` : '供应商异议'
+  }
+  const amount = records.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  if (!amount) return '—'
+  return amount > 0
+    ? generalManagerReconcileMoney(-amount)
+    : `+${generalManagerReconcileMoney(Math.abs(amount))}`
+}
+
+function generalManagerReconcileApproverNames(step = {}) {
+  const names = normalizeList(step.approverNames || step.approver_names).map((name) => displayText(name, '')).filter(Boolean)
+  return displayText(step.operatorName || step.operator_name || names.join('、'), '暂未指定')
+}
+
+function generalManagerReconcileStepStatusLabel(status = '') {
+  return {
+    approved: '已通过',
+    completed: '已完成',
+    pending: '待处理',
+    waiting: '未开始',
+    not_started: '未开始',
+    rejected: '已退回'
+  }[firstText(status).toLowerCase()] || displayText(status, '未开始')
+}
+
+function generalManagerReconcileChainNodeTitle(node = {}) {
+  return displayText(node.label || node.nodeName || node.node_name || node.documentTypeLabel || node.document_type_label || node.type, '单据节点')
+}
+
+function generalManagerReconcileChainNodeNo(node = {}) {
+  return displayText(node.documentNo || node.document_no || node.businessNo || node.business_no || node.referenceNo || node.reference_no || node.no, '-')
+}
+
+function generalManagerReconcileChainNodeStatus(node = {}) {
+  return displayText(node.statusLabel || node.status_label || node.status, '已关联')
+}
+
+function generalManagerReconcileChainNodeTime(node = {}) {
+  const value = firstText(node.occurTime, node.occur_time, node.createdAt, node.created_at, node.updatedAt, node.updated_at)
+  return value ? value.replace('T', ' ').slice(0, 16) : '时间未记录'
+}
+
+async function openGeneralManagerReconcileDocumentChain(row = {}) {
+  if (generalManagerReconcileChainLoading.value) return
+  generalManagerReconcileChainRow.value = row
+  generalManagerReconcileChainNodes.value = []
+  generalManagerReconcileChainError.value = ''
+  generalManagerReconcileChainPopup.value?.open?.('bottom')
+  generalManagerReconcileChainLoading.value = true
+  try {
+    const statementId = generalManagerReconcileStatementId(activeGeneralManagerReconcileTask.value)
+    const detailId = generalManagerReconcileDetailId(row)
+    if (!statementId || !detailId) throw new Error('当前明细缺少单据链标识')
+    const result = await generalManagerAiConversationApi.getReconcileStatementDetailDocumentChain(statementId, detailId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单据链失败')
+    const payload = result.data && typeof result.data === 'object' ? result.data : {}
+    const chain = payload.chain && typeof payload.chain === 'object' ? payload.chain : {}
+    generalManagerReconcileChainNodes.value = normalizeList(chain.nodes || payload.nodes)
+  } catch (error) {
+    generalManagerReconcileChainError.value = error?.message || '读取对账单据链失败'
+  } finally {
+    generalManagerReconcileChainLoading.value = false
+  }
+}
+
+function closeGeneralManagerReconcileDocumentChain() {
+  generalManagerReconcileChainPopup.value?.close?.()
+}
+
+async function submitGeneralManagerReconcileAction(task, action, comment) {
+  try {
+    const detail = await ensureGeneralManagerReconcileDetail(task)
+    const taskId = generalManagerReconcileWorkflowTaskId(task)
+    const businessRevision = generalManagerReconcileStatementRevision(detail)
+    if (!taskId || businessRevision <= 0) throw new Error('当前总经理对账待办缺少审批任务或版本信息')
+    generalManagerReconcileSubmitting.value = action
+    const result = await generalManagerAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
+      businessRevision,
+      comment
+    })
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '总经理对账审批提交失败')
+    generalManagerReconcilePreviewPopup.value?.close?.()
+    generalManagerReconcileRejectPopup.value?.close?.()
+    activeGeneralManagerReconcileTask.value = null
+    activeGeneralManagerReconcileDetail.value = null
+    generalManagerReconcileRejectReason.value = ''
+    await loadTodo()
+    toast.showSuccessToast(action === 'approve' ? '总经理对账已确认，待办已刷新' : '总经理对账已退回，待办已刷新')
+    return true
+  } catch (error) {
+    toast.showErrorToast(error?.message || '总经理对账审批提交失败')
+    return false
+  } finally {
+    generalManagerReconcileSubmitting.value = ''
+  }
+}
+
+async function approveGeneralManagerReconcile(task = {}) {
+  if (!task) return
+  await submitGeneralManagerReconcileAction(task, 'approve', '同意')
+}
+
+async function openGeneralManagerReconcileReject(task = {}) {
+  try {
+    const detail = await ensureGeneralManagerReconcileDetail(task)
+    if (generalManagerReconcileStatementRevision(detail) <= 0) throw new Error('当前对账单缺少版本信息')
+    generalManagerReconcileRejectReason.value = ''
+    generalManagerReconcileRejectPopup.value?.open?.('center')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取总经理对账明细失败')
+  }
+}
+
+function closeGeneralManagerReconcileReject() {
+  generalManagerReconcileRejectPopup.value?.close?.()
+}
+
+async function rejectGeneralManagerReconcile() {
+  const reason = generalManagerReconcileRejectReason.value.trim()
+  if (!reason) {
+    toast.showErrorToast('请输入整单退回原因')
+    return
+  }
+  await submitGeneralManagerReconcileAction(activeGeneralManagerReconcileTask.value, 'reject', reason)
 }
 
 function normalizeMessage(raw = {}) {
@@ -3451,6 +3912,8 @@ onShow(() => {
 .price-approval-panel{overflow:hidden}.price-approval-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.price-approval-card{width:100%;min-height:176rpx;margin:0;padding:18rpx;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff;display:grid;gap:12rpx;text-align:left;box-sizing:border-box}.price-approval-card-head,.price-approval-card-foot,.price-approval-detail-row-head,.price-approval-popup-head,.price-approval-detail-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx}.price-approval-card-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-card-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-card-title{color:#0f172a!important;font-size:27rpx!important;font-weight:900;white-space:normal!important}.price-approval-status{flex-shrink:0;padding:5rpx 12rpx;border:1rpx solid #f4c96b;border-radius:999rpx;background:#fff7db;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-supplier{color:#334155;font-size:23rpx;line-height:1.45}.price-approval-card-meta{display:flex;flex-wrap:wrap;gap:10rpx 22rpx;color:#475569;font-size:22rpx}.price-approval-card-foot{align-items:center;padding-top:10rpx;border-top:1rpx solid #eef2f7;color:#64748b;font-size:21rpx}.price-approval-card-foot>view{display:flex;align-items:center;gap:4rpx;color:#2563eb;font-weight:900;white-space:nowrap}.error-state{color:#b91c1c;background:#fff1f2}.price-approval-detail-popup{width:100vw;max-width:960rpx;height:88vh;max-height:88vh;margin:0 auto;border-radius:18rpx 18rpx 0 0;background:#f4f7fb;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}.price-approval-popup-head{min-height:94rpx;padding:17rpx 22rpx;border-bottom:1rpx solid #dbe4ef;background:#fff;align-items:center;box-sizing:border-box}.price-approval-popup-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-popup-head>view>text:first-child{font-size:30rpx;font-weight:900}.price-approval-popup-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-popup-head button{width:52rpx;height:52rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7;display:flex;align-items:center;justify-content:center}.price-approval-detail-scroll{flex:1;min-height:0;height:0}.price-approval-detail-content{padding:20rpx 20rpx 30rpx;display:grid;gap:18rpx;box-sizing:border-box}.price-approval-detail-hero{padding:20rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.price-approval-detail-hero>view{min-width:0;display:grid;gap:5rpx}.price-approval-detail-hero>view>text:first-child{font-size:28rpx;font-weight:900;line-height:1.35}.price-approval-detail-hero>view>text:last-child{color:#64748b;font-size:22rpx;word-break:break-all}.price-approval-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-summary-grid>view{min-height:92rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;align-content:center;gap:5rpx;box-sizing:border-box}.price-approval-summary-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-summary-grid>view>text:last-child{font-size:23rpx;font-weight:900;line-height:1.4;word-break:break-word}.price-approval-detail-list{display:grid;gap:12rpx}.price-approval-section-title{font-size:27rpx;font-weight:900}.price-approval-detail-row{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:12rpx}.price-approval-detail-row-head>text:first-child{min-width:0;font-size:26rpx;font-weight:900;line-height:1.4}.price-approval-detail-row-head>text:last-child{flex-shrink:0;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-detail-field{display:grid;grid-template-columns:110rpx minmax(0,1fr);gap:10rpx;font-size:22rpx;line-height:1.45}.price-approval-detail-field>text:first-child{color:#64748b}.price-approval-detail-field>text:last-child{color:#334155;word-break:break-word}.price-approval-price-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-price-grid>view{padding:13rpx;border-radius:8rpx;background:#f1f5f9;display:grid;gap:5rpx}.price-approval-price-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-price-grid>view>text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;word-break:break-all}.price-approval-comment{display:grid;gap:10rpx}.price-approval-comment>text{font-size:26rpx;font-weight:900}.price-approval-comment textarea{width:100%;min-height:128rpx;padding:16rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;font-size:24rpx;line-height:1.5;box-sizing:border-box}.price-approval-comment-placeholder{color:#94a3b8}.price-approval-actions{display:grid;grid-template-columns:1fr 1fr;gap:14rpx;padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#fff}.price-approval-actions button{width:100%;height:76rpx;margin:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.price-approval-actions button[disabled]{opacity:.5}.price-approval-reject-btn{border:1rpx solid #fca5a5;background:#fff;color:#b91c1c}.price-approval-approve-btn{border:1rpx solid #2563eb;background:#2563eb;color:#fff}
 .drawer{overflow-y:auto}.compact-panel-head{border-bottom:1rpx solid #eef2f7}.general-manager-prompt-groups{width:100%;max-width:760rpx;display:grid;gap:18rpx}.general-manager-prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;gap:18rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.general-manager-prompt-title{color:#4772a8;font-size:24rpx;font-weight:800;text-align:left}.general-manager-prompt-title:before{content:"•";margin-right:10rpx}.general-manager-prompt-list{min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.general-manager-prompt-list button{width:auto;min-height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx;line-height:1.2}.project-row{width:100%;min-height:72rpx;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.project-row:active{background:#eaf2fb}.project-tree-row.level-1,.project-tree-row.level-2,.project-tree-row.level-3{background:#f8fbff;border-left:2rpx solid #dbeafe}.project-tree-row.level-2,.project-tree-row.level-3{min-height:64rpx}.project-row-main{min-width:0;display:grid;gap:4rpx}.project-name-line{min-width:0;display:flex;align-items:center;gap:8rpx}.project-name-line text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:25rpx;font-weight:900}.project-row-main>text{color:#64748b;font-size:20rpx}.project-tree-row.level-2 .project-name-line text,.project-tree-row.level-3 .project-name-line text{font-size:23rpx}.project-row-side{min-width:86rpx;display:flex;align-items:center;justify-content:flex-end;gap:8rpx;flex-wrap:wrap}.project-progress{padding:2rpx 8rpx;border-radius:999rpx;background:#dcfce7;color:#047857;font-size:19rpx;font-weight:900}.project-date{color:#334155;font-size:20rpx;font-weight:700}.trace-result-card{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:grid;gap:12rpx}.trace-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.trace-result-head text:first-child{min-width:0;font-size:26rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trace-result-head text:last-child{padding:4rpx 12rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:900}.trace-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.trace-result-grid view{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.trace-result-grid text:first-child{color:#64748b;font-size:20rpx}.trace-result-grid text:last-child{font-size:22rpx;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-modal{width:92vw;max-width:780rpx;max-height:84vh;background:#fff;border-radius:16rpx;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28rpx 70rpx rgba(15,23,42,.28)}.full-chain-head{min-height:92rpx;padding:20rpx 24rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:18rpx;box-sizing:border-box}.full-chain-head>view{min-width:0;display:grid;gap:4rpx}.full-chain-title{font-size:29rpx;font-weight:900;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-subtitle{color:#64748b;font-size:21rpx}.full-chain-close{width:56rpx;height:56rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:50%;background:#fff;color:#64748b;font-size:38rpx;line-height:48rpx}.full-chain-body{height:calc(84vh - 92rpx);background:#f8fafc}.full-chain-stats{padding:18rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.full-chain-stats view{min-height:84rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.full-chain-stats text:first-child{color:#64748b;font-size:20rpx}.full-chain-stats text:last-child{font-size:28rpx;font-weight:900;color:#0f172a}.full-chain-section{margin:0 18rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;overflow:hidden}.full-chain-section-head{height:66rpx;padding:0 18rpx;border-bottom:1rpx solid #e2e8f0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between}.full-chain-section-head text:first-child{font-size:25rpx;font-weight:900}.full-chain-section-head text:last-child{color:#64748b;font-size:21rpx}.full-chain-empty{padding:26rpx;color:#64748b;font-size:23rpx}.full-chain-table-scroll{width:100%}.full-chain-table{width:max-content}.full-chain-table-row{display:grid}.full-chain-table-row text{min-height:58rpx;padding:12rpx 14rpx;border-right:1rpx solid #e2e8f0;border-bottom:1rpx solid #e2e8f0;font-size:22rpx;line-height:1.35;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-table-head text{background:#f8fafc;color:#64748b;font-weight:900}
 .erp-approval-flow-section{display:grid;gap:14rpx}.erp-approval-flow{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.erp-approval-flow-node{position:relative;display:grid;grid-template-columns:34rpx minmax(0,1fr);gap:10rpx;padding-bottom:24rpx}.erp-approval-flow-node:last-child{padding-bottom:0}.erp-approval-flow-rail{position:relative}.erp-approval-flow-rail:after{content:'';position:absolute;left:10rpx;top:20rpx;bottom:-24rpx;width:2rpx;background:#cbd5e1}.erp-approval-flow-node:last-child .erp-approval-flow-rail:after{display:none}.erp-approval-flow-rail>view{position:absolute;left:1rpx;top:4rpx;width:20rpx;height:20rpx;border:4rpx solid #94a3b8;border-radius:50%;background:#fff;box-sizing:border-box}.erp-approval-flow-node.done .erp-approval-flow-rail>view{border-color:#22c55e;background:#dcfce7}.erp-approval-flow-node.current .erp-approval-flow-rail>view{border-color:#2563eb;background:#dbeafe}.erp-approval-flow-node.rejected .erp-approval-flow-rail>view{border-color:#dc2626;background:#fee2e2}.erp-approval-flow-content{min-width:0;display:grid;gap:10rpx}.erp-approval-flow-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.erp-approval-flow-head>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.erp-approval-flow-head>view>text:last-child{font-size:20rpx;color:#64748b}.erp-approval-flow-head>text{flex-shrink:0;font-size:19rpx;color:#94a3b8}.erp-approval-flow-person{padding:12rpx;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:12rpx}.erp-approval-flow-person>text{flex:0 0 auto;width:42rpx;height:42rpx;border-radius:50%;background:#e8f1ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18rpx;font-weight:900}.erp-approval-flow-person>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-person>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-word}.erp-approval-flow-person>view>text:last-child{font-size:19rpx;color:#16a34a}.erp-approval-flow-comment{padding:9rpx 12rpx;border-radius:8rpx;background:#f1f5f9;color:#475569;font-size:21rpx;line-height:1.45}.erp-approval-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.erp-approval-section-head>text:last-child{padding:4rpx 10rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.erp-approval-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.erp-approval-detail-grid>view{min-width:0;padding:11rpx;border-radius:8rpx;background:#f8fafc;display:grid;gap:4rpx}.erp-approval-detail-grid text:first-child{font-size:19rpx;color:#64748b}.erp-approval-detail-grid text:last-child{font-size:22rpx;font-weight:800;color:#334155;line-height:1.4;word-break:break-word}
+.gm-reconcile-group{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.gm-reconcile-group-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.gm-reconcile-group-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.gm-reconcile-group-head>view>view{min-width:0;display:grid;gap:4rpx}.gm-reconcile-group-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.gm-reconcile-group-head text:last-child{font-size:20rpx;color:#64748b}.gm-reconcile-task-list{padding:13rpx;display:grid;gap:14rpx}.gm-reconcile-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.gm-reconcile-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:5rpx}.gm-reconcile-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.gm-reconcile-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4}.gm-reconcile-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.gm-reconcile-stage{padding:4rpx 10rpx;border-radius:999rpx;background:#eef2ff;color:#4338ca;font-size:19rpx;font-weight:900}.gm-reconcile-task-head button{width:auto;min-height:50rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.gm-reconcile-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.gm-reconcile-task-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.gm-reconcile-task-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.gm-reconcile-task-meta text:first-child{font-size:18rpx;color:#64748b}.gm-reconcile-task-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.gm-reconcile-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.gm-reconcile-task-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.gm-reconcile-task-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.gm-reconcile-task-actions button[disabled]{opacity:.45}
+.gm-reconcile-dialog{width:100vw;max-width:960rpx;height:90vh;margin:0 auto;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.gm-reconcile-chain-dialog{width:100vw;max-width:960rpx;height:68vh;margin:0 auto;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.gm-reconcile-dialog-head{padding-bottom:14rpx;border-bottom:1rpx solid #dbe4ef;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-dialog-head>view:first-child{min-width:0;display:grid;gap:4rpx}.gm-reconcile-dialog-head>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.gm-reconcile-dialog-head>view:first-child text:last-child{font-size:20rpx;color:#64748b}.gm-reconcile-dialog-head>button{flex:0 0 54rpx;width:54rpx;height:54rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:center}.gm-reconcile-dialog-scroll{flex:1;min-height:0}.gm-reconcile-dialog-content{padding:15rpx 0;display:grid;gap:13rpx}.gm-reconcile-overview-card,.gm-reconcile-dialog-section{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;display:grid;gap:12rpx}.gm-reconcile-overview-card>text{font-size:24rpx;font-weight:900;color:#0f172a;line-height:1.4}.gm-reconcile-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e2e8f0}.gm-reconcile-summary-grid>view{min-width:0;padding:11rpx;background:#f8fafc;display:grid;gap:4rpx}.gm-reconcile-summary-grid text:first-child{font-size:18rpx;color:#64748b}.gm-reconcile-summary-grid text:last-child{font-size:20rpx;font-weight:900;color:#0f172a;word-break:break-all}.gm-reconcile-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.gm-reconcile-section-head text:first-child{font-size:24rpx;font-weight:900}.gm-reconcile-section-head text:last-child{font-size:19rpx;color:#64748b}.gm-reconcile-preview-row{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.gm-reconcile-preview-row>view:first-child{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-preview-row>view:first-child text:first-child{min-width:0;font-size:21rpx;font-weight:900}.gm-reconcile-preview-row>view:first-child text:last-child{flex:0 0 auto;font-size:20rpx;font-weight:900}.gm-reconcile-preview-row>text{font-size:19rpx;color:#64748b;line-height:1.45}.gm-reconcile-preview-row>button{justify-self:end;width:auto;min-height:48rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:8rpx;background:#eff6ff;color:#1d4ed8;font-size:19rpx;font-weight:900}.gm-reconcile-flow-row{padding:12rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-flow-row>view{min-width:0;display:grid;gap:3rpx}.gm-reconcile-flow-row>view text:first-child{font-size:21rpx;font-weight:900}.gm-reconcile-flow-row>view text:last-child,.gm-reconcile-flow-row>text{font-size:18rpx;color:#64748b}.gm-reconcile-dialog-footer{padding-top:14rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:10rpx}.gm-reconcile-dialog-footer button{flex:1;min-height:66rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#fff;color:#3f7d6d;font-size:22rpx;font-weight:900}.gm-reconcile-dialog-footer button:last-child{background:#3f7d6d;color:#fff}.gm-reconcile-dialog-footer button[disabled]{opacity:.45}.gm-reconcile-message{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#f8fafc;color:#64748b;font-size:20rpx}.gm-reconcile-message.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c}.gm-reconcile-chain-node{padding:13rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:flex-start;gap:12rpx}.gm-reconcile-chain-node>text{flex:0 0 40rpx;width:40rpx;height:40rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:18rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.gm-reconcile-chain-node>view{min-width:0;display:grid;gap:4rpx}.gm-reconcile-chain-node>view text:first-child{font-size:21rpx;font-weight:900}.gm-reconcile-chain-node>view text:not(:first-child){font-size:18rpx;color:#64748b}.gm-reconcile-reject-dialog{width:640rpx;max-width:88vw;padding:22rpx;border-radius:16rpx;background:#fff;display:grid;gap:18rpx}.gm-reconcile-reject-dialog>view:first-child{display:grid;gap:4rpx}.gm-reconcile-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900}.gm-reconcile-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.gm-reconcile-reject-dialog textarea{width:100%;min-height:150rpx;padding:14rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#f8fafc;font-size:23rpx;box-sizing:border-box}.gm-reconcile-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.gm-reconcile-reject-dialog>view:last-child button{min-height:62rpx;margin:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;font-size:22rpx;font-weight:900}.gm-reconcile-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.gm-reconcile-reject-dialog button[disabled]{opacity:.45}
 </style>
 
 
