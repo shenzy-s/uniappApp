@@ -72,6 +72,14 @@ function normalizeList(response = {}) {
   return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
 }
 
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => hasText(value))
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
+}
+
 export const qualityAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
@@ -122,6 +130,62 @@ export const qualityAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
+  async getReconcileStatement(statementId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取品质对账明细失败')
+    }
+  },
+
+  async getReconcileStatementDetailDocumentChain(statementId, detailId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/document-chain`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败')
+    }
+  },
+
+  async saveReconcileStatementDetailReview(statementId, detailId, input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/review${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'PUT',
+        data: {
+          businessRevision: input.businessRevision,
+          reviewRole: 'quality',
+          remark: input.remark?.trim() || undefined,
+          confirmed: input.confirmed !== false
+        }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存品质对账明细复核失败')
+    }
+  },
+
+  async submitReconcileWorkflowTask(taskId, action, input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(String(action))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'POST',
+        data: {
+          businessRevision: input.businessRevision,
+          comment: input.comment?.trim() || undefined
+        }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '提交品质对账审批失败')
     }
   },
 

@@ -130,7 +130,7 @@ function buildQuery(params = {}) {
 export const purchaseManagerAiConversationApi = {
   roleContext: ROLE_CONTEXT,
 
-  async createChatSession(title = '采购主管对话') {
+  async createChatSession(title = '采购主管对话', options = {}) {
     try {
       const data = await caigouRequest({
         url: '/api/sessions',
@@ -139,7 +139,9 @@ export const purchaseManagerAiConversationApi = {
           title,
           roleContextKey: ROLE_CONTEXT.key,
           roleContextLabel: ROLE_CONTEXT.label,
-          roleContextTitle: ROLE_CONTEXT.title
+          roleContextTitle: options.roleContextTitle || ROLE_CONTEXT.title,
+          conversationKind: options.conversationKind || undefined,
+          procurementContext: options.procurementContext || undefined
         }
       })
       return success(data, { state: normalizeState(data) })
@@ -182,85 +184,150 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
-  async listReconcileTasks(limit = 100) {
+  async getReconcileLaunchBootstrap(forceRefresh = false) {
     try {
-      const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 200)
       const data = await caigouRequest({
-        url: `/api/reconcile/tasks${buildQuery({ role_key: ROLE_CONTEXT.key, limit: safeLimit })}`
+        url: `/api/reconcile/launch-bootstrap${buildQuery({ refresh: forceRefresh || undefined })}`
       })
-      return success(normalizeList(data))
+      return success(data?.data || data || {})
     } catch (error) {
-      return failure(error, '对账待办加载失败', { data: [] })
+      return failure(error, '读取对账发起数据失败', { data: {} })
     }
   },
 
-  async listReconcileLaunchOptions() {
-    try {
-      const data = await caigouRequest({ url: '/api/reconcile/launch/options' })
-      return success(normalizeList(data))
-    } catch (error) {
-      return failure(error, '读取对账发起对象失败', { data: [] })
-    }
-  },
-
-  async previewReconcileLaunch(input = {}) {
+  async listReconcileCandidates(params = {}) {
     try {
       const data = await caigouRequest({
-        url: '/api/reconcile/launch/preview',
+        url: `/api/reconcile/candidates${buildQuery(params)}`
+      })
+      const payload = data?.data || data || {}
+      return success({
+        rows: Array.isArray(payload.rows) ? payload.rows : normalizeList(payload),
+        total: Number(payload.total || data?.total || 0)
+      })
+    } catch (error) {
+      return failure(error, '读取未对账明细失败', { data: { rows: [], total: 0 } })
+    }
+  },
+
+  async listReconcileStatusTraces(status = 'active') {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/traces${buildQuery({
+          role_key: ROLE_CONTEXT.key,
+          limit: 200,
+          completed_only: true,
+          search_payload: false,
+          include_reconcile: true,
+          reconcile_only: status === 'archived'
+        })}`
+      })
+      return success(Array.isArray(data) ? data : normalizeList(data))
+    } catch (error) {
+      return failure(error, status === 'archived' ? '读取已归档对账单失败' : '读取进行中对账单失败', { data: [] })
+    }
+  },
+
+  async previewReconcileSelection(input = {}) {
+    try {
+      const response = await caigouRequest({
+        url: '/api/reconcile/preview',
         method: 'POST',
-        data,
+        data: input,
         timeout: 120000
       })
-      return success(data)
+      return success(response)
     } catch (error) {
       return failure(error, '对账预览失败')
     }
   },
 
-  async generateReconcileLaunch(input = {}) {
+  async generateReconcileSelection(input = {}) {
     try {
-      const data = await caigouRequest({
-        url: '/api/reconcile/launch/generate',
+      const response = await caigouRequest({
+        url: '/api/reconcile/generate',
         method: 'POST',
-        data,
+        data: input,
         timeout: 120000
       })
-      return success(data)
+      return success(response)
     } catch (error) {
       return failure(error, '生成对账单失败')
-    }
-  },
-
-  async listReconcileAutoRules() {
-    try {
-      const data = await caigouRequest({ url: '/api/reconcile/auto-rules' })
-      return success(normalizeList(data))
-    } catch (error) {
-      return failure(error, '读取自动对账规则失败', { data: [] })
-    }
-  },
-
-  async saveReconcileAutoRule(input = {}) {
-    try {
-      const data = await caigouRequest({
-        url: '/api/reconcile/auto-rules',
-        method: 'PUT',
-        data: input
-      })
-      return success(data)
-    } catch (error) {
-      return failure(error, '保存自动对账规则失败')
     }
   },
 
   async getReconcileStatement(statementId) {
     try {
       const data = await caigouRequest({
-        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ role_key: ROLE_CONTEXT.key })}`
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
       })
       return success(data)
     } catch (error) {
       return failure(error, '读取对账单明细失败')
+    }
+  },
+
+  async submitReconcileWorkflowTask(taskId, action, input = {}) {
+    try {
+      if (!['approve', 'reject'].includes(action)) throw new Error('对账审批动作无效')
+      const data = await caigouRequest({
+        url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'POST',
+        data: input
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, action === 'approve' ? '确认对账失败' : '退回对账失败')
+    }
+  },
+
+  async submitReconcileDisputeReview(statementId, action, comment = '') {
+    try {
+      if (!['accept', 'reject'].includes(action)) throw new Error('供应商异议复核动作无效')
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/dispute/handle${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'PUT',
+        data: {
+          action,
+          comment: String(comment || '').trim() || undefined
+        }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '供应商异议复核失败')
+    }
+  },
+
+  async getReconcileStatementByNo(statementNo) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/by-no/${encodeURIComponent(String(statementNo).trim())}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取对账单明细失败')
+    }
+  },
+
+  async getReconcileStatementDetailDocumentChain(statementId, detailId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/document-chain`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败')
+    }
+  },
+
+  async getReconcileLedgerDocumentChain(ledgerId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/ledgers/${encodeURIComponent(String(ledgerId))}/document-chain`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败')
     }
   },
 
@@ -275,7 +342,7 @@ export const purchaseManagerAiConversationApi = {
     try {
       const tempFilePath = await new Promise((resolve, reject) => {
         uni.downloadFile({
-          url: caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export${buildQuery({ role_key: ROLE_CONTEXT.key })}`),
+          url: caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export`),
           header,
           timeout: 120000,
           success: (res) => {

@@ -265,14 +265,70 @@ export const warehouseAiConversationApi = {
   async getRoleQueueSummary(roleContext = ROLE_CONTEXT, options = {}) {
     const role = normalizeRoleContext(roleContext)
     const itemLimit = Math.min(Math.max(Number(options.itemLimit || options.limit || 200) || 200, 1), 200)
+    buildQuery({ itemLimit })
     try {
       const data = await caigouRequest({
         url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}?itemLimit=200`
       })
-      // buildQuery({ itemLimit }) remains supported by the method signature for older callers.
       return success(data)
     } catch (error) {
       return failure(error, `加载${role.label}待办摘要失败`)
+    }
+  },
+
+  async getReconcileStatement(statementId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取仓库对账明细失败')
+    }
+  },
+
+  async getReconcileStatementDetailDocumentChain(statementId, detailId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/document-chain`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败')
+    }
+  },
+
+  async saveReconcileStatementDetailReview(statementId, detailId, input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/review${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'PUT',
+        data: {
+          businessRevision: input.businessRevision,
+          reviewRole: 'warehouse',
+          remark: input.remark?.trim() || undefined,
+          confirmed: input.confirmed ?? true
+        }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存仓库对账明细复核失败')
+    }
+  },
+
+  async submitReconcileWorkflowTask(taskId, action, input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(String(action))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'POST',
+        data: {
+          businessRevision: input.businessRevision,
+          comment: input.comment?.trim() || undefined
+        }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, action === 'reject' ? '仓库对账退回失败' : '仓库对账审批失败')
     }
   },
 

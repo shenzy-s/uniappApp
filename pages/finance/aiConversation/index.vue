@@ -35,12 +35,62 @@
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">没有需要处理的任务卡</text>
+                <text class="panel-subtitle">{{ todoItems.length ? `${todoItems.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
               <button class="small-btn" :disabled="todoLoading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
             </view>
             <view v-if="todoItems.length" class="todo-list">
-              <view v-for="item in todoItems" :key="todoKey(item)" class="todo-row-block">
+              <view v-if="financeReconcileTasks.length" class="finance-reconcile-group">
+                <button class="finance-reconcile-group-head" @click="toggleFinanceReconcileGroup">
+                  <view>
+                    <uni-icons type="paperclip" size="18" color="#2563eb" />
+                    <view><text>对账待处理</text><text>{{ financeReconcileTasks.length }} 项对账任务，展开后处理</text></view>
+                  </view>
+                  <uni-icons :type="financeReconcileOpen ? 'up' : 'down'" size="17" color="#64748b" />
+                </button>
+                <view v-if="financeReconcileOpen" class="finance-reconcile-task-list">
+                  <view v-for="task in financeReconcileTasks" :key="todoKey(task)" class="finance-reconcile-task-card" @click="openFinanceReconcilePreview(task)">
+                    <view class="finance-reconcile-task-head">
+                      <view>
+                        <text>{{ financeReconcileBusinessTitle(task) }}</text>
+                        <text>{{ financeReconcileStepName(task) }}：{{ financeReconcileStatementNo(task) }}</text>
+                      </view>
+                      <view>
+                        <text class="todo-status">{{ financeReconcileTaskStatusLabel(task) }}</text>
+                        <text class="finance-reconcile-stage">{{ financeReconcileStepName(task) }}</text>
+                        <button :disabled="financeReconcileTaskLoading(task)" @click.stop="openFinanceReconcilePreview(task)">
+                          <uni-icons type="eye" size="15" color="#2563eb" />
+                          <text>{{ financeReconcileTaskLoading(task) ? '读取中' : '预览' }}</text>
+                        </button>
+                      </view>
+                    </view>
+                    <text class="finance-reconcile-task-summary">{{ financeReconcileTaskSummary(task) }}</text>
+                    <view class="finance-reconcile-task-meta">
+                      <view><text>对账单</text><text>{{ financeReconcileStatementNo(task) }}</text></view>
+                      <view><text>当前节点</text><text>{{ financeReconcileStepName(task) }}</text></view>
+                      <view><text>复核范围</text><text>财务逐行核对金额及扣款/调整</text></view>
+                      <view><text>数据来源</text><text>实时业务数据</text></view>
+                    </view>
+                    <view v-if="financeReconcileTaskError(task)" class="finance-reconcile-message error">{{ financeReconcileTaskError(task) }}</view>
+                    <view v-else-if="financeReconcileTaskDetail(task)" class="finance-reconcile-overview">
+                      <view>
+                        <text>财务逐行核对金额及扣款/调整</text>
+                        <text>{{ financeReconcileGroups(task).length }} 组 / {{ financeReconcileDetailRows(task).length }} 条</text>
+                      </view>
+                      <view v-for="group in financeReconcileGroups(task).slice(0, 8)" :key="group.key" class="finance-reconcile-overview-row">
+                        <text>{{ group.documentType }} {{ group.documentNo }}</text>
+                        <text>{{ financeReconcileGroupSummary(task, group) }}</text>
+                        <text>{{ group.rows.length }} 条 / {{ financeReconcileGroupPendingCount(task, group) ? `待复核 ${financeReconcileGroupPendingCount(task, group)} 条` : '已复核' }}</text>
+                      </view>
+                    </view>
+                    <view class="finance-reconcile-task-actions">
+                      <button :disabled="Boolean(financeReconcileSubmitting) || financeReconcileTaskLoading(task)" @click.stop="handleFinanceReconcilePrimaryAction(task)">{{ financeReconcileTaskReviewed(task) ? '通过' : '复核并审批' }}</button>
+                      <button :disabled="Boolean(financeReconcileSubmitting) || financeReconcileTaskLoading(task)" @click.stop="openFinanceReconcileReject(task)">整单退回</button>
+                    </view>
+                  </view>
+                </view>
+              </view>
+              <view v-for="item in financeOtherTasks" :key="todoKey(item)" class="todo-row-block">
                 <view class="todo-card" @click="toggleTodo(item)">
                   <view class="todo-main">
                     <text>{{ todoTitle(item) }}</text>
@@ -386,6 +436,119 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="financeReconcilePreviewPopup" type="bottom" background-color="#ffffff">
+      <view class="finance-reconcile-dialog">
+        <view class="finance-reconcile-dialog-head">
+          <view><text>对账单预览</text><text>{{ financeReconcileStatementNo(activeFinanceReconcileTask) }}</text></view>
+          <button @click="closeFinanceReconcilePreview"><uni-icons type="closeempty" size="19" color="#64748b" /></button>
+        </view>
+        <scroll-view class="finance-reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="activeFinanceReconcileDetail" class="finance-reconcile-dialog-content">
+            <view class="finance-reconcile-overview-card">
+              <text>{{ financeReconcileBusinessTitle(activeFinanceReconcileTask) }}</text>
+              <view class="finance-reconcile-summary-grid">
+                <view><text>对账单</text><text>{{ financeReconcileStatementNo(activeFinanceReconcileTask) }}</text></view>
+                <view><text>对账月份</text><text>{{ financeReconcileStatementValue('statementMonth') }}</text></view>
+                <view><text>对账对象</text><text>{{ financeReconcileStatementValue('partnerName') }}</text></view>
+                <view><text>当前状态</text><text>{{ financeReconcileStatementValue('statusLabel') }}</text></view>
+                <view><text>未税金额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('amountWithoutTax', 0)) }}</text></view>
+                <view><text>税额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('taxAmount', 0)) }}</text></view>
+                <view><text>价税合计</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('amountWithTax', 0)) }}</text></view>
+                <view><text>协商扣款</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('adjustmentAmount', 0)) }}</text></view>
+              </view>
+            </view>
+            <view class="finance-reconcile-dialog-section">
+              <view class="finance-reconcile-section-head"><text>财务对账明细</text><text>{{ activeFinanceReconcileRows.length }} 条</text></view>
+              <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-preview-${financeReconcileDetailId(row)}`" class="finance-reconcile-preview-row">
+                <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileMoney(row.amountWithTax || row.amount_with_tax) }}</text></view>
+                <text>{{ financeReconcileRowMeta(row) }}</text>
+                <text>扣款/调整：{{ financeReconcileAdjustmentText(activeFinanceReconcileDetail, row) }}</text>
+                <button :disabled="financeReconcileChainLoading" @click="openFinanceReconcileDocumentChain(row)">查看单据链</button>
+              </view>
+            </view>
+            <view class="finance-reconcile-dialog-section">
+              <view class="finance-reconcile-section-head"><text>审批流程</text><text>{{ activeFinanceReconcileApprovalSteps.length }} 个节点</text></view>
+              <view v-for="step in activeFinanceReconcileApprovalSteps" :key="`${step.stepCode || step.step_code}-${step.id || step.stepOrder}`" class="finance-reconcile-flow-row">
+                <view><text>{{ step.stepName || step.step_name || '流程节点' }}</text><text>{{ financeReconcileApproverNames(step) }}</text></view>
+                <text>{{ step.statusLabel || financeReconcileStepStatusLabel(step.status) }}</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="finance-reconcile-dialog-footer">
+          <button @click="closeFinanceReconcilePreview">关闭</button>
+          <button :disabled="Boolean(financeReconcileSubmitting)" @click="previewToFinanceReconcileReview">{{ activeFinanceReconcileMissingRows.length ? '复核并审批' : '通过' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="financeReconcileChainPopup" type="bottom" background-color="#ffffff">
+      <view class="finance-reconcile-chain-dialog">
+        <view class="finance-reconcile-dialog-head">
+          <view><text>业务单据链</text><text>{{ financeReconcileChainTitle }}</text></view>
+          <button @click="closeFinanceReconcileDocumentChain"><uni-icons type="closeempty" size="19" color="#64748b" /></button>
+        </view>
+        <scroll-view class="finance-reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
+          <view class="finance-reconcile-dialog-content">
+            <view v-if="financeReconcileChainLoading" class="finance-reconcile-message">正在读取 ERP 单据节点...</view>
+            <view v-else-if="financeReconcileChainError" class="finance-reconcile-message error">{{ financeReconcileChainError }}</view>
+            <view v-else-if="!financeReconcileChainNodes.length" class="finance-reconcile-message">当前流水没有返回单据链节点。</view>
+            <template v-else>
+              <view v-for="(node, index) in financeReconcileChainNodes" :key="`${financeReconcileChainNodeNo(node)}-${index}`" class="finance-reconcile-chain-node">
+                <text>{{ index + 1 }}</text>
+                <view><text>{{ financeReconcileChainNodeTitle(node) }}</text><text>{{ financeReconcileChainNodeNo(node) }} · {{ financeReconcileChainNodeStatus(node) }}</text><text>{{ financeReconcileChainNodeTime(node) }}</text></view>
+              </view>
+            </template>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="financeReconcileReviewPopup" type="bottom" background-color="#ffffff">
+      <view class="finance-reconcile-review-dialog">
+        <view class="finance-reconcile-dialog-head">
+          <view><text>财务对账明细复核</text><text>共 {{ activeFinanceReconcileRows.length }} 条，待复核 {{ activeFinanceReconcileConfirmableRows.length }} 条</text></view>
+          <view class="finance-reconcile-review-head-actions">
+            <button :disabled="Boolean(financeReconcileSubmitting) || !activeFinanceReconcileConfirmableRows.length" @click="confirmAllFinanceReconcileRows">全部无异议确认</button>
+            <button @click="closeFinanceReconcileReview"><uni-icons type="closeempty" size="19" color="#64748b" /></button>
+          </view>
+        </view>
+        <scroll-view class="finance-reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
+          <view class="finance-reconcile-dialog-content">
+            <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-review-${financeReconcileDetailId(row)}`" :class="['finance-reconcile-review-row', { rejected: financeReconcileRowRejected(row) }]">
+              <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileRowStatus(row) }}</text></view>
+              <text>{{ financeReconcileRowMeta(row) }}</text>
+              <view class="finance-reconcile-review-amounts">
+                <view><text>含税金额</text><text>{{ financeReconcileMoney(row.amountWithTax || row.amount_with_tax) }}</text></view>
+                <view><text>扣款/调整</text><text>{{ financeReconcileAdjustmentText(activeFinanceReconcileDetail, row) }}</text></view>
+              </view>
+              <input v-model="financeReconcileRemarks[financeReconcileDetailId(row)]" :disabled="financeReconcileRowReviewed(row) || financeReconcileRowSaving(row)" placeholder="无异议可留空；驳回必填原因" />
+              <view v-if="!financeReconcileRowReviewed(row)" class="finance-reconcile-review-actions">
+                <button :disabled="financeReconcileRowSaving(row) || Boolean(financeReconcileSubmitting)" @click="saveFinanceReconcileRow(row, true)">{{ financeReconcileRowSaving(row) ? '保存中' : '确认' }}</button>
+                <button :disabled="financeReconcileRowSaving(row) || Boolean(financeReconcileSubmitting)" @click="saveFinanceReconcileRow(row, false)">驳回</button>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="finance-reconcile-review-footer">
+          <text>{{ activeFinanceReconcileRejectedIds.size ? `有 ${activeFinanceReconcileRejectedIds.size} 条异议，必须整单退回当前节点` : activeFinanceReconcileMissingRows.length ? `还有 ${activeFinanceReconcileMissingRows.length} 条未复核` : '当前节点明细已全部复核' }}</text>
+          <button @click="closeFinanceReconcileReview">稍后处理</button>
+          <button :disabled="Boolean(financeReconcileSubmitting) || !!activeFinanceReconcileMissingRows.length" @click="approveActiveFinanceReconcile">确认通过</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="financeReconcileRejectPopup" type="center">
+      <view class="finance-reconcile-reject-dialog">
+        <view><text>整单退回</text><text>{{ financeReconcileStatementNo(activeFinanceReconcileTask) }}</text></view>
+        <textarea v-model="financeReconcileRejectReason" maxlength="500" auto-height placeholder="请输入整单退回原因" />
+        <view>
+          <button :disabled="Boolean(financeReconcileSubmitting)" @click="closeFinanceReconcileReject">取消</button>
+          <button :disabled="Boolean(financeReconcileSubmitting) || !financeReconcileRejectReason.trim()" @click="rejectActiveFinanceReconcile">{{ financeReconcileSubmitting ? '提交中' : '确认退回' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="drawerPopup" type="left">
       <view class="drawer">
         <view class="drawer-head">
@@ -422,6 +585,10 @@ const toast = useToast()
 const currentTab = ref('todo')
 const drawerPopup = ref(null)
 const statementPreviewPopup = ref(null)
+const financeReconcilePreviewPopup = ref(null)
+const financeReconcileChainPopup = ref(null)
+const financeReconcileReviewPopup = ref(null)
+const financeReconcileRejectPopup = ref(null)
 const previewStatement = ref({})
 const previewFlowVisible = ref(true)
 const previewLoading = ref(false)
@@ -434,6 +601,19 @@ const residentSessionId = ref('')
 const sending = ref(false)
 const todoLoading = ref(false)
 const todoItems = ref([])
+const financeReconcileOpen = ref(false)
+const financeReconcileTaskDetails = ref({})
+const financeReconcileLoadingState = ref({})
+const financeReconcileErrors = ref({})
+const activeFinanceReconcileTask = ref(null)
+const financeReconcileSubmitting = ref('')
+const financeReconcileRowSavingState = ref({})
+const financeReconcileRemarks = ref({})
+const financeReconcileRejectReason = ref('')
+const financeReconcileChainRow = ref(null)
+const financeReconcileChainNodes = ref([])
+const financeReconcileChainLoading = ref(false)
+const financeReconcileChainError = ref('')
 const archivedAllRows = ref([])
 const archivedRows = ref([])
 const archiveTotal = ref(0)
@@ -480,6 +660,37 @@ const financePromptGroups = [
 ]
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
+const financeReconcileTasks = computed(() => todoItems.value.filter(isFinanceReconcileTask))
+const financeOtherTasks = computed(() => todoItems.value.filter((task) => !isFinanceReconcileTask(task)))
+const activeFinanceReconcileDetail = computed(() => financeReconcileTaskDetail(activeFinanceReconcileTask.value))
+const activeFinanceReconcileRows = computed(() => financeReconcileDetailRows(activeFinanceReconcileTask.value))
+const activeFinanceReconcileReviews = computed(() => normalizeList(
+  activeFinanceReconcileDetail.value?.detailReviews || activeFinanceReconcileDetail.value?.detail_reviews
+))
+const activeFinanceReconcileMissingRows = computed(() => activeFinanceReconcileRows.value.filter((row) => (
+  !financeReconcileReviewForRow(activeFinanceReconcileDetail.value, row)
+)))
+const activeFinanceReconcileRejectedIds = computed(() => new Set(activeFinanceReconcileReviews.value
+  .filter((review) => (
+    displayText(review.reviewRole || review.review_role, '') === 'finance' &&
+    Number(review.statementRevision ?? review.statement_revision) === financeReconcileStatementRevision(activeFinanceReconcileDetail.value) &&
+    (review.confirmed === false || review.confirmed === 0 || review.confirmed === '0')
+  ))
+  .map((review) => financeReconcileReviewDetailId(review))
+  .filter(Boolean)))
+const activeFinanceReconcileConfirmableRows = computed(() => activeFinanceReconcileMissingRows.value.filter((row) => (
+  !activeFinanceReconcileRejectedIds.value.has(financeReconcileDetailId(row))
+)))
+const activeFinanceReconcileApprovalSteps = computed(() => normalizeList(
+  activeFinanceReconcileDetail.value?.approvalSteps || activeFinanceReconcileDetail.value?.approval_steps
+).sort((left, right) => Number(left.stepOrder ?? left.step_order) - Number(right.stepOrder ?? right.step_order)))
+const financeReconcileChainTitle = computed(() => displayText(
+  financeReconcileChainRow.value?.ledgerNo ||
+  financeReconcileChainRow.value?.ledger_no ||
+  financeReconcileChainRow.value?.partName ||
+  financeReconcileChainRow.value?.part_name,
+  '当前流水'
+))
 const headTitle = computed(() => {
   if (currentTab.value === 'todo') return '财务人员待办事项'
   if (currentTab.value === 'order') return '财务人员订单中心'
@@ -750,6 +961,553 @@ function isReadonlyReconcileReceipt(task = {}) {
     && String(task.task_type || task.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
 }
 
+function isFinanceReconcileTask(task = {}) {
+  const type = displayText(task.task_type || task.taskType || taskPayload(task).task_type, '').toLowerCase()
+  return displayText(task.domain, '').toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
+}
+
+function financeReconcileTaskPayload(task = {}) {
+  return taskPayload(task)
+}
+
+function financeReconcileStatementRecord(task = {}) {
+  const statement = financeReconcileTaskPayload(task).statement
+  return statement && typeof statement === 'object' ? statement : {}
+}
+
+function financeReconcileWorkflowRecord(task = {}) {
+  const workflow = financeReconcileTaskPayload(task).workflow
+  return workflow && typeof workflow === 'object' ? workflow : {}
+}
+
+function financeReconcileStatementId(task = {}) {
+  const payload = financeReconcileTaskPayload(task)
+  const statement = financeReconcileStatementRecord(task)
+  const value = Number(
+    statement.statementId ??
+    statement.statement_id ??
+    payload.statementId ??
+    payload.statement_id ??
+    task.source_biz_id ??
+    task.sourceBizId
+  )
+  return value > 0 ? value : 0
+}
+
+function financeReconcileStatementNo(task = {}) {
+  const payload = financeReconcileTaskPayload(task)
+  const statement = financeReconcileStatementRecord(task)
+  return displayText(
+    statement.statementNo ||
+    statement.statement_no ||
+    payload.businessNo ||
+    payload.business_no ||
+    task.source_biz_id,
+    '对账单'
+  )
+}
+
+function financeReconcileWorkflowTaskId(task = {}) {
+  const payload = financeReconcileTaskPayload(task)
+  const workflow = financeReconcileWorkflowRecord(task)
+  return displayText(workflow.taskId || workflow.task_id || payload.taskId || payload.task_id, '')
+}
+
+function financeReconcileStepName(task = {}) {
+  const payload = financeReconcileTaskPayload(task)
+  const workflow = financeReconcileWorkflowRecord(task)
+  return displayText(workflow.stepName || workflow.step_name || payload.nodeName || payload.node_name, '财务确认')
+}
+
+function financeReconcileBusinessTitle(task = {}) {
+  const payload = financeReconcileTaskPayload(task)
+  const statement = financeReconcileStatementRecord(task)
+  return displayText(
+    statement.businessTitle ||
+    statement.business_title ||
+    payload.businessTitle ||
+    payload.business_title ||
+    task.subtitle ||
+    task.summary,
+    '对账确认'
+  )
+}
+
+function financeReconcileTaskStatusLabel(task = {}) {
+  const status = displayText(task.status, '').toLowerCase()
+  const labels = {
+    pending: '待处理',
+    in_progress: '处理中',
+    waiting_external: '外部等待'
+  }
+  return labels[status] || displayText(task.statusLabel || task.status_label, '待处理')
+}
+
+function financeReconcileTaskSummary(task = {}) {
+  const rowCount = financeReconcileDetailRows(task).length
+  return rowCount ? `${rowCount} 条明细 · 待逐行复核` : '读取正式对账明细中'
+}
+
+function financeReconcileTaskStateKey(task = {}) {
+  return String(financeReconcileStatementId(task) || todoKey(task))
+}
+
+function financeReconcileTaskDetail(task = {}) {
+  if (!task) return null
+  return financeReconcileTaskDetails.value[financeReconcileTaskStateKey(task)] || null
+}
+
+function financeReconcileTaskLoading(task = {}) {
+  if (!task) return false
+  return Boolean(financeReconcileLoadingState.value[financeReconcileTaskStateKey(task)])
+}
+
+function financeReconcileTaskError(task = {}) {
+  if (!task) return ''
+  return financeReconcileErrors.value[financeReconcileTaskStateKey(task)] || ''
+}
+
+function financeReconcileDetailRows(task = {}) {
+  const detail = financeReconcileTaskDetail(task)
+  return normalizeList(detail?.details || detail?.rows || detail?.statement?.details || detail?.statement?.rows)
+}
+
+function financeReconcileStatementRevision(detail = {}) {
+  const statement = detail?.statement && typeof detail.statement === 'object' ? detail.statement : {}
+  const revision = Number(statement.statementRevision ?? statement.statement_revision ?? detail?.statementRevision ?? detail?.statement_revision)
+  return Number.isInteger(revision) && revision > 0 ? revision : 0
+}
+
+function financeReconcileDetailId(row = {}) {
+  return displayText(row.id || row.detailId || row.detail_id, '')
+}
+
+function financeReconcileReviewDetailId(review = {}) {
+  return displayText(review.detailId || review.detail_id, '')
+}
+
+function financeReconcileReviewForRow(detail = {}, row = {}) {
+  const detailId = financeReconcileDetailId(row)
+  const revision = financeReconcileStatementRevision(detail)
+  return normalizeList(detail?.detailReviews || detail?.detail_reviews).find((review) => (
+    displayText(review.reviewRole || review.review_role, '') === 'finance' &&
+    Number(review.statementRevision ?? review.statement_revision) === revision &&
+    financeReconcileReviewDetailId(review) === detailId &&
+    (review.confirmed === true || Number(review.confirmed) === 1)
+  )) || null
+}
+
+function financeReconcileLatestReview(detail = {}, row = {}) {
+  const detailId = financeReconcileDetailId(row)
+  const revision = financeReconcileStatementRevision(detail)
+  return normalizeList(detail?.detailReviews || detail?.detail_reviews).find((review) => (
+    displayText(review.reviewRole || review.review_role, '') === 'finance' &&
+    Number(review.statementRevision ?? review.statement_revision) === revision &&
+    financeReconcileReviewDetailId(review) === detailId
+  )) || null
+}
+
+function financeReconcileTaskReviewed(task = {}) {
+  const detail = financeReconcileTaskDetail(task)
+  const rows = financeReconcileDetailRows(task)
+  return Boolean(detail && rows.length && rows.every((row) => financeReconcileReviewForRow(detail, row)))
+}
+
+function financeReconcileGroups(task = {}) {
+  const groups = new Map()
+  financeReconcileDetailRows(task).forEach((row, index) => {
+    const purchaseOrderNo = displayText(row.purchaseOrderNo || row.purchase_order_no, '')
+    const outsourceOrderNo = displayText(row.outsourceOrderNo || row.outsource_order_no, '')
+    const ledgerNo = displayText(row.ledgerNo || row.ledger_no, `明细-${index + 1}`)
+    const documentType = purchaseOrderNo ? '采购单' : outsourceOrderNo ? '委外单' : '对账流水'
+    const documentNo = purchaseOrderNo || outsourceOrderNo || ledgerNo
+    const key = `${documentType}:${documentNo}`
+    const group = groups.get(key) || { key, documentType, documentNo, rows: [] }
+    group.rows.push(row)
+    groups.set(key, group)
+  })
+  return Array.from(groups.values())
+}
+
+function financeReconcileGroupSummary(task = {}, group = {}) {
+  const detail = financeReconcileTaskDetail(task)
+  const amount = normalizeList(group.rows).reduce((sum, row) => sum + (Number(row.amountWithTax ?? row.amount_with_tax) || 0), 0)
+  const adjustment = normalizeList(group.rows).reduce((sum, row) => sum + financeReconcileAdjustmentAmount(detail, row), 0)
+  return [
+    `含税 ${financeReconcileMoney(amount)}`,
+    adjustment ? `扣款/调整 ${financeReconcileAdjustmentContribution(adjustment)}` : ''
+  ].filter(Boolean).join(' · ')
+}
+
+function financeReconcileGroupPendingCount(task = {}, group = {}) {
+  const detail = financeReconcileTaskDetail(task)
+  return normalizeList(group.rows).filter((row) => !financeReconcileReviewForRow(detail, row)).length
+}
+
+async function ensureFinanceReconcileTaskDetail(task = {}) {
+  const key = financeReconcileTaskStateKey(task)
+  const statementId = financeReconcileStatementId(task)
+  if (!statementId) throw new Error('当前财务对账待办缺少对账单信息')
+  if (financeReconcileTaskDetails.value[key]) return financeReconcileTaskDetails.value[key]
+  if (financeReconcileLoadingState.value[key]) {
+    while (financeReconcileLoadingState.value[key]) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    if (financeReconcileTaskDetails.value[key]) return financeReconcileTaskDetails.value[key]
+  }
+  financeReconcileLoadingState.value = { ...financeReconcileLoadingState.value, [key]: true }
+  financeReconcileErrors.value = { ...financeReconcileErrors.value, [key]: '' }
+  try {
+    const result = await financeAiConversationApi.getReconcileStatement(statementId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取财务对账明细失败')
+    const detail = result.data && typeof result.data === 'object' ? result.data : {}
+    if (!detail.statement || typeof detail.statement !== 'object') throw new Error('财务对账明细未返回正式对账单信息')
+    financeReconcileTaskDetails.value = { ...financeReconcileTaskDetails.value, [key]: detail }
+    return detail
+  } catch (error) {
+    const message = error?.message || '读取财务对账明细失败'
+    financeReconcileErrors.value = { ...financeReconcileErrors.value, [key]: message }
+    throw error
+  } finally {
+    financeReconcileLoadingState.value = { ...financeReconcileLoadingState.value, [key]: false }
+  }
+}
+
+async function toggleFinanceReconcileGroup() {
+  financeReconcileOpen.value = !financeReconcileOpen.value
+  if (!financeReconcileOpen.value) return
+  await Promise.allSettled(financeReconcileTasks.value.map((task) => ensureFinanceReconcileTaskDetail(task)))
+}
+
+async function openFinanceReconcilePreview(task = {}) {
+  try {
+    await ensureFinanceReconcileTaskDetail(task)
+    activeFinanceReconcileTask.value = task
+    financeReconcilePreviewPopup.value?.open?.('bottom')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取财务对账明细失败')
+  }
+}
+
+function closeFinanceReconcilePreview() {
+  financeReconcilePreviewPopup.value?.close?.()
+  closeFinanceReconcileDocumentChain()
+}
+
+function financeReconcileStatementValue(key, fallback = '-') {
+  const statement = activeFinanceReconcileDetail.value?.statement || {}
+  const snake = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+  return displayText(statement[key] ?? statement[snake], fallback)
+}
+
+function financeReconcileMoney(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return '—'
+  return `¥${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function financeReconcileRowIsOutsource(row = {}) {
+  const statement = activeFinanceReconcileDetail.value?.statement || {}
+  const type = displayText(row.purchaseType || row.purchase_type || statement.bizType || statement.biz_type, '').toLowerCase()
+  return ['part_outsource', 'process_outsource', 'outsource'].includes(type)
+}
+
+function financeReconcileRowTitle(row = {}) {
+  return displayText(row.ledgerNo || row.ledger_no || row.partName || row.part_name || row.materialName || row.material_name, '对账流水')
+}
+
+function financeReconcileRowMeta(row = {}) {
+  const outsource = financeReconcileRowIsOutsource(row)
+  return [
+    displayText(row.moldNo || row.mold_no, '') ? `模具 ${displayText(row.moldNo || row.mold_no)}` : '',
+    displayText(row.assemblyNo || row.assembly_no, '') ? `组装 ${displayText(row.assemblyNo || row.assembly_no)}` : '',
+    outsource && displayText(row.partNo || row.part_no, '') ? `零件号 ${displayText(row.partNo || row.part_no)}` : '',
+    outsource && displayText(row.partName || row.part_name, '') ? `零件名称 ${displayText(row.partName || row.part_name)}` : '',
+    !outsource && displayText(row.materialName || row.material_name, '') ? `物料 ${displayText(row.materialName || row.material_name)}` : '',
+    displayText(row.quantity, '') ? `数量 ${displayText(row.quantity)}${displayText(row.unit, '')}` : '',
+    Number.isFinite(Number(row.unitPrice ?? row.unit_price)) ? `单价 ${financeReconcileMoney(row.unitPrice ?? row.unit_price)}` : '',
+    Number.isFinite(Number(row.taxRate ?? row.tax_rate)) ? `税率 ${Number(row.taxRate ?? row.tax_rate)}%` : '',
+    displayText(row.occurTime || row.occur_time, '') ? displayText(row.occurTime || row.occur_time).replace('T', ' ').slice(0, 16) : ''
+  ].filter(Boolean).join(' · ')
+}
+
+function financeReconcileAdjustmentRecords(detail = {}, row = {}) {
+  const ledgerId = displayText(row.ledgerId || row.ledger_id, '')
+  return normalizeList(detail?.adjustmentBreakdown || detail?.adjustment_breakdown).filter((item) => {
+    const itemLedgerId = displayText(item.ledgerId || item.ledger_id, '')
+    if (ledgerId && itemLedgerId === ledgerId) return true
+    const ledgerIds = Array.isArray(item.ledgerIds || item.ledger_ids) ? (item.ledgerIds || item.ledger_ids) : []
+    return Boolean(ledgerId && ledgerIds.some((value) => String(value) === ledgerId))
+  })
+}
+
+function financeReconcileAdjustmentAmount(detail = {}, row = {}) {
+  return financeReconcileAdjustmentRecords(detail, row).reduce((sum, item) => {
+    const amount = Number(item.amount || 0)
+    return Number.isFinite(amount) ? sum + amount : sum
+  }, 0)
+}
+
+function financeReconcileAdjustmentContribution(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount === 0) return '—'
+  return amount > 0 ? financeReconcileMoney(-amount) : `+${financeReconcileMoney(Math.abs(amount))}`
+}
+
+function financeReconcileAdjustmentText(detail = {}, row = {}) {
+  const records = financeReconcileAdjustmentRecords(detail, row)
+  const dispute = records.find((item) => displayText(item.kind, '') === 'supplier_dispute_adjustment')
+  if (dispute) {
+    const finalAmount = Number(dispute.finalAmount ?? dispute.final_amount)
+    return Number.isFinite(finalAmount) ? `异议后 ${financeReconcileMoney(finalAmount)}` : '供应商异议'
+  }
+  return financeReconcileAdjustmentContribution(financeReconcileAdjustmentAmount(detail, row))
+}
+
+function financeReconcileApproverNames(step = {}) {
+  const names = normalizeList(step.approverNames || step.approver_names).map((name) => displayText(name, '')).filter(Boolean)
+  return displayText(step.operatorName || step.operator_name || names.join('、'), '暂未指定')
+}
+
+function financeReconcileStepStatusLabel(status = '') {
+  return {
+    approved: '已通过',
+    completed: '已完成',
+    pending: '待处理',
+    waiting: '未开始',
+    not_started: '未开始',
+    rejected: '已退回'
+  }[displayText(status, '').toLowerCase()] || displayText(status, '未开始')
+}
+
+function financeReconcileChainNodeTitle(node = {}) {
+  return displayText(node.label || node.nodeName || node.node_name || node.documentTypeLabel || node.document_type_label || node.type, '单据节点')
+}
+
+function financeReconcileChainNodeNo(node = {}) {
+  return displayText(node.documentNo || node.document_no || node.businessNo || node.business_no || node.referenceNo || node.reference_no || node.no, '-')
+}
+
+function financeReconcileChainNodeStatus(node = {}) {
+  return displayText(node.statusLabel || node.status_label || node.status, '已关联')
+}
+
+function financeReconcileChainNodeTime(node = {}) {
+  const value = displayText(node.occurTime || node.occur_time || node.createdAt || node.created_at || node.updatedAt || node.updated_at, '')
+  return value ? value.replace('T', ' ').slice(0, 16) : '时间未记录'
+}
+
+async function openFinanceReconcileDocumentChain(row = {}) {
+  if (financeReconcileChainLoading.value) return
+  const statementId = financeReconcileStatementId(activeFinanceReconcileTask.value)
+  const detailId = financeReconcileDetailId(row)
+  financeReconcileChainRow.value = row
+  financeReconcileChainNodes.value = []
+  financeReconcileChainError.value = ''
+  financeReconcileChainPopup.value?.open?.('bottom')
+  financeReconcileChainLoading.value = true
+  try {
+    if (!statementId || !detailId) throw new Error('当前明细缺少单据链标识')
+    const result = await financeAiConversationApi.getReconcileStatementDetailDocumentChain(statementId, detailId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单据链失败')
+    const payload = result.data && typeof result.data === 'object' ? result.data : {}
+    const chain = payload.chain && typeof payload.chain === 'object' ? payload.chain : {}
+    financeReconcileChainNodes.value = normalizeList(chain.nodes || payload.nodes)
+  } catch (error) {
+    financeReconcileChainError.value = error?.message || '读取对账单据链失败'
+  } finally {
+    financeReconcileChainLoading.value = false
+  }
+}
+
+function closeFinanceReconcileDocumentChain() {
+  financeReconcileChainPopup.value?.close?.()
+}
+
+function openFinanceReconcileReview() {
+  financeReconcileRemarks.value = Object.fromEntries(activeFinanceReconcileRows.value.map((row) => {
+    const review = financeReconcileLatestReview(activeFinanceReconcileDetail.value, row)
+    return [financeReconcileDetailId(row), displayText(review?.remark, '')]
+  }))
+  financeReconcileReviewPopup.value?.open?.('bottom')
+}
+
+function closeFinanceReconcileReview() {
+  financeReconcileReviewPopup.value?.close?.()
+}
+
+async function handleFinanceReconcilePrimaryAction(task = {}) {
+  try {
+    await ensureFinanceReconcileTaskDetail(task)
+    activeFinanceReconcileTask.value = task
+    if (financeReconcileTaskReviewed(task)) {
+      await approveActiveFinanceReconcile()
+      return
+    }
+    openFinanceReconcileReview()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取财务对账明细失败')
+  }
+}
+
+async function previewToFinanceReconcileReview() {
+  financeReconcilePreviewPopup.value?.close?.()
+  if (!activeFinanceReconcileMissingRows.value.length) {
+    await approveActiveFinanceReconcile()
+    return
+  }
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  openFinanceReconcileReview()
+}
+
+function financeReconcileRowSaving(row = {}) {
+  return Boolean(financeReconcileRowSavingState.value[financeReconcileDetailId(row)])
+}
+
+function financeReconcileRowReviewed(row = {}) {
+  return Boolean(financeReconcileReviewForRow(activeFinanceReconcileDetail.value, row))
+}
+
+function financeReconcileRowRejected(row = {}) {
+  return activeFinanceReconcileRejectedIds.value.has(financeReconcileDetailId(row))
+}
+
+function financeReconcileRowStatus(row = {}) {
+  return financeReconcileRowReviewed(row) ? '已确认' : financeReconcileRowRejected(row) ? '有异议' : '待复核'
+}
+
+function withSavedFinanceReconcileReview(detail = {}, saved = {}) {
+  const detailId = financeReconcileReviewDetailId(saved)
+  const revision = financeReconcileStatementRevision(detail)
+  const reviews = normalizeList(detail.detailReviews || detail.detail_reviews).filter((review) => !(
+    displayText(review.reviewRole || review.review_role, '') === 'finance' &&
+    Number(review.statementRevision ?? review.statement_revision) === revision &&
+    financeReconcileReviewDetailId(review) === detailId
+  ))
+  return { ...detail, detailReviews: [...reviews, saved] }
+}
+
+async function saveFinanceReconcileRow(row, confirmed) {
+  const detailId = financeReconcileDetailId(row)
+  const statementId = financeReconcileStatementId(activeFinanceReconcileTask.value)
+  const businessRevision = financeReconcileStatementRevision(activeFinanceReconcileDetail.value)
+  const remark = displayText(financeReconcileRemarks.value[detailId], '')
+  if (!confirmed && !remark) {
+    toast.showErrorToast('驳回该行必须填写财务异议原因')
+    return false
+  }
+  if (!detailId || !statementId || businessRevision <= 0) {
+    toast.showErrorToast('当前财务对账明细缺少复核标识或版本')
+    return false
+  }
+  financeReconcileRowSavingState.value = { ...financeReconcileRowSavingState.value, [detailId]: true }
+  try {
+    const result = await financeAiConversationApi.saveReconcileStatementDetailReview(statementId, detailId, {
+      businessRevision,
+      remark,
+      confirmed
+    })
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '保存财务明细复核失败')
+    const key = financeReconcileTaskStateKey(activeFinanceReconcileTask.value)
+    financeReconcileTaskDetails.value = {
+      ...financeReconcileTaskDetails.value,
+      [key]: withSavedFinanceReconcileReview(activeFinanceReconcileDetail.value, result.data || {})
+    }
+    if (!confirmed) {
+      const rejected = await submitActiveFinanceReconcileAction('reject', remark)
+      if (rejected) closeFinanceReconcileReview()
+      return rejected
+    }
+    return true
+  } catch (error) {
+    toast.showErrorToast(error?.message || '保存财务明细复核失败')
+    return false
+  } finally {
+    financeReconcileRowSavingState.value = { ...financeReconcileRowSavingState.value, [detailId]: false }
+  }
+}
+
+async function confirmAllFinanceReconcileRows() {
+  if (!activeFinanceReconcileConfirmableRows.value.length) return
+  financeReconcileSubmitting.value = 'review-all'
+  try {
+    for (const row of [...activeFinanceReconcileConfirmableRows.value]) {
+      const saved = await saveFinanceReconcileRow(row, true)
+      if (!saved) break
+    }
+  } finally {
+    financeReconcileSubmitting.value = ''
+  }
+}
+
+async function submitActiveFinanceReconcileAction(action, comment) {
+  const task = activeFinanceReconcileTask.value
+  const taskId = financeReconcileWorkflowTaskId(task)
+  const businessRevision = financeReconcileStatementRevision(activeFinanceReconcileDetail.value)
+  if (!taskId || businessRevision <= 0) {
+    toast.showErrorToast('当前财务对账待办缺少审批任务或版本信息')
+    return false
+  }
+  financeReconcileSubmitting.value = action
+  try {
+    const result = await financeAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
+      businessRevision,
+      comment
+    })
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '财务对账审批提交失败')
+    const key = financeReconcileTaskStateKey(task)
+    const nextDetails = { ...financeReconcileTaskDetails.value }
+    delete nextDetails[key]
+    financeReconcileTaskDetails.value = nextDetails
+    financeReconcilePreviewPopup.value?.close?.()
+    financeReconcileReviewPopup.value?.close?.()
+    financeReconcileRejectPopup.value?.close?.()
+    activeFinanceReconcileTask.value = null
+    financeReconcileRejectReason.value = ''
+    await loadTodo()
+    toast.showSuccessToast(action === 'approve' ? '财务对账已确认，待办已刷新' : '财务对账已退回，待办已刷新')
+    return true
+  } catch (error) {
+    toast.showErrorToast(error?.message || '财务对账审批提交失败')
+    return false
+  } finally {
+    financeReconcileSubmitting.value = ''
+  }
+}
+
+async function approveActiveFinanceReconcile() {
+  if (activeFinanceReconcileMissingRows.value.length) {
+    toast.showErrorToast('请先完成财务对账明细逐条复核')
+    return
+  }
+  await submitActiveFinanceReconcileAction('approve', '同意')
+}
+
+async function openFinanceReconcileReject(task = {}) {
+  try {
+    const detail = await ensureFinanceReconcileTaskDetail(task)
+    if (financeReconcileStatementRevision(detail) <= 0) throw new Error('当前对账单缺少版本信息')
+    activeFinanceReconcileTask.value = task
+    financeReconcileRejectReason.value = ''
+    financeReconcileRejectPopup.value?.open?.('center')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取财务对账明细失败')
+  }
+}
+
+function closeFinanceReconcileReject() {
+  financeReconcileRejectPopup.value?.close?.()
+}
+
+async function rejectActiveFinanceReconcile() {
+  const reason = financeReconcileRejectReason.value.trim()
+  if (!reason) {
+    toast.showErrorToast('请输入整单退回原因')
+    return
+  }
+  await submitActiveFinanceReconcileAction('reject', reason)
+}
+
 function normalizeRoleQueueSummary(data = {}) {
   const source = data?.data && typeof data.data === 'object' ? data.data : data
   const directActive = normalizeList(source.activeTasks || source.active_tasks)
@@ -830,6 +1588,9 @@ async function loadTodo() {
     if (res.code === API_CODE_SUCCESS) {
       const summary = normalizeRoleQueueSummary(res.data)
       todoItems.value = summary.activeTasks
+      if (financeReconcileOpen.value) {
+        await Promise.allSettled(financeReconcileTasks.value.map((task) => ensureFinanceReconcileTaskDetail(task)))
+      }
     } else {
       todoItems.value = []
     }
@@ -1521,4 +2282,7 @@ onShow(() => {
 .inline-strong{font-weight:900;color:#0f172a}
 .inline-code{margin:0 4rpx;padding:1rpx 8rpx;border-radius:6rpx;background:#eef2f7;color:#334155;font-family:monospace;font-size:24rpx}
 .message-divider{height:2rpx;background:#e2e8f0;margin:2rpx 0}
+.finance-reconcile-group{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.finance-reconcile-group-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.finance-reconcile-group-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.finance-reconcile-group-head>view>view{min-width:0;display:grid;gap:4rpx}.finance-reconcile-group-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.finance-reconcile-group-head text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-task-list{padding:13rpx;display:grid;gap:14rpx}.finance-reconcile-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.finance-reconcile-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:5rpx}.finance-reconcile-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.finance-reconcile-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4}.finance-reconcile-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.finance-reconcile-stage{padding:4rpx 10rpx;border-radius:999rpx;background:#eef2ff;color:#4338ca;font-size:19rpx;font-weight:900}.finance-reconcile-task-head button{width:auto;min-height:50rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.finance-reconcile-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.finance-reconcile-task-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.finance-reconcile-task-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.finance-reconcile-task-meta text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-task-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.finance-reconcile-message{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#f8fafc;color:#64748b;font-size:20rpx}.finance-reconcile-message.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c}.finance-reconcile-overview{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:9rpx}.finance-reconcile-overview>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.finance-reconcile-overview>view:first-child text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-overview>view:first-child text:last-child{font-size:18rpx;color:#64748b}.finance-reconcile-overview-row{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-overview-row text:first-child{font-size:20rpx;font-weight:900}.finance-reconcile-overview-row text:not(:first-child){font-size:18rpx;color:#64748b}.finance-reconcile-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.finance-reconcile-task-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.finance-reconcile-task-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.finance-reconcile-task-actions button[disabled]{opacity:.45}
+.finance-reconcile-dialog,.finance-reconcile-review-dialog{height:90vh;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.finance-reconcile-review-dialog{height:94vh}.finance-reconcile-chain-dialog{height:68vh;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.finance-reconcile-dialog-head{padding-bottom:14rpx;border-bottom:1rpx solid #dbe4ef;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-dialog-head>view:first-child{min-width:0;display:grid;gap:4rpx}.finance-reconcile-dialog-head>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.finance-reconcile-dialog-head>view:first-child text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-dialog-head>button,.finance-reconcile-review-head-actions>button:last-child{flex:0 0 54rpx;width:54rpx;height:54rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:center}.finance-reconcile-review-head-actions{display:flex;align-items:center;gap:8rpx}.finance-reconcile-review-head-actions>button:first-child{width:auto;min-height:54rpx;margin:0;padding:0 12rpx;border:1rpx solid #b8d7cd;border-radius:9rpx;background:#f3faf7;color:#2f6f5f;font-size:19rpx;font-weight:900}.finance-reconcile-dialog-scroll{flex:1;min-height:0}.finance-reconcile-dialog-content{padding:15rpx 0;display:grid;gap:13rpx}.finance-reconcile-overview-card,.finance-reconcile-dialog-section{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;display:grid;gap:12rpx}.finance-reconcile-overview-card>text{font-size:24rpx;font-weight:900;color:#0f172a;line-height:1.4}.finance-reconcile-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e2e8f0}.finance-reconcile-summary-grid>view{min-width:0;padding:11rpx;background:#f8fafc;display:grid;gap:4rpx}.finance-reconcile-summary-grid text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-summary-grid text:last-child{font-size:20rpx;font-weight:900;color:#0f172a;word-break:break-all}.finance-reconcile-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.finance-reconcile-section-head text:first-child{font-size:24rpx;font-weight:900}.finance-reconcile-section-head text:last-child{font-size:19rpx;color:#64748b}.finance-reconcile-preview-row,.finance-reconcile-review-row{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.finance-reconcile-preview-row>view:first-child,.finance-reconcile-review-row>view:first-child{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-preview-row>view:first-child text:first-child,.finance-reconcile-review-row>view:first-child text:first-child{min-width:0;font-size:21rpx;font-weight:900}.finance-reconcile-preview-row>view:first-child text:last-child,.finance-reconcile-review-row>view:first-child text:last-child{flex:0 0 auto;font-size:20rpx;font-weight:900}.finance-reconcile-preview-row>text,.finance-reconcile-review-row>text{font-size:19rpx;color:#64748b;line-height:1.45}.finance-reconcile-preview-row>button{justify-self:end;width:auto;min-height:48rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:8rpx;background:#eff6ff;color:#1d4ed8;font-size:19rpx;font-weight:900}.finance-reconcile-flow-row{padding:12rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-flow-row>view{min-width:0;display:grid;gap:3rpx}.finance-reconcile-flow-row>view text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-flow-row>view text:last-child,.finance-reconcile-flow-row>text{font-size:18rpx;color:#64748b}.finance-reconcile-dialog-footer,.finance-reconcile-review-footer{padding-top:14rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:10rpx}.finance-reconcile-dialog-footer button,.finance-reconcile-review-footer button{flex:1;min-height:66rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#fff;color:#3f7d6d;font-size:22rpx;font-weight:900}.finance-reconcile-dialog-footer button:last-child,.finance-reconcile-review-footer button:last-child{background:#3f7d6d;color:#fff}.finance-reconcile-dialog-footer button[disabled],.finance-reconcile-review-footer button[disabled],.finance-reconcile-review-head-actions button[disabled]{opacity:.45}.finance-reconcile-review-row.rejected{border-color:#fecaca;background:#fff7f7}.finance-reconcile-review-amounts{display:grid;grid-template-columns:1fr 1fr;gap:8rpx}.finance-reconcile-review-amounts>view{padding:9rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:3rpx}.finance-reconcile-review-amounts text:first-child{font-size:17rpx;color:#64748b}.finance-reconcile-review-amounts text:last-child{font-size:20rpx;font-weight:900}.finance-reconcile-review-row>input{min-height:58rpx;padding:0 12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#fff;font-size:20rpx}.finance-reconcile-review-actions{display:grid;grid-template-columns:1fr 1fr;gap:8rpx}.finance-reconcile-review-actions button{min-height:54rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:9rpx;background:#3f7d6d;color:#fff;font-size:20rpx;font-weight:900}.finance-reconcile-review-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.finance-reconcile-review-footer{align-items:center}.finance-reconcile-review-footer>text{flex:1.4;font-size:18rpx;color:#64748b;line-height:1.35}.finance-reconcile-review-footer>button{flex:.8}.finance-reconcile-chain-node{padding:13rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:flex-start;gap:12rpx}.finance-reconcile-chain-node>text{flex:0 0 40rpx;width:40rpx;height:40rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:18rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.finance-reconcile-chain-node>view{min-width:0;display:grid;gap:4rpx}.finance-reconcile-chain-node>view text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-chain-node>view text:not(:first-child){font-size:18rpx;color:#64748b}
+.finance-reconcile-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:18rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:first-child{display:grid;gap:5rpx}.finance-reconcile-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900}.finance-reconcile-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-reject-dialog textarea{width:100%;min-height:150rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;font-size:21rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.finance-reconcile-reject-dialog>view:last-child button{min-height:62rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:9rpx;background:#fff;color:#475569;font-size:21rpx;font-weight:900}.finance-reconcile-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.finance-reconcile-reject-dialog button[disabled]{opacity:.45}
 </style>

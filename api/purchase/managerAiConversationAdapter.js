@@ -28,6 +28,223 @@ export function normalizeList(value) {
   return []
 }
 
+export function reconcileCandidateEligible(row = {}) {
+  const value = row.eligible ?? row.isEligible ?? row.is_eligible
+  if (value === true || value === 1) return true
+  const normalized = String(value ?? '').trim().toLowerCase()
+  return normalized === 'true' || normalized === '1'
+}
+
+export function reconcileLedgerSelectionKey(row = {}) {
+  return firstText(row.ledgerId, row.ledger_id)
+}
+
+export function allReconcileMoldLedgersSelected(rows = [], selectedMap = {}) {
+  const eligibleRows = normalizeList(rows)
+    .filter((row) => reconcileCandidateEligible(row) && reconcileLedgerSelectionKey(row))
+  return eligibleRows.length > 0 &&
+    eligibleRows.every((row) => Boolean(selectedMap[reconcileLedgerSelectionKey(row)]))
+}
+
+export function toggleReconcileMoldLedgerSelection(rows = [], selectedMap = {}) {
+  const eligibleRows = normalizeList(rows)
+    .filter((row) => reconcileCandidateEligible(row) && reconcileLedgerSelectionKey(row))
+  if (!eligibleRows.length) return { ...selectedMap }
+
+  const shouldSelect = !allReconcileMoldLedgersSelected(eligibleRows, selectedMap)
+  const next = { ...selectedMap }
+  eligibleRows.forEach((row) => {
+    next[reconcileLedgerSelectionKey(row)] = shouldSelect
+  })
+  return next
+}
+
+export function reconcileResponseDetails(value = {}) {
+  const data = record(value)
+  const details = normalizeList(data.details)
+  return details.length ? details : normalizeList(data.rows)
+}
+
+export function reconcileResponseData(value = {}) {
+  const source = record(value)
+  const preview = record(source.preview)
+  const responseData = record(source.data)
+  const base = Object.keys(preview).length
+    ? preview
+    : Object.keys(responseData).length
+      ? responseData
+      : source
+  const statement = record(base.statement)
+  if (!Object.keys(statement).length) return base
+  return {
+    ...statement,
+    ...base,
+    details: reconcileResponseDetails(base)
+  }
+}
+
+function reconcileApprovalStatusLabel(status = '') {
+  return {
+    approved: '已通过',
+    completed: '已完成',
+    done: '已完成',
+    pending: '待处理',
+    rejected: '已退回',
+    not_started: '未开始'
+  }[status] || '未开始'
+}
+
+function mergedReconcileApprovalStatus(statuses = []) {
+  if (statuses.includes('rejected')) return 'rejected'
+  if (statuses.includes('pending')) return 'pending'
+  if (statuses.length && statuses.every((status) => ['approved', 'completed', 'done'].includes(status))) {
+    return 'completed'
+  }
+  return 'not_started'
+}
+
+export function groupReconcileApprovalSteps(steps = []) {
+  const grouped = new Map()
+  normalizeList(steps)
+    .map(record)
+    .filter((step) => {
+      const stepCode = firstText(step.stepCode, step.step_code).toUpperCase()
+      const stepName = firstText(step.stepName, step.step_name)
+      return !['START', 'END'].includes(stepCode) &&
+        !(!stepCode && ['开始', '结束'].includes(stepName))
+    })
+    .forEach((step, index) => {
+      const parsedOrder = Number(step.stepOrder ?? step.step_order)
+      const order = Number.isFinite(parsedOrder) && parsedOrder > 0 ? parsedOrder : 10000 + index
+      grouped.set(order, [...(grouped.get(order) || []), step])
+    })
+
+  return Array.from(grouped.entries())
+    .sort(([left], [right]) => left - right)
+    .map(([order, groupSteps]) => {
+      const statuses = groupSteps.map((step) => (
+        firstText(step.status, 'not_started').toLowerCase()
+      ))
+      const status = mergedReconcileApprovalStatus(statuses)
+      const stepNames = groupSteps.map((step) => (
+        firstText(step.stepName, step.step_name, '审批节点')
+      ))
+      const title = stepNames.length === 1
+        ? stepNames[0]
+        : `${stepNames.map((name) => name.replace(/确认$/, '')).join('/')}并行确认`
+      const people = groupSteps.flatMap((step) => {
+        const role = firstText(step.stepName, step.step_name, '审批节点').replace(/确认$/, '')
+        const stepStatus = firstText(step.status, 'not_started').toLowerCase()
+        const operatorName = firstText(step.operatorName, step.operator_name)
+        const configuredNames = Array.from(new Set(
+          normalizeList(step.approverNames ?? step.approver_names)
+            .map((name) => firstText(name))
+            .filter(Boolean)
+        ))
+        const names = operatorName ? [operatorName] : configuredNames
+        return names.map((name) => ({
+          name,
+          role,
+          status: stepStatus,
+          statusLabel: firstText(
+            step.statusLabel,
+            step.status_label,
+            reconcileApprovalStatusLabel(stepStatus)
+          )
+        }))
+      })
+      const operatedTimes = groupSteps
+        .map((step) => firstText(step.operatedAt, step.operated_at))
+        .filter(Boolean)
+        .sort()
+      return {
+        key: `approval-group-${order}`,
+        order,
+        title,
+        status,
+        statusLabel: reconcileApprovalStatusLabel(status),
+        operatedAt: operatedTimes[operatedTimes.length - 1] || '',
+        people,
+        stepCodes: groupSteps
+          .map((step) => firstText(step.stepCode, step.step_code).toUpperCase())
+          .filter(Boolean)
+      }
+    })
+}
+
+function reconcileNumber(value) {
+  const normalized = Number(value)
+  return Number.isFinite(normalized) ? normalized : 0
+}
+
+export function combineReconcileSelectionResults(
+  results = [],
+  requests = [],
+  selectedCandidates = [],
+  mode = 'preview'
+) {
+  const candidates = normalizeList(selectedCandidates)
+  const statements = normalizeList(results).map((result, index) => {
+    const request = record(normalizeList(requests)[index])
+    const data = reconcileResponseData(result)
+    const requestCandidates = candidates.filter((candidate) => (
+      normalizeList(request.ledgerIds).map(Number).includes(Number(candidate.ledgerId ?? candidate.ledger_id)) &&
+      Number(candidate.partnerId ?? candidate.partner_id) === Number(request.partnerId) &&
+      String(candidate.bizType ?? candidate.biz_type ?? '') === String(request.bizType ?? '')
+    ))
+    const details = reconcileResponseDetails(data)
+    return {
+      ...data,
+      statementMonth: data.statementMonth ?? data.statement_month ?? request.statementMonth,
+      partnerId: data.partnerId ?? data.partner_id ?? request.partnerId,
+      partnerName: firstText(
+        requestCandidates.find((candidate) => firstText(candidate.partnerName, candidate.partner_name))?.partnerName,
+        requestCandidates.find((candidate) => firstText(candidate.partnerName, candidate.partner_name))?.partner_name,
+        data.partnerName,
+        data.partner_name,
+        '-'
+      ),
+      bizType: data.bizType ?? data.biz_type ?? request.bizType,
+      details: details.length ? details : requestCandidates,
+      resultMode: mode
+    }
+  })
+  if (statements.length === 1) return statements[0]
+
+  const sum = (...keys) => statements.reduce((total, statement) => {
+    const value = keys.map((key) => statement[key]).find((item) => item !== undefined)
+    return total + reconcileNumber(value)
+  }, 0)
+  const uniqueText = (...keys) => Array.from(new Set(statements
+    .map((statement) => firstText(...keys.map((key) => statement[key])))
+    .filter(Boolean)))
+    .join('、')
+  const workflowStatement = statements.find((statement) => (
+    normalizeList(statement.approvalSteps || statement.approval_steps).length > 0
+  ))
+
+  return {
+    statementNo: `对账预览（${statements.length}张）`,
+    partnerName: uniqueText('partnerName', 'partner_name') || '-',
+    statementMonth: uniqueText('statementMonth', 'statement_month'),
+    bizType: uniqueText('bizType', 'biz_type'),
+    amountWithoutTax: sum('amountWithoutTax', 'amount_without_tax'),
+    taxAmount: sum('taxAmount', 'tax_amount'),
+    amountWithTax: sum('amountWithTax', 'amount_with_tax'),
+    adjustmentAmount: sum('adjustmentAmount', 'adjustment_amount'),
+    adjustmentBreakdown: statements.flatMap((statement) => normalizeList(
+      statement.adjustmentBreakdown || statement.adjustment_breakdown
+    )),
+    roundingAmount: sum('roundingAmount', 'rounding_amount'),
+    invoiceAmount: sum('invoiceAmount', 'invoice_amount'),
+    exceptionCount: sum('exceptionCount', 'exception_count'),
+    approvalSteps: workflowStatement?.approvalSteps ?? workflowStatement?.approval_steps ?? [],
+    details: statements.flatMap((statement) => reconcileResponseDetails(statement)),
+    statements,
+    resultMode: mode
+  }
+}
+
 function normalizeApprovalActions(value) {
   return normalizeList(value)
     .map((action) => String(action?.value ?? action).trim().toLowerCase())

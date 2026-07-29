@@ -39,12 +39,14 @@ test('采购主管待办使用网页端一致的审批、角色任务和对账�
   assert.match(page, /orderLoading/)
   assert.match(page, /authoritativeApprovalRows/)
   assert.match(api, /\/api\/sessions\/role-queue\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}/)
-  assert.match(api, /\/api\/reconcile\/tasks/)
-  assert.match(api, /\/api\/reconcile\/launch\/options/)
-  assert.match(api, /\/api\/reconcile\/launch\/preview/)
-  assert.match(api, /\/api\/reconcile\/launch\/generate/)
-  assert.match(api, /\/api\/reconcile\/auto-rules/)
+  assert.match(api, /\/api\/reconcile\/launch-bootstrap/)
+  assert.match(api, /\/api\/reconcile\/candidates/)
+  assert.match(api, /\/api\/reconcile\/preview/)
+  assert.match(api, /\/api\/reconcile\/generate/)
   assert.match(api, /\/api\/reconcile\/statements/)
+  assert.doesNotMatch(api, /\/api\/reconcile\/launch\/options|\/api\/reconcile\/launch\/preview|\/api\/reconcile\/launch\/generate|\/api\/reconcile\/auto-rules|\/api\/reconcile\/tasks/)
+  assert.match(api, /previewReconcileSelection[\s\S]*?data: input/)
+  assert.match(api, /generateReconcileSelection[\s\S]*?data: input/)
   assert.match(api, /\/procurement\/approval\/bootstrap/)
   assert.match(api, /\/procurement\/approval\/detail/)
   assert.match(api, /\/procurement\/approval\/action/)
@@ -53,7 +55,7 @@ test('采购主管待办使用网页端一致的审批、角色任务和对账�
   assert.match(api, /res\.statusCode === API_CODE_TOKEN_EXPIRED/)
   assert.match(api, /semanticCode === 'ERP_APPROVAL_UNAUTHORIZED'/)
   assert.match(api, /redirectTo\(\{[\s\S]*?\/pages\/login\/login/)
-  assert.match(page, /Promise\.all\(\[loadApprovalInbox\(\), loadRoleTasks\(\), loadReconcileOptions\(\)\]\)/)
+  assert.match(page, /Promise\.all\(\[loadApprovalInbox\(\), loadRoleTasks\(\), refreshReconcilePanel\(\)\]\)/)
   assert.match(page, /approvalError/)
   assert.match(page, /roleTaskError/)
   assert.match(page, /reconcileError/)
@@ -64,21 +66,168 @@ test('采购主管待办展示顺序与网页端保持一致', () => {
   const approvalIndex = page.indexOf('<text class="panel-title">审批工具</text>')
   const currentTaskIndex = page.indexOf('<text class="panel-title">当前待办任务</text>')
   const reconcileIndex = page.indexOf('<text class="panel-title">发起对账</text>')
-  const archiveIndex = page.indexOf('<text class="panel-title">已归档对账记录</text>')
 
   assert.ok(approvalIndex >= 0)
-  assert.ok(approvalIndex < currentTaskIndex && currentTaskIndex < reconcileIndex && reconcileIndex < archiveIndex)
+  assert.ok(approvalIndex < currentTaskIndex && currentTaskIndex < reconcileIndex)
   assert.match(page, /class="web-empty-state"/)
-  assert.match(page, /reconcilePartnerTypeOptions/)
-  assert.match(page, /reconcileBizTypeOptions/)
-  assert.match(page, /reconcilePartnerOptions/)
+  assert.match(page, /reconcileStatusOptions/)
+  assert.match(page, /可发起[\s\S]*?进行中[\s\S]*?已归档/)
+  assert.match(page, /filteredReconcileStatusRecords/)
+  assert.match(page, /listReconcileStatusTraces\(status\)/)
+  assert.match(page, /@click="queryReconcilePanel"/)
+  assert.match(page, /function queryReconcilePanel\(\)[\s\S]*?queryReconcileCandidates\(\)[\s\S]*?loadReconcileStatusRecords\(\)/)
+  assert.doesNotMatch(page, /class="panel archive-panel"/)
+  assert.match(page, /reconcileCompanyOptions/)
   assert.match(page, /reconcileMonthOptions/)
-  assert.match(page, /reconcileStateOptions/)
-  assert.match(page, /自动对账设置/)
+  assert.match(page, /reconcileScopeOptions/)
+  assert.match(page, /reconcileAssemblyStatusOptions/)
+  assert.match(page, /候选对账单位/)
+  assert.match(page, /查看明细并选择/)
+  assert.match(page, /selectedReconcileLedgerMap/)
+  assert.doesNotMatch(page, /自动对账设置|autoRule/)
   assert.match(page, /下载 Excel/)
   assert.doesNotMatch(page, /<text class="panel-title">AI待办<\/text>/)
   assert.doesNotMatch(page, /class="panel compact-panel"/)
   assert.doesNotMatch(page, /purchaseAiWorkbenchApi/)
+})
+
+test('采购主管对账待办使用网页端正式预览和审批流程', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const api = read('api/purchase/managerAiConversation.js')
+
+  assert.match(page, /const purchaseManagerReconcileTasks = computed/)
+  assert.match(page, /<text>对账待处理<\/text>/)
+  assert.match(page, /purchaseManagerReconcileTasks\.length \}\} 项对账任务，展开后处理/)
+  assert.match(page, /function openReconcileWorkflowPreview\(task = \{\}\)/)
+  assert.match(page, /ensureReconcileWorkflowTaskDetail\(task\)/)
+  assert.match(page, /reconcilePreview\.value = \{ \.\.\.detail, resultMode: 'generated' \}/)
+  assert.match(page, /<text>复核范围<\/text><text>\{\{ reconcileWorkflowScopeLabel\(task\) \}\}<\/text>/)
+  assert.match(page, /<text>数据来源<\/text><text>实时业务数据<\/text>/)
+  assert.match(page, /function reconcileWorkflowScopeLabel\(task = \{\}\)[\s\S]*?'当前节点相关明细'/)
+  assert.match(page, /function reconcileWorkflowStatementRevision\(detail = \{\}\)/)
+  assert.match(page, /businessRevision,[\s\S]*?comment: comment \|\| \(action === 'approve' \? '同意' : ''\)/)
+  assert.match(page, /确认通过/)
+  assert.match(page, /整单退回/)
+  assert.match(page, /Boolean\(reconcileWorkflowSubmitting\)/)
+  assert.doesNotMatch(page, /function openRoleTask\(task = \{\}\) \{[\s\S]{0,180}roleTaskDomain\(task\) === 'reconcile'/)
+  assert.match(api, /\/api\/reconcile\/workflow\/tasks\/\$\{encodeURIComponent\(String\(taskId\)\)\}\/\$\{encodeURIComponent\(action\)\}/)
+  assert.match(api, /roleKey: ROLE_CONTEXT\.key/)
+  assert.match(api, /\/dispute\/handle/)
+})
+
+test('供应商和加工商对账明细统一按模具号分组选择', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(page, /selectedReconcileMoldGroups = computed\(\(\) => groupReconcileCandidatesByMold\(selectedReconcileGroupRows\.value\)\)/)
+  assert.match(page, /function groupReconcileCandidatesByMold\(rows = \[\]\)/)
+  assert.match(page, /row\.moldNo,\s*row\.mold_no/)
+  assert.match(page, /v-for="group in selectedReconcileMoldGroups"/)
+  assert.match(page, /全选本模具/)
+  assert.match(page, /toggleReconcileMoldSelection/)
+  assert.match(page, /reconcileMoldGroupExpanded/)
+  assert.match(page, /共 \{\{ selectedReconcileMoldGroups\.length \}\} 个模具/)
+})
+
+test('供应商和加工商整模全选可执行选中与取消选中', async () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const source = read('api/purchase/managerAiConversationAdapter.js')
+  const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+  const rows = [
+    { ledgerId: 11, eligible: true },
+    { ledgerId: 12, eligible: 1 },
+    { ledgerId: 13, eligible: 'true' },
+    { ledgerId: 15, eligible: '1' },
+    { ledgerId: 14, eligible: false }
+  ]
+
+  assert.match(page, /@tap\.stop="toggleReconcileMoldSelection\(group\)"/)
+  assert.doesNotMatch(page, /class="reconcile-mold-select"[\s\S]*?@click\.stop/)
+  const selected = adapter.toggleReconcileMoldLedgerSelection(rows, { retained: true })
+  assert.deepEqual(selected, { 11: true, 12: true, 13: true, 15: true, retained: true })
+  assert.equal(adapter.allReconcileMoldLedgersSelected(rows, selected), true)
+  const cancelled = adapter.toggleReconcileMoldLedgerSelection(rows, selected)
+  assert.deepEqual(cancelled, { 11: false, 12: false, 13: false, 15: false, retained: true })
+  assert.equal(adapter.allReconcileMoldLedgersSelected(rows, cancelled), false)
+})
+
+test('手机端对账预览和生成链路与网页端保持一致', async () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+  const api = read('api/purchase/managerAiConversation.js')
+  const source = read('api/purchase/managerAiConversationAdapter.js')
+  const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+  const requests = [
+    {
+      ledgerIds: [11],
+      scopeType: 'partner_month',
+      moldId: null,
+      assemblyId: null,
+      statementMonth: '2026-03',
+      bizType: 'material',
+      partnerId: 7,
+      idempotencyKey: 'reconcile-test-1'
+    },
+    {
+      ledgerIds: [12],
+      scopeType: 'partner_month',
+      moldId: null,
+      assemblyId: null,
+      statementMonth: '2026-03',
+      bizType: 'process_outsource',
+      partnerId: 7,
+      idempotencyKey: 'reconcile-test-2'
+    }
+  ]
+  const selectedRows = [
+    { ledgerId: 11, partnerId: 7, partnerName: '青岛韩跃', bizType: 'material' },
+    { ledgerId: 12, partnerId: 7, partnerName: '青岛韩跃', bizType: 'process_outsource' }
+  ]
+  const combined = adapter.combineReconcileSelectionResults([
+    { data: { amountWithTax: 100, adjustmentAmount: 5, roundingAmount: 1, invoiceAmount: 94, rows: [{ ledgerId: 11 }] } },
+    { data: { amountWithTax: 80, adjustmentAmount: 2, roundingAmount: 0, invoiceAmount: 78, details: [{ ledgerId: 12 }] } }
+  ], requests, selectedRows, 'preview')
+
+  assert.equal(combined.amountWithTax, 180)
+  assert.equal(combined.adjustmentAmount, 7)
+  assert.equal(combined.invoiceAmount, 172)
+  assert.equal(combined.details.length, 2)
+  assert.equal(combined.partnerName, '青岛韩跃')
+  const approvalGroups = adapter.groupReconcileApprovalSteps([
+    { stepCode: 'QUALITY_CONFIRM', stepName: '品质确认', stepOrder: 2, status: 'not_started', statusLabel: '未开始', approverNames: ['何雅'] },
+    { stepCode: 'WAREHOUSE_CONFIRM', stepName: '仓库确认', stepOrder: 2, status: 'not_started', statusLabel: '未开始', approverNames: ['孙宁'] },
+    { stepCode: 'PURCHASE_MANAGER_CONFIRM', stepName: '采购主管确认', stepOrder: 3, status: 'pending', statusLabel: '待处理', approverNames: ['赵六'] },
+    { stepCode: 'ARCHIVE', stepName: '归档', stepOrder: 7, status: 'not_started', statusLabel: '未开始', approverNames: ['系统自动归档'] }
+  ])
+  assert.equal(approvalGroups.length, 3)
+  assert.equal(approvalGroups[0].title, '品质/仓库并行确认')
+  assert.deepEqual(approvalGroups[0].people.map((person) => person.name), ['何雅', '孙宁'])
+  assert.equal(approvalGroups[1].title, '采购主管确认')
+  assert.equal(approvalGroups[1].statusLabel, '待处理')
+  assert.equal(approvalGroups[2].people[0].role, '归档')
+  assert.match(page, /combineReconcileSelectionResults\([\s\S]*?'preview'/)
+  assert.match(page, /对账单位[\s\S]*?对账月份[\s\S]*?价税合计[\s\S]*?协商扣款[\s\S]*?抹零[\s\S]*?开票金额/)
+  assert.match(page, /对账明细/)
+  assert.match(page, /审批流程节点/)
+  assert.match(page, /以系统当前流程为准/)
+  assert.match(page, /groupReconcileApprovalSteps\(reconcilePreviewApprovalSteps\.value\)/)
+  assert.match(page, /person\.role[\s\S]*?person\.name[\s\S]*?person\.statusLabel/)
+  assert.match(page, /:disabled="!selectedReconcileRows\.length \|\| !!reconcileBusy" @click="previewReconcileSelection"/)
+  assert.match(page, /:disabled="!selectedReconcileRows\.length \|\| !!reconcileBusy" @click="generateReconcileSelection"/)
+  assert.match(page, /:disabled="!!reconcileBusy" @click="refreshReconcileCandidateDetail"/)
+  assert.doesNotMatch(page, /:disabled="!reconcilePreview \|\| reconcileBusy"/)
+  assert.match(page, /getReconcileStatement\(statementId\)/)
+  assert.match(page, /getReconcileStatementByNo/)
+  assert.match(page, /查看单据链/)
+  assert.match(page, /getReconcileStatementDetailDocumentChain/)
+  assert.match(page, /getReconcileLedgerDocumentChain/)
+  assert.match(page, /下载 Excel/)
+  assert.match(page, /activeReconcileConversation/)
+  assert.match(page, /conversationKind: 'reconcile_flow'/)
+  assert.match(page, /procurementContext: \{ statementId, statementNo \}/)
+  assert.match(page, /currentMode\.value = PAGE_MODE\.CHAT/)
+  assert.match(api, /conversationKind: options\.conversationKind/)
+  assert.match(api, /procurementContext: options\.procurementContext/)
+  assert.match(api, /\/api\/procurement\/traces/)
+  assert.match(api, /reconcile_only: status === 'archived'/)
 })
 
 test('采购主管新对话同步网页端提示词和快捷入口', () => {
@@ -970,7 +1119,9 @@ test('品质人员移动端同步网页品质待办和新对话提示词', () =>
   assert.match(page, /<text class="panel-title">当前待办任务<\/text>/)
   assert.match(page, /没有需要处理的任务卡/)
   assert.match(page, /class="todo-empty"/)
-  assert.match(page, /async function loadTodoPage\(\) \{\s*await loadRoleQueue\(\)\s*\}/)
+  assert.match(page, /async function loadTodoPage\(\) \{\s*await loadRoleQueue\(\)[\s\S]*?ensureReconcileTaskDetail/)
+  assert.match(page, /const qualityReconcileTasks = computed/)
+  assert.match(page, /<text>对账待处理<\/text>/)
   assert.doesNotMatch(page, /<text class="panel-title">品质分发待办<\/text>/)
   assert.doesNotMatch(page, /qualityDispatchRows/)
   assert.doesNotMatch(page, /qualityAiConversationApi\.listPendingQualityDispatch\(50\)/)
