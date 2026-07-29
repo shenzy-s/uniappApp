@@ -394,7 +394,7 @@
               </view>
             </view>
           </view>
-          <view v-if="sending && messages.length" class="message-row is-assistant">
+          <view v-if="sending && !uploadSubmitting && messages.length" class="message-row is-assistant">
             <view class="avatar"><text>AI</text></view>
             <view class="bubble-wrap">
               <view class="message-meta"><text>排产助手</text><text>正在思考</text></view>
@@ -1993,12 +1993,15 @@ const inputText = ref('')
 const composerFocused = ref(false)
 const loading = ref(false)
 const sending = ref(false)
+const activeUploadCount = ref(0)
+const uploadSubmitting = computed(() => activeUploadCount.value > 0)
 const initialized = ref(false)
 const scrollIntoView = ref('')
 const contentScrollTop = ref(0)
 const sessionDrawer = ref(null)
 const localSessions = ref([])
 const openSessionMenuId = ref('')
+const activeUploadViewToken = ref('')
 const PAGE_NAV_TITLE = '排产人员AI对话'
 const roleQueueSummary = ref(null)
 const qualityDispatchTodos = ref([])
@@ -2253,7 +2256,10 @@ const plannerToolGroups = [
   }
 ]
 
-const canSend = computed(() => Boolean(inputText.value.trim() || selectedFile.value) && !sending.value)
+const canSend = computed(() => {
+  const hasFile = Boolean(selectedFile.value)
+  return Boolean(inputText.value.trim() || hasFile) && (!sending.value || (hasFile && uploadSubmitting.value))
+})
 const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value)
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.queue || roleQueueSummary.value))
 const qualityDispatchTodoItems = computed(() => normalizeList(qualityDispatchTodos.value))
@@ -3122,10 +3128,19 @@ async function ensureSession(title = '排产人员对话') {
   saveLocalSession({ sessionId: sessionId.value, title, updatedAt: new Date().toISOString() })
   return sessionId.value
 }
+async function createUploadSession(title = '排产人员对话') {
+  const res = await productionPlannerAiConversationApi.createChatSession(title)
+  if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '创建对话失败')
+  const state = extractState(res)
+  const newSessionId = firstText(state.id, state.sessionId, state.session_id, res.data?.id, res.data?.sessionId, res.data?.session_id)
+  if (!newSessionId) throw new Error('创建对话失败')
+  saveLocalSession({ sessionId: newSessionId, title, updatedAt: new Date().toISOString() })
+  return newSessionId
+}
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
-  if ((!content && !file) || sending.value) return
+  if ((!content && !file) || (!file && sending.value) || (file && sending.value && !uploadSubmitting.value)) return
   if (file) {
     await uploadFileAsNewChat(file, content)
     return
@@ -3185,7 +3200,7 @@ function changeUploadType(type) {
   }
 }
 async function uploadFileAsNewChat(file, content = '') {
-  if (!file || sending.value) return
+  if (!file || (sending.value && !uploadSubmitting.value)) return
   const filePath = uploadFilePath(file)
   if (!filePath) {
     toast.error('文件路径无效，请重新选择文件')
@@ -3197,34 +3212,52 @@ async function uploadFileAsNewChat(file, content = '') {
   const fileName = uploadFileName(file)
   const fileLabel = currentRule.label
   const userText = `${fileLabel}：${fileName}${content ? `\n${content}` : ''}`
+  const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  activeUploadViewToken.value = uploadViewToken
   inputText.value = ''
   selectedFile.value = null
   currentMode.value = 'chat'
   sessionId.value = ''
   messages.value = [normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })]
+  activeUploadCount.value += 1
   sending.value = true
   scrollToBottom()
+  let uploadSessionId = ''
   try {
-    await ensureSession(fileName.slice(0, 30) || fileLabel)
+    uploadSessionId = await createUploadSession(fileName.slice(0, 30) || fileLabel)
+    await persistMessageToSession(uploadSessionId, normalizeMessage({
+      id: `local-user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      role: 'user',
+      content: userText,
+      createdAt: new Date().toISOString()
+    }))
+    if (activeUploadViewToken.value === uploadViewToken) {
+      sessionId.value = uploadSessionId
+    }
     const uploadRes = currentUploadType === 'moldZip'
-      ? await productionPlannerAiConversationApi.importMoldZip(sessionId.value, filePath)
-      : await productionPlannerAiConversationApi.previewCostSheet(sessionId.value, filePath)
+      ? await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
+      : await productionPlannerAiConversationApi.previewCostSheet(uploadSessionId, filePath)
     if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || `${fileLabel}上传失败`)
     const uploadHandled = currentUploadType === 'moldZip'
-      ? await finishMoldZipUpload(uploadRes, fileName)
-      : await finishCostSheetUpload(uploadRes, fileName)
+      ? await finishMoldZipUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
+      : await finishCostSheetUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
     const uploadState = extractState(uploadRes)
-    if (!uploadHandled && normalizeList(uploadState.messages).length) applySessionState(uploadState)
-    const refreshed = uploadHandled || normalizeList(uploadState.messages).length > 0 || await refreshCurrentSessionMessages(0, { attempts: 12, delay: 1000 })
-    if (!refreshed) {
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken) && !uploadHandled && normalizeList(uploadState.messages).length) applySessionState(uploadState)
+    const refreshed = uploadHandled || normalizeList(uploadState.messages).length > 0 || (isCurrentUploadSession(uploadSessionId, uploadViewToken) && await refreshCurrentSessionMessages(0, { attempts: 12, delay: 1000 }))
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken) && !refreshed) {
       messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: '文件已上传，正在导入/预览排产结果；请稍后在会话卡片中查看。', createdAt: new Date().toISOString() })]
     }
     syncSidebarSummaries()
   } catch (error) {
-    toast.error(error?.message || '上传失败')
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      toast.error(error?.message || '上传失败')
+    }
   } finally {
-    sending.value = false
-    scrollToBottom()
+    activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
+    if (!activeUploadCount.value) sending.value = false
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      scrollToBottom()
+    }
   }
 }
 function uploadData(response = {}) {
@@ -3375,6 +3408,26 @@ function updateCostSheetProgressMessage(messageId, patch = {}) {
     })
   })
 }
+function isCurrentUploadSession(uploadSessionId, uploadViewToken = '') {
+  const sameSession = Boolean(currentMode.value === 'chat' && uploadSessionId && sessionId.value === uploadSessionId)
+  if (!uploadViewToken) return sameSession
+  return sameSession && (!activeUploadViewToken.value || activeUploadViewToken.value === uploadViewToken)
+}
+async function persistMessageToSession(targetSessionId, message) {
+  if (!targetSessionId || !message) return message
+  const res = await productionPlannerAiConversationApi.persistLocalMessage(targetSessionId, {
+    id: firstText(message.id, message.messageId) || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: message.role || 'assistant',
+    content: message.content || '',
+    widgets: message.widgets || [],
+    uiActions: message.uiActions || message.ui_actions || []
+  })
+  if (res.code === API_CODE_SUCCESS || res.code === 200) {
+    const payload = record(res.data?.payload) || null
+    if (payload) return normalizeMessage(payload)
+  }
+  return message
+}
 function appendCostSheetPreviewMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
   const preview = record(data.preview) || record(response.preview)
@@ -3383,73 +3436,88 @@ function appendCostSheetPreviewMessage(response = {}, fileName = '核算清单')
     widgets: [{ type: 'production_cost_sheet_preview', data: normalizeCostSheetPreview(preview, fileName) }]
   })
 }
-function appendCostSheetResultMessage(response = {}, fileName = '核算清单') {
+function buildCostSheetResultMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
   const messageRecord = record(data.message)
-  if (messageRecord) {
-    messages.value = [...messages.value, normalizeMessage(messageRecord)].filter(messageHasDisplayContent)
-    return true
-  }
+  if (messageRecord) return normalizeMessage(messageRecord)
   const result = record(data.result) || record(uploadTask(response).result)
-  if (!result) return false
-  appendAssistantMessage(firstText(data.assistantMessage, `核算清单 ${fileName} 自动预排产已完成。`), {
+  if (!result) return null
+  return normalizeMessage({
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'assistant',
+    content: firstText(data.assistantMessage, `核算清单 ${fileName} 自动预排产已完成。`),
     widgets: [{ type: 'production_cost_sheet_preplan_result', data: result }]
   })
+}
+function appendCostSheetResultMessage(response = {}, fileName = '核算清单') {
+  const message = buildCostSheetResultMessage(response, fileName)
+  if (!message) return false
+  messages.value = [...messages.value, message].filter(messageHasDisplayContent)
   return true
 }
-async function finishCostSheetUpload(uploadRes, fileName) {
+async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sessionId.value, uploadViewToken = '') {
   const taskId = uploadTaskId(uploadRes)
+  if (!uploadSessionId) return false
   if (!taskId) {
-    appendCostSheetPreviewMessage(uploadRes, fileName)
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      appendCostSheetPreviewMessage(uploadRes, fileName)
+    }
     return Boolean(record(uploadData(uploadRes).preview))
   }
-  const progressMessageId = appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
-    widgets: [{
-      type: 'production_cost_sheet_preplan_progress',
-      data: { fileName, percent: 8, status: '解析核算清单', stepIndex: 0, startedAt: Date.now() }
-    }]
-  })
+  const progressMessageId = isCurrentUploadSession(uploadSessionId, uploadViewToken)
+    ? appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
+        widgets: [{
+          type: 'production_cost_sheet_preplan_progress',
+          data: { fileName, percent: 8, status: '解析核算清单', stepIndex: 0, startedAt: Date.now() }
+        }]
+      })
+    : ''
   for (let attempt = 0; attempt < 45; attempt += 1) {
     if (attempt > 0) await wait(1200)
-    const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(sessionId.value, taskId)
+    const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(uploadSessionId, taskId)
     if (res.code !== API_CODE_SUCCESS) continue
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
-    updateCostSheetProgressMessage(progressMessageId, {
-      percent: Math.min(96, 12 + attempt * 3),
-      status: firstText(task.currentStage, task.current_stage, status, '自动预排产处理中'),
-      stepIndex: Math.min(4, Math.floor(attempt / 8))
-    })
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      updateCostSheetProgressMessage(progressMessageId, {
+        percent: Math.min(96, 12 + attempt * 3),
+        status: firstText(task.currentStage, task.current_stage, status, '自动预排产处理中'),
+        stepIndex: Math.min(4, Math.floor(attempt / 8))
+      })
+    }
     if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '核算清单自动预排产失败')
     if (isUploadTaskDone(status)) {
+      if (!isCurrentUploadSession(uploadSessionId, uploadViewToken)) return true
       removeLocalMessage(progressMessageId)
       if (appendCostSheetResultMessage(res, fileName)) return true
       return await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
     }
   }
-  updateCostSheetProgressMessage(progressMessageId, { percent: 96, status: '后台仍在处理中', stepIndex: 4 })
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    updateCostSheetProgressMessage(progressMessageId, { percent: 96, status: '后台仍在处理中', stepIndex: 4 })
+  }
   return true
 }
-async function finishMoldZipUpload(uploadRes, fileName) {
+async function finishMoldZipUpload(uploadRes, fileName, uploadSessionId = sessionId.value, uploadViewToken = '') {
   const taskId = uploadTaskId(uploadRes)
-  if (!taskId) return false
+  if (!uploadSessionId || !taskId) return false
   for (let attempt = 0; attempt < 45; attempt += 1) {
     if (attempt > 0) await wait(1200)
-    const res = await productionPlannerAiConversationApi.getMoldZipImportTask(sessionId.value, taskId)
+    const res = await productionPlannerAiConversationApi.getMoldZipImportTask(uploadSessionId, taskId)
     if (res.code !== API_CODE_SUCCESS) continue
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
     if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '模具 ZIP 导入失败')
     if (isUploadTaskDone(status)) {
-      const moldName = firstText(task.moldNo, task.mold_no, task.zipFileName, task.zip_file_name, fileName)
-      const successCount = firstText(task.successPartCount, task.success_part_count, task.successCount, task.success_count)
-      const totalCount = firstText(task.totalJsonFiles, task.total_json_files, task.totalCount, task.total_count)
-      const countText = successCount && totalCount ? `，已补齐 ${successCount}/${totalCount} 个零件` : ''
-      appendAssistantMessage(`${moldName} 导入完成，ERP 模具和零件数据已生成${countText}。`)
+      if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+        await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
+      }
       return true
     }
   }
-  appendAssistantMessage(`${fileName} 已上传，模具 ZIP 导入任务仍在后台处理中。`)
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    appendAssistantMessage(`${fileName} 已上传，模具 ZIP 导入任务仍在后台处理中。`)
+  }
   return true
 }
 function wait(ms) {
@@ -7137,6 +7205,7 @@ async function openOrderCenter() {
 function startNewChat() {
   currentMode.value = 'chat'
   resetContentScroll()
+  activeUploadViewToken.value = ''
   sessionId.value = ''
   messages.value = []
   inputText.value = ''
@@ -7148,6 +7217,7 @@ async function openHistorySession(item) {
   setPageNavigationTitle()
   currentMode.value = 'chat'
   resetContentScroll()
+  activeUploadViewToken.value = ''
   sessionId.value = item.sessionId
   closeSessionDrawer()
   loading.value = true
