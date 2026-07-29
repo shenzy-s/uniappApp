@@ -123,6 +123,13 @@ export const reconcileStatementApi = {
     return ensureSuccess(await http.post('/reconcile/statement/generate', data), '生成对账单失败')
   },
 
+  async launchConfig(processCode) {
+    return ensureSuccess(
+      await http.get(`/workflow/process/${encodeURIComponent(processCode || '')}/launchConfig`),
+      '读取审批流程失败'
+    )
+  },
+
   exportPath(statementId, supplierMode = false) {
     const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
     return `${prefix}/${encodeURIComponent(statementId || '')}/export`

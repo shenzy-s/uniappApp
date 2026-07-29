@@ -59,8 +59,8 @@
           <view class="award-summary">
             <view><text>项目</text><text>{{ awardValue('projectNo') || '-' }}</text></view>
             <view><text>加工商</text><text>{{ awardValue('supplierName') || '-' }}</text></view>
-            <view><text>单价</text><text>{{ awardValue('unitPrice') || '-' }}</text></view>
-            <view><text>报价单</text><text>{{ awardValue('quotationId') || awardValue('inquiryId') || '-' }}</text></view>
+            <view><text>单价</text><text>{{ awardUnitPrice }}</text></view>
+            <view><text>承诺交期</text><text>{{ awardDeliveryDate || '-' }}</text></view>
           </view>
 
           <view v-if="configLoading" class="award-state">正在读取审批流程...</view>
@@ -146,7 +146,21 @@ const interactionTitle = computed(() => text(source.value.title, isAward.value ?
 const interactionMessage = computed(() => text(source.value.message || source.value.description))
 const options = computed(() => list(source.value.options))
 const values = computed(() => record(source.value.values || source.value.draftData || source.value.draft_data))
+const awardUnitPrice = computed(() => formatUnitPrice(awardValue('unitPrice')))
+const awardDeliveryDate = computed(() => text(
+  awardValue('promisedDeliveryDate') ||
+  awardValue('quoteDeliveryDate') ||
+  awardValue('deliveryDate')
+).slice(0, 10))
 const summaryItems = computed(() => {
+  if (isAward.value) {
+    return [
+      { label: '项目号', value: awardValue('projectNo') },
+      { label: '单价', value: awardUnitPrice.value },
+      { label: '承诺交期', value: awardDeliveryDate.value },
+      { label: '加工商', value: awardValue('supplierName') }
+    ].filter((item) => text(item.value))
+  }
   const explicit = list(source.value.summaryItems || source.value.summary_items)
   if (explicit.length) return explicit
   return Object.keys(values.value).slice(0, 6).map((key) => ({ label: fieldLabel(key), value: values.value[key] }))
@@ -181,6 +195,12 @@ function displayValue(value) {
   return text(value, '-')
 }
 
+function formatUnitPrice(value) {
+  if (value === undefined || value === null || text(value) === '') return '-'
+  const amount = Number(value)
+  return Number.isFinite(amount) ? `CNY ${amount.toFixed(2)}` : text(value, '-')
+}
+
 function fieldLabel(key) {
   const labels = {
     projectNo: '项目号',
@@ -194,7 +214,13 @@ function fieldLabel(key) {
     quotationId: '报价单',
     quotation_id: '报价单',
     unitPrice: '单价',
-    unit_price: '单价'
+    unit_price: '单价',
+    promisedDeliveryDate: '承诺交期',
+    promised_delivery_date: '承诺交期',
+    quoteDeliveryDate: '承诺交期',
+    quote_delivery_date: '承诺交期',
+    deliveryDate: '承诺交期',
+    delivery_date: '承诺交期'
   }
   return labels[key] || key
 }

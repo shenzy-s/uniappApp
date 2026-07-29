@@ -65,6 +65,30 @@ test('采购人员委外定标支持选择审批人并发起正式审批', () =>
   assert.match(api, /\/api\/sessions\/\$\{encodeURIComponent\(sessionId\)\}\/outsource\/award\/confirm/)
 })
 
+test('采购人员对话中的定标按钮在当前对话内转为审批卡片', () => {
+  const page = read('pages/purchase/aiConversation/index.vue')
+  const component = read('components/purchase/OutsourceInteractionPanel.vue')
+  const handlerStart = page.indexOf('async function handleAiUiAction')
+  const handlerEnd = page.indexOf('async function handleNotificationOpen', handlerStart)
+  const handler = page.slice(handlerStart, handlerEnd)
+
+  assert.match(page, /@click="handleAiUiAction\(action, message, index\)"/)
+  assert.match(page, /function buildInlineAwardInteraction\(action = \{\}, message = \{\}\)/)
+  assert.match(page, /aiUiActionType\(action\) !== 'outsource\.award\.open'/)
+  assert.match(page, /actionType: 'outsource\.award\.confirm'/)
+  assert.match(page, /function attachInlineInteractionToMessage/)
+  assert.match(page, /uiActions: normalizeList\(current\.uiActions\)\.filter\(\(item\) => aiUiActionType\(item\) !== 'outsource\.award\.open'\)/)
+  assert.ok(handler.indexOf('buildInlineAwardInteraction(action, message)') !== -1)
+  assert.ok(handler.indexOf('executeAiAction({') !== -1)
+  assert.ok(handler.indexOf('buildInlineAwardInteraction(action, message)') < handler.indexOf('executeAiAction({'))
+  assert.match(page, /function awardPromisedDeliveryDate/)
+  assert.match(page, /promisedDeliveryDate: awardPromisedDeliveryDate\(action, message\)/)
+  assert.match(page, /承诺交期\|承诺交付日期\|承诺交付日\|交期/)
+  assert.match(component, /\{ label: '单价', value: awardUnitPrice\.value \}/)
+  assert.match(component, /\{ label: '承诺交期', value: awardDeliveryDate\.value \}/)
+  assert.doesNotMatch(component, /<view><text>报价单<\/text>/)
+})
+
 test('委外下单审批发起与排产交互使用独立处理函数', () => {
   const component = read('components/purchase/OutsourceInteractionPanel.vue')
   const awardStart = component.indexOf('async function submitAwardApproval')

@@ -671,7 +671,7 @@
                   v-for="(action, actionIndex) in message.uiActions"
                   :key="action.id || `${action.actionType || 'action'}-${actionIndex}`"
                   class="message-action-button"
-                  @click="handleAiUiAction(action)"
+                  @click="handleAiUiAction(action, message, index)"
                 >
                   <text>{{ action.title || action.label || '打开业务操作' }}</text>
                   <text v-if="action.description">{{ action.description }}</text>
@@ -4613,6 +4613,7 @@ function normalizeAiUiAction(value, index = 0) {
   const source = record(value)
   if (!Object.keys(source).length) return null
   const payload = record(source.payload)
+  const values = record(source.values || source.draftData || source.draft_data || payload.values || payload.draftData || payload.draft_data || source.routeQuery || source.route_query || payload.routeQuery || payload.route_query)
   return {
     ...source,
     id: firstText(source.id, source.key, `action-${index}`),
@@ -4622,6 +4623,7 @@ function normalizeAiUiAction(value, index = 0) {
     actionType: firstText(source.actionType, source.action_type, source.type),
     prompt: firstText(source.prompt, source.question, source.content, payload.prompt, payload.question, payload.content),
     riskLevel: firstText(source.riskLevel, source.risk_level, 'low'),
+    values,
     payload
   }
 }
@@ -5758,7 +5760,91 @@ function handleWidgetAction(widget = {}) {
   openTodo()
 }
 
-async function handleAiUiAction(action = {}) {
+function aiUiActionType(action = {}) {
+  return firstText(action.actionType, action.action_type, action.type).toLowerCase()
+}
+
+function awardPromisedDeliveryDate(action = {}, message = {}) {
+  const payload = record(action.payload)
+  const routeQuery = record(action.routeQuery || action.route_query || payload.routeQuery || payload.route_query)
+  const actionValues = record(action.values || action.draftData || action.draft_data)
+  const payloadValues = record(payload.values || payload.draftData || payload.draft_data)
+  const directValue = firstText(
+    routeQuery.promisedDeliveryDate,
+    routeQuery.promised_delivery_date,
+    routeQuery.quoteDeliveryDate,
+    routeQuery.quote_delivery_date,
+    routeQuery.deliveryDate,
+    routeQuery.delivery_date,
+    actionValues.promisedDeliveryDate,
+    actionValues.promised_delivery_date,
+    actionValues.quoteDeliveryDate,
+    actionValues.quote_delivery_date,
+    actionValues.deliveryDate,
+    actionValues.delivery_date,
+    payloadValues.promisedDeliveryDate,
+    payloadValues.promised_delivery_date,
+    payload.promisedDeliveryDate,
+    payload.promised_delivery_date,
+    action.promisedDeliveryDate,
+    action.promised_delivery_date
+  )
+  if (directValue) return directValue.slice(0, 10)
+  const content = firstText(message.content, message.text, message.message)
+  const matched = content.match(/(?:承诺交期|承诺交付日期|承诺交付日|交期)[：:\s]*([12]\d{3}-\d{2}-\d{2})/)
+  return matched?.[1] || ''
+}
+
+function buildInlineAwardInteraction(action = {}, message = {}) {
+  if (aiUiActionType(action) !== 'outsource.award.open' || !isOutsourceOnlyBuyer.value) return null
+  const payload = record(action.payload)
+  const routeQuery = record(action.routeQuery || action.route_query || payload.routeQuery || payload.route_query)
+  const values = cleanRecord({
+    ...routeQuery,
+    ...record(action.values || action.draftData || action.draft_data),
+    ...record(payload.values || payload.draftData || payload.draft_data),
+    projectNo: firstText(routeQuery.projectNo, routeQuery.project_no, action.projectNo, action.project_no, payload.projectNo, payload.project_no),
+    inquiryId: firstText(routeQuery.inquiryId, routeQuery.inquiry_id, action.inquiryId, action.inquiry_id, payload.inquiryId, payload.inquiry_id),
+    quotationId: firstText(routeQuery.quotationId, routeQuery.quotation_id, action.quotationId, action.quotation_id, payload.quotationId, payload.quotation_id),
+    supplierName: firstText(routeQuery.supplierName, routeQuery.supplier_name, action.supplierName, action.supplier_name, payload.supplierName, payload.supplier_name),
+    unitPrice: firstText(routeQuery.unitPrice, routeQuery.unit_price, action.unitPrice, action.unit_price, payload.unitPrice, payload.unit_price),
+    promisedDeliveryDate: awardPromisedDeliveryDate(action, message)
+  })
+  const hasAwardTarget = Boolean(firstText(values.quotationId, values.quotation_id, values.inquiryId, values.inquiry_id, values.projectNo, values.project_no))
+  if (!hasAwardTarget) return null
+  const title = firstText(action.title, action.label, values.projectNo ? `提交定标审批 ${values.projectNo}` : '提交定标审批')
+  return normalizeOutsourceInteraction({
+    id: firstText(action.id, action.key, `inline-award-${firstText(values.quotationId, values.inquiryId, values.projectNo)}`),
+    title,
+    message: firstText(action.description, '请在对话中确认审批人后提交，不再跳转 ERP 页面。'),
+    actionType: 'outsource.award.confirm',
+    riskLevel: firstText(action.riskLevel, action.risk_level, 'medium'),
+    submitLabel: '提交委外下单审批',
+    values
+  })
+}
+
+function attachInlineInteractionToMessage(messageIndex, interaction, message = null) {
+  const targetIndex = messageIndex >= 0 ? messageIndex : messages.value.findIndex((item) => item === message)
+  if (!interaction || targetIndex < 0 || !messages.value[targetIndex]) return false
+  const rows = [...messages.value]
+  const current = rows[targetIndex]
+  rows[targetIndex] = {
+    ...current,
+    uiActions: normalizeList(current.uiActions).filter((item) => aiUiActionType(item) !== 'outsource.award.open'),
+    interaction
+  }
+  messages.value = rows
+  return true
+}
+
+async function handleAiUiAction(action = {}, message = null, messageIndex = -1) {
+  const inlineAwardInteraction = buildInlineAwardInteraction(action, message)
+  if (inlineAwardInteraction && attachInlineInteractionToMessage(messageIndex, inlineAwardInteraction, message)) {
+    await nextTick()
+    scrollToBottom()
+    return
+  }
   const result = await executeAiAction({
     roleKey: 'purchase_user',
     sessionId: sessionId.value,
@@ -5883,7 +5969,7 @@ async function openHistorySession(item = {}) {
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载历史会话失败')
     const loadedState = record(res.state || res.data?.state || res.data?.session?.state)
     const loadedRole = firstText(loadedState.roleResidentKey, loadedState.roleContextKey).toLowerCase()
-    if (loadedRole && loadedRole !== 'purchase_user') {
+    if (!canOpenPurchaseUserSessionState(loadedState)) {
       throw new Error('该会话不属于采购人员，已阻止打开。')
     }
     sessionId.value = item.sessionId
@@ -5893,6 +5979,14 @@ async function openHistorySession(item = {}) {
   } finally {
     loading.value = false
   }
+}
+
+function canOpenPurchaseUserSessionState(state = {}) {
+  const loadedRole = firstText(state.roleResidentKey, state.roleContextKey).toLowerCase()
+  if (!loadedRole || loadedRole === 'purchase_user') return true
+  return isOutsourceOnlyBuyer.value &&
+    loadedRole === 'outsource_manager' &&
+    ['outsource_project', 'outsource_order'].includes(firstText(state.sessionKind, state.session_kind).toLowerCase())
 }
 
 async function deleteHistorySession(item = {}) {

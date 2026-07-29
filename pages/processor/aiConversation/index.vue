@@ -460,6 +460,20 @@
       </button>
     </view>
 
+    <processor-quote-dialog
+      :todo="activeQuoteTodo"
+      :open-request="quoteOpenRequest"
+      @saved="handleQuoteHandled"
+      @submitted="handleQuoteHandled"
+    />
+    <processor-order-dialog
+      v-if="orderDialogVisible"
+      :todo="activeOrderTodo"
+      @accepted="handleOrderHandled"
+      @rejected="handleOrderHandled"
+      @close="closeOrderDialog"
+    />
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -553,6 +567,10 @@ const notificationBell = ref(null)
 const processorTodos = ref([])
 const processorTodoLoading = ref(false)
 const processorTodoError = ref('')
+const activeQuoteTodo = ref({})
+const quoteOpenRequest = ref(0)
+const activeOrderTodo = ref({})
+const orderDialogVisible = ref(false)
 const qualityDispatchTodos = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
@@ -787,6 +805,9 @@ function normalizeProcessorTodo(value) {
     todoType: compactText(row.todoType || row.todo_type),
     title: compactText(row.title) || '加工待办',
     description: compactText(row.description),
+    refType: compactText(row.refType || row.ref_type),
+    refId: row.refId ?? row.ref_id ?? null,
+    payload: getRecord(row.payload) || {},
     dueAt: compactText(row.dueAt || row.due_at),
     remindCount: Number(row.remindCount ?? row.remind_count ?? 0) || 0
   }
@@ -1333,14 +1354,44 @@ async function runProcessorTool(tool = {}) {
 }
 
 async function openProcessorTodo(todo = {}) {
+  if (todo.todoType === 'inquiry_response') {
+    activeQuoteTodo.value = todo
+    quoteOpenRequest.value += 1
+    return
+  }
+  if (todo.todoType === 'order_accept') {
+    activeOrderTodo.value = todo
+    orderDialogVisible.value = true
+    return
+  }
   const route = {
-    inquiry_response: '/pages/processor/inquiry/index',
-    order_accept: '/pages/processor/order/index',
     followup_response: '/pages/processor/order/index',
     progress_report: '/pages/processor/progress/index',
     material_receipt_confirm: '/pages/processor/material-receipt/index'
   }[todo.todoType] || '/pages/processor/order/index'
   uni.navigateTo({ url: route })
+}
+
+async function handleQuoteHandled() {
+  await Promise.all([
+    loadProcessorTodos(),
+    loadResidentSession(),
+    notificationBell.value?.refresh?.()
+  ])
+}
+
+async function handleOrderHandled() {
+  orderDialogVisible.value = false
+  await Promise.all([
+    loadProcessorTodos(),
+    refreshOrderCenter(),
+    loadResidentSession(),
+    notificationBell.value?.refresh?.()
+  ])
+}
+
+function closeOrderDialog() {
+  orderDialogVisible.value = false
 }
 
 function openQualityDispatchTodo(item = {}) {

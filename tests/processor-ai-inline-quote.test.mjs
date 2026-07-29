@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const pageSource = readFileSync(new URL("../pages/processor/aiConversation/index.vue", import.meta.url), "utf8");
+const dialogSource = readFileSync(new URL("../components/processor-quote-dialog/processor-quote-dialog.vue", import.meta.url), "utf8");
+
+test("processor inquiry todo opens the quote dialog without navigating to ERP", () => {
+  assert.match(pageSource, /<processor-quote-dialog[\s\S]*:todo="activeQuoteTodo"[\s\S]*:open-request="quoteOpenRequest"/);
+  assert.match(
+    pageSource,
+    /if \(todo\.todoType === 'inquiry_response'\) \{\s*activeQuoteTodo\.value = todo\s*quoteOpenRequest\.value \+= 1\s*return\s*\}/,
+  );
+  assert.doesNotMatch(pageSource, /processorQuoteDialog\.value\?\.open/);
+  assert.doesNotMatch(
+    pageSource,
+    /inquiry_response:\s*['"]\/pages\/processor\/inquiry\/index/,
+    "inquiry todos must not keep the page-navigation route",
+  );
+});
+
+test("todo normalization keeps the identifiers required to load one invitation", () => {
+  assert.match(pageSource, /refId:\s*row\.refId \?\? row\.ref_id/);
+  assert.match(pageSource, /payload:\s*getRecord\(row\.payload\) \|\| \{\}/);
+  assert.match(dialogSource, /payload\.invitationId \|\| payload\.invitation_id/);
+  assert.match(dialogSource, /processorApi\.listInvitations\(\)/);
+  assert.match(dialogSource, /watch\(\s*\(\) => props\.openRequest/);
+});
+
+test("inline dialog supports the complete quote workflow", () => {
+  assert.match(dialogSource, /分项报价/);
+  assert.match(dialogSource, /整单总价/);
+  assert.match(dialogSource, /承诺交付日期/);
+  assert.match(dialogSource, /processorApi\.saveDraftQuote/);
+  assert.match(dialogSource, /processorApi\.submitQuote/);
+  assert.match(dialogSource, /当前报价按含税价提交，默认税率 13%/);
+});
