@@ -73,6 +73,14 @@ export const menuApi = {
     )
   },
 
+  navigationCatalog() {
+    return executeRequest(
+      () => http.get('/navigation/catalog'),
+      '加载网页导航目录失败',
+      { data: { items: [] } }
+    )
+  },
+
   detail(menuId) {
     return executeRequest(
       () => http.get(`/system/menu/${encodeURIComponent(menuId)}`),

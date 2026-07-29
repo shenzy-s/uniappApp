@@ -13,6 +13,20 @@ function hasText(value) {
   return value != null && value.length > 0
 }
 
+export function erpApiUrl(path) {
+  const normalizedPath = String(path || '').startsWith('/') ? String(path) : `/${String(path || '')}`
+  let targetUrl = normalizedPath
+  // #ifdef H5
+  if (import.meta.env.DEV) {
+    const location = globalThis?.location
+    const protocol = location?.protocol === 'https:' ? 'https:' : 'http:'
+    const host = String(location?.hostname || '').trim() || 'localhost'
+    targetUrl = `${protocol}//${host}:19199/erp-api${normalizedPath}`
+  }
+  // #endif
+  return targetUrl
+}
+
 function getAuthToken() {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   return hasText(token) ? token : ''

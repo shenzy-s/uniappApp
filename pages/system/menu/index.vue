@@ -129,9 +129,9 @@
           <view class="card-foot">
             <text class="foot-text">{{ dateTimeText(item.createTime) }}</text>
             <view class="card-actions">
-              <button v-if="canEdit" class="ghost-btn mini-btn" @click="openForm(item)">编辑</button>
-              <button v-if="canAdd" class="primary-soft-btn mini-btn" @click="openForm(null, item)">新增</button>
-              <button v-if="canRemove" class="danger-btn mini-btn" @click="confirmRemove(item)">删除</button>
+              <button v-if="canEdit && item.sourceMenuId" class="ghost-btn mini-btn" @click="openForm(item)">编辑</button>
+              <button v-if="canAdd && item.sourceMenuId" class="primary-soft-btn mini-btn" @click="openForm(null, item)">新增</button>
+              <button v-if="canRemove && item.sourceMenuId" class="danger-btn mini-btn" @click="confirmRemove(item)">删除</button>
             </view>
           </view>
         </view>
@@ -294,8 +294,8 @@
           <view class="detail-item detail-item-full"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
         </view>
         <view class="form-actions">
-          <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
-          <button v-if="canAdd" class="primary-soft-btn action-btn" @click="addChildFromDetail">新增子项</button>
+          <button v-if="canEdit && detail.sourceMenuId" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
+          <button v-if="canAdd && detail.sourceMenuId" class="primary-soft-btn action-btn" @click="addChildFromDetail">新增子项</button>
         </view>
       </view>
     </uni-popup>
@@ -307,6 +307,7 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { menuApi } from '../../../api/system/menu'
+import { buildNavigationMenuTree, navigationCatalogItems } from '../../../api/system/menuNavigationProjection'
 import { useToast } from '../../../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../../../router/guard'
 
@@ -316,6 +317,7 @@ const formPopup = ref(null)
 const detailPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
+const navigationItems = ref([])
 const keyword = ref('')
 const filterVisible = ref(false)
 const loading = ref(false)
@@ -349,8 +351,12 @@ const activeFilterCount = computed(() => {
   return count
 })
 const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
-const menuTree = computed(() => buildTree(rows.value))
+const rawMenuTree = computed(() => buildTree(rows.value))
+const menuTree = computed(() => navigationItems.value.length
+  ? buildNavigationMenuTree(navigationItems.value, rows.value)
+  : rawMenuTree.value)
 const flatRows = computed(() => flattenTree(menuTree.value))
+const rawFlatRows = computed(() => flattenTree(rawMenuTree.value))
 const visibleRows = computed(() => flatRows.value.filter((item) => {
   const text = trimText(keyword.value).toLowerCase()
   const menuName = trimText(queryForm.menuName).toLowerCase()
@@ -364,14 +370,14 @@ const visibleRows = computed(() => flatRows.value.filter((item) => {
   return matchesText && matchesName && matchesStatus && matchesType && matchesExpand
 }))
 const showEmpty = computed(() => loaded.value && !loading.value && visibleRows.value.length === 0)
-const listTipText = computed(() => `共 ${flatRows.value.length} 项，当前显示 ${visibleRows.value.length} 项`)
+const listTipText = computed(() => `网页目录 ${flatRows.value.length} 项，ERP 源数据 ${rows.value.length} 项，当前显示 ${visibleRows.value.length} 项`)
 const allExpanded = computed(() => {
   const ids = flatRows.value.filter((item) => item.hasChildren).map((item) => item.menuId)
   return ids.length > 0 && ids.every((id) => isExpanded(id))
 })
 const parentOptions = computed(() => [
   { text: '主类目', value: 0 },
-  ...flatRows.value
+  ...rawFlatRows.value
     .filter((item) => !editingId.value || item.menuId !== editingId.value)
     .map((item) => ({ text: `${'　'.repeat(item.level)}${item.menuName}`, value: item.menuId })),
 ])
@@ -411,9 +417,13 @@ function uniqueIds(list = []) {
   })
 }
 function normalizeMenu(row = {}) {
+  const menuId = row.menuId ?? row.menu_id ?? row.id
+  const synthetic = String(menuId || '').startsWith('nav:')
   return {
     ...row,
-    menuId: row.menuId ?? row.menu_id ?? row.id,
+    menuId,
+    sourceMenuId: row.sourceMenuId ?? row.source_menu_id ?? (synthetic ? null : menuId),
+    navigationOnly: row.navigationOnly ?? row.navigation_only ?? synthetic,
     parentId: row.parentId ?? row.parent_id ?? 0,
     menuName: row.menuName ?? row.menu_name ?? row.label ?? row.name,
     routeName: row.routeName ?? row.route_name,
@@ -505,7 +515,10 @@ async function queryRows() {
   if (!initialized.value) { completePaging([]); return }
   loading.value = true
   try {
-    const response = await menuApi.list()
+    const [response, catalogResponse] = await Promise.all([
+      menuApi.list(),
+      menuApi.navigationCatalog()
+    ])
     if (response.code !== API_CODE_SUCCESS) {
       loaded.value = true
       completePagingError(response.message || '加载菜单列表失败')
@@ -514,6 +527,9 @@ async function queryRows() {
     }
     const sourceRows = Array.isArray(response.rows) ? response.rows : response.data
     rows.value = normalizeMenuRows(sourceRows)
+    navigationItems.value = catalogResponse.code === API_CODE_SUCCESS
+      ? navigationCatalogItems(catalogResponse)
+      : []
     loaded.value = true
     expandRootNodes()
     completePaging(visibleRows.value)
@@ -550,7 +566,7 @@ function resetFilter() {
   refreshList()
 }
 function expandRootNodes() {
-  const rootIds = flatRows.value.filter((item) => item.level === 0 && item.hasChildren).map((item) => item.menuId)
+  const rootIds = flatRows.value.filter((item) => item.level <= 1 && item.hasChildren).map((item) => item.menuId)
   expandedIds.value = uniqueIds([...expandedIds.value, ...rootIds])
 }
 function toggleExpand(item = {}) {
@@ -568,12 +584,20 @@ function toggleExpandAll() {
 function resetForm() {
   Object.assign(form, defaultForm())
 }
-function openForm(row = null, parent = null) {
+async function openForm(row = null, parent = null) {
   resetForm()
-  editingId.value = row?.menuId || null
-  if (parent?.menuId) form.parentId = parent.menuId
-  if (row?.menuId) {
-    Object.assign(form, defaultForm(), normalizeMenu(row))
+  const rowMenuId = row?.sourceMenuId || null
+  const parentMenuId = parent?.sourceMenuId || null
+  editingId.value = rowMenuId
+  if (parentMenuId) form.parentId = parentMenuId
+  if (rowMenuId) {
+    const response = await menuApi.detail(rowMenuId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '加载菜单详情失败')
+      return
+    }
+    const source = response.data && typeof response.data === 'object' ? response.data : row
+    Object.assign(form, defaultForm(), normalizeMenu(source))
   }
   formPopup.value?.open?.('bottom')
 }
@@ -643,6 +667,8 @@ async function submitForm() {
   }
 }
 function confirmRemove(row = {}) {
+  const menuId = row.sourceMenuId
+  if (!menuId) return
   uni.showModal({
     title: '删除菜单',
     content: `确认删除“${displayText(row.menuName, '该菜单')}”？`,
@@ -650,7 +676,7 @@ function confirmRemove(row = {}) {
     confirmColor: '#dc2626',
     success: async (res) => {
       if (!res.confirm) return
-      const response = await menuApi.remove(row.menuId)
+      const response = await menuApi.remove(menuId)
       if (response.code !== API_CODE_SUCCESS) { toast.showErrorToast(response.message || '删除菜单失败'); return }
       toast.showSuccessToast('菜单已删除')
       refreshList()
