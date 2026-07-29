@@ -6,7 +6,7 @@ const page = readFileSync(new URL("../pages/processor/aiConversation/index.vue",
 const api = readFileSync(new URL("../api/processor/aiConversation.js", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../components/external-reconcile-task-panel/external-reconcile-task-panel.vue", import.meta.url), "utf8");
 
-test("processor mobile loads the same three external reconciliation tasks as web", () => {
+test("processor mobile loads the same external reconciliation tasks as web", () => {
   assert.match(page, /getRoleQueueSummary\(\{ itemLimit: 200 \}\)/);
   assert.match(api, /role-queue\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}[\s\S]*?itemLimit/);
   assert.match(page, /reconcile_statement_external_confirm[\s\S]*?reconcile_external_confirm/);
@@ -46,4 +46,17 @@ test("processor reconciliation makes accepted price adjustments explicit", () =>
   assert.match(panel, /价格已调整[\s\S]*?本明细按[\s\S]*?对账/);
   assert.match(panel, /detail-row--adjusted[\s\S]*?border:2rpx solid #ef4444/);
   assert.match(panel, /实际对账金额[\s\S]*?当前按调整后金额对账/);
+});
+
+test("processor keeps disputed reconciliation tasks visible as read-only progress", () => {
+  const loader = page.match(/async function loadProcessorReconcileTasks\(\)[\s\S]*?\n}/)?.[0] || "";
+  assert.match(loader, /reconcile_external_progress/);
+  assert.doesNotMatch(loader, /internal_confirmed/);
+  assert.match(panel, /function isProgressTask[\s\S]*?reconcile_external_progress/);
+  assert.match(panel, /v-if="!isProgressTask\(task\)"[\s\S]*?confirmTask\(task\)[\s\S]*?openWholeDispute\(task\)/);
+  assert.match(panel, /activeTaskProgress[\s\S]*?latestDispute[\s\S]*?sortedApprovalSteps/);
+  assert.match(panel, /disputes\.value = list\(payload\.disputes\)/);
+  assert.match(panel, /approvalSteps\.value = list\(payload\.approvalSteps \|\| payload\.approval_steps\)/);
+  assert.match(panel, /if \(isProgressTask\(task\)\)[\s\S]*?return/);
+  assert.match(panel, /v-if="!activeTaskProgress" class="line-dispute"/);
 });

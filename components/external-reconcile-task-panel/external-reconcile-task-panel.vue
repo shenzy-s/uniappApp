@@ -16,7 +16,7 @@
             <text>{{ taskTitle(task) }}</text>
             <text>{{ taskBusinessTitle(task) }}</text>
           </view>
-          <text>待处理</text>
+          <text :class="{ progress: isProgressTask(task) }">{{ isProgressTask(task) ? '进行中' : '待处理' }}</text>
         </view>
         <view class="task-meta">
           <text>{{ statementMonth(task) }}</text>
@@ -27,15 +27,20 @@
             价格调整 {{ signedMoney(statementPriceChange(statementOf(task))) }}
           </text>
         </view>
-        <view class="task-actions">
+        <view :class="['task-actions', { 'progress-only': isProgressTask(task) }]">
           <button :disabled="detailLoading || submitting" @click="openPreview(task)">预览</button>
-          <button :disabled="detailLoading || submitting || draftCount(task) > 0" @click="confirmTask(task)">确认对账</button>
-          <button :disabled="detailLoading || submitting" @click="openWholeDispute(task)">提出异议</button>
+          <template v-if="!isProgressTask(task)">
+            <button :disabled="detailLoading || submitting || draftCount(task) > 0" @click="confirmTask(task)">确认对账</button>
+            <button :disabled="detailLoading || submitting" @click="openWholeDispute(task)">提出异议</button>
+          </template>
+        </view>
+        <view v-if="isProgressTask(task)" class="progress-notice">
+          采购方正在处理本次异议，可随时点击“预览”查看异议内容和最新处理进度。
         </view>
         <text v-if="draftCount(task)" class="draft-notice">
           已暂存 {{ draftCount(task) }} 条明细异议，请检查后统一提交。
         </text>
-        <view v-if="disputeTaskKey === taskKey(task)" class="whole-dispute">
+        <view v-if="!isProgressTask(task) && disputeTaskKey === taskKey(task)" class="whole-dispute">
           <view>
             <text>整单扣款/调整金额（选填）</text>
             <input v-model="wholeAmount" type="digit" :disabled="draftCount(task) > 0" placeholder="仅整单异议时填写" />
@@ -79,6 +84,25 @@
                   本单有 {{ adjustedDetailCount }} 条明细发生价格调整，整单最终按
                   ¥{{ money(statementSettlementAmount(activeStatement)) }} 对账。
                 </text>
+              </view>
+            </view>
+            <view v-if="activeTaskProgress" class="section dispute-progress-section">
+              <view class="section-head"><text class="section-title">异议处理进度</text><text>{{ activeStatement.statusLabel || '外部有异议' }}</text></view>
+              <view v-if="latestDispute" class="dispute-summary">
+                <view><text>异议状态</text><text>{{ disputeStatusLabel(latestDispute) }}</text></view>
+                <view><text>提出人</text><text>{{ latestDispute.createdByName || activeStatement.disputedByName || '-' }}</text></view>
+                <view v-if="hasNumericValue(latestDispute.requestedAdjustmentAmount)">
+                  <text>异议后整单金额</text><text>¥{{ money(latestDispute.requestedAdjustmentAmount) }}</text>
+                </view>
+                <view><text>提出时间</text><text>{{ progressTime(latestDispute.createdAt || activeStatement.disputedAt) }}</text></view>
+                <view class="full"><text>异议原因</text><text>{{ latestDispute.reason || '-' }}</text></view>
+              </view>
+              <view class="progress-step-list">
+                <view v-for="step in sortedApprovalSteps" :key="`${step.stepOrder}:${step.stepCode}:${step.id || ''}`" :class="['progress-step', progressStepTone(step)]">
+                  <view><text>{{ step.stepName || '-' }}</text><text>{{ step.statusLabel || progressStatusLabel(step.status) }}</text></view>
+                  <text>{{ progressStepOperator(step) }}</text>
+                  <text v-if="step.operatedAt">{{ progressTime(step.operatedAt) }}</text>
+                </view>
               </view>
             </view>
             <view class="section">
@@ -125,7 +149,8 @@
         </scroll-view>
         <view class="dialog-actions">
           <button :disabled="detailLoading" @click="downloadStatement">下载 Excel</button>
-          <button :disabled="detailLoading || submitting || lineDrafts.length > 0" @click="confirmActiveTask">
+          <button v-if="activeTaskProgress" :disabled="detailLoading" @click="closePreview">关闭</button>
+          <button v-else :disabled="detailLoading || submitting || lineDrafts.length > 0" @click="confirmActiveTask">
             {{ submitting ? '提交中...' : '确认对账' }}
           </button>
         </view>
@@ -186,7 +211,7 @@
               </view>
               <view v-if="!chainNodes.length" class="loading-state">当前明细暂无关联业务单据。</view>
             </view>
-            <view class="line-dispute">
+            <view v-if="!activeTaskProgress" class="line-dispute">
               <text class="section-title">此明细金额异议</text>
               <input v-model="lineAmount" type="digit" placeholder="异议后的最终含税金额" />
               <textarea v-model="lineReason" maxlength="500" placeholder="填写异议说明，例如单价不一致、扣款金额需要重新核对" :show-confirm-bar="false" />
@@ -229,6 +254,8 @@ const activeStatement = ref({})
 const activeDetails = ref([])
 const adjustments = ref([])
 const exceptions = ref([])
+const disputes = ref([])
+const approvalSteps = ref([])
 const detailLoading = ref(false)
 const submitting = ref(false)
 const disputeTaskKey = ref('')
@@ -243,6 +270,18 @@ const lineReason = ref('')
 const lineAttachments = ref([])
 const attachmentUploading = ref(false)
 const adjustedDetailCount = computed(() => activeDetails.value.filter((detail) => hasPriceAdjustment(detail)).length)
+const activeTaskProgress = computed(() => isProgressTask(activeTask.value))
+const latestDispute = computed(() => {
+  const latestId = Number(activeStatement.value.latestDisputeId ?? activeStatement.value.latest_dispute_id)
+  if (latestId > 0) {
+    const matched = disputes.value.find((item) => Number(item.id) === latestId)
+    if (matched) return matched
+  }
+  return disputes.value.length ? disputes.value[disputes.value.length - 1] : null
+})
+const sortedApprovalSteps = computed(() => [...approvalSteps.value].sort(
+  (left, right) => Number(left.stepOrder ?? left.step_order ?? 0) - Number(right.stepOrder ?? right.step_order ?? 0)
+))
 
 function text(value) {
   return value === undefined || value === null ? '' : String(value).trim()
@@ -270,6 +309,15 @@ function list(value) {
 
 function taskKey(task = {}) {
   return firstText(task.id, task.taskId, task.task_id, statementId(task), JSON.stringify(task))
+}
+
+function taskViewCode(task = {}) {
+  const payload = record(task.payload)
+  return firstText(payload.viewCode, payload.view_code)
+}
+
+function isProgressTask(task = {}) {
+  return taskViewCode(task) === 'reconcile_external_progress'
 }
 
 function statementOf(task = {}) {
@@ -308,6 +356,9 @@ function taskTitle(task = {}) {
 }
 
 function taskBusinessTitle(task = {}) {
+  if (isProgressTask(task)) {
+    return firstText(task.subtitle, '对账单位对账 · 外部有异议，可随时预览最新处理结果。')
+  }
   const statement = statementOf(task)
   const current = firstText(statement.businessTitle, statement.business_title)
   if (current && current !== '对账单位对账') return current
@@ -409,6 +460,47 @@ function statementSettlementAmount(statement = {}) {
   return amount - adjustment + statementRoundingChange(statement)
 }
 
+function disputeStatusLabel(dispute = {}) {
+  const labels = {
+    submitted: '已提交，采购方处理中',
+    accepted: '采购方已接受',
+    rejected: '采购方未接受',
+    processing: '处理中'
+  }
+  return firstText(dispute.statusLabel, dispute.status_label, labels[firstText(dispute.status).toLowerCase()], dispute.status, '-')
+}
+
+function progressStatusLabel(value) {
+  const labels = {
+    approved: '已通过',
+    completed: '已完成',
+    pending: '待处理',
+    waiting: '未开始',
+    not_started: '未开始',
+    rejected: '已退回'
+  }
+  return labels[firstText(value).toLowerCase()] || firstText(value, '-')
+}
+
+function progressStepTone(step = {}) {
+  const status = firstText(step.status).toLowerCase()
+  if (['approved', 'completed'].includes(status)) return 'done'
+  if (status === 'pending') return 'current'
+  if (status === 'rejected') return 'rejected'
+  return 'waiting'
+}
+
+function progressStepOperator(step = {}) {
+  const names = list(step.approverNames ?? step.approver_names)
+  return firstText(step.operatorName, step.operator_name, names.join('、'), '待处理人未指定')
+}
+
+function progressTime(value) {
+  const next = firstText(value)
+  if (!next) return '时间未记录'
+  return next.replace('T', ' ').replace(/Z$/, '').slice(0, 16)
+}
+
 function partLabel(detail = {}) {
   return [firstText(detail.partNo, detail.part_no), firstText(detail.partName, detail.part_name)].filter(Boolean).join(' / ') || '-'
 }
@@ -496,6 +588,8 @@ async function loadDetail(task = {}) {
     activeDetails.value = list(payload.details).map(normalizeDetail)
     adjustments.value = list(payload.adjustmentBreakdown || payload.adjustment_breakdown)
     exceptions.value = list(payload.exceptions || payload.exceptionGroups || payload.exception_groups)
+    disputes.value = list(payload.disputes)
+    approvalSteps.value = list(payload.approvalSteps || payload.approval_steps)
   } finally {
     detailLoading.value = false
   }
@@ -517,6 +611,10 @@ function closePreview() {
 }
 
 function openWholeDispute(task = {}) {
+  if (isProgressTask(task)) {
+    uni.showToast({ title: '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
+    return
+  }
   if (taskKey(task) !== taskKey(activeTask.value)) lineDrafts.value = []
   activeTask.value = task
   disputeTaskKey.value = taskKey(task)
@@ -531,6 +629,10 @@ function closeWholeDispute() {
 }
 
 async function confirmTask(task = {}) {
+  if (isProgressTask(task)) {
+    uni.showToast({ title: '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
+    return
+  }
   if (draftCount(task)) {
     uni.showToast({ title: '已有明细异议，请提交或移除后再确认', icon: 'none' })
     return
@@ -553,6 +655,10 @@ async function confirmActiveTask() {
 }
 
 async function submitDispute(task = {}) {
+  if (isProgressTask(task)) {
+    uni.showToast({ title: '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
+    return
+  }
   const reason = text(wholeReason.value)
   const cleanItems = lineDrafts.value.map(({ attachments: ignored, ...item }) => item)
   if (!reason && !cleanItems.some((item) => text(item.reason))) {
@@ -783,14 +889,16 @@ function serializeAttachments(items) {
 .group-icon{width:54rpx;height:54rpx;border-radius:12rpx;background:#e2f1ec;display:flex;align-items:center;justify-content:center}
 .group-copy{flex:1;min-width:0;display:grid;gap:4rpx}.group-copy text:first-child{color:#0f172a;font-size:25rpx;font-weight:900}.group-copy text:last-child{color:#64748b;font-size:20rpx}
 .task-list{padding:14rpx;display:grid;gap:12rpx}.task-card{padding:16rpx;border:1rpx solid #b9d4cd;border-radius:12rpx;display:grid;gap:12rpx}
-.task-head{display:flex;align-items:flex-start;gap:12rpx}.task-head>view{flex:1;min-width:0;display:grid;gap:5rpx}.task-head>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.task-head>view text:last-child{color:#64748b;font-size:20rpx;line-height:1.4}.task-head>text{padding:5rpx 10rpx;border-radius:999rpx;background:#ecfdf5;color:#047857;font-size:18rpx;font-weight:900}
+.task-head{display:flex;align-items:flex-start;gap:12rpx}.task-head>view{flex:1;min-width:0;display:grid;gap:5rpx}.task-head>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.task-head>view text:last-child{color:#64748b;font-size:20rpx;line-height:1.4}.task-head>text{padding:5rpx 10rpx;border-radius:999rpx;background:#ecfdf5;color:#047857;font-size:18rpx;font-weight:900}.task-head>text.progress{background:#eff6ff;color:#2563eb}
 .task-meta{display:flex;flex-wrap:wrap;gap:8rpx}.task-meta text{padding:4rpx 9rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;color:#475569;font-size:19rpx}.task-meta .task-adjustment-chip{border-color:#fecaca;background:#fff1f2;color:#be123c;font-weight:900}.task-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8rpx}
 .task-actions button,.whole-actions button{height:58rpx;min-height:58rpx;margin:0;padding:0 6rpx;border:1rpx solid #9fc5bb;border-radius:9rpx;background:#fff;color:#2f6f5f;font-size:20rpx;font-weight:900}.task-actions button:nth-child(2),.whole-actions button:last-child{background:#2f6f5f;color:#fff}.task-actions button:last-child{border-color:#f59e0b;color:#b45309;background:#fff}.task-actions button[disabled]{border-color:#dbe4ef;background:#eef2f7;color:#94a3b8}
+.task-actions.progress-only{grid-template-columns:1fr}.task-actions.progress-only button{border-color:#2f6f5f;background:#2f6f5f;color:#fff}.progress-notice{padding:11rpx 13rpx;border-radius:9rpx;background:#f1f5f9;color:#475569;font-size:19rpx;line-height:1.45}
 .draft-notice{padding:10rpx 12rpx;border-radius:9rpx;background:#fff7ed;color:#b45309;font-size:20rpx}.whole-dispute{padding:14rpx;border:1rpx solid #fed7aa;border-radius:10rpx;background:#fffaf5;display:grid;gap:12rpx}.whole-dispute>view:not(.whole-actions){display:grid;gap:7rpx}.whole-dispute text{color:#475569;font-size:20rpx;font-weight:800}.whole-dispute input,.whole-dispute textarea,.line-dispute input,.line-dispute textarea{width:100%;padding:12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#fff;color:#0f172a;font-size:21rpx;box-sizing:border-box}.whole-dispute input,.line-dispute input{height:62rpx}.whole-dispute textarea,.line-dispute textarea{height:118rpx}.whole-actions{display:grid;grid-template-columns:1fr 1fr;gap:9rpx}
 .preview-dialog{width:100vw;height:88vh;max-height:88vh;background:#f8fafc;border-radius:18rpx 18rpx 0 0;display:flex;flex-direction:column;overflow:hidden}.chain-dialog{width:100vw;height:74vh;max-height:74vh;background:#f8fafc;border-radius:18rpx 18rpx 0 0;display:flex;flex-direction:column;overflow:hidden}
 .dialog-head{padding:18rpx 20rpx;border-bottom:1rpx solid #dbe4ef;background:#fff;display:flex;align-items:center;gap:12rpx}.dialog-head>view{flex:1;display:grid;gap:4rpx}.dialog-head>view text:first-child{color:#0f172a;font-size:27rpx;font-weight:900}.dialog-head>view text:last-child{color:#64748b;font-size:20rpx}.dialog-head button{width:52rpx;height:52rpx;min-height:52rpx;margin:0;padding:0;border:0;background:transparent}
 .preview-scroll,.chain-scroll{flex:1 1 0;min-height:0;height:0}.loading-state{margin:18rpx;padding:18rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;color:#64748b;font-size:21rpx;text-align:center}.section{margin:16rpx;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.section-title{color:#0f172a;font-size:24rpx;font-weight:900}.section-head{display:flex;justify-content:space-between;align-items:center}.section-head>text:last-child{color:#64748b;font-size:19rpx}
 .summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:9rpx}.summary-grid>view{padding:11rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#f8fafc;display:grid;gap:4rpx}.summary-grid text:first-child{color:#64748b;font-size:18rpx}.summary-grid text:last-child{color:#0f172a;font-size:20rpx;font-weight:900}.summary-grid .settlement-total{border-color:#86b8ab;background:#edf7f4}.summary-grid .settlement-total text:last-child{color:#176b58}.statement-adjustment-notice{padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:5rpx}.statement-adjustment-notice text:first-child{color:#b91c1c;font-size:21rpx;font-weight:900}.statement-adjustment-notice text:last-child{color:#881337;font-size:19rpx;line-height:1.45}
+.dispute-progress-section{border-color:#bfdbfe;background:#f8fbff}.dispute-summary{display:grid;grid-template-columns:1fr 1fr;gap:9rpx}.dispute-summary>view{padding:10rpx;border:1rpx solid #dbeafe;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.dispute-summary>view.full{grid-column:1/-1}.dispute-summary text:first-child{color:#64748b;font-size:18rpx}.dispute-summary text:last-child{color:#0f172a;font-size:20rpx;font-weight:800;line-height:1.4}.progress-step-list{display:grid;gap:9rpx}.progress-step{padding:11rpx 12rpx;border-left:5rpx solid #cbd5e1;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.progress-step>view{display:flex;justify-content:space-between;gap:10rpx}.progress-step>view text:first-child{color:#0f172a;font-size:20rpx;font-weight:900}.progress-step>view text:last-child,.progress-step>text{color:#64748b;font-size:18rpx}.progress-step.done{border-left-color:#22c55e}.progress-step.current{border-left-color:#2563eb;background:#eff6ff}.progress-step.current>view text:last-child{color:#2563eb;font-weight:900}.progress-step.rejected{border-left-color:#ef4444;background:#fff1f2}.progress-step.rejected>view text:last-child{color:#dc2626;font-weight:900}
 .detail-row{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;display:flex;gap:10rpx}.detail-row--adjusted{border:2rpx solid #ef4444;background:#fff1f2;box-shadow:0 0 0 2rpx rgba(239,68,68,.08)}.detail-main{flex:1;min-width:0;display:grid;gap:5rpx}.detail-main text:first-child{color:#0f172a;font-size:22rpx;font-weight:900}.detail-main text:nth-child(n+2){color:#64748b;font-size:19rpx;line-height:1.4}.detail-main .price-adjusted-tag{width:max-content;padding:3rpx 9rpx;border-radius:999rpx;background:#dc2626;color:#fff!important;font-size:17rpx!important;font-weight:900}.price-adjustment-alert{margin-top:4rpx;padding:9rpx;border:1rpx solid #fca5a5;border-radius:8rpx;background:#fff;display:grid;gap:3rpx}.price-adjustment-alert text{color:#991b1b!important;font-size:18rpx!important;line-height:1.4}.price-adjustment-alert text:first-child{font-weight:900}.detail-side{flex:0 0 auto;display:grid;justify-items:end;align-content:start;gap:8rpx}.detail-side>text{color:#0f172a;font-size:21rpx;font-weight:900}.detail-side .original-money{color:#94a3b8;font-size:17rpx;font-weight:700;text-decoration:line-through}.detail-side .settlement-money{color:#b91c1c}.detail-side button{height:48rpx;min-height:48rpx;margin:0;padding:0 10rpx;border:1rpx solid #93c5fd;border-radius:8rpx;background:#eff6ff;color:#2563eb;font-size:18rpx;font-weight:900}.draft-tag{padding:3rpx 8rpx;border-radius:999rpx;background:#fff7ed;color:#c2410c;font-size:17rpx}
 .dialog-actions{padding:14rpx 18rpx calc(14rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#fff;display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.dialog-actions.single{grid-template-columns:1fr}.dialog-actions button{height:68rpx;min-height:68rpx;margin:0;border:1rpx solid #2f6f5f;border-radius:10rpx;background:#fff;color:#2f6f5f;font-size:23rpx;font-weight:900}.dialog-actions button:last-child{background:#2f6f5f;color:#fff}
 .chain-summary{margin:16rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.chain-summary>view{padding:11rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#fff;min-width:0}.chain-summary text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chain-summary text:first-child{color:#64748b;font-size:18rpx}.chain-summary text:last-child{margin-top:4rpx;color:#0f172a;font-size:20rpx;font-weight:900}.chain-summary .chain-adjusted-value,.chain-summary .chain-settlement-value{border-color:#fca5a5;background:#fff1f2}.chain-summary .chain-adjusted-value text:last-child,.chain-summary .chain-settlement-value text:last-child{color:#b91c1c}.chain-price-alert{margin:0 16rpx 14rpx;padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:4rpx}.chain-price-alert text{color:#991b1b;font-size:19rpx;line-height:1.4}.chain-price-alert text:first-child{font-size:21rpx;font-weight:900}

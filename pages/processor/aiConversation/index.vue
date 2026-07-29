@@ -1813,12 +1813,7 @@ async function loadProcessorReconcileTasks() {
         const viewCode = firstText(payload.viewCode, payload.view_code)
         return firstText(task.taskType, task.task_type) === 'reconcile_statement_external_confirm'
           || viewCode === 'reconcile_external_confirm'
-      })
-      .filter((task) => {
-        const payload = getRecord(task.payload) || {}
-        const statement = getRecord(payload.statement) || {}
-        const status = firstText(statement.status, payload.status).toLowerCase()
-        return !status || status === 'internal_confirmed'
+          || viewCode === 'reconcile_external_progress'
       })
   } catch (error) {
     processorReconcileTasks.value = []
