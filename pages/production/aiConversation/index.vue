@@ -243,8 +243,8 @@
               </view>
               <view class="composer-footer">
                 <view class="sheet-toggle">
-                  <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="uploadType = 'moldZip'">模具 ZIP</button>
-                  <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="uploadType = 'costSheet'">核算清单</button>
+                  <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
+                  <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
                 </view>
                 <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
                 <button class="round-send" :disabled="!canSend" @click="sendMessage">
@@ -434,8 +434,8 @@
         </view>
         <view class="composer-footer">
           <view class="sheet-toggle">
-            <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="uploadType = 'moldZip'">模具 ZIP</button>
-            <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="uploadType = 'costSheet'">核算清单</button>
+            <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
+            <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
           </view>
           <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
           <button class="round-send" :disabled="!canSend" @click="sendMessage">
@@ -2011,6 +2011,10 @@ const orderQueryDraft = ref('')
 const orderQuery = ref('')
 const selectedFile = ref(null)
 const uploadType = ref('moldZip')
+const UPLOAD_FILE_RULES = {
+  moldZip: { label: '模具 ZIP', extensions: ['zip'] },
+  costSheet: { label: '核算清单', extensions: ['xls', 'xlsx'] }
+}
 const workOrderPickerPopup = ref(null)
 const ganttDialog = ref(null)
 const ganttPartPickerDialog = ref(null)
@@ -3150,16 +3154,48 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
+function uploadFileRule(type = uploadType.value) {
+  return UPLOAD_FILE_RULES[type] || UPLOAD_FILE_RULES.moldZip
+}
+function uploadFilePath(file = {}) {
+  return firstText(file.path, file.tempFilePath, file.url)
+}
+function uploadFileName(file = {}) {
+  const path = uploadFilePath(file)
+  return firstText(file.name, file.fileName, path.split(/[\\/]/).pop(), '上传文件')
+}
+function uploadFileExt(file = {}) {
+  const fileName = uploadFileName(file).split(/[?#]/)[0]
+  const index = fileName.lastIndexOf('.')
+  return index >= 0 ? fileName.slice(index + 1).toLowerCase() : ''
+}
+function isAllowedUploadFile(file, type = uploadType.value) {
+  return uploadFileRule(type).extensions.includes(uploadFileExt(file))
+}
+function validateUploadFile(file, type = uploadType.value) {
+  const rule = uploadFileRule(type)
+  if (isAllowedUploadFile(file, type)) return true
+  toast.error(`${rule.label}仅支持 ${rule.extensions.map((ext) => `.${ext}`).join('、')} 文件`)
+  return false
+}
+function changeUploadType(type) {
+  uploadType.value = type
+  if (selectedFile.value && !isAllowedUploadFile(selectedFile.value, type)) {
+    selectedFile.value = null
+  }
+}
 async function uploadFileAsNewChat(file, content = '') {
   if (!file || sending.value) return
-  const filePath = file.path || file.tempFilePath
+  const filePath = uploadFilePath(file)
   if (!filePath) {
     toast.error('文件路径无效，请重新选择文件')
     return
   }
   const currentUploadType = uploadType.value
-  const fileName = file.name || filePath.split(/[\\/]/).pop() || '上传文件'
-  const fileLabel = currentUploadType === 'moldZip' ? '模具 ZIP' : '核算清单'
+  if (!validateUploadFile(file, currentUploadType)) return
+  const currentRule = uploadFileRule(currentUploadType)
+  const fileName = uploadFileName(file)
+  const fileLabel = currentRule.label
   const userText = `${fileLabel}：${fileName}${content ? `\n${content}` : ''}`
   inputText.value = ''
   selectedFile.value = null
@@ -3451,12 +3487,15 @@ function chooseFile() {
     toast.error('当前端不支持选择文件')
     return
   }
+  const rule = uploadFileRule()
   choose({
     count: 1,
     type: 'file',
+    extension: rule.extensions,
     success: async (res) => {
       const file = res.tempFiles?.[0] || null
       if (!file) return
+      if (!validateUploadFile(file, uploadType.value)) return
       await uploadFileAsNewChat(file, inputText.value.trim())
     }
   })
