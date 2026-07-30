@@ -1610,8 +1610,8 @@ function supplierReconcileStatementId(task = {}) {
 }
 
 function supplierReconcileTaskId(task = {}) {
-  const payload = record(task.payload)
-  const workflow = record(payload.workflow)
+  const payload = getObject(task.payload)
+  const workflow = getObject(payload.workflow)
   return firstText(
     workflow.taskId,
     workflow.task_id,
@@ -2296,7 +2296,7 @@ async function submitSupplierReconcileAction(task = {}, action, payload) {
       supplierReconcileTaskId(task) || undefined
     )
     if (!success(continuationRes)) throw new Error(continuationRes?.message || '读取对账续办状态失败')
-    const continuation = record(continuationRes.data?.data || continuationRes.data)
+    const continuation = getObject(continuationRes.data?.data || continuationRes.data)
     const businessRevision = Number(continuation.businessRevision ?? continuation.business_revision)
     if (!Number.isInteger(businessRevision) || businessRevision <= 0) {
       throw new Error('当前对账单缺少有效业务版本，请刷新后重试')

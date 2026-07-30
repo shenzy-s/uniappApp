@@ -9,6 +9,13 @@ const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConver
 const chainUtilitySource = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 const disputeUtilitySource = readFileSync(new URL("../utils/reconcileDispute.js", import.meta.url), "utf8");
 
+test("supplier reconciliation only calls object helpers defined by its own page", () => {
+  assert.match(pageSource, /function getObject\(value\)/, "supplier page should keep one local object normalizer");
+  assert.match(pageSource, /const payload = getObject\(task\.payload\)[\s\S]*?const workflow = getObject\(payload\.workflow\)/, "task workflow parsing should use the defined object normalizer");
+  assert.match(pageSource, /const continuation = getObject\(continuationRes\.data\?\.data \|\| continuationRes\.data\)/, "continuation parsing should use the defined object normalizer");
+  assert.doesNotMatch(pageSource, /\brecord\s*\(/, "supplier page must not call the processor-only record helper");
+});
+
 test("mobile supply-chain drawer exposes the supplier AI conversation", () => {
   assert.match(homeSource, /title:\s*'供应链协同管理'[\s\S]*?name:\s*'供应商AI对话'/, "supply-chain group should include supplier AI");
   assert.match(homeSource, /path:\s*'\/pages\/supplier\/residentAiConversation\/index\?entry=supply-chain-ai'/, "supplier AI shortcut should avoid path dedupe with the AI group");
