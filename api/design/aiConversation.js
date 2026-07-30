@@ -172,18 +172,19 @@ function normalizeDesignUploadOptions(sheetTypeOrOptions = 'hardware', legacyBus
     ? sheetTypeOrOptions
     : { sheetType: sheetTypeOrOptions, businessType: legacyBusinessType }
   const sheetType = hasText(options.sheetType) ? String(options.sheetType).trim() : 'hardware'
-  const businessType = hasText(options.businessType) ? String(options.businessType).trim() : 'new_model'
+  const requestedBusinessType = hasText(options.businessType) ? String(options.businessType).trim() : 'new_model'
+  const businessType = sheetType === 'mold_repair' ? 'repair_other' : requestedBusinessType
   const designOrderType = businessType === 'new_model' ? 'new_model' : 'repair_other'
   const designOrderSubType = businessType === 'repair_model' || businessType === 'change_model'
     ? businessType
     : ''
 
   return {
+    ...options,
     sheetType,
     businessType,
     designOrderType,
-    designOrderSubType,
-    ...options
+    designOrderSubType
   }
 }
 
