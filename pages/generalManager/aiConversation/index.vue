@@ -1084,6 +1084,17 @@ function firstText(...values) {
   return ''
 }
 
+function erpApprovalDecision(response = {}) {
+  const data = record(response.data)
+  const nested = record(data.data)
+  return firstText(response.decision, data.decision, nested.decision)
+}
+
+function isErpApprovalSubmitted(response = {}) {
+  const decision = erpApprovalDecision(response)
+  return decision.endsWith('.submitted') || decision.endsWith('.submitted_refresh_failed')
+}
+
 function erpApprovalResponseError(response = {}, fallback = 'ERP 审批请求失败') {
   const data = record(response.data)
   const nested = record(data.data)
@@ -1095,7 +1106,16 @@ function erpApprovalResponseError(response = {}, fallback = 'ERP 审批请求失
     nested.error_code
   )
   const traceId = firstText(response.traceId, data.traceId, data.trace_id, nested.traceId, nested.trace_id)
-  return Object.assign(new Error(response.message || fallback), { code: errorCode, traceId })
+  const message = firstText(
+    data.assistant_message,
+    data.assistantMessage,
+    nested.assistant_message,
+    nested.assistantMessage,
+    nested.message,
+    response.message,
+    fallback
+  )
+  return Object.assign(new Error(message), { code: errorCode, traceId })
 }
 
 function erpApprovalFailureMessage(error, fallback) {
@@ -1147,16 +1167,32 @@ function extractPriceApprovalDetail(response = {}) {
   const data = record(response.data)
   const payload = record(data.data)
   const state = extractPriceApprovalState(response)
+  const detail = record(state.detail || data.detail || payload.detail)
+  if (Object.keys(detail).length) {
+    const detailWidget = record(
+      data.detailWidget
+        || data.detail_widget
+        || payload.detailWidget
+        || payload.detail_widget
+        || state.detailWidget
+        || state.detail_widget
+    )
+    const interaction = record(data.interaction || payload.interaction || state.interaction)
+    const selected = record(state.selected || data.selected || payload.selected)
+    return {
+      ...detail,
+      ...(Object.keys(detailWidget).length ? { detailWidget } : {}),
+      ...(Object.keys(interaction).length ? { interaction } : {}),
+      ...(Object.keys(selected).length ? { selected } : {})
+    }
+  }
   if (data.task || data.detailWidget || data.interaction || data.selected) return data
   if (payload.task || payload.detailWidget || payload.interaction || payload.selected) return payload
   return record(
-    state.detail
-      || state.detailWidget
+    state.detailWidget
       || state.detail_widget
-      || data.detail
       || data.detailWidget
       || data.detail_widget
-      || payload.detail
       || payload.detailWidget
       || payload.detail_widget
   )
@@ -1165,7 +1201,15 @@ function extractPriceApprovalDetail(response = {}) {
 function priceApprovalApiMessage(response = {}, fallback = '价格审批请求失败') {
   const data = record(response.data)
   const payload = record(data.data)
-  return firstText(data.assistant_message, data.assistantMessage, data.detail, payload.message, fallback)
+  return firstText(
+    data.assistant_message,
+    data.assistantMessage,
+    payload.assistant_message,
+    payload.assistantMessage,
+    payload.message,
+    response.message,
+    fallback
+  )
 }
 
 function priceApprovalRowsFromState(state = {}) {
@@ -1334,6 +1378,7 @@ function normalizePriceApprovalDetail(value = {}) {
   const workflow = record(source.workflow || data.workflow)
   const progress = record(source.progress || data.progress)
   const instance = record(source.instance || data.instance || workflow.instance || progress.instance)
+  const manualDispatch = record(source.manualDispatch || source.manual_dispatch || data.manualDispatch || data.manual_dispatch)
   const rawRows = normalizeList(
     source.rows
       || source.details
@@ -1478,11 +1523,21 @@ function normalizePriceApprovalDetail(value = {}) {
     approvalVersion: firstText(
       source.approvalVersion,
       source.approval_version,
+      source.statusVersion,
+      source.status_version,
+      manualDispatch.approvalVersion,
+      manualDispatch.approval_version,
+      manualDispatch.statusVersion,
+      manualDispatch.status_version,
       request.approvalVersion,
       request.approval_version,
+      request.statusVersion,
+      request.status_version,
       task.version,
       task.approvalVersion,
       task.approval_version,
+      task.statusVersion,
+      task.status_version,
       selected.approvalVersion,
       selected.approval_version,
       selectedPayload.approvalVersion,
@@ -2442,12 +2497,17 @@ async function submitPriceApproval(action) {
         approvalVersion: detail.approvalVersion || undefined
       })
     )
-    if (response.code !== API_CODE_SUCCESS) {
-      throw erpApprovalResponseError(response, 'ERP 审批提交失败')
+    const decision = erpApprovalDecision(response)
+    if (response.code !== API_CODE_SUCCESS || !isErpApprovalSubmitted(response)) {
+      throw erpApprovalResponseError(response, priceApprovalApiMessage(response, 'ERP 审批提交未生效'))
     }
-    toast.showSuccessToast(action === 'approve' ? 'ERP 审批已通过' : 'ERP 审批已驳回')
     priceApprovalPopup.value?.close()
     resetPriceApprovalDetail()
+    if (decision.endsWith('.submitted_refresh_failed')) {
+      toast.showErrorToast('审批已提交，但列表刷新失败，请手动刷新')
+    } else {
+      toast.showSuccessToast(action === 'approve' ? 'ERP 审批已通过' : 'ERP 审批已驳回')
+    }
     await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo()])
   } catch (error) {
     toast.showErrorToast(erpApprovalFailureMessage(error, 'ERP 审批提交失败'))
