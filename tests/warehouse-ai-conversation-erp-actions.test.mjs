@@ -117,6 +117,11 @@ test('仓库对账确认不再误识别为原料入库', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
 
   assert.match(page, /isWarehouseReconcileTask/)
+  assert.equal(
+    (page.match(/function isWarehouseReconcileTask\(/g) || []).length,
+    1,
+    '仓库对账任务判断函数只能声明一次，避免 Vue 编译失败'
+  )
   assert.match(page, /reconcile_statement_warehouse_confirm/)
   assert.match(page, /仓库确认/)
   assert.match(page, /对账审批/)

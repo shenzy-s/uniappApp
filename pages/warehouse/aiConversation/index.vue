@@ -2559,10 +2559,6 @@ function warehouseTaskActionKind(task = {}) {
 function warehouseTaskUsesInboundColumns(task = {}) {
   return warehouseTaskActionKind(task) === 'supplierInbound'
 }
-function isWarehouseReconcileTask(task = {}) {
-  const type = compactText(task.task_type || task.taskType || task.type).toLowerCase()
-  return type === 'reconcile_statement_warehouse_confirm' || type === 'reconcile_warehouse_todo'
-}
 function openWarehouseReconcileTask() {
   uni.navigateTo({ url: '/pages/workflow/todo/index' })
 }
