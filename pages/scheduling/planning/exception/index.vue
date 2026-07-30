@@ -243,7 +243,7 @@ const typeOptions = [
   { text: '工序延期', value: 'delay' },
   { text: '零件报废', value: 'scrap' },
   { text: '零件返修', value: 'rework' },
-  { text: '修模改模', value: 'mold_repair_modify' },
+  { text: '修图改图', value: 'mold_repair_modify' },
   { text: '委外质量异常', value: 'outsourcing_quality_issue' },
   { text: '委外交期异常', value: 'outsourcing_delay' },
   { text: '入库后退货', value: 'post_inbound_return' },

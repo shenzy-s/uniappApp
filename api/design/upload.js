@@ -113,9 +113,9 @@ export const designUploadApi = {
         fileName,
         formData: { originalFilename: fileName },
       })
-      return normalizeResponse(response, '修模改模处理成功', { data: {} })
+      return normalizeResponse(response, '修图改图处理成功', { data: {} })
     } catch (error) {
-      return normalizeError(error, '修模改模处理失败', { data: {} })
+      return normalizeError(error, '修图改图处理失败', { data: {} })
     }
   },
 

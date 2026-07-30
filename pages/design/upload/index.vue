@@ -6,7 +6,7 @@
         <view class="hero-panel">
           <view class="hero-copy">
             <text class="page-title">设计上传</text>
-            <text class="page-subtitle">同步电脑端设计管理，上传钢料、五金清单或修模改模图纸</text>
+            <text class="page-subtitle">同步电脑端设计管理，上传钢料、五金清单或修图改图图纸</text>
           </view>
           <view class="hero-count">
             <text>{{ summaryCount }}</text>
@@ -113,11 +113,11 @@
                   />
                 </view>
                 <view class="field-block">
-                  <text class="label">默认交期</text>
+                  <text class="label">交期 <text class="required-mark">*</text></text>
                   <picker mode="date" :value="currentCard.expectedDate" @change="handleExpectedDateChange">
                     <view class="form-input date-input">
                       <text :class="currentCard.expectedDate ? 'input-value' : 'input-placeholder-text'">
-                        {{ currentCard.expectedDate || '请选择默认交期' }}
+                        {{ currentCard.expectedDate || '请选择交期' }}
                       </text>
                       <uni-icons type="calendar" size="17" color="#64748b" />
                     </view>
@@ -136,7 +136,7 @@
               </view>
               <view class="choice-grid">
                 <view class="field-block">
-                  <text class="label">业务类型</text>
+                  <text class="label">类型 <text class="required-mark">*</text></text>
                   <picker :range="orderTypeOptions" range-key="text" :value="orderTypeIndex" @change="handleOrderTypeChange">
                     <view class="form-input select-input">
                       <text>{{ orderTypeLabel }}</text>
@@ -153,6 +153,26 @@
                     </view>
                   </picker>
                 </view>
+                <view v-if="currentCard.designOrderType === 'repair_other'" class="field-block full-width">
+                  <text class="label">请购原因 <text class="required-mark">*</text></text>
+                  <picker :range="purchaseReasonOptions" range-key="text" :value="purchaseReasonIndex" @change="handlePurchaseReasonChange">
+                    <view class="form-input select-input">
+                      <text :class="currentCard.purchaseReason ? 'input-value' : 'input-placeholder-text'">{{ purchaseReasonLabel }}</text>
+                      <uni-icons type="down" size="16" color="#64748b" />
+                    </view>
+                  </picker>
+                </view>
+              </view>
+              <view class="field-block remark-field">
+                <text class="label">备注</text>
+                <textarea
+                  v-model="currentCard.remark"
+                  class="form-textarea"
+                  maxlength="1000"
+                  placeholder="请输入备注"
+                  placeholder-class="input-placeholder"
+                />
+                <text class="text-count">{{ trimText(currentCard.remark).length }}/1000</text>
               </view>
             </view>
 
@@ -217,34 +237,184 @@
                 </view>
               </view>
 
-              <view class="main-fields">
+              <button v-if="canPreviewDrawing(item)" class="drawing-preview-button" @click.stop="previewDrawing(item)">
+                <uni-icons type="eye" size="18" color="#2563eb" />
+                <text>查看图纸</text>
+              </button>
+
+              <view v-if="sheetType === 'hardware'" class="main-fields quantity-fields">
                 <view class="field-cell primary">
-                  <text>数量</text>
+                  <text>请购数量</text>
                   <text>{{ numberText(rowValue(item, 'qty', 'quantity')) }}{{ displayText(rowValue(item, 'unit'), '') }}</text>
                 </view>
                 <view class="field-cell">
-                  <text>类型</text>
-                  <text>{{ displayText(rowValue(item, 'material_type')) }}</text>
+                  <text>闲置匹配</text>
+                  <text>{{ numberText(idleQuantity(item)) }}</text>
                 </view>
                 <view class="field-cell">
-                  <text>{{ sheetType === 'steel' ? '重量' : '品牌' }}</text>
-                  <text>{{ sheetType === 'steel' ? weightText(item) : displayText(rowValue(item, 'brand')) }}</text>
+                  <text>采购数量</text>
+                  <text>{{ numberText(purchaseQuantity(item)) }}</text>
+                </view>
+              </view>
+              <view v-else class="main-fields quantity-fields">
+                <view class="field-cell primary">
+                  <text>请购数量</text>
+                  <input
+                    v-model="item.qty"
+                    class="steel-quantity-input"
+                    type="digit"
+                    @blur="handleSteelQuantityChange(item)"
+                  />
+                </view>
+                <view class="field-cell">
+                  <text>闲置匹配</text>
+                  <text>{{ numberText(idleQuantity(item)) }}</text>
+                </view>
+                <view class="field-cell">
+                  <text>采购数量</text>
+                  <text>{{ numberText(purchaseQuantity(item)) }}</text>
                 </view>
               </view>
 
-              <view class="material-meta">
+              <view v-if="sheetType === 'steel'" class="steel-editor">
+                <view class="steel-control-grid">
+                  <view class="steel-control-field">
+                    <text>材料类型</text>
+                    <picker :range="materialShapeOptions" :value="materialShapeIndex(item)" @change="handleMaterialShapeChange(item, $event)">
+                      <view class="steel-picker">
+                        <text>{{ materialShape(item) }}</text>
+                        <uni-icons type="down" size="15" color="#2563eb" />
+                      </view>
+                    </picker>
+                  </view>
+                  <view class="steel-control-field">
+                    <text>热处理</text>
+                    <picker :range="heatTreatmentOptions" range-key="text" :value="heatTreatmentIndex(item)" @change="handleHeatTreatmentChange(item, $event)">
+                      <view class="steel-picker">
+                        <text>{{ heatTreatmentLabel(item) }}</text>
+                        <uni-icons type="down" size="15" color="#2563eb" />
+                      </view>
+                    </picker>
+                  </view>
+                </view>
+
+                <view class="steel-dimension-grid">
+                  <view v-if="isRoundMaterial(item)" class="steel-number-field">
+                    <text>外直径(∅)</text>
+                    <input v-model="item.outer_diameter" type="digit" @blur="handleSteelDimensionChange(item, 'outer_diameter')" />
+                  </view>
+                  <view v-if="materialShape(item) === '圆环料'" class="steel-number-field">
+                    <text>内直径(∅)</text>
+                    <input v-model="item.inner_diameter" type="digit" @blur="handleSteelDimensionChange(item, 'inner_diameter')" />
+                  </view>
+                  <view v-if="materialShape(item) === '方料'" class="steel-number-field">
+                    <text>长(L)</text>
+                    <input v-model="item.length" type="digit" @blur="handleSteelDimensionChange(item, 'length')" />
+                  </view>
+                  <view v-if="materialShape(item) === '方料'" class="steel-number-field">
+                    <text>宽(W)</text>
+                    <input v-model="item.width" type="digit" @blur="handleSteelDimensionChange(item, 'width')" />
+                  </view>
+                  <view class="steel-number-field">
+                    <text>厚(T)</text>
+                    <input v-model="item.height" type="digit" @blur="handleSteelDimensionChange(item, 'height')" />
+                  </view>
+                  <view class="steel-number-field">
+                    <text>密度</text>
+                    <input v-model="item.density" type="digit" @blur="handleSteelDimensionChange(item, 'density')" />
+                  </view>
+                </view>
+
+                <view class="steel-control-grid secondary">
+                  <view class="steel-control-field">
+                    <text>品牌</text>
+                    <picker :range="brandOptions" range-key="text" :value="brandIndex(item)" @change="handleBrandChange(item, $event)">
+                      <view class="steel-picker">
+                        <text>{{ brandLabel(item) }}</text>
+                        <uni-icons type="down" size="15" color="#2563eb" />
+                      </view>
+                    </picker>
+                  </view>
+                  <view class="steel-control-field readonly">
+                    <text>HRC</text>
+                    <text>{{ displayText(rowValue(item, 'hardness')) }}</text>
+                  </view>
+                </view>
+
+                <view class="steel-weight-grid">
+                  <view>
+                    <text>单件毛重(KG)</text>
+                    <text>{{ unitWeightText(item) }}</text>
+                  </view>
+                  <view>
+                    <text>总重量(KG)</text>
+                    <text>{{ weightText(item) }}</text>
+                  </view>
+                </view>
+
+                <view class="steel-process-grid">
+                  <view><text>铣面</text><text>{{ displayText(rowValue(item, 'milling_surface', 'millingSurface')) }}</text></view>
+                  <view><text>研磨</text><text>{{ displayText(rowValue(item, 'grinding')) }}</text></view>
+                  <view><text>倒角</text><text>{{ displayText(rowValue(item, 'chamfer_c', 'chamferC')) }}</text></view>
+                  <view><text>加工工艺</text><text>{{ displayText(rowValue(item, 'processing_technology', 'processingTechnology')) }}</text></view>
+                  <view v-if="displayText(rowValue(item, 'angle_degree', 'angleDegree'), '')"><text>度数</text><text>{{ displayText(rowValue(item, 'angle_degree', 'angleDegree')) }}</text></view>
+                  <view v-if="displayText(rowValue(item, 'deep_cooling', 'deepCooling'), '')"><text>深冷</text><text>{{ displayText(rowValue(item, 'deep_cooling', 'deepCooling')) }}</text></view>
+                </view>
+              </view>
+
+              <view v-if="sheetType === 'hardware' && isAttachedOrderRow(item)" class="attached-order-fields">
+                <view class="attached-order-field">
+                  <text>附图材质</text>
+                  <text>{{ attachedOrderMaterial(item) }}</text>
+                </view>
+                <view class="attached-order-field">
+                  <text>附图类型</text>
+                  <picker :range="attachedOrderShapeOptions" :value="attachedOrderShapeIndex(item)" @change="handleAttachedOrderShapeChange(item, $event)">
+                    <view class="attached-order-picker">
+                      <text>{{ attachedOrderShape(item) }}</text>
+                      <uni-icons type="down" size="15" color="#2563eb" />
+                    </view>
+                  </picker>
+                </view>
+              </view>
+
+              <view v-if="sheetType === 'hardware'" class="pricing-fields">
+                <view class="pricing-field">
+                  <text>核算单价</text>
+                  <text>{{ accountingUnitPriceText(item) }}</text>
+                </view>
+                <view class="pricing-field">
+                  <text>核算金额</text>
+                  <text>{{ accountingAmountText(item) }}</text>
+                </view>
+                <view v-if="isAttachedOrderRow(item)" class="pricing-field">
+                  <text>总价</text>
+                  <text>{{ attachedOrderTotalText(item) }}</text>
+                </view>
+              </view>
+
+              <view v-if="sheetType === 'hardware'" class="calculation-field">
+                <text>计算过程</text>
+                <text>{{ accountingCalculation(item) }}</text>
+              </view>
+
+              <view v-if="sheetType === 'hardware'" class="material-meta">
+                <text v-if="sheetType === 'hardware' && displayText(rowValue(item, 'material_type', 'materialType'), '')">类型 {{ displayText(rowValue(item, 'material_type', 'materialType')) }}</text>
+                <text v-if="sheetType === 'hardware' && displayText(rowValue(item, 'brand'), '')">品牌 {{ displayText(rowValue(item, 'brand')) }}</text>
                 <text v-if="displayText(rowValue(item, 'material_mark'), '')">材质 {{ displayText(rowValue(item, 'material_mark')) }}</text>
-                <text v-if="displayText(rowValue(item, 'brand'), '') && sheetType === 'steel'">品牌 {{ displayText(rowValue(item, 'brand')) }}</text>
                 <text v-if="displayText(rowValue(item, 'drawing_flag'), '')">图纸 {{ displayText(rowValue(item, 'drawing_flag')) }}</text>
                 <text v-if="displayText(rowValue(item, 'post_treatment'), '')">时效 {{ displayText(rowValue(item, 'post_treatment')) }}</text>
-                <text v-if="displayText(rowValue(item, 'milling_surface'), '')">铣面 {{ displayText(rowValue(item, 'milling_surface')) }}</text>
-                <text v-if="displayText(rowValue(item, 'grinding'), '')">研磨 {{ displayText(rowValue(item, 'grinding')) }}</text>
-                <text v-if="displayText(rowValue(item, 'chamfer_c'), '')">倒角 {{ displayText(rowValue(item, 'chamfer_c')) }}</text>
-                <text v-if="displayText(rowValue(item, 'angle_degree'), '')">度数 {{ displayText(rowValue(item, 'angle_degree')) }}</text>
-                <text v-if="displayText(rowValue(item, 'deep_cooling'), '')">深冷 {{ displayText(rowValue(item, 'deep_cooling')) }}</text>
+              </view>
+              <view v-else class="material-meta">
+                <text v-if="displayText(rowValue(item, 'material_mark', 'materialMark'), '')">材质 {{ displayText(rowValue(item, 'material_mark', 'materialMark')) }}</text>
+                <text v-if="displayText(rowValue(item, 'post_treatment', 'postTreatment'), '')">时效 {{ displayText(rowValue(item, 'post_treatment', 'postTreatment')) }}</text>
               </view>
               <view v-if="rowRemark(item)" class="idle-box">
                 <text>{{ rowRemark(item) }}</text>
+              </view>
+              <view v-if="rowDetailRemark(item)" class="row-detail-remark">
+                <text>备注</text>
+                <text>{{ rowDetailRemark(item) }}</text>
               </view>
             </view>
           </view>
@@ -252,6 +422,65 @@
           <button v-if="hasHiddenRows" class="list-toggle" @click="toggleListExpanded">
             {{ listToggleText }}
           </button>
+
+          <view v-if="sheetType === 'hardware' && hasUploadResult" class="accounting-rules">
+            <text class="accounting-rules-title">自动核算条件</text>
+            <view class="rule-list">
+              <view v-for="(rule, index) in hardwareAccountingRules" :key="rule" class="rule-row">
+                <text>{{ index + 1 }}</text>
+                <text>{{ rule }}</text>
+              </view>
+            </view>
+            <text class="accounting-rules-subtitle">圆料判断依据</text>
+            <view class="rule-list compact">
+              <view v-for="(rule, index) in hardwareRoundMaterialRules" :key="rule" class="rule-row">
+                <text>{{ index + 1 }}</text>
+                <text>{{ rule }}</text>
+              </view>
+            </view>
+            <text class="accounting-rules-subtitle">根据加工说明判断</text>
+            <view class="fee-table">
+              <view class="fee-row fee-head">
+                <text>额外加工费</text>
+                <text>单价</text>
+                <text>说明</text>
+              </view>
+              <view v-for="item in hardwareExtraProcessingFees" :key="item.name" class="fee-row">
+                <text>{{ item.name }}</text>
+                <text>{{ item.unitPrice }}</text>
+                <text>{{ item.remark || '-' }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="sheetType === 'steel' && hasUploadResult" class="steel-technical-footer">
+            <text class="accounting-rules-title">技术要求</text>
+            <view class="rule-list">
+              <view v-for="(rule, index) in steelTechnicalRequirementLines" :key="index" class="rule-row">
+                <text>{{ index + 1 }}</text>
+                <text>{{ removeRequirementSequence(rule) }}</text>
+              </view>
+            </view>
+            <text class="accounting-rules-subtitle">公差表</text>
+            <scroll-view class="tolerance-scroll" scroll-x :show-scrollbar="false">
+              <view class="tolerance-table">
+                <view class="tolerance-row tolerance-head">
+                  <text>序号</text>
+                  <text>规格</text>
+                  <text>长度公差</text>
+                  <text>厚度公差</text>
+                  <text>对角公差</text>
+                </view>
+                <view v-for="(row, index) in steelToleranceRows" :key="row.seq || index" class="tolerance-row">
+                  <text>{{ row.seq || index + 1 }}</text>
+                  <text>{{ displayText(row.spec) }}</text>
+                  <text>{{ displayText(row.length_tol ?? row.lengthTol) }}</text>
+                  <text>{{ displayText(row.thick_tol ?? row.thickTol) }}</text>
+                  <text>{{ displayText(row.diag_tol ?? row.diagTol) }}</text>
+                </view>
+              </view>
+            </scroll-view>
+          </view>
         </view>
 
         <view class="page-bottom-space"></view>
@@ -432,7 +661,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
 import { useToast } from '../../../hooks/useToast'
 import { authGuard } from '../../../router/guard'
 import { designUploadApi } from '../../../api/design/upload'
@@ -469,15 +698,69 @@ const repairCard = reactive(createEmptyRepairCard())
 const sheetTypeOptions = [
   { text: '五金清单', tabText: '五金', value: 'hardware', short: '五', desc: '标准件、外购件清单', accept: 'Excel/CSV' },
   { text: '钢料清单', tabText: '钢料', value: 'steel', short: '钢', desc: '钢料明细与重量预览', accept: 'Excel/CSV' },
-  { text: '修模改模', tabText: '修模改模', value: 'mold_repair', short: '修', desc: '图纸识别并创建异常', accept: 'DXF/PDF' },
+  { text: '修图改图', tabText: '修图改图', value: 'mold_repair', short: '修', desc: '图纸识别并创建异常', accept: 'DXF/PDF' },
 ]
 const orderTypeOptions = [
   { text: '新模', value: 'new_model' },
-  { text: '改模', value: 'modify_model' },
+  { text: '改模', value: 'repair_other' },
 ]
 const urgencyOptions = [
   { text: '普通', value: 'normal' },
   { text: '加急', value: 'urgent' },
+]
+const purchaseReasonOptions = [
+  { text: '客户设变', value: 'customer_change' },
+  { text: '设计异常', value: 'design_abnormal' },
+  { text: '加工异常', value: 'machining_abnormal' },
+  { text: '组立异常', value: 'assembly_abnormal' },
+  { text: '试模异常', value: 'trial_mold_abnormal' },
+  { text: '外协异常', value: 'outsource_abnormal' },
+  { text: '制程改善', value: 'process_improvement' },
+  { text: '其他异常', value: 'other_abnormal' },
+]
+const attachedOrderShapeOptions = ['方料', '圆料', '未识别']
+const materialShapeOptions = ['方料', '圆料', '圆环料']
+const heatTreatmentOptions = [
+  { text: '未选择', value: '' },
+  { text: '普通', value: '普通' },
+  { text: '真空', value: '真空' },
+  { text: '深冷', value: '深冷' },
+]
+const brandOptions = [
+  { text: '未选择', value: '' },
+  { text: '国产', value: '国产' },
+  { text: '进口', value: '进口' },
+]
+const defaultSteelTechRequirements = {
+  requirements: [
+    '1. 铣六面平面度0.2以内，铣六研二平面度0.1以内，垂直度0.15以内；',
+    '2. 注明倒角的四周按注明数倒角，未注明数据的不可以倒角；',
+    '3. 供货商的材料的材质、规格必须严格按上述要求，否则视对本厂造成损失的程度进行适当扣款或索赔；',
+    '4. 在模板厚度左侧必须打钢印，内容为：模具编号+模板代码+材质+规格，字体高度8mm；',
+  ],
+  tolerance_table: [
+    { seq: 1, spec: '500(含)以下', length_tol: '+0.3~+0.6', thick_tol: '+0.3~+0.5', diag_tol: '0~0.5' },
+    { seq: 2, spec: '500-800(含)', length_tol: '+0.3~+0.8', thick_tol: '+0.6~+0.9', diag_tol: '0~0.5' },
+    { seq: 3, spec: '800以上', length_tol: '+0.3~+1.0', thick_tol: '+0.7~+1.0', diag_tol: '0~0.5' },
+  ],
+}
+const hardwareAccountingRules = [
+  '附图订购：根据名称、编号及模具号规则判断。',
+  '尺寸、孔槽及加工数量按《附图计算.py》的规则从 DXF 提取。',
+  '圆料仅对 45#、CR12 按《计算圆的逻辑.xls》匹配材料价格。',
+  '方料材料价格按参考脚本记为 0，只叠加已识别的额外加工费。',
+]
+const hardwareRoundMaterialRules = [
+  '识别到完整 L/W/T 规格时判断为方料。',
+  '识别到“Φ直径×高度”规格时判断为圆料。',
+  'A3、SECC 等板料或钣金件优先判断为方料。',
+  '文字不足时才使用端视图几何关系辅助判断，证据不足显示未识别。',
+]
+const hardwareExtraProcessingFees = [
+  { name: '沉头', unitPrice: 2, remark: '包含 1 个' },
+  { name: '槽', unitPrice: 2, remark: '' },
+  { name: '侧面孔', unitPrice: 2, remark: '' },
+  { name: '攻牙', unitPrice: 2, remark: '' },
 ]
 
 const hasUploadResult = computed(() => {
@@ -485,21 +768,41 @@ const hasUploadResult = computed(() => {
   return Boolean(currentCard.sessionId || currentCard.fileName)
 })
 const summaryCount = computed(() => sheetType.value === 'mold_repair' ? repairCard.totalExceptions || repairExceptions.value.length || 0 : previewRows.value.length || 0)
-const canConfirmImport = computed(() => Boolean(currentCard.sessionId && currentCard.canImport && !currentCard.errors.length && !currentCard.requestNo))
+const canConfirmImport = computed(() => Boolean(currentCard.sessionId && currentCard.canImport && !currentCard.errors.length
+  && !currentCard.requestNo
+  && trimText(currentCard.moldCode)
+  && trimText(currentCard.expectedDate)
+  && (currentCard.designOrderType !== 'repair_other' || trimText(currentCard.purchaseReason))))
 const showFloatingActions = computed(() => hasUploadResult.value && sheetType.value !== 'mold_repair')
 const currentSheetType = computed(() => sheetTypeOptions.find((item) => item.value === sheetType.value) || sheetTypeOptions[0])
 const sheetTypeLabel = computed(() => currentSheetType.value?.text || '设计')
 const orderTypeIndex = computed(() => Math.max(orderTypeOptions.findIndex((item) => item.value === currentCard.designOrderType), 0))
 const urgencyIndex = computed(() => Math.max(urgencyOptions.findIndex((item) => item.value === currentCard.urgencyLevel), 0))
+const purchaseReasonIndex = computed(() => Math.max(purchaseReasonOptions.findIndex((item) => item.value === currentCard.purchaseReason), 0))
 const orderTypeLabel = computed(() => orderTypeOptions[orderTypeIndex.value]?.text || '新模')
 const urgencyLabel = computed(() => urgencyOptions[urgencyIndex.value]?.text || '普通')
+const purchaseReasonLabel = computed(() => {
+  if (!currentCard.purchaseReason) return '请选择请购原因'
+  return purchaseReasonOptions[purchaseReasonIndex.value]?.text || '请选择请购原因'
+})
+const steelTechnicalRequirementLines = computed(() => {
+  const requirements = normalizeList(currentCard.techRequirements?.requirements)
+  if (requirements.length) return requirements
+  const technicalRequirements = normalizeList(currentCard.technicalRequirements)
+  return technicalRequirements.length ? technicalRequirements : defaultSteelTechRequirements.requirements
+})
+const steelToleranceRows = computed(() => {
+  const source = currentCard.techRequirements?.tolerance_table
+    || currentCard.techRequirements?.toleranceTable
+  return Array.isArray(source) && source.length ? source : defaultSteelTechRequirements.tolerance_table
+})
 const previewTipText = computed(() => {
   if (sheetType.value === 'mold_repair') {
-    return repairExceptions.value.length ? `共 ${repairExceptions.value.length} 条修模改模异常` : '上传图纸后显示异常明细'
+    return repairExceptions.value.length ? `共 ${repairExceptions.value.length} 条修图改图异常` : '上传图纸后显示异常明细'
   }
   return previewRows.value.length ? `共 ${previewRows.value.length} 条，字段同步电脑端预览表` : `上传${sheetTypeLabel.value}后显示明细`
 })
-const resultTitle = computed(() => sheetType.value === 'mold_repair' ? displayText(repairCard.fileName, '修模改模结果') : displayText(currentCard.fileName, '设计上传结果'))
+const resultTitle = computed(() => sheetType.value === 'mold_repair' ? displayText(repairCard.fileName, '修图改图结果') : displayText(currentCard.fileName, '设计上传结果'))
 const resultSubtitle = computed(() => {
   if (sheetType.value === 'mold_repair') return `${displayText(repairCard.factoryModel)} · ${displayText(repairCard.statusText, '已处理')}`
   return `${displayText(currentCard.moldCode)} · ${sheetTypeLabel.value} · ${currentCard.previewRows.length} 条`
@@ -530,8 +833,8 @@ const isCurrentListEmpty = computed(() => activeRowCount.value === 0)
 const hasHiddenRows = computed(() => activeRowCount.value > COLLAPSED_ROW_COUNT)
 const hiddenCount = computed(() => Math.max(activeRowCount.value - COLLAPSED_ROW_COUNT, 0))
 const listToggleText = computed(() => listExpanded.value ? '收起明细' : `展开全部 ${hiddenCount.value} 条`)
-const emptyTitle = computed(() => sheetType.value === 'mold_repair' ? '请先上传修模改模图纸' : `请先上传${sheetTypeLabel.value}`)
-const emptyDesc = computed(() => sheetType.value === 'mold_repair' ? '识别后的修模改模异常会在这里预览' : `${sheetTypeLabel.value}解析后，明细会在这里预览`)
+const emptyTitle = computed(() => sheetType.value === 'mold_repair' ? '请先上传修图改图图纸' : `请先上传${sheetTypeLabel.value}`)
+const emptyDesc = computed(() => sheetType.value === 'mold_repair' ? '识别后的修图改图异常会在这里预览' : `${sheetTypeLabel.value}解析后，明细会在这里预览`)
 const approvalNodes = computed(() => {
   const nodes = approvalLaunchConfig.value?.nodes || []
   return nodes.filter((node) => nodeTypeValue(node) === 'approval')
@@ -571,6 +874,10 @@ function createEmptyCard() {
     expectedDate: '',
     designOrderType: 'new_model',
     designOrderSubType: '',
+    purchaseReason: '',
+    remark: '',
+    techRequirements: null,
+    technicalRequirements: [],
     urgencyLevel: 'normal',
     requestNo: '',
     statusText: '',
@@ -651,14 +958,86 @@ function resolvePreviewRows(source = {}) {
   )
 }
 
+function normalizeSteelPreviewRow(row = {}) {
+  const fieldAliases = {
+    qty: ['quantity'],
+    material_shape: ['materialShape', 'material_type', 'materialType'],
+    material_type: ['materialType', 'material_shape', 'materialShape'],
+    outer_diameter: ['outerDiameter'],
+    inner_diameter: ['innerDiameter'],
+    length: [],
+    width: [],
+    height: [],
+    density: [],
+    heat_treatment: ['heatTreatment'],
+    unit_weight: ['unitWeight'],
+    processing_technology: ['processingTechnology'],
+    milling_surface: ['millingSurface'],
+    chamfer_c: ['chamferC'],
+    angle_degree: ['angleDegree'],
+    deep_cooling: ['deepCooling'],
+  }
+  Object.entries(fieldAliases).forEach(([field, aliases]) => {
+    if (row[field] !== undefined && row[field] !== null && row[field] !== '') return
+    const value = rowValue(row, ...aliases)
+    if (value !== '') row[field] = value
+  })
+  if (row.material_shape === '圆环') row.material_shape = '圆环料'
+  if (!row.material_type && row.material_shape) row.material_type = row.material_shape
+  return row
+}
+
+function cloneSteelTechRequirements(source = defaultSteelTechRequirements) {
+  return {
+    requirements: normalizeList(source?.requirements),
+    tolerance_table: Array.isArray(source?.tolerance_table || source?.toleranceTable)
+      ? (source.tolerance_table || source.toleranceTable).map((item) => ({ ...item }))
+      : [],
+  }
+}
+
+function resolveSteelTechRequirements(source = {}, rows = [], technicalRequirements = []) {
+  const data = source?.data && typeof source.data === 'object' ? source.data : {}
+  const rowRequirements = rows
+    .map((row) => row?.techRequirements || row?.tech_requirements)
+    .find((value) => value && typeof value === 'object')
+  const directRequirements = [
+    source.techRequirements,
+    source.tech_requirements,
+    data.techRequirements,
+    data.tech_requirements,
+    rowRequirements,
+  ].find((value) => value && typeof value === 'object')
+  const normalized = cloneSteelTechRequirements(directRequirements || {})
+  if (!normalized.requirements.length) normalized.requirements = normalizeList(technicalRequirements)
+  if (!normalized.requirements.length && !normalized.tolerance_table.length) return null
+  return normalized
+}
+
+function normalizeDesignOrderType(value) {
+  return String(value || 'new_model') === 'new_model' ? 'new_model' : 'repair_other'
+}
+
 function normalizeCard(source = {}) {
   const sourceRows = resolvePreviewRows(source)
   const importableRows = filterImportablePreviewRows(sourceRows)
-  return {
+  const normalizedSheetType = source.sheetType ?? source.sheet_type ?? sheetType.value
+  if (normalizedSheetType === 'steel') importableRows.forEach(normalizeSteelPreviewRow)
+  const technicalRequirements = normalizeList(source.technicalRequirements ?? source.technical_requirements)
+  const resolvedTechRequirements = resolveSteelTechRequirements(source, importableRows, technicalRequirements)
+  const techRequirements = normalizedSheetType === 'steel'
+    ? (resolvedTechRequirements || cloneSteelTechRequirements())
+    : resolvedTechRequirements
+  if (normalizedSheetType === 'steel' && techRequirements) {
+    importableRows.forEach((row) => {
+      row.tech_requirements = cloneSteelTechRequirements(techRequirements)
+    })
+  }
+  const card = {
     ...createEmptyCard(),
     sessionId: Number(source.sessionId ?? source.session_id ?? 0),
     fileName: source.fileName ?? source.file_name ?? '',
-    sheetType: source.sheetType ?? source.sheet_type ?? sheetType.value,
+    sheetType: normalizedSheetType,
     moldCode: source.moldCode ?? source.mold_code ?? '',
     moldCodeMatched: Boolean(source.moldCodeMatched ?? source.mold_code_matched),
     warnings: normalizeList(source.warnings),
@@ -672,12 +1051,19 @@ function normalizeCard(source = {}) {
     duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
     totalQuantity: importableRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0),
     expectedDate: source.expectedDate ?? source.expected_date ?? '',
-    designOrderType: source.designOrderType ?? source.design_order_type ?? 'new_model',
+    designOrderType: normalizeDesignOrderType(source.designOrderType ?? source.design_order_type),
     designOrderSubType: source.designOrderSubType ?? source.design_order_sub_type ?? '',
+    purchaseReason: source.purchaseReason ?? source.purchase_reason ?? '',
+    remark: source.remark ?? '',
+    techRequirements,
+    technicalRequirements: techRequirements?.requirements || technicalRequirements,
     urgencyLevel: source.urgencyLevel ?? source.urgency_level ?? 'normal',
     requestNo: source.requestNo ?? source.request_no ?? '',
     statusText: source.statusText ?? source.status_text ?? '',
   }
+  if (card.designOrderType === 'new_model') card.purchaseReason = ''
+  if (!card.expectedDate) card.expectedDate = buildDefaultExpectedDate(card)
+  return card
 }
 
 function normalizeRepairCard(source = {}, fileName = '') {
@@ -753,7 +1139,7 @@ function designUploadFailureMessage(source = {}, fallback = '设计上传处理�
   const message = trimText(source.message || source.msg || source.error || source.detail)
   if (message && !isGenericInterfaceError(message)) return message
   if (sheetType.value === 'mold_repair') {
-    return '解析失败：请确认上传的是修模改模图纸文件，或稍后重试'
+    return '解析失败：请确认上传的是修图改图图纸文件，或稍后重试'
   }
   return `解析失败：请确认上传的是${sheetTypeLabel.value} Excel/CSV，文件内容与当前类型一致`
 }
@@ -797,11 +1183,41 @@ function handleExpectedDateChange(event) {
 function handleOrderTypeChange(event) {
   const index = Number(event?.detail?.value ?? 0)
   currentCard.designOrderType = orderTypeOptions[index]?.value || 'new_model'
+  currentCard.designOrderSubType = ''
+  if (currentCard.designOrderType === 'new_model') currentCard.purchaseReason = ''
+  currentCard.expectedDate = buildDefaultExpectedDate(currentCard)
 }
 
 function handleUrgencyChange(event) {
   const index = Number(event?.detail?.value ?? 0)
   currentCard.urgencyLevel = urgencyOptions[index]?.value || 'normal'
+}
+
+function handlePurchaseReasonChange(event) {
+  const index = Number(event?.detail?.value ?? 0)
+  currentCard.purchaseReason = purchaseReasonOptions[index]?.value || ''
+}
+
+function buildDefaultExpectedDate(card = currentCard) {
+  const days = calculateDefaultExpectedDays(card)
+  if (days === null) return ''
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function calculateDefaultExpectedDays(card = currentCard) {
+  const lineCount = Array.isArray(card.previewRows) ? card.previewRows.length : 0
+  const isNewModel = card.designOrderType === 'new_model'
+  if (card.sheetType === 'hardware') return isNewModel && lineCount >= 10 ? 15 : null
+  if (card.sheetType === 'steel') {
+    if (isNewModel) return lineCount >= 10 ? 3 : 2
+    return lineCount >= 10 ? 3 : 1
+  }
+  return null
 }
 
 function toggleListExpanded() {
@@ -1015,7 +1431,7 @@ async function uploadSelectedFile(file) {
     }
     if (sheetType.value === 'mold_repair') {
       applyRepairCard(response.data || response, file.name)
-      toast.showSuccessToast(response.message || '修模改模已处理')
+      toast.showSuccessToast(response.message || '修图改图已处理')
     } else {
       const parsedCard = normalizeCard(response.data || response)
       const checkedCard = await validateCurrentCard(parsedCard)
@@ -1106,6 +1522,8 @@ async function submitImport(approverOverrides = []) {
       designOrderSubType: currentCard.designOrderSubType || '',
       urgencyLevel: currentCard.urgencyLevel || 'normal',
       expectedDate: currentCard.expectedDate || '',
+      purchaseReason: currentCard.purchaseReason || '',
+      remark: currentCard.remark || '',
       totalQuantity: currentCard.totalQuantity,
       approverOverrides,
       previewRows: currentCard.previewRows,
@@ -1324,8 +1742,7 @@ function rowTitle(item = {}, index = 0) {
 function rowSubtitle(item = {}) {
   const code = displayText(rowValue(item, 'item_code_full', 'material_no', 'materialNo', 'part_no', 'partNo'), '')
   const spec = displayText(rowValue(item, 'spec_raw', 'specRaw', 'specification'), '')
-  const remark = displayText(rowValue(item, 'remark'), '')
-  return [code, spec, remark].filter(Boolean).join(' · ') || '-'
+  return [code, spec].filter(Boolean).join(' · ') || '-'
 }
 
 function rowStatusText(item = {}) {
@@ -1349,6 +1766,352 @@ function rowRemark(item = {}) {
   return displayText(item.error || item.warning || errors[0] || warnings[0] || drawingMessage, '')
 }
 
+function rowDetailRemark(item = {}) {
+  return displayText(rowValue(item, 'remark'), '')
+}
+
+function isAttachedOrderRow(item = {}) {
+  return displayText(rowValue(item, 'material_type', 'materialType'), '').includes('附图订购')
+}
+
+function attachedOrderMaterial(item = {}) {
+  return displayText(rowValue(item, 'attached_order_material_mark', 'attachedOrderMaterialMark', 'material_mark', 'materialMark'))
+}
+
+function attachedOrderShape(item = {}) {
+  return displayText(rowValue(item, 'attached_order_material_shape', 'attachedOrderMaterialShape'), '未识别')
+}
+
+function attachedOrderShapeIndex(item = {}) {
+  const index = attachedOrderShapeOptions.indexOf(attachedOrderShape(item))
+  return index >= 0 ? index : attachedOrderShapeOptions.length - 1
+}
+
+function handleAttachedOrderShapeChange(item, event) {
+  const index = Number(event?.detail?.value ?? attachedOrderShapeOptions.length - 1)
+  const value = attachedOrderShapeOptions[index] || '未识别'
+  item.attached_order_material_shape = value
+  item.attachedOrderMaterialShape = value
+}
+
+function materialShape(item = {}) {
+  const value = displayText(rowValue(item, 'material_shape', 'materialShape', 'material_type', 'materialType'), '方料')
+  return value === '圆环' ? '圆环料' : value
+}
+
+function materialShapeIndex(item = {}) {
+  const index = materialShapeOptions.indexOf(materialShape(item))
+  return index >= 0 ? index : 0
+}
+
+function isRoundMaterial(item = {}) {
+  return ['圆料', '圆环料'].includes(materialShape(item))
+}
+
+function handleMaterialShapeChange(item, event) {
+  const index = Number(event?.detail?.value ?? 0)
+  const value = materialShapeOptions[index] || '方料'
+  item.material_shape = value
+  item.materialShape = value
+  item.material_type = value
+  item.materialType = value
+  if (value === '方料') {
+    item.outer_diameter = null
+    item.outerDiameter = null
+    item.inner_diameter = null
+    item.innerDiameter = null
+  } else {
+    item.length = null
+    item.width = null
+    if (value === '圆料') {
+      item.inner_diameter = null
+      item.innerDiameter = null
+    }
+  }
+  recalculateSteelRow(item)
+}
+
+function heatTreatmentIndex(item = {}) {
+  const value = rowValue(item, 'heat_treatment', 'heatTreatment')
+  const index = heatTreatmentOptions.findIndex((option) => option.value === value)
+  return index >= 0 ? index : 0
+}
+
+function heatTreatmentLabel(item = {}) {
+  const value = rowValue(item, 'heat_treatment', 'heatTreatment')
+  return displayText(value, '未选择')
+}
+
+function handleHeatTreatmentChange(item, event) {
+  const index = Number(event?.detail?.value ?? 0)
+  const value = heatTreatmentOptions[index]?.value || ''
+  item.heat_treatment = value
+  item.heatTreatment = value
+}
+
+function brandIndex(item = {}) {
+  const value = rowValue(item, 'brand')
+  const index = brandOptions.findIndex((option) => option.value === value)
+  return index >= 0 ? index : 0
+}
+
+function brandLabel(item = {}) {
+  return displayText(rowValue(item, 'brand'), '未选择')
+}
+
+function handleBrandChange(item, event) {
+  const index = Number(event?.detail?.value ?? 0)
+  item.brand = brandOptions[index]?.value || ''
+}
+
+function handleSteelDimensionChange(item, field) {
+  const value = optionalNumber(item[field])
+  item[field] = value === null ? null : Math.max(0, value)
+  const aliases = {
+    outer_diameter: 'outerDiameter',
+    inner_diameter: 'innerDiameter',
+  }
+  if (aliases[field]) item[aliases[field]] = item[field]
+  recalculateSteelRow(item)
+}
+
+function handleSteelQuantityChange(item) {
+  const quantity = Math.max(0, numberValue(item.qty))
+  item.qty = quantity
+  item.quantity = quantity
+  const decisionStatus = rowValue(item, '_scrap_decision_status', 'scrapDecisionStatus', 'scrap_decision_status')
+  if (decisionStatus === 'active') {
+    const reservedQuantity = Math.min(idleQuantity(item), quantity)
+    item._scrap_reserved_quantity = reservedQuantity
+    item._scrap_purchase_quantity_after_deduction = Math.max(0, quantity - reservedQuantity)
+  } else if (decisionStatus === 'skipped') {
+    item._scrap_purchase_quantity_after_deduction = quantity
+  }
+  currentCard.totalQuantity = currentCard.previewRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0)
+  recalculateSteelRow(item)
+}
+
+function recalculateSteelRow(item) {
+  const shape = materialShape(item)
+  const height = numberValue(item.height)
+  const density = numberValue(item.density)
+  let volume = 0
+  if (shape === '方料') {
+    volume = numberValue(item.length) * numberValue(item.width) * height
+    item.spec_raw = dimensionText(item.length) + 'L*' + dimensionText(item.width) + 'W*' + dimensionText(item.height) + 'T'
+  } else if (shape === '圆料') {
+    const outer = numberValue(item.outer_diameter)
+    volume = Math.PI * Math.pow(outer / 2, 2) * height
+    item.spec_raw = 'Φ' + dimensionText(item.outer_diameter) + '*' + dimensionText(item.height)
+  } else if (shape === '圆环料') {
+    const outer = numberValue(item.outer_diameter)
+    const inner = numberValue(item.inner_diameter)
+    volume = Math.PI * (Math.pow(outer / 2, 2) - Math.pow(inner / 2, 2)) * height
+    item.spec_raw = 'Φ' + dimensionText(item.outer_diameter) + '*' + dimensionText(item.inner_diameter) + '*' + dimensionText(item.height)
+  }
+  item.specRaw = item.spec_raw
+  const unitWeight = Math.max(0, volume * density / 1_000_000)
+  item.unit_weight = Number(unitWeight.toFixed(4))
+  item.unitWeight = item.unit_weight
+  item.weight = Number((unitWeight * numberValue(rowValue(item, 'qty', 'quantity'))).toFixed(4))
+  recalculateSteelPricing(item)
+}
+
+function recalculateSteelPricing(item) {
+  const unitPrice = optionalNumber(rowValue(item, 'material_unit_price', 'materialUnitPrice', 'unit_price', 'unitPrice'))
+  const unitWeight = optionalNumber(rowValue(item, 'unit_weight', 'unitWeight'))
+  const amount = unitPrice === null || unitWeight === null
+    ? null
+    : Number((unitPrice * unitWeight * purchaseQuantity(item)).toFixed(2))
+  item.material_amount = amount
+  item.materialAmount = amount
+  item.total_price = amount
+  item.totalPrice = amount
+}
+
+function dimensionText(value) {
+  return numberValue(value).toFixed(4).replace(/\.?0+$/, '') || '0'
+}
+
+function unitWeightText(item = {}) {
+  return optionalNumberText(rowValue(item, 'unit_weight', 'unitWeight'), 4)
+}
+
+function removeRequirementSequence(value) {
+  return String(value || '').replace(/^\s*\d+[.、]\s*/, '')
+}
+
+function optionalNumber(value) {
+  if (value === undefined || value === null || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function optionalNumberText(value, precision = 2) {
+  const parsed = optionalNumber(value)
+  if (parsed === null) return '-'
+  return parsed.toFixed(precision).replace(/\.?0+$/, '') || '0'
+}
+
+function idleQuantity(item = {}) {
+  return numberValue(rowValue(
+    item,
+    '_scrap_reserved_quantity',
+    'scrapReservedQuantity',
+    'scrap_reserved_quantity',
+    'usedQuantity',
+    'used_quantity'
+  ))
+}
+
+function purchaseQuantity(item = {}) {
+  const value = rowValue(
+    item,
+    '_scrap_purchase_quantity_after_deduction',
+    'purchaseQuantityAfterDeduction',
+    'purchase_quantity_after_deduction'
+  )
+  return value === '' ? numberValue(rowValue(item, 'qty', 'quantity')) : numberValue(value)
+}
+
+function accountingUnitPrice(item = {}) {
+  return optionalNumber(rowValue(item, 'accounting_unit_price', 'accountingUnitPrice', 'unit_price', 'unitPrice'))
+}
+
+function accountingUnitPriceText(item = {}) {
+  return optionalNumberText(accountingUnitPrice(item), 4)
+}
+
+function accountingAmount(item = {}) {
+  const explicit = optionalNumber(rowValue(
+    item,
+    'accounting_amount',
+    'accountingAmount',
+    'total_price',
+    'totalPrice',
+    'total_amount',
+    'totalAmount'
+  ))
+  if (explicit !== null) return explicit
+  const unitPrice = accountingUnitPrice(item)
+  return unitPrice === null ? null : unitPrice * purchaseQuantity(item)
+}
+
+function accountingAmountText(item = {}) {
+  return optionalNumberText(accountingAmount(item), 2)
+}
+
+function attachedOrderTotalText(item = {}) {
+  return optionalNumberText(rowValue(
+    item,
+    'attached_order_total_price',
+    'attachedOrderTotalPrice',
+    'total_price',
+    'totalPrice'
+  ), 2)
+}
+
+function accountingCalculation(item = {}) {
+  const explicit = rowValue(item, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess')
+  if (explicit !== '') return displayText(explicit)
+  const unitPrice = accountingUnitPrice(item)
+  return unitPrice === null ? '-' : `${optionalNumberText(unitPrice, 4)} × ${optionalNumberText(purchaseQuantity(item), 3)}`
+}
+
+function drawingFileName(item = {}) {
+  return displayText(rowValue(item, 'drawing_file_name', 'drawingFileName', 'drawing_name', 'drawingName'), '图纸')
+}
+
+function drawingPreviewUrl(item = {}) {
+  const explicitUrl = displayText(rowValue(item, 'drawing_preview_url', 'drawingPreviewUrl'), '')
+  if (explicitUrl) return explicitUrl
+
+  const source = displayText(rowValue(item, 'drawing_source', 'drawingSource'), '')
+  const drawingId = rowValue(item, 'drawing_id', 'drawingId')
+  const fileName = displayText(rowValue(item, 'drawing_file_name', 'drawingFileName'), '')
+  const category = displayText(rowValue(item, 'drawing_part_category', 'drawingPartCategory'), '')
+  if (source === '附图订购' && drawingId) return `/entrust/drawing/preview-file/${encodeURIComponent(drawingId)}`
+  if (source === '米思米' && fileName && category) {
+    return `/design/upload/misumi-drawing-preview?category=${encodeURIComponent(category)}&fileName=${encodeURIComponent(fileName)}`
+  }
+  if (fileName) return `/design/upload/standard-drawing-preview?fileName=${encodeURIComponent(fileName)}`
+  return ''
+}
+
+function absoluteDrawingUrl(item = {}) {
+  const rawUrl = drawingPreviewUrl(item)
+  if (!rawUrl || rawUrl.startsWith('\\\\')) return ''
+  if (/^(https?:|blob:|data:)/i.test(rawUrl)) return rawUrl
+  const baseUrl = String(BASE_URL || '').replace(/\/$/, '')
+  const path = rawUrl.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
+  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function canPreviewDrawing(item = {}) {
+  return Boolean(absoluteDrawingUrl(item))
+}
+
+function isImageDrawing(item = {}, url = '') {
+  const values = [
+    url,
+    drawingFileName(item),
+    rowValue(item, 'drawing_file_path', 'drawingFilePath', 'drawing_pdf', 'drawingPdf'),
+    rowValue(item, 'drawing_preview_url', 'drawingPreviewUrl')
+  ]
+  return values.some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(String(value || '')))
+}
+
+function downloadDrawing(url) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url,
+      header: token ? { Authorization: `Bearer ${token}` } : {},
+      success: resolve,
+      fail: reject
+    })
+  })
+}
+
+async function previewDrawing(item = {}) {
+  const url = absoluteDrawingUrl(item)
+  if (!url) {
+    toast.showErrorToast('当前图纸缺少可预览地址')
+    return
+  }
+
+  uni.showLoading({ title: '加载图纸', mask: true })
+  try {
+    const response = await downloadDrawing(url)
+    if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
+      throw new Error(`图纸加载失败 (${response.statusCode || '-'})`)
+    }
+    const filePath = response.tempFilePath || response.filePath
+    if (!filePath) throw new Error('图纸加载失败')
+    uni.hideLoading()
+    if (isImageDrawing(item, url)) {
+      uni.previewImage({
+        current: filePath,
+        urls: [filePath],
+        fail: () => toast.showErrorToast('图纸预览失败')
+      })
+      return
+    }
+    if (typeof uni.openDocument !== 'function') {
+      toast.showErrorToast('当前设备暂不支持打开该图纸')
+      return
+    }
+    uni.openDocument({
+      filePath,
+      showMenu: true,
+      fail: () => toast.showErrorToast('图纸打开失败')
+    })
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸加载失败')
+  }
+}
+
 function rowValue(item = {}, ...keys) {
   for (const key of keys) {
     const value = item[key]
@@ -1358,9 +2121,7 @@ function rowValue(item = {}, ...keys) {
 }
 
 function weightText(item = {}) {
-  const value = rowValue(item, 'weight')
-  if (value === '') return '-'
-  return `${numberText(value)}kg`
+  return optionalNumberText(rowValue(item, 'weight', 'totalWeight'), 4)
 }
 
 async function initPage(options = {}) {
@@ -1429,9 +2190,14 @@ onLoad(initPage)
 .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:14rpx; }
 .form-grid .field-block:first-child { grid-column:1 / 3; }
 .choice-grid { display:grid; grid-template-columns:1fr 1fr; gap:14rpx; margin-top:16rpx; }
+.choice-grid .full-width { grid-column:1 / 3; }
 .field-grid { margin-top:18rpx; display:grid; grid-template-columns:1fr; gap:16rpx; padding-top:16rpx; border-top:2rpx solid #eef2f7; }
 .label { display:block; margin-bottom:10rpx; font-size:24rpx; font-weight:900; color:#334155; }
+.required-mark { color:#dc2626; }
 .form-input { width:100%; height:70rpx; padding:0 18rpx; border-radius:12rpx; border:2rpx solid #dbe5f1; background:#f8fafc; color:#0f172a; font-size:25rpx; font-weight:800; box-sizing:border-box; }
+.remark-field { position:relative; margin-top:16rpx; }
+.form-textarea { width:100%; min-height:136rpx; padding:16rpx 18rpx 42rpx; border-radius:12rpx; border:2rpx solid #dbe5f1; background:#f8fafc; color:#0f172a; font-size:25rpx; line-height:1.45; box-sizing:border-box; }
+.text-count { position:absolute; right:16rpx; bottom:12rpx; font-size:20rpx; color:#94a3b8; }
 .date-input,.select-input { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .select-input text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .input-placeholder,.input-placeholder-text { color:#94a3b8; font-weight:600; }
@@ -1459,18 +2225,85 @@ button::after { border:0; }
 .item-status { flex-shrink:0; padding:7rpx 12rpx; border-radius:999rpx; background:#f1f5f9; color:#64748b; }
 .item-status text { font-size:21rpx; font-weight:900; }
 .main-fields { display:grid; grid-template-columns:.72fr 1fr 1fr; gap:10rpx; margin-top:14rpx; }
+.quantity-fields { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .field-cell { min-width:0; padding:14rpx 12rpx; border-radius:12rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .field-cell.primary { background:#eef4ff; border-color:#bfdbfe; }
 .field-cell text:first-child { display:block; font-size:20rpx; color:#64748b; }
 .field-cell text:last-child { display:block; margin-top:6rpx; font-size:24rpx; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .field-cell.primary text:last-child { color:#2563eb; }
+.steel-quantity-input { width:100%; height:38rpx; margin-top:4rpx; padding:0; color:#2563eb; font-size:24rpx; line-height:38rpx; font-weight:900; box-sizing:border-box; }
+.steel-editor { margin-top:14rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; }
+.steel-control-grid,.steel-dimension-grid,.steel-weight-grid,.steel-process-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
+.steel-control-grid.secondary { margin-top:12rpx; }
+.steel-control-field,.steel-number-field { min-width:0; }
+.steel-control-field > text:first-child,.steel-number-field > text:first-child { display:block; margin-bottom:8rpx; color:#64748b; font-size:20rpx; }
+.steel-picker,.steel-control-field.readonly > text:last-child,.steel-number-field input { width:100%; height:64rpx; padding:0 14rpx; border-radius:12rpx; border:2rpx solid #dbe5f1; background:#f8fafc; box-sizing:border-box; }
+.steel-picker { color:#2563eb; display:flex; align-items:center; justify-content:space-between; gap:8rpx; }
+.steel-picker text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:23rpx; font-weight:900; }
+.steel-control-field.readonly > text:last-child { display:block; color:#0f172a; font-size:23rpx; line-height:64rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.steel-dimension-grid { margin-top:12rpx; }
+.steel-number-field input { color:#0f172a; font-size:23rpx; font-weight:900; }
+.steel-weight-grid { margin-top:14rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; gap:0; overflow:hidden; }
+.steel-weight-grid > view { min-width:0; padding:13rpx 14rpx; }
+.steel-weight-grid > view:first-child { border-right:2rpx solid #eef2f7; }
+.steel-weight-grid text:first-child { display:block; color:#64748b; font-size:20rpx; }
+.steel-weight-grid text:last-child { display:block; margin-top:6rpx; color:#0f172a; font-size:24rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.steel-process-grid { margin-top:12rpx; gap:0; border:2rpx solid #dbe5f1; border-radius:12rpx; overflow:hidden; }
+.steel-process-grid > view { min-width:0; padding:12rpx 14rpx; border-right:2rpx solid #eef2f7; border-bottom:2rpx solid #eef2f7; }
+.steel-process-grid > view:nth-child(2n) { border-right:0; }
+.steel-process-grid > view:nth-last-child(-n+2) { border-bottom:0; }
+.steel-process-grid text:first-child { display:block; color:#64748b; font-size:20rpx; }
+.steel-process-grid text:last-child { display:block; margin-top:5rpx; color:#334155; font-size:22rpx; line-height:1.35; font-weight:800; word-break:break-all; }
 .material-meta { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:12rpx; }
 .material-meta text { padding:7rpx 12rpx; border-radius:999rpx; background:#f1f5f9; color:#475569; font-size:21rpx; }
+.drawing-preview-button { width:100%; height:64rpx; margin:14rpx 0 0; padding:0 18rpx; border:2rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; color:#2563eb; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:900; }
+.drawing-preview-button::after { border:0; }
+.attached-order-fields { margin-top:14rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
+.attached-order-field { min-width:0; }
+.attached-order-field > text:first-child { display:block; margin-bottom:8rpx; font-size:20rpx; color:#64748b; }
+.attached-order-field > text:last-child { display:block; min-height:64rpx; padding:0 14rpx; border-radius:12rpx; background:#f8fafc; border:2rpx solid #edf2f7; color:#0f172a; font-size:23rpx; line-height:64rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.attached-order-picker { height:64rpx; padding:0 14rpx; border-radius:12rpx; background:#eff6ff; border:2rpx solid #bfdbfe; color:#2563eb; display:flex; align-items:center; justify-content:space-between; gap:8rpx; box-sizing:border-box; }
+.attached-order-picker text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:23rpx; font-weight:900; }
+.pricing-fields { margin-top:14rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border:2rpx solid #dbe5f1; border-radius:12rpx; overflow:hidden; }
+.pricing-field { min-width:0; padding:13rpx 14rpx; border-right:2rpx solid #eef2f7; }
+.pricing-field:nth-child(2n) { border-right:0; }
+.pricing-field:nth-child(n+3) { border-top:2rpx solid #eef2f7; }
+.pricing-field:nth-child(3) { grid-column:1 / 3; border-right:0; }
+.pricing-field text:first-child { display:block; font-size:20rpx; color:#64748b; }
+.pricing-field text:last-child { display:block; margin-top:6rpx; font-size:24rpx; color:#0f172a; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.calculation-field,.row-detail-remark { margin-top:12rpx; padding:13rpx 14rpx; border-left:5rpx solid #93c5fd; background:#f8fafc; }
+.calculation-field text:first-child,.row-detail-remark text:first-child { display:block; font-size:20rpx; color:#64748b; }
+.calculation-field text:last-child,.row-detail-remark text:last-child { display:block; margin-top:6rpx; font-size:22rpx; line-height:1.45; color:#334155; word-break:break-all; }
 .idle-box { margin-top:12rpx; padding:12rpx; border-radius:12rpx; background:#fff7ed; color:#9a3412; font-size:22rpx; line-height:1.45; }
 .empty-card { min-height:360rpx; padding:42rpx 24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; box-shadow:none; }
 .empty-title { margin-top:16rpx; }
 .reload-btn { width:220rpx; margin-top:22rpx; }
 .list-toggle { width:100%; height:72rpx; margin:18rpx 0 0; padding:0; border:0; border-radius:14rpx; background:#f8fafc; border:2rpx solid #dbe5f1; color:#2563eb; font-size:24rpx; font-weight:900; }
+.accounting-rules { margin-top:24rpx; padding-top:22rpx; border-top:2rpx solid #dbe5f1; }
+.steel-technical-footer { margin-top:24rpx; padding-top:22rpx; border-top:2rpx solid #dbe5f1; }
+.accounting-rules-title { display:block; font-size:29rpx; font-weight:900; color:#0f172a; }
+.accounting-rules-subtitle { display:block; margin-top:22rpx; font-size:25rpx; font-weight:900; color:#334155; }
+.rule-list { margin-top:14rpx; display:flex; flex-direction:column; }
+.rule-row { display:flex; align-items:flex-start; gap:12rpx; padding:11rpx 0; border-bottom:2rpx solid #eef2f7; }
+.rule-row:last-child { border-bottom:0; }
+.rule-row text:first-child { width:36rpx; height:36rpx; border-radius:10rpx; background:#eff6ff; color:#2563eb; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:20rpx; font-weight:900; }
+.rule-row text:last-child { flex:1; min-width:0; font-size:22rpx; line-height:1.55; color:#475569; }
+.rule-list.compact .rule-row { padding:9rpx 0; }
+.fee-table { margin-top:14rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; overflow:hidden; }
+.fee-row { display:grid; grid-template-columns:1.2fr .7fr 1fr; min-height:58rpx; border-bottom:2rpx solid #eef2f7; }
+.fee-row:last-child { border-bottom:0; }
+.fee-row text { min-width:0; padding:12rpx; border-right:2rpx solid #eef2f7; display:flex; align-items:center; font-size:21rpx; line-height:1.35; color:#475569; box-sizing:border-box; word-break:break-all; }
+.fee-row text:last-child { border-right:0; }
+.fee-head { background:#f8fafc; }
+.fee-head text { color:#334155; font-weight:900; }
+.tolerance-scroll { width:100%; margin-top:14rpx; }
+.tolerance-table { width:1000rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; overflow:hidden; }
+.tolerance-row { display:grid; grid-template-columns:90rpx 220rpx 230rpx 230rpx 230rpx; min-height:62rpx; border-bottom:2rpx solid #eef2f7; }
+.tolerance-row:last-child { border-bottom:0; }
+.tolerance-row text { min-width:0; padding:12rpx; border-right:2rpx solid #eef2f7; color:#475569; font-size:21rpx; line-height:1.35; display:flex; align-items:center; box-sizing:border-box; word-break:break-all; }
+.tolerance-row text:last-child { border-right:0; }
+.tolerance-head { background:#f8fafc; }
+.tolerance-head text { color:#334155; font-weight:900; }
 .floating-actions { position:fixed; left:0; right:0; bottom:0; z-index:20; padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); background:rgba(255,255,255,.96); border-top:2rpx solid #e2e8f0; box-shadow:0 -10rpx 24rpx rgba(15,23,42,.08); display:flex; gap:14rpx; box-sizing:border-box; }
 .floating-actions .ghost-btn,.floating-actions .primary-btn { height:76rpx; border-radius:16rpx; }
 .page-bottom-space { height:12rpx; }
@@ -1546,10 +2379,11 @@ button::after { border:0; }
 .approval-footer { padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:2rpx solid #eef2f7; background:#fff; display:flex; gap:14rpx; }
 .footer-btn { flex:1; height:76rpx; }
 /* #ifdef APP-PLUS */
-.result-head,.result-actions,.list-head,.material-head,.material-meta,.notice-list,.main-fields,.preview-list,.repair-list,.row-topline,.form-grid,.choice-grid,.floating-actions,.config-head,.upload-row,.type-track,.type-chip,.approval-sheet-head,.approval-hero-card,.approval-section-head,.approval-node-head,.selected-person,.person-option,.approval-footer,.people-menu-head,.people-filter,.candidate-title-row { gap:0; }
-.result-head > * + *,.result-actions > * + *,.list-head > * + *,.material-head > * + *,.material-meta > * + *,.main-fields > * + *,.row-topline > * + *,.choice-grid > * + *,.floating-actions > * + *,.config-head > * + *,.upload-row > * + *,.type-chip > * + *,.approval-sheet-head > * + *,.approval-hero-card > * + *,.approval-section-head > * + *,.approval-node-head > * + *,.selected-person > * + *,.person-option > * + *,.approval-footer > * + *,.people-menu-head > * + *,.people-filter > * + *,.candidate-title-row > * + * { margin-left:10rpx; }
+  .result-head,.result-actions,.list-head,.material-head,.material-meta,.notice-list,.main-fields,.preview-list,.repair-list,.row-topline,.form-grid,.choice-grid,.floating-actions,.config-head,.upload-row,.type-track,.type-chip,.attached-order-fields,.rule-row,.approval-sheet-head,.approval-hero-card,.approval-section-head,.approval-node-head,.selected-person,.person-option,.approval-footer,.people-menu-head,.people-filter,.candidate-title-row { gap:0; }
+  .result-head > * + *,.result-actions > * + *,.list-head > * + *,.material-head > * + *,.material-meta > * + *,.main-fields > * + *,.row-topline > * + *,.choice-grid > * + *,.floating-actions > * + *,.config-head > * + *,.upload-row > * + *,.type-chip > * + *,.attached-order-fields > * + *,.rule-row > * + *,.approval-sheet-head > * + *,.approval-hero-card > * + *,.approval-section-head > * + *,.approval-node-head > * + *,.selected-person > * + *,.person-option > * + *,.approval-footer > * + *,.people-menu-head > * + *,.people-filter > * + *,.candidate-title-row > * + * { margin-left:10rpx; }
 .notice-list > * + * { margin-top:10rpx; }
 .preview-list > * + *,.repair-list > * + *,.approval-flow-list > * + * { margin-top:14rpx; }
-.form-grid > * + * { margin-left:0; }
+  .form-grid > * + * { margin-left:0; }
+  .choice-grid .full-width { margin-left:0; margin-top:14rpx; }
 /* #endif */
 </style>

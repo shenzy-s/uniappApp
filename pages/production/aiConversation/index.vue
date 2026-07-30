@@ -2841,7 +2841,7 @@ const exceptionStageOptions = [
   { text: '人工跟进', value: 'manual', ownerDept: '项目' },
 ]
 const exceptionTypeBaseOptions = [
-  { text: '修模改模', value: 'mold_repair_modify', sourceTypes: ['design'] },
+  { text: '修图改图', value: 'mold_repair_modify', sourceTypes: ['design'] },
   { text: '图纸/版本变更', value: 'design_change', sourceTypes: ['design'] },
   { text: '资料缺失/不一致', value: 'design_data_issue', sourceTypes: ['design'] },
   { text: '采购延期', value: 'purchase_delay', sourceTypes: ['purchase', 'material', 'hardware'] },
@@ -2905,7 +2905,7 @@ const exceptionHandleOptions = [
   { text: '协商扣款', value: 'deduction' },
 ]
 const exceptionSourceModuleMap = {
-  design: ['设计清单', '设计上传-修模改模', '图纸版本', '设变申请'],
+  design: ['设计清单', '设计上传-修图改图', '图纸版本', '设变申请'],
   purchase: ['采购聊天', '采购单', '供应商交期', '采购工作台'],
   material: ['原材料采购', '钢料入库', '物料齐套'],
   hardware: ['五金件采购', '五金件入库', '物料齐套'],
@@ -7299,7 +7299,7 @@ const QUALITY_EXCEPTION_TYPE_LABELS = {
   machine_fault: '机台故障',
   quality_issue: '质量异常',
   other_issue: '其他异常',
-  mold_repair_modify: '修模改模-修改'
+  mold_repair_modify: '修图改图-修改'
 }
 const QUALITY_LEVEL_LABELS = {
   normal: '一般',

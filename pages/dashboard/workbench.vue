@@ -753,7 +753,7 @@ function normalizeDesignRepairRow(source = {}) {
   const partNo = first(source.partNo, source.part_no, source.partId, source.part_id, '')
   return {
     id: source.id ?? `${relatedDocNo}-${partNo}`,
-    title: relatedDocNo || moldNo || '修模改模异常',
+    title: relatedDocNo || moldNo || '修图改图异常',
     moldNo,
     partNo,
     status: source.status ?? '',
@@ -785,7 +785,7 @@ function buildDesignTodos() {
       id: `design-repair-${row.id || index}`,
       source: 'design_repair',
       mark: '修',
-      title: row.title || '修模改模异常',
+      title: row.title || '修图改图异常',
       meta: [row.moldNo, row.partNo].filter(Boolean).join(' · '),
       label: '异常',
       tone: 'danger',

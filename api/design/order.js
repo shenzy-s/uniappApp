@@ -63,6 +63,13 @@ export const designOrderApi = {
     )
   },
 
+  updateItem(detailId, data = {}) {
+    return executeRequest(
+      () => http.put(`/design/order/item/${encodeURIComponent(detailId)}`, data),
+      '修改设计订单明细失败'
+    )
+  },
+
   approve(requestId, data = {}) {
     return executeRequest(
       () => http.post(`/design/order/${encodeURIComponent(requestId)}/approve`, data),
