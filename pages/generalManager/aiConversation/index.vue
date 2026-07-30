@@ -1537,13 +1537,14 @@ function priceApprovalRowsFromState(state = {}) {
 }
 
 function isGeneralManagerPriceApproval(row = {}) {
-  const source = record(row.payload)
+  const item = record(row)
+  const source = record(item.payload)
   const route = record(source.routeQuery || source.route_query)
   const businessType = firstText(
-    row.businessType,
-    row.business_type,
-    row.sourceBizType,
-    row.source_biz_type,
+    item.businessType,
+    item.business_type,
+    item.sourceBizType,
+    item.source_biz_type,
     source.businessType,
     source.business_type,
     source.sourceBizType,
@@ -1552,9 +1553,9 @@ function isGeneralManagerPriceApproval(row = {}) {
     route.business_type
   ).toLowerCase()
   const profile = firstText(
-    row.profile,
-    row.approvalProfile,
-    row.approval_profile,
+    item.profile,
+    item.approvalProfile,
+    item.approval_profile,
     source.profile,
     source.approvalProfile,
     source.approval_profile,
@@ -1562,7 +1563,7 @@ function isGeneralManagerPriceApproval(row = {}) {
     route.approvalProfile,
     route.approval_profile
   ).toLowerCase()
-  const title = firstText(row.title, record(row.summary).title, row.summary, source.title, record(source.summary).title)
+  const title = firstText(item.title, record(item.summary).title, item.summary, source.title, record(source.summary).title)
   return businessType === 'purchase_price_approval'
     || profile === 'general_manager_price'
     || profile === 'general_manager_price_approval'
@@ -1570,11 +1571,12 @@ function isGeneralManagerPriceApproval(row = {}) {
 }
 
 function priceApprovalSourceMode(row = {}) {
-  const payload = record(row.payload)
-  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const item = record(row)
+  const payload = record(item.payload)
+  const route = record(payload.routeQuery || payload.route_query || item.routeQuery || item.route_query)
   return firstText(
-    row.sourceMode,
-    row.source_mode,
+    item.sourceMode,
+    item.source_mode,
     payload.sourceMode,
     payload.source_mode,
     route.sourceMode,
@@ -1583,13 +1585,14 @@ function priceApprovalSourceMode(row = {}) {
 }
 
 function approvalBusinessTypeFromRow(row = {}) {
-  const payload = record(row.payload)
-  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const item = record(row)
+  const payload = record(item.payload)
+  const route = record(payload.routeQuery || payload.route_query || item.routeQuery || item.route_query)
   return firstText(
-    row.businessType,
-    row.business_type,
-    row.sourceBizType,
-    row.source_biz_type,
+    item.businessType,
+    item.business_type,
+    item.sourceBizType,
+    item.source_biz_type,
     payload.businessType,
     payload.business_type,
     payload.sourceBizType,
@@ -1600,13 +1603,14 @@ function approvalBusinessTypeFromRow(row = {}) {
 }
 
 function approvalRequestId(row = {}) {
-  const payload = record(row.payload)
-  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const item = record(row)
+  const payload = record(item.payload)
+  const route = record(payload.routeQuery || payload.route_query || item.routeQuery || item.route_query)
   return firstText(
-    row.requestId,
-    row.request_id,
-    row.businessId,
-    row.business_id,
+    item.requestId,
+    item.request_id,
+    item.businessId,
+    item.business_id,
     payload.requestId,
     payload.request_id,
     payload.businessId,
@@ -1619,11 +1623,12 @@ function approvalRequestId(row = {}) {
 }
 
 function approvalInstanceId(row = {}) {
-  const payload = record(row.payload)
-  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const item = record(row)
+  const payload = record(item.payload)
+  const route = record(payload.routeQuery || payload.route_query || item.routeQuery || item.route_query)
   return firstText(
-    row.instanceId,
-    row.instance_id,
+    item.instanceId,
+    item.instance_id,
     payload.instanceId,
     payload.instance_id,
     route.instanceId,
@@ -1632,13 +1637,14 @@ function approvalInstanceId(row = {}) {
 }
 
 function approvalProcessCode(row = {}) {
-  const payload = record(row.payload)
-  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const item = record(row)
+  const payload = record(item.payload)
+  const route = record(payload.routeQuery || payload.route_query || item.routeQuery || item.route_query)
   return firstText(
-    row.processCode,
-    row.process_code,
-    row.templateCode,
-    row.template_code,
+    item.processCode,
+    item.process_code,
+    item.templateCode,
+    item.template_code,
     payload.processCode,
     payload.process_code,
     route.processCode,
@@ -1647,13 +1653,14 @@ function approvalProcessCode(row = {}) {
 }
 
 function priceApprovalTodoId(row = {}) {
-  const payload = record(row.payload)
-  const route = record(payload.routeQuery || payload.route_query || row.routeQuery || row.route_query)
+  const item = record(row)
+  const payload = record(item.payload)
+  const route = record(payload.routeQuery || payload.route_query || item.routeQuery || item.route_query)
   return firstText(
-    row.taskId,
-    row.task_id,
-    row.todoId,
-    row.todo_id,
+    item.taskId,
+    item.task_id,
+    item.todoId,
+    item.todo_id,
     payload.taskId,
     payload.task_id,
     payload.todoId,

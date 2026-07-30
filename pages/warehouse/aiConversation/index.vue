@@ -947,6 +947,7 @@ const localSessions = ref([])
 const roleQueueSummary = ref(null)
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
+const completedRoleTaskKeys = ref([])
 const warehouseReconcileOpen = ref(false)
 const warehouseOutsourceOpen = ref(false)
 const reconcileTaskDetails = ref({})
@@ -1037,7 +1038,10 @@ const busy = computed(() => loading.value || sending.value || roleQueueLoading.v
 const todoLoading = computed(() => roleQueueLoading.value || qualityDispatchLoading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
 const roleQueueItems = computed(() => dedupeRoleQueueTasks(roleQueueRows(roleQueueSummary.value).map(normalizeWarehouseRoleTask)))
-const activeRoleQueueTasks = computed(() => roleQueueItems.value.filter((item) => WAREHOUSE_ACTIVE_TASK_STATUSES.includes(compactText(item.status))))
+const activeRoleQueueTasks = computed(() => roleQueueItems.value.filter((item) => (
+  WAREHOUSE_ACTIVE_TASK_STATUSES.includes(compactText(item.status))
+  && !completedRoleTaskKeys.value.includes(roleTaskCompletionKey(item))
+)))
 const warehouseOutsourceSupplyTasks = computed(() => activeRoleQueueTasks.value.filter(isOutsourceMaterialSupplyTask))
 const primaryActiveTasks = computed(() => activeRoleQueueTasks.value.filter((item) => !isOutsourceMaterialSupplyTask(item)))
 const warehouseReconcileTasks = computed(() => primaryActiveTasks.value.filter(isWarehouseReconcileTask))
@@ -2622,6 +2626,19 @@ function taskIds(task = {}) {
   const single = firstText(payload.taskId, payload.task_id, payload.supplyTaskId, payload.supply_task_id, payload.id, task.source_biz_id, task.sourceBizId, task.id)
   return single ? [single] : []
 }
+function roleTaskCompletionKey(task = {}) {
+  const ids = taskIds(task).map((value) => String(value)).sort()
+  return [
+    firstText(task.task_type, task.taskType, task.kind),
+    ids.join(','),
+    firstText(task.source_biz_id, task.sourceBizId, task.id)
+  ].join(':')
+}
+function dismissCompletedRoleTask(task = {}) {
+  const key = roleTaskCompletionKey(task)
+  if (!key || completedRoleTaskKeys.value.includes(key)) return
+  completedRoleTaskKeys.value = [...completedRoleTaskKeys.value, key]
+}
 async function submitWarehouseTask(task) {
   if (workflowSubmitting.value) return
   if (warehouseTaskHasNoAvailableInbound(task)) {
@@ -2669,6 +2686,7 @@ async function submitWarehouseTask(task) {
       toast.showErrorToast(res?.message || '提交失败')
       return
     }
+    dismissCompletedRoleTask(task)
     toast.showSuccessToast(res.data?.message || '已提交 ERP')
     await loadTodoPage()
   } finally {

@@ -129,6 +129,18 @@ function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
 }
 
+function normalizeList(response = {}) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.items)) return response.data.items
+  if (Array.isArray(response?.data?.tasks)) return response.data.tasks
+  if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.items)) return response.items
+  if (Array.isArray(response?.tasks)) return response.tasks
+  return []
+}
+
 function roleNotificationUrl(action, sessionId, notificationId) {
   const params = []
   if (hasText(sessionId)) {
