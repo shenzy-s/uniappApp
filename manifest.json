@@ -109,7 +109,7 @@
     "quickapp" : {},
     /* 小程序特有相关 */
     "mp-weixin" : {
-        "appid" : "",
+        "appid" : "wx5abdcb6e7a7a25c7",
         "setting" : {
             "urlCheck" : false
         },
