@@ -14,17 +14,7 @@ function hasText(value) {
 }
 
 export function erpApiUrl(path) {
-  const normalizedPath = String(path || '').startsWith('/') ? String(path) : `/${String(path || '')}`
-  let targetUrl = normalizedPath
-  // #ifdef H5
-  if (import.meta.env.DEV) {
-    const location = globalThis?.location
-    const protocol = location?.protocol === 'https:' ? 'https:' : 'http:'
-    const host = String(location?.hostname || '').trim() || 'localhost'
-    targetUrl = `${protocol}//${host}:19199/erp-api${normalizedPath}`
-  }
-  // #endif
-  return targetUrl
+  return String(path || '').startsWith('/') ? String(path) : `/${String(path || '')}`
 }
 
 function getAuthToken() {

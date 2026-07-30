@@ -155,11 +155,15 @@ export const processorApi = {
     )
   },
 
-  listFlowTraces(query = {}) {
+  listOrderCenter(query = {}) {
     return executeRequest(
-      () => http.get('/entrust/monitor/flow-traces', cleanQuery({ limit: 40, ...query })),
-      'load processor flow traces failed',
-      { data: [] }
+      () => http.get('/entrust/fulfillment/processor/order-center', cleanQuery({
+        pageNum: 1,
+        pageSize: 100,
+        ...query,
+      })),
+      'load processor order center failed',
+      { rows: [], data: [], total: 0 }
     )
   },
 

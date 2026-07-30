@@ -39,18 +39,6 @@ export default {
 		},
 		// 是否是比较老的webview，在一些老的webview中，需要进行一些特殊处理
 		isOldWebView() {
-			// #ifndef APP-NVUE || MP-KUAISHOU
-			try {
-				const systemInfos = u.getSystemInfoSync(true).system.split(' ');
-				const deviceType = systemInfos[0];
-				const version = parseInt(systemInfos[1]);
-				if ((deviceType === 'iOS' && version <= 10) || (deviceType === 'Android' && version <= 6)) {
-					return true;
-				}
-			} catch(e) {
-				return false;
-			}
-			// #endif
 			return false;
 		},
 		// 当前组件的$slots，兼容不同平台

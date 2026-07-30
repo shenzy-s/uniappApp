@@ -42,6 +42,24 @@ function uniqueList(values = []) {
   return Array.from(new Set(values.map(text).filter(Boolean)))
 }
 
+function canUseUniMethod(method) {
+  try {
+    return typeof uni !== 'undefined'
+      && typeof uni[method] === 'function'
+      && (typeof uni.canIUse !== 'function' || uni.canIUse(method))
+  } catch (error) {
+    return false
+  }
+}
+
+function getDeviceInfo() {
+  try {
+    return canUseUniMethod('getDeviceInfo') ? (uni.getDeviceInfo() || {}) : {}
+  } catch (error) {
+    return {}
+  }
+}
+
 function getStoredUserInfo() {
   try {
     return uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
@@ -79,7 +97,7 @@ function getAppId() {
   } catch (error) {}
 
   try {
-    const baseInfo = typeof uni.getAppBaseInfo === 'function' ? uni.getAppBaseInfo() : {}
+    const baseInfo = canUseUniMethod('getAppBaseInfo') ? uni.getAppBaseInfo() : {}
     return normalizeAppId(baseInfo.appId || baseInfo.appid)
   } catch (error) {
     return ''
@@ -87,27 +105,36 @@ function getAppId() {
 }
 
 function getDeviceId() {
-  try {
-    const systemInfo = typeof uni.getSystemInfoSync === 'function' ? uni.getSystemInfoSync() : {}
-    return text(systemInfo.deviceId || systemInfo.deviceID || systemInfo.device_id)
-  } catch (error) {
-    return ''
+  const deviceInfo = getDeviceInfo()
+  return text(deviceInfo.deviceId || deviceInfo.deviceID || deviceInfo.device_id)
+}
+
+function normalizePushPlatform(value) {
+  const platform = text(value).toLowerCase()
+  if (!platform) return ''
+  if (platform.includes('ios')) return 'app-ios'
+  if (platform.includes('android') || platform.includes('harmony') || platform.includes('openharmony') || platform.includes('hmos')) {
+    return 'app-android'
   }
+  return ''
 }
 
 function getPushPlatform() {
-  try {
-    const systemInfo = typeof uni.getSystemInfoSync === 'function' ? uni.getSystemInfoSync() : {}
-    const platform = text(systemInfo.osName || systemInfo.platform).toLowerCase()
-    if (platform.includes('ios')) return 'app-ios'
-    if (platform.includes('android')) return 'app-android'
-  } catch (error) {}
+  const deviceInfo = getDeviceInfo()
+  const platform = normalizePushPlatform([
+    deviceInfo['os' + 'Name'],
+    deviceInfo['plat' + 'form'],
+    deviceInfo.system,
+    deviceInfo['os' + 'Version'],
+    deviceInfo['device' + 'Brand'],
+    deviceInfo['device' + 'Model']
+  ].filter(Boolean).join(' '))
+  if (platform) return platform
 
   try {
     if (typeof plus !== 'undefined' && plus.os && plus.os.name) {
-      const osName = text(plus.os.name).toLowerCase()
-      if (osName.includes('ios')) return 'app-ios'
-      if (osName.includes('android')) return 'app-android'
+      const osName = normalizePushPlatform(plus.os.name)
+      if (osName) return osName
     }
   } catch (error) {}
 

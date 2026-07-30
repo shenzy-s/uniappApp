@@ -28,12 +28,15 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
-    header['x-procurement-token'] = `Bearer ${token}`
-    header['x-erp-token'] = `Bearer ${token}`
-    header['x-erp-authorization'] = `Bearer ${token}`
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
   }
 
   return new Promise((resolve, reject) => {
@@ -48,8 +51,12 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAIGOU 璇锋眰澶辫触 (${res.statusCode})`
-        reject(new Error(String(message)))
+        const detail = res.data?.detail
+        const message = detail?.message || detail || res.data?.message || res.data?.msg || `CAIGOU 请求失败 (${res.statusCode})`
+        const error = new Error(String(message))
+        error.statusCode = res.statusCode
+        error.code = detail?.code || res.data?.code || res.data?.errorCode || res.data?.error_code || null
+        reject(error)
       },
       fail: (error) => reject(new Error(error.errMsg || 'CAIGOU 缃戠粶璇锋眰澶辫触'))
     })
@@ -113,11 +120,65 @@ export const financeAiConversationApi = {
   async getRoleQueueSummary() {
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}?itemLimit=200`
       })
       return success(data)
     } catch (error) {
       return failure(error, '鍔犺浇璐㈠姟浜哄憳寰呭姙澶辫触', { data: [] })
+    }
+  },
+
+  async getReconcileStatement(statementId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取财务对账明细失败', { data: null })
+    }
+  },
+
+  async getReconcileStatementDetailDocumentChain(statementId, detailId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/document-chain`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败', { data: null })
+    }
+  },
+
+  async saveReconcileStatementDetailReview(statementId, detailId, input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/review${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'PUT',
+        data: {
+          businessRevision: input.businessRevision,
+          reviewRole: 'finance',
+          remark: String(input.remark || '').trim() || undefined,
+          confirmed: input.confirmed !== false
+        }
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '保存财务明细复核失败')
+    }
+  },
+
+  async submitReconcileWorkflowTask(taskId, action, input = {}) {
+    try {
+      if (!['approve', 'reject'].includes(action)) throw new Error('财务对账审批动作无效')
+      const data = await caigouRequest({
+        url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'POST',
+        data: input
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, action === 'approve' ? '财务确认对账失败' : '财务退回对账失败')
     }
   },
 

@@ -10,7 +10,7 @@ test('mobile material execution uses the same ERP contract as web', () => {
   const mobileApi = read('api/warehouse/materialCheck.js')
   const moldPage = read('pages/system/mold/index.vue')
 
-  assert.match(mobileApi, /http\.post\(erpApiUrl\(`\/material\/check\/execute\/\$\{encodeURIComponent\(moldId\)\}`\)\)/)
+  assert.match(mobileApi, /http\.post\(`\/material\/check\/execute\/\$\{encodeURIComponent\(moldId\)\}`\)/)
   assert.match(moldPage, /materialCheckApi\.execute\(detail\.value\.id\)/)
   assert.match(moldPage, /await refreshDetailAfterCheck\(\)/)
   assert.match(moldPage, /物料齐套检查执行成功/)
@@ -63,28 +63,27 @@ test('real failures and stale records are not reported as successful checks', as
   assert.equal(stale.success, false)
 })
 
-test('H5 check APIs use the existing CORS proxy before sending mutations', () => {
+test('H5 check APIs use relative paths through the shared direct ERP client', () => {
   const request = read('api/request.js')
   const materialApi = read('api/warehouse/materialCheck.js')
   const partApi = read('api/production/partCheck.js')
 
-  assert.match(request, /export function erpApiUrl\(path\)/)
-  assert.match(request, /if \(import\.meta\.env\.DEV\)/)
-  assert.match(request, /:19199\/erp-api\$\{normalizedPath\}/)
-  assert.match(materialApi, /import \{ erpApiUrl, http \} from '\.\.\/request'/)
-  assert.match(partApi, /import \{ erpApiUrl, http \} from '\.\.\/request'/)
-  assert.doesNotMatch(materialApi, /http\.post\(`\/material\/check/)
-  assert.doesNotMatch(partApi, /http\.post\(`\/part\/check/)
+  assert.match(request, /const requestUrl = url\.startsWith\('http'\) \? url : BASE_URL \+ url/)
+  assert.doesNotMatch(request, /erpApiUrl|\/erp-api/)
+  assert.match(materialApi, /import \{ http \} from '\.\.\/request'/)
+  assert.match(partApi, /import \{ http \} from '\.\.\/request'/)
+  assert.match(materialApi, /http\.post\(`\/material\/check/)
+  assert.match(partApi, /http\.post\(`\/part\/check/)
 })
 
-test('material and part check history operations share the CORS-safe endpoint resolver', () => {
+test('material and part check history operations use direct ERP paths', () => {
   const materialApi = read('api/warehouse/materialCheck.js')
   const partApi = read('api/production/partCheck.js')
 
   for (const path of ['record/list', 'detail/list', 'record/', 'execute/']) {
-    assert.match(materialApi, new RegExp(`erpApiUrl\\(.*material/check/${path}`))
+    assert.match(materialApi, new RegExp(`['\`]/material/check/${path}`))
   }
   for (const path of ['record/list', 'detail/list', 'execute/']) {
-    assert.match(partApi, new RegExp(`erpApiUrl\\(.*part/check/${path}`))
+    assert.match(partApi, new RegExp(`['\`]/part/check/${path}`))
   }
 })

@@ -57,6 +57,30 @@ test('总经理 ERP 审批详情消费通用流程与明细契约', () => {
   assert.match(page, /Promise\.allSettled\(\[loadPriceApprovalInbox\(\), loadRoleQueueTodo\(\)\]\)/)
 })
 
+test('总经理价格审批详情与 Web 共用专用待办契约并展示完整逐行决策', () => {
+  const page = read('pages/generalManager/aiConversation/index.vue')
+  const api = read('api/generalManager/aiConversation.js')
+
+  assert.match(api, /async getPriceApprovalTodo\(todoId\)/)
+  assert.match(api, /\/api\/procurement\/price-approval\/todos\/\$\{encodeURIComponent\(String\(todoId\)\)\}/)
+  assert.match(api, /async handlePriceApprovalTodo\(todoId, action, payload = \{\}\)/)
+  assert.match(page, /generalManagerAiConversationApi\.getPriceApprovalTodo\(detailPayload\.todoId\)/)
+  assert.match(page, /generalManagerAiConversationApi\.handlePriceApprovalTodo/)
+  assert.match(page, /Object\.keys\(record\(record\(priceApprovalDetail\.value\)\.todo\)\)\.length > 0/)
+  assert.match(page, /candidate\.length > longest\.length \? candidate : longest/)
+  assert.match(page, />明细数</)
+  assert.match(page, />候选供应商</)
+  assert.match(page, />最低价供应商</)
+  assert.match(page, />报价参考</)
+  assert.match(page, />审批价格</)
+  assert.match(page, />接单供应商</)
+  assert.match(page, />接单价格</)
+  assert.match(page, />订单交期</)
+  assert.match(page, /v-for="\(row, index\) in priceApprovalDetailRows"/)
+  assert.match(page, /lines: action === 'approve' \? lines : \[\]/)
+  assert.match(page, /请完整填写每条明细的审批价格、接单供应商和接单价格/)
+})
+
 test('总经理审批详情保留重采版本并合并展示契约', () => {
   const page = read('pages/generalManager/aiConversation/index.vue')
   const extractPriceApprovalDetail = loadApprovalDetailExtractor(page)
