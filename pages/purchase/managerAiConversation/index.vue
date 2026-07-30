@@ -280,6 +280,7 @@ import {
   approvalBusinessKey,
   approvalInstanceId,
   approvalIsPending,
+  approvalReviewedVersion,
   approvalRequiresVersion,
   authoritativeApprovalRows,
   canOpenApproval,
@@ -599,7 +600,11 @@ const approvalMaterialSubtitle = computed(() => {
 const approvalNodes = computed(() => normalizeList(approvalDetail.value.nodes || approvalDetail.value.workflow?.nodes))
 const approvalRecords = computed(() => normalizeList(approvalDetail.value.records || approvalDetail.value.workflow?.records))
 const commentRequired = computed(() => Boolean(approvalInteraction.value.commentRequired || approvalInteraction.value.comment_required))
-const approvalVersion = computed(() => firstText(approvalDetail.value.version, approvalDetail.value.task?.version, selectedApproval.value?.version, selectedApproval.value?.approvalVersion, selectedApproval.value?.approval_version))
+const approvalVersion = computed(() => approvalReviewedVersion(
+  approvalDetail.value,
+  approvalInteraction.value,
+  selectedApproval.value
+))
 const approvalVersionRequired = computed(() => {
   const row = selectedApproval.value || {}
   const processCode = firstText(row.processCode, row.process_code, approvalDetailValue(approvalDetail.value, 'processCode', 'process_code', 'templateCode', 'template_code'))
