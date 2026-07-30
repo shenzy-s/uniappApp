@@ -139,6 +139,26 @@ const quoteLines = ref([])
 const quoteForm = reactive({ totalText: '', deliveryDate: '', note: '' })
 let loadSequence = 0
 
+function isAlreadySubmittedQuoteResponse(response = {}) {
+  const message = trimText(response.message || response.msg)
+  return Number(response.code) === 601 || (
+    message.includes('已提交报价') &&
+    message.includes('不能重复填写')
+  )
+}
+
+function handleInvalidSubmittedQuote(response = {}) {
+  if (!isAlreadySubmittedQuoteResponse(response)) return false
+  toast.showErrorToast(response.message || response.msg || '该询价已提交报价，无需重复填写')
+  emit('submitted', {
+    invitationId: currentItem.value.invitation_id,
+    todoId: currentTodo.value.id,
+    stale: true,
+  })
+  close()
+  return true
+}
+
 const QUOTE_META_PART_NO = '__QUOTE_META__'
 const todoTitle = computed(() => trimText(currentTodo.value?.title))
 const quoteTotalText = computed(() => formatMoney(quoteTotal()))
@@ -346,6 +366,7 @@ async function saveDraft() {
       draft_quote_json: buildDraftJson(),
     })
     if (response.code !== API_CODE_SUCCESS) {
+      if (handleInvalidSubmittedQuote(response)) return
       toast.showErrorToast(response.message || '保存失败')
       return
     }
@@ -370,6 +391,7 @@ async function submitQuote() {
       draft_quote_json: buildDraftJson(),
     })
     if (draftResponse.code !== API_CODE_SUCCESS) {
+      if (handleInvalidSubmittedQuote(draftResponse)) return
       toast.showErrorToast(draftResponse.message || '保存报价失败')
       return
     }
@@ -380,6 +402,7 @@ async function submitQuote() {
       note: `${quoteMode.value === 'lump' ? '【整单总价】' : ''}${trimText(quoteForm.note)}`,
     })
     if (response.code !== API_CODE_SUCCESS) {
+      if (handleInvalidSubmittedQuote(response)) return
       toast.showErrorToast(response.message || '发送失败')
       return
     }

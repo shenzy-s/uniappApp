@@ -618,6 +618,7 @@
               <view class="gantt-scale-units">
                 <button :class="ganttScaleUnit === 'hour' ? 'active' : ''" @click="setGanttScaleUnit('hour')">小时</button>
                 <button :class="ganttScaleUnit === 'day' ? 'active' : ''" @click="setGanttScaleUnit('day')">天</button>
+                <button :class="ganttScaleUnit === 'week' ? 'active' : ''" @click="setGanttScaleUnit('week')">周</button>
               </view>
               <text class="readonly-chip">只读查看</text>
             </view>
@@ -676,7 +677,7 @@
                   <view
                     class="gantt-time-bar"
                     :class="row.barClass"
-                    :style="{ left: `${row.left}%`, width: `${row.width}%` }"
+                    :style="{ left: `${row.left}%`, width: `${row.width}%`, background: row.barColor }"
                     :title="ganttRowTooltip(row)"
                     @click.stop="showGanttRowInfo(row)"
                   />
@@ -1572,13 +1573,13 @@
                   <button @click="stepExceptionHours(0.5)">+</button>
                 </view>
               </view>
-              <view class="exception-report-field">
+              <view class="exception-report-field required">
                 <text>责任部门</text>
                 <picker mode="selector" :range="exceptionDeptLabels" :value="exceptionDeptIndex" @change="changeExceptionDept">
                   <view>{{ exceptionDeptLabel }}</view>
                 </picker>
               </view>
-              <view class="exception-report-field">
+              <view class="exception-report-field required">
                 <text>责任人</text>
                 <picker mode="selector" :range="exceptionUserLabels" :value="exceptionUserIndex" @change="changeExceptionUser">
                   <view>{{ exceptionUserLabel }}</view>
@@ -2020,6 +2021,8 @@ const qualityDispatchTodos = ref([])
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
 const orderRows = ref([])
+const pickerOrderRowsRaw = ref([])
+const pickerScheduleRows = ref([])
 const orderLoading = ref(false)
 const orderError = ref('')
 const orderQueryDraft = ref('')
@@ -2173,6 +2176,34 @@ const ganttPartFilterOpen = ref(false)
 const ganttScaleValue = ref(1)
 const ganttScaleUnit = ref('day')
 const ganttActiveRow = ref(null)
+const GANTT_UNIT_MS = {
+  hour: 3600000,
+  day: 86400000,
+  week: 86400000 * 7
+}
+const GANTT_STATUS_COLOR_MAP = {
+  running: '#52c41a',
+  started: '#52c41a',
+  paused: '#fa8c16',
+  scheduled: '#1677ff',
+  sendback: '#d4b106',
+  completed: '#8c8c8c',
+  canceled: '#ff4d4f',
+  confirmed: '#52c41a',
+  proposed: '#1677ff',
+  closed: '#ff4d4f',
+  outsourced: '#ff4d4f',
+  outsource_ready: '#ff4d4f',
+  outsource_in_progress: '#ff4d4f',
+  '已排产': '#1677ff',
+  '计划中': '#1677ff',
+  '执行中': '#52c41a',
+  '已开始': '#52c41a',
+  '暂停': '#fa8c16',
+  '已完成': '#8c8c8c',
+  '已取消': '#ff4d4f',
+  '委外': '#ff4d4f'
+}
 const LOCAL_SESSIONS_KEY = 'production_planner_ai_sessions'
 
 let urgentRouteSeed = 0
@@ -2329,7 +2360,8 @@ const orderMetrics = computed(() => {
 })
 const pickerOrderRows = computed(() => {
   const keyword = pickerSearch.value.trim().toLowerCase()
-  const rows = keyword ? orderRows.value.filter((row) => pickerSearchText(row).includes(keyword)) : orderRows.value
+  const sourceRows = pickerOrderRowsRaw.value.length ? pickerOrderRowsRaw.value : orderRows.value
+  const rows = keyword ? sourceRows.filter((row) => pickerSearchText(row).includes(keyword)) : sourceRows
   const uniqueRows = new Map()
   rows.forEach((row) => {
     const orderNo = firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)
@@ -2368,7 +2400,7 @@ const ganttSelectedPartKeys = computed(() => new Set(ganttSelectedParts.value.ma
 const ganttPartDraftKeys = computed(() => new Set(ganttPartDraftParts.value.map(normalizeGanttPart)))
 const ganttScaleMs = computed(() => {
   const value = Math.max(1, Number(ganttScaleValue.value) || 1)
-  return value * (ganttScaleUnit.value === 'hour' ? 3600000 : 86400000)
+  return value * (GANTT_UNIT_MS[ganttScaleUnit.value] || GANTT_UNIT_MS.day)
 })
 const ganttVisibleRange = computed(() => {
   const sourceRows = ganttChartSourceRows()
@@ -2402,6 +2434,7 @@ const ganttChartRows = computed(() => {
       const width = Math.max(1.8, Math.min(100 - left, ((visibleEnd - visibleStart) / range) * 100))
       const outsourced = Boolean(item.is_outsourced || item.isOutsourced || item.is_outsource || item.outsourced)
         || /outsource|委外/i.test(firstText(item.status, item.status_label, item.operation_type, item.operationType))
+      const barColor = ganttBarColor(item, outsourced)
       const resource = firstText(item.resource, item.resource_id, item.machine, item.machine_id)
       const status = firstText(item.status_label, item.statusLabel, item.status, outsourced ? '委外' : '已排产')
       const source = firstText(item.source_label, item.sourceLabel, item.source, item.origin, outsourced ? '委外排产' : '正式排产')
@@ -2417,7 +2450,8 @@ const ganttChartRows = computed(() => {
         endText: formatGanttTime(end),
         left,
         width,
-        barClass: outsourced ? 'outsourced' : 'formal'
+        barClass: outsourced ? 'outsourced' : 'formal',
+        barColor
       }
     })
 })
@@ -2445,11 +2479,11 @@ const ganttTimelineLabels = computed(() => {
   return labels
 })
 const ganttTimelineWidth = computed(() => {
-  const columnWidth = ganttScaleUnit.value === 'hour' ? 128 : 220
+  const columnWidth = ganttScaleUnit.value === 'hour' ? 128 : (ganttScaleUnit.value === 'week' ? 300 : 220)
   return Math.max(820, ganttTimelineLabels.value.length * columnWidth)
 })
 const ganttMobileTimelineWidth = computed(() => {
-  const columnWidth = ganttScaleUnit.value === 'hour' ? 160 : 640
+  const columnWidth = ganttScaleUnit.value === 'hour' ? 160 : (ganttScaleUnit.value === 'week' ? 840 : 640)
   return Math.max(640, ganttTimelineLabels.value.length * columnWidth)
 })
 const ganttSectionTitle = computed(() => {
@@ -2464,7 +2498,8 @@ const ganttScopeText = computed(() => {
 })
 const pickerDeviceRows = computed(() => {
   const map = new Map()
-  orderRows.value.forEach((row) => {
+  const sourceRows = pickerScheduleRows.value.length ? pickerScheduleRows.value : orderRows.value
+  sourceRows.forEach((row) => {
     const device = firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource)
     if (!device) return
     const key = device.toLowerCase()
@@ -2495,9 +2530,11 @@ const selectedPickerRows = computed(() => {
   const selected = normalizeList(selectedPickerItems.value)
   if (!selected.length) return []
   const workOrders = new Set(selected.map((item) => firstText(item.workOrder, item.work_order, item.orderNo, item.order_no, item.order)).filter(Boolean))
-  const rows = workOrders.size
-    ? orderRows.value.filter((row) => workOrders.has(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)))
+  const sourceRows = pickerScheduleRows.value.length ? pickerScheduleRows.value : orderRows.value
+  let rows = workOrders.size
+    ? sourceRows.filter((row) => workOrders.has(firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order)))
     : selected
+  if (!rows.length) rows = selected
   const byKey = new Map()
   rows.forEach((row) => byKey.set(orderRowKey(row), row))
   return Array.from(byKey.values())
@@ -3701,10 +3738,20 @@ function formatGanttTime(timestamp) {
   const date = new Date(timestamp)
   return `${formatGanttDate(timestamp)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
+function ganttBarColor(item = {}, outsourced = false) {
+  const blocked = Boolean(item.resource_blocked || item.resourceBlocked || item.capacity_blocked || item.capacityBlocked)
+  if (blocked || outsourced) return '#ff4d4f'
+  const statusKey = String(firstText(item.status, item.status_label, item.statusLabel, item.business_status, item.businessStatus)).trim().toLowerCase()
+  return GANTT_STATUS_COLOR_MAP[statusKey] || '#1677ff'
+}
 function floorGanttScaleTime(timestamp) {
   const date = new Date(timestamp)
-  if (ganttScaleUnit.value === 'day') {
+  if (ganttScaleUnit.value === 'day' || ganttScaleUnit.value === 'week') {
     date.setHours(0, 0, 0, 0)
+    if (ganttScaleUnit.value === 'week') {
+      const day = date.getDay() || 7
+      date.setDate(date.getDate() - day + 1)
+    }
     return date.getTime()
   }
   const step = Math.max(1, Number(ganttScaleValue.value) || 1)
@@ -3714,7 +3761,7 @@ function floorGanttScaleTime(timestamp) {
 }
 function formatGanttScaleLabel(timestamp) {
   const date = new Date(timestamp)
-  if (ganttScaleUnit.value === 'day') return formatGanttDate(timestamp)
+  if (ganttScaleUnit.value === 'day' || ganttScaleUnit.value === 'week') return formatGanttDate(timestamp)
   return `${formatGanttDate(timestamp)} ${String(date.getHours()).padStart(2, '0')}:00`
 }
 function formatGanttDuration(hours) {
@@ -3723,11 +3770,11 @@ function formatGanttDuration(hours) {
   return `${Number(hours.toFixed(2))} 小时`
 }
 function changeGanttScale(delta) {
-  const limit = ganttScaleUnit.value === 'hour' ? 24 : 14
+  const limit = ganttScaleUnit.value === 'hour' ? 24 : (ganttScaleUnit.value === 'week' ? 12 : 14)
   ganttScaleValue.value = Math.max(1, Math.min(limit, ganttScaleValue.value + delta))
 }
 function setGanttScaleUnit(unit) {
-  if (!['hour', 'day'].includes(unit)) return
+  if (!['hour', 'day', 'week'].includes(unit)) return
   ganttScaleUnit.value = unit
   ganttScaleValue.value = 1
 }
@@ -3958,11 +4005,9 @@ function latestGanttContext() {
     const fileMold = fileName.match(/M\d{6,}-P\d+/i)?.[0] || ''
     const mold = firstText(result.moldNo, result.mold_no, result.mold, summary.moldNo, summary.mold_no, summary.mold, firstRow.moldNo, firstRow.mold_no, firstRow.mold, fileMold)
     const project = firstText(result.projectNo, result.project_no, result.project, summary.projectNo, summary.project_no, summary.project, firstRow.projectNo, firstRow.project_no, firstRow.project)
-    const part = firstText(firstRow.partNo, firstRow.part_no, firstRow.partName, firstRow.part_name)
-    if (mold || project || part) {
+    if (mold || project) {
       context.mold = mold
       context.project = project
-      context.part = part
       break
     }
   }
@@ -3983,7 +4028,7 @@ async function openWorkOrderPicker() {
   pickerSearch.value = orderQuery.value || ''
   selectedPickerItem.value = selectedPickerItem.value || null
   workOrderPickerPopup.value?.open?.()
-  if (!orderRows.value.length) await loadProductionOrders()
+  await loadPickerCandidates()
 }
 function closeWorkOrderPicker() {
   workOrderPickerPopup.value?.close?.()
@@ -3994,9 +4039,7 @@ function switchPickerMode(mode) {
   selectedPickerItems.value = []
 }
 async function searchPickerItems() {
-  orderQuery.value = pickerSearch.value.trim()
-  orderQueryDraft.value = orderQuery.value
-  await loadProductionOrders()
+  await loadPickerCandidates()
 }
 async function clearPickerSearch() {
   pickerSearch.value = ''
@@ -4076,6 +4119,27 @@ function scheduleOperationText(row = {}) {
 function scheduleDeviceText(row = {}) {
   return displayValue(firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.equipmentName, row.equipment_name, row.resource))
 }
+
+function normalizePickerOrderRow(row = {}) {
+  const orderNo = firstText(row.workOrder, row.work_order, row.orderNo, row.order_no, row.order, row.name)
+  return {
+    ...row,
+    workOrder: orderNo,
+    orderNo,
+    moldNo: firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code, row.project_code),
+    partName: firstText(row.partName, row.part_name, row.item, row.itemId, row.item_id, row.partNo, row.part_no, row.partCode, row.part_code),
+    partNo: firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.itemId, row.item_id),
+    operationName: firstText(row.operationName, row.operation_name, row.processName, row.process_name),
+    machineName: firstText(row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource),
+    quantity: firstText(row.quantity, row.qty, row.count, row.planQty, row.plan_qty),
+    statusLabel: firstText(row.statusName, row.status_name, row.statusLabel, row.status_label, row.status),
+    orderType: firstText(row.orderType, row.order_type),
+    scheduledCount: firstText(row.scheduledCount, row.scheduled_count),
+    operationCount: firstText(row.operationCount, row.operation_count),
+    latestReference: firstText(row.latestReference, row.latest_reference)
+  }
+}
+
 function schedulePlanTimeText(row = {}) {
   const direct = firstText(row.planTime, row.plan_time, row.scheduleTime, row.schedule_time)
   if (direct) return displayValue(direct)
@@ -7382,6 +7446,36 @@ async function loadProductionOrders() {
     orderLoading.value = false
   }
 }
+
+async function loadPickerCandidates() {
+  orderLoading.value = true
+  orderError.value = ''
+  const keyword = pickerSearch.value.trim()
+  try {
+    const [orderRes, scheduleRes] = await Promise.all([
+      orderSchedulingApi.orders({
+        search: keyword || null,
+        keyword: keyword || null,
+        page: 1,
+        page_size: 500,
+        pageSize: 500
+      }),
+      productionPlannerAiConversationApi.listProductionOrders({
+        keyword: keyword || null,
+        pageSize: 500
+      })
+    ])
+    if (orderRes.code !== API_CODE_SUCCESS) throw new Error(orderRes.msg || '加载排产工单失败')
+    const orderData = orderRes.data || {}
+    pickerOrderRowsRaw.value = normalizeList(orderData.orders || orderData.rows || orderData.items || orderData).map(normalizePickerOrderRow)
+    pickerScheduleRows.value = scheduleRes.code === API_CODE_SUCCESS ? normalizeList(scheduleRes.data) : []
+  } catch (error) {
+    orderError.value = error?.message || '加载选择候选失败'
+  } finally {
+    orderLoading.value = false
+  }
+}
+
 function applyOrderQuery() {
   orderQuery.value = orderQueryDraft.value.trim()
   loadProductionOrders()
@@ -9345,6 +9439,14 @@ onShow(() => {
 .hint-text { display:block; margin-top:18rpx; color:#64748b; font-size:21rpx; }
 .chat-page { min-height:100%; padding-bottom:calc(300rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
 .chat-page.is-empty-chat { padding-bottom:0; }
+
+/* #ifdef MP-WEIXIN */
+.chat-head { top:0; }
+.mode-tabs { top:108rpx; }
+.content-scroll { top:220rpx; }
+.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+/* #endif */
+
 .message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
 .message-row.is-user { flex-direction:row-reverse; }
 .avatar { width:62rpx; height:62rpx; margin:0 12rpx; border-radius:50%; background:#3f7568; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
@@ -9540,7 +9642,7 @@ onShow(() => {
 .gantt-time-gridline { position:absolute; top:0; bottom:0; border-left:1rpx solid #edf1f5; }
 .gantt-time-bar { position:absolute; top:14rpx; min-width:18rpx; height:30rpx; border-radius:8rpx; box-shadow:0 3rpx 8rpx rgba(15,23,42,.12); box-sizing:border-box; cursor:pointer; }
 .gantt-time-bar:active { transform:scaleY(.9); }
-.gantt-time-bar.formal { background:#8f8f8f; }
+.gantt-time-bar.formal { background:#1677ff; }
 .gantt-time-bar.outsourced { background:#ff4d4f; }
 .cost-sheet-preplan-card { margin-top:14rpx; padding:16rpx; border:1rpx solid #d8e2ee; border-radius:14rpx; background:#f0f5fa; box-sizing:border-box; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
 .cost-sheet-preplan-head { display:flex; align-items:center; gap:12rpx; min-width:0; }
@@ -10448,13 +10550,13 @@ button::after { border:0; }
   .capacity-reserve-empty { min-height:130rpx; font-size:20rpx; }
   .capacity-reserve-foot { padding:10rpx 12rpx calc(10rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:150rpx minmax(0, 1fr); gap:10rpx; }
   .capacity-reserve-foot button { height:54rpx; min-height:54rpx; padding:0 10rpx; font-size:21rpx; line-height:52rpx; }
-  .exception-report-dialog { width:calc(100vw - 14rpx); height:84vh; max-height:84vh; border-radius:14rpx; }
-  .exception-report-head { min-height:76rpx; padding:10rpx 14rpx; }
+  .exception-report-dialog { width:calc(100vw - 48rpx); height:84vh; max-height:84vh; border-radius:16rpx; }
+  .exception-report-head { min-height:76rpx; padding:10rpx 18rpx; }
   .exception-report-head text:first-child { font-size:19rpx; }
   .exception-report-head text:last-child { font-size:30rpx; }
   .exception-report-head button { width:50rpx; height:50rpx; min-height:50rpx; }
-  .exception-report-alert { margin:10rpx 12rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
-  .exception-report-body { padding:10rpx 12rpx 14rpx; }
+  .exception-report-alert { margin:10rpx 16rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
+  .exception-report-body { padding:14rpx 16rpx 16rpx; }
   .exception-report-section { margin-bottom:10rpx; border-radius:10rpx; }
   .exception-report-section-title { height:54rpx; padding:0 14rpx; }
   .exception-report-section-title text { font-size:25rpx; }
@@ -10467,7 +10569,7 @@ button::after { border:0; }
   .exception-report-handle-tabs button { height:50rpx; min-height:50rpx; font-size:21rpx; line-height:48rpx; }
   .exception-report-stepper { height:56rpx; grid-template-columns:56rpx minmax(0, 1fr) 56rpx; }
   .exception-report-stepper button,.exception-report-stepper input { height:54rpx; min-height:54rpx; line-height:54rpx; font-size:22rpx; }
-  .exception-report-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:160rpx minmax(0, 1fr); gap:10rpx; }
+  .exception-report-foot { padding:12rpx 16rpx calc(12rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:160rpx minmax(0, 1fr); gap:10rpx; }
   .exception-report-foot button { height:58rpx; min-height:58rpx; padding:0 10rpx; font-size:23rpx; line-height:56rpx; }
   .machine-schedule-dialog { width:calc(100vw - 48rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .machine-schedule-head { height:66rpx; padding:0 16rpx 0 20rpx; }

@@ -1,6 +1,6 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { reconcileCheckExecution } from '../checkExecution'
-import { erpApiUrl, http } from '../request'
+import { http } from '../request'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -57,7 +57,7 @@ async function executeRequest(executor, fallback, defaults = {}, options = {}) {
 export const partCheckApi = {
   listRecords(query = {}) {
     return executeRequest(
-      () => http.get(erpApiUrl('/part/check/record/list'), cleanQuery(query)),
+      () => http.get('/part/check/record/list', cleanQuery(query)),
       '加载零件齐套检查记录失败',
       { rows: [], total: 0 }
     )
@@ -65,7 +65,7 @@ export const partCheckApi = {
 
   listDetails(query = {}) {
     return executeRequest(
-      () => http.get(erpApiUrl('/part/check/detail/list'), cleanQuery(query)),
+      () => http.get('/part/check/detail/list', cleanQuery(query)),
       '加载零件齐套检查明细失败',
       { rows: [], total: 0 }
     )
@@ -74,7 +74,7 @@ export const partCheckApi = {
   async execute(moldId) {
     const startedAt = Date.now()
     const response = await executeRequest(
-      () => http.post(erpApiUrl(`/part/check/execute/${encodeURIComponent(moldId)}`)),
+      () => http.post(`/part/check/execute/${encodeURIComponent(moldId)}`),
       '执行零件齐套检查失败',
       { data: {} },
       { emptyJsonAsSuccess: true }
@@ -85,7 +85,7 @@ export const partCheckApi = {
       startedAt,
       successMessage: '检查完成',
       loadRecords: () => http.get(
-        erpApiUrl('/part/check/record/list'),
+        '/part/check/record/list',
         cleanQuery({ pageNum: 1, pageSize: 3, moldId })
       ),
     })
@@ -93,7 +93,7 @@ export const partCheckApi = {
 
   remove(ids) {
     return executeRequest(
-      () => http.delete(erpApiUrl(`/part/check/${encodeURIComponent(ids)}`)),
+      () => http.delete(`/part/check/${encodeURIComponent(ids)}`),
       '删除零件齐套检查记录失败'
     )
   },

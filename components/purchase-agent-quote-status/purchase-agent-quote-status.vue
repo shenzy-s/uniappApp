@@ -5,7 +5,13 @@
         <uni-icons type="list" size="17" color="#334155" />
         <text>供应商询价状态</text>
       </view>
-      <text>{{ quotedCount }}/{{ candidates.length }} 已完成</text>
+      <view class="quote-status-head-actions">
+        <text>{{ quotedCount }}/{{ candidates.length }} 已完成</text>
+        <button v-if="quotedCount" class="quote-compare-trigger" @click.stop="openCompare(preferredCandidate)">
+          <uni-icons type="list" size="14" color="#166534" />
+          <text>比价</text>
+        </button>
+      </view>
     </view>
 
     <view v-if="candidates.length" class="supplier-list">
@@ -103,6 +109,15 @@ const props = defineProps({
 const emit = defineEmits(['compare'])
 const expandedRows = ref({})
 const quotedCount = computed(() => props.candidates.filter((candidate) => candidate.hasQuote).length)
+const preferredCandidate = computed(() => props.candidates
+  .filter((candidate) => candidate.hasQuote)
+  .slice()
+  .sort((left, right) => {
+    if (left.price === null && right.price === null) return 0
+    if (left.price === null) return 1
+    if (right.price === null) return -1
+    return left.price - right.price
+  })[0] || null)
 
 function expanded(candidate = {}) {
   return expandedRows.value[candidate.key] === true
@@ -139,8 +154,12 @@ function formatDateTime(value) {
 
 <style scoped>
 .quote-status { overflow:hidden; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; }
-.quote-status-head { min-height:66rpx; padding:0 16rpx; border-bottom:1rpx solid #dbe4ef; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; color:#64748b; font-size:20rpx; }
+.quote-status-head { min-height:66rpx; padding:0 16rpx; border-bottom:1rpx solid #dbe4ef; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; gap:10rpx; color:#64748b; font-size:20rpx; }
 .quote-status-title { display:flex; align-items:center; gap:8rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.quote-status-head-actions { min-width:0; display:flex; align-items:center; justify-content:flex-end; gap:10rpx; }
+.quote-status-head-actions > text { flex:0 0 auto; white-space:nowrap; }
+.quote-compare-trigger { flex:0 0 auto; min-width:82rpx; height:46rpx; min-height:46rpx; margin:0; padding:0 12rpx; border:1rpx solid #86b89c; border-radius:9rpx; background:#effaf4; color:#166534; display:flex; align-items:center; justify-content:center; gap:4rpx; font-size:20rpx; font-weight:900; line-height:46rpx; }
+.quote-compare-trigger::after { border:0; }
 .supplier-list { display:grid; }
 .supplier-card + .supplier-card { border-top:1rpx solid #dbe4ef; }
 .supplier-row { width:100%; min-height:102rpx; margin:0; padding:12rpx 14rpx; border:0; border-radius:0; background:#fff; display:grid; grid-template-columns:auto minmax(0,1.45fr) minmax(0,.9fr) minmax(92rpx,.65fr); align-items:center; gap:9rpx; text-align:left; }

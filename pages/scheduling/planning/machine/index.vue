@@ -188,6 +188,18 @@
                         {{ row.type === 'machine' ? row.machine.name : shortName(row.task.item) }}
                       </view>
                       <view v-for="tick in timeTicks" :key="row.key + '-grid-' + tick.key" class="time-grid" :style="{ left: tick.left + 'rpx' }" />
+                      <template v-if="row.type === 'machine'">
+                        <template v-for="(task, idx) in row.machine.tasks" :key="'summary-' + row.machine.name + '-' + taskKey(task, idx)">
+                          <view
+                            v-if="barWidth(task) > 0"
+                            :class="summaryGanttBarClass(row.machine, task, idx)"
+                            :style="{ left: barLeft(task) + 'rpx', width: barWidth(task) + 'rpx', background: taskColor(task) }"
+                            @click.stop="openChartTaskDetail(row.machine, task)"
+                          >
+                            <text v-if="barWidth(task) > 120">{{ formatHours(displayTaskHours(task)) }}</text>
+                          </view>
+                        </template>
+                      </template>
                       <template v-if="row.type === 'task'">
                         <view class="row-line" />
                         <view
@@ -589,6 +601,12 @@ function ganttBarClass(row) {
   if (isTaskActive(row.machine, row.task)) classes.push('active')
   return classes.join(' ')
 }
+function summaryGanttBarClass(machine, task, index) {
+  const classes = ['gantt-bar', 'summary-bar']
+  if (task?.is_outsourced) classes.push('outsourced')
+  if (isTaskActive(machine, task, index)) classes.push('active')
+  return classes.join(' ')
+}
 function alignTick(min) {
   const date = new Date(min)
   date.setMinutes(0, 0, 0)
@@ -863,8 +881,10 @@ button::after { border:0; }
 .time-grid { position:absolute; top:0; bottom:0; width:2rpx; background:#eef2f7; z-index:1; }
 .row-line { position:absolute; left:220rpx; right:0; top:33rpx; height:2rpx; background:#edf2f7; z-index:1; }
 .gantt-bar { position:absolute; top:22rpx; height:28rpx; min-width:14rpx; border-radius:6rpx; box-shadow:0 2rpx 8rpx rgba(37,99,235,.2); z-index:2; display:flex; align-items:center; justify-content:center; overflow:hidden; box-sizing:border-box; }
+.gantt-bar.summary-bar { top:18rpx; height:18rpx; min-width:8rpx; border-radius:5rpx; opacity:.82; z-index:3; }
 .gantt-bar.outsourced { border:2rpx solid #fca5a5; }
 .gantt-bar.active { top:18rpx; height:36rpx; z-index:5; box-shadow:0 6rpx 18rpx rgba(37,99,235,.34); }
+.gantt-bar.summary-bar.active { top:14rpx; height:26rpx; opacity:1; }
 .gantt-bar text { max-width:100%; padding:0 10rpx; color:#fff; font-size:18rpx; line-height:28rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .state-card { margin:20rpx 24rpx 0; min-height:260rpx; padding:24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; box-sizing:border-box; }
 .board-state { height:520rpx; margin-left:0; margin-right:0; }

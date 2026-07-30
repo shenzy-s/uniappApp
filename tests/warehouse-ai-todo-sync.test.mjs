@@ -24,6 +24,50 @@ test("warehouse AI todo cards show the web task fields", () => {
   assert.match(pageSource, /row\.sourceLabel/, "warehouse todo detail source should be visible");
 });
 
+test("warehouse AI separates and handles reconciliation tasks like the web role queue", () => {
+  assert.match(pageSource, /const warehouseReconcileTasks = computed\(\(\) => primaryActiveTasks\.value\.filter\(isWarehouseReconcileTask\)\)/);
+  assert.match(pageSource, /const warehouseOperationalTasks = computed\(\(\) => primaryActiveTasks\.value\.filter\(\(item\) => !isWarehouseReconcileTask\(item\)\)\)/);
+  assert.match(pageSource, /<text class="task-group-title">对账待处理<\/text>/);
+  assert.match(pageSource, /\{\{ warehouseReconcileTasks\.length \}\} 项对账任务，展开后处理/);
+  assert.match(pageSource, /v-for="task in warehouseReconcileTasks"/);
+  assert.match(pageSource, /v-for="task in warehouseOperationalTasks"/);
+  assert.doesNotMatch(pageSource, /v-for="task in roleQueueItems"/, "reconcile tasks must not be rendered as warehouse inbound cards");
+
+  for (const label of ["预览", "复核并审批", "整单退回", "仓库仅查看入库和退货流水", "全部无异议确认"]) {
+    assert.match(pageSource, new RegExp(label), `warehouse reconciliation should include ${label}`);
+  }
+  assert.match(pageSource, /@click="openReconcileDocumentChain\(row\)">\s*查看单据链/);
+  assert.match(pageSource, /<text>业务单据链<\/text>/);
+  assert.match(pageSource, /reconcileChainNodes\.length/);
+  assert.match(pageSource, /getReconcileStatementDetailDocumentChain\(statementId, detailId\)/);
+  assert.match(pageSource, /ensureReconcileTaskDetail\(task\)/);
+  assert.match(pageSource, /saveReconcileStatementDetailReview\(statementId, detailId/);
+  assert.match(pageSource, /submitReconcileWorkflowTask\(taskId, action/);
+});
+
+test("warehouse reconciliation API uses the same formal workflow endpoints as web", () => {
+  assert.match(apiSource, /\/api\/reconcile\/statements\/\$\{encodeURIComponent\(String\(statementId\)\)\}/);
+  assert.match(apiSource, /\/details\/\$\{encodeURIComponent\(String\(detailId\)\)\}\/review/);
+  assert.match(apiSource, /\/details\/\$\{encodeURIComponent\(String\(detailId\)\)\}\/document-chain/);
+  assert.match(apiSource, /reviewRole:\s*'warehouse'/);
+  assert.match(apiSource, /\/api\/reconcile\/workflow\/tasks\/\$\{encodeURIComponent\(String\(taskId\)\)\}/);
+  assert.match(apiSource, /businessRevision:\s*input\.businessRevision/);
+});
+
+test("warehouse reconciliation detail fields follow the web bizType columns", () => {
+  assert.match(pageSource, /\['part_outsource', 'process_outsource', 'outsource'\]/);
+  assert.match(pageSource, /<text>零件号：\{\{ reconcilePartNo\(row\) \}\}<\/text>/);
+  assert.match(pageSource, /<text>零件名称：\{\{ reconcilePartName\(row\) \}\}<\/text>/);
+  assert.match(pageSource, /<text v-else>物料：\{\{ reconcileMaterialName\(row\) \}\}<\/text>/);
+  assert.match(pageSource, /return firstText\(row\.materialName, row\.material_name, row\.partName, row\.part_name, '-'\)/);
+  assert.match(pageSource, /reconcileGroupItemSummary\(task, group\.rows\)/);
+  assert.doesNotMatch(
+    pageSource,
+    /row\.partName \|\| row\.partNo \|\| row\.materialName/,
+    "raw-material rows must not prefer a part name over the web material column",
+  );
+});
+
 test("warehouse AI mobile new chat prompts mirror the web prompt set", () => {
   for (const prompt of [
     "问一下青岛韩跃 M250238-P4 这单接不接",

@@ -19,10 +19,15 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
-    header['x-procurement-token'] = `Bearer ${token}`
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
   }
 
   return new Promise((resolve, reject) => {
@@ -37,8 +42,12 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
-        reject(new Error(String(message)))
+        const detail = res.data?.detail
+        const message = detail?.message || detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
+        const error = new Error(String(message))
+        error.statusCode = res.statusCode
+        error.code = detail?.code || res.data?.code || res.data?.errorCode || res.data?.error_code || null
+        reject(error)
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -70,6 +79,14 @@ function normalizeState(response = {}) {
 
 function normalizeList(response = {}) {
   return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+}
+
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => hasText(value))
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
 }
 
 export const qualityAiConversationApi = {
@@ -122,6 +139,62 @@ export const qualityAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
+  async getReconcileStatement(statementId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取品质对账明细失败')
+    }
+  },
+
+  async getReconcileStatementDetailDocumentChain(statementId, detailId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/document-chain`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败')
+    }
+  },
+
+  async saveReconcileStatementDetailReview(statementId, detailId, input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/review${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'PUT',
+        data: {
+          businessRevision: input.businessRevision,
+          reviewRole: 'quality',
+          remark: input.remark?.trim() || undefined,
+          confirmed: input.confirmed !== false
+        }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存品质对账明细复核失败')
+    }
+  },
+
+  async submitReconcileWorkflowTask(taskId, action, input = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(String(action))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'POST',
+        data: {
+          businessRevision: input.businessRevision,
+          comment: input.comment?.trim() || undefined
+        }
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '提交品质对账审批失败')
     }
   },
 

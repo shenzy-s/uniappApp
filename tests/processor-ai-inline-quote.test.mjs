@@ -27,6 +27,14 @@ test("todo normalization keeps the identifiers required to load one invitation",
   assert.match(dialogSource, /watch\(\s*\(\) => props\.openRequest/);
 });
 
+test("already-submitted quote errors invalidate and remove stale processor todos", () => {
+  assert.match(dialogSource, /Number\(response\.code\) === 601/);
+  assert.match(dialogSource, /message\.includes\('已提交报价'\)/);
+  assert.match(dialogSource, /handleInvalidSubmittedQuote\(draftResponse\)/);
+  assert.match(dialogSource, /stale:\s*true/);
+  assert.match(pageSource, /processorTodos\.value = processorTodos\.value\.filter/);
+});
+
 test("inline dialog supports the complete quote workflow", () => {
   assert.match(dialogSource, /分项报价/);
   assert.match(dialogSource, /整单总价/);

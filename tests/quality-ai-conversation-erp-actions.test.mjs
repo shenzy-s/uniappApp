@@ -16,9 +16,39 @@ test('quality todo page keeps the simple current-task panel', () => {
   assert.match(page, /<text class="panel-title">当前待办任务<\/text>/)
   assert.match(page, /没有需要处理的任务卡/)
   assert.match(page, /class="todo-empty"/)
-  assert.match(page, /async function loadTodoPage\(\) \{\s*await loadRoleQueue\(\)\s*\}/)
+  assert.match(page, /async function loadTodoPage\(\) \{\s*await loadRoleQueue\(\)[\s\S]*?ensureReconcileTaskDetail/)
   assert.doesNotMatch(page, /<text class="panel-title">品质分发待办<\/text>/)
   assert.doesNotMatch(page, /todo-summary-card/)
+})
+
+test('quality reconciliation tasks use the same role-scoped workflow as web', () => {
+  assert.match(page, /const qualityReconcileTasks = computed\(\(\) => roleQueueItems\.value\.filter\(isQualityReconcileTask\)\)/)
+  assert.match(page, /const qualityOperationalTasks = computed\(\(\) => roleQueueItems\.value\.filter\(\(task\) => !isQualityReconcileTask\(task\)\)\)/)
+  assert.match(page, /domain === 'reconcile' \|\| type\.startsWith\('reconcile_'\)/)
+  assert.match(page, /<text>对账待处理<\/text>/)
+  assert.match(page, /品质仅查看退货及协商异常/)
+  assert.match(page, /当前对账单没有品质需确认的退货或协商异常/)
+  assert.match(page, /复核并审批/)
+  assert.match(page, /全部无异议确认/)
+  assert.match(page, /整单退回/)
+  assert.match(page, /:disabled="Boolean\(reconcileSubmitting\)"/)
+  assert.match(page, /@click="openReconcileDocumentChain\(row\)">查看单据链/)
+  assert.match(page, /<text>业务单据链<\/text>/)
+  assert.doesNotMatch(page, /v-for="task in roleQueueItems"/, 'reconciliation tasks must not be rendered as inspection cards')
+
+  assert.match(source, /\/api\/reconcile\/statements\/\$\{encodeURIComponent\(String\(statementId\)\)\}/)
+  assert.match(source, /\/details\/\$\{encodeURIComponent\(String\(detailId\)\)\}\/document-chain/)
+  assert.match(source, /reviewRole:\s*'quality'/)
+  assert.match(source, /\/api\/reconcile\/workflow\/tasks\/\$\{encodeURIComponent\(String\(taskId\)\)\}/)
+  assert.match(source, /businessRevision:\s*input\.businessRevision/)
+})
+
+test('quality reconciliation preview follows web bizType detail columns', () => {
+  assert.match(page, /\['part_outsource', 'process_outsource', 'outsource'\]/)
+  assert.match(page, /<text>零件号：\{\{ reconcilePartNo\(row\) \}\}<\/text>/)
+  assert.match(page, /<text>零件名称：\{\{ reconcilePartName\(row\) \}\}<\/text>/)
+  assert.match(page, /<text v-else>物料：\{\{ reconcileMaterialName\(row\) \}\}<\/text>/)
+  assert.match(page, /物料\/零件：\{\{ reconcileMaterialPartLabel\(row\) \}\}/)
 })
 
 test('quality business actions call the existing ERP inspection API directly', () => {
