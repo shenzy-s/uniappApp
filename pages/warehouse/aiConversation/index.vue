@@ -138,7 +138,28 @@
                   <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
                 </view>
 
-                <view v-if="needsInboundWarehouseSelection(task)" class="inbound-choice-panel">
+                <view v-if="warehouseTaskActionKind(task) === 'processorInbound'" class="processor-inbound-overview">
+                  <view class="task-meta">
+                    <view v-for="meta in processorInboundPrimaryMeta(task)" :key="meta.label">
+                      <text>{{ meta.label }}</text>
+                      <text>{{ meta.value }}</text>
+                    </view>
+                  </view>
+                  <view class="processor-inbound-facts">
+                    <view v-for="meta in processorInboundFacts(task)" :key="meta.label">
+                      <text>{{ meta.label }}</text>
+                      <text>{{ meta.value }}</text>
+                    </view>
+                  </view>
+                </view>
+
+                <view v-if="isWarehouseReconcileTask(task)" class="warehouse-reconcile-panel">
+                  <text>{{ firstText(task.summary, taskPayload(task).businessTitle, '采购对账内部确认') }}</text>
+                  <text>{{ firstText(taskPayload(task).message, taskPayload(task).description, '请复核仓库入库和退货流水。') }}</text>
+                  <button class="primary-action" @click="openWarehouseReconcileTask">在 ERP 继续</button>
+                </view>
+
+                <view v-if="!isWarehouseReconcileTask(task) && needsInboundWarehouseSelection(task)" class="inbound-choice-panel">
                 <view class="inbound-choice-field">
                   <text>入库目标</text>
                   <picker
@@ -168,14 +189,14 @@
                 </view>
                 </view>
 
-                <view class="detail-title">
+                <view v-if="!isWarehouseReconcileTask(task)" class="detail-title">
                   <text>{{ task.task_type === 'outsource_material_supply_task' ? '发货明细' : '入库明细' }}</text>
                   <text>{{ warehouseTaskDetails(task).length }} 条</text>
                 </view>
-                <view v-if="warehouseTaskHasNoAvailableInbound(task)" class="inbound-conflict-note">
+                <view v-if="!isWarehouseReconcileTask(task) && warehouseTaskHasNoAvailableInbound(task)" class="inbound-conflict-note">
                   当前发货单的采购明细已被其他入库单占用，剩余可入库数量为0。明细仅供核对，不能重复入库。
                 </view>
-                <scroll-view class="table-scroll" scroll-x>
+                <scroll-view v-if="!isWarehouseReconcileTask(task)" class="table-scroll" scroll-x>
                   <view :class="['detail-table', { 'inbound-columns': warehouseTaskUsesInboundColumns(task) }]">
                     <view class="detail-row detail-head">
                       <text>名称</text>
@@ -201,7 +222,7 @@
                   </view>
                 </scroll-view>
 
-                <view v-if="canSubmitWarehouseTask(task)" class="erp-actions">
+                <view v-if="!isWarehouseReconcileTask(task) && canSubmitWarehouseTask(task)" class="erp-actions">
                   <text>ERP 操作</text>
                   <button class="primary-action" :disabled="workflowSubmitting || warehouseTaskHasNoAvailableInbound(task)" @click="submitWarehouseTask(task)">
                     <uni-icons :type="warehouseTaskHasNoAvailableInbound(task) ? 'locked' : (isOutsourceMaterialSupplyTask(task) ? 'paperplane' : 'checkbox')" size="15" color="#fff" />
@@ -1487,12 +1508,28 @@ function outsourceShipmentRowSource(row = {}, task = {}) {
     outsourceShipmentSource(task)
   ))
 }
-function warehouseTaskBadge(task = {}) { return isOutsourceMaterialSupplyTask(task) ? '发货确认' : '入库确认' }
+function warehouseTaskBadge(task = {}) {
+  if (isWarehouseReconcileTask(task)) return '仓库确认'
+  if (isOutsourceMaterialSupplyTask(task)) return '发货确认'
+  if (warehouseTaskActionKind(task) === 'processorInbound') {
+    const payload = taskPayload(task)
+    return firstText(payload.warehouseName, payload.warehouse_name, payload.warehouse, '入库确认')
+  }
+  return '入库确认'
+}
 function warehouseTaskTitle(task = {}) {
   const payload = taskPayload(task)
-  const bizNo = firstText(payload.orderNo, payload.requestNo, payload.inboundNo, payload.shipmentNo, payload.batchNo, payload.materialNo, task.source_biz_id)
+  if (isWarehouseReconcileTask(task)) {
+    const statement = getRecord(payload.statement) || {}
+    const statementNo = firstText(statement.statementNo, statement.statement_no, payload.businessNo, payload.business_no, task.source_biz_id)
+    return `仓库确认：${statementNo || '采购对账单'}`
+  }
+  const kind = warehouseTaskActionKind(task)
+  const bizNo = kind === 'processorInbound'
+    ? firstText(payload.deliveryNo, payload.delivery_no, payload.shipmentNo, payload.shipment_no, task.source_biz_id)
+    : firstText(payload.orderNo, payload.order_no, payload.requestNo, payload.request_no, payload.inboundNo, payload.inbound_no, payload.shipmentNo, payload.shipment_no, payload.batchNo, payload.batch_no, payload.materialNo, payload.material_no, task.source_biz_id)
   if (!bizNo) return firstText(task.title, '仓库任务')
-  return `${warehouseTaskBadge(task)}：${bizNo}`
+  return `${kind === 'processorInbound' ? '加工商成品待入库' : warehouseTaskBadge(task)}：${bizNo}`
 }
 function warehouseTaskMeta(task = {}) {
   const payload = taskPayload(task)
@@ -1565,6 +1602,7 @@ function toggleWarehouseTask(task = {}) {
   expandedWarehouseTasks.value = { ...expandedWarehouseTasks.value, [key]: !warehouseTaskExpanded(task) }
 }
 function inboundTypeLabel(task, payload) {
+  if (isWarehouseReconcileTask(task)) return '对账审批'
   if (task.task_type === 'outsource_material_supply_task') return firstText(payload.outsourceTypeLabel, payload.outsource_type_label, '委外发货')
   if (compactText(task.task_type || task.taskType).toLowerCase().includes('processor')) return firstText(payload.outsourceTypeLabel, payload.outsource_type_label, '零件委外')
   return firstText(payload.inboundTypeLabel, payload.inbound_type_label, '原料入库')
@@ -1612,6 +1650,7 @@ function inferredWarehouse(payload = {}) {
 function warehouseTaskActionKind(task = {}) {
   const payload = taskPayload(task)
   const type = compactText(task.task_type || task.taskType || task.type).toLowerCase()
+  if (type === 'reconcile_statement_warehouse_confirm' || type === 'reconcile_warehouse_todo') return ''
   const sourceType = compactText(payload.sourceType || payload.source_type || payload.sourceBizType || payload.source_biz_type).toLowerCase()
   const title = compactText(task.title || payload.title || payload.inboundNo || payload.inbound_no || payload.orderNo || payload.order_no)
   const badge = compactText(task.badge || task.badgeLabel || task.task_label || payload.badge || payload.badgeLabel)
@@ -1633,7 +1672,35 @@ function warehouseTaskActionKind(task = {}) {
   return ''
 }
 function warehouseTaskUsesInboundColumns(task = {}) {
-  return ['supplierInbound', 'processorInbound'].includes(warehouseTaskActionKind(task))
+  return warehouseTaskActionKind(task) === 'supplierInbound'
+}
+function isWarehouseReconcileTask(task = {}) {
+  const type = compactText(task.task_type || task.taskType || task.type).toLowerCase()
+  return type === 'reconcile_statement_warehouse_confirm' || type === 'reconcile_warehouse_todo'
+}
+function openWarehouseReconcileTask() {
+  uni.navigateTo({ url: '/pages/workflow/todo/index' })
+}
+function processorInboundPrimaryMeta(task = {}) {
+  const payload = taskPayload(task)
+  const details = warehouseTaskDetails(task)
+  return [
+    { label: '工单', value: firstText(payload.orderNo, payload.order_no) },
+    { label: '加工方', value: firstText(payload.processorName, payload.processor_name, payload.partnerName, payload.partner_name) },
+    { label: '明细', value: `${details.length} 条` },
+    { label: '数量', value: firstText(payload.qty, payload.quantity, details.reduce((sum, row) => sum + (firstNumber(row.quantity, row.qty, row.inboundQuantity, row.inbound_quantity) || 0), 0)) }
+  ].map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+}
+function processorInboundFacts(task = {}) {
+  const payload = taskPayload(task)
+  const logisticsCompany = firstText(payload.logisticsCompany, payload.logistics_company)
+  const trackingNo = firstText(payload.trackingNo, payload.tracking_no)
+  return [
+    { label: '发货单', value: firstText(payload.deliveryNo, payload.delivery_no, payload.shipmentNo, payload.shipment_no, task.source_biz_id) },
+    { label: '目标仓库', value: firstText(payload.warehouseName, payload.warehouse_name, payload.warehouse) },
+    { label: '物流', value: [logisticsCompany, trackingNo].filter(Boolean).join(' / ') },
+    { label: '发货时间', value: formatTime(firstText(payload.shippedAt, payload.shipped_at, task.created_at, task.createdAt)) }
+  ].map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
 function warehouseTaskHasNoAvailableInbound(task = {}) {
   const details = warehouseTaskDetails(task)
@@ -2298,6 +2365,17 @@ onShow(() => {
 .task-meta text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-meta text:first-child { color: #64748b; font-size: 20rpx; }
 .task-meta text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.processor-inbound-overview .task-meta { grid-template-columns:repeat(2,minmax(0,1fr)); border:1rpx solid #e2e8f0; border-radius:10rpx; overflow:hidden; }
+.processor-inbound-overview .task-meta view { border-right:1rpx solid #e2e8f0; }
+.processor-inbound-facts { margin-top:12rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.processor-inbound-facts view { min-width:0; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f1f5f9; }
+.processor-inbound-facts text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.processor-inbound-facts text:first-child { color:#64748b; font-size:19rpx; }
+.processor-inbound-facts text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
+.warehouse-reconcile-panel { margin-top:16rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:11rpx; background:#f8fafc; display:grid; gap:10rpx; }
+.warehouse-reconcile-panel > text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.warehouse-reconcile-panel > text:nth-child(2) { color:#475569; font-size:21rpx; line-height:1.45; }
+.warehouse-reconcile-panel button { justify-self:end; width:auto; height:56rpx; min-height:56rpx; margin:0; padding:0 18rpx; }
 .inbound-choice-panel { margin-top: 18rpx; padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #f8fafc; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; }
 .inbound-choice-field { min-width: 0; }
 .inbound-choice-field > text { display: block; margin-bottom: 7rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }

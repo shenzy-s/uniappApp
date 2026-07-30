@@ -16,16 +16,9 @@ let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
 let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
 
 // #ifdef H5
-if (import.meta.env.DEV) {
-  const h5ProxyUrl = resolveRuntimeUrl(19199)
-  resolvedBaseUrl = `${h5ProxyUrl}/erp-api`
-  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-  resolvedCaiGouApiUrl = `${h5ProxyUrl}/agent-api`
-} else {
-  resolvedBaseUrl = resolveRuntimeUrl(9099)
-  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-  resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
-}
+resolvedBaseUrl = resolveRuntimeUrl(9099)
+resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
 // #endif
 
 export const BASE_URL = resolvedBaseUrl

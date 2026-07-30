@@ -470,6 +470,13 @@
               当前还没有可展示的采购待办。
             </view>
           </view>
+
+          <outsource-award-todo-panel
+            v-if="isOutsourceOnlyBuyer"
+            ref="awardTodoPanel"
+            :enabled="outsourceOperationsEnabled && !procurementContextError"
+            @completed="loadTodoPage"
+          />
         </view>
 
         <view v-else-if="currentMode === 'orderCenter'" class="order-page">
@@ -1250,6 +1257,7 @@ import {
   splitGroupPriceStatus as splitGroupPricePresentation
 } from '../../../api/purchase/splitGroupDisplayAdapter'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
+import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 
 const roleKey = ref('purchase_user')
@@ -1418,6 +1426,7 @@ const exceptionForm = ref(defaultExceptionForm())
 
 const erpTodoRows = ref([])
 const todoLoading = ref(false)
+const awardTodoPanel = ref(null)
 const todoError = ref('')
 const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
@@ -5043,6 +5052,7 @@ async function loadTodoPage() {
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
+      awardTodoPanel.value?.load?.() || Promise.resolve(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)

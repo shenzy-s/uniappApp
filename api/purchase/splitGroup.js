@@ -1,5 +1,5 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
-import { erpApiUrl, http } from '../request'
+import { http } from '../request'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -63,7 +63,7 @@ export const purchaseSplitGroupApi = {
 
   confirm(data = {}) {
     return executeRequest(
-      () => http.post(erpApiUrl('/purchase/workbench/split/confirm'), data),
+      () => http.post('/purchase/workbench/split/confirm', data),
       '提交拆单分组失败'
     )
   },

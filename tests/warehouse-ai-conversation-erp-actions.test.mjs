@@ -102,6 +102,28 @@ test('供应商入库明细展示剩余可入库和状态并阻止零余额重�
   assert.match(quantityReader, /'remainingQuantity'/)
 })
 
+test('加工商成品待入库使用 Web 待办的发货单、明细和数量口径', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /kind === 'processorInbound'[\s\S]*payload\.deliveryNo[\s\S]*payload\.shipmentNo/)
+  assert.match(page, /加工商成品待入库/)
+  assert.match(page, /processorInboundPrimaryMeta\(task\)/)
+  assert.match(page, /processorInboundFacts\(task\)/)
+  assert.match(page, /function warehouseTaskUsesInboundColumns[\s\S]*=== 'supplierInbound'/)
+  assert.match(page, /function warehouseTaskUsesInboundColumns\(task = \{\}\) \{\s*return warehouseTaskActionKind\(task\) === 'supplierInbound'\s*\}/)
+})
+
+test('仓库对账确认不再误识别为原料入库', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /isWarehouseReconcileTask/)
+  assert.match(page, /reconcile_statement_warehouse_confirm/)
+  assert.match(page, /仓库确认/)
+  assert.match(page, /对账审批/)
+  assert.match(page, /在 ERP 继续/)
+  assert.match(page, /\/pages\/workflow\/todo\/index/)
+})
+
 test('仓库品质分发待办与设计人员页面一致默认折叠', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
   const qualityTemplate = page.slice(
