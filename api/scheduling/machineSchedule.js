@@ -11,7 +11,7 @@ function success(response = {}, fallback = {}) {
   const data = hasEnvelope ? (response.data ?? fallback) : (response || fallback)
   return {
     code: response?.code ?? API_CODE_SUCCESS,
-    msg: response?.msg || response?.message || '操作成功',
+    msg: response?.msg || response?.message || 'success',
     data,
   }
 }
@@ -46,7 +46,7 @@ export const machineScheduleApi = {
   list(query = {}) {
     return execute(
       () => schedulingHttp.get('/scheduling/api/machine-schedule/', cleanQuery(query)),
-      '加载机台排程失败',
+      'Load machine schedule failed',
       { machines: [], resources: [] }
     )
   },
@@ -54,8 +54,16 @@ export const machineScheduleApi = {
   detail(query = {}) {
     return execute(
       () => schedulingHttp.get('/scheduling/api/machine-schedule/detail/', cleanQuery(query)),
-      '加载机台任务详情失败',
+      'Load machine schedule detail failed',
       { part: null, current_task: null, resources: [], operations: [] }
+    )
+  },
+
+  removeTask(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/machine-schedule/remove-task/', payload),
+      'Undo scheduled machine task failed',
+      {}
     )
   },
 }

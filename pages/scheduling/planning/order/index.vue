@@ -88,6 +88,7 @@
                 </view>
               </view>
               <view class="meta-grid">
+                <view :class="['type-card', orderTypeClass(item)]"><text>工单类型</text><text class="type-badge">{{ orderTypeText(item) }}</text></view>
                 <view><text>优先级</text><text>{{ displayText(item.priority, '0') }}</text></view>
                 <view><text>钢料</text><text>{{ displayText(item.steel_material) }}</text></view>
                 <view><text>计划完成</text><text>{{ dateText(item.due || item.due_date || item.planned_completion_time) }}</text></view>
@@ -536,6 +537,38 @@ function orderStatusText(value) {
     canceled: '已取消',
   }[trimText(value)] || '待排产'
 }
+function orderTypeKey(record = {}) {
+  const source = trimText(record.source || record.source_type).toLowerCase()
+  const rawType = trimText(
+    record.work_order_type ||
+    record.workOrderType ||
+    record.gongdan_type ||
+    record.gongdanType ||
+    record.order_type ||
+    record.orderType ||
+    record.type
+  )
+  const type = rawType.toLowerCase()
+  if (source === 'urgent_order' || type === 'urgent' || type === 'urgent_preplan' || type === 'urgent_preplan_order') return 'urgent'
+  if (source === 'erp_preplan' || type === 'preplan' || type === 'external_preplan') return 'preplan'
+  if (type === 'formal' || type === 'work_order' || type === 'production_order' || type === 'mo' || type === 'normal') return 'formal'
+  if (type === 'trial') return 'trial'
+  if (type === 'repair' || type === 'rework') return 'repair'
+  return rawType ? 'custom' : 'formal'
+}
+function orderTypeText(record = {}) {
+  const rawType = trimText(record.work_order_type || record.workOrderType || record.gongdan_type || record.gongdanType || record.order_type || record.orderType || record.type)
+  const key = orderTypeKey(record)
+  if (key === 'urgent') return '紧急预排工单'
+  if (key === 'preplan') return '外部预排产工单'
+  if (key === 'formal') return '正式工单'
+  if (key === 'trial') return '试模工单'
+  if (key === 'repair') return '返修工单'
+  return displayText(rawType, '正式工单')
+}
+function orderTypeClass(record = {}) {
+  return `type-${orderTypeKey(record)}`
+}
 function moStatusText(value) {
   return {
     proposed: '已排产',
@@ -594,6 +627,8 @@ async function loadOrders() {
       gongdan_id: trimText(item.gongdan_id || item.name),
       project_code: trimText(item.project_code),
       mold_code: trimText(item.mold_code),
+      work_order_type: trimText(item.work_order_type || item.workOrderType || item.gongdan_type || item.gongdanType || item.order_type || item.orderType || item.type),
+      source_type: trimText(item.source_type || item.source),
     })).filter((item) => item.name)
     ordersLoaded.value = true
     if (previousOrder && orders.value.some((item) => item.name === previousOrder)) {
@@ -899,6 +934,21 @@ button[disabled] { opacity:.56; }
 .meta-grid view,.operation-grid view,.detail-item { min-width:0; padding:14rpx; border-radius:14rpx; background:#fff; border:2rpx solid #eef2f7; }
 .meta-grid text:first-child,.operation-grid text:first-child,.detail-item text:first-child { display:block; color:#64748b; font-size:20rpx; font-weight:800; }
 .meta-grid text:last-child,.operation-grid text:last-child,.detail-item text:last-child { display:block; margin-top:7rpx; color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.meta-grid .type-card { position:relative; overflow:hidden; }
+.meta-grid .type-card::before { content:''; position:absolute; left:0; top:0; bottom:0; width:6rpx; border-radius:14rpx 0 0 14rpx; }
+.meta-grid .type-badge { display:inline-flex; max-width:100%; min-height:36rpx; padding:0 14rpx; border-radius:10rpx; align-items:center; box-sizing:border-box; font-size:21rpx; line-height:34rpx; font-weight:900; }
+.type-card.type-formal { background:#f8fbff; border-color:#cfe2ff; }
+.type-card.type-formal::before,.type-card.type-formal .type-badge { background:#dbeafe; color:#1d4ed8; }
+.type-card.type-urgent { background:#fffaf2; border-color:#fed7aa; }
+.type-card.type-urgent::before,.type-card.type-urgent .type-badge { background:#ffedd5; color:#c2410c; }
+.type-card.type-preplan { background:#fbfaff; border-color:#ddd6fe; }
+.type-card.type-preplan::before,.type-card.type-preplan .type-badge { background:#ede9fe; color:#6d28d9; }
+.type-card.type-trial { background:#f5fff9; border-color:#bbf7d0; }
+.type-card.type-trial::before,.type-card.type-trial .type-badge { background:#dcfce7; color:#15803d; }
+.type-card.type-repair { background:#fff7f8; border-color:#fecdd3; }
+.type-card.type-repair::before,.type-card.type-repair .type-badge { background:#ffe4e6; color:#be123c; }
+.type-card.type-custom { background:#f8fafc; border-color:#cbd5e1; }
+.type-card.type-custom::before,.type-card.type-custom .type-badge { background:#e2e8f0; color:#475569; }
 .more-btn { width:100%; height:64rpx; margin-top:14rpx; border-radius:16rpx; background:#f8fafc; border:2rpx dashed #bfdbfe; color:#2563eb; font-size:23rpx; font-weight:900; }
 .empty-mini { margin-top:18rpx; padding:28rpx; border-radius:18rpx; background:#f8fafc; color:#64748b; font-size:24rpx; text-align:center; }
 .switch-wrap { align-items:center; gap:8rpx; color:#475569; font-size:22rpx; font-weight:900; flex-shrink:0; }
