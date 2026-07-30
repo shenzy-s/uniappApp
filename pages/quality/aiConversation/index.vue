@@ -114,10 +114,10 @@
                         <view v-if="!reconcileDetailRows(task).length" class="reconcile-task-message">当前对账单没有品质需确认的退货或协商异常。</view>
                       </view>
                       <view class="reconcile-task-actions">
-                        <button class="primary-action" :disabled="Boolean(reconcileSubmitting) || reconcileTaskLoading(task)" @click="handleReconcilePrimaryAction(task)">
+                        <button class="primary-action" :disabled="reconcileTaskSubmitting(task) || reconcileTaskLoading(task)" @click="handleReconcilePrimaryAction(task)">
                           {{ reconcileTaskReviewed(task) ? '通过' : '复核并审批' }}
                         </button>
-                        <button class="reconcile-reject-button" :disabled="Boolean(reconcileSubmitting) || reconcileTaskLoading(task)" @click="openReconcileReject(task)">整单退回</button>
+                        <button class="reconcile-reject-button" :disabled="reconcileTaskSubmitting(task) || reconcileTaskLoading(task)" @click="openReconcileReject(task)">整单退回</button>
                       </view>
                     </view>
                   </view>
@@ -353,7 +353,7 @@
                 <text>{{ activeReconcileDetailRows.length }} 条</text>
               </view>
               <view v-if="!activeReconcileDetailRows.length" class="reconcile-empty-detail">当前对账单没有品质需确认的退货或协商异常。</view>
-              <view v-for="row in activeReconcileDetailRows" :key="`preview-${reconcileDetailId(row)}`" class="reconcile-preview-row">
+              <view v-for="(row, index) in activeReconcileDetailRows" :key="`preview-${reconcileDetailId(row) || 'row'}-${index}`" class="reconcile-preview-row">
                 <view>
                   <text>{{ reconcileQualityReferenceLabel(row) }}</text>
                   <text>模具/组装：{{ reconcileMoldAssemblyLabel(row) }}</text>
@@ -473,7 +473,7 @@
         </view>
         <scroll-view class="reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
           <view class="reconcile-dialog-content">
-            <view v-for="row in activeReconcileDetailRows" :key="`review-${reconcileDetailId(row)}`" class="reconcile-review-row">
+            <view v-for="(row, index) in activeReconcileDetailRows" :key="`review-${reconcileDetailId(row) || 'row'}-${index}`" class="reconcile-review-row">
               <view class="reconcile-review-row-head">
                 <view>
                   <text>{{ reconcileQualityReferenceLabel(row) }}</text>
@@ -630,7 +630,8 @@ const reconcileChainLoading = ref(false)
 const reconcileChainError = ref('')
 const reconcileReviewRemarks = ref({})
 const reconcileRowSavingState = ref({})
-const reconcileSubmitting = ref('')
+const reconcileSubmittingState = ref({})
+const reconcileSubmitting = computed(() => reconcileTaskSubmittingAction(activeReconcileTask.value))
 const reconcileRejectReason = ref('')
 const orderTraceQueryDraft = ref('')
 const notificationBell = ref(null)
@@ -913,6 +914,24 @@ function reconcileTaskDetail(task = {}) {
 
 function reconcileTaskLoading(task = {}) {
   return Boolean(reconcileTaskLoadingState.value[reconcileTaskStateKey(task)])
+}
+
+function reconcileTaskSubmittingAction(task = {}) {
+  return reconcileSubmittingState.value[reconcileTaskStateKey(task)] || ''
+}
+
+function reconcileTaskSubmitting(task = {}, action = '') {
+  const submittingAction = reconcileTaskSubmittingAction(task)
+  return action ? submittingAction === action : Boolean(submittingAction)
+}
+
+function setReconcileTaskSubmitting(task = {}, action = '') {
+  const key = reconcileTaskStateKey(task)
+  if (!key) return
+  const next = { ...reconcileSubmittingState.value }
+  if (action) next[key] = action
+  else delete next[key]
+  reconcileSubmittingState.value = next
 }
 
 function reconcileTaskError(task = {}) {
@@ -1794,15 +1813,17 @@ async function saveReconcileRow(row, confirmed) {
 }
 
 async function confirmAllReconcileRows() {
+  const task = activeReconcileTask.value
+  if (reconcileTaskSubmitting(task)) return
   if (!activeReconcileMissingRows.value.length) return
-  reconcileSubmitting.value = 'review-all'
+  setReconcileTaskSubmitting(task, 'review-all')
   try {
     for (const row of [...activeReconcileMissingRows.value]) {
       const saved = await saveReconcileRow(row, true)
       if (!saved) break
     }
   } finally {
-    reconcileSubmitting.value = ''
+    setReconcileTaskSubmitting(task)
   }
 }
 
@@ -1814,7 +1835,8 @@ async function submitActiveReconcileAction(action, comment) {
     toast.showErrorToast('当前品质对账待办缺少审批任务或版本信息')
     return false
   }
-  reconcileSubmitting.value = action
+  if (reconcileTaskSubmitting(task)) return false
+  setReconcileTaskSubmitting(task, action)
   try {
     const result = await qualityAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
       businessRevision: revision,
@@ -1831,7 +1853,7 @@ async function submitActiveReconcileAction(action, comment) {
     toast.showErrorToast(error?.message || '品质对账审批提交失败')
     return false
   } finally {
-    reconcileSubmitting.value = ''
+    setReconcileTaskSubmitting(task)
   }
 }
 

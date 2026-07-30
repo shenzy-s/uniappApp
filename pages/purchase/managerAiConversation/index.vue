@@ -93,8 +93,8 @@
                     </view>
                     <view v-if="reconcileWorkflowTaskError(task)" class="state-card error">{{ reconcileWorkflowTaskError(task) }}</view>
                     <view class="reconcile-workflow-actions">
-                      <button :disabled="Boolean(reconcileWorkflowSubmitting) || reconcileWorkflowTaskLoading(task)" @click.stop="approveReconcileWorkflowTask(task)">{{ reconcileWorkflowApproveLabel(task) }}</button>
-                      <button :disabled="Boolean(reconcileWorkflowSubmitting) || reconcileWorkflowTaskLoading(task)" @click.stop="openReconcileWorkflowReject(task)">{{ reconcileWorkflowRejectLabel(task) }}</button>
+                      <button :disabled="reconcileWorkflowTaskSubmitting(task) || reconcileWorkflowTaskLoading(task)" @click.stop="approveReconcileWorkflowTask(task)">{{ reconcileWorkflowApproveLabel(task) }}</button>
+                      <button :disabled="reconcileWorkflowTaskSubmitting(task) || reconcileWorkflowTaskLoading(task)" @click.stop="openReconcileWorkflowReject(task)">{{ reconcileWorkflowRejectLabel(task) }}</button>
                     </view>
                   </view>
                 </view>
@@ -413,8 +413,8 @@
         </scroll-view>
         <view class="reconcile-preview-actions">
           <template v-if="activeReconcileWorkflowTask">
-            <button :disabled="Boolean(reconcileWorkflowSubmitting)" @click="openReconcileWorkflowReject(activeReconcileWorkflowTask)">{{ reconcileWorkflowRejectLabel(activeReconcileWorkflowTask) }}</button>
-            <button :disabled="Boolean(reconcileWorkflowSubmitting)" @click="approveReconcileWorkflowTask(activeReconcileWorkflowTask)">{{ reconcileWorkflowApproveLabel(activeReconcileWorkflowTask) }}</button>
+            <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="openReconcileWorkflowReject(activeReconcileWorkflowTask)">{{ reconcileWorkflowRejectLabel(activeReconcileWorkflowTask) }}</button>
+            <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="approveReconcileWorkflowTask(activeReconcileWorkflowTask)">{{ reconcileWorkflowApproveLabel(activeReconcileWorkflowTask) }}</button>
           </template>
           <template v-else>
             <button @click="closeReconcilePreview">{{ reconcilePreviewGenerated ? '关闭' : '返回选择' }}</button>
@@ -475,8 +475,8 @@
         </view>
         <textarea v-model="reconcileWorkflowRejectReason" maxlength="500" auto-height :placeholder="reconcileWorkflowIsDispute(activeReconcileWorkflowTask) ? '请输入不同意对账异议的原因' : '请输入整单退回原因'" />
         <view>
-          <button :disabled="Boolean(reconcileWorkflowSubmitting)" @click="closeReconcileWorkflowReject">取消</button>
-          <button :disabled="Boolean(reconcileWorkflowSubmitting) || !reconcileWorkflowRejectReason.trim()" @click="submitReconcileWorkflowReject">{{ reconcileWorkflowSubmitting ? '提交中' : '确认提交' }}</button>
+          <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="closeReconcileWorkflowReject">取消</button>
+          <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask) || !reconcileWorkflowRejectReason.trim()" @click="submitReconcileWorkflowReject">{{ reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask, 'reject') ? '提交中' : '确认提交' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -650,7 +650,7 @@ const reconcileWorkflowTaskDetails = ref({})
 const reconcileWorkflowTaskLoadingState = ref({})
 const reconcileWorkflowTaskErrors = ref({})
 const activeReconcileWorkflowTask = ref(null)
-const reconcileWorkflowSubmitting = ref('')
+const reconcileWorkflowSubmittingState = ref({})
 const reconcileWorkflowRejectReason = ref('')
 const reconcileCandidates = ref([])
 const reconcileMonths = ref([])
@@ -1501,6 +1501,24 @@ function reconcileWorkflowTaskStateKey(task = {}) {
   return String(reconcileWorkflowStatementId(task) || roleTaskKey(task))
 }
 
+function reconcileWorkflowSubmittingAction(task = {}) {
+  return reconcileWorkflowSubmittingState.value[reconcileWorkflowTaskStateKey(task)] || ''
+}
+
+function reconcileWorkflowTaskSubmitting(task = {}, action = '') {
+  const submittingAction = reconcileWorkflowSubmittingAction(task)
+  return action ? submittingAction === action : Boolean(submittingAction)
+}
+
+function setReconcileWorkflowTaskSubmitting(task = {}, action = '') {
+  const key = reconcileWorkflowTaskStateKey(task)
+  if (!key) return
+  const next = { ...reconcileWorkflowSubmittingState.value }
+  if (action) next[key] = action
+  else delete next[key]
+  reconcileWorkflowSubmittingState.value = next
+}
+
 function reconcileWorkflowTaskDetail(task = {}) {
   return reconcileWorkflowTaskDetails.value[reconcileWorkflowTaskStateKey(task)] || null
 }
@@ -1535,12 +1553,12 @@ function reconcileWorkflowScopeLabel(task = {}) {
 }
 
 function reconcileWorkflowApproveLabel(task = {}) {
-  if (reconcileWorkflowSubmitting.value === 'approve') return '提交中'
+  if (reconcileWorkflowTaskSubmitting(task, 'approve')) return '提交中'
   return reconcileWorkflowIsDispute(task) ? '同意异议' : '确认通过'
 }
 
 function reconcileWorkflowRejectLabel(task = {}) {
-  if (reconcileWorkflowSubmitting.value === 'reject') return '提交中'
+  if (reconcileWorkflowTaskSubmitting(task, 'reject')) return '提交中'
   return reconcileWorkflowIsDispute(task) ? '不同意异议' : '整单退回'
 }
 
@@ -1602,8 +1620,8 @@ async function openReconcileWorkflowPreview(task = {}) {
 }
 
 async function submitReconcileWorkflowAction(task, action, comment = '') {
-  if (!task || Boolean(reconcileWorkflowSubmitting.value)) return false
-  reconcileWorkflowSubmitting.value = action
+  if (!task || reconcileWorkflowTaskSubmitting(task)) return false
+  setReconcileWorkflowTaskSubmitting(task, action)
   try {
     const detail = await ensureReconcileWorkflowTaskDetail(task)
     let result
@@ -1638,7 +1656,7 @@ async function submitReconcileWorkflowAction(task, action, comment = '') {
     toast.showErrorToast(error?.message || '采购主管对账审批提交失败')
     return false
   } finally {
-    reconcileWorkflowSubmitting.value = ''
+    setReconcileWorkflowTaskSubmitting(task)
   }
 }
 

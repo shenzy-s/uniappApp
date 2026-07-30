@@ -128,9 +128,9 @@
                       <view>
                         <text class="todo-status">{{ generalManagerReconcileStatusLabel(task) }}</text>
                         <text class="gm-reconcile-stage">{{ generalManagerReconcileStepName(task) }}</text>
-                        <button :disabled="generalManagerReconcileLoading" @click.stop="openGeneralManagerReconcilePreview(task)">
+                        <button :disabled="generalManagerReconcileTaskBusy(task)" @click.stop="openGeneralManagerReconcilePreview(task)">
                           <uni-icons type="eye" size="15" color="#2563eb" />
-                          <text>{{ generalManagerReconcileLoading && activeGeneralManagerReconcileTask === task ? '读取中' : '预览' }}</text>
+                          <text>{{ generalManagerReconcileTaskLoading(task) ? '读取中' : '预览' }}</text>
                         </button>
                       </view>
                     </view>
@@ -142,8 +142,8 @@
                       <view><text>数据来源</text><text>实时业务数据</text></view>
                     </view>
                     <view class="gm-reconcile-task-actions">
-                      <button :disabled="Boolean(generalManagerReconcileSubmitting) || generalManagerReconcileLoading" @click.stop="approveGeneralManagerReconcile(task)">确认通过</button>
-                      <button :disabled="Boolean(generalManagerReconcileSubmitting) || generalManagerReconcileLoading" @click.stop="openGeneralManagerReconcileReject(task)">整单退回</button>
+                      <button :disabled="generalManagerReconcileTaskBusy(task)" @click.stop="approveGeneralManagerReconcile(task)">确认通过</button>
+                      <button :disabled="generalManagerReconcileTaskBusy(task)" @click.stop="openGeneralManagerReconcileReject(task)">整单退回</button>
                     </view>
                   </view>
                 </view>
@@ -491,7 +491,7 @@
             </view>
             <view class="gm-reconcile-dialog-section">
               <view class="gm-reconcile-section-head"><text>对账明细</text><text>{{ activeGeneralManagerReconcileRows.length }} 条</text></view>
-              <view v-for="(row, index) in activeGeneralManagerReconcileRows" :key="`gm-reconcile-${generalManagerReconcileDetailId(row)}`" :class="['gm-reconcile-preview-row', { disputed: generalManagerReconcileLineDispute(row) }]">
+              <view v-for="(row, index) in activeGeneralManagerReconcileRows" :key="`gm-reconcile-${generalManagerReconcileDetailId(row) || 'row'}-${index}`" :class="['gm-reconcile-preview-row', { disputed: generalManagerReconcileLineDispute(row) }]">
                 <view><text>{{ index + 1 }}. {{ generalManagerReconcileRowTitle(row) }}</text><text>{{ generalManagerReconcileMoney(generalManagerReconcileLineDispute(row)?.effectiveAmount ?? row.amountWithTax ?? row.amount_with_tax) }}</text></view>
                 <text>{{ generalManagerReconcileRowMeta(row) }}</text>
                 <view v-if="generalManagerReconcileLineDispute(row)" class="gm-reconcile-line-dispute">
@@ -517,7 +517,7 @@
         </scroll-view>
         <view class="gm-reconcile-dialog-footer">
           <button @click="closeGeneralManagerReconcilePreview">关闭</button>
-          <button :disabled="Boolean(generalManagerReconcileSubmitting)" @click="approveGeneralManagerReconcile(activeGeneralManagerReconcileTask)">确认通过</button>
+          <button :disabled="generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask)" @click="approveGeneralManagerReconcile(activeGeneralManagerReconcileTask)">确认通过</button>
         </view>
       </view>
     </uni-popup>
@@ -572,8 +572,8 @@
         <view><text>整单退回</text><text>{{ generalManagerReconcileStatementNo(activeGeneralManagerReconcileTask) }}</text></view>
         <textarea v-model="generalManagerReconcileRejectReason" maxlength="500" auto-height placeholder="请输入整单退回原因" />
         <view>
-          <button :disabled="Boolean(generalManagerReconcileSubmitting)" @click="closeGeneralManagerReconcileReject">取消</button>
-          <button :disabled="Boolean(generalManagerReconcileSubmitting) || !generalManagerReconcileRejectReason.trim()" @click="rejectGeneralManagerReconcile">{{ generalManagerReconcileSubmitting ? '提交中' : '确认退回' }}</button>
+          <button :disabled="generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask)" @click="closeGeneralManagerReconcileReject">取消</button>
+          <button :disabled="generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask) || !generalManagerReconcileRejectReason.trim()" @click="rejectGeneralManagerReconcile">{{ generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask, 'reject') ? '提交中' : '确认退回' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -908,7 +908,9 @@ const generalManagerReconcileOpen = ref(false)
 const activeGeneralManagerReconcileTask = ref(null)
 const activeGeneralManagerReconcileDetail = ref(null)
 const generalManagerReconcileLoading = ref(false)
-const generalManagerReconcileSubmitting = ref('')
+const generalManagerReconcileLoadingTaskKey = ref('')
+const generalManagerReconcileSubmittingState = ref({})
+const generalManagerReconcileSubmitting = computed(() => generalManagerReconcileTaskSubmittingAction(activeGeneralManagerReconcileTask.value))
 const generalManagerReconcileRejectReason = ref('')
 const generalManagerReconcileChainRow = ref(null)
 const generalManagerReconcileChainNodes = ref([])
@@ -2466,6 +2468,40 @@ function generalManagerReconcileStatementId(task = {}) {
   return value > 0 ? value : 0
 }
 
+function generalManagerReconcileTaskStateKey(task = {}) {
+  return String(generalManagerReconcileStatementId(task) || todoKey(task))
+}
+
+function generalManagerReconcileTaskLoading(task = {}) {
+  return Boolean(
+    generalManagerReconcileLoading.value &&
+    generalManagerReconcileLoadingTaskKey.value === generalManagerReconcileTaskStateKey(task)
+  )
+}
+
+function generalManagerReconcileTaskSubmittingAction(task = {}) {
+  if (!task) return ''
+  return generalManagerReconcileSubmittingState.value[generalManagerReconcileTaskStateKey(task)] || ''
+}
+
+function generalManagerReconcileTaskSubmitting(task = {}, action = '') {
+  const submittingAction = generalManagerReconcileTaskSubmittingAction(task)
+  return action ? submittingAction === action : Boolean(submittingAction)
+}
+
+function setGeneralManagerReconcileTaskSubmitting(task = {}, action = '') {
+  const key = generalManagerReconcileTaskStateKey(task)
+  if (!key) return
+  const next = { ...generalManagerReconcileSubmittingState.value }
+  if (action) next[key] = action
+  else delete next[key]
+  generalManagerReconcileSubmittingState.value = next
+}
+
+function generalManagerReconcileTaskBusy(task = {}) {
+  return generalManagerReconcileTaskLoading(task) || generalManagerReconcileTaskSubmitting(task)
+}
+
 function generalManagerReconcileStatementNo(task = {}) {
   const payload = generalManagerReconcilePayload(task)
   const statement = generalManagerReconcileStatementRecord(task)
@@ -2540,6 +2576,7 @@ async function ensureGeneralManagerReconcileDetail(task = {}) {
   }
   activeGeneralManagerReconcileTask.value = task
   activeGeneralManagerReconcileDetail.value = null
+  generalManagerReconcileLoadingTaskKey.value = generalManagerReconcileTaskStateKey(task)
   generalManagerReconcileLoading.value = true
   try {
     const result = await generalManagerAiConversationApi.getReconcileStatement(statementId)
@@ -2549,7 +2586,10 @@ async function ensureGeneralManagerReconcileDetail(task = {}) {
     activeGeneralManagerReconcileDetail.value = detail
     return detail
   } finally {
-    generalManagerReconcileLoading.value = false
+    if (generalManagerReconcileLoadingTaskKey.value === generalManagerReconcileTaskStateKey(task)) {
+      generalManagerReconcileLoading.value = false
+      generalManagerReconcileLoadingTaskKey.value = ''
+    }
   }
 }
 
@@ -2708,12 +2748,13 @@ function closeGeneralManagerReconcileDocumentChain() {
 }
 
 async function submitGeneralManagerReconcileAction(task, action, comment) {
+  if (!task || generalManagerReconcileTaskSubmitting(task)) return false
+  setGeneralManagerReconcileTaskSubmitting(task, action)
   try {
     const detail = await ensureGeneralManagerReconcileDetail(task)
     const taskId = generalManagerReconcileWorkflowTaskId(task)
     const businessRevision = generalManagerReconcileStatementRevision(detail)
     if (!taskId || businessRevision <= 0) throw new Error('当前总经理对账待办缺少审批任务或版本信息')
-    generalManagerReconcileSubmitting.value = action
     const result = await generalManagerAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
       businessRevision,
       comment
@@ -2731,7 +2772,7 @@ async function submitGeneralManagerReconcileAction(task, action, comment) {
     toast.showErrorToast(error?.message || '总经理对账审批提交失败')
     return false
   } finally {
-    generalManagerReconcileSubmitting.value = ''
+    setGeneralManagerReconcileTaskSubmitting(task)
   }
 }
 

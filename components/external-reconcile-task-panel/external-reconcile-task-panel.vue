@@ -30,10 +30,10 @@
           </text>
         </view>
         <view :class="['task-actions', { 'progress-only': isProgressTask(task) }]">
-          <button :disabled="detailLoading || submitting" @click="openPreview(task)">预览</button>
+          <button :disabled="taskBusy(task)" @click="openPreview(task)">预览</button>
           <template v-if="!isProgressTask(task)">
-            <button :disabled="detailLoading || submitting || draftCount(task) > 0" @click="confirmTask(task)">确认对账</button>
-            <button :disabled="detailLoading || submitting" @click="openWholeDispute(task)">提出异议</button>
+            <button :disabled="taskBusy(task) || draftCount(task) > 0" @click="confirmTask(task)">确认对账</button>
+            <button :disabled="taskBusy(task)" @click="openWholeDispute(task)">提出异议</button>
           </template>
         </view>
         <view v-if="isProgressTask(task)" class="progress-notice">
@@ -58,8 +58,8 @@
             <textarea v-model="wholeReason" maxlength="500" :placeholder="draftCount(task) ? '已选择明细异议，可补充整单说明' : '请说明异议原因'" :show-confirm-bar="false" />
           </view>
           <view class="whole-actions">
-            <button :disabled="submitting" @click="closeWholeDispute">取消</button>
-            <button :disabled="submitting" @click="submitDispute(task)">{{ submitting ? '提交中...' : '提交异议' }}</button>
+            <button :disabled="taskSubmitting(task)" @click="closeWholeDispute">取消</button>
+            <button :disabled="taskSubmitting(task)" @click="submitDispute(task)">{{ taskSubmitting(task) ? '提交中...' : '提交异议' }}</button>
           </view>
         </view>
         </view>
@@ -186,8 +186,8 @@
               <view class="section-head"><text class="section-title">对账明细</text><text>{{ activeDetails.length }} 条</text></view>
               <view v-if="!activeDetails.length" class="loading-state">暂无明细</view>
               <view
-                v-for="detail in activeDetails"
-                :key="detail.id || detail.ledgerNo"
+                v-for="(detail, index) in activeDetails"
+                :key="`${detail.id || detail.ledgerNo || 'detail'}-${index}`"
                 :class="[
                   'detail-row',
                   {
@@ -395,7 +395,8 @@ const exceptions = ref([])
 const disputes = ref([])
 const approvalSteps = ref([])
 const detailLoading = ref(false)
-const submitting = ref(false)
+const submittingState = ref({})
+const submitting = computed(() => taskSubmitting(activeTask.value))
 const disputeTaskKey = ref('')
 const wholeAmount = ref('')
 const wholeReason = ref('')
@@ -611,6 +612,27 @@ function normalizeArchivedReconcileRecords(traces = []) {
 
 function taskKey(task = {}) {
   return firstText(task.id, task.taskId, task.task_id, statementId(task), JSON.stringify(task))
+}
+
+function taskSubmitting(task = {}) {
+  return Boolean(submittingState.value[taskKey(task)])
+}
+
+function setTaskSubmitting(task = {}, value = false) {
+  const key = taskKey(task)
+  if (!key) return
+  const next = { ...submittingState.value }
+  if (value) next[key] = true
+  else delete next[key]
+  submittingState.value = next
+}
+
+function taskDetailLoading(task = {}) {
+  return Boolean(detailLoading.value && taskKey(activeTask.value) === taskKey(task))
+}
+
+function taskBusy(task = {}) {
+  return taskDetailLoading(task) || taskSubmitting(task)
 }
 
 function taskViewCode(task = {}) {
@@ -1107,9 +1129,9 @@ async function submitDispute(task = {}) {
 
 async function submitAction(task, action, payload) {
   const id = statementId(task)
-  if (!id || submitting.value) return
+  if (!id || taskSubmitting(task)) return
   const previousDisputeId = Number(latestDispute.value?.id || 0)
-  submitting.value = true
+  setTaskSubmitting(task, true)
   try {
     const continuationRes = await processorAiConversationApi.getReconcileContinuation(
       id,
@@ -1161,7 +1183,7 @@ async function submitAction(task, action, payload) {
   } catch (error) {
     uni.showToast({ title: error?.message || '提交失败', icon: 'none' })
   } finally {
-    submitting.value = false
+    setTaskSubmitting(task)
   }
 }
 

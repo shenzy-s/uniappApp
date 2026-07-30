@@ -172,11 +172,11 @@
                     <view v-if="!reconcileDetailRows(task).length" class="reconcile-task-message">当前对账单没有仓库需确认的入库/退货流水。</view>
                   </view>
                   <view class="reconcile-task-actions">
-                    <button class="primary-action" :disabled="reconcileSubmitting || reconcileTaskLoading(task)" @click="handleReconcilePrimaryAction(task)">
+                    <button class="primary-action" :disabled="reconcileTaskSubmitting(task) || reconcileTaskLoading(task)" @click="handleReconcilePrimaryAction(task)">
                       <uni-icons type="checkbox" size="15" color="#fff" />
                       <text>{{ reconcileTaskReviewed(task) ? '通过' : '复核并审批' }}</text>
                     </button>
-                    <button class="reconcile-reject-btn" :disabled="reconcileSubmitting || reconcileTaskLoading(task)" @click="openReconcileReject(task)">
+                    <button class="reconcile-reject-btn" :disabled="reconcileTaskSubmitting(task) || reconcileTaskLoading(task)" @click="openReconcileReject(task)">
                       <uni-icons type="closeempty" size="15" color="#b91c1c" />
                       <text>整单退回</text>
                     </button>
@@ -698,9 +698,9 @@
                 <text>仓库入库/退货流水</text>
                 <text>{{ activeReconcileDetailRows.length }} 条</text>
               </view>
-              <view v-for="row in activeReconcileDetailRows" :key="`preview-${reconcileDetailId(row)}`" class="reconcile-preview-row">
+              <view v-for="(row, index) in activeReconcileDetailRows" :key="`preview-${reconcileDetailId(row) || 'row'}-${index}`" class="reconcile-preview-row">
                 <view>
-                  <text>{{ reconcileDocumentLabel(row) }}</text>
+                  <text>{{ index + 1 }}. {{ reconcileDocumentLabel(row) }}</text>
                   <text>模具/组装：{{ reconcileMoldAssemblyLabel(row) }}</text>
                   <template v-if="reconcileRowIsOutsource(row)">
                     <text>零件号：{{ reconcilePartNo(row) }}</text>
@@ -715,6 +715,9 @@
                     查看单据链
                   </button>
                 </view>
+              </view>
+              <view v-if="activeReconcileDetailRows.length" class="reconcile-all-rows-loaded">
+                已显示全部 {{ activeReconcileDetailRows.length }} 条
               </view>
             </view>
             <view class="reconcile-dialog-section">
@@ -818,10 +821,10 @@
         </view>
         <scroll-view class="reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
           <view class="reconcile-dialog-content">
-            <view v-for="row in activeReconcileDetailRows" :key="`review-${reconcileDetailId(row)}`" class="reconcile-review-row">
+            <view v-for="(row, index) in activeReconcileDetailRows" :key="`review-${reconcileDetailId(row) || 'row'}-${index}`" class="reconcile-review-row">
               <view class="reconcile-review-row-head">
                 <view>
-                  <text>{{ reconcileDocumentLabel(row) }}</text>
+                  <text>{{ index + 1 }}. {{ reconcileDocumentLabel(row) }}</text>
                   <text>模具/组装：{{ reconcileMoldAssemblyLabel(row) }}</text>
                   <template v-if="reconcileRowIsOutsource(row)">
                     <text>零件号：{{ reconcilePartNo(row) }}</text>
@@ -845,6 +848,9 @@
                 <button :disabled="reconcileRowSaving(row)" @click="saveReconcileRow(row, true)">无异议确认</button>
                 <button :disabled="reconcileRowSaving(row)" @click="saveReconcileRow(row, false)">有异议并退回</button>
               </view>
+            </view>
+            <view v-if="activeReconcileDetailRows.length" class="reconcile-all-rows-loaded">
+              已显示全部 {{ activeReconcileDetailRows.length }} 条
             </view>
           </view>
         </scroll-view>
@@ -924,7 +930,8 @@ const reconcileChainLoading = ref(false)
 const reconcileChainError = ref('')
 const reconcileReviewRemarks = ref({})
 const reconcileRowSavingState = ref({})
-const reconcileSubmitting = ref('')
+const reconcileSubmittingState = ref({})
+const reconcileSubmitting = computed(() => reconcileTaskSubmittingAction(activeReconcileTask.value))
 const reconcileRejectReason = ref('')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
@@ -1393,6 +1400,24 @@ function reconcileTaskDetail(task = {}) {
 }
 function reconcileTaskLoading(task = {}) {
   return Boolean(reconcileTaskLoadingState.value[reconcileTaskStateKey(task)])
+}
+
+function reconcileTaskSubmittingAction(task = {}) {
+  return reconcileSubmittingState.value[reconcileTaskStateKey(task)] || ''
+}
+
+function reconcileTaskSubmitting(task = {}, action = '') {
+  const submittingAction = reconcileTaskSubmittingAction(task)
+  return action ? submittingAction === action : Boolean(submittingAction)
+}
+
+function setReconcileTaskSubmitting(task = {}, action = '') {
+  const key = reconcileTaskStateKey(task)
+  if (!key) return
+  const next = { ...reconcileSubmittingState.value }
+  if (action) next[key] = action
+  else delete next[key]
+  reconcileSubmittingState.value = next
 }
 function reconcileTaskError(task = {}) {
   return reconcileTaskErrors.value[reconcileTaskStateKey(task)] || ''
@@ -1913,8 +1938,9 @@ async function saveReconcileRow(row, confirmed = true) {
   }
 }
 async function confirmAllReconcileRows() {
-  if (reconcileSubmitting.value || !activeReconcileMissingRows.value.length) return
-  reconcileSubmitting.value = 'review-all'
+  const task = activeReconcileTask.value
+  if (reconcileTaskSubmitting(task) || !activeReconcileMissingRows.value.length) return
+  setReconcileTaskSubmitting(task, 'review-all')
   try {
     for (const row of [...activeReconcileMissingRows.value]) {
       const saved = await saveReconcileRow(row, true)
@@ -1922,7 +1948,7 @@ async function confirmAllReconcileRows() {
     }
     toast.showSuccessToast('仓库明细已全部无异议确认')
   } finally {
-    reconcileSubmitting.value = ''
+    setReconcileTaskSubmitting(task)
   }
 }
 async function submitActiveReconcileAction(action, comment = '') {
@@ -1934,7 +1960,8 @@ async function submitActiveReconcileAction(action, comment = '') {
     toast.showErrorToast('当前对账待办缺少审批任务或版本信息')
     return false
   }
-  reconcileSubmitting.value = action
+  if (reconcileTaskSubmitting(task)) return false
+  setReconcileTaskSubmitting(task, action)
   try {
     const result = await warehouseAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
       businessRevision: revision,
@@ -1951,7 +1978,7 @@ async function submitActiveReconcileAction(action, comment = '') {
     toast.showErrorToast(error?.message || '仓库对账审批提交失败')
     return false
   } finally {
-    reconcileSubmitting.value = ''
+    setReconcileTaskSubmitting(task)
   }
 }
 async function approveActiveReconcile() {
@@ -3319,6 +3346,7 @@ onShow(() => {
 .reconcile-preview-row > view:last-child { flex: 0 0 auto; text-align: right; }
 .reconcile-preview-row text { color: #64748b; font-size: 20rpx; line-height: 1.35; }
 .reconcile-preview-row text:first-child { color: #0f172a; font-size: 22rpx; font-weight: 900; }
+.reconcile-all-rows-loaded { padding: 12rpx; border: 1rpx dashed #86b7a8; border-radius: 9rpx; background: #f0fdf7; color: #2f6f5f; font-size: 20rpx; font-weight: 900; text-align: center; }
 .reconcile-preview-chain-entry { width: auto; height: 50rpx; min-height: 50rpx; margin: 4rpx 0 0 auto; padding: 0 13rpx; border: 1rpx solid #bfdbfe; border-radius: 9rpx; background: #eff6ff; color: #1d4ed8; font-size: 20rpx; font-weight: 900; line-height: 48rpx; }
 .reconcile-flow-list { display: grid; gap: 9rpx; }
 .reconcile-flow-step { padding: 12rpx; border-left: 5rpx solid #93c5fd; border-radius: 8rpx; background: #f8fafc; display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }

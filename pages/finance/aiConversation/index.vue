@@ -84,8 +84,8 @@
                       </view>
                     </view>
                     <view class="finance-reconcile-task-actions">
-                      <button :disabled="Boolean(financeReconcileSubmitting) || financeReconcileTaskLoading(task)" @click.stop="handleFinanceReconcilePrimaryAction(task)">{{ financeReconcileTaskReviewed(task) ? '通过' : '复核并审批' }}</button>
-                      <button :disabled="Boolean(financeReconcileSubmitting) || financeReconcileTaskLoading(task)" @click.stop="openFinanceReconcileReject(task)">整单退回</button>
+                      <button :disabled="financeReconcileTaskSubmitting(task) || financeReconcileTaskLoading(task)" @click.stop="handleFinanceReconcilePrimaryAction(task)">{{ financeReconcileTaskReviewed(task) ? '通过' : '复核并审批' }}</button>
+                      <button :disabled="financeReconcileTaskSubmitting(task) || financeReconcileTaskLoading(task)" @click.stop="openFinanceReconcileReject(task)">整单退回</button>
                     </view>
                   </view>
                 </view>
@@ -473,7 +473,7 @@
             </view>
             <view class="finance-reconcile-dialog-section">
               <view class="finance-reconcile-section-head"><text>财务对账明细</text><text>{{ activeFinanceReconcileRows.length }} 条</text></view>
-              <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-preview-${financeReconcileDetailId(row)}`" :class="['finance-reconcile-preview-row', { disputed: financeReconcileLineDispute(row) }]">
+              <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-preview-${financeReconcileDetailId(row) || 'row'}-${index}`" :class="['finance-reconcile-preview-row', { disputed: financeReconcileLineDispute(row) }]">
                 <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileMoney(financeReconcileLineDispute(row)?.effectiveAmount ?? row.amountWithTax ?? row.amount_with_tax) }}</text></view>
                 <text>{{ financeReconcileRowMeta(row) }}</text>
                 <view v-if="financeReconcileLineDispute(row)" class="finance-reconcile-line-dispute">
@@ -560,7 +560,7 @@
         </view>
         <scroll-view class="finance-reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
           <view class="finance-reconcile-dialog-content">
-            <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-review-${financeReconcileDetailId(row)}`" :class="['finance-reconcile-review-row', { rejected: financeReconcileRowRejected(row), disputed: financeReconcileLineDispute(row) }]">
+            <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-review-${financeReconcileDetailId(row) || 'row'}-${index}`" :class="['finance-reconcile-review-row', { rejected: financeReconcileRowRejected(row), disputed: financeReconcileLineDispute(row) }]">
               <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileRowStatus(row) }}</text></view>
               <text>{{ financeReconcileRowMeta(row) }}</text>
               <view class="finance-reconcile-review-amounts">
@@ -665,7 +665,8 @@ const financeReconcileTaskDetails = ref({})
 const financeReconcileLoadingState = ref({})
 const financeReconcileErrors = ref({})
 const activeFinanceReconcileTask = ref(null)
-const financeReconcileSubmitting = ref('')
+const financeReconcileSubmittingState = ref({})
+const financeReconcileSubmitting = computed(() => financeReconcileTaskSubmittingAction(activeFinanceReconcileTask.value))
 const financeReconcileRowSavingState = ref({})
 const financeReconcileRemarks = ref({})
 const financeReconcileRejectReason = ref('')
@@ -1141,6 +1142,25 @@ function financeReconcileTaskLoading(task = {}) {
   return Boolean(financeReconcileLoadingState.value[financeReconcileTaskStateKey(task)])
 }
 
+function financeReconcileTaskSubmittingAction(task = {}) {
+  if (!task) return ''
+  return financeReconcileSubmittingState.value[financeReconcileTaskStateKey(task)] || ''
+}
+
+function financeReconcileTaskSubmitting(task = {}, action = '') {
+  const submittingAction = financeReconcileTaskSubmittingAction(task)
+  return action ? submittingAction === action : Boolean(submittingAction)
+}
+
+function setFinanceReconcileTaskSubmitting(task = {}, action = '') {
+  const key = financeReconcileTaskStateKey(task)
+  if (!key) return
+  const next = { ...financeReconcileSubmittingState.value }
+  if (action) next[key] = action
+  else delete next[key]
+  financeReconcileSubmittingState.value = next
+}
+
 function financeReconcileTaskError(task = {}) {
   if (!task) return ''
   return financeReconcileErrors.value[financeReconcileTaskStateKey(task)] || ''
@@ -1526,15 +1546,17 @@ async function saveFinanceReconcileRow(row, confirmed) {
 }
 
 async function confirmAllFinanceReconcileRows() {
+  const task = activeFinanceReconcileTask.value
+  if (financeReconcileTaskSubmitting(task)) return
   if (!activeFinanceReconcileConfirmableRows.value.length) return
-  financeReconcileSubmitting.value = 'review-all'
+  setFinanceReconcileTaskSubmitting(task, 'review-all')
   try {
     for (const row of [...activeFinanceReconcileConfirmableRows.value]) {
       const saved = await saveFinanceReconcileRow(row, true)
       if (!saved) break
     }
   } finally {
-    financeReconcileSubmitting.value = ''
+    setFinanceReconcileTaskSubmitting(task)
   }
 }
 
@@ -1546,7 +1568,8 @@ async function submitActiveFinanceReconcileAction(action, comment) {
     toast.showErrorToast('当前财务对账待办缺少审批任务或版本信息')
     return false
   }
-  financeReconcileSubmitting.value = action
+  if (financeReconcileTaskSubmitting(task)) return false
+  setFinanceReconcileTaskSubmitting(task, action)
   try {
     const result = await financeAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
       businessRevision,
@@ -1569,7 +1592,7 @@ async function submitActiveFinanceReconcileAction(action, comment) {
     toast.showErrorToast(error?.message || '财务对账审批提交失败')
     return false
   } finally {
-    financeReconcileSubmitting.value = ''
+    setFinanceReconcileTaskSubmitting(task)
   }
 }
 

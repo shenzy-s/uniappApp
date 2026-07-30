@@ -162,10 +162,10 @@
                     <text>{{ supplierReconcileLedgerCount(task) }} 条明细</text>
                   </view>
                   <view :class="['supplier-reconcile-actions', { 'progress-only': supplierReconcileTaskIsProgress(task) }]">
-                    <button :disabled="activeReconcileLoading || reconcileSubmitting" @click="previewSupplierReconcile(task)">预览</button>
+                    <button :disabled="supplierReconcileTaskBusy(task)" @click="previewSupplierReconcile(task)">预览</button>
                     <template v-if="supplierReconcileTaskIsActionable(task)">
-                      <button :disabled="activeReconcileLoading || reconcileSubmitting || reconcileLineDisputeCountForTask(task) > 0" @click="confirmSupplierReconcile(task)">确认对账</button>
-                      <button :disabled="activeReconcileLoading || reconcileSubmitting" @click="openSupplierReconcileDispute(task)">提出异议</button>
+                      <button :disabled="supplierReconcileTaskBusy(task) || reconcileLineDisputeCountForTask(task) > 0" @click="confirmSupplierReconcile(task)">确认对账</button>
+                      <button :disabled="supplierReconcileTaskBusy(task)" @click="openSupplierReconcileDispute(task)">提出异议</button>
                     </template>
                   </view>
                   <text v-if="supplierReconcileTaskIsProgress(task)" class="supplier-reconcile-progress-notice">
@@ -190,8 +190,8 @@
                       <textarea v-model="supplierReconcileDisputeReason" maxlength="500" :placeholder="reconcileLineDisputeCountForTask(task) ? '已选择明细异议，可补充整单说明' : '请说明异议原因'" :show-confirm-bar="false" />
                     </view>
                     <view class="supplier-reconcile-dispute-actions">
-                      <button :disabled="reconcileSubmitting" @click="cancelSupplierReconcileDispute">取消</button>
-                      <button :disabled="reconcileSubmitting" @click="submitSupplierReconcileDispute(task)">{{ reconcileSubmitting ? '提交中...' : '提交异议' }}</button>
+                      <button :disabled="supplierReconcileTaskSubmitting(task)" @click="cancelSupplierReconcileDispute">取消</button>
+                      <button :disabled="supplierReconcileTaskSubmitting(task)" @click="submitSupplierReconcileDispute(task)">{{ supplierReconcileTaskSubmitting(task) ? '提交中...' : '提交异议' }}</button>
                     </view>
                   </view>
                 </view>
@@ -807,8 +807,8 @@
               </view>
               <view v-if="!activeArchivedReconcileRows.length" class="detail-state">暂无明细</view>
               <view
-                v-for="detail in activeArchivedReconcileRows"
-                :key="detail.id || detail.ledgerNo"
+                v-for="(detail, index) in activeArchivedReconcileRows"
+                :key="`${detail.id || detail.ledgerNo || 'detail'}-${index}`"
                 :class="[
                   'reconcile-preview-row',
                   {
@@ -1168,11 +1168,12 @@ const supplierReconcileExpanded = ref(true)
 const supplierReconcileDisputeTaskKey = ref('')
 const supplierReconcileDisputeReason = ref('')
 const supplierReconcileDisputeAmount = ref('')
-const reconcileSubmitting = ref(false)
+const reconcileSubmittingState = ref({})
 const reconcileDisputeIdempotencyKeys = new Map()
 const activeReconcileExternalMode = ref(false)
 const activeReconcileTask = ref({})
 const activeReconcileLoading = ref(false)
+const reconcileSubmitting = computed(() => supplierReconcileTaskSubmitting(activeReconcileTask.value))
 const roleQueueLoading = ref(false)
 const roleQueueError = ref('')
 const supplierExceptionItems = ref([])
@@ -1570,6 +1571,30 @@ function normalizeList(response) {
 
 function supplierReconcileTaskKey(task = {}) {
   return firstText(task.id, task.taskId, task.task_id, task.statementId, task.statement_id, JSON.stringify(task))
+}
+
+function supplierReconcileTaskSubmitting(task = {}) {
+  return Boolean(reconcileSubmittingState.value[supplierReconcileTaskKey(task)])
+}
+
+function setSupplierReconcileTaskSubmitting(task = {}, submitting = false) {
+  const key = supplierReconcileTaskKey(task)
+  if (!key) return
+  const next = { ...reconcileSubmittingState.value }
+  if (submitting) next[key] = true
+  else delete next[key]
+  reconcileSubmittingState.value = next
+}
+
+function supplierReconcileTaskLoading(task = {}) {
+  return Boolean(
+    activeReconcileLoading.value &&
+    supplierReconcileTaskKey(activeReconcileTask.value) === supplierReconcileTaskKey(task)
+  )
+}
+
+function supplierReconcileTaskBusy(task = {}) {
+  return supplierReconcileTaskLoading(task) || supplierReconcileTaskSubmitting(task)
 }
 
 function supplierReconcileTaskStatement(task = {}) {
@@ -2262,9 +2287,9 @@ async function submitSupplierReconcileDispute(task = {}) {
 
 async function submitSupplierReconcileAction(task = {}, action, payload) {
   const statementId = supplierReconcileStatementId(task)
-  if (!statementId || reconcileSubmitting.value) return
+  if (!statementId || supplierReconcileTaskSubmitting(task)) return
   const previousDisputeId = Number(reconcileLatestDispute.value?.id || 0)
-  reconcileSubmitting.value = true
+  setSupplierReconcileTaskSubmitting(task, true)
   try {
     const continuationRes = await supplierResidentAiConversationApi.getReconcileContinuation(
       statementId,
@@ -2315,7 +2340,7 @@ async function submitSupplierReconcileAction(task = {}, action, payload) {
   } catch (error) {
     uni.showToast({ title: error?.message || '提交失败', icon: 'none' })
   } finally {
-    reconcileSubmitting.value = false
+    setSupplierReconcileTaskSubmitting(task)
   }
 }
 
