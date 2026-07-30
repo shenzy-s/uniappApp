@@ -166,13 +166,11 @@ test('设计人员移动端同步网页新对话提示词和快捷入口', () =>
   assert.match(page, /修改图纸/)
 })
 
-test('移动端 H5 代理不会固定到失效 Agent 地址', () => {
-  const proxy = read('scripts/dev-cors-proxy.js')
+test('移动端 H5 直接使用当前主机的 Agent 服务端口', () => {
+  const appConfig = read('constants/app.js')
 
-  assert.match(proxy, /AGENT_BACKEND_FALLBACK_TARGETS/)
-  assert.match(proxy, /http:\/\/127\.0\.0\.1:19080/)
-  assert.match(proxy, /triedTargets/)
-  assert.doesNotMatch(proxy, /const AGENT_BACKEND_TARGET = process\.env\.AGENT_BACKEND_PROXY_TARGET \|\| 'http:\/\/192\.168\.3\.99:19080'/)
+  assert.match(appConfig, /resolvedCaiGouApiUrl = resolveRuntimeUrl\(19080\)/)
+  assert.doesNotMatch(appConfig, /h5ProxyUrl|\/agent-api/)
 })
 
 test('首页菜单将 AI 管理替换为 AI智能对话并新增追溯中心', () => {

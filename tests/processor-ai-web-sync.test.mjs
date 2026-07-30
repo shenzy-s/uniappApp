@@ -19,14 +19,18 @@ test("processor mobile todo uses the same web todo sources", () => {
   assert.doesNotMatch(pageSource, /processorTodoError\.value = error\?\.message/, "processor todo request errors should not replace the empty state");
 });
 
-test("processor mobile order center uses the web flow trace source", () => {
-  assert.match(processorApiSource, /http\.get\('\/entrust\/monitor\/flow-traces'/, "processor order center should load web flow traces");
-  assert.match(pageSource, /processorApi\.listFlowTraces\(\{\s*limit:\s*40\s*\}\)/, "mobile order center should request flow traces like web");
-  assert.match(pageSource, /加工流程追踪/, "mobile order center should show the web processor trace title");
-  assert.match(pageSource, /暂无已接单项目/, "empty state should match the web processor trace empty text");
-  assert.doesNotMatch(pageSource, /processorTraceError\.value = res\.message/, "processor order-center sync failures should fall back to the empty state instead of showing backend errors");
-  assert.doesNotMatch(pageSource, /processorTraceError\.value = error\?\.message/, "processor order-center request errors should not replace the empty state");
-  assert.match(pageSource, /groupProcessorTraces/, "mobile order center should group traces by mold like web");
+test("processor mobile order center uses the current web order-center source", () => {
+  assert.match(processorApiSource, /http\.get\('\/entrust\/fulfillment\/processor\/order-center'/, "processor order center should load the ERP order-center endpoint");
+  assert.match(pageSource, /processorApi\.listOrderCenter/, "mobile order center should request the same order center as web");
+  assert.match(pageSource, /我的委外工单/, "mobile order center should show the current web title");
+  assert.match(pageSource, /shipmentStatus/, "mobile order center should support the web shipment status filters");
+  assert.match(pageSource, /processor-page-actions[\s\S]*刷新[\s\S]*发货/, "order-center header should expose shipment beside refresh");
+  assert.doesNotMatch(pageSource, /class="processor-shipment-actions"/, "shipment action should not be repeated on every order card");
+  assert.match(pageSource, /ref="processorShipPopup"\s+type="bottom"/, "shipment should open in the current order-center page");
+  assert.match(pageSource, /submitProcessorShipment/, "inline shipment dialog should submit selected order parts");
+  assert.doesNotMatch(pageSource, /navigateTo\(\{\s*url:\s*`\/pages\/processor\/product-ship/, "header shipment should not leave the current page");
+  assert.match(pageSource, /groupProcessorOrders/, "mobile order center should group orders by mold like web");
+  assert.doesNotMatch(pageSource, /加工流程追踪/, "the retired flow-trace projection should not remain");
 });
 
 test("processor mobile removes local-only todo and order-center shortcuts", () => {

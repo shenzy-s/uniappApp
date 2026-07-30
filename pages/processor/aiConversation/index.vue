@@ -182,65 +182,64 @@
         <view v-else-if="currentMode === 'orderCenter'" class="processor-order-page">
           <view class="processor-page-head">
             <view>
-              <text class="processor-page-title">加工流程追踪</text>
-              <text class="processor-page-subtitle">{{ processorTraceSummaryText }}</text>
+              <text class="processor-page-title">我的委外工单</text>
+              <text class="processor-page-subtitle">进行中的委外工单按模号分组查看，可按发货状态筛选。</text>
             </view>
-            <button class="small-action" :disabled="processorTraceLoading" @click="refreshOrderCenter">刷新</button>
+            <view class="processor-page-actions">
+              <button class="small-action" :disabled="processorOrderLoading" @click="refreshOrderCenter">刷新</button>
+              <button class="primary-action processor-top-ship-action" @click="openProcessorProductShip()">发货</button>
+            </view>
           </view>
-          <view v-if="processorTraceError" class="empty-state inline-state">
-            <text>{{ processorTraceError }}</text>
+          <view class="processor-order-toolbar">
+            <view class="processor-order-search">
+              <uni-icons type="search" size="16" color="#64748b" />
+              <input v-model="processorOrderKeyword" confirm-type="search" placeholder="按模号、工单号或项目号查询" @confirm="refreshOrderCenter" />
+              <button @click="refreshOrderCenter">查询</button>
+            </view>
+            <scroll-view class="processor-order-filters" scroll-x>
+              <button v-for="item in processorShipmentFilters" :key="item.value" :class="{ active: processorShipmentStatus === item.value }" @click="selectProcessorShipmentStatus(item.value)">
+                {{ item.label }}
+              </button>
+            </scroll-view>
           </view>
-          <view v-else-if="!processorTraceLoading && !processorTraceRows.length" class="processor-empty-card trace-empty">
+          <view class="processor-order-count">{{ processorOrderSummaryText }}</view>
+          <view v-if="processorOrderError" class="empty-state inline-state">
+            <text>{{ processorOrderError }}</text>
+          </view>
+          <view v-else-if="!processorOrderLoading && !processorOrderRows.length" class="processor-empty-card trace-empty">
             <uni-icons type="list" size="18" color="#64748b" />
             <view>
-              <text>暂无已接单项目</text>
-              <text>接单后这里会按模号、项目号展示加工进度。</text>
+              <text>暂无匹配的委外工单</text>
+              <text>可调整查询条件或发货状态后重试。</text>
             </view>
           </view>
-          <view v-if="processorTraceGroups.length" class="processor-trace-groups">
-            <view v-for="group in processorTraceGroups" :key="group.key" class="processor-trace-group">
-              <button class="processor-trace-group-head" @click="toggleProcessorTraceGroup(group.key)">
-                <view>
-                  <text>模号</text>
-                  <text>{{ group.moldNo }}</text>
-                </view>
-                <view>
-                  <text>{{ group.projectCount }} 个项目</text>
-                  <text>{{ group.latestStatus }}</text>
-                </view>
+          <view v-if="processorOrderGroups.length" class="processor-trace-groups">
+            <view v-for="group in processorOrderGroups" :key="group.key" class="processor-trace-group">
+              <button class="processor-trace-group-head" @click="toggleProcessorOrderGroup(group.key)">
+                <view><text>模号</text><text>{{ group.moldNo }}</text></view>
+                <view><text>{{ group.orders.length }} 单</text><text>{{ group.statusText }}</text></view>
               </button>
-              <view v-if="expandedTraceGroupKey === group.key" class="processor-trace-list">
-                <view v-for="trace in group.traces" :key="trace.traceKey" class="processor-trace-card">
-                  <button class="processor-trace-card-head" @click="toggleProcessorTrace(trace.traceKey)">
+              <view v-if="expandedProcessorOrderGroups[group.key] !== false" class="processor-trace-list">
+                <view v-for="order in group.orders" :key="order.id" class="processor-trace-card">
+                  <button class="processor-trace-card-head" @click="toggleProcessorOrder(order.id)">
                     <view>
-                      <text>加工项目</text>
-                      <text>{{ trace.projectNo }}</text>
-                      <text v-if="trace.orderNo">工单 {{ trace.orderNo }}</text>
+                      <text>委外工单号</text>
+                      <text>{{ order.orderNo || `#${order.id}` }}</text>
+                      <text>{{ processorOrderMetaText(order) }}</text>
                     </view>
                     <view>
-                      <text>{{ trace.flowStatusLabel || trace.flowStatus || '进行中' }}</text>
-                      <text>{{ trace.nextAction || '跟进项目进度' }}</text>
+                      <text>{{ processorOrderStatusLabel(order) }}</text>
+                      <text>{{ processorOrderStageLabel(order.stage) }}</text>
                     </view>
                   </button>
-                  <view v-if="selectedTraceKey === trace.traceKey" class="processor-trace-detail">
+                  <view v-if="expandedProcessorOrderIds[order.id]" class="processor-trace-detail">
                     <view class="processor-trace-meta">
-                      <view v-for="item in traceMeta(trace)" :key="item.label">
+                      <view v-for="item in processorOrderDetailItems(order)" :key="item.label">
                         <text>{{ item.label }}</text>
                         <text>{{ item.value }}</text>
                       </view>
                     </view>
-                    <text v-if="trace.blocker" class="processor-trace-error">{{ trace.blocker }}</text>
-                    <view class="processor-trace-events">
-                      <text>流程记录</text>
-                      <view v-if="trace.events.length">
-                        <view v-for="(event, eventIndex) in trace.events" :key="`${event.step}-${eventIndex}`" class="processor-trace-event">
-                          <text>{{ event.label || event.step }}</text>
-                          <text>{{ event.content }}</text>
-                          <text v-if="event.occurredAt">{{ formatDateTime(event.occurredAt) }}</text>
-                        </view>
-                      </view>
-                      <text v-else class="processor-trace-empty">暂无流程记录</text>
-                    </view>
+                    <text v-if="order.shipBlockedReason && !order.canProductShip" class="processor-trace-error">{{ order.shipBlockedReason }}</text>
                   </view>
                 </view>
               </view>
@@ -480,6 +479,44 @@
       @close="closeMaterialReceiptDialog"
     />
 
+    <uni-popup ref="processorShipPopup" type="bottom" background-color="#ffffff">
+      <view class="processor-ship-sheet">
+        <view class="processor-ship-sheet-head">
+          <view>
+            <text>发货登记</text>
+            <text>勾选本次需要发货的零件</text>
+          </view>
+          <button @click="closeProcessorShipPopup"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <view class="processor-ship-fields">
+          <input v-model="processorShipForm.logisticsCompany" placeholder="物流公司（可选）" />
+          <input v-model="processorShipForm.trackingNo" placeholder="物流单号（可选）" />
+          <input v-model="processorShipForm.shipFrom" placeholder="发货地（可选）" />
+          <input v-model="processorShipForm.shipTo" placeholder="收货地" />
+        </view>
+        <scroll-view class="processor-ship-list" scroll-y>
+          <view v-if="processorShipLoading" class="processor-ship-empty">正在加载可发货零件...</view>
+          <view v-else-if="!processorShippableParts.length" class="processor-ship-empty">当前没有可发货零件</view>
+          <view v-for="group in processorShipGroups" :key="group.orderId" class="processor-ship-group">
+            <view class="processor-ship-group-head">
+              <view><text>{{ group.moldNo }}</text><text>{{ group.orderNo }}</text></view>
+              <button @click="toggleProcessorShipGroup(group)">{{ processorShipGroupSelected(group) ? '取消全选' : '全选' }}</button>
+            </view>
+            <view v-for="part in group.parts" :key="part.key" :class="processorShipPartSelected(part) ? 'processor-ship-part active' : 'processor-ship-part'" @click="toggleProcessorShipPart(part)">
+              <view class="processor-ship-check"><uni-icons v-if="processorShipPartSelected(part)" type="checkmarkempty" size="15" color="#fff" /></view>
+              <view><text>{{ part.partNo }} · {{ part.partName || '未命名零件' }}</text><text>模号 {{ part.moldCode || group.moldNo }} · 剩余 {{ part.remainingQty }} 件</text></view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="processor-ship-sheet-foot">
+          <text>已选 {{ processorSelectedShipParts.length }} 个零件 · {{ processorSelectedShipQty }} 件</text>
+          <button class="primary-action" :disabled="processorShipSubmitting || !processorSelectedShipParts.length" @click="submitProcessorShipment">
+            {{ processorShipSubmitting ? '提交中...' : `登记发货（${processorSelectedShipParts.length}）` }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -545,7 +582,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../../../constants/app'
 import { processorAiConversationApi } from '../../../api/processor/aiConversation'
@@ -582,11 +619,31 @@ const materialReceiptDialogVisible = ref(false)
 const qualityDispatchTodos = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
-const processorTraceRows = ref([])
-const processorTraceLoading = ref(false)
-const processorTraceError = ref('')
-const expandedTraceGroupKey = ref('')
-const selectedTraceKey = ref('')
+const processorOrderRows = ref([])
+const processorOrderTotal = ref(0)
+const processorOrderLoading = ref(false)
+const processorOrderError = ref('')
+const processorOrderKeyword = ref('')
+const processorShipmentStatus = ref('all')
+const expandedProcessorOrderGroups = ref({})
+const expandedProcessorOrderIds = ref({})
+const processorShipPopup = ref(null)
+const processorShipLoading = ref(false)
+const processorShipSubmitting = ref(false)
+const processorShippableParts = ref([])
+const selectedProcessorShipParts = ref({})
+const processorShipForm = reactive({
+  logisticsCompany: '',
+  trackingNo: '',
+  shipFrom: '',
+  shipTo: '青岛瑞利杰金属有限公司'
+})
+const processorShipmentFilters = [
+  { value: 'all', label: '全部' },
+  { value: 'not_shipped', label: '未发货' },
+  { value: 'shipped', label: '已发货' },
+  { value: 'delivered', label: '已送达' }
+]
 const processorToolsOpen = ref(false)
 let queueTimer = null
 let queueRefreshing = false
@@ -742,14 +799,21 @@ const processorTodoSummaryText = computed(() => {
   if (widgetCount || todoCount) return `${widgetCount + todoCount} 项待处理`
   return '暂无需要处理的加工任务'
 })
-const processorTraceGroups = computed(() => groupProcessorTraces(processorTraceRows.value))
-const processorOrderEntries = computed(() => processorTraceGroups.value)
-const processorTraceSummaryText = computed(() => {
-  if (processorTraceError.value) return '加载失败'
-  if (processorTraceLoading.value && !processorTraceRows.value.length) return '加载中'
-  if (!processorTraceRows.value.length) return '暂无已接单项目'
-  const blockers = processorTraceRows.value.filter((trace) => trace.blocker).length
-  return blockers > 0 ? `${processorTraceRows.value.length} 个项目，${blockers} 个需关注` : `${processorTraceRows.value.length} 个已接单项目`
+const processorOrderGroups = computed(() => groupProcessorOrders(processorOrderRows.value))
+const processorOrderEntries = computed(() => processorOrderGroups.value)
+const processorShipGroups = computed(() => {
+  const groups = new Map()
+  processorShippableParts.value.forEach((part) => {
+    if (!groups.has(part.orderId)) groups.set(part.orderId, { orderId: part.orderId, orderNo: part.orderNo, moldNo: part.moldCode || part.moldNo || '未标明模号', parts: [] })
+    groups.get(part.orderId).parts.push(part)
+  })
+  return Array.from(groups.values())
+})
+const processorSelectedShipParts = computed(() => processorShippableParts.value.filter((part) => selectedProcessorShipParts.value[part.key]))
+const processorSelectedShipQty = computed(() => processorSelectedShipParts.value.reduce((total, part) => total + part.remainingQty, 0))
+const processorOrderSummaryText = computed(() => {
+  if (processorOrderLoading.value && !processorOrderRows.value.length) return '正在加载委外工单'
+  return `${processorOrderTotal.value || processorOrderRows.value.length} 单`
 })
 const groupedLocalSessions = computed(() => {
   const groups = []
@@ -958,67 +1022,52 @@ function isProcessorTodoWidget(widget = {}) {
   return type === 'processor-task-board' || type === 'processor_task_board' || title.includes('加工商待办') || title.includes('品质分发待办')
 }
 
-function normalizeTraceEvent(value) {
-  const row = getRecord(value) || {}
-  return {
-    step: compactText(row.step),
-    label: compactText(row.label),
-    content: compactText(row.content),
-    occurredAt: compactText(row.occurredAt || row.occurred_at),
-    isBlocker: Boolean(row.isBlocker || row.is_blocker)
-  }
-}
-
-function normalizeProcessorTrace(value) {
+function normalizeProcessorOrder(value) {
   const row = getRecord(value)
   if (!row) return null
-  const projectNo = compactText(row.projectNo || row.project_no)
-  if (!projectNo) return null
-  const traceKey = compactText(row.traceKey || row.trace_key || `processor:project:${row.projectId || row.project_id || projectNo}`)
+  const id = Number(row.id ?? row.orderId ?? row.order_id)
+  if (!Number.isFinite(id)) return null
   return {
-    traceKey,
-    projectId: Number(row.projectId ?? row.project_id ?? 0) || 0,
-    projectNo,
-    projectName: compactText(row.projectName || row.project_name),
-    moldNo: compactText(row.moldNo || row.mold_no),
-    projectStatus: compactText(row.projectStatus || row.project_status),
-    flowStatus: compactText(row.flowStatus || row.flow_status),
-    flowStatusLabel: compactText(row.flowStatusLabel || row.flow_status_label),
+    id,
     orderNo: compactText(row.orderNo || row.order_no),
-    orderId: row.orderId ?? row.order_id ?? null,
-    inquiryId: row.inquiryId ?? row.inquiry_id ?? null,
-    orchestrationStageLabel: compactText(row.orchestrationStageLabel || row.orchestration_stage_label),
-    orchestrationStatusLabel: compactText(row.orchestrationStatusLabel || row.orchestration_status_label),
-    sourceSystem: compactText(row.sourceSystem || row.source_system),
-    nextAction: compactText(row.nextAction || row.next_action),
-    blocker: compactText(row.blocker || row.orchestrationError || row.orchestration_error),
-    events: getArray(row.events).map(normalizeTraceEvent).filter((event) => event.step || event.label || event.content),
+    projectNo: compactText(row.projectNo || row.project_no),
+    projectName: compactText(row.projectName || row.project_name),
+    moldNo: compactText(row.moldNo || row.mold_no) || '未标明模号',
+    moldNos: getArray(row.moldNos || row.mold_nos).map(compactText).filter(Boolean),
+    stage: compactText(row.stage),
+    status: compactText(row.status),
+    totalQty: Number(row.totalQty ?? row.total_qty ?? 0) || 0,
+    shippedQty: Number(row.shippedQty ?? row.shipped_qty ?? 0) || 0,
+    pendingQty: Number(row.pendingQty ?? row.pending_qty ?? 0) || 0,
+    pendingPartCount: Number(row.pendingPartCount ?? row.pending_part_count ?? 0) || 0,
+    fulfillmentStatus: compactText(row.fulfillmentStatus || row.fulfillment_status),
+    canProductShip: Boolean(row.canProductShip ?? row.can_product_ship),
+    shipBlockedReason: compactText(row.shipBlockedReason || row.ship_blocked_reason),
     updatedAt: compactText(row.updatedAt || row.updated_at)
   }
 }
 
-function groupProcessorTraces(rows = []) {
+function groupProcessorOrders(rows = []) {
   const groups = new Map()
-  rows.forEach((trace) => {
-    const moldNo = compactText(trace.moldNo) || '未关联模号'
+  rows.forEach((order) => {
+    const moldNo = compactText(order.moldNo) || '未标明模号'
     const key = moldNo.toLowerCase()
     const existing = groups.get(key)
     if (existing) {
-      existing.traces.push(trace)
-      existing.projectCount += 1
-      existing.hasBlocker = existing.hasBlocker || Boolean(trace.blocker)
+      existing.orders.push(order)
       return
     }
     groups.set(key, {
       key,
       moldNo,
-      traces: [trace],
-      projectCount: 1,
-      hasBlocker: Boolean(trace.blocker),
-      latestStatus: trace.flowStatusLabel || trace.flowStatus || '进行中'
+      orders: [order],
+      statusText: processorOrderStatusLabel(order)
     })
   })
-  return Array.from(groups.values())
+  return Array.from(groups.values()).map((group) => ({
+    ...group,
+    orders: group.orders.sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)))
+  }))
 }
 
 function normalizeUiActions(message = {}) {
@@ -1384,7 +1433,13 @@ async function openProcessorTodo(todo = {}) {
   uni.navigateTo({ url: route })
 }
 
-async function handleQuoteHandled() {
+async function handleQuoteHandled(event = {}) {
+  const handledTodoId = compactText(event.todoId || event.todo_id)
+  if (handledTodoId) {
+    processorTodos.value = processorTodos.value.filter(
+      (todo) => compactText(todo.id) !== handledTodoId
+    )
+  }
   await Promise.all([
     loadProcessorTodos(),
     loadResidentSession(),
@@ -1497,18 +1552,6 @@ function formatDateTime(value) {
   const textValue = compactText(value)
   if (!textValue) return '-'
   return textValue.replace('T', ' ').slice(0, 16)
-}
-
-function traceMeta(trace = {}) {
-  return [
-    { label: '项目号', value: trace.projectNo },
-    { label: '模号', value: trace.moldNo },
-    { label: '工单号', value: trace.orderNo },
-    { label: '询价单', value: trace.inquiryId ? `#${trace.inquiryId}` : '' },
-    { label: '自动化阶段', value: trace.orchestrationStageLabel },
-    { label: '编排状态', value: trace.orchestrationStatusLabel },
-    { label: '来源', value: trace.sourceSystem }
-  ].filter((item) => compactText(item.value)).map((item) => ({ ...item, value: displayText(item.value) }))
 }
 
 function cellText(value, key) {
@@ -1890,35 +1933,175 @@ async function loadTodoPage() {
 }
 
 async function refreshOrderCenter() {
-  processorTraceLoading.value = true
-  processorTraceError.value = ''
+  processorOrderLoading.value = true
+  processorOrderError.value = ''
   try {
-    const res = await processorApi.listFlowTraces({ limit: 40 })
+    const res = await processorApi.listOrderCenter({
+      keyword: compactText(processorOrderKeyword.value) || undefined,
+      shipmentStatus: processorShipmentStatus.value === 'all' ? undefined : processorShipmentStatus.value,
+      includeDetails: true
+    })
     if (res.code !== API_CODE_SUCCESS) {
-      processorTraceRows.value = []
-      console.warn('[processor-ai] load processor flow traces ignored:', res.message || res.code)
+      processorOrderRows.value = []
+      processorOrderTotal.value = 0
+      processorOrderError.value = res.message || '加载委外工单失败'
       return
     }
-    processorTraceRows.value = responseRows(res).map(normalizeProcessorTrace).filter(Boolean)
-    if (!processorTraceRows.value.some((trace) => trace.traceKey === selectedTraceKey.value)) selectedTraceKey.value = ''
-    if (!processorTraceGroups.value.some((group) => group.key === expandedTraceGroupKey.value)) {
-      expandedTraceGroupKey.value = processorTraceGroups.value[0]?.key || ''
-    }
+    processorOrderRows.value = responseRows(res).map(normalizeProcessorOrder).filter(Boolean)
+    processorOrderTotal.value = Number(res.total ?? res.dictContent?.total ?? processorOrderRows.value.length) || 0
   } catch (error) {
-    processorTraceRows.value = []
-    console.warn('[processor-ai] load processor flow traces ignored:', error?.message || error)
+    processorOrderRows.value = []
+    processorOrderTotal.value = 0
+    processorOrderError.value = error?.message || '加载委外工单失败'
   } finally {
-    processorTraceLoading.value = false
+    processorOrderLoading.value = false
   }
 }
 
-function toggleProcessorTraceGroup(key) {
-  expandedTraceGroupKey.value = expandedTraceGroupKey.value === key ? '' : key
-  selectedTraceKey.value = ''
+function selectProcessorShipmentStatus(value) {
+  if (processorShipmentStatus.value === value) return
+  processorShipmentStatus.value = value
+  refreshOrderCenter()
 }
 
-function toggleProcessorTrace(key) {
-  selectedTraceKey.value = selectedTraceKey.value === key ? '' : key
+function toggleProcessorOrderGroup(key) {
+  expandedProcessorOrderGroups.value = {
+    ...expandedProcessorOrderGroups.value,
+    [key]: expandedProcessorOrderGroups.value[key] === false
+  }
+}
+
+function toggleProcessorOrder(id) {
+  expandedProcessorOrderIds.value = {
+    ...expandedProcessorOrderIds.value,
+    [id]: !expandedProcessorOrderIds.value[id]
+  }
+}
+
+function processorOrderStageLabel(stage) {
+  return ({ accepted: '已接单', material_receiving: '收料中', producing: '生产中', shipping: '发货中', delivered: '已送达' })[stage] || stage || '进行中'
+}
+
+function processorOrderStatusLabel(order = {}) {
+  if (order.fulfillmentStatus === 'delivered' || order.stage === 'delivered') return '已送达'
+  if (order.stage === 'shipping' || ['shipped', 'partial'].includes(order.fulfillmentStatus) || order.shippedQty > 0) {
+    return order.shippedQty > 0 ? `发货中 · 已发${order.shippedQty}件` : '发货中'
+  }
+  if (order.pendingQty > 0) return order.canProductShip ? '待发货' : '待发受限'
+  return processorOrderStageLabel(order.stage)
+}
+
+function processorOrderMetaText(order = {}) {
+  return [formatDateTime(order.updatedAt), processorOrderStageLabel(order.stage), order.pendingPartCount ? `${order.pendingPartCount} 条明细` : '', order.projectNo, order.projectName, order.pendingQty ? `待发 ${order.pendingQty} 件` : ''].filter(Boolean).join(' · ')
+}
+
+function processorOrderDetailItems(order = {}) {
+  return [
+    { label: '项目号', value: order.projectNo || '-' },
+    { label: '项目名称', value: order.projectName || '-' },
+    { label: '总数量', value: order.totalQty },
+    { label: '已发 / 待发', value: `${order.shippedQty} / ${order.pendingQty}` }
+  ]
+}
+
+async function openProcessorProductShip() {
+  processorShipPopup.value?.open()
+  processorShipLoading.value = true
+  processorShippableParts.value = []
+  selectedProcessorShipParts.value = {}
+  try {
+    const orderResponse = await processorApi.listOrderCenter({
+      shipmentStatus: 'not_shipped',
+      includeDetails: true,
+      pageSize: 200
+    })
+    if (orderResponse.code !== API_CODE_SUCCESS) throw new Error(orderResponse.message || '加载可发货工单失败')
+    const orders = responseRows(orderResponse).map(normalizeProcessorOrder).filter((order) => order?.canProductShip)
+    const results = await Promise.all(orders.map(async (order) => {
+      const response = await processorApi.getOrderParts(order.id)
+      if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || `加载工单 ${order.orderNo} 明细失败`)
+      return responseRows(response).map((part) => {
+        const partId = Number(part.id ?? part.orderPartId ?? part.order_part_id)
+        const orderQty = Number(part.order_qty ?? part.orderQty ?? 0) || 0
+        const shippedQty = Number(part.product_shipped_qty ?? part.productShippedQty ?? part.shipped_qty ?? part.shippedQty ?? 0) || 0
+        return {
+          key: `${order.id}-${partId}`,
+          id: partId,
+          orderId: order.id,
+          orderNo: order.orderNo,
+          moldNo: order.moldNo,
+          moldCode: compactText(part.mold_code || part.moldCode),
+          partNo: compactText(part.part_no || part.partNo),
+          partName: compactText(part.part_name || part.partName),
+          remainingQty: Math.max(0, orderQty - shippedQty)
+        }
+      })
+    }))
+    processorShippableParts.value = results.flat().filter((part) => Number.isFinite(part.id) && part.remainingQty > 0)
+    selectedProcessorShipParts.value = Object.fromEntries(processorShippableParts.value.map((part) => [part.key, true]))
+  } catch (error) {
+    toast.showErrorToast(error?.message || '加载可发货零件失败')
+  } finally {
+    processorShipLoading.value = false
+  }
+}
+
+function closeProcessorShipPopup() {
+  processorShipPopup.value?.close()
+}
+
+function processorShipPartSelected(part = {}) {
+  return Boolean(selectedProcessorShipParts.value[part.key])
+}
+
+function toggleProcessorShipPart(part = {}) {
+  selectedProcessorShipParts.value = {
+    ...selectedProcessorShipParts.value,
+    [part.key]: !processorShipPartSelected(part)
+  }
+}
+
+function processorShipGroupSelected(group = {}) {
+  return group.parts?.length > 0 && group.parts.every(processorShipPartSelected)
+}
+
+function toggleProcessorShipGroup(group = {}) {
+  const selected = processorShipGroupSelected(group)
+  const next = { ...selectedProcessorShipParts.value }
+  group.parts.forEach((part) => { next[part.key] = !selected })
+  selectedProcessorShipParts.value = next
+}
+
+async function submitProcessorShipment() {
+  if (!processorSelectedShipParts.value.length) return
+  const grouped = processorSelectedShipParts.value.reduce((result, part) => {
+    if (!result[part.orderId]) result[part.orderId] = []
+    result[part.orderId].push({ order_part_id: part.id, qty: part.remainingQty })
+    return result
+  }, {})
+  processorShipSubmitting.value = true
+  try {
+    const results = await Promise.all(Object.entries(grouped).map(([orderId, lines]) => processorApi.createProductShipment({
+      order_id: Number(orderId),
+      logistics_company: compactText(processorShipForm.logisticsCompany) || null,
+      tracking_no: compactText(processorShipForm.trackingNo) || null,
+      ship_from: compactText(processorShipForm.shipFrom) || null,
+      ship_to: compactText(processorShipForm.shipTo) || null,
+      lines
+    })))
+    const failed = results.find((response) => response.code !== API_CODE_SUCCESS)
+    if (failed) {
+      toast.showErrorToast(failed.message || '发货登记失败')
+      return
+    }
+    toast.showSuccessToast('发货登记成功')
+    closeProcessorShipPopup()
+    await refreshOrderCenter()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '发货登记失败')
+  } finally {
+    processorShipSubmitting.value = false
+  }
 }
 
 async function refreshCurrentSessionMessages() {
@@ -2182,6 +2365,43 @@ onUnload(stopPolling)
 .queue-item text:last-child { margin-top:4rpx; color:#64748b; font-size:20rpx; line-height:1.35; }
 .processor-order-page { margin:0 24rpx; }
 .small-action { width:auto; height:56rpx; min-height:56rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; color:#334155; font-size:22rpx; }
+.processor-page-actions { flex-shrink:0; display:flex; align-items:center; gap:10rpx; }
+.processor-top-ship-action { width:auto; height:56rpx; min-height:56rpx; margin:0; padding:0 20rpx; }
+.processor-ship-sheet { height:82vh; max-height:1100rpx; padding-bottom:env(safe-area-inset-bottom); background:#f8fafc; display:flex; flex-direction:column; box-sizing:border-box; }
+.processor-ship-sheet-head { padding:20rpx 24rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; }
+.processor-ship-sheet-head > view { display:grid; gap:5rpx; }
+.processor-ship-sheet-head text:first-child { color:#0f172a; font-size:29rpx; font-weight:900; }
+.processor-ship-sheet-head text:last-child { color:#64748b; font-size:21rpx; }
+.processor-ship-sheet-head button { width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; }
+.processor-ship-fields { padding:16rpx 24rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }
+.processor-ship-fields input { height:62rpx; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; font-size:22rpx; box-sizing:border-box; }
+.processor-ship-list { flex:1; min-height:0; height:0; padding:18rpx 24rpx; box-sizing:border-box; }
+.processor-ship-empty { padding:60rpx 20rpx; color:#64748b; font-size:23rpx; text-align:center; }
+.processor-ship-group { margin-bottom:14rpx; border:1rpx solid #dbe4ef; border-radius:13rpx; background:#fff; overflow:hidden; }
+.processor-ship-group-head { padding:14rpx 16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.processor-ship-group-head > view { min-width:0; display:grid; gap:3rpx; }
+.processor-ship-group-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
+.processor-ship-group-head text:last-child { color:#64748b; font-size:20rpx; }
+.processor-ship-group-head button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
+.processor-ship-part { padding:14rpx 16rpx; border-bottom:1rpx solid #eef2f7; display:flex; align-items:center; gap:12rpx; }
+.processor-ship-part:last-child { border-bottom:0; }
+.processor-ship-part.active { background:#f0fdf4; }
+.processor-ship-check { width:32rpx; height:32rpx; flex:0 0 32rpx; border:1rpx solid #94a3b8; border-radius:6rpx; display:flex; align-items:center; justify-content:center; }
+.processor-ship-part.active .processor-ship-check { border-color:#2f6f5f; background:#2f6f5f; }
+.processor-ship-part > view:last-child { min-width:0; display:grid; gap:4rpx; }
+.processor-ship-part text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.processor-ship-part text:last-child { color:#64748b; font-size:20rpx; }
+.processor-ship-sheet-foot { padding:16rpx 24rpx; border-top:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.processor-ship-sheet-foot > text { color:#334155; font-size:21rpx; }
+.processor-ship-sheet-foot button { width:auto; min-width:210rpx; height:62rpx; min-height:62rpx; margin:0; padding:0 18rpx; }
+.processor-order-toolbar { margin-bottom:14rpx; display:grid; gap:12rpx; }
+.processor-order-search { height:66rpx; padding-left:16rpx; border:1rpx solid #cbd5e1; border-radius:12rpx; background:#fff; display:flex; align-items:center; gap:10rpx; overflow:hidden; }
+.processor-order-search input { flex:1; min-width:0; height:64rpx; font-size:23rpx; }
+.processor-order-search button { width:92rpx; height:52rpx; min-height:52rpx; margin:0 7rpx 0 0; padding:0; border:1rpx solid #dbe4ef; border-radius:9rpx; background:#fff; color:#334155; font-size:21rpx; }
+.processor-order-filters { width:100%; white-space:nowrap; }
+.processor-order-filters button { display:inline-flex; width:auto; height:52rpx; min-height:52rpx; margin:0 10rpx 0 0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#fff; color:#475569; font-size:21rpx; align-items:center; }
+.processor-order-filters button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; font-weight:900; }
+.processor-order-count { margin-bottom:12rpx; color:#334155; font-size:22rpx; font-weight:900; }
 .processor-trace-groups { display:grid; gap:14rpx; }
 .processor-trace-group { border:1rpx solid #dbe4ef; border-radius:15rpx; background:#fff; overflow:hidden; box-shadow:0 8rpx 20rpx rgba(15,23,42,.04); }
 .processor-trace-group-head,

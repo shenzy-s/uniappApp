@@ -53,10 +53,34 @@ export const entrustInquiryApi = {
     )
   },
 
-  award(inquiryId, quotationId, approverOverrides = []) {
+  pendingAwardList(query = {}) {
     return executeRequest(
-      () => http.post(`/entrust/inquiry/${encodeURIComponent(inquiryId)}/award/${encodeURIComponent(quotationId)}`, { approverOverrides }),
+      () => http.get('/entrust/inquiry/pending-award-list', cleanQuery({
+        pageNum: 1,
+        pageSize: 100,
+        ...query
+      })),
+      '加载待定标询价失败',
+      { rows: [], total: 0 }
+    )
+  },
+
+  award(inquiryId, quotationId, approverOverrides = [], selectedPartNos = []) {
+    return executeRequest(
+      () => http.post(`/entrust/inquiry/${encodeURIComponent(inquiryId)}/award/${encodeURIComponent(quotationId)}`, {
+        approverOverrides,
+        selectedPartNos
+      }),
       '确认下单失败'
+    )
+  },
+
+  reviewDelivery(quotationId, accepted) {
+    return executeRequest(
+      () => http.post(`/entrust/inquiry/quotation/${encodeURIComponent(quotationId)}/delivery-review`, {
+        accepted: Boolean(accepted)
+      }),
+      accepted ? '同意延期交期失败' : '拒绝延期交期失败'
     )
   },
 
