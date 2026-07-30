@@ -59,78 +59,105 @@
               <uni-icons type="list" size="19" color="#475569" />
               <view><text>暂无待办任务</text><text>当前角色没有需要及时处理的任务。</text></view>
             </view>
-            <view v-else class="card-list">
-              <button v-for="task in activeRoleTasks" :key="roleTaskKey(task)" class="business-card role-task-card" @click="openRoleTask(task)">
-                <view class="card-top"><text class="business-no">{{ roleTaskTitle(task) }}</text><text class="status-pill ai">{{ roleTaskStatusLabel(task) }}</text></view>
-                <text class="card-summary">{{ roleTaskSummary(task) }}</text>
-                <view class="meta-grid"><text>类型：{{ roleTaskTypeLabel(task) }}</text><text v-if="roleTaskMonth(task)">账期：{{ roleTaskMonth(task) }}</text><text v-if="roleTaskPartner(task)">对象：{{ roleTaskPartner(task) }}</text></view>
-              </button>
+            <view v-else class="role-task-groups">
+              <view v-if="purchaseManagerReconcileTasks.length" class="role-task-collapsible">
+                <button class="role-task-collapsible-head" @click="togglePurchaseManagerReconcileTasks">
+                  <view>
+                    <uni-icons type="paperclip" size="18" color="#2563eb" />
+                    <view><text>对账待处理</text><text>{{ purchaseManagerReconcileTasks.length }} 项对账任务，展开后处理</text></view>
+                  </view>
+                  <uni-icons :type="purchaseManagerReconcileOpen ? 'up' : 'down'" size="17" color="#64748b" />
+                </button>
+                <view v-if="purchaseManagerReconcileOpen" class="reconcile-workflow-task-list">
+                  <view v-for="task in purchaseManagerReconcileTasks" :key="roleTaskKey(task)" class="reconcile-workflow-task-card" @click="openReconcileWorkflowPreview(task)">
+                    <view class="reconcile-workflow-task-head">
+                      <view>
+                        <text>{{ reconcileWorkflowBusinessTitle(task) }}</text>
+                        <text>{{ reconcileWorkflowStepName(task) }}：{{ reconcileWorkflowStatementNo(task) }}</text>
+                      </view>
+                      <view>
+                        <text class="status-pill ai">{{ roleTaskStatusLabel(task) }}</text>
+                        <text class="status-pill">{{ reconcileWorkflowStepName(task) }}</text>
+                        <button class="reconcile-workflow-preview-btn" :disabled="reconcileWorkflowTaskLoading(task)" @click.stop="openReconcileWorkflowPreview(task)">
+                          <uni-icons type="eye" size="15" color="#2563eb" />
+                          <text>{{ reconcileWorkflowTaskLoading(task) ? '读取中' : '预览' }}</text>
+                        </button>
+                      </view>
+                    </view>
+                    <text class="reconcile-workflow-task-summary">{{ roleTaskSummary(task) }}</text>
+                    <view class="reconcile-workflow-meta">
+                      <view><text>对账单</text><text>{{ reconcileWorkflowStatementNo(task) }}</text></view>
+                      <view><text>当前节点</text><text>{{ reconcileWorkflowActiveStepName(task) }}</text></view>
+                      <view><text>复核范围</text><text>{{ reconcileWorkflowScopeLabel(task) }}</text></view>
+                      <view><text>数据来源</text><text>实时业务数据</text></view>
+                    </view>
+                    <view v-if="reconcileWorkflowTaskError(task)" class="state-card error">{{ reconcileWorkflowTaskError(task) }}</view>
+                    <view class="reconcile-workflow-actions">
+                      <button :disabled="reconcileWorkflowTaskSubmitting(task) || reconcileWorkflowTaskLoading(task)" @click.stop="approveReconcileWorkflowTask(task)">{{ reconcileWorkflowApproveLabel(task) }}</button>
+                      <button :disabled="reconcileWorkflowTaskSubmitting(task) || reconcileWorkflowTaskLoading(task)" @click.stop="openReconcileWorkflowReject(task)">{{ reconcileWorkflowRejectLabel(task) }}</button>
+                    </view>
+                  </view>
+                </view>
+              </view>
+              <view v-if="purchaseManagerOtherTasks.length" class="card-list">
+                <button v-for="task in purchaseManagerOtherTasks" :key="roleTaskKey(task)" class="business-card role-task-card" @click="openRoleTask(task)">
+                  <view class="card-top"><text class="business-no">{{ roleTaskTitle(task) }}</text><text class="status-pill ai">{{ roleTaskStatusLabel(task) }}</text></view>
+                  <text class="card-summary">{{ roleTaskSummary(task) }}</text>
+                  <view class="meta-grid"><text>类型：{{ roleTaskTypeLabel(task) }}</text><text v-if="roleTaskMonth(task)">账期：{{ roleTaskMonth(task) }}</text><text v-if="roleTaskPartner(task)">对象：{{ roleTaskPartner(task) }}</text></view>
+                </button>
+              </view>
             </view>
           </view>
 
           <view class="panel reconcile-launch-panel">
             <view class="panel-head">
-              <view class="panel-heading-copy"><text class="panel-title">发起对账</text><text class="panel-subtitle">按对象类型和月份筛选后，再预览或生成对账单。</text></view>
-              <button class="small-outline-btn" @click="toggleAutoRules"><uni-icons type="gear" size="15" color="#334155" /><text>自动对账设置</text></button>
-            </view>
-            <view v-if="autoRuleOpen" class="auto-rule-panel">
-              <view v-if="autoRuleError" class="state-card error"><text>{{ autoRuleError }}</text><button @click="loadAutoRules">重试</button></view>
-              <view v-else-if="autoRuleLoading" class="state-card">正在读取自动对账规则...</view>
-              <view v-else-if="!autoRules.length" class="state-card empty">暂无自动对账规则。</view>
-              <view v-else class="auto-rule-list">
-                <view v-for="rule in autoRules" :key="autoRuleKey(rule)" class="auto-rule-card">
-                  <view><text>{{ autoRuleTitle(rule) }}</text><text>{{ autoRuleSchedule(rule) }}</text></view>
-                  <button :disabled="autoRuleBusyKey === autoRuleKey(rule)" @click="toggleAutoRule(rule)">{{ autoRuleEnabled(rule) ? '停用' : '启用' }}</button>
-                </view>
+              <view class="panel-heading-copy"><text class="panel-title">发起对账</text><text class="panel-subtitle">先选择账期和对账单位，再进入明细勾选流水、预览并生成对账单。</text></view>
+              <view class="reconcile-head-actions">
+                <button class="small-outline-btn" :disabled="reconcileLoading" @click="refreshReconcilePanel"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
+                <button class="small-outline-btn" @click="reconcileExpanded = !reconcileExpanded"><text>{{ reconcileExpanded ? '收起' : '展开' }}</text><uni-icons :type="reconcileExpanded ? 'up' : 'down'" size="15" color="#334155" /></button>
               </view>
             </view>
-            <view class="reconcile-filter-grid">
-              <picker :range="reconcilePartnerTypeOptions" range-key="label" :value="reconcilePartnerTypeIndex" @change="reconcilePartnerTypeIndex = Number($event.detail.value)"><view class="reconcile-filter"><text>对象类型</text><text>{{ selectedReconcilePartnerType.label }}</text></view></picker>
-              <picker :range="reconcileBizTypeOptions" range-key="label" :value="reconcileBizTypeIndex" @change="reconcileBizTypeIndex = Number($event.detail.value)"><view class="reconcile-filter"><text>业务类型</text><text>{{ selectedReconcileBizType.label }}</text></view></picker>
-              <picker :range="reconcilePartnerOptions" range-key="label" :value="reconcilePartnerIndex" @change="reconcilePartnerIndex = Number($event.detail.value)"><view class="reconcile-filter"><text>对账对象</text><text>{{ selectedReconcilePartner.label }}</text></view></picker>
-              <picker :range="reconcileMonthOptions" range-key="label" :value="reconcileMonthIndex" @change="reconcileMonthIndex = Number($event.detail.value)"><view class="reconcile-filter"><text>月份</text><text>{{ selectedReconcileMonth.label }}</text></view></picker>
-              <picker :range="reconcileStateOptions" range-key="label" :value="reconcileStateIndex" @change="reconcileStateIndex = Number($event.detail.value)"><view class="reconcile-filter"><text>对账状态</text><text>{{ selectedReconcileState.label }}</text></view></picker>
-            </view>
-            <view class="reconcile-filter-actions">
-              <text>{{ filteredReconcileOptions.length }} / {{ visibleReconcileOptions.length }} 条</text>
-              <button class="small-outline-btn" :disabled="reconcileLoading" @click="loadReconcileOptions"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
-              <button class="small-outline-btn" @click="reconcileExpanded = !reconcileExpanded"><text>{{ reconcileExpanded ? '收起' : '展开' }}</text><uni-icons :type="reconcileExpanded ? 'up' : 'down'" size="15" color="#334155" /></button>
-            </view>
-            <view v-if="reconcileError" class="state-card error"><text>{{ reconcileError }}</text><button @click="loadReconcileOptions">重试</button></view>
-            <view v-if="reconcileExpanded" class="reconcile-option-list">
-              <view v-if="reconcileLoading && !filteredReconcileOptions.length" class="state-card">正在读取可对账对象...</view>
-              <view v-else-if="!filteredReconcileOptions.length" class="state-card empty">当前筛选条件下暂无可发起对账单。</view>
-              <template v-else>
-                <view v-for="option in filteredReconcileOptions" :key="reconcileOptionKey(option)" class="reconcile-option-card">
-                  <view><text>{{ reconcileOptionTitle(option) }}</text><text>{{ reconcileOptionMeta(option) }}</text></view>
-                  <button :disabled="reconcileBusyKey === reconcileOptionKey(option) || option.enabled === false" @click="previewReconcile(option)">预览</button>
+            <template v-if="reconcileExpanded">
+              <view class="reconcile-filter-grid">
+                <picker :range="reconcileStatusOptions" range-key="label" :value="reconcileStatusIndex" @change="changeReconcileStatus"><view class="reconcile-filter"><text>状态查询</text><text>{{ selectedReconcileStatus.label }}</text></view></picker>
+                <picker :range="reconcileMonthOptions" range-key="label" :value="reconcileMonthIndex" @change="changeReconcileMonth"><view class="reconcile-filter"><text>对账月份</text><text>{{ selectedReconcileMonth.label }}</text></view></picker>
+                <picker :range="reconcileCompanyOptions" range-key="label" :value="reconcileCompanyIndex" @change="changeReconcileCompany"><view class="reconcile-filter"><text>对账单位</text><text>{{ selectedReconcileCompany.label }}</text></view></picker>
+                <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileScopeOptions" range-key="label" :value="reconcileScopeIndex" @change="changeReconcileScope"><view class="reconcile-filter"><text>对账范围</text><text>{{ selectedReconcileScope.label }}</text></view></picker>
+                <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
+                <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileAssemblyOptions" range-key="label" :value="reconcileAssemblyIndex" @change="changeReconcileAssembly"><view class="reconcile-filter"><text>组装单</text><text>{{ selectedReconcileAssembly.label }}</text></view></picker>
+                <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileAssemblyStatusOptions" range-key="label" :value="reconcileAssemblyStatusIndex" @change="changeReconcileAssemblyStatus"><view class="reconcile-filter"><text>组装状态</text><text>{{ selectedReconcileAssemblyStatus.label }}</text></view></picker>
+                <button class="reconcile-query-btn" :disabled="reconcileLoading || !selectedReconcileMonth.value" @click="queryReconcilePanel"><uni-icons type="search" size="15" color="#fff" /><text>{{ reconcileLoading ? '查询中' : '查询' }}</text></button>
+              </view>
+
+              <view v-if="reconcileError" class="state-card error"><text>{{ reconcileError }}</text><button @click="refreshReconcilePanel">重试</button></view>
+              <view v-if="selectedReconcileStatus.value === 'launchable'" class="reconcile-candidate-section">
+                <view class="reconcile-candidate-head">
+                  <view><text>候选对账单位</text><text>可进入明细查看可发起项和暂不可发起原因。</text></view>
+                  <text>{{ reconcileCandidateGroups.length }} 个单位 · {{ reconcileEligibleRows.length }} 项可发起</text>
                 </view>
-              </template>
-            </view>
-            <view v-if="reconcilePreview" class="reconcile-preview-card">
-              <view><text>{{ reconcilePreviewTitle }}</text><text>{{ reconcilePreviewSummary }}</text></view>
-              <view><button @click="reconcilePreview = null">取消</button><button :disabled="reconcileGenerating" @click="generateReconcile">{{ reconcileGenerating ? '生成中...' : '生成对账单' }}</button></view>
-            </view>
+                <view v-if="reconcileLoading && !reconcileCandidateGroups.length" class="state-card">正在读取可发起对账单位...</view>
+                <view v-else-if="!reconcileCandidateGroups.length" class="state-card empty">{{ reconcileCandidateEmptyText }}</view>
+                <view v-else class="reconcile-candidate-grid">
+                  <button v-for="group in reconcileCandidateGroups" :key="group.partnerId" class="reconcile-candidate-card" @click="openReconcileCandidateGroup(group)">
+                    <view class="reconcile-candidate-name"><text>{{ group.partnerName }}</text><text>{{ group.bizTypeSummary }}</text></view>
+                    <view class="reconcile-candidate-meta"><text>{{ group.eligibleCount }} 项可发起</text><text v-if="group.blockedCount">{{ group.blockedCount }} 项暂不可发起</text></view>
+                    <view class="reconcile-candidate-amount"><text>{{ group.currency }} · {{ group.amountLabel }}</text><text>{{ formatReconcileAmount(group.amount, group.currency) }}</text></view>
+                    <view class="reconcile-candidate-action"><text>{{ group.eligibleCount ? '查看明细并选择' : '查看暂不可发起原因' }}</text><uni-icons type="right" size="15" color="#3f7d6d" /></view>
+                  </button>
+                </view>
+              </view>
+
+              <view v-else class="reconcile-status-results">
+                <view v-if="reconcileLoading" class="state-card">正在读取对账单状态...</view>
+                <view v-else-if="!filteredReconcileStatusRecords.length" class="state-card empty">{{ selectedReconcileStatus.value === 'archived' ? '当前筛选条件下暂无已归档对账单。' : '当前筛选条件下暂无进行中的对账单。' }}</view>
+                <button v-for="item in filteredReconcileStatusRecords" :key="item.key" class="business-card role-task-card" @click="openReconcileStatusRecord(item)">
+                  <view class="card-top"><text class="business-no">{{ item.statementNo || '对账单' }}</text><text class="status-pill ai">{{ item.statusLabel || '处理中' }}</text></view>
+                  <text class="card-summary">{{ item.partnerName || '对账单位' }} · {{ item.statementMonth || '账期未知' }} · {{ item.detailCount }} 条 · {{ formatReconcileAmount(item.amountWithTax, 'CNY') }}</text>
+                </button>
+              </view>
+            </template>
           </view>
 
-          <view v-if="archivedReconcileTasks.length" class="panel archive-panel">
-            <view class="panel-head">
-              <view class="panel-heading-copy"><text class="panel-title">已归档对账记录</text><text class="panel-subtitle">{{ filteredArchivedReconcileTasks.length }} / {{ archivedReconcileTasks.length }} 条，可预览或下载 Excel</text></view>
-              <button class="small-outline-btn" @click="archiveExpanded = !archiveExpanded"><text>{{ archiveExpanded ? '收起' : '展开' }}</text><uni-icons :type="archiveExpanded ? 'up' : 'down'" size="15" color="#334155" /></button>
-            </view>
-            <view class="archive-search-row">
-              <view><uni-icons type="search" size="15" color="#64748b" /><input v-model="archivePartnerQuery" placeholder="供应商/加工方" /></view>
-              <view><uni-icons type="search" size="15" color="#64748b" /><input v-model="archiveMonthQuery" placeholder="月份" /></view>
-            </view>
-            <view v-if="archiveExpanded" class="card-list">
-              <view v-if="!filteredArchivedReconcileTasks.length" class="state-card empty">没有匹配的归档记录。</view>
-              <view v-for="task in filteredArchivedReconcileTasks" :key="roleTaskKey(task)" class="business-card archive-card">
-                <view class="card-top"><text class="business-no">{{ roleTaskTitle(task) }}</text><text class="status-pill ai">已归档</text></view>
-                <text class="card-summary">{{ roleTaskSummary(task) }}</text>
-                <view class="archive-card-actions"><button @click="openArchivedReconcile(task)">预览</button><button @click="downloadArchivedReconcile(task)">下载 Excel</button></view>
-              </view>
-            </view>
-          </view>
         </view>
 
         <view v-else-if="currentMode === PAGE_MODE.ORDER" class="order-page">
@@ -179,6 +206,18 @@
         <view v-else class="chat-page">
           <view v-if="chatError" class="state-card error"><text>{{ chatError }}</text><button @click="retrySendMessage">重试</button></view>
           <view v-if="chatLoading" class="state-card">正在读取历史会话...</view>
+          <view v-else-if="activeReconcileConversation" class="reconcile-conversation-card">
+            <view class="reconcile-conversation-head">
+              <view><text>对账流程会话</text><text>{{ activeReconcileConversationTitle }}</text></view>
+              <button :disabled="reconcileConversationLoading" @click="loadActiveReconcileConversation(true)"><uni-icons type="refreshempty" size="15" color="#475569" /></button>
+            </view>
+            <view v-if="reconcileConversationLoading && !reconcileConversationDetail" class="state-card">正在同步正式对账单...</view>
+            <view v-else-if="reconcileConversationError" class="state-card error"><text>{{ reconcileConversationError }}</text><button @click="loadActiveReconcileConversation(true)">重试</button></view>
+            <template v-else-if="reconcileConversationDetail">
+              <view class="reconcile-conversation-summary"><view v-for="item in reconcileConversationSummaryItems" :key="item.label"><text>{{ item.label }}</text><text>{{ item.value }}</text></view></view>
+              <button class="reconcile-conversation-open" @click="openActiveReconcileDetail"><text>查看正式对账单与审批流程</text><uni-icons type="right" size="16" color="#2563eb" /></button>
+            </template>
+          </view>
           <view v-else-if="!messages.length" class="new-chat-home">
             <view class="new-chat-greeting">
               <text class="new-chat-title">有什么我能帮你的吗？</text>
@@ -210,7 +249,7 @@
       </view>
     </scroll-view>
 
-    <view v-if="currentMode === PAGE_MODE.CHAT && messages.length" class="input-bar"><view class="textbox"><textarea v-model="inputText" class="message-input" auto-height maxlength="-1" confirm-type="send" placeholder="输入采购主管相关问题..." @confirm="sendMessage" /></view><button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button></view>
+    <view v-if="currentMode === PAGE_MODE.CHAT && (messages.length || activeReconcileConversation)" class="input-bar"><view class="textbox"><textarea v-model="inputText" class="message-input" auto-height maxlength="-1" confirm-type="send" placeholder="输入采购主管相关问题..." @confirm="sendMessage" /></view><button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button></view>
 
     <ai-conversation-drawer ref="sessionDrawer" title="采购主管AI页面" :active-mode="currentMode" :items="modeItems" :sessions="localSessions" :loading="historyLoading" :error="historyError" @change="changeMode" @select-session="openHistorySession" @delete-session="deleteHistorySession">
       <template #business-tree>
@@ -226,6 +265,221 @@
         />
       </template>
     </ai-conversation-drawer>
+
+    <uni-popup ref="reconcilePopup" type="bottom">
+      <view class="reconcile-detail-popup">
+        <view class="popup-head">
+          <view><text>待对账明细</text><text>{{ selectedReconcileGroup ? `${selectedReconcileMonth.label} · ${selectedReconcileGroup.partnerName}` : '' }}</text></view>
+          <button @click="closeReconcileCandidateGroup"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <scroll-view scroll-y class="reconcile-detail-scroll">
+          <view class="reconcile-step-tip">第 1 步勾选流水，第 2 步预览核对，第 3 步生成对账单。</view>
+          <view class="reconcile-detail-toolbar">
+            <button :disabled="!!reconcileBusy" @click="refreshReconcileCandidateDetail">
+              <uni-icons type="refreshempty" size="15" color="#475569" />
+              <text>{{ reconcileBusy === 'load' ? '刷新中' : '刷新明细' }}</text>
+            </button>
+            <button :disabled="!!reconcileBusy || !selectedReconcileSelectableRows.length" @click="toggleAllReconcileCandidateRows">
+              <uni-icons type="checkbox" size="15" color="#3f7d6d" />
+              <text>{{ allReconcileCandidateRowsSelected ? '取消全选' : `全选可对账项（${selectedReconcileSelectableRows.length}）` }}</text>
+            </button>
+          </view>
+          <view v-if="!selectedReconcileGroupRows.length" class="state-card empty">当前单位没有符合筛选条件的流水。</view>
+          <view v-for="group in selectedReconcileMoldGroups" :key="group.key" class="reconcile-mold-group">
+            <view class="reconcile-mold-head">
+              <button class="reconcile-mold-toggle" @click="toggleReconcileMoldGroup(group)">
+                <uni-icons :type="reconcileMoldGroupExpanded(group) ? 'down' : 'right'" size="17" color="#475569" />
+                <view class="reconcile-mold-copy">
+                  <view><text>{{ group.moldNo }}</text><text v-for="type in group.outsourceTypes" :key="type">{{ reconcileBizTypeLabel(type) }}</text></view>
+                  <text>{{ group.partnerName }} · {{ group.materialCount }} {{ group.isOutsource ? '个零件' : '种物料' }} · {{ group.rows.length }} 条流水<text v-if="group.blockedCount"> · {{ group.blockedCount }} 条暂不可对账</text></text>
+                </view>
+                <view class="reconcile-mold-amount"><text>{{ group.currency }} · 可对账金额</text><text>{{ reconcileMoldAmountText(group) }}</text></view>
+              </button>
+              <view
+                :class="['reconcile-mold-select', { disabled: !group.eligibleRows.length || reconcileBusy }]"
+                hover-class="reconcile-mold-select-active"
+                @tap.stop="toggleReconcileMoldSelection(group)"
+              >
+                <uni-icons :type="reconcileMoldGroupAllSelected(group) ? 'checkbox-filled' : 'checkbox'" size="16" color="#3f7d6d" />
+                <text>{{ reconcileMoldGroupAllSelected(group) ? '取消本模具' : `全选本模具（${group.eligibleRows.length}）` }}</text>
+              </view>
+            </view>
+            <view v-if="reconcileMoldGroupExpanded(group)" class="reconcile-mold-body">
+              <button
+                v-for="row in group.rows"
+                :key="reconcileLedgerId(row)"
+                :class="['reconcile-ledger-card', { selected: reconcileRowSelected(row), blocked: !reconcileRowEligible(row) }]"
+                :disabled="!reconcileRowEligible(row)"
+                @click="toggleReconcileRow(row)"
+              >
+                <view class="reconcile-ledger-check"><uni-icons :type="reconcileRowSelected(row) ? 'checkbox-filled' : 'circle'" size="19" :color="reconcileRowSelected(row) ? '#2563eb' : '#94a3b8'" /></view>
+                <view class="reconcile-ledger-main">
+                  <view><text>{{ reconcileRowTitle(row) }}</text><text :class="reconcileRowEligible(row) ? 'eligible' : 'blocked'">{{ reconcileRowEligible(row) ? '可发起' : '暂不可发起' }}</text></view>
+                  <text>{{ reconcileRowMeta(row) }}</text>
+                  <text v-if="!reconcileRowEligible(row)" class="reconcile-block-reason">{{ reconcileBlockedReason(row) }}</text>
+                </view>
+              </button>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="reconcile-detail-actions">
+          <text>{{ selectedReconcileMonth.label }} · 共 {{ selectedReconcileMoldGroups.length }} 个模具 · {{ selectedReconcileGroupRows.length }} 条流水 · 已选 {{ selectedReconcileRows.length }} 条</text>
+          <view>
+            <button :disabled="!selectedReconcileRows.length || !!reconcileBusy" @click="previewReconcileSelection">{{ reconcileBusy === 'preview' ? '正在预览' : `预览已选（${selectedReconcileRows.length}）` }}</button>
+            <button :disabled="!selectedReconcileRows.length || !!reconcileBusy" @click="generateReconcileSelection">{{ reconcileBusy === 'generate' ? '生成中...' : '生成对账单' }}</button>
+          </view>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="reconcilePreviewPopup" type="bottom">
+      <view class="reconcile-preview-popup">
+        <view class="popup-head">
+          <view>
+            <text>{{ reconcilePreviewGenerated ? '对账单详情' : '对账单预览' }}</text>
+            <text>{{ reconcilePreviewTitle }}</text>
+          </view>
+          <view class="reconcile-preview-head-actions">
+            <button v-if="reconcilePreviewStatementId" :disabled="reconcileDownloadBusy" @click="downloadCurrentReconcilePreview"><uni-icons type="download" size="17" color="#475569" /><text>{{ reconcileDownloadBusy ? '下载中' : '下载 Excel' }}</text></button>
+            <button @click="closeReconcilePreview"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+          </view>
+        </view>
+        <scroll-view scroll-y class="reconcile-preview-scroll">
+          <view class="reconcile-preview-result">
+            <view class="reconcile-preview-result-head">
+              <text>{{ reconcilePreviewStatementNo }}</text>
+              <text>{{ reconcilePreviewGenerated ? '已生成' : '待生成' }}</text>
+            </view>
+            <view class="reconcile-preview-summary-grid">
+              <view v-for="item in reconcilePreviewSummaryItems" :key="item.label"><text>{{ item.label }}</text><text>{{ item.value }}</text></view>
+            </view>
+            <view v-if="reconcilePreviewDisputeComparison.hasDispute" class="reconcile-preview-dispute-summary">
+              <view><text>{{ reconcilePreviewDisputeComparison.scopeLabel }}</text><text>{{ reconcilePreviewDisputeComparison.statusLabel }}</text></view>
+              <view v-if="reconcilePreviewDisputeComparison.hasAmount">
+                <text>异议前 {{ formatReconcileAmount(reconcilePreviewDisputeComparison.beforeAmount, reconcilePreviewCurrency({})) }}</text>
+                <text>→</text>
+                <text>{{ reconcilePreviewDisputeComparison.rejected ? '未采纳拟议' : '异议后' }} {{ formatReconcileAmount(reconcilePreviewDisputeComparison.proposedAmount, reconcilePreviewCurrency({})) }}</text>
+              </view>
+              <text v-else>本次异议只包含说明，未提出金额调整。</text>
+              <text>
+                {{ reconcilePreviewDisputeComparison.decisionText }}{{ reconcilePreviewDisputeComparison.hasAmount ? `；当前生效 ${formatReconcileAmount(reconcilePreviewDisputeComparison.effectiveAmount, reconcilePreviewCurrency({}))}` : '' }}
+              </text>
+              <text v-if="reconcilePreviewLatestDispute?.reason">异议说明：{{ reconcilePreviewLatestDispute.reason }}</text>
+              <text v-if="reconcilePreviewLatestDispute?.handleResult || reconcilePreviewLatestDispute?.handle_result">处理结果：{{ reconcilePreviewLatestDispute.handleResult || reconcilePreviewLatestDispute.handle_result }}</text>
+            </view>
+          </view>
+          <view class="reconcile-preview-section">
+            <view class="reconcile-preview-section-head"><text>对账明细</text><text>{{ reconcilePreviewRows.length }} 条</text></view>
+            <view v-if="!reconcilePreviewRows.length" class="state-card empty">当前预览没有返回业务明细。</view>
+            <view v-for="(row, index) in reconcilePreviewRows" :key="reconcilePreviewRowKey(row, index)" :class="['reconcile-preview-row', { 'reconcile-preview-row--disputed': reconcilePreviewRowDispute(row) }]">
+              <view class="reconcile-preview-row-head"><text>{{ index + 1 }}. {{ reconcilePreviewRowTitle(row) }}</text><text>{{ formatReconcileAmount(reconcilePreviewRowAmount(row), reconcilePreviewCurrency(row)) }}</text></view>
+              <text>{{ reconcilePreviewRowMeta(row) }}</text>
+              <view v-if="reconcilePreviewRowDispute(row)" class="reconcile-preview-row-dispute">
+                <view><text>单条对账异议</text><text>{{ reconcilePreviewRowDispute(row).statusLabel }}</text></view>
+                <text v-if="reconcilePreviewRowDispute(row).hasAmount">
+                  调整前 {{ formatReconcileAmount(reconcilePreviewRowDispute(row).originalAmount, reconcilePreviewCurrency(row)) }}
+                  → 异议后 {{ formatReconcileAmount(reconcilePreviewRowDispute(row).proposedAmount, reconcilePreviewCurrency(row)) }}
+                  （差额 {{ reconcileSignedAmount(reconcilePreviewRowDispute(row).differenceAmount, reconcilePreviewCurrency(row)) }}）
+                </text>
+                <text v-if="reconcilePreviewRowDispute(row).reason">说明：{{ reconcilePreviewRowDispute(row).reason }}</text>
+              </view>
+              <view v-if="reconcilePreviewRowAdjustment(row)" class="reconcile-preview-adjustment"><text>扣款/调整</text><text>{{ reconcilePreviewRowAdjustment(row) }}</text></view>
+              <button class="reconcile-preview-chain-entry" :disabled="reconcileChainLoading" @click="openReconcileDocumentChain(row)">查看单据链</button>
+            </view>
+          </view>
+          <view v-if="reconcilePreviewUnassignedAdjustment" class="reconcile-preview-unassigned">
+            <text>整单/多流水扣款</text>
+            <text>{{ reconcilePreviewUnassignedAdjustment }}</text>
+            <text>该金额没有唯一流水归属，未强行分摊到某一行。</text>
+          </view>
+          <view v-if="reconcilePreviewApprovalGroups.length" class="reconcile-preview-section reconcile-approval-section">
+            <view class="reconcile-preview-section-head">
+              <view><text>审批流程节点</text><text>以系统当前流程为准</text></view>
+              <text>{{ reconcilePreviewApprovalGroups.length }} 个节点</text>
+            </view>
+            <view v-for="group in reconcilePreviewApprovalGroups" :key="group.key" class="reconcile-preview-step">
+              <view class="reconcile-approval-group-head">
+                <view><text>{{ group.title }}</text><text :class="['flow-status', reconcileApprovalGroupTone(group)]">{{ group.statusLabel }}</text></view>
+                <text v-if="group.operatedAt">{{ formatDate(group.operatedAt) }}</text>
+              </view>
+              <view v-if="group.people.length" :class="['reconcile-approval-people', { single: group.people.length === 1 }]">
+                <view v-for="person in group.people" :key="`${group.key}-${person.role}-${person.name}`" class="reconcile-approval-person">
+                  <text>{{ person.role.slice(0, 1) }}</text>
+                  <view><text>{{ person.name }}</text><text>{{ person.role }} · {{ person.statusLabel }}</text></view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="reconcile-preview-actions">
+          <template v-if="activeReconcileWorkflowTask">
+            <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="openReconcileWorkflowReject(activeReconcileWorkflowTask)">{{ reconcileWorkflowRejectLabel(activeReconcileWorkflowTask) }}</button>
+            <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="approveReconcileWorkflowTask(activeReconcileWorkflowTask)">{{ reconcileWorkflowApproveLabel(activeReconcileWorkflowTask) }}</button>
+          </template>
+          <template v-else>
+            <button @click="closeReconcilePreview">{{ reconcilePreviewGenerated ? '关闭' : '返回选择' }}</button>
+            <button v-if="!reconcilePreviewGenerated" :disabled="!selectedReconcileRows.length || !!reconcileBusy" @click="generateReconcileSelection">{{ reconcileBusy === 'generate' ? '生成中...' : '确认生成对账单' }}</button>
+          </template>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="reconcileChainPopup" type="bottom">
+      <view class="reconcile-chain-popup">
+        <view class="popup-head">
+          <view><text>业务单据链</text><text>当前流水 · {{ reconcileChainTitle }}</text></view>
+          <button @click="reconcileChainPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <scroll-view scroll-y class="reconcile-chain-scroll">
+          <view v-if="reconcileChainLoading" class="state-card">正在读取 ERP 单据节点...</view>
+          <view v-else-if="reconcileChainError" class="state-card error"><text>{{ reconcileChainError }}</text><button @click="retryReconcileDocumentChain">重试</button></view>
+          <view v-else-if="!reconcileChainNodes.length" class="state-card empty">当前流水没有返回单据链节点。</view>
+          <template v-else>
+            <view :class="['reconcile-chain-summary', { 'reconcile-chain-summary--disputed': reconcilePreviewRowDispute(reconcileChainRow || {}) }]">
+              <view><text>物料/零件</text><text>{{ reconcileChainSubject }}</text></view>
+              <view><text>模具/组装</text><text>{{ reconcileChainMoldAssembly }}</text></view>
+              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '含税金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
+              <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount"><text>异议后金额</text><text>{{ formatReconcileAmount(reconcilePreviewRowDispute(reconcileChainRow || {}).proposedAmount, reconcilePreviewCurrency(reconcileChainRow || {})) }}</text></view>
+              <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})"><text>异议状态</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).statusLabel }}</text></view>
+              <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.reason"><text>异议说明</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).reason }}</text></view>
+            </view>
+            <view class="reconcile-chain-overview">
+              <text>流转概览</text>
+              <text>{{ reconcileChainFlowLabel }}</text>
+              <text>共关联 {{ reconcileChainNodes.length }} 个当前流水业务节点，单号用于追溯原始业务单据。</text>
+            </view>
+            <view class="reconcile-chain-list">
+              <view v-for="(node, index) in reconcileChainNodes" :key="firstText(node.key, node.id, node.nodeId, node.node_id, index)" :class="['reconcile-chain-node', { 'tone-deduction': node.tone === 'deduction', 'tone-exception': node.tone === 'exception' }]">
+                <view class="reconcile-chain-index">{{ index + 1 }}</view>
+                <view>
+                  <view class="reconcile-chain-node-head">
+                    <text>{{ reconcileChainNodeTitle(node) }}</text>
+                    <text>{{ reconcileChainNodeStatus(node) }}</text>
+                  </view>
+                  <text class="reconcile-chain-document-no">{{ reconcileChainNodeNo(node) }}</text>
+                  <text>{{ reconcileChainNodeMeta(node) }}</text>
+                  <text v-if="node.note" class="reconcile-chain-node-note">{{ node.note }}</text>
+                </view>
+              </view>
+            </view>
+          </template>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="reconcileWorkflowRejectPopup" type="center">
+      <view class="reconcile-workflow-reject-dialog">
+        <view>
+          <text>{{ reconcileWorkflowIsDispute(activeReconcileWorkflowTask) ? '不同意对账异议' : '整单退回' }}</text>
+          <text>{{ activeReconcileWorkflowTask ? reconcileWorkflowStatementNo(activeReconcileWorkflowTask) : '' }}</text>
+        </view>
+        <textarea v-model="reconcileWorkflowRejectReason" maxlength="500" auto-height :placeholder="reconcileWorkflowIsDispute(activeReconcileWorkflowTask) ? '请输入不同意对账异议的原因' : '请输入整单退回原因'" />
+        <view>
+          <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="closeReconcileWorkflowReject">取消</button>
+          <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask) || !reconcileWorkflowRejectReason.trim()" @click="submitReconcileWorkflowReject">{{ reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask, 'reject') ? '提交中' : '确认提交' }}</button>
+        </view>
+      </view>
+    </uni-popup>
 
     <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>采购明细</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
 
@@ -276,6 +530,7 @@ import {
   purchaseOrderUpdatedAt
 } from '../../../api/purchase/orderCenterAdapter'
 import {
+  allReconcileMoldLedgersSelected,
   approvalActions,
   approvalBusinessKey,
   approvalInstanceId,
@@ -284,17 +539,37 @@ import {
   approvalRequiresVersion,
   authoritativeApprovalRows,
   canOpenApproval,
+  combineReconcileSelectionResults,
   firstText,
+  groupReconcileApprovalSteps,
   isPurchaseManagerSession,
   normalizeList,
   normalizeManagerSession,
-  record
+  reconcileCandidateEligible,
+  reconcileResponseData,
+  reconcileResponseDetails,
+  record,
+  toggleReconcileMoldLedgerSelection
 } from '../../../api/purchase/managerAiConversationAdapter'
 import { useToast } from '../../../hooks/useToast'
 import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectTree'
 import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import {
+  latestReconcileDispute,
+  reconcileDisputeLineComparison,
+  reconcileDisputeStatementComparison
+} from '../../../utils/reconcileDispute'
+import {
+  buildReconcileDocumentChain as buildWebReconcileDocumentChain,
+  reconcileDocumentChainExceptions,
+  reconcileDocumentChainNodeNo,
+  reconcileDocumentChainNodeStatus,
+  reconcileDocumentChainNodeTime,
+  reconcileDocumentChainNodeTitle
+} from '../../../utils/reconcileDocumentChain'
+import { reconcileWorkflowErrorMessage } from '../../../utils/reconcileWorkflowApproval'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [
@@ -362,6 +637,9 @@ const sending = ref(false)
 const chatLoading = ref(false)
 const chatError = ref('')
 const lastFailedContent = ref('')
+const reconcileConversationDetail = ref(null)
+const reconcileConversationLoading = ref(false)
+const reconcileConversationError = ref('')
 const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -369,27 +647,39 @@ const approvalErrorCode = ref('')
 const roleTaskRows = ref([])
 const roleTaskLoading = ref(false)
 const roleTaskError = ref('')
-const reconcileOptions = ref([])
+const purchaseManagerReconcileOpen = ref(false)
+const reconcileWorkflowTaskDetails = ref({})
+const reconcileWorkflowTaskLoadingState = ref({})
+const reconcileWorkflowTaskErrors = ref({})
+const activeReconcileWorkflowTask = ref(null)
+const reconcileWorkflowSubmittingState = ref({})
+const reconcileWorkflowRejectReason = ref('')
+const reconcileCandidates = ref([])
+const reconcileMonths = ref([])
+const reconcileCompanies = ref([])
+const reconcileStatusRecordRows = ref([])
 const reconcileLoading = ref(false)
 const reconcileError = ref('')
-const reconcileExpanded = ref(false)
-const reconcilePartnerTypeIndex = ref(0)
-const reconcileBizTypeIndex = ref(0)
-const reconcilePartnerIndex = ref(0)
+const reconcileExpanded = ref(true)
+const reconcileStatusIndex = ref(0)
 const reconcileMonthIndex = ref(0)
-const reconcileStateIndex = ref(0)
-const reconcileBusyKey = ref('')
+const reconcileCompanyIndex = ref(0)
+const reconcileScopeIndex = ref(0)
+const reconcileMoldIndex = ref(0)
+const reconcileAssemblyIndex = ref(0)
+const reconcileAssemblyStatusIndex = ref(0)
+const reconcileLoadedMonth = ref('')
+const reconcileBusy = ref('')
+const reconcileDownloadBusy = ref(false)
 const reconcilePreview = ref(null)
-const reconcilePreviewOption = ref(null)
-const reconcileGenerating = ref(false)
-const autoRuleOpen = ref(false)
-const autoRules = ref([])
-const autoRuleLoading = ref(false)
-const autoRuleError = ref('')
-const autoRuleBusyKey = ref('')
-const archiveExpanded = ref(false)
-const archivePartnerQuery = ref('')
-const archiveMonthQuery = ref('')
+const reconcileChainRow = ref(null)
+const reconcileChainNodes = ref([])
+const reconcileChainLoading = ref(false)
+const reconcileChainError = ref('')
+const selectedReconcileGroup = ref(null)
+const selectedReconcileLedgerMap = ref({})
+const expandedReconcileMoldGroups = ref({})
+const reconcileIdempotencyKeys = ref({})
 const workbenchRows = ref([])
 const workbenchLoading = ref(false)
 const workbenchError = ref('')
@@ -411,6 +701,10 @@ const historyLoading = ref(false)
 const historyError = ref('')
 const projectOpeningKey = ref('')
 const sessionDrawer = ref(null)
+const reconcilePopup = ref(null)
+const reconcilePreviewPopup = ref(null)
+const reconcileChainPopup = ref(null)
+const reconcileWorkflowRejectPopup = ref(null)
 const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
 const selectedApproval = ref(null)
@@ -428,30 +722,27 @@ let initializePromise = null
 
 const canSend = computed(() => inputText.value.trim().length > 0 && !sending.value)
 const ACTIVE_ROLE_TASK_STATUSES = new Set(['pending', 'in_progress', 'waiting_external'])
-const reconcileStateOptions = [
-  { label: '未对账', value: 'unreconciled' },
-  { label: '全部', value: 'all' },
-  { label: '进行中', value: 'in_progress' },
+const reconcileStatusOptions = [
+  { label: '可发起', value: 'launchable' },
+  { label: '进行中', value: 'active' },
   { label: '已归档', value: 'archived' }
+]
+const reconcileScopeOptions = [
+  { label: '单位月度', value: 'partner_month' },
+  { label: '模具批次', value: 'mold_batch' }
+]
+const reconcileAssemblyStatusOptions = [
+  { label: '全部组装状态', value: '' },
+  { label: '待组装', value: '0' },
+  { label: '正在组装', value: '1' },
+  { label: '组装完成', value: '2' },
+  { label: '已取消', value: '3' }
 ]
 const activeRoleTasks = computed(() => dedupeRoleTasks(
   roleTaskRows.value.filter((task) => managerRoleTaskVisible(task) && ACTIVE_ROLE_TASK_STATUSES.has(roleTaskStatus(task)))
 ))
-const archivedReconcileTasks = computed(() => dedupeRoleTasks(
-  roleTaskRows.value.filter((task) => (
-    roleTaskStatus(task) === 'completed' &&
-    firstText(task.domain) === 'reconcile' &&
-    firstText(task.task_type, task.taskType) === 'reconcile_statement_external_receipt'
-  ))
-))
-const filteredArchivedReconcileTasks = computed(() => {
-  const partnerQuery = normalizeSearchText(archivePartnerQuery.value)
-  const monthQuery = normalizeSearchText(archiveMonthQuery.value)
-  return archivedReconcileTasks.value.filter((task) => (
-    (!partnerQuery || normalizeSearchText(roleTaskPartner(task)).includes(partnerQuery)) &&
-    (!monthQuery || normalizeSearchText(roleTaskMonth(task)).includes(monthQuery))
-  ))
-})
+const purchaseManagerReconcileTasks = computed(() => activeRoleTasks.value.filter((task) => roleTaskDomain(task) === 'reconcile'))
+const purchaseManagerOtherTasks = computed(() => activeRoleTasks.value.filter((task) => roleTaskDomain(task) !== 'reconcile'))
 const roleTaskStats = computed(() => {
   const stats = { total: activeRoleTasks.value.length, pending: 0, inProgress: 0, waitingExternal: 0 }
   activeRoleTasks.value.forEach((task) => {
@@ -462,44 +753,204 @@ const roleTaskStats = computed(() => {
   })
   return stats
 })
-const visibleReconcileOptions = computed(() => dedupeReconcileOptions(
-  reconcileOptions.value.filter(reconcileOptionVisible)
-))
-const reconcilePartnerTypeOptions = computed(() => [
-  { label: '全部', value: 'all' },
-  { label: '供应商', value: 'supplier' },
-  { label: '加工方', value: 'processor' }
-])
-const selectedReconcilePartnerType = computed(() => reconcilePartnerTypeOptions.value[reconcilePartnerTypeIndex.value] || reconcilePartnerTypeOptions.value[0])
-const reconcileBizTypeOptions = computed(() => optionFilterValues(visibleReconcileOptions.value
-  .filter((option) => selectedReconcilePartnerType.value.value === 'all' || reconcileOptionPartnerType(option) === selectedReconcilePartnerType.value.value)
-  .map((option) => ({ value: reconcileOptionBizType(option), label: firstText(option.bizTypeLabel, option.biz_type_label, reconcileOptionBizType(option)) }))))
-const selectedReconcileBizType = computed(() => reconcileBizTypeOptions.value[reconcileBizTypeIndex.value] || reconcileBizTypeOptions.value[0])
-const reconcilePartnerOptions = computed(() => optionFilterValues(visibleReconcileOptions.value
-  .filter((option) => (
-    (selectedReconcilePartnerType.value.value === 'all' || reconcileOptionPartnerType(option) === selectedReconcilePartnerType.value.value) &&
-    (selectedReconcileBizType.value.value === 'all' || reconcileOptionBizType(option) === selectedReconcileBizType.value.value)
-  ))
-  .map((option) => ({ value: reconcileOptionPartnerName(option), label: reconcileOptionPartnerName(option) }))))
-const selectedReconcilePartner = computed(() => reconcilePartnerOptions.value[reconcilePartnerIndex.value] || reconcilePartnerOptions.value[0])
-const reconcileMonthOptions = computed(() => optionFilterValues(visibleReconcileOptions.value
-  .map((option) => ({ value: reconcileOptionMonth(option), label: reconcileOptionMonth(option) }))
-  .sort((left, right) => right.value.localeCompare(left.value))))
+const selectedReconcileStatus = computed(() => reconcileStatusOptions[reconcileStatusIndex.value] || reconcileStatusOptions[0])
+const reconcileMonthOptions = computed(() => reconcileMonths.value.length
+  ? reconcileMonths.value.map((month) => ({ label: month, value: month }))
+  : [{ label: '暂无待对账月份', value: '' }])
 const selectedReconcileMonth = computed(() => reconcileMonthOptions.value[reconcileMonthIndex.value] || reconcileMonthOptions.value[0])
-const selectedReconcileState = computed(() => reconcileStateOptions[reconcileStateIndex.value] || reconcileStateOptions[0])
-const filteredReconcileOptions = computed(() => visibleReconcileOptions.value.filter((option) => (
-  (selectedReconcilePartnerType.value.value === 'all' || reconcileOptionPartnerType(option) === selectedReconcilePartnerType.value.value) &&
-  (selectedReconcileBizType.value.value === 'all' || reconcileOptionBizType(option) === selectedReconcileBizType.value.value) &&
-  (selectedReconcilePartner.value.value === 'all' || reconcileOptionPartnerName(option) === selectedReconcilePartner.value.value) &&
-  (selectedReconcileMonth.value.value === 'all' || reconcileOptionMonth(option) === selectedReconcileMonth.value.value) &&
-  (selectedReconcileState.value.value === 'all' || reconcileOptionState(option) === selectedReconcileState.value.value)
+const reconcileCompanyOptions = computed(() => [
+  { label: '全部对账单位', value: '' },
+  ...reconcileCompanies.value.map((company) => ({
+    label: firstText(company.name, company.label, company.partnerName, company.partner_name, `单位 ${company.id}`),
+    value: Number(company.id ?? company.partnerId ?? company.partner_id) || ''
+  })).filter((company) => company.value)
+])
+const selectedReconcileCompany = computed(() => reconcileCompanyOptions.value[reconcileCompanyIndex.value] || reconcileCompanyOptions.value[0])
+const selectedReconcileScope = computed(() => reconcileScopeOptions[reconcileScopeIndex.value] || reconcileScopeOptions[0])
+const selectedReconcileAssemblyStatus = computed(() => reconcileAssemblyStatusOptions[reconcileAssemblyStatusIndex.value] || reconcileAssemblyStatusOptions[0])
+const reconcileMoldOptions = computed(() => uniqueReconcileOptions(
+  reconcileCandidates.value.filter((row) => !selectedReconcileCompany.value.value || reconcilePartnerId(row) === Number(selectedReconcileCompany.value.value)),
+  'moldId',
+  'moldNo',
+  '选择模具'
+))
+const selectedReconcileMold = computed(() => reconcileMoldOptions.value[reconcileMoldIndex.value] || reconcileMoldOptions.value[0])
+const reconcileAssemblyOptions = computed(() => uniqueReconcileOptions(
+  reconcileCandidates.value.filter((row) => (
+    (!selectedReconcileCompany.value.value || reconcilePartnerId(row) === Number(selectedReconcileCompany.value.value)) &&
+    (!selectedReconcileMold.value.value || Number(row.moldId ?? row.mold_id) === Number(selectedReconcileMold.value.value))
+  )),
+  'assemblyId',
+  'assemblyNo',
+  '选择组装单'
+))
+const selectedReconcileAssembly = computed(() => reconcileAssemblyOptions.value[reconcileAssemblyIndex.value] || reconcileAssemblyOptions.value[0])
+const scopedReconcileCandidateRows = computed(() => {
+  if (selectedReconcileScope.value.value === 'mold_batch' && (!selectedReconcileMold.value.value || !selectedReconcileAssembly.value.value)) return []
+  return reconcileCandidates.value.filter((row) => {
+  const partnerMatches = !selectedReconcileCompany.value.value || reconcilePartnerId(row) === Number(selectedReconcileCompany.value.value)
+  const assemblyStatus = firstText(row.assemblyStatus, row.assembly_status)
+  const statusMatches = !selectedReconcileAssemblyStatus.value.value || assemblyStatus === selectedReconcileAssemblyStatus.value.value
+  const moldMatches = selectedReconcileScope.value.value !== 'mold_batch' || !selectedReconcileMold.value.value || Number(row.moldId ?? row.mold_id) === Number(selectedReconcileMold.value.value)
+  const assemblyMatches = selectedReconcileScope.value.value !== 'mold_batch' || !selectedReconcileAssembly.value.value || Number(row.assemblyId ?? row.assembly_id) === Number(selectedReconcileAssembly.value.value)
+  return partnerMatches && statusMatches && moldMatches && assemblyMatches
+  })
+})
+const reconcileEligibleRows = computed(() => scopedReconcileCandidateRows.value.filter(reconcileRowEligible))
+const reconcileCandidateGroups = computed(() => summarizeReconcileCandidateGroups(scopedReconcileCandidateRows.value))
+const reconcileCandidateEmptyText = computed(() => (
+  selectedReconcileScope.value.value === 'mold_batch' && (!selectedReconcileMold.value.value || !selectedReconcileAssembly.value.value)
+    ? '请选择模具和组装单后查看可发起项。'
+    : '当前筛选条件下暂无可发起对账的流水。'
+))
+const selectedReconcileGroupRows = computed(() => {
+  if (!selectedReconcileGroup.value) return []
+  return scopedReconcileCandidateRows.value.filter((row) => reconcilePartnerId(row) === Number(selectedReconcileGroup.value.partnerId))
+})
+const selectedReconcileMoldGroups = computed(() => groupReconcileCandidatesByMold(selectedReconcileGroupRows.value))
+const selectedReconcileSelectableRows = computed(() => selectedReconcileGroupRows.value.filter(reconcileRowEligible))
+const selectedReconcileRows = computed(() => selectedReconcileGroupRows.value.filter((row) => Boolean(selectedReconcileLedgerMap.value[reconcileLedgerId(row)])))
+const allReconcileCandidateRowsSelected = computed(() => allReconcileMoldLedgersSelected(
+  selectedReconcileSelectableRows.value,
+  selectedReconcileLedgerMap.value
+))
+const filteredReconcileStatusRecords = computed(() => reconcileStatusRecordRows.value.filter((item) => (
+  (!selectedReconcileMonth.value.value || item.statementMonth === selectedReconcileMonth.value.value) &&
+  (!selectedReconcileCompany.value.value || String(item.partnerId) === String(selectedReconcileCompany.value.value))
 )))
-const reconcilePreviewTitle = computed(() => firstText(reconcilePreview.value?.preview?.statementNo, reconcilePreview.value?.preview?.statement_no, reconcileOptionTitle(reconcilePreviewOption.value || {}), '对账预览'))
-const reconcilePreviewSummary = computed(() => {
-  const preview = record(reconcilePreview.value?.preview)
-  const count = firstText(preview.detailCount, preview.detail_count, preview.totalCount, preview.total_count)
-  const amount = firstText(preview.totalAmount, preview.total_amount, preview.amount)
-  return [count ? `${count} 条明细` : '', amount ? `金额 ${amount}` : '', '确认后生成正式对账单'].filter(Boolean).join(' · ')
+const normalizedReconcilePreview = computed(() => reconcileResponseData(record(reconcilePreview.value)))
+const reconcilePreviewRows = computed(() => reconcileResponseDetails(normalizedReconcilePreview.value))
+const reconcilePreviewGenerated = computed(() => (
+  firstText(normalizedReconcilePreview.value.resultMode) === 'generated' ||
+  Number(normalizedReconcilePreview.value.id ?? normalizedReconcilePreview.value.statementId ?? normalizedReconcilePreview.value.statement_id) > 0
+))
+const reconcilePreviewStatementNo = computed(() => firstText(
+  normalizedReconcilePreview.value.statementNo,
+  normalizedReconcilePreview.value.statement_no,
+  reconcilePreviewGenerated.value ? '正式对账单' : '预览结果'
+))
+const reconcilePreviewStatementId = computed(() => {
+  const data = normalizedReconcilePreview.value
+  const value = Number(data.id ?? data.statementId ?? data.statement_id)
+  return value > 0 ? value : 0
+})
+const reconcileChainTitle = computed(() => firstText(
+  reconcileChainRow.value?.ledgerNo,
+  reconcileChainRow.value?.ledger_no,
+  reconcileChainRow.value?.partName,
+  reconcileChainRow.value?.part_name,
+  '当前流水'
+))
+const reconcileChainSubject = computed(() => {
+  const row = reconcileChainRow.value || {}
+  const bizType = firstText(
+    row.purchaseType,
+    row.purchase_type,
+    normalizedReconcilePreview.value.bizType,
+    normalizedReconcilePreview.value.biz_type
+  )
+  if (bizType === 'material') {
+    return [firstText(row.materialName, row.material_name), firstText(row.materialCode, row.material_code)]
+      .filter(Boolean)
+      .join(' / ') || '-'
+  }
+  return [firstText(row.partNo, row.part_no), firstText(row.partName, row.part_name)]
+    .filter(Boolean)
+    .join(' / ') || '-'
+})
+const reconcileChainMoldAssembly = computed(() => [
+  firstText(reconcileChainRow.value?.moldNo, reconcileChainRow.value?.mold_no),
+  firstText(reconcileChainRow.value?.assemblyNo, reconcileChainRow.value?.assembly_no)
+].filter(Boolean).join(' / ') || '-')
+const reconcileChainAmount = computed(() => formatReconcileAmount(
+  reconcileChainRow.value?.amountWithTax ?? reconcileChainRow.value?.amount_with_tax ?? 0,
+  reconcilePreviewCurrency(reconcileChainRow.value || {})
+))
+const reconcileChainFlowLabel = computed(() => reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → '))
+const reconcilePreviewTitle = computed(() => [
+  firstText(normalizedReconcilePreview.value.partnerName, normalizedReconcilePreview.value.partner_name, selectedReconcileGroup.value?.partnerName, '对账单位'),
+  firstText(normalizedReconcilePreview.value.statementMonth, normalizedReconcilePreview.value.statement_month, selectedReconcileMonth.value.label)
+].filter(Boolean).join(' · '))
+const reconcilePreviewApprovalSteps = computed(() => normalizeList(
+  normalizedReconcilePreview.value.approvalSteps || normalizedReconcilePreview.value.approval_steps
+).sort((left, right) => Number(left.stepOrder ?? left.step_order) - Number(right.stepOrder ?? right.step_order)))
+const reconcilePreviewApprovalGroups = computed(() => groupReconcileApprovalSteps(reconcilePreviewApprovalSteps.value))
+const reconcilePreviewLatestDispute = computed(() => latestReconcileDispute(normalizedReconcilePreview.value))
+const reconcilePreviewDisputeComparison = computed(() => reconcileDisputeStatementComparison(normalizedReconcilePreview.value))
+const reconcilePreviewSummaryItems = computed(() => {
+  const data = normalizedReconcilePreview.value
+  const currency = firstText(data.currency, reconcilePreviewRows.value[0]?.currency, 'CNY')
+  const bizType = firstText(data.bizType, data.biz_type)
+    .split(new RegExp('[,，、|/]+'))
+    .map((value) => reconcileBizTypeLabel(value.trim()))
+    .filter(Boolean)
+    .join('、') || '-'
+  const amount = (camel, snake, fallback = 0) => formatReconcileAmount(data[camel] ?? data[snake] ?? fallback, currency)
+  return [
+    { label: '对账单位', value: firstText(data.partnerName, data.partner_name, '-') },
+    { label: '对账月份', value: firstText(data.statementMonth, data.statement_month, '-') },
+    { label: ['part_outsource', 'process_outsource', 'outsource'].some((type) => firstText(data.bizType, data.biz_type).includes(type)) ? '委外类型' : '业务分类', value: bizType },
+    { label: '明细数量', value: `${reconcilePreviewRows.value.length} 条` },
+    { label: '价税合计', value: amount('amountWithTax', 'amount_with_tax') },
+    { label: '协商扣款', value: amount('adjustmentAmount', 'adjustment_amount') },
+    { label: '抹零', value: amount('roundingAmount', 'rounding_amount') },
+    { label: '开票金额', value: amount('invoiceAmount', 'invoice_amount') }
+  ]
+})
+const reconcilePreviewUnassignedAdjustment = computed(() => {
+  const total = normalizeList(
+    normalizedReconcilePreview.value.adjustmentBreakdown || normalizedReconcilePreview.value.adjustment_breakdown
+  ).filter((item) => Number(item.ledgerId ?? item.ledger_id) <= 0)
+    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  if (!total) return ''
+  const formatted = formatReconcileAmount(Math.abs(total), firstText(normalizedReconcilePreview.value.currency, 'CNY'))
+  return total > 0 ? `-${formatted}` : `+${formatted}`
+})
+const activeReconcileConversation = computed(() => {
+  const state = record(sessionState.value)
+  return [state.conversationKind, state.sessionKind]
+    .some((value) => firstText(value).toLowerCase() === 'reconcile_flow')
+})
+const activeReconcileReference = computed(() => {
+  const state = record(sessionState.value)
+  const procurementContext = record(state.procurementContext)
+  const referenceId = firstText(state.referenceId)
+  const statementId = Number(firstText(state.statementId, procurementContext.statementId, /^\d+$/.test(referenceId) ? referenceId : ''))
+  const statementNo = firstText(
+    state.statementNo,
+    state.referenceNo,
+    procurementContext.statementNo,
+    procurementContext.statement_no,
+    /^\d+$/.test(referenceId) ? '' : referenceId
+  )
+  const taskId = firstText(
+    state.taskId,
+    state.task_id,
+    state.currentTaskId,
+    state.current_task_id,
+    procurementContext.taskId,
+    procurementContext.task_id
+  )
+  return { statementId: statementId > 0 ? statementId : 0, statementNo, taskId }
+})
+const normalizedReconcileConversationDetail = computed(() => reconcileResponseData(record(reconcileConversationDetail.value)))
+const activeReconcileConversationTitle = computed(() => {
+  const data = normalizedReconcileConversationDetail.value
+  return [
+    firstText(data.statementNo, data.statement_no, activeReconcileReference.value.statementNo, '正式对账单'),
+    firstText(data.statusLabel, data.status_label, data.status)
+  ].filter(Boolean).join(' · ')
+})
+const reconcileConversationSummaryItems = computed(() => {
+  const data = normalizedReconcileConversationDetail.value
+  const rows = reconcileResponseDetails(data)
+  const currency = firstText(data.currency, rows[0]?.currency, 'CNY')
+  return [
+    { label: '对账单位', value: firstText(data.partnerName, data.partner_name, '-') },
+    { label: '对账月份', value: firstText(data.statementMonth, data.statement_month, '-') },
+    { label: '明细数量', value: `${rows.length} 条` },
+    { label: '价税合计', value: formatReconcileAmount(data.amountWithTax ?? data.amount_with_tax, currency) }
+  ]
 })
 const purchaseWorkbenchGroups = computed(() => {
   const molds = new Map()
@@ -607,10 +1058,12 @@ const approvalVersion = computed(() => approvalReviewedVersion(
 ))
 const approvalVersionRequired = computed(() => {
   const row = selectedApproval.value || {}
+  const businessType = firstText(row.businessType, row.business_type, approvalDetailValue(approvalDetail.value, 'businessType', 'business_type'))
   const processCode = firstText(row.processCode, row.process_code, approvalDetailValue(approvalDetail.value, 'processCode', 'process_code', 'templateCode', 'template_code'))
   return (
     approvalRequiresVersion(approvalDetail.value) ||
     approvalRequiresVersion(row) ||
+    businessType.toLowerCase() === 'purchase_manual_dispatch' ||
     processCode.toLowerCase() === 'purchase_manual_dispatch_approval'
   )
 })
@@ -740,6 +1193,7 @@ const WORKFLOW_NODE_LABELS = Object.freeze({ DESIGN_MANAGER_APPROVAL: '设计主
 function workflowRawStatus(row = {}) { return firstText(row.status, row.action, row.taskStatus, row.task_status).toLowerCase() }
 function workflowStatusLabel(row = {}) { const status = workflowRawStatus(row); return WORKFLOW_STATUS_LABELS[status] || firstText(row.statusLabel, row.status_label, status, '未知状态') }
 function workflowStatusTone(row = {}) { const status = workflowRawStatus(row); if (['approved', 'approve', 'completed', 'submitted', 'submit'].includes(status)) return 'done'; if (['rejected', 'reject', 'cancelled'].includes(status)) return 'rejected'; if (status === 'pending') return 'pending'; return 'waiting' }
+function reconcileApprovalGroupTone(group = {}) { const status = firstText(group.status).toLowerCase(); if (['approved', 'completed', 'done'].includes(status)) return 'done'; if (status === 'rejected') return 'rejected'; if (status === 'pending') return 'pending'; return 'waiting' }
 function workflowNodeTitle(node = {}) { const code = firstText(node.nodeCode, node.node_code); return firstText(node.nodeName, node.node_name, WORKFLOW_NODE_LABELS[code], '流程节点') }
 function workflowNodeMeta(node = {}) { const parts = []; const operator = firstText(node.actionUserName, node.action_user_name, node.approverName, node.assigneeName); const time = firstText(node.completedAt, node.completed_at, node.updatedAt, node.updated_at, node.startedAt, node.started_at); if (operator) parts.push(`处理人：${operator}`); if (time) parts.push(`时间：${formatDate(time)}`); return parts.join(' · ') || (workflowRawStatus(node) === 'waiting' ? '等待前序节点完成' : '暂无更多信息') }
 function approvalRecordTitle(item = {}) { return firstText(item.nodeName, item.node_name, '审批记录') }
@@ -801,8 +1255,52 @@ function openPurchaseDetails() { approvalMaterialPopup.value?.open('bottom') }
 function extractApprovalState(response) { const data = record(response?.data); const nested = record(data.data); return record(response?.state?.approvalState || response?.state?.approval_state || data.approvalState || data.approval_state || nested.approvalState || nested.approval_state) }
 function responseErrorCode(result = {}) { const data = record(result.data); return firstText(result.errorCode, data.errorCode, data.error_code, data.data?.errorCode, data.data?.error_code) }
 function approvalFailureMessage(code, fallback) { if (code === 'ERP_APPROVAL_UNAUTHORIZED') return '登录凭证已失效，请重新登录后读取 ERP 审批。'; if (code === 'ERP_APPROVAL_FORBIDDEN') return '当前 ERP 账号无权处理采购主管审批。'; if (code === 'ERP_APPROVAL_VERSION_CONFLICT') return '审批任务版本已变化，请刷新后重试。'; if (code === 'ERP_APPROVAL_TASK_NOT_FOUND') return '审批任务状态已变化，请刷新列表。'; if (code === 'ERP_APPROVAL_COMMENT_REQUIRED') return '请填写 ERP 要求的审批意见后重试。'; if (code === 'ERP_APPROVAL_IDEMPOTENCY_REQUIRED') return '审批请求缺少幂等键，请刷新详情后重试。'; return fallback || 'ERP 审批读取失败，请重试。' }
-function applySession(response) { const data = record(response?.data); sessionState.value = response?.state || data.state || data.session?.state || sessionState.value; const source = sessionState.value.messages || data.messages || data.message_list || data.conversation?.messages; if (source) messages.value = normalizeList(source).map(normalizeMessage); scrollToBottom() }
+function applySession(response) {
+  const data = record(response?.data)
+  sessionState.value = response?.state || data.state || data.session?.state || sessionState.value
+  const source = sessionState.value.messages || data.messages || data.message_list || data.conversation?.messages
+  messages.value = source ? normalizeList(source).map(normalizeMessage) : []
+  if (![sessionState.value.conversationKind, sessionState.value.sessionKind].some((value) => firstText(value).toLowerCase() === 'reconcile_flow')) {
+    reconcileConversationDetail.value = null
+    reconcileConversationError.value = ''
+  }
+  scrollToBottom()
+}
 function scrollToBottom() { nextTick(() => { scrollIntoView.value = ''; nextTick(() => { scrollIntoView.value = 'bottom-anchor' }) }) }
+async function loadActiveReconcileConversation(force = false) {
+  if (!activeReconcileConversation.value || reconcileConversationLoading.value) return
+  if (!force && reconcileConversationDetail.value) return
+  const reference = activeReconcileReference.value
+  if (!reference.statementId && !reference.statementNo) {
+    reconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
+    return
+  }
+  reconcileConversationLoading.value = true
+  reconcileConversationError.value = ''
+  try {
+    const result = reference.statementId
+      ? await purchaseManagerAiConversationApi.getReconcileStatement(reference.statementId)
+      : await purchaseManagerAiConversationApi.getReconcileStatementByNo(reference.statementNo, reference.taskId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
+    reconcileConversationDetail.value = {
+      ...reconcileResponseData(result.data),
+      resultMode: 'generated'
+    }
+  } catch (error) {
+    reconcileConversationError.value = error?.message || '读取正式对账单失败'
+  } finally {
+    reconcileConversationLoading.value = false
+  }
+}
+function openActiveReconcileDetail() {
+  if (!reconcileConversationDetail.value) return
+  activeReconcileWorkflowTask.value = null
+  reconcilePreview.value = {
+    ...reconcileResponseData(reconcileConversationDetail.value),
+    resultMode: 'generated'
+  }
+  nextTick(() => reconcilePreviewPopup.value?.open())
+}
 
 async function ensureResidentSession() { if (residentSessionId.value) return residentSessionId.value; const result = await purchaseManagerAiConversationApi.getResidentSession(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '加载采购主管常驻会话失败'); residentSessionId.value = firstText(result.data?.session_id, result.data?.id, result.data?.session?.id); sessionState.value = result.state || result.data?.state || {}; if (!residentSessionId.value) throw new Error('采购主管常驻会话缺少 sessionId'); return residentSessionId.value }
 async function ensureChatSession(title = '采购主管对话') { if (sessionId.value) return sessionId.value; const result = await purchaseManagerAiConversationApi.createChatSession(title); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '创建采购主管会话失败'); sessionId.value = firstText(result.data?.session_id, result.data?.id); applySession(result); return sessionId.value }
@@ -947,10 +1445,252 @@ function roleTaskPartner(task = {}) {
   return firstText(statement.partnerName, statement.partner_name, payload.partnerName, payload.partner_name)
 }
 
-function roleTaskStatementId(task = {}) {
+function reconcileWorkflowStatementId(task = {}) {
   const payload = roleTaskPayload(task)
   const statement = roleTaskStatement(task)
-  return firstText(statement.statementId, statement.statement_id, statement.id, payload.statementId, payload.statement_id, task.source_biz_id)
+  const value = Number(
+    statement.statementId ??
+    statement.statement_id ??
+    payload.statementId ??
+    payload.statement_id ??
+    task.source_biz_id ??
+    task.sourceBizId
+  )
+  return value > 0 ? value : 0
+}
+
+function reconcileWorkflowStatementNo(task = {}) {
+  const payload = roleTaskPayload(task)
+  const statement = roleTaskStatement(task)
+  return firstText(
+    statement.statementNo,
+    statement.statement_no,
+    payload.businessNo,
+    payload.business_no,
+    task.source_biz_id,
+    '对账单'
+  )
+}
+
+function reconcileWorkflowRecord(task = {}) {
+  return record(roleTaskPayload(task).workflow)
+}
+
+function reconcileWorkflowTaskId(task = {}) {
+  const payload = roleTaskPayload(task)
+  const workflow = reconcileWorkflowRecord(task)
+  return firstText(workflow.taskId, workflow.task_id, payload.taskId, payload.task_id)
+}
+
+function reconcileWorkflowStepName(task = {}) {
+  const payload = roleTaskPayload(task)
+  const workflow = reconcileWorkflowRecord(task)
+  return firstText(workflow.stepName, workflow.step_name, payload.nodeName, payload.node_name, '采购主管确认')
+}
+
+function reconcileWorkflowBusinessTitle(task = {}) {
+  const payload = roleTaskPayload(task)
+  const statement = roleTaskStatement(task)
+  return firstText(
+    statement.businessTitle,
+    statement.business_title,
+    payload.businessTitle,
+    payload.business_title,
+    task.subtitle,
+    task.summary,
+    '对账确认'
+  )
+}
+
+function reconcileWorkflowTaskStateKey(task = {}) {
+  return String(reconcileWorkflowStatementId(task) || roleTaskKey(task))
+}
+
+function reconcileWorkflowSubmittingAction(task = {}) {
+  return reconcileWorkflowSubmittingState.value[reconcileWorkflowTaskStateKey(task)] || ''
+}
+
+function reconcileWorkflowTaskSubmitting(task = {}, action = '') {
+  const submittingAction = reconcileWorkflowSubmittingAction(task)
+  return action ? submittingAction === action : Boolean(submittingAction)
+}
+
+function setReconcileWorkflowTaskSubmitting(task = {}, action = '') {
+  const key = reconcileWorkflowTaskStateKey(task)
+  if (!key) return
+  const next = { ...reconcileWorkflowSubmittingState.value }
+  if (action) next[key] = action
+  else delete next[key]
+  reconcileWorkflowSubmittingState.value = next
+}
+
+function reconcileWorkflowTaskDetail(task = {}) {
+  return reconcileWorkflowTaskDetails.value[reconcileWorkflowTaskStateKey(task)] || null
+}
+
+function reconcileWorkflowTaskLoading(task = {}) {
+  return Boolean(reconcileWorkflowTaskLoadingState.value[reconcileWorkflowTaskStateKey(task)])
+}
+
+function reconcileWorkflowTaskError(task = {}) {
+  return reconcileWorkflowTaskErrors.value[reconcileWorkflowTaskStateKey(task)] || ''
+}
+
+function reconcileWorkflowStatementStatus(task = {}) {
+  const detail = record(reconcileWorkflowTaskDetail(task))
+  const statement = record(detail.statement)
+  return firstText(statement.status, detail.status).toLowerCase()
+}
+
+function reconcileWorkflowIsDispute(task = {}) {
+  return firstText(task?.role_key, task?.roleKey, 'purchase_manager') === 'purchase_manager' &&
+    reconcileWorkflowStatementStatus(task) === 'supplier_disputed'
+}
+
+function reconcileWorkflowActiveStepName(task = {}) {
+  return reconcileWorkflowIsDispute(task) ? '采购主管复核' : reconcileWorkflowStepName(task)
+}
+
+function reconcileWorkflowScopeLabel(task = {}) {
+  return reconcileWorkflowIsDispute(task)
+    ? '采购主管复核对账方异议及调整明细'
+    : '当前节点相关明细'
+}
+
+function reconcileWorkflowApproveLabel(task = {}) {
+  if (reconcileWorkflowTaskSubmitting(task, 'approve')) return '提交中'
+  return reconcileWorkflowIsDispute(task) ? '同意异议' : '确认通过'
+}
+
+function reconcileWorkflowRejectLabel(task = {}) {
+  if (reconcileWorkflowTaskSubmitting(task, 'reject')) return '提交中'
+  return reconcileWorkflowIsDispute(task) ? '不同意异议' : '整单退回'
+}
+
+function reconcileWorkflowStatementRevision(detail = {}) {
+  const statement = record(detail.statement)
+  const revision = Number(
+    statement.statementRevision ??
+    statement.statement_revision ??
+    detail.statementRevision ??
+    detail.statement_revision
+  )
+  return Number.isInteger(revision) && revision > 0 ? revision : 0
+}
+
+async function ensureReconcileWorkflowTaskDetail(task = {}) {
+  const key = reconcileWorkflowTaskStateKey(task)
+  const statementId = reconcileWorkflowStatementId(task)
+  if (!statementId) throw new Error('当前对账待办缺少对账单信息')
+  if (reconcileWorkflowTaskDetails.value[key]) return reconcileWorkflowTaskDetails.value[key]
+  if (reconcileWorkflowTaskLoadingState.value[key]) {
+    while (reconcileWorkflowTaskLoadingState.value[key]) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    if (reconcileWorkflowTaskDetails.value[key]) return reconcileWorkflowTaskDetails.value[key]
+  }
+  reconcileWorkflowTaskLoadingState.value = { ...reconcileWorkflowTaskLoadingState.value, [key]: true }
+  reconcileWorkflowTaskErrors.value = { ...reconcileWorkflowTaskErrors.value, [key]: '' }
+  try {
+    const result = await purchaseManagerAiConversationApi.getReconcileStatement(statementId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取采购主管对账明细失败')
+    const detail = reconcileResponseData(result.data)
+    if (!Object.keys(record(detail.statement)).length) throw new Error('对账明细未返回正式对账单信息')
+    reconcileWorkflowTaskDetails.value = { ...reconcileWorkflowTaskDetails.value, [key]: detail }
+    return detail
+  } catch (error) {
+    const message = error?.message || '读取采购主管对账明细失败'
+    reconcileWorkflowTaskErrors.value = { ...reconcileWorkflowTaskErrors.value, [key]: message }
+    throw error
+  } finally {
+    reconcileWorkflowTaskLoadingState.value = { ...reconcileWorkflowTaskLoadingState.value, [key]: false }
+  }
+}
+
+async function togglePurchaseManagerReconcileTasks() {
+  purchaseManagerReconcileOpen.value = !purchaseManagerReconcileOpen.value
+  if (!purchaseManagerReconcileOpen.value) return
+  await Promise.allSettled(purchaseManagerReconcileTasks.value.map((task) => ensureReconcileWorkflowTaskDetail(task)))
+}
+
+async function openReconcileWorkflowPreview(task = {}) {
+  try {
+    const detail = await ensureReconcileWorkflowTaskDetail(task)
+    activeReconcileWorkflowTask.value = task
+    reconcilePreview.value = { ...detail, resultMode: 'generated' }
+    nextTick(() => reconcilePreviewPopup.value?.open('bottom'))
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取采购主管对账明细失败')
+  }
+}
+
+async function submitReconcileWorkflowAction(task, action, comment = '') {
+  if (!task || reconcileWorkflowTaskSubmitting(task)) return false
+  setReconcileWorkflowTaskSubmitting(task, action)
+  try {
+    const detail = await ensureReconcileWorkflowTaskDetail(task)
+    let result
+    if (reconcileWorkflowIsDispute(task)) {
+      result = await purchaseManagerAiConversationApi.submitReconcileDisputeReview(
+        reconcileWorkflowStatementId(task),
+        action === 'approve' ? 'accept' : 'reject',
+        comment
+      )
+    } else {
+      const taskId = reconcileWorkflowTaskId(task)
+      const businessRevision = reconcileWorkflowStatementRevision(detail)
+      if (!taskId || businessRevision <= 0) throw new Error('当前采购主管对账待办缺少审批任务或版本信息')
+      result = await purchaseManagerAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
+        businessRevision,
+        comment: comment || (action === 'approve' ? '同意' : '')
+      })
+    }
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '采购主管对账审批提交失败')
+    const key = reconcileWorkflowTaskStateKey(task)
+    const nextDetails = { ...reconcileWorkflowTaskDetails.value }
+    delete nextDetails[key]
+    reconcileWorkflowTaskDetails.value = nextDetails
+    reconcileWorkflowRejectPopup.value?.close()
+    reconcilePreviewPopup.value?.close()
+    activeReconcileWorkflowTask.value = null
+    reconcileWorkflowRejectReason.value = ''
+    await loadRoleTasks()
+    toast.showSuccessToast(action === 'approve' ? '采购主管对账已确认，待办已刷新' : '采购主管对账已退回，待办已刷新')
+    return true
+  } catch (error) {
+    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '采购主管对账审批提交失败'))
+    return false
+  } finally {
+    setReconcileWorkflowTaskSubmitting(task)
+  }
+}
+
+async function approveReconcileWorkflowTask(task = {}) {
+  await submitReconcileWorkflowAction(task, 'approve', reconcileWorkflowIsDispute(task) ? '同意对账异议' : '同意')
+}
+
+async function openReconcileWorkflowReject(task = {}) {
+  try {
+    await ensureReconcileWorkflowTaskDetail(task)
+    activeReconcileWorkflowTask.value = task
+    reconcileWorkflowRejectReason.value = ''
+    reconcileWorkflowRejectPopup.value?.open('center')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取采购主管对账明细失败')
+  }
+}
+
+function closeReconcileWorkflowReject() {
+  reconcileWorkflowRejectPopup.value?.close()
+}
+
+async function submitReconcileWorkflowReject() {
+  const reason = reconcileWorkflowRejectReason.value.trim()
+  if (!reason) {
+    toast.showErrorToast(reconcileWorkflowIsDispute(activeReconcileWorkflowTask.value) ? '请输入不同意对账异议的原因' : '请输入整单退回原因')
+    return
+  }
+  await submitReconcileWorkflowAction(activeReconcileWorkflowTask.value, 'reject', reason)
 }
 
 function openRoleTask(task = {}) {
@@ -962,22 +1702,12 @@ async function loadRoleTasks() {
   roleTaskLoading.value = true
   roleTaskError.value = ''
   try {
-    const [queueResult, reconcileResult] = await Promise.allSettled([
-      purchaseManagerAiConversationApi.getRoleQueueSummary(100),
-      purchaseManagerAiConversationApi.listReconcileTasks(100)
-    ])
-    const queueRows = queueResult.status === 'fulfilled' && queueResult.value.code === API_CODE_SUCCESS
-      ? normalizeList(queueResult.value.data).map(roleQueueItemToTask)
-      : []
-    const reconcileRows = reconcileResult.status === 'fulfilled' && reconcileResult.value.code === API_CODE_SUCCESS
-      ? normalizeList(reconcileResult.value.data)
-      : []
-    if (!queueRows.length && !reconcileRows.length) {
-      const queueFailed = queueResult.status === 'rejected' || queueResult.value?.code !== API_CODE_SUCCESS
-      const reconcileFailed = reconcileResult.status === 'rejected' || reconcileResult.value?.code !== API_CODE_SUCCESS
-      if (queueFailed && reconcileFailed) throw new Error('当前待办任务读取失败，请稍后重试。')
+    const result = await purchaseManagerAiConversationApi.getRoleQueueSummary(200)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '当前待办任务读取失败，请稍后重试。')
+    roleTaskRows.value = dedupeRoleTasks(normalizeList(result.data).map(roleQueueItemToTask))
+    if (purchaseManagerReconcileOpen.value) {
+      await Promise.allSettled(purchaseManagerReconcileTasks.value.map((task) => ensureReconcileWorkflowTaskDetail(task)))
     }
-    roleTaskRows.value = dedupeRoleTasks([...reconcileRows, ...queueRows])
     return true
   } catch (error) {
     roleTaskError.value = error?.message || '当前待办任务读取失败，请重试。'
@@ -992,232 +1722,825 @@ function normalizeSearchText(value) {
   return firstText(value).toLowerCase().replace(/\s+/g, '')
 }
 
-function reconcileOptionPartnerType(option = {}) {
-  return firstText(option.partnerType, option.partner_type)
+const RECONCILE_BIZ_TYPES = ['material', 'hardware', 'part_outsource', 'process_outsource']
+const RECONCILE_BIZ_TYPE_LABELS = {
+  material: '钢料',
+  hardware: '五金',
+  part_outsource: '零件委外',
+  process_outsource: '工序委外',
+  outsource: '委外'
+}
+const RECONCILE_BLOCK_REASON_LABELS = {
+  partner_missing: '未关联对账单位',
+  partner_config_missing: '未配置对账规则',
+  already_in_active_statement: '已进入进行中的对账单',
+  business_action_not_billable: '当前流水不可结算',
+  scope_policy_mismatch: '对账范围与单位配置不一致',
+  relation_confirmation_required: '业务关联关系待确认',
+  relation_unresolved: '业务关联关系未完成',
+  project_relation_missing: '缺少项目关联',
+  mold_relation_missing: '缺少模具关联',
+  assembly_relation_missing: '缺少组装单关联',
+  assembly_not_found: '组装单不存在',
+  assembly_relation_conflict: '组装关系冲突',
+  assembly_scope_unresolved: '组装范围未确定',
+  assembly_pending: '组装尚未开始',
+  assembly_cancelled: '组装单已取消',
+  assembly_status_unsupported: '当前组装状态不可对账',
+  source_identity_missing: '来源单据不完整',
+  unit_price_missing: '缺少单价',
+  tax_rate_missing: '缺少税率',
+  tax_included_missing: '缺少含税标记',
+  amount_without_tax_missing: '缺少未税金额',
+  tax_amount_missing: '缺少税额',
+  amount_with_tax_missing: '缺少含税金额',
+  tax_policy_mismatch: '税务配置不一致'
 }
 
-function reconcileOptionBizType(option = {}) {
-  return firstText(option.bizType, option.biz_type)
+function reconcilePartnerId(row = {}) { return Number(row.partnerId ?? row.partner_id) || 0 }
+function reconcileLedgerId(row = {}) { return Number(row.ledgerId ?? row.ledger_id) || 0 }
+function reconcileBizType(row = {}) { return firstText(row.bizType, row.biz_type) }
+function reconcilePartnerName(row = {}) { return firstText(row.partnerName, row.partner_name, '未命名对账单位') }
+function reconcileRowEligible(row = {}) { return reconcileCandidateEligible(row) }
+function reconcileRowSelected(row = {}) { return Boolean(selectedReconcileLedgerMap.value[reconcileLedgerId(row)]) }
+function reconcileTaxIncluded(row = {}) {
+  const value = row.taxIncluded ?? row.tax_included
+  if (value === true || Number(value) === 1) return true
+  if (value === false || Number(value) === 0) return false
+  return null
 }
-
-function reconcileOptionPartnerName(option = {}) {
-  return firstText(option.partnerName, option.partner_name)
+function reconcileAmount(row = {}) {
+  const taxIncluded = reconcileTaxIncluded(row)
+  return Number(taxIncluded === false ? (row.amountWithoutTax ?? row.amount_without_tax) : (row.amountWithTax ?? row.amount_with_tax)) || 0
 }
-
-function reconcileOptionMonth(option = {}) {
-  return firstText(option.statementMonth, option.statement_month)
+function reconcileCurrency(row = {}) { return firstText(row.currency, 'CNY') }
+function reconcileBizTypeLabel(value) { return RECONCILE_BIZ_TYPE_LABELS[firstText(value)] || firstText(value, '其他') }
+function formatReconcileAmount(value, currency = 'CNY') {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return '-'
+  const symbol = currency === 'CNY' ? '¥' : `${currency} `
+  return `${symbol}${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
-
-function reconcileOptionState(option = {}) {
-  const status = firstText(option.existingStatus, option.existing_status)
-  if (status === 'archived') return 'archived'
-  return (option.canGenerate ?? option.can_generate ?? true) ? 'unreconciled' : 'in_progress'
+function uniqueReconcileOptions(rows = [], idKey, labelKey, placeholder) {
+  const snakeIdKey = idKey.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+  const snakeLabelKey = labelKey.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+  const values = new Map()
+  rows.forEach((row) => {
+    const value = Number(row[idKey] ?? row[snakeIdKey]) || 0
+    const label = firstText(row[labelKey], row[snakeLabelKey])
+    if (value && label) values.set(value, { value, label })
+  })
+  return [{ value: '', label: placeholder }, ...Array.from(values.values())]
 }
-
-function reconcileOptionVisible(option = {}) {
-  return Boolean(reconcileOptionMonth(option) && reconcileOptionBizType(option) && reconcileOptionPartnerName(option))
-}
-
-function reconcileOptionKey(option = {}) {
-  return firstText(option.key, [
-    reconcileOptionMonth(option),
-    reconcileOptionBizType(option),
-    firstText(option.partnerId, option.partner_id, reconcileOptionPartnerName(option))
-  ].join('|'))
-}
-
-function dedupeReconcileOptions(options = []) {
-  const byKey = new Map()
-  normalizeList(options).forEach((option) => {
-    const key = [
-      reconcileOptionMonth(option),
-      reconcileOptionBizType(option),
-      firstText(option.partnerId, option.partner_id, reconcileOptionPartnerName(option))
-    ].join('|')
-    const current = byKey.get(key)
-    const candidateExisting = firstText(option.existingStatementId, option.existing_statement_id)
-    const currentExisting = firstText(current?.existingStatementId, current?.existing_statement_id)
-    if (!current || (candidateExisting && !currentExisting) || ((option.canGenerate ?? option.can_generate) === false && (current.canGenerate ?? current.can_generate) !== false)) {
-      byKey.set(key, option)
+function summarizeReconcileCandidateGroups(rows = []) {
+  const groups = new Map()
+  rows.forEach((row) => {
+    const partnerId = reconcilePartnerId(row)
+    if (!partnerId) return
+    const group = groups.get(partnerId) || {
+      partnerId,
+      partnerName: reconcilePartnerName(row),
+      bizTypes: new Set(),
+      eligibleCount: 0,
+      blockedCount: 0,
+      amount: 0,
+      currency: reconcileCurrency(row),
+      taxModes: new Set()
     }
+    group.bizTypes.add(reconcileBizType(row))
+    group.taxModes.add(reconcileTaxIncluded(row))
+    if (reconcileRowEligible(row)) {
+      group.eligibleCount += 1
+      group.amount += reconcileAmount(row)
+    } else {
+      group.blockedCount += 1
+    }
+    groups.set(partnerId, group)
   })
-  return Array.from(byKey.values())
+  return Array.from(groups.values()).map((group) => ({
+    ...group,
+    bizTypeSummary: Array.from(group.bizTypes).map(reconcileBizTypeLabel).join('、'),
+    amountLabel: group.taxModes.size === 1 && group.taxModes.has(false) ? '未税可发起金额' : group.taxModes.size === 1 && group.taxModes.has(true) ? '含税可发起金额' : '可发起金额'
+  }))
 }
-
-function optionFilterValues(values = []) {
-  const byValue = new Map([['all', { label: '全部', value: 'all' }]])
-  values.forEach((item) => {
-    if (item.value && !byValue.has(item.value)) byValue.set(item.value, item)
+function groupReconcileCandidatesByMold(rows = []) {
+  const groups = new Map()
+  rows.forEach((row) => {
+    const moldNo = firstText(row.moldNo, row.mold_no)
+    const assemblyNo = firstText(row.assemblyNo, row.assembly_no)
+    const label = moldNo || assemblyNo || '未关联模具'
+    const relationKey = moldNo ? `mold:${moldNo}` : assemblyNo ? `assembly:${assemblyNo}` : 'mold:unlinked'
+    const key = `partner:${reconcilePartnerId(row) || 'unknown'}:${relationKey}`
+    const group = groups.get(key) || {
+      key,
+      moldNo: label,
+      partnerName: reconcilePartnerName(row),
+      rows: []
+    }
+    group.rows.push(row)
+    groups.set(key, group)
   })
-  return Array.from(byValue.values())
+  return Array.from(groups.values()).map((group) => {
+    const groupRows = [...group.rows].sort((left, right) => firstText(
+      left.ledgerNo,
+      left.ledger_no,
+      reconcileLedgerId(left)
+    ).localeCompare(firstText(
+      right.ledgerNo,
+      right.ledger_no,
+      reconcileLedgerId(right)
+    ), 'zh-CN', { numeric: true }))
+    const eligibleRows = groupRows.filter(reconcileRowEligible)
+    const materials = new Set(groupRows.map((row) => firstText(
+      row.partNo,
+      row.part_no,
+      row.materialCode,
+      row.material_code,
+      row.materialName,
+      row.material_name,
+      reconcileLedgerId(row)
+    )))
+    const taxModes = new Set(groupRows.map(reconcileTaxIncluded).filter((value) => value !== null))
+    const outsourceTypes = ['part_outsource', 'process_outsource', 'outsource']
+      .filter((type) => groupRows.some((row) => reconcileBizType(row).toLowerCase().split(new RegExp('[,，、|/]+')).map((item) => item.trim()).includes(type)))
+    return {
+      ...group,
+      rows: groupRows,
+      eligibleRows,
+      blockedCount: groupRows.length - eligibleRows.length,
+      materialCount: materials.size,
+      amountWithTax: eligibleRows.reduce((sum, row) => sum + (Number(row.amountWithTax ?? row.amount_with_tax) || 0), 0),
+      amountWithoutTax: eligibleRows.reduce((sum, row) => sum + (Number(row.amountWithoutTax ?? row.amount_without_tax) || 0), 0),
+      currency: reconcileCurrency(groupRows[0]),
+      taxIncluded: taxModes.size === 1 ? Array.from(taxModes)[0] : null,
+      outsourceTypes,
+      isOutsource: groupRows.every((row) => ['part_outsource', 'process_outsource', 'outsource'].includes(reconcileBizType(row)))
+    }
+  }).sort((left, right) => left.moldNo.localeCompare(right.moldNo, 'zh-CN', { numeric: true }))
 }
-
-function reconcileOptionTitle(option = {}) {
-  const type = reconcileOptionPartnerType(option) === 'processor' ? '加工方' : '供应商'
-  return `${reconcileOptionPartnerName(option) || '对账对象'} · ${type}`
+function reconcileMoldAmountText(group = {}) {
+  if (group.taxIncluded === true) return `含税 ${formatReconcileAmount(group.amountWithTax, group.currency)}`
+  if (group.taxIncluded === false) return `未税 ${formatReconcileAmount(group.amountWithoutTax, group.currency)}`
+  return `含税 ${formatReconcileAmount(group.amountWithTax, group.currency)} · 未税 ${formatReconcileAmount(group.amountWithoutTax, group.currency)}`
 }
-
-function reconcileOptionMeta(option = {}) {
+function reconcileRowTitle(row = {}) {
+  return firstText(
+    row.partName,
+    row.part_name,
+    row.materialName,
+    row.material_name,
+    row.processName,
+    row.process_name,
+    row.ledgerNo,
+    row.ledger_no,
+    `流水 ${reconcileLedgerId(row)}`
+  )
+}
+function reconcileRowMeta(row = {}) {
   return [
-    reconcileOptionMonth(option),
-    firstText(option.bizTypeLabel, option.biz_type_label, reconcileOptionBizType(option)),
-    firstText(option.existingStatusLabel, option.existing_status_label, reconcileOptionState(option))
+    firstText(row.ledgerNo, row.ledger_no),
+    reconcileBizTypeLabel(reconcileBizType(row)),
+    firstText(row.moldNo, row.mold_no) ? `模具 ${firstText(row.moldNo, row.mold_no)}` : '',
+    `数量 ${firstText(row.quantity, '-')}`,
+    formatReconcileAmount(reconcileAmount(row), reconcileCurrency(row))
   ].filter(Boolean).join(' · ')
 }
-
-function reconcileRequest(option = {}) {
-  return {
-    optionKey: reconcileOptionKey(option),
-    statementMonth: reconcileOptionMonth(option),
-    bizType: reconcileOptionBizType(option),
-    partnerId: option.partnerId ?? option.partner_id ?? null,
-    partnerName: reconcileOptionPartnerName(option) || null
+function reconcileBlockedReason(row = {}) {
+  return normalizeList(row.blockedReasons || row.blocked_reasons)
+    .map((reason) => RECONCILE_BLOCK_REASON_LABELS[firstText(reason)] || firstText(reason))
+    .filter(Boolean)
+    .join('；') || '当前流水暂不可发起对账'
+}
+function reconcileTraceLatestEvent(trace = {}) {
+  const events = [...normalizeList(trace.events)].sort((left, right) => firstText(
+    left.occurred_at,
+    left.occurredAt,
+    left.created_at,
+    left.createdAt
+  ).localeCompare(firstText(
+    right.occurred_at,
+    right.occurredAt,
+    right.created_at,
+    right.createdAt
+  )))
+  return events[events.length - 1] || {}
+}
+function reconcileTracePayloadText(payload = {}, ...keys) {
+  return firstText(...keys.map((key) => payload[key]))
+}
+function reconcileTracePayloadNumber(payload = {}, ...keys) {
+  const value = keys.map((key) => payload[key]).find((item) => firstText(item))
+  const number = Number(value)
+  return Number.isFinite(number) ? number : 0
+}
+function reconcileTraceArchived(trace = {}, event = reconcileTraceLatestEvent(trace)) {
+  return /reconcile_completed|external_confirmed|confirmed|archived|已归档|对账已完成/.test([
+    trace.current_stage,
+    trace.currentStage,
+    trace.current_status_label,
+    trace.currentStatusLabel,
+    event.stage,
+    event.status_label,
+    event.statusLabel
+  ].map((value) => firstText(value)).join(' ').toLowerCase())
+}
+function normalizeReconcileStatusRecords(traces = [], view = 'active') {
+  const groups = new Map()
+  normalizeList(traces).forEach((trace) => {
+    const event = reconcileTraceLatestEvent(trace)
+    const payload = record(event.payload)
+    const traceKey = firstText(trace.trace_key, trace.traceKey)
+    const sourceType = reconcileTracePayloadText(payload, 'sourceType', 'source_type')
+    const entryType = reconcileTracePayloadText(payload, 'entryType', 'entry_type')
+    const reconcileTrace = traceKey.startsWith('reconcile:') || sourceType === 'erp_reconcile' || entryType.startsWith('purchase_reconcile_')
+    const archived = reconcileTraceArchived(trace, event)
+    if (!reconcileTrace || archived !== (view === 'archived')) return
+    const statementId = reconcileTracePayloadText(payload, 'statementId', 'statement_id')
+    const statementNo = reconcileTracePayloadText(payload, 'statementNo', 'statement_no') || firstText(trace.identifiers?.orderNo, trace.identifiers?.order_no)
+    const key = statementId || statementNo || traceKey
+    const detailCount = reconcileTracePayloadNumber(payload, 'statementLedgerCount', 'statement_ledger_count', 'ledgerCount', 'ledger_count')
+    const amountWithTax = reconcileTracePayloadNumber(payload, 'statementAmountWithTax', 'statement_amount_with_tax', 'amountWithTax', 'amount_with_tax')
+    const occurredAt = firstText(event.occurred_at, event.occurredAt, event.created_at, event.createdAt)
+    const current = groups.get(key)
+    if (!current) {
+      groups.set(key, {
+        key,
+        statementId,
+        statementNo,
+        statementMonth: reconcileTracePayloadText(payload, 'statementMonth', 'statement_month'),
+        partnerId: reconcileTracePayloadText(payload, 'partnerId', 'partner_id'),
+        partnerName: reconcileTracePayloadText(payload, 'partnerName', 'partner_name', 'supplierName', 'supplier_name', 'processorName', 'processor_name'),
+        statusLabel: firstText(trace.current_status_label, trace.currentStatusLabel, event.status_label, event.statusLabel),
+        detailCount: Math.max(detailCount, 1),
+        amountWithTax,
+        occurredAt,
+        traceKeys: new Set([traceKey])
+      })
+      return
+    }
+    if (!current.traceKeys.has(traceKey)) {
+      current.traceKeys.add(traceKey)
+      current.detailCount = Math.max(current.detailCount, detailCount, current.traceKeys.size)
+      if (view === 'archived') current.amountWithTax += amountWithTax
+    }
+    if (occurredAt > current.occurredAt) {
+      current.occurredAt = occurredAt
+      current.statusLabel = firstText(trace.current_status_label, trace.currentStatusLabel, event.status_label, event.statusLabel)
+    }
+  })
+  return Array.from(groups.values())
+    .map(({ traceKeys, ...item }) => item)
+    .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))
+}
+function reconcilePreviewCurrency(row = {}) {
+  return firstText(row.currency, normalizedReconcilePreview.value.currency, 'CNY')
+}
+function reconcilePreviewRowKey(row = {}, index = 0) {
+  return firstText(row.detailId, row.detail_id, row.ledgerId, row.ledger_id, row.id, index)
+}
+function reconcilePreviewRowTitle(row = {}) {
+  return firstText(
+    row.ledgerNo,
+    row.ledger_no,
+    row.partName,
+    row.part_name,
+    row.materialName,
+    row.material_name,
+    `流水 ${reconcilePreviewRowKey(row)}`
+  )
+}
+function reconcilePreviewRowAmount(row = {}) {
+  return Number(row.amountWithTax ?? row.amount_with_tax) || 0
+}
+function reconcilePreviewRowDispute(row = {}) {
+  return reconcileDisputeLineComparison(normalizedReconcilePreview.value, row)
+}
+function reconcileSignedAmount(value, currency = 'CNY') {
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount === 0) return formatReconcileAmount(0, currency)
+  return `${amount > 0 ? '+' : '-'}${formatReconcileAmount(Math.abs(amount), currency)}`
+}
+function reconcilePreviewRowMeta(row = {}) {
+  const bizType = firstText(row.purchaseType, row.purchase_type, row.bizType, row.biz_type, normalizedReconcilePreview.value.bizType, normalizedReconcilePreview.value.biz_type)
+  const outsource = ['part_outsource', 'process_outsource', 'outsource'].includes(bizType)
+  const partNo = firstText(row.partNo, row.part_no)
+  const partName = firstText(row.partName, row.part_name)
+  const materialCode = firstText(row.materialCode, row.material_code)
+  const materialName = firstText(row.materialName, row.material_name)
+  return [
+    firstText(row.moldNo, row.mold_no) ? `模具 ${firstText(row.moldNo, row.mold_no)}` : '',
+    firstText(row.assemblyNo, row.assembly_no) ? `组装 ${firstText(row.assemblyNo, row.assembly_no)}` : '',
+    reconcileBizTypeLabel(bizType),
+    outsource && partNo ? `零件号 ${partNo}` : '',
+    outsource && partName ? `零件名称 ${partName}` : '',
+    !outsource && materialName ? `物料 ${materialName}` : '',
+    !outsource && materialCode ? `物料编号 ${materialCode}` : '',
+    bizType === 'process_outsource' && firstText(row.processName, row.process_name, row.operationName, row.operation_name)
+      ? `工序 ${firstText(row.processName, row.process_name, row.operationName, row.operation_name)}`
+      : '',
+    `数量 ${firstText(row.quantity, '-')}`
+  ].filter(Boolean).join(' · ')
+}
+function reconcilePreviewRowAdjustment(row = {}) {
+  const ledgerId = Number(row.ledgerId ?? row.ledger_id)
+  if (!ledgerId) return ''
+  const adjustments = normalizeList(
+    normalizedReconcilePreview.value.adjustmentBreakdown || normalizedReconcilePreview.value.adjustment_breakdown
+  ).filter((item) => Number(item.ledgerId ?? item.ledger_id) === ledgerId)
+  if (!adjustments.length) return ''
+  const total = adjustments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  const amount = formatReconcileAmount(Math.abs(total), reconcilePreviewCurrency(row))
+  const description = adjustments.map((item) => firstText(item.label, item.reason, item.referenceNo, item.reference_no)).filter(Boolean).join('；')
+  return `${total > 0 ? '-' : '+'}${amount}${description ? ` · ${description}` : ''}`
+}
+function buildReconcileDocumentChain(row = {}, rawNodes = []) {
+  return buildWebReconcileDocumentChain(
+    row,
+    rawNodes,
+    reconcileDocumentChainExceptions(normalizedReconcilePreview.value, row),
+    { formatMoney: (amount) => formatReconcileAmount(amount, reconcilePreviewCurrency(row)) }
+  )
+}
+function reconcileChainNodeTitle(node = {}) {
+  return reconcileDocumentChainNodeTitle(node)
+}
+function reconcileChainNodeNo(node = {}) {
+  return reconcileDocumentChainNodeNo(node)
+}
+function reconcileChainNodeStatus(node = {}) {
+  return reconcileDocumentChainNodeStatus(node)
+}
+function reconcileChainNodeMeta(node = {}) {
+  return reconcileDocumentChainNodeTime(node)
+}
+async function openReconcileDocumentChain(row = {}) {
+  if (reconcileChainLoading.value) return
+  reconcileChainRow.value = row
+  reconcileChainNodes.value = []
+  reconcileChainError.value = ''
+  nextTick(() => reconcileChainPopup.value?.open())
+  reconcileChainLoading.value = true
+  try {
+    const detailId = Number(row.detailId ?? row.detail_id ?? row.id)
+    const ledgerId = Number(row.ledgerId ?? row.ledger_id)
+    if (!ledgerId && !(reconcilePreviewStatementId.value && detailId)) throw new Error('当前明细缺少单据链标识。')
+    const result = reconcilePreviewStatementId.value && detailId
+      ? await purchaseManagerAiConversationApi.getReconcileStatementDetailDocumentChain(reconcilePreviewStatementId.value, detailId)
+      : await purchaseManagerAiConversationApi.getReconcileLedgerDocumentChain(ledgerId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单据链失败')
+    const outer = record(result.data)
+    const nested = record(outer.data)
+    const payload = Object.keys(nested).length ? nested : outer
+    const chain = record(payload.chain)
+    const authoritativeDetail = record(payload.detail)
+    reconcileChainRow.value = { ...row, ...authoritativeDetail }
+    const rawNodes = normalizeList(chain.nodes || payload.nodes)
+    reconcileChainNodes.value = buildReconcileDocumentChain(reconcileChainRow.value, rawNodes)
+  } catch (error) {
+    reconcileChainError.value = error?.message || '读取对账单据链失败'
+  } finally {
+    reconcileChainLoading.value = false
   }
 }
+function retryReconcileDocumentChain() {
+  if (reconcileChainRow.value) openReconcileDocumentChain(reconcileChainRow.value)
+}
+function closeReconcilePreview() {
+  reconcilePreviewPopup.value?.close()
+  reconcileChainPopup.value?.close()
+  activeReconcileWorkflowTask.value = null
+}
+async function downloadCurrentReconcilePreview() {
+  if (!reconcilePreviewStatementId.value || reconcileDownloadBusy.value) return
+  reconcileDownloadBusy.value = true
+  try {
+    const result = await purchaseManagerAiConversationApi.downloadReconcileStatement(reconcilePreviewStatementId.value)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '下载对账单失败')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '下载对账单失败')
+  } finally {
+    reconcileDownloadBusy.value = false
+  }
+}
+function resetReconcileSelection() {
+  selectedReconcileGroup.value = null
+  selectedReconcileLedgerMap.value = {}
+  expandedReconcileMoldGroups.value = {}
+  reconcilePreview.value = null
+  reconcilePreviewPopup.value?.close()
+  reconcileChainPopup.value?.close()
+  reconcileIdempotencyKeys.value = {}
+}
 
-async function loadReconcileOptions() {
+async function loadReconcileBootstrap(forceRefresh = false) {
   reconcileLoading.value = true
   reconcileError.value = ''
   try {
-    const result = await purchaseManagerAiConversationApi.listReconcileLaunchOptions()
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账发起对象失败')
-    reconcileOptions.value = normalizeList(result.data)
+    const previousMonth = selectedReconcileMonth.value.value
+    const result = await purchaseManagerAiConversationApi.getReconcileLaunchBootstrap(forceRefresh)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账发起数据失败')
+    const payload = record(result.data)
+    reconcileMonths.value = normalizeList(payload.months)
+      .map((month) => firstText(month))
+      .filter((month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+    reconcileCompanies.value = normalizeList(payload.companies)
+    const preferredMonth = reconcileMonths.value.includes(previousMonth)
+      ? previousMonth
+      : firstText(payload.initialMonth, reconcileMonths.value[0])
+    reconcileMonthIndex.value = Math.max(reconcileMonths.value.indexOf(preferredMonth), 0)
+    const bootstrapRows = normalizeList(payload.candidates)
+    if (preferredMonth && preferredMonth === firstText(payload.initialMonth)) {
+      reconcileCandidates.value = bootstrapRows
+      reconcileLoadedMonth.value = preferredMonth
+    } else if (preferredMonth) {
+      await fetchReconcileCandidates(preferredMonth)
+    } else {
+      reconcileCandidates.value = []
+      reconcileLoadedMonth.value = ''
+    }
+    resetReconcileSelection()
     return true
   } catch (error) {
-    reconcileOptions.value = []
-    reconcileError.value = error?.message || '读取对账发起对象失败，请刷新页面后重试。'
+    reconcileCandidates.value = []
+    reconcileError.value = error?.message || '读取发起对账数据失败，请刷新后重试。'
     return false
   } finally {
     reconcileLoading.value = false
   }
 }
 
-async function previewReconcile(option = {}) {
-  reconcileBusyKey.value = reconcileOptionKey(option)
+async function fetchReconcileCandidates(month = selectedReconcileMonth.value.value) {
+  if (!month) {
+    reconcileCandidates.value = []
+    reconcileLoadedMonth.value = ''
+    return []
+  }
+  const groups = await Promise.all(RECONCILE_BIZ_TYPES.map(async (bizType) => {
+    const rows = []
+    let pageNum = 1
+    while (true) {
+      const result = await purchaseManagerAiConversationApi.listReconcileCandidates({
+        statementMonth: month,
+        bizType,
+        pageNum,
+        pageSize: 200
+      })
+      if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || `读取${reconcileBizTypeLabel(bizType)}未对账明细失败`)
+      const pageRows = normalizeList(result.data?.rows)
+      rows.push(...pageRows)
+      const total = Number(result.data?.total) || rows.length
+      if (pageRows.length < 200 || rows.length >= total) break
+      pageNum += 1
+    }
+    return rows
+  }))
+  reconcileCandidates.value = groups.flat()
+  reconcileLoadedMonth.value = month
+  return reconcileCandidates.value
+}
+
+async function queryReconcileCandidates() {
+  if (selectedReconcileStatus.value.value !== 'launchable') return
+  if (!selectedReconcileMonth.value.value) return
+  if (selectedReconcileScope.value.value === 'mold_batch' && (!selectedReconcileMold.value.value || !selectedReconcileAssembly.value.value)) {
+    reconcileError.value = '模具批次对账必须选择模具和组装单。'
+    return
+  }
+  reconcileLoading.value = true
   reconcileError.value = ''
   try {
-    const result = await purchaseManagerAiConversationApi.previewReconcileLaunch(reconcileRequest(option))
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '对账预览失败')
-    reconcilePreview.value = record(result.data)
-    reconcilePreviewOption.value = option
+    if (reconcileLoadedMonth.value !== selectedReconcileMonth.value.value) {
+      await fetchReconcileCandidates(selectedReconcileMonth.value.value)
+    }
+    resetReconcileSelection()
   } catch (error) {
-    reconcileError.value = error?.message || '对账预览失败，请稍后重试。'
+    reconcileCandidates.value = []
+    reconcileError.value = error?.message || '读取未对账明细失败，请稍后重试。'
   } finally {
-    reconcileBusyKey.value = ''
+    reconcileLoading.value = false
   }
 }
 
-async function generateReconcile() {
-  if (!reconcilePreviewOption.value || reconcileGenerating.value) return
-  reconcileGenerating.value = true
+async function queryReconcilePanel() {
+  if (selectedReconcileStatus.value.value === 'launchable') {
+    await queryReconcileCandidates()
+    return
+  }
+  await loadReconcileStatusRecords()
+}
+
+async function loadReconcileStatusRecords() {
+  const status = selectedReconcileStatus.value.value
+  if (status === 'launchable') return
+  reconcileLoading.value = true
   reconcileError.value = ''
   try {
-    const result = await purchaseManagerAiConversationApi.generateReconcileLaunch(reconcileRequest(reconcilePreviewOption.value))
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '生成对账单失败')
-    toast.showSuccessToast('对账单已生成')
+    const currentMonth = selectedReconcileMonth.value.value
+    const currentCompany = selectedReconcileCompany.value.value
+    const result = await purchaseManagerAiConversationApi.listReconcileStatusTraces(status)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单状态失败')
+    const rows = normalizeReconcileStatusRecords(result.data, status)
+    reconcileStatusRecordRows.value = rows
+    const knownMonths = new Set(reconcileMonths.value)
+    rows.forEach((item) => {
+      if (item.statementMonth) knownMonths.add(item.statementMonth)
+    })
+    reconcileMonths.value = Array.from(knownMonths).sort((left, right) => right.localeCompare(left))
+    reconcileMonthIndex.value = Math.max(reconcileMonths.value.indexOf(currentMonth), 0)
+    const companyMap = new Map(reconcileCompanies.value.map((company) => [Number(company.id), company]))
+    rows.forEach((item) => {
+      const partnerId = Number(item.partnerId)
+      if (partnerId > 0 && item.partnerName) companyMap.set(partnerId, { id: partnerId, name: item.partnerName })
+    })
+    reconcileCompanies.value = Array.from(companyMap.values()).sort((left, right) => firstText(left.name, left.label).localeCompare(firstText(right.name, right.label), 'zh-CN'))
+    reconcileCompanyIndex.value = Math.max(reconcileCompanyOptions.value.findIndex((company) => String(company.value) === String(currentCompany)), 0)
+  } catch (error) {
+    reconcileStatusRecordRows.value = []
+    reconcileError.value = error?.message || (status === 'archived' ? '读取已归档对账单失败。' : '读取进行中对账单失败。')
+  } finally {
+    reconcileLoading.value = false
+  }
+}
+async function refreshReconcilePanel() {
+  if (selectedReconcileStatus.value.value === 'launchable') {
+    await loadReconcileBootstrap(true)
+    return
+  }
+  await loadReconcileStatusRecords()
+}
+async function openReconcileStatusRecord(item = {}) {
+  if (reconcileBusy.value) return
+  if (!item.statementId && !item.statementNo) {
+    toast.showErrorToast('当前对账记录缺少正式单据标识。')
+    return
+  }
+  reconcileBusy.value = 'preview'
+  try {
+    activeReconcileWorkflowTask.value = null
+    const result = item.statementId
+      ? await purchaseManagerAiConversationApi.getReconcileStatement(item.statementId)
+      : await purchaseManagerAiConversationApi.getReconcileStatementByNo(item.statementNo)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单明细失败')
+    reconcilePreview.value = {
+      ...reconcileResponseData(result.data),
+      resultMode: 'generated'
+    }
+    nextTick(() => reconcilePreviewPopup.value?.open())
+  } catch (error) {
+    toast.showErrorToast(error?.message || '读取对账单明细失败')
+  } finally {
+    reconcileBusy.value = ''
+  }
+}
+async function changeReconcileStatus(event) {
+  reconcileStatusIndex.value = Number(event.detail.value)
+  resetReconcileSelection()
+  if (selectedReconcileStatus.value.value === 'launchable') await loadReconcileBootstrap()
+  else await loadReconcileStatusRecords()
+}
+async function changeReconcileMonth(event) {
+  reconcileMonthIndex.value = Number(event.detail.value)
+  resetReconcileSelection()
+  if (selectedReconcileStatus.value.value === 'launchable') await queryReconcileCandidates()
+}
+function changeReconcileCompany(event) {
+  reconcileCompanyIndex.value = Number(event.detail.value)
+  reconcileMoldIndex.value = 0
+  reconcileAssemblyIndex.value = 0
+  resetReconcileSelection()
+}
+function changeReconcileScope(event) {
+  reconcileScopeIndex.value = Number(event.detail.value)
+  reconcileMoldIndex.value = 0
+  reconcileAssemblyIndex.value = 0
+  resetReconcileSelection()
+}
+function changeReconcileMold(event) {
+  reconcileMoldIndex.value = Number(event.detail.value)
+  reconcileAssemblyIndex.value = 0
+  resetReconcileSelection()
+}
+function changeReconcileAssembly(event) {
+  reconcileAssemblyIndex.value = Number(event.detail.value)
+  resetReconcileSelection()
+}
+function changeReconcileAssemblyStatus(event) {
+  reconcileAssemblyStatusIndex.value = Number(event.detail.value)
+  resetReconcileSelection()
+}
+function openReconcileCandidateGroup(group) {
+  activeReconcileWorkflowTask.value = null
+  selectedReconcileGroup.value = group
+  selectedReconcileLedgerMap.value = {}
+  expandedReconcileMoldGroups.value = {}
+  reconcilePreview.value = null
+  reconcileIdempotencyKeys.value = {}
+  nextTick(() => reconcilePopup.value?.open())
+}
+function closeReconcileCandidateGroup() {
+  reconcilePopup.value?.close()
+  resetReconcileSelection()
+}
+function toggleReconcileRow(row) {
+  if (!reconcileRowEligible(row)) return
+  const ledgerId = reconcileLedgerId(row)
+  selectedReconcileLedgerMap.value = {
+    ...selectedReconcileLedgerMap.value,
+    [ledgerId]: !selectedReconcileLedgerMap.value[ledgerId]
+  }
+  reconcilePreview.value = null
+}
+function reconcileMoldGroupExpanded(group = {}) {
+  return Boolean(expandedReconcileMoldGroups.value[group.key])
+}
+function toggleReconcileMoldGroup(group = {}) {
+  expandedReconcileMoldGroups.value = {
+    ...expandedReconcileMoldGroups.value,
+    [group.key]: !reconcileMoldGroupExpanded(group)
+  }
+}
+function reconcileMoldGroupAllSelected(group = {}) {
+  return allReconcileMoldLedgersSelected(group.eligibleRows, selectedReconcileLedgerMap.value)
+}
+function toggleReconcileMoldSelection(group = {}) {
+  if (reconcileBusy.value || !normalizeList(group.eligibleRows).length) return
+  selectedReconcileLedgerMap.value = toggleReconcileMoldLedgerSelection(
+    group.eligibleRows,
+    selectedReconcileLedgerMap.value
+  )
+  reconcilePreview.value = null
+}
+function toggleAllReconcileCandidateRows() {
+  if (reconcileBusy.value || !selectedReconcileSelectableRows.value.length) return
+  selectedReconcileLedgerMap.value = toggleReconcileMoldLedgerSelection(
+    selectedReconcileSelectableRows.value,
+    selectedReconcileLedgerMap.value
+  )
+  reconcilePreview.value = null
+}
+async function refreshReconcileCandidateDetail() {
+  if (reconcileBusy.value || !selectedReconcileGroup.value) return
+  const partnerId = Number(selectedReconcileGroup.value.partnerId)
+  reconcileBusy.value = 'load'
+  try {
+    const loaded = await loadReconcileBootstrap(true)
+    if (!loaded) throw new Error(reconcileError.value || '刷新未对账明细失败')
+    const refreshedGroup = reconcileCandidateGroups.value.find((group) => Number(group.partnerId) === partnerId)
+    if (!refreshedGroup) {
+      reconcilePopup.value?.close()
+      toast.showErrorToast('该对账单位当前已没有待对账明细。')
+      return
+    }
+    selectedReconcileGroup.value = refreshedGroup
+  } catch (error) {
+    toast.showErrorToast(error?.message || '刷新未对账明细失败')
+  } finally {
+    reconcileBusy.value = ''
+  }
+}
+function reconcileSelectionRequests() {
+  const groups = new Map()
+  selectedReconcileRows.value.forEach((row) => {
+    const partnerId = reconcilePartnerId(row)
+    const bizType = reconcileBizType(row)
+    if (!partnerId || !bizType || !reconcileLedgerId(row)) return
+    const key = `${partnerId}:${bizType}`
+    groups.set(key, [...(groups.get(key) || []), row])
+  })
+  return Array.from(groups.values()).map((rows) => {
+    const request = {
+      ledgerIds: rows.map(reconcileLedgerId).sort((left, right) => left - right),
+      scopeType: selectedReconcileScope.value.value,
+      moldId: selectedReconcileScope.value.value === 'mold_batch' ? Number(selectedReconcileMold.value.value) : null,
+      assemblyId: selectedReconcileScope.value.value === 'mold_batch' ? Number(selectedReconcileAssembly.value.value) : null,
+      statementMonth: selectedReconcileMonth.value.value,
+      bizType: reconcileBizType(rows[0]),
+      partnerId: reconcilePartnerId(rows[0])
+    }
+    const fingerprint = JSON.stringify(request)
+    if (!reconcileIdempotencyKeys.value[fingerprint]) {
+      reconcileIdempotencyKeys.value[fingerprint] = `uniapp-reconcile-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    }
+    return { ...request, idempotencyKey: reconcileIdempotencyKeys.value[fingerprint] }
+  })
+}
+function validateReconcileSelection(requests = reconcileSelectionRequests()) {
+  if (!selectedReconcileRows.value.length) return '请勾选可对账的明细。'
+  if (!selectedReconcileMonth.value.value) return '请选择对账月份。'
+  if (selectedReconcileScope.value.value === 'mold_batch' && (!selectedReconcileMold.value.value || !selectedReconcileAssembly.value.value)) {
+    return '模具批次对账必须选择模具和组装单。'
+  }
+  if (!requests.length) return '所选明细缺少对账单位或业务分类，不能发起对账。'
+  return ''
+}
+async function previewReconcileSelection() {
+  const requests = reconcileSelectionRequests()
+  if (reconcileBusy.value) return
+  const validationMessage = validateReconcileSelection(requests)
+  if (validationMessage) {
+    toast.showErrorToast(validationMessage)
+    return
+  }
+  reconcileBusy.value = 'preview'
+  reconcileError.value = ''
+  try {
+    activeReconcileWorkflowTask.value = null
+    const results = []
+    for (const request of requests) {
+      const result = await purchaseManagerAiConversationApi.previewReconcileSelection(request)
+      if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '对账预览失败')
+      results.push(result.data)
+    }
+    reconcilePreview.value = combineReconcileSelectionResults(
+      results,
+      requests,
+      selectedReconcileRows.value,
+      'preview'
+    )
+    nextTick(() => reconcilePreviewPopup.value?.open())
+  } catch (error) {
     reconcilePreview.value = null
-    reconcilePreviewOption.value = null
-    await Promise.all([loadReconcileOptions(), loadRoleTasks()])
-  } catch (error) {
-    reconcileError.value = error?.message || '生成对账单失败，请稍后重试。'
+    toast.showErrorToast(error?.message || '对账预览失败，请稍后重试。')
   } finally {
-    reconcileGenerating.value = false
+    reconcileBusy.value = ''
   }
 }
-
-function autoRuleKey(rule = {}) {
-  return firstText(rule.id, [firstText(rule.partnerType, rule.partner_type), firstText(rule.partnerId, rule.partner_id, rule.partnerName, rule.partner_name), firstText(rule.bizType, rule.biz_type)].join('|'))
-}
-
-function autoRuleTitle(rule = {}) {
-  return firstText(rule.partnerName, rule.partner_name, '对账对象')
-}
-
-function autoRuleEnabled(rule = {}) {
-  return Boolean(rule.enabled)
-}
-
-function autoRuleSchedule(rule = {}) {
-  return `每月 ${firstText(rule.dayOfMonth, rule.day_of_month, '-')} 日 ${firstText(rule.executeTime, rule.execute_time, '-')}`
-}
-
-async function loadAutoRules() {
-  autoRuleLoading.value = true
-  autoRuleError.value = ''
+async function generateReconcileSelection() {
+  const requests = reconcileSelectionRequests()
+  if (reconcileBusy.value) return
+  const validationMessage = validateReconcileSelection(requests)
+  if (validationMessage) {
+    toast.showErrorToast(validationMessage)
+    return
+  }
+  reconcileBusy.value = 'generate'
   try {
-    const result = await purchaseManagerAiConversationApi.listReconcileAutoRules()
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取自动对账规则失败')
-    autoRules.value = normalizeList(result.data)
+    activeReconcileWorkflowTask.value = null
+    const formalResults = []
+    const statementNos = []
+    for (const request of requests) {
+      const result = await purchaseManagerAiConversationApi.generateReconcileSelection(request)
+      if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '生成对账单失败')
+      const generatedData = reconcileResponseData(result.data)
+      const statementId = Number(generatedData.id ?? generatedData.statementId ?? generatedData.statement_id)
+      if (!statementId) throw new Error('对账单已生成，但返回结果缺少对账单ID，无法读取正式详情。')
+
+      const detailResult = await purchaseManagerAiConversationApi.getReconcileStatement(statementId)
+      if (detailResult.code !== API_CODE_SUCCESS) throw new Error(detailResult.message || '读取正式对账单失败')
+      const detailData = reconcileResponseData(detailResult.data)
+      formalResults.push(detailResult.data)
+      const statementNo = firstText(
+        detailData.statementNo,
+        detailData.statement_no,
+        generatedData.statementNo,
+        generatedData.statement_no
+      )
+      if (statementNo) statementNos.push(statementNo)
+      const partnerName = firstText(
+        selectedReconcileRows.value.find((row) => reconcilePartnerId(row) === request.partnerId)?.partnerName,
+        detailData.partnerName,
+        detailData.partner_name,
+        selectedReconcileGroup.value?.partnerName,
+        '对账单位'
+      )
+      const partnerRole = ['part_outsource', 'process_outsource', 'outsource'].includes(request.bizType) ? '加工方' : '供应商'
+      const sessionTitle = [
+        request.statementMonth,
+        partnerName,
+        partnerRole,
+        `${reconcileBizTypeLabel(request.bizType)}对账`
+      ].filter(Boolean).join(' ')
+      const sessionResult = await purchaseManagerAiConversationApi.createChatSession(sessionTitle, {
+        conversationKind: 'reconcile_flow',
+        roleContextTitle: '采购主管对账',
+        procurementContext: { statementId, statementNo }
+      })
+      if (sessionResult.code !== API_CODE_SUCCESS) throw new Error(sessionResult.message || '创建对账会话失败')
+      const createdSessionId = firstText(sessionResult.data?.session_id, sessionResult.data?.id, sessionResult.data?.session?.id)
+      if (!createdSessionId) throw new Error('对账单已生成，但对账会话缺少 sessionId。')
+    }
+    const generatedDetail = combineReconcileSelectionResults(
+      formalResults,
+      requests,
+      selectedReconcileRows.value,
+      'generated'
+    )
+    reconcilePreview.value = generatedDetail
+    toast.showSuccessToast(`已生成 ${requests.length} 张对账单${statementNos.length ? `：${statementNos.join('、')}` : ''}`)
+    reconcilePreviewPopup.value?.close()
+    reconcilePopup.value?.close()
+    await Promise.all([loadReconcileBootstrap(true), loadRoleTasks()])
+    await loadLocalSessions()
+    currentMode.value = PAGE_MODE.TODO
   } catch (error) {
-    autoRuleError.value = error?.message || '读取自动对账规则失败，请稍后重试。'
+    toast.showErrorToast(error?.message || '生成对账单失败，请稍后重试。')
   } finally {
-    autoRuleLoading.value = false
+    reconcileBusy.value = ''
   }
-}
-
-function toggleAutoRules() {
-  autoRuleOpen.value = !autoRuleOpen.value
-  if (autoRuleOpen.value && !autoRules.value.length) loadAutoRules()
-}
-
-async function toggleAutoRule(rule = {}) {
-  const key = autoRuleKey(rule)
-  if (!key || autoRuleBusyKey.value) return
-  autoRuleBusyKey.value = key
-  try {
-    const result = await purchaseManagerAiConversationApi.saveReconcileAutoRule({ ...rule, enabled: !autoRuleEnabled(rule) })
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '保存自动对账规则失败')
-    await loadAutoRules()
-  } catch (error) {
-    autoRuleError.value = error?.message || '保存自动对账规则失败，请稍后重试。'
-  } finally {
-    autoRuleBusyKey.value = ''
-  }
-}
-
-async function openArchivedReconcile(task = {}) {
-  const statementId = roleTaskStatementId(task)
-  if (!statementId) {
-    toast.showErrorToast('归档记录缺少对账单标识')
-    return
-  }
-  const result = await purchaseManagerAiConversationApi.getReconcileStatement(statementId)
-  if (result.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(result.message || '读取对账单明细失败')
-    return
-  }
-  currentMode.value = PAGE_MODE.CHAT
-  const statement = record(result.data?.data || result.data)
-  const detailRows = normalizeList(statement.details || statement.items || statement.lines)
-  const summary = [
-    `对账单：${firstText(statement.statementNo, statement.statement_no, statementId)}`,
-    `对账对象：${firstText(statement.partnerName, statement.partner_name, roleTaskPartner(task), '-')}`,
-    `账期：${firstText(statement.month, statement.reconcileMonth, statement.reconcile_month, roleTaskMonth(task), '-')}`,
-    `状态：${firstText(statement.statusLabel, statement.status_label, statement.status, '已归档')}`,
-    `金额：${firstText(statement.totalAmount, statement.total_amount, statement.amount, '-')}`,
-    `明细：${detailRows.length} 条`
-  ].join('\n')
-  messages.value = [{ role: 'assistant', content: summary, createdAt: new Date().toISOString(), widgets: [] }]
-  inputText.value = ''
-  scrollToBottom()
-}
-
-async function downloadArchivedReconcile(task = {}) {
-  const statementId = roleTaskStatementId(task)
-  if (!statementId) {
-    toast.showErrorToast('归档记录缺少对账单标识')
-    return
-  }
-  const result = await purchaseManagerAiConversationApi.downloadReconcileStatement(statementId)
-  if (result.code !== API_CODE_SUCCESS) {
-    toast.showErrorToast(result.message || '下载对账单失败')
-    return
-  }
-  toast.showSuccessToast('对账单已打开')
 }
 
 async function refreshTodoPage() {
-  await Promise.all([loadApprovalInbox(), loadRoleTasks(), loadReconcileOptions()])
+  await Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
 }
 async function loadOrders() { orderLoading.value = true; orderError.value = ''; try { const result = await purchaseManagerAiConversationApi.listOrders({ keyword: orderQuery.value || undefined }); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '订单中心加载失败'); orderAllRows.value = normalizeList(result.data); return true } catch (error) { orderError.value = error?.message || '订单中心加载失败，请重试。'; return false } finally { orderLoading.value = false } }
 function applyOrderQuery() { orderQuery.value = orderQueryDraft.value.trim(); loadOrders() }
@@ -1364,7 +2687,7 @@ async function submitApproval(action) {
 }
 function openApprovalFromOrder(row) { const approval = matchingApproval(row); if (approval) { currentMode.value = PAGE_MODE.TODO; openApprovalDetail(approval) } }
 function changeMode(mode) { if (!Object.values(PAGE_MODE).includes(mode)) return; currentMode.value = mode; if (mode === PAGE_MODE.TODO) refreshTodoPage(); if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders(); if (mode === PAGE_MODE.CHAT) startNewChat() }
-function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = '' }
+function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; reconcileConversationDetail.value = null; reconcileConversationError.value = '' }
 function sendSuggestedPrompt(prompt) {
   currentMode.value = PAGE_MODE.CHAT
   inputText.value = prompt
@@ -1401,7 +2724,33 @@ async function openProjectBusinessSession(payload = {}) {
     projectOpeningKey.value = ''
   }
 }
-async function openHistorySession(session) { if (!session.id || session.roleKey !== 'purchase_manager') return; sessionDrawer.value?.close(); currentMode.value = PAGE_MODE.CHAT; chatLoading.value = true; try { const result = await purchaseManagerAiConversationApi.getSession(session.id); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史会话加载失败'); const state = record(result.state || result.data?.state); const loadedRole = firstText(state.roleResidentKey, state.roleContextKey); if (loadedRole !== 'purchase_manager') throw new Error('该会话不属于采购主管，已阻止打开。'); sessionId.value = session.id; applySession(result) } catch (error) { toast.showErrorToast(error?.message || '历史会话加载失败') } finally { chatLoading.value = false } }
+async function openHistorySession(session) {
+  if (!session.id || session.roleKey !== 'purchase_manager') return
+  chatLoading.value = true
+  try {
+    const result = await purchaseManagerAiConversationApi.getSession(session.id)
+    if (result.code === 404) {
+      localSessions.value = localSessions.value.filter((item) => item.id !== session.id)
+      if (sessionId.value === session.id || !sessionId.value) startNewChat()
+      sessionDrawer.value?.close()
+      toast.showErrorToast('该历史会话已失效，已从列表移除。')
+      return
+    }
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史会话加载失败')
+    const state = record(result.state || result.data?.state)
+    const loadedRole = firstText(state.roleResidentKey, state.roleContextKey)
+    if (loadedRole !== 'purchase_manager') throw new Error('该会话不属于采购主管，已阻止打开。')
+    sessionDrawer.value?.close()
+    currentMode.value = PAGE_MODE.CHAT
+    sessionId.value = session.id
+    applySession(result)
+    await loadActiveReconcileConversation()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '历史会话加载失败')
+  } finally {
+    chatLoading.value = false
+  }
+}
 async function deleteHistorySession(session) { if (!session.id) return; const result = await purchaseManagerAiConversationApi.deleteSession(session.id); if (result.code === API_CODE_SUCCESS) { localSessions.value = localSessions.value.filter((item) => item.id !== session.id); if (sessionId.value === session.id) startNewChat() } else toast.showErrorToast(result.message || '删除会话失败') }
 function initialize() {
   if (!initializePromise) {
@@ -1437,5 +2786,15 @@ onShow(async () => {
 .material-detail-entry{width:100%;margin:18rpx 0 0;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:14rpx;background:#eff6ff;text-align:left;display:flex;align-items:center;gap:14rpx}.material-detail-entry::after{border:0}.material-entry-icon{flex:0 0 58rpx;width:58rpx;height:58rpx;border-radius:14rpx;background:#dbeafe;display:flex;align-items:center;justify-content:center}.material-entry-copy{flex:1;min-width:0;display:grid;gap:5rpx}.material-entry-copy text:first-child{font-size:26rpx;font-weight:900;color:#1e3a8a}.material-entry-copy text:last-child{font-size:21rpx;color:#64748b}.material-detail-popup{height:76vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.material-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.material-section{display:grid;gap:14rpx}.material-section+.material-section{margin-top:22rpx}.material-section-head{display:flex;align-items:center;justify-content:space-between;padding:0 2rpx}.material-section-head text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.material-section-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.material-row-card{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 5rpx 16rpx rgba(15,23,42,.04)}.material-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx;padding-bottom:14rpx;border-bottom:1rpx solid #eef2f7}.material-row-head>view{min-width:0;display:grid;gap:4rpx}.material-row-name{font-size:26rpx;font-weight:900;color:#0f172a;word-break:break-all}.material-row-code{font-size:21rpx;color:#64748b;word-break:break-all}.material-seq{flex:0 0 auto;min-width:42rpx;padding:5rpx 9rpx;border-radius:9rpx;background:#eff6ff;color:#2563eb;font-size:20rpx;font-weight:800;text-align:center}.material-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14rpx 18rpx;padding-top:14rpx}.material-meta-grid>view{min-width:0;display:grid;gap:4rpx}.material-meta-grid text:first-child,.material-status text:first-child{font-size:19rpx;color:#94a3b8}.material-meta-grid text:last-child{font-size:23rpx;font-weight:700;color:#334155;word-break:break-all}.material-status{display:flex;align-items:center;justify-content:space-between;gap:14rpx;margin-top:14rpx;padding-top:12rpx;border-top:1rpx solid #f1f5f9}.material-status text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#fef3c7;color:#92400e;font-size:20rpx}
 .query-btn{width:86rpx;padding:0;border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.trace-filters{display:grid;gap:10rpx;margin-bottom:18rpx}.filter-row{display:flex;flex-wrap:wrap;gap:10rpx}.filter-chip{width:auto;height:54rpx;min-height:54rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#fff;color:#475569;font-size:22rpx}.filter-chip.active{border-color:#2f6f5f;background:#e8f5ef;color:#24594d}.trace-panel{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 10rpx 26rpx rgba(15,23,42,.04)}.trace-title-row{padding:20rpx 22rpx;display:flex;align-items:center;justify-content:space-between;gap:14rpx}.trace-stats{padding:0 22rpx 18rpx;display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-stats view{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-stats text:first-child{color:#64748b;font-size:21rpx}.trace-stats text:last-child{font-size:26rpx;font-weight:900}.trace-body{display:grid;gap:14rpx;padding:0 22rpx 22rpx}.trace-left{max-height:560rpx;min-height:240rpx}.trace-group{display:grid;gap:8rpx;margin-bottom:10rpx}.trace-group-head,.trace-order{width:100%;margin:0;padding:14rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.trace-group-head text:nth-child(2){flex:1;font-size:27rpx;font-weight:900}.trace-group-head text:last-child,.trace-party-head text:last-child{color:#2563eb;font-size:21rpx;background:#eaf2ff;border-radius:999rpx;padding:4rpx 12rpx}.trace-orders{display:grid;gap:10rpx;padding-left:24rpx}.trace-party{display:grid;gap:8rpx}.trace-party-head{display:flex;justify-content:space-between;align-items:center;color:#334155;font-size:22rpx;font-weight:900}.trace-order{background:#fff;justify-content:space-between}.trace-order.active{border-color:#93c5fd;background:#eff6ff}.trace-order view{min-width:0;display:grid;gap:3rpx}.trace-order view text:first-child{font-size:24rpx;font-weight:900}.trace-order view text:last-child,.trace-order>text{color:#64748b;font-size:20rpx}.trace-detail{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:10rpx}.trace-detail-label{color:#64748b;font-size:21rpx}.trace-detail-title{font-size:30rpx;font-weight:900}.trace-detail-status{color:#64748b;font-size:22rpx}.trace-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-detail-grid view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-detail-grid text:first-child{color:#64748b;font-size:20rpx}.trace-detail-grid text:last-child{font-size:23rpx;font-weight:900}.recent-title{margin-top:8rpx;font-size:24rpx;font-weight:900}.recent-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8rpx;color:#64748b;font-size:20rpx}.new-chat-home{display:grid;gap:18rpx}.quick-action-row{margin-bottom:14rpx}.quick-action-btn{width:auto;height:50rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbeafe;border-radius:999rpx;background:#f8fbff;display:flex;align-items:center;gap:8rpx;color:#2563eb;font-size:22rpx;font-weight:900}.home-input-placeholder{color:#64748b;font-size:28rpx}.round-send-btn{display:flex;align-items:center;justify-content:center}.chat-page{padding-bottom:calc(104rpx + env(safe-area-inset-bottom))}.is-user .message-main{display:flex;flex-direction:column;align-items:flex-end}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.message-widgets{display:grid;gap:12rpx;margin-top:14rpx}.widget-title{display:block;font-size:25rpx;font-weight:900}.widget-subtitle{display:block;color:#64748b;font-size:21rpx}.widget-badges{display:flex;flex-wrap:wrap;gap:8rpx}.widget-badges text{padding:4rpx 10rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:19rpx;font-weight:800}.widget-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx}.widget-stats view{padding:10rpx;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.widget-stats text:first-child{color:#64748b;font-size:19rpx}.widget-stats text:last-child{color:#0f172a;font-size:22rpx;font-weight:900;word-break:break-all}.widget-action-btn{justify-self:start;min-height:52rpx;margin:0;padding:0 18rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx;font-weight:900}.bottom-anchor{height:1rpx}
 .web-todo-panel,.reconcile-launch-panel,.archive-panel{padding:22rpx;border-color:#d6e1ee;border-radius:17rpx;box-shadow:0 5rpx 18rpx rgba(15,23,42,.025)}.panel-heading-copy{min-width:0;display:grid;gap:5rpx}.panel-refresh{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center}.small-outline-btn{width:auto;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;color:#334155;font-size:21rpx;display:flex;align-items:center;justify-content:center;gap:8rpx}.web-empty-state{min-height:92rpx;padding:17rpx 20rpx;border:1rpx dashed #cbd5e1;border-radius:13rpx;background:#f8fafc;display:flex;align-items:center;gap:18rpx}.web-empty-state>view{display:grid;gap:4rpx}.web-empty-state text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.web-empty-state text:last-child{font-size:21rpx;color:#64748b;line-height:1.45}.role-task-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx}.role-task-stats>view{padding:12rpx;border-radius:11rpx;background:#f8fafc;text-align:center;display:grid;gap:4rpx}.role-task-stats text:first-child{font-size:19rpx;color:#64748b}.role-task-stats text:last-child{font-size:26rpx;font-weight:900;color:#1d4ed8}.role-task-card{border-left:5rpx solid #3b82f6}.auto-rule-panel{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.auto-rule-list{display:grid;gap:10rpx}.auto-rule-card{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.auto-rule-card>view{min-width:0;display:grid;gap:3rpx}.auto-rule-card text:first-child{font-size:23rpx;font-weight:900}.auto-rule-card text:last-child{font-size:19rpx;color:#64748b}.auto-rule-card button,.reconcile-option-card button,.reconcile-preview-card button,.archive-card-actions button{width:auto;min-height:52rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx}.reconcile-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.reconcile-filter-grid picker:last-child{grid-column:1/-1}.reconcile-filter{min-height:78rpx;padding:12rpx 15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:grid;gap:4rpx;box-sizing:border-box}.reconcile-filter text:first-child{font-size:19rpx;color:#64748b}.reconcile-filter text:last-child{overflow:hidden;font-size:23rpx;font-weight:800;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-filter-actions{display:flex;align-items:center;justify-content:flex-end;gap:10rpx}.reconcile-filter-actions>text{margin-right:auto;font-size:21rpx;color:#64748b}.reconcile-option-list{display:grid;gap:10rpx}.reconcile-option-card{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-option-card>view{min-width:0;display:grid;gap:5rpx}.reconcile-option-card text:first-child{font-size:23rpx;font-weight:900}.reconcile-option-card text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-card{padding:16rpx;border:1rpx solid #93c5fd;border-radius:13rpx;background:#eff6ff;display:grid;gap:14rpx}.reconcile-preview-card>view:first-child{display:grid;gap:5rpx}.reconcile-preview-card>view:first-child text:first-child{font-size:24rpx;font-weight:900}.reconcile-preview-card>view:first-child text:last-child{font-size:20rpx;color:#475569}.reconcile-preview-card>view:last-child{display:flex;justify-content:flex-end;gap:10rpx}.reconcile-preview-card>view:last-child button:last-child{border-color:#2563eb;background:#2563eb;color:#fff}.archive-search-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10rpx}.archive-search-row>view{min-height:62rpx;padding:0 13rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:flex;align-items:center;gap:8rpx}.archive-search-row input{min-width:0;flex:1;font-size:22rpx}.archive-card{border-left:5rpx solid #3f7d6d}.archive-card-actions{display:flex;justify-content:flex-end;gap:10rpx}.archive-card-actions button:last-child{border-color:#3f7d6d;background:#3f7d6d;color:#fff}
+.role-task-groups{display:grid;gap:13rpx}.role-task-collapsible{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.role-task-collapsible-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.role-task-collapsible-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.role-task-collapsible-head>view>view{min-width:0;display:grid;gap:4rpx}.role-task-collapsible-head text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.role-task-collapsible-head text:last-child{font-size:20rpx;color:#64748b}.reconcile-workflow-task-list{padding:13rpx;display:grid;gap:13rpx}.reconcile-workflow-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.reconcile-workflow-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-workflow-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:4rpx}.reconcile-workflow-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.reconcile-workflow-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4;word-break:break-word}.reconcile-workflow-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.reconcile-workflow-preview-btn{width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.reconcile-workflow-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-workflow-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-workflow-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.reconcile-workflow-meta text:first-child{font-size:18rpx;color:#64748b}.reconcile-workflow-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-workflow-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.reconcile-workflow-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.reconcile-workflow-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.reconcile-workflow-actions button[disabled]{opacity:.45}.reconcile-workflow-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:18rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:first-child{display:grid;gap:5rpx}.reconcile-workflow-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.reconcile-workflow-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.reconcile-workflow-reject-dialog textarea{width:100%;min-height:150rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#f8fafc;font-size:22rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:11rpx}.reconcile-workflow-reject-dialog>view:last-child button{min-height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;color:#475569;font-size:22rpx;font-weight:900}.reconcile-workflow-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.reconcile-workflow-reject-dialog button[disabled]{opacity:.45}
+.reconcile-head-actions{display:flex;align-items:center;gap:10rpx}.reconcile-launch-panel>.panel-head{align-items:flex-start}.reconcile-filter-grid picker:last-child{grid-column:auto}.reconcile-query-btn{min-height:78rpx;margin:0;padding:0 18rpx;border:0;border-radius:11rpx;background:#3f7d6d;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center;gap:9rpx}.reconcile-query-btn[disabled]{opacity:.55}.reconcile-candidate-section{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff}.reconcile-candidate-head{padding:16rpx 17rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-candidate-head>view{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-head>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-candidate-head>view text:last-child{font-size:19rpx;color:#64748b;line-height:1.4}.reconcile-candidate-head>text{flex:0 0 auto;font-size:19rpx;color:#3f7d6d}.reconcile-candidate-section>.state-card{margin:14rpx}.reconcile-candidate-grid{display:grid;gap:12rpx;padding:14rpx}.reconcile-candidate-card{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10rpx 14rpx}.reconcile-candidate-name{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-name text:first-child{overflow:hidden;font-size:25rpx;font-weight:900;text-overflow:ellipsis;white-space:nowrap}.reconcile-candidate-name text:last-child,.reconcile-candidate-meta text{font-size:19rpx;color:#64748b}.reconcile-candidate-meta{display:grid;justify-items:end;gap:3rpx}.reconcile-candidate-meta text:first-child{color:#15803d}.reconcile-candidate-meta text:last-child{color:#b45309}.reconcile-candidate-amount{grid-column:1/-1;padding-top:10rpx;border-top:1rpx solid #edf2f7;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-candidate-amount text:first-child{font-size:19rpx;color:#64748b}.reconcile-candidate-amount text:last-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-candidate-action{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:4rpx;color:#3f7d6d;font-size:21rpx;font-weight:900}.reconcile-status-results{display:grid;gap:12rpx}.reconcile-detail-popup{height:84vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-step-tip{margin-bottom:14rpx;padding:13rpx 15rpx;border-radius:11rpx;background:#eaf2ff;color:#475569;font-size:21rpx}.reconcile-ledger-card{width:100%;margin:0 0 12rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;text-align:left;display:flex;align-items:flex-start;gap:12rpx}.reconcile-ledger-card.selected{border-color:#60a5fa;background:#eff6ff}.reconcile-ledger-card.blocked{opacity:.78;background:#f8fafc}.reconcile-ledger-check{flex:0 0 38rpx;padding-top:2rpx}.reconcile-ledger-main{min-width:0;flex:1;display:grid;gap:7rpx}.reconcile-ledger-main>view{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-ledger-main>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-ledger-main>view text:last-child{flex:0 0 auto;padding:4rpx 9rpx;border-radius:999rpx;font-size:18rpx}.reconcile-ledger-main>view text.eligible{background:#dcfce7;color:#15803d}.reconcile-ledger-main>view text.blocked{background:#fef3c7;color:#b45309}.reconcile-ledger-main>text{font-size:20rpx;color:#64748b;line-height:1.5}.reconcile-ledger-main>.reconcile-block-reason{color:#b45309}.reconcile-detail-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:grid;gap:12rpx}.reconcile-detail-actions>text{font-size:21rpx;color:#64748b}.reconcile-detail-actions>view{display:flex;gap:12rpx}.reconcile-detail-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:24rpx;font-weight:900}.reconcile-detail-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-detail-actions button[disabled]{opacity:.45}
+.reconcile-mold-group{overflow:hidden;margin-bottom:12rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.reconcile-mold-head{padding:15rpx;display:grid;gap:12rpx}.reconcile-mold-toggle{width:100%;margin:0;padding:0;border:0;background:transparent;text-align:left;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12rpx}.reconcile-mold-copy{min-width:0;display:grid;gap:6rpx}.reconcile-mold-copy>view{display:flex;align-items:center;flex-wrap:wrap;gap:8rpx}.reconcile-mold-copy>view text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.reconcile-mold-copy>view text:not(:first-child){padding:3rpx 9rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:18rpx}.reconcile-mold-copy>text{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-mold-amount{grid-column:2;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-mold-amount text:first-child{font-size:19rpx;color:#64748b}.reconcile-mold-amount text:last-child{font-size:23rpx;font-weight:900;color:#0f172a;text-align:right}.reconcile-mold-select{justify-self:end;width:auto;min-height:54rpx;margin:0;padding:0 15rpx;border:1rpx solid #b8d7cd;border-radius:10rpx;background:#f3faf7;color:#2f6f5f;font-size:21rpx;font-weight:900;display:flex;align-items:center;gap:7rpx;box-sizing:border-box}.reconcile-mold-select-active{background:#e2f2ec}.reconcile-mold-select.disabled{opacity:.45;pointer-events:none}.reconcile-mold-body{padding:14rpx 14rpx 2rpx;border-top:1rpx solid #e2e8f0;background:#f8fafc}.reconcile-mold-body .reconcile-ledger-card{border-radius:11rpx}
+.reconcile-detail-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10rpx;margin-bottom:14rpx}.reconcile-detail-toolbar button{width:auto;min-height:56rpx;margin:0;padding:0 14rpx;border:1rpx solid #d6e1ee;border-radius:10rpx;background:#fff;color:#475569;font-size:20rpx;display:flex;align-items:center;gap:7rpx}.reconcile-detail-toolbar button:last-child{border-color:#b8d7cd;background:#f3faf7;color:#2f6f5f}.reconcile-detail-toolbar button[disabled]{opacity:.45}
+.reconcile-preview-popup{height:90vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.popup-head .reconcile-preview-head-actions{display:flex;align-items:center;gap:8rpx}.reconcile-preview-head-actions button:first-child{width:auto;min-width:58rpx;padding:0 13rpx;gap:7rpx}.reconcile-preview-head-actions button:first-child text{font-size:20rpx;color:#475569}.reconcile-preview-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-preview-result,.reconcile-preview-section{margin-bottom:14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.reconcile-preview-result-head{padding:16rpx 18rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-result-head text:first-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-preview-result-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:800}.reconcile-preview-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e7edf4}.reconcile-preview-summary-grid>view{min-width:0;padding:14rpx 16rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-summary-grid text:first-child{font-size:19rpx;color:#94a3b8}.reconcile-preview-summary-grid text:last-child{font-size:23rpx;font-weight:800;color:#1e293b;word-break:break-all}.reconcile-preview-section{padding:16rpx;display:grid;gap:12rpx}.reconcile-preview-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-section-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-preview-section-head text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-row{padding:14rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-row-head text:first-child{min-width:0;font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-all}.reconcile-preview-row-head text:last-child{flex:0 0 auto;font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-row>text{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-preview-adjustment{padding-top:8rpx;border-top:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-adjustment text:first-child{font-size:19rpx;color:#b45309}.reconcile-preview-adjustment text:last-child{font-size:20rpx;font-weight:800;color:#b45309;text-align:right}.reconcile-preview-chain-entry{justify-self:end;width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:800}.reconcile-preview-unassigned{margin-bottom:14rpx;padding:15rpx;border:1rpx solid #f5c96d;border-radius:12rpx;background:#fffbeb;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5rpx 12rpx}.reconcile-preview-unassigned text:first-child,.reconcile-preview-unassigned text:nth-child(2){font-size:22rpx;font-weight:900;color:#92400e}.reconcile-preview-unassigned text:nth-child(2){text-align:right}.reconcile-preview-unassigned text:last-child{grid-column:1/-1;font-size:19rpx;color:#b45309}.reconcile-preview-step{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-step>view{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-step>view>text:first-child{font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-step>text{font-size:20rpx;color:#64748b}.reconcile-preview-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:12rpx}.reconcile-preview-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:23rpx;font-weight:900}.reconcile-preview-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-preview-actions button[disabled]{opacity:.45}
+.reconcile-chain-popup{height:76vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-chain-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-chain-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx;margin-bottom:12rpx}.reconcile-chain-summary>view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.reconcile-chain-summary>view:last-child{grid-column:1/-1}.reconcile-chain-summary text:first-child{font-size:18rpx;color:#64748b}.reconcile-chain-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.reconcile-chain-overview{margin-bottom:12rpx;padding:13rpx;border:1rpx solid #cfe0da;border-radius:10rpx;background:#f1f7f5;display:grid;gap:5rpx}.reconcile-chain-overview text:first-child{font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-chain-overview text:nth-child(2){font-size:19rpx;color:#2f6f5f}.reconcile-chain-overview text:last-child{font-size:18rpx;color:#64748b}.reconcile-chain-list{display:grid;gap:12rpx}.reconcile-chain-node{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:flex-start;gap:13rpx}.reconcile-chain-index{flex:0 0 44rpx;width:44rpx;height:44rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:20rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.reconcile-chain-node>view:last-child{min-width:0;flex:1;display:grid;gap:6rpx}.reconcile-chain-node-head{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-chain-node-head text:first-child{font-size:23rpx;font-weight:900;color:#0f172a}.reconcile-chain-node-head text:last-child{font-size:17rpx;color:#047857}.reconcile-chain-document-no{font-size:20rpx;font-weight:800;color:#334155;word-break:break-all}.reconcile-chain-node>view:last-child>text:not(.reconcile-chain-document-no){font-size:19rpx;color:#64748b;line-height:1.45}.reconcile-chain-node-note{padding:7rpx;border-radius:7rpx;background:#fff7ed;color:#b45309!important}
+.reconcile-chain-node.tone-deduction .reconcile-chain-index{background:#fff8eb;color:#9a4c08}.reconcile-chain-node.tone-exception .reconcile-chain-index{background:#f7f2ff;color:#6d28d9}
+.reconcile-conversation-card{margin:0 auto 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx}.reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b}.reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.reconcile-conversation-summary>view{min-width:0;padding:12rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;display:grid;gap:4rpx}.reconcile-conversation-summary text:first-child{font-size:18rpx;color:#94a3b8}.reconcile-conversation-summary text:last-child{font-size:22rpx;font-weight:800;color:#334155;word-break:break-all}.reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
+.reconcile-approval-section>.reconcile-preview-section-head>view{display:grid;gap:3rpx}.reconcile-approval-section>.reconcile-preview-section-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-approval-section>.reconcile-preview-section-head>view>text:last-child{font-size:19rpx;font-weight:400;color:#64748b}.reconcile-approval-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-approval-group-head>view{min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:8rpx}.reconcile-approval-group-head>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a}.reconcile-approval-group-head>text{flex:0 0 auto;font-size:19rpx;color:#64748b}.reconcile-approval-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-approval-people.single{grid-template-columns:minmax(0,1fr)}.reconcile-approval-person{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;display:flex;align-items:center;gap:9rpx}.reconcile-approval-person>text{flex:0 0 42rpx;width:42rpx;height:42rpx;border-radius:50%;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.reconcile-approval-person>view{min-width:0;display:grid;gap:3rpx}.reconcile-approval-person>view>text:first-child{overflow:hidden;font-size:21rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-approval-person>view>text:last-child{overflow:hidden;font-size:18rpx;color:#64748b;text-overflow:ellipsis;white-space:nowrap}
 .new-chat-home{gap:22rpx;max-width:960rpx;margin:28rpx auto 0}.new-chat-greeting{display:grid;gap:20rpx}.new-chat-title{display:block;color:#0f172a;font-size:42rpx;line-height:1.25;font-weight:900;text-align:center;word-break:break-word}.new-chat-disclaimer{display:block;margin-top:-12rpx;color:#94a3b8;font-size:20rpx;text-align:center}.prompt-panel{display:grid;gap:18rpx}.prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:flex-start;gap:16rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.prompt-group:last-child{padding-bottom:0;border-bottom:0}.prompt-group-title{color:#475569;font-size:22rpx;line-height:58rpx;font-weight:800}.prompt-group-title::before{content:'';display:inline-block;width:8rpx;height:8rpx;margin-right:10rpx;border-radius:50%;background:#3b82f6;vertical-align:middle}.prompt-chip-row{min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10rpx}.prompt-chip{width:auto;min-width:0;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:22rpx;line-height:1.3;text-align:center;white-space:normal;word-break:break-word;display:flex;align-items:center;justify-content:center}.prompt-chip:active{border-color:#bfdbfe;background:#eff6ff}.new-chat-home .composer-card{min-height:232rpx;padding:22rpx 86rpx 22rpx 24rpx;box-shadow:0 14rpx 30rpx rgba(15,23,42,.06)}
+.reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
 </style>

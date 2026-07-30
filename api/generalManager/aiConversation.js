@@ -86,9 +86,11 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
     'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
-    header['x-procurement-token'] = `Bearer ${token}`
-    header['x-erp-token'] = `Bearer ${token}`
-    header['x-erp-authorization'] = `Bearer ${token}`
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
   }
 
   return new Promise((resolve, reject) => {
@@ -273,6 +275,42 @@ export const generalManagerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '总经理 AI 待办读取失败', { data: { items: [] } })
+    }
+  },
+
+  async getReconcileStatement(statementId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取总经理对账明细失败', { data: null })
+    }
+  },
+
+  async getReconcileStatementDetailDocumentChain(statementId, detailId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}/details/${encodeURIComponent(String(detailId))}/document-chain`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取对账单据链失败', { data: null })
+    }
+  },
+
+  async submitReconcileWorkflowTask(taskId, action, input = {}) {
+    try {
+      if (!['approve', 'reject'].includes(action)) throw new Error('总经理对账审批动作无效')
+      const data = await caigouRequest({
+        url: `/api/reconcile/workflow/tasks/${encodeURIComponent(String(taskId))}/${encodeURIComponent(action)}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`,
+        method: 'POST',
+        data: input
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, action === 'approve' ? '总经理确认对账失败' : '总经理退回对账失败')
     }
   },
 
