@@ -531,7 +531,7 @@
       <view class="price-approval-detail-popup">
         <view class="price-approval-popup-head">
           <view>
-            <text>ERP审批详情</text>
+            <text>{{ isPriceApprovalTodoDetail ? '价格审批' : 'ERP审批详情' }}</text>
             <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
           </view>
           <button :disabled="priceApprovalActionLoading" @click="closePriceApprovalPopup">
@@ -549,14 +549,19 @@
               </view>
               <text class="price-approval-status">{{ approvalStatusText(normalizedPriceApprovalDetail.summary.status) }}</text>
             </view>
-            <view class="price-approval-summary-grid">
+            <view v-if="isPriceApprovalTodoDetail" class="price-approval-summary-grid price-approval-todo-summary-grid">
+              <view><text>明细数</text><text>{{ priceApprovalDetailRows.length }}</text></view>
+              <view><text>候选供应商</text><text>{{ normalizedPriceApprovalDetail.summary.quotedSupplierCount || 0 }} 家</text></view>
+              <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '总经理价格审批' }}</text></view>
+            </view>
+            <view v-else class="price-approval-summary-grid">
               <view><text>流程名称</text><text>{{ normalizedPriceApprovalDetail.summary.processName || '-' }}</text></view>
               <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '-' }}</text></view>
               <view><text>发起人</text><text>{{ normalizedPriceApprovalDetail.summary.initiatorName || '-' }}</text></view>
               <view><text>发起时间</text><text>{{ formatApprovalTime(normalizedPriceApprovalDetail.summary.startTime) }}</text></view>
             </view>
 
-            <view class="erp-approval-flow-section">
+            <view v-if="!isPriceApprovalTodoDetail" class="erp-approval-flow-section">
               <text class="price-approval-section-title">审批流程</text>
               <view v-if="!erpApprovalWorkflowRows.length" class="plain-state">暂未返回审批流程。</view>
               <view v-else class="erp-approval-flow">
@@ -577,25 +582,91 @@
               </view>
             </view>
 
-            <view v-for="(section, sectionIndex) in erpApprovalDetailSections" :key="approvalDetailSectionKey(section, sectionIndex)" class="price-approval-detail-list">
+            <view v-if="isPriceApprovalTodoDetail" class="price-approval-detail-list">
               <view class="erp-approval-section-head">
-                <text class="price-approval-section-title">{{ approvalDetailSectionTitle(section) }}</text>
-                <text>{{ approvalDetailSectionRows(section).length }} 条</text>
+                <text class="price-approval-section-title">价格明细</text>
+                <text>{{ priceApprovalDetailRows.length }} 条</text>
               </view>
-              <view v-if="!approvalDetailSectionRows(section).length" class="plain-state">{{ section.emptyText || '暂无明细。' }}</view>
-              <view v-for="(row, index) in approvalDetailSectionRows(section)" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
+              <view v-if="!priceApprovalDetailRows.length" class="plain-state">暂无价格明细。</view>
+              <view v-for="(row, index) in priceApprovalDetailRows" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row price-approval-todo-row">
                 <view class="price-approval-detail-row-head">
-                  <text>{{ approvalDetailPrimaryText(row, index) }}</text>
+                  <view class="price-approval-material-title">
+                    <text>{{ row.sequence || row.seq || index + 1 }}</text>
+                    <view>
+                      <text>{{ approvalDetailPrimaryText(row, index) }}</text>
+                      <text>{{ firstText(row.materialNo, row.material_no) }}</text>
+                    </view>
+                  </view>
                   <text>{{ approvalDetailStatus(row) }}</text>
                 </view>
-                <view class="erp-approval-detail-grid">
-                  <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
-                    <text>{{ field.label }}</text>
-                    <text>{{ field.value }}</text>
-                  </view>
+                <view class="erp-approval-detail-grid price-approval-todo-readonly-grid">
+                  <view><text>规格</text><text>{{ firstText(row.specification, row.spec, '-') }}</text></view>
+                  <view><text>最低价供应商</text><text>{{ firstText(row.lowestSupplierName, row.lowest_supplier_name, '-') }}</text></view>
+                  <view><text>报价参考</text><text>{{ displayApprovalValue(row.quoteReference ?? row.quote_reference) }}</text></view>
+                  <view><text>订单交期</text><text>{{ priceApprovalDeliveryText(priceApprovalDecision(row, index).orderDeliveryDate) }}</text></view>
+                </view>
+                <view class="price-approval-decision-grid">
+                  <label>
+                    <text>审批价格</text>
+                    <input
+                      type="digit"
+                      :disabled="!priceApprovalTodoPending"
+                      :value="priceApprovalDecision(row, index).approvedUnitPrice"
+                      placeholder="请输入审批价格"
+                      @input="updatePriceApprovalDecision(row, index, 'approvedUnitPrice', $event)"
+                    >
+                  </label>
+                  <label>
+                    <text>接单价格</text>
+                    <input
+                      type="digit"
+                      :disabled="!priceApprovalTodoPending"
+                      :value="priceApprovalDecision(row, index).orderUnitPrice"
+                      placeholder="请输入接单价格"
+                      @input="updatePriceApprovalDecision(row, index, 'orderUnitPrice', $event)"
+                    >
+                  </label>
+                </view>
+                <view class="price-approval-supplier-field">
+                  <text>接单供应商</text>
+                  <picker
+                    mode="selector"
+                    :disabled="!priceApprovalTodoPending"
+                    :range="priceApprovalSupplierOptions(row)"
+                    range-key="label"
+                    :value="priceApprovalSupplierIndex(row, index)"
+                    @change="changePriceApprovalSupplier(row, index, $event)"
+                  >
+                    <view class="price-approval-supplier-picker">
+                      <text>{{ priceApprovalDecision(row, index).orderSupplierName || '请选择接单供应商' }}</text>
+                      <uni-icons type="bottom" size="15" color="#64748b" />
+                    </view>
+                  </picker>
                 </view>
               </view>
             </view>
+
+            <template v-else>
+              <view v-for="(section, sectionIndex) in erpApprovalDetailSections" :key="approvalDetailSectionKey(section, sectionIndex)" class="price-approval-detail-list">
+                <view class="erp-approval-section-head">
+                  <text class="price-approval-section-title">{{ approvalDetailSectionTitle(section) }}</text>
+                  <text>{{ approvalDetailSectionRows(section).length }} 条</text>
+                </view>
+                <view v-if="!approvalDetailSectionRows(section).length" class="plain-state">{{ section.emptyText || '暂无明细。' }}</view>
+                <view v-for="(row, index) in approvalDetailSectionRows(section)" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
+                  <view class="price-approval-detail-row-head">
+                    <text>{{ approvalDetailPrimaryText(row, index) }}</text>
+                    <text>{{ approvalDetailStatus(row) }}</text>
+                  </view>
+                  <view class="erp-approval-detail-grid">
+                    <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
+                      <text>{{ field.label }}</text>
+                      <text>{{ field.value }}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </template>
             <view class="price-approval-comment">
               <text>审批意见</text>
               <textarea v-model="priceApprovalComment" maxlength="500" placeholder="驳回时请填写审批意见" placeholder-class="price-approval-comment-placeholder" />
@@ -736,6 +807,7 @@ const priceApprovalDetailLoading = ref(false)
 const priceApprovalDetailError = ref('')
 const priceApprovalActionLoading = ref(false)
 const priceApprovalComment = ref('')
+const priceApprovalLineDecisions = ref([])
 const archivedAllRows = ref([])
 const archivedRows = ref([])
 const archiveTotal = ref(0)
@@ -775,11 +847,29 @@ const canSend = computed(() => inputText.value.trim().length > 0 && !sending.val
 const priceApprovalRows = computed(() => priceApprovalRowsFromState(priceApprovalState.value))
 const normalizedPriceApprovalDetail = computed(() => normalizePriceApprovalDetail(priceApprovalDetail.value))
 const priceApprovalDetailRows = computed(() => normalizedPriceApprovalDetail.value.rows)
+const isPriceApprovalTodoDetail = computed(() => (
+  isGeneralManagerPriceApprovalTodo(selectedPriceApproval.value)
+  && Object.keys(record(record(priceApprovalDetail.value).todo)).length > 0
+))
+const priceApprovalTodoPending = computed(() => (
+  firstText(
+    record(priceApprovalDetail.value).todo?.status,
+    normalizedPriceApprovalDetail.value.summary.status
+  ).toLowerCase() === 'pending'
+))
 const erpApprovalWorkflowRows = computed(() => approvalWorkflowRows(priceApprovalDetail.value))
 const erpApprovalDetailSections = computed(() => approvalBusinessDetailSections(priceApprovalDetail.value, priceApprovalDetailRows.value))
 const erpApprovalActions = computed(() => normalizedPriceApprovalDetail.value.actions)
-const canApproveErpApproval = computed(() => erpApprovalActions.value.includes('approve'))
-const canRejectErpApproval = computed(() => erpApprovalActions.value.includes('reject'))
+const canApproveErpApproval = computed(() => (
+  isPriceApprovalTodoDetail.value
+    ? priceApprovalTodoPending.value && normalizedPriceApprovalDetail.value.summary.canApprove !== false
+    : erpApprovalActions.value.includes('approve')
+))
+const canRejectErpApproval = computed(() => (
+  isPriceApprovalTodoDetail.value
+    ? priceApprovalTodoPending.value
+    : erpApprovalActions.value.includes('reject')
+))
 const canSubmitPriceApproval = computed(() => {
   const detail = normalizedPriceApprovalDetail.value
   return !priceApprovalDetailLoading.value
@@ -1366,7 +1456,8 @@ function normalizePriceApprovalDetail(value = {}) {
   const selectedPayload = record(selected.payload)
   const selectedRoute = record(selectedPayload.routeQuery || selectedPayload.route_query)
   const request = record(source.request || data.request)
-  const task = record(source.task || data.task)
+  const todo = record(source.todo || data.todo)
+  const task = record(source.task || data.task || todo)
   const authoritativeSelected = record(source.selected || data.selected)
   const summarySource = record(source.summary || data.summary)
   const detailWidget = record(source.detailWidget || source.detail_widget || data.detailWidget || data.detail_widget)
@@ -1379,17 +1470,19 @@ function normalizePriceApprovalDetail(value = {}) {
   const progress = record(source.progress || data.progress)
   const instance = record(source.instance || data.instance || workflow.instance || progress.instance)
   const manualDispatch = record(source.manualDispatch || source.manual_dispatch || data.manualDispatch || data.manual_dispatch)
-  const rawRows = normalizeList(
-    source.rows
-      || source.details
-      || source.items
-      || source.materials
-      || data.rows
-      || data.details
-      || data.items
-      || data.materials
-      || widgetDetailRows
-  )
+  const rawRows = [
+    source.rows,
+    source.details,
+    source.items,
+    source.materials,
+    data.rows,
+    data.details,
+    data.items,
+    data.materials,
+    widgetDetailRows
+  ].map(normalizeList).reduce((longest, candidate) => (
+    candidate.length > longest.length ? candidate : longest
+  ), [])
   const rows = rawRows.map(normalizePriceApprovalRow)
   const nodes = normalizeList(source.nodes || source.workflowNodes || data.nodes || data.workflowNodes)
   const pendingNode = nodes.find((node) => isPendingPriceRow(node)) || {}
@@ -1415,6 +1508,9 @@ function normalizePriceApprovalDetail(value = {}) {
   const todoId = firstText(
     source.todoId,
     source.todo_id,
+    todo.id,
+    todo.todoId,
+    todo.todo_id,
     task.todoId,
     task.todo_id,
     selectedTodoId
@@ -1422,6 +1518,8 @@ function normalizePriceApprovalDetail(value = {}) {
   const businessNo = firstText(
     summarySource.businessNo,
     summarySource.business_no,
+    todo.businessNo,
+    todo.business_no,
     source.businessNo,
     source.business_no,
     source.requestNo,
@@ -1437,7 +1535,7 @@ function normalizePriceApprovalDetail(value = {}) {
   )
   return {
     summary: {
-      title: firstText(summarySource.title, source.title, request.title, selected.title, detailWidget.title, '审批详情'),
+      title: firstText(summarySource.title, todo.title, source.title, request.title, selected.title, detailWidget.title, '审批详情'),
       businessNo,
       supplierName: firstText(
         summarySource.supplierName,
@@ -1452,12 +1550,20 @@ function normalizePriceApprovalDetail(value = {}) {
       ),
       materialCount,
       pendingCount,
+      quotedSupplierCount: firstNumber(
+        summarySource.quotedSupplierCount,
+        summarySource.quoted_supplier_count,
+        source.quotedSupplierCount,
+        source.quoted_supplier_count
+      ) ?? 0,
+      canApprove: summarySource.canApprove ?? summarySource.can_approve ?? source.canApprove ?? source.can_approve,
       status: firstText(
         summarySource.statusLabel,
         summarySource.status,
         source.statusLabel,
         source.status_label,
         source.status,
+        todo.status,
         selected.statusLabel,
         selected.status_label,
         selected.status,
@@ -1468,6 +1574,8 @@ function normalizePriceApprovalDetail(value = {}) {
         summarySource.node_name,
         source.nodeName,
         source.node_name,
+        todo.nodeName,
+        todo.node_name,
         task.nodeName,
         task.node_name,
         selected.nodeName,
@@ -1515,6 +1623,7 @@ function normalizePriceApprovalDetail(value = {}) {
       )
     },
     rows,
+    approvalIds: normalizeList(source.approvalIds || source.approval_ids || data.approvalIds || data.approval_ids),
     taskId: firstText(source.taskId, source.task_id, task.taskId, task.task_id, task.id, todoId),
     todoId,
     requestId: firstText(source.requestId, source.request_id, request.requestId, request.request_id, request.id, todoId),
@@ -1616,15 +1725,121 @@ function normalizeApprovalDetailActions({
 
 function normalizePriceApprovalRow(row = {}) {
   const source = record(row)
+  const supplierCandidates = normalizeList(source.supplierCandidates || source.supplier_candidates).map((candidate) => ({
+    ...candidate,
+    supplierId: firstNumber(candidate.supplierId, candidate.supplier_id),
+    supplierName: firstText(candidate.supplierName, candidate.supplier_name, candidate.supplierCode, candidate.supplier_code, '供应商'),
+    label: firstText(candidate.supplierName, candidate.supplier_name, candidate.supplierCode, candidate.supplier_code, '供应商')
+  }))
   return {
     ...source,
+    id: firstNumber(source.id, source.approvalId, source.approval_id),
+    approvalId: firstNumber(source.approvalId, source.approval_id, source.id),
+    sequence: firstNumber(source.sequence, source.seq),
     materialName: firstText(source.materialName, source.material_name, source.itemName, source.item_name, source.name, '-'),
     specification: firstText(source.specification, source.specRaw, source.spec_raw, source.spec, source.model, source.size, '-'),
-    supplierName: firstText(source.supplierName, source.supplier_name, source.supplier, '-'),
+    supplierName: firstText(source.supplierName, source.supplier_name, source.supplier, source.lowestSupplierName, source.lowest_supplier_name, '-'),
+    lowestSupplierName: firstText(source.lowestSupplierName, source.lowest_supplier_name, source.supplierName, source.supplier_name, '-'),
     beforePrice: source.beforePrice ?? source.before_price ?? source.referencePrice ?? source.reference_price ?? source.quotedPrice ?? source.quoted_price ?? source.accountingUnitPrice ?? source.accounting_unit_price,
     afterPrice: source.afterPrice ?? source.after_price ?? source.approvalPrice ?? source.approval_price ?? source.approvedPrice ?? source.approved_price ?? source.unitPrice ?? source.unit_price,
+    approvedUnitPrice: source.approvedUnitPrice ?? source.approved_unit_price ?? source.afterPrice ?? source.after_price,
+    orderSupplierId: firstNumber(source.orderSupplierId, source.order_supplier_id),
+    orderSupplierName: firstText(source.orderSupplierName, source.order_supplier_name),
+    orderUnitPrice: source.orderUnitPrice ?? source.order_unit_price,
+    orderDeliveryDate: firstText(source.orderDeliveryDate, source.order_delivery_date),
+    supplierCandidates,
     status: firstText(source.statusLabel, source.status_label, source.status, source.state, '待审批')
   }
+}
+
+function priceApprovalRowId(row = {}, index = 0) {
+  return firstNumber(row.approvalId, row.approval_id, row.id) ?? index + 1
+}
+
+function initialPriceApprovalDecision(row = {}, index = 0) {
+  return {
+    approvalId: priceApprovalRowId(row, index),
+    approvedUnitPrice: row.approvedUnitPrice ?? row.approved_unit_price ?? '',
+    orderSupplierId: firstNumber(row.orderSupplierId, row.order_supplier_id) ?? 0,
+    orderSupplierName: firstText(row.orderSupplierName, row.order_supplier_name),
+    orderUnitPrice: row.orderUnitPrice ?? row.order_unit_price ?? '',
+    orderDeliveryDate: firstText(row.orderDeliveryDate, row.order_delivery_date) || null
+  }
+}
+
+function initializePriceApprovalLineDecisions(detail = {}) {
+  const normalized = normalizePriceApprovalDetail(detail)
+  const requiredIds = new Set(normalized.approvalIds.map(Number).filter((value) => Number.isInteger(value) && value > 0))
+  priceApprovalLineDecisions.value = normalized.rows
+    .filter((row, index) => !requiredIds.size || requiredIds.has(Number(priceApprovalRowId(row, index))))
+    .map(initialPriceApprovalDecision)
+}
+
+function priceApprovalDecision(row = {}, index = 0) {
+  const approvalId = priceApprovalRowId(row, index)
+  return priceApprovalLineDecisions.value.find((item) => Number(item.approvalId) === Number(approvalId))
+    || initialPriceApprovalDecision(row, index)
+}
+
+function updatePriceApprovalDecision(row = {}, index = 0, key, event = {}) {
+  const approvalId = priceApprovalRowId(row, index)
+  const value = event?.detail?.value ?? event?.target?.value ?? ''
+  const current = priceApprovalDecision(row, index)
+  const next = { ...current, [key]: value }
+  const decisionIndex = priceApprovalLineDecisions.value.findIndex((item) => Number(item.approvalId) === Number(approvalId))
+  if (decisionIndex < 0) {
+    priceApprovalLineDecisions.value = [...priceApprovalLineDecisions.value, next]
+    return
+  }
+  priceApprovalLineDecisions.value = priceApprovalLineDecisions.value.map((item, itemIndex) => (
+    itemIndex === decisionIndex ? next : item
+  ))
+}
+
+function priceApprovalSupplierOptions(row = {}) {
+  return normalizeList(row.supplierCandidates || row.supplier_candidates)
+}
+
+function priceApprovalSupplierIndex(row = {}, index = 0) {
+  const supplierId = Number(priceApprovalDecision(row, index).orderSupplierId)
+  const optionIndex = priceApprovalSupplierOptions(row).findIndex((candidate) => Number(candidate.supplierId) === supplierId)
+  return optionIndex < 0 ? 0 : optionIndex
+}
+
+function changePriceApprovalSupplier(row = {}, index = 0, event = {}) {
+  const option = priceApprovalSupplierOptions(row)[Number(event?.detail?.value)]
+  if (!option) return
+  const approvalId = priceApprovalRowId(row, index)
+  const current = priceApprovalDecision(row, index)
+  const next = {
+    ...current,
+    orderSupplierId: Number(option.supplierId),
+    orderSupplierName: option.supplierName,
+    orderUnitPrice: option.unitPrice ?? option.unit_price ?? current.orderUnitPrice,
+    orderDeliveryDate: firstText(option.deliveryDate, option.delivery_date) || null
+  }
+  const decisionIndex = priceApprovalLineDecisions.value.findIndex((item) => Number(item.approvalId) === Number(approvalId))
+  if (decisionIndex < 0) {
+    priceApprovalLineDecisions.value = [...priceApprovalLineDecisions.value, next]
+    return
+  }
+  priceApprovalLineDecisions.value = priceApprovalLineDecisions.value.map((item, itemIndex) => (
+    itemIndex === decisionIndex ? next : item
+  ))
+}
+
+function priceApprovalDeliveryText(value) {
+  const text = firstText(value)
+  return text ? text.replace('T', ' ') : '待确认'
+}
+
+function buildPriceApprovalSubmissionLines() {
+  const detail = normalizedPriceApprovalDetail.value
+  const requiredIds = new Set(detail.approvalIds.map(Number).filter((value) => Number.isInteger(value) && value > 0))
+  const lines = priceApprovalLineDecisions.value.filter((line) => (
+    !requiredIds.size || requiredIds.has(Number(line.approvalId))
+  ))
+  return { requiredIds, lines }
 }
 
 function approvalDetailWidget(detail = {}) {
@@ -2378,6 +2593,7 @@ async function openPriceApproval(row = {}) {
   priceApprovalDetail.value = {}
   priceApprovalDetailError.value = ''
   priceApprovalComment.value = ''
+  priceApprovalLineDecisions.value = []
   priceApprovalDetailLoading.value = true
   priceApprovalPopup.value?.open('bottom')
   try {
@@ -2385,20 +2601,31 @@ async function openPriceApproval(row = {}) {
     if (!isValidPriceApprovalTodoId(detailPayload.requestId)) {
       throw new Error('该 ERP 审批缺少任务标识，无法打开详情')
     }
-    const residentId = await ensureResidentSession()
-    if (!residentId) throw new Error('总经理常驻会话不可用，请稍后重试')
-    const response = await generalManagerAiConversationApi.openPriceApprovalDetail(
-      residentId,
-      detailPayload
-    )
-    if (response.code !== API_CODE_SUCCESS) {
-      throw erpApprovalResponseError(response, '读取 ERP 审批详情失败')
+    let response
+    let detail
+    if (isGeneralManagerPriceApprovalTodo(row)) {
+      response = await generalManagerAiConversationApi.getPriceApprovalTodo(detailPayload.todoId)
+      if (response.code !== API_CODE_SUCCESS) {
+        throw erpApprovalResponseError(response, '读取价格审批详情失败')
+      }
+      detail = record(response.data)
+    } else {
+      const residentId = await ensureResidentSession()
+      if (!residentId) throw new Error('总经理常驻会话不可用，请稍后重试')
+      response = await generalManagerAiConversationApi.openPriceApprovalDetail(
+        residentId,
+        detailPayload
+      )
+      if (response.code !== API_CODE_SUCCESS) {
+        throw erpApprovalResponseError(response, '读取 ERP 审批详情失败')
+      }
+      detail = extractPriceApprovalDetail(response)
     }
-    const detail = extractPriceApprovalDetail(response)
     if (!Object.keys(detail).length) {
       throw new Error(priceApprovalApiMessage(response, 'ERP 审批详情为空'))
     }
     priceApprovalDetail.value = detail
+    if (isGeneralManagerPriceApprovalTodo(row)) initializePriceApprovalLineDecisions(detail)
   } catch (error) {
     priceApprovalDetailError.value = erpApprovalFailureMessage(error, '读取 ERP 审批详情失败')
     toast.showErrorToast(priceApprovalDetailError.value)
@@ -2412,6 +2639,7 @@ function resetPriceApprovalDetail() {
   priceApprovalDetail.value = {}
   priceApprovalDetailError.value = ''
   priceApprovalComment.value = ''
+  priceApprovalLineDecisions.value = []
 }
 
 function closePriceApprovalPopup() {
@@ -2476,6 +2704,40 @@ async function submitPriceApproval(action) {
     const taskId = firstText(detail.taskId, detail.todoId, selectedIdentity.taskId)
     if (!isValidPriceApprovalTodoId(requestId) || !isValidPriceApprovalTodoId(taskId)) {
       throw new Error('该 ERP 审批缺少有效 taskId，请刷新待办后重试')
+    }
+    if (isPriceApprovalTodoDetail.value) {
+      const { requiredIds, lines } = buildPriceApprovalSubmissionLines()
+      if (
+        action === 'approve'
+        && (
+          requiredIds.size === 0
+          || lines.length !== requiredIds.size
+          || new Set(lines.map((line) => Number(line.approvalId))).size !== requiredIds.size
+          || lines.some((line) => (
+            Number(line.approvedUnitPrice) <= 0
+            || Number(line.orderSupplierId) <= 0
+            || Number(line.orderUnitPrice) <= 0
+          ))
+        )
+      ) {
+        throw new Error('请完整填写每条明细的审批价格、接单供应商和接单价格。')
+      }
+      const response = await generalManagerAiConversationApi.handlePriceApprovalTodo(
+        taskId,
+        action,
+        {
+          approvalComment: priceApprovalComment.value.trim(),
+          lines: action === 'approve' ? lines : []
+        }
+      )
+      if (response.code !== API_CODE_SUCCESS) {
+        throw erpApprovalResponseError(response, priceApprovalApiMessage(response, '价格审批提交失败'))
+      }
+      priceApprovalPopup.value?.close()
+      resetPriceApprovalDetail()
+      toast.showSuccessToast(action === 'approve' ? 'ERP 审批已通过' : 'ERP 审批已驳回')
+      await Promise.allSettled([loadPriceApprovalInbox(), loadRoleQueueTodo()])
+      return
     }
     const payload = cleanRecord({
       comment: priceApprovalComment.value.trim() || undefined,
@@ -3511,6 +3773,7 @@ onShow(() => {
 .price-approval-panel{overflow:hidden}.price-approval-list{padding:20rpx 22rpx;display:grid;gap:14rpx}.price-approval-card{width:100%;min-height:176rpx;margin:0;padding:18rpx;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff;display:grid;gap:12rpx;text-align:left;box-sizing:border-box}.price-approval-card-head,.price-approval-card-foot,.price-approval-detail-row-head,.price-approval-popup-head,.price-approval-detail-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx}.price-approval-card-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-card-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-card-title{color:#0f172a!important;font-size:27rpx!important;font-weight:900;white-space:normal!important}.price-approval-status{flex-shrink:0;padding:5rpx 12rpx;border:1rpx solid #f4c96b;border-radius:999rpx;background:#fff7db;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-supplier{color:#334155;font-size:23rpx;line-height:1.45}.price-approval-card-meta{display:flex;flex-wrap:wrap;gap:10rpx 22rpx;color:#475569;font-size:22rpx}.price-approval-card-foot{align-items:center;padding-top:10rpx;border-top:1rpx solid #eef2f7;color:#64748b;font-size:21rpx}.price-approval-card-foot>view{display:flex;align-items:center;gap:4rpx;color:#2563eb;font-weight:900;white-space:nowrap}.error-state{color:#b91c1c;background:#fff1f2}.price-approval-detail-popup{width:100vw;max-width:960rpx;height:88vh;max-height:88vh;margin:0 auto;border-radius:18rpx 18rpx 0 0;background:#f4f7fb;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}.price-approval-popup-head{min-height:94rpx;padding:17rpx 22rpx;border-bottom:1rpx solid #dbe4ef;background:#fff;align-items:center;box-sizing:border-box}.price-approval-popup-head>view{min-width:0;display:grid;gap:4rpx}.price-approval-popup-head>view>text:first-child{font-size:30rpx;font-weight:900}.price-approval-popup-head>view>text:last-child{color:#64748b;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.price-approval-popup-head button{width:52rpx;height:52rpx;margin:0;padding:0;border:0;border-radius:50%;background:#eef2f7;display:flex;align-items:center;justify-content:center}.price-approval-detail-scroll{flex:1;min-height:0;height:0}.price-approval-detail-content{padding:20rpx 20rpx 30rpx;display:grid;gap:18rpx;box-sizing:border-box}.price-approval-detail-hero{padding:20rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.price-approval-detail-hero>view{min-width:0;display:grid;gap:5rpx}.price-approval-detail-hero>view>text:first-child{font-size:28rpx;font-weight:900;line-height:1.35}.price-approval-detail-hero>view>text:last-child{color:#64748b;font-size:22rpx;word-break:break-all}.price-approval-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-summary-grid>view{min-height:92rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;align-content:center;gap:5rpx;box-sizing:border-box}.price-approval-summary-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-summary-grid>view>text:last-child{font-size:23rpx;font-weight:900;line-height:1.4;word-break:break-word}.price-approval-detail-list{display:grid;gap:12rpx}.price-approval-section-title{font-size:27rpx;font-weight:900}.price-approval-detail-row{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:12rpx}.price-approval-detail-row-head>text:first-child{min-width:0;font-size:26rpx;font-weight:900;line-height:1.4}.price-approval-detail-row-head>text:last-child{flex-shrink:0;color:#8a5a00;font-size:20rpx;font-weight:900}.price-approval-detail-field{display:grid;grid-template-columns:110rpx minmax(0,1fr);gap:10rpx;font-size:22rpx;line-height:1.45}.price-approval-detail-field>text:first-child{color:#64748b}.price-approval-detail-field>text:last-child{color:#334155;word-break:break-word}.price-approval-price-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-price-grid>view{padding:13rpx;border-radius:8rpx;background:#f1f5f9;display:grid;gap:5rpx}.price-approval-price-grid>view>text:first-child{color:#64748b;font-size:20rpx}.price-approval-price-grid>view>text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;word-break:break-all}.price-approval-comment{display:grid;gap:10rpx}.price-approval-comment>text{font-size:26rpx;font-weight:900}.price-approval-comment textarea{width:100%;min-height:128rpx;padding:16rpx;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;font-size:24rpx;line-height:1.5;box-sizing:border-box}.price-approval-comment-placeholder{color:#94a3b8}.price-approval-actions{display:grid;grid-template-columns:1fr 1fr;gap:14rpx;padding:16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#fff}.price-approval-actions button{width:100%;height:76rpx;margin:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.price-approval-actions button[disabled]{opacity:.5}.price-approval-reject-btn{border:1rpx solid #fca5a5;background:#fff;color:#b91c1c}.price-approval-approve-btn{border:1rpx solid #2563eb;background:#2563eb;color:#fff}
 .drawer{overflow-y:auto}.compact-panel-head{border-bottom:1rpx solid #eef2f7}.general-manager-prompt-groups{width:100%;max-width:760rpx;display:grid;gap:18rpx}.general-manager-prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:center;gap:18rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.general-manager-prompt-title{color:#4772a8;font-size:24rpx;font-weight:800;text-align:left}.general-manager-prompt-title:before{content:"•";margin-right:10rpx}.general-manager-prompt-list{min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14rpx}.general-manager-prompt-list button{width:auto;min-height:56rpx;margin:0;padding:0 22rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:23rpx;line-height:1.2}.project-row{width:100%;min-height:72rpx;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:transparent;display:flex;align-items:center;justify-content:space-between;gap:10rpx;text-align:left}.project-row:active{background:#eaf2fb}.project-tree-row.level-1,.project-tree-row.level-2,.project-tree-row.level-3{background:#f8fbff;border-left:2rpx solid #dbeafe}.project-tree-row.level-2,.project-tree-row.level-3{min-height:64rpx}.project-row-main{min-width:0;display:grid;gap:4rpx}.project-name-line{min-width:0;display:flex;align-items:center;gap:8rpx}.project-name-line text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:25rpx;font-weight:900}.project-row-main>text{color:#64748b;font-size:20rpx}.project-tree-row.level-2 .project-name-line text,.project-tree-row.level-3 .project-name-line text{font-size:23rpx}.project-row-side{min-width:86rpx;display:flex;align-items:center;justify-content:flex-end;gap:8rpx;flex-wrap:wrap}.project-progress{padding:2rpx 8rpx;border-radius:999rpx;background:#dcfce7;color:#047857;font-size:19rpx;font-weight:900}.project-date{color:#334155;font-size:20rpx;font-weight:700}.trace-result-card{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:grid;gap:12rpx}.trace-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.trace-result-head text:first-child{min-width:0;font-size:26rpx;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trace-result-head text:last-child{padding:4rpx 12rpx;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:900}.trace-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.trace-result-grid view{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.trace-result-grid text:first-child{color:#64748b;font-size:20rpx}.trace-result-grid text:last-child{font-size:22rpx;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-modal{width:92vw;max-width:780rpx;max-height:84vh;background:#fff;border-radius:16rpx;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28rpx 70rpx rgba(15,23,42,.28)}.full-chain-head{min-height:92rpx;padding:20rpx 24rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:18rpx;box-sizing:border-box}.full-chain-head>view{min-width:0;display:grid;gap:4rpx}.full-chain-title{font-size:29rpx;font-weight:900;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-subtitle{color:#64748b;font-size:21rpx}.full-chain-close{width:56rpx;height:56rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:50%;background:#fff;color:#64748b;font-size:38rpx;line-height:48rpx}.full-chain-body{height:calc(84vh - 92rpx);background:#f8fafc}.full-chain-stats{padding:18rpx;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.full-chain-stats view{min-height:84rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.full-chain-stats text:first-child{color:#64748b;font-size:20rpx}.full-chain-stats text:last-child{font-size:28rpx;font-weight:900;color:#0f172a}.full-chain-section{margin:0 18rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;overflow:hidden}.full-chain-section-head{height:66rpx;padding:0 18rpx;border-bottom:1rpx solid #e2e8f0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between}.full-chain-section-head text:first-child{font-size:25rpx;font-weight:900}.full-chain-section-head text:last-child{color:#64748b;font-size:21rpx}.full-chain-empty{padding:26rpx;color:#64748b;font-size:23rpx}.full-chain-table-scroll{width:100%}.full-chain-table{width:max-content}.full-chain-table-row{display:grid}.full-chain-table-row text{min-height:58rpx;padding:12rpx 14rpx;border-right:1rpx solid #e2e8f0;border-bottom:1rpx solid #e2e8f0;font-size:22rpx;line-height:1.35;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.full-chain-table-head text{background:#f8fafc;color:#64748b;font-weight:900}
 .erp-approval-flow-section{display:grid;gap:14rpx}.erp-approval-flow{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff}.erp-approval-flow-node{position:relative;display:grid;grid-template-columns:34rpx minmax(0,1fr);gap:10rpx;padding-bottom:24rpx}.erp-approval-flow-node:last-child{padding-bottom:0}.erp-approval-flow-rail{position:relative}.erp-approval-flow-rail:after{content:'';position:absolute;left:10rpx;top:20rpx;bottom:-24rpx;width:2rpx;background:#cbd5e1}.erp-approval-flow-node:last-child .erp-approval-flow-rail:after{display:none}.erp-approval-flow-rail>view{position:absolute;left:1rpx;top:4rpx;width:20rpx;height:20rpx;border:4rpx solid #94a3b8;border-radius:50%;background:#fff;box-sizing:border-box}.erp-approval-flow-node.done .erp-approval-flow-rail>view{border-color:#22c55e;background:#dcfce7}.erp-approval-flow-node.current .erp-approval-flow-rail>view{border-color:#2563eb;background:#dbeafe}.erp-approval-flow-node.rejected .erp-approval-flow-rail>view{border-color:#dc2626;background:#fee2e2}.erp-approval-flow-content{min-width:0;display:grid;gap:10rpx}.erp-approval-flow-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.erp-approval-flow-head>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.erp-approval-flow-head>view>text:last-child{font-size:20rpx;color:#64748b}.erp-approval-flow-head>text{flex-shrink:0;font-size:19rpx;color:#94a3b8}.erp-approval-flow-person{padding:12rpx;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:12rpx}.erp-approval-flow-person>text{flex:0 0 auto;width:42rpx;height:42rpx;border-radius:50%;background:#e8f1ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:18rpx;font-weight:900}.erp-approval-flow-person>view{min-width:0;display:grid;gap:3rpx}.erp-approval-flow-person>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-word}.erp-approval-flow-person>view>text:last-child{font-size:19rpx;color:#16a34a}.erp-approval-flow-comment{padding:9rpx 12rpx;border-radius:8rpx;background:#f1f5f9;color:#475569;font-size:21rpx;line-height:1.45}.erp-approval-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.erp-approval-section-head>text:last-child{padding:4rpx 10rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.erp-approval-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.erp-approval-detail-grid>view{min-width:0;padding:11rpx;border-radius:8rpx;background:#f8fafc;display:grid;gap:4rpx}.erp-approval-detail-grid text:first-child{font-size:19rpx;color:#64748b}.erp-approval-detail-grid text:last-child{font-size:22rpx;font-weight:800;color:#334155;line-height:1.4;word-break:break-word}
+.price-approval-todo-summary-grid>view:last-child{grid-column:1/-1}.price-approval-todo-row{gap:16rpx}.price-approval-material-title{min-width:0;display:flex;align-items:flex-start;gap:12rpx}.price-approval-material-title>text{flex:0 0 auto;min-width:34rpx;height:34rpx;border-radius:6rpx;background:#e8f1ff;color:#1d4ed8;display:flex;align-items:center;justify-content:center;font-size:19rpx;font-weight:900}.price-approval-material-title>view{min-width:0;display:grid;gap:3rpx}.price-approval-material-title>view>text:first-child{font-size:26rpx;font-weight:900;color:#0f172a;line-height:1.35}.price-approval-material-title>view>text:last-child{font-size:19rpx;color:#64748b;word-break:break-all}.price-approval-todo-readonly-grid>view:nth-child(2){grid-column:auto}.price-approval-decision-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.price-approval-decision-grid label,.price-approval-supplier-field{min-width:0;display:grid;gap:7rpx}.price-approval-decision-grid label>text,.price-approval-supplier-field>text{color:#64748b;font-size:20rpx}.price-approval-decision-grid input,.price-approval-supplier-picker{width:100%;height:68rpx;padding:0 14rpx;border:1rpx solid #cbd5e1;border-radius:8rpx;background:#fff;color:#0f172a;font-size:23rpx;box-sizing:border-box}.price-approval-decision-grid input[disabled],.price-approval-supplier-field picker[disabled] .price-approval-supplier-picker{background:#f1f5f9;color:#64748b}.price-approval-supplier-picker{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.price-approval-supplier-picker>text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:22rpx;font-weight:800}
 </style>
 
 

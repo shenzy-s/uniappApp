@@ -11,6 +11,10 @@ const AGENT_BACKEND_FALLBACK_TARGETS = [
   'http://127.0.0.1:19080',
   'http://localhost:19080',
 ].filter((target, index, list) => target && list.indexOf(target) === index)
+const DEFAULT_PROXY_TIMEOUT_MS = positiveInteger(process.env.DEV_CORS_PROXY_TIMEOUT_MS, 30000)
+const DESIGN_UPLOAD_PARSE_TIMEOUT_MS = positiveInteger(process.env.DEV_CORS_PROXY_LONG_TIMEOUT_MS, 300000)
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const DESIGN_UPLOAD_PARSE_PATH = /^\/agent-api\/api\/sessions\/[^/]+\/procurement\/design-upload\/parse\/?$/
 
 const targets = [
   {
@@ -24,6 +28,11 @@ const targets = [
 ]
 
 const logFile = path.join(__dirname, 'dev-cors-proxy.log')
+
+function positiveInteger(value, fallback) {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
+}
 
 function log(message) {
   const line = `[${new Date().toISOString()}] ${message}\n`
@@ -78,6 +87,19 @@ function routeTargetUrls(route, sourceUrl) {
     .map((target) => new URL(targetPath + sourceUrl.search, new URL(target)))
 }
 
+function proxyTimeoutMs(req) {
+  const sourceUrl = new URL(req.url, `http://${req.headers?.host || 'localhost'}`)
+  return DESIGN_UPLOAD_PARSE_PATH.test(sourceUrl.pathname)
+    ? DESIGN_UPLOAD_PARSE_TIMEOUT_MS
+    : DEFAULT_PROXY_TIMEOUT_MS
+}
+
+function retryTargetUrls(req, targetUrls) {
+  return IDEMPOTENT_METHODS.has(String(req.method || 'GET').toUpperCase())
+    ? targetUrls
+    : targetUrls.slice(0, 1)
+}
+
 function proxyRequest(req, res, targetUrls, body, attempt = 0) {
   const targetUrl = targetUrls[attempt]
   const requestHeaders = {
@@ -95,7 +117,7 @@ function proxyRequest(req, res, targetUrls, body, attempt = 0) {
     {
       method: req.method,
       headers: requestHeaders,
-      timeout: 30000,
+      timeout: proxyTimeoutMs(req),
       agent: false,
     },
     (proxyRes) => {
@@ -184,7 +206,7 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  const targetUrls = routeTargetUrls(route, sourceUrl)
+  const targetUrls = retryTargetUrls(req, routeTargetUrls(route, sourceUrl))
 
   const chunks = []
   req.on('data', (chunk) => chunks.push(chunk))
@@ -199,6 +221,13 @@ const server = http.createServer((req, res) => {
   })
 })
 
-server.listen(PORT, '0.0.0.0', () => {
-  log(`dev cors proxy listening on http://localhost:${PORT}`)
-})
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => {
+    log(`dev cors proxy listening on http://localhost:${PORT}`)
+  })
+}
+
+module.exports = {
+  proxyTimeoutMs,
+  retryTargetUrls,
+}

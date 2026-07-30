@@ -7,6 +7,7 @@ const ROLE_CONTEXT = {
   label: '设计人员',
   title: '设计人员常驻会话'
 }
+const DESIGN_UPLOAD_TIMEOUT = 300000
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -408,7 +409,7 @@ export const designAiConversationApi = {
           designOrderType: normalized.designOrderType,
           designOrderSubType: normalized.designOrderSubType
         },
-        timeout: 120000
+        timeout: DESIGN_UPLOAD_TIMEOUT
       })
       return success(data)
     } catch (error) {

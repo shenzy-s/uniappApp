@@ -5,6 +5,20 @@ function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
 }
 
+function caigouErrorMessage(value) {
+  if (Array.isArray(value)) {
+    return value.map(caigouErrorMessage).filter(Boolean).join('；')
+  }
+  if (value && typeof value === 'object') {
+    const location = Array.isArray(value.loc)
+      ? value.loc.filter((part) => String(part) !== 'body').join('.')
+      : ''
+    const message = caigouErrorMessage(value.msg ?? value.message ?? value.detail)
+    return [location, message].filter(Boolean).join('：')
+  }
+  return hasText(value) ? String(value).trim() : ''
+}
+
 function caigouUrl(path) {
   const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
   return String(path).startsWith('http') ? path : `${base}${String(path).startsWith('/') ? path : `/${path}`}`
@@ -34,8 +48,8 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAIGOU 请求失败 (${res.statusCode})`
-        reject(new Error(String(message)))
+        const message = caigouErrorMessage(res.data?.detail || res.data?.message || res.data?.msg)
+        reject(new Error(message || `CAIGOU 请求失败 (${res.statusCode})`))
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAIGOU 网络请求失败'))
@@ -607,6 +621,29 @@ export const purchaseAiWorkbenchApi = {
       return success(unwrapDataEnvelope(data))
     } catch (error) {
       return failure(error, '价格审批人加载失败')
+    }
+  },
+
+  async getPurchaseOrder(purchaseOrderId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}`,
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '采购订单详情读取失败')
+    }
+  },
+
+  async getQuoteApprovalPreview(groupId) {
+    try {
+      const data = await http.get(erpApiUrl(`/purchase/decision/${encodeURIComponent(groupId)}/quote-approval-preview`), null, {
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '加载报价比价数据失败')
     }
   },
 

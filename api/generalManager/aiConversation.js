@@ -290,6 +290,32 @@ export const generalManagerAiConversationApi = {
     }
   },
 
+  async getPriceApprovalTodo(todoId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/price-approval/todos/${encodeURIComponent(String(todoId))}`,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '总经理价格审批详情打开失败', { data: null })
+    }
+  },
+
+  async handlePriceApprovalTodo(todoId, action, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/price-approval/todos/${encodeURIComponent(String(todoId))}/${encodeURIComponent(String(action))}`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, action === 'approve' ? '总经理价格审批通过失败' : '总经理价格审批驳回失败', { data: null })
+    }
+  },
+
   async submitPriceApprovalAction(sessionId, payload = {}) {
     try {
       const data = await caigouRequest({
