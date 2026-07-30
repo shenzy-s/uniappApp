@@ -610,6 +610,21 @@
               <text>{{ item.description }}</text>
             </button>
           </view>
+          <view class="approval-delivery">
+            <view class="approval-delivery-head">
+              <text>交付日期</text>
+              <text>*</text>
+            </view>
+            <picker mode="date" :value="designImportExpectedDate" @change="changeDesignImportExpectedDate">
+              <view class="approval-delivery-picker">
+                <text :class="designImportExpectedDate ? 'approval-delivery-value' : 'approval-delivery-placeholder'">
+                  {{ designImportExpectedDate || '请选择交付日期' }}
+                </text>
+                <uni-icons type="calendar" size="18" color="#64748b" />
+              </view>
+            </picker>
+            <text class="approval-delivery-help">将按当前选择的交付日期提交设计审批。</text>
+          </view>
           <view class="approval-flow-card">
             <view class="approval-flow-head">
               <view>
@@ -762,6 +777,7 @@ const expandedDesignImportPreviews = ref({})
 const submittedDesignImportKeys = ref({})
 const activeDesignImportInteraction = ref(null)
 const designImportRemark = ref('')
+const designImportExpectedDate = ref('')
 const designImportSubmitting = ref(false)
 const activeDesignApprovalType = ref('new_model')
 const approvalConfigs = ref({})
@@ -2548,6 +2564,24 @@ function initialDesignApprovalType(interaction) {
   if (subType === 'repair_model' || subType === 'change_model') return subType
   return firstText(values.designOrderType, values.design_order_type) === 'repair_other' ? 'repair_model' : 'new_model'
 }
+function normalizeDesignImportDate(value) {
+  const match = firstText(value).match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/)
+  return match ? `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}` : ''
+}
+function initialDesignImportExpectedDate(interaction) {
+  const values = designImportRawValues(interaction)
+  return normalizeDesignImportDate(firstText(
+    values.expectedDate,
+    values.expected_date,
+    values.deliveryDate,
+    values.delivery_date,
+    values.requiredDeliveryDate,
+    values.required_delivery_date
+  ))
+}
+function changeDesignImportExpectedDate(event) {
+  designImportExpectedDate.value = normalizeDesignImportDate(event?.detail?.value)
+}
 function resolveDesignImportOrderType(interaction) {
   const values = designImportRawValues(interaction)
   const explicit = firstText(values.designOrderType, values.design_order_type)
@@ -2672,7 +2706,12 @@ async function loadDesignApprovalConfig() {
   }
 }
 async function changeDesignApprovalType(type) {
+  if (type === activeDesignApprovalType.value) return
   activeDesignApprovalType.value = type
+  const interaction = activeDesignImportInteraction.value
+  designImportExpectedDate.value = interaction && type === initialDesignApprovalType(interaction)
+    ? initialDesignImportExpectedDate(interaction)
+    : ''
   approvalSelectedUsers.value = {}
   approvalConfigError.value = ''
   await loadDesignApprovalConfig()
@@ -2685,6 +2724,7 @@ function openDesignImportConfirm(interaction) {
   activeDesignImportInteraction.value = interaction
   activeDesignApprovalType.value = initialDesignApprovalType(interaction)
   designImportRemark.value = ''
+  designImportExpectedDate.value = initialDesignImportExpectedDate(interaction)
   approvalSelectedUsers.value = {}
   approvalConfigError.value = ''
   cacheApprovalConfigsFromInteraction(interaction)
@@ -2726,6 +2766,8 @@ function buildDesignImportConfirmPayload(interaction) {
     moldCode: firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no),
     designOrderType,
     designOrderSubType,
+    expectedDate: designImportExpectedDate.value,
+    deliveryDate: designImportExpectedDate.value,
     processCode: firstText(values.processCode, values.process_code, designApprovalProcessCode(activeDesignApprovalType.value), resolveDesignApprovalProcessCode(designOrderType)),
     approvers: normalizeList(values.approvers),
     approverOverrides,
@@ -2741,6 +2783,10 @@ async function submitDesignImportConfirm() {
   if (!interaction) return
   if (isDesignImportSubmitted(interaction)) {
     closeDesignImportConfirm()
+    return
+  }
+  if (!designImportExpectedDate.value) {
+    toast.error('请选择交付日期后再提交')
     return
   }
   const missing = approvalNodes.value.find((node) => approvalNodeCanSelectUser(node) && !approvalSelectedUsers.value[approvalNodeCode(node)])
@@ -3135,6 +3181,14 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .approval-type.active { border-color:#3f7568; background:#edf7f3; }
 .approval-type text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.2; }
 .approval-type text:last-child { color:#64748b; font-size:18rpx; line-height:1.25; }
+.approval-delivery { margin-top:14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; }
+.approval-delivery-head { display:flex; align-items:center; gap:5rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.approval-delivery-head text:last-child { color:#dc2626; }
+.approval-delivery-picker { min-height:66rpx; margin-top:10rpx; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:9rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
+.approval-delivery-value,.approval-delivery-placeholder { min-width:0; font-size:24rpx; }
+.approval-delivery-value { color:#0f172a; font-weight:700; }
+.approval-delivery-placeholder { color:#94a3b8; }
+.approval-delivery-help { display:block; margin-top:8rpx; color:#64748b; font-size:19rpx; line-height:1.35; }
 .approval-flow-card { margin-top:14rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
 .approval-flow-head { min-height:72rpx; padding:0 14rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .approval-flow-head > view { min-width:0; display:grid; gap:3rpx; }
