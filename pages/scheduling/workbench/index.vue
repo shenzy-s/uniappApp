@@ -12,6 +12,7 @@
       empty-view-text="暂无排产工单"
       empty-view-reload-text="请调整筛选条件后重试"
       @query="queryList"
+      @scrollTopChange="handlePagingScroll"
     >
       <view class="top-space">
           <view class="toolbar-card">
@@ -130,13 +131,14 @@
               <view class="table-cell status"><text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text></view>
               <text class="table-cell qty">{{ item.quantity }}</text>
               <view class="table-cell action action-buttons">
-                <button class="table-action-btn info" @tap.stop="openDetail(item.raw)">详情</button>
+                <button class="table-action-btn info" hover-class="none" @tap.stop.prevent="openDetail(item.raw)">详情</button>
                 <button
                   v-for="action in item.actions"
                   :key="action.value"
                   :class="['table-action-btn', action.danger ? 'danger' : '', action.primary ? 'primary' : '']"
                   :disabled="action.disabled || action.loading"
-                  @tap.stop="handleAction(item.raw, action.value)"
+                  hover-class="none"
+                  @tap.stop.prevent="handleAction(item.raw, action.value)"
                 >
                   {{ action.loading ? '处理中' : action.label }}
                 </button>
@@ -373,6 +375,7 @@ export default {
     const detailRecord = ref(null)
     const actionLoading = ref({})
     const listLoading = ref(false)
+    const pagingScrollTop = ref(0)
     const pageSize = 10
     let initialized = false
 
@@ -524,6 +527,27 @@ export default {
       nextTick(() => pagingRef.value?.reload())
     }
 
+    function handlePagingScroll(scrollTop) {
+      pagingScrollTop.value = Number(scrollTop || 0)
+    }
+
+    function restorePagingScroll(scrollTop) {
+      const top = Number(scrollTop || 0)
+      nextTick(() => {
+        setTimeout(() => {
+          if (pagingRef.value?.scrollToY) {
+            pagingRef.value.scrollToY(top, 0, false)
+            return
+          }
+          if (pagingRef.value?.updateScrollViewScrollTop) {
+            pagingRef.value.updateScrollViewScrollTop(top, false)
+            return
+          }
+          uni.pageScrollTo({ scrollTop: top, duration: 0 })
+        }, 80)
+      })
+    }
+
     async function refreshCurrentList() {
       listLoading.value = true
       try {
@@ -578,6 +602,7 @@ export default {
         toast.showToast('请在排产人员AI对话中使用“批量委外”处理工序委外')
         return
       }
+      const currentScrollTop = pagingScrollTop.value
       actionLoading.value = { ...actionLoading.value, [reference]: action }
       const res = await schedulingWorkbenchApi.orderAction({ reference, action })
       actionLoading.value = { ...actionLoading.value, [reference]: '' }
@@ -586,7 +611,8 @@ export default {
         return
       }
       toast.showSuccessToast(res.data?.message || `${ACTION_LABELS[action]}成功`)
-      reload()
+      await refreshCurrentList()
+      restorePagingScroll(currentScrollTop)
     }
 
     function start() {
@@ -626,6 +652,7 @@ export default {
       toggleProcessCards,
       openDetail,
       closeDetail,
+      handlePagingScroll,
       handleAction,
       refreshCurrentList,
     }

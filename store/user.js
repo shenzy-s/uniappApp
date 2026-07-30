@@ -38,6 +38,22 @@ export function useUserStore() {
     // #endif
   }
 
+  function isTransientRequestError(error) {
+    const message = String(error?.message || error?.errMsg || error || '')
+    return /request:fail|timeout|timed out|network|failed to fetch|econn/i.test(message)
+  }
+
+  function keepCachedLoginState() {
+    const cachedToken = token.value || uni.getStorageSync(STORAGE_KEY_TOKEN) || ''
+    if (!cachedToken) return false
+    token.value = cachedToken
+    if (!userInfo.value) {
+      userInfo.value = uni.getStorageSync(STORAGE_KEY_USER_INFO) || null
+    }
+    isLoggedIn.value = true
+    return true
+  }
+
   async function login(credentials) {
     try {
       const res = await userApi.login(
@@ -107,6 +123,10 @@ export function useUserStore() {
       }
       return false
     } catch (error) {
+      if (isTransientRequestError(error) && keepCachedLoginState()) {
+        console.warn('Check login status skipped because ERP is temporarily unavailable:', error)
+        return true
+      }
       console.error('Check login status failed:', error)
       return false
     }

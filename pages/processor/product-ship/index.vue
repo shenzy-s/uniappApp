@@ -76,10 +76,9 @@
         <view v-if="selectedOrderIds.length" class="section-card">
           <view class="section-head">
             <view>
-              <text class="section-title">零件明细</text>
-              <text class="section-subtitle">共 {{ allParts.length }} 个零件，可发 {{ shippablePartCount }} 个</text>
+              <text class="section-title">发货明细</text>
+              <text class="section-subtitle">所选工单按剩余数量整单发货，不支持修改数量</text>
             </view>
-            <button class="ghost-btn small-btn" :disabled="detailLoading || !shippablePartCount" @click="fillAllQty">全部填满</button>
           </view>
 
           <view v-if="detailLoading" class="empty-box">
@@ -88,30 +87,21 @@
           <view v-else-if="allParts.length === 0" class="empty-box">
             <text class="empty-text">所选工单暂无零件明细</text>
           </view>
+          <view v-else-if="shippablePartCount === 0" class="empty-box">
+            <text class="empty-text">所选工单已达到发货总数，不能继续发货</text>
+          </view>
           <view v-else class="part-list">
-            <view v-for="part in allParts" :key="partKey(part)" class="part-card">
+            <view v-for="part in shippableParts" :key="partKey(part)" class="part-card">
               <view class="part-head">
                 <view class="part-main">
                   <text class="part-title">{{ displayText(part.part_no || part.partNo) }}</text>
                   <text class="part-subtitle">{{ displayText(part.order_no) }} / 模具 {{ displayText(part.mold_code || part.moldCode) }}</text>
                 </view>
-                <text class="remain-text">余 {{ formatNumberText(remainQty(part), 0) }}</text>
+                <text class="remain-text">本次 {{ formatNumberText(remainQty(part), 0) }}</text>
               </view>
               <view class="part-progress">
-                <text>订单 {{ formatNumberText(part.order_qty || part.orderQty, 0) }}</text>
+                <text>总数 {{ formatNumberText(part.order_qty || part.orderQty, 0) }}</text>
                 <text>已发 {{ formatNumberText(part.product_shipped_qty || part.productShippedQty, 0) }}</text>
-              </view>
-              <view class="qty-row">
-                <text class="field-label">本次</text>
-                <input
-                  v-model="part.shipQtyText"
-                  :class="remainQty(part) > 0 ? 'qty-input' : 'qty-input disabled'"
-                  type="number"
-                  placeholder="0"
-                  placeholder-class="placeholder"
-                  :disabled="remainQty(part) <= 0"
-                  @input="handleShipQtyInput(part, $event)"
-                />
               </view>
             </view>
           </view>
@@ -164,7 +154,7 @@
         <view class="sheet-head">
           <view class="sheet-main">
             <text class="sheet-title">新建成品发货</text>
-            <text class="sheet-subtitle">{{ selectedOrderIds.length }} 张工单 / {{ selectedShipLineCount }} 项明细</text>
+            <text class="sheet-subtitle">{{ selectedOrderIds.length }} 张工单 / {{ selectedShipLineCount }} 项明细 / 共 {{ formatNumberText(selectedShipQty, 0) }} 件</text>
           </view>
           <button class="sheet-close" @click="closeShip">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -191,7 +181,6 @@
         </view>
 
         <view class="sheet-actions">
-          <button class="ghost-btn action-btn" :disabled="submitting || !shippablePartCount" @click="fillAllQty">全部填满</button>
           <button class="primary-btn action-btn" :disabled="submitting" @click="submitShip">提交发货</button>
         </view>
       </view>
@@ -207,7 +196,7 @@ import { API_CODE_SUCCESS } from '../../../constants/app'
 import { authGuard } from '../../../router/guard'
 import { processorApi } from '../../../api/processor/processor'
 import { useToast } from '../../../hooks/useToast'
-import { displayText, formatDateText, formatNumberText, orderStageText, parseNumberInput } from '../shared'
+import { displayText, formatDateText, formatNumberText, orderStageText } from '../shared'
 
 const toast = useToast()
 const paging = ref(null)
@@ -222,6 +211,7 @@ const loaded = ref(false)
 const initialized = ref(false)
 const submitting = ref(false)
 const routeKeyword = ref('')
+const orderPartsCache = new Map()
 const shipForm = reactive({
   logisticsCompany: '',
   trackingNo: '',
@@ -229,9 +219,11 @@ const shipForm = reactive({
   shipTo: '青岛瑞利杰金属有限公司',
 })
 
-const shippablePartCount = computed(() => allParts.value.filter((part) => remainQty(part) > 0).length)
-const selectedShipLineCount = computed(() =>
-  allParts.value.filter((part) => (parseNumberInput(part.shipQtyText) || 0) > 0).length
+const shippableParts = computed(() => allParts.value.filter((part) => remainQty(part) > 0))
+const shippablePartCount = computed(() => shippableParts.value.length)
+const selectedShipLineCount = computed(() => shippableParts.value.length)
+const selectedShipQty = computed(() =>
+  shippableParts.value.reduce((total, part) => total + remainQty(part), 0)
 )
 const selectedSummaryText = computed(() => {
   if (!selectedOrderIds.value.length) return `可发货 ${orders.value.length} 张工单`
@@ -240,11 +232,24 @@ const selectedSummaryText = computed(() => {
 const bottomHintText = computed(() => {
   if (!selectedOrderIds.value.length) return '先选择需要发货的工单'
   if (detailLoading.value) return '正在加载零件明细'
-  return `${selectedShipLineCount.value || shippablePartCount.value} 项明细待提交`
+  return `${selectedShipLineCount.value} 项明细，共 ${formatNumberText(selectedShipQty.value, 0)} 件待提交`
 })
 
 function availableOrder(order = {}) {
-  return order.status === 'open' && ['accepted', 'material_receiving', 'producing', 'shipping'].includes(order.stage)
+  return order.status === 'open' && ['producing', 'shipping'].includes(order.stage)
+}
+
+async function fetchOrderParts(orderId) {
+  const cacheKey = String(orderId)
+  if (orderPartsCache.has(cacheKey)) return orderPartsCache.get(cacheKey)
+
+  const res = await processorApi.getOrderParts(orderId)
+  if (res.code !== API_CODE_SUCCESS) {
+    throw new Error(res.message || '加载工单零件失败')
+  }
+  const parts = Array.isArray(res.data) ? res.data : []
+  orderPartsCache.set(cacheKey, parts)
+  return parts
 }
 
 function completePaging(success = true) {
@@ -279,7 +284,17 @@ async function queryOrders() {
       return
     }
     const word = routeKeyword.value.toLowerCase()
-    orders.value = (res.data || []).filter((order) => availableOrder(order) && (!word || [order.id, order.order_no, order.project_no, order.project_name].join(' ').toLowerCase().includes(word)))
+    const candidates = (res.data || []).filter((order) =>
+      availableOrder(order)
+      && (!word || [order.id, order.order_no, order.project_no, order.project_name].join(' ').toLowerCase().includes(word))
+    )
+    orderPartsCache.clear()
+    const candidateDetails = await Promise.all(
+      candidates.map(async (order) => ({ order, parts: await fetchOrderParts(order.id) }))
+    )
+    orders.value = candidateDetails
+      .filter(({ parts }) => parts.some((part) => remainQty(part) > 0))
+      .map(({ order }) => order)
     selectedOrderIds.value = selectedOrderIds.value.filter((id) => orders.value.some((order) => String(order.id) === String(id)))
     loaded.value = true
     completePaging(true)
@@ -329,7 +344,7 @@ async function loadSelectedDetails() {
   try {
     const selected = selectedOrders()
     const [partsResults, shipmentResults] = await Promise.all([
-      Promise.all(selected.map((order) => processorApi.getOrderParts(order.id).then((res) => ({ order, parts: res.data || [] })))),
+      Promise.all(selected.map((order) => fetchOrderParts(order.id).then((parts) => ({ order, parts })))),
       Promise.all(selected.map((order) => processorApi.listProductShipments(order.id).then((res) => ({ order, shipments: res.data || [] })))),
     ])
     allParts.value = partsResults.flatMap(({ order, parts }) =>
@@ -337,7 +352,6 @@ async function loadSelectedDetails() {
         ...part,
         order_id: order.id,
         order_no: order.order_no,
-        shipQtyText: '',
       }))
     )
     shipments.value = shipmentResults.flatMap(({ order, shipments: list }) =>
@@ -356,35 +370,13 @@ function remainQty(part) {
   return Math.max(0, Number(part.order_qty || part.orderQty || 0) - Number(part.product_shipped_qty || part.productShippedQty || 0))
 }
 
-function normalizeShipQtyInput(part) {
-  const maxQty = remainQty(part)
-  const qty = parseNumberInput(part.shipQtyText)
-  if (maxQty <= 0 || qty == null || qty <= 0) {
-    part.shipQtyText = ''
-    return
-  }
-  part.shipQtyText = String(Math.min(qty, maxQty))
-}
-
-function handleShipQtyInput(part, event) {
-  part.shipQtyText = event?.detail?.value ?? part.shipQtyText
-  normalizeShipQtyInput(part)
-  return part.shipQtyText
-}
-
-function fillAllQty() {
-  allParts.value.forEach((part) => {
-    part.shipQtyText = remainQty(part) > 0 ? String(remainQty(part)) : ''
-  })
-}
-
 function openShip() {
   if (!selectedOrderIds.value.length) {
     toast.showToast('请先选择工单')
     return
   }
   if (!shippablePartCount.value) {
-    toast.showToast('当前没有可发货零件')
+    toast.showToast('所选工单已达到发货总数')
     return
   }
   const firstOrder = selectedOrders()[0] || {}
@@ -392,7 +384,6 @@ function openShip() {
   shipForm.trackingNo = ''
   shipForm.shipFrom = firstOrder.supplier_address || firstOrder.supplierAddress || ''
   shipForm.shipTo = '青岛瑞利杰金属有限公司'
-  if (!allParts.value.some((part) => (parseNumberInput(part.shipQtyText) || 0) > 0)) fillAllQty()
   shipPopup.value?.open()
 }
 
@@ -401,17 +392,9 @@ function closeShip() {
 }
 
 async function submitShip() {
-  allParts.value.forEach(normalizeShipQtyInput)
-  const lines = allParts.value
-    .map((part) => ({ part, qty: parseNumberInput(part.shipQtyText) }))
-    .filter((item) => item.qty != null && item.qty > 0)
+  const lines = shippableParts.value.map((part) => ({ part, qty: remainQty(part) }))
   if (!lines.length) {
-    toast.showToast('请填写发货数量')
-    return
-  }
-  const invalid = lines.find((item) => item.qty > remainQty(item.part))
-  if (invalid) {
-    toast.showToast(`${displayText(invalid.part.part_no || invalid.part.partNo)} 超过可发数量`)
+    toast.showToast('当前没有剩余可发数量')
     return
   }
   const groups = lines.reduce((map, item) => {
@@ -522,11 +505,8 @@ onShow(() => {
 .meta-pill text { color:#64748b; font-weight:600; }
 .part-card, .shipment-card { padding:18rpx; }
 .remain-text { flex-shrink:0; font-size:24rpx; font-weight:800; color:#2f7df6; }
-.qty-row { display:flex; align-items:center; gap:12rpx; margin-top:14rpx; }
 .field-label { flex-shrink:0; font-size:24rpx; color:#334155; font-weight:700; }
-.qty-input, .input { width:100%; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#fff; color:#162033; font-size:26rpx; }
-.qty-input { flex:1; height:66rpx; padding:0 16rpx; }
-.qty-input.disabled { background:#f1f5f9; border-color:#e2e8f0; color:#94a3b8; }
+.input { width:100%; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#fff; color:#162033; font-size:26rpx; }
 .input { height:72rpx; padding:0 18rpx; }
 .empty-card { min-height:300rpx; margin:16rpx 24rpx 0; padding:22rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; }
 .empty-title { margin-top:14rpx; font-size:28rpx; font-weight:800; color:#334155; }
@@ -535,7 +515,6 @@ onShow(() => {
 .primary-btn, .ghost-btn, .sheet-close { height:64rpx; min-height:0; margin:0; border:none; border-radius:12rpx; font-size:24rpx; font-weight:800; display:flex; align-items:center; justify-content:center; }
 .primary-btn { background:#2f7df6; color:#fff; }
 .ghost-btn { background:#fff; color:#334155; border:2rpx solid #dbe3ee; }
-.small-btn { flex-shrink:0; min-width:130rpx; padding:0 16rpx; }
 .bottom-bar { position:fixed; left:0; right:0; bottom:0; z-index:20; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); background:rgba(255,255,255,.96); border-top:2rpx solid #e6ebf2; display:flex; align-items:center; gap:16rpx; box-shadow:0 -10rpx 24rpx rgba(15,23,42,.06); }
 .bottom-copy { flex:1; min-width:0; }
 .bottom-title { display:block; font-size:26rpx; line-height:1.25; font-weight:800; color:#162033; }
@@ -554,8 +533,8 @@ button[disabled] { opacity:.55; }
 button::after { border:none; }
 
 /* #ifdef APP-PLUS */
-.summary-head, .section-head, .order-head, .part-head, .shipment-head, .sheet-head, .sheet-actions, .qty-row, .bottom-bar { gap:0; }
-.summary-head > * + *, .section-head > * + *, .order-head > * + *, .part-head > * + *, .shipment-head > * + *, .sheet-head > * + *, .sheet-actions > * + *, .qty-row > * + *, .bottom-bar > * + * { margin-left:12rpx; }
+.summary-head, .section-head, .order-head, .part-head, .shipment-head, .sheet-head, .sheet-actions, .bottom-bar { gap:0; }
+.summary-head > * + *, .section-head > * + *, .order-head > * + *, .part-head > * + *, .shipment-head > * + *, .sheet-head > * + *, .sheet-actions > * + *, .bottom-bar > * + * { margin-left:12rpx; }
 .order-meta, .part-progress, .shipment-meta { gap:0; }
 .order-meta > * + *, .part-progress > * + *, .shipment-meta > * + * { margin-left:10rpx; }
 .order-meta > *:nth-child(n + 4), .part-progress > *:nth-child(n + 4), .shipment-meta > *:nth-child(n + 4) { margin-top:10rpx; }

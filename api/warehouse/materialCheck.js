@@ -1,5 +1,6 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
-import { http } from '../request'
+import { reconcileCheckExecution } from '../checkExecution'
+import { erpApiUrl, http } from '../request'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -56,7 +57,7 @@ async function executeRequest(executor, fallback, defaults = {}, options = {}) {
 export const materialCheckApi = {
   listRecords(query = {}) {
     return executeRequest(
-      () => http.get('/material/check/record/list', cleanQuery(query)),
+      () => http.get(erpApiUrl('/material/check/record/list'), cleanQuery(query)),
       '加载齐套检查记录失败',
       { rows: [], total: 0 }
     )
@@ -64,7 +65,7 @@ export const materialCheckApi = {
 
   listDetails(query = {}) {
     return executeRequest(
-      () => http.get('/material/check/detail/list', cleanQuery(query)),
+      () => http.get(erpApiUrl('/material/check/detail/list'), cleanQuery(query)),
       '加载齐套检查明细失败',
       { rows: [], total: 0 }
     )
@@ -72,24 +73,35 @@ export const materialCheckApi = {
 
   detail(id) {
     return executeRequest(
-      () => http.get(`/material/check/record/${encodeURIComponent(id)}`),
+      () => http.get(erpApiUrl(`/material/check/record/${encodeURIComponent(id)}`)),
       '加载齐套检查详情失败',
       { data: {} }
     )
   },
 
-  execute(moldId) {
-    return executeRequest(
-      () => http.post(`/material/check/execute/${encodeURIComponent(moldId)}`),
+  async execute(moldId) {
+    const startedAt = Date.now()
+    const response = await executeRequest(
+      () => http.post(erpApiUrl(`/material/check/execute/${encodeURIComponent(moldId)}`)),
       '执行齐套检查失败',
       { data: {} },
       { emptyJsonAsSuccess: true }
     )
+    return reconcileCheckExecution({
+      response,
+      moldId,
+      startedAt,
+      successMessage: '检查完成',
+      loadRecords: () => http.get(
+        erpApiUrl('/material/check/record/list'),
+        cleanQuery({ pageNum: 1, pageSize: 3, moldId })
+      ),
+    })
   },
 
   remove(ids) {
     return executeRequest(
-      () => http.delete(`/material/check/${encodeURIComponent(ids)}`),
+      () => http.delete(erpApiUrl(`/material/check/${encodeURIComponent(ids)}`)),
       '删除齐套检查记录失败'
     )
   },

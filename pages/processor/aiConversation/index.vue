@@ -13,7 +13,15 @@
         <button class="icon-btn" @click="startNewChat">
           <uni-icons type="plusempty" size="18" color="#2563eb" />
         </button>
-        <agent-notification-bell ref="notificationBell" role-resident="processor" @open="handleNotificationOpen" />
+        <agent-notification-bell
+          ref="notificationBell"
+          role-resident="processor"
+          :role-notifications="processorRoleNotifications"
+          :mark-role-notification-read="markProcessorRoleNotificationRead"
+          :clear-role-notification-list="clearProcessorRoleNotifications"
+          :refresh-role-notification-list="refreshProcessorRoleNotifications"
+          @open="handleNotificationOpen"
+        />
       </view>
     </view>
 
@@ -452,6 +460,26 @@
       </button>
     </view>
 
+    <processor-quote-dialog
+      :todo="activeQuoteTodo"
+      :open-request="quoteOpenRequest"
+      @saved="handleQuoteHandled"
+      @submitted="handleQuoteHandled"
+    />
+    <processor-order-dialog
+      v-if="orderDialogVisible"
+      :todo="activeOrderTodo"
+      @accepted="handleOrderHandled"
+      @rejected="handleOrderHandled"
+      @close="closeOrderDialog"
+    />
+    <processor-material-receipt-dialog
+      v-if="materialReceiptDialogVisible"
+      :todo="activeMaterialReceiptTodo"
+      @received="handleMaterialReceiptHandled"
+      @close="closeMaterialReceiptDialog"
+    />
+
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -519,7 +547,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../../../constants/app'
 import { processorAiConversationApi } from '../../../api/processor/aiConversation'
 import { processorApi } from '../../../api/processor/processor'
 import { authGuard } from '../../../router/guard'
@@ -531,6 +559,7 @@ import { useRoleAiConversation } from '../../../hooks/useRoleAiConversation'
 
 const toast = useToast()
 const sessionId = ref('')
+const residentSessionId = ref('')
 const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
@@ -544,6 +573,12 @@ const notificationBell = ref(null)
 const processorTodos = ref([])
 const processorTodoLoading = ref(false)
 const processorTodoError = ref('')
+const activeQuoteTodo = ref({})
+const quoteOpenRequest = ref(0)
+const activeOrderTodo = ref({})
+const orderDialogVisible = ref(false)
+const activeMaterialReceiptTodo = ref({})
+const materialReceiptDialogVisible = ref(false)
 const qualityDispatchTodos = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
@@ -556,6 +591,31 @@ const processorToolsOpen = ref(false)
 let queueTimer = null
 let queueRefreshing = false
 const STORAGE_KEY_PROCESSOR_AI_SESSIONS = 'processor_ai_conversation_sessions'
+const PROCESSOR_ROLE_NOTIFICATION_TOPICS = new Set([
+  'processor_inquiry_received',
+  'processor_inquiry_tax_prompt',
+  'processor_inquiry_delivery_prompt',
+  'processor_delivery_review_rejected',
+  'processor_inquiry_needed',
+  'processor_formal_quote_urge',
+  'processor_quote_time_closed',
+  'processor_order_pending_accept',
+  'processor_order_accepted',
+  'processor_order_rejected',
+  'processor_order_cancelled',
+  'processor_quote_submitted',
+  'processor_material_shipped',
+  'processor_material_receipt_confirmed',
+  'processor_followup_remind',
+  'processor_task_received',
+  'processor_delivery_risk',
+  'processor_exception_reported',
+  'processor_drawing_anomaly_reported',
+  'processor_progress_reported',
+  'reconcile_external_confirm_todo',
+  'reconcile_dispute_result',
+  'mold_repair_drawing_changed'
+])
 const {
   sessions: localSessions,
   readCache: readHistoryCache,
@@ -631,6 +691,49 @@ const processorActionTools = computed(() => processorToolbarTools.filter((tool) 
 
 const busy = computed(() => sending.value || loading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
+const processorRoleNotifications = computed(() => {
+  const state = getRecord(sessionState.value) || {}
+  const viewerKey = roleNotificationViewerKey(state)
+  const readIds = actorRoleNotificationIds(state, 'role_notification_read_by_actor', viewerKey)
+  const dismissedIds = actorRoleNotificationIds(state, 'role_notification_dismissed_by_actor', viewerKey)
+  const seen = new Set()
+  return getArray(state.role_notifications || state.roleNotifications)
+    .map((notification, index) => {
+      const record = getRecord(notification)
+      if (!record) return null
+      const payload = getRecord(record.payload) || {}
+      const id = firstText(record.id) || legacyRoleNotificationId(record, index)
+      const topic = firstText(record.topic, record.notificationType, record.notification_type, 'system')
+      const roleProfileKey = firstText(
+        record.roleProfileKey,
+        record.role_profile_key,
+        record.roleKey,
+        record.role_key,
+        payload.roleProfileKey,
+        payload.role_profile_key,
+        payload.roleKey,
+        payload.role_key
+      ).toLowerCase()
+      return {
+        ...record,
+        id,
+        topic,
+        content: firstText(record.content, record.message, payload.message, payload.summary),
+        createdAt: firstText(record.createdAt, record.created_at) || null,
+        payload,
+        roleProfileKey
+      }
+    })
+    .filter(Boolean)
+    .filter((notification) => {
+      if (!notification.content || seen.has(notification.id)) return false
+      seen.add(notification.id)
+      if (notification.read === true || readIds.has(notification.id) || dismissedIds.has(notification.id)) return false
+      if (notification.roleProfileKey) return notification.roleProfileKey === 'processor'
+      return PROCESSOR_ROLE_NOTIFICATION_TOPICS.has(notification.topic)
+    })
+    .sort((left, right) => String(right.createdAt || '').localeCompare(String(left.createdAt || '')))
+})
 const todoTaskWidgets = computed(() => messages.value.flatMap((message) => messageWidgetsToRender(message)).filter(isProcessorTodoWidget))
 const processorTodoSummaryText = computed(() => {
   const widgetCount = todoTaskWidgets.value.reduce((total, widget) => total + widgetSections(widget).reduce((sum, section) => sum + widgetRows(section).length, 0), 0)
@@ -710,6 +813,9 @@ function normalizeProcessorTodo(value) {
     todoType: compactText(row.todoType || row.todo_type),
     title: compactText(row.title) || '加工待办',
     description: compactText(row.description),
+    refType: compactText(row.refType || row.ref_type),
+    refId: row.refId ?? row.ref_id ?? null,
+    payload: getRecord(row.payload) || {},
     dueAt: compactText(row.dueAt || row.due_at),
     remindCount: Number(row.remindCount ?? row.remind_count ?? 0) || 0
   }
@@ -1134,6 +1240,59 @@ function formatRelativeTime(value) {
   return `${date.getMonth() + 1}/${date.getDate()}`
 }
 
+function stableRoleNotificationDigest(value = '') {
+  let hash = 0
+  const content = String(value || '')
+  for (let index = 0; index < content.length; index += 1) {
+    hash = (hash * 31 + content.charCodeAt(index)) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
+}
+
+function legacyRoleNotificationId(notification = {}, index = 0) {
+  const topic = firstText(notification.topic, 'system')
+  const createdAt = firstText(notification.createdAt, notification.created_at)
+  const content = firstText(notification.content)
+  return `legacy:${topic}:${createdAt}:${stableRoleNotificationDigest(content)}:${index}`
+}
+
+function roleNotificationViewerKey(state = {}) {
+  const existing = firstText(state.roleNotificationViewerKey, state.role_notification_viewer_key)
+  if (existing) return existing
+  const profile = getRecord(uni.getStorageSync(STORAGE_KEY_USER_INFO)) || {}
+  const userId = firstText(profile.userId, profile.user_id, profile.id)
+  return userId ? `erp:${userId}:role:processor` : ''
+}
+
+function actorRoleNotificationIds(state = {}, key, viewerKey) {
+  if (!viewerKey) return new Set()
+  const byActor = getRecord(state[key]) || {}
+  return new Set(getArray(byActor[viewerKey]).map((id) => firstText(id)).filter(Boolean))
+}
+
+function applyRoleNotificationResponse(data = {}, options = {}) {
+  const current = getRecord(sessionState.value) || {}
+  const viewerKey = firstText(data.viewerKey, data.viewer_key, roleNotificationViewerKey(current))
+  const readIds = getArray(data.readNotificationIds || data.read_notification_ids)
+  const dismissedIds = getArray(data.dismissedNotificationIds || data.dismissed_notification_ids)
+  const roleNotifications = getArray(data.roleNotifications || data.role_notifications)
+  sessionState.value = {
+    ...current,
+    role_notifications: roleNotifications.length ? roleNotifications : getArray(current.role_notifications || current.roleNotifications),
+    roleNotificationViewerKey: viewerKey,
+    role_notification_viewer_key: viewerKey,
+    role_notification_read_by_actor: {
+      ...(getRecord(current.role_notification_read_by_actor) || {}),
+      ...(viewerKey ? { [viewerKey]: readIds } : {})
+    },
+    role_notification_dismissed_by_actor: {
+      ...(getRecord(current.role_notification_dismissed_by_actor) || {}),
+      ...(viewerKey ? { [viewerKey]: dismissedIds } : {})
+    },
+    ...(options.cleared ? { role_notifications_cleared_at: new Date().toISOString() } : {})
+  }
+}
+
 function applySessionMessages(state = {}) {
   const stateMessages = Array.isArray(state.messages) ? state.messages : []
   sessionState.value = { ...state }
@@ -1203,14 +1362,64 @@ async function runProcessorTool(tool = {}) {
 }
 
 async function openProcessorTodo(todo = {}) {
+  if (todo.todoType === 'inquiry_response') {
+    activeQuoteTodo.value = todo
+    quoteOpenRequest.value += 1
+    return
+  }
+  if (todo.todoType === 'order_accept') {
+    activeOrderTodo.value = todo
+    orderDialogVisible.value = true
+    return
+  }
+  if (todo.todoType === 'material_receipt_confirm') {
+    activeMaterialReceiptTodo.value = todo
+    materialReceiptDialogVisible.value = true
+    return
+  }
   const route = {
-    inquiry_response: '/pages/processor/inquiry/index',
-    order_accept: '/pages/processor/order/index',
     followup_response: '/pages/processor/order/index',
-    progress_report: '/pages/processor/progress/index',
-    material_receipt_confirm: '/pages/processor/material-receipt/index'
+    progress_report: '/pages/processor/progress/index'
   }[todo.todoType] || '/pages/processor/order/index'
   uni.navigateTo({ url: route })
+}
+
+async function handleQuoteHandled() {
+  await Promise.all([
+    loadProcessorTodos(),
+    loadResidentSession(),
+    notificationBell.value?.refresh?.()
+  ])
+}
+
+async function handleOrderHandled() {
+  orderDialogVisible.value = false
+  await Promise.all([
+    loadProcessorTodos(),
+    refreshOrderCenter(),
+    loadResidentSession(),
+    notificationBell.value?.refresh?.()
+  ])
+}
+
+function closeOrderDialog() {
+  orderDialogVisible.value = false
+}
+
+async function handleMaterialReceiptHandled() {
+  materialReceiptDialogVisible.value = false
+  activeMaterialReceiptTodo.value = {}
+  await Promise.all([
+    loadProcessorTodos(),
+    refreshOrderCenter(),
+    loadResidentSession(),
+    notificationBell.value?.refresh?.()
+  ])
+}
+
+function closeMaterialReceiptDialog() {
+  materialReceiptDialogVisible.value = false
+  activeMaterialReceiptTodo.value = {}
 }
 
 function openQualityDispatchTodo(item = {}) {
@@ -1629,7 +1838,8 @@ async function loadResidentSession() {
       toast.showErrorToast(res.message || '加载加工商 AI 对话失败')
       return
     }
-    if (currentMode.value === 'todo') sessionId.value = resolveSessionId(res) || sessionId.value
+    residentSessionId.value = resolveSessionId(res) || residentSessionId.value
+    if (currentMode.value === 'todo') sessionId.value = residentSessionId.value || sessionId.value
     const state = resolveSessionState(res)
     if (currentMode.value === 'todo') applySessionMessages(state)
   } finally {
@@ -1785,7 +1995,47 @@ async function syncSidebarSummaries() {
   await syncSharedHistory()
 }
 
+async function markProcessorRoleNotificationRead(notification = {}) {
+  const id = firstText(notification.id)
+  if (!id) return { code: 500, message: '提醒缺少 notificationId' }
+  const result = await processorAiConversationApi.markRoleNotificationRead(id, residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) {
+    applyRoleNotificationResponse(getRecord(result.data) || {})
+  }
+  return result
+}
+
+async function refreshProcessorRoleNotifications() {
+  const result = await processorAiConversationApi.getResidentSession()
+  if (result.code !== API_CODE_SUCCESS) return result
+  const state = resolveSessionState(result)
+  sessionState.value = { ...state }
+  residentSessionId.value = resolveSessionId(result) || residentSessionId.value
+  if (currentMode.value === 'todo') {
+    sessionId.value = residentSessionId.value || sessionId.value
+  }
+  return result
+}
+
+async function clearProcessorRoleNotifications() {
+  const result = await processorAiConversationApi.clearRoleNotifications(residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) {
+    applyRoleNotificationResponse(getRecord(result.data) || {}, { cleared: true })
+  }
+  return result
+}
+
 async function handleNotificationOpen(notification, complete) {
+  if (notification?.__notificationSource === 'role') {
+    currentMode.value = 'chat'
+    sessionId.value = residentSessionId.value || sessionId.value
+    applySessionMessages(sessionState.value)
+    processorToolsOpen.value = false
+    closeSessionDrawer()
+    scrollBottom()
+    await complete?.(true)
+    return
+  }
   const result = await openAiNotification(notification, { roleKey: 'processor' })
   if (!result.handled) (result.error ? toast.showErrorToast(result.error.message || AI_ACTION_FALLBACK_MESSAGE) : toast.showToast(AI_ACTION_FALLBACK_MESSAGE))
   await complete?.(result.handled)

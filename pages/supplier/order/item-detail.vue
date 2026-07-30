@@ -179,7 +179,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { useToast } from '../../../hooks/useToast'
 import { authGuard } from '../../../router/guard'
-import { supplierApi } from '../../../api/supplier/supplier'
+import { normalizeSupplierPurchaseOrderId, supplierApi } from '../../../api/supplier/supplier'
 import {
   displayText,
   formatDateText,
@@ -362,7 +362,7 @@ async function initPage(options = {}) {
   const passed = await authGuard(['supplier:purchaseOrder:list'], ['supplier'])
   if (!passed) return
 
-  orderId.value = trimText(options.orderId)
+  orderId.value = normalizeSupplierPurchaseOrderId(options.orderId)
   detailId.value = trimText(options.detailId)
 
   if (!orderId.value || !detailId.value) {

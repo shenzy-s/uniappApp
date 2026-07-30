@@ -94,8 +94,12 @@
               <text class="metric-label">排序</text>
             </view>
             <view class="metric-item">
-              <text class="metric-value">{{ visibleText(item.visible) }}</text>
-              <text class="metric-label">显示</text>
+              <text class="metric-value">{{ displayText(item.icon) }}</text>
+              <text class="metric-label">图标</text>
+            </view>
+            <view class="metric-item">
+              <text class="metric-value">{{ statusText(item.status) }}</text>
+              <text class="metric-label">状态</text>
             </view>
             <view class="metric-item primary">
               <text class="metric-value">{{ item.childrenCount || 0 }}</text>
@@ -104,6 +108,14 @@
           </view>
 
           <view class="info-grid">
+            <view class="info-item">
+              <text class="info-label">路由地址</text>
+              <text class="info-value">{{ displayText(item.path) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">路由名称</text>
+              <text class="info-value">{{ displayText(item.routeName) }}</text>
+            </view>
             <view class="info-item">
               <text class="info-label">组件路径</text>
               <text class="info-value">{{ displayText(item.component) }}</text>
@@ -117,9 +129,9 @@
           <view class="card-foot">
             <text class="foot-text">{{ dateTimeText(item.createTime) }}</text>
             <view class="card-actions">
-              <button v-if="canEdit" class="ghost-btn mini-btn" @click="openForm(item)">编辑</button>
-              <button v-if="canAdd" class="primary-soft-btn mini-btn" @click="openForm(null, item)">新增</button>
-              <button v-if="canRemove" class="danger-btn mini-btn" @click="confirmRemove(item)">删除</button>
+              <button v-if="canEdit && item.sourceMenuId" class="ghost-btn mini-btn" @click="openForm(item)">编辑</button>
+              <button v-if="canAdd && item.sourceMenuId" class="primary-soft-btn mini-btn" @click="openForm(null, item)">新增</button>
+              <button v-if="canRemove && item.sourceMenuId" class="danger-btn mini-btn" @click="confirmRemove(item)">删除</button>
             </view>
           </view>
         </view>
@@ -263,16 +275,27 @@
           </button>
         </view>
         <view class="detail-grid">
+          <view class="detail-item"><text>菜单ID</text><text>{{ displayText(detail.menuId) }}</text></view>
+          <view class="detail-item"><text>上级路径</text><text>{{ displayText(detail.parentPath, '主类目') }}</text></view>
+          <view class="detail-item"><text>菜单图标</text><text>{{ displayText(detail.icon) }}</text></view>
           <view class="detail-item"><text>路由地址</text><text>{{ displayText(detail.path) }}</text></view>
+          <view class="detail-item"><text>路由名称</text><text>{{ displayText(detail.routeName) }}</text></view>
           <view class="detail-item"><text>组件路径</text><text>{{ displayText(detail.component) }}</text></view>
+          <view class="detail-item"><text>路由参数</text><text>{{ displayText(detail.query) }}</text></view>
           <view class="detail-item"><text>权限字符</text><text>{{ displayText(detail.perms) }}</text></view>
           <view class="detail-item"><text>显示状态</text><text>{{ visibleText(detail.visible) }}</text></view>
+          <view class="detail-item"><text>外链</text><text>{{ frameText(detail.isFrame) }}</text></view>
+          <view class="detail-item"><text>缓存</text><text>{{ cacheText(detail.isCache) }}</text></view>
           <view class="detail-item"><text>排序</text><text>{{ displayText(detail.orderNum, '0') }}</text></view>
           <view class="detail-item"><text>创建时间</text><text>{{ dateTimeText(detail.createTime) }}</text></view>
+          <view class="detail-item"><text>创建人</text><text>{{ displayText(detail.createBy) }}</text></view>
+          <view class="detail-item"><text>更新时间</text><text>{{ dateTimeText(detail.updateTime) }}</text></view>
+          <view class="detail-item"><text>更新人</text><text>{{ displayText(detail.updateBy) }}</text></view>
+          <view class="detail-item detail-item-full"><text>备注</text><text>{{ displayText(detail.remark) }}</text></view>
         </view>
         <view class="form-actions">
-          <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
-          <button v-if="canAdd" class="primary-soft-btn action-btn" @click="addChildFromDetail">新增子项</button>
+          <button v-if="canEdit && detail.sourceMenuId" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
+          <button v-if="canAdd && detail.sourceMenuId" class="primary-soft-btn action-btn" @click="addChildFromDetail">新增子项</button>
         </view>
       </view>
     </uni-popup>
@@ -284,6 +307,7 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { menuApi } from '../../../api/system/menu'
+import { buildNavigationMenuTree, navigationCatalogItems } from '../../../api/system/menuNavigationProjection'
 import { useToast } from '../../../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../../../router/guard'
 
@@ -293,6 +317,7 @@ const formPopup = ref(null)
 const detailPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
+const navigationItems = ref([])
 const keyword = ref('')
 const filterVisible = ref(false)
 const loading = ref(false)
@@ -326,8 +351,12 @@ const activeFilterCount = computed(() => {
   return count
 })
 const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
-const menuTree = computed(() => buildTree(rows.value))
+const rawMenuTree = computed(() => buildTree(rows.value))
+const menuTree = computed(() => navigationItems.value.length
+  ? buildNavigationMenuTree(navigationItems.value, rows.value)
+  : rawMenuTree.value)
 const flatRows = computed(() => flattenTree(menuTree.value))
+const rawFlatRows = computed(() => flattenTree(rawMenuTree.value))
 const visibleRows = computed(() => flatRows.value.filter((item) => {
   const text = trimText(keyword.value).toLowerCase()
   const menuName = trimText(queryForm.menuName).toLowerCase()
@@ -341,14 +370,14 @@ const visibleRows = computed(() => flatRows.value.filter((item) => {
   return matchesText && matchesName && matchesStatus && matchesType && matchesExpand
 }))
 const showEmpty = computed(() => loaded.value && !loading.value && visibleRows.value.length === 0)
-const listTipText = computed(() => `共 ${flatRows.value.length} 项，当前显示 ${visibleRows.value.length} 项`)
+const listTipText = computed(() => `网页目录 ${flatRows.value.length} 项，ERP 源数据 ${rows.value.length} 项，当前显示 ${visibleRows.value.length} 项`)
 const allExpanded = computed(() => {
   const ids = flatRows.value.filter((item) => item.hasChildren).map((item) => item.menuId)
   return ids.length > 0 && ids.every((id) => isExpanded(id))
 })
 const parentOptions = computed(() => [
   { text: '主类目', value: 0 },
-  ...flatRows.value
+  ...rawFlatRows.value
     .filter((item) => !editingId.value || item.menuId !== editingId.value)
     .map((item) => ({ text: `${'　'.repeat(item.level)}${item.menuName}`, value: item.menuId })),
 ])
@@ -388,9 +417,13 @@ function uniqueIds(list = []) {
   })
 }
 function normalizeMenu(row = {}) {
+  const menuId = row.menuId ?? row.menu_id ?? row.id
+  const synthetic = String(menuId || '').startsWith('nav:')
   return {
     ...row,
-    menuId: row.menuId ?? row.menu_id ?? row.id,
+    menuId,
+    sourceMenuId: row.sourceMenuId ?? row.source_menu_id ?? (synthetic ? null : menuId),
+    navigationOnly: row.navigationOnly ?? row.navigation_only ?? synthetic,
     parentId: row.parentId ?? row.parent_id ?? 0,
     menuName: row.menuName ?? row.menu_name ?? row.label ?? row.name,
     routeName: row.routeName ?? row.route_name,
@@ -406,7 +439,29 @@ function normalizeMenu(row = {}) {
     icon: row.icon,
     query: row.query,
     createTime: row.createTime ?? row.create_time,
+    updateTime: row.updateTime ?? row.update_time,
+    createBy: row.createBy ?? row.create_by,
+    updateBy: row.updateBy ?? row.update_by,
+    remark: row.remark,
   }
+}
+function collectMenuRows(list = [], fallbackParentId = 0) {
+  return (Array.isArray(list) ? list : []).flatMap((row) => {
+    const menuId = row.menuId ?? row.menu_id ?? row.id
+    const parentId = row.parentId ?? row.parent_id ?? fallbackParentId
+    const children = Array.isArray(row.children) ? row.children : []
+    const node = { ...row, parentId, parent_id: parentId, children: [] }
+    return [node, ...collectMenuRows(children, menuId ?? parentId)]
+  })
+}
+function normalizeMenuRows(list = []) {
+  const map = new Map()
+  collectMenuRows(list).forEach((row) => {
+    const normalized = normalizeMenu(row)
+    if (normalized.menuId == null) return
+    map.set(String(normalized.menuId), normalized)
+  })
+  return Array.from(map.values())
 }
 function buildTree(list = []) {
   const normalized = (Array.isArray(list) ? list : []).map(normalizeMenu)
@@ -460,14 +515,21 @@ async function queryRows() {
   if (!initialized.value) { completePaging([]); return }
   loading.value = true
   try {
-    const response = await menuApi.list(buildQuery())
+    const [response, catalogResponse] = await Promise.all([
+      menuApi.list(),
+      menuApi.navigationCatalog()
+    ])
     if (response.code !== API_CODE_SUCCESS) {
       loaded.value = true
       completePagingError(response.message || '加载菜单列表失败')
       toast.showErrorToast(response.message || '加载菜单列表失败')
       return
     }
-    rows.value = Array.isArray(response.data) ? response.data.map(normalizeMenu) : []
+    const sourceRows = Array.isArray(response.rows) ? response.rows : response.data
+    rows.value = normalizeMenuRows(sourceRows)
+    navigationItems.value = catalogResponse.code === API_CODE_SUCCESS
+      ? navigationCatalogItems(catalogResponse)
+      : []
     loaded.value = true
     expandRootNodes()
     completePaging(visibleRows.value)
@@ -504,7 +566,7 @@ function resetFilter() {
   refreshList()
 }
 function expandRootNodes() {
-  const rootIds = flatRows.value.filter((item) => item.level === 0 && item.hasChildren).map((item) => item.menuId)
+  const rootIds = flatRows.value.filter((item) => item.level <= 1 && item.hasChildren).map((item) => item.menuId)
   expandedIds.value = uniqueIds([...expandedIds.value, ...rootIds])
 }
 function toggleExpand(item = {}) {
@@ -522,12 +584,20 @@ function toggleExpandAll() {
 function resetForm() {
   Object.assign(form, defaultForm())
 }
-function openForm(row = null, parent = null) {
+async function openForm(row = null, parent = null) {
   resetForm()
-  editingId.value = row?.menuId || null
-  if (parent?.menuId) form.parentId = parent.menuId
-  if (row?.menuId) {
-    Object.assign(form, defaultForm(), normalizeMenu(row))
+  const rowMenuId = row?.sourceMenuId || null
+  const parentMenuId = parent?.sourceMenuId || null
+  editingId.value = rowMenuId
+  if (parentMenuId) form.parentId = parentMenuId
+  if (rowMenuId) {
+    const response = await menuApi.detail(rowMenuId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '加载菜单详情失败')
+      return
+    }
+    const source = response.data && typeof response.data === 'object' ? response.data : row
+    Object.assign(form, defaultForm(), normalizeMenu(source))
   }
   formPopup.value?.open?.('bottom')
 }
@@ -597,6 +667,8 @@ async function submitForm() {
   }
 }
 function confirmRemove(row = {}) {
+  const menuId = row.sourceMenuId
+  if (!menuId) return
   uni.showModal({
     title: '删除菜单',
     content: `确认删除“${displayText(row.menuName, '该菜单')}”？`,
@@ -604,7 +676,7 @@ function confirmRemove(row = {}) {
     confirmColor: '#dc2626',
     success: async (res) => {
       if (!res.confirm) return
-      const response = await menuApi.remove(row.menuId)
+      const response = await menuApi.remove(menuId)
       if (response.code !== API_CODE_SUCCESS) { toast.showErrorToast(response.message || '删除菜单失败'); return }
       toast.showSuccessToast('菜单已删除')
       refreshList()
@@ -613,6 +685,8 @@ function confirmRemove(row = {}) {
 }
 function statusText(value) { return String(value) === '0' ? '正常' : String(value) === '1' ? '停用' : displayText(value) }
 function visibleText(value) { return String(value) === '0' ? '显示' : String(value) === '1' ? '隐藏' : displayText(value) }
+function frameText(value) { return Number(value) === 0 ? '是' : Number(value) === 1 ? '否' : displayText(value) }
+function cacheText(value) { return Number(value) === 0 ? '缓存' : Number(value) === 1 ? '不缓存' : displayText(value) }
 function menuTypeText(value) {
   if (value === 'M') return '目录'
   if (value === 'C') return '菜单'
@@ -681,7 +755,7 @@ button::after { border:0; }
 .status-pill { flex-shrink:0; max-width:120rpx; min-height:42rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid transparent; box-sizing:border-box; font-size:21rpx; font-weight:900; }
 .status-success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
 .status-warning { background:#fff7ed; border-color:#fed7aa; color:#f97316; }
-.metric-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12rpx; margin-top:18rpx; }
+.metric-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12rpx; margin-top:18rpx; }
 .metric-item { min-width:0; padding:16rpx 12rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }
 .metric-value { display:block; font-size:25rpx; line-height:1.2; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -715,6 +789,7 @@ button::after { border:0; }
 .detail-panel,.form-panel { min-height:72vh; }
 .form-scroll { max-height:66vh; }
 .detail-item { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }
+.detail-item-full { grid-column:1 / -1; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
 .page-bottom-space { height:120rpx; }

@@ -940,22 +940,59 @@ function firstArrayValue(...values) {
   return values.find((value) => Array.isArray(value)) || []
 }
 
+function designPayloadObjects(source = {}) {
+  const queue = [source]
+  const result = []
+  const seen = new Set()
+  while (queue.length && result.length < 12) {
+    const item = queue.shift()
+    if (!item || typeof item !== 'object' || seen.has(item)) continue
+    seen.add(item)
+    result.push(item)
+    ;['data', 'result', 'payload', 'state', 'card', 'parseResult', 'parse_result', 'designUpload', 'design_upload'].forEach((key) => {
+      if (item[key] && typeof item[key] === 'object') queue.push(item[key])
+    })
+  }
+  return result
+}
+
+function resolveDesignPayload(source = {}) {
+  return designPayloadObjects(source).find((item) => {
+    return [
+      item.previewRows,
+      item.preview_rows,
+      item.rows,
+      item.items,
+      item.details,
+      item.materials,
+      item.errors,
+      item.warnings,
+      item.sessionId,
+      item.session_id,
+      item.fileName,
+      item.file_name,
+      item.moldCode,
+      item.mold_code,
+    ].some((value) => value !== undefined && value !== null)
+  }) || source
+}
+
+function payloadValue(source = {}, ...keys) {
+  for (const item of designPayloadObjects(source)) {
+    for (const key of keys) {
+      const value = item[key]
+      if (value !== undefined && value !== null && value !== '') return value
+    }
+  }
+  return undefined
+}
+
 function resolvePreviewRows(source = {}) {
-  const data = source?.data && typeof source.data === 'object' ? source.data : {}
-  return firstArrayValue(
-    source.previewRows,
-    source.preview_rows,
-    source.rows,
-    source.items,
-    source.details,
-    source.materials,
-    data.previewRows,
-    data.preview_rows,
-    data.rows,
-    data.items,
-    data.details,
-    data.materials,
-  )
+  for (const item of designPayloadObjects(source)) {
+    const rows = firstArrayValue(item.previewRows, item.preview_rows, item.rows, item.items, item.details, item.materials)
+    if (rows.length) return rows
+  }
+  return []
 }
 
 function normalizeSteelPreviewRow(row = {}) {
@@ -1018,13 +1055,20 @@ function normalizeDesignOrderType(value) {
   return String(value || 'new_model') === 'new_model' ? 'new_model' : 'repair_other'
 }
 
-function normalizeCard(source = {}) {
-  const sourceRows = resolvePreviewRows(source)
+function normalizeCard(rawSource = {}) {
+  const source = resolveDesignPayload(rawSource)
+  const sourceRows = resolvePreviewRows(rawSource)
   const importableRows = filterImportablePreviewRows(sourceRows)
   const normalizedSheetType = source.sheetType ?? source.sheet_type ?? sheetType.value
   if (normalizedSheetType === 'steel') importableRows.forEach(normalizeSteelPreviewRow)
-  const technicalRequirements = normalizeList(source.technicalRequirements ?? source.technical_requirements)
-  const resolvedTechRequirements = resolveSteelTechRequirements(source, importableRows, technicalRequirements)
+  const technicalRequirements = normalizeList(
+    source.technicalRequirements ?? source.technical_requirements
+  )
+  const resolvedTechRequirements = resolveSteelTechRequirements(
+    source,
+    importableRows,
+    technicalRequirements
+  )
   const techRequirements = normalizedSheetType === 'steel'
     ? (resolvedTechRequirements || cloneSteelTechRequirements())
     : resolvedTechRequirements
@@ -1051,7 +1095,9 @@ function normalizeCard(source = {}) {
     duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
     totalQuantity: importableRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0),
     expectedDate: source.expectedDate ?? source.expected_date ?? '',
-    designOrderType: normalizeDesignOrderType(source.designOrderType ?? source.design_order_type),
+    designOrderType: normalizeDesignOrderType(
+      source.designOrderType ?? source.design_order_type
+    ),
     designOrderSubType: source.designOrderSubType ?? source.design_order_sub_type ?? '',
     purchaseReason: source.purchaseReason ?? source.purchase_reason ?? '',
     remark: source.remark ?? '',
@@ -1132,11 +1178,13 @@ async function validateCurrentCard(card = currentCard) {
 
 function isGenericInterfaceError(message) {
   const text = trimText(message)
-  return text === '接口异常' || /^interface error$/i.test(text)
+  return text.includes('接口异常') || /interface\s+error/i.test(text)
 }
 
 function designUploadFailureMessage(source = {}, fallback = '设计上传处理失败') {
-  const message = trimText(source.message || source.msg || source.error || source.detail)
+  const errors = normalizeList(payloadValue(source, 'errors'))
+  const warnings = normalizeList(payloadValue(source, 'warnings'))
+  const message = trimText(errors[0] || warnings[0] || payloadValue(source, 'message', 'msg', 'error', 'detail'))
   if (message && !isGenericInterfaceError(message)) return message
   if (sheetType.value === 'mold_repair') {
     return '解析失败：请确认上传的是修图改图图纸文件，或稍后重试'
@@ -1150,7 +1198,7 @@ function responseHasUsableDesignPayload(response = {}) {
     return Boolean(payload?.factoryModel || payload?.factory_model || Number(payload?.totalExceptions || payload?.total_exceptions || 0) > 0 || Array.isArray(payload?.exceptions))
   }
   const parsedCard = normalizeCard(response.data || response)
-  return Boolean(parsedCard.sessionId || parsedCard.previewRows.length)
+  return Boolean(parsedCard.previewRows.length)
 }
 
 function applyRepairCard(source, fileName) {
@@ -1398,7 +1446,7 @@ function normalizeChosenFile(result = {}) {
   if (typeof file === 'string') return { path: file, name: file.split(/[\\/]/).pop() || '设计上传文件' }
   return {
     path: file?.path || file?.tempFilePath || '',
-    name: file?.name || file?.path?.split(/[\\/]/).pop() || file?.tempFilePath?.split(/[\\/]/).pop() || '设计上传文件',
+    name: file?.name || file?.file?.name || file?.path?.split(/[\\/]/).pop() || file?.tempFilePath?.split(/[\\/]/).pop() || '设计上传文件',
   }
 }
 
@@ -1434,6 +1482,11 @@ async function uploadSelectedFile(file) {
       toast.showSuccessToast(response.message || '修图改图已处理')
     } else {
       const parsedCard = normalizeCard(response.data || response)
+      if (!parsedCard.previewRows.length) {
+        applyCard(parsedCard)
+        toast.showErrorToast(designUploadFailureMessage(response, '设计上传解析失败'))
+        return
+      }
       const checkedCard = await validateCurrentCard(parsedCard)
       applyCard(checkedCard)
       if (checkedCard.errors.length) {

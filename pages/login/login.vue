@@ -134,6 +134,18 @@ import { consumePendingScanWorkOrderUrl } from "../../utils/scanWorkOrder";
 
 const REMEMBER_LOGIN_KEY = "remember_login_credentials";
 
+function isTransientRequestError(error) {
+    const message = String(error?.message || error?.errMsg || error || "");
+    return /request:fail|timeout|timed out|network|failed to fetch|econn/i.test(message);
+}
+
+function loginFailureMessage(error) {
+    if (isTransientRequestError(error)) {
+        return "ERP 服务响应超时，请确认后端已启动后重试";
+    }
+    return error?.message || "登录失败";
+}
+
 export default {
     setup() {
         const userStore = useUserStore();
@@ -157,6 +169,7 @@ export default {
             code: "",
             uuid: "",
         });
+        let redirectCheckInFlight = null;
         const formRules = {
             username: {
                 rules: [
@@ -248,23 +261,35 @@ export default {
         };
 
         const redirectIfLoggedIn = async () => {
-            const token = userStore.token.value || uni.getStorageSync(STORAGE_KEY_TOKEN);
-            if (!token) {
-                redirectingToHome.value = false;
-                return false;
+            if (redirectCheckInFlight) {
+                return redirectCheckInFlight;
             }
 
-            redirectingToHome.value = true;
-            const isLoggedIn = await userStore.checkLoginStatus();
-            if (!isLoggedIn) {
-                redirectingToHome.value = false;
-                return false;
-            }
+            redirectCheckInFlight = (async () => {
+                const token = userStore.token.value || uni.getStorageSync(STORAGE_KEY_TOKEN);
+                if (!token) {
+                    redirectingToHome.value = false;
+                    return false;
+                }
 
-            uni.reLaunch({
-                url: consumePendingScanWorkOrderUrl() || "/pages/index/index",
-            });
-            return true;
+                redirectingToHome.value = true;
+                const isLoggedIn = await userStore.checkLoginStatus();
+                if (!isLoggedIn) {
+                    redirectingToHome.value = false;
+                    return false;
+                }
+
+                uni.reLaunch({
+                    url: consumePendingScanWorkOrderUrl() || "/pages/index/index",
+                });
+                return true;
+            })();
+
+            try {
+                return await redirectCheckInFlight;
+            } finally {
+                redirectCheckInFlight = null;
+            }
         };
 
         const extractToken = (res) => {
@@ -319,9 +344,13 @@ export default {
                     }
                 }
             } catch (error) {
-                console.error("登录失败:", error);
-                toast.showErrorToast(error.message || "登录失败");
-                if (captchaEnabled.value) {
+                if (isTransientRequestError(error)) {
+                    console.warn("登录请求超时:", error);
+                } else {
+                    console.error("登录失败:", error);
+                }
+                toast.showErrorToast(loginFailureMessage(error));
+                if (captchaEnabled.value && !isTransientRequestError(error)) {
                     getCaptcha();
                 }
             } finally {

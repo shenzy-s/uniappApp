@@ -99,6 +99,43 @@ export function approvalRequiresVersion(row = {}) {
   ).toLowerCase() === 'purchase_manual_dispatch'
 }
 
+export function approvalReviewedVersion(detail = {}, interaction = {}, selected = {}) {
+  const detailRecord = record(detail)
+  const request = record(detailRecord.request)
+  const task = record(detailRecord.task)
+  const interactionRecord = record(interaction)
+  const sources = [
+    detailRecord,
+    record(detailRecord.businessDetail),
+    record(detailRecord.erpDetail),
+    record(detailRecord.data),
+    record(request.businessData || request.business_data),
+    record(task.businessData || task.business_data),
+    record(detailRecord.businessData || detailRecord.business_data),
+    record(detailRecord.payload),
+    request,
+    task,
+    record(interactionRecord.values),
+    interactionRecord,
+    record(selected)
+  ]
+  for (const source of sources) {
+    const version = firstText(
+      source.approvalVersion,
+      source.approval_version,
+      source.version,
+      source.taskVersion,
+      source.task_version,
+      source.statusVersion,
+      source.status_version,
+      source.expectedVersion,
+      source.expected_version
+    )
+    if (version) return version
+  }
+  return ''
+}
+
 export function hasStableApprovalIdentity(row = {}) {
   return Boolean(
     firstText(row.taskId, row.task_id) &&

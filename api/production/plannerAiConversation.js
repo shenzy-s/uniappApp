@@ -403,6 +403,7 @@ export const productionPlannerAiConversationApi = {
   },
 
   async getMoldZipImportTask(sessionId, taskId) {
+    if (!sessionId || !taskId) return { code: -1, message: '会话或任务不存在', data: {} }
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/mold-zip/import-task/${encodeURIComponent(taskId)}`,
@@ -415,6 +416,7 @@ export const productionPlannerAiConversationApi = {
   },
 
   async getCostSheetPreplanTask(sessionId, taskId) {
+    if (!sessionId || !taskId) return { code: -1, message: '会话或任务不存在', data: {} }
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preplan-task/${encodeURIComponent(taskId)}`,

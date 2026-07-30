@@ -213,15 +213,23 @@
 
             <view v-if="warehouseOutsourceSupplyTasks.length" class="task-group-card">
               <view class="task-group-head" @click="toggleWarehouseOutsourceGroup">
-                <view>
-                  <text class="task-group-title">委外供料发货</text>
-                  <text class="task-group-subtitle">{{ warehouseOutsourceSupplyTasks.length }} 项，展开后处理发货</text>
+                <view class="task-group-heading">
+                  <view class="task-group-icon">
+                    <uni-icons type="paperplane" size="18" color="#0f766e" />
+                  </view>
+                  <view>
+                    <text class="task-group-title">委外供料发货</text>
+                    <text class="task-group-subtitle">{{ warehouseOutsourceSupplyTasks.length }} 项，展开后处理发货</text>
+                  </view>
                 </view>
-                <uni-icons :type="warehouseOutsourceOpen ? 'up' : 'down'" size="16" color="#334155" />
+                <view class="task-group-toggle">
+                  <text>{{ warehouseOutsourceSupplyTasks.length }}</text>
+                  <uni-icons :type="warehouseOutsourceOpen ? 'up' : 'down'" size="16" color="#0f766e" />
+                </view>
               </view>
               <view v-if="warehouseOutsourceOpen" class="task-list inner">
-                <view v-for="task in warehouseOutsourceSupplyTasks" :key="taskKey(task)" class="task-card">
-                  <view class="task-card-head">
+                <view v-for="task in warehouseOutsourceSupplyTasks" :key="taskKey(task)" class="task-card shipment-task-card">
+                  <view class="task-card-head shipment-card-head">
                     <view>
                       <view class="tag-row">
                         <text class="tag warning">待处理</text>
@@ -233,37 +241,40 @@
                     <text class="task-time">{{ formatTime(task.updated_at || task.updatedAt || task.created_at || task.createdAt) }}</text>
                   </view>
 
-                  <view class="task-meta">
-                    <view v-for="meta in warehouseTaskMeta(task)" :key="meta.label">
+                  <view class="task-meta shipment-meta">
+                    <view v-for="meta in outsourceShipmentMeta(task)" :key="meta.label" class="wide">
                       <text>{{ meta.label }}</text>
                       <text>{{ meta.value }}</text>
                     </view>
                   </view>
 
-                  <view class="detail-title">
-                    <text>发货明细</text>
-                    <text>{{ warehouseTaskDetails(task).length }} 条</text>
+                  <view class="detail-title shipment-detail-title">
+                    <text>待发货明细</text>
+                    <text class="detail-count">{{ warehouseTaskDetails(task).length }} 条</text>
                   </view>
                   <scroll-view class="table-scroll" scroll-x>
-                    <view class="detail-table">
+                    <view class="detail-table shipment-detail-table">
                       <view class="detail-row detail-head">
+                        <text>零件号</text>
                         <text>名称</text>
-                        <text>物料编码</text>
                         <text>数量</text>
-                        <text>仓库</text>
+                        <text>来源</text>
                       </view>
-                      <view v-if="!warehouseTaskDetails(task).length" class="detail-empty">当前待办没有返回明细。</view>
+                      <view v-if="!warehouseTaskDetails(task).length" class="detail-empty">当前委外原料待发货任务没有返回明细。</view>
                       <view v-for="(row, rowIndex) in warehouseTaskDetails(task)" :key="`outsource-detail-${rowIndex}`" class="detail-row">
-                        <text>{{ detailName(row) }}</text>
                         <text>{{ detailCode(row) }}</text>
+                        <text>{{ detailName(row) }}</text>
                         <text>{{ detailQuantity(row) }}</text>
-                        <text>{{ detailWarehouse(row, task) }}</text>
+                        <text>{{ outsourceShipmentRowSource(row, task) }}</text>
                       </view>
                     </view>
                   </scroll-view>
 
-                  <view v-if="canSubmitWarehouseTask(task)" class="erp-actions">
-                    <text>ERP 操作</text>
+                  <view v-if="canSubmitWarehouseTask(task)" class="erp-actions shipment-actions">
+                    <view class="erp-action-label">
+                      <text>ERP 操作</text>
+                      <text>确认后将同步更新发货状态</text>
+                    </view>
                     <button class="primary-action" :disabled="workflowSubmitting" @click="submitWarehouseTask(task)">
                       <uni-icons type="paperplane" size="15" color="#fff" />
                       <text>{{ workflowSubmitting ? '提交中' : warehouseTaskActionLabel(task) }}</text>
@@ -1408,11 +1419,73 @@ function isOutsourceMaterialSupplyTask(task = {}) {
   const notificationType = compactText(payload.notificationType || payload.notification_type).toLowerCase()
   return taskType === 'outsource_material_supply_task' || notificationType === 'outsource_material_supply_task'
 }
+function outsourceSupplyPayload(task = {}) {
+  const rawPayload = getRecord(task.payload) || {}
+  const warehousePayload = getRecord(rawPayload.warehouse) || {}
+  const outsourcePayload = getRecord(rawPayload.outsource) || {}
+  return { ...rawPayload, ...warehousePayload, ...outsourcePayload }
+}
 function warehouseTaskDetails(task = {}) {
-  const payload = taskPayload(task)
+  const payload = isOutsourceMaterialSupplyTask(task) ? outsourceSupplyPayload(task) : taskPayload(task)
   const order = getRecord(payload.order) || {}
   const stock = getRecord(payload.stock) || {}
-  return [getArray(payload.details), getArray(payload.detailList), getArray(payload.materials), getArray(payload.items), getArray(order.details), getArray(stock.details), getArray(stock.batches)].find((items) => items.length) || []
+  return [getArray(payload.lines), getArray(payload.details), getArray(payload.detailList), getArray(payload.materials), getArray(payload.items), getArray(order.details), getArray(stock.details), getArray(stock.batches)].find((items) => items.length) || []
+}
+function outsourceShipmentSource(task = {}) {
+  const payload = outsourceSupplyPayload(task)
+  const explicit = firstText(payload.sourceLabel, payload.source_label)
+  if (explicit) return displayValue(explicit)
+  const sourceType = compactText(payload.sourceType || payload.source_type).toLowerCase()
+  const sourceTypeLabels = {
+    material_stock: '物料库',
+    semi_finished_stock: '半成品库',
+    purchase_direct: '供应商直发'
+  }
+  return displayValue(sourceTypeLabels[sourceType] || sourceType)
+}
+function outsourceShipmentMeta(task = {}) {
+  const payload = outsourceSupplyPayload(task)
+  const processor = getRecord(payload.processor) || {}
+  const order = getRecord(payload.order) || {}
+  const details = warehouseTaskDetails(task)
+  return [
+    {
+      label: '加工方',
+      value: displayValue(firstText(
+        payload.processorName,
+        payload.processor_name,
+        payload.supplierName,
+        payload.supplier_name,
+        order.processorName,
+        order.processor_name,
+        processor.name,
+        ...details.map((row) => firstText(row.processorName, row.processor_name, row.supplierName, row.supplier_name))
+      ))
+    },
+    { label: '来源', value: outsourceShipmentSource(task) },
+    {
+      label: '收货地址',
+      value: displayValue(firstText(
+        payload.processorAddress,
+        payload.processor_address,
+        payload.deliveryAddress,
+        payload.delivery_address,
+        payload.address,
+        order.processorAddress,
+        order.processor_address,
+        processor.address
+      ))
+    }
+  ]
+}
+function outsourceShipmentRowSource(row = {}, task = {}) {
+  return displayValue(firstText(
+    row.sourceLabel,
+    row.source_label,
+    row.sourceName,
+    row.source_name,
+    outsourceShipmentSource(task)
+  ))
 }
 function warehouseTaskBadge(task = {}) { return isOutsourceMaterialSupplyTask(task) ? '发货确认' : '入库确认' }
 function warehouseTaskTitle(task = {}) {
@@ -2191,6 +2264,15 @@ onShow(() => {
 .state-card.error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 .task-list,.trace-list { margin-top: 18rpx; display: grid; gap: 18rpx; }
 .task-list.inner { margin-top: 0; padding: 16rpx; background: #f8fafc; border-top: 1rpx solid #e2e8f0; }
+.task-group-card { min-width: 0; border: 1rpx solid #cfe5e1; border-radius: 18rpx; background: #fff; box-shadow: 0 12rpx 32rpx rgba(15,118,110,.08); overflow: hidden; }
+.task-group-head { min-height: 98rpx; padding: 16rpx 18rpx; background: linear-gradient(135deg, #f0fdfa 0%, #f8fafc 72%); display: flex; align-items: center; justify-content: space-between; gap: 16rpx; box-sizing: border-box; }
+.task-group-heading { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14rpx; }
+.task-group-heading > view:last-child { min-width: 0; }
+.task-group-icon { flex: 0 0 auto; width: 58rpx; height: 58rpx; border: 1rpx solid #99f6e4; border-radius: 16rpx; background: #ccfbf1; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1rpx rgba(255,255,255,.7); }
+.task-group-title { display: block; color: #134e4a; font-size: 26rpx; line-height: 1.3; font-weight: 900; }
+.task-group-subtitle { display: block; margin-top: 5rpx; color: #64748b; font-size: 20rpx; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-group-toggle { flex: 0 0 auto; min-width: 68rpx; height: 48rpx; padding: 0 10rpx 0 14rpx; border: 1rpx solid #99f6e4; border-radius: 999rpx; background: rgba(255,255,255,.88); display: flex; align-items: center; justify-content: center; gap: 6rpx; box-sizing: border-box; }
+.task-group-toggle > text { color: #0f766e; font-size: 21rpx; font-weight: 900; }
 .task-card,.order-panel,.composer-card { width: 100%; max-width: 100%; min-width: 0; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); box-sizing: border-box; overflow: hidden; }
 .task-card { padding: 0; }
 .task-card.expanded { border-color: #cbd5e1; }
@@ -2242,6 +2324,35 @@ onShow(() => {
 .erp-actions > text { color: #0f172a; font-size: 24rpx; font-weight: 900; }
 .primary-action { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 20rpx; border: 0; border-radius: 12rpx; background: #3f7568; color: #fff; display: flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 23rpx; font-weight: 900; }
 .primary-action[disabled] { opacity: .65; }
+.shipment-task-card { border-color: #cbdedb; border-top: 6rpx solid #0f766e; border-radius: 16rpx; box-shadow: 0 14rpx 34rpx rgba(15,23,42,.08); }
+.shipment-card-head { padding: 18rpx 18rpx 16rpx; border-bottom: 1rpx solid #dce9e7; background: linear-gradient(180deg, #f7fffd 0%, #fff 100%); }
+.shipment-card-head .tag-row { margin-bottom: 9rpx; }
+.shipment-card-head .tag { padding: 4rpx 11rpx; font-size: 19rpx; }
+.shipment-card-head .task-title { color: #102a2a; font-size: 28rpx; letter-spacing: .2rpx; }
+.shipment-card-head .task-kind { color: #7c8f8d; }
+.shipment-card-head .task-time { margin-top: 0; padding: 5rpx 10rpx; border-radius: 999rpx; background: #eef6f4; color: #5f7774; font-size: 19rpx; }
+.shipment-meta { margin: 0; padding: 16rpx 18rpx 6rpx; border-left: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
+.shipment-meta view { padding: 13rpx 14rpx; border: 1rpx solid #e1ecea; border-radius: 12rpx; background: #f8fbfa; }
+.shipment-meta view.wide { grid-column: 1 / -1; }
+.shipment-meta text:first-child { color: #718582; font-size: 19rpx; }
+.shipment-meta text:last-child { margin-top: 5rpx; color: #183332; font-size: 22rpx; line-height: 1.35; white-space: normal; word-break: break-word; }
+.shipment-detail-title { margin-top: 0; padding: 16rpx 18rpx 0; font-size: 24rpx; }
+.shipment-detail-title > text:first-child { position: relative; padding-left: 17rpx; }
+.shipment-detail-title > text:first-child::before { content: ''; position: absolute; left: 0; top: 50%; width: 7rpx; height: 24rpx; border-radius: 999rpx; background: #14b8a6; transform: translateY(-50%); }
+.shipment-detail-title .detail-count { padding: 4rpx 11rpx; border-radius: 999rpx; background: #ecfdf5; color: #0f766e; font-size: 19rpx; }
+.shipment-task-card .table-scroll { width: calc(100% - 36rpx); margin: 12rpx 18rpx 0; }
+.shipment-detail-table { border-color: #dce8e6; border-radius: 12rpx; }
+.shipment-detail-table .detail-head { background: #f0f7f6; }
+.shipment-detail-table .detail-head text { color: #58716e; }
+.shipment-detail-table .detail-row text { border-color: #e3eceb; }
+.shipment-detail-table .detail-empty { padding: 24rpx 16rpx; color: #82938f; text-align: center; background: #fcfefd; }
+.shipment-actions { margin-top: 16rpx; padding: 16rpx 18rpx 18rpx; border-top: 1rpx solid #e2ecea; background: #f7faf9; flex-wrap: nowrap; }
+.erp-action-label { flex: 1; min-width: 0; }
+.erp-action-label text { display: block; }
+.erp-action-label text:first-child { color: #183332; font-size: 23rpx; font-weight: 900; }
+.erp-action-label text:last-child { margin-top: 4rpx; color: #7a8e8a; font-size: 18rpx; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shipment-actions .primary-action { flex: 0 0 auto; height: 62rpx; min-height: 62rpx; padding: 0 22rpx; border-radius: 14rpx; background: linear-gradient(135deg, #0f766e, #278a79); box-shadow: 0 8rpx 18rpx rgba(15,118,110,.22); }
+.shipment-actions .primary-action:active { transform: translateY(1rpx); box-shadow: 0 4rpx 10rpx rgba(15,118,110,.18); }
 .order-search { height: 68rpx; min-height: 68rpx; padding: 0 16rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; display: flex; align-items: center; gap: 12rpx; box-sizing: border-box; }
 .order-search input { flex: 1; min-width: 0; height: 64rpx; color: #0f172a; font-size: 23rpx; }
 .query-btn { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
@@ -2414,6 +2525,7 @@ onShow(() => {
 button::after { border: 0; }
 @media screen and (max-width: 480px) {
   .task-meta,.order-stats,.inbound-choice-panel { grid-template-columns: 1fr; }
+  .shipment-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .order-stats view { border-right: 0; border-bottom: 1rpx solid #e2e8f0; }
   .order-stats view:last-child { border-bottom: 0; }
   .order-panel-head { align-items: stretch; flex-direction: column; }

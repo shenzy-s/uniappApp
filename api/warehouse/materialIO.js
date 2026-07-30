@@ -124,7 +124,7 @@ export const materialIOApi = {
     }
   },
 
-  async listPurchaseInboundOrders({ query = '', limit = 200, partnerId = null } = {}) {
+  async listPurchaseInboundOrders({ query = '', limit = 200, partnerId = null, orderId = null } = {}) {
     try {
       const params = { limit }
       const keyword = normalizeText(query)
@@ -133,6 +133,9 @@ export const materialIOApi = {
       }
       if (partnerId != null) {
         params.partnerId = partnerId
+      }
+      if (orderId != null) {
+        params.orderId = orderId
       }
       const res = await http.get('/material/mobile/purchase-inbound-orders', params)
       return success(Array.isArray(res?.rows) ? res.rows : [], 'success')

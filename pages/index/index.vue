@@ -59,12 +59,20 @@
           </view>
           <view :class="isMenuGroupExpanded(group.key) ? 'drawer-group-body expanded' : 'drawer-group-body'">
             <template v-for="item in group.displayItems" :key="item.displayKey">
-              <view v-if="item.type === 'parent'" class="drawer-parent-item" @click="toggleMenuParent(item.key)">
+              <view
+                v-if="item.type === 'parent'"
+                :class="['drawer-parent-item', { disabled: item.disabled }]"
+                @click="toggleMenuParent(item.key)"
+              >
                 <view class="drawer-parent-icon">
                   <text>{{ item.name.slice(0, 1) }}</text>
                 </view>
-                <view class="drawer-item-main">
+                <view
+                  class="drawer-item-main"
+                  @click.stop="item.path ? navigateFromDrawerItem(item) : toggleMenuParent(item.key)"
+                >
                   <text class="drawer-item-name">{{ item.name }}</text>
+                  <text v-if="item.badgeText" class="drawer-item-badge">{{ item.badgeText }}</text>
                 </view>
                 <uni-icons :type="isMenuParentExpanded(item.key) ? 'up' : 'down'" size="15" color="#94a3b8" />
               </view>
@@ -99,6 +107,8 @@ import { onShow } from '@dcloudio/uni-app'
 import BottomNav from '../../components/bottom-nav/bottom-nav.vue'
 import DashboardWorkbench from '../dashboard/workbench.vue'
 import { userApi } from '../../api/system/user'
+import { menuApi } from '../../api/system/menu'
+import { navigationCatalogItems } from '../../api/system/menuNavigationProjection'
 import { messageApi } from '../../api/system/message'
 import { workflowApplicationApi } from '../../api/workflow/application'
 import { workflowTodoApi } from '../../api/workflow/todo'
@@ -183,18 +193,21 @@ function getRouteKey(route = {}) {
   const routeName = normalizeText(route.routeName || route.name)
   const query = typeof route.query === 'string' ? route.query : JSON.stringify(route.query || {})
 
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('design_user')) return 'ai:designUser'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('design_manager')) return 'ai:designManager'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_user')) return 'ai:purchaseUser'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('purchase_manager')) return 'ai:purchaseManager'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('outsource_manager')) return 'ai:purchaseUser'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('general_manager')) return 'ai:generalManager'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('warehouse_user')) return 'ai:warehouseUser'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('production_planner')) return 'ai:productionPlanner'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('supplier')) return 'ai:supplier'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('processor')) return 'ai:processor'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('quality_user')) return 'ai:qualityUser'
-  if ((component === 'ai/procurementConversation' || path.includes('procurement-conversation')) && query.includes('finance_user')) return 'ai:financeUser'
+  const isAiConversation = component === 'ai/procurementConversation'
+    || path.includes('procurement-conversation')
+    || path.includes('role-conversation')
+  if (isAiConversation && query.includes('design_user')) return 'ai:designUser'
+  if (isAiConversation && query.includes('design_manager')) return 'ai:designManager'
+  if (isAiConversation && query.includes('purchase_user')) return 'ai:purchaseUser'
+  if (isAiConversation && query.includes('purchase_manager')) return 'ai:purchaseManager'
+  if (isAiConversation && query.includes('outsource_manager')) return 'ai:purchaseUser'
+  if (isAiConversation && query.includes('general_manager')) return 'ai:generalManager'
+  if (isAiConversation && query.includes('warehouse_user')) return 'ai:warehouseUser'
+  if (isAiConversation && query.includes('production_planner')) return 'ai:productionPlanner'
+  if (isAiConversation && query.includes('supplier')) return 'ai:supplier'
+  if (isAiConversation && query.includes('processor')) return 'ai:processor'
+  if (isAiConversation && query.includes('quality_user')) return 'ai:qualityUser'
+  if (isAiConversation && query.includes('finance_user')) return 'ai:financeUser'
   if (
     path === 'inspection-record' ||
     routeName === 'QualityInspectionRecord' ||
@@ -237,6 +250,8 @@ export default {
     const toast = useToast()
     const routerMenus = ref([])
     const routerMenusLoaded = ref(false)
+    const navigationCatalog = ref([])
+    const navigationCatalogLoaded = ref(false)
     const todoPendingCount = ref(0)
     const unreadMessageCount = ref(0)
     const applicationCount = ref(0)
@@ -2652,12 +2667,16 @@ export default {
       const component = getRouteComponent(route)
       const path = normalizeRoutePath(route.path)
       const query = getRouteQuery(route)
-      if (component !== 'ai/procurementConversation' && !path.includes('procurement-conversation')) {
+      if (
+        component !== 'ai/procurementConversation'
+        && !path.includes('procurement-conversation')
+        && !path.includes('role-conversation')
+      ) {
         return ''
       }
       const roleResident = normalizeText(
         query.match(/roleResident["'=\s:]+([a-zA-Z0-9_-]+)/)?.[1]
-        || path.match(/procurement-conversation\/([^/?#]+)/)?.[1]?.replace(/-/g, '_')
+        || path.match(/(?:procurement|role)-conversation\/([^/?#]+)/)?.[1]?.replace(/-/g, '_')
       )
       return aiRolePageMap.get(roleResident) || '/pages/purchase/aiConversation/index'
     }
@@ -2927,6 +2946,225 @@ export default {
       return mergeStaticFallbackItems(groups)
     }
 
+    function catalogNodeOrder(node = {}, index = 0) {
+      const value = Number(node.order)
+      return Number.isFinite(value) ? value : index
+    }
+
+    function catalogSourceMenuId(node = {}) {
+      const value = Number(
+        node.sourceMenuId
+        ?? node.source_menu_id
+        ?? node.primaryRoute?.sourceMenuId
+        ?? node.primaryRoute?.source_menu_id
+        ?? node.primary_route?.sourceMenuId
+        ?? node.primary_route?.source_menu_id
+      )
+      return Number.isFinite(value) && value > 0 ? value : null
+    }
+
+    function catalogCanonicalPath(node = {}) {
+      const primaryRoute = node.primaryRoute ?? node.primary_route ?? {}
+      return normalizeText(
+        node.canonicalPath
+        ?? node.canonical_path
+        ?? primaryRoute.canonicalPath
+        ?? primaryRoute.canonical_path
+      )
+    }
+
+    function catalogRouteName(node = {}) {
+      const primaryRoute = node.primaryRoute ?? node.primary_route ?? {}
+      return normalizeText(
+        node.routeName
+        ?? node.route_name
+        ?? primaryRoute.routeName
+        ?? primaryRoute.route_name
+      )
+    }
+
+    function catalogQuery(node = {}) {
+      const primaryRoute = node.primaryRoute ?? node.primary_route ?? {}
+      return node.query ?? primaryRoute.query ?? {}
+    }
+
+    function routeMenuId(route = {}) {
+      const value = Number(route.menuId ?? route.menu_id ?? route.id ?? route.meta?.menuId ?? route.meta?.menu_id)
+      return Number.isFinite(value) && value > 0 ? value : null
+    }
+
+    function buildRouterMenuIndex() {
+      const byId = new Map()
+      const byPath = new Map()
+      const byName = new Map()
+
+      function indexPath(value, route) {
+        const path = normalizeRoutePath(value).split(/[?#]/, 1)[0]
+        if (path && !byPath.has(path)) byPath.set(path, route)
+      }
+
+      function walk(routes = [], parentPath = '') {
+        toArray(routes).forEach((route) => {
+          const rawRoutePath = normalizeText(route.path)
+          const routePath = normalizeRoutePath(rawRoutePath).split(/[?#]/, 1)[0]
+          const fullPath = rawRoutePath.startsWith('/')
+            ? routePath
+            : [parentPath, routePath].filter(Boolean).join('/')
+          const indexedRoute = fullPath && fullPath !== routePath ? { ...route, path: fullPath } : route
+          const menuId = routeMenuId(route)
+          if (menuId && !byId.has(menuId)) byId.set(menuId, indexedRoute)
+          indexPath(routePath, indexedRoute)
+          indexPath(fullPath, indexedRoute)
+          indexPath(route.component, indexedRoute)
+          const routeName = normalizeText(route.routeName || route.name)
+          if (routeName && !byName.has(routeName)) byName.set(routeName, indexedRoute)
+          walk(route.children, fullPath)
+        })
+      }
+
+      walk(routerMenus.value)
+      return { byId, byPath, byName }
+    }
+
+    function findCatalogRouterMenu(node = {}, routerIndex) {
+      const menuId = catalogSourceMenuId(node)
+      if (menuId && routerIndex.byId.has(menuId)) return routerIndex.byId.get(menuId)
+      const path = normalizeRoutePath(catalogCanonicalPath(node)).split(/[?#]/, 1)[0]
+      if (path && routerIndex.byPath.has(path)) return routerIndex.byPath.get(path)
+      const routeName = catalogRouteName(node)
+      if (routeName && routerIndex.byName.has(routeName)) return routerIndex.byName.get(routeName)
+      return null
+    }
+
+    function createCatalogRoute(node = {}, routerIndex) {
+      const matchedRoute = findCatalogRouterMenu(node, routerIndex) || {}
+      const canonicalPath = catalogCanonicalPath(node)
+      const title = normalizeText(node.title) || getRouteTitle(matchedRoute)
+      return {
+        ...matchedRoute,
+        menuId: catalogSourceMenuId(node) ?? routeMenuId(matchedRoute),
+        path: canonicalPath || matchedRoute.path || '',
+        routeName: catalogRouteName(node) || matchedRoute.routeName || matchedRoute.name,
+        query: catalogQuery(node),
+        orderNum: catalogNodeOrder(node),
+        icon: node.icon || matchedRoute.icon,
+        meta: {
+          ...(matchedRoute.meta || {}),
+          title,
+          orderNum: catalogNodeOrder(node),
+        },
+      }
+    }
+
+    function appendCatalogQuery(path, query = {}) {
+      const text = normalizeText(path)
+      if (!text || !query || typeof query !== 'object' || Array.isArray(query)) return text
+      const queryText = Object.entries(query)
+        .filter(([, value]) => value !== undefined && value !== null && normalizeText(value) !== '')
+        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+        .join('&')
+      if (!queryText) return text
+      return `${text}${text.includes('?') ? '&' : '?'}${queryText}`
+    }
+
+    function catalogUnavailableBadge(node = {}) {
+      const badge = normalizeText(node.badge)
+      if (badge) return badge
+      const kind = normalizeText(node.kind).toLowerCase()
+      const status = normalizeText(node.status).toLowerCase()
+      if (kind === 'planned' || status === 'planned') return '建设中'
+      if (kind === 'disabled' || status === 'disabled') return '暂不开放'
+      return '移动端待适配'
+    }
+
+    function createCatalogMenuItem(node = {}, orderPath = [], parent = {}, routerIndex) {
+      const route = createCatalogRoute(node, routerIndex)
+      const routeItem = createMenuItemFromRoute(route, orderPath, parent.name || '', parent.orderPath || [])
+      const palette = getPaletteForOrder(orderPath)
+      const title = normalizeText(node.title) || getRouteTitle(route) || '未命名菜单'
+      const unavailable = ['planned', 'disabled'].includes(normalizeText(node.kind).toLowerCase())
+        || ['planned', 'disabled'].includes(normalizeText(node.status).toLowerCase())
+        || !routeItem
+      const baseItem = routeItem || {
+        ...palette,
+        icon: normalizeText(node.icon || title.slice(0, 1) || '菜').slice(0, 1),
+        path: '',
+        permissions: [],
+        orderPath,
+      }
+      return {
+        ...baseItem,
+        name: title,
+        path: unavailable ? '' : appendCatalogQuery(baseItem.path, catalogQuery(node)),
+        parentName: parent.name || '',
+        parentOrderPath: parent.orderPath || [],
+        parentPath: parent.primaryItem?.path || '',
+        parentDisabled: parent.primaryItem?.disabled || false,
+        parentBadgeText: parent.primaryItem?.badgeText || '',
+        disabled: unavailable,
+        badgeText: unavailable ? catalogUnavailableBadge(node) : normalizeText(node.badge || baseItem.badgeText),
+        catalogDriven: true,
+        navKey: normalizeText(node.navKey ?? node.nav_key),
+        sourceMenuId: catalogSourceMenuId(node),
+      }
+    }
+
+    function catalogPrimaryNode(node = {}) {
+      const primaryRoute = node.primaryRoute ?? node.primary_route
+      if (!primaryRoute) return null
+      return {
+        ...primaryRoute,
+        navKey: `${normalizeText(node.navKey ?? node.nav_key)}#primary`,
+        title: normalizeText(node.title),
+        kind: 'route',
+        status: 'enabled',
+        order: catalogNodeOrder(node),
+        icon: node.icon,
+      }
+    }
+
+    function collectCatalogItems(nodes = [], rootOrderPath = [], routerIndex, parent = {}) {
+      const items = []
+      toArray(nodes)
+        .map((node, index) => ({ node, index, orderPath: [...rootOrderPath, catalogNodeOrder(node, index), index] }))
+        .sort((left, right) => compareOrderPath(left.orderPath, right.orderPath))
+        .forEach(({ node, orderPath }) => {
+          const children = toArray(node.children)
+          if (normalizeText(node.kind).toLowerCase() === 'group' && children.length > 0) {
+            const primaryNode = catalogPrimaryNode(node)
+            const primaryItem = primaryNode
+              ? createCatalogMenuItem(primaryNode, orderPath, parent, routerIndex)
+              : null
+            items.push(...collectCatalogItems(children, orderPath, routerIndex, {
+              name: normalizeText(node.title),
+              orderPath,
+              primaryItem,
+            }))
+            return
+          }
+          items.push(createCatalogMenuItem(node, orderPath, parent, routerIndex))
+        })
+      return items
+    }
+
+    function buildCatalogGroups() {
+      const routerIndex = buildRouterMenuIndex()
+      return toArray(navigationCatalog.value)
+        .map((node, index) => {
+          const orderPath = [catalogNodeOrder(node, index), index]
+          return {
+            key: normalizeText(node.navKey ?? node.nav_key) || `catalog-${index}`,
+            title: normalizeText(node.title),
+            order: catalogNodeOrder(node, index),
+            orderPath,
+            catalogDriven: true,
+            items: collectCatalogItems(node.children, orderPath, routerIndex),
+          }
+        })
+        .filter((group) => group.title && group.items.length > 0)
+        .sort((left, right) => compareOrderPath(left.orderPath, right.orderPath))
+    }
+
     function mergeStaticFallbackItems(groups = []) {
       const backendOrderIndex = buildBackendOrderIndex()
       const mergedGroups = groups.map((group) => ({
@@ -3000,6 +3238,10 @@ export default {
               key: parentKey,
               displayKey: `parent:${parentKey}`,
               name: parentName,
+              path: item.parentPath || '',
+              disabled: item.parentDisabled || false,
+              badgeText: item.parentBadgeText || '',
+              catalogDriven: item.catalogDriven || false,
               orderPath: group.parentOrderMap?.get(parentName) || (item.parentOrderPath?.length ? item.parentOrderPath : item.orderPath),
               children: [],
             }
@@ -3054,6 +3296,9 @@ export default {
     }
 
     function canDisplayMenuItem(item = {}) {
+      if (item.catalogDriven) {
+        return !item.hidden
+      }
       return !item.hidden
         && !isHiddenInDrawer(item)
         && hasMenuItemAccess(item)
@@ -3358,9 +3603,17 @@ export default {
       roleKeys.value
       permissionKeys.value
       routerMenusLoaded.value
+      navigationCatalogLoaded.value
       todoPendingCount.value
       unreadMessageCount.value
       applicationCount.value
+      if (navigationCatalogLoaded.value && navigationCatalog.value.length > 0) {
+        return buildCatalogGroups()
+          .map(filterVisibleItems)
+          .map(withMenuBadges)
+          .map((group) => ({ ...group, displayItems: createDisplayItems(group) }))
+          .filter((group) => group.items.length > 0)
+      }
       const groups = (routerMenusLoaded.value ? buildBackendGroups() : buildStaticGroups())
         .map(filterVisibleItems)
         .map(withMenuBadges)
@@ -3377,13 +3630,29 @@ export default {
 
     async function loadRouterMenus() {
       try {
-        const response = await userApi.getRouters()
-        routerMenus.value = toArray(response?.data)
+        const [routerResult, catalogResult] = await Promise.allSettled([
+          userApi.getRouters(),
+          menuApi.navigationCatalog(),
+        ])
+        if (routerResult.status === 'fulfilled') {
+          routerMenus.value = toArray(routerResult.value?.data)
+        } else {
+          console.error('Load router menus failed:', routerResult.reason)
+          routerMenus.value = []
+        }
+        if (catalogResult.status === 'fulfilled' && Number(catalogResult.value?.code ?? 200) === 200) {
+          navigationCatalog.value = navigationCatalogItems(catalogResult.value)
+        } else {
+          console.error('Load navigation catalog failed:', catalogResult.reason || catalogResult.value?.message)
+          navigationCatalog.value = []
+        }
       } catch (error) {
-        console.error('Load router menus failed:', error)
+        console.error('Load navigation menus failed:', error)
         routerMenus.value = []
+        navigationCatalog.value = []
       } finally {
         routerMenusLoaded.value = true
+        navigationCatalogLoaded.value = true
         syncExpandedMenuGroups()
       }
     }
@@ -3602,6 +3871,7 @@ export default {
 .drawer-item.disabled:active { background:transparent; }
 .drawer-item.nested { margin-left:28rpx; padding-left:10rpx; }
 .drawer-parent-item { min-height:68rpx; padding:8rpx 10rpx; border-radius:14rpx; display:flex; align-items:center; box-sizing:border-box; position:relative; }
+.drawer-parent-item.disabled { opacity:.68; }
 .drawer-parent-item:active { background:#f1f7ff; }
 .drawer-parent-icon { width:44rpx; height:44rpx; margin-right:12rpx; border-radius:12rpx; background:#f1f7ff; color:#2563eb; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .drawer-parent-icon text { font-size:21rpx; font-weight:900; }

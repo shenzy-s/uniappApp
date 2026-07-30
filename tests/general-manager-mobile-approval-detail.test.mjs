@@ -4,15 +4,28 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('总经理审批待办与对账任务分流', () => {
+function loadApprovalDetailExtractor(page) {
+  const start = page.indexOf('function extractPriceApprovalState')
+  const end = page.indexOf('function priceApprovalApiMessage', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
+  const source = page.slice(start, end)
+  const record = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  return new Function('record', `${source}; return extractPriceApprovalDetail`)(record)
+}
+
+test('总经理审批工具、价格审批任务与对账任务按 Web 规则分流', () => {
   const page = read('pages/generalManager/aiConversation/index.vue')
 
   assert.match(page, /function isApprovalWorkbenchCoveredTask/)
   assert.match(page, /domain === 'reconcile'\) return false/)
   assert.match(page, /taskType\.includes\('approval'\)/)
   assert.match(page, /\['purchase_price_approval', 'outsource_order', 'design_order'\]\.includes\(businessType\)/)
-  assert.match(page, /activeTasks: directActive\.filter\(isActiveFinanceTask\)\.filter\(\(task\) => !isApprovalWorkbenchCoveredTask\(task\)\)/)
+  assert.match(page, /function isErpPriceApprovalRoleTask/)
+  assert.match(page, /activeTasks: directActive\.filter\(isActiveFinanceTask\)\.filter\(isGeneralManagerVisibleTask\)/)
   assert.match(page, /@click="openPriceApproval\(row\)"/)
+  assert.match(page, /v-if="isErpPriceApprovalRoleTask\(item\)"/)
+  assert.match(page, /@click="openPriceApproval\(item\)"/)
   assert.match(page, /@click\.stop="openStatement\(item\)"/)
 })
 
@@ -22,6 +35,12 @@ test('总经理 ERP 审批详情消费通用流程与明细契约', () => {
   assert.match(page, /approvalDetailWidget/)
   assert.match(page, /approvalWorkflowRows/)
   assert.match(page, /approvalBusinessDetailSections/)
+  assert.match(page, /const detail = record\(state\.detail \|\| data\.detail \|\| payload\.detail\)/)
+  assert.match(page, /\.\.\.detail,/)
+  assert.match(page, /Object\.keys\(detailWidget\)\.length \? \{ detailWidget \}/)
+  assert.match(page, /normalizeApprovalDetailActions/)
+  assert.match(page, /values\.rejectSupported === true/)
+  assert.match(page, /normalizeList\(actionField\?\.options\)/)
   assert.match(page, />流程名称</)
   assert.match(page, />当前节点</)
   assert.match(page, />发起人</)
@@ -30,5 +49,55 @@ test('总经理 ERP 审批详情消费通用流程与明细契约', () => {
   assert.match(page, /v-for="\(section, sectionIndex\) in erpApprovalDetailSections"/)
   assert.match(page, /v-if="canRejectErpApproval"/)
   assert.match(page, /v-if="canApproveErpApproval"/)
+  assert.match(page, /function erpApprovalDecision/)
+  assert.match(page, /function isErpApprovalSubmitted/)
+  assert.match(page, /decision\.endsWith\('\.submitted'\)/)
+  assert.match(page, /response\.code !== API_CODE_SUCCESS \|\| !isErpApprovalSubmitted\(response\)/)
+  assert.match(page, /data\.assistant_message/)
   assert.match(page, /Promise\.allSettled\(\[loadPriceApprovalInbox\(\), loadRoleQueueTodo\(\)\]\)/)
+})
+
+test('总经理审批详情保留重采版本并合并展示契约', () => {
+  const page = read('pages/generalManager/aiConversation/index.vue')
+  const extractPriceApprovalDetail = loadApprovalDetailExtractor(page)
+  const detail = extractPriceApprovalDetail({
+    data: {
+      decision: 'workflow.procurement.general_manager_approval.detail_loaded',
+      data: {
+        approvalState: {
+          detail: {
+            approvalVersion: '4',
+            statusVersion: 4,
+            task: { taskId: 2050, approvalVersion: '4' }
+          },
+          selected: { requestId: 2, taskId: 2050 }
+        },
+        detailWidget: { title: 'ERP审批详情', sections: [] },
+        interaction: { actions: ['approve', 'reject'] }
+      }
+    }
+  })
+
+  assert.equal(detail.approvalVersion, '4')
+  assert.equal(detail.statusVersion, 4)
+  assert.equal(detail.task.taskId, 2050)
+  assert.deepEqual(detail.selected, { requestId: 2, taskId: 2050 })
+  assert.equal(detail.detailWidget.title, 'ERP审批详情')
+  assert.deepEqual(detail.interaction.actions, ['approve', 'reject'])
+  assert.match(page, /source\.statusVersion/)
+  assert.match(page, /manualDispatch\.statusVersion/)
+})
+
+test('总经理委外下单审批不会被强制路由成价格审批', () => {
+  const page = read('pages/generalManager/aiConversation/index.vue')
+
+  assert.match(page, /function approvalBusinessTypeFromRow/)
+  assert.match(page, /function approvalRequestId/)
+  assert.match(page, /businessType === 'purchase_price_approval'\s*&& sourceMode === PRICE_APPROVAL_TODO_SOURCE_MODE/)
+  assert.match(page, /requestId: approvalRequestId\(row\)/)
+  assert.match(page, /sourceMode: sourceMode \|\| 'workflow'/)
+  assert.match(page, /businessType,\s*processCode: approvalProcessCode\(row\)/)
+  assert.match(page, /const selectedIdentity = buildPriceApprovalDetailPayload\(selectedPriceApproval\.value\)/)
+  assert.match(page, /businessType: firstText\(detail\.businessType, selectedIdentity\.businessType\)/)
+  assert.doesNotMatch(page, /profile: 'general_manager_price'/)
 })

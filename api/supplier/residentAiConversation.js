@@ -20,10 +20,13 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
     header['x-procurement-token'] = `Bearer ${token}`
+    header['x-erp-token'] = `Bearer ${token}`
+    header['x-erp-authorization'] = `Bearer ${token}`
   }
 
   return new Promise((resolve, reject) => {
@@ -39,7 +42,9 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           return
         }
         const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
-        reject(new Error(String(message)))
+        const error = new Error(String(message))
+        error.statusCode = res.statusCode
+        reject(error)
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -59,7 +64,7 @@ function success(data, defaults = {}) {
 
 function failure(error, fallback, defaults = {}) {
   return {
-    code: 500,
+    code: Number(error?.statusCode || 500),
     message: error?.message || fallback,
     ...defaults
   }
@@ -127,10 +132,12 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
-  async getRoleQueueSummary() {
+  async getRoleQueueSummary(options = {}) {
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}${buildQuery({
+          itemLimit: options.itemLimit || options.limit
+        })}`
       })
       return success(data)
     } catch (error) {
@@ -154,6 +161,52 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
+  async listSupplierExceptions() {
+    try {
+      const data = await http.get('/api/agent/procurement/actions/production-exception-todos')
+      const source = data?.data && typeof data.data === 'object' ? data.data : data
+      return success({
+        items: normalizeList(source?.items || source?.rows || source),
+        archivedItems: normalizeList(source?.archivedItems || source?.archived_items)
+      })
+    } catch (error) {
+      return failure(error, '加载供应商异常失败', {
+        data: { items: [], archivedItems: [] }
+      })
+    }
+  },
+
+  async listAgentTasks(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-queue/${encodeURIComponent(params.roleResident || params.roleContextKey || ROLE_CONTEXT.key)}${buildQuery({
+          itemLimit: params.itemLimit || params.limit
+        })}`
+      })
+      return success(normalizeList(data.items || data.tasks || data))
+    } catch (error) {
+      return failure(error, '加载供应商待办任务失败', { data: [] })
+    }
+  },
+
+  async confirmOutsourceMaterialShipment(input = {}) {
+    try {
+      const data = await http.post(
+        '/entrust/material-supply/supplier-tasks/confirm-shipped',
+        {
+          task_ids: input.taskIds ?? input.task_ids ?? [],
+          logistics_company: input.logisticsCompany ?? input.logistics_company ?? null,
+          tracking_no: input.trackingNo ?? input.tracking_no ?? null,
+          remark: input.remark ?? null
+        },
+        { timeout: 120000 }
+      )
+      return success(data)
+    } catch (error) {
+      return failure(error, '委外原料发货确认失败')
+    }
+  },
+
   async listSupplierOrderCenter(params = {}) {
     try {
       const data = await caigouRequest({
@@ -168,17 +221,6 @@ export const supplierResidentAiConversationApi = {
       return success(normalizeList(data), { raw: data })
     } catch (error) {
       return failure(error, 'load supplier order center failed', { data: [], raw: {} })
-    }
-  },
-
-  async listAgentTasks(params = {}) {
-    try {
-      const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(params.roleResident || params.roleContextKey || ROLE_CONTEXT.key)}`
-      })
-      return success(normalizeList(data.items || data.tasks || data))
-    } catch (error) {
-      return failure(error, '加载供应商待办任务失败', { data: [] })
     }
   },
 

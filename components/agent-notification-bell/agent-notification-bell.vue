@@ -14,7 +14,7 @@
           </view>
           <view class="panel-head-actions">
             <button v-if="notifications.length" class="read-all-button" :disabled="loading || Boolean(markingId)" @click="markAllRead">全部已读</button>
-            <button class="refresh-button" :disabled="loading" @click="loadNotifications">
+            <button class="refresh-button" :disabled="loading" @click="refreshNotifications">
               <uni-icons type="refreshempty" size="18" color="#2563eb" />
             </button>
             <button class="close-button" @click="closePanel">
@@ -60,20 +60,38 @@ import { API_CODE_SUCCESS } from '../../constants/app'
 import { agentNotificationApi } from '../../api/common/agentNotification'
 
 const props = defineProps({
-  roleResident: { type: String, required: true }
+  roleResident: { type: String, required: true },
+  roleNotifications: { type: Array, default: () => [] },
+  markRoleNotificationRead: { type: Function, default: null },
+  clearRoleNotificationList: { type: Function, default: null },
+  refreshRoleNotificationList: { type: Function, default: null }
 })
 const emit = defineEmits(['open', 'change'])
 
 const popup = ref(null)
 const instance = getCurrentInstance()
-const notifications = ref([])
+const erpNotifications = ref([])
 const loading = ref(false)
 const errorMessage = ref('')
 const markingId = ref('')
 let timer = null
 
+const normalizedRoleNotifications = computed(() => props.roleNotifications.map((notification, index) => ({
+  ...notification,
+  id: roleNotificationId(notification, index),
+  notificationType: text(notification.topic || notification.notificationType || notification.notification_type, 'role_notification'),
+  title: text(notification.title || payloadOf(notification).title),
+  message: text(notification.content || notification.message || payloadOf(notification).message),
+  createdAt: notification.createdAt || notification.created_at || null,
+  __notificationSource: 'role',
+  __rawNotification: notification
+})))
+const notifications = computed(() => [
+  ...erpNotifications.value.map((notification) => ({ ...notification, __notificationSource: 'erp' })),
+  ...normalizedRoleNotifications.value
+].sort((left, right) => notificationTimestamp(right) - notificationTimestamp(left)))
 const unreadCount = computed(() => notifications.value.length)
-const countLabel = computed(() => unreadCount.value >= 30 ? '30+' : String(unreadCount.value))
+const countLabel = computed(() => unreadCount.value > 99 ? '99+' : String(unreadCount.value))
 const ariaLabel = computed(() => unreadCount.value ? `AI 通知，${countLabel.value} 条未读` : 'AI 通知，暂无未读')
 
 function payloadOf(notification = {}) {
@@ -91,8 +109,26 @@ function notificationId(notification = {}) {
   return String(notification.id ?? notification.notificationId ?? notification.notification_id ?? '')
 }
 
+function stableNotificationDigest(value = '') {
+  let hash = 0
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
+}
+
+function roleNotificationId(notification = {}, index = 0) {
+  const explicitId = notificationId(notification)
+  if (explicitId) return explicitId
+  const topic = text(notification.topic, 'system')
+  const createdAt = text(notification.createdAt || notification.created_at)
+  const content = text(notification.content)
+  return `legacy:${topic}:${createdAt}:${stableNotificationDigest(content)}:${index}`
+}
+
 function notificationKey(notification = {}) {
-  return notificationId(notification) || `${notification.title || 'notification'}-${notification.createdAt || notification.created_at || ''}`
+  const source = notification.__notificationSource || 'erp'
+  return `${source}:${notificationId(notification) || `${notification.title || 'notification'}-${notification.createdAt || notification.created_at || ''}`}`
 }
 
 function text(value, fallback = '') {
@@ -102,12 +138,15 @@ function text(value, fallback = '') {
 
 function notificationTitle(notification = {}) {
   const payload = payloadOf(notification)
-  return text(notification.title || payload.title, 'AI 通知')
+  return text(
+    notification.title || payload.title,
+    notification.__notificationSource === 'role' ? notificationTypeLabel(notification) : 'AI 通知'
+  )
 }
 
 function notificationMessage(notification = {}) {
   const payload = payloadOf(notification)
-  return text(notification.message || payload.message || payload.summary, '有新的业务需要处理。')
+  return text(notification.content || notification.message || payload.message || payload.summary, '有新的业务需要处理。')
 }
 
 function notificationTypeLabel(notification = {}) {
@@ -115,12 +154,39 @@ function notificationTypeLabel(notification = {}) {
   const type = text(notification.notificationType || notification.notification_type || payload.type)
   return ({
     purchase_quote_pending: '采购待报价',
+    processor_inquiry_received: '加工询价',
+    processor_inquiry_tax_prompt: '报价含税确认',
+    processor_inquiry_delivery_prompt: '承诺交期确认',
+    processor_delivery_review_rejected: '交期协商',
+    processor_inquiry_needed: '加工询价',
+    processor_formal_quote_urge: '正式报价提醒',
+    processor_quote_time_closed: '报价截止',
+    processor_order_pending_accept: '待接单',
+    processor_order_accepted: '已接单',
+    processor_order_rejected: '订单已拒绝',
+    processor_order_cancelled: '订单已取消',
+    processor_quote_submitted: '报价已提交',
+    processor_material_shipped: '来料待确认',
+    processor_material_receipt_confirmed: '来料已确认',
+    processor_followup_remind: '进度跟进',
+    processor_task_received: '加工任务',
+    processor_delivery_risk: '交付风险',
+    processor_exception_reported: '加工异常',
+    processor_drawing_anomaly_reported: '图纸型号异常',
+    processor_progress_reported: '进度上报',
+    mold_repair_drawing_changed: '图纸变更',
     rejected: '驳回',
     delete: '删除',
     deleted: '删除',
     follow: '跟进',
     follow_up: '跟进'
   })[type] || type || '待处理'
+}
+
+function notificationTimestamp(notification = {}) {
+  const value = notification.createdAt || notification.created_at
+  const timestamp = value ? Date.parse(value) : 0
+  return Number.isNaN(timestamp) ? 0 : timestamp
 }
 
 function formatTime(value) {
@@ -138,7 +204,7 @@ async function loadNotifications() {
   try {
     const result = await agentNotificationApi.listUnread({ roleResident: props.roleResident, limit: 30 })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取 AI 通知失败')
-    notifications.value = Array.isArray(result.data)
+    erpNotifications.value = Array.isArray(result.data)
       ? result.data.filter((item) => !item?.readAt && !item?.read_at)
       : []
   } catch (error) {
@@ -148,14 +214,31 @@ async function loadNotifications() {
   }
 }
 
+async function refreshNotifications() {
+  await Promise.all([
+    loadNotifications(),
+    typeof props.refreshRoleNotificationList === 'function'
+      ? props.refreshRoleNotificationList()
+      : Promise.resolve()
+  ])
+}
+
 async function markRead(notification) {
   const id = notificationId(notification)
   if (!id || markingId.value) return false
   markingId.value = id
   try {
-    const result = await agentNotificationApi.markRead(id)
+    const isRoleNotification = notification.__notificationSource === 'role'
+    if (isRoleNotification && typeof props.markRoleNotificationRead !== 'function') {
+      throw new Error('当前页面未接入角色提醒已读能力')
+    }
+    const result = isRoleNotification
+      ? await props.markRoleNotificationRead(notification.__rawNotification || notification)
+      : await agentNotificationApi.markRead(id)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '通知标记已读失败')
-    notifications.value = notifications.value.filter((item) => notificationKey(item) !== notificationKey(notification))
+    if (!isRoleNotification) {
+      erpNotifications.value = erpNotifications.value.filter((item) => notificationId(item) !== id)
+    }
     emit('change', notifications.value)
     return true
   } catch (error) {
@@ -189,9 +272,18 @@ async function markAllRead() {
   if (!notifications.value.length || markingId.value) return
   markingId.value = '__all__'
   try {
-    const result = await agentNotificationApi.markAllRead(props.roleResident)
-    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '全部标记已读失败')
-    notifications.value = []
+    if (erpNotifications.value.length) {
+      const result = await agentNotificationApi.markAllRead(props.roleResident)
+      if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '全部标记已读失败')
+      erpNotifications.value = []
+    }
+    if (normalizedRoleNotifications.value.length) {
+      if (typeof props.clearRoleNotificationList !== 'function') {
+        throw new Error('当前页面未接入角色提醒清空能力')
+      }
+      const result = await props.clearRoleNotificationList()
+      if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '角色提醒清空失败')
+    }
     emit('change', [])
   } catch (error) {
     errorMessage.value = error?.message || '全部标记已读失败'
@@ -202,7 +294,7 @@ async function markAllRead() {
 
 function openPanel() {
   popup.value?.open?.()
-  void loadNotifications()
+  void refreshNotifications()
 }
 
 function closePanel() {
@@ -211,8 +303,8 @@ function closePanel() {
 
 function startPolling() {
   stopPolling()
-  void loadNotifications()
-  timer = setInterval(loadNotifications, 10000)
+  void refreshNotifications()
+  timer = setInterval(refreshNotifications, 10000)
 }
 
 function stopPolling() {
@@ -226,7 +318,7 @@ onHide(stopPolling)
 
 onBeforeUnmount(stopPolling)
 
-defineExpose({ refresh: loadNotifications, markRead })
+defineExpose({ refresh: refreshNotifications, markRead })
 </script>
 
 <style scoped>

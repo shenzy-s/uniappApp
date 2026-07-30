@@ -5,26 +5,26 @@ import test from 'node:test'
 
 const appConfig = readFileSync(resolve('constants/app.js'), 'utf8')
 
-test('H5 API endpoints follow the current page host instead of hard-coded localhost', () => {
+test('H5 development API endpoints use the current page host through the CORS proxy', () => {
   assert.doesNotMatch(
     appConfig,
     /H5_PROXY_URL\s*=\s*['"]http:\/\/localhost:19199['"]/,
     'H5 API must not be pinned to localhost because mobile devices cannot reach the dev machine through their own localhost',
   )
-  assert.doesNotMatch(
+  assert.match(
     appConfig,
-    /return\s+resolveRuntimeUrl\(H5_PROXY_PORT\)/,
-    'H5 API must not force every request through the dev proxy port',
+    /if \(import\.meta\.env\.DEV\)[\s\S]*?resolveRuntimeUrl\(19199\)[\s\S]*?resolvedBaseUrl = `\$\{h5ProxyUrl\}\/erp-api`/,
+    'H5 development ERP requests should use the current host proxy',
   )
   assert.match(
     appConfig,
-    /resolvedBaseUrl\s*=\s*resolveRuntimeUrl\(9099\)/,
-    'H5 ERP API should follow the current page host',
+    /resolvedCaiGouApiUrl = `\$\{h5ProxyUrl\}\/agent-api`/,
+    'H5 development Agent requests should use the same CORS proxy',
   )
   assert.match(
     appConfig,
-    /resolvedCaiGouApiUrl\s*=\s*resolveRuntimeUrl\(19080\)/,
-    'H5 Agent API should follow the current page host',
+    /else \{[\s\S]*?resolvedBaseUrl = resolveRuntimeUrl\(9099\)[\s\S]*?resolvedCaiGouApiUrl = resolveRuntimeUrl\(19080\)/,
+    'production H5 should continue to resolve the deployed ERP and Agent ports',
   )
 })
 

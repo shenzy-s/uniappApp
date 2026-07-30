@@ -243,8 +243,8 @@
               </view>
               <view class="composer-footer">
                 <view class="sheet-toggle">
-                  <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="uploadType = 'moldZip'">模具 ZIP</button>
-                  <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="uploadType = 'costSheet'">核算清单</button>
+                  <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
+                  <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
                 </view>
                 <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
                 <button class="round-send" :disabled="!canSend" @click="sendMessage">
@@ -394,7 +394,7 @@
               </view>
             </view>
           </view>
-          <view v-if="sending && messages.length" class="message-row is-assistant">
+          <view v-if="sending && !uploadSubmitting && messages.length" class="message-row is-assistant">
             <view class="avatar"><text>AI</text></view>
             <view class="bubble-wrap">
               <view class="message-meta"><text>排产助手</text><text>正在思考</text></view>
@@ -434,8 +434,8 @@
         </view>
         <view class="composer-footer">
           <view class="sheet-toggle">
-            <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="uploadType = 'moldZip'">模具 ZIP</button>
-            <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="uploadType = 'costSheet'">核算清单</button>
+            <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
+            <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
           </view>
           <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
           <button class="round-send" :disabled="!canSend" @click="sendMessage">
@@ -980,8 +980,12 @@
                       </view>
                       <view v-if="!isUndoNodeCollapsed(order.key)" class="undo-tree-children">
                         <view v-for="part in order.children" :key="part.key" class="undo-tree-group level-part">
-                          <view class="undo-tree-row" @click="toggleUndoNode(part.key)">
+                          <view class="undo-tree-row selectable" @click="toggleUndoNode(part.key)">
                             <uni-icons :type="isUndoNodeCollapsed(part.key) ? 'right' : 'down'" size="15" color="#64748b" />
+                            <button :class="['undo-check-btn', isUndoNodeSelected(part) ? 'active' : '', isUndoNodePartialSelected(part) ? 'partial' : '']" :disabled="undoSaving || !undoNodeOperationKeys(part).length" @click.stop="toggleUndoNodeSelection(part)">
+                              <uni-icons v-if="isUndoNodeSelected(part)" type="checkmarkempty" size="16" color="#ffffff" />
+                              <view v-else-if="isUndoNodePartialSelected(part)" class="undo-check-dot"></view>
+                            </button>
                             <text class="undo-tree-tag part">零件</text>
                             <text class="undo-tree-name">{{ part.name }}</text>
                             <text class="undo-tree-count">{{ part.operationCount }} 个工序</text>
@@ -1315,7 +1319,15 @@
           <view class="route-adjust-history">
             <view class="route-adjust-panel-title">
               <text>调整历史</text>
-              <text>{{ routeAdjustHistoryRows.length }} 条</text>
+              <view class="route-adjust-history-tools">
+                <text>{{ routeAdjustHistoryRows.length }} 条</text>
+                <button
+                  :disabled="routeAdjustHistoryClearing || !routeAdjustSelectedWorkId || !routeAdjustHistoryRows.length"
+                  @click="clearRouteAdjustHistory"
+                >
+                  {{ routeAdjustHistoryClearing ? '清空中...' : '清空历史' }}
+                </button>
+              </view>
             </view>
             <view v-if="routeAdjustHistoryLoading" class="route-adjust-empty">正在加载调整历史...</view>
             <view v-else-if="!routeAdjustHistoryRows.length" class="route-adjust-empty">暂无调整历史</view>
@@ -1993,12 +2005,15 @@ const inputText = ref('')
 const composerFocused = ref(false)
 const loading = ref(false)
 const sending = ref(false)
+const activeUploadCount = ref(0)
+const uploadSubmitting = computed(() => activeUploadCount.value > 0)
 const initialized = ref(false)
 const scrollIntoView = ref('')
 const contentScrollTop = ref(0)
 const sessionDrawer = ref(null)
 const localSessions = ref([])
 const openSessionMenuId = ref('')
+const activeUploadViewToken = ref('')
 const PAGE_NAV_TITLE = '排产人员AI对话'
 const roleQueueSummary = ref(null)
 const qualityDispatchTodos = ref([])
@@ -2011,6 +2026,10 @@ const orderQueryDraft = ref('')
 const orderQuery = ref('')
 const selectedFile = ref(null)
 const uploadType = ref('moldZip')
+const UPLOAD_FILE_RULES = {
+  moldZip: { label: '模具 ZIP', extensions: ['zip'] },
+  costSheet: { label: '核算清单', extensions: ['xls', 'xlsx'] }
+}
 const workOrderPickerPopup = ref(null)
 const ganttDialog = ref(null)
 const ganttPartPickerDialog = ref(null)
@@ -2084,6 +2103,7 @@ const routeAdjustPreview = ref(null)
 const routeAdjustLoading = ref(false)
 const routeAdjustDetailLoading = ref(false)
 const routeAdjustHistoryLoading = ref(false)
+const routeAdjustHistoryClearing = ref(false)
 const routeAdjustPreviewLoading = ref(false)
 const routeAdjustApplyLoading = ref(false)
 const routeAdjustInitLoading = ref(false)
@@ -2249,7 +2269,10 @@ const plannerToolGroups = [
   }
 ]
 
-const canSend = computed(() => Boolean(inputText.value.trim() || selectedFile.value) && !sending.value)
+const canSend = computed(() => {
+  const hasFile = Boolean(selectedFile.value)
+  return Boolean(inputText.value.trim() || hasFile) && (!sending.value || (hasFile && uploadSubmitting.value))
+})
 const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value)
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.queue || roleQueueSummary.value))
 const qualityDispatchTodoItems = computed(() => normalizeList(qualityDispatchTodos.value))
@@ -3118,10 +3141,19 @@ async function ensureSession(title = '排产人员对话') {
   saveLocalSession({ sessionId: sessionId.value, title, updatedAt: new Date().toISOString() })
   return sessionId.value
 }
+async function createUploadSession(title = '排产人员对话') {
+  const res = await productionPlannerAiConversationApi.createChatSession(title)
+  if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '创建对话失败')
+  const state = extractState(res)
+  const newSessionId = firstText(state.id, state.sessionId, state.session_id, res.data?.id, res.data?.sessionId, res.data?.session_id)
+  if (!newSessionId) throw new Error('创建对话失败')
+  saveLocalSession({ sessionId: newSessionId, title, updatedAt: new Date().toISOString() })
+  return newSessionId
+}
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
-  if ((!content && !file) || sending.value) return
+  if ((!content && !file) || (!file && sending.value) || (file && sending.value && !uploadSubmitting.value)) return
   if (file) {
     await uploadFileAsNewChat(file, content)
     return
@@ -3150,45 +3182,95 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
+function uploadFileRule(type = uploadType.value) {
+  return UPLOAD_FILE_RULES[type] || UPLOAD_FILE_RULES.moldZip
+}
+function uploadFilePath(file = {}) {
+  return firstText(file.path, file.tempFilePath, file.url)
+}
+function uploadFileName(file = {}) {
+  const path = uploadFilePath(file)
+  return firstText(file.name, file.fileName, path.split(/[\\/]/).pop(), '上传文件')
+}
+function uploadFileExt(file = {}) {
+  const fileName = uploadFileName(file).split(/[?#]/)[0]
+  const index = fileName.lastIndexOf('.')
+  return index >= 0 ? fileName.slice(index + 1).toLowerCase() : ''
+}
+function isAllowedUploadFile(file, type = uploadType.value) {
+  return uploadFileRule(type).extensions.includes(uploadFileExt(file))
+}
+function validateUploadFile(file, type = uploadType.value) {
+  const rule = uploadFileRule(type)
+  if (isAllowedUploadFile(file, type)) return true
+  toast.error(`${rule.label}仅支持 ${rule.extensions.map((ext) => `.${ext}`).join('、')} 文件`)
+  return false
+}
+function changeUploadType(type) {
+  uploadType.value = type
+  if (selectedFile.value && !isAllowedUploadFile(selectedFile.value, type)) {
+    selectedFile.value = null
+  }
+}
 async function uploadFileAsNewChat(file, content = '') {
-  if (!file || sending.value) return
-  const filePath = file.path || file.tempFilePath
+  if (!file || (sending.value && !uploadSubmitting.value)) return
+  const filePath = uploadFilePath(file)
   if (!filePath) {
     toast.error('文件路径无效，请重新选择文件')
     return
   }
   const currentUploadType = uploadType.value
-  const fileName = file.name || filePath.split(/[\\/]/).pop() || '上传文件'
-  const fileLabel = currentUploadType === 'moldZip' ? '模具 ZIP' : '核算清单'
+  if (!validateUploadFile(file, currentUploadType)) return
+  const currentRule = uploadFileRule(currentUploadType)
+  const fileName = uploadFileName(file)
+  const fileLabel = currentRule.label
   const userText = `${fileLabel}：${fileName}${content ? `\n${content}` : ''}`
+  const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  activeUploadViewToken.value = uploadViewToken
   inputText.value = ''
   selectedFile.value = null
   currentMode.value = 'chat'
   sessionId.value = ''
   messages.value = [normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })]
+  activeUploadCount.value += 1
   sending.value = true
   scrollToBottom()
+  let uploadSessionId = ''
   try {
-    await ensureSession(fileName.slice(0, 30) || fileLabel)
+    uploadSessionId = await createUploadSession(fileName.slice(0, 30) || fileLabel)
+    await persistMessageToSession(uploadSessionId, normalizeMessage({
+      id: `local-user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      role: 'user',
+      content: userText,
+      createdAt: new Date().toISOString()
+    }))
+    if (activeUploadViewToken.value === uploadViewToken) {
+      sessionId.value = uploadSessionId
+    }
     const uploadRes = currentUploadType === 'moldZip'
-      ? await productionPlannerAiConversationApi.importMoldZip(sessionId.value, filePath)
-      : await productionPlannerAiConversationApi.previewCostSheet(sessionId.value, filePath)
+      ? await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
+      : await productionPlannerAiConversationApi.previewCostSheet(uploadSessionId, filePath)
     if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || `${fileLabel}上传失败`)
     const uploadHandled = currentUploadType === 'moldZip'
-      ? await finishMoldZipUpload(uploadRes, fileName)
-      : await finishCostSheetUpload(uploadRes, fileName)
+      ? await finishMoldZipUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
+      : await finishCostSheetUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
     const uploadState = extractState(uploadRes)
-    if (!uploadHandled && normalizeList(uploadState.messages).length) applySessionState(uploadState)
-    const refreshed = uploadHandled || normalizeList(uploadState.messages).length > 0 || await refreshCurrentSessionMessages(0, { attempts: 12, delay: 1000 })
-    if (!refreshed) {
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken) && !uploadHandled && normalizeList(uploadState.messages).length) applySessionState(uploadState)
+    const refreshed = uploadHandled || normalizeList(uploadState.messages).length > 0 || (isCurrentUploadSession(uploadSessionId, uploadViewToken) && await refreshCurrentSessionMessages(0, { attempts: 12, delay: 1000 }))
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken) && !refreshed) {
       messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: '文件已上传，正在导入/预览排产结果；请稍后在会话卡片中查看。', createdAt: new Date().toISOString() })]
     }
     syncSidebarSummaries()
   } catch (error) {
-    toast.error(error?.message || '上传失败')
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      toast.error(error?.message || '上传失败')
+    }
   } finally {
-    sending.value = false
-    scrollToBottom()
+    activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
+    if (!activeUploadCount.value) sending.value = false
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      scrollToBottom()
+    }
   }
 }
 function uploadData(response = {}) {
@@ -3339,6 +3421,26 @@ function updateCostSheetProgressMessage(messageId, patch = {}) {
     })
   })
 }
+function isCurrentUploadSession(uploadSessionId, uploadViewToken = '') {
+  const sameSession = Boolean(currentMode.value === 'chat' && uploadSessionId && sessionId.value === uploadSessionId)
+  if (!uploadViewToken) return sameSession
+  return sameSession && (!activeUploadViewToken.value || activeUploadViewToken.value === uploadViewToken)
+}
+async function persistMessageToSession(targetSessionId, message) {
+  if (!targetSessionId || !message) return message
+  const res = await productionPlannerAiConversationApi.persistLocalMessage(targetSessionId, {
+    id: firstText(message.id, message.messageId) || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: message.role || 'assistant',
+    content: message.content || '',
+    widgets: message.widgets || [],
+    uiActions: message.uiActions || message.ui_actions || []
+  })
+  if (res.code === API_CODE_SUCCESS || res.code === 200) {
+    const payload = record(res.data?.payload) || null
+    if (payload) return normalizeMessage(payload)
+  }
+  return message
+}
 function appendCostSheetPreviewMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
   const preview = record(data.preview) || record(response.preview)
@@ -3347,73 +3449,88 @@ function appendCostSheetPreviewMessage(response = {}, fileName = '核算清单')
     widgets: [{ type: 'production_cost_sheet_preview', data: normalizeCostSheetPreview(preview, fileName) }]
   })
 }
-function appendCostSheetResultMessage(response = {}, fileName = '核算清单') {
+function buildCostSheetResultMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
   const messageRecord = record(data.message)
-  if (messageRecord) {
-    messages.value = [...messages.value, normalizeMessage(messageRecord)].filter(messageHasDisplayContent)
-    return true
-  }
+  if (messageRecord) return normalizeMessage(messageRecord)
   const result = record(data.result) || record(uploadTask(response).result)
-  if (!result) return false
-  appendAssistantMessage(firstText(data.assistantMessage, `核算清单 ${fileName} 自动预排产已完成。`), {
+  if (!result) return null
+  return normalizeMessage({
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'assistant',
+    content: firstText(data.assistantMessage, `核算清单 ${fileName} 自动预排产已完成。`),
     widgets: [{ type: 'production_cost_sheet_preplan_result', data: result }]
   })
+}
+function appendCostSheetResultMessage(response = {}, fileName = '核算清单') {
+  const message = buildCostSheetResultMessage(response, fileName)
+  if (!message) return false
+  messages.value = [...messages.value, message].filter(messageHasDisplayContent)
   return true
 }
-async function finishCostSheetUpload(uploadRes, fileName) {
+async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sessionId.value, uploadViewToken = '') {
   const taskId = uploadTaskId(uploadRes)
+  if (!uploadSessionId) return false
   if (!taskId) {
-    appendCostSheetPreviewMessage(uploadRes, fileName)
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      appendCostSheetPreviewMessage(uploadRes, fileName)
+    }
     return Boolean(record(uploadData(uploadRes).preview))
   }
-  const progressMessageId = appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
-    widgets: [{
-      type: 'production_cost_sheet_preplan_progress',
-      data: { fileName, percent: 8, status: '解析核算清单', stepIndex: 0, startedAt: Date.now() }
-    }]
-  })
+  const progressMessageId = isCurrentUploadSession(uploadSessionId, uploadViewToken)
+    ? appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
+        widgets: [{
+          type: 'production_cost_sheet_preplan_progress',
+          data: { fileName, percent: 8, status: '解析核算清单', stepIndex: 0, startedAt: Date.now() }
+        }]
+      })
+    : ''
   for (let attempt = 0; attempt < 45; attempt += 1) {
     if (attempt > 0) await wait(1200)
-    const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(sessionId.value, taskId)
+    const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(uploadSessionId, taskId)
     if (res.code !== API_CODE_SUCCESS) continue
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
-    updateCostSheetProgressMessage(progressMessageId, {
-      percent: Math.min(96, 12 + attempt * 3),
-      status: firstText(task.currentStage, task.current_stage, status, '自动预排产处理中'),
-      stepIndex: Math.min(4, Math.floor(attempt / 8))
-    })
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      updateCostSheetProgressMessage(progressMessageId, {
+        percent: Math.min(96, 12 + attempt * 3),
+        status: firstText(task.currentStage, task.current_stage, status, '自动预排产处理中'),
+        stepIndex: Math.min(4, Math.floor(attempt / 8))
+      })
+    }
     if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '核算清单自动预排产失败')
     if (isUploadTaskDone(status)) {
+      if (!isCurrentUploadSession(uploadSessionId, uploadViewToken)) return true
       removeLocalMessage(progressMessageId)
       if (appendCostSheetResultMessage(res, fileName)) return true
       return await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
     }
   }
-  updateCostSheetProgressMessage(progressMessageId, { percent: 96, status: '后台仍在处理中', stepIndex: 4 })
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    updateCostSheetProgressMessage(progressMessageId, { percent: 96, status: '后台仍在处理中', stepIndex: 4 })
+  }
   return true
 }
-async function finishMoldZipUpload(uploadRes, fileName) {
+async function finishMoldZipUpload(uploadRes, fileName, uploadSessionId = sessionId.value, uploadViewToken = '') {
   const taskId = uploadTaskId(uploadRes)
-  if (!taskId) return false
+  if (!uploadSessionId || !taskId) return false
   for (let attempt = 0; attempt < 45; attempt += 1) {
     if (attempt > 0) await wait(1200)
-    const res = await productionPlannerAiConversationApi.getMoldZipImportTask(sessionId.value, taskId)
+    const res = await productionPlannerAiConversationApi.getMoldZipImportTask(uploadSessionId, taskId)
     if (res.code !== API_CODE_SUCCESS) continue
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
     if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '模具 ZIP 导入失败')
     if (isUploadTaskDone(status)) {
-      const moldName = firstText(task.moldNo, task.mold_no, task.zipFileName, task.zip_file_name, fileName)
-      const successCount = firstText(task.successPartCount, task.success_part_count, task.successCount, task.success_count)
-      const totalCount = firstText(task.totalJsonFiles, task.total_json_files, task.totalCount, task.total_count)
-      const countText = successCount && totalCount ? `，已补齐 ${successCount}/${totalCount} 个零件` : ''
-      appendAssistantMessage(`${moldName} 导入完成，ERP 模具和零件数据已生成${countText}。`)
+      if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+        await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
+      }
       return true
     }
   }
-  appendAssistantMessage(`${fileName} 已上传，模具 ZIP 导入任务仍在后台处理中。`)
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    appendAssistantMessage(`${fileName} 已上传，模具 ZIP 导入任务仍在后台处理中。`)
+  }
   return true
 }
 function wait(ms) {
@@ -3451,12 +3568,15 @@ function chooseFile() {
     toast.error('当前端不支持选择文件')
     return
   }
+  const rule = uploadFileRule()
   choose({
     count: 1,
     type: 'file',
+    extension: rule.extensions,
     success: async (res) => {
       const file = res.tempFiles?.[0] || null
       if (!file) return
+      if (!validateUploadFile(file, uploadType.value)) return
       await uploadFileAsNewChat(file, inputText.value.trim())
     }
   })
@@ -4358,6 +4478,37 @@ function toggleUndoGroup(key) {
     : [...selectedUndoIds.value, key]
 }
 
+function undoNodeOperationKeys(node = {}) {
+  if (node.type === 'operation') {
+    return node.group?.canUndo && node.group?.key ? [node.group.key] : []
+  }
+  return normalizeList(node.children).flatMap(undoNodeOperationKeys).filter(Boolean)
+}
+
+function isUndoNodeSelected(node = {}) {
+  const keys = undoNodeOperationKeys(node)
+  return keys.length > 0 && keys.every((key) => selectedUndoIds.value.includes(key))
+}
+
+function isUndoNodePartialSelected(node = {}) {
+  const keys = undoNodeOperationKeys(node)
+  if (!keys.length || isUndoNodeSelected(node)) return false
+  return keys.some((key) => selectedUndoIds.value.includes(key))
+}
+
+function toggleUndoNodeSelection(node = {}) {
+  if (undoSaving.value) return
+  const keys = undoNodeOperationKeys(node)
+  if (!keys.length) return
+  const next = new Set(selectedUndoIds.value)
+  const selected = keys.every((key) => next.has(key))
+  keys.forEach((key) => {
+    if (selected) next.delete(key)
+    else next.add(key)
+  })
+  selectedUndoIds.value = Array.from(next)
+}
+
 function undoAssignmentId(row = {}) {
   return firstText(row.assignmentId, row.assignment_id, row.id, row.detailId, row.detail_id, row.scheduleDetailId, row.schedule_detail_id)
 }
@@ -4535,8 +4686,13 @@ function groupUndoScheduleRows(rows = []) {
 async function submitUndoSchedule() {
   const groups = selectedUndoGroups.value
   if (!groups.length || undoSaving.value) return
-  const assignmentIds = groups.flatMap((group) => group.rows.map(undoAssignmentId).filter(Boolean))
-  if (!assignmentIds.length) {
+  const selectedRows = groups.flatMap((group) => group.rows)
+  const machineAssignmentRows = selectedRows.filter((row) => firstText(row.assignmentType, row.assignment_type) === 'operationplanresource')
+  const assignmentIds = selectedRows
+    .filter((row) => firstText(row.assignmentType, row.assignment_type) !== 'operationplanresource')
+    .map(undoAssignmentId)
+    .filter(Boolean)
+  if (!assignmentIds.length && !machineAssignmentRows.length) {
     undoError.value = '缺少排产明细编号，无法撤销'
     return
   }
@@ -4545,15 +4701,30 @@ async function submitUndoSchedule() {
   undoNotice.value = ''
   try {
     const reason = undoReason.value.trim() || '排产工具撤销排产'
-    const response = await productionPlannerAiConversationApi.undoSchedulingAssignments({
-      assignmentIds,
-      reason
-    })
+    const response = assignmentIds.length
+      ? await productionPlannerAiConversationApi.undoSchedulingAssignments({
+        assignmentIds,
+        reason
+      })
+      : { code: API_CODE_SUCCESS, data: { undoCount: 0 } }
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) {
       throw new Error(response.message || '撤销排产失败')
     }
     const result = response.data || response.raw?.data || response.raw || {}
-    const undoCount = Number(result.undoCount ?? result.undo_count ?? assignmentIds.length) || assignmentIds.length
+    let undoCount = Number(result.undoCount ?? result.undo_count ?? assignmentIds.length) || assignmentIds.length
+    for (const row of machineAssignmentRows) {
+      const reference = undoAssignmentId(row)
+      if (!reference) continue
+      const machineResponse = await machineScheduleApi.removeTask({
+        reference,
+        resource_id: firstText(row.equipmentId, row.equipment_id, row.equipmentNo, row.equipment_no, row.machineName, row.machine_name, row.deviceName, row.device_name),
+        reason
+      })
+      if (machineResponse.code !== API_CODE_SUCCESS && machineResponse.code !== 200) {
+        throw new Error(machineResponse.msg || machineResponse.message || '撤销排产失败')
+      }
+      undoCount += 1
+    }
     undoNotice.value = `已撤销 ${groups.length} 个工序，共影响 ${undoCount} 条排产记录。`
     selectedUndoIds.value = []
     await reloadUndoScheduleRows()
@@ -5522,6 +5693,41 @@ function buildRouteAdjustPayload(requireReason = false) {
   }
 }
 
+function normalizeRouteAdjustCount(value) {
+  const count = Number(value)
+  return Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0
+}
+
+function describeRouteAdjustAutoApsResult(autoAps, prefix) {
+  const actualRescheduledCount = normalizeRouteAdjustCount(autoAps?.actual_rescheduled_count ?? autoAps?.realigned_count)
+  const routeOperationCount = Math.max(
+    normalizeRouteAdjustCount(autoAps?.route_operation_count ?? autoAps?.operation_count),
+    actualRescheduledCount
+  )
+  const notRescheduledCount = normalizeRouteAdjustCount(
+    autoAps?.not_rescheduled_count ?? Math.max(routeOperationCount - actualRescheduledCount, 0)
+  )
+  return `${prefix}；路线总工序 ${routeOperationCount} 道，本次 APS 实际重排 ${actualRescheduledCount} 道未开工工序，${notRescheduledCount} 道未重排`
+}
+
+function describeRouteAdjustApplyMessage(data = {}, action = {}) {
+  const autoAps = data?.auto_aps_result || {}
+  const syncResult = data?.sync_result || {}
+  if (autoAps.triggered && autoAps.status === 'succeeded') {
+    return describeRouteAdjustAutoApsResult(autoAps, '调整已应用，已自动完成当前工单 APS 排程')
+  }
+  if (autoAps.triggered) {
+    return `调整已应用，但当前工单没有生成可用排程${autoAps.message ? `：${autoAps.message}` : ''}`
+  }
+  if (action.action === 'delete') {
+    return `工序已删除，已释放 ${syncResult.released_assignment_count || 0} 条机台占用并同步排程视图`
+  }
+  if (action.action === 'move') {
+    return `工序顺序和计划时间已互换，已同步 ${syncResult.moved_window_count || 0} 条工序明细`
+  }
+  return data?.message || '工艺路线调整已应用'
+}
+
 async function openRouteAdjustDialog() {
   closePlannerTools()
   routeAdjustError.value = ''
@@ -5559,14 +5765,64 @@ function capacityReserveDeviceKey(row = {}) {
   return firstText(row.equipmentId, row.equipment_id, row.equipmentCode, row.equipment_code, row.code, row.id, JSON.stringify(row))
 }
 
-async function openCapacityReserveDialog(initialPercent = 50) {
+function normalizeCapacityReserveNumber(value) {
+  if (value === undefined || value === null || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function normalizeCapacityReserveRows(value) {
+  return normalizeList(value).map((row = {}) => ({
+    ...row,
+    equipmentId: firstText(row.equipmentId, row.equipment_id),
+    equipmentCode: firstText(row.equipmentCode, row.equipment_code, row.code),
+    equipmentName: firstText(row.equipmentName, row.equipment_name),
+    capacityStatusText: firstText(row.capacityStatusText, row.capacity_status_text),
+    statusText: firstText(row.statusText, row.status_text)
+  }))
+}
+
+function normalizeCapacityReserveResult(value = {}) {
+  const result = value && typeof value === 'object' ? value : {}
+  return {
+    ...result,
+    message: firstText(result.message, result.msg),
+    reservePercent: normalizeCapacityReserveNumber(result.reservePercent ?? result.reserve_percent),
+    defaultReservePercent: normalizeCapacityReserveNumber(result.defaultReservePercent ?? result.default_reserve_percent),
+    reservedCount: normalizeCapacityReserveNumber(result.reservedCount ?? result.reserved_count),
+    enabledCount: normalizeCapacityReserveNumber(result.enabledCount ?? result.enabled_count),
+    unavailableCount: normalizeCapacityReserveNumber(result.unavailableCount ?? result.unavailable_count),
+    totalEquipment: normalizeCapacityReserveNumber(result.totalEquipment ?? result.total_equipment),
+    reservedEquipment: normalizeCapacityReserveRows(result.reservedEquipment ?? result.reserved_equipment),
+    enabledEquipment: normalizeCapacityReserveRows(result.enabledEquipment ?? result.enabled_equipment),
+    unavailableEquipment: normalizeCapacityReserveRows(result.unavailableEquipment ?? result.unavailable_equipment),
+    allEquipment: normalizeCapacityReserveRows(result.allEquipment ?? result.all_equipment),
+    requiresBatchSchedule: Boolean(result.requiresBatchSchedule ?? result.requires_batch_schedule)
+  }
+}
+
+async function openCapacityReserveDialog(initialPercent = null) {
   closePlannerTools()
-  capacityReservePercent.value = clampCapacityReservePercent(initialPercent)
   capacityReservePreview.value = null
   capacityReserveError.value = ''
   capacityReserveNotice.value = ''
   capacityReserveDialog.value?.open?.()
-  await previewCapacityReserve()
+  capacityReserveLoading.value = true
+  try {
+    const response = await capacityReserveApi.policy()
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量策略读取失败')
+    const result = normalizeCapacityReserveResult(response.data || {})
+    capacityReservePreview.value = result
+    const policyPercent = initialPercent ?? result.reservePercent ?? result.defaultReservePercent ?? 30
+    capacityReservePercent.value = clampCapacityReservePercent(policyPercent)
+    if (initialPercent !== null && initialPercent !== undefined) {
+      await previewCapacityReserve()
+    }
+  } catch (error) {
+    capacityReserveError.value = error?.message || '产能余量策略读取失败'
+  } finally {
+    capacityReserveLoading.value = false
+  }
 }
 
 function closeCapacityReserveDialog() {
@@ -5601,7 +5857,7 @@ async function previewCapacityReserve() {
   try {
     const response = await capacityReserveApi.preview({ reservePercent: capacityReservePercent.value })
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量预览失败')
-    capacityReservePreview.value = response.data || {}
+    capacityReservePreview.value = normalizeCapacityReserveResult(response.data || {})
   } catch (error) {
     capacityReserveError.value = error?.message || '产能余量预览失败'
   } finally {
@@ -5619,10 +5875,25 @@ async function applyCapacityReserve() {
       reason: '排产工具产能余量调节',
     })
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量调整失败')
-    capacityReservePreview.value = response.data || {}
-    capacityReserveNotice.value = response.data?.message || response.msg || '产能余量已调整'
+    const result = normalizeCapacityReserveResult(response.data || {})
+    capacityReservePreview.value = result
+    if (Number.isFinite(result.reservePercent)) {
+      capacityReservePercent.value = clampCapacityReservePercent(result.reservePercent)
+    }
+    capacityReserveNotice.value = result.message || response.msg || '产能调节完成'
+    uni.showToast({
+      title: capacityReserveNotice.value,
+      icon: result.requiresBatchSchedule ? 'none' : 'success',
+      duration: 3000
+    })
+    capacityReserveDialog.value?.close?.()
+    await loadProductionOrders()
+    if (ganttPlanRows.value.length || ganttBars.value.length) {
+      await reloadGanttView()
+    }
   } catch (error) {
     capacityReserveError.value = error?.message || '产能余量调整失败'
+    uni.showToast({ title: capacityReserveError.value, icon: 'none' })
   } finally {
     capacityReserveSaving.value = false
   }
@@ -6349,6 +6620,35 @@ async function loadRouteAdjustHistory() {
   }
 }
 
+async function clearRouteAdjustHistory() {
+  if (!routeAdjustSelectedWorkId.value || !routeAdjustHistoryRows.value.length || routeAdjustHistoryClearing.value) return
+  uni.showModal({
+    title: '确认清空当前工单历史？',
+    content: '这只会清空历史记录，不会撤销已经应用的工艺路线调整。',
+    confirmText: '确认清空',
+    confirmColor: '#dc2626',
+    success: async (res) => {
+      if (!res.confirm) return
+      routeAdjustHistoryClearing.value = true
+      routeAdjustError.value = ''
+      routeAdjustNotice.value = ''
+      try {
+        const response = await routeAdjustmentApi.deleteHistory({
+          work_id: routeAdjustSelectedWorkId.value,
+        })
+        if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '清空调整历史失败')
+        routeAdjustHistoryRows.value = normalizeList(response.data?.rows || response.data?.items || [])
+        routeAdjustNotice.value = `已清空 ${numberValue(response.data?.deleted_count)} 条调整历史`
+        await loadRouteAdjustWorkOrders()
+      } catch (error) {
+        routeAdjustError.value = error?.message || '清空调整历史失败'
+      } finally {
+        routeAdjustHistoryClearing.value = false
+      }
+    },
+  })
+}
+
 async function previewRouteAdjust() {
   routeAdjustPreviewLoading.value = true
   routeAdjustError.value = ''
@@ -6388,7 +6688,9 @@ async function applyRouteAdjust() {
       try {
         const response = await routeAdjustmentApi.apply(payload)
         if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '应用调整失败')
-        routeAdjustNotice.value = `调整已应用，重排 ${numberValue(response.data?.rescheduled_count)} 道工序`
+        const successMessage = describeRouteAdjustApplyMessage(response.data || {}, payload.actions?.[0] || {})
+        routeAdjustNotice.value = successMessage
+        uni.showToast({ title: successMessage, icon: 'none' })
         routeAdjustDetail.value = response.data?.detail || routeAdjustDetail.value
         routeAdjustHistoryRows.value = normalizeList(response.data?.detail?.history || routeAdjustHistoryRows.value)
         routeAdjustPreview.value = null
@@ -6397,6 +6699,7 @@ async function applyRouteAdjust() {
         await loadRouteAdjustHistory()
       } catch (error) {
         routeAdjustError.value = error?.message || '应用调整失败'
+        uni.showToast({ title: routeAdjustError.value, icon: 'none' })
       } finally {
         routeAdjustApplyLoading.value = false
       }
@@ -7098,6 +7401,7 @@ async function openOrderCenter() {
 function startNewChat() {
   currentMode.value = 'chat'
   resetContentScroll()
+  activeUploadViewToken.value = ''
   sessionId.value = ''
   messages.value = []
   inputText.value = ''
@@ -7109,6 +7413,7 @@ async function openHistorySession(item) {
   setPageNavigationTitle()
   currentMode.value = 'chat'
   resetContentScroll()
+  activeUploadViewToken.value = ''
   sessionId.value = item.sessionId
   closeSessionDrawer()
   loading.value = true
@@ -9729,6 +10034,10 @@ onShow(() => {
 .route-adjust-panel-title { flex:0 0 auto; min-height:52rpx; padding:0 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:8rpx; box-sizing:border-box; }
 .route-adjust-panel-title text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; }
 .route-adjust-panel-title text:last-child { color:#94a3b8; font-size:18rpx; font-weight:800; }
+.route-adjust-history-tools { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.route-adjust-history-tools > text { color:#94a3b8; font-size:18rpx; font-weight:800; }
+.route-adjust-history-tools button { height:38rpx; min-height:38rpx; margin:0; padding:0 12rpx; border:1rpx solid #fecaca; border-radius:7rpx; background:#fff; color:#dc2626; font-size:17rpx; line-height:36rpx; font-weight:800; }
+.route-adjust-history-tools button[disabled] { opacity:.5; }
 .route-adjust-order-scroll { flex:1; min-height:0; height:100%; padding:12rpx; box-sizing:border-box; }
 .route-adjust-empty,.route-adjust-step-empty,.route-adjust-preview-empty { min-height:220rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:21rpx; text-align:center; }
 .route-adjust-order { position:relative; margin-bottom:12rpx; padding:16rpx 14rpx 14rpx 18rpx; border:1rpx solid #e2e8f0; border-left:6rpx solid transparent; border-radius:9rpx; background:#fff; display:grid; gap:8rpx; box-sizing:border-box; }
@@ -9839,6 +10148,7 @@ onShow(() => {
 .undo-tree-group .undo-tree-group { margin:6rpx 0 0; border:0; border-radius:0; background:transparent; overflow:visible; }
 .undo-tree-children { padding:0 10rpx 10rpx 20rpx; border-left:2rpx solid #e2e8f0; margin-left:16rpx; }
 .undo-tree-row { min-height:52rpx; padding:0 10rpx; border-radius:8rpx; display:grid; grid-template-columns:auto auto minmax(0, 1fr) auto; align-items:center; gap:7rpx; box-sizing:border-box; }
+.undo-tree-row.selectable { grid-template-columns:auto 34rpx auto minmax(0, 1fr) auto; }
 .undo-tree-row:active { background:#eef6ff; }
 .undo-tree-tag { height:30rpx; padding:0 9rpx; border-radius:999rpx; background:#eaf2ff; color:#2563eb; font-size:17rpx; line-height:30rpx; font-weight:900; }
 .undo-tree-tag.mold { background:#e7f3ef; color:#2f7a68; }
@@ -9853,7 +10163,9 @@ onShow(() => {
 .undo-operation-node-row { min-height:44rpx; display:grid; grid-template-columns:34rpx minmax(0, 1fr) 36rpx; gap:8rpx; align-items:center; }
 .undo-check-btn { width:30rpx; height:30rpx; min-height:30rpx; margin:0; padding:0; border:2rpx solid #cbd5e1; border-radius:7rpx; background:#fff; display:flex; align-items:center; justify-content:center; justify-self:center; }
 .undo-check-btn.active { border-color:#2f7a68; background:#2f7a68; box-shadow:0 0 0 4rpx rgba(47,122,104,.12); }
+.undo-check-btn.partial { border-color:#2f7a68; background:#e7f3ef; }
 .undo-check-btn[disabled] { opacity:.55; }
+.undo-check-dot { width:14rpx; height:14rpx; border-radius:50%; background:#2f7a68; }
 .undo-operation-toggle { min-width:0; display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:7rpx; }
 .undo-expand-btn { width:34rpx; height:34rpx; min-height:34rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eef2f7; display:flex; align-items:center; justify-content:center; justify-self:end; }
 .undo-expand-btn:active { background:#dbeafe; }
@@ -10241,7 +10553,7 @@ button::after { border:0; }
   .outsource-batch-submit-panel input { height:66rpx; font-size:25rpx; }
   .outsource-batch-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.7fr; gap:10rpx; }
   .outsource-batch-foot button { height:68rpx; min-height:68rpx; padding:0 8rpx; font-size:25rpx; line-height:68rpx; }
-  .route-adjust-dialog { width:calc(100vw - 14rpx); height:86vh; max-height:86vh; border-radius:14rpx; }
+  .route-adjust-dialog { width:calc(100vw - 48rpx); height:86vh; max-height:86vh; border-radius:16rpx; }
   .route-adjust-head { min-height:0; padding:12rpx 62rpx 12rpx 12rpx; align-items:flex-start; flex-direction:column; gap:10rpx; }
   .route-adjust-head > text { font-size:30rpx; }
   .route-adjust-head > view { width:100%; justify-content:flex-start; flex-wrap:wrap; gap:8rpx; }
@@ -10251,12 +10563,15 @@ button::after { border:0; }
   .route-adjust-head button { height:46rpx; min-height:46rpx; padding:0 14rpx; font-size:20rpx; line-height:44rpx; }
   .route-adjust-head > view > button:last-child { position:absolute; top:8rpx; right:10rpx; width:42rpx; height:42rpx; min-height:42rpx; padding:0; }
   .route-adjust-alert { margin:8rpx 10rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
-  .route-adjust-body { height:100%; padding:10rpx 10rpx 20rpx; display:block; box-sizing:border-box; }
+  .route-adjust-body { height:100%; padding:14rpx 16rpx 22rpx; display:block; box-sizing:border-box; }
   .route-adjust-orders,.route-adjust-route,.route-adjust-action,.route-adjust-preview,.route-adjust-history,.route-adjust-work-detail { margin-bottom:10rpx; overflow:hidden; }
   .route-adjust-orders { height:470rpx; }
   .route-adjust-panel-title { min-height:54rpx; padding:0 12rpx; }
   .route-adjust-panel-title text:first-child { font-size:24rpx; }
   .route-adjust-panel-title text:last-child { font-size:20rpx; }
+  .route-adjust-history-tools { gap:7rpx; }
+  .route-adjust-history-tools > text { font-size:20rpx; }
+  .route-adjust-history-tools button { height:42rpx; min-height:42rpx; padding:0 12rpx; font-size:19rpx; line-height:40rpx; }
   .route-adjust-order-scroll { height:356rpx; padding:8rpx; }
   .route-adjust-order { padding:14rpx 12rpx 12rpx 14rpx; gap:7rpx; }
   .route-adjust-order > view:first-child > text { font-size:23rpx; }
@@ -10309,47 +10624,50 @@ button::after { border:0; }
   .route-adjust-history-row > view:first-child text:first-child { font-size:21rpx; }
   .route-adjust-history-row > view:first-child text:last-child { font-size:19rpx; }
   .route-adjust-history-row > view:nth-child(2) text,.route-adjust-history-row > text { font-size:20rpx; white-space:normal; word-break:break-word; }
-  .undo-schedule-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
-  .undo-schedule-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
-  .undo-schedule-head text:first-child { font-size:16rpx; }
-  .undo-schedule-head text:last-child { font-size:24rpx; }
+  .undo-schedule-dialog { width:calc(100vw - 48rpx); height:82vh; max-height:82vh; border-radius:18rpx; }
+  .undo-schedule-head { min-height:68rpx; padding:10rpx 16rpx 10rpx 20rpx; }
+  .undo-schedule-head text:first-child { font-size:18rpx; }
+  .undo-schedule-head text:last-child { font-size:29rpx; }
   .undo-schedule-head button { width:44rpx; height:44rpx; min-height:44rpx; }
-  .undo-schedule-toolbar { padding:9rpx 12rpx; grid-template-columns:minmax(0, 1fr) 108rpx; gap:8rpx; }
-  .undo-field { gap:5rpx; }
+  .undo-schedule-toolbar { padding:12rpx 16rpx; grid-template-columns:minmax(0, 1fr) 120rpx; gap:10rpx; }
+  .undo-field { gap:7rpx; }
   .undo-field:nth-child(1) { grid-column:1; grid-row:1; }
   .undo-field:nth-child(2) { grid-column:1 / -1; grid-row:2; }
-  .undo-field text { font-size:17rpx; }
-  .undo-field input,.undo-reload-btn { height:50rpx; min-height:50rpx; line-height:50rpx; }
+  .undo-field text { font-size:21rpx; }
+  .undo-field input,.undo-reload-btn { height:58rpx; min-height:58rpx; line-height:58rpx; font-size:22rpx; }
   .undo-reload-btn { grid-column:2; grid-row:1; padding:0 8rpx; justify-content:center; }
-  .undo-notice { margin:8rpx 10rpx 0; padding:8rpx 10rpx; font-size:18rpx; }
-  .undo-schedule-body { margin:8rpx 10rpx 0; border-radius:9rpx; }
-  .undo-tree-title { height:48rpx; padding:0 12rpx; }
-  .undo-tree-title text:first-child { font-size:20rpx; }
-  .undo-tree-scroll { padding:8rpx; }
-  .undo-tree-group { margin-bottom:7rpx; border-radius:8rpx; }
-  .undo-tree-group .undo-tree-group { margin-top:5rpx; }
-  .undo-tree-children { padding:0 5rpx 8rpx 12rpx; margin-left:10rpx; border-left-color:#dbe4ef; }
-  .undo-tree-row { min-height:48rpx; padding:6rpx 8rpx; grid-template-columns:auto auto minmax(0, 1fr); gap:5rpx; }
-  .undo-tree-tag { height:28rpx; padding:0 8rpx; font-size:16rpx; line-height:28rpx; }
-  .undo-tree-name { font-size:19rpx; }
-  .undo-tree-count { grid-column:3; font-size:15rpx; white-space:normal; font-weight:700; }
-  .undo-operation-node { margin-top:5rpx; padding:7rpx 8rpx 8rpx 11rpx; border-left-width:4rpx; border-radius:8rpx; box-shadow:none; }
-  .undo-operation-node-row { min-height:40rpx; grid-template-columns:30rpx minmax(0, 1fr) 32rpx; gap:7rpx; }
-  .undo-check-btn { width:28rpx; height:28rpx; min-height:28rpx; border-radius:7rpx; }
-  .undo-operation-toggle { grid-template-columns:auto minmax(0, 1fr); gap:5rpx; }
-  .undo-expand-btn { width:30rpx; height:30rpx; min-height:30rpx; }
-  .undo-operation-toggle .undo-tree-name { font-size:19rpx; line-height:1.25; }
-  .undo-operation-toggle .undo-tree-count { grid-column:2; }
+  .undo-notice { margin:10rpx 16rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
+  .undo-schedule-body { margin:10rpx 16rpx 0; border-radius:12rpx; }
+  .undo-tree-title { height:58rpx; padding:0 14rpx; }
+  .undo-tree-title text:first-child { font-size:23rpx; }
+  .undo-tree-title text:last-child { font-size:21rpx; }
+  .undo-tree-scroll { padding:10rpx; }
+  .undo-tree-group { margin-bottom:9rpx; border-radius:10rpx; }
+  .undo-tree-group .undo-tree-group { margin-top:7rpx; }
+  .undo-tree-children { padding:0 7rpx 10rpx 14rpx; margin-left:12rpx; border-left-color:#dbe4ef; }
+  .undo-tree-row { min-height:56rpx; padding:7rpx 9rpx; grid-template-columns:auto auto minmax(0, 1fr); gap:7rpx; }
+  .undo-tree-row.selectable { grid-template-columns:auto 34rpx auto minmax(0, 1fr); }
+  .undo-tree-row.selectable .undo-tree-count { grid-column:4; }
+  .undo-tree-tag { height:32rpx; padding:0 10rpx; font-size:18rpx; line-height:32rpx; }
+  .undo-tree-name { font-size:22rpx; }
+  .undo-tree-count { grid-column:3; font-size:18rpx; white-space:normal; font-weight:800; }
+  .undo-operation-node { margin-top:7rpx; padding:10rpx 10rpx 11rpx 13rpx; border-left-width:5rpx; border-radius:10rpx; box-shadow:none; }
+  .undo-operation-node-row { min-height:48rpx; grid-template-columns:34rpx minmax(0, 1fr) 36rpx; gap:8rpx; }
+  .undo-check-btn { width:32rpx; height:32rpx; min-height:32rpx; border-radius:8rpx; }
+  .undo-operation-toggle { grid-template-columns:auto minmax(0, 1fr); gap:7rpx; }
+  .undo-expand-btn { width:34rpx; height:34rpx; min-height:34rpx; }
+  .undo-operation-toggle .undo-tree-name { font-size:22rpx; line-height:1.28; }
+  .undo-operation-toggle .undo-tree-count { grid-column:2; font-size:18rpx; }
   .undo-operation-card { min-height:86rpx; padding:10rpx; }
   .undo-operation-title { align-items:flex-start; }
   .undo-operation-title text:first-child { white-space:normal; word-break:break-word; }
-  .undo-operation-meta text { font-size:15rpx; white-space:normal; word-break:break-word; }
-  .undo-face-list { margin:7rpx 0 0 37rpx; border-radius:7rpx; }
-  .undo-face-row { min-height:42rpx; padding:6rpx 8rpx; grid-template-columns:minmax(70rpx, .8fr) minmax(0, 1fr) auto; gap:6rpx; }
-  .undo-face-row text { font-size:15rpx; white-space:normal; word-break:break-word; }
-  .undo-face-status { padding:2rpx 7rpx; white-space:nowrap !important; }
-  .undo-schedule-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:1fr 1.35fr; gap:8rpx; }
-  .undo-schedule-foot button { width:100%; height:56rpx; min-height:56rpx; padding:0 10rpx; line-height:56rpx; border-radius:8rpx; }
+  .undo-operation-meta text { font-size:18rpx; white-space:normal; word-break:break-word; }
+  .undo-face-list { margin:9rpx 0 0 42rpx; border-radius:8rpx; }
+  .undo-face-row { min-height:48rpx; padding:7rpx 9rpx; grid-template-columns:minmax(76rpx, .8fr) minmax(0, 1fr) auto; gap:7rpx; }
+  .undo-face-row text { font-size:18rpx; white-space:normal; word-break:break-word; }
+  .undo-face-status { padding:3rpx 8rpx; white-space:nowrap !important; }
+  .undo-schedule-foot { padding:12rpx 16rpx calc(12rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:1fr 1.35fr; gap:10rpx; }
+  .undo-schedule-foot button { width:100%; height:62rpx; min-height:62rpx; padding:0 12rpx; line-height:62rpx; border-radius:10rpx; font-size:23rpx; }
   .planner-tools-head > button,
   .modal-close,
   .gantt-dialog-head > button,

@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import test from 'node:test'
+
+const root = resolve(import.meta.dirname, '..')
+const source = readFileSync(resolve(root, 'pages/index/index.vue'), 'utf8')
+
+test('home drawer loads the same navigation catalog as the web menu', () => {
+  assert.match(source, /import \{ menuApi \} from '\.\.\/\.\.\/api\/system\/menu'/)
+  assert.match(source, /import \{ navigationCatalogItems \} from '\.\.\/\.\.\/api\/system\/menuNavigationProjection'/)
+  assert.match(source, /const navigationCatalog = ref\(\[\]\)/)
+  assert.match(source, /Promise\.allSettled\(\[\s*userApi\.getRouters\(\),\s*menuApi\.navigationCatalog\(\)/)
+  assert.match(source, /navigationCatalog\.value = navigationCatalogItems\(catalogResult\.value\)/)
+})
+
+test('catalog groups preserve web titles, hierarchy, order, and unavailable entries', () => {
+  assert.match(source, /function buildCatalogGroups\(\)/)
+  assert.match(source, /function collectCatalogItems\(nodes = \[\], rootOrderPath = \[\], routerIndex, parent = \{\}\)/)
+  assert.match(source, /name: title,[\s\S]*catalogDriven: true/)
+  assert.match(source, /return '移动端待适配'/)
+  assert.match(source, /if \(item\.catalogDriven\) \{\s*return !item\.hidden/)
+  assert.match(source, /navigationCatalogLoaded\.value && navigationCatalog\.value\.length > 0/)
+  assert.match(source, /return buildCatalogGroups\(\)/)
+})
+
+test('web role-conversation routes map to their mobile AI pages', () => {
+  assert.match(source, /path\.includes\('role-conversation'\)/)
+  assert.match(source, /\(\?:procurement\|role\)-conversation/)
+  assert.match(source, /\['design_user', '\/pages\/design\/aiConversation\/index'\]/)
+  assert.match(source, /\['purchase_manager', '\/pages\/purchase\/managerAiConversation\/index'\]/)
+  assert.match(source, /\['general_manager', '\/pages\/generalManager\/aiConversation\/index'\]/)
+})
+
+test('catalog group primary routes remain reachable without duplicate rows', () => {
+  assert.match(source, /function catalogPrimaryNode\(node = \{\}\)/)
+  assert.match(source, /parentPath: parent\.primaryItem\?\.path \|\| ''/)
+  assert.match(source, /item\.path \? navigateFromDrawerItem\(item\) : toggleMenuParent\(item\.key\)/)
+})
