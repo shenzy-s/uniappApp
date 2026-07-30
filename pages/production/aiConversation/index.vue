@@ -1319,7 +1319,15 @@
           <view class="route-adjust-history">
             <view class="route-adjust-panel-title">
               <text>调整历史</text>
-              <text>{{ routeAdjustHistoryRows.length }} 条</text>
+              <view class="route-adjust-history-tools">
+                <text>{{ routeAdjustHistoryRows.length }} 条</text>
+                <button
+                  :disabled="routeAdjustHistoryClearing || !routeAdjustSelectedWorkId || !routeAdjustHistoryRows.length"
+                  @click="clearRouteAdjustHistory"
+                >
+                  {{ routeAdjustHistoryClearing ? '清空中...' : '清空历史' }}
+                </button>
+              </view>
             </view>
             <view v-if="routeAdjustHistoryLoading" class="route-adjust-empty">正在加载调整历史...</view>
             <view v-else-if="!routeAdjustHistoryRows.length" class="route-adjust-empty">暂无调整历史</view>
@@ -2095,6 +2103,7 @@ const routeAdjustPreview = ref(null)
 const routeAdjustLoading = ref(false)
 const routeAdjustDetailLoading = ref(false)
 const routeAdjustHistoryLoading = ref(false)
+const routeAdjustHistoryClearing = ref(false)
 const routeAdjustPreviewLoading = ref(false)
 const routeAdjustApplyLoading = ref(false)
 const routeAdjustInitLoading = ref(false)
@@ -5684,6 +5693,41 @@ function buildRouteAdjustPayload(requireReason = false) {
   }
 }
 
+function normalizeRouteAdjustCount(value) {
+  const count = Number(value)
+  return Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0
+}
+
+function describeRouteAdjustAutoApsResult(autoAps, prefix) {
+  const actualRescheduledCount = normalizeRouteAdjustCount(autoAps?.actual_rescheduled_count ?? autoAps?.realigned_count)
+  const routeOperationCount = Math.max(
+    normalizeRouteAdjustCount(autoAps?.route_operation_count ?? autoAps?.operation_count),
+    actualRescheduledCount
+  )
+  const notRescheduledCount = normalizeRouteAdjustCount(
+    autoAps?.not_rescheduled_count ?? Math.max(routeOperationCount - actualRescheduledCount, 0)
+  )
+  return `${prefix}；路线总工序 ${routeOperationCount} 道，本次 APS 实际重排 ${actualRescheduledCount} 道未开工工序，${notRescheduledCount} 道未重排`
+}
+
+function describeRouteAdjustApplyMessage(data = {}, action = {}) {
+  const autoAps = data?.auto_aps_result || {}
+  const syncResult = data?.sync_result || {}
+  if (autoAps.triggered && autoAps.status === 'succeeded') {
+    return describeRouteAdjustAutoApsResult(autoAps, '调整已应用，已自动完成当前工单 APS 排程')
+  }
+  if (autoAps.triggered) {
+    return `调整已应用，但当前工单没有生成可用排程${autoAps.message ? `：${autoAps.message}` : ''}`
+  }
+  if (action.action === 'delete') {
+    return `工序已删除，已释放 ${syncResult.released_assignment_count || 0} 条机台占用并同步排程视图`
+  }
+  if (action.action === 'move') {
+    return `工序顺序和计划时间已互换，已同步 ${syncResult.moved_window_count || 0} 条工序明细`
+  }
+  return data?.message || '工艺路线调整已应用'
+}
+
 async function openRouteAdjustDialog() {
   closePlannerTools()
   routeAdjustError.value = ''
@@ -6511,6 +6555,35 @@ async function loadRouteAdjustHistory() {
   }
 }
 
+async function clearRouteAdjustHistory() {
+  if (!routeAdjustSelectedWorkId.value || !routeAdjustHistoryRows.value.length || routeAdjustHistoryClearing.value) return
+  uni.showModal({
+    title: '确认清空当前工单历史？',
+    content: '这只会清空历史记录，不会撤销已经应用的工艺路线调整。',
+    confirmText: '确认清空',
+    confirmColor: '#dc2626',
+    success: async (res) => {
+      if (!res.confirm) return
+      routeAdjustHistoryClearing.value = true
+      routeAdjustError.value = ''
+      routeAdjustNotice.value = ''
+      try {
+        const response = await routeAdjustmentApi.deleteHistory({
+          work_id: routeAdjustSelectedWorkId.value,
+        })
+        if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '清空调整历史失败')
+        routeAdjustHistoryRows.value = normalizeList(response.data?.rows || response.data?.items || [])
+        routeAdjustNotice.value = `已清空 ${numberValue(response.data?.deleted_count)} 条调整历史`
+        await loadRouteAdjustWorkOrders()
+      } catch (error) {
+        routeAdjustError.value = error?.message || '清空调整历史失败'
+      } finally {
+        routeAdjustHistoryClearing.value = false
+      }
+    },
+  })
+}
+
 async function previewRouteAdjust() {
   routeAdjustPreviewLoading.value = true
   routeAdjustError.value = ''
@@ -6550,7 +6623,9 @@ async function applyRouteAdjust() {
       try {
         const response = await routeAdjustmentApi.apply(payload)
         if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '应用调整失败')
-        routeAdjustNotice.value = `调整已应用，重排 ${numberValue(response.data?.rescheduled_count)} 道工序`
+        const successMessage = describeRouteAdjustApplyMessage(response.data || {}, payload.actions?.[0] || {})
+        routeAdjustNotice.value = successMessage
+        uni.showToast({ title: successMessage, icon: 'none' })
         routeAdjustDetail.value = response.data?.detail || routeAdjustDetail.value
         routeAdjustHistoryRows.value = normalizeList(response.data?.detail?.history || routeAdjustHistoryRows.value)
         routeAdjustPreview.value = null
@@ -6559,6 +6634,7 @@ async function applyRouteAdjust() {
         await loadRouteAdjustHistory()
       } catch (error) {
         routeAdjustError.value = error?.message || '应用调整失败'
+        uni.showToast({ title: routeAdjustError.value, icon: 'none' })
       } finally {
         routeAdjustApplyLoading.value = false
       }
@@ -9893,6 +9969,10 @@ onShow(() => {
 .route-adjust-panel-title { flex:0 0 auto; min-height:52rpx; padding:0 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:8rpx; box-sizing:border-box; }
 .route-adjust-panel-title text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; }
 .route-adjust-panel-title text:last-child { color:#94a3b8; font-size:18rpx; font-weight:800; }
+.route-adjust-history-tools { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.route-adjust-history-tools > text { color:#94a3b8; font-size:18rpx; font-weight:800; }
+.route-adjust-history-tools button { height:38rpx; min-height:38rpx; margin:0; padding:0 12rpx; border:1rpx solid #fecaca; border-radius:7rpx; background:#fff; color:#dc2626; font-size:17rpx; line-height:36rpx; font-weight:800; }
+.route-adjust-history-tools button[disabled] { opacity:.5; }
 .route-adjust-order-scroll { flex:1; min-height:0; height:100%; padding:12rpx; box-sizing:border-box; }
 .route-adjust-empty,.route-adjust-step-empty,.route-adjust-preview-empty { min-height:220rpx; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:21rpx; text-align:center; }
 .route-adjust-order { position:relative; margin-bottom:12rpx; padding:16rpx 14rpx 14rpx 18rpx; border:1rpx solid #e2e8f0; border-left:6rpx solid transparent; border-radius:9rpx; background:#fff; display:grid; gap:8rpx; box-sizing:border-box; }
@@ -10408,7 +10488,7 @@ button::after { border:0; }
   .outsource-batch-submit-panel input { height:66rpx; font-size:25rpx; }
   .outsource-batch-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.7fr; gap:10rpx; }
   .outsource-batch-foot button { height:68rpx; min-height:68rpx; padding:0 8rpx; font-size:25rpx; line-height:68rpx; }
-  .route-adjust-dialog { width:calc(100vw - 14rpx); height:86vh; max-height:86vh; border-radius:14rpx; }
+  .route-adjust-dialog { width:calc(100vw - 48rpx); height:86vh; max-height:86vh; border-radius:16rpx; }
   .route-adjust-head { min-height:0; padding:12rpx 62rpx 12rpx 12rpx; align-items:flex-start; flex-direction:column; gap:10rpx; }
   .route-adjust-head > text { font-size:30rpx; }
   .route-adjust-head > view { width:100%; justify-content:flex-start; flex-wrap:wrap; gap:8rpx; }
@@ -10418,12 +10498,15 @@ button::after { border:0; }
   .route-adjust-head button { height:46rpx; min-height:46rpx; padding:0 14rpx; font-size:20rpx; line-height:44rpx; }
   .route-adjust-head > view > button:last-child { position:absolute; top:8rpx; right:10rpx; width:42rpx; height:42rpx; min-height:42rpx; padding:0; }
   .route-adjust-alert { margin:8rpx 10rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
-  .route-adjust-body { height:100%; padding:10rpx 10rpx 20rpx; display:block; box-sizing:border-box; }
+  .route-adjust-body { height:100%; padding:14rpx 16rpx 22rpx; display:block; box-sizing:border-box; }
   .route-adjust-orders,.route-adjust-route,.route-adjust-action,.route-adjust-preview,.route-adjust-history,.route-adjust-work-detail { margin-bottom:10rpx; overflow:hidden; }
   .route-adjust-orders { height:470rpx; }
   .route-adjust-panel-title { min-height:54rpx; padding:0 12rpx; }
   .route-adjust-panel-title text:first-child { font-size:24rpx; }
   .route-adjust-panel-title text:last-child { font-size:20rpx; }
+  .route-adjust-history-tools { gap:7rpx; }
+  .route-adjust-history-tools > text { font-size:20rpx; }
+  .route-adjust-history-tools button { height:42rpx; min-height:42rpx; padding:0 12rpx; font-size:19rpx; line-height:40rpx; }
   .route-adjust-order-scroll { height:356rpx; padding:8rpx; }
   .route-adjust-order { padding:14rpx 12rpx 12rpx 14rpx; gap:7rpx; }
   .route-adjust-order > view:first-child > text { font-size:23rpx; }
