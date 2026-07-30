@@ -9439,6 +9439,14 @@ onShow(() => {
 .hint-text { display:block; margin-top:18rpx; color:#64748b; font-size:21rpx; }
 .chat-page { min-height:100%; padding-bottom:calc(300rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
 .chat-page.is-empty-chat { padding-bottom:0; }
+
+/* #ifdef MP-WEIXIN */
+.chat-head { top:0; }
+.mode-tabs { top:108rpx; }
+.content-scroll { top:220rpx; }
+.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+/* #endif */
+
 .message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
 .message-row.is-user { flex-direction:row-reverse; }
 .avatar { width:62rpx; height:62rpx; margin:0 12rpx; border-radius:50%; background:#3f7568; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }

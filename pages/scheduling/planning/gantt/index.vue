@@ -1,6 +1,7 @@
 <template>
   <view class="page">
-    <view class="page-content">
+    <scroll-view scroll-y class="page-scroll" :show-scrollbar="false">
+      <view class="page-content">
       <view class="top-panel">
         <view class="summary-card">
           <view class="summary-main">
@@ -171,7 +172,8 @@
       </template>
 
       <view class="page-bottom-space" />
-    </view>
+      </view>
+    </scroll-view>
 
     <uni-popup ref="partPopup" type="bottom" background-color="#ffffff">
       <view class="popup-panel">
@@ -287,6 +289,29 @@ const statusTextMap = {
   proposed: '计划中',
   closed: '关闭',
 }
+const statusColorMap = {
+  running: '#52c41a',
+  started: '#52c41a',
+  paused: '#fa8c16',
+  scheduled: '#1677ff',
+  sendback: '#d4b106',
+  completed: '#8c8c8c',
+  canceled: '#ff4d4f',
+  confirmed: '#52c41a',
+  proposed: '#1677ff',
+  closed: '#ff4d4f',
+  outsourced: '#ff4d4f',
+  outsource_ready: '#ff4d4f',
+  outsource_in_progress: '#ff4d4f',
+  '已排产': '#1677ff',
+  '计划中': '#1677ff',
+  '执行中': '#52c41a',
+  '已开始': '#52c41a',
+  '暂停': '#fa8c16',
+  '已完成': '#8c8c8c',
+  '已取消': '#ff4d4f',
+  '委外': '#ff4d4f',
+}
 
 const projectValues = computed(() => ['', ...new Set(planRows.value.map((item) => trimText(item.project)).filter(Boolean))].sort((a, b) => {
   if (!a) return -1
@@ -328,7 +353,7 @@ const ganttRows = computed(() => {
       startTime: parseTime(item.startdate),
       endTime: parseTime(item.enddate),
       occupiedEndTime: parseTime(item.occupied_enddate || item.enddate),
-      workOrder: item.gongdan_id || item.reference || '',
+      workOrder: getFormalWorkOrder(item),
     }))
     .sort(compareGanttTimeRows)
 
@@ -339,16 +364,18 @@ const ganttRows = computed(() => {
     grouped[workOrder].push(item)
   })
   const result = []
-  Object.entries(grouped).forEach(([workOrder, workRows]) => {
-    const moldCodes = [...new Set(workRows.map((item) => trimText(item.mold_code)).filter(Boolean))]
-    const titleSuffix = moldCodes.length === 1 ? ` · 模具 ${moldCodes[0]}` : ''
-    result.push({
-      rowType: 'section',
-      key: `section-${workOrder}`,
-      title: `正式排产 · 工单 ${workOrder}${titleSuffix}`,
+  Object.entries(grouped)
+    .sort((left, right) => compareWorkOrderNames(left[0], right[0]))
+    .forEach(([workOrder, workRows]) => {
+      const moldCodes = [...new Set(workRows.map((item) => trimText(item.mold_code)).filter(Boolean))]
+      const titleSuffix = moldCodes.length === 1 ? ` · 模具 ${moldCodes[0]}` : ''
+      result.push({
+        rowType: 'section',
+        key: `section-${workOrder}`,
+        title: `正式排产 · 工单 ${workOrder}${titleSuffix}`,
+      })
+      result.push(...workRows)
     })
-    result.push(...workRows)
-  })
   return result
 })
 
@@ -446,6 +473,25 @@ function compareGanttTimeRows(left = {}, right = {}) {
     trimText(right.resource),
     trimText(right.operation_name || right.label),
   ]), 'zh-Hans-CN')
+}
+function compareWorkOrderNames(left, right) {
+  return String(left || '').localeCompare(
+    String(right || ''),
+    'zh-Hans-CN',
+    { numeric: true, sensitivity: 'base' },
+  )
+}
+function getFormalWorkOrder(item = {}) {
+  return trimText(
+    item.workOrder
+    || item.work_order
+    || item.work_order_no
+    || item.workOrderNo
+    || item.gongdan_id
+    || item.reference
+    || item.order
+    || '',
+  )
 }
 function dateText(value) {
   const time = parseTime(value)
@@ -570,16 +616,12 @@ function statusClass(status) {
   return 'default'
 }
 function barColor(row = {}) {
-  if (row.is_outsourced) return '#f97316'
-  const value = trimText(row.status)
-  if (['completed', 'closed', 'confirmed'].includes(value)) return '#16a34a'
-  if (['paused', 'sendback', 'pending'].includes(value)) return '#f59e0b'
-  if (value === 'canceled') return '#ef4444'
-  return {
-    running: '#52c41a',
-    scheduled: '#1677ff',
-    proposed: '#1677ff',
-  }[value] || '#1677ff'
+  if (row.resource_blocked || row.resourceBlocked) return '#ff4d4f'
+  const rawStatus = trimText(row.status || row.status_label || row.statusLabel)
+  const statusKey = rawStatus.toLowerCase()
+  const outsourced = row.is_outsourced || row.isOutsourced || row.outsourced || /outsource|委外/i.test(rawStatus)
+  if (outsourced) return '#ff4d4f'
+  return statusColorMap[statusKey] || statusColorMap[rawStatus] || '#1677ff'
 }
 function sharedPartsText(row = {}) {
   const parts = normalizeSharedParts(row.shared_parts || row.sharedParts)
@@ -804,8 +846,9 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { min-height:100vh; background:#f4f7fb; box-sizing:border-box; }
-.page-content { min-height:100vh; background:#f4f7fb; box-sizing:border-box; }
+.page { width:100vw; height:calc(100vh - var(--window-top)); min-height:0; background:#f4f7fb; overflow:hidden; box-sizing:border-box; }
+.page-scroll { width:100%; height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; box-sizing:border-box; }
+.page-content { min-height:100%; background:#f4f7fb; box-sizing:border-box; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.selector-card,.chart-card,.plan-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
 .summary-card { padding:24rpx; display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
@@ -900,7 +943,7 @@ button::after { border:0; }
 .stage-chip.empty { background:#f8fafc; color:#94a3b8; border:2rpx solid #e2e8f0; }
 .state-card { margin:16rpx 24rpx 0; min-height:260rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24rpx; }
 .empty-title { display:block; margin-top:16rpx; color:#0f172a; font-size:29rpx; font-weight:900; }
-.page-bottom-space { height:42rpx; }
+.page-bottom-space { height:calc(120rpx + env(safe-area-inset-bottom)); }
 .popup-panel { max-height:88vh; padding:26rpx 24rpx calc(30rpx + env(safe-area-inset-bottom)); border-radius:28rpx 28rpx 0 0; box-sizing:border-box; }
 .popup-head { align-items:flex-start; justify-content:space-between; gap:16rpx; margin-bottom:22rpx; }
 .popup-title { display:block; color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.25; }
