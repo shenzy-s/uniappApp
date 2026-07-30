@@ -5765,14 +5765,64 @@ function capacityReserveDeviceKey(row = {}) {
   return firstText(row.equipmentId, row.equipment_id, row.equipmentCode, row.equipment_code, row.code, row.id, JSON.stringify(row))
 }
 
-async function openCapacityReserveDialog(initialPercent = 50) {
+function normalizeCapacityReserveNumber(value) {
+  if (value === undefined || value === null || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function normalizeCapacityReserveRows(value) {
+  return normalizeList(value).map((row = {}) => ({
+    ...row,
+    equipmentId: firstText(row.equipmentId, row.equipment_id),
+    equipmentCode: firstText(row.equipmentCode, row.equipment_code, row.code),
+    equipmentName: firstText(row.equipmentName, row.equipment_name),
+    capacityStatusText: firstText(row.capacityStatusText, row.capacity_status_text),
+    statusText: firstText(row.statusText, row.status_text)
+  }))
+}
+
+function normalizeCapacityReserveResult(value = {}) {
+  const result = value && typeof value === 'object' ? value : {}
+  return {
+    ...result,
+    message: firstText(result.message, result.msg),
+    reservePercent: normalizeCapacityReserveNumber(result.reservePercent ?? result.reserve_percent),
+    defaultReservePercent: normalizeCapacityReserveNumber(result.defaultReservePercent ?? result.default_reserve_percent),
+    reservedCount: normalizeCapacityReserveNumber(result.reservedCount ?? result.reserved_count),
+    enabledCount: normalizeCapacityReserveNumber(result.enabledCount ?? result.enabled_count),
+    unavailableCount: normalizeCapacityReserveNumber(result.unavailableCount ?? result.unavailable_count),
+    totalEquipment: normalizeCapacityReserveNumber(result.totalEquipment ?? result.total_equipment),
+    reservedEquipment: normalizeCapacityReserveRows(result.reservedEquipment ?? result.reserved_equipment),
+    enabledEquipment: normalizeCapacityReserveRows(result.enabledEquipment ?? result.enabled_equipment),
+    unavailableEquipment: normalizeCapacityReserveRows(result.unavailableEquipment ?? result.unavailable_equipment),
+    allEquipment: normalizeCapacityReserveRows(result.allEquipment ?? result.all_equipment),
+    requiresBatchSchedule: Boolean(result.requiresBatchSchedule ?? result.requires_batch_schedule)
+  }
+}
+
+async function openCapacityReserveDialog(initialPercent = null) {
   closePlannerTools()
-  capacityReservePercent.value = clampCapacityReservePercent(initialPercent)
   capacityReservePreview.value = null
   capacityReserveError.value = ''
   capacityReserveNotice.value = ''
   capacityReserveDialog.value?.open?.()
-  await previewCapacityReserve()
+  capacityReserveLoading.value = true
+  try {
+    const response = await capacityReserveApi.policy()
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量策略读取失败')
+    const result = normalizeCapacityReserveResult(response.data || {})
+    capacityReservePreview.value = result
+    const policyPercent = initialPercent ?? result.reservePercent ?? result.defaultReservePercent ?? 30
+    capacityReservePercent.value = clampCapacityReservePercent(policyPercent)
+    if (initialPercent !== null && initialPercent !== undefined) {
+      await previewCapacityReserve()
+    }
+  } catch (error) {
+    capacityReserveError.value = error?.message || '产能余量策略读取失败'
+  } finally {
+    capacityReserveLoading.value = false
+  }
 }
 
 function closeCapacityReserveDialog() {
@@ -5807,7 +5857,7 @@ async function previewCapacityReserve() {
   try {
     const response = await capacityReserveApi.preview({ reservePercent: capacityReservePercent.value })
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量预览失败')
-    capacityReservePreview.value = response.data || {}
+    capacityReservePreview.value = normalizeCapacityReserveResult(response.data || {})
   } catch (error) {
     capacityReserveError.value = error?.message || '产能余量预览失败'
   } finally {
@@ -5825,10 +5875,25 @@ async function applyCapacityReserve() {
       reason: '排产工具产能余量调节',
     })
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '产能余量调整失败')
-    capacityReservePreview.value = response.data || {}
-    capacityReserveNotice.value = response.data?.message || response.msg || '产能余量已调整'
+    const result = normalizeCapacityReserveResult(response.data || {})
+    capacityReservePreview.value = result
+    if (Number.isFinite(result.reservePercent)) {
+      capacityReservePercent.value = clampCapacityReservePercent(result.reservePercent)
+    }
+    capacityReserveNotice.value = result.message || response.msg || '产能调节完成'
+    uni.showToast({
+      title: capacityReserveNotice.value,
+      icon: result.requiresBatchSchedule ? 'none' : 'success',
+      duration: 3000
+    })
+    capacityReserveDialog.value?.close?.()
+    await loadProductionOrders()
+    if (ganttPlanRows.value.length || ganttBars.value.length) {
+      await reloadGanttView()
+    }
   } catch (error) {
     capacityReserveError.value = error?.message || '产能余量调整失败'
+    uni.showToast({ title: capacityReserveError.value, icon: 'none' })
   } finally {
     capacityReserveSaving.value = false
   }
