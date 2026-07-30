@@ -250,6 +250,9 @@ export const processorAiConversationApi = {
         method: 'POST',
         data: requestData
       })
+      if (data && typeof data === 'object' && data.code !== undefined && Number(data.code) !== 200) {
+        throw new Error(errorMessage(data.detail ?? data.message ?? data.msg, action === 'confirm' ? '确认对账失败' : '提交对账异议失败'))
+      }
       return success(data?.data || data)
     } catch (error) {
       return failure(error, action === 'confirm' ? '确认对账失败' : '提交对账异议失败')

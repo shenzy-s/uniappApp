@@ -455,13 +455,35 @@
                 <view><text>税额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('taxAmount', 0)) }}</text></view>
                 <view><text>价税合计</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('amountWithTax', 0)) }}</text></view>
                 <view><text>协商扣款</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('adjustmentAmount', 0)) }}</text></view>
+                <view><text>最终对账金额</text><text>{{ financeReconcileMoney(financeReconcileStatementValue('invoiceAmount', 0)) }}</text></view>
+              </view>
+              <view v-if="activeFinanceReconcileDisputeComparison.hasDispute" class="finance-reconcile-dispute-summary">
+                <view><text>{{ activeFinanceReconcileDisputeComparison.scopeLabel }}</text><text>{{ activeFinanceReconcileDisputeComparison.statusLabel }}</text></view>
+                <text v-if="activeFinanceReconcileDisputeComparison.hasAmount">
+                  异议前 {{ financeReconcileMoney(activeFinanceReconcileDisputeComparison.beforeAmount) }}
+                  → 异议后 {{ financeReconcileMoney(activeFinanceReconcileDisputeComparison.proposedAmount) }}
+                  （差额 {{ financeReconcileSignedMoney(activeFinanceReconcileDisputeComparison.differenceAmount) }}）
+                </text>
+                <text v-else>本次异议只包含说明，未提出金额调整。</text>
+                <text>
+                  {{ activeFinanceReconcileDisputeComparison.decisionText }}{{ activeFinanceReconcileDisputeComparison.hasAmount ? `；当前生效 ${financeReconcileMoney(activeFinanceReconcileDisputeComparison.effectiveAmount)}` : '' }}
+                </text>
+                <text v-if="activeFinanceReconcileLatestDispute?.reason">异议说明：{{ activeFinanceReconcileLatestDispute.reason }}</text>
               </view>
             </view>
             <view class="finance-reconcile-dialog-section">
               <view class="finance-reconcile-section-head"><text>财务对账明细</text><text>{{ activeFinanceReconcileRows.length }} 条</text></view>
-              <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-preview-${financeReconcileDetailId(row)}`" class="finance-reconcile-preview-row">
-                <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileMoney(row.amountWithTax || row.amount_with_tax) }}</text></view>
+              <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-preview-${financeReconcileDetailId(row)}`" :class="['finance-reconcile-preview-row', { disputed: financeReconcileLineDispute(row) }]">
+                <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileMoney(financeReconcileLineDispute(row)?.effectiveAmount ?? row.amountWithTax ?? row.amount_with_tax) }}</text></view>
                 <text>{{ financeReconcileRowMeta(row) }}</text>
+                <view v-if="financeReconcileLineDispute(row)" class="finance-reconcile-line-dispute">
+                  <text>{{ financeReconcileLineDispute(row).statusLabel }}</text>
+                  <text v-if="financeReconcileLineDispute(row).hasAmount">
+                    调整前 {{ financeReconcileMoney(financeReconcileLineDispute(row).originalAmount) }}
+                    → 异议后 {{ financeReconcileMoney(financeReconcileLineDispute(row).proposedAmount) }}
+                  </text>
+                  <text v-if="financeReconcileLineDispute(row).reason">说明：{{ financeReconcileLineDispute(row).reason }}</text>
+                </view>
                 <text>扣款/调整：{{ financeReconcileAdjustmentText(activeFinanceReconcileDetail, row) }}</text>
                 <button :disabled="financeReconcileChainLoading" @click="openFinanceReconcileDocumentChain(row)">查看单据链</button>
               </view>
@@ -494,9 +516,32 @@
             <view v-else-if="financeReconcileChainError" class="finance-reconcile-message error">{{ financeReconcileChainError }}</view>
             <view v-else-if="!financeReconcileChainNodes.length" class="finance-reconcile-message">当前流水没有返回单据链节点。</view>
             <template v-else>
-              <view v-for="(node, index) in financeReconcileChainNodes" :key="`${financeReconcileChainNodeNo(node)}-${index}`" class="finance-reconcile-chain-node">
+              <view class="finance-reconcile-overview-card">
+                <text>流转概览</text>
+                <text>{{ financeReconcileChainNodes.map(financeReconcileChainNodeTitle).join(' → ') }}</text>
+                <view class="finance-reconcile-summary-grid">
+                  <view><text>物料/零件</text><text>{{ financeReconcileChainSubject }}</text></view>
+                  <view><text>模具/组装</text><text>{{ financeReconcileChainMoldAssembly }}</text></view>
+                  <view><text>含税金额</text><text>{{ financeReconcileChainAmount }}</text></view>
+                  <view><text>业务节点</text><text>{{ financeReconcileChainNodes.length }} 个</text></view>
+                </view>
+              </view>
+              <view v-if="financeReconcileLineDispute(financeReconcileChainRow || {})" class="finance-reconcile-dispute-summary">
+                <view><text>单条对账异议</text><text>{{ financeReconcileLineDispute(financeReconcileChainRow || {}).statusLabel }}</text></view>
+                <text>
+                  调整前 {{ financeReconcileMoney(financeReconcileLineDispute(financeReconcileChainRow || {}).originalAmount) }}
+                  → 异议后 {{ financeReconcileMoney(financeReconcileLineDispute(financeReconcileChainRow || {}).proposedAmount) }}
+                </text>
+                <text v-if="financeReconcileLineDispute(financeReconcileChainRow || {}).reason">说明：{{ financeReconcileLineDispute(financeReconcileChainRow || {}).reason }}</text>
+              </view>
+              <view v-for="(node, index) in financeReconcileChainNodes" :key="`${financeReconcileChainNodeNo(node)}-${index}`" :class="['finance-reconcile-chain-node', { 'tone-deduction': node.tone === 'deduction', 'tone-exception': node.tone === 'exception' }]">
                 <text>{{ index + 1 }}</text>
-                <view><text>{{ financeReconcileChainNodeTitle(node) }}</text><text>{{ financeReconcileChainNodeNo(node) }} · {{ financeReconcileChainNodeStatus(node) }}</text><text>{{ financeReconcileChainNodeTime(node) }}</text></view>
+                <view>
+                  <text>{{ financeReconcileChainNodeTitle(node) }}</text>
+                  <text>{{ financeReconcileChainNodeNo(node) }} · {{ financeReconcileChainNodeStatus(node) }}</text>
+                  <text>{{ financeReconcileChainNodeTime(node) }}</text>
+                  <text v-if="node.note" class="finance-reconcile-chain-note">{{ node.note }}</text>
+                </view>
               </view>
             </template>
           </view>
@@ -515,11 +560,12 @@
         </view>
         <scroll-view class="finance-reconcile-dialog-scroll" scroll-y :show-scrollbar="false">
           <view class="finance-reconcile-dialog-content">
-            <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-review-${financeReconcileDetailId(row)}`" :class="['finance-reconcile-review-row', { rejected: financeReconcileRowRejected(row) }]">
+            <view v-for="(row, index) in activeFinanceReconcileRows" :key="`finance-review-${financeReconcileDetailId(row)}`" :class="['finance-reconcile-review-row', { rejected: financeReconcileRowRejected(row), disputed: financeReconcileLineDispute(row) }]">
               <view><text>{{ index + 1 }}. {{ financeReconcileRowTitle(row) }}</text><text>{{ financeReconcileRowStatus(row) }}</text></view>
               <text>{{ financeReconcileRowMeta(row) }}</text>
               <view class="finance-reconcile-review-amounts">
-                <view><text>含税金额</text><text>{{ financeReconcileMoney(row.amountWithTax || row.amount_with_tax) }}</text></view>
+                <view><text>{{ financeReconcileLineDispute(row) ? '调整前金额' : '含税金额' }}</text><text>{{ financeReconcileMoney(financeReconcileLineDispute(row)?.originalAmount ?? row.amountWithTax ?? row.amount_with_tax) }}</text></view>
+                <view v-if="financeReconcileLineDispute(row)"><text>异议后金额</text><text>{{ financeReconcileMoney(financeReconcileLineDispute(row).proposedAmount) }}</text></view>
                 <view><text>扣款/调整</text><text>{{ financeReconcileAdjustmentText(activeFinanceReconcileDetail, row) }}</text></view>
               </view>
               <input v-model="financeReconcileRemarks[financeReconcileDetailId(row)]" :disabled="financeReconcileRowReviewed(row) || financeReconcileRowSaving(row)" placeholder="无异议可留空；驳回必填原因" />
@@ -580,6 +626,19 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { financeAiConversationApi } from '../../../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../../../constants/app'
 import { useToast } from '../../../hooks/useToast'
+import {
+  latestReconcileDispute,
+  reconcileDisputeLineComparison,
+  reconcileDisputeStatementComparison
+} from '../../../utils/reconcileDispute'
+import {
+  buildReconcileDocumentChain,
+  reconcileDocumentChainExceptions,
+  reconcileDocumentChainNodeNo,
+  reconcileDocumentChainNodeStatus,
+  reconcileDocumentChainNodeTime,
+  reconcileDocumentChainNodeTitle
+} from '../../../utils/reconcileDocumentChain'
 
 const toast = useToast()
 const currentTab = ref('todo')
@@ -684,12 +743,32 @@ const activeFinanceReconcileConfirmableRows = computed(() => activeFinanceReconc
 const activeFinanceReconcileApprovalSteps = computed(() => normalizeList(
   activeFinanceReconcileDetail.value?.approvalSteps || activeFinanceReconcileDetail.value?.approval_steps
 ).sort((left, right) => Number(left.stepOrder ?? left.step_order) - Number(right.stepOrder ?? right.step_order)))
+const activeFinanceReconcileLatestDispute = computed(() => latestReconcileDispute(activeFinanceReconcileDetail.value || {}))
+const activeFinanceReconcileDisputeComparison = computed(() => reconcileDisputeStatementComparison(activeFinanceReconcileDetail.value || {}))
 const financeReconcileChainTitle = computed(() => displayText(
   financeReconcileChainRow.value?.ledgerNo ||
   financeReconcileChainRow.value?.ledger_no ||
   financeReconcileChainRow.value?.partName ||
   financeReconcileChainRow.value?.part_name,
   '当前流水'
+))
+const financeReconcileChainSubject = computed(() => displayText(
+  financeReconcileChainRow.value?.materialName ||
+  financeReconcileChainRow.value?.material_name ||
+  financeReconcileChainRow.value?.partName ||
+  financeReconcileChainRow.value?.part_name ||
+  financeReconcileChainRow.value?.materialCode ||
+  financeReconcileChainRow.value?.material_code ||
+  financeReconcileChainRow.value?.partNo ||
+  financeReconcileChainRow.value?.part_no,
+  '-'
+))
+const financeReconcileChainMoldAssembly = computed(() => [
+  displayText(financeReconcileChainRow.value?.moldNo || financeReconcileChainRow.value?.mold_no, ''),
+  displayText(financeReconcileChainRow.value?.assemblyNo || financeReconcileChainRow.value?.assembly_no, '')
+].filter(Boolean).join(' / ') || '-')
+const financeReconcileChainAmount = computed(() => financeReconcileMoney(
+  financeReconcileChainRow.value?.amountWithTax ?? financeReconcileChainRow.value?.amount_with_tax
 ))
 const headTitle = computed(() => {
   if (currentTab.value === 'todo') return '财务人员待办事项'
@@ -1206,6 +1285,16 @@ function financeReconcileMoney(value) {
   return `¥${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
+function financeReconcileSignedMoney(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount === 0) return financeReconcileMoney(0)
+  return `${amount > 0 ? '+' : '-'}${financeReconcileMoney(Math.abs(amount))}`
+}
+
+function financeReconcileLineDispute(row = {}) {
+  return reconcileDisputeLineComparison(activeFinanceReconcileDetail.value || {}, row)
+}
+
 function financeReconcileRowIsOutsource(row = {}) {
   const statement = activeFinanceReconcileDetail.value?.statement || {}
   const type = displayText(row.purchaseType || row.purchase_type || statement.bizType || statement.biz_type, '').toLowerCase()
@@ -1259,7 +1348,7 @@ function financeReconcileAdjustmentText(detail = {}, row = {}) {
   const dispute = records.find((item) => displayText(item.kind, '') === 'supplier_dispute_adjustment')
   if (dispute) {
     const finalAmount = Number(dispute.finalAmount ?? dispute.final_amount)
-    return Number.isFinite(finalAmount) ? `异议后 ${financeReconcileMoney(finalAmount)}` : '供应商异议'
+    return Number.isFinite(finalAmount) ? `异议后 ${financeReconcileMoney(finalAmount)}` : '对账方异议'
   }
   return financeReconcileAdjustmentContribution(financeReconcileAdjustmentAmount(detail, row))
 }
@@ -1281,20 +1370,19 @@ function financeReconcileStepStatusLabel(status = '') {
 }
 
 function financeReconcileChainNodeTitle(node = {}) {
-  return displayText(node.label || node.nodeName || node.node_name || node.documentTypeLabel || node.document_type_label || node.type, '单据节点')
+  return reconcileDocumentChainNodeTitle(node)
 }
 
 function financeReconcileChainNodeNo(node = {}) {
-  return displayText(node.documentNo || node.document_no || node.businessNo || node.business_no || node.referenceNo || node.reference_no || node.no, '-')
+  return reconcileDocumentChainNodeNo(node)
 }
 
 function financeReconcileChainNodeStatus(node = {}) {
-  return displayText(node.statusLabel || node.status_label || node.status, '已关联')
+  return reconcileDocumentChainNodeStatus(node)
 }
 
 function financeReconcileChainNodeTime(node = {}) {
-  const value = displayText(node.occurTime || node.occur_time || node.createdAt || node.created_at || node.updatedAt || node.updated_at, '')
-  return value ? value.replace('T', ' ').slice(0, 16) : '时间未记录'
+  return reconcileDocumentChainNodeTime(node)
 }
 
 async function openFinanceReconcileDocumentChain(row = {}) {
@@ -1312,7 +1400,17 @@ async function openFinanceReconcileDocumentChain(row = {}) {
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单据链失败')
     const payload = result.data && typeof result.data === 'object' ? result.data : {}
     const chain = payload.chain && typeof payload.chain === 'object' ? payload.chain : {}
-    financeReconcileChainNodes.value = normalizeList(chain.nodes || payload.nodes)
+    const authoritativeRow = {
+      ...row,
+      ...(payload.detail && typeof payload.detail === 'object' ? payload.detail : {})
+    }
+    financeReconcileChainRow.value = authoritativeRow
+    financeReconcileChainNodes.value = buildReconcileDocumentChain(
+      authoritativeRow,
+      normalizeList(chain.nodes || payload.nodes),
+      reconcileDocumentChainExceptions(activeFinanceReconcileDetail.value || {}, authoritativeRow),
+      { formatMoney: financeReconcileMoney }
+    )
   } catch (error) {
     financeReconcileChainError.value = error?.message || '读取对账单据链失败'
   } finally {
@@ -2285,4 +2383,7 @@ onShow(() => {
 .finance-reconcile-group{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.finance-reconcile-group-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.finance-reconcile-group-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.finance-reconcile-group-head>view>view{min-width:0;display:grid;gap:4rpx}.finance-reconcile-group-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.finance-reconcile-group-head text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-task-list{padding:13rpx;display:grid;gap:14rpx}.finance-reconcile-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.finance-reconcile-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:5rpx}.finance-reconcile-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.finance-reconcile-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4}.finance-reconcile-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.finance-reconcile-stage{padding:4rpx 10rpx;border-radius:999rpx;background:#eef2ff;color:#4338ca;font-size:19rpx;font-weight:900}.finance-reconcile-task-head button{width:auto;min-height:50rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.finance-reconcile-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.finance-reconcile-task-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.finance-reconcile-task-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.finance-reconcile-task-meta text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-task-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.finance-reconcile-message{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#f8fafc;color:#64748b;font-size:20rpx}.finance-reconcile-message.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c}.finance-reconcile-overview{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:9rpx}.finance-reconcile-overview>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.finance-reconcile-overview>view:first-child text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-overview>view:first-child text:last-child{font-size:18rpx;color:#64748b}.finance-reconcile-overview-row{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-overview-row text:first-child{font-size:20rpx;font-weight:900}.finance-reconcile-overview-row text:not(:first-child){font-size:18rpx;color:#64748b}.finance-reconcile-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.finance-reconcile-task-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.finance-reconcile-task-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.finance-reconcile-task-actions button[disabled]{opacity:.45}
 .finance-reconcile-dialog,.finance-reconcile-review-dialog{height:90vh;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.finance-reconcile-review-dialog{height:94vh}.finance-reconcile-chain-dialog{height:68vh;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.finance-reconcile-dialog-head{padding-bottom:14rpx;border-bottom:1rpx solid #dbe4ef;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-dialog-head>view:first-child{min-width:0;display:grid;gap:4rpx}.finance-reconcile-dialog-head>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.finance-reconcile-dialog-head>view:first-child text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-dialog-head>button,.finance-reconcile-review-head-actions>button:last-child{flex:0 0 54rpx;width:54rpx;height:54rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:center}.finance-reconcile-review-head-actions{display:flex;align-items:center;gap:8rpx}.finance-reconcile-review-head-actions>button:first-child{width:auto;min-height:54rpx;margin:0;padding:0 12rpx;border:1rpx solid #b8d7cd;border-radius:9rpx;background:#f3faf7;color:#2f6f5f;font-size:19rpx;font-weight:900}.finance-reconcile-dialog-scroll{flex:1;min-height:0}.finance-reconcile-dialog-content{padding:15rpx 0;display:grid;gap:13rpx}.finance-reconcile-overview-card,.finance-reconcile-dialog-section{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;display:grid;gap:12rpx}.finance-reconcile-overview-card>text{font-size:24rpx;font-weight:900;color:#0f172a;line-height:1.4}.finance-reconcile-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e2e8f0}.finance-reconcile-summary-grid>view{min-width:0;padding:11rpx;background:#f8fafc;display:grid;gap:4rpx}.finance-reconcile-summary-grid text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-summary-grid text:last-child{font-size:20rpx;font-weight:900;color:#0f172a;word-break:break-all}.finance-reconcile-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.finance-reconcile-section-head text:first-child{font-size:24rpx;font-weight:900}.finance-reconcile-section-head text:last-child{font-size:19rpx;color:#64748b}.finance-reconcile-preview-row,.finance-reconcile-review-row{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.finance-reconcile-preview-row>view:first-child,.finance-reconcile-review-row>view:first-child{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-preview-row>view:first-child text:first-child,.finance-reconcile-review-row>view:first-child text:first-child{min-width:0;font-size:21rpx;font-weight:900}.finance-reconcile-preview-row>view:first-child text:last-child,.finance-reconcile-review-row>view:first-child text:last-child{flex:0 0 auto;font-size:20rpx;font-weight:900}.finance-reconcile-preview-row>text,.finance-reconcile-review-row>text{font-size:19rpx;color:#64748b;line-height:1.45}.finance-reconcile-preview-row>button{justify-self:end;width:auto;min-height:48rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:8rpx;background:#eff6ff;color:#1d4ed8;font-size:19rpx;font-weight:900}.finance-reconcile-flow-row{padding:12rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-flow-row>view{min-width:0;display:grid;gap:3rpx}.finance-reconcile-flow-row>view text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-flow-row>view text:last-child,.finance-reconcile-flow-row>text{font-size:18rpx;color:#64748b}.finance-reconcile-dialog-footer,.finance-reconcile-review-footer{padding-top:14rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:10rpx}.finance-reconcile-dialog-footer button,.finance-reconcile-review-footer button{flex:1;min-height:66rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#fff;color:#3f7d6d;font-size:22rpx;font-weight:900}.finance-reconcile-dialog-footer button:last-child,.finance-reconcile-review-footer button:last-child{background:#3f7d6d;color:#fff}.finance-reconcile-dialog-footer button[disabled],.finance-reconcile-review-footer button[disabled],.finance-reconcile-review-head-actions button[disabled]{opacity:.45}.finance-reconcile-review-row.rejected{border-color:#fecaca;background:#fff7f7}.finance-reconcile-review-amounts{display:grid;grid-template-columns:1fr 1fr;gap:8rpx}.finance-reconcile-review-amounts>view{padding:9rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:3rpx}.finance-reconcile-review-amounts text:first-child{font-size:17rpx;color:#64748b}.finance-reconcile-review-amounts text:last-child{font-size:20rpx;font-weight:900}.finance-reconcile-review-row>input{min-height:58rpx;padding:0 12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#fff;font-size:20rpx}.finance-reconcile-review-actions{display:grid;grid-template-columns:1fr 1fr;gap:8rpx}.finance-reconcile-review-actions button{min-height:54rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:9rpx;background:#3f7d6d;color:#fff;font-size:20rpx;font-weight:900}.finance-reconcile-review-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.finance-reconcile-review-footer{align-items:center}.finance-reconcile-review-footer>text{flex:1.4;font-size:18rpx;color:#64748b;line-height:1.35}.finance-reconcile-review-footer>button{flex:.8}.finance-reconcile-chain-node{padding:13rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:flex-start;gap:12rpx}.finance-reconcile-chain-node>text{flex:0 0 40rpx;width:40rpx;height:40rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:18rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.finance-reconcile-chain-node>view{min-width:0;display:grid;gap:4rpx}.finance-reconcile-chain-node>view text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-chain-node>view text:not(:first-child){font-size:18rpx;color:#64748b}
 .finance-reconcile-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:18rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:first-child{display:grid;gap:5rpx}.finance-reconcile-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900}.finance-reconcile-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-reject-dialog textarea{width:100%;min-height:150rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;font-size:21rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.finance-reconcile-reject-dialog>view:last-child button{min-height:62rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:9rpx;background:#fff;color:#475569;font-size:21rpx;font-weight:900}.finance-reconcile-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.finance-reconcile-reject-dialog button[disabled]{opacity:.45}
+.finance-reconcile-dispute-summary{padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:7rpx}.finance-reconcile-dispute-summary>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.finance-reconcile-dispute-summary>view text:first-child{color:#991b1b;font-size:21rpx;font-weight:900}.finance-reconcile-dispute-summary>view text:last-child{padding:4rpx 8rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:17rpx;font-weight:900}.finance-reconcile-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.finance-reconcile-preview-row.disputed,.finance-reconcile-review-row.disputed{border:2rpx solid #ef4444;background:#fff1f2}.finance-reconcile-line-dispute{padding:10rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-line-dispute>text{color:#7f1d1d;font-size:18rpx;line-height:1.45}.finance-reconcile-line-dispute>text:first-child{font-weight:900;color:#b91c1c}
+.finance-reconcile-chain-note{padding:7rpx 9rpx;border-radius:8rpx;background:#fff7ed;color:#b45309!important}
+.finance-reconcile-chain-node.tone-deduction>text{background:#fff8eb;color:#9a4c08}.finance-reconcile-chain-node.tone-exception>text{background:#f7f2ff;color:#6d28d9}
 </style>

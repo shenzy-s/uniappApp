@@ -5,6 +5,7 @@ import { test } from "node:test";
 const page = readFileSync(new URL("../pages/processor/aiConversation/index.vue", import.meta.url), "utf8");
 const api = readFileSync(new URL("../api/processor/aiConversation.js", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../components/external-reconcile-task-panel/external-reconcile-task-panel.vue", import.meta.url), "utf8");
+const chainUtility = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 
 test("processor mobile loads the same external reconciliation tasks as web", () => {
   assert.match(page, /getRoleQueueSummary\(\{ itemLimit: 200 \}\)/);
@@ -27,12 +28,13 @@ test("processor reconciliation uses the formal web preview and external action c
 });
 
 test("processor document chain and line dispute follow the web behavior", () => {
-  assert.match(panel, /label: '委外任务'[\s\S]*?value: detail\.outsourceOrderNo/);
-  assert.match(panel, /label: '供应商发货'[\s\S]*?value: detail\.deliveryNo/);
-  assert.match(panel, /label: '仓库入库'[\s\S]*?value: detail\.inboundNo/);
-  assert.match(panel, /label: '品质检验'[\s\S]*?value: detail\.inspectionNo/);
-  assert.doesNotMatch(panel, /production_exception|rawNodes\.map/);
-  assert.match(panel, /此明细金额异议[\s\S]*?异议后的最终含税金额[\s\S]*?附件上传[\s\S]*?加入本次异议/);
+  assert.match(panel, /buildReconcileDocumentChain\([\s\S]*?reconcileDocumentChainExceptions/);
+  assert.match(chainUtility, /label: '委外任务'[\s\S]*?value: text\(row\.outsourceOrderNo, row\.outsource_order_no\)/);
+  assert.match(chainUtility, /label: '供应商发货'[\s\S]*?value: text\(row\.deliveryNo, row\.delivery_no\)/);
+  assert.match(chainUtility, /label: '仓库入库'[\s\S]*?value: text\(row\.inboundNo, row\.inbound_no\)/);
+  assert.match(chainUtility, /label: '品质检验'[\s\S]*?value: text\(row\.inspectionNo, row\.inspection_no\)/);
+  assert.doesNotMatch(chainUtility, /rawNodes\.map/);
+  assert.match(panel, /此明细金额异议[\s\S]*?异议后的最终含税金额[\s\S]*?附件上传[\s\S]*?暂存本条异议/);
   assert.match(panel, /if \(amountText && cleanItems\.length\)[\s\S]*?整单调整与单条异议不能同时提交/);
   assert.match(panel, /JSON\.stringify\(rows\)[\s\S]*?serialized\.length > 2000/);
   assert.match(api, /async uploadReconcileAttachment[\s\S]*?url: '\/common\/upload'/);
@@ -59,4 +61,16 @@ test("processor keeps disputed reconciliation tasks visible as read-only progres
   assert.match(panel, /approvalSteps\.value = list\(payload\.approvalSteps \|\| payload\.approval_steps\)/);
   assert.match(panel, /if \(isProgressTask\(task\)\)[\s\S]*?return/);
   assert.match(panel, /v-if="!activeTaskProgress" class="line-dispute"/);
+});
+
+test("processor shows exact before and after amounts for whole and line disputes at every stage", () => {
+  assert.match(panel, /整单期望扣款\/调整总额[\s\S]*?当前对账金额[\s\S]*?异议后对账金额[\s\S]*?ERP 十元取整规则/);
+  assert.match(panel, /disputeComparison\.hasDispute[\s\S]*?异议前对账金额[\s\S]*?异议后对账金额[\s\S]*?当前生效金额/);
+  assert.match(panel, /lineDisputeFor\(detail\)[\s\S]*?调整前[\s\S]*?异议后[\s\S]*?当前生效/);
+  assert.match(panel, /detail-row--disputed[\s\S]*?border:2rpx solid #ef4444/);
+  assert.match(panel, /lineDrafts\.length[\s\S]*?submitActiveDispute[\s\S]*?提交异议/);
+  assert.match(panel, /function lineDisputeOriginalAmount[\s\S]*?if \(draft\) return detailSettlementAmount\(detail\)/);
+  assert.match(panel, /verifySubmittedAction\(id, action,[\s\S]*?submittedDisputeId[\s\S]*?previousDisputeId/);
+  assert.match(panel, /isSubmittedReconcileDisputePersisted\([\s\S]*?submittedDisputeId[\s\S]*?previousDisputeId[\s\S]*?supplier_disputed/);
+  assert.match(api, /data\.code !== undefined && Number\(data\.code\) !== 200/);
 });

@@ -784,7 +784,7 @@
             </view>
             <view v-else-if="!reconcileChainNodes.length" class="state-card">当前流水没有返回单据链节点。</view>
             <view v-else class="reconcile-chain-list">
-              <view v-for="(node, index) in reconcileChainNodes" :key="firstText(node.id, node.no, node.documentNo, node.document_no, index)" class="reconcile-chain-node">
+              <view v-for="(node, index) in reconcileChainNodes" :key="firstText(node.id, node.no, node.documentNo, node.document_no, index)" :class="['reconcile-chain-node', { 'tone-deduction': node.tone === 'deduction', 'tone-exception': node.tone === 'exception' }]">
                 <view class="reconcile-chain-index">{{ index + 1 }}</view>
                 <view class="reconcile-chain-node-body">
                   <view>
@@ -793,6 +793,7 @@
                   </view>
                   <text class="reconcile-chain-document-no">{{ reconcileChainNodeNo(node) }}</text>
                   <text>{{ reconcileChainNodeMeta(node) }}</text>
+                  <text v-if="node.note" class="reconcile-chain-node-note">{{ node.note }}</text>
                 </view>
               </view>
             </view>
@@ -883,6 +884,14 @@ import { warehouseApi } from '../../../api/warehouse/warehouse'
 import { purchaseOrderMoldNo } from '../../../api/purchase/orderCenterAdapter'
 import { authGuard } from '../../../router/guard'
 import { useToast } from '../../../hooks/useToast'
+import {
+  buildReconcileDocumentChain,
+  reconcileDocumentChainExceptions,
+  reconcileDocumentChainNodeNo,
+  reconcileDocumentChainNodeStatus,
+  reconcileDocumentChainNodeTime,
+  reconcileDocumentChainNodeTitle
+} from '../../../utils/reconcileDocumentChain'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -1032,14 +1041,7 @@ const reconcileChainAmount = computed(() => {
   return Number.isFinite(amount) ? `¥${amount.toFixed(2)}` : '¥-'
 })
 const reconcileChainFlowLabel = computed(() => {
-  const type = compactText(reconcileChainNodes.value[0]?.type)
-  if (type.includes('inbound')) return '仓库入库'
-  if (type.includes('return')) return '仓库退货'
-  const direction = compactText(firstText(reconcileChainRow.value?.direction, reconcileChainRow.value?.directionLabel, reconcileChainRow.value?.direction_label))
-  if (direction === 'in' || direction.includes('入库')) return '仓库入库'
-  if (direction === 'out' || direction.includes('退货')) return '仓库退货'
-  const action = compactText(firstText(reconcileChainRow.value?.businessAction, reconcileChainRow.value?.business_action))
-  return action.includes('return') || action.includes('退') ? '仓库退货' : '仓库入库'
+  return reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → ') || '-'
 })
 const todoSummary = computed(() => {
   const items = activeRoleQueueTasks.value
@@ -1769,31 +1771,16 @@ function closeReconcilePreview() {
   closeReconcileDocumentChain()
 }
 function reconcileChainNodeTitle(node = {}) {
-  const type = compactText(node.type)
-  if (type === 'inbound' || type.includes('inbound')) return '仓库入库'
-  if (type === 'return' || type.includes('return')) return '仓库退货'
-  return firstText(node.label, node.nodeName, node.node_name, node.documentTypeLabel, node.document_type_label, node.type, '单据节点')
+  return reconcileDocumentChainNodeTitle(node)
 }
 function reconcileChainNodeNo(node = {}) {
-  return firstText(
-    node.no,
-    node.documentNo,
-    node.document_no,
-    node.businessNo,
-    node.business_no,
-    node.referenceNo,
-    node.reference_no,
-    '-'
-  )
+  return reconcileDocumentChainNodeNo(node)
 }
 function reconcileChainNodeStatus(node = {}) {
-  return firstText(node.statusLabel, node.status_label, node.status, '已关联')
+  return reconcileDocumentChainNodeStatus(node)
 }
 function reconcileChainNodeMeta(node = {}) {
-  const title = reconcileChainNodeTitle(node)
-  const label = title.includes('退货') ? '退货时间' : title.includes('入库') ? '入库时间' : '业务时间'
-  const value = firstText(node.occurTime, node.occur_time, node.createdAt, node.created_at, node.updatedAt, node.updated_at)
-  return `${label} · ${value ? reconcileDate(value) : '时间未记录'}`
+  return reconcileDocumentChainNodeTime(node)
 }
 async function openReconcileDocumentChain(row = {}) {
   if (reconcileChainLoading.value) return
@@ -1810,7 +1797,16 @@ async function openReconcileDocumentChain(row = {}) {
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单据链失败')
     const payload = reconcileResponseData(result.data)
     const chain = getRecord(payload.chain) || {}
-    reconcileChainNodes.value = getArray(chain.nodes || payload.nodes)
+    const authoritativeRow = {
+      ...row,
+      ...(getRecord(payload.detail) || {})
+    }
+    reconcileChainRow.value = authoritativeRow
+    reconcileChainNodes.value = buildReconcileDocumentChain(
+      authoritativeRow,
+      getArray(chain.nodes || payload.nodes),
+      reconcileDocumentChainExceptions(activeReconcileDetail.value || {}, authoritativeRow)
+    )
   } catch (error) {
     reconcileChainError.value = error?.message || '读取对账单据链失败'
   } finally {
@@ -3353,6 +3349,8 @@ onShow(() => {
 .reconcile-chain-node-body > view text:last-child { padding: 4rpx 10rpx; border-radius: 999rpx; background: #ecfdf5; color: #047857; font-size: 18rpx; font-weight: 900; }
 .reconcile-chain-document-no { width: fit-content; max-width: 100%; padding: 4rpx 9rpx; border-radius: 8rpx; background: #ede9e3; color: #334155; font-family: monospace; font-size: 19rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reconcile-chain-node-body > text:last-child { color: #64748b; font-size: 20rpx; line-height: 1.4; }
+.reconcile-chain-node-note { padding: 7rpx 9rpx; border-radius: 8rpx; background: #fff7ed; color: #b45309!important; }
+.reconcile-chain-node.tone-deduction .reconcile-chain-index { background:#fff8eb; color:#9a4c08; }.reconcile-chain-node.tone-exception .reconcile-chain-index { background:#f7f2ff; color:#6d28d9; }
 .reconcile-chain-footer { flex: 0 0 auto; padding: 14rpx 18rpx calc(14rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #dbe4ef; background: #fff; }
 .reconcile-chain-footer button { width: 100%; height: 64rpx; min-height: 64rpx; }
 .reconcile-review-row { padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: grid; gap: 12rpx; }

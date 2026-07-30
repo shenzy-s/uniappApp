@@ -6,6 +6,7 @@ const homeSource = readFileSync(new URL("../pages/index/index.vue", import.meta.
 const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversation/index.vue", import.meta.url), "utf8");
 const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
 const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConversation.js", import.meta.url), "utf8");
+const chainUtilitySource = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 
 test("mobile supply-chain drawer exposes the supplier AI conversation", () => {
   assert.match(homeSource, /title:\s*'供应链协同管理'[\s\S]*?name:\s*'供应商AI对话'/, "supply-chain group should include supplier AI");
@@ -65,19 +66,37 @@ test("mobile supplier AI syncs active and archived reconcile work from the forma
 test("supplier reconciliation rebuilds the web document chain and line-dispute workflow", () => {
   const chainBuilder = pageSource.match(/function buildReconcileDocumentChain\(detail = \{\}, rawNodes = \[\]\)[\s\S]*?\n}\n\nfunction loadReconcileLineDisputeDraft/)?.[0] || "";
   assert.match(pageSource, /inspectionNo:\s*item\.inspectionNo \?\? item\.inspection_no/, "formal statement details should retain the inspection document number");
-  assert.match(chainBuilder, /label:\s*'采购下单'[\s\S]*?value:\s*detail\.purchaseOrderNo/, "the chain should derive purchase ordering from the authoritative detail");
-  assert.match(chainBuilder, /label:\s*'供应商发货'[\s\S]*?value:\s*detail\.deliveryNo/, "the chain should derive supplier delivery from the authoritative detail");
-  assert.match(chainBuilder, /label:\s*'仓库入库'[\s\S]*?value:\s*detail\.inboundNo/, "the chain should derive warehouse inbound from the authoritative detail");
-  assert.match(chainBuilder, /label:\s*'品质检验'[\s\S]*?value:\s*detail\.inspectionNo/, "the fourth material chain node should be the inspection document returned by the formal detail");
-  assert.doesNotMatch(chainBuilder, /production_exception|documentTypeLabel|rawNodes\.map/, "raw chain exception nodes must not replace the web business chain");
-  assert.match(pageSource, /function reconcileDetailExceptions\(detail = \{\}\)[\s\S]*?group\.ledgerId[\s\S]*?=== ledgerId[\s\S]*?flatMap\(\(group\) => normalizeList\(group\.items\)\)/, "exception facts should only be appended when their ledger id matches the current detail");
+  assert.match(chainBuilder, /buildWebReconcileDocumentChain\([\s\S]*?reconcileDocumentChainExceptions/, "the page should use the shared web-aligned document chain");
+  assert.match(chainUtilitySource, /label:\s*'采购下单'[\s\S]*?row\.purchaseOrderNo/, "the chain should derive purchase ordering from the authoritative detail");
+  assert.match(chainUtilitySource, /label:\s*'供应商发货'[\s\S]*?row\.deliveryNo/, "the chain should derive supplier delivery from the authoritative detail");
+  assert.match(chainUtilitySource, /label:\s*'仓库入库'[\s\S]*?row\.inboundNo/, "the chain should derive warehouse inbound from the authoritative detail");
+  assert.match(chainUtilitySource, /label:\s*'品质检验'[\s\S]*?row\.inspectionNo/, "the fourth material chain node should be the inspection document returned by the formal detail");
+  assert.doesNotMatch(chainUtilitySource, /rawNodes\.map/, "raw chain exception nodes must not replace the web business chain");
+  assert.match(chainUtilitySource, /function reconcileDocumentChainExceptions[\s\S]*?group\.ledgerId[\s\S]*?=== ledgerId[\s\S]*?flatMap/, "exception facts should only be appended when their ledger id matches the current detail");
   assert.match(pageSource, /对账单位[\s\S]*?对账月份[\s\S]*?业务分类[\s\S]*?明细数量[\s\S]*?价税合计[\s\S]*?协商扣款[\s\S]*?抹零[\s\S]*?开票金额/, "mobile preview should expose the same statement summary as the web");
   assert.match(pageSource, /purchaseType === 'material'[\s\S]*?item\.materialName[\s\S]*?: `零件 \$\{\[firstText\(item\.partNo\), firstText\(item\.partName\)\]/, "raw material and outsource part labels should use the same business fields as the web");
-  assert.match(pageSource, /此明细金额异议[\s\S]*?异议后的最终含税金额[\s\S]*?附件上传[\s\S]*?加入本次异议/, "each detail chain should expose the web line-dispute controls");
+  assert.match(pageSource, /此明细金额异议[\s\S]*?异议后的最终含税金额[\s\S]*?附件上传[\s\S]*?暂存本条异议/, "each detail chain should expose the web line-dispute controls and clearly identify the draft action");
   assert.match(pageSource, /function serializeReconcileLineAttachments[\s\S]*?detailId:[\s\S]*?contentType[\s\S]*?size[\s\S]*?JSON\.stringify\(items\)[\s\S]*?2000/, "line-dispute attachments should use the same serialized metadata contract and limit");
   assert.match(supplierApiSource, /async uploadReconcileAttachment[\s\S]*?url:\s*'\/common\/upload'/, "line-dispute attachments should use the same ERP upload endpoint as the web");
-  assert.match(pageSource, /function reconcileLineDisputeCountForTask[\s\S]*?taskKey === activeTaskKey \? reconcileLineDisputes\.value\.length : 0/, "line drafts should only disable the statement they belong to");
+  assert.match(pageSource, /const reconcileLineDisputeTaskKey = ref\(''\)[\s\S]*?function reconcileLineDisputeCountForTask[\s\S]*?taskKey === reconcileLineDisputeTaskKey\.value \? reconcileLineDisputes\.value\.length : 0/, "line drafts should remain bound to their statement after the preview closes");
   assert.match(pageSource, /if \(amountText && cleanDetailItems\.length\)[\s\S]*?整单扣款\/调整与单条异议不能同时提交/, "whole-statement amounts and line disputes should remain mutually exclusive like the web");
+});
+
+test("supplier line disputes persist through the formal web workflow and show amount comparisons", () => {
+  const normalizer = pageSource.match(/function normalizeSupplierReconcileTasks\(response = \{\}\)[\s\S]*?\n}/)?.[0] || "";
+  assert.match(normalizer, /reconcile_external_progress/, "supplier mobile should keep formal dispute-progress tasks visible");
+  assert.doesNotMatch(normalizer, /internal_confirmed/, "supplier mobile should not delete disputed tasks with a second status filter");
+  assert.match(pageSource, /function supplierReconcileTaskIsActionable[\s\S]*?status === 'internal_confirmed'/, "only an internally confirmed statement should expose external actions");
+  assert.match(pageSource, /activeReconcileExternalActionable && reconcileLineDisputes\.length[\s\S]*?submitActiveReconcileLineDisputes[\s\S]*?提交异议/, "the preview should provide a reachable final submit action for line drafts");
+  assert.match(pageSource, /saveReconcileLineDispute[\s\S]*?reconcileLineDisputeTaskKey\.value = supplierReconcileTaskKey\(activeReconcileTask\.value\)[\s\S]*?已暂存本条异议，请点击“提交异议”同步网页端/, "saving a row should preserve its task association and explain that it is not submitted yet");
+  assert.match(pageSource, /submittedDisputeId[\s\S]*?verifySupplierReconcileAction\(statementId, action,[\s\S]*?submittedDisputePersisted[\s\S]*?supplier_disputed/, "mobile should verify the exact newly persisted dispute before reporting success");
+  assert.doesNotMatch(pageSource, /const disputed = [^\n]*disputes\.length > 0/, "an old dispute must not make a new submission look successful");
+  assert.match(pageSource, /reconcilePersistedLineDisputeFor[\s\S]*?reconcileDisputeLineComparison\(activeReconcileDisputeContext\.value,\s*item\)/, "reopened previews should rebuild submitted row disputes from formal detail data");
+  assert.match(pageSource, /function loadReconcileLineDisputeDraft\(detail = \{\}\)[\s\S]*?reconcileLocalLineDisputeFor\(detail\)/, "a new supplier-confirmation round must not preload an accepted historical dispute as the current draft");
+  assert.match(pageSource, /异议前对账金额[\s\S]*?异议后对账金额[\s\S]*?拟调整差额[\s\S]*?当前生效金额/, "statement totals should distinguish proposed and effective before/after amounts");
+  assert.match(pageSource, /reconcile-preview-row--disputed[\s\S]*?border:2rpx solid #ef4444/, "disputed rows should be marked in red");
+  assert.match(pageSource, /reconcile-preview-original-amount[\s\S]*?调整前[\s\S]*?异议后/, "each disputed row should show before and after amounts");
+  assert.match(supplierApiSource, /data\.code !== undefined && Number\(data\.code\) !== 200/, "HTTP 200 business failures must not be reported as successful disputes");
 });
 
 test("mobile supplier AI shipment registration resolves ERP orders before opening", () => {

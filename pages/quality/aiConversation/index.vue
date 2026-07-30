@@ -427,6 +427,11 @@
                 </view>
               </view>
             </view>
+            <view class="reconcile-chain-overview">
+              <text>流转概览</text>
+              <text>{{ reconcileChainFlowLabel }}</text>
+              <text>共关联 {{ reconcileChainNodes.length }} 个业务节点，单号用于追溯原始业务单据。</text>
+            </view>
             <view v-if="reconcileChainLoading" class="state-card">正在读取 ERP 单据节点...</view>
             <view v-else-if="reconcileChainError" class="state-card error">
               <text>{{ reconcileChainError }}</text>
@@ -434,7 +439,7 @@
             </view>
             <view v-else-if="!reconcileChainNodes.length" class="state-card">当前流水没有返回单据链节点。</view>
             <view v-else class="reconcile-chain-list">
-              <view v-for="(node, index) in reconcileChainNodes" :key="firstText(node.id, node.no, node.documentNo, node.document_no, index)" class="reconcile-chain-node">
+              <view v-for="(node, index) in reconcileChainNodes" :key="firstText(node.id, node.no, node.documentNo, node.document_no, index)" :class="['reconcile-chain-node', { 'tone-deduction': node.tone === 'deduction', 'tone-exception': node.tone === 'exception' }]">
                 <view class="reconcile-chain-index">{{ index + 1 }}</view>
                 <view class="reconcile-chain-node-body">
                   <view>
@@ -443,6 +448,7 @@
                   </view>
                   <text class="reconcile-chain-document-no">{{ reconcileChainNodeNo(node) }}</text>
                   <text>{{ reconcileChainNodeMeta(node) }}</text>
+                  <text v-if="node.note" class="reconcile-chain-node-note">{{ node.note }}</text>
                 </view>
               </view>
             </view>
@@ -584,6 +590,14 @@ import { normalizeAiMessage, normalizeRoleTask, resolveSessionId, resolveSession
 import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
 import { openAiNotification } from '../../../services/aiNotificationRouter'
 import { useRoleAiConversation } from '../../../hooks/useRoleAiConversation'
+import {
+  buildReconcileDocumentChain,
+  reconcileDocumentChainExceptions,
+  reconcileDocumentChainNodeNo,
+  reconcileDocumentChainNodeStatus,
+  reconcileDocumentChainNodeTime,
+  reconcileDocumentChainNodeTitle
+} from '../../../utils/reconcileDocumentChain'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -698,6 +712,9 @@ const reconcileChainAmount = computed(() => {
   const amount = Number(reconcileChainRow.value?.amountWithTax ?? reconcileChainRow.value?.amount_with_tax)
   return Number.isFinite(amount) ? `¥${amount.toFixed(2)}` : '¥-'
 })
+const reconcileChainFlowLabel = computed(() => (
+  reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → ') || '-'
+))
 const todoLoading = computed(() => roleQueueLoading.value)
 
 const visibleLocalSessions = computed(() => filterQualityResidentSessions(localSessions.value))
@@ -1640,33 +1657,19 @@ function closeReconcilePreview() {
 }
 
 function reconcileChainNodeTitle(node = {}) {
-  const type = firstText(node.type).toLowerCase()
-  if (type.includes('inspection') || type.includes('quality')) return '品质检验'
-  if (type.includes('inbound')) return '仓库入库'
-  if (type.includes('return')) return '仓库退货'
-  return firstText(node.label, node.nodeName, node.node_name, node.documentTypeLabel, node.document_type_label, node.type, '单据节点')
+  return reconcileDocumentChainNodeTitle(node)
 }
 
 function reconcileChainNodeNo(node = {}) {
-  return firstText(
-    node.no,
-    node.documentNo,
-    node.document_no,
-    node.businessNo,
-    node.business_no,
-    node.referenceNo,
-    node.reference_no,
-    '-'
-  )
+  return reconcileDocumentChainNodeNo(node)
 }
 
 function reconcileChainNodeStatus(node = {}) {
-  return firstText(node.statusLabel, node.status_label, node.status, '已关联')
+  return reconcileDocumentChainNodeStatus(node)
 }
 
 function reconcileChainNodeMeta(node = {}) {
-  const value = firstText(node.occurTime, node.occur_time, node.createdAt, node.created_at, node.updatedAt, node.updated_at)
-  return `业务时间 · ${value ? reconcileDate(value) : '时间未记录'}`
+  return reconcileDocumentChainNodeTime(node)
 }
 
 async function openReconcileDocumentChain(row = {}) {
@@ -1684,7 +1687,16 @@ async function openReconcileDocumentChain(row = {}) {
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单据链失败')
     const payload = reconcileResponseData(result.data)
     const chain = record(payload.chain)
-    reconcileChainNodes.value = normalizeList(chain.nodes || payload.nodes)
+    const authoritativeRow = {
+      ...row,
+      ...record(payload.detail)
+    }
+    reconcileChainRow.value = authoritativeRow
+    reconcileChainNodes.value = buildReconcileDocumentChain(
+      authoritativeRow,
+      normalizeList(chain.nodes || payload.nodes),
+      reconcileDocumentChainExceptions(activeReconcileDetail.value || {}, authoritativeRow)
+    )
   } catch (error) {
     reconcileChainError.value = error?.message || '读取对账单据链失败'
   } finally {
@@ -2193,6 +2205,10 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .reconcile-chain-evidence > view text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reconcile-chain-evidence > view text:first-child { color: #64748b; font-size: 18rpx; }
 .reconcile-chain-evidence > view text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 21rpx; font-weight: 900; }
+.reconcile-chain-overview { padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: grid; gap: 5rpx; }
+.reconcile-chain-overview text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
+.reconcile-chain-overview text:nth-child(2) { color: #047857; font-size: 22rpx; font-weight: 900; }
+.reconcile-chain-overview text:last-child { color: #64748b; font-size: 20rpx; line-height: 1.4; }
 .reconcile-chain-list { padding-left: 20rpx; border-left: 4rpx solid #bfdbfe; display: grid; gap: 12rpx; }
 .reconcile-chain-node { position: relative; display: flex; align-items: flex-start; gap: 12rpx; }
 .reconcile-chain-index { flex: 0 0 42rpx; width: 42rpx; height: 42rpx; margin-left: -43rpx; border: 3rpx solid #bfdbfe; border-radius: 50%; background: #eff6ff; color: #1d4ed8; font-size: 19rpx; font-weight: 900; line-height: 36rpx; text-align: center; box-sizing: border-box; }
@@ -2202,6 +2218,8 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .reconcile-chain-node-body > view text:last-child { padding: 4rpx 10rpx; border-radius: 999rpx; background: #ecfdf5; color: #047857; font-size: 18rpx; font-weight: 900; }
 .reconcile-chain-document-no { width: fit-content; max-width: 100%; padding: 4rpx 9rpx; border-radius: 8rpx; background: #ede9e3; color: #334155; font-family: monospace; font-size: 19rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reconcile-chain-node-body > text:last-child { color: #64748b; font-size: 20rpx; line-height: 1.4; }
+.reconcile-chain-node-note { padding: 7rpx 9rpx; border-radius: 8rpx; background: #fff7ed; color: #b45309!important; }
+.reconcile-chain-node.tone-deduction .reconcile-chain-index { background:#fff8eb; color:#9a4c08; }.reconcile-chain-node.tone-exception .reconcile-chain-index { background:#f7f2ff; color:#6d28d9; }
 .reconcile-chain-footer { flex: 0 0 auto; padding: 14rpx 18rpx calc(14rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #dbe4ef; background: #fff; }
 .reconcile-chain-footer button { width: 100%; height: 64rpx; min-height: 64rpx; }
 .reconcile-review-row { padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: grid; gap: 12rpx; }

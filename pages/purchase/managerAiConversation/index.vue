@@ -353,13 +353,36 @@
             <view class="reconcile-preview-summary-grid">
               <view v-for="item in reconcilePreviewSummaryItems" :key="item.label"><text>{{ item.label }}</text><text>{{ item.value }}</text></view>
             </view>
+            <view v-if="reconcilePreviewDisputeComparison.hasDispute" class="reconcile-preview-dispute-summary">
+              <view><text>{{ reconcilePreviewDisputeComparison.scopeLabel }}</text><text>{{ reconcilePreviewDisputeComparison.statusLabel }}</text></view>
+              <view v-if="reconcilePreviewDisputeComparison.hasAmount">
+                <text>异议前 {{ formatReconcileAmount(reconcilePreviewDisputeComparison.beforeAmount, reconcilePreviewCurrency({})) }}</text>
+                <text>→</text>
+                <text>{{ reconcilePreviewDisputeComparison.rejected ? '未采纳拟议' : '异议后' }} {{ formatReconcileAmount(reconcilePreviewDisputeComparison.proposedAmount, reconcilePreviewCurrency({})) }}</text>
+              </view>
+              <text v-else>本次异议只包含说明，未提出金额调整。</text>
+              <text>
+                {{ reconcilePreviewDisputeComparison.decisionText }}{{ reconcilePreviewDisputeComparison.hasAmount ? `；当前生效 ${formatReconcileAmount(reconcilePreviewDisputeComparison.effectiveAmount, reconcilePreviewCurrency({}))}` : '' }}
+              </text>
+              <text v-if="reconcilePreviewLatestDispute?.reason">异议说明：{{ reconcilePreviewLatestDispute.reason }}</text>
+              <text v-if="reconcilePreviewLatestDispute?.handleResult || reconcilePreviewLatestDispute?.handle_result">处理结果：{{ reconcilePreviewLatestDispute.handleResult || reconcilePreviewLatestDispute.handle_result }}</text>
+            </view>
           </view>
           <view class="reconcile-preview-section">
             <view class="reconcile-preview-section-head"><text>对账明细</text><text>{{ reconcilePreviewRows.length }} 条</text></view>
             <view v-if="!reconcilePreviewRows.length" class="state-card empty">当前预览没有返回业务明细。</view>
-            <view v-for="(row, index) in reconcilePreviewRows" :key="reconcilePreviewRowKey(row, index)" class="reconcile-preview-row">
+            <view v-for="(row, index) in reconcilePreviewRows" :key="reconcilePreviewRowKey(row, index)" :class="['reconcile-preview-row', { 'reconcile-preview-row--disputed': reconcilePreviewRowDispute(row) }]">
               <view class="reconcile-preview-row-head"><text>{{ index + 1 }}. {{ reconcilePreviewRowTitle(row) }}</text><text>{{ formatReconcileAmount(reconcilePreviewRowAmount(row), reconcilePreviewCurrency(row)) }}</text></view>
               <text>{{ reconcilePreviewRowMeta(row) }}</text>
+              <view v-if="reconcilePreviewRowDispute(row)" class="reconcile-preview-row-dispute">
+                <view><text>单条对账异议</text><text>{{ reconcilePreviewRowDispute(row).statusLabel }}</text></view>
+                <text v-if="reconcilePreviewRowDispute(row).hasAmount">
+                  调整前 {{ formatReconcileAmount(reconcilePreviewRowDispute(row).originalAmount, reconcilePreviewCurrency(row)) }}
+                  → 异议后 {{ formatReconcileAmount(reconcilePreviewRowDispute(row).proposedAmount, reconcilePreviewCurrency(row)) }}
+                  （差额 {{ reconcileSignedAmount(reconcilePreviewRowDispute(row).differenceAmount, reconcilePreviewCurrency(row)) }}）
+                </text>
+                <text v-if="reconcilePreviewRowDispute(row).reason">说明：{{ reconcilePreviewRowDispute(row).reason }}</text>
+              </view>
               <view v-if="reconcilePreviewRowAdjustment(row)" class="reconcile-preview-adjustment"><text>扣款/调整</text><text>{{ reconcilePreviewRowAdjustment(row) }}</text></view>
               <button class="reconcile-preview-chain-entry" :disabled="reconcileChainLoading" @click="openReconcileDocumentChain(row)">查看单据链</button>
             </view>
@@ -412,10 +435,13 @@
           <view v-else-if="reconcileChainError" class="state-card error"><text>{{ reconcileChainError }}</text><button @click="retryReconcileDocumentChain">重试</button></view>
           <view v-else-if="!reconcileChainNodes.length" class="state-card empty">当前流水没有返回单据链节点。</view>
           <template v-else>
-            <view class="reconcile-chain-summary">
+            <view :class="['reconcile-chain-summary', { 'reconcile-chain-summary--disputed': reconcilePreviewRowDispute(reconcileChainRow || {}) }]">
               <view><text>物料/零件</text><text>{{ reconcileChainSubject }}</text></view>
               <view><text>模具/组装</text><text>{{ reconcileChainMoldAssembly }}</text></view>
-              <view><text>含税金额</text><text>{{ reconcileChainAmount }}</text></view>
+              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '含税金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
+              <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount"><text>异议后金额</text><text>{{ formatReconcileAmount(reconcilePreviewRowDispute(reconcileChainRow || {}).proposedAmount, reconcilePreviewCurrency(reconcileChainRow || {})) }}</text></view>
+              <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})"><text>异议状态</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).statusLabel }}</text></view>
+              <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.reason"><text>异议说明</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).reason }}</text></view>
             </view>
             <view class="reconcile-chain-overview">
               <text>流转概览</text>
@@ -423,7 +449,7 @@
               <text>共关联 {{ reconcileChainNodes.length }} 个当前流水业务节点，单号用于追溯原始业务单据。</text>
             </view>
             <view class="reconcile-chain-list">
-              <view v-for="(node, index) in reconcileChainNodes" :key="firstText(node.key, node.id, node.nodeId, node.node_id, index)" class="reconcile-chain-node">
+              <view v-for="(node, index) in reconcileChainNodes" :key="firstText(node.key, node.id, node.nodeId, node.node_id, index)" :class="['reconcile-chain-node', { 'tone-deduction': node.tone === 'deduction', 'tone-exception': node.tone === 'exception' }]">
                 <view class="reconcile-chain-index">{{ index + 1 }}</view>
                 <view>
                   <view class="reconcile-chain-node-head">
@@ -444,10 +470,10 @@
     <uni-popup ref="reconcileWorkflowRejectPopup" type="center">
       <view class="reconcile-workflow-reject-dialog">
         <view>
-          <text>{{ reconcileWorkflowIsDispute(activeReconcileWorkflowTask) ? '不同意供应商异议' : '整单退回' }}</text>
+          <text>{{ reconcileWorkflowIsDispute(activeReconcileWorkflowTask) ? '不同意对账异议' : '整单退回' }}</text>
           <text>{{ activeReconcileWorkflowTask ? reconcileWorkflowStatementNo(activeReconcileWorkflowTask) : '' }}</text>
         </view>
-        <textarea v-model="reconcileWorkflowRejectReason" maxlength="500" auto-height :placeholder="reconcileWorkflowIsDispute(activeReconcileWorkflowTask) ? '请输入不同意供应商异议的原因' : '请输入整单退回原因'" />
+        <textarea v-model="reconcileWorkflowRejectReason" maxlength="500" auto-height :placeholder="reconcileWorkflowIsDispute(activeReconcileWorkflowTask) ? '请输入不同意对账异议的原因' : '请输入整单退回原因'" />
         <view>
           <button :disabled="Boolean(reconcileWorkflowSubmitting)" @click="closeReconcileWorkflowReject">取消</button>
           <button :disabled="Boolean(reconcileWorkflowSubmitting) || !reconcileWorkflowRejectReason.trim()" @click="submitReconcileWorkflowReject">{{ reconcileWorkflowSubmitting ? '提交中' : '确认提交' }}</button>
@@ -529,6 +555,19 @@ import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectT
 import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import {
+  latestReconcileDispute,
+  reconcileDisputeLineComparison,
+  reconcileDisputeStatementComparison
+} from '../../../utils/reconcileDispute'
+import {
+  buildReconcileDocumentChain as buildWebReconcileDocumentChain,
+  reconcileDocumentChainExceptions,
+  reconcileDocumentChainNodeNo,
+  reconcileDocumentChainNodeStatus,
+  reconcileDocumentChainNodeTime,
+  reconcileDocumentChainNodeTitle
+} from '../../../utils/reconcileDocumentChain'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [
@@ -834,6 +873,8 @@ const reconcilePreviewApprovalSteps = computed(() => normalizeList(
   normalizedReconcilePreview.value.approvalSteps || normalizedReconcilePreview.value.approval_steps
 ).sort((left, right) => Number(left.stepOrder ?? left.step_order) - Number(right.stepOrder ?? right.step_order)))
 const reconcilePreviewApprovalGroups = computed(() => groupReconcileApprovalSteps(reconcilePreviewApprovalSteps.value))
+const reconcilePreviewLatestDispute = computed(() => latestReconcileDispute(normalizedReconcilePreview.value))
+const reconcilePreviewDisputeComparison = computed(() => reconcileDisputeStatementComparison(normalizedReconcilePreview.value))
 const reconcilePreviewSummaryItems = computed(() => {
   const data = normalizedReconcilePreview.value
   const currency = firstText(data.currency, reconcilePreviewRows.value[0]?.currency, 'CNY')
@@ -1481,7 +1522,7 @@ function reconcileWorkflowActiveStepName(task = {}) {
 
 function reconcileWorkflowScopeLabel(task = {}) {
   return reconcileWorkflowIsDispute(task)
-    ? '采购主管复核供应商异议及调整明细'
+    ? '采购主管复核对账方异议及调整明细'
     : '当前节点相关明细'
 }
 
@@ -1594,7 +1635,7 @@ async function submitReconcileWorkflowAction(task, action, comment = '') {
 }
 
 async function approveReconcileWorkflowTask(task = {}) {
-  await submitReconcileWorkflowAction(task, 'approve', reconcileWorkflowIsDispute(task) ? '同意供应商异议' : '同意')
+  await submitReconcileWorkflowAction(task, 'approve', reconcileWorkflowIsDispute(task) ? '同意对账异议' : '同意')
 }
 
 async function openReconcileWorkflowReject(task = {}) {
@@ -1615,7 +1656,7 @@ function closeReconcileWorkflowReject() {
 async function submitReconcileWorkflowReject() {
   const reason = reconcileWorkflowRejectReason.value.trim()
   if (!reason) {
-    toast.showErrorToast(reconcileWorkflowIsDispute(activeReconcileWorkflowTask.value) ? '请输入不同意供应商异议的原因' : '请输入整单退回原因')
+    toast.showErrorToast(reconcileWorkflowIsDispute(activeReconcileWorkflowTask.value) ? '请输入不同意对账异议的原因' : '请输入整单退回原因')
     return
   }
   await submitReconcileWorkflowAction(activeReconcileWorkflowTask.value, 'reject', reason)
@@ -1940,6 +1981,14 @@ function reconcilePreviewRowTitle(row = {}) {
 function reconcilePreviewRowAmount(row = {}) {
   return Number(row.amountWithTax ?? row.amount_with_tax) || 0
 }
+function reconcilePreviewRowDispute(row = {}) {
+  return reconcileDisputeLineComparison(normalizedReconcilePreview.value, row)
+}
+function reconcileSignedAmount(value, currency = 'CNY') {
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount === 0) return formatReconcileAmount(0, currency)
+  return `${amount > 0 ? '+' : '-'}${formatReconcileAmount(Math.abs(amount), currency)}`
+}
 function reconcilePreviewRowMeta(row = {}) {
   const bizType = firstText(row.purchaseType, row.purchase_type, row.bizType, row.biz_type, normalizedReconcilePreview.value.bizType, normalizedReconcilePreview.value.biz_type)
   const outsource = ['part_outsource', 'process_outsource', 'outsource'].includes(bizType)
@@ -1973,91 +2022,25 @@ function reconcilePreviewRowAdjustment(row = {}) {
   const description = adjustments.map((item) => firstText(item.label, item.reason, item.referenceNo, item.reference_no)).filter(Boolean).join('；')
   return `${total > 0 ? '-' : '+'}${amount}${description ? ` · ${description}` : ''}`
 }
-function reconcileChainNodeTime(rawNodes, type) {
-  const node = rawNodes.find((item) => firstText(item.type) === type)
-  return firstText(node?.createdAt, node?.created_at)
-}
-function reconcileDetailExceptions(row = {}) {
-  const ledgerId = Number(row.ledgerId ?? row.ledger_id)
-  if (!ledgerId) return []
-  return normalizeList(
-    normalizedReconcilePreview.value.exceptions
-      || normalizedReconcilePreview.value.exceptionGroups
-      || normalizedReconcilePreview.value.exception_groups
-  )
-    .filter((group) => Number(group.ledgerId ?? group.ledger_id) === ledgerId)
-    .flatMap((group) => normalizeList(group.items))
-}
 function buildReconcileDocumentChain(row = {}, rawNodes = []) {
-  const businessNodes = [
-    { key: 'request', label: '采购申请', value: firstText(row.purchaseRequestNo, row.purchase_request_no), type: 'purchase_request', timeLabel: '申请时间' },
-    { key: 'purchase', label: '采购下单', value: firstText(row.purchaseOrderNo, row.purchase_order_no), type: 'purchase_order', timeLabel: '下单时间' },
-    { key: 'outsource', label: '委外任务', value: firstText(row.outsourceOrderNo, row.outsource_order_no), type: 'outsource_order', timeLabel: '下单时间' },
-    { key: 'delivery', label: '供应商发货', value: firstText(row.deliveryNo, row.delivery_no), type: 'delivery', timeLabel: '发货时间' },
-    { key: 'inbound', label: '仓库入库', value: firstText(row.inboundNo, row.inbound_no), type: 'inbound', timeLabel: '入库时间' },
-    { key: 'inspection', label: '品质检验', value: firstText(row.inspectionNo, row.inspection_no), type: 'inspection', timeLabel: '检验时间' },
-    { key: 'return', label: '退货处理', value: firstText(row.returnNo, row.return_no), type: 'return', timeLabel: '退货时间' }
-  ]
-    .filter((node) => node.value)
-    .map((node) => ({
-      ...node,
-      status: '已关联',
-      occurredAt: reconcileChainNodeTime(rawNodes, node.type)
-    }))
-  const exceptionNodes = reconcileDetailExceptions(row).map((item, index) => {
-    const type = firstText(item.type)
-    const impactType = firstText(item.settlementImpactType, item.settlement_impact_type)
-    const impactStatus = firstText(item.settlementImpactStatus, item.settlement_impact_status)
-    const archiveStatus = firstText(item.archiveStatus, item.archive_status)
-    const status = firstText(item.status)
-    const amount = Number(item.settlementAmount ?? item.settlement_amount ?? item.deductionAmount ?? item.deduction_amount ?? 0)
-    const deduction = impactType === 'deduction' || ['supplier_refund', 'processor_refund'].includes(type)
-    const archived = archiveStatus === 'archived'
-    const completed = archived || status === 'closed'
-    return {
-      key: `exception-${firstText(item.id, index)}`,
-      label: deduction ? '协商退款' : '品质异常处理',
-      value: firstText(item.relatedDocNo, item.related_doc_no, item.exceptionNo, item.exception_no, `异常记录 ${index + 1}`),
-      status: archived ? '已归档' : (completed ? '已完成' : '处理中'),
-      timeLabel: archived ? '归档时间' : '处理时间',
-      occurredAt: firstText(item.archivedAt, item.archived_at, item.createdAt, item.created_at),
-      note: deduction && impactStatus === 'confirmed_to_reconcile' && amount > 0
-        ? `本次对账扣款 ${formatReconcileAmount(amount, reconcilePreviewCurrency(row))}`
-        : (impactType === 'none' || impactStatus === 'confirmed_no_adjustment' ? '已确认，不影响本次对账金额' : '')
-    }
-  })
-  return [...businessNodes, ...exceptionNodes]
+  return buildWebReconcileDocumentChain(
+    row,
+    rawNodes,
+    reconcileDocumentChainExceptions(normalizedReconcilePreview.value, row),
+    { formatMoney: (amount) => formatReconcileAmount(amount, reconcilePreviewCurrency(row)) }
+  )
 }
 function reconcileChainNodeTitle(node = {}) {
-  return firstText(
-    node.label,
-    node.nodeName,
-    node.node_name,
-    node.documentTypeLabel,
-    node.document_type_label,
-    node.type,
-    '单据节点'
-  )
+  return reconcileDocumentChainNodeTitle(node)
 }
 function reconcileChainNodeNo(node = {}) {
-  return firstText(
-    node.value,
-    node.no,
-    node.documentNo,
-    node.document_no,
-    node.businessNo,
-    node.business_no,
-    node.referenceNo,
-    node.reference_no,
-    '-'
-  )
+  return reconcileDocumentChainNodeNo(node)
 }
 function reconcileChainNodeStatus(node = {}) {
-  return firstText(node.statusLabel, node.status_label, node.status, '已关联')
+  return reconcileDocumentChainNodeStatus(node)
 }
 function reconcileChainNodeMeta(node = {}) {
-  const time = firstText(node.occurredAt, node.occur_time, node.createdAt, node.created_at, node.updatedAt, node.updated_at)
-  return `${firstText(node.timeLabel, '业务时间')} · ${time ? formatDate(time) : '时间未记录'}`
+  return reconcileDocumentChainNodeTime(node)
 }
 async function openReconcileDocumentChain(row = {}) {
   if (reconcileChainLoading.value) return
@@ -2784,7 +2767,9 @@ onShow(async () => {
 .reconcile-detail-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10rpx;margin-bottom:14rpx}.reconcile-detail-toolbar button{width:auto;min-height:56rpx;margin:0;padding:0 14rpx;border:1rpx solid #d6e1ee;border-radius:10rpx;background:#fff;color:#475569;font-size:20rpx;display:flex;align-items:center;gap:7rpx}.reconcile-detail-toolbar button:last-child{border-color:#b8d7cd;background:#f3faf7;color:#2f6f5f}.reconcile-detail-toolbar button[disabled]{opacity:.45}
 .reconcile-preview-popup{height:90vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.popup-head .reconcile-preview-head-actions{display:flex;align-items:center;gap:8rpx}.reconcile-preview-head-actions button:first-child{width:auto;min-width:58rpx;padding:0 13rpx;gap:7rpx}.reconcile-preview-head-actions button:first-child text{font-size:20rpx;color:#475569}.reconcile-preview-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-preview-result,.reconcile-preview-section{margin-bottom:14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.reconcile-preview-result-head{padding:16rpx 18rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-result-head text:first-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-preview-result-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:800}.reconcile-preview-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e7edf4}.reconcile-preview-summary-grid>view{min-width:0;padding:14rpx 16rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-summary-grid text:first-child{font-size:19rpx;color:#94a3b8}.reconcile-preview-summary-grid text:last-child{font-size:23rpx;font-weight:800;color:#1e293b;word-break:break-all}.reconcile-preview-section{padding:16rpx;display:grid;gap:12rpx}.reconcile-preview-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-section-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-preview-section-head text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-row{padding:14rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-row-head text:first-child{min-width:0;font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-all}.reconcile-preview-row-head text:last-child{flex:0 0 auto;font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-row>text{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-preview-adjustment{padding-top:8rpx;border-top:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-adjustment text:first-child{font-size:19rpx;color:#b45309}.reconcile-preview-adjustment text:last-child{font-size:20rpx;font-weight:800;color:#b45309;text-align:right}.reconcile-preview-chain-entry{justify-self:end;width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:800}.reconcile-preview-unassigned{margin-bottom:14rpx;padding:15rpx;border:1rpx solid #f5c96d;border-radius:12rpx;background:#fffbeb;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5rpx 12rpx}.reconcile-preview-unassigned text:first-child,.reconcile-preview-unassigned text:nth-child(2){font-size:22rpx;font-weight:900;color:#92400e}.reconcile-preview-unassigned text:nth-child(2){text-align:right}.reconcile-preview-unassigned text:last-child{grid-column:1/-1;font-size:19rpx;color:#b45309}.reconcile-preview-step{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-step>view{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-step>view>text:first-child{font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-step>text{font-size:20rpx;color:#64748b}.reconcile-preview-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:12rpx}.reconcile-preview-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:23rpx;font-weight:900}.reconcile-preview-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-preview-actions button[disabled]{opacity:.45}
 .reconcile-chain-popup{height:76vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-chain-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-chain-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx;margin-bottom:12rpx}.reconcile-chain-summary>view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.reconcile-chain-summary>view:last-child{grid-column:1/-1}.reconcile-chain-summary text:first-child{font-size:18rpx;color:#64748b}.reconcile-chain-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.reconcile-chain-overview{margin-bottom:12rpx;padding:13rpx;border:1rpx solid #cfe0da;border-radius:10rpx;background:#f1f7f5;display:grid;gap:5rpx}.reconcile-chain-overview text:first-child{font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-chain-overview text:nth-child(2){font-size:19rpx;color:#2f6f5f}.reconcile-chain-overview text:last-child{font-size:18rpx;color:#64748b}.reconcile-chain-list{display:grid;gap:12rpx}.reconcile-chain-node{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:flex-start;gap:13rpx}.reconcile-chain-index{flex:0 0 44rpx;width:44rpx;height:44rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:20rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.reconcile-chain-node>view:last-child{min-width:0;flex:1;display:grid;gap:6rpx}.reconcile-chain-node-head{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-chain-node-head text:first-child{font-size:23rpx;font-weight:900;color:#0f172a}.reconcile-chain-node-head text:last-child{font-size:17rpx;color:#047857}.reconcile-chain-document-no{font-size:20rpx;font-weight:800;color:#334155;word-break:break-all}.reconcile-chain-node>view:last-child>text:not(.reconcile-chain-document-no){font-size:19rpx;color:#64748b;line-height:1.45}.reconcile-chain-node-note{padding:7rpx;border-radius:7rpx;background:#fff7ed;color:#b45309!important}
+.reconcile-chain-node.tone-deduction .reconcile-chain-index{background:#fff8eb;color:#9a4c08}.reconcile-chain-node.tone-exception .reconcile-chain-index{background:#f7f2ff;color:#6d28d9}
 .reconcile-conversation-card{margin:0 auto 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx}.reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b}.reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.reconcile-conversation-summary>view{min-width:0;padding:12rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;display:grid;gap:4rpx}.reconcile-conversation-summary text:first-child{font-size:18rpx;color:#94a3b8}.reconcile-conversation-summary text:last-child{font-size:22rpx;font-weight:800;color:#334155;word-break:break-all}.reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 .reconcile-approval-section>.reconcile-preview-section-head>view{display:grid;gap:3rpx}.reconcile-approval-section>.reconcile-preview-section-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-approval-section>.reconcile-preview-section-head>view>text:last-child{font-size:19rpx;font-weight:400;color:#64748b}.reconcile-approval-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-approval-group-head>view{min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:8rpx}.reconcile-approval-group-head>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a}.reconcile-approval-group-head>text{flex:0 0 auto;font-size:19rpx;color:#64748b}.reconcile-approval-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-approval-people.single{grid-template-columns:minmax(0,1fr)}.reconcile-approval-person{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;display:flex;align-items:center;gap:9rpx}.reconcile-approval-person>text{flex:0 0 42rpx;width:42rpx;height:42rpx;border-radius:50%;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.reconcile-approval-person>view{min-width:0;display:grid;gap:3rpx}.reconcile-approval-person>view>text:first-child{overflow:hidden;font-size:21rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-approval-person>view>text:last-child{overflow:hidden;font-size:18rpx;color:#64748b;text-overflow:ellipsis;white-space:nowrap}
 .new-chat-home{gap:22rpx;max-width:960rpx;margin:28rpx auto 0}.new-chat-greeting{display:grid;gap:20rpx}.new-chat-title{display:block;color:#0f172a;font-size:42rpx;line-height:1.25;font-weight:900;text-align:center;word-break:break-word}.new-chat-disclaimer{display:block;margin-top:-12rpx;color:#94a3b8;font-size:20rpx;text-align:center}.prompt-panel{display:grid;gap:18rpx}.prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:flex-start;gap:16rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.prompt-group:last-child{padding-bottom:0;border-bottom:0}.prompt-group-title{color:#475569;font-size:22rpx;line-height:58rpx;font-weight:800}.prompt-group-title::before{content:'';display:inline-block;width:8rpx;height:8rpx;margin-right:10rpx;border-radius:50%;background:#3b82f6;vertical-align:middle}.prompt-chip-row{min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10rpx}.prompt-chip{width:auto;min-width:0;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:22rpx;line-height:1.3;text-align:center;white-space:normal;word-break:break-word;display:flex;align-items:center;justify-content:center}.prompt-chip:active{border-color:#bfdbfe;background:#eff6ff}.new-chat-home .composer-card{min-height:232rpx;padding:22rpx 86rpx 22rpx 24rpx;box-shadow:0 14rpx 30rpx rgba(15,23,42,.06)}
+.reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
 </style>
