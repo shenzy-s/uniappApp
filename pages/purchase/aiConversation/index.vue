@@ -249,6 +249,23 @@
                         {{ workbenchRowStatus(row) }}
                       </text>
                     </button>
+                    <view v-if="!workbenchPurchaseOrderRows(row).length && isManualDispatchSourceRow(row)" class="manual-dispatch-banner">
+                      <uni-icons type="info" size="18" color="#b45309" />
+                      <view class="manual-dispatch-copy">
+                        <text>当前订单有 {{ manualDispatchDetailCount(row) }} 个零件无人接单，已进入重采直派处置。</text>
+                        <view class="manual-dispatch-tags">
+                          <text>{{ manualDispatchOriginLabel(row) }}</text>
+                          <text v-if="manualDispatchBatchNo(row)">{{ manualDispatchBatchNo(row) }}</text>
+                        </view>
+                      </view>
+                      <button
+                        class="manual-dispatch-button"
+                        :disabled="!manualDispatchOrderId(row)"
+                        @click.stop="openManualDispatch(row)"
+                      >
+                        {{ manualDispatchActionLabel(row) }}
+                      </button>
+                    </view>
                     <view v-if="workbenchRowExpanded(row)" class="workbench-execution-list">
                       <view
                         v-for="(purchaseOrder, purchaseOrderIndex) in workbenchPurchaseOrderRows(row)"
@@ -263,6 +280,23 @@
                             {{ workbenchRowStatus(purchaseOrder) }}
                           </text>
                         </button>
+                        <view v-if="isManualDispatchSourceRow(purchaseOrder)" class="manual-dispatch-banner">
+                          <uni-icons type="info" size="18" color="#b45309" />
+                          <view class="manual-dispatch-copy">
+                            <text>当前订单有 {{ manualDispatchDetailCount(purchaseOrder) }} 个零件无人接单，已进入重采直派处置。</text>
+                            <view class="manual-dispatch-tags">
+                              <text>{{ manualDispatchOriginLabel(purchaseOrder) }}</text>
+                              <text v-if="manualDispatchBatchNo(purchaseOrder)">{{ manualDispatchBatchNo(purchaseOrder) }}</text>
+                            </view>
+                          </view>
+                          <button
+                            class="manual-dispatch-button"
+                            :disabled="!manualDispatchOrderId(purchaseOrder)"
+                            @click.stop="openManualDispatch(purchaseOrder)"
+                          >
+                            {{ manualDispatchActionLabel(purchaseOrder) }}
+                          </button>
+                        </view>
                         <view v-if="todoActions(purchaseOrder).length" class="todo-action-row execution-actions">
                           <button
                             v-for="action in todoActions(purchaseOrder)"
@@ -1180,6 +1214,12 @@
         </view>
       </view>
     </uni-popup>
+
+    <purchase-manual-dispatch-sheet
+      :order-id="manualDispatchTargetOrderId"
+      :open-request="manualDispatchOpenRequest"
+      @updated="handleManualDispatchUpdated"
+    />
   </view>
 </template>
 
@@ -1204,6 +1244,7 @@ import { openAiNotification } from '../../../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
 import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
 import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
+import PurchaseManualDispatchSheet from '../../../components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue'
 import {
   splitGroupDisplayName as splitGroupDisplayLabel,
   splitGroupPriceStatus as splitGroupPricePresentation
@@ -1396,6 +1437,8 @@ const expandedWorkbenchRows = ref({})
 const expandedTodoDetails = ref({})
 const expandedTodoDetailGroups = ref({})
 const actionBusyKey = ref('')
+const manualDispatchTargetOrderId = ref('')
+const manualDispatchOpenRequest = ref(0)
 const priceApprovalTarget = ref(null)
 const priceApprovalReason = ref('')
 const priceApprovalSubmitting = ref(false)
@@ -2138,6 +2181,104 @@ function workbenchSourceRecords(row = {}) {
     .filter(recordHasValues)
 }
 
+function manualDispatchSourceRecords(row = {}) {
+  return workbenchSourceRecords(row)
+}
+
+function manualDispatchBatchNo(row = {}) {
+  return firstRecordText(manualDispatchSourceRecords(row), [
+    'manualDispatchBatchNo',
+    'manual_dispatch_batch_no',
+  ])
+}
+
+function manualDispatchStatus(row = {}) {
+  return firstRecordText(manualDispatchSourceRecords(row), [
+    'manualDispatchStatus',
+    'manual_dispatch_status',
+  ]).toLowerCase()
+}
+
+function manualDispatchOriginLabel(row = {}) {
+  return firstRecordText(manualDispatchSourceRecords(row), [
+    'originLabel',
+    'origin_label',
+  ]) || '无人接单重采源单'
+}
+
+function isManualDispatchSourceRow(row = {}) {
+  const records = manualDispatchSourceRecords(row)
+  const origins = records.flatMap((item) => [item.originType, item.origin_type])
+    .map((value) => firstText(value).toLowerCase())
+  const processingStatuses = records.flatMap((item) => [
+    item.processingStatus,
+    item.processing_status,
+    item.supplierReleaseStatus,
+    item.supplier_release_status,
+  ]).map((value) => firstText(value).toLowerCase())
+  return origins.includes('candidate_exhausted_source') || processingStatuses.includes('manual_required')
+}
+
+function manualDispatchDetailCount(row = {}) {
+  const records = manualDispatchSourceRecords(row)
+  const explicit = firstPositiveNumber(records, [
+    'manualUnmatchedDetailCount',
+    'manual_unmatched_detail_count',
+    'unmatchedDetailCount',
+    'unmatched_detail_count',
+  ])
+  const arrays = records.flatMap((item) => [
+    normalizeList(item.manualUnmatchedDetails),
+    normalizeList(item.manual_unmatched_details),
+    normalizeList(item.unmatchedDetails),
+    normalizeList(item.unmatched_details),
+  ])
+  return Math.max(explicit || 0, ...arrays.map((items) => items.length), 0) || '若干'
+}
+
+function manualDispatchOrderId(row = {}) {
+  const records = manualDispatchSourceRecords(row)
+  const candidates = records.flatMap((item) => [
+    item.externalOrderId,
+    item.external_order_id,
+    item.purchaseOrderId,
+    item.purchase_order_id,
+    item.orderId,
+    item.order_id,
+    item.id,
+  ])
+  for (const candidate of candidates) {
+    const value = String(candidate ?? '').trim()
+    if (/^[1-9]\d*$/.test(value)) return value
+    const match = value.match(/^(?:erp[-_:]?purchase[-_:]?order|purchase[-_:]?order|erp|order)[:_-]([1-9]\d*)$/i)
+    if (match) return match[1]
+  }
+  return ''
+}
+
+function manualDispatchActionLabel(row = {}) {
+  return {
+    approval_pending: '查看审批进度',
+    returned: '退回修改',
+    completed: '查看执行订单',
+    draft: '继续填写',
+  }[manualDispatchStatus(row)] || '开始处理'
+}
+
+function openManualDispatch(row = {}) {
+  const orderId = manualDispatchOrderId(row)
+  if (!orderId) {
+    toast.showErrorToast('缺少 ERP 订单 ID，无法打开重采单')
+    return
+  }
+  manualDispatchTargetOrderId.value = orderId
+  manualDispatchOpenRequest.value += 1
+}
+
+async function handleManualDispatchUpdated() {
+  await refreshPurchaseWorkbench()
+}
+
 function recordArrayByKeys(records = [], keys = []) {
   const rows = []
   records.forEach((item) => {
@@ -2423,6 +2564,15 @@ function workbenchStatusFromRow(row = {}) {
   const hasStateValue = (targets) => normalizedValues.some((item) => targets.includes(item))
   const exactValues = values.map((value) => value.trim())
 
+  if (isManualDispatchSourceRow(row)) {
+    const dispatchStatus = manualDispatchStatus(row)
+    if (dispatchStatus === 'completed') return { label: '跟单中', tone: 'done' }
+    if (dispatchStatus === 'approval_pending') return { label: '待审批', tone: 'active' }
+    if (dispatchStatus === 'returned') return { label: '退回修改', tone: 'active' }
+    if (dispatchStatus === 'executing') return { label: '正在落单', tone: 'active' }
+    return { label: '待人工处理', tone: 'active' }
+  }
+
   if (['exception', 'exception_reported', 'supplier_exception_reported', 'purchase_exception_reported', 'delivery_exception_reported'].includes(normalized)) {
     return { label: '跟单中', tone: 'done' }
   }
@@ -2510,6 +2660,9 @@ function aggregateWorkbenchStatus(rows = []) {
     const active = statuses.filter((item) => item.tone === 'active')
     return active.find((item) => item.label === '待总经理审批') ||
       active.find((item) => item.label === '待审批') ||
+      active.find((item) => item.label === '退回修改') ||
+      active.find((item) => item.label === '正在落单') ||
+      active.find((item) => item.label === '待人工处理') ||
       active.find((item) => item.label === '待提交价格审批') ||
       active.find((item) => item.label === '报价已齐，待确认报价') ||
       active.find((item) => item.label === '已询价') ||
@@ -6717,6 +6870,63 @@ onUnload(stopTodoAutoRefresh)
   grid-column: 3;
   grid-row: 1 / span 2;
 }
+.manual-dispatch-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx;
+  border: 1rpx solid #f3c57a;
+  border-radius: 8rpx;
+  background: #fffaf0;
+}
+.manual-dispatch-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8rpx;
+}
+.manual-dispatch-copy > text {
+  color: #6b4307;
+  font-size: 21rpx;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.manual-dispatch-tags {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 7rpx;
+}
+.manual-dispatch-tags text {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 4rpx 9rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 999rpx;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 18rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+.manual-dispatch-button {
+  min-width: 118rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0 14rpx;
+  border: 1rpx solid #b66f08;
+  border-radius: 8rpx;
+  color: #fff;
+  background: #b66f08;
+  font-size: 21rpx;
+  font-weight: 800;
+  line-height: 58rpx;
+  white-space: nowrap;
+}
+.manual-dispatch-button::after { border: 0; }
+.manual-dispatch-button[disabled] { opacity: .5; }
 .execution-actions {
   padding: 0;
 }

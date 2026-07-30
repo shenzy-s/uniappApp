@@ -52,3 +52,7 @@
 [2026-07-28T03:04:42.835Z] dev cors proxy listening on http://localhost:19199
 [2026-07-28T09:18:54.442Z] dev cors proxy listening on http://localhost:19199
 [2026-07-29T00:22:08.469Z] dev cors proxy listening on http://localhost:19199
+[2026-07-29T11:51:20.725Z] dev cors proxy listening on http://localhost:19199
+[2026-07-29T13:18:49.168Z] [proxy] GET /agent-api/api/procurement/purchase-orders?pageNum=1&pageSize=30&enrichSplitDetails=false&enrichDrawings=false -> http://127.0.0.1:19080/api/procurement/purchase-orders?pageNum=1&pageSize=30&enrichSplitDetails=false&enrichDrawings=false failed on attempt 1: Proxy request timed out
+[2026-07-29T13:27:23.717Z] [proxy] GET /agent-api/api/procurement/purchase-orders?pageNum=1&pageSize=30&enrichSplitDetails=false&enrichDrawings=false -> http://127.0.0.1:19080/api/procurement/purchase-orders?pageNum=1&pageSize=30&enrichSplitDetails=false&enrichDrawings=false failed on attempt 1: Proxy request timed out
+[2026-07-30T00:13:44.343Z] dev cors proxy listening on http://localhost:19199
