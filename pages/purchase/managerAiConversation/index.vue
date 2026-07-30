@@ -568,6 +568,7 @@ import {
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
 } from '../../../utils/reconcileDocumentChain'
+import { reconcileWorkflowErrorMessage } from '../../../utils/reconcileWorkflowApproval'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [
@@ -1653,7 +1654,7 @@ async function submitReconcileWorkflowAction(task, action, comment = '') {
     toast.showSuccessToast(action === 'approve' ? '采购主管对账已确认，待办已刷新' : '采购主管对账已退回，待办已刷新')
     return true
   } catch (error) {
-    toast.showErrorToast(error?.message || '采购主管对账审批提交失败')
+    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '采购主管对账审批提交失败'))
     return false
   } finally {
     setReconcileWorkflowTaskSubmitting(task)

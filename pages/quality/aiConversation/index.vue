@@ -598,6 +598,10 @@ import {
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
 } from '../../../utils/reconcileDocumentChain'
+import {
+  reconcileApprovalAmountIssue,
+  reconcileWorkflowErrorMessage
+} from '../../../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -1836,6 +1840,13 @@ async function submitActiveReconcileAction(action, comment) {
     return false
   }
   if (reconcileTaskSubmitting(task)) return false
+  if (action === 'approve') {
+    const amountIssue = reconcileApprovalAmountIssue(activeReconcileDetail.value)
+    if (amountIssue) {
+      toast.showErrorToast(amountIssue)
+      return false
+    }
+  }
   setReconcileTaskSubmitting(task, action)
   try {
     const result = await qualityAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
@@ -1850,7 +1861,7 @@ async function submitActiveReconcileAction(action, comment) {
     await loadTodoPage()
     return true
   } catch (error) {
-    toast.showErrorToast(error?.message || '品质对账审批提交失败')
+    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '品质对账审批提交失败'))
     return false
   } finally {
     setReconcileTaskSubmitting(task)

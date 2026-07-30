@@ -86,9 +86,11 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
     'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
-    header['x-procurement-token'] = `Bearer ${token}`
-    header['x-erp-token'] = `Bearer ${token}`
-    header['x-erp-authorization'] = `Bearer ${token}`
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
   }
 
   return new Promise((resolve, reject) => {

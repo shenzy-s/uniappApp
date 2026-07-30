@@ -639,6 +639,10 @@ import {
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
 } from '../../../utils/reconcileDocumentChain'
+import {
+  reconcileApprovalAmountIssue,
+  reconcileWorkflowErrorMessage
+} from '../../../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const currentTab = ref('todo')
@@ -1569,6 +1573,13 @@ async function submitActiveFinanceReconcileAction(action, comment) {
     return false
   }
   if (financeReconcileTaskSubmitting(task)) return false
+  if (action === 'approve') {
+    const amountIssue = reconcileApprovalAmountIssue(activeFinanceReconcileDetail.value)
+    if (amountIssue) {
+      toast.showErrorToast(amountIssue)
+      return false
+    }
+  }
   setFinanceReconcileTaskSubmitting(task, action)
   try {
     const result = await financeAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
@@ -1589,7 +1600,7 @@ async function submitActiveFinanceReconcileAction(action, comment) {
     toast.showSuccessToast(action === 'approve' ? '财务对账已确认，待办已刷新' : '财务对账已退回，待办已刷新')
     return true
   } catch (error) {
-    toast.showErrorToast(error?.message || '财务对账审批提交失败')
+    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '财务对账审批提交失败'))
     return false
   } finally {
     setFinanceReconcileTaskSubmitting(task)

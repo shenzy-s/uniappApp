@@ -881,6 +881,7 @@ import {
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
 } from '../../../utils/reconcileDocumentChain'
+import { reconcileWorkflowErrorMessage } from '../../../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const PRICE_APPROVAL_TODO_SOURCE_MODE = 'price_approval_todo'
@@ -2769,7 +2770,7 @@ async function submitGeneralManagerReconcileAction(task, action, comment) {
     toast.showSuccessToast(action === 'approve' ? '总经理对账已确认，待办已刷新' : '总经理对账已退回，待办已刷新')
     return true
   } catch (error) {
-    toast.showErrorToast(error?.message || '总经理对账审批提交失败')
+    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '总经理对账审批提交失败'))
     return false
   } finally {
     setGeneralManagerReconcileTaskSubmitting(task)

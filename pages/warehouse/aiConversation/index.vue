@@ -898,6 +898,7 @@ import {
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
 } from '../../../utils/reconcileDocumentChain'
+import { reconcileWorkflowErrorMessage } from '../../../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -1975,7 +1976,7 @@ async function submitActiveReconcileAction(action, comment = '') {
     await loadRoleQueue()
     return true
   } catch (error) {
-    toast.showErrorToast(error?.message || '仓库对账审批提交失败')
+    toast.showErrorToast(reconcileWorkflowErrorMessage(error, '仓库对账审批提交失败'))
     return false
   } finally {
     setReconcileTaskSubmitting(task)
