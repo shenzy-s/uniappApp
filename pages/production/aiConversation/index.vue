@@ -980,8 +980,12 @@
                       </view>
                       <view v-if="!isUndoNodeCollapsed(order.key)" class="undo-tree-children">
                         <view v-for="part in order.children" :key="part.key" class="undo-tree-group level-part">
-                          <view class="undo-tree-row" @click="toggleUndoNode(part.key)">
+                          <view class="undo-tree-row selectable" @click="toggleUndoNode(part.key)">
                             <uni-icons :type="isUndoNodeCollapsed(part.key) ? 'right' : 'down'" size="15" color="#64748b" />
+                            <button :class="['undo-check-btn', isUndoNodeSelected(part) ? 'active' : '', isUndoNodePartialSelected(part) ? 'partial' : '']" :disabled="undoSaving || !undoNodeOperationKeys(part).length" @click.stop="toggleUndoNodeSelection(part)">
+                              <uni-icons v-if="isUndoNodeSelected(part)" type="checkmarkempty" size="16" color="#ffffff" />
+                              <view v-else-if="isUndoNodePartialSelected(part)" class="undo-check-dot"></view>
+                            </button>
                             <text class="undo-tree-tag part">零件</text>
                             <text class="undo-tree-name">{{ part.name }}</text>
                             <text class="undo-tree-count">{{ part.operationCount }} 个工序</text>
@@ -4465,6 +4469,37 @@ function toggleUndoGroup(key) {
     : [...selectedUndoIds.value, key]
 }
 
+function undoNodeOperationKeys(node = {}) {
+  if (node.type === 'operation') {
+    return node.group?.canUndo && node.group?.key ? [node.group.key] : []
+  }
+  return normalizeList(node.children).flatMap(undoNodeOperationKeys).filter(Boolean)
+}
+
+function isUndoNodeSelected(node = {}) {
+  const keys = undoNodeOperationKeys(node)
+  return keys.length > 0 && keys.every((key) => selectedUndoIds.value.includes(key))
+}
+
+function isUndoNodePartialSelected(node = {}) {
+  const keys = undoNodeOperationKeys(node)
+  if (!keys.length || isUndoNodeSelected(node)) return false
+  return keys.some((key) => selectedUndoIds.value.includes(key))
+}
+
+function toggleUndoNodeSelection(node = {}) {
+  if (undoSaving.value) return
+  const keys = undoNodeOperationKeys(node)
+  if (!keys.length) return
+  const next = new Set(selectedUndoIds.value)
+  const selected = keys.every((key) => next.has(key))
+  keys.forEach((key) => {
+    if (selected) next.delete(key)
+    else next.add(key)
+  })
+  selectedUndoIds.value = Array.from(next)
+}
+
 function undoAssignmentId(row = {}) {
   return firstText(row.assignmentId, row.assignment_id, row.id, row.detailId, row.detail_id, row.scheduleDetailId, row.schedule_detail_id)
 }
@@ -4642,8 +4677,13 @@ function groupUndoScheduleRows(rows = []) {
 async function submitUndoSchedule() {
   const groups = selectedUndoGroups.value
   if (!groups.length || undoSaving.value) return
-  const assignmentIds = groups.flatMap((group) => group.rows.map(undoAssignmentId).filter(Boolean))
-  if (!assignmentIds.length) {
+  const selectedRows = groups.flatMap((group) => group.rows)
+  const machineAssignmentRows = selectedRows.filter((row) => firstText(row.assignmentType, row.assignment_type) === 'operationplanresource')
+  const assignmentIds = selectedRows
+    .filter((row) => firstText(row.assignmentType, row.assignment_type) !== 'operationplanresource')
+    .map(undoAssignmentId)
+    .filter(Boolean)
+  if (!assignmentIds.length && !machineAssignmentRows.length) {
     undoError.value = '缺少排产明细编号，无法撤销'
     return
   }
@@ -4652,15 +4692,30 @@ async function submitUndoSchedule() {
   undoNotice.value = ''
   try {
     const reason = undoReason.value.trim() || '排产工具撤销排产'
-    const response = await productionPlannerAiConversationApi.undoSchedulingAssignments({
-      assignmentIds,
-      reason
-    })
+    const response = assignmentIds.length
+      ? await productionPlannerAiConversationApi.undoSchedulingAssignments({
+        assignmentIds,
+        reason
+      })
+      : { code: API_CODE_SUCCESS, data: { undoCount: 0 } }
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) {
       throw new Error(response.message || '撤销排产失败')
     }
     const result = response.data || response.raw?.data || response.raw || {}
-    const undoCount = Number(result.undoCount ?? result.undo_count ?? assignmentIds.length) || assignmentIds.length
+    let undoCount = Number(result.undoCount ?? result.undo_count ?? assignmentIds.length) || assignmentIds.length
+    for (const row of machineAssignmentRows) {
+      const reference = undoAssignmentId(row)
+      if (!reference) continue
+      const machineResponse = await machineScheduleApi.removeTask({
+        reference,
+        resource_id: firstText(row.equipmentId, row.equipment_id, row.equipmentNo, row.equipment_no, row.machineName, row.machine_name, row.deviceName, row.device_name),
+        reason
+      })
+      if (machineResponse.code !== API_CODE_SUCCESS && machineResponse.code !== 200) {
+        throw new Error(machineResponse.msg || machineResponse.message || '撤销排产失败')
+      }
+      undoCount += 1
+    }
     undoNotice.value = `已撤销 ${groups.length} 个工序，共影响 ${undoCount} 条排产记录。`
     selectedUndoIds.value = []
     await reloadUndoScheduleRows()
@@ -9948,6 +10003,7 @@ onShow(() => {
 .undo-tree-group .undo-tree-group { margin:6rpx 0 0; border:0; border-radius:0; background:transparent; overflow:visible; }
 .undo-tree-children { padding:0 10rpx 10rpx 20rpx; border-left:2rpx solid #e2e8f0; margin-left:16rpx; }
 .undo-tree-row { min-height:52rpx; padding:0 10rpx; border-radius:8rpx; display:grid; grid-template-columns:auto auto minmax(0, 1fr) auto; align-items:center; gap:7rpx; box-sizing:border-box; }
+.undo-tree-row.selectable { grid-template-columns:auto 34rpx auto minmax(0, 1fr) auto; }
 .undo-tree-row:active { background:#eef6ff; }
 .undo-tree-tag { height:30rpx; padding:0 9rpx; border-radius:999rpx; background:#eaf2ff; color:#2563eb; font-size:17rpx; line-height:30rpx; font-weight:900; }
 .undo-tree-tag.mold { background:#e7f3ef; color:#2f7a68; }
@@ -9962,7 +10018,9 @@ onShow(() => {
 .undo-operation-node-row { min-height:44rpx; display:grid; grid-template-columns:34rpx minmax(0, 1fr) 36rpx; gap:8rpx; align-items:center; }
 .undo-check-btn { width:30rpx; height:30rpx; min-height:30rpx; margin:0; padding:0; border:2rpx solid #cbd5e1; border-radius:7rpx; background:#fff; display:flex; align-items:center; justify-content:center; justify-self:center; }
 .undo-check-btn.active { border-color:#2f7a68; background:#2f7a68; box-shadow:0 0 0 4rpx rgba(47,122,104,.12); }
+.undo-check-btn.partial { border-color:#2f7a68; background:#e7f3ef; }
 .undo-check-btn[disabled] { opacity:.55; }
+.undo-check-dot { width:14rpx; height:14rpx; border-radius:50%; background:#2f7a68; }
 .undo-operation-toggle { min-width:0; display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:7rpx; }
 .undo-expand-btn { width:34rpx; height:34rpx; min-height:34rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eef2f7; display:flex; align-items:center; justify-content:center; justify-self:end; }
 .undo-expand-btn:active { background:#dbeafe; }
@@ -10418,47 +10476,50 @@ button::after { border:0; }
   .route-adjust-history-row > view:first-child text:first-child { font-size:21rpx; }
   .route-adjust-history-row > view:first-child text:last-child { font-size:19rpx; }
   .route-adjust-history-row > view:nth-child(2) text,.route-adjust-history-row > text { font-size:20rpx; white-space:normal; word-break:break-word; }
-  .undo-schedule-dialog { width:calc(100vw - 14rpx); height:82vh; max-height:82vh; border-radius:14rpx; }
-  .undo-schedule-head { min-height:58rpx; padding:8rpx 12rpx 8rpx 16rpx; }
-  .undo-schedule-head text:first-child { font-size:16rpx; }
-  .undo-schedule-head text:last-child { font-size:24rpx; }
+  .undo-schedule-dialog { width:calc(100vw - 48rpx); height:82vh; max-height:82vh; border-radius:18rpx; }
+  .undo-schedule-head { min-height:68rpx; padding:10rpx 16rpx 10rpx 20rpx; }
+  .undo-schedule-head text:first-child { font-size:18rpx; }
+  .undo-schedule-head text:last-child { font-size:29rpx; }
   .undo-schedule-head button { width:44rpx; height:44rpx; min-height:44rpx; }
-  .undo-schedule-toolbar { padding:9rpx 12rpx; grid-template-columns:minmax(0, 1fr) 108rpx; gap:8rpx; }
-  .undo-field { gap:5rpx; }
+  .undo-schedule-toolbar { padding:12rpx 16rpx; grid-template-columns:minmax(0, 1fr) 120rpx; gap:10rpx; }
+  .undo-field { gap:7rpx; }
   .undo-field:nth-child(1) { grid-column:1; grid-row:1; }
   .undo-field:nth-child(2) { grid-column:1 / -1; grid-row:2; }
-  .undo-field text { font-size:17rpx; }
-  .undo-field input,.undo-reload-btn { height:50rpx; min-height:50rpx; line-height:50rpx; }
+  .undo-field text { font-size:21rpx; }
+  .undo-field input,.undo-reload-btn { height:58rpx; min-height:58rpx; line-height:58rpx; font-size:22rpx; }
   .undo-reload-btn { grid-column:2; grid-row:1; padding:0 8rpx; justify-content:center; }
-  .undo-notice { margin:8rpx 10rpx 0; padding:8rpx 10rpx; font-size:18rpx; }
-  .undo-schedule-body { margin:8rpx 10rpx 0; border-radius:9rpx; }
-  .undo-tree-title { height:48rpx; padding:0 12rpx; }
-  .undo-tree-title text:first-child { font-size:20rpx; }
-  .undo-tree-scroll { padding:8rpx; }
-  .undo-tree-group { margin-bottom:7rpx; border-radius:8rpx; }
-  .undo-tree-group .undo-tree-group { margin-top:5rpx; }
-  .undo-tree-children { padding:0 5rpx 8rpx 12rpx; margin-left:10rpx; border-left-color:#dbe4ef; }
-  .undo-tree-row { min-height:48rpx; padding:6rpx 8rpx; grid-template-columns:auto auto minmax(0, 1fr); gap:5rpx; }
-  .undo-tree-tag { height:28rpx; padding:0 8rpx; font-size:16rpx; line-height:28rpx; }
-  .undo-tree-name { font-size:19rpx; }
-  .undo-tree-count { grid-column:3; font-size:15rpx; white-space:normal; font-weight:700; }
-  .undo-operation-node { margin-top:5rpx; padding:7rpx 8rpx 8rpx 11rpx; border-left-width:4rpx; border-radius:8rpx; box-shadow:none; }
-  .undo-operation-node-row { min-height:40rpx; grid-template-columns:30rpx minmax(0, 1fr) 32rpx; gap:7rpx; }
-  .undo-check-btn { width:28rpx; height:28rpx; min-height:28rpx; border-radius:7rpx; }
-  .undo-operation-toggle { grid-template-columns:auto minmax(0, 1fr); gap:5rpx; }
-  .undo-expand-btn { width:30rpx; height:30rpx; min-height:30rpx; }
-  .undo-operation-toggle .undo-tree-name { font-size:19rpx; line-height:1.25; }
-  .undo-operation-toggle .undo-tree-count { grid-column:2; }
+  .undo-notice { margin:10rpx 16rpx 0; padding:10rpx 12rpx; font-size:21rpx; }
+  .undo-schedule-body { margin:10rpx 16rpx 0; border-radius:12rpx; }
+  .undo-tree-title { height:58rpx; padding:0 14rpx; }
+  .undo-tree-title text:first-child { font-size:23rpx; }
+  .undo-tree-title text:last-child { font-size:21rpx; }
+  .undo-tree-scroll { padding:10rpx; }
+  .undo-tree-group { margin-bottom:9rpx; border-radius:10rpx; }
+  .undo-tree-group .undo-tree-group { margin-top:7rpx; }
+  .undo-tree-children { padding:0 7rpx 10rpx 14rpx; margin-left:12rpx; border-left-color:#dbe4ef; }
+  .undo-tree-row { min-height:56rpx; padding:7rpx 9rpx; grid-template-columns:auto auto minmax(0, 1fr); gap:7rpx; }
+  .undo-tree-row.selectable { grid-template-columns:auto 34rpx auto minmax(0, 1fr); }
+  .undo-tree-row.selectable .undo-tree-count { grid-column:4; }
+  .undo-tree-tag { height:32rpx; padding:0 10rpx; font-size:18rpx; line-height:32rpx; }
+  .undo-tree-name { font-size:22rpx; }
+  .undo-tree-count { grid-column:3; font-size:18rpx; white-space:normal; font-weight:800; }
+  .undo-operation-node { margin-top:7rpx; padding:10rpx 10rpx 11rpx 13rpx; border-left-width:5rpx; border-radius:10rpx; box-shadow:none; }
+  .undo-operation-node-row { min-height:48rpx; grid-template-columns:34rpx minmax(0, 1fr) 36rpx; gap:8rpx; }
+  .undo-check-btn { width:32rpx; height:32rpx; min-height:32rpx; border-radius:8rpx; }
+  .undo-operation-toggle { grid-template-columns:auto minmax(0, 1fr); gap:7rpx; }
+  .undo-expand-btn { width:34rpx; height:34rpx; min-height:34rpx; }
+  .undo-operation-toggle .undo-tree-name { font-size:22rpx; line-height:1.28; }
+  .undo-operation-toggle .undo-tree-count { grid-column:2; font-size:18rpx; }
   .undo-operation-card { min-height:86rpx; padding:10rpx; }
   .undo-operation-title { align-items:flex-start; }
   .undo-operation-title text:first-child { white-space:normal; word-break:break-word; }
-  .undo-operation-meta text { font-size:15rpx; white-space:normal; word-break:break-word; }
-  .undo-face-list { margin:7rpx 0 0 37rpx; border-radius:7rpx; }
-  .undo-face-row { min-height:42rpx; padding:6rpx 8rpx; grid-template-columns:minmax(70rpx, .8fr) minmax(0, 1fr) auto; gap:6rpx; }
-  .undo-face-row text { font-size:15rpx; white-space:normal; word-break:break-word; }
-  .undo-face-status { padding:2rpx 7rpx; white-space:nowrap !important; }
-  .undo-schedule-foot { padding:10rpx 10rpx calc(10rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:1fr 1.35fr; gap:8rpx; }
-  .undo-schedule-foot button { width:100%; height:56rpx; min-height:56rpx; padding:0 10rpx; line-height:56rpx; border-radius:8rpx; }
+  .undo-operation-meta text { font-size:18rpx; white-space:normal; word-break:break-word; }
+  .undo-face-list { margin:9rpx 0 0 42rpx; border-radius:8rpx; }
+  .undo-face-row { min-height:48rpx; padding:7rpx 9rpx; grid-template-columns:minmax(76rpx, .8fr) minmax(0, 1fr) auto; gap:7rpx; }
+  .undo-face-row text { font-size:18rpx; white-space:normal; word-break:break-word; }
+  .undo-face-status { padding:3rpx 8rpx; white-space:nowrap !important; }
+  .undo-schedule-foot { padding:12rpx 16rpx calc(12rpx + env(safe-area-inset-bottom)); display:grid; grid-template-columns:1fr 1.35fr; gap:10rpx; }
+  .undo-schedule-foot button { width:100%; height:62rpx; min-height:62rpx; padding:0 12rpx; line-height:62rpx; border-radius:10rpx; font-size:23rpx; }
   .planner-tools-head > button,
   .modal-close,
   .gantt-dialog-head > button,
