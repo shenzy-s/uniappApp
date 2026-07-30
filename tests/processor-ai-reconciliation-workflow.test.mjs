@@ -6,6 +6,7 @@ const page = readFileSync(new URL("../pages/processor/aiConversation/index.vue",
 const api = readFileSync(new URL("../api/processor/aiConversation.js", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../components/external-reconcile-task-panel/external-reconcile-task-panel.vue", import.meta.url), "utf8");
 const chainUtility = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
+const disputeUtility = readFileSync(new URL("../utils/reconcileDispute.js", import.meta.url), "utf8");
 
 test("processor mobile loads the same external reconciliation tasks as web", () => {
   assert.match(page, /getRoleQueueSummary\(\{ itemLimit: 200 \}\)/);
@@ -13,15 +14,21 @@ test("processor mobile loads the same external reconciliation tasks as web", () 
   assert.match(page, /reconcile_statement_external_confirm[\s\S]*?reconcile_external_confirm/);
   assert.match(page, /processorReconcileTasks\.value\.length/);
   assert.match(page, /<external-reconcile-task-panel[\s\S]*?:tasks="processorReconcileTasks"/);
-  assert.match(panel, /<text>对账待处理<\/text>[\s\S]*?\{\{ tasks\.length \}\} 项对账任务/);
+  assert.match(panel, /<text>对账待处理<\/text>[\s\S]*?tasks\.length[\s\S]*?项对账任务/);
+  assert.match(api, /\/api\/reconcile\/statements\/\$\{encodeURIComponent\(statementId\)\}\$\{buildQuery\(\{[\s\S]*?roleKey:\s*ROLE_CONTEXT\.key/);
 });
 
 test("processor reconciliation uses the formal web preview and external action contract", () => {
   assert.match(api, /\/api\/reconcile\/statements\/\$\{encodeURIComponent\(statementId\)\}/);
+  assert.match(api, /\/continuation\$\{buildQuery\(\{[\s\S]*?taskId/);
   assert.match(api, /\/details\/\$\{encodeURIComponent\(detailId\)\}\/document-chain/);
   assert.match(api, /\/external\/\$\{encodeURIComponent\(action\)\}/);
   assert.match(api, /const requestData = \{\s*detailIds:[\s\S]*?detailItems:[\s\S]*?\}/);
-  assert.match(api, /typeof input\.attachments === 'string' \? input\.attachments\.trim\(\) : ''/);
+  assert.match(api, /requestData\.scope = input\.scope/);
+  assert.match(api, /requestData\.attachmentRefs = input\.attachmentRefs/);
+  assert.match(api, /requestData\.businessRevision = Number\(input\.businessRevision\)/);
+  assert.match(api, /requestData\.idempotencyKey = String\(input\.idempotencyKey\)\.trim\(\)/);
+  assert.doesNotMatch(api, /requestData\.attachments =/);
   assert.match(panel, /对账单位[\s\S]*?对账月份[\s\S]*?委外类型[\s\S]*?明细数量[\s\S]*?调整前合计[\s\S]*?价格调整[\s\S]*?结算取整[\s\S]*?最终对账金额/);
   assert.match(panel, /零件 \{\{ partLabel\(detail\) \}\}[\s\S]*?processLabel\(detail\)[\s\S]*?查看单据链/);
   assert.match(panel, /预览[\s\S]*?确认对账[\s\S]*?提出异议/);
@@ -35,8 +42,10 @@ test("processor document chain and line dispute follow the web behavior", () => 
   assert.match(chainUtility, /label: '品质检验'[\s\S]*?value: text\(row\.inspectionNo, row\.inspection_no\)/);
   assert.doesNotMatch(chainUtility, /rawNodes\.map/);
   assert.match(panel, /此明细金额异议[\s\S]*?异议后的最终含税金额[\s\S]*?附件上传[\s\S]*?暂存本条异议/);
-  assert.match(panel, /if \(amountText && cleanItems\.length\)[\s\S]*?整单调整与单条异议不能同时提交/);
-  assert.match(panel, /JSON\.stringify\(rows\)[\s\S]*?serialized\.length > 2000/);
+  assert.match(panel, /reconcileExternalDisputePayload\([\s\S]*?lineDrafts\.value/);
+  assert.match(disputeUtility, /detailItems\.length && requestedAdjustmentAmount !== null[\s\S]*?不能同时提交/);
+  assert.match(disputeUtility, /requestedFinalAmount: finalAmount/);
+  assert.match(disputeUtility, /attachmentRefs: reconcileDisputeAttachmentRefs/);
   assert.match(api, /async uploadReconcileAttachment[\s\S]*?url: '\/common\/upload'/);
 });
 
@@ -60,7 +69,17 @@ test("processor keeps disputed reconciliation tasks visible as read-only progres
   assert.match(panel, /disputes\.value = list\(payload\.disputes\)/);
   assert.match(panel, /approvalSteps\.value = list\(payload\.approvalSteps \|\| payload\.approval_steps\)/);
   assert.match(panel, /if \(isProgressTask\(task\)\)[\s\S]*?return/);
-  assert.match(panel, /v-if="!activeTaskProgress" class="line-dispute"/);
+  assert.match(panel, /v-if="!activeTaskReadOnly" class="line-dispute"/);
+});
+
+test("processor mobile keeps the same archived reconciliation entry as web", () => {
+  assert.match(api, /async listArchivedReconcileTraces\(\)[\s\S]*?\/api\/procurement\/traces[\s\S]*?role_key:\s*ROLE_CONTEXT\.key[\s\S]*?completed_only:\s*true[\s\S]*?include_reconcile:\s*true[\s\S]*?reconcile_only:\s*true/);
+  assert.match(panel, /<text>已归档对账<\/text>[\s\S]*?archiveMonthOptions[\s\S]*?openArchivedPreview/);
+  assert.match(panel, /function normalizeArchivedReconcileRecords[\s\S]*?traceKeys:\s*new Set\(\[traceKey\]\)[\s\S]*?existing\.amountWithTax \+= lineAmount/);
+  assert.match(panel, /viewCode:\s*'reconcile_archive'[\s\S]*?archiveStatus:\s*'archived'/);
+  assert.match(panel, /activeTaskArchived/);
+  assert.match(panel, /activeTaskReadOnly/);
+  assert.match(panel, /审批流程节点/);
 });
 
 test("processor shows exact before and after amounts for whole and line disputes at every stage", () => {
@@ -72,5 +91,7 @@ test("processor shows exact before and after amounts for whole and line disputes
   assert.match(panel, /function lineDisputeOriginalAmount[\s\S]*?if \(draft\) return detailSettlementAmount\(detail\)/);
   assert.match(panel, /verifySubmittedAction\(id, action,[\s\S]*?submittedDisputeId[\s\S]*?previousDisputeId/);
   assert.match(panel, /isSubmittedReconcileDisputePersisted\([\s\S]*?submittedDisputeId[\s\S]*?previousDisputeId[\s\S]*?supplier_disputed/);
+  assert.match(panel, /getReconcileContinuation\([\s\S]*?businessRevision[\s\S]*?submitReconcileExternalAction/);
+  assert.match(panel, /createReconcileDisputeIdempotencyKey\('processor-reconcile-dispute'\)/);
   assert.match(api, /data\.code !== undefined && Number\(data\.code\) !== 200/);
 });

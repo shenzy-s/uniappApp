@@ -198,16 +198,29 @@ export const supplierResidentAiConversationApi = {
     }
   },
 
-  async getReconcileStatement(statementId, roleKey) {
+  async getReconcileStatement(statementId) {
     try {
       const data = await caigouRequest({
         url: `/api/reconcile/statements/${encodeURIComponent(statementId)}${buildQuery({
-          roleKey
+          roleKey: ROLE_CONTEXT.key
         })}`
       })
       return success(data?.data || data)
     } catch (error) {
       return failure(error, '加载对账单详情失败', { data: {} })
+    }
+  },
+
+  async getReconcileContinuation(statementId, taskId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(statementId)}/continuation${buildQuery({
+          taskId
+        })}`
+      })
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '读取对账续办状态失败', { data: {} })
     }
   },
 
@@ -224,17 +237,28 @@ export const supplierResidentAiConversationApi = {
 
   async submitReconcileExternalAction(statementId, action, input = {}) {
     try {
+      if (!['confirm', 'dispute'].includes(action)) throw new Error('不支持的对账动作')
       const requestData = {
         detailIds: Array.isArray(input.detailIds) ? input.detailIds : [],
         detailItems: Array.isArray(input.detailItems) ? input.detailItems : []
       }
       const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
-      const attachments = typeof input.attachments === 'string' ? input.attachments.trim() : ''
       if (action === 'dispute' && reason) requestData.reason = reason
+      if (action === 'dispute' && ['statement', 'line'].includes(input.scope)) {
+        requestData.scope = input.scope
+      }
       if (action === 'dispute' && input.requestedAdjustmentAmount !== undefined && input.requestedAdjustmentAmount !== null) {
         requestData.requestedAdjustmentAmount = input.requestedAdjustmentAmount
       }
-      if (action === 'dispute' && attachments) requestData.attachments = attachments
+      if (action === 'dispute' && Array.isArray(input.attachmentRefs) && input.attachmentRefs.length) {
+        requestData.attachmentRefs = input.attachmentRefs
+      }
+      if (Number.isInteger(Number(input.businessRevision)) && Number(input.businessRevision) > 0) {
+        requestData.businessRevision = Number(input.businessRevision)
+      }
+      if (action === 'dispute' && hasText(input.idempotencyKey)) {
+        requestData.idempotencyKey = String(input.idempotencyKey).trim()
+      }
       const data = await caigouRequest({
         url: `/api/reconcile/statements/${encodeURIComponent(statementId)}/external/${encodeURIComponent(action)}`,
         method: 'POST',

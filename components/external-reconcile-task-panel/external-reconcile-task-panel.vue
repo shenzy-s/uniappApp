@@ -1,16 +1,18 @@
 <template>
-  <view v-if="tasks.length" class="external-reconcile-panel">
-    <view class="group-head" @click="expanded = !expanded">
-      <view class="group-icon"><uni-icons type="compose" size="17" color="#2f6f5f" /></view>
-      <view class="group-copy">
-        <text>对账待处理</text>
-        <text>{{ tasks.length }} 项对账任务，展开后处理</text>
+  <view class="external-reconcile-stack">
+    <view v-if="tasks.length || loading" class="external-reconcile-panel">
+      <view class="group-head" @click="expanded = !expanded">
+        <view class="group-icon"><uni-icons type="compose" size="17" color="#2f6f5f" /></view>
+        <view class="group-copy">
+          <text>对账待处理</text>
+          <text>{{ loading ? '正在同步网页端对账任务' : `${tasks.length} 项对账任务，展开后处理` }}</text>
+        </view>
+        <uni-icons :type="expanded ? 'top' : 'bottom'" size="15" color="#64748b" />
       </view>
-      <uni-icons :type="expanded ? 'top' : 'bottom'" size="15" color="#64748b" />
-    </view>
 
-    <view v-if="expanded" class="task-list">
-      <view v-for="task in tasks" :key="taskKey(task)" class="task-card">
+      <view v-if="expanded" class="task-list">
+        <view v-if="loading && !tasks.length" class="loading-state">正在读取对账待办...</view>
+        <view v-for="task in tasks" :key="taskKey(task)" class="task-card">
         <view class="task-head">
           <view>
             <text>{{ taskTitle(task) }}</text>
@@ -58,6 +60,45 @@
           <view class="whole-actions">
             <button :disabled="submitting" @click="closeWholeDispute">取消</button>
             <button :disabled="submitting" @click="submitDispute(task)">{{ submitting ? '提交中...' : '提交异议' }}</button>
+          </view>
+        </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="external-reconcile-archive">
+      <view class="archive-head">
+        <view>
+          <text>已归档对账</text>
+          <text>{{ archiveLoading ? '正在读取' : `${filteredArchiveRecords.length} 张对账单，可预览或下载 Excel` }}</text>
+        </view>
+        <button :disabled="archiveLoading" @click="loadArchivedReconcileRecords">刷新</button>
+        <button @click="archiveExpanded = !archiveExpanded">{{ archiveExpanded ? '收起' : '展开' }}</button>
+      </view>
+      <view v-if="archiveExpanded" class="archive-body">
+        <picker :range="archiveMonthOptions" :value="archiveMonthIndex" @change="changeArchiveMonth">
+          <view class="archive-month-picker">
+            <view><text>对账月份</text><text>{{ archiveMonth || '全部账期' }}</text></view>
+            <uni-icons type="bottom" size="14" color="#64748b" />
+          </view>
+        </picker>
+        <view v-if="archiveLoading && !archiveRecords.length" class="loading-state">正在读取已归档对账...</view>
+        <view v-else-if="!filteredArchiveRecords.length" class="archive-empty">
+          {{ archiveMonth ? '当前账期暂无已归档对账单。' : '当前加工商账户暂无已归档对账单。' }}
+        </view>
+        <view v-else class="archive-list">
+          <view v-for="recordItem in filteredArchiveRecords" :key="recordItem.key" class="archive-card">
+            <view>
+              <text>{{ recordItem.partnerName || '对账单位' }}</text>
+              <text>{{ recordItem.statementMonth || '账期未知' }} · {{ recordItem.statementNo || '-' }}</text>
+            </view>
+            <view>
+              <text>{{ recordItem.statusLabel || '已归档' }}</text>
+              <text>{{ recordItem.detailCount }} 条明细</text>
+              <text>¥{{ money(recordItem.amountWithTax) }}</text>
+              <text>{{ progressTime(recordItem.occurredAt) }}</text>
+            </view>
+            <button :disabled="detailLoading" @click="openArchivedPreview(recordItem)">查看明细</button>
           </view>
         </view>
       </view>
@@ -114,7 +155,10 @@
               </view>
             </view>
             <view v-if="activeTaskProgress" class="section dispute-progress-section">
-              <view class="section-head"><text class="section-title">异议处理进度</text><text>{{ activeStatement.statusLabel || '外部有异议' }}</text></view>
+              <view class="section-head">
+                <text class="section-title">异议处理进度</text>
+                <text>{{ activeStatement.statusLabel || '外部有异议' }}</text>
+              </view>
               <view v-if="latestDispute" class="dispute-summary">
                 <view><text>异议状态</text><text>{{ disputeStatusLabel(latestDispute) }}</text></view>
                 <view><text>提出人</text><text>{{ latestDispute.createdByName || activeStatement.disputedByName || '-' }}</text></view>
@@ -123,6 +167,12 @@
                 </view>
                 <view><text>提出时间</text><text>{{ progressTime(latestDispute.createdAt || activeStatement.disputedAt) }}</text></view>
                 <view class="full"><text>异议原因</text><text>{{ latestDispute.reason || '-' }}</text></view>
+              </view>
+            </view>
+            <view v-if="activeTaskArchived" class="section dispute-progress-section">
+              <view class="section-head">
+                <text class="section-title">审批流程节点</text>
+                <text>{{ activeStatement.statusLabel || '已归档' }}</text>
               </view>
               <view class="progress-step-list">
                 <view v-for="step in sortedApprovalSteps" :key="`${step.stepOrder}:${step.stepCode}:${step.id || ''}`" :class="['progress-step', progressStepTone(step)]">
@@ -199,7 +249,7 @@
         </scroll-view>
         <view class="dialog-actions">
           <button :disabled="detailLoading" @click="downloadStatement">下载 Excel</button>
-          <button v-if="activeTaskProgress" :disabled="detailLoading" @click="closePreview">关闭</button>
+          <button v-if="activeTaskReadOnly" :disabled="detailLoading" @click="closePreview">关闭</button>
           <button
             v-else-if="lineDrafts.length"
             class="submit-dispute-button"
@@ -280,7 +330,7 @@
               </view>
               <view v-if="!chainNodes.length" class="loading-state">当前明细暂无关联业务单据。</view>
             </view>
-            <view v-if="!activeTaskProgress" class="line-dispute">
+            <view v-if="!activeTaskReadOnly" class="line-dispute">
               <text class="section-title">此明细金额异议</text>
               <input v-model="lineAmount" type="digit" placeholder="异议后的最终含税金额" />
               <textarea v-model="lineReason" maxlength="500" placeholder="填写异议说明，例如单价不一致、扣款金额需要重新核对" :show-confirm-bar="false" />
@@ -305,15 +355,18 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { processorAiConversationApi } from '../../api/processor/aiConversation'
 import {
+  createReconcileDisputeIdempotencyKey,
   isSubmittedReconcileDisputePersisted,
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
   reconcileDisputeStatusLabel,
+  reconcileExternalDisputeFingerprint,
+  reconcileExternalDisputePayload,
   reconcileWholeDraftComparison
 } from '../../utils/reconcileDispute'
 import {
@@ -328,6 +381,10 @@ const props = defineProps({
 const emit = defineEmits(['refresh'])
 
 const expanded = ref(false)
+const archiveExpanded = ref(false)
+const archiveLoading = ref(false)
+const archiveRecords = ref([])
+const archiveMonth = ref('')
 const previewPopup = ref(null)
 const chainPopup = ref(null)
 const activeTask = ref({})
@@ -350,8 +407,27 @@ const lineAmount = ref('')
 const lineReason = ref('')
 const lineAttachments = ref([])
 const attachmentUploading = ref(false)
+const disputeIdempotencyKeys = new Map()
 const adjustedDetailCount = computed(() => activeDetails.value.filter((detail) => hasPriceAdjustment(detail)).length)
 const activeTaskProgress = computed(() => isProgressTask(activeTask.value))
+const activeTaskArchived = computed(() => isArchivedTask(activeTask.value))
+const activeTaskReadOnly = computed(() => activeTaskProgress.value || activeTaskArchived.value)
+const archiveMonthOptions = computed(() => [
+  '全部账期',
+  ...Array.from(new Set(
+    archiveRecords.value
+      .map((item) => firstText(item.statementMonth))
+      .filter(Boolean)
+  )).sort((left, right) => right.localeCompare(left))
+])
+const archiveMonthIndex = computed(() => {
+  if (!archiveMonth.value) return 0
+  return Math.max(archiveMonthOptions.value.indexOf(archiveMonth.value), 0)
+})
+const filteredArchiveRecords = computed(() => {
+  if (!archiveMonth.value) return archiveRecords.value
+  return archiveRecords.value.filter((item) => firstText(item.statementMonth) === archiveMonth.value)
+})
 const disputeContext = computed(() => ({
   statement: activeStatement.value,
   details: activeDetails.value,
@@ -393,6 +469,146 @@ function list(value) {
   return []
 }
 
+function parseTracePayload(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  if (!text(value)) return {}
+  try {
+    return record(JSON.parse(String(value)))
+  } catch {
+    return {}
+  }
+}
+
+function traceLatestEvent(trace = {}) {
+  return list(trace.events)
+    .slice()
+    .sort((left, right) => firstText(
+      left.occurredAt,
+      left.occurred_at,
+      left.createdAt,
+      left.created_at
+    ).localeCompare(firstText(
+      right.occurredAt,
+      right.occurred_at,
+      right.createdAt,
+      right.created_at
+    )))
+    .at(-1) || {}
+}
+
+function tracePayloadValue(payload = {}, ...keys) {
+  for (const key of keys) {
+    const value = payload[key]
+    if (value !== undefined && value !== null && text(value)) return value
+  }
+  return ''
+}
+
+function normalizeArchivedReconcileRecords(traces = []) {
+  const archivedPattern = /reconcile_completed|external_confirmed|confirmed|archived|已归档|对账已完成/i
+  const grouped = new Map()
+  list(traces).forEach((trace) => {
+    const event = traceLatestEvent(trace)
+    const payload = parseTracePayload(event.payload)
+    const traceKey = firstText(trace.traceKey, trace.trace_key)
+    const sourceType = firstText(payload.sourceType, payload.source_type)
+    const entryType = firstText(payload.entryType, payload.entry_type)
+    const isReconcile = traceKey.startsWith('reconcile:')
+      || sourceType === 'erp_reconcile'
+      || entryType.startsWith('purchase_reconcile_')
+    const statusText = [
+      trace.currentStage,
+      trace.current_stage,
+      trace.currentStatusLabel,
+      trace.current_status_label,
+      event.stage,
+      event.statusLabel,
+      event.status_label
+    ].map(text).join(' ')
+    if (!isReconcile || !archivedPattern.test(statusText)) return
+
+    const statementIdValue = firstText(payload.statementId, payload.statement_id)
+    const statementNoValue = firstText(
+      payload.statementNo,
+      payload.statement_no,
+      record(trace.identifiers).orderNo
+    )
+    const key = firstText(statementIdValue, statementNoValue, traceKey)
+    if (!key) return
+    const explicitDetailCount = Number(tracePayloadValue(
+      payload,
+      'statementLedgerCount',
+      'statement_ledger_count',
+      'ledgerCount',
+      'ledger_count'
+    )) || 0
+    const lineAmount = Number(tracePayloadValue(
+      payload,
+      'statementAmountWithTax',
+      'statement_amount_with_tax',
+      'amountWithTax',
+      'amount_with_tax'
+    )) || 0
+    const occurredAt = firstText(
+      event.occurredAt,
+      event.occurred_at,
+      event.createdAt,
+      event.created_at
+    )
+    const statusLabel = firstText(
+      trace.currentStatusLabel,
+      trace.current_status_label,
+      event.statusLabel,
+      event.status_label,
+      '已归档'
+    )
+    const existing = grouped.get(key)
+    if (!existing) {
+      grouped.set(key, {
+        key,
+        id: statementIdValue,
+        statementId: statementIdValue,
+        statementNo: statementNoValue,
+        statementMonth: firstText(payload.statementMonth, payload.statement_month),
+        partnerId: firstText(payload.partnerId, payload.partner_id),
+        partnerName: firstText(
+          payload.partnerName,
+          payload.partner_name,
+          payload.processorName,
+          payload.processor_name,
+          payload.supplierName,
+          payload.supplier_name
+        ),
+        statusLabel,
+        detailCount: Math.max(explicitDetailCount, 1),
+        explicitDetailCount,
+        amountWithTax: lineAmount,
+        occurredAt,
+        traceKeys: new Set([traceKey])
+      })
+      return
+    }
+    if (!existing.traceKeys.has(traceKey)) {
+      existing.traceKeys.add(traceKey)
+      if (!existing.explicitDetailCount) existing.detailCount += 1
+      existing.amountWithTax += lineAmount
+    }
+    existing.explicitDetailCount = Math.max(existing.explicitDetailCount, explicitDetailCount)
+    existing.detailCount = Math.max(
+      existing.detailCount,
+      existing.explicitDetailCount,
+      existing.traceKeys.size
+    )
+    if (occurredAt > existing.occurredAt) {
+      existing.occurredAt = occurredAt
+      existing.statusLabel = statusLabel
+    }
+  })
+  return Array.from(grouped.values())
+    .map(({ traceKeys, explicitDetailCount, ...item }) => item)
+    .sort((left, right) => String(right.occurredAt).localeCompare(String(left.occurredAt)))
+}
+
 function taskKey(task = {}) {
   return firstText(task.id, task.taskId, task.task_id, statementId(task), JSON.stringify(task))
 }
@@ -402,8 +618,20 @@ function taskViewCode(task = {}) {
   return firstText(payload.viewCode, payload.view_code)
 }
 
+function taskStatementStatus(task = {}) {
+  const payload = record(task.payload)
+  const statement = statementOf(task)
+  return firstText(statement.status, payload.status).toLowerCase()
+}
+
 function isProgressTask(task = {}) {
+  const status = taskStatementStatus(task)
   return taskViewCode(task) === 'reconcile_external_progress'
+    || Boolean(status && status !== 'internal_confirmed')
+}
+
+function isArchivedTask(task = {}) {
+  return taskViewCode(task) === 'reconcile_archive'
 }
 
 function statementOf(task = {}) {
@@ -415,6 +643,17 @@ function statementId(task = {}) {
   const payload = record(task.payload)
   const statement = record(task.statement || payload.statement || task.data?.statement)
   return firstText(task.statementId, task.statement_id, payload.statementId, payload.statement_id, statement.id, statement.statementId)
+}
+
+function workflowTaskId(task = {}) {
+  const payload = record(task.payload)
+  const workflow = record(payload.workflow)
+  return firstText(
+    workflow.taskId,
+    workflow.task_id,
+    payload.taskId,
+    payload.task_id
+  )
 }
 
 function statementNo(value = {}) {
@@ -713,6 +952,52 @@ function draftCount(task = {}) {
   return taskKey(task) === taskKey(activeTask.value) ? lineDrafts.value.length : 0
 }
 
+function changeArchiveMonth(event) {
+  const index = Number(event?.detail?.value || 0)
+  archiveMonth.value = index > 0 ? archiveMonthOptions.value[index] : ''
+}
+
+async function loadArchivedReconcileRecords() {
+  archiveLoading.value = true
+  try {
+    const res = await processorAiConversationApi.listArchivedReconcileTraces()
+    if (Number(res?.code) !== API_CODE_SUCCESS) {
+      throw new Error(res?.message || '读取已归档对账失败')
+    }
+    archiveRecords.value = normalizeArchivedReconcileRecords(res.data)
+    if (
+      archiveMonth.value
+      && !archiveRecords.value.some((item) => item.statementMonth === archiveMonth.value)
+    ) {
+      archiveMonth.value = ''
+    }
+  } catch (error) {
+    archiveRecords.value = []
+    uni.showToast({ title: error?.message || '读取已归档对账失败', icon: 'none' })
+  } finally {
+    archiveLoading.value = false
+  }
+}
+
+async function openArchivedPreview(item = {}) {
+  if (!firstText(item.statementId)) {
+    uni.showToast({ title: '当前归档记录缺少对账单标识', icon: 'none' })
+    return
+  }
+  await openPreview({
+    id: `reconcile:archive:processor:${item.statementId}`,
+    title: `已归档对账：${item.statementNo || item.statementId}`,
+    payload: {
+      viewCode: 'reconcile_archive',
+      statement: {
+        ...item,
+        id: item.statementId,
+        archiveStatus: 'archived'
+      }
+    }
+  })
+}
+
 async function loadDetail(task = {}) {
   const id = statementId(task)
   if (!id) throw new Error('当前待办缺少对账单标识')
@@ -748,7 +1033,7 @@ function closePreview() {
 }
 
 function openWholeDispute(task = {}) {
-  if (isProgressTask(task)) {
+  if (isProgressTask(task) || isArchivedTask(task)) {
     uni.showToast({ title: '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
     return
   }
@@ -766,8 +1051,8 @@ function closeWholeDispute() {
 }
 
 async function confirmTask(task = {}) {
-  if (isProgressTask(task)) {
-    uni.showToast({ title: '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
+  if (isProgressTask(task) || isArchivedTask(task)) {
+    uni.showToast({ title: isArchivedTask(task) ? '已归档对账单仅可查看' : '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
     return
   }
   if (draftCount(task)) {
@@ -796,41 +1081,28 @@ async function submitActiveDispute() {
 }
 
 async function submitDispute(task = {}) {
-  if (isProgressTask(task)) {
-    uni.showToast({ title: '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
+  if (isProgressTask(task) || isArchivedTask(task)) {
+    uni.showToast({ title: isArchivedTask(task) ? '已归档对账单仅可查看' : '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
     return
   }
   const reason = text(wholeReason.value)
-  const cleanItems = lineDrafts.value.map(({ attachments: ignored, ...item }) => item)
-  if (!reason && !cleanItems.some((item) => text(item.reason))) {
+  if (!reason && !lineDrafts.value.some((item) => text(item.reason))) {
     uni.showToast({ title: '请填写整单原因或加入单条异议', icon: 'none' })
     return
   }
   const amountText = text(wholeAmount.value)
-  const amount = amountText ? Number(amountText) : undefined
-  if (amountText && !Number.isFinite(amount)) {
-    uni.showToast({ title: '调整金额格式不正确', icon: 'none' })
-    return
-  }
-  if (amountText && cleanItems.length) {
-    uni.showToast({ title: '整单调整与单条异议不能同时提交', icon: 'none' })
-    return
-  }
-  let serialized
+  let formalPayload
   try {
-    serialized = serializeAttachments(lineDrafts.value)
+    formalPayload = reconcileExternalDisputePayload(
+      reason,
+      amountText,
+      lineDrafts.value
+    )
   } catch (error) {
     uni.showToast({ title: error.message, icon: 'none' })
     return
   }
-  const detailItems = amountText ? [] : cleanItems
-  await submitAction(task, 'dispute', {
-    reason: reason || '明细金额异议',
-    detailIds: detailItems.map((item) => Number(item.detailId)).filter((item) => Number.isFinite(item) && item > 0),
-    detailItems,
-    requestedAdjustmentAmount: amount,
-    attachments: serialized
-  })
+  await submitAction(task, 'dispute', formalPayload)
 }
 
 async function submitAction(task, action, payload) {
@@ -839,7 +1111,35 @@ async function submitAction(task, action, payload) {
   const previousDisputeId = Number(latestDispute.value?.id || 0)
   submitting.value = true
   try {
-    const res = await processorAiConversationApi.submitReconcileExternalAction(id, action, payload)
+    const continuationRes = await processorAiConversationApi.getReconcileContinuation(
+      id,
+      workflowTaskId(task) || undefined
+    )
+    if (Number(continuationRes?.code) !== API_CODE_SUCCESS) {
+      throw new Error(continuationRes?.message || '读取对账续办状态失败')
+    }
+    const continuation = record(continuationRes.data?.data || continuationRes.data)
+    const businessRevision = Number(continuation.businessRevision ?? continuation.business_revision)
+    if (!Number.isInteger(businessRevision) || businessRevision <= 0) {
+      throw new Error('当前对账单缺少有效业务版本，请刷新后重试')
+    }
+    const finalPayload = {
+      ...payload,
+      businessRevision
+    }
+    let disputeFingerprint = ''
+    if (action === 'dispute') {
+      disputeFingerprint = reconcileExternalDisputeFingerprint(payload)
+      const idempotencyKey = disputeIdempotencyKeys.get(disputeFingerprint)
+        || createReconcileDisputeIdempotencyKey('processor-reconcile-dispute')
+      disputeIdempotencyKeys.set(disputeFingerprint, idempotencyKey)
+      finalPayload.idempotencyKey = idempotencyKey
+    }
+    const res = await processorAiConversationApi.submitReconcileExternalAction(
+      id,
+      action,
+      finalPayload
+    )
     if (Number(res?.code) !== API_CODE_SUCCESS) throw new Error(res?.message || '提交失败')
     const submittedDisputeId = Number(
       res?.data?.disputeId
@@ -852,6 +1152,7 @@ async function submitAction(task, action, payload) {
       submittedDisputeId,
       previousDisputeId
     })
+    if (disputeFingerprint) disputeIdempotencyKeys.delete(disputeFingerprint)
     lineDrafts.value = []
     closeWholeDispute()
     closePreview()
@@ -1018,25 +1319,17 @@ async function chooseAttachments() {
   }
 }
 
-function serializeAttachments(items) {
-  const rows = items.flatMap((item) => list(item.attachments)
-    .filter((attachment) => firstText(attachment.url))
-    .map((attachment) => ({
-      detailId: Number(item.detailId),
-      name: firstText(attachment.name, '附件'),
-      url: firstText(attachment.url),
-      ...(firstText(attachment.contentType) ? { contentType: firstText(attachment.contentType) } : {}),
-      ...(Number.isFinite(Number(attachment.size)) ? { size: Number(attachment.size) } : {})
-    })))
-  if (!rows.length) return undefined
-  const serialized = JSON.stringify(rows)
-  if (serialized.length > 2000) throw new Error('附件信息超过系统限制，请减少附件数量')
-  return serialized
-}
+onMounted(() => {
+  void loadArchivedReconcileRecords()
+})
+
 </script>
 
 <style scoped>
+.external-reconcile-stack{display:grid;gap:18rpx;margin:0 0 22rpx}
 .external-reconcile-panel{margin:0 0 22rpx;border:1rpx solid #b9d4cd;border-radius:14rpx;background:#fff;overflow:hidden}
+.external-reconcile-stack>.external-reconcile-panel{margin:0}
+.external-reconcile-archive{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.archive-head{padding:16rpx;display:flex;align-items:center;gap:9rpx}.archive-head>view{min-width:0;flex:1;display:grid;gap:4rpx}.archive-head>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.archive-head>view text:last-child{color:#64748b;font-size:19rpx;line-height:1.4}.archive-head button,.archive-card>button{width:auto;min-height:52rpx;margin:0;padding:0 13rpx;border:1rpx solid #d6e1ee;border-radius:9rpx;background:#fff;color:#334155;font-size:19rpx;font-weight:800}.archive-head button[disabled],.archive-card>button[disabled]{opacity:.5}.archive-body{padding:0 14rpx 14rpx;border-top:1rpx solid #e2e8f0;display:grid;gap:12rpx}.archive-month-picker{padding:13rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between}.archive-month-picker>view{display:grid;gap:3rpx}.archive-month-picker text:first-child{color:#64748b;font-size:18rpx}.archive-month-picker text:last-child{color:#0f172a;font-size:21rpx;font-weight:900}.archive-empty{padding:18rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;background:#f8fafc;color:#64748b;font-size:20rpx;text-align:center}.archive-list{display:grid;gap:10rpx}.archive-card{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10rpx}.archive-card>view:first-child{min-width:0;display:grid;gap:5rpx}.archive-card>view:first-child text:first-child{overflow:hidden;color:#0f172a;font-size:22rpx;font-weight:900;text-overflow:ellipsis;white-space:nowrap}.archive-card>view:first-child text:last-child{color:#64748b;font-size:18rpx}.archive-card>view:nth-child(2){grid-column:1/-1;display:flex;flex-wrap:wrap;gap:7rpx}.archive-card>view:nth-child(2) text{padding:3rpx 8rpx;border-radius:999rpx;background:#f1f5f9;color:#475569;font-size:17rpx}.archive-card>button{grid-column:1/-1;justify-self:end;border-color:#93c5fd;background:#eff6ff;color:#1d4ed8}
 .group-head{padding:18rpx;display:flex;align-items:center;gap:12rpx;background:#f1f7f5}
 .group-icon{width:54rpx;height:54rpx;border-radius:12rpx;background:#e2f1ec;display:flex;align-items:center;justify-content:center}
 .group-copy{flex:1;min-width:0;display:grid;gap:4rpx}.group-copy text:first-child{color:#0f172a;font-size:25rpx;font-weight:900}.group-copy text:last-child{color:#64748b;font-size:20rpx}

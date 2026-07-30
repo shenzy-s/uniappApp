@@ -921,7 +921,15 @@ const activeReconcileReference = computed(() => {
     procurementContext.statement_no,
     /^\d+$/.test(referenceId) ? '' : referenceId
   )
-  return { statementId: statementId > 0 ? statementId : 0, statementNo }
+  const taskId = firstText(
+    state.taskId,
+    state.task_id,
+    state.currentTaskId,
+    state.current_task_id,
+    procurementContext.taskId,
+    procurementContext.task_id
+  )
+  return { statementId: statementId > 0 ? statementId : 0, statementNo, taskId }
 })
 const normalizedReconcileConversationDetail = computed(() => reconcileResponseData(record(reconcileConversationDetail.value)))
 const activeReconcileConversationTitle = computed(() => {
@@ -1267,7 +1275,7 @@ async function loadActiveReconcileConversation(force = false) {
   try {
     const result = reference.statementId
       ? await purchaseManagerAiConversationApi.getReconcileStatement(reference.statementId)
-      : await purchaseManagerAiConversationApi.getReconcileStatementByNo(reference.statementNo)
+      : await purchaseManagerAiConversationApi.getReconcileStatementByNo(reference.statementNo, reference.taskId)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
     reconcileConversationDetail.value = {
       ...reconcileResponseData(result.data),
@@ -2447,7 +2455,6 @@ async function generateReconcileSelection() {
     activeReconcileWorkflowTask.value = null
     const formalResults = []
     const statementNos = []
-    let firstGeneratedSessionId = ''
     for (const request of requests) {
       const result = await purchaseManagerAiConversationApi.generateReconcileSelection(request)
       if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '生成对账单失败')
@@ -2488,7 +2495,6 @@ async function generateReconcileSelection() {
       if (sessionResult.code !== API_CODE_SUCCESS) throw new Error(sessionResult.message || '创建对账会话失败')
       const createdSessionId = firstText(sessionResult.data?.session_id, sessionResult.data?.id, sessionResult.data?.session?.id)
       if (!createdSessionId) throw new Error('对账单已生成，但对账会话缺少 sessionId。')
-      if (!firstGeneratedSessionId) firstGeneratedSessionId = createdSessionId
     }
     const generatedDetail = combineReconcileSelectionResults(
       formalResults,
@@ -2502,18 +2508,7 @@ async function generateReconcileSelection() {
     reconcilePopup.value?.close()
     await Promise.all([loadReconcileBootstrap(true), loadRoleTasks()])
     await loadLocalSessions()
-    if (firstGeneratedSessionId) {
-      const sessionResult = await purchaseManagerAiConversationApi.getSession(firstGeneratedSessionId)
-      if (sessionResult.code !== API_CODE_SUCCESS) throw new Error(sessionResult.message || '打开对账会话失败')
-      currentMode.value = PAGE_MODE.CHAT
-      sessionId.value = firstGeneratedSessionId
-      applySession(sessionResult)
-      reconcileConversationDetail.value = {
-        ...reconcileResponseData(formalResults[0]),
-        resultMode: 'generated'
-      }
-      reconcileConversationError.value = ''
-    }
+    currentMode.value = PAGE_MODE.TODO
   } catch (error) {
     toast.showErrorToast(error?.message || '生成对账单失败，请稍后重试。')
   } finally {
@@ -2708,15 +2703,22 @@ async function openProjectBusinessSession(payload = {}) {
 }
 async function openHistorySession(session) {
   if (!session.id || session.roleKey !== 'purchase_manager') return
-  sessionDrawer.value?.close()
-  currentMode.value = PAGE_MODE.CHAT
   chatLoading.value = true
   try {
     const result = await purchaseManagerAiConversationApi.getSession(session.id)
+    if (result.code === 404) {
+      localSessions.value = localSessions.value.filter((item) => item.id !== session.id)
+      if (sessionId.value === session.id || !sessionId.value) startNewChat()
+      sessionDrawer.value?.close()
+      toast.showErrorToast('该历史会话已失效，已从列表移除。')
+      return
+    }
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史会话加载失败')
     const state = record(result.state || result.data?.state)
     const loadedRole = firstText(state.roleResidentKey, state.roleContextKey)
     if (loadedRole !== 'purchase_manager') throw new Error('该会话不属于采购主管，已阻止打开。')
+    sessionDrawer.value?.close()
+    currentMode.value = PAGE_MODE.CHAT
     sessionId.value = session.id
     applySession(result)
     await loadActiveReconcileConversation()

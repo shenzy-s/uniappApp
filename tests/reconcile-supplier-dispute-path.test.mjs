@@ -5,6 +5,7 @@ import { test } from 'node:test'
 const utilitySource = readFileSync(new URL('../utils/reconcileDispute.js', import.meta.url), 'utf8')
 const utility = await import(`data:text/javascript;base64,${Buffer.from(utilitySource).toString('base64')}`)
 const supplierPage = readFileSync(new URL('../pages/supplier/residentAiConversation/index.vue', import.meta.url), 'utf8')
+const supplierApi = readFileSync(new URL('../api/supplier/residentAiConversation.js', import.meta.url), 'utf8')
 const purchasePage = readFileSync(new URL('../pages/purchase/managerAiConversation/index.vue', import.meta.url), 'utf8')
 const financePage = readFileSync(new URL('../pages/finance/aiConversation/index.vue', import.meta.url), 'utf8')
 const generalManagerPage = readFileSync(new URL('../pages/generalManager/aiConversation/index.vue', import.meta.url), 'utf8')
@@ -303,6 +304,60 @@ test('submission verification rejects an old dispute and accepts only the new pe
   assert.equal(utility.isSubmittedReconcileDisputePersisted(oldDisputes, 0, 8), false)
   assert.equal(utility.isSubmittedReconcileDisputePersisted([...oldDisputes, { id: 9, status: 'submitted' }], 9, 8), true)
   assert.equal(utility.isSubmittedReconcileDisputePersisted([...oldDisputes, { id: 9, status: 'submitted' }], 0, 8), true)
+})
+
+test('supplier line and whole disputes use the same formal ERP payload as web', () => {
+  const linePayload = utility.reconcileExternalDisputePayload('', '', [{
+    detailId: 1,
+    requestedAdjustmentAmount: '850.25',
+    reason: '单价需要复核',
+    attachments: [{
+      name: '价格依据.pdf',
+      url: '/profile/upload/价格依据.pdf',
+      contentType: 'application/pdf',
+      size: 1200
+    }]
+  }])
+  assert.deepEqual(linePayload, {
+    scope: 'line',
+    reason: '',
+    detailIds: [1],
+    detailItems: [{
+      detailId: 1,
+      requestedFinalAmount: 850.25,
+      reason: '单价需要复核'
+    }],
+    requestedAdjustmentAmount: null,
+    attachmentRefs: [{
+      detailId: 1,
+      name: '价格依据.pdf',
+      url: '/profile/upload/价格依据.pdf',
+      contentType: 'application/pdf',
+      size: 1200
+    }]
+  })
+
+  const wholePayload = utility.reconcileExternalDisputePayload('整单金额需调整', '354', [])
+  assert.equal(wholePayload.scope, 'statement')
+  assert.equal(wholePayload.requestedAdjustmentAmount, 354)
+  assert.deepEqual(wholePayload.detailItems, [])
+  assert.deepEqual(wholePayload.attachmentRefs, [])
+  assert.throws(
+    () => utility.reconcileExternalDisputePayload('冲突', '100', [{ detailId: 1, reason: '单条' }]),
+    /不能同时提交/
+  )
+})
+
+test('supplier submission reads continuation and sends revision scope attachments and idempotency', () => {
+  assert.match(supplierApi, /\/continuation\$\{buildQuery\(\{[\s\S]*?taskId/)
+  assert.match(supplierApi, /requestData\.scope = input\.scope/)
+  assert.match(supplierApi, /requestData\.attachmentRefs = input\.attachmentRefs/)
+  assert.match(supplierApi, /requestData\.businessRevision = Number\(input\.businessRevision\)/)
+  assert.match(supplierApi, /requestData\.idempotencyKey = String\(input\.idempotencyKey\)\.trim\(\)/)
+  assert.doesNotMatch(supplierApi, /requestData\.attachments =/)
+  assert.match(supplierPage, /getReconcileContinuation\([\s\S]*?businessRevision[\s\S]*?submitReconcileExternalAction/)
+  assert.match(supplierPage, /reconcileExternalDisputePayload\([\s\S]*?reconcileExternalDisputeFingerprint/)
+  assert.match(supplierPage, /createReconcileDisputeIdempotencyKey\('supplier-reconcile-dispute'\)/)
 })
 
 test('all supplier dispute stages render the same before-after evidence and red warning', () => {

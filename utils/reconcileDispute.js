@@ -388,3 +388,111 @@ export function reconcileWholeDraftComparison(statement = {}, requestedAdjustmen
     requestedAdjustmentAmount: requested
   }
 }
+
+export function reconcileDisputeAttachmentRefs(
+  detailItems = [],
+  statementAttachments = []
+) {
+  const statementRefs = list(statementAttachments)
+    .filter((attachment) => text(record(attachment).url))
+    .map((attachment) => {
+      const source = record(attachment)
+      const size = numeric(source.size)
+      return {
+        name: text(source.name, '附件'),
+        url: text(source.url),
+        ...(text(source.contentType, source.content_type)
+          ? { contentType: text(source.contentType, source.content_type) }
+          : {}),
+        ...(size !== null && size >= 0 ? { size } : {})
+      }
+    })
+  const lineRefs = list(detailItems).flatMap((detailItem) => {
+    const source = record(detailItem)
+    const targetDetailId = Number(detailId(source))
+    if (!Number.isInteger(targetDetailId) || targetDetailId <= 0) return []
+    return list(source.attachments)
+      .filter((attachment) => text(record(attachment).url))
+      .map((attachment) => {
+        const attachmentSource = record(attachment)
+        const size = numeric(attachmentSource.size)
+        return {
+          detailId: targetDetailId,
+          name: text(attachmentSource.name, '附件'),
+          url: text(attachmentSource.url),
+          ...(text(attachmentSource.contentType, attachmentSource.content_type)
+            ? { contentType: text(attachmentSource.contentType, attachmentSource.content_type) }
+            : {}),
+          ...(size !== null && size >= 0 ? { size } : {})
+        }
+      })
+  })
+  const refs = [...statementRefs, ...lineRefs]
+  if (refs.length > 5) throw new Error('一次异议最多上传 5 个附件')
+  return refs
+}
+
+export function reconcileExternalDisputePayload(
+  reasonInput = '',
+  amountInput = '',
+  detailItemsInput = [],
+  statementAttachments = []
+) {
+  const reason = text(reasonInput)
+  const amountText = text(amountInput)
+  const requestedAdjustmentAmount = amountText ? Number(amountText) : null
+  if (amountText && !Number.isFinite(requestedAdjustmentAmount)) {
+    throw new Error('整单扣款/调整金额格式不正确')
+  }
+  const detailItems = list(detailItemsInput).map((item) => {
+    const source = record(item)
+    const targetDetailId = Number(detailId(source))
+    if (!Number.isInteger(targetDetailId) || targetDetailId <= 0) {
+      throw new Error('当前明细缺少业务明细编号，无法提交单条异议')
+    }
+    const rawFinalAmount =
+      source.requestedFinalAmount
+      ?? source.requested_final_amount
+      ?? source.requestedAdjustmentAmount
+      ?? source.requested_adjustment_amount
+    const hasFinalAmount =
+      rawFinalAmount !== undefined
+      && rawFinalAmount !== null
+      && String(rawFinalAmount).trim() !== ''
+    const finalAmount = hasFinalAmount ? Number(rawFinalAmount) : null
+    if (hasFinalAmount && !Number.isFinite(finalAmount)) {
+      throw new Error('异议后的最终金额格式不正确')
+    }
+    return {
+      detailId: targetDetailId,
+      ...(hasFinalAmount ? { requestedFinalAmount: finalAmount } : {}),
+      reason: text(source.reason)
+    }
+  })
+  if (detailItems.length && requestedAdjustmentAmount !== null) {
+    throw new Error('整单扣款/调整与单条异议不能同时提交')
+  }
+  return {
+    scope: detailItems.length ? 'line' : 'statement',
+    reason,
+    detailIds: detailItems.map((item) => item.detailId),
+    detailItems,
+    requestedAdjustmentAmount,
+    attachmentRefs: reconcileDisputeAttachmentRefs(
+      detailItemsInput,
+      statementAttachments
+    )
+  }
+}
+
+export function reconcileExternalDisputeFingerprint(payload = {}) {
+  return JSON.stringify(record(payload))
+}
+
+export function createReconcileDisputeIdempotencyKey(prefix = 'reconcile-dispute') {
+  const randomUuid = globalThis?.crypto?.randomUUID
+  const unique = typeof randomUuid === 'function'
+    ? randomUuid.call(globalThis.crypto)
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+  return `${text(prefix, 'reconcile-dispute')}-${unique}`
+}

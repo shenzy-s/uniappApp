@@ -298,10 +298,12 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
-  async getReconcileStatementByNo(statementNo) {
+  async getReconcileStatementByNo(statementNo, taskId = '') {
     try {
       const data = await caigouRequest({
-        url: `/api/reconcile/statements/by-no/${encodeURIComponent(String(statementNo).trim())}`
+        url: `/api/reconcile/statements/by-no/${encodeURIComponent(String(statementNo).trim())}${buildQuery({
+          taskId: String(taskId || '').trim() || undefined
+        })}`
       })
       return success(data)
     } catch (error) {
