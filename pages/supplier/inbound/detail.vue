@@ -144,7 +144,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { authGuard } from '../../../router/guard'
+import { authGuard } from '../router/guard'
 import { displayText, formatDateText, formatNumberText, trimText } from '../shared'
 
 const STORAGE_KEY = 'supplier_inbound_detail_current'

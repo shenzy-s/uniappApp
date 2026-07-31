@@ -123,10 +123,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../constants/app'
-import { materialIOApi } from '../../api/warehouse/materialIO'
-import { useToast } from '../../hooks/useToast'
-import { authGuard } from '../../router/guard'
+import { API_CODE_SUCCESS } from './constants/app'
+import { materialIOApi } from './api/warehouse/materialIO'
+import { useToast } from './hooks/useToast'
+import { authGuard } from './router/guard'
 
 const toast = useToast()
 const supplierPopup = ref(null)

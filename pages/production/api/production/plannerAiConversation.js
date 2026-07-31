@@ -1,0 +1,482 @@
+﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+
+import { http, schedulingHttp } from '../request'
+
+const ROLE_CONTEXT = {
+  key: 'production_planner',
+  label: '排产人员',
+  title: '排产人员待办事项'
+}
+
+function hasText(value) {
+  return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function caigouUrl(path) {
+  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
+  return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json'
+  }
+  if (hasText(token)) {
+    header['x-procurement-token'] = `Bearer ${token}`
+  }
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: caigouUrl(url),
+      method,
+      data,
+      header,
+      timeout,
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(res.data)
+          return
+        }
+        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
+        reject(new Error(String(message)))
+      },
+      fail: (error) => {
+        reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
+      }
+    })
+  })
+}
+
+function caigouUploadFile({ url, filePath, name = 'file', formData = {}, timeout = 120000 }) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/json'
+  }
+  if (hasText(token)) {
+    header['x-procurement-token'] = `Bearer ${token}`
+  }
+
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: caigouUrl(url),
+      filePath,
+      name,
+      formData,
+      header,
+      timeout,
+      success: (res) => {
+        const statusCode = Number(res.statusCode || 0)
+        let payload = res.data
+        if (typeof payload === 'string') {
+          try {
+            payload = JSON.parse(payload)
+          } catch (error) {
+            payload = { message: payload }
+          }
+        }
+        if (statusCode >= 200 && statusCode < 300) {
+          resolve(payload)
+          return
+        }
+        const message = payload?.detail || payload?.message || payload?.msg || `CAI_GOU 上传失败 (${statusCode})`
+        reject(new Error(String(message)))
+      },
+      fail: (error) => {
+        reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
+      }
+    })
+  })
+}
+
+function success(data, defaults = {}) {
+  return {
+    code: 200,
+    message: 'success',
+    ...defaults,
+    data
+  }
+}
+
+function failure(error, fallback, defaults = {}) {
+  return {
+    code: 500,
+    message: error?.message || fallback,
+    ...defaults
+  }
+}
+
+function normalizeState(response = {}) {
+  return response.state || response.data?.state || {}
+}
+
+function normalizeList(response = {}) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.items)) return response.data.items
+  if (Array.isArray(response?.data?.tasks)) return response.data.tasks
+  if (Array.isArray(response?.data?.list)) return response.data.list
+  if (Array.isArray(response?.data?.records)) return response.data.records
+  if (Array.isArray(response?.data?.assignments)) return response.data.assignments
+  if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.items)) return response.items
+  if (Array.isArray(response?.tasks)) return response.tasks
+  if (Array.isArray(response?.list)) return response.list
+  if (Array.isArray(response?.records)) return response.records
+  if (Array.isArray(response?.assignments)) return response.assignments
+  return []
+}
+
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
+}
+
+function cleanQuery(params = {}) {
+  const next = {}
+  Object.keys(params).forEach((key) => {
+    const value = params[key]
+    if (value !== undefined && value !== null && value !== '') next[key] = value
+  })
+  return next
+}
+
+function schedulingKeyword(params = {}) {
+  return params.keyword || params.search || params.q || ''
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    if (value === undefined || value === null) continue
+    const text = String(value).trim()
+    if (text) return text
+  }
+  return ''
+}
+
+function normalizeSchedulingAssignmentRow(row = {}, index = 0) {
+  const orderNo = firstText(row.orderNo, row.order_no, row.order, row.workOrderNo, row.work_order_no, row.workOrder, row.work_order)
+  const equipmentName = firstText(row.equipmentName, row.equipment_name, row.machineName, row.machine_name, row.deviceName, row.device_name, row.resource)
+  const plannedStartTime = firstText(row.plannedStartTime, row.planned_start_time, row.startTime, row.start_time)
+  const plannedEndTime = firstText(row.plannedEndTime, row.planned_end_time, row.endTime, row.end_time)
+  const statusText = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  const moldNo = firstText(row.moldNo, row.mold_no, row.mold, row.moldCode, row.mold_code)
+  const partText = firstText(row.partName, row.part_name, row.partNo, row.part_no, row.item, row.itemName, row.item_name)
+  const detailId = firstText(row.detailId, row.detail_id, row.scheduleDetailId, row.schedule_detail_id)
+  const workOrderId = firstText(row.workOrderId, row.work_order_id)
+  const assignmentId = firstText(row.assignmentId, row.assignment_id)
+    || (detailId ? `detail:${detailId}` : workOrderId ? `work_order:${workOrderId}` : `assignment:${index + 1}`)
+  return {
+    ...row,
+    id: assignmentId,
+    assignmentId,
+    assignmentType: firstText(row.assignmentType, row.assignment_type),
+    detailId,
+    workOrderId,
+    workOrder: orderNo,
+    orderNo,
+    moldNo,
+    partNo: firstText(row.partNo, row.part_no),
+    partName: partText,
+    operationName: firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation),
+    machineName: equipmentName,
+    deviceName: equipmentName,
+    planTime: [plannedStartTime, plannedEndTime].filter(Boolean).join(' ~ '),
+    startTime: plannedStartTime,
+    endTime: plannedEndTime,
+    statusLabel: statusText,
+    canUndo: row.canUndo ?? row.can_undo
+  }
+}
+
+function schedulingSuccess(response = {}, rows = [], defaults = {}) {
+  return {
+    code: response?.code ?? 200,
+    message: response?.msg || response?.message || 'success',
+    ...defaults,
+    data: rows
+  }
+}
+
+export const productionPlannerAiConversationApi = {
+  roleContext: ROLE_CONTEXT,
+
+  async createChatSession(title = '排产人员对话') {
+    try {
+      const data = await caigouRequest({
+        url: '/api/sessions',
+        method: 'POST',
+        data: {
+          title,
+          roleContextKey: ROLE_CONTEXT.key,
+          roleContextLabel: ROLE_CONTEXT.label,
+          roleContextTitle: ROLE_CONTEXT.title
+        }
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '创建排产人员 AI 对话失败', { state: {} })
+    }
+  },
+
+  async getResidentSession() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-resident/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '加载排产人员 AI 对话失败', { state: {} })
+    }
+  },
+
+  async getRoleQueueSummary() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加载排产人员待办失败')
+    }
+  },
+
+  async listAgentTasks(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-queue/${encodeURIComponent(params.roleContextKey || params.role_context_key || ROLE_CONTEXT.key)}${buildQuery({
+          itemLimit: params.itemLimit || params.limit || params.pageSize || params.page_size
+        })}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载当前待办任务失败', { data: [] })
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const data = await http.get('/system/repair/quality/pending', { limit })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载品质分发待办失败', { data: [] })
+    }
+  },
+
+  async getQualityDispatchContext(repairOrderId) {
+    try {
+      const data = await http.get(`/system/repair/${encodeURIComponent(repairOrderId)}/quality/context`)
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '加载品质分发上下文失败')
+    }
+  },
+
+  async listSidebarSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载历史会话失败', { data: [] })
+    }
+  },
+
+  async listProductionOrders(params = {}) {
+    try {
+      const data = await schedulingHttp.get('/scheduling/api/scheduled-assignments/', cleanQuery({
+        keyword: schedulingKeyword(params),
+        pageSize: params.pageSize || params.page_size || params.limit || 120
+      }))
+      const rows = normalizeList(data).map(normalizeSchedulingAssignmentRow)
+      return schedulingSuccess(data, rows, { raw: data })
+    } catch (error) {
+      return failure(error, '加载排产工单中心失败', { data: [], raw: {} })
+    }
+  },
+
+  async undoSchedulingAssignments(payload = {}) {
+    try {
+      const data = await schedulingHttp.post('/scheduling/api/schedule-assignment/undo/', payload)
+      return schedulingSuccess(data, data?.data || data || {}, { raw: data })
+    } catch (error) {
+      return failure(error, '撤销排产失败')
+    }
+  },
+
+  async getSession(sessionId) {
+    try {
+      const data = await caigouRequest({ url: `/api/sessions/${encodeURIComponent(sessionId)}` })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '加载会话失败', { state: {} })
+    }
+  },
+
+  async deleteSession(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}`,
+        method: 'DELETE'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '删除会话失败')
+    }
+  },
+
+  async archiveSession(sessionId, archived = true) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/archive`,
+        method: 'PATCH',
+        data: { archived }
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, archived ? '归档会话失败' : '取消归档失败')
+    }
+  },
+
+  async sendMessage(sessionId, content, attachments = []) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
+        method: 'POST',
+        data: { content, attachments },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '发送排产人员 AI 消息失败')
+    }
+  },
+
+  async persistLocalMessage(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/messages/local`,
+        method: 'POST',
+        data: payload,
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存排产人员 AI 消息失败')
+    }
+  },
+
+  async importMoldZip(sessionId, filePath) {
+    try {
+      const data = await caigouUploadFile({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/mold-zip/import`,
+        filePath,
+        timeout: 600000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '模具 ZIP 上传失败')
+    }
+  },
+
+  async previewCostSheet(sessionId, filePath, options = {}) {
+    try {
+      const data = await caigouUploadFile({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preview`,
+        filePath,
+        formData: {
+          sheetScope: options.sheetScope || 'first',
+          previewLimit: String(options.previewLimit || 200)
+        },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '核算清单上传失败')
+    }
+  },
+
+  async getMoldZipImportTask(sessionId, taskId) {
+    if (!sessionId || !taskId) return { code: -1, message: '会话或任务不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/mold-zip/import-task/${encodeURIComponent(taskId)}`,
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '查询模具 ZIP 导入进度失败')
+    }
+  },
+
+  async getCostSheetPreplanTask(sessionId, taskId) {
+    if (!sessionId || !taskId) return { code: -1, message: '会话或任务不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preplan-task/${encodeURIComponent(taskId)}`,
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '查询核算清单预排产进度失败')
+    }
+  },
+
+  async confirmCostSheetOutsourceDue(payload = {}) {
+    try {
+      const data = await http.post('/production/preplanOrder/cost-sheet/outsource-due/confirm/async', payload)
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || '委外交期确认任务已提交'
+      })
+    } catch (error) {
+      return failure(error, '提交委外交期确认失败')
+    }
+  },
+
+  async getCostSheetOutsourceApprovalTask(taskId) {
+    try {
+      const data = await http.get(`/production/preplanOrder/cost-sheet/outsource-approval/task/${encodeURIComponent(taskId)}`)
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || 'success'
+      })
+    } catch (error) {
+      return failure(error, '查询委外交期确认进度失败')
+    }
+  },
+
+  async submitSchedulingAction(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/scheduling/actions`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '提交排产交互失败', { state: {} })
+    }
+  },
+
+  async confirmOutsourceAward(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/outsource/award/confirm`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '提交委外定标失败', { state: {} })
+    }
+  }
+}

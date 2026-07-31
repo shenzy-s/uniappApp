@@ -363,9 +363,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { schedulingPreplanApi } from '../../../../api/scheduling/preplan'
-import { authGuard } from '../../../../router/guard'
-import { useToast } from '../../../../hooks/useToast'
+import { schedulingPreplanApi } from '../../api/scheduling/preplan'
+import { authGuard } from '../../router/guard'
+import { useToast } from '../../hooks/useToast'
 
 const ALL_ORDER_VALUE = '__all__'
 const paging = ref(null)

@@ -296,10 +296,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { inspectionApi } from '../../../api/quality/inspection'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { inspectionApi } from '../api/quality/inspection'
+import { useToast } from '../hooks/useToast'
+import { authGuard, hasAnyPermission } from '../router/guard'
 
 const PAGE_SIZE = 20
 const paging = ref(null)

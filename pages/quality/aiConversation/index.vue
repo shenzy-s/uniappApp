@@ -580,16 +580,16 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { qualityAiConversationApi } from '../../../api/quality/aiConversation'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { qualityAiConversationApi } from '../api/quality/aiConversation'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 import AiUiActionList from '../../../components/ai-conversation/ai-ui-action-list.vue'
 import AiInteractionCard from '../../../components/ai-conversation/ai-interaction-card.vue'
-import { normalizeAiMessage, normalizeRoleTask, resolveSessionId, resolveSessionState } from '../../../utils/aiConversationContract'
-import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
-import { openAiNotification } from '../../../services/aiNotificationRouter'
-import { useRoleAiConversation } from '../../../hooks/useRoleAiConversation'
+import { normalizeAiMessage, normalizeRoleTask, resolveSessionId, resolveSessionState } from '../utils/aiConversationContract'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../services/aiActionRouter'
+import { openAiNotification } from '../services/aiNotificationRouter'
+import { useRoleAiConversation } from '../hooks/useRoleAiConversation'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -597,11 +597,11 @@ import {
   reconcileDocumentChainNodeStatus,
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
-} from '../../../utils/reconcileDocumentChain'
+} from '../utils/reconcileDocumentChain'
 import {
   reconcileApprovalAmountIssue,
   reconcileWorkflowErrorMessage
-} from '../../../utils/reconcileWorkflowApproval'
+} from '../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const currentMode = ref('todo')

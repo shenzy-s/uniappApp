@@ -474,11 +474,11 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { bomApi } from '../../../api/system/bom'
-import { moldApi } from '../../../api/system/mold'
-import { partApi } from '../../../api/system/part'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { bomApi } from '../api/system/bom'
+import { moldApi } from '../api/system/mold'
+import { partApi } from '../api/system/part'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['system:bom:list', 'system:bom:query']
 const toast = useToast()

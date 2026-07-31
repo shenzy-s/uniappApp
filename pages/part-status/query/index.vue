@@ -193,8 +193,8 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { partStatusApi } from '../../../api/partStatus/query'
-import { useToast } from '../../../hooks/useToast'
+import { partStatusApi } from '../api/partStatus/query'
+import { useToast } from '../hooks/useToast'
 
 const toast = useToast()
 const loading = ref(false)

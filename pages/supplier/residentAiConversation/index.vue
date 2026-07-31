@@ -1195,12 +1195,12 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { supplierResidentAiConversationApi } from '../../../api/supplier/residentAiConversation'
-import { supplierApi } from '../../../api/supplier/supplier'
-import { supplierQuoteApi } from '../../../api/supplier/quote'
-import { authGuard } from '../../../router/guard'
-import { AI_ACTION_FALLBACK_MESSAGE } from '../../../services/aiActionRouter'
-import { openAiNotification } from '../../../services/aiNotificationRouter'
+import { supplierResidentAiConversationApi } from '../api/supplier/residentAiConversation'
+import { supplierApi } from '../api/supplier/supplier'
+import { supplierQuoteApi } from '../api/supplier/quote'
+import { authGuard } from '../router/guard'
+import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
+import { openAiNotification } from '../services/aiNotificationRouter'
 import {
   createReconcileDisputeIdempotencyKey,
   isSubmittedReconcileDisputePersisted,
@@ -1211,11 +1211,11 @@ import {
   reconcileExternalDisputeFingerprint,
   reconcileExternalDisputePayload,
   reconcileWholeDraftComparison
-} from '../../../utils/reconcileDispute'
+} from '../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain as buildWebReconcileDocumentChain,
   reconcileDocumentChainExceptions
-} from '../../../utils/reconcileDocumentChain'
+} from '../utils/reconcileDocumentChain'
 
 const API_CODE_SUCCESS = 200
 const currentMode = ref('todo')

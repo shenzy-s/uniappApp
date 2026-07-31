@@ -781,12 +781,12 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
-import { designAiConversationApi } from '../../../api/design/aiConversation'
-import { designDensityApi } from '../../../api/design/density'
-import { agentNotificationApi } from '../../../api/common/agentNotification'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { designAiConversationApi } from '../api/design/aiConversation'
+import { designDensityApi } from '../api/design/density'
+import { agentNotificationApi } from '../api/common/agentNotification'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const toastApi = useToast()
 const toast = {
@@ -2101,7 +2101,10 @@ function idleCandidates(row = {}) {
   }
   return []
 }
-function idleDecisionStatus(row = {}) { return firstText(row.scrapDecisionStatus, row.scrap_decision_status).toLowerCase() }
+function idleDecisionStatus(row = {}) {
+  const source = record(row)
+  return firstText(source.scrapDecisionStatus, source.scrap_decision_status).toLowerCase()
+}
 function idleDecisionDisplay(row = {}) {
   return firstText(
     idleUsedSummary(row),

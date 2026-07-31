@@ -345,10 +345,10 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { userApi } from '../../../api/system/user'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { userApi } from '../api/system/user'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['system:user:list']

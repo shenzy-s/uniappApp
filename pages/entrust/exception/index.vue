@@ -293,10 +293,10 @@
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { entrustExceptionApi } from '../../../api/entrust/exception'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
-import { useUserStore } from '../../../store/user'
+import { entrustExceptionApi } from '../api/entrust/exception'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
+import { useUserStore } from '../store/user'
 
 const ACCESS_PERMISSIONS = ['production:exception:list', 'entrust:exception:list', 'entrust:exception:our']
 const ADD_PERMISSIONS = ['production:exception:add', 'entrust:exception:list', 'entrust:exception:our']

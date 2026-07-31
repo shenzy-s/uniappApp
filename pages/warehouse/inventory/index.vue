@@ -16,11 +16,11 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { authGuard } from '../../../router/guard'
+import { authGuard } from '../router/guard'
 import {
   rememberWarehouseInventoryType,
   resolveWarehouseInventoryOption,
-} from '../../../store/warehouseInventory'
+} from '../store/warehouseInventory'
 
 const unavailable = ref(false)
 

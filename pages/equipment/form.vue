@@ -149,16 +149,16 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { equipmentApi } from '../../api/system/equipment'
-import { skillApi } from '../../api/system/skill'
-import { authGuard } from '../../router/guard'
-import { useToast } from '../../hooks/useToast'
+import { equipmentApi } from './api/system/equipment'
+import { skillApi } from './api/system/skill'
+import { authGuard } from './router/guard'
+import { useToast } from './hooks/useToast'
 import {
   buildEquipmentPayload,
   createEquipmentForm,
   EQUIPMENT_STATUS_OPTIONS,
   normalizeEquipment
-} from '../../utils/equipment'
+} from './utils/equipment'
 
 const toast = useToast()
 const form = reactive(createEquipmentForm())

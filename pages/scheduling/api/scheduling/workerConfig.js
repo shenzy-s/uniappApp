@@ -1,0 +1,68 @@
+import { API_CODE_SUCCESS } from '../../constants/app'
+import { schedulingHttp } from '../request'
+
+function success(response = {}, fallback = {}) {
+  const hasEnvelope = response && typeof response === 'object' && (
+    Object.prototype.hasOwnProperty.call(response, 'code')
+    || Object.prototype.hasOwnProperty.call(response, 'msg')
+    || Object.prototype.hasOwnProperty.call(response, 'message')
+    || Object.prototype.hasOwnProperty.call(response, 'data')
+  )
+  const data = hasEnvelope ? (response.data ?? fallback) : (response || fallback)
+  return {
+    code: response?.code ?? API_CODE_SUCCESS,
+    msg: response?.msg || response?.message || response?.error || '操作成功',
+    data,
+  }
+}
+
+function failure(error, message, fallback = {}) {
+  console.error(message, error)
+  return {
+    code: -1,
+    msg: error?.data?.error || error?.data?.msg || error?.message || message,
+    data: fallback,
+  }
+}
+
+async function execute(requester, message, fallback = {}) {
+  try {
+    return success(await requester(), fallback)
+  } catch (error) {
+    return failure(error, message, fallback)
+  }
+}
+
+function endpoint(type) {
+  const map = {
+    workers: '/scheduling/api/worker-config/workers/',
+    shifts: '/scheduling/api/worker-config/shift-templates/',
+    workerShifts: '/scheduling/api/worker-config/worker-shifts/',
+    assignments: '/scheduling/api/worker-config/assignments/',
+  }
+  return map[type] || map.workers
+}
+
+export const workerConfigApi = {
+  list(type) {
+    return execute(
+      () => schedulingHttp.get(endpoint(type)),
+      '加载排班配置失败',
+      { rows: [] }
+    )
+  },
+
+  save(type, payload = {}) {
+    return execute(
+      () => schedulingHttp.post(endpoint(type), payload),
+      '保存排班配置失败'
+    )
+  },
+
+  remove(type, payload = {}) {
+    return execute(
+      () => schedulingHttp.delete(endpoint(type), payload),
+      '删除排班配置失败'
+    )
+  },
+}

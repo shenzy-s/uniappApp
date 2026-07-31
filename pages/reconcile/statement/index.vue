@@ -631,15 +631,15 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { reconcileStatementApi } from '../../../api/reconcile/statement'
-import { workflowTodoApi } from '../../../api/workflow/todo'
-import { authGuard, hasAnyPermission, hasAnyRole } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { reconcileStatementApi } from '../api/reconcile/statement'
+import { workflowTodoApi } from '../api/workflow/todo'
+import { authGuard, hasAnyPermission, hasAnyRole } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 import {
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
   reconcileWholeDraftComparison,
-} from '../../../utils/reconcileDispute'
+} from '../utils/reconcileDispute'
 
 const ACCESS_PERMISSIONS = [
   'reconcile:statement:list',

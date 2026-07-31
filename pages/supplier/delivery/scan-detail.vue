@@ -60,8 +60,8 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { getSupplierDeliveryScanDetail } from '../../../api/purchase/supplierDeliveryScan'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { getSupplierDeliveryScanDetail } from '../api/purchase/supplierDeliveryScan'
 
 const loading = ref(false)
 const loaded = ref(false)

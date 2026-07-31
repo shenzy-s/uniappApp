@@ -223,9 +223,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { assemblyApi } from '../../../api/production/assembly'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { assemblyApi } from '../api/production/assembly'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['system:assembly:list']
 const paging = ref(null)

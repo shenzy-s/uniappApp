@@ -178,9 +178,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { entrustCategoryMappingApi } from '../../../api/entrust/categoryMapping'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { entrustCategoryMappingApi } from '../api/entrust/categoryMapping'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['entrust:category:mapping', 'entrust:category:mapping:query']
 const toast = useToast()

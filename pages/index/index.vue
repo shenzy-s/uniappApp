@@ -2485,11 +2485,16 @@ export default {
       return map
     })
 
-    const registeredPagePaths = new Set(
-      toArray(pagesConfig.pages)
-        .map((page) => normalizePagePath(page.path))
-        .filter(Boolean)
-    )
+    const registeredPagePaths = new Set([
+      ...toArray(pagesConfig.pages)
+        .map((page) => normalizePagePath(page.path)),
+      ...toArray(pagesConfig.subPackages || pagesConfig.subpackages)
+        .flatMap((subpackage) => {
+          const root = normalizePagePath(subpackage.root)
+          return toArray(subpackage.pages)
+            .map((page) => normalizePagePath([root, page.path].filter(Boolean).join('/')))
+        }),
+    ].filter(Boolean))
 
     const appPathAliases = new Map([
       ['index', '/pages/dashboard/workbench'],

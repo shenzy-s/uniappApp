@@ -195,10 +195,10 @@
 <script setup>
 import { computed, reactive, ref, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard } from '../../../router/guard'
-import { purchaseSplitGroupApi } from '../../../api/purchase/splitGroup'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard } from '../router/guard'
+import { purchaseSplitGroupApi } from '../api/purchase/splitGroup'
 
 const ACCESS_PERMISSIONS = [
   'purchase:workbench:list',

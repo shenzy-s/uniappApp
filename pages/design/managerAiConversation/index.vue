@@ -927,11 +927,11 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../../../constants/app'
-import { designManagerAiConversationApi } from '../../../api/design/managerAiConversation'
-import { designDensityApi } from '../../../api/design/density'
-import { agentNotificationApi } from '../../../api/common/agentNotification'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
+import { designManagerAiConversationApi } from '../api/design/managerAiConversation'
+import { designDensityApi } from '../api/design/density'
+import { agentNotificationApi } from '../api/common/agentNotification'
+import { useToast } from '../hooks/useToast'
 
 const toast = useToast()
 const currentMode = ref('todo')

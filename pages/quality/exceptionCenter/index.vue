@@ -334,10 +334,10 @@
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { exceptionApi } from '../../../api/quality/exception'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard } from '../../../router/guard'
+import { exceptionApi } from '../api/quality/exception'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard } from '../router/guard'
 
 const ACCESS_PERMISSIONS = ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser']
 const LIST_LIMIT = 200

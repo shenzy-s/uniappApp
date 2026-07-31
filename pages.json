@@ -11,111 +11,13 @@
       "path": "pages/index/index",
       "style": {
         "navigationBarTitleText": "首页",
-		"navigationStyle": "custom"
+        "navigationStyle": "custom"
       }
     },
     {
       "path": "pages/dashboard/workbench",
       "style": {
         "navigationBarTitleText": "工作台"
-      }
-    },
-    {
-      "path": "pages/part-status/query/index",
-      "style": {
-        "navigationBarTitleText": "\u96f6\u4ef6\u72b6\u6001\u67e5\u8be2"
-      }
-    },
-    {
-      "path": "pages/scheduling/workbench/index",
-      "style": {
-        "navigationBarTitleText": "排产管理工作台"
-      }
-    },
-    {
-      "path": "pages/scheduling/monitor/index",
-      "style": {
-        "navigationBarTitleText": "运营看板",
-        "navigationBarBackgroundColor": "#04122a",
-        "navigationBarTextStyle": "white"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/preplan/index",
-      "style": {
-        "navigationBarTitleText": "预排产"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/order/index",
-      "style": {
-        "navigationBarTitleText": "订单排程"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/gantt/index",
-      "style": {
-        "navigationBarTitleText": "甘特计划"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/machine/index",
-      "style": {
-        "navigationBarTitleText": "机台排程"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/project/index",
-      "style": {
-        "navigationBarTitleText": "项目进度追溯"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/route/index",
-      "style": {
-        "navigationBarTitleText": "工艺调整"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/exception/index",
-      "style": {
-        "navigationBarTitleText": "异常管理"
-      }
-    },
-    {
-      "path": "pages/scheduling/planning/urgent/index",
-      "style": {
-        "navigationBarTitleText": "紧急插单"
-      }
-    },
-    {
-      "path": "pages/scheduling/production/device-status/index",
-      "style": {
-        "navigationBarTitleText": "设备状态"
-      }
-    },
-    {
-      "path": "pages/scheduling/production/device-work-report/index",
-      "style": {
-        "navigationBarTitleText": "设备报工"
-      }
-    },
-    {
-      "path": "pages/scheduling/resource/worker-coverage/index",
-      "style": {
-        "navigationBarTitleText": "排班配置"
-      }
-    },
-    {
-      "path": "pages/scheduling/resource/equipment/index",
-      "style": {
-        "navigationBarTitleText": "设备管理"
-      }
-    },
-    {
-      "path": "pages/scheduling/resource/tooling/index",
-      "style": {
-        "navigationBarTitleText": "刀具中心"
       }
     },
     {
@@ -140,772 +42,6 @@
       "path": "pages/profile/password",
       "style": {
         "navigationBarTitleText": "修改密码"
-      }
-    },
-    {
-      "path": "pages/supplier/order/index",
-      "style": {
-        "navigationBarTitleText": "采购订单"
-      }
-    },
-    {
-      "path": "pages/supplier/order/detail",
-      "style": {
-        "navigationBarTitleText": "采购订单详情"
-      }
-    },
-    {
-      "path": "pages/supplier/order/item-detail",
-      "style": {
-        "navigationBarTitleText": "明细详情"
-      }
-    },
-    {
-      "path": "pages/supplier/delivery/index",
-      "style": {
-        "navigationBarTitleText": "发货单"
-      }
-    },
-    {
-      "path": "pages/supplier/delivery/detail",
-      "style": {
-        "navigationBarTitleText": "发货单详情"
-      }
-    },
-    {
-      "path": "pages/supplier/delivery/scan-detail",
-      "style": {
-        "navigationBarTitleText": "供应商发货单"
-      }
-    },
-    {
-      "path": "pages/supplier/inbound/index",
-      "style": {
-        "navigationBarTitleText": "入库结果"
-      }
-    },
-    {
-      "path": "pages/supplier/inbound/detail",
-      "style": {
-        "navigationBarTitleText": "入库结果详情"
-      }
-    },
-    {
-      "path": "pages/supplier/deliveryException/index",
-      "style": {
-        "navigationBarTitleText": "发货异常"
-      }
-    },
-    {
-      "path": "pages/supplier/deliveryException/detail",
-      "style": {
-        "navigationBarTitleText": "发货异常详情"
-      }
-    },
-    {
-      "path": "pages/supplier/residentAiConversation/index",
-      "style": {
-        "navigationBarTitleText": "供应商AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/purchase/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "采购人员AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/purchase/managerAiConversation/index",
-      "style": {
-        "navigationBarTitleText": "采购主管AI页面",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/finance/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "财务人员AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/generalManager/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "总经理AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/purchase/request/index",
-      "style": {
-        "navigationBarTitleText": "采购申请"
-      }
-    },
-    {
-      "path": "pages/purchase/approval/index",
-      "style": {
-        "navigationBarTitleText": "采购审批"
-      }
-    },
-    {
-      "path": "pages/purchase/splitGroup/index",
-      "style": {
-        "navigationBarTitleText": "拆单分组"
-      }
-    },
-    {
-      "path": "pages/purchase/decision/index",
-      "style": {
-        "navigationBarTitleText": "采购决策"
-      }
-    },
-    {
-      "path": "pages/purchase/order/index",
-      "style": {
-        "navigationBarTitleText": "采购订单"
-      }
-    },
-    {
-      "path": "pages/purchase/receiveSite/index",
-      "style": {
-        "navigationBarTitleText": "收货点"
-      }
-    },
-    {
-      "path": "pages/purchase/receiveSitePriority/index",
-      "style": {
-        "navigationBarTitleText": "收货供应商"
-      }
-    },
-    {
-      "path": "pages/purchase/supplierOrder/index",
-      "style": {
-        "navigationBarTitleText": "物料商订单"
-      }
-    },
-    {
-      "path": "pages/purchase/supplierDelivery/index",
-      "style": {
-        "navigationBarTitleText": "物料商发货"
-      }
-    },
-    {
-      "path": "pages/purchase/supplierDeliveryException/index",
-      "style": {
-        "navigationBarTitleText": "异常处理"
-      }
-    },
-    {
-      "path": "pages/purchase/supplierInbound/index",
-      "style": {
-        "navigationBarTitleText": "物料商入库结果"
-      }
-    },
-    {
-      "path": "pages/purchase/steelPrice/index",
-      "style": {
-        "navigationBarTitleText": "钢料价格"
-      }
-    },
-    {
-      "path": "pages/purchase/hardwarePrice/index",
-      "style": {
-        "navigationBarTitleText": "五金价格"
-      }
-    },
-    {
-      "path": "pages/master/supplier/index",
-      "style": {
-        "navigationBarTitleText": "供应商管理"
-      }
-    },
-    {
-      "path": "pages/master/splitRule/index",
-      "style": {
-        "navigationBarTitleText": "拆单规则"
-      }
-    },
-    {
-      "path": "pages/master/steelLongFee/index",
-      "style": {
-        "navigationBarTitleText": "长条费规则"
-      }
-    },
-    {
-      "path": "pages/master/supplierSplitCategoryConfig/index",
-      "style": {
-        "navigationBarTitleText": "供应商分组配置"
-      }
-    },
-    {
-      "path": "pages/purchase/outsourceAiConversation/index",
-      "style": {
-        "navigationBarTitleText": "采购人员AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/design/order/index",
-      "style": {
-        "navigationBarTitleText": "设计订单"
-      }
-    },
-    {
-      "path": "pages/design/upload/index",
-      "style": {
-        "navigationBarTitleText": "设计上传"
-      }
-    },
-    {
-      "path": "pages/design/keywordList/index",
-      "style": {
-        "navigationBarTitleText": "关键词列表"
-      }
-    },
-    {
-      "path": "pages/design/groupList/index",
-      "style": {
-        "navigationBarTitleText": "分组列表"
-      }
-    },
-    {
-      "path": "pages/design/density/index",
-      "style": {
-        "navigationBarTitleText": "材质密度"
-      }
-    },
-    {
-      "path": "pages/design/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "设计人员AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/design/managerAiConversation/index",
-      "style": {
-        "navigationBarTitleText": "设计主管AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/warehouse/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "仓库人员AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/warehouse/material/index",
-      "style": {
-        "navigationBarTitleText": "物料管理"
-      }
-    },
-    {
-      "path": "pages/production/workOrder/index",
-      "style": {
-        "navigationBarTitleText": "生产工单"
-      }
-    },
-    {
-      "path": "pages/production/preplanOrder/index",
-      "style": {
-        "navigationBarTitleText": "预排产工单"
-      }
-    },
-    {
-      "path": "pages/production/assembly/index",
-      "style": {
-        "navigationBarTitleText": "组装校验"
-      }
-    },
-    {
-      "path": "pages/production/partCheck/index",
-      "style": {
-        "navigationBarTitleText": "零件齐套检查"
-      }
-    },
-    {
-      "path": "pages/master/reconcilePrice/index",
-      "style": { "navigationBarTitleText": "主数据" }
-    },
-    {
-      "path": "pages/warehouse/batch/index",
-      "style": {
-        "navigationBarTitleText": "物料批次"
-      }
-    },
-    {
-      "path": "pages/warehouse/materialCheck/index",
-      "style": {
-        "navigationBarTitleText": "齐套检查"
-      }
-    },
-    {
-      "path": "pages/warehouse/warehouse/index",
-      "style": {
-        "navigationBarTitleText": "仓库管理"
-      }
-    },
-    {
-      "path": "pages/warehouse/inventory/index",
-      "style": {
-        "navigationBarTitleText": "仓库库存"
-      }
-    },
-    {
-      "path": "pages/warehouse/semiFinishedInventory/index",
-      "style": {
-        "navigationBarTitleText": "半成品库存"
-      }
-    },
-    {
-      "path": "pages/warehouse/semiFinishedOutbound/index",
-      "style": {
-        "navigationBarTitleText": "半成品出库单"
-      }
-    },
-    {
-      "path": "pages/warehouse/outsourceDelivery/index",
-      "style": {
-        "navigationBarTitleText": "委外发货"
-      }
-    },
-    {
-      "path": "pages/warehouse/scrapInventory/index",
-      "style": {
-        "navigationBarTitleText": "闲置库存"
-      }
-    },
-    {
-      "path": "pages/warehouse/moldLedger/index",
-      "style": {
-        "navigationBarTitleText": "模具流水台账"
-      }
-    },
-    {
-      "path": "pages/warehouse/workshopVirtual/index",
-      "style": {
-        "navigationBarTitleText": "车间临时库"
-      }
-    },
-    {
-      "path": "pages/system/user/index",
-      "style": {
-        "navigationBarTitleText": "用户管理"
-      }
-    },
-    {
-      "path": "pages/system/role/index",
-      "style": {
-        "navigationBarTitleText": "角色管理"
-      }
-    },
-    {
-      "path": "pages/system/menu/index",
-      "style": {
-        "navigationBarTitleText": "菜单管理"
-      }
-    },
-    {
-      "path": "pages/system/dept/index",
-      "style": {
-        "navigationBarTitleText": "部门管理"
-      }
-    },
-    {
-      "path": "pages/workflow/process-definition/index",
-      "style": {
-        "navigationBarTitleText": "流程定义"
-      }
-    },
-    {
-      "path": "pages/workflow/todo/index",
-      "style": {
-        "navigationBarTitleText": "我的待办"
-      }
-    },
-    {
-      "path": "pages/message/index",
-      "style": {
-        "navigationBarTitleText": "消息中心"
-      }
-    },
-    {
-      "path": "pages/workflow/application/index",
-      "style": {
-        "navigationBarTitleText": "我的申请"
-      }
-    },
-    {
-      "path": "pages/system/contract/index",
-      "style": {
-        "navigationBarTitleText": "合同管理"
-      }
-    },
-    {
-      "path": "pages/system/project/index",
-      "style": {
-        "navigationBarTitleText": "项目管理"
-      }
-    },
-    {
-      "path": "pages/system/project/detail",
-      "style": {
-        "navigationBarTitleText": "项目详情"
-      }
-    },
-    {
-      "path": "pages/system/mold/index",
-      "style": {
-        "navigationBarTitleText": "模具管理"
-      }
-    },
-    {
-      "path": "pages/system/part/index",
-      "style": {
-        "navigationBarTitleText": "零件管理"
-      }
-    },
-    {
-      "path": "pages/system/bom/index",
-      "style": {
-        "navigationBarTitleText": "BOM管理"
-      }
-    },
-    {
-      "path": "pages/warehouse/finishedInventory/index",
-      "style": {
-        "navigationBarTitleText": "成品库存"
-      }
-    },
-    {
-      "path": "pages/production/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "排产人员AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/quality/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "品质人员AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/quality/inspectionTask/index",
-      "style": {
-        "navigationBarTitleText": "质检任务"
-      }
-    },
-    {
-      "path": "pages/quality/inspectionRecord/index",
-      "style": {
-        "navigationBarTitleText": "质检记录"
-      }
-    },
-    {
-      "path": "pages/quality/exceptionCenter/index",
-      "style": {
-        "navigationBarTitleText": "异常中心"
-      }
-    },
-    {
-      "path": "pages/processor/workbench/index",
-      "style": {
-        "navigationBarTitleText": "加工方工作台"
-      }
-    },
-    {
-      "path": "pages/processor/aiConversation/index",
-      "style": {
-        "navigationBarTitleText": "加工方AI对话",
-        "app-plus": {
-          "softinputMode": "adjustResize"
-        }
-      }
-    },
-    {
-      "path": "pages/processor/inquiry/index",
-      "style": {
-        "navigationBarTitleText": "报价管理"
-      }
-    },
-    {
-      "path": "pages/processor/order/index",
-      "style": {
-        "navigationBarTitleText": "我的工单"
-      }
-    },
-    {
-      "path": "pages/processor/material-receipt/index",
-      "style": {
-        "navigationBarTitleText": "原料收货"
-      }
-    },
-    {
-      "path": "pages/processor/progress/index",
-      "style": {
-        "navigationBarTitleText": "进度上报"
-      }
-    },
-    {
-      "path": "pages/processor/product-ship/index",
-      "style": {
-        "navigationBarTitleText": "成品发货"
-      }
-    },
-    {
-      "path": "pages/processor/drawing/index",
-      "style": {
-        "navigationBarTitleText": "图纸查看"
-      }
-    },
-    {
-      "path": "pages/entrust/workbench/index",
-      "style": {
-        "navigationBarTitleText": "委外工作台"
-      }
-    },
-    {
-      "path": "pages/entrust/project/index",
-      "style": {
-        "navigationBarTitleText": "项目管理"
-      }
-    },
-    {
-      "path": "pages/warehouse/inboundAllocation/index",
-      "style": {
-        "navigationBarTitleText": "入库分配"
-      }
-    },
-    {
-      "path": "pages/entrust/supplier/index",
-      "style": {
-        "navigationBarTitleText": "加工方管理"
-      }
-    },
-    {
-      "path": "pages/entrust/inquiry/index",
-      "style": {
-        "navigationBarTitleText": "询价管理"
-      }
-    },
-    {
-      "path": "pages/entrust/categoryMapping/index",
-      "style": {
-        "navigationBarTitleText": "分类映射"
-      }
-    },
-    {
-      "path": "pages/entrust/quotation/index",
-      "style": {
-        "navigationBarTitleText": "报价管理"
-      }
-    },
-    {
-      "path": "pages/entrust/myOrder/index",
-      "style": {
-        "navigationBarTitleText": "委外工单"
-      }
-    },
-    {
-      "path": "pages/entrust/arrivalConfirm/index",
-      "style": {
-        "navigationBarTitleText": "到货确认"
-      }
-    },
-    {
-      "path": "pages/entrust/production/index",
-      "style": {
-        "navigationBarTitleText": "生产进度"
-      }
-    },
-    {
-      "path": "pages/entrust/exceptionReport/index",
-      "style": {
-        "navigationBarTitleText": "异常上报"
-      }
-    },
-    {
-      "path": "pages/entrust/exception/index",
-      "style": {
-        "navigationBarTitleText": "异常管理"
-      }
-    },
-    {
-      "path": "pages/entrust/operationLog/index",
-      "style": {
-        "navigationBarTitleText": "操作日志"
-      }
-    },
-    {
-      "path": "pages/reconcile/statement/index",
-      "style": {
-        "navigationBarTitleText": "对账单管理"
-      }
-    },
-    {
-      "path": "pages/material-inbound/index",
-      "style": {
-        "navigationBarTitleText": "物料入库"
-      }
-    },
-    {
-      "path": "pages/material-inbound/select-material",
-      "style": {
-        "navigationBarTitleText": "选择物料"
-      }
-    },
-    {
-      "path": "pages/material-inbound/recent",
-      "style": {
-        "navigationBarTitleText": "入库确认"
-      }
-    },
-    {
-      "path": "pages/material-inbound/modify-delivery",
-      "style": {
-        "navigationBarTitleText": "修改发货单"
-      }
-    },
-    {
-      "path": "pages/material-outbound/index",
-      "style": {
-        "navigationBarTitleText": "物料出库"
-      }
-    },
-    {
-      "path": "pages/equipment/overview",
-      "style": {
-        "navigationBarTitleText": "主资源管理"
-      }
-    },
-    {
-      "path": "pages/equipment/auxiliary/index",
-      "style": {
-        "navigationBarTitleText": "辅资源管理"
-      }
-    },
-    {
-      "path": "pages/equipment/operation/index",
-      "style": {
-        "navigationBarTitleText": "工艺管理"
-      }
-    },
-    {
-      "path": "pages/equipment/process/index",
-      "style": {
-        "navigationBarTitleText": "工序管理"
-      }
-    },
-    {
-      "path": "pages/equipment/form",
-      "style": {
-        "navigationBarTitleText": "设备表单"
-      }
-    },
-    {
-      "path": "pages/equipment/detail",
-      "style": {
-        "navigationBarTitleText": "设备详情"
-      }
-    },
-    {
-      "path": "pages/exception/index",
-      "style": {
-        "navigationBarTitleText": "异常上报"
-      }
-    },
-    {
-      "path": "pages/exception/center/index",
-      "style": {
-        "navigationBarTitleText": "异常中心"
-      }
-    },
-    {
-      "path": "pages/exception/repair-order/index",
-      "style": {
-        "navigationBarTitleText": "整修单管理"
-      }
-    },
-    {
-      "path": "pages/exception/design-change/index",
-      "style": {
-        "navigationBarTitleText": "设变申请"
-      }
-    },
-    {
-      "path": "pages/exception/detail",
-      "style": {
-        "navigationBarTitleText": "异常详情"
-      }
-    },
-    {
-      "path": "pages/work-report/index",
-      "style": {
-        "navigationBarTitleText": "工序报工"
-      }
-    },
-    {
-      "path": "pages/work-report/recent",
-      "style": {
-        "navigationBarTitleText": "最近报工"
-      }
-    },
-    {
-      "path": "pages/work-report/detail",
-      "style": {
-        "navigationBarTitleText": "报工详情"
-      }
-    },
-    {
-      "path": "pages/work-report/order-detail",
-      "style": {
-        "navigationBarTitleText": "工序详情"
-      }
-    },
-    {
-      "path": "pages/work-order-report/index",
-      "style": {
-        "navigationBarTitleText": "工单报工"
-      }
-    },
-    {
-      "path": "pages/work-order-report/detail",
-      "style": {
-        "navigationBarTitleText": "工单执行"
-      }
-    },
-    {
-      "path": "pages/work-order-scan/detail",
-      "style": {
-        "navigationBarTitleText": "电子工单"
       }
     }
   ],
@@ -932,5 +68,993 @@
       }
     ]
   },
-  "uniIdRouter": {}
+  "uniIdRouter": {},
+  "subPackages": [
+    {
+      "root": "pages/purchase",
+      "pages": [
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "采购人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        },
+        {
+          "path": "managerAiConversation/index",
+          "style": {
+            "navigationBarTitleText": "采购主管AI页面",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        },
+        {
+          "path": "request/index",
+          "style": {
+            "navigationBarTitleText": "采购申请"
+          }
+        },
+        {
+          "path": "approval/index",
+          "style": {
+            "navigationBarTitleText": "采购审批"
+          }
+        },
+        {
+          "path": "splitGroup/index",
+          "style": {
+            "navigationBarTitleText": "拆单分组"
+          }
+        },
+        {
+          "path": "decision/index",
+          "style": {
+            "navigationBarTitleText": "采购决策"
+          }
+        },
+        {
+          "path": "order/index",
+          "style": {
+            "navigationBarTitleText": "采购订单"
+          }
+        },
+        {
+          "path": "receiveSite/index",
+          "style": {
+            "navigationBarTitleText": "收货点"
+          }
+        },
+        {
+          "path": "receiveSitePriority/index",
+          "style": {
+            "navigationBarTitleText": "收货供应商"
+          }
+        },
+        {
+          "path": "supplierOrder/index",
+          "style": {
+            "navigationBarTitleText": "物料商订单"
+          }
+        },
+        {
+          "path": "supplierDelivery/index",
+          "style": {
+            "navigationBarTitleText": "物料商发货"
+          }
+        },
+        {
+          "path": "supplierDeliveryException/index",
+          "style": {
+            "navigationBarTitleText": "异常处理"
+          }
+        },
+        {
+          "path": "supplierInbound/index",
+          "style": {
+            "navigationBarTitleText": "物料商入库结果"
+          }
+        },
+        {
+          "path": "steelPrice/index",
+          "style": {
+            "navigationBarTitleText": "钢料价格"
+          }
+        },
+        {
+          "path": "hardwarePrice/index",
+          "style": {
+            "navigationBarTitleText": "五金价格"
+          }
+        },
+        {
+          "path": "outsourceAiConversation/index",
+          "style": {
+            "navigationBarTitleText": "采购人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/production",
+      "pages": [
+        {
+          "path": "workOrder/index",
+          "style": {
+            "navigationBarTitleText": "生产工单"
+          }
+        },
+        {
+          "path": "preplanOrder/index",
+          "style": {
+            "navigationBarTitleText": "预排产工单"
+          }
+        },
+        {
+          "path": "assembly/index",
+          "style": {
+            "navigationBarTitleText": "组装校验"
+          }
+        },
+        {
+          "path": "partCheck/index",
+          "style": {
+            "navigationBarTitleText": "零件齐套检查"
+          }
+        },
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "排产人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/warehouse",
+      "pages": [
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "仓库人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        },
+        {
+          "path": "material/index",
+          "style": {
+            "navigationBarTitleText": "物料管理"
+          }
+        },
+        {
+          "path": "batch/index",
+          "style": {
+            "navigationBarTitleText": "物料批次"
+          }
+        },
+        {
+          "path": "materialCheck/index",
+          "style": {
+            "navigationBarTitleText": "齐套检查"
+          }
+        },
+        {
+          "path": "warehouse/index",
+          "style": {
+            "navigationBarTitleText": "仓库管理"
+          }
+        },
+        {
+          "path": "inventory/index",
+          "style": {
+            "navigationBarTitleText": "仓库库存"
+          }
+        },
+        {
+          "path": "semiFinishedInventory/index",
+          "style": {
+            "navigationBarTitleText": "半成品库存"
+          }
+        },
+        {
+          "path": "semiFinishedOutbound/index",
+          "style": {
+            "navigationBarTitleText": "半成品出库单"
+          }
+        },
+        {
+          "path": "outsourceDelivery/index",
+          "style": {
+            "navigationBarTitleText": "委外发货"
+          }
+        },
+        {
+          "path": "scrapInventory/index",
+          "style": {
+            "navigationBarTitleText": "闲置库存"
+          }
+        },
+        {
+          "path": "moldLedger/index",
+          "style": {
+            "navigationBarTitleText": "模具流水台账"
+          }
+        },
+        {
+          "path": "workshopVirtual/index",
+          "style": {
+            "navigationBarTitleText": "车间临时库"
+          }
+        },
+        {
+          "path": "finishedInventory/index",
+          "style": {
+            "navigationBarTitleText": "成品库存"
+          }
+        },
+        {
+          "path": "inboundAllocation/index",
+          "style": {
+            "navigationBarTitleText": "入库分配"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/design",
+      "pages": [
+        {
+          "path": "order/index",
+          "style": {
+            "navigationBarTitleText": "设计订单"
+          }
+        },
+        {
+          "path": "upload/index",
+          "style": {
+            "navigationBarTitleText": "设计上传"
+          }
+        },
+        {
+          "path": "keywordList/index",
+          "style": {
+            "navigationBarTitleText": "关键词列表"
+          }
+        },
+        {
+          "path": "groupList/index",
+          "style": {
+            "navigationBarTitleText": "分组列表"
+          }
+        },
+        {
+          "path": "density/index",
+          "style": {
+            "navigationBarTitleText": "材质密度"
+          }
+        },
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "设计人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        },
+        {
+          "path": "managerAiConversation/index",
+          "style": {
+            "navigationBarTitleText": "设计主管AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/scheduling",
+      "pages": [
+        {
+          "path": "workbench/index",
+          "style": {
+            "navigationBarTitleText": "排产管理工作台"
+          }
+        },
+        {
+          "path": "monitor/index",
+          "style": {
+            "navigationBarTitleText": "运营看板",
+            "navigationBarBackgroundColor": "#04122a",
+            "navigationBarTextStyle": "white"
+          }
+        },
+        {
+          "path": "planning/preplan/index",
+          "style": {
+            "navigationBarTitleText": "预排产"
+          }
+        },
+        {
+          "path": "planning/order/index",
+          "style": {
+            "navigationBarTitleText": "订单排程"
+          }
+        },
+        {
+          "path": "planning/gantt/index",
+          "style": {
+            "navigationBarTitleText": "甘特计划"
+          }
+        },
+        {
+          "path": "planning/machine/index",
+          "style": {
+            "navigationBarTitleText": "机台排程"
+          }
+        },
+        {
+          "path": "planning/project/index",
+          "style": {
+            "navigationBarTitleText": "项目进度追溯"
+          }
+        },
+        {
+          "path": "planning/route/index",
+          "style": {
+            "navigationBarTitleText": "工艺调整"
+          }
+        },
+        {
+          "path": "planning/exception/index",
+          "style": {
+            "navigationBarTitleText": "异常管理"
+          }
+        },
+        {
+          "path": "planning/urgent/index",
+          "style": {
+            "navigationBarTitleText": "紧急插单"
+          }
+        },
+        {
+          "path": "production/device-status/index",
+          "style": {
+            "navigationBarTitleText": "设备状态"
+          }
+        },
+        {
+          "path": "production/device-work-report/index",
+          "style": {
+            "navigationBarTitleText": "设备报工"
+          }
+        },
+        {
+          "path": "resource/worker-coverage/index",
+          "style": {
+            "navigationBarTitleText": "排班配置"
+          }
+        },
+        {
+          "path": "resource/equipment/index",
+          "style": {
+            "navigationBarTitleText": "设备管理"
+          }
+        },
+        {
+          "path": "resource/tooling/index",
+          "style": {
+            "navigationBarTitleText": "刀具中心"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/supplier",
+      "pages": [
+        {
+          "path": "order/index",
+          "style": {
+            "navigationBarTitleText": "采购订单"
+          }
+        },
+        {
+          "path": "order/detail",
+          "style": {
+            "navigationBarTitleText": "采购订单详情"
+          }
+        },
+        {
+          "path": "order/item-detail",
+          "style": {
+            "navigationBarTitleText": "明细详情"
+          }
+        },
+        {
+          "path": "delivery/index",
+          "style": {
+            "navigationBarTitleText": "发货单"
+          }
+        },
+        {
+          "path": "delivery/detail",
+          "style": {
+            "navigationBarTitleText": "发货单详情"
+          }
+        },
+        {
+          "path": "delivery/scan-detail",
+          "style": {
+            "navigationBarTitleText": "供应商发货单"
+          }
+        },
+        {
+          "path": "inbound/index",
+          "style": {
+            "navigationBarTitleText": "入库结果"
+          }
+        },
+        {
+          "path": "inbound/detail",
+          "style": {
+            "navigationBarTitleText": "入库结果详情"
+          }
+        },
+        {
+          "path": "deliveryException/index",
+          "style": {
+            "navigationBarTitleText": "发货异常"
+          }
+        },
+        {
+          "path": "deliveryException/detail",
+          "style": {
+            "navigationBarTitleText": "发货异常详情"
+          }
+        },
+        {
+          "path": "residentAiConversation/index",
+          "style": {
+            "navigationBarTitleText": "供应商AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/system",
+      "pages": [
+        {
+          "path": "user/index",
+          "style": {
+            "navigationBarTitleText": "用户管理"
+          }
+        },
+        {
+          "path": "role/index",
+          "style": {
+            "navigationBarTitleText": "角色管理"
+          }
+        },
+        {
+          "path": "menu/index",
+          "style": {
+            "navigationBarTitleText": "菜单管理"
+          }
+        },
+        {
+          "path": "dept/index",
+          "style": {
+            "navigationBarTitleText": "部门管理"
+          }
+        },
+        {
+          "path": "contract/index",
+          "style": {
+            "navigationBarTitleText": "合同管理"
+          }
+        },
+        {
+          "path": "project/index",
+          "style": {
+            "navigationBarTitleText": "项目管理"
+          }
+        },
+        {
+          "path": "project/detail",
+          "style": {
+            "navigationBarTitleText": "项目详情"
+          }
+        },
+        {
+          "path": "mold/index",
+          "style": {
+            "navigationBarTitleText": "模具管理"
+          }
+        },
+        {
+          "path": "part/index",
+          "style": {
+            "navigationBarTitleText": "零件管理"
+          }
+        },
+        {
+          "path": "bom/index",
+          "style": {
+            "navigationBarTitleText": "BOM管理"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/entrust",
+      "pages": [
+        {
+          "path": "workbench/index",
+          "style": {
+            "navigationBarTitleText": "委外工作台"
+          }
+        },
+        {
+          "path": "project/index",
+          "style": {
+            "navigationBarTitleText": "项目管理"
+          }
+        },
+        {
+          "path": "supplier/index",
+          "style": {
+            "navigationBarTitleText": "加工方管理"
+          }
+        },
+        {
+          "path": "inquiry/index",
+          "style": {
+            "navigationBarTitleText": "询价管理"
+          }
+        },
+        {
+          "path": "categoryMapping/index",
+          "style": {
+            "navigationBarTitleText": "分类映射"
+          }
+        },
+        {
+          "path": "quotation/index",
+          "style": {
+            "navigationBarTitleText": "报价管理"
+          }
+        },
+        {
+          "path": "myOrder/index",
+          "style": {
+            "navigationBarTitleText": "委外工单"
+          }
+        },
+        {
+          "path": "arrivalConfirm/index",
+          "style": {
+            "navigationBarTitleText": "到货确认"
+          }
+        },
+        {
+          "path": "production/index",
+          "style": {
+            "navigationBarTitleText": "生产进度"
+          }
+        },
+        {
+          "path": "exceptionReport/index",
+          "style": {
+            "navigationBarTitleText": "异常上报"
+          }
+        },
+        {
+          "path": "exception/index",
+          "style": {
+            "navigationBarTitleText": "异常管理"
+          }
+        },
+        {
+          "path": "operationLog/index",
+          "style": {
+            "navigationBarTitleText": "操作日志"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/processor",
+      "pages": [
+        {
+          "path": "workbench/index",
+          "style": {
+            "navigationBarTitleText": "加工方工作台"
+          }
+        },
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "加工方AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        },
+        {
+          "path": "inquiry/index",
+          "style": {
+            "navigationBarTitleText": "报价管理"
+          }
+        },
+        {
+          "path": "order/index",
+          "style": {
+            "navigationBarTitleText": "我的工单"
+          }
+        },
+        {
+          "path": "material-receipt/index",
+          "style": {
+            "navigationBarTitleText": "原料收货"
+          }
+        },
+        {
+          "path": "progress/index",
+          "style": {
+            "navigationBarTitleText": "进度上报"
+          }
+        },
+        {
+          "path": "product-ship/index",
+          "style": {
+            "navigationBarTitleText": "成品发货"
+          }
+        },
+        {
+          "path": "drawing/index",
+          "style": {
+            "navigationBarTitleText": "图纸查看"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/exception",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "异常上报"
+          }
+        },
+        {
+          "path": "center/index",
+          "style": {
+            "navigationBarTitleText": "异常中心"
+          }
+        },
+        {
+          "path": "repair-order/index",
+          "style": {
+            "navigationBarTitleText": "整修单管理"
+          }
+        },
+        {
+          "path": "design-change/index",
+          "style": {
+            "navigationBarTitleText": "设变申请"
+          }
+        },
+        {
+          "path": "detail",
+          "style": {
+            "navigationBarTitleText": "异常详情"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/generalManager",
+      "pages": [
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "总经理AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/quality",
+      "pages": [
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "品质人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        },
+        {
+          "path": "inspectionTask/index",
+          "style": {
+            "navigationBarTitleText": "质检任务"
+          }
+        },
+        {
+          "path": "inspectionRecord/index",
+          "style": {
+            "navigationBarTitleText": "质检记录"
+          }
+        },
+        {
+          "path": "exceptionCenter/index",
+          "style": {
+            "navigationBarTitleText": "异常中心"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/reconcile",
+      "pages": [
+        {
+          "path": "statement/index",
+          "style": {
+            "navigationBarTitleText": "对账单管理"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/finance",
+      "pages": [
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "财务人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/master",
+      "pages": [
+        {
+          "path": "supplier/index",
+          "style": {
+            "navigationBarTitleText": "供应商管理"
+          }
+        },
+        {
+          "path": "splitRule/index",
+          "style": {
+            "navigationBarTitleText": "拆单规则"
+          }
+        },
+        {
+          "path": "steelLongFee/index",
+          "style": {
+            "navigationBarTitleText": "长条费规则"
+          }
+        },
+        {
+          "path": "supplierSplitCategoryConfig/index",
+          "style": {
+            "navigationBarTitleText": "供应商分组配置"
+          }
+        },
+        {
+          "path": "reconcilePrice/index",
+          "style": {
+            "navigationBarTitleText": "主数据"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/material-inbound",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "物料入库"
+          }
+        },
+        {
+          "path": "select-material",
+          "style": {
+            "navigationBarTitleText": "选择物料"
+          }
+        },
+        {
+          "path": "recent",
+          "style": {
+            "navigationBarTitleText": "入库确认"
+          }
+        },
+        {
+          "path": "modify-delivery",
+          "style": {
+            "navigationBarTitleText": "修改发货单"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/equipment",
+      "pages": [
+        {
+          "path": "overview",
+          "style": {
+            "navigationBarTitleText": "主资源管理"
+          }
+        },
+        {
+          "path": "auxiliary/index",
+          "style": {
+            "navigationBarTitleText": "辅资源管理"
+          }
+        },
+        {
+          "path": "operation/index",
+          "style": {
+            "navigationBarTitleText": "工艺管理"
+          }
+        },
+        {
+          "path": "process/index",
+          "style": {
+            "navigationBarTitleText": "工序管理"
+          }
+        },
+        {
+          "path": "form",
+          "style": {
+            "navigationBarTitleText": "设备表单"
+          }
+        },
+        {
+          "path": "detail",
+          "style": {
+            "navigationBarTitleText": "设备详情"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/work-report",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "工序报工"
+          }
+        },
+        {
+          "path": "recent",
+          "style": {
+            "navigationBarTitleText": "最近报工"
+          }
+        },
+        {
+          "path": "detail",
+          "style": {
+            "navigationBarTitleText": "报工详情"
+          }
+        },
+        {
+          "path": "order-detail",
+          "style": {
+            "navigationBarTitleText": "工序详情"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/work-order-report",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "工单报工"
+          }
+        },
+        {
+          "path": "detail",
+          "style": {
+            "navigationBarTitleText": "工单执行"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/work-order-scan",
+      "pages": [
+        {
+          "path": "detail",
+          "style": {
+            "navigationBarTitleText": "电子工单"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/workflow",
+      "pages": [
+        {
+          "path": "process-definition/index",
+          "style": {
+            "navigationBarTitleText": "流程定义"
+          }
+        },
+        {
+          "path": "todo/index",
+          "style": {
+            "navigationBarTitleText": "我的待办"
+          }
+        },
+        {
+          "path": "application/index",
+          "style": {
+            "navigationBarTitleText": "我的申请"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/message",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "消息中心"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/material-outbound",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "物料出库"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/part-status",
+      "pages": [
+        {
+          "path": "query/index",
+          "style": {
+            "navigationBarTitleText": "零件状态查询"
+          }
+        }
+      ]
+    }
+  ]
 }

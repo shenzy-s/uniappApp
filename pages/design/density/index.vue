@@ -130,10 +130,10 @@
 <script setup>
 import { computed, reactive, ref, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { designDensityApi } from '../../../api/design/density'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { designDensityApi } from '../api/design/density'
 
 const ACCESS_PERMISSIONS = [
   'design:density:list',

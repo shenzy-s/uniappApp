@@ -916,12 +916,12 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { warehouseAiConversationApi } from '../../../api/warehouse/aiConversation'
-import { warehouseApi } from '../../../api/warehouse/warehouse'
-import { purchaseOrderMoldNo } from '../../../api/purchase/orderCenterAdapter'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { warehouseAiConversationApi } from '../api/warehouse/aiConversation'
+import { warehouseApi } from '../api/warehouse/warehouse'
+import { purchaseOrderMoldNo } from '../api/purchase/orderCenterAdapter'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -929,8 +929,8 @@ import {
   reconcileDocumentChainNodeStatus,
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
-} from '../../../utils/reconcileDocumentChain'
-import { reconcileWorkflowErrorMessage } from '../../../utils/reconcileWorkflowApproval'
+} from '../utils/reconcileDocumentChain'
+import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const currentMode = ref('todo')

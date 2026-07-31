@@ -61,7 +61,7 @@
 <script setup>
 import { computed, reactive } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { authGuard } from '../../router/guard'
+import { authGuard } from './router/guard'
 import {
   displayText,
   formatDateTime,

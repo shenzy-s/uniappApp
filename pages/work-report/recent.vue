@@ -37,10 +37,10 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../constants/app'
-import { workReportApi } from '../../api/work/workReport'
-import { useToast } from '../../hooks/useToast'
-import { authGuard } from '../../router/guard'
+import { API_CODE_SUCCESS } from './constants/app'
+import { workReportApi } from './api/work/workReport'
+import { useToast } from './hooks/useToast'
+import { authGuard } from './router/guard'
 import {
   displayText,
   formatDateTime,

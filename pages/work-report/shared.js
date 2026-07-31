@@ -1,5 +1,5 @@
-import { BASE_URL } from '../../constants/app'
-import { formatDate } from '../../utils'
+import { BASE_URL } from './constants/app'
+import { formatDate } from './utils/index'
 
 export const REPORT_TYPES = [
   { value: 'start', label: '开工' },

@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { hasAnyPermission } from '../router/guard'
+import { STORAGE_KEY_USER_INFO } from '../constants/app'
 
 export const WAREHOUSE_INVENTORY_OPTIONS = Object.freeze([
   Object.freeze({
@@ -40,6 +40,14 @@ const routesResolved = ref(false)
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
+}
+
+function hasAnyPermission(requiredPermissions = []) {
+  const required = toArray(requiredPermissions).filter(Boolean)
+  if (!required.length) return true
+  const permissions = toArray((uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}).permissions)
+  if (permissions.includes('*:*:*')) return true
+  return required.some((permission) => permissions.includes(permission))
 }
 
 function visitRoutes(routes, visitor) {

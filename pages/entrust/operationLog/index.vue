@@ -168,9 +168,9 @@
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { entrustLogApi } from '../../../api/entrust/log'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { entrustLogApi } from '../api/entrust/log'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['entrust:log:list']
 const toast = useToast()

@@ -1253,21 +1253,21 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
-import { authGuard } from '../../../router/guard'
-import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
-import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
+import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { authGuard } from '../router/guard'
+import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
+import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
 import {
   isProcurementProjectSessionSummary,
   procurementProjectTreeApi
-} from '../../../api/purchase/procurementProjectTree'
-import { procurementRoleContextApi } from '../../../api/purchase/procurementRoleContext'
-import { outsourceScopeApi } from '../../../api/purchase/outsourceScope'
-import { agentNotificationApi } from '../../../api/common/agentNotification'
-import { useToast } from '../../../hooks/useToast'
-import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectTree'
-import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
-import { openAiNotification } from '../../../services/aiNotificationRouter'
+} from '../api/purchase/procurementProjectTree'
+import { procurementRoleContextApi } from '../api/purchase/procurementRoleContext'
+import { outsourceScopeApi } from '../api/purchase/outsourceScope'
+import { agentNotificationApi } from '../api/common/agentNotification'
+import { useToast } from '../hooks/useToast'
+import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../services/aiActionRouter'
+import { openAiNotification } from '../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
 import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
 import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
@@ -1275,7 +1275,7 @@ import PurchaseManualDispatchSheet from '../../../components/purchase-manual-dis
 import {
   splitGroupDisplayName as splitGroupDisplayLabel,
   splitGroupPriceStatus as splitGroupPricePresentation
-} from '../../../api/purchase/splitGroupDisplayAdapter'
+} from '../api/purchase/splitGroupDisplayAdapter'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'

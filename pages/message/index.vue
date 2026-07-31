@@ -212,9 +212,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { messageApi } from '../../api/system/message'
-import { authGuard, hasAnyPermission } from '../../router/guard'
-import { useToast } from '../../hooks/useToast'
+import { messageApi } from './api/system/message'
+import { authGuard, hasAnyPermission } from './router/guard'
+import { useToast } from './hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['system:message:list', 'system:message:query', 'system:notice:list', 'workflow:list']
 const DELETE_PERMISSIONS = ['system:message:remove', '*:*:*']

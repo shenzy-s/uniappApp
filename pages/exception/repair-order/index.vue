@@ -284,9 +284,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { repairApi } from '../../../api/quality/repair'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { repairApi } from '../api/quality/repair'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['system:repair:list']

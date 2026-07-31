@@ -255,10 +255,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { deptApi } from '../../../api/system/dept'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { deptApi } from '../api/system/dept'
+import { useToast } from '../hooks/useToast'
+import { authGuard, hasAnyPermission } from '../router/guard'
 
 const paging = ref(null)
 const pagingRows = ref([])

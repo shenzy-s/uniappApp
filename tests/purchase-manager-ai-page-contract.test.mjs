@@ -4,9 +4,20 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
+function pageConfig(path) {
+  const config = JSON.parse(read('pages.json'))
+  const mainPages = (config.pages || []).map((page) => ({ ...page, fullPath: page.path }))
+  const subPackagePages = (config.subPackages || config.subpackages || []).flatMap((subpackage) => (
+    (subpackage.pages || []).map((page) => ({
+      ...page,
+      fullPath: `${subpackage.root}/${page.path}`,
+    }))
+  ))
+  return [...mainPages, ...subPackagePages].find((page) => page.fullPath === path)
+}
+
 test('采购主管使用独立页面和统一正式名称', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
-  const pages = read('pages.json')
   const index = read('pages/index/index.vue')
 
   assert.doesNotMatch(page, /class="top-title"/)
@@ -15,7 +26,7 @@ test('采购主管使用独立页面和统一正式名称', () => {
   assert.match(page, /currentMode\.value === PAGE_MODE\.ORDER[\s\S]*?采购主管订单中心/)
   assert.match(page, /return '采购主管工作台'/)
   assert.doesNotMatch(page, /redirectTo\(\{ url: '\/pages\/purchase\/aiConversation/)
-  assert.match(pages, /"path": "pages\/purchase\/managerAiConversation\/index"[\s\S]*?"navigationBarTitleText": "采购主管AI页面"/)
+  assert.equal(pageConfig('pages/purchase/managerAiConversation/index')?.style?.navigationBarTitleText, '采购主管AI页面')
   assert.match(index, /name: '采购主管AI页面'[\s\S]*?path: '\/pages\/purchase\/managerAiConversation\/index'/)
 })
 
@@ -269,7 +280,7 @@ test('设计人员移动端同步网页 AI 对话全部待办事项', () => {
   const api = read('api/design/aiConversation.js')
 
   assert.match(api, /\/system\/repair\/quality\/pending\?limit=/)
-  assert.match(page, /import \{ agentNotificationApi \} from '\.\.\/\.\.\/\.\.\/api\/common\/agentNotification'/)
+  assert.match(page, /import \{ agentNotificationApi \} from '\.\.\/api\/common\/agentNotification'/)
   assert.match(page, /<text class="panel-title">品质分发待办<\/text>/)
   assert.match(page, /const expandedQualityDispatchItems = ref\(\{\}\)/)
   assert.match(page, /@click="toggleQualityDispatchItem\(item\)"/)
@@ -327,7 +338,6 @@ test('移动端 H5 直接使用当前主机的 Agent 服务端口', () => {
 test('首页菜单将 AI 管理替换为 AI智能对话并新增追溯中心', () => {
   const index = read('pages/index/index.vue')
   const projectTracePage = read('pages/scheduling/planning/project/index.vue')
-  const pages = read('pages.json')
 
   assert.match(index, /key: 'aiManagement'[\s\S]*?title: 'AI智能对话'/)
   assert.doesNotMatch(index, /key: 'aiManagement'[\s\S]{0,120}title: 'AI 管理'/)
@@ -356,7 +366,7 @@ test('首页菜单将 AI 管理替换为 AI智能对话并新增追溯中心', (
   assert.match(index, /\.drawer-item\.disabled/)
   assert.match(projectTracePage, /<text class="breadcrumb">追溯中心 \/ 追溯查询<\/text>/)
   assert.match(projectTracePage, /<text class="page-title">项目进度追溯<\/text>/)
-  assert.match(pages, /"path": "pages\/scheduling\/planning\/project\/index"[\s\S]*?"navigationBarTitleText": "项目进度追溯"/)
+  assert.equal(pageConfig('pages/scheduling/planning/project/index')?.style?.navigationBarTitleText, '项目进度追溯')
 })
 
 test('移动端采购管理同步网页端功能导航', () => {
@@ -662,7 +672,7 @@ test('加工方移动端同步网页端三模式和加工业务入口', () => {
 test('供应商页面访问供应商接口前执行角色权限校验', () => {
   const page = read('pages/supplier/residentAiConversation/index.vue')
 
-  assert.match(page, /import \{ authGuard \} from '\.\.\/\.\.\/\.\.\/router\/guard'/)
+  assert.match(page, /import \{ authGuard \} from '\.\.\/router\/guard'/)
   assert.match(page, /const authorized = await authGuard\([\s\S]*?\['supplier'\]/)
   assert.match(page, /if \(!authorized\) return/)
   assert.match(page, /if \(initialized\.value\) return/)
@@ -789,7 +799,7 @@ test('采购人员移动端同步网页待办事项', () => {
   assert.match(api, /async listPendingQualityDispatch\(limit = 50\)/)
   assert.match(api, /\/system\/repair\/quality\/pending\?limit=/)
   assert.match(api, /normalizeList\(data\?\.data\?\.rows \|\| data\?\.rows \|\| data\?\.data \|\| data\)/)
-  assert.match(page, /import \{ agentNotificationApi \} from '\.\.\/\.\.\/\.\.\/api\/common\/agentNotification'/)
+  assert.match(page, /import \{ agentNotificationApi \} from '\.\.\/api\/common\/agentNotification'/)
   assert.match(page, /<text class="panel-title">供应商异常<\/text>/)
   assert.match(page, /<text class="panel-title">品质分发待办<\/text>/)
   assert.match(page, /<text class="panel-title">图纸型号异常待办<\/text>/)

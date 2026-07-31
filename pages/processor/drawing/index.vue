@@ -189,10 +189,10 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { BASE_URL, STORAGE_KEY_TOKEN, API_CODE_SUCCESS } from '../../../constants/app'
-import { authGuard, hasAnyPermission, hasAnyRole } from '../../../router/guard'
-import { processorApi, processorDrawing3dDownloadUrl, processorDrawingDownloadUrl } from '../../../api/processor/processor'
-import { useToast } from '../../../hooks/useToast'
+import { BASE_URL, STORAGE_KEY_TOKEN, API_CODE_SUCCESS } from '../constants/app'
+import { authGuard, hasAnyPermission, hasAnyRole } from '../router/guard'
+import { processorApi, processorDrawing3dDownloadUrl, processorDrawingDownloadUrl } from '../api/processor/processor'
+import { useToast } from '../hooks/useToast'
 import { displayText } from '../shared'
 
 const toast = useToast()

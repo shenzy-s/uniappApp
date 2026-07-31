@@ -178,9 +178,9 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { entrustWorkbenchApi } from '../../../api/entrust/workbench'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { entrustWorkbenchApi } from '../api/entrust/workbench'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['entrust:dashboard:view']
 const toast = useToast()

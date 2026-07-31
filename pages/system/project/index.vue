@@ -253,9 +253,9 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { projectApi } from '../../../api/system/project'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { projectApi } from '../api/system/project'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['system:project:list', 'system:project:query']
 const paging = ref(null)

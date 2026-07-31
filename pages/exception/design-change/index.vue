@@ -336,9 +336,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { designChangeApi } from '../../../api/quality/designChange'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { designChangeApi } from '../api/quality/designChange'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['designChange:apply:list']

@@ -335,14 +335,14 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { moldApi } from '../../../api/system/mold'
-import { projectApi } from '../../../api/system/project'
-import { bomApi } from '../../../api/system/bom'
-import { partApi } from '../../../api/system/part'
-import { materialCheckApi } from '../../../api/warehouse/materialCheck'
-import { partCheckApi } from '../../../api/production/partCheck'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { moldApi } from '../api/system/mold'
+import { projectApi } from '../api/system/project'
+import { bomApi } from '../api/system/bom'
+import { partApi } from '../api/system/part'
+import { materialCheckApi } from '../api/warehouse/materialCheck'
+import { partCheckApi } from '../api/production/partCheck'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['system:mold:list', 'system:mold:query']
 const paging = ref(null)

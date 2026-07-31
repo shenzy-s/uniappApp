@@ -170,10 +170,10 @@
 <script>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { schedulingWorkbenchApi } from '../../../api/scheduling/workbench'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { schedulingWorkbenchApi } from '../api/scheduling/workbench'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const PROCESS_DEFS = [
   { code: 'S', label: 'CNC开粗', barColor: '#22c55e' },
