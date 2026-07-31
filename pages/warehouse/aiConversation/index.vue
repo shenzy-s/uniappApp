@@ -2248,9 +2248,9 @@ async function refreshCurrentSessionMessages() {
 
 function openSessionDrawer() { sessionDrawer.value?.open?.() }
 function closeSessionDrawer() { sessionDrawer.value?.close?.() }
-function taskKey(task) { return firstText(task.id, task.source_biz_id, task.title, JSON.stringify(task).slice(0, 80)) }
+function taskKey(task) { return firstText(task?.id, task?.source_biz_id, task?.title, JSON.stringify(task || {}).slice(0, 80)) }
 function taskPayload(task = {}) {
-  const payload = getRecord(task.payload) || {}
+  const payload = getRecord(task?.payload) || {}
   return Object.keys(getRecord(payload.warehouse) || {}).length ? getRecord(payload.warehouse) : payload
 }
 function qualityDispatchKey(item = {}) {
@@ -2333,12 +2333,12 @@ function qualityDispatchTimeline(item = {}) {
 }
 function isOutsourceMaterialSupplyTask(task = {}) {
   const payload = taskPayload(task)
-  const taskType = compactText(task.task_type || task.taskType || task.kind).toLowerCase()
+  const taskType = compactText(task?.task_type || task?.taskType || task?.kind).toLowerCase()
   const notificationType = compactText(payload.notificationType || payload.notification_type).toLowerCase()
   return taskType === 'outsource_material_supply_task' || notificationType === 'outsource_material_supply_task'
 }
 function outsourceSupplyPayload(task = {}) {
-  const rawPayload = getRecord(task.payload) || {}
+  const rawPayload = getRecord(task?.payload) || {}
   const warehousePayload = getRecord(rawPayload.warehouse) || {}
   const outsourcePayload = getRecord(rawPayload.outsource) || {}
   return { ...rawPayload, ...warehousePayload, ...outsourcePayload }
@@ -2418,19 +2418,19 @@ function warehouseTaskTitle(task = {}) {
   const payload = taskPayload(task)
   if (isWarehouseReconcileTask(task)) {
     const statement = getRecord(payload.statement) || {}
-    const statementNo = firstText(statement.statementNo, statement.statement_no, payload.businessNo, payload.business_no, task.source_biz_id)
+    const statementNo = firstText(statement.statementNo, statement.statement_no, payload.businessNo, payload.business_no, task?.source_biz_id)
     return `仓库确认：${statementNo || '采购对账单'}`
   }
   const kind = warehouseTaskActionKind(task)
   const bizNo = kind === 'processorInbound'
-    ? firstText(payload.deliveryNo, payload.delivery_no, payload.shipmentNo, payload.shipment_no, task.source_biz_id)
-    : firstText(payload.orderNo, payload.order_no, payload.requestNo, payload.request_no, payload.inboundNo, payload.inbound_no, payload.shipmentNo, payload.shipment_no, payload.batchNo, payload.batch_no, payload.materialNo, payload.material_no, task.source_biz_id)
-  if (!bizNo) return firstText(task.title, '仓库任务')
+    ? firstText(payload.deliveryNo, payload.delivery_no, payload.shipmentNo, payload.shipment_no, task?.source_biz_id)
+    : firstText(payload.orderNo, payload.order_no, payload.requestNo, payload.request_no, payload.inboundNo, payload.inbound_no, payload.shipmentNo, payload.shipment_no, payload.batchNo, payload.batch_no, payload.materialNo, payload.material_no, task?.source_biz_id)
+  if (!bizNo) return firstText(task?.title, '仓库任务')
   return `${kind === 'processorInbound' ? '加工商成品待入库' : warehouseTaskBadge(task)}：${bizNo}`
 }
 function warehouseTaskMeta(task = {}) {
   const payload = taskPayload(task)
-  const rawPayload = getRecord(task.payload) || {}
+  const rawPayload = getRecord(task?.payload) || {}
   const order = getRecord(payload.order) || getRecord(rawPayload.order) || {}
   const details = warehouseTaskDetails(task)
   const isProcessor = warehouseTaskActionKind(task) === 'processorInbound' || Boolean(firstText(

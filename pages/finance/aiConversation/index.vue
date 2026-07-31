@@ -1033,23 +1033,23 @@ function bizTypeText(value) {
 const ACTIVE_TASK_STATUSES = ['pending', 'in_progress', 'waiting_external']
 
 function taskPayload(task = {}) {
-  return task.payload && typeof task.payload === 'object' ? task.payload : {}
+  return task?.payload && typeof task.payload === 'object' ? task.payload : {}
 }
 
 function isActiveFinanceTask(task = {}) {
-  const status = String(task.status || '').trim().toLowerCase()
+  const status = String(task?.status || '').trim().toLowerCase()
   return ACTIVE_TASK_STATUSES.includes(status)
 }
 
 function isReadonlyReconcileReceipt(task = {}) {
-  return String(task.status || '').trim().toLowerCase() === 'completed'
-    && String(task.domain || '').trim().toLowerCase() === 'reconcile'
-    && String(task.task_type || task.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
+  return String(task?.status || '').trim().toLowerCase() === 'completed'
+    && String(task?.domain || '').trim().toLowerCase() === 'reconcile'
+    && String(task?.task_type || task?.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
 }
 
 function isFinanceReconcileTask(task = {}) {
-  const type = displayText(task.task_type || task.taskType || taskPayload(task).task_type, '').toLowerCase()
-  return displayText(task.domain, '').toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
+  const type = displayText(task?.task_type || task?.taskType || taskPayload(task).task_type, '').toLowerCase()
+  return displayText(task?.domain, '').toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
 }
 
 function financeReconcileTaskPayload(task = {}) {
@@ -1074,8 +1074,8 @@ function financeReconcileStatementId(task = {}) {
     statement.statement_id ??
     payload.statementId ??
     payload.statement_id ??
-    task.source_biz_id ??
-    task.sourceBizId
+    task?.source_biz_id ??
+    task?.sourceBizId
   )
   return value > 0 ? value : 0
 }
@@ -1088,7 +1088,7 @@ function financeReconcileStatementNo(task = {}) {
     statement.statement_no ||
     payload.businessNo ||
     payload.business_no ||
-    task.source_biz_id,
+    task?.source_biz_id,
     '对账单'
   )
 }
@@ -1113,20 +1113,20 @@ function financeReconcileBusinessTitle(task = {}) {
     statement.business_title ||
     payload.businessTitle ||
     payload.business_title ||
-    task.subtitle ||
-    task.summary,
+    task?.subtitle ||
+    task?.summary,
     '对账确认'
   )
 }
 
 function financeReconcileTaskStatusLabel(task = {}) {
-  const status = displayText(task.status, '').toLowerCase()
+  const status = displayText(task?.status, '').toLowerCase()
   const labels = {
     pending: '待处理',
     in_progress: '处理中',
     waiting_external: '外部等待'
   }
-  return labels[status] || displayText(task.statusLabel || task.status_label, '待处理')
+  return labels[status] || displayText(task?.statusLabel || task?.status_label, '待处理')
 }
 
 function financeReconcileTaskSummary(task = {}) {

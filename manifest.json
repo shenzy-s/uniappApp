@@ -305,10 +305,6 @@
                 },
                 {
                     "type": "folder",
-                    "value": "api/reconcile"
-                },
-                {
-                    "type": "folder",
                     "value": "api/scheduling"
                 },
                 {
