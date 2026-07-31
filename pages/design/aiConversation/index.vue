@@ -348,7 +348,7 @@
                 </view>
                 <view class="business-toggle">
                   <button :class="designBusinessType === 'new_model' ? 'active' : ''" @click="changeDesignBusinessType('new_model')">新模</button>
-                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修模改模</button>
+                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修图改图</button>
                 </view>
                 <button class="attach-btn" :disabled="sending" @click="chooseDesignFile()">
                   <uni-icons type="paperclip" size="17" color="#2563eb" />
@@ -370,7 +370,7 @@
 
           <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
             <view class="avatar"><text>{{ message.role === 'user' ? '我' : 'AI' }}</text></view>
-            <view class="bubble-wrap">
+            <view :class="['bubble-wrap', messageHasWideContent(message) ? 'has-wide-content' : '']">
               <view class="message-meta">
                 <text>{{ message.role === 'user' ? '设计人员' : '设计助手' }}</text>
                 <text>{{ formatTime(message.createdAt) }}</text>
@@ -378,8 +378,8 @@
               <view v-if="message.content" class="bubble">
                 <text class="message-content">{{ message.content }}</text>
               </view>
-              <view v-if="message.widgets.length" class="widget-stack">
-                <view v-for="(widget, widgetIndex) in message.widgets" :key="widget.id || `widget-${widgetIndex}`" class="ai-result-card">
+              <view v-if="visibleMessageWidgets(message).length" class="widget-stack">
+                <view v-for="(widget, widgetIndex) in visibleMessageWidgets(message)" :key="widget.id || `widget-${widgetIndex}`" class="ai-result-card">
                   <view class="ai-result-head">
                     <view>
                       <text class="ai-result-title">{{ widgetTitle(widget) }}</text>
@@ -388,6 +388,12 @@
                     <text v-if="widgetBadge(widget)" class="ai-result-badge">{{ widgetBadge(widget) }}</text>
                   </view>
                   <text v-if="widgetMessage(widget)" class="ai-result-message">{{ widgetMessage(widget) }}</text>
+                  <view v-if="widgetStats(widget).length" class="ai-result-stats">
+                    <view v-for="(stat, statIndex) in widgetStats(widget)" :key="stat.label || `stat-${statIndex}`">
+                      <text>{{ cellText(stat.value) }}</text>
+                      <text>{{ displayValue(stat.label, '指标') }}</text>
+                    </view>
+                  </view>
                   <view v-for="(section, sectionIndex) in widgetSections(widget)" :key="`section-${sectionIndex}`" class="ai-result-section">
                     <view class="ai-result-section-head">
                       <text>{{ widgetSectionTitle(section) }}</text>
@@ -403,6 +409,58 @@
                         </view>
                       </view>
                     </scroll-view>
+                  </view>
+                </view>
+              </view>
+              <view v-if="moldRepairComparisonWidgets(message).length" class="mold-repair-comparison-list">
+                <view v-for="(widget, widgetIndex) in moldRepairComparisonWidgets(message)" :key="widget.id || `comparison-${widgetIndex}`" class="mold-repair-comparison">
+                  <view class="mold-repair-comparison-head">
+                    <view class="mold-repair-comparison-icon">
+                      <uni-icons type="images-filled" size="18" color="#1d4ed8" />
+                    </view>
+                    <view>
+                      <text>{{ displayValue(widget.title, '新旧图纸对比') }}</text>
+                      <text>{{ moldRepairComparisonMeta(widget) }}</text>
+                    </view>
+                  </view>
+                  <view class="mold-repair-comparison-parts">
+                    <view v-for="(part, partIndex) in moldRepairComparisonParts(widget)" :key="moldRepairComparisonPartKey(part, partIndex)" class="mold-repair-comparison-part">
+                      <view class="mold-repair-comparison-part-head">
+                        <view>
+                          <text>{{ moldRepairComparisonPartNo(part) }}</text>
+                          <text>{{ displayValue(firstText(part.changeType, part.change_type), '修改') }}</text>
+                        </view>
+                        <text :class="moldRepairComparisonStatusClass(part)">{{ moldRepairComparisonStatusLabel(part) }}</text>
+                      </view>
+                      <view class="mold-repair-comparison-grid">
+                        <view v-for="imageKind in MOLD_REPAIR_IMAGE_KINDS" :key="imageKind.key" class="mold-repair-comparison-pane">
+                          <text>{{ imageKind.label }}</text>
+                          <view class="mold-repair-comparison-image-shell" @click.stop="previewMoldRepairComparisonPart(part, imageKind.key)">
+                            <image
+                              v-if="moldRepairComparisonImagePath(part, imageKind.key)"
+                              class="mold-repair-comparison-image"
+                              :src="moldRepairComparisonImagePath(part, imageKind.key)"
+                              mode="aspectFit"
+                            />
+                            <view v-else-if="moldRepairComparisonImageLoading(part, imageKind.key)" class="mold-repair-comparison-state">
+                              <uni-icons type="spinner-cycle" size="20" color="#64748b" />
+                              <text>截图加载中</text>
+                            </view>
+                            <view v-else-if="moldRepairComparisonImageError(part, imageKind.key)" class="mold-repair-comparison-state is-error">
+                              <text>{{ moldRepairComparisonImageError(part, imageKind.key) }}</text>
+                              <button @click.stop="retryMoldRepairComparisonImage(part, imageKind.key)">
+                                <uni-icons type="refreshempty" size="15" color="#b91c1c" />
+                                <text>重试</text>
+                              </button>
+                            </view>
+                            <view v-else class="mold-repair-comparison-state">
+                              <uni-icons type="image-filled" size="22" color="#94a3b8" />
+                              <text>{{ imageKind.missingText }}</text>
+                            </view>
+                          </view>
+                        </view>
+                      </view>
+                    </view>
                   </view>
                 </view>
               </view>
@@ -774,6 +832,7 @@ const designSheetType = ref('hardware')
 const designBusinessType = ref('new_model')
 const selectedFile = ref(null)
 const expandedDesignImportPreviews = ref({})
+const moldRepairComparisonImages = ref({})
 const submittedDesignImportKeys = ref({})
 const activeDesignImportInteraction = ref(null)
 const designImportRemark = ref('')
@@ -819,6 +878,12 @@ const idleActionLoading = ref(false)
 const idleActionError = ref('')
 const LOCAL_SESSIONS_KEY = 'design_ai_conversation_sessions'
 const DRAWING_ANOMALY_TOPIC = 'processor_drawing_anomaly_reported'
+const MOLD_REPAIR_COMPARISON_WIDGET = 'mold_repair.drawing.comparison'
+const MOLD_REPAIR_REPORT_WIDGET = 'procurement.design_mold_repair.report'
+const MOLD_REPAIR_IMAGE_KINDS = [
+  { key: 'old', label: '修改前', missingText: '未找到历史截图' },
+  { key: 'new', label: '修改后', missingText: '未生成新图截图' }
+]
 const designPromptGroups = [
   {
     title: '项目对话',
@@ -889,7 +954,7 @@ const sheetTypeLabel = computed(() => {
   return map[designSheetType.value] || '五金'
 })
 const businessTypeLabel = computed(() => {
-  const map = { new_model: '新模', repair_other: '修模改模', repair_model: '返修', change_model: '改模' }
+  const map = { new_model: '新模', repair_other: '修图改图', repair_model: '返修', change_model: '改模' }
   return map[designBusinessType.value] || '新模'
 })
 const selectedFileChipText = computed(() => designSheetType.value === 'mold_repair' ? sheetTypeLabel.value : `${sheetTypeLabel.value} / ${businessTypeLabel.value}`)
@@ -1565,6 +1630,7 @@ function applySessionState(state = {}) {
   syncSubmittedDesignImportKeysFromState(state)
   syncSubmittedDesignImportKeysFromMessages(nextMessages)
   messages.value = nextMessages
+  ensureMoldRepairComparisonImages(nextMessages)
   sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
   saveLocalSession({ sessionId: sessionId.value, title: firstText(state.title, messages.value[0]?.content, '设计人员对话'), updatedAt: firstText(state.updatedAt, state.updated_at, new Date().toISOString()) })
   scrollToBottom()
@@ -1582,6 +1648,7 @@ async function ensureSession(title = '设计人员对话') {
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
+  const isMoldRepairUpload = Boolean(file && designSheetType.value === 'mold_repair')
   if ((!content && !file) || sending.value) return
   inputText.value = ''
   selectedFile.value = null
@@ -1603,8 +1670,15 @@ async function sendMessage() {
       const res = await designAiConversationApi.sendMessage(sessionId.value, content)
       if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '发送失败')
     }
-    const refreshed = await refreshCurrentSessionMessages(assistantCountBefore)
-    if (!refreshed && file) messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: '料单已上传，正在解析结果；请在会话卡片中核对后继续确认。', createdAt: new Date().toISOString() })]
+    const refreshed = await refreshCurrentSessionMessages(assistantCountBefore, {
+      expectedWidgetType: isMoldRepairUpload ? MOLD_REPAIR_REPORT_WIDGET : ''
+    })
+    if (!refreshed && file) {
+      const fallback = isMoldRepairUpload
+        ? '修改图纸已上传，差异结果仍在生成，请稍后重新进入当前会话查看。'
+        : '料单已上传，正在解析结果；请在会话卡片中核对后继续确认。'
+      messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: fallback, createdAt: new Date().toISOString() })]
+    }
     syncSidebarSummaries()
   } catch (error) {
     toast.error(error?.message || '发送失败')
@@ -1617,18 +1691,22 @@ async function sendMessage() {
   }
 }
 function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
-async function refreshCurrentSessionMessages(minAssistantCount = 0) {
+async function refreshCurrentSessionMessages(minAssistantCount = 0, options = {}) {
   if (!sessionId.value) return false
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (attempt > 0) await wait(700)
+  const expectedWidgetType = firstText(options.expectedWidgetType)
+  const maxAttempts = expectedWidgetType ? 8 : 4
+  let hasNewAssistantMessage = false
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (attempt > 0) await wait(expectedWidgetType ? 900 : 700)
     const res = await designAiConversationApi.getSession(sessionId.value)
     if (res.code !== API_CODE_SUCCESS) continue
     const state = extractState(res)
     if (!normalizeList(state.messages).length) continue
     applySessionState(state)
-    if (messages.value.filter((message) => message.role === 'assistant').length > minAssistantCount) return true
+    hasNewAssistantMessage = messages.value.filter((message) => message.role === 'assistant').length > minAssistantCount
+    if (hasNewAssistantMessage && (!expectedWidgetType || stateHasWidgetType(state, expectedWidgetType))) return true
   }
-  return false
+  return hasNewAssistantMessage
 }
 function buildDesignUploadOptions() {
   return designAiConversationApi.normalizeDesignUploadOptions({
@@ -1787,6 +1865,7 @@ function removeDensity(row) {
   })
 }
 function prepareRepairUpload() {
+  designBusinessType.value = 'repair_other'
   chooseDesignFile('mold_repair')
 }
 function chooseDesignFile(uploadSheetType = designSheetType.value) {
@@ -1863,10 +1942,27 @@ function isResidentSessionSummary(item = {}) {
 }
 
 function messageKey(message, index) { return firstText(message.id, message.messageId, `${message.role}-${index}`) }
+function messageWidgetList(message = {}) {
+  const direct = normalizeList(message.widgets)
+  if (direct.length) return direct
+  return normalizeList(message.messageWidgets || message.message_widgets || message.dataWidgets || message.data_widgets)
+}
+function stateHasWidgetType(state = {}, widgetType = '') {
+  const expected = firstText(widgetType)
+  if (!expected) return true
+  return normalizeList(state.messages).some((message) => {
+    return messageWidgetList(message).some((widget) => firstText(widget.type) === expected)
+  })
+}
+function isMoldRepairComparisonWidget(widget = {}) { return firstText(widget.type) === MOLD_REPAIR_COMPARISON_WIDGET }
+function visibleMessageWidgets(message = {}) { return messageWidgetList(message).filter((widget) => !isMoldRepairComparisonWidget(widget)) }
+function moldRepairComparisonWidgets(message = {}) { return messageWidgetList(message).filter(isMoldRepairComparisonWidget) }
+function messageHasWideContent(message = {}) { return messageWidgetList(message).length > 0 || Boolean(message.interaction) }
 function widgetTitle(widget) { return displayValue(firstText(widget.title, widget.name, widget.label), '查询结果') }
 function widgetSubtitle(widget) { return firstText(widget.subtitle, widget.description, widget.summary) }
-function widgetBadge(widget) { return firstText(widget.badge, widget.status, widget.mode) }
+function widgetBadge(widget) { return firstText(widget.badge, normalizeList(widget.badges)[0], widget.status, widget.mode) }
 function widgetMessage(widget) { return firstText(widget.message, widget.content, widget.note) }
+function widgetStats(widget) { return normalizeList(widget.stats).map((item) => record(item)) }
 function widgetSections(widget) { const sections = normalizeList(widget.sections); if (sections.length) return sections; const rows = normalizeList(widget.rows || widget.items || widget.data); return rows.length ? [{ title: firstText(widget.tableTitle, '明细'), rows, columns: widget.columns }] : [] }
 function widgetSectionTitle(section) { return displayValue(firstText(section.title, section.label, section.name), '明细') }
 function widgetRows(section) { return normalizeList(section.rows || section.items || section.data) }
@@ -1874,6 +1970,105 @@ function widgetColumns(section) { const cols = normalizeList(section.columns).ma
 function widgetTableStyle(section) { const count = Math.max(widgetColumns(section).length, 1); return `min-width:${Math.max(count * 150, 520)}rpx;` }
 function widgetRowStyle(section) { return `grid-template-columns: repeat(${Math.max(widgetColumns(section).length, 1)}, minmax(130rpx, 1fr));` }
 function cellText(value) { if (value === undefined || value === null || value === '') return '-'; if (typeof value === 'object') return firstText(value.label, value.name, value.title, JSON.stringify(value)); return String(value) }
+function moldRepairComparisonData(widget = {}) { return record(widget.data) }
+function moldRepairComparisonParts(widget = {}) { return normalizeList(moldRepairComparisonData(widget).parts).map((part) => record(part)) }
+function moldRepairComparisonMeta(widget = {}) {
+  const data = moldRepairComparisonData(widget)
+  return [
+    firstText(data.orderNo, data.order_no) ? `委外单 ${firstText(data.orderNo, data.order_no)}` : '',
+    firstText(data.projectNo, data.project_no) ? `项目 ${firstText(data.projectNo, data.project_no)}` : '',
+    firstText(data.moldNo, data.mold_no) ? `模号 ${firstText(data.moldNo, data.mold_no)}` : ''
+  ].filter(Boolean).join(' · ') || '修图改图结果'
+}
+function moldRepairComparisonPartNo(part = {}) { return displayValue(firstText(part.partNo, part.part_no), '未识别零件') }
+function moldRepairComparisonPartKey(part = {}, index = 0) { return firstText(part.exceptionId, part.exception_id, `${moldRepairComparisonPartNo(part)}-${index}`) }
+function moldRepairComparisonStatus(part = {}) { return firstText(part.comparisonStatus, part.comparison_status).toLowerCase() }
+function moldRepairComparisonStatusLabel(part = {}) {
+  return ({
+    identical: '截图内容一致',
+    different: '检测到视觉差异',
+    missing_old: '缺少修改前截图',
+    missing_new: '缺少修改后截图'
+  })[moldRepairComparisonStatus(part)] || '待确认截图'
+}
+function moldRepairComparisonStatusClass(part = {}) {
+  const status = moldRepairComparisonStatus(part)
+  if (status === 'different') return 'mold-repair-comparison-status is-different'
+  if (status === 'identical') return 'mold-repair-comparison-status is-identical'
+  return 'mold-repair-comparison-status is-missing'
+}
+function moldRepairComparisonImageUrl(part = {}, kind = '') {
+  const path = kind === 'old'
+    ? firstText(part.oldPngUrl, part.old_png_url)
+    : firstText(part.newPngUrl, part.new_png_url)
+  return buildDesignImportFileUrl(path)
+}
+function moldRepairComparisonImageState(part = {}, kind = '') {
+  const url = moldRepairComparisonImageUrl(part, kind)
+  return url ? record(moldRepairComparisonImages.value[url]) : {}
+}
+function moldRepairComparisonImagePath(part = {}, kind = '') { return firstText(moldRepairComparisonImageState(part, kind).filePath) }
+function moldRepairComparisonImageLoading(part = {}, kind = '') { return Boolean(moldRepairComparisonImageState(part, kind).loading) }
+function moldRepairComparisonImageError(part = {}, kind = '') { return firstText(moldRepairComparisonImageState(part, kind).error) }
+async function loadMoldRepairComparisonImage(url = '', force = false) {
+  const targetUrl = firstText(url)
+  if (!targetUrl) return
+  const current = record(moldRepairComparisonImages.value[targetUrl])
+  if (!force && (current.loading || current.filePath)) return
+  moldRepairComparisonImages.value = {
+    ...moldRepairComparisonImages.value,
+    [targetUrl]: { loading: true, filePath: '', error: '' }
+  }
+  try {
+    const response = await downloadDesignImportDrawing(targetUrl)
+    if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
+      throw new Error(`截图加载失败 (${response.statusCode || '-'})`)
+    }
+    const filePath = firstText(response.tempFilePath, response.filePath)
+    if (!filePath) throw new Error('截图加载失败')
+    moldRepairComparisonImages.value = {
+      ...moldRepairComparisonImages.value,
+      [targetUrl]: { loading: false, filePath, error: '' }
+    }
+  } catch (error) {
+    moldRepairComparisonImages.value = {
+      ...moldRepairComparisonImages.value,
+      [targetUrl]: { loading: false, filePath: '', error: error?.message || '截图加载失败' }
+    }
+  }
+}
+function ensureMoldRepairComparisonImages(nextMessages = []) {
+  normalizeList(nextMessages).forEach((message) => {
+    moldRepairComparisonWidgets(message).forEach((widget) => {
+      moldRepairComparisonParts(widget).forEach((part) => {
+        MOLD_REPAIR_IMAGE_KINDS.forEach((kind) => {
+          const url = moldRepairComparisonImageUrl(part, kind.key)
+          if (url) loadMoldRepairComparisonImage(url)
+        })
+      })
+    })
+  })
+}
+function retryMoldRepairComparisonImage(part = {}, kind = '') {
+  const url = moldRepairComparisonImageUrl(part, kind)
+  if (url) loadMoldRepairComparisonImage(url, true)
+}
+function previewMoldRepairComparisonPart(part = {}, kind = '') {
+  const current = moldRepairComparisonImagePath(part, kind)
+  const urls = MOLD_REPAIR_IMAGE_KINDS
+    .map((item) => moldRepairComparisonImagePath(part, item.key))
+    .filter(Boolean)
+  if (!current || !urls.length) {
+    const url = moldRepairComparisonImageUrl(part, kind)
+    if (url && !moldRepairComparisonImageLoading(part, kind)) loadMoldRepairComparisonImage(url, true)
+    return
+  }
+  uni.previewImage({
+    current,
+    urls,
+    fail: () => toast.showToast('截图预览失败')
+  })
+}
 function normalizeInteraction(value) {
   const source = record(value)
   const actionType = firstText(source.actionType, source.action_type)
@@ -2874,7 +3069,11 @@ async function initPage() {
   await openTodo()
 }
 onLoad(initPage)
-onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoData() })
+onShow(() => {
+  if (!initialized.value) return
+  if (currentMode.value === 'todo') loadTodoData()
+  if (currentMode.value === 'chat' && sessionId.value) refreshCurrentSessionMessages()
+})
 </script>
 
 <style scoped>
@@ -3064,6 +3263,7 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .is-user .avatar { background:#2563eb; }
 .avatar text { color:#fff; font-size:22rpx; font-weight:900; }
 .bubble-wrap { max-width:74%; min-width:0; }
+.bubble-wrap.has-wide-content { width:calc(100% - 86rpx); max-width:calc(100% - 86rpx); }
 .is-user .bubble-wrap { display:flex; flex-direction:column; align-items:flex-end; }
 .message-meta { display:flex; gap:10rpx; margin-bottom:8rpx; color:#64748b; font-size:20rpx; }
 .bubble { display:inline-block; max-width:100%; padding:18rpx 22rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; }
@@ -3077,6 +3277,12 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .ai-result-title { display:block; color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; word-break:break-word; }
 .ai-result-subtitle,.ai-result-message { display:block; margin-top:4rpx; color:#64748b; font-size:20rpx; line-height:1.4; word-break:break-word; }
 .ai-result-badge { flex:0 0 auto; padding:4rpx 12rpx; border-radius:999rpx; border:1rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:19rpx; font-weight:900; }
+.ai-result-stats { margin-top:12rpx; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border:1rpx solid #e2e8f0; border-radius:10rpx; overflow:hidden; }
+.ai-result-stats view { min-width:0; min-height:78rpx; padding:10rpx 8rpx; border-right:1rpx solid #e2e8f0; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; text-align:center; box-sizing:border-box; }
+.ai-result-stats view:nth-child(4n) { border-right:0; }
+.ai-result-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ai-result-stats text:first-child { color:#0f172a; font-size:23rpx; line-height:1.3; font-weight:900; }
+.ai-result-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:18rpx; line-height:1.3; }
 .ai-result-section { margin-top:12rpx; }
 .ai-result-section-head { display:flex; align-items:center; justify-content:space-between; gap:10rpx; margin-bottom:8rpx; }
 .ai-result-section-head text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
@@ -3087,6 +3293,33 @@ onShow(() => { if (initialized.value && currentMode.value === 'todo') loadTodoDa
 .widget-row text.is-clickable { text-decoration:underline; }
 .widget-head { background:#f8fafc; }
 .widget-head text { color:#64748b; font-weight:900; }
+.mold-repair-comparison-list { margin-top:12rpx; display:grid; gap:12rpx; }
+.mold-repair-comparison { width:100%; min-width:0; padding:14rpx; border:1rpx solid #cbd5e1; border-radius:14rpx; background:#fff; box-sizing:border-box; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
+.mold-repair-comparison-head { display:flex; align-items:center; gap:12rpx; min-width:0; }
+.mold-repair-comparison-icon { flex:0 0 auto; width:52rpx; height:52rpx; border-radius:10rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
+.mold-repair-comparison-head > view:last-child { flex:1; min-width:0; display:grid; gap:4rpx; }
+.mold-repair-comparison-head > view:last-child text:first-child { color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; }
+.mold-repair-comparison-head > view:last-child text:last-child { color:#64748b; font-size:19rpx; line-height:1.35; word-break:break-word; }
+.mold-repair-comparison-parts { margin-top:14rpx; border-top:1rpx solid #e2e8f0; }
+.mold-repair-comparison-part { padding:16rpx 0 4rpx; }
+.mold-repair-comparison-part + .mold-repair-comparison-part { margin-top:12rpx; border-top:1rpx solid #e2e8f0; }
+.mold-repair-comparison-part-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12rpx; min-width:0; }
+.mold-repair-comparison-part-head > view { flex:1; min-width:0; display:flex; align-items:center; gap:10rpx; flex-wrap:wrap; }
+.mold-repair-comparison-part-head > view text:first-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.mold-repair-comparison-part-head > view text:last-child { padding:3rpx 9rpx; border-radius:8rpx; background:#f1f5f9; color:#475569; font-size:18rpx; }
+.mold-repair-comparison-status { flex:0 1 auto; max-width:48%; padding:4rpx 10rpx; border-radius:8rpx; font-size:18rpx; line-height:1.35; font-weight:900; text-align:center; word-break:break-word; }
+.mold-repair-comparison-status.is-different { background:#fff7ed; color:#c2410c; }
+.mold-repair-comparison-status.is-identical { background:#ecfdf5; color:#047857; }
+.mold-repair-comparison-status.is-missing { background:#f1f5f9; color:#64748b; }
+.mold-repair-comparison-grid { margin-top:12rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.mold-repair-comparison-pane { min-width:0; }
+.mold-repair-comparison-pane > text { display:block; margin-bottom:7rpx; color:#475569; font-size:19rpx; line-height:1.3; font-weight:900; }
+.mold-repair-comparison-image-shell { width:100%; height:220rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; overflow:hidden; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.mold-repair-comparison-image { width:100%; height:100%; }
+.mold-repair-comparison-state { width:100%; min-width:0; height:100%; padding:14rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8rpx; box-sizing:border-box; color:#64748b; text-align:center; }
+.mold-repair-comparison-state > text { max-width:100%; font-size:18rpx; line-height:1.35; word-break:break-word; }
+.mold-repair-comparison-state.is-error { color:#b91c1c; }
+.mold-repair-comparison-state button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 12rpx; border:1rpx solid #fecaca; border-radius:8rpx; background:#fff; color:#b91c1c; display:flex; align-items:center; justify-content:center; gap:5rpx; font-size:18rpx; font-weight:900; }
 .design-upload-card { margin-top:12rpx; padding:12rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fbff; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
 .design-upload-head { display:flex; align-items:center; gap:12rpx; min-width:0; }
 .design-upload-icon { flex:0 0 auto; width:52rpx; height:52rpx; border-radius:12rpx; background:#dcefe8; display:flex; align-items:center; justify-content:center; }

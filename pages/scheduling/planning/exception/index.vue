@@ -243,7 +243,7 @@ const typeOptions = [
   { text: '工序延期', value: 'delay' },
   { text: '零件报废', value: 'scrap' },
   { text: '零件返修', value: 'rework' },
-  { text: '修模改模', value: 'mold_repair_modify' },
+  { text: '修图改图', value: 'mold_repair_modify' },
   { text: '委外质量异常', value: 'outsourcing_quality_issue' },
   { text: '委外交期异常', value: 'outsourcing_delay' },
   { text: '入库后退货', value: 'post_inbound_return' },
@@ -601,7 +601,7 @@ onShow(() => {
 .stats-grid text:last-child { display:block; margin-top:7rpx; color:#0f172a; font-size:27rpx; font-weight:900; }
 .toolbar-card { margin-top:16rpx; padding:14rpx; }
 .filter-row,.action-row,.select-row { display:flex; gap:10rpx; align-items:center; }
-.filter-row > *,.select-row > *:first-child { flex:1; min-width:0; }
+.filter-row uni-data-select,.select-row uni-data-select { flex:1; min-width:0; }
 .action-row { margin-top:12rpx; display:grid; grid-template-columns:1fr 1fr; }
 button::after { border:0; }
 .primary-btn,.secondary-btn,.mini-btn,.popup-close,.icon-btn,.handle-tab,.submit-btn { margin:0; padding:0; border:0; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }

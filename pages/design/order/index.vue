@@ -271,6 +271,10 @@
                   <text v-if="hasText(sizeText(item))">尺寸 {{ sizeText(item) }}</text>
                   <text>供应商 {{ displayText(item.supplierName) }}</text>
                 </view>
+                <view v-if="hasText(item.modifyReason)" class="modify-reason">
+                  <text>修改原因</text>
+                  <text>{{ item.modifyReason }}</text>
+                </view>
                 <view v-if="hasText(item.scrapDecisionLabel)" class="idle-box">
                   <text>{{ item.scrapDecisionLabel }}</text>
                   <text v-if="item.purchaseQuantityAfterDeduction != null">采购余量 {{ numberText(item.purchaseQuantityAfterDeduction) }}</text>
@@ -278,6 +282,13 @@
                 <view v-if="canShowIdleMatch(item) || canReleaseIdleDecision(item)" class="idle-actions">
                   <button v-if="canShowIdleMatch(item)" class="idle-action choose" :disabled="idleActionSubmitting" @click="openIdleDecision(item)">选择闲置料</button>
                   <button v-if="canReleaseIdleDecision(item)" class="idle-action release" :disabled="idleActionSubmitting" @click="releaseIdleDecision(item)">释放闲置料</button>
+                </view>
+                <view v-if="item.editable || hasText(item.editBlockedReason)" class="material-actions">
+                  <text v-if="!item.editable" class="edit-blocked-reason">{{ item.editBlockedReason }}</text>
+                  <button v-else class="material-edit-btn" @click="openItemEdit(item)">
+                    <uni-icons type="compose" size="15" color="#2563eb" />
+                    <text>修改</text>
+                  </button>
                 </view>
               </view>
             </view>
@@ -288,6 +299,80 @@
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
           <button v-if="canShowApproveButton" class="primary-btn action-btn" :disabled="submitting" @click="confirmApprove">
             {{ submitting ? '处理中...' : '审批通过' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup
+      ref="itemEditPopup"
+      type="bottom"
+      background-color="#ffffff"
+      :is-mask-click="false"
+      @change="onItemEditPopupChange"
+    >
+      <view class="popup-panel item-edit-panel">
+        <view class="popup-head">
+          <view class="popup-title-wrap">
+            <text class="popup-title">修改物料明细</text>
+            <text class="popup-subtitle">{{ itemEditSubtitle }}</text>
+          </view>
+          <button class="popup-close" :disabled="itemEditSubmitting" @click="closeItemEdit">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+
+        <scroll-view scroll-y class="item-edit-body">
+          <view class="item-edit-context">
+            <view>
+              <text>物料名称</text>
+              <text>{{ displayText(activeEditItem?.materialName) }}</text>
+            </view>
+            <view>
+              <text>物料编码</text>
+              <text>{{ displayText(activeEditItem?.materialNo) }}</text>
+            </view>
+          </view>
+
+          <view class="field-block">
+            <text class="label">材质</text>
+            <input
+              v-model="itemEditForm.materialMark"
+              class="form-input"
+              maxlength="100"
+              placeholder="请输入材质"
+              placeholder-class="form-placeholder"
+            />
+          </view>
+
+          <view class="field-block">
+            <text class="label">规格</text>
+            <input
+              v-model="itemEditForm.specification"
+              class="form-input"
+              maxlength="200"
+              placeholder="请输入规格"
+              placeholder-class="form-placeholder"
+            />
+          </view>
+
+          <view class="field-block">
+            <text class="label required-label">修改原因</text>
+            <textarea
+              v-model="itemEditForm.modifyReason"
+              class="form-textarea"
+              maxlength="500"
+              :show-confirm-bar="false"
+              placeholder="请填写修改原因"
+              placeholder-class="form-placeholder"
+            />
+          </view>
+        </scroll-view>
+
+        <view class="form-actions item-edit-actions">
+          <button class="ghost-btn action-btn" :disabled="itemEditSubmitting" @click="closeItemEdit">取消</button>
+          <button class="primary-btn action-btn" :disabled="itemEditSubmitting" @click="saveItemEdit">
+            {{ itemEditSubmitting ? '保存中...' : '保存修改' }}
           </button>
         </view>
       </view>
@@ -353,6 +438,7 @@ const toast = useToast()
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const itemEditPopup = ref(null)
 const idleDecisionPopup = ref(null)
 const filterVisible = ref(false)
 const initialized = ref(false)
@@ -363,15 +449,23 @@ const submitting = ref(false)
 const orderRows = ref([])
 const total = ref(0)
 const activeRow = ref(null)
+const activeEditItem = ref(null)
 const routeRequestId = ref('')
 const activeIdleRow = ref(null)
 const activeIdleCandidates = ref([])
 const idleActionSubmitting = ref(false)
 const idleActionError = ref('')
+const itemEditSubmitting = ref(false)
 
 const queryForm = reactive({
   keyword: '',
   status: '',
+})
+
+const itemEditForm = reactive({
+  materialMark: '',
+  specification: '',
+  modifyReason: '',
 })
 
 const detail = reactive(createEmptyDetail())
@@ -392,6 +486,10 @@ const filterButtonText = computed(() => queryForm.status ? activeStatusLabel.val
 const listTipText = computed(() => `状态：${activeStatusLabel.value}，共 ${total.value || orderRows.value.length} 单`)
 const detailTitle = computed(() => displayText(detail.orderNo || activeRow.value?.orderNo, '设计订单详情'))
 const detailSubtitle = computed(() => `${displayText(detail.moldNo || activeRow.value?.moldNo)} · ${displayText(detail.currentStatusLabel || activeRow.value?.statusLabel)}`)
+const itemEditSubtitle = computed(() => {
+  const item = activeEditItem.value
+  return item ? `${displayText(item.materialNo)} · ${displayText(item.materialName)}` : '物料明细'
+})
 const canShowApproveButton = computed(() => Boolean(detail.canDesignApprove) && canOperateDesignOrder.value)
 const idleDecisionSummary = computed(() => {
   const label = trimText(activeIdleRow.value?.scrapDecisionLabel || activeIdleRow.value?.scrapMatchSummary)
@@ -538,6 +636,9 @@ function normalizeDetail(source = {}) {
       quantity: item.quantity ?? 0,
       statusLabel: item.statusLabel ?? item.status_label ?? '',
       supplierName: item.supplierName ?? item.supplier_name ?? '',
+      editable: booleanValue(item.editable) === true,
+      editBlockedReason: item.editBlockedReason ?? item.edit_blocked_reason ?? '',
+      requestStageCode: item.requestStageCode ?? item.request_stage_code ?? '',
       modifyReason: item.modifyReason ?? item.modify_reason ?? '',
       scrapMatchAvailable: booleanValue(item.scrapMatchAvailable ?? item.scrap_match_available),
       scrapMatchSummary: item.scrapMatchSummary ?? item.scrap_match_summary ?? '',
@@ -918,12 +1019,88 @@ async function openDetail(row = {}) {
 }
 
 function closeDetail() {
+  if (!itemEditSubmitting.value) itemEditPopup.value?.close?.()
   detailPopup.value?.close?.()
 }
 
 function onDetailPopupChange(event) {
   if (!event?.show) {
     activeRow.value = null
+  }
+}
+
+function resetItemEdit() {
+  activeEditItem.value = null
+  itemEditForm.materialMark = ''
+  itemEditForm.specification = ''
+  itemEditForm.modifyReason = ''
+}
+
+function openItemEdit(item = {}) {
+  if (!item.editable) {
+    toast.showErrorToast(displayText(item.editBlockedReason, '当前物料禁止修改'))
+    return
+  }
+  if (!item.id) {
+    toast.showErrorToast('物料明细缺少标识')
+    return
+  }
+  activeEditItem.value = item
+  itemEditForm.materialMark = trimText(item.materialMark)
+  itemEditForm.specification = trimText(item.specification)
+  itemEditForm.modifyReason = trimText(item.modifyReason)
+  itemEditPopup.value?.open?.('bottom')
+}
+
+function closeItemEdit() {
+  if (!itemEditSubmitting.value) itemEditPopup.value?.close?.()
+}
+
+function onItemEditPopupChange(event) {
+  if (!event?.show && !itemEditSubmitting.value) resetItemEdit()
+}
+
+async function saveItemEdit() {
+  if (itemEditSubmitting.value) return
+  const item = activeEditItem.value
+  if (!item?.id) {
+    toast.showErrorToast('物料明细缺少标识')
+    return
+  }
+  const materialMark = trimText(itemEditForm.materialMark)
+  const specification = trimText(itemEditForm.specification)
+  const modifyReason = trimText(itemEditForm.modifyReason)
+  if (!modifyReason) {
+    toast.showErrorToast('请填写修改原因')
+    return
+  }
+  if (materialMark === trimText(item.materialMark) && specification === trimText(item.specification)) {
+    toast.showErrorToast('未检测到变更')
+    return
+  }
+
+  let saved = false
+  itemEditSubmitting.value = true
+  try {
+    const response = await designOrderApi.updateItem(item.id, {
+      materialMark,
+      specification,
+      modifyReason,
+    })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '修改设计订单明细失败')
+    saved = true
+    toast.showSuccessToast('修改成功')
+    itemEditPopup.value?.close?.()
+    try {
+      await refreshCurrentDetail()
+    } catch (error) {
+      toast.showErrorToast(error?.message || '修改已保存，但详情刷新失败')
+    }
+  } catch (error) {
+    toast.showErrorToast(error?.message || '修改设计订单明细失败')
+  } finally {
+    itemEditSubmitting.value = false
+    if (saved) resetItemEdit()
   }
 }
 
@@ -1087,6 +1264,24 @@ button::after { border:0; }
 .item-status text { font-size:21rpx; font-weight:900; }
 .material-meta { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:12rpx; }
 .material-meta text { padding:7rpx 12rpx; border-radius:999rpx; background:#fff; color:#64748b; font-size:21rpx; }
+.modify-reason { margin-top:12rpx; padding:12rpx; border-radius:14rpx; background:#fff7ed; color:#9a3412; font-size:22rpx; line-height:1.45; display:flex; flex-direction:column; gap:4rpx; }
+.modify-reason text:first-child { color:#c2410c; font-weight:900; }
+.material-actions { min-height:54rpx; margin-top:12rpx; padding-top:12rpx; border-top:2rpx solid #e2e8f0; display:flex; align-items:center; justify-content:flex-end; gap:12rpx; }
+.edit-blocked-reason { flex:1; min-width:0; color:#94a3b8; font-size:20rpx; line-height:1.4; word-break:break-word; }
+.material-edit-btn { width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 22rpx; border:2rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.item-edit-panel { max-height:88vh; display:flex; flex-direction:column; }
+.item-edit-body { flex:1; min-height:0; max-height:64vh; padding-bottom:8rpx; box-sizing:border-box; }
+.item-edit-context { margin-top:18rpx; padding:16rpx; border:2rpx solid #dbe5f1; border-radius:16rpx; background:#f8fafc; display:grid; grid-template-columns:1fr 1fr; gap:14rpx; }
+.item-edit-context view { min-width:0; }
+.item-edit-context text:first-child { display:block; color:#94a3b8; font-size:20rpx; }
+.item-edit-context text:last-child { display:block; margin-top:5rpx; color:#0f172a; font-size:24rpx; font-weight:900; word-break:break-word; }
+.required-label::after { content:' *'; color:#dc2626; }
+.form-input,.form-textarea { width:100%; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
+.form-input { height:76rpx; padding:0 18rpx; }
+.form-textarea { min-height:150rpx; padding:16rpx 18rpx; line-height:1.5; }
+.form-placeholder { color:#94a3b8; }
+.item-edit-actions { flex:0 0 auto; margin-top:18rpx; }
+.item-edit-actions button[disabled],.popup-close[disabled] { opacity:.55; }
 .idle-box { margin-top:12rpx; padding:12rpx; border-radius:14rpx; background:#f0fdf4; color:#16a34a; font-size:22rpx; line-height:1.45; display:flex; flex-direction:column; gap:4rpx; }
 .idle-actions { display:flex; flex-wrap:wrap; gap:10rpx; margin-top:12rpx; }
 .idle-action { width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 16rpx; border-radius:12rpx; font-size:22rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
@@ -1113,7 +1308,7 @@ button::after { border:0; }
 .idle-candidate-actions button[disabled],.idle-decision-footer button[disabled] { opacity:.55; }
 .page-bottom-space { height:34rpx; }
 /* #ifdef APP-PLUS */
-.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.progress-list,.approval-list { gap:0; }
+.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.material-actions,.progress-list,.approval-list { gap:0; }
 .query-toolbar > * + *,.foot-actions > * + *,.filter-actions > * + *,.form-actions > * + *,.material-meta > * + * { margin-left:12rpx; }
 .progress-list > * + * { margin-top:12rpx; }
 .approval-list > * + * { margin-top:12rpx; }

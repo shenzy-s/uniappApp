@@ -391,7 +391,7 @@
                 </view>
                 <view class="business-toggle">
                   <button :class="designBusinessType === 'new_model' ? 'active' : ''" @click="changeDesignBusinessType('new_model')">新模</button>
-                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修模改模</button>
+                  <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修图改图</button>
                 </view>
                 <button class="attach-btn" :disabled="sending" @click="chooseDesignFile()">
                   <uni-icons type="paperclip" size="17" color="#2563eb" />
@@ -544,7 +544,7 @@
         </view>
         <view class="business-toggle compact">
           <button :class="designBusinessType === 'new_model' ? 'active' : ''" @click="changeDesignBusinessType('new_model')">新模</button>
-          <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修模改模</button>
+          <button :class="designBusinessType === 'repair_other' ? 'active' : ''" @click="changeDesignBusinessType('repair_other')">修图改图</button>
         </view>
         <button class="attach-btn compact" :disabled="sending" @click="chooseDesignFile()">
           <uni-icons type="paperclip" size="17" color="#2563eb" />
@@ -1082,7 +1082,7 @@ const sheetTypeLabel = computed(() => {
   return map[designSheetType.value] || '五金'
 })
 const businessTypeLabel = computed(() => {
-  const map = { new_model: '新模', repair_other: '修模改模', repair_model: '返修', change_model: '改模' }
+  const map = { new_model: '新模', repair_other: '修图改图', repair_model: '返修', change_model: '改模' }
   return map[designBusinessType.value] || '新模'
 })
 const selectedFileChipText = computed(() => designSheetType.value === 'mold_repair' ? sheetTypeLabel.value : `${sheetTypeLabel.value} / ${businessTypeLabel.value}`)

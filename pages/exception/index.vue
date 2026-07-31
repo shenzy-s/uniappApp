@@ -604,7 +604,7 @@ const sourceTypeOptions = [
 ]
 
 const typeOptions = [
-  { text: '修模改模', label: '修模改模', value: 'mold_repair_modify', sourceTypes: ['design'] },
+  { text: '修图改图', label: '修图改图', value: 'mold_repair_modify', sourceTypes: ['design'] },
   { text: '图纸/版本变更', label: '图纸/版本变更', value: 'design_change', sourceTypes: ['design'] },
   { text: '资料缺失/不一致', label: '资料缺失/不一致', value: 'design_data_issue', sourceTypes: ['design'] },
   { text: '采购延期', label: '采购延期', value: 'purchase_delay', sourceTypes: ['purchase', 'material', 'hardware'] },
@@ -631,7 +631,7 @@ const typeOptions = [
 ]
 
 const sourceModuleMap = {
-  design: ['设计清单', '设计上传-修模改模', '图纸版本', '设变申请'],
+  design: ['设计清单', '设计上传-修图改图', '图纸版本', '设变申请'],
   purchase: ['采购聊天', '采购单', '供应商交期', '采购工作台'],
   material: ['原材料采购', '钢料入库', '物料齐套'],
   hardware: ['五金件采购', '五金件入库', '物料齐套'],

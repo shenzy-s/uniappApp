@@ -967,7 +967,7 @@ function qualityExceptionTypeLabel(value) {
     machine_fault: '机台故障',
     quality_issue: '质量异常',
     other_issue: '其他异常',
-    mold_repair_modify: '修模改模-修改'
+    mold_repair_modify: '修图改图-修改'
   }[value] || value
 }
 
