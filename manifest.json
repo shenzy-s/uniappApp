@@ -1,26 +1,26 @@
 {
-    "name": "模具智采",
-    "appid": "__UNI__B65DBB6",
-    "description": "",
-    "versionName": "1.0.2",
-    "versionCode": 10101,
-    "transformPx": false,
-    "app-plus": {
-        "usingComponents": true,
-        "nvueStyleCompiler": "uni-app",
-        "compilerVersion": 3,
-        "splashscreen": {
-            "alwaysShowBeforeRender": true,
-            "waiting": true,
-            "autoclose": true,
-            "delay": 0
+    "name" : "模具智采",
+    "appid" : "__UNI__B65DBB6",
+    "description" : "",
+    "versionName" : "1.0.2",
+    "versionCode" : 10101,
+    "transformPx" : false,
+    "app-plus" : {
+        "usingComponents" : true,
+        "nvueStyleCompiler" : "uni-app",
+        "compilerVersion" : 3,
+        "splashscreen" : {
+            "alwaysShowBeforeRender" : true,
+            "waiting" : true,
+            "autoclose" : true,
+            "delay" : 0
         },
-        "modules": {
-            "Push": {}
+        "modules" : {
+            "Push" : {}
         },
-        "distribute": {
-            "android": {
-                "permissions": [
+        "distribute" : {
+            "android" : {
+                "permissions" : [
                     "<uses-permission android:name=\"android.permission.INTERNET\"/>",
                     "<uses-permission android:name=\"android.permission.CHANGE_NETWORK_STATE\"/>",
                     "<uses-permission android:name=\"android.permission.MOUNT_UNMOUNT_FILESYSTEMS\"/>",
@@ -38,423 +38,423 @@
                     "<uses-feature android:name=\"android.hardware.camera\"/>",
                     "<uses-permission android:name=\"android.permission.WRITE_SETTINGS\"/>"
                 ],
-                "minSdkVersion": 21,
-                "usesCleartextTraffic": true
+                "minSdkVersion" : 21,
+                "usesCleartextTraffic" : true
             },
-            "ios": {
-                "dSYMs": false
+            "ios" : {
+                "dSYMs" : false
             },
-            "sdkConfigs": {
-                "push": {
-                    "unipush": {
-                        "version": "2",
-                        "offline": true,
-                        "icons": {
-                            "small": {
-                                "hdpi": "static/logo2.png",
-                                "ldpi": "static/logo2.png",
-                                "mdpi": "static/logo2.png",
-                                "xhdpi": "static/logo2.png",
-                                "xxhdpi": "static/logo2.png"
+            "sdkConfigs" : {
+                "push" : {
+                    "unipush" : {
+                        "version" : "2",
+                        "offline" : true,
+                        "icons" : {
+                            "small" : {
+                                "hdpi" : "static/logo2.png",
+                                "ldpi" : "static/logo2.png",
+                                "mdpi" : "static/logo2.png",
+                                "xhdpi" : "static/logo2.png",
+                                "xxhdpi" : "static/logo2.png"
                             }
                         },
-                        "hms": {},
-                        "oppo": {},
-                        "vivo": {},
-                        "honor": {}
+                        "hms" : {},
+                        "oppo" : {},
+                        "vivo" : {},
+                        "honor" : {}
                     }
                 }
             },
-            "icons": {
-                "android": {
-                    "hdpi": "unpackage/res/icons/72x72.png",
-                    "xhdpi": "unpackage/res/icons/96x96.png",
-                    "xxhdpi": "unpackage/res/icons/144x144.png",
-                    "xxxhdpi": "unpackage/res/icons/192x192.png"
+            "icons" : {
+                "android" : {
+                    "hdpi" : "unpackage/res/icons/72x72.png",
+                    "xhdpi" : "unpackage/res/icons/96x96.png",
+                    "xxhdpi" : "unpackage/res/icons/144x144.png",
+                    "xxxhdpi" : "unpackage/res/icons/192x192.png"
                 },
-                "ios": {
-                    "appstore": "unpackage/res/icons/1024x1024.png",
-                    "ipad": {
-                        "app": "unpackage/res/icons/76x76.png",
-                        "app@2x": "unpackage/res/icons/152x152.png",
-                        "notification": "unpackage/res/icons/20x20.png",
-                        "notification@2x": "unpackage/res/icons/40x40.png",
-                        "proapp@2x": "unpackage/res/icons/167x167.png",
-                        "settings": "unpackage/res/icons/29x29.png",
-                        "settings@2x": "unpackage/res/icons/58x58.png",
-                        "spotlight": "unpackage/res/icons/40x40.png",
-                        "spotlight@2x": "unpackage/res/icons/80x80.png"
+                "ios" : {
+                    "appstore" : "unpackage/res/icons/1024x1024.png",
+                    "ipad" : {
+                        "app" : "unpackage/res/icons/76x76.png",
+                        "app@2x" : "unpackage/res/icons/152x152.png",
+                        "notification" : "unpackage/res/icons/20x20.png",
+                        "notification@2x" : "unpackage/res/icons/40x40.png",
+                        "proapp@2x" : "unpackage/res/icons/167x167.png",
+                        "settings" : "unpackage/res/icons/29x29.png",
+                        "settings@2x" : "unpackage/res/icons/58x58.png",
+                        "spotlight" : "unpackage/res/icons/40x40.png",
+                        "spotlight@2x" : "unpackage/res/icons/80x80.png"
                     },
-                    "iphone": {
-                        "app@2x": "unpackage/res/icons/120x120.png",
-                        "app@3x": "unpackage/res/icons/180x180.png",
-                        "notification@2x": "unpackage/res/icons/40x40.png",
-                        "notification@3x": "unpackage/res/icons/60x60.png",
-                        "settings@2x": "unpackage/res/icons/58x58.png",
-                        "settings@3x": "unpackage/res/icons/87x87.png",
-                        "spotlight@2x": "unpackage/res/icons/80x80.png",
-                        "spotlight@3x": "unpackage/res/icons/120x120.png"
+                    "iphone" : {
+                        "app@2x" : "unpackage/res/icons/120x120.png",
+                        "app@3x" : "unpackage/res/icons/180x180.png",
+                        "notification@2x" : "unpackage/res/icons/40x40.png",
+                        "notification@3x" : "unpackage/res/icons/60x60.png",
+                        "settings@2x" : "unpackage/res/icons/58x58.png",
+                        "settings@3x" : "unpackage/res/icons/87x87.png",
+                        "spotlight@2x" : "unpackage/res/icons/80x80.png",
+                        "spotlight@3x" : "unpackage/res/icons/120x120.png"
                     }
                 }
             }
         }
     },
-    "quickapp": {},
-    "mp-weixin": {
-        "appid": "wx5abdcb6e7a7a25c7",
-        "setting": {
-            "urlCheck": false,
-            "minified": true
+    "quickapp" : {},
+    "mp-weixin" : {
+        "appid" : "wx5abdcb6e7a7a25c7",
+        "setting" : {
+            "urlCheck" : false,
+            "minified" : true
         },
-        "optimization": {
-            "subPackages": true
+        "optimization" : {
+            "subPackages" : true
         },
-        "packOptions": {
-            "ignore": [
+        "packOptions" : {
+            "ignore" : [
                 {
-                    "type": "file",
-                    "value": "api/checkExecution.js"
+                    "type" : "file",
+                    "value" : "api/checkExecution.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/common/appVersion.js"
+                    "type" : "file",
+                    "value" : "api/common/appVersion.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/common/index.js"
+                    "type" : "file",
+                    "value" : "api/common/index.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/common/systemMessage.js"
+                    "type" : "file",
+                    "value" : "api/common/systemMessage.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/design/aiConversation.js"
+                    "type" : "file",
+                    "value" : "api/design/aiConversation.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/design/density.js"
+                    "type" : "file",
+                    "value" : "api/design/density.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/design/groupRule.js"
+                    "type" : "file",
+                    "value" : "api/design/groupRule.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/design/managerAiConversation.js"
+                    "type" : "file",
+                    "value" : "api/design/managerAiConversation.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/design/upload.js"
+                    "type" : "file",
+                    "value" : "api/design/upload.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/arrivalConfirm.js"
+                    "type" : "file",
+                    "value" : "api/entrust/arrivalConfirm.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/categoryMapping.js"
+                    "type" : "file",
+                    "value" : "api/entrust/categoryMapping.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/exception.js"
+                    "type" : "file",
+                    "value" : "api/entrust/exception.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/log.js"
+                    "type" : "file",
+                    "value" : "api/entrust/log.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/myOrder.js"
+                    "type" : "file",
+                    "value" : "api/entrust/myOrder.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/production.js"
+                    "type" : "file",
+                    "value" : "api/entrust/production.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/project.js"
+                    "type" : "file",
+                    "value" : "api/entrust/project.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/quotation.js"
+                    "type" : "file",
+                    "value" : "api/entrust/quotation.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/supplier.js"
+                    "type" : "file",
+                    "value" : "api/entrust/supplier.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/entrust/workbench.js"
+                    "type" : "file",
+                    "value" : "api/entrust/workbench.js"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/finance"
+                    "type" : "folder",
+                    "value" : "api/finance"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/generalManager"
+                    "type" : "folder",
+                    "value" : "api/generalManager"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/master"
+                    "type" : "folder",
+                    "value" : "api/master"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/partStatus"
+                    "type" : "folder",
+                    "value" : "api/partStatus"
                 },
                 {
-                    "type": "file",
-                    "value": "api/processor/index.js"
+                    "type" : "file",
+                    "value" : "api/processor/index.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/production/assembly.js"
+                    "type" : "file",
+                    "value" : "api/production/assembly.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/production/partCheck.js"
+                    "type" : "file",
+                    "value" : "api/production/partCheck.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/production/plannerAiConversation.js"
+                    "type" : "file",
+                    "value" : "api/production/plannerAiConversation.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/production/preplanOrder.js"
+                    "type" : "file",
+                    "value" : "api/production/preplanOrder.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/decision.js"
+                    "type" : "file",
+                    "value" : "api/purchase/decision.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/hardwarePrice.js"
+                    "type" : "file",
+                    "value" : "api/purchase/hardwarePrice.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/index.js"
+                    "type" : "file",
+                    "value" : "api/purchase/index.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/managerAiConversation.js"
+                    "type" : "file",
+                    "value" : "api/purchase/managerAiConversation.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/managerAiConversationAdapter.js"
+                    "type" : "file",
+                    "value" : "api/purchase/managerAiConversationAdapter.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/order.js"
+                    "type" : "file",
+                    "value" : "api/purchase/order.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/orderCenterAdapter.js"
+                    "type" : "file",
+                    "value" : "api/purchase/orderCenterAdapter.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/procurementProjectTree.js"
+                    "type" : "file",
+                    "value" : "api/purchase/procurementProjectTree.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/procurementRoleContext.js"
+                    "type" : "file",
+                    "value" : "api/purchase/procurementRoleContext.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/receiveSite.js"
+                    "type" : "file",
+                    "value" : "api/purchase/receiveSite.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/receiveSitePriority.js"
+                    "type" : "file",
+                    "value" : "api/purchase/receiveSitePriority.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/request.js"
+                    "type" : "file",
+                    "value" : "api/purchase/request.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/splitGroup.js"
+                    "type" : "file",
+                    "value" : "api/purchase/splitGroup.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/steelPrice.js"
+                    "type" : "file",
+                    "value" : "api/purchase/steelPrice.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/supplierDelivery.js"
+                    "type" : "file",
+                    "value" : "api/purchase/supplierDelivery.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/supplierDeliveryException.js"
+                    "type" : "file",
+                    "value" : "api/purchase/supplierDeliveryException.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/supplierDeliveryScan.js"
+                    "type" : "file",
+                    "value" : "api/purchase/supplierDeliveryScan.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/supplierInbound.js"
+                    "type" : "file",
+                    "value" : "api/purchase/supplierInbound.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/supplierOrder.js"
+                    "type" : "file",
+                    "value" : "api/purchase/supplierOrder.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/purchase/workbench.js"
+                    "type" : "file",
+                    "value" : "api/purchase/workbench.js"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/reconcile"
+                    "type" : "folder",
+                    "value" : "api/reconcile"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/scheduling"
+                    "type" : "folder",
+                    "value" : "api/scheduling"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/supplier"
+                    "type" : "folder",
+                    "value" : "api/supplier"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/auxiliaryResource.js"
+                    "type" : "file",
+                    "value" : "api/system/auxiliaryResource.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/bom.js"
+                    "type" : "file",
+                    "value" : "api/system/bom.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/contract.js"
+                    "type" : "file",
+                    "value" : "api/system/contract.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/dept.js"
+                    "type" : "file",
+                    "value" : "api/system/dept.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/equipment.js"
+                    "type" : "file",
+                    "value" : "api/system/equipment.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/mold.js"
+                    "type" : "file",
+                    "value" : "api/system/mold.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/operation.js"
+                    "type" : "file",
+                    "value" : "api/system/operation.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/part.js"
+                    "type" : "file",
+                    "value" : "api/system/part.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/process.js"
+                    "type" : "file",
+                    "value" : "api/system/process.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/project.js"
+                    "type" : "file",
+                    "value" : "api/system/project.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/role.js"
+                    "type" : "file",
+                    "value" : "api/system/role.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/system/skill.js"
+                    "type" : "file",
+                    "value" : "api/system/skill.js"
                 },
                 {
-                    "type": "folder",
-                    "value": "api/warehouse"
+                    "type" : "folder",
+                    "value" : "api/warehouse"
                 },
                 {
-                    "type": "file",
-                    "value": "api/work/index.js"
+                    "type" : "file",
+                    "value" : "api/work/index.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/work/workOrderReport.js"
+                    "type" : "file",
+                    "value" : "api/work/workOrderReport.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/work/workReport.js"
+                    "type" : "file",
+                    "value" : "api/work/workReport.js"
                 },
                 {
-                    "type": "file",
-                    "value": "api/workflow/processDefinition.js"
+                    "type" : "file",
+                    "value" : "api/workflow/processDefinition.js"
                 },
                 {
-                    "type": "file",
-                    "value": "hooks/useProcurementProjectTree.js"
+                    "type" : "file",
+                    "value" : "hooks/useProcurementProjectTree.js"
                 },
                 {
-                    "type": "file",
-                    "value": "hooks/useRoleAiConversation.js"
+                    "type" : "file",
+                    "value" : "hooks/useRoleAiConversation.js"
                 },
                 {
-                    "type": "folder",
-                    "value": "services"
+                    "type" : "folder",
+                    "value" : "services"
                 },
                 {
-                    "type": "file",
-                    "value": "store/app.js"
+                    "type" : "file",
+                    "value" : "store/app.js"
                 },
                 {
-                    "type": "file",
-                    "value": "store/index.js"
+                    "type" : "file",
+                    "value" : "store/index.js"
                 },
                 {
-                    "type": "file",
-                    "value": "store/materialInboundDraft.js"
+                    "type" : "file",
+                    "value" : "store/materialInboundDraft.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/appUpdate.js"
+                    "type" : "file",
+                    "value" : "utils/appUpdate.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/common.js"
+                    "type" : "file",
+                    "value" : "utils/common.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/date-sheet.js"
+                    "type" : "file",
+                    "value" : "utils/date-sheet.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/equipment.js"
+                    "type" : "file",
+                    "value" : "utils/equipment.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/format.js"
+                    "type" : "file",
+                    "value" : "utils/format.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/index.js"
+                    "type" : "file",
+                    "value" : "utils/index.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/reconcileWorkflowApproval.js"
+                    "type" : "file",
+                    "value" : "utils/reconcileWorkflowApproval.js"
                 },
                 {
-                    "type": "file",
-                    "value": "utils/validate.js"
+                    "type" : "file",
+                    "value" : "utils/validate.js"
                 }
             ]
         },
-        "usingComponents": true,
-        "lazyCodeLoading": "requiredComponents"
+        "usingComponents" : true,
+        "lazyCodeLoading" : "requiredComponents"
     },
-    "mp-alipay": {
-        "usingComponents": true
+    "mp-alipay" : {
+        "usingComponents" : true
     },
-    "mp-baidu": {
-        "usingComponents": true
+    "mp-baidu" : {
+        "usingComponents" : true
     },
-    "mp-toutiao": {
-        "usingComponents": true
+    "mp-toutiao" : {
+        "usingComponents" : true
     },
-    "uniStatistics": {
-        "enable": false
+    "uniStatistics" : {
+        "enable" : false
     },
-    "vueVersion": "3"
+    "vueVersion" : "3"
 }
