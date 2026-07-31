@@ -683,6 +683,8 @@ defineExpose({ load })
   height: 88vh;
   border-radius: 28rpx 28rpx 0 0;
   background: #f4f7fb;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -693,7 +695,8 @@ defineExpose({ load })
 }
 
 .award-dialog-scroll {
-  height: calc(88vh - 210rpx);
+  flex: 1;
+  min-height: 0;
 }
 
 .dialog-section,
@@ -881,6 +884,7 @@ defineExpose({ load })
 }
 
 .award-dialog-actions {
+  flex: none;
   padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));
   border-top: 1rpx solid #dbe3ee;
   background: #fff;
@@ -888,12 +892,21 @@ defineExpose({ load })
 
 .award-dialog-actions button {
   flex: 1;
+  height: 76rpx;
+  min-height: 76rpx;
   margin: 0;
+  padding: 0 20rpx;
   border: 1rpx solid #cbd5e1;
   border-radius: 14rpx;
   background: #fff;
   color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-size: 26rpx;
+  font-weight: 700;
+  line-height: 1;
+  box-sizing: border-box;
 }
 
 .award-dialog-actions button.primary {

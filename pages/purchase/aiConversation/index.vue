@@ -1746,8 +1746,9 @@ function uniqueTexts(values) {
 }
 
 function payloadOf(row = {}) {
-  const payload = record(row.payload)
-  return Object.keys(payload).length ? payload : row
+  const source = record(row)
+  const payload = record(source.payload)
+  return Object.keys(payload).length ? payload : source
 }
 
 function notificationPayload(notification) { return record(notification?.payload) }
@@ -1937,10 +1938,11 @@ function drawingAnomalyMeta(item) {
 }
 
 function todoSource(todo = {}) {
-  const payload = payloadOf(todo)
-  const order = record(payload.order || todo.order)
+  const source = record(todo)
+  const payload = payloadOf(source)
+  const order = record(payload.order || source.order)
   const orderPayload = payloadOf(order)
-  const quote = record(payload.quoteResult || payload.quote_result || todo.quoteResult || todo.quote_result)
+  const quote = record(payload.quoteResult || payload.quote_result || source.quoteResult || source.quote_result)
   const erpPayload = record(payload.erpPayload || payload.erp_payload || order.erpPayload || order.erp_payload)
   return { payload, order, orderPayload, quote, erpPayload }
 }
@@ -2678,6 +2680,8 @@ function workbenchStateValues(row = {}) {
 }
 
 function workbenchStatusFromRow(row = {}) {
+  row = record(row)
+  if (!Object.keys(row).length) return { label: '暂无状态', tone: 'muted' }
   const executions = workbenchExecutionRows(row)
   if (executions.length) return aggregateWorkbenchStatus(executions)
   const records = workbenchSourceRecords(row)
@@ -2848,7 +2852,8 @@ function workbenchRowProgress(row = {}) {
 }
 
 function workbenchExecutionRows(row = {}) {
-  return normalizeList(row.executionRows).map((item) => record(item)).filter(recordHasValues)
+  const source = record(row)
+  return normalizeList(source.executionRows).map((item) => record(item)).filter(recordHasValues)
 }
 
 function workbenchPurchaseOrderRows(row = {}) {
@@ -4097,8 +4102,10 @@ function quoteCandidateTaxInfo(candidate = {}) {
 }
 
 function todoQuoteCandidates(todo = {}) {
+  const source = record(todo)
+  if (!Object.keys(source).length) return []
   const seen = new Set()
-  return todoQuoteCandidateSources(todo).map((candidate, index) => {
+  return todoQuoteCandidateSources(source).map((candidate, index) => {
     const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
     const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
     const supplierCode = firstText(candidate.supplierCode, candidate.supplier_code, candidate.partnerCode, candidate.partner_code, candidate.vendorCode, candidate.vendor_code)
@@ -4150,7 +4157,7 @@ function todoQuoteCandidates(todo = {}) {
       deliveryDate,
       deliveryLabel: deliveryDate ? `交期：${deliveryDate}` : '交期待确认',
       lines,
-      displayLines: lines.length ? quoteDisplayLines(todo, { ...candidate, lines }) : [],
+      displayLines: lines.length ? quoteDisplayLines(source, { ...candidate, lines }) : [],
       detailCount: lines.length,
       hasQuote
     }
