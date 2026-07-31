@@ -89,6 +89,14 @@ export const dashboardWorkbenchApi = {
     )
   },
 
+  purchaseSplitRows() {
+    return execute(
+      () => http.get('/purchase/workbench/split/list'),
+      '鍔犺浇閲囪喘鎷嗗崟寰呭姙澶辫触',
+      { data: [] }
+    )
+  },
+
   workOrderOverview(query = {}) {
     return execute(
       () => http.get('/production/workOrder/overview', cleanQuery(query)),

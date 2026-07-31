@@ -371,6 +371,9 @@
                         </view>
                         <purchase-agent-split-workbench
                           v-if="todoSplitExpanded(purchaseOrder)"
+                          :can-claim="publishInquiryCanClaim"
+                          :can-process="publishInquiryCanProcess"
+                          :claiming="publishInquiryClaiming"
                           :detail-count="publishInquiryDetailCount"
                           :expanded-groups="expandedPublishGroups"
                           :flow-label="publishInquiryFlowLabel"
@@ -379,7 +382,11 @@
                           :quote-ttl-hours="publishInquiryQuoteTtlHours"
                           :receive-sites="receiveSiteOptions"
                           :refreshing="publishInquiryRefreshing"
+                          :pending-claim="publishInquiryPendingClaim"
+                          :status-label="publishInquiryStatusLabel"
                           :submitting="publishInquirySubmitting"
+                          :title="publishInquiryPopupTitle"
+                          @claim="claimPublishInquiryRequest"
                           @close="closePublishInquiryPopup"
                           @download="downloadTodoDetailDrawing"
                           @maintain="openSplitAdjustment(purchaseOrder)"
@@ -444,6 +451,9 @@
                     </view>
                     <purchase-agent-split-workbench
                       v-if="todoSplitExpanded(row)"
+                      :can-claim="publishInquiryCanClaim"
+                      :can-process="publishInquiryCanProcess"
+                      :claiming="publishInquiryClaiming"
                       :detail-count="publishInquiryDetailCount"
                       :expanded-groups="expandedPublishGroups"
                       :flow-label="publishInquiryFlowLabel"
@@ -452,7 +462,11 @@
                       :quote-ttl-hours="publishInquiryQuoteTtlHours"
                       :receive-sites="receiveSiteOptions"
                       :refreshing="publishInquiryRefreshing"
+                      :pending-claim="publishInquiryPendingClaim"
+                      :status-label="publishInquiryStatusLabel"
                       :submitting="publishInquirySubmitting"
+                      :title="publishInquiryPopupTitle"
+                      @claim="claimPublishInquiryRequest"
                       @close="closePublishInquiryPopup"
                       @download="downloadTodoDetailDrawing"
                       @maintain="openSplitAdjustment(row)"
@@ -1080,7 +1094,7 @@
         <view class="popup-head split-workbench-head">
           <view class="split-workbench-title">
             <text>{{ publishInquiryPopupTitle }}</text>
-            <text v-if="publishInquiryIsSplitHandling" class="split-status-badge">待拆单</text>
+            <text v-if="publishInquiryIsSplitHandling" class="split-status-badge">{{ publishInquiryStatusLabel }}</text>
           </view>
           <view class="split-head-actions">
             <button :disabled="publishInquiryRefreshing" @click="refreshPublishSplitDetail">
@@ -1127,6 +1141,7 @@
                     v-for="site in receiveSiteOptions"
                     :key="site.receiveSiteId"
                     :class="publishReceiveSiteClass(group, site)"
+                    :disabled="!publishInquiryCanProcess"
                     @click="selectPublishReceiveSite(index, site)"
                   >
                     {{ site.optionLabel }}
@@ -1165,12 +1180,23 @@
             </view>
           </view>
           <view v-else-if="publishInquiryRefreshing" class="state-card dashed">正在同步拆单明细...</view>
-          <view v-else class="state-card dashed">当前任务没有可处理的拆单分组。</view>
+          <view v-else class="state-card dashed">{{ publishInquiryPendingClaim ? '当前任务没有可查看的拆单分组。' : '当前任务没有可处理的拆单分组。' }}</view>
           <view class="split-scroll-bottom-space" />
         </scroll-view>
 
         <view class="split-workbench-footer">
           <button
+            v-if="publishInquiryPendingClaim && publishInquiryCanClaim"
+            class="primary-wide-btn"
+            :disabled="publishInquiryClaiming"
+            @click="claimPublishInquiryRequest"
+          >
+            <uni-icons type="paperplane" size="17" color="#ffffff" />
+            <text>{{ publishInquiryClaiming ? '领取中...' : '领取处理' }}</text>
+          </button>
+          <text v-else-if="publishInquiryPendingClaim" class="split-readonly-message">当前账号仅可只读查看，等待符合责任域的采购人员领取。</text>
+          <button
+            v-else-if="publishInquiryCanProcess"
             class="split-maintain-btn"
             :disabled="publishInquirySubmitting || publishInquiryRefreshing"
             @click="openSplitAdjustment(publishInquiryTarget)"
@@ -1179,6 +1205,7 @@
             <text>维护临时分组</text>
           </button>
           <button
+            v-if="!publishInquiryPendingClaim && publishInquiryCanProcess"
             class="primary-wide-btn"
             :disabled="publishInquirySubmitting || publishInquiryRefreshing || !publishInquiryGroups.length"
             @click="submitPublishInquiry"
@@ -1186,6 +1213,7 @@
             <uni-icons type="paperplane" size="17" color="#ffffff" />
             <text>{{ publishInquirySubmitting ? publishInquirySubmittingLabel : publishInquiryConfirmLabel }}</text>
           </button>
+          <text v-if="!publishInquiryPendingClaim && !publishInquiryCanProcess" class="split-readonly-message">采购处理权限仅向 ERP 记录的领取人开放。</text>
         </view>
       </view>
     </uni-popup>
@@ -1489,6 +1517,7 @@ const receiveSiteOptions = ref([])
 const receiveSiteLoading = ref(false)
 const publishInquirySubmitting = ref(false)
 const publishInquiryRefreshing = ref(false)
+const publishInquiryClaiming = ref(false)
 const splitAdjustmentTarget = ref(null)
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
@@ -1599,10 +1628,28 @@ const priceApprovalCanSubmit = computed(() => Boolean(
 ))
 const publishRefreshTaskId = computed(() => todoBuyerTaskId(publishInquiryTarget.value))
 const publishInquiryIsSplitHandling = computed(() => isPendingSplitTodo(publishInquiryTarget.value))
-const publishInquiryPopupTitle = computed(() => publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
-const publishInquiryPopupHint = computed(() => publishInquiryIsSplitHandling.value
-  ? '选择每个固定分组的收货地区后提交，系统会自动进入询价或已有价直采派单。'
-  : '确认拆单分组与收货点后发布询价。')
+const publishInquiryPendingClaim = computed(() => todoClaimStatus(publishInquiryTarget.value) === 'pending')
+const publishInquiryCanClaim = computed(() => publishInquiryPendingClaim.value && todoCanClaim(publishInquiryTarget.value))
+const publishInquiryCanProcess = computed(() => {
+  const status = todoClaimStatus(publishInquiryTarget.value)
+  return status === 'not_required' || todoCanProcess(publishInquiryTarget.value)
+})
+const publishInquiryPopupTitle = computed(() => publishInquiryPendingClaim.value
+  ? '领取处理'
+  : publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
+const publishInquiryStatusLabel = computed(() => publishInquiryPendingClaim.value ? '待领单' : '待拆单')
+const publishInquiryPopupHint = computed(() => {
+  if (publishInquiryPendingClaim.value) {
+    return '领取前可只读查看申请与图纸；领取成功后才可设置收货地区并进入拆单、询价和下单流程。'
+  }
+  if (!publishInquiryCanProcess.value) {
+    const buyerName = todoClaimedBuyerName(publishInquiryTarget.value)
+    return `该申请已由${buyerName ? `「${buyerName}」` : '其他采购员'}领取，当前账号仅可只读监督。`
+  }
+  return publishInquiryIsSplitHandling.value
+    ? '选择每个固定分组的收货地区后提交，系统会自动进入询价或已有价直采派单。'
+    : '确认拆单分组与收货点后发布询价。'
+})
 const publishInquiryConfirmLabel = computed(() => publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价')
 const publishInquirySubmittingLabel = computed(() => publishInquiryIsSplitHandling.value ? '提交中...' : '发布中...')
 const publishInquiryDetailCount = computed(() => {
@@ -2154,6 +2201,26 @@ function firstNumber(records = [], keys = []) {
   return null
 }
 
+function booleanValue(value) {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  const text = firstText(value).toLowerCase()
+  if (['true', '1', 'yes', 'y'].includes(text)) return true
+  if (['false', '0', 'no', 'n'].includes(text)) return false
+  return null
+}
+
+function firstBoolean(records = [], keys = [], fallback = false) {
+  for (const item of records) {
+    const source = record(item)
+    for (const key of keys) {
+      const value = booleanValue(source[key])
+      if (value !== null) return value
+    }
+  }
+  return fallback
+}
+
 function firstPositiveNumber(records = [], keys = []) {
   const number = firstNumber(records, keys)
   return number !== null && number > 0 ? number : null
@@ -2225,6 +2292,26 @@ function workbenchSourceRecords(row = {}) {
   )
   return [row, payload, order, orderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(erpPayload.group)]
     .filter(recordHasValues)
+}
+
+function todoClaimStatus(todo = {}) {
+  return firstRecordText(workbenchSourceRecords(todo), ['claimStatus', 'claim_status']).toLowerCase() || 'not_required'
+}
+
+function todoClaimVersion(todo = {}) {
+  return firstNumber(workbenchSourceRecords(todo), ['claimVersion', 'claim_version']) || 0
+}
+
+function todoCanClaim(todo = {}) {
+  return firstBoolean(workbenchSourceRecords(todo), ['canClaim', 'can_claim'])
+}
+
+function todoCanProcess(todo = {}) {
+  return firstBoolean(workbenchSourceRecords(todo), ['canProcess', 'can_process'])
+}
+
+function todoClaimedBuyerName(todo = {}) {
+  return firstRecordText(workbenchSourceRecords(todo), ['buyerName', 'buyer_name'])
 }
 
 function manualDispatchSourceRecords(row = {}) {
@@ -2609,6 +2696,16 @@ function workbenchStatusFromRow(row = {}) {
   const hasAssignmentStatus = (targets) => assignmentStatuses.some((item) => targets.includes(item))
   const hasStateValue = (targets) => normalizedValues.some((item) => targets.includes(item))
   const exactValues = values.map((value) => value.trim())
+  const splitStage = stage === 'split' || normalizedValues.some((value) => ['pending_split', 'split_pending'].includes(value))
+  const claimStatus = todoClaimStatus(row)
+
+  if (splitStage && claimStatus === 'pending') {
+    return { label: '待领单', tone: 'pending' }
+  }
+  if (splitStage && claimStatus === 'claimed' && !todoCanProcess(row)) {
+    const buyerName = todoClaimedBuyerName(row)
+    return { label: buyerName ? `已由${buyerName}领取` : '已被领取', tone: 'muted' }
+  }
 
   if (isManualDispatchSourceRow(row)) {
     const dispatchStatus = manualDispatchStatus(row)
@@ -3572,7 +3669,7 @@ function todoDrawingSourceRecords(detail = {}) {
   const base = record(detail)
   return [
     base,
-    ...['payload', 'detail', 'drawing', 'file', 'attachment', 'metadata', 'raw']
+    ...['payload', 'detail', 'drawingSnapshot', 'drawing_snapshot', 'drawing', 'file', 'attachment', 'metadata', 'raw']
       .map((key) => record(base[key]))
       .filter(recordHasValues)
   ]
@@ -3767,6 +3864,10 @@ function toggleTodoDetailGroup(todo = {}, group = {}, index = 0) {
 }
 
 function isPendingSplitTodo(todo = {}) {
+  const states = workbenchStateValues(todo).map((value) => firstText(value).toLowerCase())
+  if (states.some((value) => ['split', 'pending_split', 'split_pending', 'pending_receive_site', 'split_grouped'].includes(value))) {
+    return true
+  }
   return workbenchRowTone(todo) === 'pending'
 }
 
@@ -3808,7 +3909,10 @@ function todoActions(todo = {}) {
   }
   if (isPendingSplitTodo(todo)) {
     if (todoRequestId(todo) || todoBuyerTaskId(todo)) {
-      actions.push({ value: 'split', label: '拆单处理' })
+      actions.push({
+        value: 'split',
+        label: todoClaimStatus(todo) === 'pending' ? '领取处理' : '拆单处理'
+      })
     }
     return actions
   }
@@ -4624,6 +4728,7 @@ function publishReceiveSiteClass(group = {}, site = {}) {
 }
 
 function selectPublishReceiveSite(groupIndex, site = {}) {
+  if (!publishInquiryCanProcess.value) return
   if (!publishInquiryGroups.value[groupIndex]) return
   const groups = publishInquiryGroups.value.map((group) => normalizePublishGroup(group))
   groups[groupIndex] = {
@@ -4707,16 +4812,16 @@ async function openPublishInquiryPopup(todo) {
   const sourceGroups = directGroups.length ? directGroups : workbenchSplitGroupRecords(todo)
   publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
   resetExpandedPublishGroups()
-  const shouldLoadRemoteSplitDetail = !publishInquiryGroups.value.length &&
-    Boolean(publishSplitDetailLookupValue(todo))
+  const canProcess = todoClaimStatus(todo) === 'not_required' || todoCanProcess(todo)
+  const shouldLoadRemoteSplitDetail = canProcess && Boolean(publishSplitDetailLookupValue(todo))
   publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail
   try {
-    await loadReceiveSites()
+    if (canProcess) await loadReceiveSites()
     if (shouldLoadRemoteSplitDetail) {
-      await syncPublishSplitDetailFromErp(todo, { preferRemote: true })
+      await syncPublishSplitDetailFromErp(todo, { preferRemote: true, force: true })
       resetExpandedPublishGroups()
     }
-    applyDefaultPublishReceiveSites()
+    if (canProcess) applyDefaultPublishReceiveSites()
   } catch (error) {
     toast.showErrorToast(error?.message || '同步拆单详情失败')
   } finally {
@@ -4733,6 +4838,10 @@ function closePublishInquiryPopup() {
 }
 
 function openSplitAdjustment(todo = {}) {
+  if (!publishInquiryCanProcess.value) {
+    toast.showErrorToast('请先领取采购申请，领取成功后再维护临时分组。')
+    return
+  }
   const requestId = todoRequestId(todo)
   if (!requestId) {
     toast.showErrorToast('缺少采购申请 ID，无法维护临时分组。')
@@ -4767,6 +4876,10 @@ function onPublishReceiveSiteChange(groupIndex, event) {
 }
 
 async function refreshPublishSplitDetail() {
+  if (!publishInquiryCanProcess.value) {
+    toast.showErrorToast('请先领取采购申请，领取成功后再刷新拆单分组。')
+    return
+  }
   const taskId = publishRefreshTaskId.value
   publishInquiryRefreshing.value = true
   try {
@@ -4803,12 +4916,11 @@ async function refreshPublishSplitDetail() {
         }
       }
     }
-    if (!synced) {
-      synced = await syncPublishSplitDetailFromErp(publishInquiryTarget.value, {
-        preferRemote: true,
-        force: true
-      })
-    }
+    const erpSynced = await syncPublishSplitDetailFromErp(publishInquiryTarget.value, {
+      preferRemote: true,
+      force: true
+    })
+    synced = erpSynced || synced
     resetExpandedPublishGroups()
     applyDefaultPublishReceiveSites()
     toast.showSuccessToast(synced ? '拆单已刷新' : '未同步到新的拆单分组')
@@ -4821,6 +4933,10 @@ async function refreshPublishSplitDetail() {
 
 async function submitPublishInquiry() {
   const todo = publishInquiryTarget.value
+  if (!publishInquiryCanProcess.value) {
+    toast.showErrorToast('当前账号没有该采购申请的 ERP 处理权限。')
+    return
+  }
   const requestId = todoRequestId(todo)
   const taskId = todoBuyerTaskId(todo)
   const splitHandling = isPendingSplitTodo(todo)
@@ -4848,6 +4964,28 @@ async function submitPublishInquiry() {
     toast.showErrorToast(error?.message || (splitHandling ? '拆单提交失败' : '发布询价失败'))
   } finally {
     publishInquirySubmitting.value = false
+  }
+}
+
+async function claimPublishInquiryRequest() {
+  const todo = publishInquiryTarget.value
+  if (!todo || !publishInquiryPendingClaim.value || !publishInquiryCanClaim.value) return
+  const requestId = todoRequestId(todo)
+  if (!requestId) {
+    toast.showErrorToast('当前待办缺少 ERP 采购申请 ID，请刷新后重试。')
+    return
+  }
+  publishInquiryClaiming.value = true
+  try {
+    const res = await purchaseAiWorkbenchApi.claimPurchaseRequest(requestId, todoClaimVersion(todo))
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '领取采购申请失败')
+    closePublishInquiryPopup()
+    toast.showSuccessToast(res.message || '领取成功')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '领取采购申请失败，请刷新待办后重试。')
+  } finally {
+    publishInquiryClaiming.value = false
+    await loadTodoPage()
   }
 }
 
@@ -8665,6 +8803,12 @@ onUnload(stopTodoAutoRefresh)
   color: #fff;
   font-size: 21rpx;
   font-weight: 900;
+}
+.split-readonly-message {
+  color: #64748b;
+  font-size: 21rpx;
+  line-height: 1.5;
+  text-align: right;
 }
 .popup-head {
   display: flex;

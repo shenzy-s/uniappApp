@@ -1009,7 +1009,15 @@ async function queryDetails() {
 function normalizeInboundDetails(details = []) {
   return (Array.isArray(details) ? details : [])
     .map((item, index) => {
-      const remainingQuantity = num(item.remainingQuantity)
+      const orderQuantity = num(item.orderQuantity ?? item.order_quantity ?? item.quantity)
+      const receivedQuantity = num(
+        item.receivedQuantity ?? item.received_quantity ?? item.inboundQuantity ?? item.inbound_quantity
+      )
+      const occupiedQuantity = num(item.occupiedQuantity ?? item.occupied_quantity ?? receivedQuantity)
+      const serverRemainingQuantity = num(item.remainingQuantity ?? item.remaining_quantity)
+      const remainingQuantity = orderQuantity > 0
+        ? Math.max(orderQuantity - occupiedQuantity, 0)
+        : serverRemainingQuantity
       const quantity = Math.min(Math.max(numInput(item.quantityText) ?? remainingQuantity, 0), remainingQuantity)
       const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? null
       const supplierDeliveryId = item.supplierDeliveryId ?? item.supplier_delivery_id ?? item.deliveryId ?? item.delivery_id ?? inboundForm.deliveryId
@@ -1030,8 +1038,9 @@ function normalizeInboundDetails(details = []) {
         unit: item.unit || '',
         partnerId: item.partnerId ?? inboundForm.partnerId,
         supplierName: item.partnerName || item.supplierName || inboundForm.partnerName,
-        orderQuantity: item.orderQuantity ?? item.deliveryQty ?? item.delivery_qty ?? 0,
-        receivedQuantity: item.receivedQuantity ?? item.receivedQty ?? item.received_qty ?? 0,
+        orderQuantity: orderQuantity || item.deliveryQty || item.delivery_qty || 0,
+        receivedQuantity,
+        occupiedQuantity,
         returnQuantity: item.returnQuantity ?? item.returnQty ?? item.return_qty ?? 0,
         remainingQuantity,
         moldNo: item.moldNo || item.mold_no || '',
@@ -1341,7 +1350,7 @@ async function loadPurchaseInboundOrders(showTips = false, keyword = '') {
   const res = await materialIOApi.listPurchaseInboundOrders({
     query: keyword,
     partnerId: partnerLocked.value ? userPartnerId.value : null,
-    limit: 500,
+    limit: 1000,
   })
   if (res.code !== API_CODE_SUCCESS) {
     if (showTips) toast.showErrorToast(res.message || '加载采购订单失败')

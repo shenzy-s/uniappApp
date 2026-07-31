@@ -890,7 +890,7 @@ test('采购拆单分组同步网页端名称、价格状态和单行摘要', as
   assert.match(page, /function publishSplitDetailLookupValue\(/)
   assert.match(page, /function splitGroupsFromSplitWorkbenchDetail\(/)
   assert.match(page, /async function syncPublishSplitDetailFromErp\(/)
-  assert.match(page, /await syncPublishSplitDetailFromErp\(todo, \{ preferRemote: true \}\)/)
+  assert.match(page, /await syncPublishSplitDetailFromErp\(todo, \{ preferRemote: true, force: true \}\)/)
   assert.match(component, /submitting \|\| refreshing \|\| !groups\.length/)
   assert.match(page, /\.split-group-head-row \{[\s\S]*?flex-wrap: nowrap/)
   assert.match(page, /function toggleTodoDetailGroup\(/)
@@ -898,6 +898,33 @@ test('采购拆单分组同步网页端名称、价格状态和单行摘要', as
   assert.match(page, /class="detail-group-chevron"/)
   assert.match(page, /v-if="todoDetailGroupExpanded\(row, group, groupIndex\)"/)
   assert.match(page, /\.detail-group-chevron,[\s\S]*?flex: none/)
+})
+
+test('采购人员移动端先领取 ERP 采购申请再开放拆单处理', () => {
+  const component = read('components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue')
+  const api = read('api/purchase/aiWorkbench.js')
+  const page = read('pages/purchase/aiConversation/index.vue')
+
+  assert.match(api, /async claimPurchaseRequest\(requestId, expectedVersion = 0\)/)
+  assert.match(api, /import \{[^}]*API_CODE_SUCCESS[^}]*\} from '\.\.\/\.\.\/constants\/app'/)
+  assert.match(api, /\/purchase\/workbench\/requests\/\$\{encodeURIComponent\(requestId\)\}\/claim/)
+  assert.match(api, /expectedVersion: Number\(expectedVersion\) \|\| 0/)
+  assert.match(page, /function todoClaimStatus\(todo = \{\}\)/)
+  assert.match(page, /return \{ label: '待领单', tone: 'pending' \}/)
+  assert.match(page, /\['split', 'pending_split', 'split_pending', 'pending_receive_site', 'split_grouped'\]/)
+  assert.match(page, /label: todoClaimStatus\(todo\) === 'pending' \? '领取处理' : '拆单处理'/)
+  assert.match(page, /const shouldLoadRemoteSplitDetail = canProcess && Boolean\(publishSplitDetailLookupValue\(todo\)\)/)
+  assert.match(page, /async function claimPublishInquiryRequest\(\)[\s\S]*?claimPurchaseRequest\(requestId, todoClaimVersion\(todo\)\)[\s\S]*?closePublishInquiryPopup\(\)[\s\S]*?await loadTodoPage\(\)/)
+  assert.match(page, /if \(!publishInquiryCanProcess\.value\) \{[\s\S]*?请先领取采购申请，领取成功后再维护临时分组/)
+  assert.match(component, /v-if="pendingClaim && canClaim"/)
+  assert.match(component, /\$emit\('claim'\)/)
+  assert.match(component, /v-else-if="canProcess"/)
+  assert.match(component, /:disabled="!canProcess"/)
+  assert.match(component, /detail\.drawingSnapshot/)
+  assert.match(component, /detail\.drawing_snapshot/)
+  assert.match(component, /'previewUrl'/)
+  assert.match(component, /'downloadUrl'/)
+  assert.match(page, /'drawingSnapshot', 'drawing_snapshot'/)
 })
 
 test('手机端报价详情同步网页端全部供应商询价状态', () => {
@@ -947,7 +974,8 @@ test('手机端报价详情同步网页端全部供应商询价状态', () => {
   assert.doesNotMatch(api, /new Error\(String\(message\)\)/)
   assert.match(api, /async getPurchaseOrder\(purchaseOrderId\)/)
   assert.match(api, /quote-approval-preview/)
-  assert.match(api, /\/api\/procurement\/price-approval\/approvers/)
+  assert.match(api, /erpApiUrl\('\/purchase\/price-approval\/approvers'\)/)
+  assert.doesNotMatch(api, /\/api\/procurement\/price-approval\/approvers/)
 })
 
 test('审批、AI 待办和会话适配器执行稳定业务契约', async () => {
