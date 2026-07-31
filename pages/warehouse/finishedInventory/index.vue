@@ -29,6 +29,8 @@
             </view>
           </view>
 
+          <warehouse-inventory-switch active-type="finished" />
+
           <view class="query-toolbar">
             <uni-search-bar
               v-model="keyword"

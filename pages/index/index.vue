@@ -113,6 +113,7 @@ import { messageApi } from '../../api/system/message'
 import { workflowApplicationApi } from '../../api/workflow/application'
 import { workflowTodoApi } from '../../api/workflow/todo'
 import { useUserStore } from '../../store/user'
+import { setWarehouseInventoryRoutes } from '../../store/warehouseInventory'
 import { useToast } from '../../hooks/useToast'
 import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
@@ -774,15 +775,6 @@ export default {
             routeKeys: ['warehouse/batch|material/batch|物料批次'],
           },
           {
-            name: '半成品库存',
-            icon: '半',
-            iconBg: '#fff7ed',
-            iconColor: '#f97316',
-            path: '/pages/warehouse/semiFinishedInventory/index',
-            permissions: ['warehouse:partInventory:list'],
-            routeKeys: ['semiFinishedInventory|半成品库存'],
-          },
-          {
             name: '半成品出库单',
             icon: '出',
             iconBg: '#eef4ff',
@@ -801,15 +793,6 @@ export default {
             routeKeys: ['warehouse/outsourceDelivery|outsourceDelivery|委外发货'],
           },
           {
-            name: '闲置库存',
-            icon: '闲',
-            iconBg: '#f5f0ff',
-            iconColor: '#7c3aed',
-            path: '/pages/warehouse/scrapInventory/index',
-            permissions: ['material:scrap:list'],
-            routeKeys: ['warehouse/scrapInventory|scrapInventory|闲置库存'],
-          },
-          {
             name: '模具流水台账',
             icon: '账',
             iconBg: '#eff6ff',
@@ -819,24 +802,6 @@ export default {
             routeKeys: ['warehouse/moldLedger|moldLedger|模具流水台账'],
           },
           {
-            name: '车间临时库',
-            icon: '临',
-            iconBg: '#f0fdf4',
-            iconColor: '#16a34a',
-            path: '/pages/warehouse/workshopVirtual/index',
-            permissions: [],
-            routeKeys: ['warehouse/workshopVirtual|workshopVirtual|车间临时库'],
-          },
-          {
-            name: '成品库存',
-            icon: '成',
-            iconBg: '#ecfdf5',
-            iconColor: '#16a34a',
-            path: '/pages/warehouse/finishedInventory/index',
-            permissions: ['warehouse:partInventory:list'],
-            routeKeys: ['finishedInventory|成品库存'],
-          },
-          {
             name: '齐套检查',
             icon: '齐',
             iconBg: '#f0fdf4',
@@ -844,6 +809,25 @@ export default {
             path: '/pages/warehouse/materialCheck/index',
             permissions: ['material:check:list'],
             routeKeys: ['warehouse/materialCheck|material/check|齐套检查'],
+          },
+          {
+            name: '仓库库存',
+            icon: '仓',
+            iconBg: '#eefaf4',
+            iconColor: '#16a34a',
+            path: '/pages/warehouse/inventory/index',
+            permissions: [
+              'warehouse:partInventory:list',
+              'material:scrap:list',
+              'warehouse:workshopVirtual:list',
+            ],
+            routeKeys: [
+              'warehouse/inventory|WarehouseInventory|仓库库存',
+              'warehouse/partInventory|partInventory|finishedInventory|semiFinishedInventory|成品库存|半成品库存',
+              'warehouse/scrapInventory|scrapInventory|闲置库存',
+              'warehouse/workshopVirtual|workshopVirtual|车间临时库',
+            ],
+            keepName: true,
           },
           {
             name: '仓库管理',
@@ -3636,9 +3620,11 @@ export default {
         ])
         if (routerResult.status === 'fulfilled') {
           routerMenus.value = toArray(routerResult.value?.data)
+          setWarehouseInventoryRoutes(routerMenus.value)
         } else {
           console.error('Load router menus failed:', routerResult.reason)
           routerMenus.value = []
+          setWarehouseInventoryRoutes([])
         }
         if (catalogResult.status === 'fulfilled' && Number(catalogResult.value?.code ?? 200) === 200) {
           navigationCatalog.value = navigationCatalogItems(catalogResult.value)
@@ -3650,6 +3636,7 @@ export default {
         console.error('Load navigation menus failed:', error)
         routerMenus.value = []
         navigationCatalog.value = []
+        setWarehouseInventoryRoutes([])
       } finally {
         routerMenusLoaded.value = true
         navigationCatalogLoaded.value = true

@@ -468,6 +468,12 @@
       }
     },
     {
+      "path": "pages/warehouse/inventory/index",
+      "style": {
+        "navigationBarTitleText": "仓库库存"
+      }
+    },
+    {
       "path": "pages/warehouse/semiFinishedInventory/index",
       "style": {
         "navigationBarTitleText": "半成品库存"
