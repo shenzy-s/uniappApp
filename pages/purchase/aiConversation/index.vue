@@ -1281,21 +1281,21 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
-import { authGuard } from '../../../router/guard'
-import { purchaseAiWorkbenchApi } from '../../../api/purchase/aiWorkbench'
-import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
+import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { authGuard } from '../router/guard'
+import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
+import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
 import {
   isProcurementProjectSessionSummary,
   procurementProjectTreeApi
-} from '../../../api/purchase/procurementProjectTree'
-import { procurementRoleContextApi } from '../../../api/purchase/procurementRoleContext'
-import { outsourceScopeApi } from '../../../api/purchase/outsourceScope'
-import { agentNotificationApi } from '../../../api/common/agentNotification'
-import { useToast } from '../../../hooks/useToast'
-import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectTree'
-import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../../../services/aiActionRouter'
-import { openAiNotification } from '../../../services/aiNotificationRouter'
+} from '../api/purchase/procurementProjectTree'
+import { procurementRoleContextApi } from '../api/purchase/procurementRoleContext'
+import { outsourceScopeApi } from '../api/purchase/outsourceScope'
+import { agentNotificationApi } from '../api/common/agentNotification'
+import { useToast } from '../hooks/useToast'
+import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
+import { AI_ACTION_FALLBACK_MESSAGE, executeAiAction } from '../services/aiActionRouter'
+import { openAiNotification } from '../services/aiNotificationRouter'
 import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-split-workbench/purchase-agent-split-workbench.vue'
 import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
 import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
@@ -1303,7 +1303,7 @@ import PurchaseManualDispatchSheet from '../../../components/purchase-manual-dis
 import {
   splitGroupDisplayName as splitGroupDisplayLabel,
   splitGroupPriceStatus as splitGroupPricePresentation
-} from '../../../api/purchase/splitGroupDisplayAdapter'
+} from '../api/purchase/splitGroupDisplayAdapter'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
@@ -3559,25 +3559,14 @@ function mergeTodoSplitDetail(detail = {}, allDetails = [], fallbackIndex = 0, f
   const item = record(detail)
   const id = todoDetailIdentity(item)
   const businessKey = todoDetailBusinessKey(item)
-  const matched = (id && allDetails.find((candidate) => todoDetailIdentity(candidate) === id)) ||
-    (businessKey && allDetails.find((candidate) => todoDetailBusinessKey(candidate) === businessKey)) ||
-    allDetails[Number(fallbackIndex)] ||
-    {}
-  const itemDrawing = todoDetailDrawingInfo(item)
-  const matchedDrawing = todoDetailDrawingInfo(matched)
-  const shouldRestoreDrawing = matchedDrawing && matchedDrawing.statusLabel !== '无图' && (!itemDrawing || itemDrawing.statusLabel === '无图')
+  const exactMatch = id && allDetails.find((candidate) => todoDetailIdentity(candidate) === id)
+  const businessMatches = businessKey
+    ? allDetails.filter((candidate) => todoDetailBusinessKey(candidate) === businessKey)
+    : []
+  const matched = exactMatch || (businessMatches.length === 1 ? businessMatches[0] : {})
   const merged = { ...record(matched), ...item }
-  const effectiveDrawing = shouldRestoreDrawing ? matchedDrawing : todoDetailDrawingInfo(merged)
   return {
     ...merged,
-    ...(effectiveDrawing ? {
-      drawingStatus: effectiveDrawing.statusLabel === '无图' ? 'no_drawing' : 'has_drawing',
-      drawingStatusLabel: effectiveDrawing.statusLabel,
-      drawingPreviewUrl: effectiveDrawing.previewUrl,
-      drawingDownloadUrl: effectiveDrawing.downloadUrl,
-      drawingFileName: effectiveDrawing.fileName,
-      drawingSource: effectiveDrawing.source
-    } : {}),
     __detailKey: firstText(id, businessKey, fallbackKey)
   }
 }
@@ -3666,47 +3655,17 @@ function todoDetailIndexLabel(detail = {}, index = 0) {
 }
 
 function todoDrawingSourceRecords(detail = {}) {
-  const base = record(detail)
-  return [
-    base,
-    ...['payload', 'detail', 'drawingSnapshot', 'drawing_snapshot', 'drawing', 'file', 'attachment', 'metadata', 'raw']
-      .map((key) => record(base[key]))
-      .filter(recordHasValues)
-  ]
-}
-
-function todoDrawingRemarkInfo(remark = '') {
-  const map = {
-    '图纸': 'status', '图纸状态': 'status', drawing: 'status', drawing_status: 'status', drawingstatus: 'status', drawing_flag: 'status', drawingflag: 'status',
-    '图纸来源': 'source', drawing_source: 'source', drawingsource: 'source',
-    '图纸预览': 'previewUrl', drawing_preview_url: 'previewUrl', drawingpreviewurl: 'previewUrl',
-    '图纸下载': 'downloadUrl', drawing_download_url: 'downloadUrl', drawingdownloadurl: 'downloadUrl',
-    '图纸文件': 'fileName', drawing_file_name: 'fileName', drawingfilename: 'fileName'
-  }
-  const result = {}
-  firstText(remark).split('|').forEach((part) => {
-    const text = part.trim()
-    if (!text) return
-    const half = text.indexOf(':')
-    const full = text.indexOf('：')
-    const separatorIndex = half < 0 ? full : full < 0 ? half : Math.min(half, full)
-    const rawKey = separatorIndex < 0 ? text : text.slice(0, separatorIndex)
-    const rawValue = separatorIndex < 0 ? '' : text.slice(separatorIndex + 1)
-    const key = map[rawKey.trim().toLowerCase()]
-    if (key && rawValue.trim()) result[key] = rawValue.trim()
-  })
-  return result
+  return [record(detail)]
 }
 
 function todoDetailDrawingInfo(detail = {}) {
   const records = todoDrawingSourceRecords(detail)
-  const remark = todoDrawingRemarkInfo(firstRecordText(records, ['detailRemark', 'detail_remark', 'remark']))
-  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.previewUrl || ''
-  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.downloadUrl || ''
-  const status = firstRecordText(records, ['drawingStatus', 'drawing_status']) || remark.status || ''
-  const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label', 'drawingFlag', 'drawing_flag', '图纸']) || ''
-  const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name', 'drawingName', 'drawing_name']) || remark.fileName || ''
-  const source = firstRecordText(records, ['drawingSource', 'drawing_source', 'drawingCategory', 'drawing_category']) || remark.source || ''
+  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url'])
+  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url'])
+  const status = firstRecordText(records, ['drawingStatus', 'drawing_status'])
+  const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label'])
+  const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name'])
+  const source = firstRecordText(records, ['drawingSource', 'drawing_source'])
   const normalizedStatus = firstText(status, statusLabel).toLowerCase()
   const explicitNoDrawing = ['no_drawing', '无图', '无', 'false', '0', 'none', '-'].includes(normalizedStatus)
   const hasEvidence = Boolean(previewUrl || downloadUrl || fileName || source)
@@ -3726,7 +3685,7 @@ function todoDetailDrawingInfo(detail = {}) {
 }
 
 function todoDetailDrawingLabel(detail = {}) {
-  return todoDetailDrawingInfo(detail)?.statusLabel || '无图'
+  return todoDetailDrawingInfo(detail)?.statusLabel || '未同步'
 }
 
 function todoDetailDrawingSourceLabel(detail = {}) {
@@ -3759,8 +3718,30 @@ function todoDetailDrawingCanDownload(detail = {}) {
   return Boolean(todoDetailDrawingUrl(detail, 'download'))
 }
 
-function todoDetailDrawingIsImage(detail = {}, url = '') {
+function drawingDownloadResponseHeader(response = {}, headerName = '') {
+  const headers = record(response.header || response.headers)
+  const target = firstText(headerName).toLowerCase()
+  const matchedKey = Object.keys(headers).find((key) => key.toLowerCase() === target)
+  return matchedKey ? firstText(headers[matchedKey]) : ''
+}
+
+function drawingDownloadResponseFileName(response = {}, fallback = '') {
+  const disposition = drawingDownloadResponseHeader(response, 'content-disposition')
+  const encoded = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]
+  const plain = disposition.match(/filename\s*=\s*"?([^";]+)"?/i)?.[1]
+  const raw = firstText(encoded, plain)
+  if (!raw) return firstText(fallback, 'drawing-file')
+  try {
+    return decodeURIComponent(raw.trim())
+  } catch (_error) {
+    return raw.trim()
+  }
+}
+
+function todoDetailDrawingIsImage(detail = {}, url = '', response = {}) {
   const info = todoDetailDrawingInfo(detail)
+  const contentType = drawingDownloadResponseHeader(response, 'content-type').toLowerCase()
+  if (contentType.startsWith('image/')) return true
   return [url, info?.fileName, info?.previewUrl, info?.downloadUrl].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(value)))
 }
 
@@ -3776,6 +3757,19 @@ function downloadTodoDetailDrawingFile(url) {
   })
 }
 
+function saveDownloadedDrawingInBrowser(filePath = '', fileName = '') {
+  const documentRef = globalThis?.document
+  if (!documentRef?.createElement || !documentRef?.body) return false
+  const link = documentRef.createElement('a')
+  link.href = filePath
+  link.download = firstText(fileName, 'drawing-file')
+  link.style.display = 'none'
+  documentRef.body.appendChild(link)
+  link.click()
+  documentRef.body.removeChild(link)
+  return true
+}
+
 async function previewTodoDetailDrawing(detail = {}) {
   const url = todoDetailDrawingUrl(detail, 'preview')
   if (!url) return toast.showToast('当前图纸缺少可预览地址')
@@ -3786,8 +3780,12 @@ async function previewTodoDetailDrawing(detail = {}) {
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
     uni.hideLoading()
-    if (todoDetailDrawingIsImage(detail, url)) {
+    if (todoDetailDrawingIsImage(detail, url, res)) {
       uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+      return
+    }
+    if (globalThis?.window?.open) {
+      globalThis.window.open(filePath, '_blank', 'noopener,noreferrer')
       return
     }
     if (typeof uni.openDocument !== 'function') return toast.showToast('当前设备暂不支持打开该图纸')
@@ -3808,6 +3806,11 @@ async function downloadTodoDetailDrawing(detail = {}) {
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
     uni.hideLoading()
+    const fileName = drawingDownloadResponseFileName(res, todoDetailDrawingInfo(detail)?.fileName)
+    if (saveDownloadedDrawingInBrowser(filePath, fileName)) {
+      toast.showSuccessToast('图纸已开始下载')
+      return
+    }
     if (typeof uni.saveFile === 'function') {
       uni.saveFile({
         tempFilePath: filePath,
@@ -4813,7 +4816,7 @@ async function openPublishInquiryPopup(todo) {
   publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
   resetExpandedPublishGroups()
   const canProcess = todoClaimStatus(todo) === 'not_required' || todoCanProcess(todo)
-  const shouldLoadRemoteSplitDetail = canProcess && Boolean(publishSplitDetailLookupValue(todo))
+  const shouldLoadRemoteSplitDetail = Boolean(publishSplitDetailLookupValue(todo))
   publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail
   try {
     if (canProcess) await loadReceiveSites()
@@ -4975,17 +4978,45 @@ async function claimPublishInquiryRequest() {
     toast.showErrorToast('当前待办缺少 ERP 采购申请 ID，请刷新后重试。')
     return
   }
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: '领取采购申请',
+      content: `确认领取采购申请 ${todoRequestNo(todo) || requestId}？领取后不可退回或改派。`,
+      confirmText: '确认领取',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+  if (!confirmed) return
   publishInquiryClaiming.value = true
   try {
     const res = await purchaseAiWorkbenchApi.claimPurchaseRequest(requestId, todoClaimVersion(todo))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '领取采购申请失败')
-    closePublishInquiryPopup()
+    const claimResult = record(res.data)
+    publishInquiryTarget.value = {
+      ...todo,
+      claimStatus: firstText(claimResult.claimStatus, claimResult.claim_status, 'claimed'),
+      claimVersion: numericValue(claimResult.claimVersion ?? claimResult.claim_version) ?? todoClaimVersion(todo),
+      buyerId: claimResult.buyerId ?? claimResult.buyer_id,
+      buyerName: firstText(claimResult.buyerName, claimResult.buyer_name),
+      claimedAt: claimResult.claimedAt ?? claimResult.claimed_at,
+      canClaim: false,
+      canProcess: true
+    }
+    await loadTodoPage({ preserveExpansion: true })
+    const refreshed = erpTodoRows.value.find((item) => todoRequestId(item) === String(requestId))
+    if (refreshed) publishInquiryTarget.value = refreshed
+    await Promise.all([
+      loadReceiveSites(),
+      syncPublishSplitDetailFromErp(publishInquiryTarget.value, { preferRemote: true, force: true })
+    ])
+    applyDefaultPublishReceiveSites()
     toast.showSuccessToast(res.message || '领取成功')
   } catch (error) {
     toast.showErrorToast(error?.message || '领取采购申请失败，请刷新待办后重试。')
   } finally {
     publishInquiryClaiming.value = false
-    await loadTodoPage()
   }
 }
 
@@ -5431,12 +5462,14 @@ async function loadProcurementContext() {
   }
 }
 
-async function loadTodoPage() {
+async function loadTodoPage(options = {}) {
   await ensureResidentSession()
   todoLoading.value = true
   todoError.value = ''
-  expandedTodoDetails.value = {}
-  expandedTodoDetailGroups.value = {}
+  if (!options.preserveExpansion) {
+    expandedTodoDetails.value = {}
+    expandedTodoDetailGroups.value = {}
+  }
   try {
     const [rows] = await Promise.all([
       loadPurchaseWorkbenchRows(),

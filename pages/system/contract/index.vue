@@ -334,10 +334,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { contractApi } from '../../../api/system/contract'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
-import { BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
+import { contractApi } from '../api/system/contract'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
+import { BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 
 const ACCESS_PERMISSIONS = ['system:contract:list', 'system:contract:query']
 const paging = ref(null)

@@ -335,9 +335,9 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { orderSchedulingApi } from '../../../../api/scheduling/orderScheduling'
-import { useToast } from '../../../../hooks/useToast'
-import { authGuard } from '../../../../router/guard'
+import { orderSchedulingApi } from '../../api/scheduling/orderScheduling'
+import { useToast } from '../../hooks/useToast'
+import { authGuard } from '../../router/guard'
 
 const ALL_PART_CATEGORY = '全部'
 const paging = ref(null)

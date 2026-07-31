@@ -174,9 +174,9 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { orderSchedulingApi } from '../../../../api/scheduling/orderScheduling'
-import { projectTraceApi } from '../../../../api/scheduling/projectTrace'
-import { authGuard } from '../../../../router/guard'
+import { orderSchedulingApi } from '../../api/scheduling/orderScheduling'
+import { projectTraceApi } from '../../api/scheduling/projectTrace'
+import { authGuard } from '../../router/guard'
 
 const paging = ref(null)
 const detailPopup = ref(null)

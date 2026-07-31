@@ -91,11 +91,11 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../constants/app'
-import { materialIOApi } from '../../api/warehouse/materialIO'
-import { useToast } from '../../hooks/useToast'
-import { authGuard } from '../../router/guard'
-import { useMaterialInboundDraftStore } from '../../store'
+import { API_CODE_SUCCESS } from './constants/app'
+import { materialIOApi } from './api/warehouse/materialIO'
+import { useToast } from './hooks/useToast'
+import { authGuard } from './router/guard'
+import { useMaterialInboundDraftStore } from './store/index'
 
 const toast = useToast()
 const materialKeyword = ref('')

@@ -207,9 +207,9 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { schedulingExceptionApi } from '../../../../api/scheduling/exceptions'
-import { useToast } from '../../../../hooks/useToast'
-import { authGuard } from '../../../../router/guard'
+import { schedulingExceptionApi } from '../../api/scheduling/exceptions'
+import { useToast } from '../../hooks/useToast'
+import { authGuard } from '../../router/guard'
 
 const OWNER_DEPT = '生产部'
 

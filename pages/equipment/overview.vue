@@ -169,15 +169,15 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { equipmentApi } from '../../api/system/equipment'
-import { authGuard, hasAnyPermission } from '../../router/guard'
-import { useToast } from '../../hooks/useToast'
+import { equipmentApi } from './api/system/equipment'
+import { authGuard, hasAnyPermission } from './router/guard'
+import { useToast } from './hooks/useToast'
 import {
   createEquipmentQuery,
   getEquipmentProcessText,
   getEquipmentStatusLabel,
   normalizeEquipment
-} from '../../utils/equipment'
+} from './utils/equipment'
 
 const PAGE_SIZE = 20
 const paging = ref(null)

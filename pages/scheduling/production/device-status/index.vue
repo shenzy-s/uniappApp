@@ -208,9 +208,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../../constants/app'
-import { deviceRuntimeApi } from '../../../../api/scheduling/deviceRuntime'
-import { authGuard } from '../../../../router/guard'
+import { API_CODE_SUCCESS } from '../../constants/app'
+import { deviceRuntimeApi } from '../../api/scheduling/deviceRuntime'
+import { authGuard } from '../../router/guard'
 
 const paging = ref(null)
 const historyPopup = ref(null)

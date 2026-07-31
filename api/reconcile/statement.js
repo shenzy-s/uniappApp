@@ -47,13 +47,14 @@ function downloadFile(path, options = {}) {
   const url = path.startsWith('http') ? path : buildUrl(path)
   const method = String(options.method || 'POST').toUpperCase()
   const data = options.data || {}
+  const jsonBody = options.jsonBody === true
   if (typeof window !== 'undefined' && typeof XMLHttpRequest !== 'undefined') {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       xhr.open(method, url, true)
       xhr.responseType = 'blob'
       const headers = method === 'POST'
-        ? authHeader({ 'Content-Type': 'application/x-www-form-urlencoded' })
+        ? authHeader({ 'Content-Type': jsonBody ? 'application/json' : 'application/x-www-form-urlencoded' })
         : authHeader()
       Object.keys(headers).forEach((key) => xhr.setRequestHeader(key, headers[key]))
       xhr.onload = async () => {
@@ -71,16 +72,16 @@ function downloadFile(path, options = {}) {
         reject(new Error(message))
       }
       xhr.onerror = () => reject(new Error('file export failed'))
-      xhr.send(method === 'POST' ? formBody(data) : undefined)
+      xhr.send(method === 'POST' ? (jsonBody ? JSON.stringify(data) : formBody(data)) : undefined)
     })
   }
   return new Promise((resolve, reject) => {
     uni.request({
       url,
       method,
-      data: method === 'POST' ? formBody(data) : data,
+      data: method === 'POST' ? (jsonBody ? data : formBody(data)) : data,
       header: method === 'POST'
-        ? authHeader({ 'Content-Type': 'application/x-www-form-urlencoded' })
+        ? authHeader({ 'Content-Type': jsonBody ? 'application/json' : 'application/x-www-form-urlencoded' })
         : authHeader(),
       responseType: 'arraybuffer',
       timeout: TIMEOUT,
@@ -96,23 +97,150 @@ function downloadFile(path, options = {}) {
   })
 }
 
+function uploadFile(path, filePath, fileName = '') {
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: buildUrl(path),
+      filePath,
+      name: 'file',
+      formData: fileName ? { fileName } : {},
+      header: authHeader(),
+      timeout: 120000,
+      success: (res) => {
+        const payload = parsePayload(res.data)
+        if (Number(res.statusCode) >= 200 && Number(res.statusCode) < 300) {
+          try {
+            resolve(ensureSuccess(payload, '附件上传失败'))
+          } catch (error) {
+            reject(error)
+          }
+          return
+        }
+        reject(new Error(payload?.msg || payload?.message || `附件上传失败 (${res.statusCode || 'unknown'})`))
+      },
+      fail: (error) => reject(new Error(error?.errMsg || '附件上传失败'))
+    })
+  })
+}
+
 export const reconcileStatementApi = {
   async list(params = {}, supplierMode = false) {
     const url = supplierMode ? '/reconcile/statement/supplier/list' : '/reconcile/statement/list'
     return ensureSuccess(await http.get(url, cleanQuery(params)), '加载对账单失败')
   },
 
-  async detail(statementId, supplierMode = false) {
+  async detail(statementId, supplierMode = false, params = {}) {
     const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
-    return ensureSuccess(await http.get(`${prefix}/${encodeURIComponent(statementId || '')}`), '加载对账明细失败')
+    return ensureSuccess(await http.get(`${prefix}/${encodeURIComponent(statementId || '')}`, cleanQuery(params)), '加载对账明细失败')
   },
 
-  async confirm(statementId) {
-    return ensureSuccess(await http.put(`/reconcile/statement/supplier/${encodeURIComponent(statementId || '')}/confirm`), '确认对账单失败')
+  async detailByNo(statementNo, supplierMode = false, params = {}) {
+    const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
+    return ensureSuccess(
+      await http.get(`${prefix}/by-no/${encodeURIComponent(String(statementNo || '').trim())}`, cleanQuery(params)),
+      '加载对账明细失败'
+    )
+  },
+
+  async continuation(statementId, supplierMode = false, params = {}) {
+    const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
+    return ensureSuccess(
+      await http.get(`${prefix}/${encodeURIComponent(statementId || '')}/continuation`, cleanQuery(params)),
+      '读取对账续办状态失败'
+    )
+  },
+
+  async timeline(statementId, supplierMode = false) {
+    const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
+    return ensureSuccess(
+      await http.get(`${prefix}/${encodeURIComponent(statementId || '')}/timeline`),
+      '读取对账时间线失败'
+    )
+  },
+
+  async detailDocumentChain(statementId, detailId, supplierMode = false) {
+    const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
+    return ensureSuccess(
+      await http.get(`${prefix}/${encodeURIComponent(statementId || '')}/details/${encodeURIComponent(detailId || '')}/document-chain`),
+      '读取明细单据链失败'
+    )
+  },
+
+  async ledgerDocumentChain(ledgerId) {
+    return ensureSuccess(
+      await http.get(`/reconcile/statement/ledger/${encodeURIComponent(ledgerId || '')}/document-chain`),
+      '读取候选流水单据链失败'
+    )
+  },
+
+  async candidates(params = {}) {
+    return ensureSuccess(await http.get('/reconcile/statement/candidates', cleanQuery(params)), '加载未对账明细失败')
+  },
+
+  async candidateMonths(params = {}) {
+    return ensureSuccess(await http.get('/reconcile/statement/candidate-months', cleanQuery(params)), '加载可对账月份失败')
+  },
+
+  async candidateCompanies() {
+    return ensureSuccess(await http.get('/reconcile/statement/candidate-companies'), '加载对账单位失败')
+  },
+
+  async launchBootstrap() {
+    return ensureSuccess(await http.get('/reconcile/statement/launch-bootstrap'), '加载对账发起数据失败')
+  },
+
+  async approverPreference() {
+    return ensureSuccess(await http.get('/reconcile/statement/approval-preference'), '加载审批人偏好失败')
+  },
+
+  async saveApproverPreference(data = {}) {
+    return ensureSuccess(await http.put('/reconcile/statement/approval-preference', data), '保存审批人偏好失败')
+  },
+
+  async detailReviews(statementId, detailId) {
+    return ensureSuccess(
+      await http.get(`/reconcile/statement/${encodeURIComponent(statementId || '')}/details/${encodeURIComponent(detailId || '')}/reviews`),
+      '加载明细确认记录失败'
+    )
+  },
+
+  async saveDetailReview(statementId, detailId, data = {}) {
+    return ensureSuccess(
+      await http.put(`/reconcile/statement/${encodeURIComponent(statementId || '')}/details/${encodeURIComponent(detailId || '')}/review`, data),
+      '保存明细确认失败'
+    )
+  },
+
+  async confirm(statementId, data = {}) {
+    return ensureSuccess(
+      await http.put(`/reconcile/statement/supplier/${encodeURIComponent(statementId || '')}/confirm`, data),
+      '确认对账单失败'
+    )
+  },
+
+  async dispute(statementId, data = {}) {
+    return ensureSuccess(
+      await http.post(`/reconcile/statement/supplier/${encodeURIComponent(statementId || '')}/dispute`, data),
+      '提交对账异议失败'
+    )
+  },
+
+  async handleDispute(statementId, data = {}) {
+    return ensureSuccess(
+      await http.put(`/reconcile/statement/${encodeURIComponent(statementId || '')}/dispute/handle`, data),
+      '处理对账异议失败'
+    )
   },
 
   async cancel(statementId) {
     return ensureSuccess(await http.put(`/reconcile/statement/${encodeURIComponent(statementId || '')}/cancel`), '作废对账单失败')
+  },
+
+  async withdrawPublication(statementId, data = {}) {
+    return ensureSuccess(
+      await http.put(`/reconcile/statement/${encodeURIComponent(statementId || '')}/publication/withdraw`, data),
+      '撤回对外发布失败'
+    )
   },
 
   async preview(data = {}) {
@@ -130,6 +258,14 @@ export const reconcileStatementApi = {
     )
   },
 
+  async listMolds(params = {}) {
+    return ensureSuccess(await http.get('/system/mold/list', cleanQuery(params)), '加载模具列表失败')
+  },
+
+  async listAssemblies(params = {}) {
+    return ensureSuccess(await http.get('/system/assembly/list', cleanQuery(params)), '加载组装单列表失败')
+  },
+
   exportPath(statementId, supplierMode = false) {
     const prefix = supplierMode ? '/reconcile/statement/supplier' : '/reconcile/statement'
     return `${prefix}/${encodeURIComponent(statementId || '')}/export`
@@ -140,5 +276,18 @@ export const reconcileStatementApi = {
       method: 'POST',
       fileName: filename || `statement_${statementId || Date.now()}.xlsx`
     })
+  },
+
+  async downloadPreview(data = {}, filename = '') {
+    return downloadFile('/reconcile/statement/preview/export', {
+      method: 'POST',
+      data,
+      jsonBody: true,
+      fileName: filename || `statement_preview_${Date.now()}.xlsx`
+    })
+  },
+
+  async uploadAttachment(filePath, fileName = '') {
+    return uploadFile('/common/upload', filePath, fileName)
   },
 }

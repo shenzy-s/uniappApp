@@ -623,14 +623,14 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { financeAiConversationApi } from '../../../api/finance/aiConversation'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
+import { financeAiConversationApi } from '../api/finance/aiConversation'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison
-} from '../../../utils/reconcileDispute'
+} from '../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -638,11 +638,11 @@ import {
   reconcileDocumentChainNodeStatus,
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
-} from '../../../utils/reconcileDocumentChain'
+} from '../utils/reconcileDocumentChain'
 import {
   reconcileApprovalAmountIssue,
   reconcileWorkflowErrorMessage
-} from '../../../utils/reconcileWorkflowApproval'
+} from '../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const currentTab = ref('todo')

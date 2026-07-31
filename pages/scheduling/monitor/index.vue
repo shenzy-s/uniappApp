@@ -122,9 +122,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onHide, onLoad, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { productionMonitorApi } from '../../../api/scheduling/productionMonitor'
-import { authGuard } from '../../../router/guard'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { productionMonitorApi } from '../api/scheduling/productionMonitor'
+import { authGuard } from '../router/guard'
 
 const loading = ref(false)
 const initialized = ref(false)

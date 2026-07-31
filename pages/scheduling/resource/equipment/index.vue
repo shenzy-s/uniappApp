@@ -206,9 +206,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../../constants/app'
-import { schedulingEquipmentApi } from '../../../../api/scheduling/equipment'
-import { authGuard } from '../../../../router/guard'
+import { API_CODE_SUCCESS } from '../../constants/app'
+import { schedulingEquipmentApi } from '../../api/scheduling/equipment'
+import { authGuard } from '../../router/guard'
 
 const paging = ref(null)
 const formPopup = ref(null)

@@ -29,6 +29,8 @@
             </view>
           </view>
 
+          <warehouse-inventory-switch active-type="workshop" />
+
           <view class="query-toolbar">
             <uni-search-bar
               v-model="keyword"
@@ -255,9 +257,9 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { workshopVirtualApi } from '../../../api/warehouse/workshopVirtual'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { workshopVirtualApi } from '../api/warehouse/workshopVirtual'
 
 const PAGE_SIZE = 20
 

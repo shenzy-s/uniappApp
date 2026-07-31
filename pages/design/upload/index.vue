@@ -661,10 +661,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard } from '../../../router/guard'
-import { designUploadApi } from '../../../api/design/upload'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard } from '../router/guard'
+import { designUploadApi } from '../api/design/upload'
 
 const ACCESS_PERMISSIONS = [
   'design:upload:list',

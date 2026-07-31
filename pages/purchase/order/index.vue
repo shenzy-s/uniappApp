@@ -201,10 +201,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard } from '../../../router/guard'
-import { purchaseOrderApi } from '../../../api/purchase/order'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard } from '../router/guard'
+import { purchaseOrderApi } from '../api/purchase/order'
 
 const ACCESS_PERMISSIONS = ['purchase:order:list']
 const PAGE_SIZE = 20

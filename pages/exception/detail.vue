@@ -145,9 +145,9 @@ import { nextTick, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import Loading from '../../components/loading/loading.vue'
-import { exceptionApi } from '../../api/quality/exception'
-import { authGuard } from '../../router/guard'
-import { useToast } from '../../hooks/useToast'
+import { exceptionApi } from './api/quality/exception'
+import { authGuard } from './router/guard'
+import { useToast } from './hooks/useToast'
 
 const toast = useToast()
 const paging = ref(null)

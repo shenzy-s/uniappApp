@@ -50,10 +50,10 @@
 import { reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
-import { inboundAllocationApi } from '../../../api/warehouse/inboundAllocation'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
+import { inboundAllocationApi } from '../api/warehouse/inboundAllocation'
 
 const paging = ref(null), filterPopup = ref(null), rows = ref([]), total = ref(0), loaded = ref(false), mode = ref('pending')
 const toast = useToast()

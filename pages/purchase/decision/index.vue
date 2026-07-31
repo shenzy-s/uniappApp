@@ -128,10 +128,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard } from '../../../router/guard'
-import { purchaseDecisionApi } from '../../../api/purchase/decision'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard } from '../router/guard'
+import { purchaseDecisionApi } from '../api/purchase/decision'
 
 const ACCESS_PERMISSIONS = ['purchase:workbench:list', 'ai:procurementConversation:purchaseUser']
 const toast = useToast()

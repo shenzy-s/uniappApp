@@ -516,19 +516,19 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { authGuard } from '../../../router/guard'
-import { purchaseManagerAiConversationApi } from '../../../api/purchase/managerAiConversation'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { authGuard } from '../router/guard'
+import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
 import {
   isProcurementProjectSessionSummary,
   procurementProjectTreeApi
-} from '../../../api/purchase/procurementProjectTree'
+} from '../api/purchase/procurementProjectTree'
 import {
   purchaseOrderGroupKey,
   purchaseOrderMatchesQueryAndDates,
   purchaseOrderMoldNo,
   purchaseOrderUpdatedAt
-} from '../../../api/purchase/orderCenterAdapter'
+} from '../api/purchase/orderCenterAdapter'
 import {
   allReconcileMoldLedgersSelected,
   approvalActions,
@@ -550,9 +550,9 @@ import {
   reconcileResponseDetails,
   record,
   toggleReconcileMoldLedgerSelection
-} from '../../../api/purchase/managerAiConversationAdapter'
-import { useToast } from '../../../hooks/useToast'
-import { useProcurementProjectTree } from '../../../hooks/useProcurementProjectTree'
+} from '../api/purchase/managerAiConversationAdapter'
+import { useToast } from '../hooks/useToast'
+import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
 import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
@@ -560,7 +560,7 @@ import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison
-} from '../../../utils/reconcileDispute'
+} from '../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain as buildWebReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -568,8 +568,8 @@ import {
   reconcileDocumentChainNodeStatus,
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
-} from '../../../utils/reconcileDocumentChain'
-import { reconcileWorkflowErrorMessage } from '../../../utils/reconcileWorkflowApproval'
+} from '../utils/reconcileDocumentChain'
+import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [

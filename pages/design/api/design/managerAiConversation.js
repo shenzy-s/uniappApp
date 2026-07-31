@@ -1,0 +1,505 @@
+import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { http } from '../request'
+import { designOrderApi } from './order'
+
+const ROLE_CONTEXT = {
+  key: 'design_manager',
+  label: '设计主管',
+  title: '设计主管常驻会话'
+}
+
+function hasText(value) {
+  return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function firstNonEmptyText(...values) {
+  for (const value of values) {
+    if (hasText(value)) return String(value).trim()
+  }
+  return ''
+}
+
+function errorDetailMessage(detail) {
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (!item || typeof item !== 'object') return firstNonEmptyText(item)
+        const loc = Array.isArray(item.loc) ? item.loc.filter((part) => part !== 'body').join('.') : ''
+        const msg = firstNonEmptyText(item.msg, item.message, item.detail)
+        return [loc, msg].filter(Boolean).join(': ')
+      })
+      .filter(Boolean)
+      .join('；')
+  }
+  if (detail && typeof detail === 'object') {
+    const code = firstNonEmptyText(detail.code, detail.errorCode, detail.error_code)
+    const message = firstNonEmptyText(detail.msg, detail.message, detail.detail)
+    return [code, message].filter(Boolean).join(': ') || JSON.stringify(detail)
+  }
+  return firstNonEmptyText(detail)
+}
+
+function responseErrorMessage(payload, fallback) {
+  return firstNonEmptyText(
+    errorDetailMessage(payload?.detail),
+    payload?.message,
+    payload?.msg,
+    fallback
+  )
+}
+
+function caigouUrl(path) {
+  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
+  return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json'
+  }
+  if (hasText(token)) {
+    header['x-procurement-token'] = `Bearer ${token}`
+    header['x-erp-token'] = `Bearer ${token}`
+    header['x-erp-authorization'] = `Bearer ${token}`
+  }
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: caigouUrl(url),
+      method,
+      data,
+      header,
+      timeout,
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(res.data)
+          return
+        }
+        const message = responseErrorMessage(
+          res.data,
+          `CAI_GOU 请求失败 (${res.statusCode})`
+        )
+        reject(new Error(message))
+      },
+      fail: (error) => {
+        reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
+      }
+    })
+  })
+}
+
+function caigouUploadFile({ url, filePath, name = 'file', formData = {}, timeout = 120000 }) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/json'
+  }
+  if (hasText(token)) {
+    header['x-procurement-token'] = `Bearer ${token}`
+    header['x-erp-token'] = `Bearer ${token}`
+    header['x-erp-authorization'] = `Bearer ${token}`
+  }
+
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: caigouUrl(url),
+      filePath,
+      name,
+      formData,
+      header,
+      timeout,
+      success: (res) => {
+        const statusCode = Number(res.statusCode || 0)
+        let payload = res.data
+        if (typeof payload === 'string') {
+          try {
+            payload = JSON.parse(payload)
+          } catch (error) {
+            payload = { message: payload }
+          }
+        }
+        if (statusCode >= 200 && statusCode < 300) {
+          resolve(payload)
+          return
+        }
+        const message = responseErrorMessage(payload, `CAI_GOU 上传失败 (${statusCode})`)
+        reject(new Error(String(message)))
+      },
+      fail: (error) => {
+        reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
+      }
+    })
+  })
+}
+
+function success(data, defaults = {}) {
+  return {
+    code: 200,
+    message: 'success',
+    ...defaults,
+    data
+  }
+}
+
+function failure(error, fallback, defaults = {}) {
+  return {
+    code: 500,
+    message: error?.message || fallback,
+    ...defaults
+  }
+}
+
+function normalizeState(response = {}) {
+  const state = response.state || response.data?.state || response.session?.state || {}
+  const approvalState = response.approvalState || response.data?.approvalState || response.data?.data?.approvalState
+  if (!approvalState || typeof approvalState !== 'object') return state
+  const profile = String(approvalState.profile || '').trim()
+  const key = profile === 'design_manager_approval' || profile === 'design_manager'
+    ? 'design_order_transfer'
+    : 'procurement_approval'
+  return {
+    ...state,
+    [key]: approvalState
+  }
+}
+
+function normalizeList(response = {}) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.items)) return response.data.items
+  if (Array.isArray(response?.data?.tasks)) return response.data.tasks
+  if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.items)) return response.items
+  if (Array.isArray(response?.tasks)) return response.tasks
+  return []
+}
+
+function buildQuery(params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&')
+  return query ? `?${query}` : ''
+}
+
+function normalizeDesignUploadOptions(sheetTypeOrOptions = 'hardware', legacyBusinessType = 'new_model') {
+  const options = typeof sheetTypeOrOptions === 'object' && sheetTypeOrOptions !== null
+    ? sheetTypeOrOptions
+    : { sheetType: sheetTypeOrOptions, businessType: legacyBusinessType }
+  const sheetType = hasText(options.sheetType) ? String(options.sheetType).trim() : 'hardware'
+  const businessType = hasText(options.businessType) ? String(options.businessType).trim() : 'new_model'
+  const designOrderType = businessType === 'new_model' ? 'new_model' : 'repair_other'
+  const designOrderSubType = businessType === 'repair_model' || businessType === 'change_model'
+    ? businessType
+    : ''
+
+  return {
+    sheetType,
+    businessType,
+    designOrderType,
+    designOrderSubType,
+    ...options
+  }
+}
+
+export const designManagerAiConversationApi = {
+  roleContext: ROLE_CONTEXT,
+  normalizeDesignUploadOptions,
+
+  async getErpContext() {
+    try {
+      const data = await caigouRequest({ url: '/api/auth/erp-context' })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加载 ERP 角色上下文失败')
+    }
+  },
+
+  async createChatSession(title = '设计主管对话') {
+    try {
+      const data = await caigouRequest({
+        url: '/api/sessions',
+        method: 'POST',
+        data: {
+          title,
+          roleContextKey: ROLE_CONTEXT.key,
+          roleContextLabel: ROLE_CONTEXT.label,
+          roleContextTitle: ROLE_CONTEXT.title
+        }
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '创建设计主管 AI 对话失败', { state: {} })
+    }
+  },
+
+  async getResidentSession() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-resident/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '加载设计主管 AI 对话失败', { state: {} })
+    }
+  },
+
+  async getRoleQueueSummary() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '加载设计主管待办失败')
+    }
+  },
+
+  async listAgentTasks(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/tasks${buildQuery(params)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载当前待办任务失败', { data: [] })
+    }
+  },
+
+  async listProcurementTraces(params = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/traces${buildQuery(params)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '订单中心加载失败', { data: [] })
+    }
+  },
+
+  async getSession(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}${buildQuery({ roleResident: ROLE_CONTEXT.key })}`
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '加载会话失败', { state: {} })
+    }
+  },
+
+  async listSidebarSummaries() {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+      })
+      return success(normalizeList(data))
+    } catch (error) {
+      return failure(error, '加载历史会话失败', { data: [] })
+    }
+  },
+
+  async listProcurementRoleTodos(roleKey = ROLE_CONTEXT.key) {
+    try {
+      // 当前管理端已不再提供 /api/procurement/role-todos；
+      // 设计主管待办由审批工具和 role-queue 承接，这里保留空结果兼容旧 UI。
+      return success([])
+    } catch (error) {
+      return failure(error, '加载 ERP 业务待办失败', { data: [] })
+    }
+  },
+
+  async listPendingQualityDispatch(limit = 50) {
+    try {
+      const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
+      const data = await http.get(`/system/repair/quality/pending?limit=${encodeURIComponent(String(safeLimit))}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
+  async listDesignOrders(params = {}) {
+    try {
+      const data = await designOrderApi.list(params)
+      return success(normalizeList(data.rows || data), { total: data.total ?? normalizeList(data.rows || data).length })
+    } catch (error) {
+      return failure(error, '设计订单读取失败', { data: [], total: 0 })
+    }
+  },
+
+  async getDesignOrderDetail(requestId) {
+    try {
+      const data = await designOrderApi.detail(requestId)
+      return success(data?.data || data)
+    } catch (error) {
+      return failure(error, '设计订单详情读取失败', { data: {} })
+    }
+  },
+
+  async deleteSession(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}`,
+        method: 'DELETE'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '删除会话失败')
+    }
+  },
+
+  async sendMessage(sessionId, content, attachments = []) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
+        method: 'POST',
+        data: { content, attachments },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '发送设计主管 AI 消息失败')
+    }
+  },
+
+  async parseDesignUpload(sessionId, filePath, options = 'hardware', legacyBusinessType = 'new_model') {
+    try {
+      const normalized = normalizeDesignUploadOptions(options, legacyBusinessType)
+      const data = await caigouUploadFile({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-upload/parse`,
+        filePath,
+        formData: {
+          sheetType: normalized.sheetType,
+          designOrderType: normalized.designOrderType,
+          designOrderSubType: normalized.designOrderSubType
+        },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计上传失败')
+    }
+  },
+
+  async confirmDesignImport(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-import/confirm`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计采购申请提交失败')
+    }
+  },
+
+  async getWorkflowLaunchConfig(processCode) {
+    try {
+      const data = await http.get(`/workflow/process/${encodeURIComponent(processCode)}/launchConfig`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '审批流程配置读取失败', { data: null })
+    }
+  },
+
+  async bootstrapApproval(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/bootstrap`,
+        method: 'POST',
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '设计主管审批待办读取失败', { state: {} })
+    }
+  },
+
+  async openApprovalDetail(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/detail`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '设计主管审批详情打开失败', { state: {} })
+    }
+  },
+
+  async submitApprovalAction(sessionId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/action`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data, { state: normalizeState(data) })
+    } catch (error) {
+      return failure(error, '设计主管审批提交失败', { state: {} })
+    }
+  },
+
+  async saveDesignOrderItemScrapDecision(sessionId, detailId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-order/item/${encodeURIComponent(detailId)}/scrap-decision`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存闲置料决策失败')
+    }
+  },
+
+  async saveDesignOrderDraftItemScrapDecision(sessionId, draftId, seq, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-order/draft/${encodeURIComponent(draftId)}/item/${encodeURIComponent(seq)}/scrap-decision`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '保存闲置料决策失败')
+    }
+  },
+
+  async releaseDesignOrderItemScrapDecision(sessionId, detailId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-order/item/${encodeURIComponent(detailId)}/scrap-release`,
+        method: 'POST',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '释放闲置料失败')
+    }
+  },
+
+  async releaseDesignOrderDraftItemScrapDecision(sessionId, draftId, seq) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-order/draft/${encodeURIComponent(draftId)}/item/${encodeURIComponent(seq)}/scrap-release`,
+        method: 'POST',
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '释放闲置料失败')
+    }
+  }
+}

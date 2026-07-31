@@ -232,9 +232,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { preplanOrderApi } from '../../../api/production/preplanOrder'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { preplanOrderApi } from '../api/production/preplanOrder'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const PAGE_SIZE = 20
 const paging = ref(null)

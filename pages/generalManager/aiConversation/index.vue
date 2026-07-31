@@ -936,14 +936,14 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { generalManagerAiConversationApi } from '../../../api/generalManager/aiConversation'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
+import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison
-} from '../../../utils/reconcileDispute'
+} from '../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -951,8 +951,8 @@ import {
   reconcileDocumentChainNodeStatus,
   reconcileDocumentChainNodeTime,
   reconcileDocumentChainNodeTitle
-} from '../../../utils/reconcileDocumentChain'
-import { reconcileWorkflowErrorMessage } from '../../../utils/reconcileWorkflowApproval'
+} from '../utils/reconcileDocumentChain'
+import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
 
 const toast = useToast()
 const PRICE_APPROVAL_TODO_SOURCE_MODE = 'price_approval_todo'

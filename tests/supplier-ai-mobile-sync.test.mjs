@@ -6,6 +6,7 @@ const homeSource = readFileSync(new URL("../pages/index/index.vue", import.meta.
 const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversation/index.vue", import.meta.url), "utf8");
 const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
 const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConversation.js", import.meta.url), "utf8");
+const supplierPortalApiSource = readFileSync(new URL("../pages/supplier/api/supplier/supplier.js", import.meta.url), "utf8");
 const chainUtilitySource = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 const disputeUtilitySource = readFileSync(new URL("../utils/reconcileDispute.js", import.meta.url), "utf8");
 
@@ -21,6 +22,15 @@ test("mobile supply-chain drawer exposes the supplier AI conversation", () => {
   assert.match(homeSource, /path:\s*'\/pages\/supplier\/residentAiConversation\/index\?entry=supply-chain-ai'/, "supplier AI shortcut should avoid path dedupe with the AI group");
   assert.match(homeSource, /'ai:procurementConversation:supplier'/, "supplier AI permission should reveal the shortcut");
   assert.match(homeSource, /exactRoles:\s*\[SUPPLIER_ROLE_KEY\]/, "supplier AI shortcut should stay supplier-only");
+});
+
+test("mobile supplier rejection uses the same ERP reason selector as web", () => {
+  assert.match(supplierPortalApiSource, /listPurchaseOrderRejectReasons\(\)[\s\S]*?'\/supplier\/purchase-order\/options\/reject-reasons'/, "mobile should load the live ERP reject-reason options used by web");
+  assert.match(pageSource, /<picker[\s\S]*?:range="aiRejectReasonOptions"[\s\S]*?range-key="label"[\s\S]*?请选择拒单原因[\s\S]*?<\/picker>/, "reject dialog should render a controlled option picker");
+  assert.doesNotMatch(pageSource, /v-model="aiRejectReason"[\s\S]*?placeholder="请输入拒绝原因"/, "reject dialog must not keep the free-text reason input");
+  assert.match(pageSource, /async function openAiRejectDialog\(\)[\s\S]*?await loadAiRejectReasonOptions\(\)/, "opening the dialog should refresh ERP options");
+  assert.match(pageSource, /async function submitAiRejection\(\)[\s\S]*?reasonCode: selectedReason\.code[\s\S]*?reason: selectedReason\.label[\s\S]*?remark: selectedReason\.label/, "submission should send the selected ERP code and label");
+  assert.match(pageSource, /aiRejectReasonOptionsLoading \|\| Boolean\(aiRejectReasonOptionsError\) \|\| !aiRejectReasonCode/, "submission should stay disabled while ERP options are unavailable");
 });
 
 test("mobile supplier AI history menu syncs web pin archive delete actions", () => {

@@ -164,10 +164,10 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { workOrderApi } from '../../api/work/workOrder'
-import { authGuard } from '../../router/guard'
-import { useToast } from '../../hooks/useToast'
-import { WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
+import { workOrderApi } from './api/work/workOrder'
+import { authGuard } from './router/guard'
+import { useToast } from './hooks/useToast'
+import { WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from './constants/workReport'
 
 const toast = useToast()
 const PAGE_SIZE = 20

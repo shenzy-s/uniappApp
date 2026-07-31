@@ -82,16 +82,16 @@ import { reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import Empty from '../../components/empty/empty.vue'
 import Loading from '../../components/loading/loading.vue'
-import { equipmentApi } from '../../api/system/equipment'
-import { authGuard } from '../../router/guard'
-import { useToast } from '../../hooks/useToast'
+import { equipmentApi } from './api/system/equipment'
+import { authGuard } from './router/guard'
+import { useToast } from './hooks/useToast'
 import {
   createEquipmentForm,
   getEquipmentProcessText,
   getEquipmentStatusClass,
   getEquipmentStatusLabel,
   normalizeEquipment
-} from '../../utils/equipment'
+} from './utils/equipment'
 
 const toast = useToast()
 const detail = reactive(createEquipmentForm())

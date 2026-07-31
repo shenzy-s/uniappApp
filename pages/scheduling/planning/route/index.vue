@@ -333,10 +333,10 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { STORAGE_KEY_USER_INFO } from '../../../../constants/app'
-import { routeAdjustmentApi } from '../../../../api/scheduling/routeAdjustment'
-import { useToast } from '../../../../hooks/useToast'
-import { authGuard } from '../../../../router/guard'
+import { STORAGE_KEY_USER_INFO } from '../../constants/app'
+import { routeAdjustmentApi } from '../../api/scheduling/routeAdjustment'
+import { useToast } from '../../hooks/useToast'
+import { authGuard } from '../../router/guard'
 
 const paging = ref(null)
 const adjustPopup = ref(null)

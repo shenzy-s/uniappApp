@@ -438,12 +438,12 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { workOrderApi } from '../../api/work/workOrder'
-import { workReportApi } from '../../api/work/workReport'
-import { useToast } from '../../hooks/useToast'
+import { workOrderApi } from './api/work/workOrder'
+import { workReportApi } from './api/work/workReport'
+import { useToast } from './hooks/useToast'
 import { normalizeOrderRow, saveSelectedOrder } from '../work-report/shared'
-import { authGuard } from '../../router/guard'
-import { WORK_ORDER_SCAN_ACCESS_PERMISSIONS } from '../../constants/workReport'
+import { authGuard } from './router/guard'
+import { WORK_ORDER_SCAN_ACCESS_PERMISSIONS } from './constants/workReport'
 
 const toast = useToast()
 const loading = ref(true)

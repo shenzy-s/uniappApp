@@ -226,9 +226,9 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { urgentOrderApi } from '../../../../api/scheduling/urgentOrder'
-import { useToast } from '../../../../hooks/useToast'
-import { authGuard } from '../../../../router/guard'
+import { urgentOrderApi } from '../../api/scheduling/urgentOrder'
+import { useToast } from '../../hooks/useToast'
+import { authGuard } from '../../router/guard'
 
 const paging = ref(null)
 const addPopup = ref(null)

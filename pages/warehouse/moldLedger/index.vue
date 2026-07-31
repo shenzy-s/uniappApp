@@ -239,10 +239,10 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { moldLedgerApi } from '../../../api/warehouse/moldLedger'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { moldLedgerApi } from '../api/warehouse/moldLedger'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['warehouse:moldLedger:list']

@@ -285,9 +285,9 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { machineScheduleApi } from '../../../../api/scheduling/machineSchedule'
-import { useToast } from '../../../../hooks/useToast'
-import { authGuard } from '../../../../router/guard'
+import { machineScheduleApi } from '../../api/scheduling/machineSchedule'
+import { useToast } from '../../hooks/useToast'
+import { authGuard } from '../../router/guard'
 
 const paging = ref(null)
 const detailPopup = ref(null)

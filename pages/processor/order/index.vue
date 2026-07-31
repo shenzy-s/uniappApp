@@ -127,10 +127,10 @@
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { authGuard } from '../../../router/guard'
-import { processorApi } from '../../../api/processor/processor'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { authGuard } from '../router/guard'
+import { processorApi } from '../api/processor/processor'
+import { useToast } from '../hooks/useToast'
 import { displayText, firstPartFromScope, formatDateText, formatMoney, trimText } from '../shared'
 
 const toast = useToast()

@@ -14,9 +14,9 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { procurementRoleContextApi } from '../../../api/purchase/procurementRoleContext'
-import { entrustLogApi } from '../../../api/entrust/log'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { procurementRoleContextApi } from '../api/purchase/procurementRoleContext'
+import { entrustLogApi } from '../api/entrust/log'
 
 const errorMessage = ref('')
 

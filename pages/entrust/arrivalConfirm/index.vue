@@ -211,10 +211,10 @@
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { entrustArrivalConfirmApi } from '../../../api/entrust/arrivalConfirm'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { entrustArrivalConfirmApi } from '../api/entrust/arrivalConfirm'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['entrust:arrivalConfirm:list']

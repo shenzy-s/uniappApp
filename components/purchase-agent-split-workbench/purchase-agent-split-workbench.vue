@@ -190,17 +190,7 @@ function detailRemark(detail = {}) {
 }
 
 function drawingSourceRecords(detail = {}) {
-  const records = [
-    detail,
-    detail.drawingSnapshot,
-    detail.drawing_snapshot,
-    detail.drawing,
-    detail.file,
-    detail.attachment,
-    detail.metadata,
-    detail.raw
-  ]
-  return records.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+  return detail && typeof detail === 'object' && !Array.isArray(detail) ? [detail] : []
 }
 
 function drawingField(detail = {}, ...keys) {
@@ -208,9 +198,9 @@ function drawingField(detail = {}, ...keys) {
 }
 
 function drawingLabel(detail = {}) {
-  const label = drawingField(detail, 'drawingStatusLabel', 'drawing_status_label', 'drawingFlag', 'drawing_flag', 'statusLabel', 'status', 'drawingStatus', 'drawing_status')
+  const label = drawingField(detail, 'drawingStatusLabel', 'drawing_status_label', 'drawingStatus', 'drawing_status')
   if (['true', '1', 'has_drawing'].includes(label.toLowerCase())) return '有图'
-  return label || (drawingPreviewUrl(detail) || drawingDownloadUrl(detail) ? '有图' : '无图')
+  return label || (drawingPreviewUrl(detail) || drawingDownloadUrl(detail) ? '有图' : '未同步')
 }
 
 function drawingClass(detail = {}) {
@@ -218,11 +208,11 @@ function drawingClass(detail = {}) {
 }
 
 function drawingPreviewUrl(detail = {}) {
-  return drawingField(detail, 'drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url', 'fileUrl', 'file_url', 'url', 'href')
+  return drawingField(detail, 'drawingPreviewUrl', 'drawing_preview_url')
 }
 
 function drawingDownloadUrl(detail = {}) {
-  return drawingField(detail, 'drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url', 'fileUrl', 'file_url', 'url', 'href') || drawingPreviewUrl(detail)
+  return drawingField(detail, 'drawingDownloadUrl', 'drawing_download_url') || drawingPreviewUrl(detail)
 }
 </script>
 

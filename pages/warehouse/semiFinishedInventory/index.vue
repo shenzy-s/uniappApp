@@ -29,6 +29,8 @@
             </view>
           </view>
 
+          <warehouse-inventory-switch active-type="semi_finished" />
+
           <view class="query-toolbar">
             <uni-search-bar
               v-model="keyword"
@@ -347,12 +349,12 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { useToast } from '../../../hooks/useToast'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { partInventoryApi } from '../../../api/warehouse/partInventory'
-import { warehouseApi } from '../../../api/warehouse/warehouse'
-import { warehouseMaterialApi } from '../../../api/warehouse/material'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { useToast } from '../hooks/useToast'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { partInventoryApi } from '../api/warehouse/partInventory'
+import { warehouseApi } from '../api/warehouse/warehouse'
+import { warehouseMaterialApi } from '../api/warehouse/material'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['warehouse:partInventory:list']

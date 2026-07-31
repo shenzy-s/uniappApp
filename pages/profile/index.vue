@@ -100,6 +100,7 @@ import { useToast } from '../../hooks/useToast'
 import { authGuard } from '../../router/guard'
 import { useUserStore } from '../../store/user'
 import { getPushClientId, syncPushClientId } from '../../utils/pushClient'
+import { hideNativeTabBarSafely } from '../../utils/tabBar'
 
 const FALLBACK_VERSION_NAME = '1.0.1'
 
@@ -224,7 +225,7 @@ export default {
     })
 
     onShow(() => {
-      uni.hideTabBar()
+      hideNativeTabBarSafely()
       if (userStore.token.value) {
         loadUserProfile()
       }

@@ -242,9 +242,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { ganttApi } from '../../../../api/scheduling/gantt'
-import { useToast } from '../../../../hooks/useToast'
-import { authGuard } from '../../../../router/guard'
+import { ganttApi } from '../../api/scheduling/gantt'
+import { useToast } from '../../hooks/useToast'
+import { authGuard } from '../../router/guard'
 
 const partPopup = ref(null)
 const detailPopup = ref(null)

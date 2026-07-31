@@ -202,9 +202,9 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onReady } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { exceptionApi } from '../../../api/quality/exception'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { exceptionApi } from '../api/quality/exception'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser']
 

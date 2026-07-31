@@ -215,9 +215,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { workflowApplicationApi } from '../../../api/workflow/application'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { workflowApplicationApi } from '../api/workflow/application'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['workflow:application:list', 'workflow:myApplication:list', 'workflow:list', 'workflow:process:query']
 const paging = ref(null)

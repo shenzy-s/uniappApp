@@ -175,10 +175,10 @@
 <script setup>
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS } from '../../../constants/app'
-import { entrustProductionApi } from '../../../api/entrust/production'
-import { authGuard } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { API_CODE_SUCCESS } from '../constants/app'
+import { entrustProductionApi } from '../api/entrust/production'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 import { displayText, formatDateText, formatNumberText, orderStageText, partStatusText } from '../../processor/shared'
 
 const ACCESS_PERMISSIONS = ['entrust:production:our']

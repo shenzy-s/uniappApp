@@ -199,9 +199,9 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { auxiliaryResourceApi } from '../../../api/system/auxiliaryResource'
-import { authGuard, hasAnyPermission } from '../../../router/guard'
-import { useToast } from '../../../hooks/useToast'
+import { auxiliaryResourceApi } from '../api/system/auxiliaryResource'
+import { authGuard, hasAnyPermission } from '../router/guard'
+import { useToast } from '../hooks/useToast'
 
 const PAGE_SIZE = 20
 const paging = ref(null)
