@@ -153,6 +153,14 @@ export const supplierApi = {
     )
   },
 
+  listPurchaseOrderRejectReasons() {
+    return executeRequest(
+      () => http.get('/supplier/purchase-order/options/reject-reasons'),
+      'load supplier purchase order reject reasons failed',
+      { data: [] }
+    )
+  },
+
   acceptPurchaseOrder(id, data) {
     return executeRequest(
       () => http.put(supplierPurchaseOrderPath(id, '/accept'), data),

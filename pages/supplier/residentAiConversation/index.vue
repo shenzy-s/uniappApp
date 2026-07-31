@@ -806,19 +806,33 @@
           </button>
         </view>
         <view class="ai-reject-body">
-          <text class="ai-reject-label">拒绝原因</text>
-          <textarea
-            v-model="aiRejectReason"
-            class="ai-reject-input"
-            maxlength="200"
-            placeholder="请输入拒绝原因"
-            :adjust-position="false"
-            :show-confirm-bar="false"
-          />
+          <text class="ai-reject-label">拒单原因</text>
+          <view v-if="aiRejectReasonOptionsLoading" class="ai-reject-state">正在加载拒单原因...</view>
+          <view v-else-if="aiRejectReasonOptionsError" class="ai-reject-state error">
+            <text>{{ aiRejectReasonOptionsError }}</text>
+            <button @click="loadAiRejectReasonOptions">重新加载</button>
+          </view>
+          <picker
+            v-else
+            mode="selector"
+            :range="aiRejectReasonOptions"
+            range-key="label"
+            :value="aiRejectReasonIndex"
+            @change="onAiRejectReasonChange"
+          >
+            <view :class="aiRejectReasonCode ? 'ai-reject-picker' : 'ai-reject-picker placeholder'">
+              <text>{{ aiRejectReasonLabel || '请选择拒单原因' }}</text>
+              <uni-icons type="bottom" size="16" color="#64748b" />
+            </view>
+          </picker>
         </view>
         <view class="ai-reject-actions">
           <button class="ai-reject-cancel" :disabled="acceptanceSubmitting" @click="closeAiRejectDialog">取消</button>
-          <button class="ai-reject-confirm" :disabled="acceptanceSubmitting" @click="submitAiRejection">
+          <button
+            class="ai-reject-confirm"
+            :disabled="acceptanceSubmitting || aiRejectReasonOptionsLoading || Boolean(aiRejectReasonOptionsError) || !aiRejectReasonCode"
+            @click="submitAiRejection"
+          >
             {{ acceptanceSubmitting ? '提交中...' : '确认拒绝' }}
           </button>
         </view>
@@ -1229,7 +1243,10 @@ const activeSupplierOrderId = ref('')
 const activeSupplierOrder = ref({})
 const activeSupplierOrderReadonly = ref(false)
 const acceptanceSubmitting = ref(false)
-const aiRejectReason = ref('')
+const aiRejectReasonCode = ref('')
+const aiRejectReasonOptions = ref([])
+const aiRejectReasonOptionsLoading = ref(false)
+const aiRejectReasonOptionsError = ref('')
 const sessionSummaries = ref([])
 const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
 const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
@@ -5272,16 +5289,56 @@ function clearActiveSupplierOrder() {
   activeSupplierOrderId.value = ''
   activeSupplierOrder.value = {}
   activeSupplierOrderReadonly.value = false
-  aiRejectReason.value = ''
+  aiRejectReasonCode.value = ''
+  aiRejectReasonOptions.value = []
+  aiRejectReasonOptionsError.value = ''
 }
 
 function openActiveAcceptance() {
   if (activeSupplierOrderId.value) acceptanceSheet.value?.open?.()
 }
 
-function openAiRejectDialog() {
-  aiRejectReason.value = ''
+const aiRejectReasonIndex = computed(() => {
+  const index = aiRejectReasonOptions.value.findIndex((item) => item.code === aiRejectReasonCode.value)
+  return index >= 0 ? index : 0
+})
+
+const aiRejectReasonLabel = computed(() => {
+  return aiRejectReasonOptions.value.find((item) => item.code === aiRejectReasonCode.value)?.label || ''
+})
+
+async function loadAiRejectReasonOptions() {
+  aiRejectReasonOptionsLoading.value = true
+  aiRejectReasonOptionsError.value = ''
+  try {
+    const res = await supplierApi.listPurchaseOrderRejectReasons()
+    if (!success(res)) throw new Error(res?.message || '拒单原因加载失败')
+    const options = getArray(res.data)
+      .map((item) => ({ code: trimText(item?.code), label: trimText(item?.label) }))
+      .filter((item) => item.code && item.label)
+    if (!options.length) throw new Error('ERP 暂无可用的拒单原因，请联系采购人员维护。')
+    aiRejectReasonOptions.value = options
+    if (!options.some((item) => item.code === aiRejectReasonCode.value)) aiRejectReasonCode.value = ''
+  } catch (error) {
+    aiRejectReasonOptions.value = []
+    aiRejectReasonCode.value = ''
+    aiRejectReasonOptionsError.value = error?.message || '拒单原因加载失败，请重试。'
+  } finally {
+    aiRejectReasonOptionsLoading.value = false
+  }
+}
+
+function onAiRejectReasonChange(event) {
+  const option = aiRejectReasonOptions.value[Number(event.detail.value)]
+  aiRejectReasonCode.value = option?.code || ''
+}
+
+async function openAiRejectDialog() {
+  aiRejectReasonCode.value = ''
+  aiRejectReasonOptions.value = []
+  aiRejectReasonOptionsError.value = ''
   aiRejectPopup.value?.open?.('bottom')
+  await loadAiRejectReasonOptions()
 }
 
 function closeAiRejectDialog() {
@@ -5318,9 +5375,9 @@ async function submitAiAcceptance(payload = {}) {
 }
 
 async function submitAiRejection() {
-  const reason = trimText(aiRejectReason.value)
-  if (!reason) {
-    uni.showToast({ title: '请输入拒绝原因', icon: 'none' })
+  const selectedReason = aiRejectReasonOptions.value.find((item) => item.code === aiRejectReasonCode.value)
+  if (!selectedReason) {
+    uni.showToast({ title: '请选择拒单原因', icon: 'none' })
     return
   }
   if (!activeSupplierOrderId.value || acceptanceSubmitting.value) return
@@ -5329,8 +5386,9 @@ async function submitAiRejection() {
     const res = await supplierApi.rejectPurchaseOrder(activeSupplierOrderId.value, {
       expectedVersion: activeSupplierOrderView.value.statusVersion,
       idempotencyKey: `uniapp-ai-order-reject:${activeSupplierOrderId.value}:${Date.now()}`,
-      reason,
-      remark: reason
+      reasonCode: selectedReason.code,
+      reason: selectedReason.label,
+      remark: selectedReason.label
     })
     if (!success(res)) {
       uni.showToast({ title: res?.message || '拒绝接单失败', icon: 'none' })
@@ -6080,7 +6138,13 @@ onShow(() => {
 .ai-reject-body { padding:24rpx; }
 .ai-reject-label { display:block; margin-bottom:12rpx; color:#334155; font-size:25rpx; font-weight:800; }
 .ai-reject-label::before { content:'*'; margin-right:5rpx; color:#ef4444; }
-.ai-reject-input { width:100%; min-height:160rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
+.ai-reject-picker { width:100%; min-height:76rpx; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:space-between; gap:12rpx; font-size:25rpx; box-sizing:border-box; }
+.ai-reject-picker.placeholder { color:#94a3b8; }
+.ai-reject-picker text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ai-reject-state { min-height:76rpx; padding:16rpx 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#64748b; display:flex; align-items:center; justify-content:space-between; gap:12rpx; font-size:23rpx; box-sizing:border-box; }
+.ai-reject-state.error { border-color:#fecaca; background:#fff7f7; color:#b91c1c; }
+.ai-reject-state text { flex:1; min-width:0; line-height:1.45; }
+.ai-reject-state button { flex:0 0 auto; width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 16rpx; border:1rpx solid #fecaca; border-radius:9rpx; background:#fff; color:#b91c1c; font-size:21rpx; }
 .ai-reject-actions { padding:18rpx 24rpx; border-top:1rpx solid #dbe4ef; display:grid; grid-template-columns:1fr 1.4fr; gap:14rpx; }
 .ai-reject-actions button { height:76rpx; min-height:76rpx; margin:0; padding:0 18rpx; border-radius:12rpx; font-size:26rpx; font-weight:900; }
 .ai-reject-cancel { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
