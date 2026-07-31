@@ -44,14 +44,14 @@
         </text>
         <view v-if="!isProgressTask(task) && disputeTaskKey === taskKey(task)" class="whole-dispute">
           <view>
-            <text>整单期望扣款/调整总额（选填）</text>
-            <input v-model="wholeAmount" type="digit" :disabled="draftCount(task) > 0" placeholder="填写调整总额，不是异议后金额" />
+            <text>整单期望最终金额（选填）</text>
+            <input v-model="wholeAmount" type="digit" :disabled="draftCount(task) > 0" placeholder="填写异议后的最终对账金额" />
           </view>
           <view v-if="text(wholeAmount)" class="whole-amount-preview">
             <view><text>当前对账金额</text><text>¥{{ money(wholeDraftComparison(task).beforeAmount) }}</text></view>
-            <view><text>调整总额</text><text>¥{{ money(wholeDraftComparison(task).requestedAdjustmentAmount) }}</text></view>
+            <view><text>期望最终金额</text><text>¥{{ money(wholeDraftComparison(task).requestedFinalAmount) }}</text></view>
             <view><text>异议后对账金额</text><text>¥{{ money(wholeDraftComparison(task).afterAmount) }}</text></view>
-            <text>金额变化 {{ signedMoney(wholeDraftComparison(task).differenceAmount) }}；最终金额按 ERP 十元取整规则计算。</text>
+            <text>金额变化 {{ signedMoney(wholeDraftComparison(task).differenceAmount) }}；提交值就是异议后的最终金额。</text>
           </view>
           <view>
             <text>整单异议原因</text>
@@ -162,8 +162,8 @@
               <view v-if="latestDispute" class="dispute-summary">
                 <view><text>异议状态</text><text>{{ disputeStatusLabel(latestDispute) }}</text></view>
                 <view><text>提出人</text><text>{{ latestDispute.createdByName || activeStatement.disputedByName || '-' }}</text></view>
-                <view v-if="hasNumericValue(latestDispute.requestedAdjustmentAmount) && !disputeDetailItems(latestDispute).length">
-                  <text>期望扣款/调整总额</text><text>¥{{ money(latestDispute.requestedAdjustmentAmount) }}</text>
+                <view v-if="hasNumericValue(wholeDisputeRequestedFinalAmount(latestDispute)) && !disputeDetailItems(latestDispute).length">
+                  <text>期望最终金额</text><text>¥{{ money(wholeDisputeRequestedFinalAmount(latestDispute)) }}</text>
                 </view>
                 <view><text>提出时间</text><text>{{ progressTime(latestDispute.createdAt || activeStatement.disputedAt) }}</text></view>
                 <view class="full"><text>异议原因</text><text>{{ latestDispute.reason || '-' }}</text></view>
@@ -360,7 +360,6 @@ import { API_CODE_SUCCESS } from '../../constants/app'
 import { processorAiConversationApi } from '../../api/processor/aiConversation'
 import {
   createReconcileDisputeIdempotencyKey,
-  isSubmittedReconcileDisputePersisted,
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
@@ -408,6 +407,7 @@ const lineAmount = ref('')
 const lineReason = ref('')
 const lineAttachments = ref([])
 const attachmentUploading = ref(false)
+const attachmentUploadFailed = ref(false)
 const disputeIdempotencyKeys = new Map()
 const adjustedDetailCount = computed(() => activeDetails.value.filter((detail) => hasPriceAdjustment(detail)).length)
 const activeTaskProgress = computed(() => isProgressTask(activeTask.value))
@@ -470,148 +470,28 @@ function list(value) {
   return []
 }
 
-function parseTracePayload(value) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  if (!text(value)) return {}
-  try {
-    return record(JSON.parse(String(value)))
-  } catch {
-    return {}
-  }
-}
-
-function traceLatestEvent(trace = {}) {
-  return list(trace.events)
-    .slice()
-    .sort((left, right) => firstText(
-      left.occurredAt,
-      left.occurred_at,
-      left.createdAt,
-      left.created_at
-    ).localeCompare(firstText(
-      right.occurredAt,
-      right.occurred_at,
-      right.createdAt,
-      right.created_at
-    )))
-    .at(-1) || {}
-}
-
-function tracePayloadValue(payload = {}, ...keys) {
-  for (const key of keys) {
-    const value = payload[key]
-    if (value !== undefined && value !== null && text(value)) return value
-  }
-  return ''
-}
-
-function normalizeArchivedReconcileRecords(traces = []) {
-  const archivedPattern = /reconcile_completed|external_confirmed|confirmed|archived|已归档|对账已完成/i
-  const grouped = new Map()
-  list(traces).forEach((trace) => {
-    const event = traceLatestEvent(trace)
-    const payload = parseTracePayload(event.payload)
-    const traceKey = firstText(trace.traceKey, trace.trace_key)
-    const sourceType = firstText(payload.sourceType, payload.source_type)
-    const entryType = firstText(payload.entryType, payload.entry_type)
-    const isReconcile = traceKey.startsWith('reconcile:')
-      || sourceType === 'erp_reconcile'
-      || entryType.startsWith('purchase_reconcile_')
-    const statusText = [
-      trace.currentStage,
-      trace.current_stage,
-      trace.currentStatusLabel,
-      trace.current_status_label,
-      event.stage,
-      event.statusLabel,
-      event.status_label
-    ].map(text).join(' ')
-    if (!isReconcile || !archivedPattern.test(statusText)) return
-
-    const statementIdValue = firstText(payload.statementId, payload.statement_id)
-    const statementNoValue = firstText(
-      payload.statementNo,
-      payload.statement_no,
-      record(trace.identifiers).orderNo
-    )
-    const key = firstText(statementIdValue, statementNoValue, traceKey)
-    if (!key) return
-    const explicitDetailCount = Number(tracePayloadValue(
-      payload,
-      'statementLedgerCount',
-      'statement_ledger_count',
-      'ledgerCount',
-      'ledger_count'
-    )) || 0
-    const lineAmount = Number(tracePayloadValue(
-      payload,
-      'statementAmountWithTax',
-      'statement_amount_with_tax',
-      'amountWithTax',
-      'amount_with_tax'
-    )) || 0
-    const occurredAt = firstText(
-      event.occurredAt,
-      event.occurred_at,
-      event.createdAt,
-      event.created_at
-    )
-    const statusLabel = firstText(
-      trace.currentStatusLabel,
-      trace.current_status_label,
-      event.statusLabel,
-      event.status_label,
-      '已归档'
-    )
-    const existing = grouped.get(key)
-    if (!existing) {
-      grouped.set(key, {
-        key,
-        id: statementIdValue,
-        statementId: statementIdValue,
-        statementNo: statementNoValue,
-        statementMonth: firstText(payload.statementMonth, payload.statement_month),
-        partnerId: firstText(payload.partnerId, payload.partner_id),
-        partnerName: firstText(
-          payload.partnerName,
-          payload.partner_name,
-          payload.processorName,
-          payload.processor_name,
-          payload.supplierName,
-          payload.supplier_name
-        ),
-        statusLabel,
-        detailCount: Math.max(explicitDetailCount, 1),
-        explicitDetailCount,
-        amountWithTax: lineAmount,
-        occurredAt,
-        traceKeys: new Set([traceKey])
-      })
-      return
-    }
-    if (!existing.traceKeys.has(traceKey)) {
-      existing.traceKeys.add(traceKey)
-      if (!existing.explicitDetailCount) existing.detailCount += 1
-      existing.amountWithTax += lineAmount
-    }
-    existing.explicitDetailCount = Math.max(existing.explicitDetailCount, explicitDetailCount)
-    existing.detailCount = Math.max(
-      existing.detailCount,
-      existing.explicitDetailCount,
-      existing.traceKeys.size
-    )
-    if (occurredAt > existing.occurredAt) {
-      existing.occurredAt = occurredAt
-      existing.statusLabel = statusLabel
-    }
-  })
-  return Array.from(grouped.values())
-    .map(({ traceKeys, explicitDetailCount, ...item }) => item)
+function normalizeArchivedReconcileRecords(response = {}) {
+  const source = record(response)
+  return list(source.rows || record(source.data).rows || response)
+    .map((statement) => ({
+      ...statement,
+      key: firstText(statement.id, statement.statementId, statement.statement_id, statement.statementNo, statement.statement_no),
+      statementId: firstText(statement.id, statement.statementId, statement.statement_id),
+      statementNo: firstText(statement.statementNo, statement.statement_no),
+      statementMonth: firstText(statement.statementMonth, statement.statement_month),
+      partnerId: firstText(statement.partnerId, statement.partner_id),
+      partnerName: firstText(statement.partnerShortName, statement.partner_short_name, statement.partnerName, statement.partner_name),
+      statusLabel: firstText(statement.statusLabel, statement.status_label, statement.status, '已归档'),
+      detailCount: Number(statement.ledgerCount ?? statement.ledger_count ?? 0) || 0,
+      amountWithTax: Number(statement.amountWithTax ?? statement.amount_with_tax ?? 0) || 0,
+      occurredAt: firstText(statement.updatedAt, statement.updated_at, statement.createdAt, statement.created_at)
+    }))
     .sort((left, right) => String(right.occurredAt).localeCompare(String(left.occurredAt)))
 }
 
 function taskKey(task = {}) {
-  return firstText(task.id, task.taskId, task.task_id, statementId(task), JSON.stringify(task))
+  const row = record(task)
+  return firstText(row.id, row.taskId, row.task_id, statementId(row), JSON.stringify(row))
 }
 
 function taskSubmitting(task = {}) {
@@ -636,12 +516,12 @@ function taskBusy(task = {}) {
 }
 
 function taskViewCode(task = {}) {
-  const payload = record(task.payload)
+  const payload = record(record(task).payload)
   return firstText(payload.viewCode, payload.view_code)
 }
 
 function taskStatementStatus(task = {}) {
-  const payload = record(task.payload)
+  const payload = record(record(task).payload)
   const statement = statementOf(task)
   return firstText(statement.status, payload.status).toLowerCase()
 }
@@ -657,18 +537,20 @@ function isArchivedTask(task = {}) {
 }
 
 function statementOf(task = {}) {
-  const payload = record(task.payload)
-  return normalizeStatement(record(task.statement || payload.statement || task.data?.statement))
+  const row = record(task)
+  const payload = record(row.payload)
+  return normalizeStatement(record(row.statement || payload.statement || row.data?.statement))
 }
 
 function statementId(task = {}) {
-  const payload = record(task.payload)
-  const statement = record(task.statement || payload.statement || task.data?.statement)
-  return firstText(task.statementId, task.statement_id, payload.statementId, payload.statement_id, statement.id, statement.statementId)
+  const row = record(task)
+  const payload = record(row.payload)
+  const statement = record(row.statement || payload.statement || row.data?.statement)
+  return firstText(row.statementId, row.statement_id, payload.statementId, payload.statement_id, statement.id, statement.statementId)
 }
 
 function workflowTaskId(task = {}) {
-  const payload = record(task.payload)
+  const payload = record(record(task).payload)
   const workflow = record(payload.workflow)
   return firstText(
     workflow.taskId,
@@ -679,17 +561,20 @@ function workflowTaskId(task = {}) {
 }
 
 function statementNo(value = {}) {
-  const statement = value.payload ? statementOf(value) : value
+  const row = record(value)
+  const statement = row.payload ? statementOf(row) : row
   return firstText(statement.statementNo, statement.statement_no, '-')
 }
 
 function statementMonth(value = {}) {
-  const statement = value.payload ? statementOf(value) : value
+  const row = record(value)
+  const statement = row.payload ? statementOf(row) : row
   return firstText(statement.statementMonth, statement.statement_month, '-')
 }
 
 function statementPartner(value = {}) {
-  const statement = value.payload ? statementOf(value) : value
+  const row = record(value)
+  const statement = row.payload ? statementOf(row) : row
   return firstText(statement.partnerName, statement.partner_name, statement.processorName, statement.processor_name, '-')
 }
 
@@ -699,12 +584,13 @@ function statementDetailCount(task = {}) {
 }
 
 function taskTitle(task = {}) {
-  return firstText(task.title, `加工方对账确认：${statementNo(task)}`)
+  return firstText(record(task).title, `加工方对账确认：${statementNo(task)}`)
 }
 
 function taskBusinessTitle(task = {}) {
+  const row = record(task)
   if (isProgressTask(task)) {
-    return firstText(task.subtitle, '对账单位对账 · 外部有异议，可随时预览最新处理结果。')
+    return firstText(row.subtitle, '对账单位对账 · 外部有异议，可随时预览最新处理结果。')
   }
   const statement = statementOf(task)
   const current = firstText(statement.businessTitle, statement.business_title)
@@ -815,6 +701,13 @@ function disputeDetailItems(dispute = {}) {
   return list(dispute.detailItems || dispute.detail_items)
 }
 
+function wholeDisputeRequestedFinalAmount(dispute = {}) {
+  return dispute.requestedFinalAmount
+    ?? dispute.requested_final_amount
+    ?? dispute.requestedAdjustmentAmount
+    ?? dispute.requested_adjustment_amount
+}
+
 function wholeDraftComparison(task = {}) {
   return reconcileWholeDraftComparison(statementOf(task), wholeAmount.value)
 }
@@ -910,7 +803,7 @@ function detailSettlementAmount(detail = {}) {
 
 function adjustmentText(detail = {}) {
   const draft = lineDraftFor(detail)
-  if (draft) return draft.requestedAdjustmentAmount === undefined ? '有异议' : `异议后 ¥${money(draft.requestedAdjustmentAmount)}`
+  if (draft) return draft.requestedFinalAmount === undefined ? '有异议' : `异议后 ¥${money(draft.requestedFinalAmount)}`
   const amount = detailAdjustments(detail).reduce((sum, item) => sum + Number(item.amount || 0), 0)
   if (!amount) return '—'
   return amount > 0 ? `-¥${money(amount)}` : `+¥${money(Math.abs(amount))}`
@@ -935,7 +828,7 @@ function lineDisputeIsDraft(detail = {}) {
 
 function lineDisputeHasAmount(detail = {}) {
   const draft = lineDraftFor(detail)
-  if (draft) return hasNumericValue(draft.requestedAdjustmentAmount)
+  if (draft) return hasNumericValue(draft.requestedFinalAmount)
   return Boolean(lineDisputeComparison(detail)?.hasAmount)
 }
 
@@ -947,7 +840,7 @@ function lineDisputeOriginalAmount(detail = {}) {
 
 function lineDisputeProposedAmount(detail = {}) {
   const draft = lineDraftFor(detail)
-  if (draft) return draft.requestedAdjustmentAmount
+  if (draft) return draft.requestedFinalAmount
   return lineDisputeComparison(detail)?.proposedAmount
 }
 
@@ -982,7 +875,7 @@ function changeArchiveMonth(event) {
 async function loadArchivedReconcileRecords() {
   archiveLoading.value = true
   try {
-    const res = await processorAiConversationApi.listArchivedReconcileTraces()
+    const res = await processorAiConversationApi.listArchivedReconcileStatements()
     if (Number(res?.code) !== API_CODE_SUCCESS) {
       throw new Error(res?.message || '读取已归档对账失败')
     }
@@ -1130,7 +1023,6 @@ async function submitDispute(task = {}) {
 async function submitAction(task, action, payload) {
   const id = statementId(task)
   if (!id || taskSubmitting(task)) return
-  const previousDisputeId = Number(latestDispute.value?.id || 0)
   setTaskSubmitting(task, true)
   try {
     const continuationRes = await processorAiConversationApi.getReconcileContinuation(
@@ -1163,17 +1055,6 @@ async function submitAction(task, action, payload) {
       finalPayload
     )
     if (Number(res?.code) !== API_CODE_SUCCESS) throw new Error(res?.message || '提交失败')
-    const submittedDisputeId = Number(
-      res?.data?.disputeId
-      ?? res?.data?.dispute_id
-      ?? res?.data?.data?.disputeId
-      ?? res?.data?.data?.dispute_id
-      ?? 0
-    )
-    await verifySubmittedAction(id, action, {
-      submittedDisputeId,
-      previousDisputeId
-    })
     if (disputeFingerprint) disputeIdempotencyKeys.delete(disputeFingerprint)
     lineDrafts.value = []
     closeWholeDispute()
@@ -1185,34 +1066,6 @@ async function submitAction(task, action, payload) {
   } finally {
     setTaskSubmitting(task)
   }
-}
-
-async function verifySubmittedAction(statementIdValue, action, {
-  submittedDisputeId = 0,
-  previousDisputeId = 0
-} = {}) {
-  let lastStatus = ''
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, 250))
-    const res = await processorAiConversationApi.getReconcileStatement(statementIdValue)
-    if (Number(res?.code) !== API_CODE_SUCCESS) continue
-    const payload = res.data || {}
-    const statement = record(payload.statement)
-    const persistedDisputes = list(payload.disputes)
-    lastStatus = firstText(statement.status).toLowerCase()
-    const confirmed = ['external_confirmed', 'confirmed', 'archived'].includes(lastStatus)
-    const submittedDisputePersisted = isSubmittedReconcileDisputePersisted(
-      persistedDisputes,
-      submittedDisputeId,
-      previousDisputeId
-    )
-    const disputed = ['supplier_disputed', 'dispute_processing'].includes(lastStatus)
-      && submittedDisputePersisted
-    if ((action === 'confirm' && confirmed) || (action === 'dispute' && disputed)) return
-  }
-  throw new Error(action === 'confirm'
-    ? `服务器尚未确认对账结果${lastStatus ? `（当前状态：${lastStatus}）` : ''}，请刷新后重试`
-    : `服务器尚未保存异议${lastStatus ? `（当前状态：${lastStatus}）` : ''}，草稿已保留，请重试提交`)
 }
 
 async function downloadStatement() {
@@ -1264,12 +1117,18 @@ function chainTime(value) {
 
 function loadLineDraft() {
   const draft = lineDraftFor(activeChainDetail.value)
-  lineAmount.value = draft?.requestedAdjustmentAmount === undefined ? '' : String(draft.requestedAdjustmentAmount)
+  const requestedFinalAmount = draft?.requestedFinalAmount ?? draft?.requested_final_amount ?? draft?.requestedAdjustmentAmount ?? draft?.requested_adjustment_amount
+  lineAmount.value = requestedFinalAmount === undefined ? '' : String(requestedFinalAmount)
   lineReason.value = firstText(draft?.reason)
   lineAttachments.value = list(draft?.attachments)
+  attachmentUploadFailed.value = false
 }
 
 function saveLineDraft() {
+  if (attachmentUploading.value || attachmentUploadFailed.value) {
+    uni.showToast({ title: attachmentUploading.value ? '附件仍在上传，请稍候' : '存在上传失败的附件，请重新上传后暂存', icon: 'none' })
+    return
+  }
   const detailId = Number(activeChainDetail.value.id)
   if (!Number.isFinite(detailId) || detailId <= 0) {
     uni.showToast({ title: '当前明细缺少业务编号', icon: 'none' })
@@ -1288,7 +1147,7 @@ function saveLineDraft() {
   }
   lineDrafts.value = [
     ...lineDrafts.value.filter((item) => Number(item.detailId) !== detailId),
-    { detailId, requestedAdjustmentAmount: amount, reason, attachments: lineAttachments.value.slice() }
+    { detailId, requestedFinalAmount: amount, reason, attachments: lineAttachments.value.slice() }
   ]
   disputeTaskKey.value = taskKey(activeTask.value)
   chainPopup.value?.close?.()
@@ -1303,6 +1162,7 @@ function removeLineDraft() {
 
 function removeAttachment(index) {
   lineAttachments.value = lineAttachments.value.filter((item, itemIndex) => itemIndex !== index)
+  attachmentUploadFailed.value = false
 }
 
 async function chooseAttachments() {
@@ -1323,6 +1183,8 @@ async function chooseAttachments() {
       fail: () => resolve([])
     })
   })
+  if (!selected.length) return
+  attachmentUploadFailed.value = false
   attachmentUploading.value = true
   try {
     for (const file of selected) {
@@ -1335,6 +1197,7 @@ async function chooseAttachments() {
       lineAttachments.value.push({ name, url: res.data.url, contentType: firstText(file.type), size })
     }
   } catch (error) {
+    attachmentUploadFailed.value = true
     uni.showToast({ title: error?.message || '附件上传失败', icon: 'none' })
   } finally {
     attachmentUploading.value = false

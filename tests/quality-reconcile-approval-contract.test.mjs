@@ -52,19 +52,11 @@ test('all internal reconcile roles use the same ERP credential headers as the we
   )
 })
 
-test('only quality and finance apply the ERP invoice consistency check before approval', () => {
+test('all internal roles defer invoice consistency authority to the current web backend', () => {
   assert.match(approvalUtility, /export function reconcileApprovalAmountIssue\(detail = \{\}\)/)
-  assert.match(
-    sources.quality.page,
-    /const amountIssue = reconcileApprovalAmountIssue\(activeReconcileDetail\.value\)/
-  )
-  assert.match(
-    sources.finance.page,
-    /const amountIssue = reconcileApprovalAmountIssue\(activeFinanceReconcileDetail\.value\)/
-  )
-  assert.doesNotMatch(sources.warehouse.page, /reconcileApprovalAmountIssue/)
-  assert.doesNotMatch(sources.purchaseManager.page, /reconcileApprovalAmountIssue/)
-  assert.doesNotMatch(sources.generalManager.page, /reconcileApprovalAmountIssue/)
+  for (const [role, source] of Object.entries(sources)) {
+    assert.doesNotMatch(source.page, /reconcileApprovalAmountIssue/, role)
+  }
 })
 
 test('all internal reconcile roles display ERP business errors without workflow request paths', () => {

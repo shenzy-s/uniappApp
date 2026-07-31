@@ -91,6 +91,16 @@
                       <view><text>复核范围</text><text>{{ reconcileWorkflowScopeLabel(task) }}</text></view>
                       <view><text>数据来源</text><text>实时业务数据</text></view>
                     </view>
+                    <view v-if="reconcileWorkflowWholeDisputeComparison(task)" class="reconcile-dispute-review-note">
+                      <text>供应商整单复议</text>
+                      <text>
+                        {{ formatReconcileAmount(reconcileWorkflowWholeDisputeComparison(task).beforeAmount, 'CNY') }}
+                        {{ reconcileWorkflowWholeDisputeComparison(task).differenceAmount < 0 ? '−' : '+' }}
+                        {{ formatReconcileAmount(Math.abs(reconcileWorkflowWholeDisputeComparison(task).differenceAmount), 'CNY') }}
+                        = {{ formatReconcileAmount(reconcileWorkflowWholeDisputeComparison(task).proposedAmount, 'CNY') }}
+                      </text>
+                      <text>同意异议后将按期望最终金额生成新修订。</text>
+                    </view>
                     <view v-if="reconcileWorkflowTaskError(task)" class="state-card error">{{ reconcileWorkflowTaskError(task) }}</view>
                     <view class="reconcile-workflow-actions">
                       <button :disabled="reconcileWorkflowTaskSubmitting(task) || reconcileWorkflowTaskLoading(task)" @click.stop="approveReconcileWorkflowTask(task)">{{ reconcileWorkflowApproveLabel(task) }}</button>
@@ -126,7 +136,7 @@
                 <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileAssemblyOptions" range-key="label" :value="reconcileAssemblyIndex" @change="changeReconcileAssembly"><view class="reconcile-filter"><text>组装单</text><text>{{ selectedReconcileAssembly.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileAssemblyStatusOptions" range-key="label" :value="reconcileAssemblyStatusIndex" @change="changeReconcileAssemblyStatus"><view class="reconcile-filter"><text>组装状态</text><text>{{ selectedReconcileAssemblyStatus.label }}</text></view></picker>
-                <button class="reconcile-query-btn" :disabled="reconcileLoading || !selectedReconcileMonth.value" @click="queryReconcilePanel"><uni-icons type="search" size="15" color="#fff" /><text>{{ reconcileLoading ? '查询中' : '查询' }}</text></button>
+                <button class="reconcile-query-btn" :disabled="reconcileLoading || (selectedReconcileStatus.value === 'launchable' && !selectedReconcileMonth.value)" @click="queryReconcilePanel"><uni-icons type="search" size="15" color="#fff" /><text>{{ reconcileLoading ? '查询中' : '查询' }}</text></button>
               </view>
 
               <view v-if="reconcileError" class="state-card error"><text>{{ reconcileError }}</text><button @click="refreshReconcilePanel">重试</button></view>
@@ -262,6 +272,12 @@
           :opening-key="projectOpeningKey"
           @refresh="loadProjectTree(true)"
           @open-session="openProjectBusinessSession"
+        />
+        <reconcile-statement-drawer
+          ref="reconcileStatementDrawer"
+          role-key="purchase_manager"
+          role-label="采购主管"
+          @open-session="openReconcileStatementSession"
         />
       </template>
     </ai-conversation-drawer>
@@ -543,6 +559,7 @@ import {
   firstText,
   groupReconcileApprovalSteps,
   isPurchaseManagerSession,
+  isReconcileConversationSession,
   normalizeList,
   normalizeManagerSession,
   reconcileCandidateEligible,
@@ -556,11 +573,15 @@ import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
 import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import { reconcileConversationNavigationApi } from '../../../api/reconcile/conversationNavigation'
+import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
-  reconcileDisputeStatementComparison
-} from '../utils/reconcileDispute'
+  reconcileDisputeStatementComparison,
+  reconcileWholeStatementRequestedFinalAmount
+} from '../../../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain as buildWebReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -657,6 +678,8 @@ const reconcileWorkflowRejectReason = ref('')
 const reconcileCandidates = ref([])
 const reconcileMonths = ref([])
 const reconcileCompanies = ref([])
+const reconcileLaunchableMonths = ref([])
+const reconcileLaunchableCompanies = ref([])
 const reconcileStatusRecordRows = ref([])
 const reconcileLoading = ref(false)
 const reconcileError = ref('')
@@ -701,6 +724,7 @@ const historyLoading = ref(false)
 const historyError = ref('')
 const projectOpeningKey = ref('')
 const sessionDrawer = ref(null)
+const reconcileStatementDrawer = ref(null)
 const reconcilePopup = ref(null)
 const reconcilePreviewPopup = ref(null)
 const reconcileChainPopup = ref(null)
@@ -908,26 +932,18 @@ const reconcilePreviewUnassignedAdjustment = computed(() => {
 })
 const activeReconcileConversation = computed(() => {
   const state = record(sessionState.value)
-  return [state.conversationKind, state.sessionKind]
-    .some((value) => firstText(value).toLowerCase() === 'reconcile_flow')
+  return isReconcileConversationSession(state)
 })
 const activeReconcileReference = computed(() => {
   const state = record(sessionState.value)
   const procurementContext = record(state.procurementContext)
-  const referenceId = firstText(state.referenceId)
-  const statementId = Number(firstText(state.statementId, procurementContext.statementId, /^\d+$/.test(referenceId) ? referenceId : ''))
-  const statementNo = firstText(
-    state.statementNo,
-    state.referenceNo,
-    procurementContext.statementNo,
-    procurementContext.statement_no,
-    /^\d+$/.test(referenceId) ? '' : referenceId
-  )
+  const statementId = Number(firstText(procurementContext.statementId, procurementContext.statement_id))
+  const statementNo = firstText(procurementContext.statementNo, procurementContext.statement_no)
   const taskId = firstText(
-    state.taskId,
-    state.task_id,
     state.currentTaskId,
     state.current_task_id,
+    state.taskId,
+    state.task_id,
     procurementContext.taskId,
     procurementContext.task_id
   )
@@ -1088,7 +1104,7 @@ function hasApprovalAction(action) { return approvalActions(selectedApproval.val
 function taskTitle(task = {}) { return firstText(task.title, task.name, task.businessNo, 'AI业务待办') }
 function taskSummary(task = {}) { return firstText(task.summary, task.subtitle, task.description, task.payload?.summary, '点击在对话中继续处理') }
 function formatDate(value) { if (!value) return '-'; const date = new Date(value); if (Number.isNaN(date.getTime())) return String(value); return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` }
-function orderPayload(row = {}) { return record(row.payload) }
+function orderPayload(row = {}) { return record(record(row).payload) }
 function orderNo(row = {}) { const payload = orderPayload(row); return firstText(row.orderNo, row.order_no, row.purchaseOrderNo, row.purchase_order_no, row.requestNo, row.request_no, row.businessNo, payload.orderNo, payload.requestNo, '未命名单据') }
 function orderMoldNo(row = {}) { const payload = orderPayload(row); return firstText(purchaseOrderMoldNo(row), row.projectNo, row.project_no, payload.projectNo, payload.project_no) }
 function orderStatus(row = {}) { const payload = orderPayload(row); return firstText(row.statusLabel, row.status_label, row.currentStatusLabel, row.status, payload.statusLabel, payload.status, '状态未知') }
@@ -1260,7 +1276,7 @@ function applySession(response) {
   sessionState.value = response?.state || data.state || data.session?.state || sessionState.value
   const source = sessionState.value.messages || data.messages || data.message_list || data.conversation?.messages
   messages.value = source ? normalizeList(source).map(normalizeMessage) : []
-  if (![sessionState.value.conversationKind, sessionState.value.sessionKind].some((value) => firstText(value).toLowerCase() === 'reconcile_flow')) {
+  if (!isReconcileConversationSession(sessionState.value)) {
     reconcileConversationDetail.value = null
     reconcileConversationError.value = ''
   }
@@ -1332,20 +1348,23 @@ async function loadApprovalInbox() {
   }
 }
 function roleTaskStatus(task = {}) {
-  return firstText(task.status, task.taskStatus, task.task_status, 'pending').toLowerCase()
+  const row = record(task)
+  return firstText(row.status, row.taskStatus, row.task_status, 'pending').toLowerCase()
 }
 
 function roleTaskPayload(task = {}) {
-  return record(task.payload)
+  return record(record(task).payload)
 }
 
 function roleTaskKind(task = {}) {
+  const row = record(task)
   const payload = roleTaskPayload(task)
-  return firstText(task.task_type, task.taskType, task.kind, payload.task_type, payload.taskType, payload.notificationType, payload.notification_type).toLowerCase()
+  return firstText(row.task_type, row.taskType, row.kind, payload.task_type, payload.taskType, payload.notificationType, payload.notification_type).toLowerCase()
 }
 
 function roleTaskDomain(task = {}) {
-  const direct = firstText(task.domain).toLowerCase()
+  const row = record(task)
+  const direct = firstText(row.domain).toLowerCase()
   if (direct) return direct
   const kind = roleTaskKind(task)
   if (kind.startsWith('reconcile_')) return 'reconcile'
@@ -1358,28 +1377,30 @@ function roleTaskDomain(task = {}) {
 }
 
 function roleQueueItemToTask(item = {}, index = 0) {
-  const payload = roleTaskPayload(item)
+  const row = record(item)
+  const payload = roleTaskPayload(row)
   return {
-    ...item,
-    id: firstText(item.id, item.key, `purchase_manager:${roleTaskKind(item)}:${index}`),
-    domain: roleTaskDomain(item),
-    task_type: roleTaskKind(item),
-    role_key: firstText(item.role_key, item.roleKey, 'purchase_manager'),
-    source_biz_type: firstText(item.source_biz_type, item.sourceBizType),
-    status: roleTaskStatus(item),
-    title: firstText(item.title, '当前待办任务'),
-    summary: firstText(item.summary, item.subtitle, payload.summary),
+    ...row,
+    id: firstText(row.id, row.key, `purchase_manager:${roleTaskKind(row)}:${index}`),
+    domain: roleTaskDomain(row),
+    task_type: roleTaskKind(row),
+    role_key: firstText(row.role_key, row.roleKey, 'purchase_manager'),
+    source_biz_type: firstText(row.source_biz_type, row.sourceBizType),
+    status: roleTaskStatus(row),
+    title: firstText(row.title, '当前待办任务'),
+    summary: firstText(row.summary, row.subtitle, payload.summary),
     payload
   }
 }
 
 function managerRoleTaskVisible(task = {}) {
+  const row = record(task)
   const domain = roleTaskDomain(task)
   if (domain === 'reconcile') return true
   const kind = roleTaskKind(task)
-  const sourceBizType = firstText(task.source_biz_type, task.sourceBizType).toLowerCase()
-  const title = firstText(task.title).toLowerCase()
-  const taskRole = firstText(task.role_key, task.roleKey, roleTaskPayload(task).roleKey, roleTaskPayload(task).role_key).toLowerCase()
+  const sourceBizType = firstText(row.source_biz_type, row.sourceBizType).toLowerCase()
+  const title = firstText(row.title).toLowerCase()
+  const taskRole = firstText(row.role_key, row.roleKey, roleTaskPayload(row).roleKey, roleTaskPayload(row).role_key).toLowerCase()
   if (taskRole && taskRole !== 'purchase_manager') return false
   if (domain === 'approval' || kind.includes('approval') || sourceBizType.includes('approval') || title.includes('审批')) return false
   if (kind === 'supplier_order_response' || sourceBizType === 'supplier_order') return false
@@ -1387,13 +1408,14 @@ function managerRoleTaskVisible(task = {}) {
 }
 
 function roleTaskKey(task = {}) {
+  const row = record(task)
   const payload = roleTaskPayload(task)
   const statement = record(payload.statement)
   return [
-    firstText(task.id),
+    firstText(row.id),
     roleTaskDomain(task),
     roleTaskKind(task),
-    firstText(task.source_biz_id, task.sourceBizId),
+    firstText(row.source_biz_id, row.sourceBizId),
     firstText(statement.statementId, statement.statement_id),
     roleTaskStatus(task)
   ].join(':')
@@ -1410,11 +1432,13 @@ function dedupeRoleTasks(tasks = []) {
 }
 
 function roleTaskTitle(task = {}) {
-  return firstText(task.title, roleTaskPayload(task).title, '当前待办任务')
+  const row = record(task)
+  return firstText(row.title, roleTaskPayload(row).title, '当前待办任务')
 }
 
 function roleTaskSummary(task = {}) {
-  return firstText(task.summary, task.subtitle, roleTaskPayload(task).summary, '点击进入对话处理。')
+  const row = record(task)
+  return firstText(row.summary, row.subtitle, roleTaskPayload(row).summary, '点击进入对话处理。')
 }
 
 function roleTaskStatusLabel(task = {}) {
@@ -1422,11 +1446,12 @@ function roleTaskStatusLabel(task = {}) {
 }
 
 function roleTaskTypeLabel(task = {}) {
+  const row = record(task)
   const kind = roleTaskKind(task)
   if (kind.startsWith('reconcile_')) return '对账'
   if (kind.startsWith('outsource_')) return '委外'
   if (kind.startsWith('quality_')) return '品质'
-  return firstText(task.task_type, task.kind, '业务待办')
+  return firstText(row.task_type, row.kind, '业务待办')
 }
 
 function roleTaskStatement(task = {}) {
@@ -1446,6 +1471,7 @@ function roleTaskPartner(task = {}) {
 }
 
 function reconcileWorkflowStatementId(task = {}) {
+  const row = record(task)
   const payload = roleTaskPayload(task)
   const statement = roleTaskStatement(task)
   const value = Number(
@@ -1453,13 +1479,14 @@ function reconcileWorkflowStatementId(task = {}) {
     statement.statement_id ??
     payload.statementId ??
     payload.statement_id ??
-    task.source_biz_id ??
-    task.sourceBizId
+    row.source_biz_id ??
+    row.sourceBizId
   )
   return value > 0 ? value : 0
 }
 
 function reconcileWorkflowStatementNo(task = {}) {
+  const row = record(task)
   const payload = roleTaskPayload(task)
   const statement = roleTaskStatement(task)
   return firstText(
@@ -1467,7 +1494,7 @@ function reconcileWorkflowStatementNo(task = {}) {
     statement.statement_no,
     payload.businessNo,
     payload.business_no,
-    task.source_biz_id,
+    row.source_biz_id,
     '对账单'
   )
 }
@@ -1489,6 +1516,7 @@ function reconcileWorkflowStepName(task = {}) {
 }
 
 function reconcileWorkflowBusinessTitle(task = {}) {
+  const row = record(task)
   const payload = roleTaskPayload(task)
   const statement = roleTaskStatement(task)
   return firstText(
@@ -1496,17 +1524,20 @@ function reconcileWorkflowBusinessTitle(task = {}) {
     statement.business_title,
     payload.businessTitle,
     payload.business_title,
-    task.subtitle,
-    task.summary,
+    row.subtitle,
+    row.summary,
     '对账确认'
   )
 }
 
 function reconcileWorkflowTaskStateKey(task = {}) {
-  return String(reconcileWorkflowStatementId(task) || roleTaskKey(task))
+  const row = record(task)
+  if (!Object.keys(row).length) return ''
+  return String(reconcileWorkflowStatementId(row) || roleTaskKey(row))
 }
 
 function reconcileWorkflowSubmittingAction(task = {}) {
+  if (!reconcileWorkflowTaskStateKey(task)) return ''
   return reconcileWorkflowSubmittingState.value[reconcileWorkflowTaskStateKey(task)] || ''
 }
 
@@ -1525,15 +1556,18 @@ function setReconcileWorkflowTaskSubmitting(task = {}, action = '') {
 }
 
 function reconcileWorkflowTaskDetail(task = {}) {
-  return reconcileWorkflowTaskDetails.value[reconcileWorkflowTaskStateKey(task)] || null
+  const key = reconcileWorkflowTaskStateKey(task)
+  return key ? reconcileWorkflowTaskDetails.value[key] || null : null
 }
 
 function reconcileWorkflowTaskLoading(task = {}) {
-  return Boolean(reconcileWorkflowTaskLoadingState.value[reconcileWorkflowTaskStateKey(task)])
+  const key = reconcileWorkflowTaskStateKey(task)
+  return key ? Boolean(reconcileWorkflowTaskLoadingState.value[key]) : false
 }
 
 function reconcileWorkflowTaskError(task = {}) {
-  return reconcileWorkflowTaskErrors.value[reconcileWorkflowTaskStateKey(task)] || ''
+  const key = reconcileWorkflowTaskStateKey(task)
+  return key ? reconcileWorkflowTaskErrors.value[key] || '' : ''
 }
 
 function reconcileWorkflowStatementStatus(task = {}) {
@@ -1543,6 +1577,7 @@ function reconcileWorkflowStatementStatus(task = {}) {
 }
 
 function reconcileWorkflowIsDispute(task = {}) {
+  if (!task || typeof task !== 'object' || Array.isArray(task)) return false
   return firstText(task?.role_key, task?.roleKey, 'purchase_manager') === 'purchase_manager' &&
     reconcileWorkflowStatementStatus(task) === 'supplier_disputed'
 }
@@ -1568,12 +1603,13 @@ function reconcileWorkflowRejectLabel(task = {}) {
 }
 
 function reconcileWorkflowStatementRevision(detail = {}) {
-  const statement = record(detail.statement)
+  const row = record(detail)
+  const statement = record(row.statement)
   const revision = Number(
     statement.statementRevision ??
     statement.statement_revision ??
-    detail.statementRevision ??
-    detail.statement_revision
+    row.statementRevision ??
+    row.statement_revision
   )
   return Number.isInteger(revision) && revision > 0 ? revision : 0
 }
@@ -1629,16 +1665,43 @@ async function submitReconcileWorkflowAction(task, action, comment = '') {
   setReconcileWorkflowTaskSubmitting(task, action)
   try {
     const detail = await ensureReconcileWorkflowTaskDetail(task)
+    const taskId = Number(reconcileWorkflowTaskId(task))
+    const authority = await assertAgentReconcileAction({
+      statementId: reconcileWorkflowStatementId(task),
+      taskId,
+      roleKey: 'purchase_manager',
+      action,
+      actionContext: reconcileWorkflowIsDispute(task) ? 'supplier_dispute' : '',
+    })
     let result
     if (reconcileWorkflowIsDispute(task)) {
+      const latestDispute = latestReconcileDispute(detail)
+      const statement = record(detail.statement)
+      const disputeId = Number(
+        latestDispute?.id ??
+        statement.latestDisputeId ??
+        statement.latest_dispute_id ??
+        detail.latestDisputeId ??
+        detail.latest_dispute_id
+      )
+      const businessRevision = authority.businessRevision
+      if (!Number.isInteger(disputeId) || disputeId <= 0) throw new Error('当前异议复核缺少异议记录，请刷新待办后重试')
+      if (!Number.isInteger(taskId) || taskId <= 0) throw new Error('当前异议复核缺少审批任务，请刷新待办后重试')
+      if (businessRevision <= 0) throw new Error('当前对账单缺少版本信息，请刷新明细后重试')
+      const disputeAction = action === 'approve' ? 'accept' : 'reject'
       result = await purchaseManagerAiConversationApi.submitReconcileDisputeReview(
         reconcileWorkflowStatementId(task),
-        action === 'approve' ? 'accept' : 'reject',
-        comment
+        disputeAction,
+        {
+          taskId,
+          businessRevision,
+          disputeId,
+          idempotencyKey: `purchase-reconcile-dispute:${disputeId}:handle:${disputeAction}`,
+          comment
+        }
       )
     } else {
-      const taskId = reconcileWorkflowTaskId(task)
-      const businessRevision = reconcileWorkflowStatementRevision(detail)
+      const businessRevision = authority.businessRevision
       if (!taskId || businessRevision <= 0) throw new Error('当前采购主管对账待办缺少审批任务或版本信息')
       result = await purchaseManagerAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
         businessRevision,
@@ -1911,85 +1974,22 @@ function reconcileBlockedReason(row = {}) {
     .filter(Boolean)
     .join('；') || '当前流水暂不可发起对账'
 }
-function reconcileTraceLatestEvent(trace = {}) {
-  const events = [...normalizeList(trace.events)].sort((left, right) => firstText(
-    left.occurred_at,
-    left.occurredAt,
-    left.created_at,
-    left.createdAt
-  ).localeCompare(firstText(
-    right.occurred_at,
-    right.occurredAt,
-    right.created_at,
-    right.createdAt
-  )))
-  return events[events.length - 1] || {}
-}
-function reconcileTracePayloadText(payload = {}, ...keys) {
-  return firstText(...keys.map((key) => payload[key]))
-}
-function reconcileTracePayloadNumber(payload = {}, ...keys) {
-  const value = keys.map((key) => payload[key]).find((item) => firstText(item))
-  const number = Number(value)
-  return Number.isFinite(number) ? number : 0
-}
-function reconcileTraceArchived(trace = {}, event = reconcileTraceLatestEvent(trace)) {
-  return /reconcile_completed|external_confirmed|confirmed|archived|已归档|对账已完成/.test([
-    trace.current_stage,
-    trace.currentStage,
-    trace.current_status_label,
-    trace.currentStatusLabel,
-    event.stage,
-    event.status_label,
-    event.statusLabel
-  ].map((value) => firstText(value)).join(' ').toLowerCase())
-}
-function normalizeReconcileStatusRecords(traces = [], view = 'active') {
-  const groups = new Map()
-  normalizeList(traces).forEach((trace) => {
-    const event = reconcileTraceLatestEvent(trace)
-    const payload = record(event.payload)
-    const traceKey = firstText(trace.trace_key, trace.traceKey)
-    const sourceType = reconcileTracePayloadText(payload, 'sourceType', 'source_type')
-    const entryType = reconcileTracePayloadText(payload, 'entryType', 'entry_type')
-    const reconcileTrace = traceKey.startsWith('reconcile:') || sourceType === 'erp_reconcile' || entryType.startsWith('purchase_reconcile_')
-    const archived = reconcileTraceArchived(trace, event)
-    if (!reconcileTrace || archived !== (view === 'archived')) return
-    const statementId = reconcileTracePayloadText(payload, 'statementId', 'statement_id')
-    const statementNo = reconcileTracePayloadText(payload, 'statementNo', 'statement_no') || firstText(trace.identifiers?.orderNo, trace.identifiers?.order_no)
-    const key = statementId || statementNo || traceKey
-    const detailCount = reconcileTracePayloadNumber(payload, 'statementLedgerCount', 'statement_ledger_count', 'ledgerCount', 'ledger_count')
-    const amountWithTax = reconcileTracePayloadNumber(payload, 'statementAmountWithTax', 'statement_amount_with_tax', 'amountWithTax', 'amount_with_tax')
-    const occurredAt = firstText(event.occurred_at, event.occurredAt, event.created_at, event.createdAt)
-    const current = groups.get(key)
-    if (!current) {
-      groups.set(key, {
-        key,
-        statementId,
-        statementNo,
-        statementMonth: reconcileTracePayloadText(payload, 'statementMonth', 'statement_month'),
-        partnerId: reconcileTracePayloadText(payload, 'partnerId', 'partner_id'),
-        partnerName: reconcileTracePayloadText(payload, 'partnerName', 'partner_name', 'supplierName', 'supplier_name', 'processorName', 'processor_name'),
-        statusLabel: firstText(trace.current_status_label, trace.currentStatusLabel, event.status_label, event.statusLabel),
-        detailCount: Math.max(detailCount, 1),
-        amountWithTax,
-        occurredAt,
-        traceKeys: new Set([traceKey])
-      })
-      return
-    }
-    if (!current.traceKeys.has(traceKey)) {
-      current.traceKeys.add(traceKey)
-      current.detailCount = Math.max(current.detailCount, detailCount, current.traceKeys.size)
-      if (view === 'archived') current.amountWithTax += amountWithTax
-    }
-    if (occurredAt > current.occurredAt) {
-      current.occurredAt = occurredAt
-      current.statusLabel = firstText(trace.current_status_label, trace.currentStatusLabel, event.status_label, event.statusLabel)
-    }
-  })
-  return Array.from(groups.values())
-    .map(({ traceKeys, ...item }) => item)
+function normalizeReconcileStatusRecords(response = {}, view = 'active') {
+  const source = record(response)
+  return normalizeList(source.rows || source.data?.rows || response)
+    .map((statement) => ({
+      key: String(statement.id || statement.statementId || statement.statement_id || statement.statementNo || statement.statement_no),
+      statementId: String(statement.id || statement.statementId || statement.statement_id || ''),
+      statementNo: firstText(statement.statementNo, statement.statement_no),
+      statementMonth: firstText(statement.statementMonth, statement.statement_month),
+      partnerId: firstText(statement.partnerId, statement.partner_id),
+      partnerName: firstText(statement.partnerShortName, statement.partner_short_name, statement.partnerName, statement.partner_name),
+      statusLabel: firstText(statement.statusLabel, statement.status_label, statement.status),
+      detailCount: Number(statement.ledgerCount ?? statement.ledger_count ?? 0) || 0,
+      amountWithTax: Number(statement.amountWithTax ?? statement.amount_with_tax ?? 0) || 0,
+      occurredAt: firstText(statement.updatedAt, statement.updated_at, statement.createdAt, statement.created_at),
+      archived: view === 'archived'
+    }))
     .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))
 }
 function reconcilePreviewCurrency(row = {}) {
@@ -2144,6 +2144,8 @@ async function loadReconcileBootstrap(forceRefresh = false) {
       .map((month) => firstText(month))
       .filter((month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     reconcileCompanies.value = normalizeList(payload.companies)
+    reconcileLaunchableMonths.value = reconcileMonths.value.slice()
+    reconcileLaunchableCompanies.value = reconcileCompanies.value.slice()
     const preferredMonth = reconcileMonths.value.includes(previousMonth)
       ? previousMonth
       : firstText(payload.initialMonth, reconcileMonths.value[0])
@@ -2237,23 +2239,24 @@ async function loadReconcileStatusRecords() {
   try {
     const currentMonth = selectedReconcileMonth.value.value
     const currentCompany = selectedReconcileCompany.value.value
-    const result = await purchaseManagerAiConversationApi.listReconcileStatusTraces(status)
+    const result = await purchaseManagerAiConversationApi.listReconcileStatements(status)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单状态失败')
     const rows = normalizeReconcileStatusRecords(result.data, status)
     reconcileStatusRecordRows.value = rows
-    const knownMonths = new Set(reconcileMonths.value)
-    rows.forEach((item) => {
-      if (item.statementMonth) knownMonths.add(item.statementMonth)
-    })
-    reconcileMonths.value = Array.from(knownMonths).sort((left, right) => right.localeCompare(left))
-    reconcileMonthIndex.value = Math.max(reconcileMonths.value.indexOf(currentMonth), 0)
-    const companyMap = new Map(reconcileCompanies.value.map((company) => [Number(company.id), company]))
+    reconcileMonths.value = Array.from(new Set(rows.map((item) => item.statementMonth).filter(Boolean)))
+      .sort((left, right) => right.localeCompare(left))
+    const nextMonth = reconcileMonths.value.includes(currentMonth) ? currentMonth : firstText(reconcileMonths.value[0])
+    reconcileMonthIndex.value = Math.max(reconcileMonths.value.indexOf(nextMonth), 0)
+    const companyMap = new Map()
     rows.forEach((item) => {
       const partnerId = Number(item.partnerId)
       if (partnerId > 0 && item.partnerName) companyMap.set(partnerId, { id: partnerId, name: item.partnerName })
     })
     reconcileCompanies.value = Array.from(companyMap.values()).sort((left, right) => firstText(left.name, left.label).localeCompare(firstText(right.name, right.label), 'zh-CN'))
-    reconcileCompanyIndex.value = Math.max(reconcileCompanyOptions.value.findIndex((company) => String(company.value) === String(currentCompany)), 0)
+    const nextCompany = reconcileCompanyOptions.value.some((company) => String(company.value) === String(currentCompany))
+      ? currentCompany
+      : ''
+    reconcileCompanyIndex.value = Math.max(reconcileCompanyOptions.value.findIndex((company) => String(company.value) === String(nextCompany)), 0)
   } catch (error) {
     reconcileStatusRecordRows.value = []
     reconcileError.value = error?.message || (status === 'archived' ? '读取已归档对账单失败。' : '读取进行中对账单失败。')
@@ -2295,8 +2298,13 @@ async function openReconcileStatusRecord(item = {}) {
 async function changeReconcileStatus(event) {
   reconcileStatusIndex.value = Number(event.detail.value)
   resetReconcileSelection()
-  if (selectedReconcileStatus.value.value === 'launchable') await loadReconcileBootstrap()
-  else await loadReconcileStatusRecords()
+  if (selectedReconcileStatus.value.value === 'launchable') {
+    reconcileMonths.value = reconcileLaunchableMonths.value.slice()
+    reconcileCompanies.value = reconcileLaunchableCompanies.value.slice()
+    reconcileMonthIndex.value = 0
+    reconcileCompanyIndex.value = 0
+    await queryReconcileCandidates()
+  } else await loadReconcileStatusRecords()
 }
 async function changeReconcileMonth(event) {
   reconcileMonthIndex.value = Number(event.detail.value)
@@ -2415,7 +2423,10 @@ function reconcileSelectionRequests() {
       assemblyId: selectedReconcileScope.value.value === 'mold_batch' ? Number(selectedReconcileAssembly.value.value) : null,
       statementMonth: selectedReconcileMonth.value.value,
       bizType: reconcileBizType(rows[0]),
-      partnerId: reconcilePartnerId(rows[0])
+      partnerId: reconcilePartnerId(rows[0]),
+      expectedAssemblyStatus: selectedReconcileAssemblyStatus.value.value === ''
+        ? null
+        : Number(selectedReconcileAssemblyStatus.value.value)
     }
     const fingerprint = JSON.stringify(request)
     if (!reconcileIdempotencyKeys.value[fingerprint]) {
@@ -2510,13 +2521,16 @@ async function generateReconcileSelection() {
         partnerRole,
         `${reconcileBizTypeLabel(request.bizType)}对账`
       ].filter(Boolean).join(' ')
-      const sessionResult = await purchaseManagerAiConversationApi.createChatSession(sessionTitle, {
-        conversationKind: 'reconcile_flow',
-        roleContextTitle: '采购主管对账',
-        procurementContext: { statementId, statementNo }
-      })
+      const sessionResult = await reconcileConversationNavigationApi.openStatementConversation({
+        id: statementId,
+        statementNo,
+        businessTitle: sessionTitle,
+        status: firstText(detailData.status),
+        statusLabel: firstText(detailData.statusLabel, detailData.status_label),
+        updatedAt: firstText(detailData.updatedAt, detailData.updated_at, new Date().toISOString())
+      }, { key: 'purchase_manager', label: '采购主管' })
       if (sessionResult.code !== API_CODE_SUCCESS) throw new Error(sessionResult.message || '创建对账会话失败')
-      const createdSessionId = firstText(sessionResult.data?.session_id, sessionResult.data?.id, sessionResult.data?.session?.id)
+      const createdSessionId = firstText(sessionResult.data?.sessionId)
       if (!createdSessionId) throw new Error('对账单已生成，但对账会话缺少 sessionId。')
     }
     const generatedDetail = combineReconcileSelectionResults(
@@ -2531,6 +2545,7 @@ async function generateReconcileSelection() {
     reconcilePopup.value?.close()
     await Promise.all([loadReconcileBootstrap(true), loadRoleTasks()])
     await loadLocalSessions()
+    reconcileStatementDrawer.value?.refresh?.()
     currentMode.value = PAGE_MODE.TODO
   } catch (error) {
     toast.showErrorToast(error?.message || '生成对账单失败，请稍后重试。')
@@ -2698,6 +2713,20 @@ function retrySendMessage() { const content = lastFailedContent.value; if (!cont
 function openSessionDrawer() { loadLocalSessions(); loadProjectTree(); sessionDrawer.value?.open() }
 function normalizeSession(session = {}) { const normalized = normalizeManagerSession(session); return { ...normalized, updatedAtLabel: formatDate(normalized.updatedAt) } }
 async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).filter((item) => !isProcurementProjectSessionSummary(item)).map(normalizeSession).filter(isPurchaseManagerSession) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
+async function openReconcileStatementSession(payload = {}) {
+  const targetSessionId = firstText(payload.sessionId)
+  if (!targetSessionId) return
+  await openHistorySession({ id: targetSessionId, roleKey: 'purchase_manager' })
+  await loadLocalSessions()
+}
+
+function reconcileWorkflowWholeDisputeComparison(task = {}) {
+  if (!reconcileWorkflowIsDispute(task)) return null
+  const detail = reconcileWorkflowTaskDetail(task)
+  if (!detail || reconcileWholeStatementRequestedFinalAmount(detail) === null) return null
+  const comparison = reconcileDisputeStatementComparison(detail)
+  return comparison.hasAmount ? comparison : null
+}
 async function openProjectBusinessSession(payload = {}) {
   if (!payload.key || projectOpeningKey.value) return
   projectOpeningKey.value = payload.key
@@ -2797,4 +2826,5 @@ onShow(async () => {
 .reconcile-approval-section>.reconcile-preview-section-head>view{display:grid;gap:3rpx}.reconcile-approval-section>.reconcile-preview-section-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-approval-section>.reconcile-preview-section-head>view>text:last-child{font-size:19rpx;font-weight:400;color:#64748b}.reconcile-approval-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-approval-group-head>view{min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:8rpx}.reconcile-approval-group-head>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a}.reconcile-approval-group-head>text{flex:0 0 auto;font-size:19rpx;color:#64748b}.reconcile-approval-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-approval-people.single{grid-template-columns:minmax(0,1fr)}.reconcile-approval-person{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;display:flex;align-items:center;gap:9rpx}.reconcile-approval-person>text{flex:0 0 42rpx;width:42rpx;height:42rpx;border-radius:50%;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.reconcile-approval-person>view{min-width:0;display:grid;gap:3rpx}.reconcile-approval-person>view>text:first-child{overflow:hidden;font-size:21rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-approval-person>view>text:last-child{overflow:hidden;font-size:18rpx;color:#64748b;text-overflow:ellipsis;white-space:nowrap}
 .new-chat-home{gap:22rpx;max-width:960rpx;margin:28rpx auto 0}.new-chat-greeting{display:grid;gap:20rpx}.new-chat-title{display:block;color:#0f172a;font-size:42rpx;line-height:1.25;font-weight:900;text-align:center;word-break:break-word}.new-chat-disclaimer{display:block;margin-top:-12rpx;color:#94a3b8;font-size:20rpx;text-align:center}.prompt-panel{display:grid;gap:18rpx}.prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:flex-start;gap:16rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.prompt-group:last-child{padding-bottom:0;border-bottom:0}.prompt-group-title{color:#475569;font-size:22rpx;line-height:58rpx;font-weight:800}.prompt-group-title::before{content:'';display:inline-block;width:8rpx;height:8rpx;margin-right:10rpx;border-radius:50%;background:#3b82f6;vertical-align:middle}.prompt-chip-row{min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10rpx}.prompt-chip{width:auto;min-width:0;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:22rpx;line-height:1.3;text-align:center;white-space:normal;word-break:break-word;display:flex;align-items:center;justify-content:center}.prompt-chip:active{border-color:#bfdbfe;background:#eff6ff}.new-chat-home .composer-card{min-height:232rpx;padding:22rpx 86rpx 22rpx 24rpx;box-shadow:0 14rpx 30rpx rgba(15,23,42,.06)}
 .reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
+.reconcile-dispute-review-note{padding:12rpx;border:2rpx solid #f59e0b;border-radius:10rpx;background:#fffbeb;display:grid;gap:5rpx}.reconcile-dispute-review-note text:first-child{color:#92400e;font-size:21rpx;font-weight:900}.reconcile-dispute-review-note text:nth-child(2){color:#b91c1c;font-size:22rpx;font-weight:900}.reconcile-dispute-review-note text:last-child{color:#78350f;font-size:19rpx;line-height:1.45}
 </style>

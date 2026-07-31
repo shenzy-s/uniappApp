@@ -4,6 +4,7 @@ import fs from 'node:fs'
 
 const page = fs.readFileSync(new URL('../pages/reconcile/statement/index.vue', import.meta.url), 'utf8')
 const api = fs.readFileSync(new URL('../api/reconcile/statement.js', import.meta.url), 'utf8')
+const disputeUtility = fs.readFileSync(new URL('../utils/reconcileDispute.js', import.meta.url), 'utf8')
 
 test('ERP mobile reconciliation exposes the authoritative web endpoints', () => {
   for (const endpoint of [
@@ -71,10 +72,16 @@ test('ERP mobile external actions use server permissions, versions, and stable i
 
 test('ERP mobile displays authoritative amounts, dispute comparisons, and document chains', () => {
   assert.match(page, /item\.invoiceAmount/)
-  assert.doesNotMatch(page, /templateInvoiceAmount|roundingAmount/)
+  assert.doesNotMatch(page, /templateInvoiceAmount/)
+  assert.match(page, /statementRoundingAmount/)
+  assert.match(page, /价税合计 - 协商扣款 - 抹零/)
   assert.match(page, /reconcileDisputeStatementComparison/)
   assert.match(page, /reconcileDisputeLineComparison/)
   assert.match(page, /reconcileWholeDraftComparison/)
+  assert.match(page, /reconcileWholeDraftComparison\([\s\S]*?'adjustment'/)
+  assert.match(disputeUtility, /previousInvoiceAmount|previous_invoice_amount/)
+  assert.match(disputeUtility, /proposedInvoiceAmount|proposed_invoice_amount/)
+  assert.match(disputeUtility, /invoiceDelta|invoice_delta/)
   assert.match(page, /当前对账[\s\S]*?effectiveAmount/)
   assert.match(page, /if \(comparison\?\.hasAmount\) return comparison\.effectiveAmount/)
   assert.match(page, /detailHasAdjustment\(item\)[\s\S]*?'detail-row-card adjusted'/)
@@ -103,7 +110,7 @@ test('ERP mobile quality review shows inspection, exception, deduction and respo
 
 test('ERP mobile has no partner-name inference or projected invoice amount', () => {
   assert.doesNotMatch(page, /青岛韩跃|铂锐迪/)
-  assert.doesNotMatch(page, /templateInvoiceAmount|roundingAmount/)
+  assert.doesNotMatch(page, /templateInvoiceAmount/)
   assert.doesNotMatch(page, /defaultExternalBizType/)
   assert.match(page, /externalWorkbenchSummary[\s\S]*?actorType/)
   assert.match(page, /isProcessorEntry[\s\S]*?加工方对账/)

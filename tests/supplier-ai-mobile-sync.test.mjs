@@ -41,8 +41,9 @@ test("mobile supplier AI syncs active and archived reconcile work from the forma
   assert.match(pageSource, /getRoleQueueSummary\(\{ itemLimit: 200 \}\)/, "supplier AI should load the same formal supplier role queue as the web");
   assert.match(pageSource, /reconcile_statement_external_confirm/, "supplier AI should select the formal external confirmation task type");
   assert.match(supplierApiSource, /\/api\/sessions\/role-queue\/\$\{encodeURIComponent\(ROLE_CONTEXT\.key\)\}[\s\S]*?itemLimit/, "supplier queue API should request the full web queue");
-  assert.match(supplierApiSource, /\/api\/procurement\/traces[\s\S]*?role_key:\s*ROLE_CONTEXT\.key[\s\S]*?completed_only:\s*true[\s\S]*?include_reconcile:\s*true[\s\S]*?reconcile_only:\s*true/, "supplier archive should use the same formal trace query as the web");
-  assert.match(pageSource, /function normalizeArchivedReconcileTraces\(traces = \[\]\)[\s\S]*?traceKeys:\s*new Set\(\[traceKey\]\)[\s\S]*?current\.amountWithTax \+= lineAmount[\s\S]*?current\.ledgerCount = Math\.max\(current\.ledgerCount, current\.explicitDetailCount, current\.traceKeys\.size\)/, "archived statement cards should aggregate every unique ledger trace like the web instead of showing only the last line");
+  assert.match(supplierApiSource, /listArchivedReconcileStatements\(\)[\s\S]*?\/api\/reconcile\/statements[\s\S]*?archiveStatus:\s*'archived'[\s\S]*?pageSize:\s*200/, "supplier archive should use the same formal statement query as the web");
+  assert.doesNotMatch(supplierApiSource, /\/api\/procurement\/traces/, "supplier archive must not rebuild statements from projections");
+  assert.match(pageSource, /function normalizeArchivedReconcileStatements\(response = \{\}\)[\s\S]*?map\(normalizeArchivedReconcileStatement\)/, "archived statement cards should consume formal statement summaries directly");
   assert.match(pageSource, /<text>对账月份<\/text>[\s\S]*?全部账期/, "archived reconcile section should expose the web month filter");
   assert.doesNotMatch(pageSource, /placeholder="采购方"/, "supplier archive should not use the legacy partner search");
   assert.match(pageSource, /@tap\.stop="previewArchivedReconcile\(item\)"[\s\S]*?>查看明细</, "archived reconcile records should open the complete in-page preview like the web");
@@ -59,7 +60,7 @@ test("mobile supplier AI syncs active and archived reconcile work from the forma
   assert.match(pageSource, /查看单据链/, "supplier preview should expose the formal document chain for every detail");
   assert.match(supplierApiSource, /\/details\/\$\{encodeURIComponent\(detailId\)\}\/document-chain/, "document chain should use the formal endpoint");
   assert.match(pageSource, /确认对账[\s\S]*?提出异议/, "active supplier reconcile cards should expose the web confirmation and dispute actions");
-  assert.match(supplierApiSource, /detailIds:[\s\S]*?detailItems:[\s\S]*?requestData\.scope[\s\S]*?requestedAdjustmentAmount[\s\S]*?attachmentRefs[\s\S]*?businessRevision[\s\S]*?idempotencyKey[\s\S]*?\/external\/\$\{encodeURIComponent\(action\)\}/, "supplier external actions should submit the formal web payload");
+  assert.match(supplierApiSource, /detailIds:[\s\S]*?detailItems:[\s\S]*?requestData\.scope[\s\S]*?requestedFinalAmount[\s\S]*?attachmentRefs[\s\S]*?businessRevision[\s\S]*?idempotencyKey[\s\S]*?\/external\/\$\{encodeURIComponent\(action\)\}/, "supplier external actions should submit the formal web payload");
   assert.match(supplierApiSource, /const requestData = \{\s*detailIds:[\s\S]*?detailItems:[\s\S]*?\}[\s\S]*?if \(action === 'dispute' && reason\) requestData\.reason = reason/, "confirm should only send the shared detail arrays while dispute adds dispute-only fields");
   assert.match(supplierApiSource, /requestData\.attachmentRefs = input\.attachmentRefs/, "reconcile attachments should follow the formal attachmentRefs contract");
   assert.doesNotMatch(supplierApiSource, /requestData\.attachments =/, "the legacy serialized attachment path should not coexist with attachmentRefs");
@@ -73,7 +74,7 @@ test("mobile supplier AI syncs active and archived reconcile work from the forma
 });
 
 test("supplier reconciliation rebuilds the web document chain and line-dispute workflow", () => {
-  const chainBuilder = pageSource.match(/function buildReconcileDocumentChain\(detail = \{\}, rawNodes = \[\]\)[\s\S]*?\n}\n\nfunction loadReconcileLineDisputeDraft/)?.[0] || "";
+  const chainBuilder = pageSource.match(/function buildReconcileDocumentChain\(detail = \{\}, rawNodes = \[\]\)[\s\S]*?\r?\n}\r?\n\r?\nfunction loadReconcileLineDisputeDraft/)?.[0] || "";
   assert.match(pageSource, /inspectionNo:\s*item\.inspectionNo \?\? item\.inspection_no/, "formal statement details should retain the inspection document number");
   assert.match(chainBuilder, /buildWebReconcileDocumentChain\([\s\S]*?reconcileDocumentChainExceptions/, "the page should use the shared web-aligned document chain");
   assert.match(chainUtilitySource, /label:\s*'采购下单'[\s\S]*?row\.purchaseOrderNo/, "the chain should derive purchase ordering from the authoritative detail");
@@ -89,7 +90,7 @@ test("supplier reconciliation rebuilds the web document chain and line-dispute w
   assert.match(supplierApiSource, /async uploadReconcileAttachment[\s\S]*?url:\s*'\/common\/upload'/, "line-dispute attachments should use the same ERP upload endpoint as the web");
   assert.match(pageSource, /const reconcileLineDisputeTaskKey = ref\(''\)[\s\S]*?function reconcileLineDisputeCountForTask[\s\S]*?taskKey === reconcileLineDisputeTaskKey\.value \? reconcileLineDisputes\.value\.length : 0/, "line drafts should remain bound to their statement after the preview closes");
   assert.match(pageSource, /reconcileExternalDisputePayload\([\s\S]*?reconcileLineDisputes\.value/, "supplier submissions should use the shared web-aligned payload builder");
-  assert.match(disputeUtilitySource, /detailItems\.length && requestedAdjustmentAmount !== null[\s\S]*?整单扣款\/调整与单条异议不能同时提交/, "whole-statement amounts and line disputes should remain mutually exclusive like the web");
+  assert.match(disputeUtilitySource, /detailItems\.length && requestedFinalAmount !== null[\s\S]*?整单金额异议与单条异议不能同时提交/, "whole-statement amounts and line disputes should remain mutually exclusive like the web");
 });
 
 test("supplier line disputes persist through the formal web workflow and show amount comparisons", () => {
@@ -99,8 +100,8 @@ test("supplier line disputes persist through the formal web workflow and show am
   assert.match(pageSource, /function supplierReconcileTaskIsActionable[\s\S]*?status === 'internal_confirmed'/, "only an internally confirmed statement should expose external actions");
   assert.match(pageSource, /activeReconcileExternalActionable && reconcileLineDisputes\.length[\s\S]*?submitActiveReconcileLineDisputes[\s\S]*?提交异议/, "the preview should provide a reachable final submit action for line drafts");
   assert.match(pageSource, /saveReconcileLineDispute[\s\S]*?reconcileLineDisputeTaskKey\.value = supplierReconcileTaskKey\(activeReconcileTask\.value\)[\s\S]*?已暂存本条异议，请点击“提交异议”同步网页端/, "saving a row should preserve its task association and explain that it is not submitted yet");
-  assert.match(pageSource, /submittedDisputeId[\s\S]*?verifySupplierReconcileAction\(statementId, action,[\s\S]*?submittedDisputePersisted[\s\S]*?supplier_disputed/, "mobile should verify the exact newly persisted dispute before reporting success");
-  assert.doesNotMatch(pageSource, /const disputed = [^\n]*disputes\.length > 0/, "an old dispute must not make a new submission look successful");
+  assert.doesNotMatch(pageSource, /verifySupplierReconcileAction|服务器尚未保存异议/, "mobile should follow web and accept the formal action response instead of reporting a false failure during eventual consistency");
+  assert.match(pageSource, /submitReconcileExternalAction\([\s\S]*?loadRoleQueue\(\)/, "successful external actions should clear drafts and refresh the formal role queue");
   assert.match(pageSource, /reconcilePersistedLineDisputeFor[\s\S]*?reconcileDisputeLineComparison\(activeReconcileDisputeContext\.value,\s*item\)/, "reopened previews should rebuild submitted row disputes from formal detail data");
   assert.match(pageSource, /function loadReconcileLineDisputeDraft\(detail = \{\}\)[\s\S]*?reconcileLocalLineDisputeFor\(detail\)/, "a new supplier-confirmation round must not preload an accepted historical dispute as the current draft");
   assert.match(pageSource, /异议前对账金额[\s\S]*?异议后对账金额[\s\S]*?拟调整差额[\s\S]*?当前生效金额/, "statement totals should distinguish proposed and effective before/after amounts");

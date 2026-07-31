@@ -1304,7 +1304,7 @@ function qualityDispatchTimeline(item) {
     note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
   }))
 }
-function drawingAnomalyPayload(item = {}) { return record(item.payload) }
+function drawingAnomalyPayload(item = {}) { return record(record(item).payload) }
 function drawingAnomalyNotificationType(item = {}) {
   const payload = drawingAnomalyPayload(item)
   return firstText(item.notificationType, item.notification_type, item.topic, payload.notificationType, payload.notification_type, payload.topic, payload.type)

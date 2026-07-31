@@ -18,7 +18,7 @@ function lineDispute(status, finalAmount = 850) {
     detailItems: [{
       detailId: 1,
       originalAmountWithTax: '1000.00',
-      requestedAdjustmentAmount: String(finalAmount),
+      requestedFinalAmount: String(finalAmount),
       reason: '单价需要复核'
     }]
   }
@@ -79,7 +79,7 @@ test('rejected supplier dispute leaves the effective amount unchanged while reta
 })
 
 test('a later line dispute replaces the accepted amount for that line instead of accumulating twice', () => {
-  const comparison = utility.reconcileDisputeStatementComparison(detailContext({
+  const context = detailContext({
     adjustmentAmount: 300,
     invoiceAmount: 9700,
     adjustments: [
@@ -93,7 +93,9 @@ test('a later line dispute replaces the accepted amount for that line instead of
         finalAmount: 900
       }
     ]
-  }))
+  })
+  context.disputes = [lineDispute('accepted', 900), { ...lineDispute('submitted', 850), id: 10 }]
+  const comparison = utility.reconcileDisputeStatementComparison(context)
   assert.equal(comparison.beforeAmount, 9700)
   assert.equal(comparison.proposedAmount, 9650)
   assert.equal(comparison.differenceAmount, -50)
@@ -172,7 +174,7 @@ test('a pending replacement line compares against the currently accepted line am
   assert.equal(line.differenceAmount, -50)
 })
 
-test('an accepted whole-statement adjustment shows the prior accepted line total as its before amount', () => {
+test('an accepted whole-statement dispute uses ERP-authoritative before and after invoice amounts', () => {
   const comparison = utility.reconcileDisputeStatementComparison({
     statement: {
       amountWithTax: 10000,
@@ -186,7 +188,10 @@ test('an accepted whole-statement adjustment shows the prior accepted line total
         disputeScope: 'statement',
         status: 'accepted',
         reason: '整单调整',
-        requestedAdjustmentAmount: 400,
+        requestedFinalAmount: 9600,
+        previousInvoiceAmount: 9700,
+        proposedInvoiceAmount: 9600,
+        invoiceDelta: -100,
         detailItems: []
       }
     ],
@@ -243,7 +248,7 @@ test('an accepted line amount remains visible after a later whole-statement disp
   assert.equal(line.effectiveAmount, 900)
 })
 
-test('whole-statement disputes use the requested total adjustment and ERP ten-yuan rounding', () => {
+test('whole-statement Agent disputes use the exact requested final invoice amount', () => {
   const context = {
     statement: {
       amountWithTax: 10003,
@@ -254,23 +259,23 @@ test('whole-statement disputes use the requested total adjustment and ERP ten-yu
       id: 10,
       status: 'submitted',
       reason: '整单价格复核',
-      requestedAdjustmentAmount: 354,
+      requestedFinalAmount: 9643.25,
       detailItems: []
     }],
     adjustmentBreakdown: [{ kind: 'exception_deduction', amount: 201 }]
   }
   const comparison = utility.reconcileDisputeStatementComparison(context)
   assert.equal(comparison.beforeAmount, 9800)
-  assert.equal(comparison.proposedAmount, 9640)
-  assert.equal(comparison.requestedAdjustmentAmount, 354)
+  assert.equal(comparison.proposedAmount, 9643.25)
+  assert.equal(comparison.requestedFinalAmount, 9643.25)
 
   assert.deepEqual(
-    utility.reconcileWholeDraftComparison(context.statement, '354'),
+    utility.reconcileWholeDraftComparison(context.statement, '9643.25'),
     {
       beforeAmount: 9800,
-      afterAmount: 9640,
-      differenceAmount: -160,
-      requestedAdjustmentAmount: 354
+      afterAmount: 9643.25,
+      differenceAmount: -156.75,
+      requestedFinalAmount: 9643.25
     }
   )
 })
@@ -309,7 +314,7 @@ test('submission verification rejects an old dispute and accepts only the new pe
 test('supplier line and whole disputes use the same formal ERP payload as web', () => {
   const linePayload = utility.reconcileExternalDisputePayload('', '', [{
     detailId: 1,
-    requestedAdjustmentAmount: '850.25',
+    requestedFinalAmount: '850.25',
     reason: '单价需要复核',
     attachments: [{
       name: '价格依据.pdf',
@@ -327,7 +332,7 @@ test('supplier line and whole disputes use the same formal ERP payload as web', 
       requestedFinalAmount: 850.25,
       reason: '单价需要复核'
     }],
-    requestedAdjustmentAmount: null,
+    requestedFinalAmount: null,
     attachmentRefs: [{
       detailId: 1,
       name: '价格依据.pdf',
@@ -339,7 +344,7 @@ test('supplier line and whole disputes use the same formal ERP payload as web', 
 
   const wholePayload = utility.reconcileExternalDisputePayload('整单金额需调整', '354', [])
   assert.equal(wholePayload.scope, 'statement')
-  assert.equal(wholePayload.requestedAdjustmentAmount, 354)
+  assert.equal(wholePayload.requestedFinalAmount, 354)
   assert.deepEqual(wholePayload.detailItems, [])
   assert.deepEqual(wholePayload.attachmentRefs, [])
   assert.throws(
@@ -361,7 +366,7 @@ test('supplier submission reads continuation and sends revision scope attachment
 })
 
 test('all supplier dispute stages render the same before-after evidence and red warning', () => {
-  assert.match(supplierPage, /整单期望扣款\/调整总额[\s\S]*?异议后对账金额[\s\S]*?ERP 十元取整规则/)
+  assert.match(supplierPage, /整单期望最终金额（选填）[\s\S]*?异议后对账金额[\s\S]*?提交值就是异议后的最终金额/)
   assert.match(supplierPage, /异议前对账金额[\s\S]*?当前生效金额[\s\S]*?处理结果/)
   assert.match(purchasePage, /reconcilePreviewDisputeComparison[\s\S]*?异议前[\s\S]*?当前生效/)
   assert.match(purchasePage, /reconcile-preview-row--disputed[\s\S]*?调整前[\s\S]*?异议后/)

@@ -252,14 +252,14 @@
                   </text>
                   <view v-if="supplierReconcileTaskIsActionable(task) && supplierReconcileDisputeTaskKey === supplierReconcileTaskKey(task)" class="supplier-reconcile-dispute">
                     <view>
-                      <text>整单期望扣款/调整总额（选填）</text>
-                      <input v-model="supplierReconcileDisputeAmount" type="digit" :disabled="reconcileLineDisputeCountForTask(task) > 0" placeholder="填写调整总额，不是异议后金额" />
+                      <text>整单期望最终金额（选填）</text>
+                      <input v-model="supplierReconcileDisputeAmount" type="digit" :disabled="reconcileLineDisputeCountForTask(task) > 0" placeholder="填写异议后的最终对账金额" />
                     </view>
                     <view v-if="supplierReconcileDisputeAmount.trim()" class="supplier-reconcile-whole-amount-preview">
                       <view><text>当前对账金额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).beforeAmount) }}</text></view>
-                      <view><text>调整总额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).requestedAdjustmentAmount) }}</text></view>
+                      <view><text>期望最终金额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).requestedFinalAmount) }}</text></view>
                       <view><text>异议后对账金额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).afterAmount) }}</text></view>
-                      <text>金额变化 {{ signedReconcileMoney(supplierWholeDraftComparison(task).differenceAmount) }}；最终金额按 ERP 十元取整规则计算。</text>
+                      <text>金额变化 {{ signedReconcileMoney(supplierWholeDraftComparison(task).differenceAmount) }}；提交值就是异议后的最终金额。</text>
                     </view>
                     <view>
                       <text>整单异议原因</text>
@@ -1203,7 +1203,6 @@ import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
 import {
   createReconcileDisputeIdempotencyKey,
-  isSubmittedReconcileDisputePersisted,
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
@@ -1211,11 +1210,11 @@ import {
   reconcileExternalDisputeFingerprint,
   reconcileExternalDisputePayload,
   reconcileWholeDraftComparison
-} from '../utils/reconcileDispute'
+} from '../../../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain as buildWebReconcileDocumentChain,
   reconcileDocumentChainExceptions
-} from '../utils/reconcileDocumentChain'
+} from '../../../utils/reconcileDocumentChain'
 
 const API_CODE_SUCCESS = 200
 const currentMode = ref('todo')
@@ -1764,91 +1763,10 @@ function normalizeSupplierReconcileTasks(response = {}) {
     })
 }
 
-function parseTracePayload(value) {
-  if (value && typeof value === 'object') return value
-  if (!trimText(value)) return {}
-  try {
-    const parsed = JSON.parse(String(value))
-    return getObject(parsed)
-  } catch {
-    return {}
-  }
-}
-
-function reconcileTraceLatestEvent(trace = {}) {
-  return getArray(trace.events)
-    .slice()
-    .sort((left, right) => new Date(firstText(right.occurredAt, right.occurred_at, right.createdAt, right.created_at, 0)).getTime()
-      - new Date(firstText(left.occurredAt, left.occurred_at, left.createdAt, left.created_at, 0)).getTime())[0] || {}
-}
-
-function normalizeArchivedReconcileTraces(traces = []) {
-  const archivedPattern = /reconcile_completed|external_confirmed|confirmed|archived|已归档|对账已完成/i
-  const grouped = new Map()
-  traces.forEach((trace) => {
-    const event = reconcileTraceLatestEvent(trace)
-    const payload = parseTracePayload(event.payload)
-    const traceKey = firstText(trace.traceKey, trace.trace_key)
-    const sourceType = firstText(payload.sourceType, payload.source_type)
-    const entryType = firstText(payload.entryType, payload.entry_type)
-    const isReconcile = traceKey.startsWith('reconcile:') || sourceType === 'erp_reconcile' || entryType.startsWith('purchase_reconcile_')
-    const statusText = [
-      trace.currentStage,
-      trace.current_stage,
-      trace.currentStatusLabel,
-      trace.current_status_label,
-      event.stage,
-      event.statusLabel,
-      event.status_label
-    ].map(trimText).join(' ')
-    if (!isReconcile || !archivedPattern.test(statusText)) return
-    const statementId = firstText(payload.statementId, payload.statement_id)
-    const statementNo = firstText(payload.statementNo, payload.statement_no, getObject(trace.identifiers).orderNo)
-    const key = firstText(statementId, statementNo, traceKey)
-    if (!key) return
-    const explicitDetailCount = toNumber(
-      payload.statementLedgerCount ?? payload.statement_ledger_count ?? payload.ledgerCount ?? payload.ledger_count
-    )
-    const lineAmount = toNumber(
-      payload.statementAmountWithTax ?? payload.statement_amount_with_tax ?? payload.amountWithTax ?? payload.amount_with_tax
-    )
-    const occurredAt = firstText(event.occurredAt, event.occurred_at, event.createdAt, event.created_at)
-    const statusLabel = firstText(trace.currentStatusLabel, trace.current_status_label, event.statusLabel, event.status_label)
-    const current = grouped.get(key)
-    if (!current) {
-      grouped.set(key, {
-        id: statementId,
-        statementId,
-        statementNo,
-        statementMonth: firstText(payload.statementMonth, payload.statement_month),
-        partnerId: payload.partnerId ?? payload.partner_id,
-        partnerName: firstText(payload.partnerName, payload.partner_name, payload.supplierName, payload.supplier_name, payload.processorName, payload.processor_name),
-        ledgerCount: Math.max(explicitDetailCount, 1),
-        explicitDetailCount,
-        amountWithTax: lineAmount,
-        statusLabel,
-        archiveStatus: 'archived',
-        archivedAt: occurredAt,
-        occurredAt,
-        traceKeys: new Set([traceKey])
-      })
-      return
-    }
-    if (!current.traceKeys.has(traceKey)) {
-      current.traceKeys.add(traceKey)
-      if (!current.explicitDetailCount) current.ledgerCount += 1
-      current.amountWithTax += lineAmount
-    }
-    current.explicitDetailCount = Math.max(current.explicitDetailCount, explicitDetailCount)
-    current.ledgerCount = Math.max(current.ledgerCount, current.explicitDetailCount, current.traceKeys.size)
-    if (occurredAt > current.occurredAt) {
-      current.occurredAt = occurredAt
-      current.archivedAt = occurredAt
-      current.statusLabel = statusLabel
-    }
-  })
-  return Array.from(grouped.values())
-    .map(({ traceKeys, explicitDetailCount, ...record }) => normalizeArchivedReconcileStatement(record))
+function normalizeArchivedReconcileStatements(response = {}) {
+  const source = getObject(response)
+  return normalizeList(source.rows || source.data?.rows || response)
+    .map(normalizeArchivedReconcileStatement)
     .sort((left, right) => String(right.occurredAt || '').localeCompare(String(left.occurredAt || '')))
 }
 
@@ -2065,7 +1983,7 @@ function reconcileLineDisputeHasAmount(item = {}) {
   const draft = reconcileLocalLineDisputeFor(item)
   if (draft) {
     return hasReconcileNumericValue(
-      draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
+      draft.requestedFinalAmount ?? draft.requested_final_amount ?? draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
     )
   }
   return Boolean(reconcileDisputeLineComparison(activeReconcileDisputeContext.value, item)?.hasAmount)
@@ -2074,7 +1992,7 @@ function reconcileLineDisputeHasAmount(item = {}) {
 function reconcileLineDisputeAmountFor(item = {}) {
   const draft = reconcileLocalLineDisputeFor(item)
   if (draft) {
-    return draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
+    return draft.requestedFinalAmount ?? draft.requested_final_amount ?? draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
   }
   return reconcileDisputeLineComparison(activeReconcileDisputeContext.value, item)?.proposedAmount
 }
@@ -2306,7 +2224,7 @@ async function confirmSupplierReconcile(task = {}) {
     reason: '',
     detailIds: [],
     detailItems: [],
-    requestedAdjustmentAmount: null,
+    requestedFinalAmount: null,
     attachments: undefined
   })
 }
@@ -2367,7 +2285,6 @@ async function submitSupplierReconcileDispute(task = {}) {
 async function submitSupplierReconcileAction(task = {}, action, payload) {
   const statementId = supplierReconcileStatementId(task)
   if (!statementId || supplierReconcileTaskSubmitting(task)) return
-  const previousDisputeId = Number(reconcileLatestDispute.value?.id || 0)
   setSupplierReconcileTaskSubmitting(task, true)
   try {
     const continuationRes = await supplierResidentAiConversationApi.getReconcileContinuation(
@@ -2398,17 +2315,6 @@ async function submitSupplierReconcileAction(task = {}, action, payload) {
       finalPayload
     )
     if (!success(res)) throw new Error(res?.message || (action === 'confirm' ? '确认对账失败' : '提交异议失败'))
-    const submittedDisputeId = Number(
-      res?.data?.disputeId
-      ?? res?.data?.dispute_id
-      ?? res?.data?.data?.disputeId
-      ?? res?.data?.data?.dispute_id
-      ?? 0
-    )
-    await verifySupplierReconcileAction(statementId, action, {
-      submittedDisputeId,
-      previousDisputeId
-    })
     if (disputeFingerprint) reconcileDisputeIdempotencyKeys.delete(disputeFingerprint)
     uni.showToast({ title: action === 'confirm' ? '对账已确认' : '异议已提交', icon: 'success' })
     reconcileLineDisputes.value = []
@@ -2426,34 +2332,6 @@ async function submitSupplierReconcileAction(task = {}, action, payload) {
 async function submitActiveReconcileLineDisputes() {
   if (!supplierReconcileTaskKey(activeReconcileTask.value)) return
   await submitSupplierReconcileDispute(activeReconcileTask.value)
-}
-
-async function verifySupplierReconcileAction(statementId, action, {
-  submittedDisputeId = 0,
-  previousDisputeId = 0
-} = {}) {
-  let lastStatus = ''
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, 250))
-    const detailRes = await supplierResidentAiConversationApi.getReconcileStatement(statementId)
-    if (!success(detailRes)) continue
-    const payload = detailRes.data || {}
-    const statement = payload.statement || payload.data?.statement || {}
-    const disputes = normalizeList(payload.disputes || payload.data?.disputes)
-    lastStatus = firstText(statement.status).toLowerCase()
-    const confirmed = ['external_confirmed', 'confirmed', 'archived'].includes(lastStatus)
-    const submittedDisputePersisted = isSubmittedReconcileDisputePersisted(
-      disputes,
-      submittedDisputeId,
-      previousDisputeId
-    )
-    const disputed = ['supplier_disputed', 'dispute_processing'].includes(lastStatus)
-      && submittedDisputePersisted
-    if ((action === 'confirm' && confirmed) || (action === 'dispute' && disputed)) return
-  }
-  throw new Error(action === 'confirm'
-    ? `服务器尚未确认对账结果${lastStatus ? `（当前状态：${lastStatus}）` : ''}，请刷新后重试`
-    : `服务器尚未保存异议${lastStatus ? `（当前状态：${lastStatus}）` : ''}，草稿已保留，请重试提交`)
 }
 
 async function openReconcileDocumentChain(detail = {}) {
@@ -2524,9 +2402,10 @@ function buildReconcileDocumentChain(detail = {}, rawNodes = []) {
 
 function loadReconcileLineDisputeDraft(detail = {}) {
   const draft = reconcileLocalLineDisputeFor(detail)
-  reconcileLineDisputeAmount.value = draft?.requestedAdjustmentAmount === undefined || draft?.requestedAdjustmentAmount === null
+  const requestedFinalAmount = draft?.requestedFinalAmount ?? draft?.requested_final_amount ?? draft?.requestedAdjustmentAmount ?? draft?.requested_adjustment_amount
+  reconcileLineDisputeAmount.value = requestedFinalAmount === undefined || requestedFinalAmount === null
     ? ''
-    : String(draft.requestedAdjustmentAmount)
+    : String(requestedFinalAmount)
   reconcileLineDisputeReason.value = firstText(draft?.reason)
   reconcileLineDisputeAttachments.value = normalizeList(draft?.attachments)
 }
@@ -2552,7 +2431,7 @@ function saveReconcileLineDispute() {
     ...reconcileLineDisputes.value.filter((item) => Number(item.detailId) !== detailId),
     {
       detailId,
-      requestedAdjustmentAmount: amount,
+      requestedFinalAmount: amount,
       reason,
       attachments: reconcileLineDisputeAttachments.value.slice()
     }
@@ -4460,9 +4339,9 @@ async function loadArchivedReconcileRows() {
   if (archivedReconcileLoading.value) return
   archivedReconcileLoading.value = true
   try {
-    const res = await supplierResidentAiConversationApi.listArchivedReconcileTraces()
+    const res = await supplierResidentAiConversationApi.listArchivedReconcileStatements()
     if (!success(res)) throw new Error(res?.message || '加载已归档对账失败')
-    archivedReconcileRows.value = normalizeArchivedReconcileTraces(normalizeList(res.data || res))
+    archivedReconcileRows.value = normalizeArchivedReconcileStatements(res.data || res)
     if (archivedReconcileMonthFilter.value && !archivedReconcileMonthOptions.value.includes(archivedReconcileMonthFilter.value)) {
       archivedReconcileMonthFilter.value = ''
     }

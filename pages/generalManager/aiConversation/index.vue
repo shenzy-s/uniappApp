@@ -888,6 +888,7 @@
         <button :class="drawerLinkClass('todo')" @click="switchTab('todo')"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button>
         <button :class="drawerLinkClass('order')" @click="switchTab('order')"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button>
         <button :class="drawerLinkClass('chat')" @click="switchTab('chat')"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button>
+        <reconcile-statement-drawer role-key="general_manager" role-label="总经理" @open-session="openReconcileStatementSession" />
         <view class="drawer-section">
           <view class="drawer-title"><uni-icons type="folder" size="18" color="#b45309" /><text>项目</text></view>
           <view v-if="projectLoading" class="session-empty">正在同步项目...</view>
@@ -939,11 +940,13 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
+import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison
-} from '../utils/reconcileDispute'
+} from '../../../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -3033,8 +3036,9 @@ async function submitGeneralManagerReconcileAction(task, action, comment) {
     const taskId = generalManagerReconcileWorkflowTaskId(task)
     const businessRevision = generalManagerReconcileStatementRevision(detail)
     if (!taskId || businessRevision <= 0) throw new Error('当前总经理对账待办缺少审批任务或版本信息')
+    const authority = await assertAgentReconcileAction({ statementId: generalManagerReconcileStatementId(task), taskId, roleKey: 'general_manager', action })
     const result = await generalManagerAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
-      businessRevision,
+      businessRevision: authority.businessRevision,
       comment
     })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '总经理对账审批提交失败')
@@ -4079,6 +4083,10 @@ async function openHistory(session) {
   } catch (error) {
     toast.showErrorToast(error?.message || '加载历史会话失败')
   }
+}
+async function openReconcileStatementSession(payload = {}) {
+  if (!payload.sessionId) return
+  await openHistory({ sessionId: payload.sessionId, title: payload.title || payload.statement?.businessTitle })
 }
 
 function normalizeSessionSummary(session = {}) {

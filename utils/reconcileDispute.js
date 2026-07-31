@@ -95,7 +95,12 @@ function sortedDisputes(detail = {}) {
 function disputeLineAdjustmentCents(item = {}) {
   const source = record(item)
   const original = numeric(source.originalAmountWithTax ?? source.original_amount_with_tax)
-  const finalAmount = numeric(source.requestedAdjustmentAmount ?? source.requested_adjustment_amount)
+  const finalAmount = numeric(
+    source.requestedFinalAmount
+      ?? source.requested_final_amount
+      ?? source.requestedAdjustmentAmount
+      ?? source.requested_adjustment_amount
+  )
   return original === null || finalAmount === null ? null : cents(original) - cents(finalAmount)
 }
 
@@ -124,7 +129,9 @@ function acceptedLineFinalAmountBefore(detail = {}, row = {}, beforeDispute = nu
     if (reconcileDisputeStatus(dispute) !== 'accepted') return
     const item = disputeDetailItems(dispute).find((candidate) => detailId(candidate) === rowId)
     const candidateAmount = numeric(
-      item?.requestedAdjustmentAmount
+      item?.requestedFinalAmount
+        ?? item?.requested_final_amount
+        ?? item?.requestedAdjustmentAmount
         ?? item?.requested_adjustment_amount
     )
     if (candidateAmount !== null) finalAmount = candidateAmount
@@ -235,7 +242,9 @@ export function reconcileDisputeLineComparison(detail = {}, row = {}) {
       ?? record(row).amount_with_tax
   )
   const proposed = numeric(
-    latestItem?.requestedAdjustmentAmount
+    latestItem?.requestedFinalAmount
+      ?? latestItem?.requested_final_amount
+      ?? latestItem?.requestedAdjustmentAmount
       ?? latestItem?.requested_adjustment_amount
       ?? acceptedRow?.finalAmount
       ?? acceptedRow?.final_amount
@@ -302,49 +311,76 @@ export function reconcileDisputeStatementComparison(detail = {}) {
   const accepted = status === 'accepted'
   const rejected = status === 'rejected'
   const detailItems = disputeDetailItems(latest)
-  const amountItems = detailItems.filter((item) => numeric(
-    item.requestedAdjustmentAmount ?? item.requested_adjustment_amount
-  ) !== null)
+  const authoritativeBefore = numeric(latest.previousInvoiceAmount ?? latest.previous_invoice_amount)
+  const authoritativeAfter = numeric(latest.proposedInvoiceAmount ?? latest.proposed_invoice_amount)
+  const authoritativeDelta = numeric(latest.invoiceDelta ?? latest.invoice_delta)
+  const wholeRequestedFinalAmount = reconcileWholeStatementRequestedFinalAmount(source)
   let beforeCents = effectiveCents
   let proposedCents = effectiveCents
-  let requestedAdjustmentCents = null
+  let differenceCents = 0
+  let hasAmount = false
 
-  if (detailItems.length) {
-    const requestedLineAdjustmentCents = amountItems.reduce((sum, item) => {
-      const lineCents = disputeLineAdjustmentCents(item)
-      return lineCents === null ? sum : sum + lineCents
-    }, 0)
-    requestedAdjustmentCents = requestedLineAdjustmentCents
-    const acceptedLineMap = acceptedLineAdjustmentMapBefore(source, latest)
-    amountItems.forEach((item) => {
-      const id = detailId(item)
-      const lineCents = disputeLineAdjustmentCents(item)
-      if (id && lineCents !== null) acceptedLineMap.set(id, lineCents)
+  if (authoritativeBefore !== null && authoritativeAfter !== null) {
+    beforeCents = cents(authoritativeBefore)
+    proposedCents = cents(authoritativeAfter)
+    differenceCents = authoritativeDelta === null
+      ? proposedCents - beforeCents
+      : cents(authoritativeDelta)
+    hasAmount = true
+  } else if (wholeRequestedFinalAmount !== null) {
+    hasAmount = true
+    if (!accepted) proposedCents = cents(wholeRequestedFinalAmount)
+    differenceCents = proposedCents - beforeCents
+  } else if (detailItems.length) {
+    const detailRows = list(source.details || source.rows)
+    const latestId = disputeId(latest)
+    const priorFinalByDetailId = new Map()
+    sortedDisputes(source).forEach((dispute) => {
+      if (disputeId(dispute) >= latestId || reconcileDisputeStatus(dispute) !== 'accepted') return
+      disputeDetailItems(dispute).forEach((item) => {
+        const id = detailId(item)
+        const finalAmount = numeric(
+          item.requestedFinalAmount
+            ?? item.requested_final_amount
+            ?? item.requestedAdjustmentAmount
+            ?? item.requested_adjustment_amount
+        )
+        if (id && finalAmount !== null) priorFinalByDetailId.set(id, finalAmount)
+      })
     })
-    const proposedAdjustmentCents = baseAdjustmentCents(source)
-      + Array.from(acceptedLineMap.values()).reduce((sum, value) => sum + value, 0)
-    proposedCents = invoiceCents(grossCents, proposedAdjustmentCents)
-    if (accepted) {
-      beforeCents = invoiceCents(
-        grossCents,
-        effectiveAdjustmentBeforeDispute(source, latest)
+    differenceCents = detailItems.reduce((sum, item) => {
+      const id = detailId(item)
+      const requestedFinal = numeric(
+        item.requestedFinalAmount
+          ?? item.requested_final_amount
+          ?? item.requestedAdjustmentAmount
+          ?? item.requested_adjustment_amount
       )
-      proposedCents = effectiveCents
-    }
-  } else {
-    const requested = numeric(latest.requestedAdjustmentAmount ?? latest.requested_adjustment_amount)
-    if (requested !== null) {
-      requestedAdjustmentCents = cents(requested)
-      proposedCents = invoiceCents(grossCents, requestedAdjustmentCents)
-      if (accepted) {
-        const previousAdjustmentCents = effectiveAdjustmentBeforeDispute(source, latest)
-        beforeCents = invoiceCents(grossCents, previousAdjustmentCents)
-        proposedCents = effectiveCents
-      }
+      if (!id || requestedFinal === null) return sum
+      const detailRow = detailRows.find((row) => detailId(row) === id) || {}
+      const original = numeric(
+        item.originalAmountWithTax
+          ?? item.original_amount_with_tax
+          ?? detailRow.amountWithTax
+          ?? detailRow.amount_with_tax
+      )
+      const comparison = priorFinalByDetailId.has(id) ? priorFinalByDetailId.get(id) : original
+      return comparison === null || comparison === undefined
+        ? sum
+        : sum + cents(requestedFinal) - cents(comparison)
+    }, 0)
+    hasAmount = detailItems.some((item) => numeric(
+      item.requestedFinalAmount
+        ?? item.requested_final_amount
+        ?? item.requestedAdjustmentAmount
+        ?? item.requested_adjustment_amount
+    ) !== null)
+    if (hasAmount) {
+      if (accepted) beforeCents = effectiveCents - differenceCents
+      else proposedCents = effectiveCents + differenceCents
     }
   }
 
-  const hasAmount = detailItems.length ? amountItems.length > 0 : requestedAdjustmentCents !== null
   const decisionText = accepted
     ? '异议已采纳，当前按异议后金额对账'
     : rejected
@@ -360,8 +396,8 @@ export function reconcileDisputeStatementComparison(detail = {}) {
     beforeAmount: amount(beforeCents),
     proposedAmount: amount(proposedCents),
     effectiveAmount: amount(effectiveCents),
-    differenceAmount: amount(proposedCents - beforeCents),
-    requestedAdjustmentAmount: requestedAdjustmentCents === null ? null : amount(requestedAdjustmentCents),
+    differenceAmount: amount(differenceCents),
+    requestedFinalAmount: wholeRequestedFinalAmount,
     accepted,
     rejected,
     pending: ['submitted', 'processing'].includes(status),
@@ -369,7 +405,21 @@ export function reconcileDisputeStatementComparison(detail = {}) {
   }
 }
 
-export function reconcileWholeDraftComparison(statement = {}, requestedAdjustmentAmount) {
+export function reconcileWholeStatementRequestedFinalAmount(detail = {}) {
+  const latest = latestReconcileDispute(detail)
+  if (!latest) return null
+  const scope = text(latest.disputeScope, latest.dispute_scope).toLowerCase()
+  const items = disputeDetailItems(latest)
+  if ((scope && scope !== 'statement') || (!scope && items.length)) return null
+  return numeric(
+    latest.requestedFinalAmount
+      ?? latest.requested_final_amount
+      ?? latest.requestedAdjustmentAmount
+      ?? latest.requested_adjustment_amount
+  )
+}
+
+export function reconcileWholeDraftComparison(statement = {}, requestedFinalAmount, semantics = 'final') {
   const source = statementOf(statement)
   const grossCents = cents(source.amountWithTax ?? source.amount_with_tax)
   const adjustmentCents = cents(source.adjustmentAmount ?? source.adjustment_amount)
@@ -377,15 +427,18 @@ export function reconcileWholeDraftComparison(statement = {}, requestedAdjustmen
   const beforeCents = explicitInvoice === null
     ? invoiceCents(grossCents, adjustmentCents)
     : cents(explicitInvoice)
-  const requested = numeric(requestedAdjustmentAmount)
+  const requested = numeric(requestedFinalAmount)
   const afterCents = requested === null
     ? beforeCents
-    : invoiceCents(grossCents, cents(requested))
+    : semantics === 'adjustment'
+      ? invoiceCents(grossCents, cents(requested))
+      : cents(requested)
   return {
     beforeAmount: amount(beforeCents),
     afterAmount: amount(afterCents),
     differenceAmount: amount(afterCents - beforeCents),
-    requestedAdjustmentAmount: requested
+    requestedFinalAmount: requested,
+    ...(semantics === 'adjustment' ? { requestedAdjustmentAmount: requested } : {})
   }
 }
 
@@ -440,9 +493,9 @@ export function reconcileExternalDisputePayload(
 ) {
   const reason = text(reasonInput)
   const amountText = text(amountInput)
-  const requestedAdjustmentAmount = amountText ? Number(amountText) : null
-  if (amountText && !Number.isFinite(requestedAdjustmentAmount)) {
-    throw new Error('整单扣款/调整金额格式不正确')
+  const requestedFinalAmount = amountText ? Number(amountText) : null
+  if (amountText && !Number.isFinite(requestedFinalAmount)) {
+    throw new Error('整单期望最终金额格式不正确。')
   }
   const detailItems = list(detailItemsInput).map((item) => {
     const source = record(item)
@@ -469,15 +522,15 @@ export function reconcileExternalDisputePayload(
       reason: text(source.reason)
     }
   })
-  if (detailItems.length && requestedAdjustmentAmount !== null) {
-    throw new Error('整单扣款/调整与单条异议不能同时提交')
+  if (detailItems.length && requestedFinalAmount !== null) {
+    throw new Error('整单金额异议与单条异议不能同时提交')
   }
   return {
     scope: detailItems.length ? 'line' : 'statement',
     reason,
     detailIds: detailItems.map((item) => item.detailId),
     detailItems,
-    requestedAdjustmentAmount,
+    requestedFinalAmount,
     attachmentRefs: reconcileDisputeAttachmentRefs(
       detailItemsInput,
       statementAttachments

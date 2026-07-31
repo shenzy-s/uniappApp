@@ -1497,7 +1497,7 @@ async function openQualityDispatchTodo(item) {
   inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
   closeSessionDrawer()
 }
-function agentNotificationPayload(notification) { return record(notification.payload) }
+function agentNotificationPayload(notification) { return record(record(notification).payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
 async function openAgentNotification(notification) {
   const payload = agentNotificationPayload(notification)
