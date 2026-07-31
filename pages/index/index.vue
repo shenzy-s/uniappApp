@@ -117,6 +117,7 @@ import { setWarehouseInventoryRoutes } from '../../store/warehouseInventory'
 import { useToast } from '../../hooks/useToast'
 import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
+import { hideNativeTabBarSafely } from '../../utils/tabBar'
 import pagesConfig from '../../pages.json'
 
 function toArray(value) {
@@ -3781,7 +3782,7 @@ export default {
 
     onShow(() => {
       updateStatusBarHeight()
-      uni.hideTabBar()
+      hideNativeTabBarSafely()
       loadHomeBadgeCounts()
     })
 
