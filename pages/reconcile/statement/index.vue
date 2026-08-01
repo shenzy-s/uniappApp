@@ -665,13 +665,14 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { reconcileStatementApi } from '../api/reconcile/statement'
 import { workflowTodoApi } from '../api/workflow/todo'
-import { authGuard, hasAnyPermission, hasAnyRole } from '../router/guard'
+import { authGuard, getCurrentRoleKeys, hasAnyPermission, hasAnyRole } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import {
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
   reconcileWholeDraftComparison,
 } from '../../../utils/reconcileDispute'
+import { resolveReconcileActorType } from '../../../utils/reconcileRole'
 
 const ACCESS_PERMISSIONS = [
   'reconcile:statement:list',
@@ -703,6 +704,7 @@ const filterVisible = ref(false)
 const detailLoading = ref(false)
 const bizTypeTab = ref('all')
 const entryMode = ref('')
+const activeRoleKeys = ref(getCurrentRoleKeys())
 const detail = ref({ statement: {}, details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} })
 const statementContinuation = ref({})
 const erpTimelineEvents = ref([])
@@ -817,12 +819,7 @@ const disputeScopeOptions = [
 ]
 
 const entryActorType = computed(() => {
-  const entry = trimText(entryMode.value).toLowerCase()
-  if (entry === 'supplier' || entry === 'processor') return entry
-  if (entry === 'internal' || hasAnyRole(['admin'])) return ''
-  if (hasAnyRole(['processor'])) return 'processor'
-  if (hasAnyRole(['supplier'])) return 'supplier'
-  return ''
+  return resolveReconcileActorType(activeRoleKeys.value, entryMode.value)
 })
 const isExternalPortalUser = computed(() => Boolean(entryActorType.value))
 const isInternalUser = computed(() => !isExternalPortalUser.value && hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
@@ -2574,6 +2571,7 @@ onLoad(async (options = {}) => {
     bizTypeTab.value = queryForm.bizType || 'all'
   }
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
+  activeRoleKeys.value = getCurrentRoleKeys()
   if (initialized.value) uni.setNavigationBarTitle({ title: pageTitle.value })
   if (initialized.value) {
     reload()
@@ -2586,6 +2584,7 @@ onLoad(async (options = {}) => {
 })
 onShow(() => {
   if (!initialized.value) return
+  activeRoleKeys.value = getCurrentRoleKeys()
   if (!firstShowHandled.value) {
     firstShowHandled.value = true
     return

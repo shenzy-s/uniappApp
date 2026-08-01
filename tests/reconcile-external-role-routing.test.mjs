@@ -8,18 +8,28 @@ function source(path) {
 
 const statementPage = source('../pages/reconcile/statement/index.vue')
 const homePage = source('../pages/index/index.vue')
+const reconcileRoleSource = source('../utils/reconcileRole.js')
+const guards = [
+  source('../router/guard.js'),
+  source('../pages/reconcile/router/guard.js'),
+]
 const statementApis = [
   source('../api/reconcile/statement.js'),
   source('../pages/reconcile/api/reconcile/statement.js'),
 ]
 
 test('supplier and processor entries take precedence over overlapping internal permissions', () => {
-  assert.match(statementPage, /const entryActorType = computed\(\(\) => \{[\s\S]*?entry === 'supplier' \|\| entry === 'processor'/)
-  assert.match(statementPage, /if \(entry === 'internal' \|\| hasAnyRole\(\['admin'\]\)\) return ''/)
-  assert.match(statementPage, /hasAnyRole\(\['processor'\]\)[\s\S]*?hasAnyRole\(\['supplier'\]\)/)
+  assert.match(statementPage, /const activeRoleKeys = ref\(getCurrentRoleKeys\(\)\)/)
+  assert.match(statementPage, /resolveReconcileActorType\(activeRoleKeys\.value, entryMode\.value\)/)
   assert.match(statementPage, /const isInternalUser = computed\(\(\) => !isExternalPortalUser\.value && hasAnyPermission/)
   assert.match(statementPage, /const isExternalUser = computed\(\(\) => isExternalPortalUser\.value \|\| !isInternalUser\.value\)/)
   assert.match(statementPage, /const externalActorType = computed\(\(\) => entryActorType\.value \|\| trimText/)
+  for (const guard of guards) {
+    assert.match(guard, /export function getCurrentRoleKeys\(\)/)
+    assert.match(guard, /const roles = getCurrentRoleKeys\(\)/)
+  }
+  assert.match(statementPage, /initialized\.value = await authGuard\(ACCESS_PERMISSIONS\)\s*activeRoleKeys\.value = getCurrentRoleKeys\(\)/)
+  assert.match(statementPage, /onShow\(\(\) => \{\s*if \(!initialized\.value\) return\s*activeRoleKeys\.value = getCurrentRoleKeys\(\)/)
 })
 
 test('all supplier and processor menu routes preserve the external actor entry', () => {
@@ -27,10 +37,35 @@ test('all supplier and processor menu routes preserve the external actor entry',
   assert.match(homePage, /name: '加工方对账'[\s\S]*?path: '\/pages\/reconcile\/statement\/index\?entry=processor'/)
   assert.match(homePage, /\['processorReconcile', '\/pages\/reconcile\/statement\/index\?entry=processor'\]/)
   assert.match(homePage, /\['supplierReconcile', '\/pages\/reconcile\/statement\/index\?entry=supplier'\]/)
-  assert.match(homePage, /function ensureRoleScopedReconcilePath[\s\S]*?roleKeys\.value\.includes\(PROCESSOR_ROLE_KEY\)[\s\S]*?roleKeys\.value\.includes\('supplier'\)/)
+  assert.match(homePage, /function ensureRoleScopedReconcilePath[\s\S]*?resolveReconcileActorType\(roleKeys\.value\)/)
+  assert.match(homePage, /\.filter\(\(item\) => item && !item\.startsWith\('entry='\)\)[\s\S]*?nextQuery\.push\(`entry=\$\{actorType\}`\)/)
   assert.match(homePage, /return ensureRoleScopedReconcilePath\(mappedItem\.path\)/)
   assert.match(homePage, /return ensureRoleScopedReconcilePath\(aliasPath\)/)
   assert.match(homePage, /return ensureRoleScopedReconcilePath\(directPath\)/)
+  assert.match(homePage, /function navigateTo\(path\) \{[\s\S]*?const target = ensureRoleScopedReconcilePath\(path\)/)
+  assert.match(homePage, /name: '对账单管理'[\s\S]*?exactRoles: \['purchase_manager', 'finance_user', 'general_manager', 'warehouse_user', 'quality_user'\]/)
+  const internalMenu = homePage.match(/name: '对账单管理'[\s\S]*?forceStaticGroup: true/)?.[0] || ''
+  assert.doesNotMatch(internalMenu, /supplier:reconcile:/)
+  const supplierMenu = homePage.match(/name: '供应商对账'[\s\S]*?forceStaticGroup: true/)?.[0] || ''
+  const processorMenu = homePage.match(/name: '加工方对账'[\s\S]*?forceStaticGroup: true/)?.[0] || ''
+  assert.match(supplierMenu, /exactRoles: RECONCILE_SUPPLIER_ROLE_KEYS/)
+  assert.match(processorMenu, /exactRoles: RECONCILE_PROCESSOR_ROLE_KEYS/)
+  assert.doesNotMatch(supplierMenu, /reconcile:statement:(?:list|query|detail)/)
+  assert.doesNotMatch(processorMenu, /reconcile:statement:(?:list|query|detail)/)
+})
+
+test('all ERP external reconciliation role aliases resolve to the correct actor', async () => {
+  const roleModule = await import(`data:text/javascript,${encodeURIComponent(reconcileRoleSource)}`)
+  for (const role of ['supplier', 'supplier_user', 'entrust_supplier', 'entrust_supplier_user']) {
+    assert.equal(roleModule.resolveReconcileActorType([role]), 'supplier')
+  }
+  for (const role of ['processor', 'outsource_processor', 'machining_vendor', 'entrust_processor']) {
+    assert.equal(roleModule.resolveReconcileActorType([role]), 'processor')
+  }
+  assert.equal(roleModule.resolveReconcileActorType(['supplier'], 'processor'), 'supplier')
+  assert.equal(roleModule.resolveReconcileActorType(['processor'], 'supplier'), 'processor')
+  assert.equal(roleModule.resolveReconcileActorType(['admin'], 'supplier'), '')
+  assert.equal(roleModule.resolveReconcileActorType([], 'supplier'), 'supplier')
 })
 
 test('external list, detail, continuation, timeline, chain and export share the external endpoint prefix', () => {
