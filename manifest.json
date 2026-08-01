@@ -104,7 +104,8 @@
         "appid" : "wx5abdcb6e7a7a25c7",
         "setting" : {
             "urlCheck" : false,
-            "minified" : true
+            "minified" : true,
+            "swc" : false
         },
         "optimization" : {
             "subPackages" : true
@@ -302,10 +303,6 @@
                 {
                     "type" : "file",
                     "value" : "api/purchase/workbench.js"
-                },
-                {
-                    "type" : "folder",
-                    "value" : "api/reconcile"
                 },
                 {
                     "type" : "folder",

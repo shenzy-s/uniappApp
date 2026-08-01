@@ -1032,8 +1032,13 @@ function bizTypeText(value) {
 
 const ACTIVE_TASK_STATUSES = ['pending', 'in_progress', 'waiting_external']
 
+function taskRecord(task) {
+  return task && typeof task === 'object' && !Array.isArray(task) ? task : {}
+}
+
 function taskPayload(task = {}) {
-  return task.payload && typeof task.payload === 'object' ? task.payload : {}
+  const source = taskRecord(task)
+  return source.payload && typeof source.payload === 'object' ? source.payload : {}
 }
 
 function isActiveFinanceTask(task = {}) {
@@ -1067,28 +1072,30 @@ function financeReconcileWorkflowRecord(task = {}) {
 }
 
 function financeReconcileStatementId(task = {}) {
-  const payload = financeReconcileTaskPayload(task)
-  const statement = financeReconcileStatementRecord(task)
+  const source = taskRecord(task)
+  const payload = financeReconcileTaskPayload(source)
+  const statement = financeReconcileStatementRecord(source)
   const value = Number(
     statement.statementId ??
     statement.statement_id ??
     payload.statementId ??
     payload.statement_id ??
-    task.source_biz_id ??
-    task.sourceBizId
+    source.source_biz_id ??
+    source.sourceBizId
   )
   return value > 0 ? value : 0
 }
 
 function financeReconcileStatementNo(task = {}) {
-  const payload = financeReconcileTaskPayload(task)
-  const statement = financeReconcileStatementRecord(task)
+  const source = taskRecord(task)
+  const payload = financeReconcileTaskPayload(source)
+  const statement = financeReconcileStatementRecord(source)
   return displayText(
     statement.statementNo ||
     statement.statement_no ||
     payload.businessNo ||
     payload.business_no ||
-    task.source_biz_id,
+    source.source_biz_id,
     '对账单'
   )
 }
@@ -1106,15 +1113,16 @@ function financeReconcileStepName(task = {}) {
 }
 
 function financeReconcileBusinessTitle(task = {}) {
-  const payload = financeReconcileTaskPayload(task)
-  const statement = financeReconcileStatementRecord(task)
+  const source = taskRecord(task)
+  const payload = financeReconcileTaskPayload(source)
+  const statement = financeReconcileStatementRecord(source)
   return displayText(
     statement.businessTitle ||
     statement.business_title ||
     payload.businessTitle ||
     payload.business_title ||
-    task.subtitle ||
-    task.summary,
+    source.subtitle ||
+    source.summary,
     '对账确认'
   )
 }
@@ -1135,7 +1143,8 @@ function financeReconcileTaskSummary(task = {}) {
 }
 
 function financeReconcileTaskStateKey(task = {}) {
-  return String(financeReconcileStatementId(task) || todoKey(task))
+  const source = taskRecord(task)
+  return Object.keys(source).length ? String(financeReconcileStatementId(source) || todoKey(source)) : ''
 }
 
 function financeReconcileTaskDetail(task = {}) {

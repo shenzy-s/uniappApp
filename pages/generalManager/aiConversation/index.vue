@@ -2655,7 +2655,8 @@ function bizTypeText(value) {
 const ACTIVE_TASK_STATUSES = ['pending', 'in_progress', 'waiting_external']
 
 function taskPayload(task = {}) {
-  return task.payload && typeof task.payload === 'object' ? task.payload : {}
+  const source = record(task)
+  return source.payload && typeof source.payload === 'object' ? source.payload : {}
 }
 
 function isActiveFinanceTask(task = {}) {
@@ -2734,8 +2735,9 @@ function generalManagerReconcileWorkflowRecord(task = {}) {
 }
 
 function generalManagerReconcileStatementId(task = {}) {
-  const payload = generalManagerReconcilePayload(task)
-  const statement = generalManagerReconcileStatementRecord(task)
+  const source = record(task)
+  const payload = generalManagerReconcilePayload(source)
+  const statement = generalManagerReconcileStatementRecord(source)
   const value = Number(
     statement.statementId ??
     statement.statement_id ??
@@ -2743,14 +2745,15 @@ function generalManagerReconcileStatementId(task = {}) {
     payload.statement_id ??
     payload.businessId ??
     payload.business_id ??
-    task.source_biz_id ??
-    task.sourceBizId
+    source.source_biz_id ??
+    source.sourceBizId
   )
   return value > 0 ? value : 0
 }
 
 function generalManagerReconcileTaskStateKey(task = {}) {
-  return String(generalManagerReconcileStatementId(task) || todoKey(task))
+  const source = record(task)
+  return Object.keys(source).length ? String(generalManagerReconcileStatementId(source) || todoKey(source)) : ''
 }
 
 function generalManagerReconcileTaskLoading(task = {}) {
@@ -2784,14 +2787,15 @@ function generalManagerReconcileTaskBusy(task = {}) {
 }
 
 function generalManagerReconcileStatementNo(task = {}) {
-  const payload = generalManagerReconcilePayload(task)
-  const statement = generalManagerReconcileStatementRecord(task)
+  const source = record(task)
+  const payload = generalManagerReconcilePayload(source)
+  const statement = generalManagerReconcileStatementRecord(source)
   return displayText(
     statement.statementNo ||
     statement.statement_no ||
     payload.businessNo ||
     payload.business_no ||
-    task.source_biz_id,
+    source.source_biz_id,
     '对账单'
   )
 }
@@ -2809,15 +2813,16 @@ function generalManagerReconcileStepName(task = {}) {
 }
 
 function generalManagerReconcileBusinessTitle(task = {}) {
-  const payload = generalManagerReconcilePayload(task)
-  const statement = generalManagerReconcileStatementRecord(task)
+  const source = record(task)
+  const payload = generalManagerReconcilePayload(source)
+  const statement = generalManagerReconcileStatementRecord(source)
   return displayText(
     statement.businessTitle ||
     statement.business_title ||
     payload.businessTitle ||
     payload.business_title ||
-    task.subtitle ||
-    task.summary,
+    source.subtitle ||
+    source.summary,
     '对账确认'
   )
 }

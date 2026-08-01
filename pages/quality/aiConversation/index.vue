@@ -854,16 +854,17 @@ function reconcileWorkflowRecord(task = {}) {
 }
 
 function reconcileStatementId(task = {}) {
-  const payload = reconcileTaskPayload(task)
-  const statement = reconcileStatementRecord(task)
+  const source = record(task)
+  const payload = reconcileTaskPayload(source)
+  const statement = reconcileStatementRecord(source)
   return firstText(
     statement.statementId,
     statement.statement_id,
     payload.businessId,
     payload.business_id,
-    task.source_biz_id,
-    task.sourceBizId,
-    task.id
+    source.source_biz_id,
+    source.sourceBizId,
+    source.id
   )
 }
 
@@ -897,33 +898,38 @@ function reconcileStepName(task = {}) {
 }
 
 function reconcileBusinessTitle(task = {}) {
-  const payload = reconcileTaskPayload(task)
-  const statement = reconcileStatementRecord(task)
+  const source = record(task)
+  const payload = reconcileTaskPayload(source)
+  const statement = reconcileStatementRecord(source)
   return firstText(
     statement.businessTitle,
     statement.business_title,
     payload.businessTitle,
     payload.business_title,
-    task.subtitle,
-    task.title,
+    source.subtitle,
+    source.title,
     '对账确认'
   )
 }
 
 function reconcileTaskStateKey(task = {}) {
-  return reconcileStatementId(task) || taskKey(task)
+  const source = record(task)
+  return Object.keys(source).length ? (reconcileStatementId(source) || taskKey(source)) : ''
 }
 
 function reconcileTaskDetail(task = {}) {
-  return reconcileTaskDetails.value[reconcileTaskStateKey(task)] || null
+  const key = reconcileTaskStateKey(task)
+  return key ? (reconcileTaskDetails.value[key] || null) : null
 }
 
 function reconcileTaskLoading(task = {}) {
-  return Boolean(reconcileTaskLoadingState.value[reconcileTaskStateKey(task)])
+  const key = reconcileTaskStateKey(task)
+  return Boolean(key && reconcileTaskLoadingState.value[key])
 }
 
 function reconcileTaskSubmittingAction(task = {}) {
-  return reconcileSubmittingState.value[reconcileTaskStateKey(task)] || ''
+  const key = reconcileTaskStateKey(task)
+  return key ? (reconcileSubmittingState.value[key] || '') : ''
 }
 
 function reconcileTaskSubmitting(task = {}, action = '') {
@@ -941,7 +947,8 @@ function setReconcileTaskSubmitting(task = {}, action = '') {
 }
 
 function reconcileTaskError(task = {}) {
-  return reconcileTaskErrors.value[reconcileTaskStateKey(task)] || ''
+  const key = reconcileTaskStateKey(task)
+  return key ? (reconcileTaskErrors.value[key] || '') : ''
 }
 
 function reconcileRowsFromDetail(detail = {}) {
