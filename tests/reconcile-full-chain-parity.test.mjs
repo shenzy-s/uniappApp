@@ -60,7 +60,11 @@ test('session continuation preserves task identity when a statement is resolved 
   assert.match(purchaseApi, /getReconcileStatementByNo\(statementNo,\s*taskId\s*=\s*''\)/)
   assert.match(purchaseApi, /taskId:\s*String\(taskId/)
   assert.match(purchasePage, /state\.currentTaskId/)
-  assert.match(purchasePage, /getReconcileStatementByNo\(reference\.statementNo,\s*reference\.taskId\)/)
+  assert.match(purchasePage, /function formalReconcileStatementNo\(value\)/)
+  assert.match(purchasePage, /if \(statementNo\) \{\s*return purchaseManagerAiConversationApi\.getReconcileStatementByNo\(statementNo, reference\.taskId\)/)
+  assert.match(purchasePage, /loadActiveReconcileConversation[\s\S]*?getReconcileStatementByReference\(reference\)/)
+  assert.match(purchasePage, /ensureReconcileWorkflowTaskDetail[\s\S]*?getReconcileStatementByReference\(\{[\s\S]*?statementNo: reconcileWorkflowStatementNo\(task\)/)
+  assert.match(purchasePage, /openReconcileStatusRecord[\s\S]*?getReconcileStatementByReference\(item\)/)
 })
 
 test('supplier and processor queues use role-scoped formal details and identical actionable status rules', () => {
