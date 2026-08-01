@@ -133,9 +133,11 @@ function normalizeList(response = {}) {
   if (Array.isArray(response)) return response
   if (Array.isArray(response?.data)) return response.data
   if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.list)) return response.data.list
   if (Array.isArray(response?.data?.items)) return response.data.items
   if (Array.isArray(response?.data?.tasks)) return response.data.tasks
   if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.list)) return response.list
   if (Array.isArray(response?.items)) return response.items
   if (Array.isArray(response?.tasks)) return response.tasks
   return []
@@ -306,10 +308,17 @@ export const processorAiConversationApi = {
           pageSize: 200
         })}`
       })
+      if (data && typeof data === 'object' && data.code !== undefined && Number(data.code) !== 200) {
+        throw new Error(errorMessage(data.detail ?? data.message ?? data.msg, '加载已归档对账失败'))
+      }
       const payload = data?.data || data || {}
-      return success({ rows: Array.isArray(payload.rows) ? payload.rows : normalizeList(payload), total: Number(payload.total || data?.total || 0) })
+      const rows = normalizeList(data)
+      return success({
+        rows,
+        total: Number(data?.total ?? payload?.total ?? rows.length) || rows.length
+      })
     } catch (error) {
-      return failure(error, '加载已归档对账失败', { data: [] })
+      return failure(error, '加载已归档对账失败', { data: { rows: [], total: 0 } })
     }
   },
 
