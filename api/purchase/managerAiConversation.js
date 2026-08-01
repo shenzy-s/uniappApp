@@ -212,19 +212,20 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
-  async listReconcileStatusTraces(status = 'active') {
+  async listReconcileStatements(status = 'active') {
     try {
       const data = await caigouRequest({
-        url: `/api/procurement/traces${buildQuery({
-          role_key: ROLE_CONTEXT.key,
-          limit: 200,
-          completed_only: true,
-          search_payload: false,
-          include_reconcile: true,
-          reconcile_only: status === 'archived'
+        url: `/api/reconcile/statements${buildQuery({
+          archiveStatus: status === 'archived' ? 'archived' : 'in_progress',
+          pageNum: 1,
+          pageSize: 200
         })}`
       })
-      return success(Array.isArray(data) ? data : normalizeList(data))
+      const payload = data?.data || data || {}
+      return success({
+        rows: Array.isArray(payload.rows) ? payload.rows : normalizeList(payload),
+        total: Number(payload.total || data?.total || 0)
+      })
     } catch (error) {
       return failure(error, status === 'archived' ? '读取已归档对账单失败' : '读取进行中对账单失败', { data: [] })
     }
@@ -283,7 +284,7 @@ export const purchaseManagerAiConversationApi = {
     }
   },
 
-  async submitReconcileDisputeReview(statementId, action, comment = '') {
+  async submitReconcileDisputeReview(statementId, action, input = {}) {
     try {
       if (!['accept', 'reject'].includes(action)) throw new Error('供应商异议复核动作无效')
       const data = await caigouRequest({
@@ -291,7 +292,11 @@ export const purchaseManagerAiConversationApi = {
         method: 'PUT',
         data: {
           action,
-          comment: String(comment || '').trim() || undefined
+          taskId: Number(input.taskId),
+          businessRevision: Number(input.businessRevision),
+          disputeId: Number(input.disputeId),
+          idempotencyKey: String(input.idempotencyKey || '').trim(),
+          comment: String(input.comment || '').trim() || undefined
         }
       })
       return success(data)

@@ -252,14 +252,14 @@
                   </text>
                   <view v-if="supplierReconcileTaskIsActionable(task) && supplierReconcileDisputeTaskKey === supplierReconcileTaskKey(task)" class="supplier-reconcile-dispute">
                     <view>
-                      <text>整单期望扣款/调整总额（选填）</text>
-                      <input v-model="supplierReconcileDisputeAmount" type="digit" :disabled="reconcileLineDisputeCountForTask(task) > 0" placeholder="填写调整总额，不是异议后金额" />
+                      <text>整单期望最终金额（选填）</text>
+                      <input v-model="supplierReconcileDisputeAmount" type="digit" :disabled="reconcileLineDisputeCountForTask(task) > 0" placeholder="填写异议后的最终对账金额" />
                     </view>
                     <view v-if="supplierReconcileDisputeAmount.trim()" class="supplier-reconcile-whole-amount-preview">
                       <view><text>当前对账金额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).beforeAmount) }}</text></view>
-                      <view><text>调整总额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).requestedAdjustmentAmount) }}</text></view>
+                      <view><text>期望最终金额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).requestedFinalAmount) }}</text></view>
                       <view><text>异议后对账金额</text><text>¥{{ moneyText(supplierWholeDraftComparison(task).afterAmount) }}</text></view>
-                      <text>金额变化 {{ signedReconcileMoney(supplierWholeDraftComparison(task).differenceAmount) }}；最终金额按 ERP 十元取整规则计算。</text>
+                      <text>金额变化 {{ signedReconcileMoney(supplierWholeDraftComparison(task).differenceAmount) }}；提交值就是异议后的最终金额。</text>
                     </view>
                     <view>
                       <text>整单异议原因</text>
@@ -806,19 +806,33 @@
           </button>
         </view>
         <view class="ai-reject-body">
-          <text class="ai-reject-label">拒绝原因</text>
-          <textarea
-            v-model="aiRejectReason"
-            class="ai-reject-input"
-            maxlength="200"
-            placeholder="请输入拒绝原因"
-            :adjust-position="false"
-            :show-confirm-bar="false"
-          />
+          <text class="ai-reject-label">拒单原因</text>
+          <view v-if="aiRejectReasonOptionsLoading" class="ai-reject-state">正在加载拒单原因...</view>
+          <view v-else-if="aiRejectReasonOptionsError" class="ai-reject-state error">
+            <text>{{ aiRejectReasonOptionsError }}</text>
+            <button @click="loadAiRejectReasonOptions">重新加载</button>
+          </view>
+          <picker
+            v-else
+            mode="selector"
+            :range="aiRejectReasonOptions"
+            range-key="label"
+            :value="aiRejectReasonIndex"
+            @change="onAiRejectReasonChange"
+          >
+            <view :class="aiRejectReasonCode ? 'ai-reject-picker' : 'ai-reject-picker placeholder'">
+              <text>{{ aiRejectReasonLabel || '请选择拒单原因' }}</text>
+              <uni-icons type="bottom" size="16" color="#64748b" />
+            </view>
+          </picker>
         </view>
         <view class="ai-reject-actions">
           <button class="ai-reject-cancel" :disabled="acceptanceSubmitting" @click="closeAiRejectDialog">取消</button>
-          <button class="ai-reject-confirm" :disabled="acceptanceSubmitting" @click="submitAiRejection">
+          <button
+            class="ai-reject-confirm"
+            :disabled="acceptanceSubmitting || aiRejectReasonOptionsLoading || Boolean(aiRejectReasonOptionsError) || !aiRejectReasonCode"
+            @click="submitAiRejection"
+          >
             {{ acceptanceSubmitting ? '提交中...' : '确认拒绝' }}
           </button>
         </view>
@@ -1203,7 +1217,6 @@ import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
 import {
   createReconcileDisputeIdempotencyKey,
-  isSubmittedReconcileDisputePersisted,
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
@@ -1211,11 +1224,11 @@ import {
   reconcileExternalDisputeFingerprint,
   reconcileExternalDisputePayload,
   reconcileWholeDraftComparison
-} from '../utils/reconcileDispute'
+} from '../../../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain as buildWebReconcileDocumentChain,
   reconcileDocumentChainExceptions
-} from '../utils/reconcileDocumentChain'
+} from '../../../utils/reconcileDocumentChain'
 
 const API_CODE_SUCCESS = 200
 const currentMode = ref('todo')
@@ -1230,7 +1243,10 @@ const activeSupplierOrderId = ref('')
 const activeSupplierOrder = ref({})
 const activeSupplierOrderReadonly = ref(false)
 const acceptanceSubmitting = ref(false)
-const aiRejectReason = ref('')
+const aiRejectReasonCode = ref('')
+const aiRejectReasonOptions = ref([])
+const aiRejectReasonOptionsLoading = ref(false)
+const aiRejectReasonOptionsError = ref('')
 const sessionSummaries = ref([])
 const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
 const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
@@ -1764,91 +1780,10 @@ function normalizeSupplierReconcileTasks(response = {}) {
     })
 }
 
-function parseTracePayload(value) {
-  if (value && typeof value === 'object') return value
-  if (!trimText(value)) return {}
-  try {
-    const parsed = JSON.parse(String(value))
-    return getObject(parsed)
-  } catch {
-    return {}
-  }
-}
-
-function reconcileTraceLatestEvent(trace = {}) {
-  return getArray(trace.events)
-    .slice()
-    .sort((left, right) => new Date(firstText(right.occurredAt, right.occurred_at, right.createdAt, right.created_at, 0)).getTime()
-      - new Date(firstText(left.occurredAt, left.occurred_at, left.createdAt, left.created_at, 0)).getTime())[0] || {}
-}
-
-function normalizeArchivedReconcileTraces(traces = []) {
-  const archivedPattern = /reconcile_completed|external_confirmed|confirmed|archived|已归档|对账已完成/i
-  const grouped = new Map()
-  traces.forEach((trace) => {
-    const event = reconcileTraceLatestEvent(trace)
-    const payload = parseTracePayload(event.payload)
-    const traceKey = firstText(trace.traceKey, trace.trace_key)
-    const sourceType = firstText(payload.sourceType, payload.source_type)
-    const entryType = firstText(payload.entryType, payload.entry_type)
-    const isReconcile = traceKey.startsWith('reconcile:') || sourceType === 'erp_reconcile' || entryType.startsWith('purchase_reconcile_')
-    const statusText = [
-      trace.currentStage,
-      trace.current_stage,
-      trace.currentStatusLabel,
-      trace.current_status_label,
-      event.stage,
-      event.statusLabel,
-      event.status_label
-    ].map(trimText).join(' ')
-    if (!isReconcile || !archivedPattern.test(statusText)) return
-    const statementId = firstText(payload.statementId, payload.statement_id)
-    const statementNo = firstText(payload.statementNo, payload.statement_no, getObject(trace.identifiers).orderNo)
-    const key = firstText(statementId, statementNo, traceKey)
-    if (!key) return
-    const explicitDetailCount = toNumber(
-      payload.statementLedgerCount ?? payload.statement_ledger_count ?? payload.ledgerCount ?? payload.ledger_count
-    )
-    const lineAmount = toNumber(
-      payload.statementAmountWithTax ?? payload.statement_amount_with_tax ?? payload.amountWithTax ?? payload.amount_with_tax
-    )
-    const occurredAt = firstText(event.occurredAt, event.occurred_at, event.createdAt, event.created_at)
-    const statusLabel = firstText(trace.currentStatusLabel, trace.current_status_label, event.statusLabel, event.status_label)
-    const current = grouped.get(key)
-    if (!current) {
-      grouped.set(key, {
-        id: statementId,
-        statementId,
-        statementNo,
-        statementMonth: firstText(payload.statementMonth, payload.statement_month),
-        partnerId: payload.partnerId ?? payload.partner_id,
-        partnerName: firstText(payload.partnerName, payload.partner_name, payload.supplierName, payload.supplier_name, payload.processorName, payload.processor_name),
-        ledgerCount: Math.max(explicitDetailCount, 1),
-        explicitDetailCount,
-        amountWithTax: lineAmount,
-        statusLabel,
-        archiveStatus: 'archived',
-        archivedAt: occurredAt,
-        occurredAt,
-        traceKeys: new Set([traceKey])
-      })
-      return
-    }
-    if (!current.traceKeys.has(traceKey)) {
-      current.traceKeys.add(traceKey)
-      if (!current.explicitDetailCount) current.ledgerCount += 1
-      current.amountWithTax += lineAmount
-    }
-    current.explicitDetailCount = Math.max(current.explicitDetailCount, explicitDetailCount)
-    current.ledgerCount = Math.max(current.ledgerCount, current.explicitDetailCount, current.traceKeys.size)
-    if (occurredAt > current.occurredAt) {
-      current.occurredAt = occurredAt
-      current.archivedAt = occurredAt
-      current.statusLabel = statusLabel
-    }
-  })
-  return Array.from(grouped.values())
-    .map(({ traceKeys, explicitDetailCount, ...record }) => normalizeArchivedReconcileStatement(record))
+function normalizeArchivedReconcileStatements(response = {}) {
+  const source = getObject(response)
+  return normalizeList(source.rows || source.data?.rows || response)
+    .map(normalizeArchivedReconcileStatement)
     .sort((left, right) => String(right.occurredAt || '').localeCompare(String(left.occurredAt || '')))
 }
 
@@ -2065,7 +2000,7 @@ function reconcileLineDisputeHasAmount(item = {}) {
   const draft = reconcileLocalLineDisputeFor(item)
   if (draft) {
     return hasReconcileNumericValue(
-      draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
+      draft.requestedFinalAmount ?? draft.requested_final_amount ?? draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
     )
   }
   return Boolean(reconcileDisputeLineComparison(activeReconcileDisputeContext.value, item)?.hasAmount)
@@ -2074,7 +2009,7 @@ function reconcileLineDisputeHasAmount(item = {}) {
 function reconcileLineDisputeAmountFor(item = {}) {
   const draft = reconcileLocalLineDisputeFor(item)
   if (draft) {
-    return draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
+    return draft.requestedFinalAmount ?? draft.requested_final_amount ?? draft.requestedAdjustmentAmount ?? draft.requested_adjustment_amount
   }
   return reconcileDisputeLineComparison(activeReconcileDisputeContext.value, item)?.proposedAmount
 }
@@ -2306,7 +2241,7 @@ async function confirmSupplierReconcile(task = {}) {
     reason: '',
     detailIds: [],
     detailItems: [],
-    requestedAdjustmentAmount: null,
+    requestedFinalAmount: null,
     attachments: undefined
   })
 }
@@ -2367,7 +2302,6 @@ async function submitSupplierReconcileDispute(task = {}) {
 async function submitSupplierReconcileAction(task = {}, action, payload) {
   const statementId = supplierReconcileStatementId(task)
   if (!statementId || supplierReconcileTaskSubmitting(task)) return
-  const previousDisputeId = Number(reconcileLatestDispute.value?.id || 0)
   setSupplierReconcileTaskSubmitting(task, true)
   try {
     const continuationRes = await supplierResidentAiConversationApi.getReconcileContinuation(
@@ -2398,17 +2332,6 @@ async function submitSupplierReconcileAction(task = {}, action, payload) {
       finalPayload
     )
     if (!success(res)) throw new Error(res?.message || (action === 'confirm' ? '确认对账失败' : '提交异议失败'))
-    const submittedDisputeId = Number(
-      res?.data?.disputeId
-      ?? res?.data?.dispute_id
-      ?? res?.data?.data?.disputeId
-      ?? res?.data?.data?.dispute_id
-      ?? 0
-    )
-    await verifySupplierReconcileAction(statementId, action, {
-      submittedDisputeId,
-      previousDisputeId
-    })
     if (disputeFingerprint) reconcileDisputeIdempotencyKeys.delete(disputeFingerprint)
     uni.showToast({ title: action === 'confirm' ? '对账已确认' : '异议已提交', icon: 'success' })
     reconcileLineDisputes.value = []
@@ -2426,34 +2349,6 @@ async function submitSupplierReconcileAction(task = {}, action, payload) {
 async function submitActiveReconcileLineDisputes() {
   if (!supplierReconcileTaskKey(activeReconcileTask.value)) return
   await submitSupplierReconcileDispute(activeReconcileTask.value)
-}
-
-async function verifySupplierReconcileAction(statementId, action, {
-  submittedDisputeId = 0,
-  previousDisputeId = 0
-} = {}) {
-  let lastStatus = ''
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, 250))
-    const detailRes = await supplierResidentAiConversationApi.getReconcileStatement(statementId)
-    if (!success(detailRes)) continue
-    const payload = detailRes.data || {}
-    const statement = payload.statement || payload.data?.statement || {}
-    const disputes = normalizeList(payload.disputes || payload.data?.disputes)
-    lastStatus = firstText(statement.status).toLowerCase()
-    const confirmed = ['external_confirmed', 'confirmed', 'archived'].includes(lastStatus)
-    const submittedDisputePersisted = isSubmittedReconcileDisputePersisted(
-      disputes,
-      submittedDisputeId,
-      previousDisputeId
-    )
-    const disputed = ['supplier_disputed', 'dispute_processing'].includes(lastStatus)
-      && submittedDisputePersisted
-    if ((action === 'confirm' && confirmed) || (action === 'dispute' && disputed)) return
-  }
-  throw new Error(action === 'confirm'
-    ? `服务器尚未确认对账结果${lastStatus ? `（当前状态：${lastStatus}）` : ''}，请刷新后重试`
-    : `服务器尚未保存异议${lastStatus ? `（当前状态：${lastStatus}）` : ''}，草稿已保留，请重试提交`)
 }
 
 async function openReconcileDocumentChain(detail = {}) {
@@ -2524,9 +2419,10 @@ function buildReconcileDocumentChain(detail = {}, rawNodes = []) {
 
 function loadReconcileLineDisputeDraft(detail = {}) {
   const draft = reconcileLocalLineDisputeFor(detail)
-  reconcileLineDisputeAmount.value = draft?.requestedAdjustmentAmount === undefined || draft?.requestedAdjustmentAmount === null
+  const requestedFinalAmount = draft?.requestedFinalAmount ?? draft?.requested_final_amount ?? draft?.requestedAdjustmentAmount ?? draft?.requested_adjustment_amount
+  reconcileLineDisputeAmount.value = requestedFinalAmount === undefined || requestedFinalAmount === null
     ? ''
-    : String(draft.requestedAdjustmentAmount)
+    : String(requestedFinalAmount)
   reconcileLineDisputeReason.value = firstText(draft?.reason)
   reconcileLineDisputeAttachments.value = normalizeList(draft?.attachments)
 }
@@ -2552,7 +2448,7 @@ function saveReconcileLineDispute() {
     ...reconcileLineDisputes.value.filter((item) => Number(item.detailId) !== detailId),
     {
       detailId,
-      requestedAdjustmentAmount: amount,
+      requestedFinalAmount: amount,
       reason,
       attachments: reconcileLineDisputeAttachments.value.slice()
     }
@@ -4460,9 +4356,9 @@ async function loadArchivedReconcileRows() {
   if (archivedReconcileLoading.value) return
   archivedReconcileLoading.value = true
   try {
-    const res = await supplierResidentAiConversationApi.listArchivedReconcileTraces()
+    const res = await supplierResidentAiConversationApi.listArchivedReconcileStatements()
     if (!success(res)) throw new Error(res?.message || '加载已归档对账失败')
-    archivedReconcileRows.value = normalizeArchivedReconcileTraces(normalizeList(res.data || res))
+    archivedReconcileRows.value = normalizeArchivedReconcileStatements(res.data || res)
     if (archivedReconcileMonthFilter.value && !archivedReconcileMonthOptions.value.includes(archivedReconcileMonthFilter.value)) {
       archivedReconcileMonthFilter.value = ''
     }
@@ -5393,16 +5289,56 @@ function clearActiveSupplierOrder() {
   activeSupplierOrderId.value = ''
   activeSupplierOrder.value = {}
   activeSupplierOrderReadonly.value = false
-  aiRejectReason.value = ''
+  aiRejectReasonCode.value = ''
+  aiRejectReasonOptions.value = []
+  aiRejectReasonOptionsError.value = ''
 }
 
 function openActiveAcceptance() {
   if (activeSupplierOrderId.value) acceptanceSheet.value?.open?.()
 }
 
-function openAiRejectDialog() {
-  aiRejectReason.value = ''
+const aiRejectReasonIndex = computed(() => {
+  const index = aiRejectReasonOptions.value.findIndex((item) => item.code === aiRejectReasonCode.value)
+  return index >= 0 ? index : 0
+})
+
+const aiRejectReasonLabel = computed(() => {
+  return aiRejectReasonOptions.value.find((item) => item.code === aiRejectReasonCode.value)?.label || ''
+})
+
+async function loadAiRejectReasonOptions() {
+  aiRejectReasonOptionsLoading.value = true
+  aiRejectReasonOptionsError.value = ''
+  try {
+    const res = await supplierApi.listPurchaseOrderRejectReasons()
+    if (!success(res)) throw new Error(res?.message || '拒单原因加载失败')
+    const options = getArray(res.data)
+      .map((item) => ({ code: trimText(item?.code), label: trimText(item?.label) }))
+      .filter((item) => item.code && item.label)
+    if (!options.length) throw new Error('ERP 暂无可用的拒单原因，请联系采购人员维护。')
+    aiRejectReasonOptions.value = options
+    if (!options.some((item) => item.code === aiRejectReasonCode.value)) aiRejectReasonCode.value = ''
+  } catch (error) {
+    aiRejectReasonOptions.value = []
+    aiRejectReasonCode.value = ''
+    aiRejectReasonOptionsError.value = error?.message || '拒单原因加载失败，请重试。'
+  } finally {
+    aiRejectReasonOptionsLoading.value = false
+  }
+}
+
+function onAiRejectReasonChange(event) {
+  const option = aiRejectReasonOptions.value[Number(event.detail.value)]
+  aiRejectReasonCode.value = option?.code || ''
+}
+
+async function openAiRejectDialog() {
+  aiRejectReasonCode.value = ''
+  aiRejectReasonOptions.value = []
+  aiRejectReasonOptionsError.value = ''
   aiRejectPopup.value?.open?.('bottom')
+  await loadAiRejectReasonOptions()
 }
 
 function closeAiRejectDialog() {
@@ -5439,9 +5375,9 @@ async function submitAiAcceptance(payload = {}) {
 }
 
 async function submitAiRejection() {
-  const reason = trimText(aiRejectReason.value)
-  if (!reason) {
-    uni.showToast({ title: '请输入拒绝原因', icon: 'none' })
+  const selectedReason = aiRejectReasonOptions.value.find((item) => item.code === aiRejectReasonCode.value)
+  if (!selectedReason) {
+    uni.showToast({ title: '请选择拒单原因', icon: 'none' })
     return
   }
   if (!activeSupplierOrderId.value || acceptanceSubmitting.value) return
@@ -5450,8 +5386,9 @@ async function submitAiRejection() {
     const res = await supplierApi.rejectPurchaseOrder(activeSupplierOrderId.value, {
       expectedVersion: activeSupplierOrderView.value.statusVersion,
       idempotencyKey: `uniapp-ai-order-reject:${activeSupplierOrderId.value}:${Date.now()}`,
-      reason,
-      remark: reason
+      reasonCode: selectedReason.code,
+      reason: selectedReason.label,
+      remark: selectedReason.label
     })
     if (!success(res)) {
       uni.showToast({ title: res?.message || '拒绝接单失败', icon: 'none' })
@@ -6201,7 +6138,13 @@ onShow(() => {
 .ai-reject-body { padding:24rpx; }
 .ai-reject-label { display:block; margin-bottom:12rpx; color:#334155; font-size:25rpx; font-weight:800; }
 .ai-reject-label::before { content:'*'; margin-right:5rpx; color:#ef4444; }
-.ai-reject-input { width:100%; min-height:160rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
+.ai-reject-picker { width:100%; min-height:76rpx; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:space-between; gap:12rpx; font-size:25rpx; box-sizing:border-box; }
+.ai-reject-picker.placeholder { color:#94a3b8; }
+.ai-reject-picker text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ai-reject-state { min-height:76rpx; padding:16rpx 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#64748b; display:flex; align-items:center; justify-content:space-between; gap:12rpx; font-size:23rpx; box-sizing:border-box; }
+.ai-reject-state.error { border-color:#fecaca; background:#fff7f7; color:#b91c1c; }
+.ai-reject-state text { flex:1; min-width:0; line-height:1.45; }
+.ai-reject-state button { flex:0 0 auto; width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 16rpx; border:1rpx solid #fecaca; border-radius:9rpx; background:#fff; color:#b91c1c; font-size:21rpx; }
 .ai-reject-actions { padding:18rpx 24rpx; border-top:1rpx solid #dbe4ef; display:grid; grid-template-columns:1fr 1.4fr; gap:14rpx; }
 .ai-reject-actions button { height:76rpx; min-height:76rpx; margin:0; padding:0 18rpx; border-radius:12rpx; font-size:26rpx; font-weight:900; }
 .ai-reject-cancel { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }

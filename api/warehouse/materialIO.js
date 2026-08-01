@@ -106,6 +106,10 @@ export const materialIOApi = {
 
   async listPurchaseInboundDetails({ query = '', limit = 100, partnerId = null, orderId = null } = {}) {
     try {
+      if (orderId != null) {
+        const res = await http.get(`/purchase/order/detail/list/${encodeURIComponent(orderId)}`)
+        return success(Array.isArray(res?.data) ? res.data : [], 'success')
+      }
       const params = { limit }
       const keyword = normalizeText(query)
       if (keyword.length > 0) {
@@ -124,7 +128,7 @@ export const materialIOApi = {
     }
   },
 
-  async listPurchaseInboundOrders({ query = '', limit = 200, partnerId = null, orderId = null } = {}) {
+  async listPurchaseInboundOrders({ query = '', limit = 1000, partnerId = null, orderId = null } = {}) {
     try {
       const params = { limit }
       const keyword = normalizeText(query)
@@ -134,11 +138,33 @@ export const materialIOApi = {
       if (partnerId != null) {
         params.partnerId = partnerId
       }
-      if (orderId != null) {
-        params.orderId = orderId
-      }
-      const res = await http.get('/material/mobile/purchase-inbound-orders', params)
-      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+      const res = await http.get('/material/mobile/purchase-inbound-details', params)
+      const detailRows = Array.isArray(res?.rows) ? res.rows : []
+      const orderMap = new Map()
+      detailRows.forEach((detail) => {
+        const orderIdValue = detail?.orderId ?? detail?.order_id
+        if (orderIdValue == null) return
+        const key = String(orderIdValue)
+        const current = orderMap.get(key)
+        const remainingQuantity = Number(detail?.remainingQuantity ?? detail?.remaining_quantity ?? 0)
+        if (current) {
+          current.detailCount += 1
+          current.remainingQuantity += Number.isFinite(remainingQuantity) ? remainingQuantity : 0
+          return
+        }
+        orderMap.set(key, {
+          id: orderIdValue,
+          orderId: orderIdValue,
+          orderNo: detail?.orderNo ?? detail?.order_no ?? '',
+          partnerId: detail?.partnerId ?? detail?.partner_id ?? null,
+          partnerName: detail?.partnerName ?? detail?.partner_name ?? '',
+          moldId: detail?.moldId ?? detail?.mold_id ?? null,
+          moldNo: detail?.moldNo ?? detail?.mold_no ?? '',
+          detailCount: 1,
+          remainingQuantity: Number.isFinite(remainingQuantity) ? remainingQuantity : 0
+        })
+      })
+      return success([...orderMap.values()], 'success')
     } catch (error) {
       return failure(messageText(error?.message, 'load purchase inbound orders failed'))
     }

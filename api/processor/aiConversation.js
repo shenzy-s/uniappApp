@@ -271,8 +271,8 @@ export const processorAiConversationApi = {
       if (action === 'dispute' && ['statement', 'line'].includes(input.scope)) {
         requestData.scope = input.scope
       }
-      if (action === 'dispute' && input.requestedAdjustmentAmount !== undefined && input.requestedAdjustmentAmount !== null) {
-        requestData.requestedAdjustmentAmount = input.requestedAdjustmentAmount
+      if (action === 'dispute' && input.requestedFinalAmount !== undefined && input.requestedFinalAmount !== null) {
+        requestData.requestedFinalAmount = input.requestedFinalAmount
       }
       if (action === 'dispute' && Array.isArray(input.attachmentRefs) && input.attachmentRefs.length) {
         requestData.attachmentRefs = input.attachmentRefs
@@ -297,19 +297,17 @@ export const processorAiConversationApi = {
     }
   },
 
-  async listArchivedReconcileTraces() {
+  async listArchivedReconcileStatements() {
     try {
       const data = await caigouRequest({
-        url: `/api/procurement/traces${buildQuery({
-          role_key: ROLE_CONTEXT.key,
-          limit: 200,
-          completed_only: true,
-          search_payload: false,
-          include_reconcile: true,
-          reconcile_only: true
+        url: `/api/reconcile/statements${buildQuery({
+          archiveStatus: 'archived',
+          pageNum: 1,
+          pageSize: 200
         })}`
       })
-      return success(normalizeList(data))
+      const payload = data?.data || data || {}
+      return success({ rows: Array.isArray(payload.rows) ? payload.rows : normalizeList(payload), total: Number(payload.total || data?.total || 0) })
     } catch (error) {
       return failure(error, '加载已归档对账失败', { data: [] })
     }

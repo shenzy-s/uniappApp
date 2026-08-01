@@ -546,6 +546,7 @@
             <text>新对话</text>
           </button>
         </view>
+        <reconcile-statement-drawer role-key="quality_user" role-label="品质人员" @open-session="openReconcileStatementSession" />
         <view class="drawer-section">
           <view class="drawer-section-title">
             <uni-icons type="chatbubble" size="17" color="#64748b" />
@@ -584,6 +585,8 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { qualityAiConversationApi } from '../api/quality/aiConversation'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
 import AiUiActionList from '../../../components/ai-conversation/ai-ui-action-list.vue'
 import AiInteractionCard from '../../../components/ai-conversation/ai-interaction-card.vue'
 import { normalizeAiMessage, normalizeRoleTask, resolveSessionId, resolveSessionState } from '../utils/aiConversationContract'
@@ -599,7 +602,6 @@ import {
   reconcileDocumentChainNodeTitle
 } from '../utils/reconcileDocumentChain'
 import {
-  reconcileApprovalAmountIssue,
   reconcileWorkflowErrorMessage
 } from '../utils/reconcileWorkflowApproval'
 
@@ -1560,6 +1562,10 @@ async function openHistorySession(item) {
     loading.value = false
   }
 }
+async function openReconcileStatementSession(payload = {}) {
+  if (!payload.sessionId) return
+  await openHistorySession({ sessionId: payload.sessionId, title: payload.title || payload.statement?.businessTitle })
+}
 
 async function handleUiAction(action) {
   const result = await executeAiAction({ roleKey: 'quality_user', sessionId: sessionId.value, action, sendPrompt: async (prompt) => { inputText.value = prompt; await sendMessage() } })
@@ -1840,17 +1846,11 @@ async function submitActiveReconcileAction(action, comment) {
     return false
   }
   if (reconcileTaskSubmitting(task)) return false
-  if (action === 'approve') {
-    const amountIssue = reconcileApprovalAmountIssue(activeReconcileDetail.value)
-    if (amountIssue) {
-      toast.showErrorToast(amountIssue)
-      return false
-    }
-  }
   setReconcileTaskSubmitting(task, action)
   try {
+    const authority = await assertAgentReconcileAction({ statementId: reconcileStatementId(task), taskId, roleKey: 'quality_user', action })
     const result = await qualityAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
-      businessRevision: revision,
+      businessRevision: authority.businessRevision,
       comment
     })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '品质对账审批提交失败')

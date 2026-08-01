@@ -186,7 +186,7 @@ function rows(value) {
 }
 
 function todoPayload(todo = {}) {
-  return record(todo.payload)
+  return record(record(todo).payload)
 }
 
 function targetOrderId(todo = {}) {

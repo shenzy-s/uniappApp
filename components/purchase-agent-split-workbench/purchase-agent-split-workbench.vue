@@ -2,8 +2,8 @@
   <view class="split-card">
     <view class="split-title-row">
       <view class="split-title-main">
-        <text class="split-title">拆单处理</text>
-        <text class="split-status">待拆单</text>
+        <text class="split-title">{{ title }}</text>
+        <text class="split-status">{{ statusLabel }}</text>
       </view>
       <button class="collapse-btn" @click="$emit('close')">收起</button>
     </view>
@@ -39,6 +39,7 @@
               v-for="site in receiveSites"
               :key="site.receiveSiteId"
               :class="siteClass(group, site)"
+              :disabled="!canProcess"
               @click="$emit('select-site', { groupIndex, site })"
             >
               {{ site.optionLabel || site.label || site.receiveSiteName }}
@@ -73,17 +74,30 @@
       </view>
     </view>
     <view v-else-if="refreshing" class="empty-groups">正在同步拆单明细...</view>
-    <view v-else class="empty-groups">当前任务没有可处理的拆单分组。</view>
+    <view v-else class="empty-groups">{{ pendingClaim ? '当前任务没有可查看的拆单分组。' : '当前任务没有可处理的拆单分组。' }}</view>
 
     <view class="split-actions">
-      <button class="maintain-btn" :disabled="submitting || refreshing" @click="$emit('maintain')">
-        <uni-icons type="list" size="16" color="#ffffff" />
-        <text>维护临时分组</text>
-      </button>
-      <button class="submit-btn" :disabled="submitting || refreshing || !groups.length" @click="$emit('submit')">
+      <button
+        v-if="pendingClaim && canClaim"
+        class="submit-btn"
+        :disabled="claiming"
+        @click="$emit('claim')"
+      >
         <uni-icons type="paperplane" size="16" color="#fff" />
-        <text>{{ submitting ? '提交中...' : '确认拆单，自动询价/派单' }}</text>
+        <text>{{ claiming ? '领取中...' : '领取处理' }}</text>
       </button>
+      <text v-else-if="pendingClaim" class="readonly-message">当前账号仅可只读查看，等待符合责任域的采购人员领取。</text>
+      <template v-else-if="canProcess">
+        <button class="maintain-btn" :disabled="submitting || refreshing" @click="$emit('maintain')">
+          <uni-icons type="list" size="16" color="#ffffff" />
+          <text>维护临时分组</text>
+        </button>
+        <button class="submit-btn" :disabled="submitting || refreshing || !groups.length" @click="$emit('submit')">
+          <uni-icons type="paperplane" size="16" color="#fff" />
+          <text>{{ submitting ? '提交中...' : '确认拆单，自动询价/派单' }}</text>
+        </button>
+      </template>
+      <text v-else class="readonly-message">采购处理权限仅向 ERP 记录的领取人开放。</text>
     </view>
   </view>
 </template>
@@ -96,6 +110,9 @@ import {
 
 const props = defineProps({
   detailCount: { type: Number, default: 0 },
+  canClaim: { type: Boolean, default: false },
+  canProcess: { type: Boolean, default: true },
+  claiming: { type: Boolean, default: false },
   expandedGroups: { type: Object, default: () => ({}) },
   flowLabel: { type: String, default: '确认拆单后判定' },
   groups: { type: Array, default: () => [] },
@@ -103,10 +120,13 @@ const props = defineProps({
   quoteTtlHours: { type: [Number, String], default: 24 },
   receiveSites: { type: Array, default: () => [] },
   refreshing: { type: Boolean, default: false },
-  submitting: { type: Boolean, default: false }
+  statusLabel: { type: String, default: '待拆单' },
+  submitting: { type: Boolean, default: false },
+  title: { type: String, default: '拆单处理' },
+  pendingClaim: { type: Boolean, default: false }
 })
 
-defineEmits(['close', 'download', 'maintain', 'preview', 'refresh', 'select-site', 'submit', 'toggle-group'])
+defineEmits(['claim', 'close', 'download', 'maintain', 'preview', 'refresh', 'select-site', 'submit', 'toggle-group'])
 
 function firstText(...values) {
   const value = values.find((item) => item !== undefined && item !== null && String(item).trim())
@@ -169,10 +189,18 @@ function detailRemark(detail = {}) {
   return firstText(detail.remark, detail.requestDetailId, detail.request_detail_id, detail.detailId, detail.detail_id, detail.id, '-')
 }
 
+function drawingSourceRecords(detail = {}) {
+  return detail && typeof detail === 'object' && !Array.isArray(detail) ? [detail] : []
+}
+
+function drawingField(detail = {}, ...keys) {
+  return firstText(...drawingSourceRecords(detail).flatMap((source) => keys.map((key) => source[key])))
+}
+
 function drawingLabel(detail = {}) {
-  const label = firstText(detail.drawingStatusLabel, detail.drawing_status_label, detail.drawingFlag, detail.drawing_flag)
+  const label = drawingField(detail, 'drawingStatusLabel', 'drawing_status_label', 'drawingStatus', 'drawing_status')
   if (['true', '1', 'has_drawing'].includes(label.toLowerCase())) return '有图'
-  return label || (drawingPreviewUrl(detail) || drawingDownloadUrl(detail) ? '有图' : '无图')
+  return label || (drawingPreviewUrl(detail) || drawingDownloadUrl(detail) ? '有图' : '未同步')
 }
 
 function drawingClass(detail = {}) {
@@ -180,11 +208,11 @@ function drawingClass(detail = {}) {
 }
 
 function drawingPreviewUrl(detail = {}) {
-  return firstText(detail.drawingPreviewUrl, detail.drawing_preview_url, detail.imagePreviewUrl, detail.image_preview_url, detail.previewUrl, detail.preview_url)
+  return drawingField(detail, 'drawingPreviewUrl', 'drawing_preview_url')
 }
 
 function drawingDownloadUrl(detail = {}) {
-  return firstText(detail.drawingDownloadUrl, detail.drawing_download_url, detail.imageDownloadUrl, detail.image_download_url, detail.downloadUrl, detail.download_url, drawingPreviewUrl(detail))
+  return drawingField(detail, 'drawingDownloadUrl', 'drawing_download_url') || drawingPreviewUrl(detail)
 }
 </script>
 
@@ -231,4 +259,5 @@ function drawingDownloadUrl(detail = {}) {
 .maintain-btn { border:0; }
 .submit-btn { border:0; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:7rpx; }
 .maintain-btn[disabled],.submit-btn[disabled] { opacity:.55; }
+.readonly-message { color:#64748b; font-size:21rpx; line-height:1.5; text-align:right; }
 </style>

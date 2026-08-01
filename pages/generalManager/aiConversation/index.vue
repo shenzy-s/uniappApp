@@ -888,6 +888,7 @@
         <button :class="drawerLinkClass('todo')" @click="switchTab('todo')"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button>
         <button :class="drawerLinkClass('order')" @click="switchTab('order')"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button>
         <button :class="drawerLinkClass('chat')" @click="switchTab('chat')"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button>
+        <reconcile-statement-drawer role-key="general_manager" role-label="总经理" @open-session="openReconcileStatementSession" />
         <view class="drawer-section">
           <view class="drawer-title"><uni-icons type="folder" size="18" color="#b45309" /><text>项目</text></view>
           <view v-if="projectLoading" class="session-empty">正在同步项目...</view>
@@ -939,11 +940,13 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
+import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison
-} from '../utils/reconcileDispute'
+} from '../../../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -2652,32 +2655,32 @@ function bizTypeText(value) {
 const ACTIVE_TASK_STATUSES = ['pending', 'in_progress', 'waiting_external']
 
 function taskPayload(task = {}) {
-  return task.payload && typeof task.payload === 'object' ? task.payload : {}
+  return task?.payload && typeof task.payload === 'object' ? task.payload : {}
 }
 
 function isActiveFinanceTask(task = {}) {
-  const status = String(task.status || '').trim().toLowerCase()
+  const status = String(task?.status || '').trim().toLowerCase()
   return ACTIVE_TASK_STATUSES.includes(status)
 }
 
 function isReadonlyReconcileReceipt(task = {}) {
-  return String(task.status || '').trim().toLowerCase() === 'completed'
-    && String(task.domain || '').trim().toLowerCase() === 'reconcile'
-    && String(task.task_type || task.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
+  return String(task?.status || '').trim().toLowerCase() === 'completed'
+    && String(task?.domain || '').trim().toLowerCase() === 'reconcile'
+    && String(task?.task_type || task?.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
 }
 
 function isGeneralManagerReconcileTask(task = {}) {
-  const type = firstText(task.task_type, task.taskType, taskPayload(task).task_type, taskPayload(task).taskType).toLowerCase()
-  return firstText(task.domain, taskPayload(task).domain).toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
+  const type = firstText(task?.task_type, task?.taskType, taskPayload(task).task_type, taskPayload(task).taskType).toLowerCase()
+  return firstText(task?.domain, taskPayload(task).domain).toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
 }
 
 function isApprovalWorkbenchCoveredTask(task = {}) {
   const payload = taskPayload(task)
-  const domain = firstText(task.domain, payload.domain).toLowerCase()
+  const domain = firstText(task?.domain, payload.domain).toLowerCase()
   if (domain === 'reconcile') return false
-  const taskType = firstText(task.taskType, task.task_type, payload.taskType, payload.task_type).toLowerCase()
-  const businessType = firstText(task.sourceBizType, task.source_biz_type, task.businessType, task.business_type, payload.businessType, payload.business_type).toLowerCase()
-  const title = firstText(task.title, payload.title).toLowerCase()
+  const taskType = firstText(task?.taskType, task?.task_type, payload.taskType, payload.task_type).toLowerCase()
+  const businessType = firstText(task?.sourceBizType, task?.source_biz_type, task?.businessType, task?.business_type, payload.businessType, payload.business_type).toLowerCase()
+  const title = firstText(task?.title, payload.title).toLowerCase()
   return domain === 'approval'
     || taskType.includes('approval')
     || ['purchase_price_approval', 'outsource_order', 'design_order'].includes(businessType)
@@ -2686,14 +2689,14 @@ function isApprovalWorkbenchCoveredTask(task = {}) {
 
 function isErpPriceApprovalRoleTask(task = {}) {
   const payload = taskPayload(task)
-  return firstText(task.sourceSystem, task.source_system).toLowerCase() === 'erp'
-    && firstText(task.taskType, task.task_type).toLowerCase() === 'approval_todo'
-    && firstText(task.sourceBizType, task.source_biz_type).toLowerCase() === 'purchase_price_approval'
+  return firstText(task?.sourceSystem, task?.source_system).toLowerCase() === 'erp'
+    && firstText(task?.taskType, task?.task_type).toLowerCase() === 'approval_todo'
+    && firstText(task?.sourceBizType, task?.source_biz_type).toLowerCase() === 'purchase_price_approval'
     && firstText(payload.businessType, payload.business_type).toLowerCase() === 'purchase_price_approval'
 }
 
 function isGeneralManagerVisibleTask(task = {}) {
-  if (firstText(task.taskType, task.task_type, taskPayload(task).taskType, taskPayload(task).task_type).toLowerCase() === 'approval_todo') {
+  if (firstText(task?.taskType, task?.task_type, taskPayload(task).taskType, taskPayload(task).task_type).toLowerCase() === 'approval_todo') {
     return isErpPriceApprovalRoleTask(task)
   }
   return !isApprovalWorkbenchCoveredTask(task)
@@ -2740,8 +2743,8 @@ function generalManagerReconcileStatementId(task = {}) {
     payload.statement_id ??
     payload.businessId ??
     payload.business_id ??
-    task.source_biz_id ??
-    task.sourceBizId
+    task?.source_biz_id ??
+    task?.sourceBizId
   )
   return value > 0 ? value : 0
 }
@@ -2788,7 +2791,7 @@ function generalManagerReconcileStatementNo(task = {}) {
     statement.statement_no ||
     payload.businessNo ||
     payload.business_no ||
-    task.source_biz_id,
+    task?.source_biz_id,
     '对账单'
   )
 }
@@ -2813,19 +2816,19 @@ function generalManagerReconcileBusinessTitle(task = {}) {
     statement.business_title ||
     payload.businessTitle ||
     payload.business_title ||
-    task.subtitle ||
-    task.summary,
+    task?.subtitle ||
+    task?.summary,
     '对账确认'
   )
 }
 
 function generalManagerReconcileStatusLabel(task = {}) {
-  const status = firstText(task.status).toLowerCase()
+  const status = firstText(task?.status).toLowerCase()
   return {
     pending: '待处理',
     in_progress: '处理中',
     waiting_external: '外部等待'
-  }[status] || displayText(task.statusLabel || task.status_label, '待处理')
+  }[status] || displayText(task?.statusLabel || task?.status_label, '待处理')
 }
 
 function generalManagerReconcileStatementRevision(detail = {}) {
@@ -3033,8 +3036,9 @@ async function submitGeneralManagerReconcileAction(task, action, comment) {
     const taskId = generalManagerReconcileWorkflowTaskId(task)
     const businessRevision = generalManagerReconcileStatementRevision(detail)
     if (!taskId || businessRevision <= 0) throw new Error('当前总经理对账待办缺少审批任务或版本信息')
+    const authority = await assertAgentReconcileAction({ statementId: generalManagerReconcileStatementId(task), taskId, roleKey: 'general_manager', action })
     const result = await generalManagerAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
-      businessRevision,
+      businessRevision: authority.businessRevision,
       comment
     })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '总经理对账审批提交失败')
@@ -4079,6 +4083,10 @@ async function openHistory(session) {
   } catch (error) {
     toast.showErrorToast(error?.message || '加载历史会话失败')
   }
+}
+async function openReconcileStatementSession(payload = {}) {
+  if (!payload.sessionId) return
+  await openHistory({ sessionId: payload.sessionId, title: payload.title || payload.statement?.businessTitle })
 }
 
 function normalizeSessionSummary(session = {}) {

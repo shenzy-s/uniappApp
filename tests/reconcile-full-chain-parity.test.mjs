@@ -81,7 +81,7 @@ test('external confirm and whole or line dispute use continuation revision and i
     assert.match(api, /attachmentRefs/)
   }
   assert.match(disputeUtility, /scope:\s*detailItems\.length\s*\?\s*'line'\s*:\s*'statement'/)
-  assert.match(disputeUtility, /requestedAdjustmentAmount/)
+  assert.match(disputeUtility, /requestedFinalAmount/)
   assert.match(disputeUtility, /createReconcileDisputeIdempotencyKey/)
 })
 
@@ -124,17 +124,30 @@ test('price changes and disputes show before, after and effective amounts with r
   assert.match(generalManagerPage, /reconcileDisputeStatementComparison/)
 })
 
-test('supplier and processor archive lists use the same completed reconciliation traces as web', () => {
+test('supplier and processor archive lists use formal archived statements instead of projections', () => {
   for (const api of [supplierApi, processorApi]) {
-    assert.match(api, /role_key:\s*ROLE_CONTEXT\.key/)
-    assert.match(api, /completed_only:\s*true/)
-    assert.match(api, /search_payload:\s*false/)
-    assert.match(api, /include_reconcile:\s*true/)
-    assert.match(api, /reconcile_only:\s*true/)
+    assert.match(api, /listArchivedReconcileStatements/)
+    assert.match(api, /\/api\/reconcile\/statements/)
+    assert.match(api, /archiveStatus:\s*'archived'/)
+    assert.match(api, /pageNum:\s*1/)
+    assert.match(api, /pageSize:\s*200/)
+    assert.doesNotMatch(api, /\/api\/procurement\/traces/)
   }
   assert.match(supplierPage, /已归档对账/)
   assert.match(externalPanel, /已归档对账/)
   assert.match(externalPanel, /reconcile_archive/)
+})
+
+test('purchase status lists and dispute review use current formal statement workflow fields', () => {
+  assert.match(purchaseApi, /listReconcileStatements/)
+  assert.match(purchaseApi, /archiveStatus:\s*status\s*===\s*'archived'\s*\?\s*'archived'\s*:\s*'in_progress'/)
+  assert.doesNotMatch(purchaseApi, /\/api\/procurement\/traces/)
+  assert.match(purchaseApi, /taskId:\s*Number\(input\.taskId\)/)
+  assert.match(purchaseApi, /businessRevision:\s*Number\(input\.businessRevision\)/)
+  assert.match(purchaseApi, /disputeId:\s*Number\(input\.disputeId\)/)
+  assert.match(purchaseApi, /idempotencyKey:\s*String\(input\.idempotencyKey/)
+  assert.match(purchasePage, /purchase-reconcile-dispute:/)
+  assert.match(purchasePage, /同意异议后将按期望最终金额生成新修订/)
 })
 
 test('external active and dispute-progress previews hide internal approval nodes while archives retain them', () => {

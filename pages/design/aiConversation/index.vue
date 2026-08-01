@@ -1497,7 +1497,7 @@ async function openQualityDispatchTodo(item) {
   inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
   closeSessionDrawer()
 }
-function agentNotificationPayload(notification) { return record(notification.payload) }
+function agentNotificationPayload(notification) { return record(record(notification).payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
 async function openAgentNotification(notification) {
   const payload = agentNotificationPayload(notification)
@@ -2106,22 +2106,23 @@ function idleDecisionStatus(row = {}) {
   return firstText(source.scrapDecisionStatus, source.scrap_decision_status).toLowerCase()
 }
 function idleDecisionDisplay(row = {}) {
+  const source = record(row)
   return firstText(
-    idleUsedSummary(row),
-    row.scrapDecisionLabel,
-    row.scrap_decision_label,
-    row.scrapMatchSummary,
-    row.scrap_match_summary,
-    row.idleScrapResultLabel,
-    row.idle_scrap_result_label,
-    row.idleScrapResult,
-    row.idle_scrap_result,
-    row.disposalResult,
-    row.disposal_result,
-    row.idleDecision,
-    row.idle_decision,
-    row.idleMatch,
-    row.scrapMatch
+    idleUsedSummary(source),
+    source.scrapDecisionLabel,
+    source.scrap_decision_label,
+    source.scrapMatchSummary,
+    source.scrap_match_summary,
+    source.idleScrapResultLabel,
+    source.idle_scrap_result_label,
+    source.idleScrapResult,
+    source.idle_scrap_result,
+    source.disposalResult,
+    source.disposal_result,
+    source.idleDecision,
+    source.idle_decision,
+    source.idleMatch,
+    source.scrapMatch
   )
 }
 function idleDecisionDisplayLines(row = {}) {

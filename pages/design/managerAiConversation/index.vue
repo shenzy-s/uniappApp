@@ -712,14 +712,14 @@
         <scroll-view class="popup-body" scroll-y>
           <view class="approval-detail-hero">
             <view>
-              <text>{{ approvalSummary.businessLabel }}</text>
-              <text>{{ approvalSummary.headline }}</text>
-              <text>{{ approvalSummary.requestNo }}</text>
+              <text>{{ approvalSummary?.businessLabel || '' }}</text>
+              <text>{{ approvalSummary?.headline || '' }}</text>
+              <text>{{ approvalSummary?.requestNo || '' }}</text>
             </view>
-            <text class="status-pill warning">{{ approvalSummary.statusLabel }}</text>
+            <text class="status-pill warning">{{ approvalSummary?.statusLabel || '' }}</text>
           </view>
           <view class="approval-detail-grid">
-            <view v-for="item in approvalSummary.meta" :key="item.label">
+            <view v-for="item in (approvalSummary?.meta || [])" :key="item.label">
               <text>{{ item.label }}</text>
               <text>{{ item.value }}</text>
             </view>
@@ -1150,8 +1150,9 @@ function normalizeList(value) {
   return []
 }
 function payloadOf(row = {}) {
-  const payload = record(row.payload)
-  return Object.keys(payload).length ? payload : row
+  const source = record(row)
+  const payload = record(source.payload)
+  return Object.keys(payload).length ? payload : source
 }
 function qualityDispatchKey(item) {
   return firstText(
@@ -1304,7 +1305,7 @@ function qualityDispatchTimeline(item) {
     note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
   }))
 }
-function drawingAnomalyPayload(item = {}) { return record(item.payload) }
+function drawingAnomalyPayload(item = {}) { return record(record(item).payload) }
 function drawingAnomalyNotificationType(item = {}) {
   const payload = drawingAnomalyPayload(item)
   return firstText(item.notificationType, item.notification_type, item.topic, payload.notificationType, payload.notification_type, payload.topic, payload.type)
@@ -1374,24 +1375,33 @@ function drawingAnomalySearchKeyword(item = {}) {
     item.mold_no
   )
 }
-function taskKey(task) { return firstText(task.id, task.task_id, task.taskId, task.source_biz_id, approvalRequestNo(task), Math.random()) }
+function taskKey(task) {
+  const source = record(task)
+  return firstText(source.id, source.task_id, source.taskId, source.source_biz_id, approvalRequestNo(source), Math.random())
+}
 function approvalRequestNo(row = {}) {
-  const payload = payloadOf(row)
-  const requestId = firstText(row.requestId, row.request_id, row.businessId, row.business_id, row.id, payload.requestId, payload.request_id, payload.businessId, payload.business_id, payload.id)
-  return firstText(row.requestNo, row.request_no, row.businessNo, row.business_no, row.prNo, row.pr_no, row.orderNo, row.order_no, payload.requestNo, payload.request_no, payload.businessNo, payload.business_no, payload.prNo, payload.pr_no, payload.orderNo, payload.order_no, requestId ? `审批 ${requestId}` : '')
+  const source = record(row)
+  const payload = payloadOf(source)
+  const requestId = firstText(source.requestId, source.request_id, source.businessId, source.business_id, source.id, payload.requestId, payload.request_id, payload.businessId, payload.business_id, payload.id)
+  return firstText(source.requestNo, source.request_no, source.businessNo, source.business_no, source.prNo, source.pr_no, source.orderNo, source.order_no, payload.requestNo, payload.request_no, payload.businessNo, payload.business_no, payload.prNo, payload.pr_no, payload.orderNo, payload.order_no, requestId ? `审批 ${requestId}` : '')
 }
 function approvalMoldNo(row = {}) {
-  const payload = payloadOf(row)
-  return firstText(row.moldCode, row.mold_code, row.moldNo, row.mold_no, row.modelNo, row.model_no, payload.moldCode, payload.mold_code, payload.moldNo, payload.mold_no, payload.modelNo, payload.model_no)
+  const source = record(row)
+  const payload = payloadOf(source)
+  return firstText(source.moldCode, source.mold_code, source.moldNo, source.mold_no, source.modelNo, source.model_no, payload.moldCode, payload.mold_code, payload.moldNo, payload.mold_no, payload.modelNo, payload.model_no)
 }
 function approvalTitle(row = {}) {
-  const payload = payloadOf(row)
-  const moldNo = approvalMoldNo(row)
-  const title = firstText(row.title, row.businessTitle, row.business_title, row.approvalTitle, row.approval_title, payload.title, payload.businessTitle, payload.business_title, payload.businessType, payload.business_type, '设计新模审批')
+  const source = record(row)
+  const payload = payloadOf(source)
+  const moldNo = approvalMoldNo(source)
+  const title = firstText(source.title, source.businessTitle, source.business_title, source.approvalTitle, source.approval_title, payload.title, payload.businessTitle, payload.business_title, payload.businessType, payload.business_type, '设计新模审批')
   if (moldNo && title.includes(moldNo)) return title
   return firstText(moldNo && title ? `${moldNo} ${title}` : '', title)
 }
-function approvalKey(row = {}) { return firstText(row.taskId, row.task_id, row.requestId, row.request_id, row.businessId, row.business_id, row.id, approvalRequestNo(row), JSON.stringify(row)) }
+function approvalKey(row = {}) {
+  const source = record(row)
+  return firstText(source.taskId, source.task_id, source.requestId, source.request_id, source.businessId, source.business_id, source.id, approvalRequestNo(source), JSON.stringify(source))
+}
 function isDesignApprovalTodoRow(row = {}) {
   const canApprove = booleanLike(row.canDesignApprove ?? row.can_design_approve)
   if (canApprove !== null) return canApprove
@@ -1943,21 +1953,22 @@ function workflowMaterialButton(row = {}, index = 0) {
   return ''
 }
 function normalizeWorkflowRows(detail = {}, workflowSections = []) {
-  let rows = workflowSections.flatMap((section) => approvalRowsFromSection(section))
-  const progress = record(detail.progress)
-  const workflow = record(detail.workflow)
-  const detailRows = normalizeList(detail.nodes || progress.nodes || workflow.nodes)
+  const safeDetail = record(detail)
+  let rows = normalizeList(workflowSections).flatMap((section) => approvalRowsFromSection(section))
+  const progress = record(safeDetail.progress)
+  const workflow = record(safeDetail.workflow)
+  const detailRows = normalizeList(safeDetail.nodes || progress.nodes || workflow.nodes)
   if (!rows.length || detailRows.length > rows.length) rows = detailRows.length ? detailRows : rows
-  const records = normalizeList(detail.records || progress.records || workflow.records)
+  const records = normalizeList(safeDetail.records || progress.records || workflow.records)
   const submitRecord = records.find((item) => /submit/i.test(firstText(item.action)) || [approvalLabels.designSubmit, zh('\\u53d1\\u8d77'), zh('\\u63d0\\u4ea4'), zh('\\u5f00\\u59cb')].some((token) => firstText(item.nodeName, item.node_name).includes(token)))
   const hasSubmit = rows.some((row, index) => index === 0 && [zh('\\u4e0a\\u4f20'), zh('\\u63d0\\u4ea4'), zh('\\u53d1\\u8d77')].some((token) => workflowTitle(row, index).includes(token)))
   if (!hasSubmit) {
     rows = [{
       nodeName: approvalLabels.designSubmit,
       statusLabel: approvalLabels.approved,
-      approvers: firstText(submitRecord?.approverName, submitRecord?.approver_name, submitRecord?.operatorName, submitRecord?.operator_name, detail.submitterName, detail.submitter_name, approvalLabels.manager),
+      approvers: firstText(submitRecord?.approverName, submitRecord?.approver_name, submitRecord?.operatorName, submitRecord?.operator_name, safeDetail.submitterName, safeDetail.submitter_name, approvalLabels.manager),
       actionComment: firstText(submitRecord?.comment, submitRecord?.opinion, approvalLabels.designSubmit),
-      actionTime: firstText(submitRecord?.actionTime, submitRecord?.action_time, submitRecord?.createdAt, submitRecord?.created_at, detail.createdAt, detail.created_at)
+      actionTime: firstText(submitRecord?.actionTime, submitRecord?.action_time, submitRecord?.createdAt, submitRecord?.created_at, safeDetail.createdAt, safeDetail.created_at)
     }, ...rows]
   }
   return rows.map((row, index) => {
@@ -1977,9 +1988,10 @@ function normalizeWorkflowRows(detail = {}, workflowSections = []) {
   })
 }
 function normalizeApprovalRecords(detail = {}) {
-  const progress = record(detail.progress)
-  const workflow = record(detail.workflow)
-  return normalizeList(detail.records || progress.records || workflow.records).map((row, index) => {
+  const safeDetail = record(detail)
+  const progress = record(safeDetail.progress)
+  const workflow = record(safeDetail.workflow)
+  return normalizeList(safeDetail.records || progress.records || workflow.records).map((row, index) => {
     const actionValue = firstText(row.actionLabel, row.action_label, row.action, row.statusLabel, row.status_label, row.status)
     const actionMap = {
       submit: '提交',
@@ -2644,18 +2656,22 @@ function idleCandidates(row = {}) {
   }
   return []
 }
-function idleDecisionStatus(row = {}) { return firstText(row.scrapDecisionStatus, row.scrap_decision_status).toLowerCase() }
+function idleDecisionStatus(row = {}) {
+  const source = record(row)
+  return firstText(source.scrapDecisionStatus, source.scrap_decision_status).toLowerCase()
+}
 function idleDecisionDisplay(row = {}) {
+  const source = record(row)
   return firstText(
-    idleUsedSummary(row),
-    row.scrapDecisionLabel,
-    row.scrap_decision_label,
-    row.scrapMatchSummary,
-    row.scrap_match_summary,
-    row.idleDecision,
-    row.idle_decision,
-    row.idleMatch,
-    row.scrapMatch
+    idleUsedSummary(source),
+    source.scrapDecisionLabel,
+    source.scrap_decision_label,
+    source.scrapMatchSummary,
+    source.scrap_match_summary,
+    source.idleDecision,
+    source.idle_decision,
+    source.idleMatch,
+    source.scrapMatch
   )
 }
 function idleDecisionDisplayLines(row = {}) {

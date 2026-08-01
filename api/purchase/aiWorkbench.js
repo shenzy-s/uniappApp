@@ -1,5 +1,5 @@
-﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
-import { http } from '../request'
+﻿import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { erpApiUrl, http } from '../request'
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -513,6 +513,24 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async claimPurchaseRequest(requestId, expectedVersion = 0) {
+    try {
+      const response = await http.post(`/purchase/workbench/requests/${encodeURIComponent(requestId)}/claim`, {
+        expectedVersion: Number(expectedVersion) || 0
+      }, {
+        timeout: 120000
+      })
+      if (response?.code !== undefined && Number(response.code) !== API_CODE_SUCCESS) {
+        throw new Error(response?.msg || response?.message || '领取采购申请失败')
+      }
+      return success(unwrapDataEnvelope(response), {
+        message: response?.msg || response?.message || '领取成功'
+      })
+    } catch (error) {
+      return failure(error, '领取采购申请失败')
+    }
+  },
+
   async getSplitAdjustmentContext(requestId) {
     try {
       const data = await caigouRequest({
@@ -614,8 +632,7 @@ export const purchaseAiWorkbenchApi = {
 
   async listPriceApprovalApprovers() {
     try {
-      const data = await caigouRequest({
-        url: '/api/procurement/price-approval/approvers',
+      const data = await http.get(erpApiUrl('/purchase/price-approval/approvers'), null, {
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))

@@ -371,6 +371,9 @@
                         </view>
                         <purchase-agent-split-workbench
                           v-if="todoSplitExpanded(purchaseOrder)"
+                          :can-claim="publishInquiryCanClaim"
+                          :can-process="publishInquiryCanProcess"
+                          :claiming="publishInquiryClaiming"
                           :detail-count="publishInquiryDetailCount"
                           :expanded-groups="expandedPublishGroups"
                           :flow-label="publishInquiryFlowLabel"
@@ -379,7 +382,11 @@
                           :quote-ttl-hours="publishInquiryQuoteTtlHours"
                           :receive-sites="receiveSiteOptions"
                           :refreshing="publishInquiryRefreshing"
+                          :pending-claim="publishInquiryPendingClaim"
+                          :status-label="publishInquiryStatusLabel"
                           :submitting="publishInquirySubmitting"
+                          :title="publishInquiryPopupTitle"
+                          @claim="claimPublishInquiryRequest"
                           @close="closePublishInquiryPopup"
                           @download="downloadTodoDetailDrawing"
                           @maintain="openSplitAdjustment(purchaseOrder)"
@@ -444,6 +451,9 @@
                     </view>
                     <purchase-agent-split-workbench
                       v-if="todoSplitExpanded(row)"
+                      :can-claim="publishInquiryCanClaim"
+                      :can-process="publishInquiryCanProcess"
+                      :claiming="publishInquiryClaiming"
                       :detail-count="publishInquiryDetailCount"
                       :expanded-groups="expandedPublishGroups"
                       :flow-label="publishInquiryFlowLabel"
@@ -452,7 +462,11 @@
                       :quote-ttl-hours="publishInquiryQuoteTtlHours"
                       :receive-sites="receiveSiteOptions"
                       :refreshing="publishInquiryRefreshing"
+                      :pending-claim="publishInquiryPendingClaim"
+                      :status-label="publishInquiryStatusLabel"
                       :submitting="publishInquirySubmitting"
+                      :title="publishInquiryPopupTitle"
+                      @claim="claimPublishInquiryRequest"
                       @close="closePublishInquiryPopup"
                       @download="downloadTodoDetailDrawing"
                       @maintain="openSplitAdjustment(row)"
@@ -1080,7 +1094,7 @@
         <view class="popup-head split-workbench-head">
           <view class="split-workbench-title">
             <text>{{ publishInquiryPopupTitle }}</text>
-            <text v-if="publishInquiryIsSplitHandling" class="split-status-badge">待拆单</text>
+            <text v-if="publishInquiryIsSplitHandling" class="split-status-badge">{{ publishInquiryStatusLabel }}</text>
           </view>
           <view class="split-head-actions">
             <button :disabled="publishInquiryRefreshing" @click="refreshPublishSplitDetail">
@@ -1127,6 +1141,7 @@
                     v-for="site in receiveSiteOptions"
                     :key="site.receiveSiteId"
                     :class="publishReceiveSiteClass(group, site)"
+                    :disabled="!publishInquiryCanProcess"
                     @click="selectPublishReceiveSite(index, site)"
                   >
                     {{ site.optionLabel }}
@@ -1165,12 +1180,23 @@
             </view>
           </view>
           <view v-else-if="publishInquiryRefreshing" class="state-card dashed">正在同步拆单明细...</view>
-          <view v-else class="state-card dashed">当前任务没有可处理的拆单分组。</view>
+          <view v-else class="state-card dashed">{{ publishInquiryPendingClaim ? '当前任务没有可查看的拆单分组。' : '当前任务没有可处理的拆单分组。' }}</view>
           <view class="split-scroll-bottom-space" />
         </scroll-view>
 
         <view class="split-workbench-footer">
           <button
+            v-if="publishInquiryPendingClaim && publishInquiryCanClaim"
+            class="primary-wide-btn"
+            :disabled="publishInquiryClaiming"
+            @click="claimPublishInquiryRequest"
+          >
+            <uni-icons type="paperplane" size="17" color="#ffffff" />
+            <text>{{ publishInquiryClaiming ? '领取中...' : '领取处理' }}</text>
+          </button>
+          <text v-else-if="publishInquiryPendingClaim" class="split-readonly-message">当前账号仅可只读查看，等待符合责任域的采购人员领取。</text>
+          <button
+            v-else-if="publishInquiryCanProcess"
             class="split-maintain-btn"
             :disabled="publishInquirySubmitting || publishInquiryRefreshing"
             @click="openSplitAdjustment(publishInquiryTarget)"
@@ -1179,6 +1205,7 @@
             <text>维护临时分组</text>
           </button>
           <button
+            v-if="!publishInquiryPendingClaim && publishInquiryCanProcess"
             class="primary-wide-btn"
             :disabled="publishInquirySubmitting || publishInquiryRefreshing || !publishInquiryGroups.length"
             @click="submitPublishInquiry"
@@ -1186,6 +1213,7 @@
             <uni-icons type="paperplane" size="17" color="#ffffff" />
             <text>{{ publishInquirySubmitting ? publishInquirySubmittingLabel : publishInquiryConfirmLabel }}</text>
           </button>
+          <text v-if="!publishInquiryPendingClaim && !publishInquiryCanProcess" class="split-readonly-message">采购处理权限仅向 ERP 记录的领取人开放。</text>
         </view>
       </view>
     </uni-popup>
@@ -1489,6 +1517,7 @@ const receiveSiteOptions = ref([])
 const receiveSiteLoading = ref(false)
 const publishInquirySubmitting = ref(false)
 const publishInquiryRefreshing = ref(false)
+const publishInquiryClaiming = ref(false)
 const splitAdjustmentTarget = ref(null)
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
@@ -1599,10 +1628,28 @@ const priceApprovalCanSubmit = computed(() => Boolean(
 ))
 const publishRefreshTaskId = computed(() => todoBuyerTaskId(publishInquiryTarget.value))
 const publishInquiryIsSplitHandling = computed(() => isPendingSplitTodo(publishInquiryTarget.value))
-const publishInquiryPopupTitle = computed(() => publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
-const publishInquiryPopupHint = computed(() => publishInquiryIsSplitHandling.value
-  ? '选择每个固定分组的收货地区后提交，系统会自动进入询价或已有价直采派单。'
-  : '确认拆单分组与收货点后发布询价。')
+const publishInquiryPendingClaim = computed(() => todoClaimStatus(publishInquiryTarget.value) === 'pending')
+const publishInquiryCanClaim = computed(() => publishInquiryPendingClaim.value && todoCanClaim(publishInquiryTarget.value))
+const publishInquiryCanProcess = computed(() => {
+  const status = todoClaimStatus(publishInquiryTarget.value)
+  return status === 'not_required' || todoCanProcess(publishInquiryTarget.value)
+})
+const publishInquiryPopupTitle = computed(() => publishInquiryPendingClaim.value
+  ? '领取处理'
+  : publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
+const publishInquiryStatusLabel = computed(() => publishInquiryPendingClaim.value ? '待领单' : '待拆单')
+const publishInquiryPopupHint = computed(() => {
+  if (publishInquiryPendingClaim.value) {
+    return '领取前可只读查看申请与图纸；领取成功后才可设置收货地区并进入拆单、询价和下单流程。'
+  }
+  if (!publishInquiryCanProcess.value) {
+    const buyerName = todoClaimedBuyerName(publishInquiryTarget.value)
+    return `该申请已由${buyerName ? `「${buyerName}」` : '其他采购员'}领取，当前账号仅可只读监督。`
+  }
+  return publishInquiryIsSplitHandling.value
+    ? '选择每个固定分组的收货地区后提交，系统会自动进入询价或已有价直采派单。'
+    : '确认拆单分组与收货点后发布询价。'
+})
 const publishInquiryConfirmLabel = computed(() => publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价')
 const publishInquirySubmittingLabel = computed(() => publishInquiryIsSplitHandling.value ? '提交中...' : '发布中...')
 const publishInquiryDetailCount = computed(() => {
@@ -1699,8 +1746,9 @@ function uniqueTexts(values) {
 }
 
 function payloadOf(row = {}) {
-  const payload = record(row.payload)
-  return Object.keys(payload).length ? payload : row
+  const source = record(row)
+  const payload = record(source.payload)
+  return Object.keys(payload).length ? payload : source
 }
 
 function notificationPayload(notification) { return record(notification?.payload) }
@@ -1890,10 +1938,11 @@ function drawingAnomalyMeta(item) {
 }
 
 function todoSource(todo = {}) {
-  const payload = payloadOf(todo)
-  const order = record(payload.order || todo.order)
+  const source = record(todo)
+  const payload = payloadOf(source)
+  const order = record(payload.order || source.order)
   const orderPayload = payloadOf(order)
-  const quote = record(payload.quoteResult || payload.quote_result || todo.quoteResult || todo.quote_result)
+  const quote = record(payload.quoteResult || payload.quote_result || source.quoteResult || source.quote_result)
   const erpPayload = record(payload.erpPayload || payload.erp_payload || order.erpPayload || order.erp_payload)
   return { payload, order, orderPayload, quote, erpPayload }
 }
@@ -2154,6 +2203,26 @@ function firstNumber(records = [], keys = []) {
   return null
 }
 
+function booleanValue(value) {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  const text = firstText(value).toLowerCase()
+  if (['true', '1', 'yes', 'y'].includes(text)) return true
+  if (['false', '0', 'no', 'n'].includes(text)) return false
+  return null
+}
+
+function firstBoolean(records = [], keys = [], fallback = false) {
+  for (const item of records) {
+    const source = record(item)
+    for (const key of keys) {
+      const value = booleanValue(source[key])
+      if (value !== null) return value
+    }
+  }
+  return fallback
+}
+
 function firstPositiveNumber(records = [], keys = []) {
   const number = firstNumber(records, keys)
   return number !== null && number > 0 ? number : null
@@ -2225,6 +2294,26 @@ function workbenchSourceRecords(row = {}) {
   )
   return [row, payload, order, orderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(erpPayload.group)]
     .filter(recordHasValues)
+}
+
+function todoClaimStatus(todo = {}) {
+  return firstRecordText(workbenchSourceRecords(todo), ['claimStatus', 'claim_status']).toLowerCase() || 'not_required'
+}
+
+function todoClaimVersion(todo = {}) {
+  return firstNumber(workbenchSourceRecords(todo), ['claimVersion', 'claim_version']) || 0
+}
+
+function todoCanClaim(todo = {}) {
+  return firstBoolean(workbenchSourceRecords(todo), ['canClaim', 'can_claim'])
+}
+
+function todoCanProcess(todo = {}) {
+  return firstBoolean(workbenchSourceRecords(todo), ['canProcess', 'can_process'])
+}
+
+function todoClaimedBuyerName(todo = {}) {
+  return firstRecordText(workbenchSourceRecords(todo), ['buyerName', 'buyer_name'])
 }
 
 function manualDispatchSourceRecords(row = {}) {
@@ -2591,6 +2680,8 @@ function workbenchStateValues(row = {}) {
 }
 
 function workbenchStatusFromRow(row = {}) {
+  row = record(row)
+  if (!Object.keys(row).length) return { label: '暂无状态', tone: 'muted' }
   const executions = workbenchExecutionRows(row)
   if (executions.length) return aggregateWorkbenchStatus(executions)
   const records = workbenchSourceRecords(row)
@@ -2609,6 +2700,16 @@ function workbenchStatusFromRow(row = {}) {
   const hasAssignmentStatus = (targets) => assignmentStatuses.some((item) => targets.includes(item))
   const hasStateValue = (targets) => normalizedValues.some((item) => targets.includes(item))
   const exactValues = values.map((value) => value.trim())
+  const splitStage = stage === 'split' || normalizedValues.some((value) => ['pending_split', 'split_pending'].includes(value))
+  const claimStatus = todoClaimStatus(row)
+
+  if (splitStage && claimStatus === 'pending') {
+    return { label: '待领单', tone: 'pending' }
+  }
+  if (splitStage && claimStatus === 'claimed' && !todoCanProcess(row)) {
+    const buyerName = todoClaimedBuyerName(row)
+    return { label: buyerName ? `已由${buyerName}领取` : '已被领取', tone: 'muted' }
+  }
 
   if (isManualDispatchSourceRow(row)) {
     const dispatchStatus = manualDispatchStatus(row)
@@ -2751,7 +2852,8 @@ function workbenchRowProgress(row = {}) {
 }
 
 function workbenchExecutionRows(row = {}) {
-  return normalizeList(row.executionRows).map((item) => record(item)).filter(recordHasValues)
+  const source = record(row)
+  return normalizeList(source.executionRows).map((item) => record(item)).filter(recordHasValues)
 }
 
 function workbenchPurchaseOrderRows(row = {}) {
@@ -3462,25 +3564,14 @@ function mergeTodoSplitDetail(detail = {}, allDetails = [], fallbackIndex = 0, f
   const item = record(detail)
   const id = todoDetailIdentity(item)
   const businessKey = todoDetailBusinessKey(item)
-  const matched = (id && allDetails.find((candidate) => todoDetailIdentity(candidate) === id)) ||
-    (businessKey && allDetails.find((candidate) => todoDetailBusinessKey(candidate) === businessKey)) ||
-    allDetails[Number(fallbackIndex)] ||
-    {}
-  const itemDrawing = todoDetailDrawingInfo(item)
-  const matchedDrawing = todoDetailDrawingInfo(matched)
-  const shouldRestoreDrawing = matchedDrawing && matchedDrawing.statusLabel !== '无图' && (!itemDrawing || itemDrawing.statusLabel === '无图')
+  const exactMatch = id && allDetails.find((candidate) => todoDetailIdentity(candidate) === id)
+  const businessMatches = businessKey
+    ? allDetails.filter((candidate) => todoDetailBusinessKey(candidate) === businessKey)
+    : []
+  const matched = exactMatch || (businessMatches.length === 1 ? businessMatches[0] : {})
   const merged = { ...record(matched), ...item }
-  const effectiveDrawing = shouldRestoreDrawing ? matchedDrawing : todoDetailDrawingInfo(merged)
   return {
     ...merged,
-    ...(effectiveDrawing ? {
-      drawingStatus: effectiveDrawing.statusLabel === '无图' ? 'no_drawing' : 'has_drawing',
-      drawingStatusLabel: effectiveDrawing.statusLabel,
-      drawingPreviewUrl: effectiveDrawing.previewUrl,
-      drawingDownloadUrl: effectiveDrawing.downloadUrl,
-      drawingFileName: effectiveDrawing.fileName,
-      drawingSource: effectiveDrawing.source
-    } : {}),
     __detailKey: firstText(id, businessKey, fallbackKey)
   }
 }
@@ -3569,47 +3660,17 @@ function todoDetailIndexLabel(detail = {}, index = 0) {
 }
 
 function todoDrawingSourceRecords(detail = {}) {
-  const base = record(detail)
-  return [
-    base,
-    ...['payload', 'detail', 'drawing', 'file', 'attachment', 'metadata', 'raw']
-      .map((key) => record(base[key]))
-      .filter(recordHasValues)
-  ]
-}
-
-function todoDrawingRemarkInfo(remark = '') {
-  const map = {
-    '图纸': 'status', '图纸状态': 'status', drawing: 'status', drawing_status: 'status', drawingstatus: 'status', drawing_flag: 'status', drawingflag: 'status',
-    '图纸来源': 'source', drawing_source: 'source', drawingsource: 'source',
-    '图纸预览': 'previewUrl', drawing_preview_url: 'previewUrl', drawingpreviewurl: 'previewUrl',
-    '图纸下载': 'downloadUrl', drawing_download_url: 'downloadUrl', drawingdownloadurl: 'downloadUrl',
-    '图纸文件': 'fileName', drawing_file_name: 'fileName', drawingfilename: 'fileName'
-  }
-  const result = {}
-  firstText(remark).split('|').forEach((part) => {
-    const text = part.trim()
-    if (!text) return
-    const half = text.indexOf(':')
-    const full = text.indexOf('：')
-    const separatorIndex = half < 0 ? full : full < 0 ? half : Math.min(half, full)
-    const rawKey = separatorIndex < 0 ? text : text.slice(0, separatorIndex)
-    const rawValue = separatorIndex < 0 ? '' : text.slice(separatorIndex + 1)
-    const key = map[rawKey.trim().toLowerCase()]
-    if (key && rawValue.trim()) result[key] = rawValue.trim()
-  })
-  return result
+  return [record(detail)]
 }
 
 function todoDetailDrawingInfo(detail = {}) {
   const records = todoDrawingSourceRecords(detail)
-  const remark = todoDrawingRemarkInfo(firstRecordText(records, ['detailRemark', 'detail_remark', 'remark']))
-  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.previewUrl || ''
-  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.downloadUrl || ''
-  const status = firstRecordText(records, ['drawingStatus', 'drawing_status']) || remark.status || ''
-  const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label', 'drawingFlag', 'drawing_flag', '图纸']) || ''
-  const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name', 'drawingName', 'drawing_name']) || remark.fileName || ''
-  const source = firstRecordText(records, ['drawingSource', 'drawing_source', 'drawingCategory', 'drawing_category']) || remark.source || ''
+  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url'])
+  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url'])
+  const status = firstRecordText(records, ['drawingStatus', 'drawing_status'])
+  const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label'])
+  const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name'])
+  const source = firstRecordText(records, ['drawingSource', 'drawing_source'])
   const normalizedStatus = firstText(status, statusLabel).toLowerCase()
   const explicitNoDrawing = ['no_drawing', '无图', '无', 'false', '0', 'none', '-'].includes(normalizedStatus)
   const hasEvidence = Boolean(previewUrl || downloadUrl || fileName || source)
@@ -3629,7 +3690,7 @@ function todoDetailDrawingInfo(detail = {}) {
 }
 
 function todoDetailDrawingLabel(detail = {}) {
-  return todoDetailDrawingInfo(detail)?.statusLabel || '无图'
+  return todoDetailDrawingInfo(detail)?.statusLabel || '未同步'
 }
 
 function todoDetailDrawingSourceLabel(detail = {}) {
@@ -3662,8 +3723,30 @@ function todoDetailDrawingCanDownload(detail = {}) {
   return Boolean(todoDetailDrawingUrl(detail, 'download'))
 }
 
-function todoDetailDrawingIsImage(detail = {}, url = '') {
+function drawingDownloadResponseHeader(response = {}, headerName = '') {
+  const headers = record(response.header || response.headers)
+  const target = firstText(headerName).toLowerCase()
+  const matchedKey = Object.keys(headers).find((key) => key.toLowerCase() === target)
+  return matchedKey ? firstText(headers[matchedKey]) : ''
+}
+
+function drawingDownloadResponseFileName(response = {}, fallback = '') {
+  const disposition = drawingDownloadResponseHeader(response, 'content-disposition')
+  const encoded = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]
+  const plain = disposition.match(/filename\s*=\s*"?([^";]+)"?/i)?.[1]
+  const raw = firstText(encoded, plain)
+  if (!raw) return firstText(fallback, 'drawing-file')
+  try {
+    return decodeURIComponent(raw.trim())
+  } catch (_error) {
+    return raw.trim()
+  }
+}
+
+function todoDetailDrawingIsImage(detail = {}, url = '', response = {}) {
   const info = todoDetailDrawingInfo(detail)
+  const contentType = drawingDownloadResponseHeader(response, 'content-type').toLowerCase()
+  if (contentType.startsWith('image/')) return true
   return [url, info?.fileName, info?.previewUrl, info?.downloadUrl].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(value)))
 }
 
@@ -3679,6 +3762,19 @@ function downloadTodoDetailDrawingFile(url) {
   })
 }
 
+function saveDownloadedDrawingInBrowser(filePath = '', fileName = '') {
+  const documentRef = globalThis?.document
+  if (!documentRef?.createElement || !documentRef?.body) return false
+  const link = documentRef.createElement('a')
+  link.href = filePath
+  link.download = firstText(fileName, 'drawing-file')
+  link.style.display = 'none'
+  documentRef.body.appendChild(link)
+  link.click()
+  documentRef.body.removeChild(link)
+  return true
+}
+
 async function previewTodoDetailDrawing(detail = {}) {
   const url = todoDetailDrawingUrl(detail, 'preview')
   if (!url) return toast.showToast('当前图纸缺少可预览地址')
@@ -3689,8 +3785,12 @@ async function previewTodoDetailDrawing(detail = {}) {
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
     uni.hideLoading()
-    if (todoDetailDrawingIsImage(detail, url)) {
+    if (todoDetailDrawingIsImage(detail, url, res)) {
       uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+      return
+    }
+    if (globalThis?.window?.open) {
+      globalThis.window.open(filePath, '_blank', 'noopener,noreferrer')
       return
     }
     if (typeof uni.openDocument !== 'function') return toast.showToast('当前设备暂不支持打开该图纸')
@@ -3711,6 +3811,11 @@ async function downloadTodoDetailDrawing(detail = {}) {
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
     uni.hideLoading()
+    const fileName = drawingDownloadResponseFileName(res, todoDetailDrawingInfo(detail)?.fileName)
+    if (saveDownloadedDrawingInBrowser(filePath, fileName)) {
+      toast.showSuccessToast('图纸已开始下载')
+      return
+    }
     if (typeof uni.saveFile === 'function') {
       uni.saveFile({
         tempFilePath: filePath,
@@ -3767,6 +3872,10 @@ function toggleTodoDetailGroup(todo = {}, group = {}, index = 0) {
 }
 
 function isPendingSplitTodo(todo = {}) {
+  const states = workbenchStateValues(todo).map((value) => firstText(value).toLowerCase())
+  if (states.some((value) => ['split', 'pending_split', 'split_pending', 'pending_receive_site', 'split_grouped'].includes(value))) {
+    return true
+  }
   return workbenchRowTone(todo) === 'pending'
 }
 
@@ -3808,7 +3917,10 @@ function todoActions(todo = {}) {
   }
   if (isPendingSplitTodo(todo)) {
     if (todoRequestId(todo) || todoBuyerTaskId(todo)) {
-      actions.push({ value: 'split', label: '拆单处理' })
+      actions.push({
+        value: 'split',
+        label: todoClaimStatus(todo) === 'pending' ? '领取处理' : '拆单处理'
+      })
     }
     return actions
   }
@@ -3990,8 +4102,10 @@ function quoteCandidateTaxInfo(candidate = {}) {
 }
 
 function todoQuoteCandidates(todo = {}) {
+  const source = record(todo)
+  if (!Object.keys(source).length) return []
   const seen = new Set()
-  return todoQuoteCandidateSources(todo).map((candidate, index) => {
+  return todoQuoteCandidateSources(source).map((candidate, index) => {
     const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
     const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
     const supplierCode = firstText(candidate.supplierCode, candidate.supplier_code, candidate.partnerCode, candidate.partner_code, candidate.vendorCode, candidate.vendor_code)
@@ -4043,7 +4157,7 @@ function todoQuoteCandidates(todo = {}) {
       deliveryDate,
       deliveryLabel: deliveryDate ? `交期：${deliveryDate}` : '交期待确认',
       lines,
-      displayLines: lines.length ? quoteDisplayLines(todo, { ...candidate, lines }) : [],
+      displayLines: lines.length ? quoteDisplayLines(source, { ...candidate, lines }) : [],
       detailCount: lines.length,
       hasQuote
     }
@@ -4624,6 +4738,7 @@ function publishReceiveSiteClass(group = {}, site = {}) {
 }
 
 function selectPublishReceiveSite(groupIndex, site = {}) {
+  if (!publishInquiryCanProcess.value) return
   if (!publishInquiryGroups.value[groupIndex]) return
   const groups = publishInquiryGroups.value.map((group) => normalizePublishGroup(group))
   groups[groupIndex] = {
@@ -4707,16 +4822,16 @@ async function openPublishInquiryPopup(todo) {
   const sourceGroups = directGroups.length ? directGroups : workbenchSplitGroupRecords(todo)
   publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
   resetExpandedPublishGroups()
-  const shouldLoadRemoteSplitDetail = !publishInquiryGroups.value.length &&
-    Boolean(publishSplitDetailLookupValue(todo))
+  const canProcess = todoClaimStatus(todo) === 'not_required' || todoCanProcess(todo)
+  const shouldLoadRemoteSplitDetail = Boolean(publishSplitDetailLookupValue(todo))
   publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail
   try {
-    await loadReceiveSites()
+    if (canProcess) await loadReceiveSites()
     if (shouldLoadRemoteSplitDetail) {
-      await syncPublishSplitDetailFromErp(todo, { preferRemote: true })
+      await syncPublishSplitDetailFromErp(todo, { preferRemote: true, force: true })
       resetExpandedPublishGroups()
     }
-    applyDefaultPublishReceiveSites()
+    if (canProcess) applyDefaultPublishReceiveSites()
   } catch (error) {
     toast.showErrorToast(error?.message || '同步拆单详情失败')
   } finally {
@@ -4733,6 +4848,10 @@ function closePublishInquiryPopup() {
 }
 
 function openSplitAdjustment(todo = {}) {
+  if (!publishInquiryCanProcess.value) {
+    toast.showErrorToast('请先领取采购申请，领取成功后再维护临时分组。')
+    return
+  }
   const requestId = todoRequestId(todo)
   if (!requestId) {
     toast.showErrorToast('缺少采购申请 ID，无法维护临时分组。')
@@ -4767,6 +4886,10 @@ function onPublishReceiveSiteChange(groupIndex, event) {
 }
 
 async function refreshPublishSplitDetail() {
+  if (!publishInquiryCanProcess.value) {
+    toast.showErrorToast('请先领取采购申请，领取成功后再刷新拆单分组。')
+    return
+  }
   const taskId = publishRefreshTaskId.value
   publishInquiryRefreshing.value = true
   try {
@@ -4803,12 +4926,11 @@ async function refreshPublishSplitDetail() {
         }
       }
     }
-    if (!synced) {
-      synced = await syncPublishSplitDetailFromErp(publishInquiryTarget.value, {
-        preferRemote: true,
-        force: true
-      })
-    }
+    const erpSynced = await syncPublishSplitDetailFromErp(publishInquiryTarget.value, {
+      preferRemote: true,
+      force: true
+    })
+    synced = erpSynced || synced
     resetExpandedPublishGroups()
     applyDefaultPublishReceiveSites()
     toast.showSuccessToast(synced ? '拆单已刷新' : '未同步到新的拆单分组')
@@ -4821,6 +4943,10 @@ async function refreshPublishSplitDetail() {
 
 async function submitPublishInquiry() {
   const todo = publishInquiryTarget.value
+  if (!publishInquiryCanProcess.value) {
+    toast.showErrorToast('当前账号没有该采购申请的 ERP 处理权限。')
+    return
+  }
   const requestId = todoRequestId(todo)
   const taskId = todoBuyerTaskId(todo)
   const splitHandling = isPendingSplitTodo(todo)
@@ -4848,6 +4974,56 @@ async function submitPublishInquiry() {
     toast.showErrorToast(error?.message || (splitHandling ? '拆单提交失败' : '发布询价失败'))
   } finally {
     publishInquirySubmitting.value = false
+  }
+}
+
+async function claimPublishInquiryRequest() {
+  const todo = publishInquiryTarget.value
+  if (!todo || !publishInquiryPendingClaim.value || !publishInquiryCanClaim.value) return
+  const requestId = todoRequestId(todo)
+  if (!requestId) {
+    toast.showErrorToast('当前待办缺少 ERP 采购申请 ID，请刷新后重试。')
+    return
+  }
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: '领取采购申请',
+      content: `确认领取采购申请 ${todoRequestNo(todo) || requestId}？领取后不可退回或改派。`,
+      confirmText: '确认领取',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+  if (!confirmed) return
+  publishInquiryClaiming.value = true
+  try {
+    const res = await purchaseAiWorkbenchApi.claimPurchaseRequest(requestId, todoClaimVersion(todo))
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '领取采购申请失败')
+    const claimResult = record(res.data)
+    publishInquiryTarget.value = {
+      ...todo,
+      claimStatus: firstText(claimResult.claimStatus, claimResult.claim_status, 'claimed'),
+      claimVersion: numericValue(claimResult.claimVersion ?? claimResult.claim_version) ?? todoClaimVersion(todo),
+      buyerId: claimResult.buyerId ?? claimResult.buyer_id,
+      buyerName: firstText(claimResult.buyerName, claimResult.buyer_name),
+      claimedAt: claimResult.claimedAt ?? claimResult.claimed_at,
+      canClaim: false,
+      canProcess: true
+    }
+    await loadTodoPage({ preserveExpansion: true })
+    const refreshed = erpTodoRows.value.find((item) => todoRequestId(item) === String(requestId))
+    if (refreshed) publishInquiryTarget.value = refreshed
+    await Promise.all([
+      loadReceiveSites(),
+      syncPublishSplitDetailFromErp(publishInquiryTarget.value, { preferRemote: true, force: true })
+    ])
+    applyDefaultPublishReceiveSites()
+    toast.showSuccessToast(res.message || '领取成功')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '领取采购申请失败，请刷新待办后重试。')
+  } finally {
+    publishInquiryClaiming.value = false
   }
 }
 
@@ -5293,12 +5469,14 @@ async function loadProcurementContext() {
   }
 }
 
-async function loadTodoPage() {
+async function loadTodoPage(options = {}) {
   await ensureResidentSession()
   todoLoading.value = true
   todoError.value = ''
-  expandedTodoDetails.value = {}
-  expandedTodoDetailGroups.value = {}
+  if (!options.preserveExpansion) {
+    expandedTodoDetails.value = {}
+    expandedTodoDetailGroups.value = {}
+  }
   try {
     const [rows] = await Promise.all([
       loadPurchaseWorkbenchRows(),
@@ -8665,6 +8843,12 @@ onUnload(stopTodoAutoRefresh)
   color: #fff;
   font-size: 21rpx;
   font-weight: 900;
+}
+.split-readonly-message {
+  color: #64748b;
+  font-size: 21rpx;
+  line-height: 1.5;
+  text-align: right;
 }
 .popup-head {
   display: flex;

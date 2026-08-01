@@ -43,7 +43,7 @@ test("processor document chain and line dispute follow the web behavior", () => 
   assert.doesNotMatch(chainUtility, /rawNodes\.map/);
   assert.match(panel, /此明细金额异议[\s\S]*?异议后的最终含税金额[\s\S]*?附件上传[\s\S]*?暂存本条异议/);
   assert.match(panel, /reconcileExternalDisputePayload\([\s\S]*?lineDrafts\.value/);
-  assert.match(disputeUtility, /detailItems\.length && requestedAdjustmentAmount !== null[\s\S]*?不能同时提交/);
+  assert.match(disputeUtility, /detailItems\.length && requestedFinalAmount !== null[\s\S]*?不能同时提交/);
   assert.match(disputeUtility, /requestedFinalAmount: finalAmount/);
   assert.match(disputeUtility, /attachmentRefs: reconcileDisputeAttachmentRefs/);
   assert.match(api, /async uploadReconcileAttachment[\s\S]*?url: '\/common\/upload'/);
@@ -73,9 +73,10 @@ test("processor keeps disputed reconciliation tasks visible as read-only progres
 });
 
 test("processor mobile keeps the same archived reconciliation entry as web", () => {
-  assert.match(api, /async listArchivedReconcileTraces\(\)[\s\S]*?\/api\/procurement\/traces[\s\S]*?role_key:\s*ROLE_CONTEXT\.key[\s\S]*?completed_only:\s*true[\s\S]*?include_reconcile:\s*true[\s\S]*?reconcile_only:\s*true/);
+  assert.match(api, /async listArchivedReconcileStatements\(\)[\s\S]*?\/api\/reconcile\/statements[\s\S]*?archiveStatus:\s*'archived'[\s\S]*?pageSize:\s*200/);
+  assert.doesNotMatch(api, /\/api\/procurement\/traces/);
   assert.match(panel, /<text>已归档对账<\/text>[\s\S]*?archiveMonthOptions[\s\S]*?openArchivedPreview/);
-  assert.match(panel, /function normalizeArchivedReconcileRecords[\s\S]*?traceKeys:\s*new Set\(\[traceKey\]\)[\s\S]*?existing\.amountWithTax \+= lineAmount/);
+  assert.match(panel, /function normalizeArchivedReconcileRecords[\s\S]*?source\.rows[\s\S]*?\.map\(\(statement\)/);
   assert.match(panel, /viewCode:\s*'reconcile_archive'[\s\S]*?archiveStatus:\s*'archived'/);
   assert.match(panel, /activeTaskArchived/);
   assert.match(panel, /activeTaskReadOnly/);
@@ -83,14 +84,14 @@ test("processor mobile keeps the same archived reconciliation entry as web", () 
 });
 
 test("processor shows exact before and after amounts for whole and line disputes at every stage", () => {
-  assert.match(panel, /整单期望扣款\/调整总额[\s\S]*?当前对账金额[\s\S]*?异议后对账金额[\s\S]*?ERP 十元取整规则/);
+  assert.match(panel, /整单期望最终金额（选填）[\s\S]*?当前对账金额[\s\S]*?期望最终金额[\s\S]*?提交值就是异议后的最终金额/);
   assert.match(panel, /disputeComparison\.hasDispute[\s\S]*?异议前对账金额[\s\S]*?异议后对账金额[\s\S]*?当前生效金额/);
   assert.match(panel, /lineDisputeFor\(detail\)[\s\S]*?调整前[\s\S]*?异议后[\s\S]*?当前生效/);
   assert.match(panel, /detail-row--disputed[\s\S]*?border:2rpx solid #ef4444/);
   assert.match(panel, /lineDrafts\.length[\s\S]*?submitActiveDispute[\s\S]*?提交异议/);
   assert.match(panel, /function lineDisputeOriginalAmount[\s\S]*?if \(draft\) return detailSettlementAmount\(detail\)/);
-  assert.match(panel, /verifySubmittedAction\(id, action,[\s\S]*?submittedDisputeId[\s\S]*?previousDisputeId/);
-  assert.match(panel, /isSubmittedReconcileDisputePersisted\([\s\S]*?submittedDisputeId[\s\S]*?previousDisputeId[\s\S]*?supplier_disputed/);
+  assert.doesNotMatch(panel, /verifySubmittedAction|服务器尚未保存异议/, 'web treats a successful external action response as success and refreshes asynchronously');
+  assert.match(panel, /submitReconcileExternalAction\([\s\S]*?closeWholeDispute\(\)[\s\S]*?emit\('refresh'\)/);
   assert.match(panel, /getReconcileContinuation\([\s\S]*?businessRevision[\s\S]*?submitReconcileExternalAction/);
   assert.match(panel, /createReconcileDisputeIdempotencyKey\('processor-reconcile-dispute'\)/);
   assert.match(api, /data\.code !== undefined && Number\(data\.code\) !== 200/);

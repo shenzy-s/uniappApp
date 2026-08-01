@@ -604,6 +604,7 @@
         <button :class="drawerLinkClass('todo')" @click="switchTab('todo')"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button>
         <button :class="drawerLinkClass('order')" @click="switchTab('order')"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button>
         <button :class="drawerLinkClass('chat')" @click="switchTab('chat')"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button>
+        <reconcile-statement-drawer role-key="finance_user" role-label="财务人员" @open-session="openReconcileStatementSession" />
         <view class="drawer-section">
           <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>历史记录</text></view>
           <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
@@ -626,11 +627,13 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { financeAiConversationApi } from '../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
+import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison
-} from '../utils/reconcileDispute'
+} from '../../../utils/reconcileDispute'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -640,7 +643,6 @@ import {
   reconcileDocumentChainNodeTitle
 } from '../utils/reconcileDocumentChain'
 import {
-  reconcileApprovalAmountIssue,
   reconcileWorkflowErrorMessage
 } from '../utils/reconcileWorkflowApproval'
 
@@ -1031,23 +1033,23 @@ function bizTypeText(value) {
 const ACTIVE_TASK_STATUSES = ['pending', 'in_progress', 'waiting_external']
 
 function taskPayload(task = {}) {
-  return task.payload && typeof task.payload === 'object' ? task.payload : {}
+  return task?.payload && typeof task.payload === 'object' ? task.payload : {}
 }
 
 function isActiveFinanceTask(task = {}) {
-  const status = String(task.status || '').trim().toLowerCase()
+  const status = String(task?.status || '').trim().toLowerCase()
   return ACTIVE_TASK_STATUSES.includes(status)
 }
 
 function isReadonlyReconcileReceipt(task = {}) {
-  return String(task.status || '').trim().toLowerCase() === 'completed'
-    && String(task.domain || '').trim().toLowerCase() === 'reconcile'
-    && String(task.task_type || task.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
+  return String(task?.status || '').trim().toLowerCase() === 'completed'
+    && String(task?.domain || '').trim().toLowerCase() === 'reconcile'
+    && String(task?.task_type || task?.taskType || taskPayload(task).task_type || '').trim().toLowerCase() === 'reconcile_statement_external_receipt'
 }
 
 function isFinanceReconcileTask(task = {}) {
-  const type = displayText(task.task_type || task.taskType || taskPayload(task).task_type, '').toLowerCase()
-  return displayText(task.domain, '').toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
+  const type = displayText(task?.task_type || task?.taskType || taskPayload(task).task_type, '').toLowerCase()
+  return displayText(task?.domain, '').toLowerCase() === 'reconcile' || type.startsWith('reconcile_')
 }
 
 function financeReconcileTaskPayload(task = {}) {
@@ -1072,8 +1074,8 @@ function financeReconcileStatementId(task = {}) {
     statement.statement_id ??
     payload.statementId ??
     payload.statement_id ??
-    task.source_biz_id ??
-    task.sourceBizId
+    task?.source_biz_id ??
+    task?.sourceBizId
   )
   return value > 0 ? value : 0
 }
@@ -1086,7 +1088,7 @@ function financeReconcileStatementNo(task = {}) {
     statement.statement_no ||
     payload.businessNo ||
     payload.business_no ||
-    task.source_biz_id,
+    task?.source_biz_id,
     '对账单'
   )
 }
@@ -1111,20 +1113,20 @@ function financeReconcileBusinessTitle(task = {}) {
     statement.business_title ||
     payload.businessTitle ||
     payload.business_title ||
-    task.subtitle ||
-    task.summary,
+    task?.subtitle ||
+    task?.summary,
     '对账确认'
   )
 }
 
 function financeReconcileTaskStatusLabel(task = {}) {
-  const status = displayText(task.status, '').toLowerCase()
+  const status = displayText(task?.status, '').toLowerCase()
   const labels = {
     pending: '待处理',
     in_progress: '处理中',
     waiting_external: '外部等待'
   }
-  return labels[status] || displayText(task.statusLabel || task.status_label, '待处理')
+  return labels[status] || displayText(task?.statusLabel || task?.status_label, '待处理')
 }
 
 function financeReconcileTaskSummary(task = {}) {
@@ -1573,17 +1575,11 @@ async function submitActiveFinanceReconcileAction(action, comment) {
     return false
   }
   if (financeReconcileTaskSubmitting(task)) return false
-  if (action === 'approve') {
-    const amountIssue = reconcileApprovalAmountIssue(activeFinanceReconcileDetail.value)
-    if (amountIssue) {
-      toast.showErrorToast(amountIssue)
-      return false
-    }
-  }
   setFinanceReconcileTaskSubmitting(task, action)
   try {
+    const authority = await assertAgentReconcileAction({ statementId: financeReconcileStatementId(task), taskId, roleKey: 'finance_user', action })
     const result = await financeAiConversationApi.submitReconcileWorkflowTask(taskId, action, {
-      businessRevision,
+      businessRevision: authority.businessRevision,
       comment
     })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '财务对账审批提交失败')
@@ -2096,6 +2092,10 @@ async function openHistory(session) {
   } catch (error) {
     toast.showErrorToast(error?.message || '加载历史会话失败')
   }
+}
+async function openReconcileStatementSession(payload = {}) {
+  if (!payload.sessionId) return
+  await openHistory({ sessionId: payload.sessionId, title: payload.title || payload.statement?.businessTitle })
 }
 
 function normalizeSessionSummary(session = {}) {

@@ -461,6 +461,13 @@ export function authoritativeAiTodos(value) {
 }
 
 export function normalizeManagerSession(session = {}) {
+  const state = record(session.state)
+  const procurementContext = record(
+    session.procurementContext
+      ?? session.procurement_context
+      ?? state.procurementContext
+      ?? state.procurement_context
+  )
   return {
     id: firstText(session.sessionId, session.session_id, session.id),
     title: firstText(session.title, session.name, '采购主管对话'),
@@ -475,10 +482,33 @@ export function normalizeManagerSession(session = {}) {
       session.updated_at,
       session.createdAt,
       session.created_at
-    )
+    ),
+    conversationKind: firstText(
+      session.conversationKind,
+      session.conversation_kind,
+      session.sessionKind,
+      session.session_kind,
+      state.conversationKind,
+      state.conversation_kind,
+      state.sessionKind,
+      state.session_kind
+    ),
+    referenceKind: firstText(
+      session.referenceKind,
+      session.reference_kind,
+      state.referenceKind,
+      state.reference_kind
+    ),
+    procurementContext,
+    state
   }
 }
 
 export function isPurchaseManagerSession(session = {}) {
   return session.roleKey === 'purchase_manager'
+}
+
+export function isReconcileConversationSession(session = {}) {
+  const context = record(session.procurementContext ?? session.procurement_context ?? record(session.state).procurementContext)
+  return firstText(context.businessContextKind, context.business_context_kind).toLowerCase() === 'reconcile'
 }

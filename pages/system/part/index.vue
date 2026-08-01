@@ -5,6 +5,7 @@
       ref="paging"
       v-model="pagingRows"
       class="page-paging"
+      height="100vh"
       bg-color="#f4f7fb"
       :fixed="false"
       :auto="false"

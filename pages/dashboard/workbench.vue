@@ -576,9 +576,10 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
   loading.value = true
   console.log('[dashboard-workbench] query start', { pageNo, pageSize })
   try {
-    const [workflowRes, purchaseRes, workOrderRes, messageRes, designOrderRes, designRepairRes] = await Promise.all([
+    const [workflowRes, purchaseRes, purchaseSplitRes, workOrderRes, messageRes, designOrderRes, designRepairRes] = await Promise.all([
       dashboardWorkbenchApi.workflowTodos({ pageNum: 1, pageSize: 50 }),
       canViewPurchaseWorkbench.value ? dashboardWorkbenchApi.purchaseSummary() : Promise.resolve(null),
+      canViewPurchaseWorkbench.value ? dashboardWorkbenchApi.purchaseSplitRows() : Promise.resolve(null),
       canViewWorkOrderOverview.value ? dashboardWorkbenchApi.workOrderOverview({ period_type: periodType.value }) : Promise.resolve(null),
       dashboardWorkbenchApi.systemMessages({ pageNum: 1, pageSize: 20 }),
       showDesignWorkbench.value && canViewDesignOrder.value ? designOrderApi.list({ pageNum: 1, pageSize: 80 }) : Promise.resolve(null),
@@ -594,8 +595,17 @@ async function queryWorkbench(pageNo = 1, pageSize = 20) {
     dashboardOverview.value = buildOverviewFromWorkOrder(workOrderOverview.value)
 
     const workflowRows = extractRows(workflowRes)
+    const purchaseSplitRows = purchaseSplitRes ? extractRows(purchaseSplitRes) : []
     const workOrderRows = workOrderRes ? extractWorkOrderTodos(workOrderRes) : []
-    const purchaseRows = purchaseRes ? buildPurchaseTodos(purchaseSummary.value) : []
+    const splitPurchaseRows = buildPurchaseSplitTodos(purchaseSplitRows)
+    const purchaseRows = [
+      ...splitPurchaseRows,
+      ...(purchaseRes
+        ? buildPurchaseTodos(purchaseSummary.value).filter((row) => (
+          !['splitItems', 'decisionItems', 'pricingItems'].includes(row.purchaseGroup)
+        ))
+        : []),
+    ]
     const designRows = buildDesignTodos()
     const rows = [
       ...workflowRows.map(normalizeWorkflowTodo),
@@ -819,8 +829,45 @@ function buildPurchaseTodos(summary = {}) {
     activityText: first(row.deadline, row.planDate, row.createdTime, ''),
     remark: first(row.remark, row.reason, row.description, ''),
     raw: row,
+    purchaseGroup: group.key,
     path: group.path,
   })))
+}
+
+function buildPurchaseSplitTodos(rows = []) {
+  return toArray(rows)
+    .filter((row) => isTruthy(row.canClaim) || isTruthy(row.canProcess))
+    .map((row, index) => {
+      const canClaim = isTruthy(row.canClaim)
+      const requestId = row.requestId ?? row.request_id ?? row.id ?? index
+      const requestNo = first(row.requestNo, row.request_no, `采购申请#${requestId}`)
+      const detailCount = Number(row.pendingDetailCount ?? row.pending_detail_count ?? 0)
+      const statusLabel = first(
+        canClaim ? '待领取' : '',
+        row.splitStatusLabel,
+        row.split_status_label,
+        row.actionLabel,
+        '待处理'
+      )
+      return {
+        id: `purchase-split-${requestId}`,
+        source: 'purchase',
+        mark: '拆',
+        title: requestNo,
+        meta: [
+          first(row.moldNo, row.mold_no, ''),
+          detailCount > 0 ? `${detailCount}条明细` : '',
+        ].filter(Boolean).join(' · '),
+        label: statusLabel,
+        tone: canClaim ? 'primary' : 'warning',
+        category: 'purchase',
+        activityText: first(row.expectedDate, row.expected_date, ''),
+        remark: first(row.processSummary, row.process_summary, row.priceSummary, row.price_summary, ''),
+        raw: row,
+        purchaseGroup: 'splitRows',
+        path: '/pages/purchase/splitGroup/index',
+      }
+    })
 }
 
 function normalizeActivityRow(row = {}, index = 0) {
@@ -955,6 +1002,10 @@ function loadQuickKeys() {
 function purchaseTodoCount(summary = {}) {
   return ['splitItems', 'decisionItems', 'pricingItems', 'arrivalItems', 'exceptionItems', 'enhancementItems']
     .reduce((total, key) => total + toArray(summary[key]).length, 0)
+}
+
+function isTruthy(value) {
+  return value === true || value === 1 || value === '1' || String(value || '').toLowerCase() === 'true'
 }
 
 function isDesignFirstUploadRow(row = {}) {
