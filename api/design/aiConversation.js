@@ -408,7 +408,13 @@ export const designAiConversationApi = {
         formData: {
           sheetType: normalized.sheetType,
           designOrderType: normalized.designOrderType,
-          designOrderSubType: normalized.designOrderSubType
+          designOrderSubType: normalized.designOrderSubType,
+          originalFilename: firstNonEmptyText(
+            normalized.originalFilename,
+            normalized.original_filename,
+            normalized.fileName,
+            normalized.file_name
+          )
         },
         timeout: DESIGN_UPLOAD_TIMEOUT
       })

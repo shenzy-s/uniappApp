@@ -964,6 +964,9 @@ function modeClass(mode, base = 'mode-tab') { return currentMode.value === mode 
 function normalizeList(value) { return Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : Array.isArray(value?.tasks) ? value.tasks : Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.data) ? value.data : Array.isArray(value?.data?.items) ? value.data.items : Array.isArray(value?.data?.rows) ? value.data.rows : [] }
 function numberValue(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback }
 function firstText(...values) { for (const value of values) if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim(); return '' }
+function designUploadOriginalFilename(file = {}) {
+  return firstText(file.name, file.fileName, file.originalFilename, file.original_filename)
+}
 function displayValue(value, fallback = '-') { return firstText(value) || fallback }
 function record(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
 function isAgentUnavailableMessage(value) { return /502|bad gateway|econnrefused|无法连接|agent 后端/i.test(String(value || '')) }
@@ -1663,7 +1666,10 @@ async function sendMessage() {
   try {
     await ensureSession(content.slice(0, 30) || userText.slice(0, 30) || '设计人员对话')
     if (file) {
-      const uploadRes = await designAiConversationApi.parseDesignUpload(sessionId.value, file.path || file.tempFilePath, buildDesignUploadOptions())
+      const uploadRes = await designAiConversationApi.parseDesignUpload(sessionId.value, file.path || file.tempFilePath, {
+        ...buildDesignUploadOptions(),
+        originalFilename: designUploadOriginalFilename(file)
+      })
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
     }
     if (content) {

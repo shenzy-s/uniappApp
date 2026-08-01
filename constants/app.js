@@ -1,7 +1,7 @@
-const ERP_API_URL = 'http://192.168.3.57:9099'
+const ERP_API_URL = 'http://192.168.3.99:9099'
 const SCHEDULING_BACKEND_URL = ''
-const CAIGOU_BACKEND_URL = 'http://192.168.3.57:19080'
-const DEFAULT_API_HOST = '192.168.3.57'
+const CAIGOU_BACKEND_URL = 'http://192.168.3.99:19080'
+const DEFAULT_API_HOST = '192.168.3.99'
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
