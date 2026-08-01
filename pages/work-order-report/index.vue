@@ -6,7 +6,7 @@
       v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
-      :fixed="false"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -228,11 +228,8 @@ const activeEventTypeLabel = computed(() => {
 })
 
 const listTipText = computed(() => {
-  if (!loaded.value && displayRows.value.length === 0) {
-    return `事件：${activeEventTypeLabel.value}，状态：${activeStatusLabel.value}`
-  }
   const total = totalCount.value || displayRows.value.length
-  return `共 ${total} 条，事件：${activeEventTypeLabel.value}，状态：${activeStatusLabel.value}`
+  return `共 ${total} 条工单 · 事件：${activeEventTypeLabel.value}，状态：${activeStatusLabel.value}`
 })
 
 function openFilter() {
@@ -470,7 +467,7 @@ onLoad(async () => {
   const ok = await authGuard(WORK_ORDER_REPORT_ACCESS_PERMISSIONS)
   if (!ok) return
   await nextTick()
-  if (!paging.value) refreshList()
+  refreshList()
 })
 
 onShow(() => {

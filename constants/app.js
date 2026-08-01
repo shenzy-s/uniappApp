@@ -1,7 +1,7 @@
-const ERP_API_URL = 'http://192.168.3.57:9099'
+const ERP_API_URL = 'http://192.168.3.60:9099'
 const SCHEDULING_BACKEND_URL = ''
-const CAIGOU_BACKEND_URL = 'http://192.168.3.57:19080'
-const DEFAULT_API_HOST = '192.168.3.57'
+const CAIGOU_BACKEND_URL = 'http://192.168.3.60:19080'
+const DEFAULT_API_HOST = '192.168.3.60'
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -17,13 +17,13 @@ let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
 
 // #ifdef H5
 if (import.meta.env.DEV) {
-  resolvedBaseUrl = resolveRuntimeUrl(9099)
+  resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(9099)
   resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-  resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
+  resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
 } else {
-  resolvedBaseUrl = resolveRuntimeUrl(9099)
+  resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(9099)
   resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-  resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
+  resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
 }
 // #endif
 

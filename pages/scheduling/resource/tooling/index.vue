@@ -282,6 +282,7 @@ const tabs = [
 const initialized = ref(false)
 const loading = ref(false)
 const loaded = ref(false)
+const TOOLING_LIST_LIMIT = 200
 const saving = ref(false)
 const activeTab = ref('requirements')
 const formType = ref('')
@@ -659,10 +660,10 @@ async function loadAll() {
   try {
     const [overviewRes, requirementsRes, profilesRes, setupsRes, libraryRes] = await Promise.all([
       toolingApi.overview(),
-      toolingApi.requirements({ limit: 5000 }),
-      toolingApi.profiles({ limit: 500 }),
-      toolingApi.setups({ limit: 500 }),
-      toolingApi.library({ limit: 500 }),
+      toolingApi.requirements({ limit: TOOLING_LIST_LIMIT }),
+      toolingApi.profiles({ limit: TOOLING_LIST_LIMIT }),
+      toolingApi.setups({ limit: TOOLING_LIST_LIMIT }),
+      toolingApi.library({ limit: TOOLING_LIST_LIMIT }),
     ])
     showResponseError(overviewRes)
     showResponseError(requirementsRes)

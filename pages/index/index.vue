@@ -3276,7 +3276,9 @@ export default {
             displayItems.push(entry)
             return
           }
-          const { children, ...parentDisplay } = entry
+          const children = entry.children
+          const parentDisplay = Object.assign({}, entry)
+          delete parentDisplay.children
           displayItems.push(parentDisplay)
           children
             .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))

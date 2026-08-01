@@ -3,10 +3,10 @@
     <workbench-reminder />
     <z-paging
       ref="paging"
-      v-model="pagingRows"
+      v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
-      :fixed="false"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -350,7 +350,6 @@ const filterPopup = ref(null)
 const detailPopup = ref(null)
 const formPopup = ref(null)
 const importPopup = ref(null)
-const pagingRows = ref([])
 const rows = ref([])
 const projectRows = ref([])
 const selectedIds = ref([])
@@ -482,10 +481,10 @@ async function queryRows(pageNo, pageSize) {
     const res = await moldApi.list(buildParams(pageNo, pageSize))
     const list = normalizeRows(res).map(normalizeMold)
     total.value = resolveTotal(res, list)
-    rows.value = pageNo === 1 ? list : rows.value.concat(list)
     loaded.value = true
     const noMore = total.value ? pageNo * pageSize >= total.value : list.length < pageSize
-    paging.value?.completeByNoMore(list, noMore)
+    if (paging.value?.completeByNoMore) paging.value.completeByNoMore(list, noMore)
+    else rows.value = pageNo === 1 ? list : rows.value.concat(list)
   } catch (error) {
     loaded.value = true
     paging.value?.complete(false)

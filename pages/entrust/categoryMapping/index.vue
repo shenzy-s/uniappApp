@@ -3,10 +3,10 @@
     <workbench-reminder />
     <z-paging
       ref="paging"
-      v-model="pagingRows"
+      v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
-      :fixed="false"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -187,7 +187,6 @@ const toast = useToast()
 
 const paging = ref(null)
 const formPopup = ref(null)
-const pagingRows = ref([])
 const rows = ref([])
 const allRows = ref([])
 const processCodeOptions = ref([])
@@ -226,7 +225,7 @@ const canEdit = computed(() => hasAnyPermission(['entrust:category:mapping:edit'
 const canDelete = computed(() => hasAnyPermission(['entrust:category:mapping:remove']))
 const canSync = computed(() => hasAnyPermission(['entrust:category:mapping:sync']))
 const filteredRows = computed(() => filterRows(allRows.value))
-const renderRows = computed(() => filteredRows.value)
+const renderRows = computed(() => rows.value)
 const showEmpty = computed(() => loaded.value && !renderRows.value.length)
 
 onLoad(async () => {
@@ -262,8 +261,8 @@ async function queryRows(pageNo, pageSize) {
     const list = filteredRows.value
     const start = (pageNo - 1) * pageSize
     const pageRows = list.slice(start, start + pageSize)
-    rows.value = pageNo === 1 ? pageRows : rows.value.concat(pageRows)
-    paging.value?.complete(pageRows)
+    if (paging.value?.complete) paging.value.complete(pageRows)
+    else rows.value = pageNo === 1 ? pageRows : rows.value.concat(pageRows)
   } catch (error) {
     paging.value?.complete(false)
     toast.error(error.message || '加载分类映射失败')
@@ -272,7 +271,6 @@ async function queryRows(pageNo, pageSize) {
 
 function reload() {
   rows.value = []
-  pagingRows.value = []
   loaded.value = false
   paging.value?.reload()
 }

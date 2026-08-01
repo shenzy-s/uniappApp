@@ -3,11 +3,11 @@
     <workbench-reminder />
     <z-paging
       ref="paging"
-      v-model="pagingRows"
+      v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
       :paging-style="pagingStyle"
-      :fixed="false"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -18,8 +18,7 @@
       loading-more-default-text="上拉加载更多"
       @query="queryRows"
     >
-      <template #top>
-        <view class="top-panel">
+      <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
               <text class="page-title">{{ pageTitle }}</text>
@@ -123,8 +122,7 @@
               <text class="section-tip">{{ listTipText }}</text>
             </view>
           </view>
-        </view>
-      </template>
+      </view>
 
       <view v-if="showEmpty" class="empty-card">
         <uni-icons type="folder" size="34" color="#94a3b8" />
@@ -693,7 +691,6 @@ const previewPopup = ref(null)
 const chainPopup = ref(null)
 const reviewPopup = ref(null)
 const disputePopup = ref(null)
-const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
 const externalWorkbenchSummary = ref(null)
@@ -1025,9 +1022,7 @@ async function queryRows(pageNo, pageSize) {
       uni.setNavigationBarTitle({ title: pageTitle.value })
     }
     total.value = Number(res?.total ?? res?.data?.total ?? list.length) || 0
-    if (pageNo === 1) rows.value = list
-    else rows.value = rows.value.concat(list)
-    completePaging(list)
+    completePaging(list, pageNo, pageSize)
   } catch (error) {
     paging.value?.complete(false)
     toast.showErrorToast(error.message || '加载对账单失败')
@@ -1036,12 +1031,17 @@ async function queryRows(pageNo, pageSize) {
   }
 }
 
-function completePaging(list) {
-  if (paging.value?.completeByTotal) {
+function completePaging(list, pageNo = 1, pageSize = 20) {
+  const noMore = total.value ? pageNo * pageSize >= total.value : list.length < pageSize
+  if (paging.value?.completeByNoMore) {
+    paging.value.completeByNoMore(list, noMore)
+  } else if (paging.value?.completeByTotal) {
     paging.value.completeByTotal(list, total.value)
-    return
+  } else if (paging.value?.complete) {
+    paging.value.complete(list)
+  } else {
+    rows.value = pageNo === 1 ? list : rows.value.concat(list)
   }
-  paging.value?.complete?.(list)
 }
 function reload() {
   loaded.value = false
