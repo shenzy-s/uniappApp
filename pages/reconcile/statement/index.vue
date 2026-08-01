@@ -6,6 +6,7 @@
       v-model="pagingRows"
       class="page-paging"
       bg-color="#f4f7fb"
+      :paging-style="pagingStyle"
       :fixed="false"
       :auto="false"
       :default-page-size="20"
@@ -726,6 +727,10 @@ const disputeAttachments = ref([])
 const disputeAttachmentUploading = ref(false)
 const disputeAttachmentUploadFailed = ref(false)
 const disputeForm = reactive({ scope: 'statement', detailIds: [], requestedAdjustmentAmount: '', reason: '', idempotencyKey: '' })
+const pagingStyle = {}
+// #ifdef MP-WEIXIN
+pagingStyle.height = '100vh'
+// #endif
 const supplierOptions = ref([])
 const candidateMonthOptions = ref([])
 const completeCandidateMonths = ref([])

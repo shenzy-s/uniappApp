@@ -940,8 +940,9 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
-import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
+import { isReconcileConversationSession } from '../../../api/reconcile/conversationNavigation'
+import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
@@ -3694,7 +3695,10 @@ async function loadHistory() {
   try {
     const res = await generalManagerAiConversationApi.listSidebarSummaries()
     historyRows.value = res.code === API_CODE_SUCCESS
-      ? normalizeList(res.data).map(normalizeSessionSummary).filter(isVisibleHistorySession)
+      ? normalizeList(res.data)
+        .filter((session) => !isReconcileConversationSession(session))
+        .map(normalizeSessionSummary)
+        .filter(isVisibleHistorySession)
       : []
   } finally {
     historyLoading.value = false
@@ -4083,6 +4087,9 @@ async function openHistory(session) {
   try {
     const res = await generalManagerAiConversationApi.getSession(session.sessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
+    const state = res.state || res.data?.state || res.session?.state || {}
+    const loadedRole = firstText(state.roleResidentKey, state.roleContextKey)
+    if (loadedRole !== 'general_manager') throw new Error('该会话不属于总经理，已阻止打开。')
     applySession(res)
   } catch (error) {
     toast.showErrorToast(error?.message || '加载历史会话失败')

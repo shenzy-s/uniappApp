@@ -7,6 +7,7 @@ const api = fs.readFileSync(new URL('../api/reconcile/statement.js', import.meta
 const disputeUtility = fs.readFileSync(new URL('../utils/reconcileDispute.js', import.meta.url), 'utf8')
 
 test('ERP mobile reconciliation exposes the authoritative web endpoints', () => {
+  assert.match(page, /:paging-style="pagingStyle"/)
   for (const endpoint of [
     '/reconcile/statement/launch-bootstrap',
     '/reconcile/statement/candidates',

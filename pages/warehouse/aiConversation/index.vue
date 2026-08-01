@@ -619,7 +619,6 @@
             <text>新对话</text>
           </button>
         </view>
-        <reconcile-statement-drawer role-key="warehouse_user" role-label="仓库人员" @open-session="openReconcileStatementSession" />
         <scroll-view class="drawer-section" scroll-y :scroll-with-animation="true" enhanced :show-scrollbar="true">
           <view class="drawer-section-title">
             <uni-icons type="chatbubble" size="17" color="#64748b" />
@@ -923,7 +922,6 @@ import { warehouseApi } from '../api/warehouse/warehouse'
 import { purchaseOrderMoldNo } from '../api/purchase/orderCenterAdapter'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
-import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
 import {
   buildReconcileDocumentChain,
@@ -2187,10 +2185,6 @@ async function openHistorySession(item) {
   } finally {
     loading.value = false
   }
-}
-async function openReconcileStatementSession(payload = {}) {
-  if (!payload.sessionId) return
-  await openHistorySession({ sessionId: payload.sessionId, title: payload.title || payload.statement?.businessTitle })
 }
 async function deleteHistorySession(item) {
   if (!item.sessionId) return

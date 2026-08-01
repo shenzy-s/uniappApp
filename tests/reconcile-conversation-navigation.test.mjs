@@ -22,19 +22,33 @@ test('手机端对账入口使用正式对账单和普通聊天会话，不再�
   assert.doesNotMatch(manager, /state\.referenceNo/)
 })
 
-test('网页端规定的五个内部角色均接入正式进行中对账入口', () => {
-  const roles = [
-    ['pages/quality/aiConversation/index.vue', 'quality_user'],
-    ['pages/warehouse/aiConversation/index.vue', 'warehouse_user'],
+test('手机端对账侧边入口只开放采购主管和总经理', () => {
+  const visibleRoles = [
     ['pages/purchase/managerAiConversation/index.vue', 'purchase_manager'],
-    ['pages/finance/aiConversation/index.vue', 'finance_user'],
     ['pages/generalManager/aiConversation/index.vue', 'general_manager']
   ]
-  for (const [path, role] of roles) {
+  const hiddenRoles = [
+    ['pages/quality/aiConversation/index.vue', 'quality_user'],
+    ['pages/warehouse/aiConversation/index.vue', 'warehouse_user'],
+    ['pages/finance/aiConversation/index.vue', 'finance_user']
+  ]
+  for (const [path, role] of visibleRoles) {
     const page = read(path)
     assert.match(page, new RegExp(`reconcile-statement-drawer[^>]*role-key="${role}"`))
     assert.match(page, /@open-session="openReconcileStatementSession"/)
   }
+  for (const [path, role] of hiddenRoles) {
+    const page = read(path)
+    assert.doesNotMatch(page, new RegExp(`reconcile-statement-drawer[^>]*role-key="${role}"`))
+  }
+})
+
+test('总经理对账侧边会话不混入普通历史且校验角色归属', () => {
+  const generalManager = read('pages/generalManager/aiConversation/index.vue')
+  const navigation = read('api/reconcile/conversationNavigation.js')
+  assert.match(navigation, /export function isReconcileConversationSession/)
+  assert.match(generalManager, /\.filter\(\(session\) => !isReconcileConversationSession\(session\)\)/)
+  assert.match(generalManager, /loadedRole !== 'general_manager'/)
 })
 
 test('采购主管会话适配器只识别正式对账上下文且不保留投影兼容逻辑', async () => {

@@ -37,6 +37,11 @@ function sessionContext(session = {}) {
   )
 }
 
+export function isReconcileConversationSession(session = {}) {
+  const context = sessionContext(session)
+  return text(context.businessContextKind, context.business_context_kind).toLowerCase() === 'reconcile'
+}
+
 export function normalizeReconcileStatementSummary(statement = {}) {
   const row = record(statement)
   const id = number(row.id ?? row.statementId ?? row.statement_id)
