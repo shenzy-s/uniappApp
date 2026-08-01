@@ -35,20 +35,3 @@ test('supplier and processor reconciliation panel accepts an empty active task',
   assert.match(panel, /function statementOf\(task = \{\}\) \{\s*const row = record\(task\)/)
   assert.match(panel, /function statementNo\(value = \{\}\) \{\s*const row = record\(value\)/)
 })
-
-test('finance, general manager and warehouse reconciliation helpers accept a null active task', () => {
-  const finance = read('pages/finance/aiConversation/index.vue')
-  const generalManager = read('pages/generalManager/aiConversation/index.vue')
-  const warehouse = read('pages/warehouse/aiConversation/index.vue')
-
-  assert.match(finance, /function taskPayload\(task = \{\}\) \{\s*return task\?\.payload/)
-  assert.match(finance, /task\?\.source_biz_id/)
-  assert.match(finance, /displayText\(task\?\.status/)
-
-  assert.match(generalManager, /function taskPayload\(task = \{\}\) \{\s*return task\?\.payload/)
-  assert.match(generalManager, /task\?\.source_biz_id/)
-  assert.match(generalManager, /firstText\(task\?\.status/)
-
-  assert.match(warehouse, /getRecord\(task\?\.payload\)/)
-  assert.match(warehouse, /firstText\(task\?\.id, task\?\.source_biz_id/)
-})

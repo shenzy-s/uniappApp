@@ -1032,6 +1032,10 @@ function bizTypeText(value) {
 
 const ACTIVE_TASK_STATUSES = ['pending', 'in_progress', 'waiting_external']
 
+function taskRecord(task) {
+  return task && typeof task === 'object' && !Array.isArray(task) ? task : {}
+}
+
 function taskPayload(task = {}) {
   return task?.payload && typeof task.payload === 'object' ? task.payload : {}
 }
@@ -1067,8 +1071,9 @@ function financeReconcileWorkflowRecord(task = {}) {
 }
 
 function financeReconcileStatementId(task = {}) {
-  const payload = financeReconcileTaskPayload(task)
-  const statement = financeReconcileStatementRecord(task)
+  const source = taskRecord(task)
+  const payload = financeReconcileTaskPayload(source)
+  const statement = financeReconcileStatementRecord(source)
   const value = Number(
     statement.statementId ??
     statement.statement_id ??
@@ -1081,8 +1086,9 @@ function financeReconcileStatementId(task = {}) {
 }
 
 function financeReconcileStatementNo(task = {}) {
-  const payload = financeReconcileTaskPayload(task)
-  const statement = financeReconcileStatementRecord(task)
+  const source = taskRecord(task)
+  const payload = financeReconcileTaskPayload(source)
+  const statement = financeReconcileStatementRecord(source)
   return displayText(
     statement.statementNo ||
     statement.statement_no ||
@@ -1106,8 +1112,9 @@ function financeReconcileStepName(task = {}) {
 }
 
 function financeReconcileBusinessTitle(task = {}) {
-  const payload = financeReconcileTaskPayload(task)
-  const statement = financeReconcileStatementRecord(task)
+  const source = taskRecord(task)
+  const payload = financeReconcileTaskPayload(source)
+  const statement = financeReconcileStatementRecord(source)
   return displayText(
     statement.businessTitle ||
     statement.business_title ||
@@ -1135,7 +1142,8 @@ function financeReconcileTaskSummary(task = {}) {
 }
 
 function financeReconcileTaskStateKey(task = {}) {
-  return String(financeReconcileStatementId(task) || todoKey(task))
+  const source = taskRecord(task)
+  return Object.keys(source).length ? String(financeReconcileStatementId(source) || todoKey(source)) : ''
 }
 
 function financeReconcileTaskDetail(task = {}) {

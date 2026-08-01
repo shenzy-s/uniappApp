@@ -2734,8 +2734,9 @@ function generalManagerReconcileWorkflowRecord(task = {}) {
 }
 
 function generalManagerReconcileStatementId(task = {}) {
-  const payload = generalManagerReconcilePayload(task)
-  const statement = generalManagerReconcileStatementRecord(task)
+  const source = record(task)
+  const payload = generalManagerReconcilePayload(source)
+  const statement = generalManagerReconcileStatementRecord(source)
   const value = Number(
     statement.statementId ??
     statement.statement_id ??
@@ -2750,7 +2751,8 @@ function generalManagerReconcileStatementId(task = {}) {
 }
 
 function generalManagerReconcileTaskStateKey(task = {}) {
-  return String(generalManagerReconcileStatementId(task) || todoKey(task))
+  const source = record(task)
+  return Object.keys(source).length ? String(generalManagerReconcileStatementId(source) || todoKey(source)) : ''
 }
 
 function generalManagerReconcileTaskLoading(task = {}) {
@@ -2784,8 +2786,9 @@ function generalManagerReconcileTaskBusy(task = {}) {
 }
 
 function generalManagerReconcileStatementNo(task = {}) {
-  const payload = generalManagerReconcilePayload(task)
-  const statement = generalManagerReconcileStatementRecord(task)
+  const source = record(task)
+  const payload = generalManagerReconcilePayload(source)
+  const statement = generalManagerReconcileStatementRecord(source)
   return displayText(
     statement.statementNo ||
     statement.statement_no ||
@@ -2809,8 +2812,9 @@ function generalManagerReconcileStepName(task = {}) {
 }
 
 function generalManagerReconcileBusinessTitle(task = {}) {
-  const payload = generalManagerReconcilePayload(task)
-  const statement = generalManagerReconcileStatementRecord(task)
+  const source = record(task)
+  const payload = generalManagerReconcilePayload(source)
+  const statement = generalManagerReconcileStatementRecord(source)
   return displayText(
     statement.businessTitle ||
     statement.business_title ||
