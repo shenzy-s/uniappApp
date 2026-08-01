@@ -466,7 +466,10 @@ function list(value) {
   if (Array.isArray(value)) return value
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.rows)) return value.rows
+  if (Array.isArray(value?.list)) return value.list
   if (Array.isArray(value?.data)) return value.data
+  if (Array.isArray(value?.data?.rows)) return value.data.rows
+  if (Array.isArray(value?.data?.list)) return value.data.list
   return []
 }
 
@@ -893,6 +896,10 @@ async function loadArchivedReconcileRecords() {
     archiveLoading.value = false
   }
 }
+
+defineExpose({
+  refreshArchivedReconcileRecords: loadArchivedReconcileRecords
+})
 
 async function openArchivedPreview(item = {}) {
   if (!firstText(item.statementId)) {

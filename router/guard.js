@@ -1,5 +1,6 @@
 import { useUserStore } from '../store/user'
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
+import { normalizeReconcileRoleKey } from '../utils/reconcileRole'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
@@ -7,12 +8,6 @@ function toArray(value) {
 
 function getUserInfo() {
   return uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
-}
-
-function normalizeRoleKey(role) {
-  if (role == null) return ''
-  if (typeof role === 'string') return role
-  return role.roleKey || role.role_key || role.key || role.name || ''
 }
 
 export function hasAnyPermission(requiredPermissions = []) {
@@ -35,12 +30,16 @@ export function hasAnyRole(requiredRoles = []) {
     return true
   }
 
-  const userInfo = getUserInfo()
-  const roles = toArray(userInfo.roles).map(normalizeRoleKey).filter(Boolean)
+  const roles = getCurrentRoleKeys()
   if (roles.includes('admin')) {
     return true
   }
   return required.some((role) => roles.includes(role))
+}
+
+export function getCurrentRoleKeys() {
+  const userInfo = getUserInfo()
+  return toArray(userInfo.roles).map(normalizeReconcileRoleKey).filter(Boolean)
 }
 
 export async function authGuard(requiredPermissions = [], requiredRoles = []) {

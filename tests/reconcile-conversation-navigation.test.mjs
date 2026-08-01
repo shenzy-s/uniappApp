@@ -53,3 +53,15 @@ test('采购主管会话适配器只识别正式对账上下文且不保留投�
   assert.equal(adapter.isReconcileConversationSession(current), true)
   assert.doesNotMatch(source, /isLegacyReconcileProjectionSession|reconcile_flow|state\.reconcileFlow/)
 })
+
+test('采购主管手机端把进行中对账放入网页端相同的对话分组', () => {
+  const drawer = read('components/ai/AiConversationDrawer.vue')
+  const reconcileDrawer = read('components/ai/reconcile-statement-drawer.vue')
+  const manager = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(drawer, /<slot name="conversation-prefix" \/>/)
+  assert.match(manager, /<template #business-tree>[\s\S]*?<procurement-project-tree[\s\S]*?<\/template>[\s\S]*?<template #conversation-prefix>/)
+  assert.match(manager, /<reconcile-statement-drawer[\s\S]*?:show-header="false"/)
+  assert.match(manager, /\.filter\(\(item\) => !isReconcileConversationSession\(item\)\)/)
+  assert.doesNotMatch(reconcileDrawer, /statement\.statementNo/)
+})

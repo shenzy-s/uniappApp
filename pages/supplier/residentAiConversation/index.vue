@@ -1656,8 +1656,10 @@ function normalizeList(response) {
   if (Array.isArray(response?.projects)) return response.projects
   if (Array.isArray(response?.data?.projects)) return response.data.projects
   if (Array.isArray(response?.rows)) return response.rows
+  if (Array.isArray(response?.list)) return response.list
   if (Array.isArray(response?.items)) return response.items
   if (Array.isArray(response?.data?.rows)) return response.data.rows
+  if (Array.isArray(response?.data?.list)) return response.data.list
   if (Array.isArray(response?.data?.items)) return response.data.items
   if (Array.isArray(response?.raw?.data)) return response.raw.data
   if (Array.isArray(response?.raw?.rows)) return response.raw.rows

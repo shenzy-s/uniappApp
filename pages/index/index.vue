@@ -118,21 +118,21 @@ import { useToast } from '../../hooks/useToast'
 import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
 import { hideNativeTabBarSafely } from '../../utils/tabBar'
+import {
+  RECONCILE_PROCESSOR_ROLE_KEYS,
+  RECONCILE_SUPPLIER_ROLE_KEYS,
+  normalizeReconcileRoleKey,
+  resolveReconcileActorType,
+} from '../../utils/reconcileRole'
 import pagesConfig from '../../pages.json'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
 }
 
-function normalizeRoleKey(role) {
-  if (role == null) return ''
-  if (typeof role === 'string') return role
-  return role.roleKey || role.role_key || role.key || role.name || ''
-}
-
+const ADMIN_ROLE_KEY = 'admin'
 const SUPPLIER_ROLE_KEY = 'supplier'
 const PROCESSOR_ROLE_KEY = 'processor'
-const ADMIN_ROLE_KEY = 'admin'
 const ALL_PERMISSION_KEY = '*:*:*'
 
 function normalizeText(value) {
@@ -264,11 +264,11 @@ export default {
     const statusBarHeight = ref(0)
 
     const userInfo = computed(() => userStore.userInfo.value || {})
-    const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeRoleKey).filter(Boolean))
+    const roleKeys = computed(() => toArray(userInfo.value.roles).map(normalizeReconcileRoleKey).filter(Boolean))
     const permissionKeys = computed(() => toArray(userInfo.value.permissions).filter(Boolean))
     const isAdmin = computed(() => roleKeys.value.includes(ADMIN_ROLE_KEY) || permissionKeys.value.includes(ALL_PERMISSION_KEY))
-    const isSupplier = computed(() => roleKeys.value.includes(SUPPLIER_ROLE_KEY))
-    const isProcessor = computed(() => roleKeys.value.includes(PROCESSOR_ROLE_KEY))
+    const isSupplier = computed(() => roleKeys.value.some((role) => RECONCILE_SUPPLIER_ROLE_KEYS.includes(role)))
+    const isProcessor = computed(() => roleKeys.value.some((role) => RECONCILE_PROCESSOR_ROLE_KEYS.includes(role)))
     const roleLabel = computed(() => {
       if (isAdmin.value) return '管理员'
       if (isProcessor.value) return '加工方'
@@ -1163,7 +1163,7 @@ export default {
             iconColor: '#2563eb',
             path: '/pages/supplier/order/index',
             permissions: ['supplier:purchaseOrder:list'],
-            accessRoles: ['supplier'],
+            accessRoles: [SUPPLIER_ROLE_KEY],
             routeKeys: ['supplier/order|SupplierOrder|供应商订单|供应商采购订单'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
@@ -1252,8 +1252,8 @@ export default {
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
             path: '/pages/reconcile/statement/index?entry=supplier',
-            permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
-            accessRoles: ['supplier'],
+            permissions: ['supplier:reconcile:page', 'supplier:reconcile:list'],
+            exactRoles: RECONCILE_SUPPLIER_ROLE_KEYS,
             routeKeys: ['supplier/reconcile|supplierReconcile|供应商对账'],
             alwaysShowInHome: true,
             forceStaticGroup: true,
@@ -2249,9 +2249,9 @@ export default {
             icon: '账',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
-            path: '/pages/reconcile/statement/index',
-            permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
-            accessRoles: [PROCESSOR_ROLE_KEY],
+            path: '/pages/reconcile/statement/index?entry=processor',
+            permissions: ['supplier:reconcile:page', 'supplier:reconcile:list'],
+            exactRoles: RECONCILE_PROCESSOR_ROLE_KEYS,
             routeKeys: [
               'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
               'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
@@ -2364,13 +2364,10 @@ export default {
               'reconcile:statement:list',
               'reconcile:statement:query',
               'reconcile:statement:detail',
-              'supplier:reconcile:page',
-              'supplier:reconcile:list',
             ],
+            exactRoles: ['purchase_manager', 'finance_user', 'general_manager', 'warehouse_user', 'quality_user'],
             routeKeys: [
               'reconcile/statement|statement|ReconcileStatement|对账单管理',
-              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
-              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
               'reconcile/statement|reconcile/statement|ReconcileStatement|对账单管理',
             ],
             alwaysShowInHome: true,
@@ -2617,8 +2614,8 @@ export default {
       ['entrust/log', '/pages/entrust/operationLog/index'],
       ['entrust/operationLog', '/pages/entrust/operationLog/index'],
       ['reconcile/statement', '/pages/reconcile/statement/index'],
-      ['processorReconcile', '/pages/reconcile/statement/index'],
-      ['supplierReconcile', '/pages/reconcile/statement/index'],
+      ['processorReconcile', '/pages/reconcile/statement/index?entry=processor'],
+      ['supplierReconcile', '/pages/reconcile/statement/index?entry=supplier'],
       ['ai/procurementConversation', '/pages/purchase/aiConversation/index'],
     ])
 
@@ -2693,16 +2690,32 @@ export default {
       return rawQuery ? `${normalized}?${rawQuery}` : normalized
     }
 
+    function ensureRoleScopedReconcilePath(path) {
+      const resolved = ensureRegisteredPath(path)
+      if (!resolved) return ''
+      const [rawPath, rawQuery = ''] = resolved.split('?')
+      if (rawPath !== '/pages/reconcile/statement/index' || isAdmin.value) {
+        return resolved
+      }
+      const actorType = resolveReconcileActorType(roleKeys.value)
+      if (!actorType) return resolved
+      const nextQuery = rawQuery
+        .split('&')
+        .filter((item) => item && !item.startsWith('entry='))
+      nextQuery.push(`entry=${actorType}`)
+      return `${rawPath}?${nextQuery.join('&')}`
+    }
+
     function resolveAppPath(route = {}, mappedItem = null) {
       const aiPath = resolveAiConversationPath(route)
       if (aiPath) return ensureRegisteredPath(aiPath)
-      if (mappedItem?.path) return ensureRegisteredPath(mappedItem.path)
+      if (mappedItem?.path) return ensureRoleScopedReconcilePath(mappedItem.path)
 
       const candidates = getRoutePathCandidates(route)
       for (const candidate of candidates) {
         const aliasPath = appPathAliases.get(candidate)
         if (aliasPath && ensureRegisteredPath(aliasPath)) {
-          return ensureRegisteredPath(aliasPath)
+          return ensureRoleScopedReconcilePath(aliasPath)
         }
       }
 
@@ -2710,7 +2723,7 @@ export default {
         const normalized = normalizeComponentPath(candidate)
         const directPath = ensureRegisteredPath(`/pages/${normalized}/index`) || ensureRegisteredPath(`/pages/${normalized}`)
         if (directPath) {
-          return directPath
+          return ensureRoleScopedReconcilePath(directPath)
         }
       }
       return ''
@@ -3705,7 +3718,7 @@ export default {
     }
 
     function navigateTo(path) {
-      const target = ensureRegisteredPath(path)
+      const target = ensureRoleScopedReconcilePath(path)
       if (!target) {
         toast.warning('该菜单暂未适配移动端页面')
         return

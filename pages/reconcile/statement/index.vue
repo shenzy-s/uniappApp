@@ -665,13 +665,14 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { reconcileStatementApi } from '../api/reconcile/statement'
 import { workflowTodoApi } from '../api/workflow/todo'
-import { authGuard, hasAnyPermission, hasAnyRole } from '../router/guard'
+import { authGuard, getCurrentRoleKeys, hasAnyPermission, hasAnyRole } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import {
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
   reconcileWholeDraftComparison,
 } from '../../../utils/reconcileDispute'
+import { resolveReconcileActorType } from '../../../utils/reconcileRole'
 
 const ACCESS_PERMISSIONS = [
   'reconcile:statement:list',
@@ -703,6 +704,7 @@ const filterVisible = ref(false)
 const detailLoading = ref(false)
 const bizTypeTab = ref('all')
 const entryMode = ref('')
+const activeRoleKeys = ref(getCurrentRoleKeys())
 const detail = ref({ statement: {}, details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} })
 const statementContinuation = ref({})
 const erpTimelineEvents = ref([])
@@ -816,11 +818,15 @@ const disputeScopeOptions = [
   { text: '单条异议', value: 'line' },
 ]
 
-const isInternalUser = computed(() => hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
-const isExternalUser = computed(() => !isInternalUser.value)
+const entryActorType = computed(() => {
+  return resolveReconcileActorType(activeRoleKeys.value, entryMode.value)
+})
+const isExternalPortalUser = computed(() => Boolean(entryActorType.value))
+const isInternalUser = computed(() => !isExternalPortalUser.value && hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
+const isExternalUser = computed(() => isExternalPortalUser.value || !isInternalUser.value)
 const statusOptions = computed(() => isInternalUser.value ? internalStatusOptions : supplierStatusOptions)
 const quickStatusOptions = computed(() => statusOptions.value)
-const externalActorType = computed(() => trimText(
+const externalActorType = computed(() => entryActorType.value || trimText(
   statementContinuation.value?.actorType
   || statementContinuation.value?.actor_type
   || detail.value?.externalWorkbench?.actorType
@@ -2565,6 +2571,7 @@ onLoad(async (options = {}) => {
     bizTypeTab.value = queryForm.bizType || 'all'
   }
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
+  activeRoleKeys.value = getCurrentRoleKeys()
   if (initialized.value) uni.setNavigationBarTitle({ title: pageTitle.value })
   if (initialized.value) {
     reload()
@@ -2577,6 +2584,7 @@ onLoad(async (options = {}) => {
 })
 onShow(() => {
   if (!initialized.value) return
+  activeRoleKeys.value = getCurrentRoleKeys()
   if (!firstShowHandled.value) {
     firstShowHandled.value = true
     return

@@ -91,6 +91,7 @@
           </view>
 
           <external-reconcile-task-panel
+            ref="externalReconcilePanel"
             :tasks="processorReconcileTasks"
             :loading="processorReconcileLoading"
             @refresh="loadTodoPage"
@@ -624,6 +625,7 @@ const orderDialogVisible = ref(false)
 const activeMaterialReceiptTodo = ref({})
 const materialReceiptDialogVisible = ref(false)
 const processorReconcileTasks = ref([])
+const externalReconcilePanel = ref(null)
 const processorReconcileLoading = ref(false)
 const qualityDispatchTodos = ref([])
 const qualityDispatchLoading = ref(false)
@@ -1965,7 +1967,13 @@ async function loadQualityDispatchTodos() {
 }
 
 async function loadTodoPage() {
-  await Promise.all([loadResidentSession(), loadProcessorTodos(), loadProcessorReconcileTasks(), loadQualityDispatchTodos()])
+  await Promise.all([
+    loadResidentSession(),
+    loadProcessorTodos(),
+    loadProcessorReconcileTasks(),
+    loadQualityDispatchTodos(),
+    externalReconcilePanel.value?.refreshArchivedReconcileRecords?.() || Promise.resolve()
+  ])
 }
 
 async function refreshOrderCenter() {
