@@ -37,13 +37,20 @@ function matchesExistingSession(response = {}, node = {}) {
 
 export function isProcurementProjectSessionSummary(summary = {}) {
   const kind = firstText(summary.sessionKind, summary.session_kind).toLowerCase()
-  if (['buyer_supplier_order', 'purchase_execution'].includes(kind)) return true
+  const conversationKind = firstText(summary.conversationKind, summary.conversation_kind).toLowerCase()
+  if (['procurement_business', 'buyer_supplier_order', 'buyer_preorder_inquiry', 'buyer_purchase_execution'].includes(kind) || conversationKind === 'supplier_order') return true
   const context = record(summary.procurementContext || summary.procurement_context)
   return Boolean(
-    firstText(context.orderSupplierId, context.order_supplier_id, context.contextScopeKey, context.context_scope_key) ||
-    (
-      firstText(context.projectNo, context.project_no) &&
-      firstText(context.supplierId, context.supplier_id, context.supplierName, context.supplier_name)
+    firstText(
+      context.orderSupplierId,
+      context.order_supplier_id,
+      context.dispatchId,
+      context.dispatch_id,
+      context.groupId,
+      context.group_id
+    ) || (
+      firstText(context.orderId, context.order_id) &&
+      firstText(context.orderNo, context.order_no)
     )
   )
 }

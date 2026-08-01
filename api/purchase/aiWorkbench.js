@@ -1,5 +1,5 @@
 ﻿import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
-import { erpApiUrl, http } from '../request'
+import { http } from '../request'
 
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
@@ -632,7 +632,8 @@ export const purchaseAiWorkbenchApi = {
 
   async listPriceApprovalApprovers() {
     try {
-      const data = await http.get(erpApiUrl('/purchase/price-approval/approvers'), null, {
+      const data = await caigouRequest({
+        url: '/api/procurement/price-approval/approvers',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))

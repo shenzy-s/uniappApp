@@ -1,22 +1,30 @@
 <template>
   <view v-if="loading || error || statements.length" class="reconcile-drawer-section">
-    <view class="reconcile-drawer-title">
+    <view v-if="showHeader" class="reconcile-drawer-title">
       <view><uni-icons type="paperplane" size="16" color="#0f766e" /><text>进行中对账</text></view>
       <button :disabled="loading" @click="refresh"><uni-icons type="refreshempty" size="15" color="#64748b" /></button>
     </view>
     <text v-if="error" class="reconcile-drawer-empty error">{{ error }}</text>
     <text v-else-if="loading && !statements.length" class="reconcile-drawer-empty">正在读取正式对账单...</text>
-    <button
+    <view
       v-for="statement in statements"
       :key="statement.id"
       class="reconcile-drawer-row"
-      :disabled="openingId > 0"
-      @click="openStatement(statement)"
     >
-      <text>{{ statement.businessTitle }}</text>
-      <view><text>{{ statement.statusLabel || '进行中' }}</text><text>{{ openingId === statement.id ? '打开中...' : statement.statementNo }}</text></view>
-      <text v-if="statement.sessionId" class="reconcile-session-archive" @click.stop="archiveStatementConversation(statement)">{{ archivingId === statement.id ? '归档中...' : '归档会话' }}</text>
-    </button>
+      <button class="reconcile-drawer-entry" :disabled="openingId > 0" @click="openStatement(statement)">
+        <text>{{ statement.businessTitle }}</text>
+        <view><text>{{ openingId === statement.id ? '打开中...' : (statement.statusLabel || '进行中') }}</text></view>
+      </button>
+      <button
+        v-if="statement.sessionId"
+        class="reconcile-session-archive"
+        :disabled="archivingId === statement.id"
+        aria-label="归档对账会话"
+        @click.stop="archiveStatementConversation(statement)"
+      >
+        <uni-icons :type="archivingId === statement.id ? 'spinner-cycle' : 'download'" size="15" color="#64748b" />
+      </button>
+    </view>
   </view>
 </template>
 
@@ -30,7 +38,8 @@ import {
 
 const props = defineProps({
   roleKey: { type: String, required: true },
-  roleLabel: { type: String, required: true }
+  roleLabel: { type: String, required: true },
+  showHeader: { type: Boolean, default: true }
 })
 const emit = defineEmits(['open-session'])
 const statements = ref([])
@@ -111,5 +120,5 @@ defineExpose({ refresh })
 </script>
 
 <style scoped>
-.reconcile-drawer-section{padding:18rpx 0;border-bottom:1rpx solid #e2e8f0}.reconcile-drawer-title,.reconcile-drawer-title>view,.reconcile-drawer-row>view{display:flex;align-items:center}.reconcile-drawer-title{justify-content:space-between;padding:0 12rpx 10rpx}.reconcile-drawer-title>view{gap:8rpx;color:#0f766e;font-size:25rpx;font-weight:900}.reconcile-drawer-title button{width:48rpx;height:48rpx;margin:0;padding:0;border:1rpx solid #cbd5e1;background:#fff}.reconcile-drawer-empty{display:block;padding:12rpx;color:#94a3b8;font-size:22rpx}.reconcile-drawer-empty.error{color:#dc2626}.reconcile-drawer-row{display:block;width:100%;margin:0;padding:14rpx 12rpx;border:0;border-top:1rpx solid #e2e8f0;background:transparent;text-align:left;line-height:1.35}.reconcile-drawer-row>text{display:block;overflow:hidden;color:#0f172a;font-size:23rpx;font-weight:800;text-overflow:ellipsis;white-space:nowrap}.reconcile-drawer-row>view{justify-content:space-between;gap:10rpx;margin-top:6rpx;color:#64748b;font-size:20rpx}.reconcile-drawer-row>view text:first-child{color:#0f766e}.reconcile-session-archive{margin-top:8rpx;color:#2563eb!important;font-size:20rpx!important;text-align:right}
+.reconcile-drawer-section{padding:0;border-bottom:1rpx solid #e2e8f0}.reconcile-drawer-title,.reconcile-drawer-title>view,.reconcile-drawer-entry>view{display:flex;align-items:center}.reconcile-drawer-title{justify-content:space-between;padding:0 12rpx 10rpx}.reconcile-drawer-title>view{gap:8rpx;color:#0f766e;font-size:25rpx;font-weight:900}.reconcile-drawer-title button{width:48rpx;height:48rpx;margin:0;padding:0;border:1rpx solid #cbd5e1;background:#fff}.reconcile-drawer-empty{display:block;padding:12rpx;color:#94a3b8;font-size:22rpx}.reconcile-drawer-empty.error{color:#dc2626}.reconcile-drawer-row{position:relative;width:100%;border-top:1rpx solid #e2e8f0}.reconcile-drawer-entry{display:block;width:100%;margin:0;padding:14rpx 58rpx 14rpx 12rpx;border:0;background:transparent;text-align:left;line-height:1.35}.reconcile-drawer-entry>text{display:block;overflow:hidden;color:#0f172a;font-size:23rpx;font-weight:800;text-overflow:ellipsis;white-space:nowrap}.reconcile-drawer-entry>view{justify-content:flex-start;gap:10rpx;margin-top:6rpx;color:#64748b;font-size:20rpx}.reconcile-drawer-entry>view text:first-child{color:#0f766e}.reconcile-session-archive{position:absolute;right:8rpx;top:50%;z-index:1;width:46rpx;height:46rpx;margin:-23rpx 0 0;padding:0;border:0;background:transparent;display:flex;align-items:center;justify-content:center}
 </style>

@@ -20,6 +20,7 @@
         <slot name="business-tree" />
         <view class="drawer-history">
           <view class="drawer-section-title"><uni-icons type="chat" size="17" color="#64748b" /><text>对话</text></view>
+          <slot name="conversation-prefix" />
           <view v-if="loading" class="session-empty">正在读取历史记录...</view>
           <view v-else-if="error" class="session-empty error">{{ error }}</view>
           <view v-else-if="!sessions.length" class="session-empty">暂无对话</view>

@@ -66,3 +66,13 @@ test('项目供应商节点复用业务会话且主管消息始终携带主管�
   assert.match(managerApi, /activeRoleKey: options\.activeRoleKey \|\| ROLE_CONTEXT\.key/)
   assert.match(managerPage, /activeRoleKey: 'purchase_manager'/)
 })
+
+test('手机端采购业务会话过滤条件与网页端一致', () => {
+  const source = read('api/purchase/procurementProjectTree.js')
+  assert.match(source, /'procurement_business', 'buyer_supplier_order', 'buyer_preorder_inquiry', 'buyer_purchase_execution'/)
+  assert.match(source, /conversationKind === 'supplier_order'/)
+  assert.match(source, /context\.dispatchId/)
+  assert.match(source, /context\.groupId/)
+  assert.match(source, /context\.orderId[\s\S]*?context\.orderNo/)
+  assert.doesNotMatch(source, /context\.contextScopeKey|context\.projectNo/)
+})

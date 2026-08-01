@@ -273,10 +273,13 @@
           @refresh="loadProjectTree(true)"
           @open-session="openProjectBusinessSession"
         />
+      </template>
+      <template #conversation-prefix>
         <reconcile-statement-drawer
           ref="reconcileStatementDrawer"
           role-key="purchase_manager"
           role-label="采购主管"
+          :show-header="false"
           @open-session="openReconcileStatementSession"
         />
       </template>
@@ -2712,7 +2715,7 @@ function retrySendMessage() { const content = lastFailedContent.value; if (!cont
 
 function openSessionDrawer() { loadLocalSessions(); loadProjectTree(); sessionDrawer.value?.open() }
 function normalizeSession(session = {}) { const normalized = normalizeManagerSession(session); return { ...normalized, updatedAtLabel: formatDate(normalized.updatedAt) } }
-async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).filter((item) => !isProcurementProjectSessionSummary(item)).map(normalizeSession).filter(isPurchaseManagerSession) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
+async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).filter((item) => !isProcurementProjectSessionSummary(item)).map(normalizeSession).filter(isPurchaseManagerSession).filter((item) => !isReconcileConversationSession(item)).sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || ''))) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
 async function openReconcileStatementSession(payload = {}) {
   const targetSessionId = firstText(payload.sessionId)
   if (!targetSessionId) return
