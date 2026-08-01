@@ -363,6 +363,34 @@
         </view>
 
         <view v-else class="chat-view">
+          <view v-if="activeGeneralManagerReconcileConversation" class="gm-reconcile-conversation-card">
+            <view class="gm-reconcile-conversation-head">
+              <view>
+                <text>正式对账会话</text>
+                <text>{{ activeGeneralManagerReconcileConversationTitle }}</text>
+              </view>
+              <button :disabled="generalManagerReconcileConversationLoading" @click="loadGeneralManagerReconcileConversation(true)">
+                <uni-icons type="refreshempty" size="15" color="#2563eb" />
+              </button>
+            </view>
+            <view v-if="generalManagerReconcileConversationLoading && !generalManagerReconcileConversationDetail" class="gm-reconcile-conversation-state">正在同步正式对账单...</view>
+            <view v-else-if="generalManagerReconcileConversationError" class="gm-reconcile-conversation-state error">
+              <text>{{ generalManagerReconcileConversationError }}</text>
+              <button @click="loadGeneralManagerReconcileConversation(true)">重试</button>
+            </view>
+            <template v-else-if="generalManagerReconcileConversationDetail">
+              <view class="gm-reconcile-conversation-summary">
+                <view v-for="item in activeGeneralManagerReconcileConversationSummaryItems" :key="item.label">
+                  <text>{{ item.label }}</text>
+                  <text>{{ item.value }}</text>
+                </view>
+              </view>
+              <button class="gm-reconcile-conversation-open" @click="openGeneralManagerReconcileConversationDetail">
+                <text>查看正式对账单与审批流程</text>
+                <uni-icons type="right" size="16" color="#2563eb" />
+              </button>
+            </template>
+          </view>
           <view v-if="!messages.length" class="chat-home">
             <text class="hero-title">有什么我能帮你的吗？</text>
             <view class="general-manager-prompt-groups">
@@ -888,7 +916,6 @@
         <button :class="drawerLinkClass('todo')" @click="switchTab('todo')"><uni-icons type="checkbox" size="17" color="#0f172a" /><text>待办事项</text></button>
         <button :class="drawerLinkClass('order')" @click="switchTab('order')"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button>
         <button :class="drawerLinkClass('chat')" @click="switchTab('chat')"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button>
-        <reconcile-statement-drawer role-key="general_manager" role-label="总经理" @open-session="openReconcileStatementSession" />
         <view class="drawer-section">
           <view class="drawer-title"><uni-icons type="folder" size="18" color="#b45309" /><text>项目</text></view>
           <view v-if="projectLoading" class="session-empty">正在同步项目...</view>
@@ -919,9 +946,15 @@
           </template>
         </view>
         <view class="drawer-section">
-          <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>历史记录</text></view>
-          <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
-          <view v-else-if="!historyRows.length" class="session-empty">暂无历史会话</view>
+          <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>对话</text></view>
+          <reconcile-statement-drawer
+            role-key="general_manager"
+            role-label="总经理"
+            :show-header="false"
+            @open-session="openReconcileStatementSession"
+          />
+          <view v-if="historyLoading" class="session-empty">正在读取对话...</view>
+          <view v-else-if="!historyRows.length" class="session-empty">暂无其他对话</view>
           <template v-else>
             <button v-for="session in historyRows" :key="session.sessionId" class="session-row" @click="openHistory(session)">
               <text>{{ session.title }}</text>
@@ -992,6 +1025,9 @@ const generalManagerReconcileChainRow = ref(null)
 const generalManagerReconcileChainNodes = ref([])
 const generalManagerReconcileChainLoading = ref(false)
 const generalManagerReconcileChainError = ref('')
+const generalManagerReconcileConversationDetail = ref(null)
+const generalManagerReconcileConversationLoading = ref(false)
+const generalManagerReconcileConversationError = ref('')
 const priceApprovalPopup = ref(null)
 const priceApprovalLoading = ref(false)
 const priceApprovalError = ref('')
@@ -1105,6 +1141,57 @@ const activeGeneralManagerReconcileApprovalSteps = computed(() => {
 })
 const activeGeneralManagerReconcileLatestDispute = computed(() => latestReconcileDispute(activeGeneralManagerReconcileDetail.value || {}))
 const activeGeneralManagerReconcileDisputeComparison = computed(() => reconcileDisputeStatementComparison(activeGeneralManagerReconcileDetail.value || {}))
+const activeGeneralManagerReconcileConversation = computed(() => isReconcileConversationSession(record(sessionState.value)))
+const activeGeneralManagerReconcileReference = computed(() => {
+  const state = record(sessionState.value)
+  const procurementContext = record(state.procurementContext)
+  const statementId = Number(firstText(procurementContext.statementId, procurementContext.statement_id))
+  return {
+    statementId: statementId > 0 ? statementId : 0,
+    statementNo: firstText(procurementContext.statementNo, procurementContext.statement_no),
+    taskId: firstText(
+      state.currentTaskId,
+      state.current_task_id,
+      state.taskId,
+      state.task_id,
+      procurementContext.taskId,
+      procurementContext.task_id
+    )
+  }
+})
+const activeGeneralManagerReconcileConversationStatement = computed(() => record(generalManagerReconcileConversationDetail.value?.statement))
+const activeGeneralManagerReconcileConversationRows = computed(() => normalizeList(
+  generalManagerReconcileConversationDetail.value?.details
+  || generalManagerReconcileConversationDetail.value?.detailList
+  || generalManagerReconcileConversationDetail.value?.detail_list
+  || generalManagerReconcileConversationDetail.value?.rows
+))
+const activeGeneralManagerReconcileConversationApprovalSteps = computed(() => normalizeList(
+  generalManagerReconcileConversationDetail.value?.approvalSteps
+  || generalManagerReconcileConversationDetail.value?.approval_steps
+  || generalManagerReconcileConversationDetail.value?.workflowSteps
+  || generalManagerReconcileConversationDetail.value?.workflow_steps
+  || generalManagerReconcileConversationDetail.value?.steps
+))
+const activeGeneralManagerReconcileConversationTitle = computed(() => {
+  const statement = activeGeneralManagerReconcileConversationStatement.value
+  return [
+    firstText(statement.statementNo, statement.statement_no, activeGeneralManagerReconcileReference.value.statementNo, '正式对账单'),
+    firstText(statement.statusLabel, statement.status_label, statement.status)
+  ].filter(Boolean).join(' · ')
+})
+const activeGeneralManagerReconcileConversationSummaryItems = computed(() => {
+  const statement = activeGeneralManagerReconcileConversationStatement.value
+  const rows = activeGeneralManagerReconcileConversationRows.value
+  const currency = firstText(statement.currency, rows[0]?.currency, 'CNY')
+  return [
+    { label: '对账单号', value: firstText(statement.statementNo, statement.statement_no, activeGeneralManagerReconcileReference.value.statementNo, '-') },
+    { label: '对账月份', value: firstText(statement.statementMonth, statement.statement_month, '-') },
+    { label: '对账对象', value: firstText(statement.partnerName, statement.partner_name, '-') },
+    { label: '明细数量', value: `${rows.length} 条` },
+    { label: '价税合计', value: generalManagerReconcileMoney(statement.amountWithTax ?? statement.amount_with_tax ?? 0, currency) }
+  ]
+})
 const generalManagerReconcileChainTitle = computed(() => displayText(
   generalManagerReconcileChainRow.value?.ledgerNo ||
   generalManagerReconcileChainRow.value?.ledger_no ||
