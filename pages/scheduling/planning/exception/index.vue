@@ -572,7 +572,7 @@ function backfillMachineStatus() {
 }
 
 onMounted(async () => {
-  initialized.value = await authGuard(['scheduling:smart:list', 'scheduling:preplan:query'])
+  initialized.value = await authGuard(['scheduling:exception:list', 'scheduling:smart:list', 'scheduling:preplan:query'])
   if (initialized.value) {
     loadResources()
     reloadList()

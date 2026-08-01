@@ -873,7 +873,7 @@ watch([orderSearch, orderStatus], () => {
 })
 
 onMounted(async () => {
-  initialized.value = await authGuard(['scheduling:order:query', 'scheduling:smart:list', 'scheduling:preplan:query'])
+  initialized.value = await authGuard(['scheduling:order:list', 'scheduling:order:query', 'scheduling:smart:list', 'scheduling:preplan:query'])
   if (initialized.value) await loadOrders()
 })
 onShow(() => {

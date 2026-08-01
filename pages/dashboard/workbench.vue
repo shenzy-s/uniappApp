@@ -820,7 +820,7 @@ function buildPurchaseTodos(summary = {}) {
     { key: 'splitItems', label: '待拆单', mark: '拆', path: '/pages/purchase/splitGroup/index', tone: 'primary' },
     { key: 'decisionItems', label: '待决策', mark: '供', path: '/pages/purchase/request/index', tone: 'primary' },
     { key: 'pricingItems', label: '待报价', mark: '价', path: '/pages/purchase/request/index', tone: 'warning' },
-    { key: 'arrivalItems', label: '待入库', mark: '到', path: '/pages/purchase/supplierInbound/index', tone: 'success' },
+    { key: 'arrivalItems', label: '到货通知', mark: '到', path: '/pages/purchase/arrivalConfirm/index', tone: 'success' },
     { key: 'exceptionItems', label: '异常', mark: '异', path: '/pages/exception/index', tone: 'danger' },
     { key: 'enhancementItems', label: '流程增强', mark: '补', path: '/pages/purchase/request/index', tone: 'warning' },
   ]

@@ -3660,13 +3660,17 @@ function todoDetailIndexLabel(detail = {}, index = 0) {
 }
 
 function todoDrawingSourceRecords(detail = {}) {
-  return [record(detail)]
+  const source = record(detail)
+  const snapshot = ['drawingSnapshot', 'drawing_snapshot']
+    .map((key) => record(source[key]))
+    .find(recordHasValues) || {}
+  return [source, snapshot].filter(recordHasValues)
 }
 
 function todoDetailDrawingInfo(detail = {}) {
   const records = todoDrawingSourceRecords(detail)
-  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url'])
-  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url'])
+  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url', 'previewUrl', 'preview_url'])
+  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url', 'downloadUrl', 'download_url'])
   const status = firstRecordText(records, ['drawingStatus', 'drawing_status'])
   const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label'])
   const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name'])
@@ -3872,6 +3876,8 @@ function toggleTodoDetailGroup(todo = {}, group = {}, index = 0) {
 }
 
 function isPendingSplitTodo(todo = {}) {
+  const source = record(todo)
+  if (!Object.keys(source).length) return false
   const states = workbenchStateValues(todo).map((value) => firstText(value).toLowerCase())
   if (states.some((value) => ['split', 'pending_split', 'split_pending', 'pending_receive_site', 'split_grouped'].includes(value))) {
     return true
@@ -4823,7 +4829,7 @@ async function openPublishInquiryPopup(todo) {
   publishInquiryGroups.value = sourceGroups.map((group, index) => normalizePublishGroup(group, todo, index))
   resetExpandedPublishGroups()
   const canProcess = todoClaimStatus(todo) === 'not_required' || todoCanProcess(todo)
-  const shouldLoadRemoteSplitDetail = Boolean(publishSplitDetailLookupValue(todo))
+  const shouldLoadRemoteSplitDetail = canProcess && Boolean(publishSplitDetailLookupValue(todo))
   publishInquiryRefreshing.value = shouldLoadRemoteSplitDetail
   try {
     if (canProcess) await loadReceiveSites()
@@ -5000,25 +5006,8 @@ async function claimPublishInquiryRequest() {
   try {
     const res = await purchaseAiWorkbenchApi.claimPurchaseRequest(requestId, todoClaimVersion(todo))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '领取采购申请失败')
-    const claimResult = record(res.data)
-    publishInquiryTarget.value = {
-      ...todo,
-      claimStatus: firstText(claimResult.claimStatus, claimResult.claim_status, 'claimed'),
-      claimVersion: numericValue(claimResult.claimVersion ?? claimResult.claim_version) ?? todoClaimVersion(todo),
-      buyerId: claimResult.buyerId ?? claimResult.buyer_id,
-      buyerName: firstText(claimResult.buyerName, claimResult.buyer_name),
-      claimedAt: claimResult.claimedAt ?? claimResult.claimed_at,
-      canClaim: false,
-      canProcess: true
-    }
-    await loadTodoPage({ preserveExpansion: true })
-    const refreshed = erpTodoRows.value.find((item) => todoRequestId(item) === String(requestId))
-    if (refreshed) publishInquiryTarget.value = refreshed
-    await Promise.all([
-      loadReceiveSites(),
-      syncPublishSplitDetailFromErp(publishInquiryTarget.value, { preferRemote: true, force: true })
-    ])
-    applyDefaultPublishReceiveSites()
+    closePublishInquiryPopup()
+    await loadTodoPage()
     toast.showSuccessToast(res.message || '领取成功')
   } catch (error) {
     toast.showErrorToast(error?.message || '领取采购申请失败，请刷新待办后重试。')

@@ -294,10 +294,6 @@
                 },
                 {
                     "type" : "file",
-                    "value" : "api/purchase/supplierInbound.js"
-                },
-                {
-                    "type" : "file",
                     "value" : "api/purchase/supplierOrder.js"
                 },
                 {

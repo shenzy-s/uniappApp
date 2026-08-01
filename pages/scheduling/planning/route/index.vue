@@ -700,7 +700,7 @@ async function deleteHistory(row) {
 }
 
 onMounted(async () => {
-  initialized.value = await authGuard(['scheduling:smart:list', 'scheduling:preplan:query'])
+  initialized.value = await authGuard(['scheduling:routeAdjustment:list', 'scheduling:smart:list', 'scheduling:preplan:query'])
   if (initialized.value) reloadList()
 })
 onShow(() => {

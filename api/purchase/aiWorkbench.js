@@ -632,8 +632,7 @@ export const purchaseAiWorkbenchApi = {
 
   async listPriceApprovalApprovers() {
     try {
-      const data = await caigouRequest({
-        url: '/api/procurement/price-approval/approvers',
+      const data = await http.get('/purchase/price-approval/approvers', null, {
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))

@@ -251,6 +251,21 @@ export const supplierApi = {
     )
   },
 
+  listProcessConfirms(query = {}) {
+    return executeRequest(
+      () => http.get('/supplier-process-confirm/supplier/list', query),
+      '加载加工状态确认失败',
+      { rows: [], total: 0 }
+    )
+  },
+
+  confirmProcess(data) {
+    return executeRequest(
+      () => http.post('/supplier-process-confirm/confirm', data),
+      '提交加工状态确认失败'
+    )
+  },
+
   listDeliveryExceptions(query = {}) {
     return executeRequest(
       () => http.get('/supplier/delivery-exception/list', query),

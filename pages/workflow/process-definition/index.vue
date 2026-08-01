@@ -119,7 +119,7 @@
             <text class="foot-text">{{ displayText(item.processName) }}</text>
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">节点</button>
-              <button class="primary-soft-btn mini-btn" @click.stop="openForm(item)">编辑</button>
+              <button v-if="canEdit" class="primary-soft-btn mini-btn" @click.stop="openForm(item)">编辑</button>
             </view>
           </view>
         </view>
@@ -128,12 +128,12 @@
       <view class="page-bottom-space"></view>
     </z-paging>
 
-    <button v-if="!selectedIds.length" class="add-fab" @click="openForm()">
+    <button v-if="canAdd && !selectedIds.length" class="add-fab" @click="openForm()">
       <uni-icons type="plusempty" size="22" color="#ffffff" />
       <text>新增</text>
     </button>
 
-    <view v-if="selectedIds.length" class="batch-bar">
+    <view v-if="canRemove && selectedIds.length" class="batch-bar">
       <text>已选 {{ selectedIds.length }} 项</text>
       <button class="batch-btn ghost" @click="clearSelection">取消</button>
       <button class="batch-btn danger" @click="confirmBatchDelete">批量删除</button>
@@ -211,7 +211,7 @@
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button class="primary-btn action-btn" @click="editFromDetail">编辑</button>
+          <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
         </view>
       </view>
     </uni-popup>
@@ -289,10 +289,13 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { processDefinitionApi } from '../api/workflow/processDefinition'
-import { authGuard } from '../router/guard'
+import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
 const ACCESS_PERMISSIONS = ['workflow:process:list', 'workflow:process:query', 'workflow:list', 'workflow:processDefinition:list']
+const canAdd = computed(() => hasAnyPermission(['workflow:process:add']))
+const canEdit = computed(() => hasAnyPermission(['workflow:process:edit']))
+const canRemove = computed(() => hasAnyPermission(['workflow:process:remove']))
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
