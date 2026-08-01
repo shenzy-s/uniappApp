@@ -2249,7 +2249,7 @@ export default {
             icon: '账',
             iconBg: '#eff6ff',
             iconColor: '#2563eb',
-            path: '/pages/reconcile/statement/index',
+            path: '/pages/reconcile/statement/index?entry=processor',
             permissions: ['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail', 'supplier:reconcile:page', 'supplier:reconcile:list'],
             accessRoles: [PROCESSOR_ROLE_KEY],
             routeKeys: [
@@ -2369,8 +2369,6 @@ export default {
             ],
             routeKeys: [
               'reconcile/statement|statement|ReconcileStatement|对账单管理',
-              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账',
-              'reconcile/statement|processorReconcile|ProcessorReconcileStatement|加工方对账单',
               'reconcile/statement|reconcile/statement|ReconcileStatement|对账单管理',
             ],
             alwaysShowInHome: true,
@@ -2617,8 +2615,8 @@ export default {
       ['entrust/log', '/pages/entrust/operationLog/index'],
       ['entrust/operationLog', '/pages/entrust/operationLog/index'],
       ['reconcile/statement', '/pages/reconcile/statement/index'],
-      ['processorReconcile', '/pages/reconcile/statement/index'],
-      ['supplierReconcile', '/pages/reconcile/statement/index'],
+      ['processorReconcile', '/pages/reconcile/statement/index?entry=processor'],
+      ['supplierReconcile', '/pages/reconcile/statement/index?entry=supplier'],
       ['ai/procurementConversation', '/pages/purchase/aiConversation/index'],
     ])
 
@@ -2693,16 +2691,30 @@ export default {
       return rawQuery ? `${normalized}?${rawQuery}` : normalized
     }
 
+    function ensureRoleScopedReconcilePath(path) {
+      const resolved = ensureRegisteredPath(path)
+      if (!resolved) return ''
+      const [rawPath, rawQuery = ''] = resolved.split('?')
+      if (rawPath !== '/pages/reconcile/statement/index' || /(?:^|&)entry=/.test(rawQuery) || isAdmin.value) {
+        return resolved
+      }
+      const actorType = roleKeys.value.includes(PROCESSOR_ROLE_KEY)
+        ? 'processor'
+        : roleKeys.value.includes('supplier') ? 'supplier' : ''
+      if (!actorType) return resolved
+      return `${rawPath}?${rawQuery ? `${rawQuery}&` : ''}entry=${actorType}`
+    }
+
     function resolveAppPath(route = {}, mappedItem = null) {
       const aiPath = resolveAiConversationPath(route)
       if (aiPath) return ensureRegisteredPath(aiPath)
-      if (mappedItem?.path) return ensureRegisteredPath(mappedItem.path)
+      if (mappedItem?.path) return ensureRoleScopedReconcilePath(mappedItem.path)
 
       const candidates = getRoutePathCandidates(route)
       for (const candidate of candidates) {
         const aliasPath = appPathAliases.get(candidate)
         if (aliasPath && ensureRegisteredPath(aliasPath)) {
-          return ensureRegisteredPath(aliasPath)
+          return ensureRoleScopedReconcilePath(aliasPath)
         }
       }
 
@@ -2710,7 +2722,7 @@ export default {
         const normalized = normalizeComponentPath(candidate)
         const directPath = ensureRegisteredPath(`/pages/${normalized}/index`) || ensureRegisteredPath(`/pages/${normalized}`)
         if (directPath) {
-          return directPath
+          return ensureRoleScopedReconcilePath(directPath)
         }
       }
       return ''

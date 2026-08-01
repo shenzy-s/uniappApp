@@ -816,11 +816,20 @@ const disputeScopeOptions = [
   { text: '单条异议', value: 'line' },
 ]
 
-const isInternalUser = computed(() => hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
-const isExternalUser = computed(() => !isInternalUser.value)
+const entryActorType = computed(() => {
+  const entry = trimText(entryMode.value).toLowerCase()
+  if (entry === 'supplier' || entry === 'processor') return entry
+  if (entry === 'internal' || hasAnyRole(['admin'])) return ''
+  if (hasAnyRole(['processor'])) return 'processor'
+  if (hasAnyRole(['supplier'])) return 'supplier'
+  return ''
+})
+const isExternalPortalUser = computed(() => Boolean(entryActorType.value))
+const isInternalUser = computed(() => !isExternalPortalUser.value && hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
+const isExternalUser = computed(() => isExternalPortalUser.value || !isInternalUser.value)
 const statusOptions = computed(() => isInternalUser.value ? internalStatusOptions : supplierStatusOptions)
 const quickStatusOptions = computed(() => statusOptions.value)
-const externalActorType = computed(() => trimText(
+const externalActorType = computed(() => entryActorType.value || trimText(
   statementContinuation.value?.actorType
   || statementContinuation.value?.actor_type
   || detail.value?.externalWorkbench?.actorType
