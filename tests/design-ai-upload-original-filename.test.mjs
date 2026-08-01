@@ -6,6 +6,8 @@ const pageSource = readFileSync(new URL("../pages/design/aiConversation/index.vu
 const designApiSource = readFileSync(new URL("../pages/design/api/design/aiConversation.js", import.meta.url), "utf8");
 const rootDesignApiSource = readFileSync(new URL("../api/design/aiConversation.js", import.meta.url), "utf8");
 const managerApiSource = readFileSync(new URL("../pages/design/api/design/managerAiConversation.js", import.meta.url), "utf8");
+const rootManagerApiSource = readFileSync(new URL("../api/design/managerAiConversation.js", import.meta.url), "utf8");
+const wechatUploadSource = readFileSync(new URL("../pages/design/utils/wechatUploadFile.js", import.meta.url), "utf8");
 
 test("design AI upload forwards the selected business filename", () => {
   assert.match(
@@ -20,12 +22,13 @@ test("design AI upload forwards the selected business filename", () => {
   );
 });
 
-test("design AI upload APIs include originalFilename in multipart form data", () => {
-  for (const source of [designApiSource, rootDesignApiSource, managerApiSource]) {
+test("design AI upload APIs use the resolved original filename for WeChat and multipart", () => {
+  for (const source of [designApiSource, rootDesignApiSource, managerApiSource, rootManagerApiSource]) {
     assert.match(
       source,
-      /formData:\s*\{[\s\S]*?sheetType:\s*normalized\.sheetType[\s\S]*?designOrderType:\s*normalized\.designOrderType[\s\S]*?designOrderSubType:\s*normalized\.designOrderSubType[\s\S]*?originalFilename:\s*firstNonEmptyText\(/,
-      "parseDesignUpload should send originalFilename to the Agent upload endpoint"
+      /const originalFilename = firstNonEmptyText\([\s\S]*?normalized\.originalFilename[\s\S]*?normalized\.fileName[\s\S]*?fileName:\s*originalFilename[\s\S]*?formData:\s*\{[\s\S]*?originalFilename/,
+      "the selected filename should drive both the named WeChat copy and the Agent form field"
     );
   }
+  assert.match(wechatUploadSource, /prepareNamedWechatUpload[\s\S]*?copyFile[\s\S]*?destPath:\s*namedFilePath/);
 });
