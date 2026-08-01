@@ -32,8 +32,14 @@ test('web role-conversation routes map to their mobile AI pages', () => {
   assert.match(source, /\['general_manager', '\/pages\/generalManager\/aiConversation\/index'\]/)
 })
 
-test('catalog group primary routes remain reachable without duplicate rows', () => {
+test('catalog group primary routes render as first children instead of parent links', () => {
   assert.match(source, /function catalogPrimaryNode\(node = \{\}\)/)
-  assert.match(source, /parentPath: parent\.primaryItem\?\.path \|\| ''/)
+  assert.match(source, /function catalogPrimaryRouteTitle\(node = \{\}, primaryRoute = \{\}\)/)
+  assert.match(source, /title: catalogPrimaryRouteTitle\(node, primaryRoute\)/)
+  assert.match(source, /parentPath: normalizeText\(parent\.path\)/)
+  assert.match(source, /const groupName = normalizeText\(node\.title\)/)
+  assert.match(source, /createCatalogMenuItem\(primaryNode, \[\.\.\.orderPath, -1, -1\], \{ name: groupName, orderPath \}, routerIndex\)/)
+  assert.match(source, /parentName: groupName,[\s\S]*parentPath: '',/)
+  assert.doesNotMatch(source, /parent\.primaryItem/)
   assert.match(source, /item\.path \? navigateFromDrawerItem\(item\) : toggleMenuParent\(item\.key\)/)
 })

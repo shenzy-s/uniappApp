@@ -3101,9 +3101,9 @@ export default {
         path: unavailable ? '' : appendCatalogQuery(baseItem.path, catalogQuery(node)),
         parentName: parent.name || '',
         parentOrderPath: parent.orderPath || [],
-        parentPath: parent.primaryItem?.path || '',
-        parentDisabled: parent.primaryItem?.disabled || false,
-        parentBadgeText: parent.primaryItem?.badgeText || '',
+        parentPath: normalizeText(parent.path),
+        parentDisabled: parent.disabled === true,
+        parentBadgeText: normalizeText(parent.badgeText),
         disabled: unavailable,
         badgeText: unavailable ? catalogUnavailableBadge(node) : normalizeText(node.badge || baseItem.badgeText),
         catalogDriven: true,
@@ -3112,13 +3112,22 @@ export default {
       }
     }
 
+    function catalogPrimaryRouteTitle(node = {}, primaryRoute = {}) {
+      return normalizeText(
+        primaryRoute.title
+        ?? primaryRoute.menuName
+        ?? primaryRoute.menu_name
+        ?? primaryRoute.name
+      ) || normalizeText(node.title)
+    }
+
     function catalogPrimaryNode(node = {}) {
       const primaryRoute = node.primaryRoute ?? node.primary_route
       if (!primaryRoute) return null
       return {
         ...primaryRoute,
         navKey: `${normalizeText(node.navKey ?? node.nav_key)}#primary`,
-        title: normalizeText(node.title),
+        title: catalogPrimaryRouteTitle(node, primaryRoute),
         kind: 'route',
         status: 'enabled',
         order: catalogNodeOrder(node),
@@ -3128,24 +3137,35 @@ export default {
 
     function collectCatalogItems(nodes = [], rootOrderPath = [], routerIndex, parent = {}) {
       const items = []
+      const seenKeys = new Set()
       toArray(nodes)
         .map((node, index) => ({ node, index, orderPath: [...rootOrderPath, catalogNodeOrder(node, index), index] }))
         .sort((left, right) => compareOrderPath(left.orderPath, right.orderPath))
         .forEach(({ node, orderPath }) => {
           const children = toArray(node.children)
           if (normalizeText(node.kind).toLowerCase() === 'group' && children.length > 0) {
+            const groupName = normalizeText(node.title)
             const primaryNode = catalogPrimaryNode(node)
             const primaryItem = primaryNode
-              ? createCatalogMenuItem(primaryNode, orderPath, parent, routerIndex)
+              ? createCatalogMenuItem(primaryNode, [...orderPath, -1, -1], { name: groupName, orderPath }, routerIndex)
               : null
-            items.push(...collectCatalogItems(children, orderPath, routerIndex, {
-              name: normalizeText(node.title),
+            if (primaryItem) {
+              pushUniqueItem(items, seenKeys, {
+                ...primaryItem,
+                parentName: groupName,
+                parentOrderPath: orderPath,
+                parentPath: '',
+                parentDisabled: false,
+                parentBadgeText: '',
+              })
+            }
+            collectCatalogItems(children, orderPath, routerIndex, {
+              name: groupName,
               orderPath,
-              primaryItem,
-            }))
+            }).forEach((item) => pushUniqueItem(items, seenKeys, item))
             return
           }
-          items.push(createCatalogMenuItem(node, orderPath, parent, routerIndex))
+          pushUniqueItem(items, seenKeys, createCatalogMenuItem(node, orderPath, parent, routerIndex))
         })
       return items
     }
