@@ -51,6 +51,17 @@ test('总经理对账侧边会话不混入普通历史且校验角色归属', ()
   assert.match(generalManager, /loadedRole !== 'general_manager'/)
 })
 
+test('总经理点击侧边对账后进入正式会话并加载网页端对账上下文', () => {
+  const generalManager = read('pages/generalManager/aiConversation/index.vue')
+  assert.match(generalManager, /const sessionState = ref\(\{\}\)/, '总经理页面必须保存已打开会话的 state')
+  assert.match(generalManager, /sessionState\.value = state/, '会话响应必须写入对账上下文')
+  assert.match(generalManager, /async function loadGeneralManagerReconcileConversation/, '缺少正式对账单加载方法')
+  assert.match(generalManager, /function openGeneralManagerReconcileConversationDetail/, '缺少正式对账详情入口')
+  assert.match(generalManager, /applySession\(res\)[\s\S]*await loadGeneralManagerReconcileConversation\(\)/, '侧边会话打开后必须继续加载正式对账单')
+  assert.match(generalManager, /!messages\.length && !activeGeneralManagerReconcileConversation/, '对账会话不能回落到普通新对话首页')
+  assert.match(generalManager, /activeGeneralManagerReconcileConversationApprovalSteps/, '对账会话应展示网页端审批流程')
+})
+
 test('采购主管会话适配器只识别正式对账上下文且不保留投影兼容逻辑', async () => {
   const source = read('api/purchase/managerAiConversationAdapter.js')
   const adapter = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)

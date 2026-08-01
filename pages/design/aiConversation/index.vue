@@ -1714,10 +1714,11 @@ async function refreshCurrentSessionMessages(minAssistantCount = 0, options = {}
   }
   return hasNewAssistantMessage
 }
-function buildDesignUploadOptions() {
+function buildDesignUploadOptions(fileName = '') {
   return designAiConversationApi.normalizeDesignUploadOptions({
     sheetType: designSheetType.value,
-    businessType: designBusinessType.value
+    businessType: designBusinessType.value,
+    fileName
   })
 }
 function changeDesignSheetType(value) { designSheetType.value = value; selectedFile.value = null }

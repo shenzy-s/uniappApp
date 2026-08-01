@@ -3,10 +3,10 @@
     <workbench-reminder />
     <z-paging
       ref="paging"
-      v-model="pagingRows"
+      v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
-      :fixed="false"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -221,7 +221,6 @@ const DELETE_PERMISSIONS = ['system:message:remove', '*:*:*']
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
-const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
 const keyword = ref('')
@@ -298,10 +297,13 @@ async function queryRows(pageNo, pageSize) {
     const res = await messageApi.list(buildParams(pageNo, pageSize))
     const list = normalizeRows(res).map(normalizeMessage)
     total.value = resolveTotal(res, list)
-    rows.value = pageNo === 1 ? list : rows.value.concat(list)
     loaded.value = true
     const noMore = total.value ? pageNo * pageSize >= total.value : list.length < pageSize
-    paging.value?.completeByNoMore(list, noMore)
+    if (paging.value?.completeByNoMore) {
+      paging.value.completeByNoMore(list, noMore)
+    } else {
+      rows.value = pageNo === 1 ? list : rows.value.concat(list)
+    }
     if (pageNo === 1) refreshSummary()
   } catch (error) {
     loaded.value = true

@@ -379,6 +379,24 @@
               <button @click="loadGeneralManagerReconcileConversation(true)">重试</button>
             </view>
             <template v-else-if="generalManagerReconcileConversationDetail">
+              <scroll-view
+                v-if="activeGeneralManagerReconcileConversationApprovalSteps.length"
+                class="gm-reconcile-conversation-flow-scroll"
+                scroll-x
+                :show-scrollbar="false"
+              >
+                <view class="gm-reconcile-conversation-flow">
+                  <view
+                    v-for="step in activeGeneralManagerReconcileConversationApprovalSteps"
+                    :key="`${step.stepCode || step.step_code}-${step.id || step.stepOrder || step.step_order}`"
+                    :class="['gm-reconcile-conversation-flow-step', { done: generalManagerReconcileConversationStepDone(step) }]"
+                  >
+                    <view class="gm-reconcile-conversation-flow-dot" />
+                    <text>{{ step.stepName || step.step_name || '流程节点' }}</text>
+                    <text>{{ generalManagerReconcileStepStatusLabel(step.status) }}</text>
+                  </view>
+                </view>
+              </scroll-view>
               <view class="gm-reconcile-conversation-summary">
                 <view v-for="item in activeGeneralManagerReconcileConversationSummaryItems" :key="item.label">
                   <text>{{ item.label }}</text>
@@ -391,7 +409,7 @@
               </button>
             </template>
           </view>
-          <view v-if="!messages.length" class="chat-home">
+          <view v-if="!messages.length && !activeGeneralManagerReconcileConversation" class="chat-home">
             <text class="hero-title">有什么我能帮你的吗？</text>
             <view class="general-manager-prompt-groups">
               <view v-for="group in generalManagerPromptGroups" :key="group.title" class="general-manager-prompt-group">
@@ -545,7 +563,7 @@
         </scroll-view>
         <view class="gm-reconcile-dialog-footer">
           <button @click="closeGeneralManagerReconcilePreview">关闭</button>
-          <button :disabled="generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask)" @click="approveGeneralManagerReconcile(activeGeneralManagerReconcileTask)">确认通过</button>
+          <button v-if="generalManagerReconcileWorkflowTaskId(activeGeneralManagerReconcileTask)" :disabled="generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask)" @click="approveGeneralManagerReconcile(activeGeneralManagerReconcileTask)">确认通过</button>
         </view>
       </view>
     </uni-popup>
@@ -1009,6 +1027,7 @@ const selectedStatementChain = ref(null)
 const inputText = ref('')
 const messages = ref([])
 const sessionId = ref('')
+const sessionState = ref({})
 const residentSessionId = ref('')
 const sending = ref(false)
 const todoLoading = ref(false)
@@ -3067,6 +3086,10 @@ function generalManagerReconcileStepStatusLabel(status = '') {
   }[firstText(status).toLowerCase()] || displayText(status, '未开始')
 }
 
+function generalManagerReconcileConversationStepDone(step = {}) {
+  return ['approved', 'completed', 'passed', 'done'].includes(firstText(step.status).toLowerCase())
+}
+
 function generalManagerReconcileChainNodeTitle(node = {}) {
   return reconcileDocumentChainNodeTitle(node)
 }
@@ -3208,8 +3231,11 @@ function switchTab(tab) {
   if (tab === 'order') loadTraces()
   if (tab === 'chat') {
     sessionId.value = ''
+    sessionState.value = {}
     messages.value = []
     inputText.value = ''
+    generalManagerReconcileConversationDetail.value = null
+    generalManagerReconcileConversationError.value = ''
   }
 }
 
@@ -3793,8 +3819,15 @@ async function loadHistory() {
 }
 
 function applySession(res = {}) {
-  const data = res.data || {}
-  const state = data.state || data.session?.state || data.conversation?.state || {}
+  const data = record(res.data)
+  const state = record(
+    res.state
+      || data.state
+      || data.session?.state
+      || data.conversation?.state
+      || res.session?.state
+  )
+  sessionState.value = state
   const rows = normalizeList(
     data.messages
       || data.message_list
@@ -3807,6 +3840,12 @@ function applySession(res = {}) {
     const normalizedRows = rows.map(normalizeMessage).filter((item) => item.content || item.cards?.length)
     messages.value = buildFinanceDisplayMessages(normalizedRows, data)
     scrollToBottom()
+  } else {
+    messages.value = []
+  }
+  if (!isReconcileConversationSession(state)) {
+    generalManagerReconcileConversationDetail.value = null
+    generalManagerReconcileConversationError.value = ''
   }
 }
 
@@ -4164,20 +4203,88 @@ function downloadStatement(row) {
   })
 }
 
-async function openHistory(session) {
-  if (!session?.sessionId) return
-  drawerPopup.value?.close()
-  currentTab.value = 'chat'
-  sessionId.value = session.sessionId
-  messages.value = []
-  inputText.value = ''
+async function resolveGeneralManagerReconcileConversationDetail(reference = {}) {
+  let statementId = Number(reference.statementId || 0)
+  if (!(statementId > 0) && reference.statementNo) {
+    const matched = await generalManagerAiConversationApi.findStatementByNo(reference.statementNo)
+    if (matched.code !== API_CODE_SUCCESS) throw new Error(matched.message || '读取正式对账单失败')
+    statementId = Number(firstValue(record(matched.data), ['id', 'statementId', 'statement_id']))
+  }
+  if (!(statementId > 0)) throw new Error('当前对账会话缺少正式对账单引用。')
+  const result = await generalManagerAiConversationApi.getReconcileStatement(statementId)
+  if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
+  const detail = record(result.data)
+  if (!Object.keys(record(detail.statement)).length) throw new Error('正式对账单未返回单据信息。')
+  return detail
+}
+
+async function loadGeneralManagerReconcileConversation(force = false) {
+  if (!activeGeneralManagerReconcileConversation.value || generalManagerReconcileConversationLoading.value) return
+  if (!force && generalManagerReconcileConversationDetail.value) return
+  generalManagerReconcileConversationLoading.value = true
+  generalManagerReconcileConversationError.value = ''
   try {
-    const res = await generalManagerAiConversationApi.getSession(session.sessionId)
+    generalManagerReconcileConversationDetail.value = await resolveGeneralManagerReconcileConversationDetail(
+      activeGeneralManagerReconcileReference.value
+    )
+  } catch (error) {
+    generalManagerReconcileConversationDetail.value = null
+    generalManagerReconcileConversationError.value = error?.message || '读取正式对账单失败'
+  } finally {
+    generalManagerReconcileConversationLoading.value = false
+  }
+}
+
+function openGeneralManagerReconcileConversationDetail() {
+  const detail = record(generalManagerReconcileConversationDetail.value)
+  const statement = record(detail.statement)
+  if (!Object.keys(statement).length) return
+  const reference = activeGeneralManagerReconcileReference.value
+  activeGeneralManagerReconcileTask.value = {
+    domain: 'reconcile',
+    status: reference.taskId ? 'pending' : 'completed',
+    source_biz_id: firstText(statement.id, statement.statementId, statement.statement_id, reference.statementId),
+    payload: {
+      domain: 'reconcile',
+      statement: {
+        ...statement,
+        statementId: firstValue(statement, ['id', 'statementId', 'statement_id']) || reference.statementId,
+        statementNo: firstText(statement.statementNo, statement.statement_no, reference.statementNo)
+      },
+      workflow: reference.taskId ? { taskId: reference.taskId } : {}
+    }
+  }
+  activeGeneralManagerReconcileDetail.value = detail
+  nextTick(() => generalManagerReconcilePreviewPopup.value?.open?.('bottom'))
+}
+
+async function openHistory(session) {
+  const targetSessionId = firstText(session?.sessionId)
+  if (!targetSessionId) return
+  try {
+    const res = await generalManagerAiConversationApi.getSession(targetSessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
-    const state = res.state || res.data?.state || res.session?.state || {}
-    const loadedRole = firstText(state.roleResidentKey, state.roleContextKey)
+    const data = record(res.data)
+    const state = record(res.state || data.state || data.session?.state || data.conversation?.state || res.session?.state)
+    const loadedRole = firstText(
+      state.roleResidentKey,
+      state.role_resident_key,
+      state.roleContextKey,
+      state.role_context_key,
+      data.roleResidentKey,
+      data.role_resident_key,
+      data.roleContextKey,
+      data.role_context_key
+    )
     if (loadedRole !== 'general_manager') throw new Error('该会话不属于总经理，已阻止打开。')
+    drawerPopup.value?.close()
+    currentTab.value = 'chat'
+    sessionId.value = targetSessionId
+    inputText.value = ''
+    generalManagerReconcileConversationDetail.value = null
+    generalManagerReconcileConversationError.value = ''
     applySession(res)
+    await loadGeneralManagerReconcileConversation()
   } catch (error) {
     toast.showErrorToast(error?.message || '加载历史会话失败')
   }
@@ -4492,6 +4599,7 @@ onShow(() => {
 .gm-reconcile-dispute-summary{padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:7rpx}.gm-reconcile-dispute-summary>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.gm-reconcile-dispute-summary>view text:first-child{color:#991b1b;font-size:21rpx;font-weight:900}.gm-reconcile-dispute-summary>view text:last-child{padding:4rpx 8rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:17rpx;font-weight:900}.gm-reconcile-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.gm-reconcile-preview-row.disputed{border:2rpx solid #ef4444;background:#fff1f2}.gm-reconcile-line-dispute{padding:10rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.gm-reconcile-line-dispute>text{color:#7f1d1d;font-size:18rpx;line-height:1.45}.gm-reconcile-line-dispute>text:first-child{font-weight:900;color:#b91c1c}
 .gm-reconcile-chain-note{padding:7rpx 9rpx;border-radius:8rpx;background:#fff7ed;color:#b45309!important}
 .gm-reconcile-chain-node.tone-deduction>text{background:#fff8eb;color:#9a4c08}.gm-reconcile-chain-node.tone-exception>text{background:#f7f2ff;color:#6d28d9}
+.gm-reconcile-conversation-card{margin:0 0 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx;box-sizing:border-box}.gm-reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.gm-reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.gm-reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b;word-break:break-all}.gm-reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.gm-reconcile-conversation-state{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#64748b;font-size:21rpx}.gm-reconcile-conversation-state.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.gm-reconcile-conversation-state.error button{width:auto;min-height:48rpx;margin:0;padding:0 13rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;color:#b91c1c;font-size:19rpx}.gm-reconcile-conversation-flow-scroll{width:100%}.gm-reconcile-conversation-flow{min-width:max-content;padding:4rpx 8rpx 7rpx;display:flex;align-items:flex-start}.gm-reconcile-conversation-flow-step{position:relative;width:150rpx;display:grid;justify-items:center;gap:5rpx;color:#64748b;text-align:center}.gm-reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#cbd5e1}.gm-reconcile-conversation-flow-step:first-child:before{display:none}.gm-reconcile-conversation-flow-dot{z-index:1;width:22rpx;height:22rpx;border:4rpx solid #cbd5e1;border-radius:50%;background:#fff;box-sizing:border-box}.gm-reconcile-conversation-flow-step.done .gm-reconcile-conversation-flow-dot{border-color:#3b82f6;background:#dbeafe}.gm-reconcile-conversation-flow-step>text:nth-child(2){font-size:19rpx;font-weight:900;color:#0f172a}.gm-reconcile-conversation-flow-step>text:last-child{font-size:17rpx;color:#64748b}.gm-reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.gm-reconcile-conversation-summary>view{min-width:0;padding:11rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.gm-reconcile-conversation-summary>view:last-child:nth-child(odd){grid-column:1/-1}.gm-reconcile-conversation-summary text:first-child{font-size:18rpx;color:#64748b}.gm-reconcile-conversation-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.gm-reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 </style>
 
 
