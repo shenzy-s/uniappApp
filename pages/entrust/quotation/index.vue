@@ -392,7 +392,7 @@ import {
   invitationStatusText,
   parseNumberInput,
   trimText,
-} from '../../processor/shared'
+} from '../../../utils/processorShared'
 
 const toast = useToast()
 const paging = ref(null)

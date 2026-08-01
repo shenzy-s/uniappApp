@@ -3,10 +3,10 @@
     <workbench-reminder />
     <z-paging
       ref="paging"
-      v-model="pagingRows"
+      v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
-      :fixed="false"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -487,7 +487,6 @@ const filterPopup = ref(null)
 const detailPopup = ref(null)
 const formPopup = ref(null)
 const importPopup = ref(null)
-const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
 const allRows = ref([])
@@ -970,9 +969,9 @@ async function queryRows(pageNum, pageSize) {
     allRows.value = list
     total.value = list.length
     const pageRows = paginate(list, pageNum, pageSize)
-    rows.value = pageNum === 1 ? pageRows : rows.value.concat(pageRows)
     loaded.value = true
-    paging.value?.complete(pageRows)
+    if (paging.value?.complete) paging.value.complete(pageRows)
+    else rows.value = pageNum === 1 ? pageRows : rows.value.concat(pageRows)
   } catch (error) {
     loaded.value = true
     paging.value?.complete(false)

@@ -1286,6 +1286,24 @@ function applySession(response) {
   scrollToBottom()
 }
 function scrollToBottom() { nextTick(() => { scrollIntoView.value = ''; nextTick(() => { scrollIntoView.value = 'bottom-anchor' }) }) }
+
+function formalReconcileStatementNo(value) {
+  const statementNo = firstText(value)
+  return /^PRS[A-Z0-9-]+$/i.test(statementNo) ? statementNo : ''
+}
+
+async function getReconcileStatementByReference(reference = {}) {
+  const statementNo = formalReconcileStatementNo(reference.statementNo)
+  if (statementNo) {
+    return purchaseManagerAiConversationApi.getReconcileStatementByNo(statementNo, reference.taskId)
+  }
+  const statementId = Number(reference.statementId || 0)
+  if (statementId > 0) {
+    return purchaseManagerAiConversationApi.getReconcileStatement(statementId)
+  }
+  return { code: 400, message: '当前对账记录缺少正式单据标识。' }
+}
+
 async function loadActiveReconcileConversation(force = false) {
   if (!activeReconcileConversation.value || reconcileConversationLoading.value) return
   if (!force && reconcileConversationDetail.value) return
@@ -1297,9 +1315,7 @@ async function loadActiveReconcileConversation(force = false) {
   reconcileConversationLoading.value = true
   reconcileConversationError.value = ''
   try {
-    const result = reference.statementId
-      ? await purchaseManagerAiConversationApi.getReconcileStatement(reference.statementId)
-      : await purchaseManagerAiConversationApi.getReconcileStatementByNo(reference.statementNo, reference.taskId)
+    const result = await getReconcileStatementByReference(reference)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
     reconcileConversationDetail.value = {
       ...reconcileResponseData(result.data),
@@ -1631,7 +1647,11 @@ async function ensureReconcileWorkflowTaskDetail(task = {}) {
   reconcileWorkflowTaskLoadingState.value = { ...reconcileWorkflowTaskLoadingState.value, [key]: true }
   reconcileWorkflowTaskErrors.value = { ...reconcileWorkflowTaskErrors.value, [key]: '' }
   try {
-    const result = await purchaseManagerAiConversationApi.getReconcileStatement(statementId)
+    const result = await getReconcileStatementByReference({
+      statementId,
+      statementNo: reconcileWorkflowStatementNo(task),
+      taskId: reconcileWorkflowTaskId(task)
+    })
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取采购主管对账明细失败')
     const detail = reconcileResponseData(result.data)
     if (!Object.keys(record(detail.statement)).length) throw new Error('对账明细未返回正式对账单信息')
@@ -2283,9 +2303,7 @@ async function openReconcileStatusRecord(item = {}) {
   reconcileBusy.value = 'preview'
   try {
     activeReconcileWorkflowTask.value = null
-    const result = item.statementId
-      ? await purchaseManagerAiConversationApi.getReconcileStatement(item.statementId)
-      : await purchaseManagerAiConversationApi.getReconcileStatementByNo(item.statementNo)
+    const result = await getReconcileStatementByReference(item)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取对账单明细失败')
     reconcilePreview.value = {
       ...reconcileResponseData(result.data),

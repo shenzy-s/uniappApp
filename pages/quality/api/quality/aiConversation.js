@@ -267,7 +267,9 @@ export const qualityAiConversationApi = {
   async submitQualityInspection(input = {}) {
     const taskId = input.taskId ?? input.task_id
     if (!hasText(taskId)) return failure(null, '质检任务缺少 ERP 任务 ID')
-    const { taskId: _taskId, task_id: _taskIdSnake, ...payload } = input
+    const payload = Object.assign({}, input)
+    delete payload.taskId
+    delete payload.task_id
     return inspectionApi.submit(taskId, payload)
   }
 }

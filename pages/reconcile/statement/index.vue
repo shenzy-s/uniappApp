@@ -3,10 +3,11 @@
     <workbench-reminder />
     <z-paging
       ref="paging"
-      v-model="pagingRows"
+      v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
-      :fixed="false"
+      :paging-style="pagingStyle"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -17,8 +18,7 @@
       loading-more-default-text="上拉加载更多"
       @query="queryRows"
     >
-      <template #top>
-        <view class="top-panel">
+      <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
               <text class="page-title">{{ pageTitle }}</text>
@@ -122,8 +122,7 @@
               <text class="section-tip">{{ listTipText }}</text>
             </view>
           </view>
-        </view>
-      </template>
+      </view>
 
       <view v-if="showEmpty" class="empty-card">
         <uni-icons type="folder" size="34" color="#94a3b8" />
@@ -195,7 +194,7 @@
         <view v-if="isInternalUser" class="field-block"><text class="label">伙伴名称</text><uni-easyinput v-model="queryForm.partnerName" placeholder="供应商/加工方名称" :input-border="false" :styles="inputStyles" /></view>
         <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模具号" :input-border="false" :styles="inputStyles" /></view>
         <view class="field-block"><text class="label">来源单号</text><uni-easyinput v-model="queryForm.sourceNo" placeholder="采购/发货/入库/退货单号" :input-border="false" :styles="inputStyles" /></view>
-        <view class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="queryForm.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
+        <view v-if="!isInternalUser" class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="queryForm.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
         <view class="field-block"><text class="label">状态</text><uni-data-checkbox v-model="queryForm.status" mode="button" :localdata="statusOptions" selected-color="#2563eb" /></view>
         <view class="filter-actions">
           <button class="ghost-btn action-btn" @click="resetFilter">重置</button>
@@ -661,7 +660,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { reconcileStatementApi } from '../api/reconcile/statement'
 import { workflowTodoApi } from '../api/workflow/todo'
@@ -692,7 +691,6 @@ const previewPopup = ref(null)
 const chainPopup = ref(null)
 const reviewPopup = ref(null)
 const disputePopup = ref(null)
-const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
 const externalWorkbenchSummary = ref(null)
@@ -726,6 +724,10 @@ const disputeAttachments = ref([])
 const disputeAttachmentUploading = ref(false)
 const disputeAttachmentUploadFailed = ref(false)
 const disputeForm = reactive({ scope: 'statement', detailIds: [], requestedAdjustmentAmount: '', reason: '', idempotencyKey: '' })
+const pagingStyle = {}
+// #ifdef MP-WEIXIN
+pagingStyle.height = '100vh'
+// #endif
 const supplierOptions = ref([])
 const candidateMonthOptions = ref([])
 const completeCandidateMonths = ref([])
@@ -760,7 +762,6 @@ const bizTypeOptions = [
   { text: '五金', value: 'hardware' },
   { text: '零件委外', value: 'part_outsource' },
   { text: '工序委外', value: 'process_outsource' },
-  { text: '委外汇总', value: 'outsource' },
 ]
 const statementTypeTabs = [
   { text: '全部', value: 'all' },
@@ -1021,9 +1022,7 @@ async function queryRows(pageNo, pageSize) {
       uni.setNavigationBarTitle({ title: pageTitle.value })
     }
     total.value = Number(res?.total ?? res?.data?.total ?? list.length) || 0
-    if (pageNo === 1) rows.value = list
-    else rows.value = rows.value.concat(list)
-    completePaging(list)
+    completePaging(list, pageNo, pageSize)
   } catch (error) {
     paging.value?.complete(false)
     toast.showErrorToast(error.message || '加载对账单失败')
@@ -1032,8 +1031,17 @@ async function queryRows(pageNo, pageSize) {
   }
 }
 
-function completePaging(list) {
-  if (paging.value?.complete) paging.value.complete(list)
+function completePaging(list, pageNo = 1, pageSize = 20) {
+  const noMore = total.value ? pageNo * pageSize >= total.value : list.length < pageSize
+  if (paging.value?.completeByNoMore) {
+    paging.value.completeByNoMore(list, noMore)
+  } else if (paging.value?.completeByTotal) {
+    paging.value.completeByTotal(list, total.value)
+  } else if (paging.value?.complete) {
+    paging.value.complete(list)
+  } else {
+    rows.value = pageNo === 1 ? list : rows.value.concat(list)
+  }
 }
 function reload() {
   loaded.value = false
@@ -1042,7 +1050,14 @@ function reload() {
 }
 function reloadList() {
   loaded.value = false
-  paging.value?.reload()
+  if (paging.value?.reload) {
+    paging.value.reload()
+  } else {
+    nextTick(() => {
+      if (paging.value?.reload) paging.value.reload()
+      else queryRows(1, 20)
+    })
+  }
   if (canGenerate.value) loadLaunchCandidateOverview()
 }
 function handleSearch() { reload() }
@@ -2319,7 +2334,11 @@ function normalizeDetailRow(row = {}) {
     currency: row.currency ?? row.currency_code,
   }
 }
-function bizTypeText(value, label) { return label || bizTypeOptions.find((item) => item.value === value)?.text || displayText(value) }
+function bizTypeText(value, label) {
+  if (label) return label
+  if (value === 'outsource') return '委外汇总（只读）'
+  return bizTypeOptions.find((item) => item.value === value)?.text || displayText(value)
+}
 function bizTypeShort(value) {
   if (String(value || '').includes('outsource')) return '委'
   if (value === 'hardware') return '五'
