@@ -272,6 +272,7 @@ import { exceptionApi } from '../../api/quality/exception'
 import { authGuard, hasAnyPermission } from '../../router/guard'
 import { useToast } from '../../hooks/useToast'
 import { useUserStore } from '../../store/user'
+import { BASE_URL } from '../../constants/app'
 
 const props = defineProps({
   embedded: {
@@ -318,10 +319,16 @@ const processActions = [
   { text: '驳回', value: 'reject' },
 ]
 
+function resolveAssetUrl(value) {
+  const path = String(value || '').trim()
+  if (!path || /^(?:https?:|data:|blob:|wxfile:)/i.test(path)) return path
+  return `${String(BASE_URL || '').replace(/\/$/, '')}/${path.replace(/^\/+/, '')}`
+}
+
 const userInfo = computed(() => userStore.userInfo.value || {})
 const displayName = computed(() => userInfo.value.nickName || userInfo.value.nickname || userInfo.value.userName || userInfo.value.username || '平台用户')
 const deptName = computed(() => userInfo.value.deptName || userInfo.value.dept?.deptName || '')
-const avatarUrl = computed(() => userStore.avatar || userInfo.value.avatar || '')
+const avatarUrl = computed(() => resolveAssetUrl(userInfo.value.avatar))
 const permissionKeys = computed(() => toArray(userInfo.value.permissions).map((item) => String(item)))
 const roleKeys = computed(() => toArray(userInfo.value.roles).map(resolveRoleKey).filter(Boolean))
 const isAdminRole = computed(() => permissionKeys.value.includes('*:*:*') || roleKeys.value.includes('admin'))
