@@ -13,10 +13,6 @@ function hasText(value) {
   return value != null && value.length > 0
 }
 
-export function erpApiUrl(path) {
-  return String(path || '').startsWith('/') ? String(path) : `/${String(path || '')}`
-}
-
 function getAuthToken() {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   return hasText(token) ? token : ''
