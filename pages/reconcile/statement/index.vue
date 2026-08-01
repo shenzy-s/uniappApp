@@ -196,7 +196,7 @@
         <view v-if="isInternalUser" class="field-block"><text class="label">伙伴名称</text><uni-easyinput v-model="queryForm.partnerName" placeholder="供应商/加工方名称" :input-border="false" :styles="inputStyles" /></view>
         <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模具号" :input-border="false" :styles="inputStyles" /></view>
         <view class="field-block"><text class="label">来源单号</text><uni-easyinput v-model="queryForm.sourceNo" placeholder="采购/发货/入库/退货单号" :input-border="false" :styles="inputStyles" /></view>
-        <view class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="queryForm.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
+        <view v-if="!isInternalUser" class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="queryForm.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
         <view class="field-block"><text class="label">状态</text><uni-data-checkbox v-model="queryForm.status" mode="button" :localdata="statusOptions" selected-color="#2563eb" /></view>
         <view class="filter-actions">
           <button class="ghost-btn action-btn" @click="resetFilter">重置</button>
@@ -662,7 +662,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { reconcileStatementApi } from '../api/reconcile/statement'
 import { workflowTodoApi } from '../api/workflow/todo'
@@ -765,7 +765,6 @@ const bizTypeOptions = [
   { text: '五金', value: 'hardware' },
   { text: '零件委外', value: 'part_outsource' },
   { text: '工序委外', value: 'process_outsource' },
-  { text: '委外汇总', value: 'outsource' },
 ]
 const statementTypeTabs = [
   { text: '全部', value: 'all' },
@@ -1038,7 +1037,11 @@ async function queryRows(pageNo, pageSize) {
 }
 
 function completePaging(list) {
-  if (paging.value?.complete) paging.value.complete(list)
+  if (paging.value?.completeByTotal) {
+    paging.value.completeByTotal(list, total.value)
+    return
+  }
+  paging.value?.complete?.(list)
 }
 function reload() {
   loaded.value = false
@@ -1047,7 +1050,14 @@ function reload() {
 }
 function reloadList() {
   loaded.value = false
-  paging.value?.reload()
+  if (paging.value?.reload) {
+    paging.value.reload()
+  } else {
+    nextTick(() => {
+      if (paging.value?.reload) paging.value.reload()
+      else queryRows(1, 20)
+    })
+  }
   if (canGenerate.value) loadLaunchCandidateOverview()
 }
 function handleSearch() { reload() }
@@ -2324,7 +2334,11 @@ function normalizeDetailRow(row = {}) {
     currency: row.currency ?? row.currency_code,
   }
 }
-function bizTypeText(value, label) { return label || bizTypeOptions.find((item) => item.value === value)?.text || displayText(value) }
+function bizTypeText(value, label) {
+  if (label) return label
+  if (value === 'outsource') return '委外汇总（只读）'
+  return bizTypeOptions.find((item) => item.value === value)?.text || displayText(value)
+}
 function bizTypeShort(value) {
   if (String(value || '').includes('outsource')) return '委'
   if (value === 'hardware') return '五'
