@@ -598,11 +598,20 @@ function validatePayload(payload) {
     if (payload.inspectionType === 'sampling' && sample <= 0) { toast.showToast(`${label}抽检数量必须大于0`); return false }
     if (sample > inbound) { toast.showToast(`${label}抽检数量不能大于入库数量`); return false }
     if (qtyValue(qualified + unqualified) !== inbound) { toast.showToast(`${label}合格与不合格数量之和需等于入库数量`); return false }
+    if (payload.result === 'qualified' && (qualified !== inbound || unqualified !== 0)) {
+      toast.showToast(`${label}合格结论下合格数量必须等于入库数量，不合格数量必须为0`)
+      return false
+    }
+    if (payload.result === 'unqualified' && (qualified !== 0 || unqualified !== inbound)) {
+      toast.showToast(`${label}不合格结论下不合格数量必须等于入库数量，合格数量必须为0`)
+      return false
+    }
     if (unqualified > 0 && !hasText(item.reason || payload.remark)) { toast.showToast('存在不合格数量时必须填写原因'); return false }
   }
   const totalQualified = payload.details.reduce((sum, item) => sum + qtyValue(item.qualifiedQty), 0)
   const totalUnqualified = payload.details.reduce((sum, item) => sum + qtyValue(item.unqualifiedQty), 0)
   if (payload.result === 'partial' && (!totalQualified || !totalUnqualified)) { toast.showToast('部分合格需同时存在合格和不合格数量'); return false }
+  if (payload.result === 'unqualified' && totalQualified > 0) { toast.showToast('存在合格数量时质检结论应选择部分合格'); return false }
   return true
 }
 async function submitInspect() {

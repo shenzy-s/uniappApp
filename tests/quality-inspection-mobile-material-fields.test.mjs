@@ -22,3 +22,10 @@ test('mobile quality list loads task details without changing the list API contr
   assert.match(mobilePage, /inspectionApi\.detail\(task\.id\)/)
   assert.match(mobilePage, /const hydratedPageRows = await Promise\.all\(pageRows\.map\(hydrateTaskDetails\)\)/)
 })
+
+test('mobile quality submission follows the web quantity validation contract', () => {
+  assert.match(mobilePage, /payload\.result === 'qualified' && \(qualified !== inbound \|\| unqualified !== 0\)/)
+  assert.match(mobilePage, /payload\.result === 'unqualified' && \(qualified !== 0 \|\| unqualified !== inbound\)/)
+  assert.match(mobilePage, /payload\.result === 'unqualified' && totalQualified > 0/)
+  assert.match(mobilePage, /inboundDetailId: row\.inboundDetailId/)
+})

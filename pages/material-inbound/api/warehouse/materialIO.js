@@ -104,46 +104,6 @@ export const materialIOApi = {
     }
   },
 
-  async listPurchaseInboundDetails({ query = '', limit = 100, partnerId = null, orderId = null } = {}) {
-    try {
-      const params = { limit }
-      const keyword = normalizeText(query)
-      if (keyword.length > 0) {
-        params.q = keyword
-      }
-      if (partnerId != null) {
-        params.partnerId = partnerId
-      }
-      if (orderId != null) {
-        params.orderId = orderId
-      }
-      const res = await http.get('/material/mobile/purchase-inbound-details', params)
-      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
-    } catch (error) {
-      return failure(messageText(error?.message, 'load purchase inbound details failed'))
-    }
-  },
-
-  async listPurchaseInboundOrders({ query = '', limit = 200, partnerId = null, orderId = null } = {}) {
-    try {
-      const params = { limit }
-      const keyword = normalizeText(query)
-      if (keyword.length > 0) {
-        params.q = keyword
-      }
-      if (partnerId != null) {
-        params.partnerId = partnerId
-      }
-      if (orderId != null) {
-        params.orderId = orderId
-      }
-      const res = await http.get('/material/mobile/purchase-inbound-orders', params)
-      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
-    } catch (error) {
-      return failure(messageText(error?.message, 'load purchase inbound orders failed'))
-    }
-  },
-
   async listSupplierDeliveries({ query = '', limit = 100, partnerId = null } = {}) {
     try {
       const params = { limit }
