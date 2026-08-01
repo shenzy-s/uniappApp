@@ -71,6 +71,22 @@ export const schedulingWorkbenchApi = {
     )
   },
 
+  outsourceBatchCandidates(query = {}) {
+    return execute(
+      () => schedulingHttp.get('/scheduling/api/outsource-batch/candidates/', cleanQuery(query), { timeout: 15000 }),
+      '加载批量委外候选失败',
+      { tree: [], process_options: [], batch_no_preview: '' }
+    )
+  },
+
+  createOutsourceBatch(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/outsource-batch/create/', payload, { timeout: 20000 }),
+      '创建批量委外失败',
+      {}
+    )
+  },
+
   outsourceOperation(payload = {}) {
     return execute(
       () => schedulingHttp.post('/scheduling/api/machine-schedule/outsource/', payload, { timeout: 20000 }),

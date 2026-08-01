@@ -3,10 +3,10 @@
     <workbench-reminder />
     <z-paging
       ref="paging"
-      v-model="pagingRows"
+      v-model="rows"
       class="page-paging"
       bg-color="#f4f7fb"
-      :fixed="false"
+      :fixed="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -223,7 +223,6 @@ const ACCESS_PERMISSIONS = ['workflow:application:list', 'workflow:myApplication
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
-const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
 const keyword = ref('')
@@ -301,10 +300,13 @@ async function queryRows(pageNo, pageSize) {
     const res = await workflowApplicationApi.list(buildParams(pageNo, pageSize))
     const list = normalizeRows(res).map(normalizeApplication)
     total.value = resolveTotal(res, list)
-    rows.value = pageNo === 1 ? list : rows.value.concat(list)
     loaded.value = true
     const noMore = total.value ? pageNo * pageSize >= total.value : list.length < pageSize
-    paging.value?.completeByNoMore(list, noMore)
+    if (paging.value?.completeByNoMore) {
+      paging.value.completeByNoMore(list, noMore)
+    } else {
+      rows.value = pageNo === 1 ? list : rows.value.concat(list)
+    }
   } catch (error) {
     loaded.value = true
     paging.value?.complete(false)

@@ -2559,7 +2559,7 @@ async function sendMessage() {
     const id = await ensureCurrentSession(content.slice(0, 30) || userText.slice(0, 30) || '设计主管对话')
     if (!id) return
     if (file) {
-      const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, buildDesignUploadOptions())
+      const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, buildDesignUploadOptions(file.name))
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
     }
     if (content) {
@@ -2577,10 +2577,11 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
-function buildDesignUploadOptions() {
+function buildDesignUploadOptions(fileName = '') {
   return designManagerAiConversationApi.normalizeDesignUploadOptions({
     sheetType: designSheetType.value,
-    businessType: designBusinessType.value
+    businessType: designBusinessType.value,
+    fileName
   })
 }
 function changeDesignSheetType(value) { designSheetType.value = value; selectedFile.value = null }

@@ -1,6 +1,7 @@
 import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { designOrderApi } from './order'
+import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
 
 const ROLE_CONTEXT = {
   key: 'design_user',
@@ -86,7 +87,7 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   })
 }
 
-function caigouUploadFile({ url, filePath, name = 'file', formData = {}, timeout = 120000 }) {
+async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', formData = {}, timeout = 120000 }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json'
@@ -97,10 +98,13 @@ function caigouUploadFile({ url, filePath, name = 'file', formData = {}, timeout
     header['x-erp-authorization'] = `Bearer ${token}`
   }
 
-  return new Promise((resolve, reject) => {
-    uni.uploadFile({
+  const prepared = await prepareNamedWechatUpload(filePath, fileName)
+  try {
+    return await new Promise((resolve, reject) => {
+      uni.uploadFile({
       url: caigouUrl(url),
-      filePath,
+      filePath: prepared.filePath,
+      fileName,
       name,
       formData,
       header,
@@ -125,8 +129,11 @@ function caigouUploadFile({ url, filePath, name = 'file', formData = {}, timeout
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
       }
+      })
     })
-  })
+  } finally {
+    await prepared.cleanup()
+  }
 }
 
 function success(data, defaults = {}) {
@@ -405,10 +412,18 @@ export const designAiConversationApi = {
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-upload/parse`,
         filePath,
+        fileName: normalized.fileName,
         formData: {
+          originalFilename: normalized.fileName,
           sheetType: normalized.sheetType,
           designOrderType: normalized.designOrderType,
-          designOrderSubType: normalized.designOrderSubType
+          designOrderSubType: normalized.designOrderSubType,
+          originalFilename: firstNonEmptyText(
+            normalized.originalFilename,
+            normalized.original_filename,
+            normalized.fileName,
+            normalized.file_name
+          )
         },
         timeout: DESIGN_UPLOAD_TIMEOUT
       })
