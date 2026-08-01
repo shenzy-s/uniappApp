@@ -829,11 +829,11 @@
                 <view class="machine-timeline-track">
                   <view v-for="tick in machineTimeTicks" :key="`${row.key}-grid-${tick.key}`" :class="tick.dayStart ? 'machine-time-grid day-start' : 'machine-time-grid'" :style="{ left: `${tick.left}rpx` }" />
                   <view v-if="machineNowLineVisible" class="machine-now-line" :style="machineNowLineStyle" />
-                  <view v-for="segment in row.summarySegments" :key="segment.key" :class="[segment.active ? 'machine-timeline-bar summary active' : 'machine-timeline-bar summary', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, segment.task)"></view>
+                  <view v-for="segment in machineRowSummarySegments(row)" :key="segment.key" :class="[segment.active ? 'machine-timeline-bar summary active' : 'machine-timeline-bar summary', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, segment.task)"></view>
                   <view v-if="machineTimelineTaskVisible(row) && machineTaskBarTotalWidth(row.task) > 0 && machineTaskBarTotalWidth(row.task) <= 90" class="machine-bar-time-label" :style="machineTaskLabelStyle(row.task)">
                     {{ machineCompactTaskTime(row.task) }}
                   </view>
-                  <view v-for="segment in machineTaskBarSegments(row.task)" :key="segment.key" :class="[activeMachineTaskKey === row.task.key ? 'machine-timeline-bar active' : 'machine-timeline-bar', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, row.task)">
+                  <view v-for="segment in machineRowTaskSegments(row)" :key="segment.key" :class="[machineTimelineTaskActive(row) ? 'machine-timeline-bar active' : 'machine-timeline-bar', segment.className]" :style="segment.style" @click.stop="openMachineTaskDetail(row.machine, row.task)">
                     <text v-if="segment.showText">{{ machineCompactTaskTime(row.task) }}</text>
                   </view>
                 </view>
@@ -1849,7 +1849,12 @@
             </label>
             <label class="urgent-field required">
               <text>交付日期</text>
-              <uni-datetime-picker v-model="urgentForm.due" type="date" :clear-icon="false" />
+              <picker mode="date" :value="urgentForm.due || todayDateText()" :disabled="urgentSubmitting" @change="changeUrgentDueDate">
+                <view :class="urgentForm.due ? 'urgent-picker urgent-date-picker' : 'urgent-picker urgent-date-picker placeholder'">
+                  <uni-icons type="calendar" size="18" color="#94a3b8" />
+                  <text>{{ urgentForm.due || '选择日期' }}</text>
+                </view>
+              </picker>
             </label>
             <label class="urgent-field">
               <text>插单依据</text>
@@ -2258,6 +2263,8 @@ const machineScaleOptions = [
 ]
 const MACHINE_TIMELINE_LABEL_WIDTH = 150
 const MACHINE_TIMELINE_MOBILE_LABEL_WIDTH = 210
+const MACHINE_TIMELINE_END_PADDING = 160
+const MACHINE_TIMELINE_MOBILE_END_PADDING = 180
 const MACHINE_PROCESS_COLOR_MAP = {
   S: '#1677ff', SS: '#2f54eb', SS_PIN: '#4096ff',
   Z: '#8c8c8c', X: '#597ef7',
@@ -2552,8 +2559,8 @@ const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.v
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
 const activePreviewRows = computed(() => normalizeList(activePreviewSheet.value?.rows))
 const awardValues = computed(() => buildAwardValues(activeAwardAction.value))
-const machineScheduleRows = computed(() => normalizeList(machineRows.value).map((machine, machineIndex) => {
-  const tasks = normalizeList(machine.tasks || machine.items || machine.assignments).map((task, taskIndex) => {
+const machineScheduleRows = computed(() => normalizeList(machineRows.value).map(record).filter(Boolean).map((machine, machineIndex) => {
+  const tasks = normalizeList(machine.tasks || machine.items || machine.assignments).map(record).filter(Boolean).map((task, taskIndex) => {
     const start = firstText(task.startdate, task.startDate, task.visible_startdate, task.startTime, task.start_time, task.start)
     const end = firstText(task.enddate, task.endDate, task.visible_enddate, task.endTime, task.end_time, task.end)
     const process = firstText(task.process_type, task.processType, task.operationCode, task.operation_code, task.operationName, task.operation_name, task.processName, task.process_name)
@@ -2663,7 +2670,7 @@ const machineTimelineRows = computed(() => machineScheduleRows.value.flatMap((ma
     summarySegments: machineTimelineSummarySegments(machine)
   }]
   if (machine.expanded) {
-    machine.tasks.forEach((task, index) => {
+    normalizeList(machine.tasks).map(record).filter(Boolean).forEach((task, index) => {
       rows.push({ key: `task-${machine.key}-${task.key}-${index}`, type: 'task', machine, task, label: machineTimelineTaskLabel(task) })
     })
   }
@@ -2676,6 +2683,20 @@ function machineTimelineTaskVisible(row = {}) {
   return !machineCollapsedKeys.value.map((item) => firstText(item)).includes(key)
 }
 
+function machineRowSummarySegments(row = {}) {
+  if (row.type !== 'machine') return []
+  return normalizeList(row.summarySegments).map(record).filter((segment) => segment?.key)
+}
+
+function machineRowTaskSegments(row = {}) {
+  if (row.type !== 'task') return []
+  return machineTaskBarSegments(row.task).map(record).filter((segment) => segment?.key)
+}
+
+function machineTimelineTaskActive(row = {}) {
+  return row.type === 'task' && activeMachineTaskKey.value === firstText(row.task?.key)
+}
+
 function machineTimelineSummaryTasks(row = {}) {
   if (row.type !== 'machine') return []
   return normalizeList(row.machine?.tasks).filter((task) => machineTaskBarTotalWidth(task) > 0)
@@ -2683,7 +2704,7 @@ function machineTimelineSummaryTasks(row = {}) {
 
 function machineTimelineSummarySegments(machine = {}) {
   if (machine.expanded) return []
-  return normalizeList(machine.tasks).flatMap((task) => machineTaskBarSegments(task).map((segment) => ({
+  return normalizeList(machine.tasks).map(record).filter(Boolean).flatMap((task) => machineTaskBarSegments(task).map((segment) => ({
     ...segment,
     task,
     key: `summary-${firstText(machine.key, machine.name)}-${firstText(task.key, task.reference)}-${segment.key}`,
@@ -2700,12 +2721,13 @@ function isMachineCompactScreen() {
 }
 
 const machineTimelineLabelWidth = computed(() => isMachineCompactScreen() ? MACHINE_TIMELINE_MOBILE_LABEL_WIDTH : MACHINE_TIMELINE_LABEL_WIDTH)
+const machineTimelineEndPadding = computed(() => isMachineCompactScreen() ? MACHINE_TIMELINE_MOBILE_END_PADDING : MACHINE_TIMELINE_END_PADDING)
 const machineTimelineTrackWidth = computed(() => {
   const minWidth = isMachineCompactScreen() ? 492 : 680
   return Math.max(minWidth, machineTimeTickCount.value * machineTickWidth.value)
 })
 const machineTimelineMinWidth = computed(() => {
-  return machineTimelineLabelWidth.value + machineTimelineTrackWidth.value
+  return machineTimelineLabelWidth.value + machineTimelineTrackWidth.value + machineTimelineEndPadding.value
 })
 const machineTimeRange = computed(() => {
   const from = new Date(`${machineDateFrom.value}T00:00:00`).getTime()
@@ -4316,6 +4338,10 @@ function onUrgentModelPriorityChange(event) {
 
 function onUrgentPriorityChange(event) {
   urgentForm.value.priority = urgentPickerValue(urgentPriorityOptions, event)
+}
+
+function changeUrgentDueDate(event) {
+  urgentForm.value.due = datePickerValue(event)
 }
 
 function onUrgentPartTypeChange(event) {
@@ -6815,16 +6841,16 @@ async function reloadMachineSchedule(resetPage = false) {
     })
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.msg || '加载机台排程失败')
     const data = res.data || {}
-    const rows = normalizeList(data.machines || data.resources || data.rows || data.items || data)
+    const rows = normalizeList(data.machines || data.resources || data.rows || data.items || data).map(record).filter(Boolean)
     machineLoadSummary.value = record(data.summary) || record(data.load) || record(data.loadSummary) || record(data.load_summary) || data || {}
     machineRows.value = rows.map((machine) => ({
       ...machine,
-      tasks: normalizeList(machine.tasks || machine.items || machine.assignments || machine.schedules || machine.taskList || machine.task_list)
+      tasks: normalizeList(machine.tasks || machine.items || machine.assignments || machine.schedules || machine.taskList || machine.task_list).map(record).filter(Boolean)
     }))
     if (focusedOrder) {
       machineRows.value = machineRows.value.map((machine) => ({
         ...machine,
-        tasks: normalizeList(machine.tasks).filter((task) => machineTaskOrder(task) === focusedOrder)
+        tasks: normalizeList(machine.tasks).map(record).filter(Boolean).filter((task) => machineTaskOrder(task) === focusedOrder)
       })).filter((machine) => normalizeList(machine.tasks).length)
     }
     machineTotal.value = Number(data.total || data.count || rows.length || 0)
@@ -6883,10 +6909,10 @@ function machineTaskMatchesContext(task = {}, context = {}) {
 
 function buildMachineFocusedRows(rows = [], context = {}) {
   const resource = firstText(context.resource)
-  return normalizeList(rows).map((machine) => {
+  return normalizeList(rows).map(record).filter(Boolean).map((machine) => {
     const machineName = machineResourceName(machine)
     if (resource && machineName !== resource) return null
-    const tasks = normalizeList(machine.tasks || machine.items || machine.assignments || machine.schedules || machine.taskList || machine.task_list)
+    const tasks = normalizeList(machine.tasks || machine.items || machine.assignments || machine.schedules || machine.taskList || machine.task_list).map(record).filter(Boolean)
       .filter((task) => machineTaskMatchesContext(task, context))
     return tasks.length ? { ...machine, tasks } : null
   }).filter(Boolean)
@@ -9776,6 +9802,9 @@ onShow(() => {
 .urgent-field input,.urgent-picker,.urgent-size-grid input,.urgent-route-row input,.urgent-reason textarea { border:1rpx solid #d6e0eb; border-radius:8rpx; background:#fff; color:#0f172a; box-sizing:border-box; }
 .urgent-field input,.urgent-picker { width:100%; height:62rpx; min-height:62rpx; padding:0 16rpx; font-size:22rpx; }
 .urgent-picker { display:flex; align-items:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.urgent-date-picker { gap:10rpx; }
+.urgent-date-picker.placeholder text { color:#94a3b8; }
+.urgent-date-picker text { min-width:0; color:#0f172a; font-size:22rpx; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .urgent-field-wide { grid-column:1 / -1; }
 .urgent-size-section { margin-top:18rpx; display:grid; gap:8rpx; }
 .urgent-size-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16rpx; }
@@ -10623,38 +10652,39 @@ button::after { border:0; }
   .machine-detail-body { max-height:calc(82vh - 64rpx); padding:12rpx; }
   .machine-detail-grid { grid-template-columns:1fr; }
   .machine-detail-grid > view { grid-template-columns:122rpx minmax(0, 1fr); border-right:0; }
-  .outsource-batch-dialog { width:calc(100vw - 36rpx); height:84vh; max-height:84vh; border-radius:16rpx; }
-  .outsource-batch-head { position:relative; min-height:108rpx; padding:12rpx 76rpx 12rpx 18rpx; align-items:flex-start; flex-wrap:wrap; }
-  .outsource-batch-head > view:first-child text:first-child { font-size:21rpx; }
-  .outsource-batch-head > view:first-child text:last-child { font-size:32rpx; }
+  .outsource-batch-dialog { width:calc(100vw - 24rpx); height:calc(100vh - 220rpx); max-height:86vh; border-radius:16rpx; }
+  .outsource-batch-head { position:relative; min-height:88rpx; padding:10rpx 72rpx 10rpx 18rpx; align-items:center; flex-wrap:wrap; }
+  .outsource-batch-head > view:first-child text:first-child { font-size:19rpx; }
+  .outsource-batch-head > view:first-child text:last-child { font-size:30rpx; }
   .outsource-batch-head-stats { flex:1 1 100%; gap:6rpx; flex-wrap:wrap; }
-  .outsource-batch-head-stats text { height:42rpx; padding:0 10rpx; font-size:21rpx; line-height:40rpx; }
+  .outsource-batch-head-stats text { height:36rpx; padding:0 10rpx; font-size:19rpx; line-height:34rpx; }
   .outsource-batch-head button { position:absolute; top:12rpx; right:14rpx; width:54rpx; height:54rpx; min-height:54rpx; }
-  .outsource-batch-toolbar { padding:13rpx 14rpx; grid-template-columns:1fr 1fr; gap:10rpx; }
-  .outsource-batch-field { gap:8rpx; }
-  .outsource-batch-field > text { font-size:25rpx; }
-  .outsource-batch-tabs,.outsource-batch-select,.outsource-batch-reload { height:66rpx; min-height:66rpx; }
+  .outsource-batch-toolbar { padding:10rpx 12rpx; grid-template-columns:1fr 1fr; gap:8rpx; }
+  .outsource-batch-field { gap:6rpx; }
+  .outsource-batch-field > text { font-size:22rpx; }
+  .outsource-batch-tabs,.outsource-batch-select,.outsource-batch-reload { height:58rpx; min-height:58rpx; }
   .outsource-batch-tabs button { height:58rpx; min-height:58rpx; line-height:58rpx; font-size:24rpx; }
-  .outsource-batch-select { padding:0 14rpx; font-size:25rpx; line-height:64rpx; }
-  .outsource-batch-reload { grid-column:1 / -1; padding:0 12rpx; font-size:24rpx; line-height:66rpx; }
-  .outsource-batch-preview { padding:13rpx 14rpx; grid-template-columns:1fr; gap:7rpx; font-size:24rpx; line-height:1.45; }
-  .outsource-batch-notice { margin:10rpx 12rpx 0; padding:11rpx 12rpx; font-size:23rpx; }
-  .outsource-batch-tree-panel { margin:10rpx 12rpx 0; border-radius:11rpx; }
-  .outsource-batch-tree-title { height:66rpx; padding:0 12rpx; }
-  .outsource-batch-tree-title > text { font-size:27rpx; }
-  .outsource-batch-tree-title button { height:46rpx; min-height:46rpx; padding:0 12rpx; font-size:22rpx; line-height:44rpx; }
-  .outsource-batch-tree-scroll { padding:12rpx; }
-  .outsource-batch-node { min-height:76rpx; grid-template-columns:44rpx 44rpx minmax(0, 1fr); gap:8rpx; margin-bottom:9rpx; }
+  .outsource-batch-select { padding:0 12rpx; font-size:22rpx; line-height:56rpx; }
+  .outsource-batch-reload { grid-column:1 / -1; padding:0 12rpx; font-size:22rpx; line-height:58rpx; }
+  .outsource-batch-preview { padding:9rpx 12rpx; grid-template-columns:1fr; gap:4rpx; font-size:21rpx; line-height:1.35; }
+  .outsource-batch-preview text:last-child { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .outsource-batch-notice { margin:8rpx 12rpx 0; padding:9rpx 12rpx; font-size:21rpx; }
+  .outsource-batch-tree-panel { flex:1 1 auto; min-height:0; margin:8rpx 12rpx 0; border-radius:11rpx; }
+  .outsource-batch-tree-title { height:58rpx; padding:0 12rpx; }
+  .outsource-batch-tree-title > text { font-size:25rpx; }
+  .outsource-batch-tree-title button { height:42rpx; min-height:42rpx; padding:0 10rpx; font-size:20rpx; line-height:40rpx; }
+  .outsource-batch-tree-scroll { padding:10rpx; }
+  .outsource-batch-node { min-height:70rpx; grid-template-columns:42rpx 42rpx minmax(0, 1fr); gap:8rpx; margin-bottom:8rpx; }
   .outsource-batch-expand,.outsource-batch-check { width:40rpx; height:40rpx; min-height:40rpx; border-radius:9rpx; }
   .outsource-batch-copy { padding:12rpx 10rpx 12rpx 0; gap:6rpx; }
   .outsource-batch-copy > view { gap:8rpx; }
   .outsource-batch-copy > view:first-child text:last-child { font-size:26rpx; }
   .outsource-batch-copy > view:last-child text { max-width:210rpx; font-size:21rpx; line-height:1.35; }
   .outsource-batch-tag { height:38rpx; padding:0 11rpx; font-size:21rpx; line-height:38rpx; }
-  .outsource-batch-submit-panel { padding:12rpx 12rpx; grid-template-columns:1fr; gap:11rpx; }
-  .outsource-batch-submit-panel input { height:66rpx; font-size:25rpx; }
-  .outsource-batch-foot { padding:12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.7fr; gap:10rpx; }
-  .outsource-batch-foot button { height:68rpx; min-height:68rpx; padding:0 8rpx; font-size:25rpx; line-height:68rpx; }
+  .outsource-batch-submit-panel { padding:9rpx 12rpx; grid-template-columns:230rpx minmax(0, 1fr); gap:10rpx; }
+  .outsource-batch-submit-panel input { height:58rpx; font-size:22rpx; }
+  .outsource-batch-foot { padding:10rpx 12rpx calc(10rpx + env(safe-area-inset-bottom)); grid-template-columns:1fr 1.7fr; gap:10rpx; }
+  .outsource-batch-foot button { height:62rpx; min-height:62rpx; padding:0 8rpx; font-size:22rpx; line-height:62rpx; }
   .route-adjust-dialog { width:calc(100vw - 48rpx); height:86vh; max-height:86vh; border-radius:16rpx; }
   .route-adjust-head { min-height:0; padding:12rpx 62rpx 12rpx 12rpx; align-items:flex-start; flex-direction:column; gap:10rpx; }
   .route-adjust-head > text { font-size:30rpx; }

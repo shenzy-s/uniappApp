@@ -70,4 +70,11 @@ export const schedulingWorkbenchApi = {
       '执行排产工单操作失败'
     )
   },
+
+  outsourceOperation(payload = {}) {
+    return execute(
+      () => schedulingHttp.post('/scheduling/api/machine-schedule/outsource/', payload, { timeout: 20000 }),
+      '提交工序委外失败'
+    )
+  },
 }

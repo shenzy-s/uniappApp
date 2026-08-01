@@ -164,6 +164,54 @@
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="outsourcePopupRef" type="center" background-color="transparent" :is-mask-click="!outsourceSaving">
+      <view class="outsource-dialog">
+        <view class="outsource-head">
+          <view>
+            <text>确认委外</text>
+            <text>{{ outsourceModalAlertMessage }}</text>
+          </view>
+          <button :disabled="outsourceSaving" @tap="cancelOutsource">
+            <uni-icons type="closeempty" size="21" color="#64748b" />
+          </button>
+        </view>
+        <view class="outsource-body">
+          <view class="outsource-info-grid">
+            <view v-for="row in outsourceDetailRows" :key="row.label">
+              <text>{{ row.label }}</text>
+              <text>{{ row.value }}</text>
+            </view>
+          </view>
+          <view v-if="canShowPartOutsourceScope" class="outsource-field">
+            <text>委外范围</text>
+            <view class="outsource-scope-tabs">
+              <button :class="outsourceScope === 'operation' ? 'active' : ''" :disabled="outsourceSaving" @tap="outsourceScope = 'operation'">工序委外</button>
+              <button :class="outsourceScope === 'part' ? 'active' : ''" :disabled="outsourceSaving || isPartOutsourceScopeDisabled" @tap="outsourceScope = 'part'">零件委外</button>
+            </view>
+          </view>
+          <view class="outsource-field required">
+            <text>交期</text>
+            <picker mode="date" :value="outsourceDueDate || todayDateText()" :start="todayDateText()" :disabled="outsourceSaving" @change="changeOutsourceDueDate">
+              <view :class="outsourceDueDate ? 'outsource-date-input' : 'outsource-date-input placeholder'">
+                <uni-icons type="calendar" size="17" color="#94a3b8" />
+                <text>{{ outsourceDueDate || '请选择委外交期' }}</text>
+              </view>
+            </picker>
+          </view>
+          <view class="outsource-checkbox disabled">
+            <uni-icons type="checkbox-filled" size="18" color="#cbd5e1" />
+            <text>前置工序完成后自动生成委外单</text>
+          </view>
+        </view>
+        <view class="outsource-foot">
+          <button :disabled="outsourceSaving" @tap="cancelOutsource">取消</button>
+          <button class="primary" :disabled="outsourceSaving || !outsourceDueDate" @tap="confirmOutsource">
+            {{ outsourceSaving ? '提交中...' : '确认委外' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
   </view>
 </template>
 
@@ -237,6 +285,25 @@ function formatText(value, fallback = '-') {
 function formatTime(value) {
   if (!value) return '-'
   return String(value).replace('T', ' ').slice(0, 16)
+}
+
+function todayDateText() {
+  const date = new Date()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+function normalizeDateText(value) {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  const direct = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/)
+  if (direct) return `${direct[1]}-${String(direct[2]).padStart(2, '0')}-${String(direct[3]).padStart(2, '0')}`
+  const date = new Date(text.includes('T') ? text : text.replace(' ', 'T'))
+  if (Number.isNaN(date.getTime())) return ''
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
 }
 
 function normalizeStatus(value) {
@@ -319,6 +386,70 @@ function canOutsourceAction(record) {
     && !record?.requiresOutsource
 }
 
+function outsourceContextSnapshot(source = {}, overrides = {}) {
+  const reference = formatText(overrides.reference ?? source.reference, '').trim()
+  const order = formatText(
+    overrides.order
+      ?? overrides.gongdan_id
+      ?? source.order
+      ?? source.gongdan_id
+      ?? source.work_order_no
+      ?? reference,
+    ''
+  ).trim()
+  const process = formatText(
+    overrides.process
+      ?? overrides.process_label
+      ?? source.process
+      ?? source.process_label
+      ?? source.operation,
+    ''
+  ).trim()
+  const partCode = formatText(
+    overrides.part_code
+      ?? overrides.part
+      ?? overrides.item
+      ?? source.part_code
+      ?? source.part
+      ?? source.item
+      ?? source.item_code,
+    ''
+  ).trim()
+  const moldCode = formatText(overrides.mold_code ?? overrides.mold ?? source.mold_code ?? source.mold ?? source.mold_no, '').trim()
+  const projectCode = formatText(overrides.project_code ?? overrides.project ?? source.project_code ?? source.project ?? source.project_no, '').trim()
+  return {
+    ...source,
+    ...overrides,
+    reference,
+    order,
+    process,
+    part_code: partCode,
+    mold_code: moldCode,
+    project_code: projectCode,
+  }
+}
+
+function buildOutsourcePayload(context = {}, options = {}) {
+  const snapshot = outsourceContextSnapshot(context)
+  const dueDate = normalizeDateText(options.due_date || options.required_receive_date)
+  return {
+    reference: snapshot.reference,
+    confirm: true,
+    create_outsource_order: true,
+    defer_until_predecessor_completed: true,
+    outsource_scope: options.outsource_scope || 'operation_process',
+    process: snapshot.process || undefined,
+    part_code: snapshot.part_code || undefined,
+    mold_code: snapshot.mold_code || undefined,
+    project_code: snapshot.project_code || undefined,
+    work_order_no: snapshot.order || undefined,
+    operation_name: snapshot.process || undefined,
+    operation_sequence: snapshot.operation_sequence ?? snapshot.process_sequence ?? undefined,
+    due_date: dueDate || undefined,
+    required_receive_date: dueDate || undefined,
+  }
+}
+
 function getStartActionText(record) {
   const { dbStatus, businessStatus, displayStatus } = getOrderStatusState(record)
   return [dbStatus, businessStatus, displayStatus].includes('paused') ? '继续' : '开始'
@@ -366,6 +497,7 @@ export default {
     const toast = useToast()
     const pagingRef = ref(null)
     const detailPopupRef = ref(null)
+    const outsourcePopupRef = ref(null)
     const orderList = ref([])
     const overview = ref({ process_cards: {} })
     const totalCount = ref(0)
@@ -374,6 +506,10 @@ export default {
     const showAllProcess = ref(false)
     const detailRecord = ref(null)
     const actionLoading = ref({})
+    const outsourcePendingRow = ref(null)
+    const outsourceSaving = ref(false)
+    const outsourceScope = ref('operation')
+    const outsourceDueDate = ref('')
     const listLoading = ref(false)
     const pagingScrollTop = ref(0)
     const pageSize = 10
@@ -443,6 +579,84 @@ export default {
         { label: '质检备注', value: formatText(pick(row, ['quality_remark'])) },
         { label: '开始限制', value: row.start_blocked ? formatText(row.start_block_reason, '是') : '否' },
       ]
+    })
+
+    const outsourceDetailRows = computed(() => {
+      const row = outsourcePendingRow.value || {}
+      return [
+        { label: '工单', value: formatText(row.order || pick(row, ['gongdan_id', 'work_order_no', 'reference'])) },
+        { label: '零件', value: formatText(row.part_code || pick(row, ['part', 'item', 'item_code'])) },
+        { label: '工序', value: formatText(row.process || pick(row, ['process_label', 'operation'])) },
+        { label: '模具编号', value: formatText(row.mold_code || pick(row, ['mold', 'mold_no'])) },
+        { label: '项目编号', value: formatText(row.project_code || pick(row, ['project', 'project_no'])) },
+      ]
+    })
+
+    function sameOutsourcePart(left = {}, right = {}) {
+      const leftOrder = formatText(left.order || left.work_order_no || left.gongdan_id || left.reference, '').trim()
+      const rightOrder = formatText(right.order || right.work_order_no || right.gongdan_id || right.reference, '').trim()
+      const leftPart = formatText(left.part_code || left.item_id || left.item || left.part, '').trim()
+      const rightPart = formatText(right.part_code || right.item_id || right.item || right.part, '').trim()
+      return Boolean(leftOrder && rightOrder && leftOrder === rightOrder)
+        && (!leftPart || !rightPart || leftPart === rightPart)
+    }
+
+    function operationHasStartedForPartOutsource(record = {}) {
+      const { dbStatus, businessStatus } = getOrderStatusState(record)
+      const latestReportType = normalizeStatus(record.latest_report_type || record.latestReportType)
+      const completedQuantity = Number(record.quantity_completed || record.quantityCompleted || 0)
+      return Boolean(
+        record.actual_start
+        || record.actualStart
+        || record.actual_end
+        || record.actualEnd
+        || (Number.isFinite(completedQuantity) && completedQuantity > 0)
+        || ['confirmed', 'running', 'started', 'paused', 'completed', 'closed'].includes(dbStatus)
+        || ['confirmed', 'running', 'started', 'paused', 'completed', 'closed'].includes(businessStatus)
+        || ['start', 'progress', 'pause', 'complete', 'quality'].includes(latestReportType)
+      )
+    }
+
+    function hasStartedOperationInPart(row = outsourcePendingRow.value) {
+      const workOrderNo = formatText(row?.order || row?.work_order_no || row?.gongdan_id, '').trim()
+      if (!workOrderNo) return operationHasStartedForPartOutsource(row)
+      return orderList.value.some((item) => sameOutsourcePart(item.raw || item, row) && operationHasStartedForPartOutsource(item.raw || item))
+    }
+
+    function hasOperationOutsourceInPart(row = outsourcePendingRow.value) {
+      return orderList.value.some((item) => {
+        const record = item.raw || item
+        return sameOutsourcePart(record, row)
+          && !record.part_outsource_active
+          && !record.partOutsourceActive
+          && (record.requires_outsource || record.requiresOutsource || record.is_outsourced || record.isOutsourced)
+      })
+    }
+
+    const canShowPartOutsourceScope = computed(() => {
+      const row = outsourcePendingRow.value
+      return Boolean(row?.reference)
+        && !row?.is_outsourced
+        && !row?.isOutsourced
+        && !row?.requires_outsource
+        && !row?.requiresOutsource
+        && !row?.outsource_blocked_by_started_face
+        && !row?.outsourceBlockedByStartedFace
+    })
+
+    const isPartOutsourceScopeDisabled = computed(() => {
+      const row = outsourcePendingRow.value
+      return !canShowPartOutsourceScope.value || hasStartedOperationInPart(row) || hasOperationOutsourceInPart(row)
+    })
+
+    const outsourceModalAlertMessage = computed(() => {
+      if (isPartOutsourceScopeDisabled.value) {
+        return '该零件已有工序开工、完成或进入工序委外，不能再发起零件委外；工序委外仅允许整道工序全部未开工时发起。'
+      }
+      if (outsourceScope.value === 'part') {
+        return '确认后登记零件委外；前置工序完成后自动触发，并生成委外项目及委外工单。'
+      }
+      return '该操作与工单进度报表的单个委外一致：首道工序立即委外，非首道工序在上一道工序完成后自动触发。'
     })
 
     function normalizeOrder(row, index) {
@@ -595,11 +809,92 @@ export default {
       detailPopupRef.value?.close()
     }
 
+    function openOutsource(record = {}) {
+      if (record?.read_only || record?.readOnly || record?.is_history || record?.isHistory) {
+        toast.showToast('历史数据仅供查看，不能执行委外操作')
+        return
+      }
+      const reference = formatText(pick(record, ['reference', 'gongdan_id', 'order_no'], ''), '').trim()
+      if (!reference) {
+        toast.showToast('未找到工单号，无法执行委外')
+        return
+      }
+      if (record?.part_outsource_active || record?.partOutsourceActive) {
+        toast.showToast('该零件已发起整件委外，不能再对其中工序单独委外')
+        return
+      }
+      if (record?.is_outsourced || record?.isOutsourced || record?.requires_outsource || record?.requiresOutsource) {
+        toast.showToast('该工序已完成委外审批，无需重复委外')
+        return
+      }
+      outsourcePendingRow.value = outsourceContextSnapshot(record, { reference })
+      outsourceScope.value = 'operation'
+      const existingDueDate = normalizeDateText(
+        record.outsource_required_receive_date
+          || record.outsourceRequiredReceiveDate
+          || record.required_receive_date
+          || record.requiredReceiveDate
+          || record.plan_delivery_date
+          || record.planDeliveryDate
+      )
+      outsourceDueDate.value = existingDueDate
+      outsourcePopupRef.value?.open()
+    }
+
+    function cancelOutsource(force = false) {
+      if (outsourceSaving.value && force !== true) return
+      outsourcePopupRef.value?.close()
+      outsourcePendingRow.value = null
+      outsourceScope.value = 'operation'
+      outsourceDueDate.value = ''
+    }
+
+    function changeOutsourceDueDate(event) {
+      outsourceDueDate.value = normalizeDateText(event?.detail?.value)
+    }
+
+    async function confirmOutsource() {
+      const row = outsourcePendingRow.value
+      if (!row?.reference) return toast.showToast('未找到工单号，无法执行委外')
+      if (!outsourceDueDate.value) return toast.showToast('请选择委外交期')
+      if (outsourceSaving.value) return
+      const selectedScope = isPartOutsourceScopeDisabled.value ? 'operation' : outsourceScope.value
+      const requestScope = selectedScope === 'part' ? 'part' : 'operation_process'
+      const payload = buildOutsourcePayload(row, {
+        outsource_scope: requestScope,
+        due_date: outsourceDueDate.value,
+      })
+      const currentScrollTop = pagingScrollTop.value
+      outsourceSaving.value = true
+      actionLoading.value = { ...actionLoading.value, [row.reference]: 'outsource' }
+      try {
+        const res = await schedulingWorkbenchApi.outsourceOperation(payload)
+        if (res.code !== API_CODE_SUCCESS) {
+          toast.showErrorToast(res.msg || '委外失败')
+          return
+        }
+        const data = res.data || {}
+        if (data.success === false || data.error) {
+          toast.showErrorToast(data.error || data.message || '委外失败')
+          return
+        }
+        const deferred = Boolean(data.deferred || data.pending_trigger)
+        const successText = data.message || (deferred ? '手动委外已登记，等待前置工序完成后自动触发' : selectedScope === 'part' ? '零件委外同步成功' : '委外同步成功')
+        toast.showSuccessToast(successText)
+        cancelOutsource(true)
+        await refreshCurrentList()
+        restorePagingScroll(currentScrollTop)
+      } finally {
+        outsourceSaving.value = false
+        actionLoading.value = { ...actionLoading.value, [row.reference]: '' }
+      }
+    }
+
     async function handleAction(record, action) {
       const reference = pick(record, ['reference', 'gongdan_id', 'order_no'], '')
       if (!reference || !canOrderAction(record, action)) return
       if (action === 'outsource') {
-        toast.showToast('请在排产人员AI对话中使用“批量委外”处理工序委外')
+        openOutsource(record)
         return
       }
       const currentScrollTop = pagingScrollTop.value
@@ -634,6 +929,7 @@ export default {
     return {
       pagingRef,
       detailPopupRef,
+      outsourcePopupRef,
       orderList,
       totalCount,
       timeRange,
@@ -646,7 +942,18 @@ export default {
       pageSize,
       detailRecord,
       detailRows,
+      outsourceSaving,
+      outsourceScope,
+      outsourceDueDate,
+      outsourceDetailRows,
+      canShowPartOutsourceScope,
+      isPartOutsourceScopeDisabled,
+      outsourceModalAlertMessage,
       queryList,
+      todayDateText,
+      changeOutsourceDueDate,
+      cancelOutsource,
+      confirmOutsource,
       changeTimeRange,
       changeOrderFilter,
       toggleProcessCards,
@@ -1373,6 +1680,221 @@ export default {
   font-size: 25rpx;
   text-align: right;
   word-break: break-all;
+}
+
+.outsource-dialog {
+  width: calc(100vw - 56rpx);
+  max-width: 720rpx;
+  border-radius: 18rpx;
+  background: #fff;
+  box-shadow: 0 28rpx 80rpx rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+}
+
+.outsource-head {
+  min-height: 88rpx;
+  padding: 20rpx 18rpx 18rpx 24rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  box-sizing: border-box;
+}
+
+.outsource-head > view {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 8rpx;
+}
+
+.outsource-head text:first-child {
+  color: #0f172a;
+  font-size: 30rpx;
+  line-height: 1.2;
+  font-weight: 900;
+}
+
+.outsource-head text:last-child {
+  color: #92400e;
+  font-size: 22rpx;
+  line-height: 1.45;
+}
+
+.outsource-head button {
+  flex: 0 0 auto;
+  width: 52rpx;
+  height: 52rpx;
+  min-height: 52rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.outsource-head button::after,
+.outsource-scope-tabs button::after,
+.outsource-foot button::after {
+  border: 0;
+}
+
+.outsource-body {
+  padding: 20rpx 24rpx 22rpx;
+  display: grid;
+  gap: 18rpx;
+}
+
+.outsource-info-grid {
+  border: 1rpx solid #e2e8f0;
+  border-radius: 12rpx;
+  background: #f8fafc;
+  overflow: hidden;
+}
+
+.outsource-info-grid > view {
+  min-height: 58rpx;
+  padding: 12rpx 14rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  display: grid;
+  grid-template-columns: 130rpx minmax(0, 1fr);
+  gap: 12rpx;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.outsource-info-grid > view:last-child {
+  border-bottom: 0;
+}
+
+.outsource-info-grid text:first-child,
+.outsource-field > text {
+  color: #64748b;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+
+.outsource-info-grid text:last-child {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outsource-field {
+  display: grid;
+  gap: 10rpx;
+}
+
+.outsource-field.required > text::after {
+  content: ' *';
+  color: #ef4444;
+}
+
+.outsource-scope-tabs {
+  height: 58rpx;
+  padding: 4rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4rpx;
+  box-sizing: border-box;
+}
+
+.outsource-scope-tabs button {
+  height: 48rpx;
+  min-height: 48rpx;
+  margin: 0;
+  padding: 0 12rpx;
+  border: 0;
+  border-radius: 8rpx;
+  background: transparent;
+  color: #334155;
+  font-size: 22rpx;
+  line-height: 48rpx;
+  font-weight: 900;
+}
+
+.outsource-scope-tabs button.active {
+  background: #2563eb;
+  color: #fff;
+}
+
+.outsource-scope-tabs button[disabled] {
+  color: #94a3b8;
+}
+
+.outsource-date-input {
+  height: 60rpx;
+  padding: 0 16rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  box-sizing: border-box;
+}
+
+.outsource-date-input text {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 23rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outsource-date-input.placeholder text {
+  color: #94a3b8;
+}
+
+.outsource-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  color: #94a3b8;
+  font-size: 22rpx;
+}
+
+.outsource-foot {
+  padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+  border-top: 1rpx solid #e2e8f0;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 12rpx;
+}
+
+.outsource-foot button {
+  height: 60rpx;
+  min-height: 60rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 23rpx;
+  line-height: 60rpx;
+  font-weight: 900;
+}
+
+.outsource-foot button.primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.outsource-foot button[disabled] {
+  opacity: 0.55;
 }
 
 .list-bottom-space {
