@@ -1385,16 +1385,17 @@ function reconcileWorkflowRecord(task = {}) {
   return getRecord(reconcileTaskPayload(task).workflow) || {}
 }
 function reconcileStatementId(task = {}) {
-  const payload = reconcileTaskPayload(task)
-  const statement = reconcileStatementRecord(task)
+  const source = getRecord(task) || {}
+  const payload = reconcileTaskPayload(source)
+  const statement = reconcileStatementRecord(source)
   return firstText(
     statement.statementId,
     statement.statement_id,
     payload.businessId,
     payload.business_id,
-    task.source_biz_id,
-    task.sourceBizId,
-    task.id
+    source.source_biz_id,
+    source.sourceBizId,
+    source.id
   )
 }
 function reconcileStatementNo(task = {}) {
@@ -1433,17 +1434,21 @@ function reconcileTaskTitle(task = {}) {
   return `${reconcileStepName(task)}：${statementNo}`
 }
 function reconcileTaskStateKey(task = {}) {
-  return reconcileStatementId(task) || taskKey(task)
+  const source = getRecord(task)
+  return source ? (reconcileStatementId(source) || taskKey(source)) : ''
 }
 function reconcileTaskDetail(task = {}) {
-  return reconcileTaskDetails.value[reconcileTaskStateKey(task)] || null
+  const key = reconcileTaskStateKey(task)
+  return key ? (reconcileTaskDetails.value[key] || null) : null
 }
 function reconcileTaskLoading(task = {}) {
-  return Boolean(reconcileTaskLoadingState.value[reconcileTaskStateKey(task)])
+  const key = reconcileTaskStateKey(task)
+  return Boolean(key && reconcileTaskLoadingState.value[key])
 }
 
 function reconcileTaskSubmittingAction(task = {}) {
-  return reconcileSubmittingState.value[reconcileTaskStateKey(task)] || ''
+  const key = reconcileTaskStateKey(task)
+  return key ? (reconcileSubmittingState.value[key] || '') : ''
 }
 
 function reconcileTaskSubmitting(task = {}, action = '') {
@@ -1460,7 +1465,8 @@ function setReconcileTaskSubmitting(task = {}, action = '') {
   reconcileSubmittingState.value = next
 }
 function reconcileTaskError(task = {}) {
-  return reconcileTaskErrors.value[reconcileTaskStateKey(task)] || ''
+  const key = reconcileTaskStateKey(task)
+  return key ? (reconcileTaskErrors.value[key] || '') : ''
 }
 function reconcileRowsFromDetail(detail = {}) {
   const statement = getRecord(detail?.statement) || {}

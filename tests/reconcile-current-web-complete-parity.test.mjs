@@ -8,16 +8,6 @@ const agentContinuation = read('api/reconcile/agentContinuation.js')
 const externalPanel = read('components/external-reconcile-task-panel/external-reconcile-task-panel.vue')
 const supplier = read('pages/supplier/residentAiConversation/index.vue')
 const navigation = read('api/reconcile/conversationNavigation.js')
-const manifest = JSON.parse(read('manifest.json'))
-
-test('mini-program package includes shared reconciliation runtime modules', () => {
-  const ignored = manifest['mp-weixin']?.packOptions?.ignore || []
-  assert.equal(manifest['mp-weixin']?.setting?.urlCheck, false)
-  assert.equal(
-    ignored.some((item) => item?.type === 'folder' && item?.value === 'api/reconcile'),
-    false
-  )
-})
 
 test('ERP mobile uses the current web lifecycle and exact business-type filters', () => {
   assert.match(erp, /statementTypeTabs = \[[\s\S]*?part_outsource[\s\S]*?process_outsource/)

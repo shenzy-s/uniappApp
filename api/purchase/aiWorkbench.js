@@ -655,7 +655,7 @@ export const purchaseAiWorkbenchApi = {
 
   async getQuoteApprovalPreview(groupId) {
     try {
-      const data = await http.get(erpApiUrl(`/purchase/decision/${encodeURIComponent(groupId)}/quote-approval-preview`), null, {
+      const data = await http.get(`/purchase/decision/${encodeURIComponent(groupId)}/quote-approval-preview`, null, {
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
