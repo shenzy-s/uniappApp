@@ -2588,29 +2588,42 @@ function changeDesignSheetType(value) { designSheetType.value = value; selectedF
 function changeDesignBusinessType(value) { designBusinessType.value = value }
 function prepareRepairUpload() { chooseDesignFile('mold_repair') }
 function chooseDesignFile(uploadSheetType = designSheetType.value) {
-  const choose = uni.chooseMessageFile || uni.chooseFile
+  const useMessageFilePicker = typeof uni.chooseMessageFile === 'function'
+  const choose = useMessageFilePicker ? uni.chooseMessageFile : uni.chooseFile
   if (!choose) {
     toast.showErrorToast('当前端不支持选择文件')
     return
   }
   const sheetType = firstText(typeof uploadSheetType === 'string' ? uploadSheetType : '', designSheetType.value, 'hardware')
-  choose({
+  const options = {
     count: 1,
     type: 'file',
-    extension: sheetType === 'mold_repair' ? ['dxf'] : ['xls', 'xlsx', 'csv'],
     success: (res) => {
       const file = res.tempFiles?.[0] || null
       if (!file) return
-      const name = firstText(file.name, file.path, file.tempFilePath)
-      if (sheetType === 'mold_repair' && !/\.dxf$/i.test(name)) {
-        toast.showErrorToast('修改图纸仅支持 DXF 文件')
+      const name = firstText(file.name, file.file?.name, file.path, file.tempFilePath)
+      const validFileName = sheetType === 'mold_repair'
+        ? /\.dxf$/i.test(name)
+        : /\.(xls|xlsx|csv)$/i.test(name)
+      if (!validFileName) {
+        toast.showErrorToast(sheetType === 'mold_repair' ? '修改图纸仅支持 DXF 文件' : '料单仅支持 XLS、XLSX、CSV 文件')
         selectedFile.value = null
         return
       }
       designSheetType.value = sheetType
       selectedFile.value = file
+    },
+    fail: (error) => {
+      if (!String(error?.errMsg || '').toLowerCase().includes('cancel')) {
+        toast.showErrorToast('文件选择失败，请重试')
+      }
     }
-  })
+  }
+  // 微信真机的 extension 过滤区分大小写，因此微信端选择后再统一校验。
+  if (!useMessageFilePicker) {
+    options.extension = sheetType === 'mold_repair' ? ['.dxf'] : ['.xls', '.xlsx', '.csv']
+  }
+  choose(options)
 }
 function widgetSections(widget) {
   const sections = normalizeList(widget.sections)
