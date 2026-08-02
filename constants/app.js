@@ -1,7 +1,9 @@
-const ERP_API_URL = 'http://192.168.3.60:9099'
+export const ERP_WEB_URL = 'https://www.2007rlj.com:8815'
+const ERP_API_URL = 'https://www.2007rlj.com:8816'
 const SCHEDULING_BACKEND_URL = ''
-const CAIGOU_BACKEND_URL = 'http://192.168.3.60:19080'
-const DEFAULT_API_HOST = '192.168.3.60'
+export const AGENT_WEB_URL = 'https://www.2007rlj.com:8817'
+const CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
+const DEFAULT_API_HOST = 'www.2007rlj.com'
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -11,14 +13,14 @@ function resolveRuntimeUrl(port) {
   return `${protocol}//${runtimeHost}:${port}`
 }
 
-let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(9099)
+let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(8816)
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
+let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(8818)
 
 // #ifdef H5
-resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(9099)
+resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(8816)
 resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(19080)
+resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(8818)
 // #endif
 
 export const BASE_URL = resolvedBaseUrl
@@ -31,9 +33,9 @@ function resolveCaiGouApiUrl() {
   const base = String(BASE_URL || '').trim()
   const match = base.match(/^(https?:\/\/)(\[[^\]]+\]|[^/:?#]+)(?::\d+)?/i)
   if (match) {
-    return `${match[1]}${match[2]}:19080`
+    return `${match[1]}${match[2]}:8818`
   }
-  return resolveRuntimeUrl(19080)
+  return resolveRuntimeUrl(8818)
 }
 
 export const CAIGOU_API_URL = resolveCaiGouApiUrl()

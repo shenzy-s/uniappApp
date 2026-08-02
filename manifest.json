@@ -210,6 +210,10 @@
                 },
                 {
                     "type" : "file",
+                    "value" : "api/reconcile/agentContinuation.js"
+                },
+                {
+                    "type" : "file",
                     "value" : "api/production/assembly.js"
                 },
                 {
@@ -431,6 +435,10 @@
                 {
                     "type" : "file",
                     "value" : "utils/reconcileWorkflowApproval.js"
+                },
+                {
+                    "type" : "file",
+                    "value" : "utils/processorShared.js"
                 },
                 {
                     "type" : "file",

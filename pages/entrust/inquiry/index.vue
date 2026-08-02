@@ -275,7 +275,7 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { entrustInquiryApi } from '../api/entrust/inquiry'
-import { displayText, formatNumberText, trimText } from '../../../utils/processorShared'
+import { displayText, formatNumberText, trimText } from '../utils/processorShared'
 
 const PAGE_SIZE = 10
 const toast = useToast()

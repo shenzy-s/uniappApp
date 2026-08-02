@@ -626,7 +626,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { financeAiConversationApi } from '../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
-import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
+import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,

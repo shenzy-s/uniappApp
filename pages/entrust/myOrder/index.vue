@@ -310,7 +310,7 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { entrustMyOrderApi } from '../api/entrust/myOrder'
 import { useToast } from '../hooks/useToast'
-import { displayText, formatNumberText, trimText } from '../../../utils/processorShared'
+import { displayText, formatNumberText, trimText } from '../utils/processorShared'
 
 const PAGE_SIZE = 10
 const toast = useToast()

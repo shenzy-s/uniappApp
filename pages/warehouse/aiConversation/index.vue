@@ -922,7 +922,7 @@ import { warehouseApi } from '../api/warehouse/warehouse'
 import { purchaseOrderMoldNo } from '../api/purchase/orderCenterAdapter'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
-import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
+import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
