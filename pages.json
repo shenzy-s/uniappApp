@@ -1051,7 +1051,10 @@
         {
           "path": "query/index",
           "style": {
-            "navigationBarTitleText": "零件状态查询"
+            "navigationBarTitleText": "多模具协同看板",
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#020712",
+            "backgroundColor": "#020712"
           }
         }
       ]

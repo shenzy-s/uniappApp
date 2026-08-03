@@ -345,7 +345,7 @@ test('首页菜单将 AI 管理替换为 AI智能对话并新增追溯中心', (
   assert.doesNotMatch(index, /key: 'aiManagement'[\s\S]{0,120}title: 'AI 管理'/)
   assert.match(index, /normalizedTitle === 'AI 管理'[\s\S]*?return 'AI智能对话'/)
   assert.match(index, /key: 'traceCenter'[\s\S]*?title: '追溯中心'/)
-  assert.match(index, /name: '零件状态查询'[\s\S]*?path: '\/pages\/part-status\/query\/index'/)
+  assert.match(index, /name: '多模具协同看板'[\s\S]*?path: '\/pages\/part-status\/query\/index'/)
   assert.match(index, /name: '项目进度追溯'[\s\S]*?path: '\/pages\/scheduling\/planning\/project\/index'/)
   assert.doesNotMatch(index, /name: '排产项目进度'/)
   assert.match(index, /name: '工序流转追溯'[\s\S]*?badgeText: '建设中'[\s\S]*?disabled: true/)
