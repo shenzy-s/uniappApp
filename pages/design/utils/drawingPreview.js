@@ -1,0 +1,82 @@
+import { STORAGE_KEY_TOKEN } from '../constants/app'
+
+// 图纸预览公共辅助
+// ERP 图纸接口 /entrust/drawing/preview-file/{id} 的行为（见后端 drawing_service.build_preview_file_payload）：
+// - PNG/JPG 图纸：直接返回图片（Content-Type: image/*）
+// - DWG/DXF 等 CAD 图纸：自动转为 DXF 文本返回（Content-Type: application/dxf）
+// 浏览器与小程序都无法直接渲染 DXF，需要按响应类型分流：图片走预览，DXF 交给
+// H5 端 dxf-viewer 渲染组件（components/DxfDrawingPreview.vue）。
+
+function firstTextOf(...values) {
+  for (const value of values) {
+    const text = value == null ? '' : String(value).trim()
+    if (text) return text
+  }
+  return ''
+}
+
+export function fetchDrawingBlob(url) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  return fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include'
+  }).then((response) => {
+    if (!response.ok) throw new Error(`图纸加载失败 (${response.status || '-'})`)
+    return response.blob()
+  })
+}
+
+export function drawingContentTypeIsImage(contentType) {
+  const text = firstTextOf(contentType).toLowerCase()
+  if (!text) return null
+  if (/^image\//.test(text)) return true
+  // octet-stream 等通用类型无法据此判断，交给扩展名 / 文件头判断
+  if (/octet-stream|binary|unknown/.test(text)) return null
+  return false
+}
+
+function drawingContentTypeText(res = {}) {
+  return firstTextOf(res.header?.['content-type'], res.header?.['Content-Type'], res.header?.['content_type'], res.contentType, res.content_type)
+}
+
+export function drawingResponseIsImage(res = {}) {
+  return drawingContentTypeIsImage(drawingContentTypeText(res))
+}
+
+export function drawingResponseIsDxf(res = {}) {
+  const contentType = drawingContentTypeText(res).toLowerCase()
+  if (contentType.includes('dxf')) return true
+  return /\.dxf$/i.test(firstTextOf(res.tempFilePath, res.filePath, res.fileName, res.filename))
+}
+
+export function isImageFileSignature(bytes) {
+  if (!bytes || bytes.length < 8) return false
+  // PNG
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true
+  // JPEG
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true
+  // GIF
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return true
+  // BMP
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return true
+  // WebP
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return true
+  return false
+}
+
+export function sniffBlobImage(blob) {
+  return new Promise((resolve) => {
+    if (!blob || typeof blob.slice !== 'function' || typeof FileReader === 'undefined') {
+      resolve(false)
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => resolve(isImageFileSignature(new Uint8Array(reader.result)))
+    reader.onerror = () => resolve(false)
+    reader.readAsArrayBuffer(blob.slice(0, 16))
+  })
+}
+
+export function isDxfText(text) {
+  return firstTextOf(text).includes('SECTION')
+}

@@ -443,6 +443,10 @@
                 {
                     "type" : "file",
                     "value" : "utils/validate.js"
+                },
+                {
+                    "type" : "folder",
+                    "value" : "static/fonts"
                 }
             ]
         },
