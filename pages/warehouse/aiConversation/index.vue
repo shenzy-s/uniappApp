@@ -164,7 +164,7 @@
                       <text>仓库仅查看入库和退货流水</text>
                       <text>{{ reconcileReviewGroups(task).length }} 张单 / {{ reconcileDetailRows(task).length }} 条</text>
                     </view>
-                    <view v-for="group in reconcileReviewGroups(task).slice(0, 8)" :key="group.key" class="reconcile-review-group">
+                    <view v-for="group in reconcileReviewGroups(task)" :key="group.key" class="reconcile-review-group">
                       <text>{{ group.documentType }} {{ group.documentNo }}</text>
                       <text>{{ reconcileGroupItemSummary(task, group.rows) }}</text>
                       <text>{{ group.rows.length }} 条 / {{ reconcileGroupQuantitySummary(group.rows) }} / {{ reconcileGroupPendingCount(task, group) ? `待复核 ${reconcileGroupPendingCount(task, group)} 条` : '已复核' }}</text>
