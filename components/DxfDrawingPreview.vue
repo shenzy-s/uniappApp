@@ -113,6 +113,10 @@ async function loadPreview() {
       clearColor: new THREE.Color(0xf5f5f5)
     })
     if (!viewer.HasRenderer()) throw new Error('无法创建 WebGL 渲染器，请检查浏览器设置')
+    // 防御：若容器尺寸测量为 0（布局尚未稳定），强制按当前容器尺寸重建画布，避免空白
+    if (!viewer.GetCanvas()?.width || !viewer.GetCanvas()?.height) {
+      viewer.SetSize(container.clientWidth || 800, container.clientHeight || 600)
+    }
     viewer.Subscribe('message', (ev) => {
       const { level, message } = ev?.detail || {}
       if (level === 'warn' && message) errorMsg.value = message
