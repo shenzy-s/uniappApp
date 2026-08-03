@@ -991,7 +991,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
-import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
+import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import { isReconcileConversationSession } from '../../../api/reconcile/conversationNavigation'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import {

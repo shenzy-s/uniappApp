@@ -409,21 +409,21 @@ export const designAiConversationApi = {
   async parseDesignUpload(sessionId, filePath, options = 'hardware', legacyBusinessType = 'new_model') {
     try {
       const normalized = normalizeDesignUploadOptions(options, legacyBusinessType)
+      const originalFilename = firstNonEmptyText(
+        normalized.originalFilename,
+        normalized.original_filename,
+        normalized.fileName,
+        normalized.file_name
+      )
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-upload/parse`,
         filePath,
-        fileName: normalized.fileName,
+        fileName: originalFilename,
         formData: {
-          originalFilename: normalized.fileName,
           sheetType: normalized.sheetType,
           designOrderType: normalized.designOrderType,
           designOrderSubType: normalized.designOrderSubType,
-          originalFilename: firstNonEmptyText(
-            normalized.originalFilename,
-            normalized.original_filename,
-            normalized.fileName,
-            normalized.file_name
-          )
+          originalFilename
         },
         timeout: DESIGN_UPLOAD_TIMEOUT
       })

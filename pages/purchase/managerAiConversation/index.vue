@@ -578,7 +578,7 @@ import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vu
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import { reconcileConversationNavigationApi } from '../../../api/reconcile/conversationNavigation'
-import { assertAgentReconcileAction } from '../../../api/reconcile/agentContinuation'
+import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,

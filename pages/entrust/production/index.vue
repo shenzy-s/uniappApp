@@ -179,7 +179,7 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { entrustProductionApi } from '../api/entrust/production'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
-import { displayText, formatDateText, formatNumberText, orderStageText, partStatusText } from '../../../utils/processorShared'
+import { displayText, formatDateText, formatNumberText, orderStageText, partStatusText } from '../utils/processorShared'
 
 const ACCESS_PERMISSIONS = ['entrust:production:our']
 
