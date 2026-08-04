@@ -11,7 +11,7 @@
                 </view>
                 <view class="brand-copy">
                     <text class="login-kicker">Procurement Mobile</text>
-                    <text class="login-title">模具智采</text>
+                    <text class="login-title">Mold RY</text>
                     <text class="login-subtitle"
                         >使用平台账号进入移动工作台</text
                     >
@@ -114,11 +114,6 @@
                     <text>{{ loading ? "登录中..." : "登录" }}</text>
                 </button>
             </uni-forms>
-
-            <view class="login-footer">
-                <text class="footer-main">模具智采</text>
-                <text class="footer-sub">Procurement Management System</text>
-            </view>
         </view>
     </view>
 </template>
@@ -639,25 +634,6 @@ export default {
     box-shadow: none;
 }
 
-.login-footer {
-    margin-top: 36rpx;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6rpx;
-}
-
-.footer-main {
-    font-size: 24rpx;
-    font-weight: 600;
-    color: var(--app-text-secondary);
-}
-
-.footer-sub {
-    font-size: 20rpx;
-    color: var(--app-text-muted);
-}
-
 .placeholder {
     color: var(--app-text-muted);
 }
@@ -703,14 +679,6 @@ export default {
 
 .captcha-row > * + * {
   margin-left: 16rpx;
-}
-
-.login-footer {
-  gap: 0;
-}
-
-.login-footer > * + * {
-  margin-top: 6rpx;
 }
 
 @media (max-width: 360px) {

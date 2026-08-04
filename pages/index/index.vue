@@ -23,7 +23,7 @@
             <image src="/static/logo2.png" mode="aspectFit" />
           </view>
           <view class="drawer-brand-text">
-            <text class="drawer-title">模具项目管理系统</text>
+            <text class="drawer-title">Mold RY</text>
             <text class="drawer-subtitle">菜单导航</text>
           </view>
         </view>
