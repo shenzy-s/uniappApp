@@ -923,6 +923,7 @@ import { purchaseOrderMoldNo } from '../api/purchase/orderCenterAdapter'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
+import { isReconcileConversationSession } from '../../../api/reconcile/conversationNavigation'
 import {
   buildReconcileDocumentChain,
   reconcileDocumentChainExceptions,
@@ -1717,6 +1718,7 @@ function applySessionState(state = {}) {
 }
 function normalizeSessionSummary(session = {}) {
   return {
+    ...session,
     sessionId: firstText(session.sessionId, session.session_id, session.id),
     title: firstText(session.title, session.name, '仓库人员对话'),
     updatedAt: firstText(session.updatedAt, session.updated_at, session.createdAt, session.created_at) || new Date().toISOString()
@@ -1737,8 +1739,25 @@ function isWarehouseResidentSession(session = {}) {
   return WAREHOUSE_RESIDENT_SESSION_TITLES.some((residentTitle) => title.includes(residentTitle))
 }
 
+function isWarehouseReconcileHistorySession(session = {}) {
+  if (isReconcileConversationSession(session)) return true
+  const text = [
+    session.title,
+    session.name,
+    session.sessionTitle,
+    session.session_title,
+    session.conversationTitle,
+    session.conversation_title,
+    session.businessTitle,
+    session.business_title
+  ].map((value) => String(value ?? '')).join(' ')
+  return /\u5bf9\u8d26|reconcile/i.test(text)
+}
+
 function filterWarehouseHistorySessions(sessions = []) {
-  return getArray(sessions).filter((session) => !isWarehouseResidentSession(session))
+  return getArray(sessions).filter((session) => (
+    !isWarehouseResidentSession(session) && !isWarehouseReconcileHistorySession(session)
+  ))
 }
 
 function loadLocalSessions() {
@@ -1756,7 +1775,7 @@ function saveLocalSessions() {
   uni.setStorageSync(STORAGE_KEY_WAREHOUSE_AI_SESSIONS, localSessions.value)
 }
 function upsertLocalSession(session) {
-  if (!session.sessionId || isWarehouseResidentSession(session)) return
+  if (!session.sessionId || isWarehouseResidentSession(session) || isWarehouseReconcileHistorySession(session)) return
   localSessions.value = [session, ...localSessions.value.filter((item) => item.sessionId !== session.sessionId)].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 30)
   saveLocalSessions()
 }
@@ -2169,7 +2188,13 @@ function startNewChat() {
   scrollBottom()
 }
 async function openHistorySession(item) {
-  if (!item.sessionId || isWarehouseResidentSession(item)) return
+  if (!item.sessionId || isWarehouseResidentSession(item) || isWarehouseReconcileHistorySession(item)) {
+    if (item.sessionId) {
+      localSessions.value = localSessions.value.filter((session) => session.sessionId !== item.sessionId)
+      saveLocalSessions()
+    }
+    return
+  }
   currentMode.value = 'chat'
   sessionId.value = item.sessionId
   closeSessionDrawer()
