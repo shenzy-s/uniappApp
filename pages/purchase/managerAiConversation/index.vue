@@ -577,7 +577,10 @@ import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
-import { reconcileConversationNavigationApi } from '../../../api/reconcile/conversationNavigation'
+import {
+  reconcileConversationNavigationApi,
+  reconcileStatementReferenceKey
+} from '../../../api/reconcile/conversationNavigation'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import {
   latestReconcileDispute,
@@ -662,8 +665,10 @@ const chatLoading = ref(false)
 const chatError = ref('')
 const lastFailedContent = ref('')
 const reconcileConversationDetail = ref(null)
+const reconcileConversationDetailKey = ref('')
 const reconcileConversationLoading = ref(false)
 const reconcileConversationError = ref('')
+let reconcileConversationLoadToken = 0
 const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -952,6 +957,13 @@ const activeReconcileReference = computed(() => {
   )
   return { statementId: statementId > 0 ? statementId : 0, statementNo, taskId }
 })
+function clearReconcileConversationDetail() {
+  reconcileConversationLoadToken += 1
+  reconcileConversationDetail.value = null
+  reconcileConversationDetailKey.value = ''
+  reconcileConversationLoading.value = false
+  reconcileConversationError.value = ''
+}
 const normalizedReconcileConversationDetail = computed(() => reconcileResponseData(record(reconcileConversationDetail.value)))
 const activeReconcileConversationTitle = computed(() => {
   const data = normalizedReconcileConversationDetail.value
@@ -1276,13 +1288,18 @@ function responseErrorCode(result = {}) { const data = record(result.data); retu
 function approvalFailureMessage(code, fallback) { if (code === 'ERP_APPROVAL_UNAUTHORIZED') return '登录凭证已失效，请重新登录后读取 ERP 审批。'; if (code === 'ERP_APPROVAL_FORBIDDEN') return '当前 ERP 账号无权处理采购主管审批。'; if (code === 'ERP_APPROVAL_VERSION_CONFLICT') return '审批任务版本已变化，请刷新后重试。'; if (code === 'ERP_APPROVAL_TASK_NOT_FOUND') return '审批任务状态已变化，请刷新列表。'; if (code === 'ERP_APPROVAL_COMMENT_REQUIRED') return '请填写 ERP 要求的审批意见后重试。'; if (code === 'ERP_APPROVAL_IDEMPOTENCY_REQUIRED') return '审批请求缺少幂等键，请刷新详情后重试。'; return fallback || 'ERP 审批读取失败，请重试。' }
 function applySession(response) {
   const data = record(response?.data)
-  sessionState.value = response?.state || data.state || data.session?.state || sessionState.value
+  const nextState = response?.state || data.state || data.session?.state || sessionState.value
+  const nextIsReconcile = isReconcileConversationSession(nextState)
+  const nextReferenceKey = nextIsReconcile
+    ? reconcileStatementReferenceKey(record(nextState.procurementContext))
+    : ''
+  if (reconcileConversationDetailKey.value && reconcileConversationDetailKey.value !== nextReferenceKey) {
+    clearReconcileConversationDetail()
+  }
+  sessionState.value = nextState
   const source = sessionState.value.messages || data.messages || data.message_list || data.conversation?.messages
   messages.value = source ? normalizeList(source).map(normalizeMessage) : []
-  if (!isReconcileConversationSession(sessionState.value)) {
-    reconcileConversationDetail.value = null
-    reconcileConversationError.value = ''
-  }
+  if (!nextIsReconcile) clearReconcileConversationDetail()
   scrollToBottom()
 }
 function scrollToBottom() { nextTick(() => { scrollIntoView.value = ''; nextTick(() => { scrollIntoView.value = 'bottom-anchor' }) }) }
@@ -1306,25 +1323,37 @@ async function getReconcileStatementByReference(reference = {}) {
 
 async function loadActiveReconcileConversation(force = false) {
   if (!activeReconcileConversation.value || reconcileConversationLoading.value) return
-  if (!force && reconcileConversationDetail.value) return
   const reference = activeReconcileReference.value
+  const referenceKey = reconcileStatementReferenceKey(reference)
   if (!reference.statementId && !reference.statementNo) {
     reconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
     return
   }
+  if (!force && reconcileConversationDetail.value && reconcileConversationDetailKey.value === referenceKey) return
+  const requestToken = ++reconcileConversationLoadToken
   reconcileConversationLoading.value = true
   reconcileConversationError.value = ''
   try {
     const result = await getReconcileStatementByReference(reference)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
+    if (
+      requestToken !== reconcileConversationLoadToken
+      || reconcileStatementReferenceKey(activeReconcileReference.value) !== referenceKey
+    ) return
     reconcileConversationDetail.value = {
       ...reconcileResponseData(result.data),
       resultMode: 'generated'
     }
+    reconcileConversationDetailKey.value = referenceKey
   } catch (error) {
-    reconcileConversationError.value = error?.message || '读取正式对账单失败'
+    if (
+      requestToken === reconcileConversationLoadToken
+      && reconcileStatementReferenceKey(activeReconcileReference.value) === referenceKey
+    ) {
+      reconcileConversationError.value = error?.message || '读取正式对账单失败'
+    }
   } finally {
-    reconcileConversationLoading.value = false
+    if (requestToken === reconcileConversationLoadToken) reconcileConversationLoading.value = false
   }
 }
 function openActiveReconcileDetail() {
@@ -2723,7 +2752,7 @@ async function submitApproval(action) {
 }
 function openApprovalFromOrder(row) { const approval = matchingApproval(row); if (approval) { currentMode.value = PAGE_MODE.TODO; openApprovalDetail(approval) } }
 function changeMode(mode) { if (!Object.values(PAGE_MODE).includes(mode)) return; currentMode.value = mode; if (mode === PAGE_MODE.TODO) refreshTodoPage(); if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders(); if (mode === PAGE_MODE.CHAT) startNewChat() }
-function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; reconcileConversationDetail.value = null; reconcileConversationError.value = '' }
+function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; clearReconcileConversationDetail() }
 function sendSuggestedPrompt(prompt) {
   currentMode.value = PAGE_MODE.CHAT
   inputText.value = prompt

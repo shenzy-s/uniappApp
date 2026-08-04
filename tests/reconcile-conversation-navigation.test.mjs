@@ -13,8 +13,10 @@ test('手机端对账入口使用正式对账单和普通聊天会话，不再�
   assert.match(navigation, /conversationKind: 'chat'/)
   assert.match(navigation, /businessContextKind: 'reconcile'/)
   assert.match(navigation, /reconcileSessionMatchesStatement/)
+  assert.match(navigation, /isReusableReconcileConversationSession/)
+  assert.match(navigation, /if \(isArchivedReconcileConversationSession\(session\)\) return false/)
   assert.match(navigation, /sidebar-summaries/)
-  assert.match(drawer, /isArchivedReconcileConversationSession/)
+  assert.match(drawer, /isReusableReconcileConversationSession/)
   assert.match(drawer, /setInterval\(refresh, 15000\)/)
   assert.match(manager, /reconcileConversationNavigationApi\.openStatementConversation/)
   assert.doesNotMatch(manager, /conversationKind: 'reconcile_flow'/)
@@ -22,15 +24,15 @@ test('手机端对账入口使用正式对账单和普通聊天会话，不再�
   assert.doesNotMatch(manager, /state\.referenceNo/)
 })
 
-test('手机端对账侧边入口只开放采购主管和总经理', () => {
+test('手机端对账侧边入口开放采购主管、总经理和财务', () => {
   const visibleRoles = [
     ['pages/purchase/managerAiConversation/index.vue', 'purchase_manager'],
-    ['pages/generalManager/aiConversation/index.vue', 'general_manager']
+    ['pages/generalManager/aiConversation/index.vue', 'general_manager'],
+    ['pages/finance/aiConversation/index.vue', 'finance_user']
   ]
   const hiddenRoles = [
     ['pages/quality/aiConversation/index.vue', 'quality_user'],
-    ['pages/warehouse/aiConversation/index.vue', 'warehouse_user'],
-    ['pages/finance/aiConversation/index.vue', 'finance_user']
+    ['pages/warehouse/aiConversation/index.vue', 'warehouse_user']
   ]
   for (const [path, role] of visibleRoles) {
     const page = read(path)
@@ -54,7 +56,7 @@ test('总经理对账侧边会话不混入普通历史且校验角色归属', ()
 test('总经理点击侧边对账后进入正式会话并加载网页端对账上下文', () => {
   const generalManager = read('pages/generalManager/aiConversation/index.vue')
   assert.match(generalManager, /const sessionState = ref\(\{\}\)/, '总经理页面必须保存已打开会话的 state')
-  assert.match(generalManager, /sessionState\.value = state/, '会话响应必须写入对账上下文')
+  assert.match(generalManager, /sessionState\.value = nextState/, '会话响应必须写入对账上下文')
   assert.match(generalManager, /async function loadGeneralManagerReconcileConversation/, '缺少正式对账单加载方法')
   assert.match(generalManager, /function openGeneralManagerReconcileConversationDetail/, '缺少正式对账详情入口')
   assert.match(generalManager, /applySession\(res\)[\s\S]*await loadGeneralManagerReconcileConversation\(\)/, '侧边会话打开后必须继续加载正式对账单')
@@ -89,4 +91,32 @@ test('采购主管手机端把进行中对账放入网页端相同的对话分�
   assert.match(manager, /<reconcile-statement-drawer[\s\S]*?:show-header="false"/)
   assert.match(manager, /\.filter\(\(item\) => !isReconcileConversationSession\(item\)\)/)
   assert.doesNotMatch(reconcileDrawer, /statement\.statementNo/)
+})
+
+test('手机端对账详情按当前对账单身份隔离并丢弃旧请求', () => {
+  const purchase = read('pages/purchase/managerAiConversation/index.vue')
+  const generalManager = read('pages/generalManager/aiConversation/index.vue')
+  const finance = read('pages/finance/aiConversation/index.vue')
+
+  assert.match(purchase, /reconcileConversationDetailKey/)
+  assert.match(purchase, /reconcileConversationLoadToken/)
+  assert.match(purchase, /reconcileStatementReferenceKey\(activeReconcileReference\.value\) !== referenceKey/)
+  assert.match(generalManager, /generalManagerReconcileConversationDetailKey/)
+  assert.match(generalManager, /generalManagerReconcileConversationLoadToken/)
+  assert.match(generalManager, /reconcileStatementReferenceKey\(activeGeneralManagerReconcileReference\.value\) !== referenceKey/)
+  assert.match(finance, /function financeReconcileTaskMatchesStatement/)
+  assert.match(finance, /function openReconcileStatementSession/)
+  assert.match(finance, /await openFinanceReconcileStatement\(statement\)/)
+})
+
+test('finance reconcile sidebar sessions stay out of the generic new-chat home', () => {
+  const finance = read('pages/finance/aiConversation/index.vue')
+  assert.match(finance, /activeFinanceReconcileConversation/)
+  assert.match(finance, /!messages\.length && !activeFinanceReconcileConversation/)
+  assert.match(finance, /async function loadFinanceReconcileConversation/)
+  assert.match(finance, /financeAiConversationApi\.getReconcileStatement\(statementId\)/)
+  assert.match(finance, /financeReconcileConversationReference\.value = statementRecord\(statement\)/)
+  assert.match(finance, /reconcileStatementReferenceKey\(activeFinanceReconcileConversationReference\.value\) !== referenceKey/)
+  assert.match(finance, /async function openFinanceReconcileConversationDetail/)
+  assert.match(finance, /if \(tab === 'chat'\) \{[\s\S]*?clearFinanceReconcileConversation\(\)/)
 })

@@ -58,12 +58,21 @@ export function normalizeReconcileStatementSummary(statement = {}) {
   }
 }
 
+export function reconcileStatementReferenceKey(value = {}) {
+  const statementNo = text(value.statementNo, value.statement_no)
+  if (statementNo) return `statement-no:${statementNo}`
+  const statementId = number(value.statementId ?? value.statement_id ?? value.id)
+  return statementId > 0 ? `statement-id:${statementId}` : ''
+}
+
 export function reconcileSessionMatchesStatement(session = {}, statement = {}) {
   const context = sessionContext(session)
   if (text(context.businessContextKind, context.business_context_kind).toLowerCase() !== 'reconcile') return false
   const contextId = number(context.statementId ?? context.statement_id)
   const contextNo = text(context.statementNo, context.statement_no)
-  return (contextId > 0 && contextId === number(statement.id)) || (contextNo && contextNo === text(statement.statementNo))
+  const statementId = number(statement.id ?? statement.statementId ?? statement.statement_id)
+  const statementNo = text(statement.statementNo, statement.statement_no)
+  return (contextId > 0 && contextId === statementId) || (contextNo && contextNo === statementNo)
 }
 
 export function isArchivedReconcileConversationSession(session = {}) {
@@ -81,6 +90,29 @@ export function isArchivedReconcileConversationSession(session = {}) {
     context.archive_state
   ].map((value) => text(value).toLowerCase())
   return values.some((value) => value === 'archived' || value.includes('archived'))
+}
+
+function sessionRoleKey(session = {}) {
+  const row = record(session)
+  const state = record(row.state)
+  return text(
+    row.roleResidentKey,
+    row.role_resident_key,
+    row.roleContextKey,
+    row.role_context_key,
+    state.roleResidentKey,
+    state.role_resident_key,
+    state.roleContextKey,
+    state.role_context_key
+  ).toLowerCase()
+}
+
+export function isReusableReconcileConversationSession(session = {}, statement = {}, roleKey = '') {
+  if (!reconcileSessionMatchesStatement(session, statement)) return false
+  if (isArchivedReconcileConversationSession(session)) return false
+  const expectedRole = text(roleKey).toLowerCase()
+  const actualRole = sessionRoleKey(session)
+  return !expectedRole || !actualRole || actualRole === expectedRole
 }
 
 export const reconcileConversationNavigationApi = {
@@ -133,7 +165,7 @@ export const reconcileConversationNavigationApi = {
     try {
       const summariesResult = await reconcileConversationNavigationApi.listRoleSessionSummaries(roleKey)
       const summaries = summariesResult.code === 200 && Array.isArray(summariesResult.data) ? summariesResult.data : []
-      const existing = summaries.find((session) => reconcileSessionMatchesStatement(session, statement))
+      const existing = summaries.find((session) => isReusableReconcileConversationSession(session, statement, roleKey))
       const existingId = text(existing?.sessionId, existing?.session_id, existing?.id)
       if (existingId) return apiSuccess({ sessionId: existingId, title: text(existing?.title, statement.businessTitle), reused: true })
 
