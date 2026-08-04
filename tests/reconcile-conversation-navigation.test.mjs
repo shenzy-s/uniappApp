@@ -45,6 +45,24 @@ test('手机端对账侧边入口开放采购主管、总经理和财务', () =>
   }
 })
 
+test('仓库和品质普通历史记录排除对账会话及旧缓存标题', () => {
+  const warehouse = read('pages/warehouse/aiConversation/index.vue')
+  const quality = read('pages/quality/aiConversation/index.vue')
+  const qualityHistory = read('pages/quality/hooks/useRoleAiConversation.js')
+
+  assert.match(warehouse, /function isWarehouseReconcileHistorySession/)
+  assert.match(warehouse, /isReconcileConversationSession\(session\)/)
+  assert.match(warehouse, /!isWarehouseReconcileHistorySession\(session\)/)
+  assert.match(warehouse, /openHistorySession\(item\)[\s\S]*isWarehouseReconcileHistorySession\(item\)/)
+
+  assert.match(quality, /function isQualityReconcileHistorySession/)
+  assert.match(quality, /isReconcileConversationSession\(item\)/)
+  assert.match(quality, /filterSession: \(item\) => !isQualityReconcileHistorySession\(item\)/)
+  assert.match(quality, /openHistorySession\(item\)[\s\S]*isQualityReconcileHistorySession\(item\)/)
+  assert.match(qualityHistory, /filterSession/)
+  assert.match(qualityHistory, /filter\(isVisibleSession\)/)
+})
+
 test('总经理对账侧边会话不混入普通历史且校验角色归属', () => {
   const generalManager = read('pages/generalManager/aiConversation/index.vue')
   const navigation = read('api/reconcile/conversationNavigation.js')
