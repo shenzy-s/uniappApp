@@ -66,6 +66,20 @@ export const workOrderApi = {
     )
   },
 
+  async candidates(params = {}) {
+    return ensureSuccess(
+      await http.get('/production/workOrder/candidates', sanitizeQuery(params)),
+      '加载可生成工单零件失败'
+    )
+  },
+
+  async generate(data) {
+    return ensureSuccess(
+      await http.post('/production/workOrder/generate', data),
+      '生成生产工单失败'
+    )
+  },
+
   async create(data) {
     return ensureSuccess(
       await http.post('/production/workOrder', data),

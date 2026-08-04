@@ -75,7 +75,7 @@
                 <uni-icons type="compose" size="16" color="#2563eb" />
                 <text>生成工作台</text>
               </button>
-              <button v-if="canAdd" class="add-btn" @click="openForm()">
+              <button v-if="canAdd" class="add-btn" @click="openGenerateDialog">
                 <uni-icons type="plusempty" size="17" color="#ffffff" />
                 <text>生成工单</text>
               </button>
@@ -339,12 +339,132 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="generatePopup" type="bottom" background-color="#ffffff" :is-mask-click="!generating">
+      <view class="popup-panel generate-panel">
+        <scroll-view scroll-y class="generate-scroll">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">生成工单</text>
+            <text class="popup-subtitle">零件 BOM 校验和 NC 程序校验</text>
+          </view>
+          <button class="popup-close" :disabled="generating" @click="closeGenerateDialog">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+
+        <view class="candidate-query">
+          <view class="field-grid">
+            <view class="field-block"><text class="label">模具编号</text><uni-easyinput v-model="candidateQuery.moldNo" placeholder="请输入模具编号" :input-border="false" :styles="inputStyles" @confirm="loadCandidateList" /></view>
+            <view class="field-block"><text class="label">零件编号</text><uni-easyinput v-model="candidateQuery.partNo" placeholder="请输入零件编号" :input-border="false" :styles="inputStyles" @confirm="loadCandidateList" /></view>
+          </view>
+          <view class="field-block"><text class="label">零件名称</text><uni-easyinput v-model="candidateQuery.partName" placeholder="请输入零件名称" :input-border="false" :styles="inputStyles" @confirm="loadCandidateList" /></view>
+          <view class="candidate-query-actions">
+            <button class="ghost-btn query-action-btn" :disabled="candidateLoading" @click="resetCandidateQuery">
+              <uni-icons type="refreshempty" size="16" color="#475569" />
+              <text>重置</text>
+            </button>
+            <button class="primary-btn query-action-btn" :disabled="candidateLoading" @click="loadCandidateList">
+              <uni-icons type="search" size="16" color="#ffffff" />
+              <text>{{ candidateLoading ? '查询中...' : '搜索' }}</text>
+            </button>
+          </view>
+        </view>
+
+        <view :class="candidateAlertClass">
+          <uni-icons :type="candidateSelectableCount ? 'info-filled' : 'info'" size="17" :color="candidateSelectableCount ? '#2563eb' : '#d97706'" />
+          <text>{{ candidateAlertText }}</text>
+        </view>
+
+        <view v-if="candidateSummaryVisible" class="candidate-summary-grid">
+          <view class="candidate-summary-item"><text>可生成零件</text><text>{{ candidateSelectableCount }}</text></view>
+          <view class="candidate-summary-item"><text>阻塞零件</text><text>{{ candidateBlockedCount }}</text></view>
+          <view class="candidate-summary-item"><text>预计生成工单</text><text>{{ candidateExpectedCount }}</text></view>
+          <view class="candidate-summary-item"><text>当前相关工单</text><text>{{ candidatePendingPoolTotal }}</text></view>
+          <view class="candidate-summary-item selected"><text>本次预计新增</text><text>{{ selectedCandidateCount }}</text></view>
+        </view>
+        <text v-if="candidateSummaryVisible" class="candidate-summary-note">对账口径：可生成零件数 = {{ candidateSelectableCount }}；预计生成工单数 = 可生成零件数 {{ candidateExpectedCount }}；当前相关工单数 = {{ candidatePendingPoolTotal }}。</text>
+
+        <view class="candidate-select-toolbar">
+          <text>已选 {{ selectedCandidateCount }} 个零件</text>
+          <button class="select-all-btn" :disabled="!candidateSelectableCount" @click="toggleAllCandidates">{{ allCandidatesSelected ? '清空选择' : '全选可生成' }}</button>
+        </view>
+
+        <view class="candidate-content">
+          <view v-if="candidateLoading" class="candidate-state">
+            <uni-load-more status="loading" :content-text="{ contentrefresh: '正在校验零件...' }" />
+          </view>
+          <view v-else-if="!candidateList.length" class="candidate-state">
+            <uni-icons type="info" size="30" color="#94a3b8" />
+            <text>未查询到零件数据</text>
+          </view>
+          <view v-else class="candidate-project-list">
+            <view v-for="project in candidateGroups" :key="project.key" class="candidate-project">
+              <view class="candidate-project-head">
+                <view>
+                  <text class="candidate-group-kicker">项目编号</text>
+                  <text class="candidate-project-no">{{ displayText(project.projectNo) }}</text>
+                </view>
+                <text>{{ project.rows.length }} 个零件</text>
+              </view>
+              <view v-for="mold in project.molds" :key="mold.key" class="candidate-mold">
+                <view class="candidate-mold-head">
+                  <view>
+                    <text>模具 {{ displayText(mold.moldNo) }}</text>
+                    <text>可生成 {{ mold.selectableRows.length }} / {{ mold.rows.length }}</text>
+                  </view>
+                  <button class="group-select-btn" :disabled="!mold.selectableRows.length" @click="toggleCandidateGroup(mold.selectableRows)">{{ candidateRowsSelected(mold.selectableRows) ? '取消本组' : '选择本组' }}</button>
+                </view>
+                <view
+                  v-for="item in mold.rows"
+                  :key="candidateKey(item)"
+                  :class="candidateCardClass(item)"
+                  @click="toggleCandidate(item)"
+                >
+                  <view class="candidate-card-head">
+                    <view class="candidate-check" :class="{ checked: candidateSelected(item), disabled: !item.selectable }">
+                      <uni-icons v-if="candidateSelected(item)" type="checkmarkempty" size="15" color="#ffffff" />
+                    </view>
+                    <view class="candidate-main">
+                      <text class="candidate-part-no">{{ displayText(item.partNo) }}</text>
+                      <text class="candidate-part-name">{{ displayText(item.partName) }}</text>
+                    </view>
+                    <text :class="item.selectable ? 'candidate-status ready' : 'candidate-status blocked'">{{ item.selectable ? '可生成' : '不可生成' }}</text>
+                  </view>
+                  <view class="candidate-tags">
+                    <text v-for="label in candidateDemandLabels(item)" :key="label" class="candidate-demand-tag">{{ label }}</text>
+                    <text :class="candidateNcClass(item)">{{ candidateNcText(item) }}</text>
+                    <text :class="candidateMaterialClass(item)">{{ candidateMaterialText(item) }}</text>
+                  </view>
+                  <view class="candidate-metrics">
+                    <view><text>物料种类</text><text>{{ qtyText(item.bomCount) }}</text></view>
+                    <view><text>工序数</text><text>{{ qtyText(item.operationCount) }}</text></view>
+                    <view><text>零件数量</text><text>{{ qtyText(item.partQuantity) }}</text></view>
+                    <view><text>预计到货</text><text>{{ candidateArrivalText(item) }}</text></view>
+                  </view>
+                  <view v-if="item.blockReason" class="candidate-block-reason">
+                    <text>不可生成原因</text>
+                    <text>{{ item.blockReason }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+        </scroll-view>
+
+        <view class="form-actions generate-actions">
+          <button class="ghost-btn action-btn" :disabled="generating" @click="openGenerateWorkspace">进入工作台</button>
+          <button class="primary-btn action-btn" :disabled="generating || !selectedCandidateCount" @click="submitGenerate">{{ generating ? '生成中...' : `生成工单(${selectedCandidateCount})` }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="formPopup" type="bottom" background-color="#ffffff" :is-mask-click="!saving">
       <view class="popup-panel form-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">{{ form.id ? '编辑生产工单' : '新增生产工单' }}</text>
-            <text class="popup-subtitle">工单号、工序和计划数量为核心字段</text>
+            <text class="popup-title">编辑生产工单</text>
+            <text class="popup-subtitle">维护已生成工单的工序、计划数量和时间</text>
           </view>
           <button class="popup-close" :disabled="saving" @click="closeForm">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -398,6 +518,7 @@ const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
 const formPopup = ref(null)
+const generatePopup = ref(null)
 const executionPopup = ref(null)
 const reschedulePopup = ref(null)
 const orderRows = ref([])
@@ -412,12 +533,18 @@ const loaded = ref(false)
 const initialized = ref(false)
 const saving = ref(false)
 const actionSaving = ref(false)
+const candidateLoading = ref(false)
+const generating = ref(false)
 const detail = ref({})
 const executionDetail = ref({})
 const executionRow = ref({})
 const actionRow = ref({})
 const queryForm = reactive({ orderNo: '', projectNo: '', moldNo: '', moldType: '', partNo: '', operationName: '', status: '', eventType: '' })
+const candidateQuery = reactive({ moldNo: '', partNo: '', partName: '' })
 const form = reactive(createForm())
+const candidateList = ref([])
+const selectedCandidateIds = ref(new Set())
+const candidatePendingPoolTotal = ref(0)
 const rescheduleForm = reactive({ reason: '', expectedTime: '' })
 const toast = useToast()
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
@@ -492,6 +619,49 @@ const boardCards = computed(() => {
     },
   ]
 })
+const selectableCandidates = computed(() => candidateList.value.filter((item) => item.selectable))
+const candidateSelectableCount = computed(() => selectableCandidates.value.length)
+const candidateBlockedCount = computed(() => candidateList.value.length - candidateSelectableCount.value)
+const candidateExpectedCount = computed(() => candidateSelectableCount.value)
+const selectedCandidateCount = computed(() => selectedCandidateIds.value.size)
+const candidateSummaryVisible = computed(() => candidateList.value.length > 0 || candidatePendingPoolTotal.value > 0)
+const allCandidatesSelected = computed(() => candidateSelectableCount.value > 0 && selectableCandidates.value.every((item) => candidateSelected(item)))
+const candidateGroups = computed(() => {
+  const projects = new Map()
+  candidateList.value.forEach((item, index) => {
+    const projectNo = trimText(item.projectNo) || '未关联项目'
+    if (!projects.has(projectNo)) {
+      projects.set(projectNo, { key: `${projectNo}_${index}`, projectNo, rows: [], molds: [], moldMap: new Map() })
+    }
+    const project = projects.get(projectNo)
+    const moldNo = trimText(item.moldNo) || '未关联模具'
+    let mold = project.moldMap.get(moldNo)
+    if (!mold) {
+      mold = { key: `${project.key}_${moldNo}`, moldNo, rows: [], selectableRows: [] }
+      project.moldMap.set(moldNo, mold)
+      project.molds.push(mold)
+    }
+    project.rows.push(item)
+    mold.rows.push(item)
+    if (item.selectable) mold.selectableRows.push(item)
+  })
+  return [...projects.values()].map(({ moldMap, ...project }) => project)
+})
+const candidateReasonSummary = computed(() => {
+  const summary = new Map()
+  candidateList.value.forEach((item) => {
+    if (item.selectable || !item.blockReason) return
+    summary.set(item.blockReason, (summary.get(item.blockReason) || 0) + 1)
+  })
+  return [...summary.entries()].map(([reason, count]) => `${reason}${count > 1 ? `${count}个` : ''}`).join('，')
+})
+const candidateAlertText = computed(() => {
+  if (!candidateList.value.length) return '未查询到零件数据；按模具检索仍为空时，请先确认该模具下是否已建立零件资料。'
+  if (!candidateSelectableCount.value) return `当前没有可生成工单的零件：${candidateReasonSummary.value || '请检查 BOM、NC 程序和物料状态'}。`
+  if (candidateSelectableCount.value === candidateList.value.length) return '已展示当前可生成工单的零件；生成后将创建零件级工单。'
+  return `已展示全部相关零件，可勾选“可生成”的零件；不可生成原因：${candidateReasonSummary.value}。`
+})
+const candidateAlertClass = computed(() => candidateSelectableCount.value ? 'candidate-alert info' : 'candidate-alert warning')
 
 function createForm() {
   return { id: '', orderNo: '', projectNo: '', moldNo: '', partNo: '', partName: '', operationName: '', planQuantity: '', priority: '', status: 0, planStartTime: '', planEndTime: '', remark: '' }
@@ -570,6 +740,92 @@ function normalizeOrder(row = {}) {
     updatedAt: row.updatedAt ?? row.updated_at,
     remark: row.remark || '',
   }
+}
+function normalizeCandidate(row = {}) {
+  return {
+    ...row,
+    partId: row.partId ?? row.part_id,
+    projectNo: row.projectNo ?? row.project_no ?? '',
+    partNo: row.partNo ?? row.part_no ?? '',
+    partName: row.partName ?? row.part_name ?? '',
+    partQuantity: row.partQuantity ?? row.part_quantity,
+    remainingQuantity: row.remainingQuantity ?? row.remaining_quantity,
+    processName: row.processName ?? row.process_name ?? '',
+    moldId: row.moldId ?? row.mold_id,
+    moldNo: row.moldNo ?? row.mold_no ?? '',
+    operationCount: row.operationCount ?? row.operation_count,
+    bomVersion: row.bomVersion ?? row.bom_version ?? '',
+    bomCount: row.bomCount ?? row.bom_count,
+    shortageItemCount: row.shortageItemCount ?? row.shortage_item_count,
+    sharedGroupRole: row.sharedGroupRole ?? row.shared_group_role ?? '',
+    inTransitQuantity: row.inTransitQuantity ?? row.in_transit_quantity,
+    latestExpectedDate: row.latestExpectedDate ?? row.latest_expected_date,
+    ncProgramStatus: row.ncProgramStatus ?? row.nc_program_status ?? '',
+    ncProgramStatusLabel: row.ncProgramStatusLabel ?? row.nc_program_status_label ?? '',
+    selectable: row.selectable === true || row.selectable === 1,
+    blockReason: row.blockReason ?? row.block_reason ?? '',
+  }
+}
+function candidateKey(item = {}) { return `${item.moldId || item.moldNo || 'mold'}_${item.partId || item.partNo || 'part'}` }
+function candidateSelected(item = {}) { return selectedCandidateIds.value.has(Number(item.partId)) }
+function candidateRowsSelected(candidateRows = []) {
+  return candidateRows.length > 0 && candidateRows.every((item) => candidateSelected(item))
+}
+function toggleCandidate(item = {}) {
+  if (!item.selectable || !item.partId || generating.value) return
+  const next = new Set(selectedCandidateIds.value)
+  const partId = Number(item.partId)
+  if (next.has(partId)) next.delete(partId)
+  else next.add(partId)
+  selectedCandidateIds.value = next
+}
+function toggleCandidateGroup(candidateRows = []) {
+  if (generating.value) return
+  const next = new Set(selectedCandidateIds.value)
+  const allSelected = candidateRowsSelected(candidateRows)
+  candidateRows.forEach((item) => {
+    const partId = Number(item.partId)
+    if (!partId) return
+    if (allSelected) next.delete(partId)
+    else next.add(partId)
+  })
+  selectedCandidateIds.value = next
+}
+function toggleAllCandidates() {
+  selectedCandidateIds.value = allCandidatesSelected.value
+    ? new Set()
+    : new Set(selectableCandidates.value.map((item) => Number(item.partId)).filter(Boolean))
+}
+function candidateCardClass(item = {}) {
+  return `candidate-card${item.selectable ? '' : ' disabled'}${candidateSelected(item) ? ' selected' : ''}`
+}
+function candidateDemandLabels(row = {}) {
+  if (row.sharedGroupRole === 'master') return ['共料主板']
+  if (row.sharedGroupRole === 'follower') return ['拼料板']
+  return [...new Set(String(row.bomVersion || '物料需求').split(/[,，、]/).map((item) => {
+    const label = trimText(item)
+    if (label === '共料板') return '共料主板'
+    if (label === '独占料' || label === '独料板') return '独料'
+    return label
+  }).filter(Boolean))]
+}
+function candidateNcText(row = {}) {
+  return trimText(row.ncProgramStatusLabel) || ({ ready: '齐全', complete: '齐全', missing_program: '缺程序' }[row.ncProgramStatus] || '未校验 NC')
+}
+function candidateNcClass(row = {}) {
+  return ['ready', 'complete'].includes(row.ncProgramStatus) || candidateNcText(row) === '齐全' ? 'candidate-tag success' : 'candidate-tag warning'
+}
+function candidateMaterialText(row = {}) {
+  if (toNumber(row.bomCount, 0) <= 0) return '未配置 BOM'
+  return toNumber(row.shortageItemCount, 0) === 0 ? '物料已满足' : '物料有缺料'
+}
+function candidateMaterialClass(row = {}) {
+  if (toNumber(row.bomCount, 0) <= 0) return 'candidate-tag muted'
+  return toNumber(row.shortageItemCount, 0) === 0 ? 'candidate-tag success' : 'candidate-tag danger'
+}
+function candidateArrivalText(row = {}) {
+  if (toNumber(row.inTransitQuantity, 0) <= 0 || !row.latestExpectedDate) return '-'
+  return dateText(row.latestExpectedDate)
 }
 function buildPayload() {
   return {
@@ -676,6 +932,75 @@ async function openDetail(row) {
 }
 function closeDetail() { detailPopup.value?.close?.() }
 function onDetailPopupChange(event) { if (!event?.show) detail.value = {} }
+function openGenerateDialog() {
+  selectedCandidateIds.value = new Set()
+  generatePopup.value?.open?.('bottom')
+  loadCandidateList()
+}
+function closeGenerateDialog() {
+  if (generating.value) return
+  generatePopup.value?.close?.()
+}
+async function loadCandidateList() {
+  if (candidateLoading.value) return
+  candidateLoading.value = true
+  selectedCandidateIds.value = new Set()
+  candidatePendingPoolTotal.value = 0
+  try {
+    const query = {
+      moldNo: trimText(candidateQuery.moldNo),
+      partNo: trimText(candidateQuery.partNo),
+      partName: trimText(candidateQuery.partName),
+    }
+    const [candidateResponse, pendingResponse] = await Promise.all([
+      workOrderApi.candidates(query),
+      workOrderApi.list({ pageNum: 1, pageSize: 1, ...query }).catch(() => ({ total: 0 })),
+    ])
+    const candidateData = dataOf(candidateResponse)
+    const candidateRows = Array.isArray(candidateData) ? candidateData : (candidateData.rows || candidateResponse.rows || [])
+    candidateList.value = candidateRows.map(normalizeCandidate)
+    candidatePendingPoolTotal.value = Number(pendingResponse.total ?? dataOf(pendingResponse).total ?? 0) || 0
+  } catch (error) {
+    candidateList.value = []
+    toast.showErrorToast(error?.message || '加载可生成工单零件失败')
+  } finally {
+    candidateLoading.value = false
+  }
+}
+function resetCandidateQuery() {
+  Object.assign(candidateQuery, { moldNo: '', partNo: '', partName: '' })
+  loadCandidateList()
+}
+async function submitGenerate() {
+  if (generating.value || !selectedCandidateCount.value) return
+  generating.value = true
+  try {
+    const selectedIds = [...selectedCandidateIds.value]
+    const response = await workOrderApi.generate({
+      partIds: selectedIds,
+      targets: selectedIds.map((partId) => ({ targetType: 'part', partId })),
+      candidateQuery: {
+        moldNo: trimText(candidateQuery.moldNo) || undefined,
+        partNo: trimText(candidateQuery.partNo) || undefined,
+        partName: trimText(candidateQuery.partName) || undefined,
+      },
+    })
+    const result = dataOf(response)
+    const generatedCount = toNumber(result.generatedWorkOrderCount ?? result.generated_work_order_count, 0)
+    const partialCount = toNumber(result.partialGeneratedPartCount ?? result.partial_generated_part_count, 0)
+    const skippedCount = toNumber(result.skippedPartCount ?? result.skipped_part_count, 0)
+    let message = `生成成功，共生成 ${generatedCount} 张工单`
+    if (partialCount > 0) message += `，部分齐套零件 ${partialCount} 个`
+    if (skippedCount > 0) message += `，未生成零件 ${skippedCount} 个`
+    toast.showSuccessToast(message)
+    generatePopup.value?.close?.()
+    refreshList()
+  } catch (error) {
+    toast.showErrorToast(error?.message || '生成生产工单失败')
+  } finally {
+    generating.value = false
+  }
+}
 async function openForm(row) {
   Object.assign(form, createForm())
   if (row?.id) {
@@ -689,6 +1014,7 @@ async function openForm(row) {
 }
 function closeForm() { if (!saving.value) formPopup.value?.close?.() }
 function openGenerateWorkspace() {
+  generatePopup.value?.close?.()
   uni.navigateTo({ url: '/pages/scheduling/planning/preplan/index' })
 }
 function editFromDetail() {
@@ -1025,5 +1351,72 @@ button::after { border:0; }
 .detail-item { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
+.generate-panel { height:94vh; max-height:94vh; display:flex; flex-direction:column; }
+.generate-scroll { flex:1; width:100%; height:0; min-height:0; }
+.generate-actions { flex-shrink:0; }
+.candidate-query { padding:0 2rpx 18rpx; border-bottom:2rpx solid #eef2f7; }
+.candidate-query-actions { display:flex; justify-content:flex-end; gap:12rpx; margin-top:16rpx; }
+.query-action-btn { width:176rpx; height:64rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:23rpx; }
+.candidate-alert { display:flex; align-items:flex-start; gap:12rpx; margin-top:18rpx; padding:16rpx 18rpx; border:2rpx solid; border-radius:12rpx; }
+.candidate-alert.info { color:#1d4ed8; background:#eff6ff; border-color:#bfdbfe; }
+.candidate-alert.warning { color:#92400e; background:#fffbeb; border-color:#fde68a; }
+.candidate-alert text { flex:1; min-width:0; font-size:22rpx; line-height:1.45; }
+.candidate-summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:16rpx; }
+.candidate-summary-item { min-width:0; padding:14rpx 16rpx; background:#f8fafc; border:2rpx solid #e2e8f0; border-radius:12rpx; }
+.candidate-summary-item.selected { grid-column:1 / -1; background:#eff6ff; border-color:#bfdbfe; }
+.candidate-summary-item text:first-child { display:block; color:#64748b; font-size:20rpx; line-height:1.25; }
+.candidate-summary-item text:last-child { display:block; margin-top:6rpx; color:#0f172a; font-size:28rpx; line-height:1.1; font-weight:900; }
+.candidate-summary-item.selected text:last-child { color:#2563eb; }
+.candidate-summary-note { margin-top:12rpx; color:#64748b; font-size:20rpx; line-height:1.4; }
+.candidate-select-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16rpx; min-height:70rpx; padding-top:12rpx; }
+.candidate-select-toolbar > text { color:#334155; font-size:23rpx; font-weight:800; }
+.select-all-btn,.group-select-btn { margin:0; padding:0 18rpx; border:0; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; font-weight:800; }
+.select-all-btn { height:58rpx; }
+.group-select-btn { min-width:126rpx; height:52rpx; }
+.select-all-btn[disabled],.group-select-btn[disabled] { color:#94a3b8; background:#f1f5f9; }
+.candidate-content { min-height:280rpx; margin:0 -4rpx; padding-bottom:18rpx; }
+.candidate-state { min-height:280rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14rpx; color:#64748b; font-size:23rpx; }
+.candidate-project-list { padding:2rpx 4rpx 12rpx; }
+.candidate-project + .candidate-project { margin-top:20rpx; }
+.candidate-project-head { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:14rpx; padding:14rpx 16rpx; background:#eef4fb; border-bottom:2rpx solid #cbd5e1; }
+.candidate-project-head > text { flex-shrink:0; color:#475569; font-size:21rpx; }
+.candidate-group-kicker { display:block; color:#64748b; font-size:19rpx; }
+.candidate-project-no { display:block; margin-top:3rpx; color:#0f172a; font-size:25rpx; line-height:1.25; font-weight:900; word-break:break-all; }
+.candidate-mold { padding:0 10rpx; }
+.candidate-mold + .candidate-mold { margin-top:14rpx; }
+.candidate-mold-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; padding:16rpx 6rpx 10rpx; }
+.candidate-mold-head > view { flex:1; min-width:0; }
+.candidate-mold-head > view text:first-child { display:block; color:#334155; font-size:24rpx; line-height:1.3; font-weight:900; word-break:break-all; }
+.candidate-mold-head > view text:last-child { display:block; margin-top:4rpx; color:#64748b; font-size:20rpx; }
+.candidate-card { margin-top:10rpx; padding:18rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; box-sizing:border-box; }
+.candidate-card.selected { border-color:#60a5fa; background:#f8fbff; box-shadow:0 0 0 2rpx rgba(37,99,235,.08); }
+.candidate-card.disabled { background:#fafafa; }
+.candidate-card-head { display:flex; align-items:center; gap:12rpx; }
+.candidate-check { flex-shrink:0; width:34rpx; height:34rpx; border:2rpx solid #cbd5e1; border-radius:8rpx; display:flex; align-items:center; justify-content:center; box-sizing:border-box; background:#fff; }
+.candidate-check.checked { background:#2563eb; border-color:#2563eb; }
+.candidate-check.disabled { background:#e2e8f0; border-color:#cbd5e1; }
+.candidate-main { flex:1; min-width:0; }
+.candidate-part-no { display:block; color:#0f172a; font-size:26rpx; line-height:1.3; font-weight:900; word-break:break-all; }
+.candidate-part-name { display:block; margin-top:3rpx; color:#64748b; font-size:21rpx; line-height:1.3; word-break:break-all; }
+.candidate-status { flex-shrink:0; padding:7rpx 12rpx; border:2rpx solid; border-radius:10rpx; font-size:20rpx; line-height:1.2; font-weight:900; }
+.candidate-status.ready { color:#16a34a; background:#f0fdf4; border-color:#bbf7d0; }
+.candidate-status.blocked { color:#d97706; background:#fff7ed; border-color:#fed7aa; }
+.candidate-tags { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:14rpx; }
+.candidate-demand-tag,.candidate-tag { min-height:38rpx; padding:0 12rpx; border:2rpx solid; border-radius:9rpx; display:inline-flex; align-items:center; font-size:19rpx; line-height:1.2; box-sizing:border-box; }
+.candidate-demand-tag { color:#2563eb; background:#eff6ff; border-color:#bfdbfe; }
+.candidate-tag.success { color:#16a34a; background:#f0fdf4; border-color:#bbf7d0; }
+.candidate-tag.warning { color:#d97706; background:#fffbeb; border-color:#fde68a; }
+.candidate-tag.danger { color:#dc2626; background:#fef2f2; border-color:#fecaca; }
+.candidate-tag.muted { color:#64748b; background:#f8fafc; border-color:#e2e8f0; }
+.candidate-metrics { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-top:14rpx; }
+.candidate-metrics > view { min-width:0; padding:12rpx; border-radius:10rpx; background:#f8fafc; }
+.candidate-metrics text:first-child { display:block; color:#64748b; font-size:19rpx; }
+.candidate-metrics text:last-child { display:block; margin-top:5rpx; color:#334155; font-size:22rpx; line-height:1.25; font-weight:800; word-break:break-all; }
+.candidate-block-reason { margin-top:14rpx; padding-top:12rpx; border-top:2rpx solid #fee2e2; }
+.candidate-block-reason text:first-child { display:block; color:#991b1b; font-size:19rpx; font-weight:800; }
+.candidate-block-reason text:last-child { display:block; margin-top:5rpx; color:#b91c1c; font-size:21rpx; line-height:1.4; word-break:break-all; }
+.generate-actions { padding-top:16rpx; margin-top:0; border-top:2rpx solid #eef2f7; }
+.generate-actions .action-btn { min-width:0; font-size:23rpx; }
+.generate-actions .primary-btn[disabled] { background:#93c5fd; color:#eff6ff; }
 .page-bottom-space { height:120rpx; }
 </style>

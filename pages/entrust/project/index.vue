@@ -640,6 +640,8 @@ onLoad(async (options = {}) => {
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
   if (options.keyword) keyword.value = String(options.keyword)
   if (options.projectNo || options.project_no) keyword.value = String(options.projectNo || options.project_no)
+  queryForm.outsource_type = String(options.outsource_type || options.outsourceType || '')
+  queryForm.mold_no = String(options.mold_no || options.moldNo || '')
   if (initialized.value) reload()
 })
 onShow(() => {

@@ -43,12 +43,6 @@
       "style": {
         "navigationBarTitleText": "修改密码"
       }
-    },
-    {
-      "path": "pages/warehouse/inventory/index",
-      "style": {
-        "navigationBarTitleText": "仓库库存"
-      }
     }
   ],
   "globalStyle": {
