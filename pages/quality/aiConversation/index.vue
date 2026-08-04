@@ -105,7 +105,7 @@
                           <text>品质仅查看退货及协商异常</text>
                           <text>{{ reconcileQualityGroups(task).length }} 组 / {{ reconcileDetailRows(task).length }} 条</text>
                         </view>
-                        <view v-for="group in reconcileQualityGroups(task).slice(0, 8)" :key="group.key" class="reconcile-review-group">
+                        <view v-for="group in reconcileQualityGroups(task)" :key="group.key" class="reconcile-review-group">
                           <text>{{ group.documentType }} {{ group.documentNo }}</text>
                           <text>{{ reconcileGroupTimeSummary(group.rows) }}</text>
                           <text>{{ reconcileGroupPartSummary(group.rows) }}</text>

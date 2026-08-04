@@ -77,7 +77,7 @@
                         <text>财务逐行核对金额及扣款/调整</text>
                         <text>{{ financeReconcileGroups(task).length }} 组 / {{ financeReconcileDetailRows(task).length }} 条</text>
                       </view>
-                      <view v-for="group in financeReconcileGroups(task).slice(0, 8)" :key="group.key" class="finance-reconcile-overview-row">
+                      <view v-for="group in financeReconcileGroups(task)" :key="group.key" class="finance-reconcile-overview-row">
                         <text>{{ group.documentType }} {{ group.documentNo }}</text>
                         <text>{{ financeReconcileGroupSummary(task, group) }}</text>
                         <text>{{ group.rows.length }} 条 / {{ financeReconcileGroupPendingCount(task, group) ? `待复核 ${financeReconcileGroupPendingCount(task, group)} 条` : '已复核' }}</text>

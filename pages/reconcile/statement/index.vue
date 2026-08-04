@@ -30,14 +30,7 @@
             </view>
           </view>
 
-          <scroll-view v-if="isInternalUser" scroll-x class="type-tabs" :show-scrollbar="false">
-            <view class="type-tabs-inner">
-              <view v-for="item in statementTypeTabs" :key="item.value" :class="bizTypeTab === item.value ? 'type-tab active' : 'type-tab'" @click="selectBizType(item.value)">
-                <text>{{ item.text }}</text>
-              </view>
-            </view>
-          </scroll-view>
-          <view v-else class="external-workbench-card">
+          <view v-if="!isInternalUser" class="external-workbench-card">
             <view>
               <text class="external-workbench-eyebrow">ERP 外部对账</text>
               <text class="external-workbench-title">{{ externalWorkbenchTitle }}</text>
@@ -48,33 +41,17 @@
               <text v-if="!externalBizTypeScope.length" class="muted">正在读取 ERP 身份范围</text>
             </view>
           </view>
-          <scroll-view scroll-x class="status-tabs" :show-scrollbar="false">
-            <view class="status-tabs-inner">
-              <view v-for="item in lifecycleStageOptions" :key="item.value" :class="queryForm.lifecycleStage === item.value ? 'status-tab active' : 'status-tab'" @click="selectLifecycle(item.value)">
-                <text>{{ item.text }}</text>
-              </view>
-            </view>
-          </scroll-view>
-
           <view class="query-toolbar">
-            <uni-search-bar v-model="keyword" class="search-bar" radius="18" placeholder="搜索对账单号/伙伴/模具" cancel-button="none" bg-color="#ffffff" @confirm="handleSearch" @clear="handleSearch" />
+            <uni-search-bar v-model="keyword" class="search-bar" radius="18" placeholder="搜索对账单号" cancel-button="none" bg-color="#ffffff" @confirm="handleSearch" @clear="handleSearch" />
             <button v-if="canGenerate" class="generate-btn" @click="openGenerate">
               <uni-icons type="plusempty" size="18" color="#ffffff" />
-              <text>生成</text>
+              <text>未对账明细</text>
             </button>
             <button :class="filterVisible ? 'filter-btn active' : 'filter-btn'" @click="openFilter">
               <uni-icons type="tune" size="18" :color="filterVisible ? '#2563eb' : '#64748b'" />
               <text>筛选</text>
             </button>
           </view>
-
-          <scroll-view scroll-x class="status-tabs" :show-scrollbar="false">
-            <view class="status-tabs-inner">
-              <view v-for="item in quickStatusOptions" :key="item.value" :class="queryForm.status === item.value ? 'status-tab active' : 'status-tab'" @click="selectStatus(item.value)">
-                <text>{{ item.text }}</text>
-              </view>
-            </view>
-          </scroll-view>
 
           <view class="stat-grid">
             <view class="stat-item">
@@ -180,7 +157,7 @@
     </z-paging>
 
     <uni-popup ref="filterPopup" type="bottom" background-color="#ffffff" @change="onFilterPopupChange">
-      <view class="popup-panel">
+      <view class="popup-panel filter-popup-panel">
         <view class="popup-head">
           <view>
             <text class="popup-title">筛选对账单</text>
@@ -190,13 +167,16 @@
             <uni-icons type="closeempty" size="24" color="#64748b" />
           </button>
         </view>
-        <view class="field-block"><text class="label">账期月份</text><uni-easyinput v-model="queryForm.statementMonth" placeholder="例如 2026-06" :input-border="false" :styles="inputStyles" /></view>
-        <view v-if="isInternalUser" class="field-block"><text class="label">伙伴名称</text><uni-easyinput v-model="queryForm.partnerName" placeholder="供应商/加工方名称" :input-border="false" :styles="inputStyles" /></view>
-        <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模具号" :input-border="false" :styles="inputStyles" /></view>
-        <view class="field-block"><text class="label">来源单号</text><uni-easyinput v-model="queryForm.sourceNo" placeholder="采购/发货/入库/退货单号" :input-border="false" :styles="inputStyles" /></view>
-        <view v-if="!isInternalUser" class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="queryForm.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
-        <view class="field-block"><text class="label">状态</text><uni-data-checkbox v-model="queryForm.status" mode="button" :localdata="statusOptions" selected-color="#2563eb" /></view>
-        <view class="filter-actions">
+        <scroll-view scroll-y class="filter-scroll">
+          <view class="field-block"><text class="label">对账进度</text><uni-data-checkbox v-model="queryForm.lifecycleStage" mode="button" :localdata="lifecycleStageOptions" selected-color="#2563eb" /></view>
+          <view class="field-block"><text class="label">业务类型</text><uni-data-checkbox v-model="queryForm.bizType" mode="button" :localdata="filterBizTypeOptions" selected-color="#2563eb" /></view>
+          <view class="field-block"><text class="label">账期月份</text><uni-easyinput v-model="queryForm.statementMonth" placeholder="例如 2026-06" :input-border="false" :styles="inputStyles" /></view>
+          <view v-if="isInternalUser" class="field-block"><text class="label">伙伴名称</text><uni-easyinput v-model="queryForm.partnerName" placeholder="供应商/加工方名称" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模具号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">来源单号</text><uni-easyinput v-model="queryForm.sourceNo" placeholder="采购/发货/入库/退货单号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">状态</text><uni-data-checkbox v-model="queryForm.status" mode="button" :localdata="statusOptions" selected-color="#2563eb" /></view>
+        </scroll-view>
+        <view class="filter-actions filter-footer">
           <button class="ghost-btn action-btn" @click="resetFilter">重置</button>
           <button class="primary-btn action-btn" @click="confirmFilter">确认筛选</button>
         </view>
@@ -700,7 +680,6 @@ const firstShowHandled = ref(false)
 const loaded = ref(false)
 const filterVisible = ref(false)
 const detailLoading = ref(false)
-const bizTypeTab = ref('all')
 const entryMode = ref('')
 const activeRoleKeys = ref(getCurrentRoleKeys())
 const detail = ref({ statement: {}, details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} })
@@ -763,13 +742,6 @@ const bizTypeOptions = [
   { text: '零件委外', value: 'part_outsource' },
   { text: '工序委外', value: 'process_outsource' },
 ]
-const statementTypeTabs = [
-  { text: '全部', value: 'all' },
-  { text: '原材', value: 'material' },
-  { text: '五金', value: 'hardware' },
-  { text: '零件委外', value: 'part_outsource' },
-  { text: '工序委外', value: 'process_outsource' },
-]
 const internalStatusOptions = [
   { text: '全部', value: '' },
   { text: '已生成', value: 'generated' },
@@ -826,7 +798,6 @@ const isExternalPortalUser = computed(() => Boolean(entryActorType.value))
 const isInternalUser = computed(() => !isExternalPortalUser.value && hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
 const isExternalUser = computed(() => isExternalPortalUser.value || !isInternalUser.value)
 const statusOptions = computed(() => isInternalUser.value ? internalStatusOptions : supplierStatusOptions)
-const quickStatusOptions = computed(() => statusOptions.value)
 const externalActorType = computed(() => entryActorType.value || trimText(
   statementContinuation.value?.actorType
   || statementContinuation.value?.actor_type
@@ -1061,20 +1032,12 @@ function reloadList() {
   if (canGenerate.value) loadLaunchCandidateOverview()
 }
 function handleSearch() { reload() }
-function selectStatus(value) { queryForm.status = value; reload() }
-function selectLifecycle(value) { queryForm.lifecycleStage = value; reload() }
-function selectBizType(value) {
-  bizTypeTab.value = value
-  queryForm.bizType = value === 'all' ? '' : value
-  reload()
-}
 function openFilter() { filterPopup.value?.open('bottom') }
 function closeFilter() { filterPopup.value?.close() }
 function onFilterPopupChange(event) { filterVisible.value = !!event.show }
 function confirmFilter() { closeFilter(); reload() }
 function resetFilter() {
   Object.assign(queryForm, { statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', lifecycleStage: 'all' })
-  bizTypeTab.value = 'all'
 }
 
 async function openDetail(row, options = {}) {
@@ -2587,7 +2550,6 @@ onLoad(async (options = {}) => {
   entryMode.value = trimText(options.entry)
   if (options.bizType) {
     queryForm.bizType = trimText(options.bizType)
-    bizTypeTab.value = queryForm.bizType || 'all'
   }
   initialized.value = await authGuard(ACCESS_PERMISSIONS)
   activeRoleKeys.value = getCurrentRoleKeys()
@@ -2637,8 +2599,8 @@ onShow(() => {
 .type-tab text,.status-tab text { font-size:25rpx; font-weight:900; line-height:1; }
 .query-toolbar { margin-top:22rpx; display:flex; align-items:center; }
 .search-bar { flex:1; min-width:0; }
-.generate-btn { height:82rpx; margin:0 0 0 12rpx; padding:0 18rpx; border:0; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
-.generate-btn text { margin-left:4rpx; font-size:26rpx; font-weight:900; }
+.generate-btn { min-width:132rpx; height:82rpx; margin:0 0 0 12rpx; padding:0 16rpx; border:0; border-radius:18rpx; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.generate-btn text { margin-left:4rpx; font-size:22rpx; font-weight:900; line-height:1.2; white-space:nowrap; }
 .filter-btn { height:82rpx; margin:0 0 0 12rpx; padding:0 22rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .filter-btn text { margin-left:8rpx; font-size:26rpx; font-weight:900; }
 .filter-btn.active { border-color:#93c5fd; background:#eff6ff; color:#2563eb; }
@@ -2723,14 +2685,17 @@ onShow(() => {
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
 .page-bottom-space { height:140rpx; }
 .popup-panel { max-height:86vh; padding:28rpx; border-radius:28rpx 28rpx 0 0; background:#fff; box-sizing:border-box; }
+.filter-popup-panel { height:86vh; display:flex; flex-direction:column; }
 .popup-head { display:flex; align-items:flex-start; justify-content:space-between; }
 .popup-title { display:block; color:#0f172a; font-size:32rpx; font-weight:900; line-height:1.3; }
 .popup-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
 .popup-close { width:56rpx; height:56rpx; margin:0 0 0 18rpx; padding:0; border:0; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .field-block { margin-top:22rpx; }
+.filter-scroll { flex:1; min-height:0; margin-top:8rpx; }
 .label { display:block; margin-bottom:12rpx; color:#334155; font-size:24rpx; font-weight:900; }
 .picker-field { min-height:76rpx; padding:0 22rpx; border-radius:18rpx; background:#f8fafc; color:#0f172a; font-size:26rpx; display:flex; align-items:center; box-sizing:border-box; }
 .filter-actions,.form-actions { margin-top:26rpx; display:flex; align-items:center; }
+.filter-footer { flex-shrink:0; margin-top:18rpx; padding-top:18rpx; border-top:2rpx solid #f1f5f9; background:#fff; }
 .action-btn { flex:1; height:76rpx; margin:0 0 0 14rpx; border-radius:18rpx; font-size:26rpx; font-weight:900; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .action-btn:first-child { margin-left:0; }
 .generate-panel { height:86vh; display:flex; flex-direction:column; }
