@@ -133,7 +133,7 @@
                 <picker :range="reconcileMonthOptions" range-key="label" :value="reconcileMonthIndex" @change="changeReconcileMonth"><view class="reconcile-filter"><text>对账月份</text><text>{{ selectedReconcileMonth.label }}</text></view></picker>
                 <picker :range="reconcileCompanyOptions" range-key="label" :value="reconcileCompanyIndex" @change="changeReconcileCompany"><view class="reconcile-filter"><text>对账单位</text><text>{{ selectedReconcileCompany.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileScopeOptions" range-key="label" :value="reconcileScopeIndex" @change="changeReconcileScope"><view class="reconcile-filter"><text>对账范围</text><text>{{ selectedReconcileScope.label }}</text></view></picker>
-                <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
+                <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileAssemblyOptions" range-key="label" :value="reconcileAssemblyIndex" @change="changeReconcileAssembly"><view class="reconcile-filter"><text>组装单</text><text>{{ selectedReconcileAssembly.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileAssemblyStatusOptions" range-key="label" :value="reconcileAssemblyStatusIndex" @change="changeReconcileAssemblyStatus"><view class="reconcile-filter"><text>组装状态</text><text>{{ selectedReconcileAssemblyStatus.label }}</text></view></picker>
                 <button class="reconcile-query-btn" :disabled="reconcileLoading || (selectedReconcileStatus.value === 'launchable' && !selectedReconcileMonth.value)" @click="queryReconcilePanel"><uni-icons type="search" size="15" color="#fff" /><text>{{ reconcileLoading ? '查询中' : '查询' }}</text></button>
@@ -830,7 +830,7 @@ const scopedReconcileCandidateRows = computed(() => {
   const partnerMatches = !selectedReconcileCompany.value.value || reconcilePartnerId(row) === Number(selectedReconcileCompany.value.value)
   const assemblyStatus = firstText(row.assemblyStatus, row.assembly_status)
   const statusMatches = !selectedReconcileAssemblyStatus.value.value || assemblyStatus === selectedReconcileAssemblyStatus.value.value
-  const moldMatches = !selectedReconcileMold.value.value || Number(row.moldId ?? row.mold_id) === Number(selectedReconcileMold.value.value)
+  const moldMatches = selectedReconcileScope.value.value !== 'mold_batch' || !selectedReconcileMold.value.value || Number(row.moldId ?? row.mold_id) === Number(selectedReconcileMold.value.value)
   const assemblyMatches = selectedReconcileScope.value.value !== 'mold_batch' || !selectedReconcileAssembly.value.value || Number(row.assemblyId ?? row.assembly_id) === Number(selectedReconcileAssembly.value.value)
   return partnerMatches && statusMatches && moldMatches && assemblyMatches
   })

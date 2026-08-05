@@ -68,7 +68,7 @@
             </view>
           </view>
 
-          <view v-if="canGenerate" class="launch-overview">
+          <view v-if="canLaunchReconcile && (launchCandidateOverviewLoading || launchCandidateGroups.length)" class="launch-overview">
             <view class="launch-overview-head">
               <view>
                 <text>待发起对账单位</text>
@@ -141,8 +141,8 @@
               <text class="table-cell archive">{{ archiveStatusText(item) }}</text>
               <text class="table-cell created">{{ dateTimeText(item.createdAt) }}</text>
               <view class="table-cell action action-links">
-                <text v-if="hasAnyPermission(['material:scrap:list'])" @click.stop="openScrapUsageCheck(item)">闲置核查</text>
-                <text @click.stop="openDetail(item)">明细</text>
+                <text v-if="canOpenScrapUsageCheck(item)" @click.stop="openScrapUsageCheck(item)">闲置核查</text>
+                <text v-if="canOpenDetail(item)" @click.stop="openDetail(item)">明细</text>
                 <text v-if="canExport(item)" @click.stop="exportStatement(item)">导出</text>
                 <text v-if="canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</text>
                 <text v-if="canSupplierDispute(item)" @click.stop="openDetail(item, { view: 'dispute' })">异议</text>
@@ -411,11 +411,11 @@
           <view class="field-block"><text class="label required-label">业务类型</text><picker mode="selector" :range="generateBizTypes" range-key="text" :value="generateBizTypeIndex" @change="selectGenerateBizType"><view class="picker-field">{{ generateBizTypes[generateBizTypeIndex]?.text || '选择业务类型' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">供应商/加工方</text><picker mode="selector" :range="supplierOptions" range-key="fullName" :value="generatePartnerIndex" @change="selectGeneratePartner"><view class="picker-field">{{ generateForm.partnerName || '选择供应商/加工方' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">发起口径</text><uni-data-checkbox v-model="generateForm.scopeType" mode="button" :localdata="scopeTypeOptions" selected-color="#2563eb" @change="handleCandidateScopeChange" /></view>
-          <view class="field-block"><text :class="['label', { 'required-label': generateForm.scopeType === 'mold_batch' }]">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '全部模具' }}</view></picker></view>
-          <template v-if="generateForm.scopeType === 'mold_batch'">
+          <view v-if="generateForm.bizType !== 'material'" class="field-block"><text :class="['label', { 'required-label': generateForm.scopeType === 'mold_batch' }]">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '全部模具' }}</view></picker></view>
+          <template v-if="generateForm.bizType !== 'material' && generateForm.scopeType === 'mold_batch'">
             <view class="field-block"><text class="label required-label">组装单</text><picker mode="selector" :range="assemblyOptions" range-key="assemblyNo" :value="assemblyOptionIndex" @change="selectCandidateAssembly"><view class="picker-field">{{ selectedAssembly?.assemblyNo || '选择组装单' }}</view></picker></view>
-            <view class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
           </template>
+          <view v-if="generateForm.bizType !== 'material'" class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
           <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="generateForm.remark" type="textarea" placeholder="可不填" :input-border="false" :styles="inputStyles" /></view>
 
           <view class="filter-actions candidate-actions">
@@ -783,10 +783,13 @@ const supplierStatusOptions = [
   { text: '已完成', value: 'confirmed' },
 ]
 const generateBizTypes = allStatementTypeOptions.filter((item) => item.value !== 'outsource')
-const scopeTypeOptions = computed(() => [
-  { text: ['part_outsource', 'process_outsource'].includes(generateForm.bizType) ? '加工方月结' : '供应商月结', value: 'partner_month' },
-  { text: '模具批次', value: 'mold_batch' },
-])
+const scopeTypeOptions = computed(() => {
+  const options = [
+    { text: ['part_outsource', 'process_outsource'].includes(generateForm.bizType) ? '加工方月结' : '供应商月结', value: 'partner_month' },
+  ]
+  if (generateForm.bizType !== 'material') options.push({ text: '模具批次', value: 'mold_batch' })
+  return options
+})
 const lifecycleStageOptions = [
   { text: '全部阶段', value: 'all' },
   { text: '进行中', value: 'in_progress' },
@@ -861,7 +864,10 @@ const ledgerTotal = computed(() => rows.value.reduce((sum, item) => sum + toNumb
 const exceptionTotal = computed(() => rows.value.reduce((sum, item) => sum + toNumber(item.exceptionCount, 0), 0))
 const detailStatement = computed(() => detail.value?.statement || {})
 const detailRows = computed(() => detail.value?.details || [])
-const canGenerate = computed(() => isInternalUser.value && hasAnyPermission(['reconcile:statement:generate']))
+const canLaunchReconcile = computed(() => isInternalUser.value
+  && hasAnyPermission(['reconcile:statement:query'])
+  && hasAnyPermission(['reconcile:statement:generate']))
+const canGenerate = computed(() => canLaunchReconcile.value)
 const canShowCancelAction = computed(() => isInternalUser.value && (hasAnyPermission(['reconcile:statement:generate']) || hasAnyRole(['admin'])))
 const generateBizTypeIndex = computed(() => Math.max(0, generateBizTypes.findIndex((item) => item.value === generateForm.bizType)))
 const generatePartnerIndex = computed(() => Math.max(0, supplierOptions.value.findIndex((item) => String(item.id) === String(generateForm.partnerId))))
@@ -1064,6 +1070,10 @@ function resetFilter() {
 }
 
 async function openDetail(row, options = {}) {
+  if (!canOpenDetail(row)) {
+    toast.showToast('当前账号无权查看对账明细')
+    return
+  }
   detailPopup.value?.open('bottom')
   detail.value = { statement: normalizeRow(row), details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} }
   detailLoading.value = true
@@ -1105,6 +1115,10 @@ async function openDetail(row, options = {}) {
 function closeDetail() { detailPopup.value?.close() }
 
 async function openGenerate() {
+  if (!canLaunchReconcile.value) {
+    toast.showToast('当前账号无权发起对账')
+    return
+  }
   const firstKey = newIdempotencyKey()
   Object.assign(generateForm, { statementMonth: '', bizType: 'material', partnerId: '', partnerName: '', statementTemplateCode: 'default', scopeType: 'partner_month', remark: '' })
   generateIdempotencyState.value = { fingerprint: undefined, key: firstKey }
@@ -1131,6 +1145,13 @@ function selectGenerateMonth(event) {
 }
 async function selectGenerateBizType(event) {
   generateForm.bizType = generateBizTypes[Number(event.detail.value)]?.value || 'material'
+  if (generateForm.bizType === 'material') {
+    generateForm.scopeType = 'partner_month'
+    candidateFilters.moldId = ''
+    candidateFilters.assemblyId = ''
+    candidateFilters.assemblyStatus = ''
+    assemblyOptions.value = []
+  }
   await loadCandidateMonths(generateForm.bizType)
   if (!candidateMonthOptions.value.includes(generateForm.statementMonth)) generateForm.statementMonth = candidateMonthOptions.value[0] || ''
   clearCandidateSelection()
@@ -1163,7 +1184,10 @@ async function loadLaunchCandidateOverview() {
   if (!canGenerate.value) return
   launchCandidateOverviewLoading.value = true
   try {
-    const res = await reconcileStatementApi.launchBootstrap()
+    const res = await reconcileStatementApi.launchBootstrap({
+      refresh: true,
+      statementMonth: queryForm.statementMonth || generateForm.statementMonth || undefined,
+    })
     launchBootstrap.value = dataOf(res) || {}
   } catch (error) {
     toast.showErrorToast(error.message || '加载待发起对账单位失败')
@@ -1224,15 +1248,19 @@ function buildLaunchCandidateGroups(candidates = []) {
     const group = groups.get(key)
     const bizType = trimText(row.bizType || row.biz_type)
     group.totalCount += 1
-    if (row.eligible === true) group.eligibleCount += 1
-    group.amountWithTax += toNumber(row.amountWithTax ?? row.amount_with_tax, 0)
+    if (row.eligible === true) {
+      group.eligibleCount += 1
+      group.amountWithTax += reconcileCandidateSignedValue(row, 'amountWithTax')
+    }
     if (bizType) group.types.add(bizType)
   })
-  return [...groups.values()].map((group) => ({
-    ...group,
-    primaryBizType: [...group.types][0] || 'material',
-    typeLabels: [...group.types].map((value) => bizTypeText(value)).join('、') || '-',
-  }))
+  return [...groups.values()]
+    .filter((group) => group.eligibleCount > 0)
+    .map((group) => ({
+      ...group,
+      primaryBizType: [...group.types][0] || 'material',
+      typeLabels: [...group.types].map((value) => bizTypeText(value)).join('、') || '-',
+    }))
 }
 function candidateMonthLabel(month) {
   if (!month) return ''
@@ -1263,6 +1291,10 @@ async function loadCandidateAssemblyOptions(moldId) {
   }
 }
 async function handleCandidateScopeChange() {
+  candidateFilters.moldId = ''
+  if (generateForm.bizType === 'material') {
+    generateForm.scopeType = 'partner_month'
+  }
   candidateFilters.assemblyId = ''
   candidateFilters.assemblyStatus = ''
   await loadCandidateAssemblyOptions(candidateFilters.moldId)
@@ -1309,16 +1341,17 @@ async function resetCandidateFilters() {
   await loadCandidateMonths(generateForm.bizType)
 }
 function candidateQueryPayload(pageNum = 1, pageSize = 200) {
+  const isMaterial = generateForm.bizType === 'material'
   const isMoldBatch = generateForm.scopeType === 'mold_batch'
   return {
     statementMonth: generateForm.statementMonth,
     bizType: generateForm.bizType,
     partnerId: generateForm.partnerId,
     scopeType: generateForm.scopeType,
-    moldId: isMoldBatch ? candidateFilters.moldId : undefined,
-    filterMoldId: isMoldBatch ? undefined : candidateFilters.moldId,
-    assemblyId: isMoldBatch ? candidateFilters.assemblyId : undefined,
-    assemblyStatus: isMoldBatch ? candidateFilters.assemblyStatus : undefined,
+    moldId: !isMaterial && isMoldBatch ? candidateFilters.moldId : undefined,
+    filterMoldId: !isMaterial && !isMoldBatch ? candidateFilters.moldId : undefined,
+    assemblyId: !isMaterial && isMoldBatch ? candidateFilters.assemblyId : undefined,
+    assemblyStatus: !isMaterial ? candidateFilters.assemblyStatus : undefined,
     pageNum,
     pageSize,
   }
@@ -1452,16 +1485,23 @@ function validateSelectedGenerationAuthority() {
   return true
 }
 function buildGeneratePayload() {
+  const isMaterial = generateForm.bizType === 'material'
   const isMoldBatch = generateForm.scopeType === 'mold_batch'
   const businessPayload = {
     ledgerIds: selectedCandidateRows.value.map((row) => Number(row.ledgerId || row.ledger_id)).sort((a, b) => a - b),
     scopeType: generateForm.scopeType,
-    moldId: isMoldBatch ? Number(candidateFilters.moldId) : null,
-    assemblyId: isMoldBatch ? Number(candidateFilters.assemblyId) : null,
+    ...(isMaterial ? {} : isMoldBatch ? {
+      moldId: Number(candidateFilters.moldId),
+      assemblyId: Number(candidateFilters.assemblyId),
+      assemblyStatus: candidateFilters.assemblyStatus === '' ? null : Number(candidateFilters.assemblyStatus),
+    } : {
+      filterMoldId: Number(candidateFilters.moldId) || null,
+      assemblyStatus: candidateFilters.assemblyStatus === '' ? null : Number(candidateFilters.assemblyStatus),
+    }),
     statementMonth: generateForm.statementMonth,
     bizType: generateForm.bizType,
     partnerId: Number(generateForm.partnerId),
-    expectedAssemblyStatus: selectedExpectedAssemblyStatus(),
+    ...(isMaterial ? {} : { expectedAssemblyStatus: selectedExpectedAssemblyStatus() }),
     triggerMode: 'manual',
     generationSource: 'manual',
     periodPolicyVersion: selectedPolicyField('periodPolicyVersion', 'period_policy_version') ?? launchBootstrap.value.periodPolicyVersion ?? launchBootstrap.value.period_policy_version,
@@ -1591,19 +1631,19 @@ function validateGenerateForm() {
     return false
   }
   return true
+}
 function validateCandidateSelectionLimit() {
   if (selectedCandidateRows.value.length <= RECONCILE_CANDIDATE_SELECTION_LIMIT) return true
   toast.showToast(`一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水`)
   return false
-}
 }
 async function previewStatement() {
   if (!validateGenerateForm()) return
   if (!selectedCandidateRows.value.length) {
     toast.showToast('请先勾选 ERP 标记为可发起的明细')
     return
-  if (!validateCandidateSelectionLimit()) return
   }
+  if (!validateCandidateSelectionLimit()) return
   if (!validateSelectedGenerationAuthority()) return
   if (!validateApprovalOverrides()) return
   if (previewLoading.value) return
@@ -1646,6 +1686,12 @@ function generateStatement() {
 }
 function canExport(row) {
   return row?.id && (isInternalUser.value ? hasAnyPermission(['reconcile:statement:export']) : hasAnyPermission(['supplier:reconcile:export']))
+}
+function canOpenDetail(row = {}) {
+  if (!row?.id) return false
+  return isInternalUser.value
+    ? hasAnyPermission(['reconcile:statement:detail'])
+    : hasAnyPermission(['supplier:reconcile:list'])
 }
 async function exportStatement(row) {
   if (!row?.id) return
@@ -1965,7 +2011,11 @@ function isContinuationReadOnly(row = {}) {
   return Number(row.id || 0) === Number(statementContinuation.value.statementId || statementContinuation.value.statement_id || 0) && statementContinuation.value.readOnly === true
 }
 function canSupplierDispute(row = {}) {
-  return isExternalUser.value && hasAnyPermission(['supplier:reconcile:dispute']) && externalAllowedActions(row).includes('submitDispute') && !isContinuationReadOnly(row)
+  return isExternalUser.value
+    && canOpenDetail(row)
+    && hasAnyPermission(['supplier:reconcile:dispute'])
+    && externalAllowedActions(row).includes('submitDispute')
+    && !isContinuationReadOnly(row)
 }
 function openDispute() {
   if (!canSupplierDispute(detailStatement.value)) return
@@ -2279,18 +2329,21 @@ function cancelStatement(row) {
 function canSupplierConfirm(row) {
   return isExternalUser.value && hasAnyPermission(['supplier:reconcile:confirm']) && externalAllowedActions(row).includes('confirm') && !isContinuationReadOnly(row)
 }
+function canOpenScrapUsageCheck() {
+  return isInternalUser.value && hasAnyPermission(['material:scrap:query'])
+}
 function canCancel(row) {
   return canShowCancelAction.value
     && !isContinuationReadOnly(row)
     && row?.status !== 'cancelled'
     && !isStatementArchived(row)
     && row?.bizType !== 'outsource'
+}
 function openScrapUsageCheck(row = {}) {
-  if (!isInternalUser.value) return
+  if (!canOpenScrapUsageCheck()) return
   uni.navigateTo({
     url: `/pages/warehouse/inventory/index?inventoryType=idle&tab=usage&month=${encodeURIComponent(row.statementMonth || '')}`,
   })
-}
 }
 function normalizeRow(row = {}) {
   return {

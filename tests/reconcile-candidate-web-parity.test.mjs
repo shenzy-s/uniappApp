@@ -20,9 +20,14 @@ test('手机端候选流水按业务动作和方向计算退货负数', () => {
 test('独立对账页隔离月结筛选字段并限制选择数量', () => {
   const page = read('pages/reconcile/statement/index.vue')
 
-  assert.match(page, /filterMoldId: isMoldBatch \? undefined : candidateFilters\.moldId/)
-  assert.match(page, /moldId: isMoldBatch \? candidateFilters\.moldId : undefined/)
-  assert.match(page, /assemblyId: isMoldBatch \? candidateFilters\.assemblyId : undefined/)
+  assert.match(page, /filterMoldId: !isMaterial && !isMoldBatch \? candidateFilters\.moldId : undefined/)
+  assert.match(page, /moldId: !isMaterial && isMoldBatch \? candidateFilters\.moldId : undefined/)
+  assert.match(page, /assemblyId: !isMaterial && isMoldBatch \? candidateFilters\.assemblyId : undefined/)
+  assert.match(page, /assemblyStatus: !isMaterial \? candidateFilters\.assemblyStatus : undefined/)
+  assert.match(page, /generateForm\.bizType !== 'material' && generateForm\.scopeType === 'mold_batch'/)
+  assert.match(page, /const scopeTypeOptions = computed\(\(\) => \{[\s\S]*?generateForm\.bizType !== 'material'/)
+  assert.match(page, /async function handleCandidateScopeChange\(\)[\s\S]*?candidateFilters\.moldId = ''[\s\S]*?candidateFilters\.assemblyId = ''[\s\S]*?candidateFilters\.assemblyStatus = ''/)
+  assert.match(page, /if \(row\.eligible === true\) \{[\s\S]*?group\.amountWithTax \+= reconcileCandidateSignedValue\(row, 'amountWithTax'\)/)
   assert.match(page, /reconcileCandidateSignedValue\(row, 'amountWithTax'\)/)
   assert.match(page, /RECONCILE_CANDIDATE_SELECTION_LIMIT/)
   assert.match(page, /candidateBusinessMeta\(row\)/)
@@ -32,11 +37,11 @@ test('独立对账页隔离月结筛选字段并限制选择数量', () => {
   assert.doesNotMatch(page, /onLoad\([\s\S]*?selectedCandidateRows\.value\.length > RECONCILE_CANDIDATE_SELECTION_LIMIT/)
 })
 
-test('采购主管候选在本地按模具筛选并按请求校验500条上限', () => {
+test('采购主管候选仅在模具批次范围按模具筛选并按请求校验500条上限', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
 
-  assert.match(page, /selectedReconcileStatus\.value === 'launchable'" :range="reconcileMoldOptions"/)
-  assert.match(page, /const moldMatches = !selectedReconcileMold\.value\.value/)
+  assert.match(page, /selectedReconcileStatus\.value === 'launchable' && selectedReconcileScope\.value === 'mold_batch'" :range="reconcileMoldOptions"/)
+  assert.match(page, /const moldMatches = selectedReconcileScope\.value\.value !== 'mold_batch' \|\| !selectedReconcileMold\.value\.value/)
   assert.match(page, /reconcileCandidateSignedNumber\(row, amount\)/)
   assert.match(page, /request\.ledgerIds\.length > RECONCILE_CANDIDATE_SELECTION_LIMIT/)
   assert.doesNotMatch(page, /filterMoldId/)

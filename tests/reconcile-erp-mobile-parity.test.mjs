@@ -46,6 +46,19 @@ test('ERP mobile generation uses exact eligible ledger selection and one canonic
   assert.doesNotMatch(page, /candidateRows\.value\s*=\s*[^;\n]*\.slice\(/)
 })
 
+test('ERP mobile reconciliation keeps role permissions and launch filters aligned', () => {
+  assert.match(page, /canOpenScrapUsageCheck\(item\)/)
+  assert.match(page, /function canOpenScrapUsageCheck\(\)[\s\S]*?material:scrap:query/)
+  assert.doesNotMatch(page, /material:scrap:list/)
+  assert.match(page, /function canOpenDetail\(row = \{\}\)[\s\S]*?reconcile:statement:detail/)
+  assert.match(page, /function canOpenDetail\(row = \{\}\)[\s\S]*?supplier:reconcile:list/)
+  assert.match(page, /async function openDetail\(row, options = \{\}\) \{[\s\S]*?if \(!canOpenDetail\(row\)\)/)
+  assert.match(page, /const canLaunchReconcile = computed\(\(\) => isInternalUser\.value[\s\S]*?reconcile:statement:query[\s\S]*?reconcile:statement:generate/)
+  assert.match(page, /launchBootstrap\(\{[\s\S]*?refresh: true[\s\S]*?statementMonth: queryForm\.statementMonth/)
+  assert.match(page, /\.filter\(\(group\) => group\.eligibleCount > 0\)/)
+  assert.match(page, /buildLaunchCandidateGroups\(candidates = \[\]\)[\s\S]*?group\.amountWithTax \+= reconcileCandidateSignedValue\(row, 'amountWithTax'\)/)
+})
+
 test('ERP mobile details obey workflow authority and revision checks', () => {
   assert.match(page, /workflowAllowedActions[\s\S]*?allowedActions/)
   assert.match(page, /workflowRevisionMismatch/)
