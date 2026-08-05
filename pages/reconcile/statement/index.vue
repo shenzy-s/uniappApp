@@ -126,7 +126,7 @@
               <text class="table-cell created">创建时间</text>
               <text class="table-cell action">操作</text>
             </view>
-            <view v-for="(item, index) in rows" :key="rowKey(item, index)" class="table-row" @click="openDetail(item)">
+            <view v-for="(item, index) in rows" :key="rowKey(item, index)" class="table-row">
               <text class="table-cell statement-no link-text">{{ displayText(item.statementNo) }}</text>
               <text class="table-cell month">{{ displayText(item.statementMonth) }}</text>
               <text class="table-cell biz">{{ bizTypeText(item.bizType, item.bizTypeLabel) }}</text>
@@ -141,6 +141,7 @@
               <text class="table-cell archive">{{ archiveStatusText(item) }}</text>
               <text class="table-cell created">{{ dateTimeText(item.createdAt) }}</text>
               <view class="table-cell action action-links">
+                <text v-if="hasAnyPermission(['material:scrap:list'])" @click.stop="openScrapUsageCheck(item)">闲置核查</text>
                 <text @click.stop="openDetail(item)">明细</text>
                 <text v-if="canExport(item)" @click.stop="exportStatement(item)">导出</text>
                 <text v-if="canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</text>
@@ -409,15 +410,18 @@
           <view class="field-block"><text class="label required-label">月份</text><picker mode="selector" :range="candidateMonthOptions" :value="candidateMonthIndex" @change="selectGenerateMonth"><view class="picker-field">{{ candidateMonthLabel(generateForm.statementMonth) || '选择月份' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">业务类型</text><picker mode="selector" :range="generateBizTypes" range-key="text" :value="generateBizTypeIndex" @change="selectGenerateBizType"><view class="picker-field">{{ generateBizTypes[generateBizTypeIndex]?.text || '选择业务类型' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">供应商/加工方</text><picker mode="selector" :range="supplierOptions" range-key="fullName" :value="generatePartnerIndex" @change="selectGeneratePartner"><view class="picker-field">{{ generateForm.partnerName || '选择供应商/加工方' }}</view></picker></view>
-          <view class="field-block"><text class="label required-label">发起口径</text><uni-data-checkbox v-model="generateForm.scopeType" mode="button" :localdata="scopeTypeOptions" selected-color="#2563eb" @change="clearCandidateSelection" /></view>
+          <view class="field-block"><text class="label required-label">发起口径</text><uni-data-checkbox v-model="generateForm.scopeType" mode="button" :localdata="scopeTypeOptions" selected-color="#2563eb" @change="handleCandidateScopeChange" /></view>
+          <view class="field-block"><text :class="['label', { 'required-label': generateForm.scopeType === 'mold_batch' }]">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '全部模具' }}</view></picker></view>
           <template v-if="generateForm.scopeType === 'mold_batch'">
-            <view class="field-block"><text class="label required-label">模具</text><picker mode="selector" :range="moldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '选择模具' }}</view></picker></view>
             <view class="field-block"><text class="label required-label">组装单</text><picker mode="selector" :range="assemblyOptions" range-key="assemblyNo" :value="assemblyOptionIndex" @change="selectCandidateAssembly"><view class="picker-field">{{ selectedAssembly?.assemblyNo || '选择组装单' }}</view></picker></view>
             <view class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
           </template>
           <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="generateForm.remark" type="textarea" placeholder="可不填" :input-border="false" :styles="inputStyles" /></view>
 
-          <button class="candidate-query-btn" :disabled="candidateLoading" @click="loadCandidates">{{ candidateLoading ? '查询中...' : '查询未对账明细' }}</button>
+          <view class="filter-actions candidate-actions">
+            <button class="ghost-btn action-btn" @click="resetCandidateFilters">重置筛选</button>
+            <button class="primary-btn action-btn" :disabled="candidateLoading" @click="loadCandidates">{{ candidateLoading ? '查询中...' : '查询未对账明细' }}</button>
+          </view>
           <view class="candidate-rule">
             <text>{{ monthlyScopeLabel }}</text>
             <text>{{ candidatePeriodRuleText }}</text>
@@ -434,9 +438,10 @@
               <view class="candidate-card-head">
                 <text>{{ candidateSelected(row) ? '☑' : row.eligible === true ? '□' : '×' }}</text>
                 <view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ candidatePartnerFullName(row) }}</text></view>
-                <text>{{ currencyMoney(row.amountWithTax, row) }}</text>
+                <text>{{ currencyMoney(reconcileCandidateSignedValue(row, 'amountWithTax'), row) }}</text>
               </view>
-              <text>{{ candidateSubjectText(row) }} · 数量 {{ displayText(row.quantity, '0') }}</text>
+              <text>{{ candidateBusinessMeta(row) }}</text>
+              <text>{{ candidateSubjectText(row) }} · 数量 {{ reconcileCandidateSignedValue(row, 'quantity') }}</text>
               <text>项目/模具/组装：{{ [row.projectNo || row.project_no, row.moldNo || row.mold_no, row.assemblyNo || row.assembly_no].filter(Boolean).join(' / ') || '-' }}</text>
               <text>含税单价：{{ currencyMoney(row.unitPrice, row) }} · 组装状态：{{ displayText(row.assemblyStatusLabel || row.assembly_status_label, '无') }}</text>
               <text>异常 {{ displayText(row.exceptionCount ?? row.exception_count, '0') }} 条 · 未解决 {{ displayText(row.unresolvedExceptionCount ?? row.unresolved_exception_count, '0') }} 条</text>
@@ -645,6 +650,12 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { reconcileStatementApi } from '../api/reconcile/statement'
 import { workflowTodoApi } from '../api/workflow/todo'
 import { authGuard, getCurrentRoleKeys, hasAnyPermission, hasAnyRole } from '../router/guard'
+import {
+  RECONCILE_CANDIDATE_SELECTION_LIMIT,
+  reconcileCandidateActionText,
+  reconcileCandidateDocumentNo,
+  reconcileCandidateSignedValue,
+} from '../../../utils/reconcileCandidate'
 import { useToast } from '../hooks/useToast'
 import {
   reconcileDisputeLineComparison,
@@ -742,6 +753,14 @@ const bizTypeOptions = [
   { text: '零件委外', value: 'part_outsource' },
   { text: '工序委外', value: 'process_outsource' },
 ]
+const statementTypeTabs = [
+  { text: bizTypeOptions[0].text, value: 'all' },
+  { text: bizTypeOptions[1].text, value: 'material' },
+  { text: bizTypeOptions[2].text, value: 'hardware' },
+  { text: bizTypeOptions[3].text, value: 'part_outsource' },
+  { text: bizTypeOptions[4].text, value: 'process_outsource' },
+]
+const allStatementTypeOptions = statementTypeTabs.filter((item) => item.value !== 'all')
 const internalStatusOptions = [
   { text: '全部', value: '' },
   { text: '已生成', value: 'generated' },
@@ -763,7 +782,7 @@ const supplierStatusOptions = [
   { text: '异议处理中', value: 'dispute_processing' },
   { text: '已完成', value: 'confirmed' },
 ]
-const generateBizTypes = bizTypeOptions.filter((item) => item.value && item.value !== 'outsource')
+const generateBizTypes = allStatementTypeOptions.filter((item) => item.value !== 'outsource')
 const scopeTypeOptions = computed(() => [
   { text: ['part_outsource', 'process_outsource'].includes(generateForm.bizType) ? '加工方月结' : '供应商月结', value: 'partner_month' },
   { text: '模具批次', value: 'mold_batch' },
@@ -850,10 +869,14 @@ const candidateMonthIndex = computed(() => Math.max(0, candidateMonthOptions.val
 const selectedCandidateRows = computed(() => [...candidateSelectionMap.value.values()])
 const selectableCandidateRows = computed(() => candidateRows.value.filter((row) => row?.eligible === true))
 const allCandidatesSelected = computed(() => selectableCandidateRows.value.length > 0 && selectableCandidateRows.value.every(candidateSelected))
-const candidateSelectedAmount = computed(() => selectedCandidateRows.value.reduce((sum, row) => sum + toNumber(row.amountWithTax, 0), 0))
-const candidateSelectedQuantity = computed(() => selectedCandidateRows.value.reduce((sum, row) => sum + toNumber(row.quantity, 0), 0))
-const selectedMold = computed(() => moldOptions.value.find((item) => String(item.id) === String(candidateFilters.moldId)) || null)
-const moldOptionIndex = computed(() => Math.max(0, moldOptions.value.findIndex((item) => String(item.id) === String(candidateFilters.moldId))))
+const candidateSelectedAmount = computed(() => selectedCandidateRows.value.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'amountWithTax'), 0))
+const candidateSelectedQuantity = computed(() => selectedCandidateRows.value.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'quantity'), 0))
+const candidateMoldOptions = computed(() => [
+  { id: '', moldNo: generateForm.scopeType === 'mold_batch' ? '选择模具' : '全部模具' },
+  ...moldOptions.value,
+])
+const selectedMold = computed(() => candidateMoldOptions.value.find((item) => String(item.id) === String(candidateFilters.moldId)) || candidateMoldOptions.value[0])
+const moldOptionIndex = computed(() => Math.max(0, candidateMoldOptions.value.findIndex((item) => String(item.id) === String(candidateFilters.moldId))))
 const selectedAssembly = computed(() => assemblyOptions.value.find((item) => String(item.id) === String(candidateFilters.assemblyId)) || null)
 const assemblyOptionIndex = computed(() => Math.max(0, assemblyOptions.value.findIndex((item) => String(item.id) === String(candidateFilters.assemblyId))))
 const selectedAssemblyStatus = computed(() => assemblyStatusOptions.find((item) => String(item.value) === String(candidateFilters.assemblyStatus)) || assemblyStatusOptions[0])
@@ -1226,22 +1249,30 @@ async function loadMoldOptions() {
     moldOptions.value = []
   }
 }
+async function loadCandidateAssemblyOptions(moldId) {
+  assemblyOptions.value = []
+  if (!moldId || generateForm.scopeType !== 'mold_batch') return
+  try {
+    const res = await reconcileStatementApi.listAssemblies({ pageNum: 1, pageSize: 1000, moldId })
+    assemblyOptions.value = (res?.rows || res?.data?.rows || res?.data || []).map((row) => ({
+      id: Number(row.id ?? row.assemblyId ?? row.assembly_id),
+      assemblyNo: row.assemblyNo ?? row.assembly_no ?? '',
+    })).filter((row) => row.id && row.assemblyNo)
+  } catch (error) {
+    assemblyOptions.value = []
+  }
+}
+async function handleCandidateScopeChange() {
+  candidateFilters.assemblyId = ''
+  candidateFilters.assemblyStatus = ''
+  await loadCandidateAssemblyOptions(candidateFilters.moldId)
+  clearCandidateSelection()
+}
 async function selectCandidateMold(event) {
-  const item = moldOptions.value[Number(event.detail.value)] || {}
+  const item = candidateMoldOptions.value[Number(event.detail.value)] || {}
   candidateFilters.moldId = item.id || ''
   candidateFilters.assemblyId = ''
-  assemblyOptions.value = []
-  if (item.id) {
-    try {
-      const res = await reconcileStatementApi.listAssemblies({ pageNum: 1, pageSize: 1000, moldId: item.id })
-      assemblyOptions.value = (res?.rows || res?.data?.rows || res?.data || []).map((row) => ({
-        id: Number(row.id ?? row.assemblyId ?? row.assembly_id),
-        assemblyNo: row.assemblyNo ?? row.assembly_no ?? '',
-      })).filter((row) => row.id && row.assemblyNo)
-    } catch (error) {
-      assemblyOptions.value = []
-    }
-  }
+  await loadCandidateAssemblyOptions(item.id)
   clearCandidateSelection()
 }
 function selectCandidateAssembly(event) {
@@ -1260,15 +1291,34 @@ function clearCandidateSelection() {
   previewSummary.value = {}
   previewPayload.value = null
 }
+async function resetCandidateFilters() {
+  Object.assign(generateForm, {
+    statementMonth: '',
+    bizType: 'material',
+    partnerId: '',
+    partnerName: '',
+    statementTemplateCode: 'default',
+    scopeType: 'partner_month',
+    remark: '',
+  })
+  candidateFilters.moldId = ''
+  candidateFilters.assemblyId = ''
+  candidateFilters.assemblyStatus = ''
+  assemblyOptions.value = []
+  clearCandidateSelection()
+  await loadCandidateMonths(generateForm.bizType)
+}
 function candidateQueryPayload(pageNum = 1, pageSize = 200) {
+  const isMoldBatch = generateForm.scopeType === 'mold_batch'
   return {
     statementMonth: generateForm.statementMonth,
     bizType: generateForm.bizType,
     partnerId: generateForm.partnerId,
     scopeType: generateForm.scopeType,
-    moldId: candidateFilters.moldId,
-    assemblyId: candidateFilters.assemblyId,
-    assemblyStatus: candidateFilters.assemblyStatus,
+    moldId: isMoldBatch ? candidateFilters.moldId : undefined,
+    filterMoldId: isMoldBatch ? undefined : candidateFilters.moldId,
+    assemblyId: isMoldBatch ? candidateFilters.assemblyId : undefined,
+    assemblyStatus: isMoldBatch ? candidateFilters.assemblyStatus : undefined,
     pageNum,
     pageSize,
   }
@@ -1320,7 +1370,13 @@ function toggleCandidate(row = {}) {
   if (!ledgerId) return
   const next = new Map(candidateSelectionMap.value)
   if (next.has(ledgerId)) next.delete(ledgerId)
-  else next.set(ledgerId, row)
+  else {
+    if (next.size >= RECONCILE_CANDIDATE_SELECTION_LIMIT) {
+      toast.showToast(`一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水`)
+      return
+    }
+    next.set(ledgerId, row)
+  }
   candidateSelectionMap.value = next
   previewRows.value = []
   previewPayload.value = null
@@ -1328,13 +1384,22 @@ function toggleCandidate(row = {}) {
 function toggleAllCandidates() {
   const next = new Map(candidateSelectionMap.value)
   if (allCandidatesSelected.value) selectableCandidateRows.value.forEach((row) => next.delete(Number(row.ledgerId || row.ledger_id)))
-  else selectableCandidateRows.value.forEach((row) => next.set(Number(row.ledgerId || row.ledger_id), row))
+  else {
+    if (selectableCandidateRows.value.length > RECONCILE_CANDIDATE_SELECTION_LIMIT) {
+      toast.showToast(`可发起流水超过 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条，请缩小筛选范围`)
+      return
+    }
+    selectableCandidateRows.value.forEach((row) => next.set(Number(row.ledgerId || row.ledger_id), row))
+  }
   candidateSelectionMap.value = next
   previewRows.value = []
   previewPayload.value = null
 }
 function candidateBlockedReason(row = {}) {
   return trimText(row.ineligibleReason || row.ineligible_reason || row.blockReason || row.block_reason || row.reason) || 'ERP 判定该流水当前不可发起'
+}
+function candidateBusinessMeta(row = {}) {
+  return [reconcileCandidateActionText(row), reconcileCandidateDocumentNo(row)].filter(Boolean).join(' · ')
 }
 function candidatePartnerFullName(row = {}) {
   const partner = supplierOptions.value.find((item) => String(item.id) === String(row.partnerId || row.partner_id))
@@ -1526,12 +1591,18 @@ function validateGenerateForm() {
     return false
   }
   return true
+function validateCandidateSelectionLimit() {
+  if (selectedCandidateRows.value.length <= RECONCILE_CANDIDATE_SELECTION_LIMIT) return true
+  toast.showToast(`一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水`)
+  return false
+}
 }
 async function previewStatement() {
   if (!validateGenerateForm()) return
   if (!selectedCandidateRows.value.length) {
     toast.showToast('请先勾选 ERP 标记为可发起的明细')
     return
+  if (!validateCandidateSelectionLimit()) return
   }
   if (!validateSelectedGenerationAuthority()) return
   if (!validateApprovalOverrides()) return
@@ -1554,6 +1625,7 @@ async function previewStatement() {
   }
 }
 function generateStatement() {
+  if (!validateCandidateSelectionLimit()) return
   if (!previewRows.value.length || generateLoading.value) return
   if (!validateApprovalOverrides()) return
   uni.showModal({ title: '确认生成', content: '生成后将进入对账流程，是否继续？', confirmColor: '#2563eb', success: async (res) => {
@@ -2213,6 +2285,12 @@ function canCancel(row) {
     && row?.status !== 'cancelled'
     && !isStatementArchived(row)
     && row?.bizType !== 'outsource'
+function openScrapUsageCheck(row = {}) {
+  if (!isInternalUser.value) return
+  uni.navigateTo({
+    url: `/pages/warehouse/inventory/index?inventoryType=idle&tab=usage&month=${encodeURIComponent(row.statementMonth || '')}`,
+  })
+}
 }
 function normalizeRow(row = {}) {
   return {

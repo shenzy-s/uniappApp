@@ -133,7 +133,7 @@
                 <picker :range="reconcileMonthOptions" range-key="label" :value="reconcileMonthIndex" @change="changeReconcileMonth"><view class="reconcile-filter"><text>对账月份</text><text>{{ selectedReconcileMonth.label }}</text></view></picker>
                 <picker :range="reconcileCompanyOptions" range-key="label" :value="reconcileCompanyIndex" @change="changeReconcileCompany"><view class="reconcile-filter"><text>对账单位</text><text>{{ selectedReconcileCompany.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileScopeOptions" range-key="label" :value="reconcileScopeIndex" @change="changeReconcileScope"><view class="reconcile-filter"><text>对账范围</text><text>{{ selectedReconcileScope.label }}</text></view></picker>
-                <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
+                <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileMoldOptions" range-key="label" :value="reconcileMoldIndex" @change="changeReconcileMold"><view class="reconcile-filter"><text>模具</text><text>{{ selectedReconcileMold.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable' && selectedReconcileScope.value === 'mold_batch'" :range="reconcileAssemblyOptions" range-key="label" :value="reconcileAssemblyIndex" @change="changeReconcileAssembly"><view class="reconcile-filter"><text>组装单</text><text>{{ selectedReconcileAssembly.label }}</text></view></picker>
                 <picker v-if="selectedReconcileStatus.value === 'launchable'" :range="reconcileAssemblyStatusOptions" range-key="label" :value="reconcileAssemblyStatusIndex" @change="changeReconcileAssemblyStatus"><view class="reconcile-filter"><text>组装状态</text><text>{{ selectedReconcileAssemblyStatus.label }}</text></view></picker>
                 <button class="reconcile-query-btn" :disabled="reconcileLoading || (selectedReconcileStatus.value === 'launchable' && !selectedReconcileMonth.value)" @click="queryReconcilePanel"><uni-icons type="search" size="15" color="#fff" /><text>{{ reconcileLoading ? '查询中' : '查询' }}</text></button>
@@ -583,6 +583,13 @@ import {
 } from '../../../api/reconcile/conversationNavigation'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import {
+  RECONCILE_CANDIDATE_SELECTION_LIMIT,
+  reconcileCandidateActionText,
+  reconcileCandidateDocumentNo,
+  reconcileCandidateSignedNumber,
+  reconcileCandidateSignedValue,
+} from '../../../utils/reconcileCandidate'
+import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
@@ -804,7 +811,7 @@ const reconcileMoldOptions = computed(() => uniqueReconcileOptions(
   reconcileCandidates.value.filter((row) => !selectedReconcileCompany.value.value || reconcilePartnerId(row) === Number(selectedReconcileCompany.value.value)),
   'moldId',
   'moldNo',
-  '选择模具'
+  selectedReconcileScope.value.value === 'mold_batch' ? '选择模具' : '全部模具'
 ))
 const selectedReconcileMold = computed(() => reconcileMoldOptions.value[reconcileMoldIndex.value] || reconcileMoldOptions.value[0])
 const reconcileAssemblyOptions = computed(() => uniqueReconcileOptions(
@@ -823,7 +830,7 @@ const scopedReconcileCandidateRows = computed(() => {
   const partnerMatches = !selectedReconcileCompany.value.value || reconcilePartnerId(row) === Number(selectedReconcileCompany.value.value)
   const assemblyStatus = firstText(row.assemblyStatus, row.assembly_status)
   const statusMatches = !selectedReconcileAssemblyStatus.value.value || assemblyStatus === selectedReconcileAssemblyStatus.value.value
-  const moldMatches = selectedReconcileScope.value.value !== 'mold_batch' || !selectedReconcileMold.value.value || Number(row.moldId ?? row.mold_id) === Number(selectedReconcileMold.value.value)
+  const moldMatches = !selectedReconcileMold.value.value || Number(row.moldId ?? row.mold_id) === Number(selectedReconcileMold.value.value)
   const assemblyMatches = selectedReconcileScope.value.value !== 'mold_batch' || !selectedReconcileAssembly.value.value || Number(row.assemblyId ?? row.assembly_id) === Number(selectedReconcileAssembly.value.value)
   return partnerMatches && statusMatches && moldMatches && assemblyMatches
   })
@@ -1886,7 +1893,8 @@ function reconcileTaxIncluded(row = {}) {
 }
 function reconcileAmount(row = {}) {
   const taxIncluded = reconcileTaxIncluded(row)
-  return Number(taxIncluded === false ? (row.amountWithoutTax ?? row.amount_without_tax) : (row.amountWithTax ?? row.amount_with_tax)) || 0
+  const amount = taxIncluded === false ? (row.amountWithoutTax ?? row.amount_without_tax) : (row.amountWithTax ?? row.amount_with_tax)
+  return reconcileCandidateSignedNumber(row, amount)
 }
 function reconcileCurrency(row = {}) { return firstText(row.currency, 'CNY') }
 function reconcileBizTypeLabel(value) { return RECONCILE_BIZ_TYPE_LABELS[firstText(value)] || firstText(value, '其他') }
@@ -1997,8 +2005,8 @@ function groupReconcileCandidatesByMold(rows = []) {
       eligibleRows,
       blockedCount: groupRows.length - eligibleRows.length,
       materialCount: materials.size,
-      amountWithTax: eligibleRows.reduce((sum, row) => sum + (Number(row.amountWithTax ?? row.amount_with_tax) || 0), 0),
-      amountWithoutTax: eligibleRows.reduce((sum, row) => sum + (Number(row.amountWithoutTax ?? row.amount_without_tax) || 0), 0),
+      amountWithTax: eligibleRows.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'amountWithTax'), 0),
+      amountWithoutTax: eligibleRows.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'amountWithoutTax'), 0),
       currency: reconcileCurrency(groupRows[0]),
       taxIncluded: taxModes.size === 1 ? Array.from(taxModes)[0] : null,
       outsourceTypes,
@@ -2027,9 +2035,10 @@ function reconcileRowTitle(row = {}) {
 function reconcileRowMeta(row = {}) {
   return [
     firstText(row.ledgerNo, row.ledger_no),
+    [reconcileCandidateActionText(row), reconcileCandidateDocumentNo(row)].filter(Boolean).join(' '),
     reconcileBizTypeLabel(reconcileBizType(row)),
     firstText(row.moldNo, row.mold_no) ? `模具 ${firstText(row.moldNo, row.mold_no)}` : '',
-    `数量 ${firstText(row.quantity, '-')}`,
+    `数量 ${reconcileCandidateSignedValue(row, 'quantity')}`,
     formatReconcileAmount(reconcileAmount(row), reconcileCurrency(row))
   ].filter(Boolean).join(' · ')
 }
@@ -2418,6 +2427,13 @@ function closeReconcileCandidateGroup() {
 function toggleReconcileRow(row) {
   if (!reconcileRowEligible(row)) return
   const ledgerId = reconcileLedgerId(row)
+  if (!selectedReconcileLedgerMap.value[ledgerId]) {
+    const limitMessage = reconcileSelectionLimitMessage([row])
+    if (limitMessage) {
+      toast.showErrorToast(limitMessage)
+      return
+    }
+  }
   selectedReconcileLedgerMap.value = {
     ...selectedReconcileLedgerMap.value,
     [ledgerId]: !selectedReconcileLedgerMap.value[ledgerId]
@@ -2438,6 +2454,13 @@ function reconcileMoldGroupAllSelected(group = {}) {
 }
 function toggleReconcileMoldSelection(group = {}) {
   if (reconcileBusy.value || !normalizeList(group.eligibleRows).length) return
+  if (!reconcileMoldGroupAllSelected(group)) {
+    const limitMessage = reconcileSelectionLimitMessage(group.eligibleRows)
+    if (limitMessage) {
+      toast.showErrorToast(limitMessage)
+      return
+    }
+  }
   selectedReconcileLedgerMap.value = toggleReconcileMoldLedgerSelection(
     group.eligibleRows,
     selectedReconcileLedgerMap.value
@@ -2446,11 +2469,36 @@ function toggleReconcileMoldSelection(group = {}) {
 }
 function toggleAllReconcileCandidateRows() {
   if (reconcileBusy.value || !selectedReconcileSelectableRows.value.length) return
+  if (!allReconcileCandidateRowsSelected.value) {
+    const limitMessage = reconcileSelectionLimitMessage(selectedReconcileSelectableRows.value)
+    if (limitMessage) {
+      toast.showErrorToast(limitMessage)
+      return
+    }
+  }
   selectedReconcileLedgerMap.value = toggleReconcileMoldLedgerSelection(
     selectedReconcileSelectableRows.value,
     selectedReconcileLedgerMap.value
   )
   reconcilePreview.value = null
+}
+function reconcileSelectionLimitMessage(additionalRows = []) {
+  const selectedIds = new Set(
+    selectedReconcileGroupRows.value
+      .filter((row) => Boolean(selectedReconcileLedgerMap.value[reconcileLedgerId(row)]))
+      .map(reconcileLedgerId)
+  )
+  normalizeList(additionalRows).forEach((row) => selectedIds.add(reconcileLedgerId(row)))
+  const counts = new Map()
+  selectedReconcileGroupRows.value.forEach((row) => {
+    if (!selectedIds.has(reconcileLedgerId(row))) return
+    const key = `${reconcilePartnerId(row)}:${reconcileBizType(row)}`
+    counts.set(key, (counts.get(key) || 0) + 1)
+  })
+  const exceeded = Array.from(counts.entries()).find(([, count]) => count > RECONCILE_CANDIDATE_SELECTION_LIMIT)
+  if (!exceeded) return ''
+  const bizType = exceeded[0].split(':').slice(1).join(':')
+  return `${reconcileBizTypeLabel(bizType)}一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水，请缩小筛选范围。`
 }
 async function refreshReconcileCandidateDetail() {
   if (reconcileBusy.value || !selectedReconcileGroup.value) return
@@ -2508,6 +2556,8 @@ function validateReconcileSelection(requests = reconcileSelectionRequests()) {
     return '模具批次对账必须选择模具和组装单。'
   }
   if (!requests.length) return '所选明细缺少对账单位或业务分类，不能发起对账。'
+  const oversizedRequest = requests.find((request) => request.ledgerIds.length > RECONCILE_CANDIDATE_SELECTION_LIMIT)
+  if (oversizedRequest) return `${reconcileBizTypeLabel(oversizedRequest.bizType)}一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水，请缩小筛选范围。`
   return ''
 }
 async function previewReconcileSelection() {

@@ -17,6 +17,8 @@ test('手机端对账入口使用正式对账单和普通聊天会话，不再�
   assert.match(navigation, /if \(isArchivedReconcileConversationSession\(session\)\) return false/)
   assert.match(navigation, /sidebar-summaries/)
   assert.match(drawer, /isReusableReconcileConversationSession/)
+  assert.match(drawer, /isArchivedReconcileConversationSession/)
+  assert.match(drawer, /return !session \|\| !isArchivedReconcileConversationSession\(session\)/)
   assert.match(drawer, /setInterval\(refresh, 15000\)/)
   assert.match(manager, /reconcileConversationNavigationApi\.openStatementConversation/)
   assert.doesNotMatch(manager, /conversationKind: 'reconcile_flow'/)
