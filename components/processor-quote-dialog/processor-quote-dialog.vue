@@ -20,6 +20,7 @@
       </view>
 
       <template v-else>
+        <scroll-view class="quote-form-scroll" scroll-y :show-scrollbar="false">
         <view class="quote-context">
           <view class="context-item">
             <text class="context-label">客户</text>
@@ -57,7 +58,7 @@
           <text v-if="currentItem.delivery_date" class="date-hint">询价要求：{{ formatDateText(currentItem.delivery_date) }}</text>
         </view>
 
-        <scroll-view class="quote-scroll" scroll-y>
+        <view class="quote-lines">
           <view v-for="(line, index) in quoteLines" :key="lineKey(line, index)" class="line-card">
             <view class="line-head">
               <view class="line-main">
@@ -76,17 +77,18 @@
               <text class="line-total">{{ lineTotalText(line) }}</text>
             </view>
           </view>
-        </scroll-view>
+        </view>
 
         <view class="quote-summary">
           <text>报价合计</text>
           <text class="quote-total">{{ quoteTotalText }}</text>
         </view>
 
-        <view class="field-block">
+        <view class="field-block note-field">
           <text class="field-label">备注</text>
-          <textarea v-model="quoteForm.note" class="textarea" placeholder="选填" placeholder-class="placeholder" />
+          <input v-model="quoteForm.note" class="input" type="text" placeholder="选填" placeholder-class="placeholder" />
         </view>
+        </scroll-view>
 
         <view class="sheet-actions">
           <button class="ghost-btn action-btn" :disabled="submitting" @click="saveDraft">
@@ -417,8 +419,9 @@ async function submitQuote() {
 </script>
 
 <style scoped>
-.quote-sheet { padding:28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); max-height:88vh; border-radius:28rpx 28rpx 0 0; background:#fff; box-sizing:border-box; }
+.quote-sheet { height:88vh; padding:28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:28rpx 28rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
 .sheet-head, .quote-context, .quote-mode, .line-head, .line-input-row, .quote-summary, .sheet-actions { display:flex; align-items:center; }
+.sheet-head { flex-shrink:0; }
 .sheet-head, .quote-summary { justify-content:space-between; gap:16rpx; }
 .sheet-main, .line-main { flex:1; min-width:0; }
 .sheet-title, .line-title { display:block; font-size:28rpx; line-height:1.35; font-weight:800; color:#162033; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -427,6 +430,7 @@ async function submitQuote() {
 .sheet-state { min-height:360rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20rpx; color:#64748b; font-size:25rpx; }
 .sheet-state.error { color:#dc2626; }
 .retry-btn { height:64rpx; min-height:0; margin:0; padding:0 24rpx; border:none; border-radius:12rpx; background:#2f7df6; color:#fff; font-size:24rpx; }
+.quote-form-scroll { flex:1; width:100%; height:0; min-height:0; overflow:hidden; }
 .quote-context { gap:12rpx; margin-top:22rpx; }
 .context-item { flex:1; min-width:0; padding:14rpx; border-radius:12rpx; background:#f8fafc; }
 .context-label { display:block; font-size:21rpx; color:#94a3b8; }
@@ -438,13 +442,12 @@ async function submitQuote() {
 .field-block { margin-top:20rpx; }
 .field-label { display:block; margin-bottom:10rpx; font-size:24rpx; color:#334155; font-weight:700; }
 .required::before { content:'* '; color:#dc2626; }
-.input, .textarea, .line-input { width:100%; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
+.input, .line-input { width:100%; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
 .input { height:76rpx; padding:0 18rpx; }
 .date-picker { display:flex; align-items:center; height:76rpx; padding:0 18rpx; box-sizing:border-box; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
 .date-hint { display:block; margin-top:8rpx; color:#94a3b8; font-size:22rpx; }
-.textarea { min-height:118rpx; padding:18rpx; }
 .placeholder { color:#94a3b8; }
-.quote-scroll { max-height:38vh; margin-top:18rpx; }
+.quote-lines { margin-top:18rpx; }
 .line-card { padding:18rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #e6ebf2; }
 .line-card + .line-card { margin-top:14rpx; }
 .qty-text { flex-shrink:0; font-size:24rpx; color:#2f7df6; font-weight:700; }
@@ -456,7 +459,8 @@ async function submitQuote() {
 .line-total { flex-shrink:0; min-width:130rpx; text-align:right; font-size:24rpx; color:#dc2626; font-weight:800; }
 .quote-summary { margin-top:18rpx; padding:18rpx; border-radius:14rpx; background:#fff7ed; color:#9a3412; font-size:26rpx; font-weight:800; }
 .quote-total { color:#dc2626; }
-.sheet-actions { gap:12rpx; margin-top:22rpx; }
+.note-field { padding-bottom:18rpx; }
+.sheet-actions { flex-shrink:0; gap:12rpx; padding-top:18rpx; border-top:2rpx solid #eef2f7; background:#fff; }
 .primary-btn, .ghost-btn { height:66rpx; min-height:0; margin:0; border-radius:12rpx; font-size:24rpx; font-weight:700; display:flex; align-items:center; justify-content:center; }
 .primary-btn { border:none; background:#2f7df6; color:#fff; }
 .ghost-btn { background:#fff; color:#334155; border:2rpx solid #dbe3ee; }
