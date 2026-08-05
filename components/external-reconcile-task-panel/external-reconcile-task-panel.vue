@@ -95,7 +95,7 @@
             <view>
               <text>{{ recordItem.statusLabel || '已归档' }}</text>
               <text>{{ recordItem.detailCount }} 条明细</text>
-              <text>¥{{ money(recordItem.amountWithTax) }}</text>
+              <text>¥{{ money(statementSettlementAmount(recordItem)) }}</text>
               <text>{{ progressTime(recordItem.occurredAt) }}</text>
             </view>
             <button :disabled="detailLoading" @click="openArchivedPreview(recordItem)">查看明细</button>
@@ -487,6 +487,9 @@ function normalizeArchivedReconcileRecords(response = {}) {
       statusLabel: firstText(statement.statusLabel, statement.status_label, statement.status, '已归档'),
       detailCount: Number(statement.ledgerCount ?? statement.ledger_count ?? 0) || 0,
       amountWithTax: Number(statement.amountWithTax ?? statement.amount_with_tax ?? 0) || 0,
+      adjustmentAmount: Number(statement.adjustmentAmount ?? statement.adjustment_amount ?? 0) || 0,
+      roundingAmount: Number(statement.roundingAmount ?? statement.rounding_amount ?? 0) || 0,
+      invoiceAmount: statement.invoiceAmount ?? statement.invoice_amount,
       occurredAt: firstText(statement.updatedAt, statement.updated_at, statement.createdAt, statement.created_at)
     }))
     .sort((left, right) => String(right.occurredAt).localeCompare(String(left.occurredAt)))
