@@ -411,11 +411,11 @@
           <view class="field-block"><text class="label required-label">业务类型</text><picker mode="selector" :range="generateBizTypes" range-key="text" :value="generateBizTypeIndex" @change="selectGenerateBizType"><view class="picker-field">{{ generateBizTypes[generateBizTypeIndex]?.text || '选择业务类型' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">供应商/加工方</text><picker mode="selector" :range="supplierOptions" range-key="fullName" :value="generatePartnerIndex" @change="selectGeneratePartner"><view class="picker-field">{{ generateForm.partnerName || '选择供应商/加工方' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">发起口径</text><uni-data-checkbox v-model="generateForm.scopeType" mode="button" :localdata="scopeTypeOptions" selected-color="#2563eb" @change="handleCandidateScopeChange" /></view>
-          <view v-if="generateForm.bizType !== 'material'" class="field-block"><text :class="['label', { 'required-label': generateForm.scopeType === 'mold_batch' }]">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '全部模具' }}</view></picker></view>
-          <template v-if="generateForm.bizType !== 'material' && generateForm.scopeType === 'mold_batch'">
+          <view v-if="generateForm.scopeType === 'mold_batch'" class="field-block"><text class="label required-label">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '选择模具' }}</view></picker></view>
+          <template v-if="generateForm.scopeType === 'mold_batch'">
             <view class="field-block"><text class="label required-label">组装单</text><picker mode="selector" :range="assemblyOptions" range-key="assemblyNo" :value="assemblyOptionIndex" @change="selectCandidateAssembly"><view class="picker-field">{{ selectedAssembly?.assemblyNo || '选择组装单' }}</view></picker></view>
           </template>
-          <view v-if="generateForm.bizType !== 'material'" class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
+          <view class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
           <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="generateForm.remark" type="textarea" placeholder="可不填" :input-border="false" :styles="inputStyles" /></view>
 
           <view class="filter-actions candidate-actions">
@@ -724,6 +724,7 @@ const completeCandidateMonths = ref([])
 const launchBootstrap = ref({})
 const launchCandidateOverviewLoading = ref(false)
 const candidateLoading = ref(false)
+const candidateRequestVersion = ref(0)
 const candidateRows = ref([])
 const candidateTotal = ref(0)
 const candidateSelectionMap = ref(new Map())
@@ -784,11 +785,10 @@ const supplierStatusOptions = [
 ]
 const generateBizTypes = allStatementTypeOptions.filter((item) => item.value !== 'outsource')
 const scopeTypeOptions = computed(() => {
-  const options = [
-    { text: ['part_outsource', 'process_outsource'].includes(generateForm.bizType) ? '加工方月结' : '供应商月结', value: 'partner_month' },
+  return [
+    { text: '单位月度', value: 'partner_month' },
+    { text: '模具批次', value: 'mold_batch' },
   ]
-  if (generateForm.bizType !== 'material') options.push({ text: '模具批次', value: 'mold_batch' })
-  return options
 })
 const lifecycleStageOptions = [
   { text: '全部阶段', value: 'all' },
@@ -1123,6 +1123,8 @@ async function openGenerate() {
   Object.assign(generateForm, { statementMonth: '', bizType: 'material', partnerId: '', partnerName: '', statementTemplateCode: 'default', scopeType: 'partner_month', remark: '' })
   generateIdempotencyState.value = { fingerprint: undefined, key: firstKey }
   Object.assign(candidateFilters, { moldId: '', assemblyId: '', assemblyStatus: '' })
+  candidateRequestVersion.value += 1
+  candidateLoading.value = false
   candidateRows.value = []
   candidateTotal.value = 0
   candidateSelectionMap.value = new Map()
@@ -1141,27 +1143,24 @@ function closePreview(reopenGenerate = true) {
 }
 function selectGenerateMonth(event) {
   generateForm.statementMonth = candidateMonthOptions.value[Number(event.detail.value)] || ''
-  clearCandidateSelection()
+  refreshCandidatesAfterCriteriaChange()
 }
 async function selectGenerateBizType(event) {
   generateForm.bizType = generateBizTypes[Number(event.detail.value)]?.value || 'material'
-  if (generateForm.bizType === 'material') {
-    generateForm.scopeType = 'partner_month'
-    candidateFilters.moldId = ''
-    candidateFilters.assemblyId = ''
-    candidateFilters.assemblyStatus = ''
-    assemblyOptions.value = []
-  }
+  candidateFilters.moldId = ''
+  candidateFilters.assemblyId = ''
+  candidateFilters.assemblyStatus = ''
+  assemblyOptions.value = []
   await loadCandidateMonths(generateForm.bizType)
   if (!candidateMonthOptions.value.includes(generateForm.statementMonth)) generateForm.statementMonth = candidateMonthOptions.value[0] || ''
-  clearCandidateSelection()
+  refreshCandidatesAfterCriteriaChange()
 }
 function selectGeneratePartner(event) {
   const partner = supplierOptions.value[Number(event.detail.value)] || {}
   generateForm.partnerId = partner.id || ''
   generateForm.partnerName = partner.fullName || partner.partnerName || ''
   generateForm.statementTemplateCode = partner.statementTemplateCode || partner.statement_template_code || 'default'
-  clearCandidateSelection()
+  refreshCandidatesAfterCriteriaChange()
 }
 async function loadLaunchBootstrap() {
   try {
@@ -1292,36 +1291,44 @@ async function loadCandidateAssemblyOptions(moldId) {
 }
 async function handleCandidateScopeChange() {
   candidateFilters.moldId = ''
-  if (generateForm.bizType === 'material') {
-    generateForm.scopeType = 'partner_month'
-  }
   candidateFilters.assemblyId = ''
   candidateFilters.assemblyStatus = ''
   await loadCandidateAssemblyOptions(candidateFilters.moldId)
-  clearCandidateSelection()
+  refreshCandidatesAfterCriteriaChange()
 }
 async function selectCandidateMold(event) {
   const item = candidateMoldOptions.value[Number(event.detail.value)] || {}
   candidateFilters.moldId = item.id || ''
   candidateFilters.assemblyId = ''
   await loadCandidateAssemblyOptions(item.id)
-  clearCandidateSelection()
+  refreshCandidatesAfterCriteriaChange()
 }
 function selectCandidateAssembly(event) {
   candidateFilters.assemblyId = assemblyOptions.value[Number(event.detail.value)]?.id || ''
-  clearCandidateSelection()
+  refreshCandidatesAfterCriteriaChange()
 }
 function selectAssemblyStatus(event) {
   candidateFilters.assemblyStatus = assemblyStatusOptions[Number(event.detail.value)]?.value ?? ''
-  clearCandidateSelection()
+  refreshCandidatesAfterCriteriaChange()
 }
 function clearCandidateSelection() {
+  candidateRequestVersion.value += 1
+  candidateLoading.value = false
   candidateRows.value = []
   candidateTotal.value = 0
   candidateSelectionMap.value = new Map()
   previewRows.value = []
   previewSummary.value = {}
   previewPayload.value = null
+}
+function canQueryCandidates() {
+  if (!generateForm.statementMonth || !generateForm.bizType || !generateForm.partnerId) return false
+  if (generateForm.scopeType === 'mold_batch' && (!candidateFilters.moldId || !candidateFilters.assemblyId)) return false
+  return true
+}
+function refreshCandidatesAfterCriteriaChange() {
+  clearCandidateSelection()
+  if (canQueryCandidates()) void loadCandidates()
 }
 async function resetCandidateFilters() {
   Object.assign(generateForm, {
@@ -1341,23 +1348,22 @@ async function resetCandidateFilters() {
   await loadCandidateMonths(generateForm.bizType)
 }
 function candidateQueryPayload(pageNum = 1, pageSize = 200) {
-  const isMaterial = generateForm.bizType === 'material'
   const isMoldBatch = generateForm.scopeType === 'mold_batch'
   return {
     statementMonth: generateForm.statementMonth,
     bizType: generateForm.bizType,
     partnerId: generateForm.partnerId,
     scopeType: generateForm.scopeType,
-    moldId: !isMaterial && isMoldBatch ? candidateFilters.moldId : undefined,
-    filterMoldId: !isMaterial && !isMoldBatch ? candidateFilters.moldId : undefined,
-    assemblyId: !isMaterial && isMoldBatch ? candidateFilters.assemblyId : undefined,
-    assemblyStatus: !isMaterial ? candidateFilters.assemblyStatus : undefined,
+    moldId: isMoldBatch ? candidateFilters.moldId : undefined,
+    assemblyId: isMoldBatch ? candidateFilters.assemblyId : undefined,
+    assemblyStatus: candidateFilters.assemblyStatus,
     pageNum,
     pageSize,
   }
 }
 async function loadCandidates() {
   if (!validateGenerateForm()) return
+  const requestVersion = ++candidateRequestVersion.value
   candidateLoading.value = true
   candidateSelectionMap.value = new Map()
   previewRows.value = []
@@ -1369,6 +1375,7 @@ async function loadCandidates() {
     let expectedTotal = 0
     while (pageNum <= 500) {
       const res = await reconcileStatementApi.candidates(candidateQueryPayload(pageNum, pageSize))
+      if (requestVersion !== candidateRequestVersion.value) return
       const currentRows = res?.rows || res?.data?.rows || (Array.isArray(res?.data) ? res.data : [])
       expectedTotal = Number(res?.total ?? res?.data?.total ?? expectedTotal ?? 0) || 0
       const beforeCount = allRowsByLedgerId.size
@@ -1380,15 +1387,17 @@ async function loadCandidates() {
       pageNum += 1
     }
     const allRows = [...allRowsByLedgerId.values()]
+    if (requestVersion !== candidateRequestVersion.value) return
     candidateRows.value = allRows
     candidateTotal.value = expectedTotal || allRows.length
     if (expectedTotal > allRows.length) throw new Error(`ERP 返回 ${expectedTotal} 条候选，但仅加载到 ${allRows.length} 条，请刷新后重试`)
   } catch (error) {
+    if (requestVersion !== candidateRequestVersion.value) return
     candidateRows.value = []
     candidateTotal.value = 0
     toast.showErrorToast(error.message || '加载未对账明细失败')
   } finally {
-    candidateLoading.value = false
+    if (requestVersion === candidateRequestVersion.value) candidateLoading.value = false
   }
 }
 function candidateSelected(row = {}) {
@@ -1485,23 +1494,21 @@ function validateSelectedGenerationAuthority() {
   return true
 }
 function buildGeneratePayload() {
-  const isMaterial = generateForm.bizType === 'material'
   const isMoldBatch = generateForm.scopeType === 'mold_batch'
   const businessPayload = {
     ledgerIds: selectedCandidateRows.value.map((row) => Number(row.ledgerId || row.ledger_id)).sort((a, b) => a - b),
     scopeType: generateForm.scopeType,
-    ...(isMaterial ? {} : isMoldBatch ? {
+    ...(isMoldBatch ? {
       moldId: Number(candidateFilters.moldId),
       assemblyId: Number(candidateFilters.assemblyId),
       assemblyStatus: candidateFilters.assemblyStatus === '' ? null : Number(candidateFilters.assemblyStatus),
     } : {
-      filterMoldId: Number(candidateFilters.moldId) || null,
       assemblyStatus: candidateFilters.assemblyStatus === '' ? null : Number(candidateFilters.assemblyStatus),
     }),
     statementMonth: generateForm.statementMonth,
     bizType: generateForm.bizType,
     partnerId: Number(generateForm.partnerId),
-    ...(isMaterial ? {} : { expectedAssemblyStatus: selectedExpectedAssemblyStatus() }),
+    expectedAssemblyStatus: selectedExpectedAssemblyStatus(),
     triggerMode: 'manual',
     generationSource: 'manual',
     periodPolicyVersion: selectedPolicyField('periodPolicyVersion', 'period_policy_version') ?? launchBootstrap.value.periodPolicyVersion ?? launchBootstrap.value.period_policy_version,
