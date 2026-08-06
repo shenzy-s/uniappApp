@@ -2,6 +2,8 @@ const HTTP_MOLD=1
 let ERP_API_URL = 'http://192.168.3.60:9099'
 let SCHEDULING_BACKEND_URL = ''
 let CAIGOU_BACKEND_URL = 'http://192.168.3.60:19080'
+let ERP_WEB_URL = ''
+let AGENT_WEB_URL = ''
 let DEFAULT_API_HOST = '192.168.3.60'
 
 function resolveRuntimeUrl(port) {
@@ -20,8 +22,8 @@ if (HTTP_MOLD==1) {
   DEFAULT_API_HOST = 'www.2007rlj.com'
   ERP_API_URL = 'https://www.2007rlj.com:8816'
   CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
-  const ERP_WEB_URL = 'https://www.2007rlj.com:8815'
-  const AGENT_WEB_URL = 'https://www.2007rlj.com:8817'
+  ERP_WEB_URL = 'https://www.2007rlj.com:8815'
+  AGENT_WEB_URL = 'https://www.2007rlj.com:8817'
   resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(8816)
   resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
   resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(8818)
@@ -52,6 +54,7 @@ function resolveCaiGouApiUrl() {
 }
 
 export const CAIGOU_API_URL = resolveCaiGouApiUrl()
+export { ERP_WEB_URL, AGENT_WEB_URL }
 
 export const TIMEOUT = 30000
 
