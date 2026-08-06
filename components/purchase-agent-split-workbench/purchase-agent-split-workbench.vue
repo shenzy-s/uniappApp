@@ -191,10 +191,8 @@ function detailRemark(detail = {}) {
 
 function drawingSourceRecords(detail = {}) {
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return []
-  const snapshot = detail.drawingSnapshot || detail.drawing_snapshot
-  return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
-    ? [detail, snapshot]
-    : [detail]
+  return [detail, detail.drawingSnapshot, detail.drawing_snapshot]
+    .filter((source) => source && typeof source === 'object' && !Array.isArray(source))
 }
 
 function drawingField(detail = {}, ...keys) {
@@ -212,11 +210,11 @@ function drawingClass(detail = {}) {
 }
 
 function drawingPreviewUrl(detail = {}) {
-  return drawingField(detail, 'drawingPreviewUrl', 'drawing_preview_url', 'previewUrl', 'preview_url')
+  return drawingField(detail, 'imagePreviewUrl', 'image_preview_url', 'drawingPreviewUrl', 'drawing_preview_url', 'previewUrl', 'preview_url')
 }
 
 function drawingDownloadUrl(detail = {}) {
-  return drawingField(detail, 'drawingDownloadUrl', 'drawing_download_url', 'downloadUrl', 'download_url') || drawingPreviewUrl(detail)
+  return drawingField(detail, 'imageDownloadUrl', 'image_download_url', 'drawingDownloadUrl', 'drawing_download_url', 'downloadUrl', 'download_url') || drawingPreviewUrl(detail)
 }
 </script>
 

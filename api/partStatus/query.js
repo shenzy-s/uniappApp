@@ -16,6 +16,16 @@ function normalizeQuery(query = {}) {
 }
 
 export const partStatusApi = {
+  async dashboard() {
+    return ensureSuccess(await http.get('/part-status/dashboard'), '加载多模具协同看板失败')
+  },
+
+  async remindDashboardApproval(taskId) {
+    const id = String(taskId ?? '').trim()
+    if (!id) throw new Error('缺少审批任务')
+    return ensureSuccess(await http.post(`/part-status/dashboard/approvals/${encodeURIComponent(id)}/remind`), '发送催办失败')
+  },
+
   async query(params = {}) {
     return ensureSuccess(await http.get('/part-status/query', normalizeQuery(params)), '加载零件状态失败')
   },

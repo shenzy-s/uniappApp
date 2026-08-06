@@ -1,4 +1,4 @@
-import { API_CODE_SUCCESS, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 
 function normalizeText(value) {
@@ -121,6 +121,121 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   })
 }
 
+function authHeader(extra = {}) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  return hasText(token)
+    ? { Accept: 'application/octet-stream', Authorization: `Bearer ${token}`, ...extra }
+    : { Accept: 'application/octet-stream', ...extra }
+}
+
+function parsePayload(data) {
+  if (typeof data !== 'string') return data || {}
+  try {
+    return JSON.parse(data)
+  } catch {
+    return { msg: data }
+  }
+}
+
+function contentDispositionFilename(value) {
+  const text = normalizeText(value)
+  const utf8Match = text.match(/filename\*=UTF-8''([^;]+)/i)
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1])
+    } catch {}
+  }
+  const match = text.match(/filename="?([^";]+)"?/i)
+  return match ? match[1] : ''
+}
+
+function canReadResponseHeader(url) {
+  if (typeof window === 'undefined') return true
+  try {
+    return new URL(url, window.location.href).origin === window.location.origin
+  } catch {
+    return false
+  }
+}
+
+function downloadResponseFileName(xhr, url) {
+  if (!canReadResponseHeader(url)) return ''
+  try {
+    return contentDispositionFilename(xhr.getResponseHeader('content-disposition'))
+  } catch {
+    return ''
+  }
+}
+
+function downloadFile(path, options = {}) {
+  const url = path.startsWith('http') ? path : `${BASE_URL}${path}`
+  const method = String(options.method || 'GET').toUpperCase()
+  const fileName = options.fileName || `供应商订单_${Date.now()}.xlsx`
+
+  if (typeof window !== 'undefined' && typeof XMLHttpRequest !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open(method, url, true)
+      xhr.responseType = 'blob'
+      const headers = authHeader()
+      Object.keys(headers).forEach((key) => xhr.setRequestHeader(key, headers[key]))
+      xhr.onload = async () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const responseFileName = downloadResponseFileName(xhr, url)
+          const tempFilePath = URL.createObjectURL(xhr.response)
+          resolve({ tempFilePath, fileName: responseFileName || fileName, isObjectUrl: true })
+          return
+        }
+        let message = `文件导出失败 (${xhr.status || 'unknown'})`
+        try {
+          const text = await xhr.response.text()
+          const payload = parsePayload(text)
+          message = payload?.msg || payload?.message || message
+        } catch {}
+        reject(new Error(message))
+      }
+      xhr.onerror = () => reject(new Error('文件导出失败'))
+      xhr.send()
+    })
+  }
+
+  if (method === 'GET' && typeof uni.downloadFile === 'function') {
+    return new Promise((resolve, reject) => {
+      uni.downloadFile({
+        url,
+        header: authHeader(),
+        timeout: TIMEOUT,
+        success: (res) => {
+          if (Number(res.statusCode) >= 200 && Number(res.statusCode) < 300 && res.tempFilePath) {
+            resolve({ tempFilePath: res.tempFilePath, fileName })
+            return
+          }
+          reject(new Error(`文件导出失败 (${res.statusCode || 'unknown'})`))
+        },
+        fail: (error) => reject(new Error(error?.errMsg || '文件导出失败'))
+      })
+    })
+  }
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url,
+      method,
+      header: authHeader(),
+      responseType: 'arraybuffer',
+      timeout: TIMEOUT,
+      success: (res) => {
+        if (Number(res.statusCode) >= 200 && Number(res.statusCode) < 300 && res.data) {
+          resolve({ data: res.data, fileName })
+          return
+        }
+        reject(new Error(`文件导出失败 (${res.statusCode || 'unknown'})`))
+      },
+      fail: (error) => reject(new Error(error?.errMsg || '文件导出失败'))
+    })
+  })
+}
+
 export const supplierApi = {
   listSupplierBusinessTasks(query = {}) {
     return executeRequest(
@@ -151,6 +266,15 @@ export const supplierApi = {
       'load supplier purchase order detail failed',
       { data: null }
     )
+  },
+
+  downloadPurchaseOrder(id) {
+    const orderId = normalizeSupplierPurchaseOrderId(id)
+    if (!orderId) throw new Error('缺少采购订单标识，无法导出')
+    return downloadFile(supplierPurchaseOrderPath(orderId, '/export'), {
+      method: 'GET',
+      fileName: `供应商订单_${orderId}_${Date.now()}.xlsx`
+    })
   },
 
   listPurchaseOrderRejectReasons() {

@@ -1555,15 +1555,21 @@ export default {
         title: '追溯中心',
         items: [
           {
-            name: '零件状态查询',
-            icon: '零',
-            iconBg: '#eff6ff',
-            iconColor: '#2563eb',
+            name: '多模具协同看板',
+            icon: '追',
+            iconBg: '#e7f9ff',
+            iconColor: '#0891b2',
             path: '/pages/part-status/query/index',
             alwaysShowInHome: true,
             forceStaticGroup: true,
             permissions: ['partStatus:query'],
-            routeKeys: ['part-status/query|PartStatusQuery|零件状态查询', 'partStatus/query|PartStatusQuery|零件状态查询', '零件状态查询'],
+            routeKeys: [
+              'partStatus/query|part-status/query|PartStatusQuery|多模具协同看板',
+              'partStatus/query|part-status/query',
+              'part-status/query|PartStatusQuery|多模具协同看板',
+              'partStatus/query|PartStatusQuery|多模具协同看板',
+              '多模具协同看板',
+            ],
           },
           {
             name: '项目进度追溯',

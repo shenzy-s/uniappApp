@@ -309,7 +309,37 @@
                           </button>
                         </view>
                         <view v-if="todoDetailExpanded(purchaseOrder)" class="purchase-todo-detail-panel">
-                          <view v-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && workbenchDetailRows(purchaseOrder).length" class="purchase-order-fulfillment-table">
+                          <view v-if="isAcceptanceQueueWorkbenchRow(purchaseOrder)" class="purchase-acceptance-queue">
+                            <view class="purchase-acceptance-head">
+                              <view class="purchase-acceptance-title">
+                                <uni-icons type="list" size="17" color="#334155" />
+                                <text>供应商接单队列</text>
+                              </view>
+                              <text>{{ todoAcceptanceQueueProgress(purchaseOrder) }}</text>
+                            </view>
+                            <view v-if="todoAcceptanceQueueCandidates(purchaseOrder).length" class="purchase-acceptance-list">
+                              <view
+                                v-for="candidate in todoAcceptanceQueueCandidates(purchaseOrder)"
+                                :key="candidate.key"
+                                class="purchase-acceptance-row"
+                              >
+                                <view class="purchase-acceptance-supplier">
+                                  <text>{{ candidate.supplierName }}</text>
+                                  <text>{{ candidate.supplierMeta }}</text>
+                                </view>
+                                <view class="purchase-acceptance-state">
+                                  <text :class="`acceptance-state-${candidate.statusTone}`">{{ candidate.statusLabel }}</text>
+                                  <text>{{ candidate.timeLabel }}</text>
+                                </view>
+                                <view class="purchase-acceptance-amount">
+                                  <text>{{ candidate.amountLabel }}</text>
+                                  <text>{{ candidate.deliveryLabel }}</text>
+                                </view>
+                              </view>
+                            </view>
+                            <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
+                          </view>
+                          <view v-else-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && workbenchDetailRows(purchaseOrder).length" class="purchase-order-fulfillment-table">
                             <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
                               <text class="purchase-order-material-column">物料</text>
                               <text class="purchase-order-quantity-column">总数</text>
@@ -324,6 +354,20 @@
                               <view class="purchase-order-material-cell">
                                 <text>{{ todoDetailName(detail) }}</text>
                                 <text>{{ todoDetailMaterialMeta(detail) }}</text>
+                                <view v-if="todoDetailDrawingInfo(detail)" class="purchase-order-fulfillment-drawing">
+                                  <text :class="todoDetailDrawingClass(detail)">{{ todoDetailDrawingLabel(detail) }}</text>
+                                  <text v-if="todoDetailDrawingSourceLabel(detail)" class="purchase-order-fulfillment-drawing-source">
+                                    {{ todoDetailDrawingSourceLabel(detail) }}
+                                  </text>
+                                  <button v-if="todoDetailDrawingCanPreview(detail)" @click.stop="previewTodoDetailDrawing(detail, purchaseOrder)">
+                                    <uni-icons type="eye" size="14" color="#2563eb" />
+                                    <text>预览</text>
+                                  </button>
+                                  <button v-if="todoDetailDrawingCanDownload(detail)" @click.stop="downloadTodoDetailDrawing(detail, purchaseOrder)">
+                                    <uni-icons type="download" size="14" color="#2563eb" />
+                                    <text>下载</text>
+                                  </button>
+                                </view>
                               </view>
                               <text class="purchase-order-quantity-column">{{ todoDetailTotalQuantity(detail) }}</text>
                               <text class="purchase-order-quantity-column">{{ todoDetailShippedQuantity(detail) }}</text>
@@ -410,8 +454,73 @@
                       </button>
                     </view>
                     <view v-if="todoDetailExpanded(row)" class="purchase-todo-detail-panel">
+                      <view v-if="isAcceptanceQueueWorkbenchRow(row)" class="purchase-acceptance-queue">
+                        <view class="purchase-acceptance-head">
+                          <view class="purchase-acceptance-title">
+                            <uni-icons type="list" size="17" color="#334155" />
+                            <text>供应商接单队列</text>
+                          </view>
+                          <text>{{ todoAcceptanceQueueProgress(row) }}</text>
+                        </view>
+                        <view v-if="todoAcceptanceQueueCandidates(row).length" class="purchase-acceptance-list">
+                          <view
+                            v-for="candidate in todoAcceptanceQueueCandidates(row)"
+                            :key="candidate.key"
+                            class="purchase-acceptance-row"
+                          >
+                            <view class="purchase-acceptance-supplier">
+                              <text>{{ candidate.supplierName }}</text>
+                              <text>{{ candidate.supplierMeta }}</text>
+                            </view>
+                            <view class="purchase-acceptance-state">
+                              <text :class="`acceptance-state-${candidate.statusTone}`">{{ candidate.statusLabel }}</text>
+                              <text>{{ candidate.timeLabel }}</text>
+                            </view>
+                            <view class="purchase-acceptance-amount">
+                              <text>{{ candidate.amountLabel }}</text>
+                              <text>{{ candidate.deliveryLabel }}</text>
+                            </view>
+                          </view>
+                        </view>
+                        <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
+                      </view>
+                      <view v-else-if="isPurchaseOrderWorkbenchRow(row) && workbenchDetailRows(row).length" class="purchase-order-fulfillment-table">
+                        <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
+                          <text class="purchase-order-material-column">物料</text>
+                          <text class="purchase-order-quantity-column">总数</text>
+                          <text class="purchase-order-quantity-column">已发</text>
+                          <text class="purchase-order-quantity-column">已入</text>
+                        </view>
+                        <view
+                          v-for="(detail, detailIndex) in workbenchDetailRows(row)"
+                          :key="todoDetailKey(detail, detailIndex)"
+                          class="purchase-order-fulfillment-row"
+                        >
+                          <view class="purchase-order-material-cell">
+                            <text>{{ todoDetailName(detail) }}</text>
+                            <text>{{ todoDetailMaterialMeta(detail) }}</text>
+                            <view v-if="todoDetailDrawingInfo(detail)" class="purchase-order-fulfillment-drawing">
+                              <text :class="todoDetailDrawingClass(detail)">{{ todoDetailDrawingLabel(detail) }}</text>
+                              <text v-if="todoDetailDrawingSourceLabel(detail)" class="purchase-order-fulfillment-drawing-source">
+                                {{ todoDetailDrawingSourceLabel(detail) }}
+                              </text>
+                              <button v-if="todoDetailDrawingCanPreview(detail)" @click.stop="previewTodoDetailDrawing(detail, row)">
+                                <uni-icons type="eye" size="14" color="#2563eb" />
+                                <text>预览</text>
+                              </button>
+                              <button v-if="todoDetailDrawingCanDownload(detail)" @click.stop="downloadTodoDetailDrawing(detail, row)">
+                                <uni-icons type="download" size="14" color="#2563eb" />
+                                <text>下载</text>
+                              </button>
+                            </view>
+                          </view>
+                          <text class="purchase-order-quantity-column">{{ todoDetailTotalQuantity(detail) }}</text>
+                          <text class="purchase-order-quantity-column">{{ todoDetailShippedQuantity(detail) }}</text>
+                          <text class="purchase-order-quantity-column">{{ todoDetailInboundQuantity(detail) }}</text>
+                        </view>
+                      </view>
                       <purchase-agent-quote-status
-                        v-if="isQuoteWorkbenchRow(row)"
+                        v-else-if="isQuoteWorkbenchRow(row)"
                         :candidates="todoQuoteCandidates(row)"
                         :detail-count="workbenchDetailRows(row).length"
                         @compare="openPriceApprovalPopup(row, $event)"
@@ -1275,13 +1384,14 @@
       :open-request="manualDispatchOpenRequest"
       @updated="handleManualDispatchUpdated"
     />
+    <drawing-preview-dialog ref="drawingPreviewDialog" />
   </view>
 </template>
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
@@ -1300,6 +1410,7 @@ import PurchaseAgentSplitWorkbench from '../../../components/purchase-agent-spli
 import PurchaseAgentSplitAdjustment from '../../../components/purchase-agent-split-adjustment/purchase-agent-split-adjustment.vue'
 import PurchaseAgentQuoteStatus from '../../../components/purchase-agent-quote-status/purchase-agent-quote-status.vue'
 import PurchaseManualDispatchSheet from '../../../components/purchase-manual-dispatch-sheet/purchase-manual-dispatch-sheet.vue'
+import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
   splitGroupDisplayName as splitGroupDisplayLabel,
   splitGroupPriceStatus as splitGroupPricePresentation
@@ -1307,8 +1418,22 @@ import {
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import {
+  drawingFileNameFromDisposition,
+  drawingAuthHeader,
+  drawingResourceMimeType,
+  drawingResourceObjectUrl,
+  drawingResourceText,
+  fetchDrawingPreviewResource,
+  isDxfDrawingResource,
+  isImageDrawingResource,
+  resolveDrawingFileUrl
+} from '../../../utils/drawingPreviewResource'
 
 const roleKey = ref('purchase_user')
+const drawingPreviewDialog = ref(null)
+const drawingOrderDetailCache = new Map()
+const drawingOrderDetailVersion = ref(0)
 const {
   projectTree,
   projectTreeLoading,
@@ -1429,12 +1554,11 @@ const OUTSOURCE_TODO_ACTIONS = {
 }
 const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   pageNum: 1,
-  pageSize: 30,
-  enrichSplitDetails: false,
-  enrichDrawings: false
+  pageSize: 100
 })
-const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 15000
-const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 15000
+const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
+const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 30000
+const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 5000
 const toast = useToast()
 
 const currentMode = ref('todo')
@@ -2439,6 +2563,12 @@ function workbenchSplitGroupRecords(row = {}) {
 }
 
 function workbenchDetailRows(row = {}) {
+  const authoritativeDetails = cachedAuthoritativePurchaseOrderDetails(row)
+  if (authoritativeDetails.length) return authoritativeDetails
+  return workbenchDetailRowsFromSnapshot(row)
+}
+
+function workbenchDetailRowsFromSnapshot(row = {}) {
   const records = workbenchSourceRecords(row)
   const detailKeys = [
     'details',
@@ -2462,6 +2592,19 @@ function workbenchDetailRows(row = {}) {
   const directRows = uniqueRecordRows(recordArrayByKeys(records, detailKeys))
   if (directRows.length) return directRows
   return uniqueRecordRows(recordArrayByKeys(workbenchSplitGroupRecords(row), detailKeys))
+}
+
+function cachedAuthoritativePurchaseOrderDetails(row = {}) {
+  const order = cachedAuthoritativePurchaseOrder(row)
+  return order ? purchaseOrderAuthoritativeDetails(order) : []
+}
+
+function cachedAuthoritativePurchaseOrder(row = {}) {
+  void drawingOrderDetailVersion.value
+  const purchaseOrderId = todoPurchaseOrderId(row)
+  if (!purchaseOrderId) return null
+  const cached = drawingOrderDetailCache.get(purchaseOrderId)
+  return cached && typeof cached.then !== 'function' ? record(cached) : null
 }
 
 function workbenchMaterialLabel(source = {}, details = []) {
@@ -2659,6 +2802,18 @@ function workbenchStateValues(row = {}) {
     item.status,
     item.statusLabel,
     item.status_label,
+    item.acceptanceStatus,
+    item.acceptance_status,
+    item.acceptanceStatusLabel,
+    item.acceptance_status_label,
+    item.orderAcceptanceStatus,
+    item.order_acceptance_status,
+    item.orderAcceptanceStatusLabel,
+    item.order_acceptance_status_label,
+    item.acceptStatus,
+    item.accept_status,
+    item.acceptStatusLabel,
+    item.accept_status_label,
     item.businessStage,
     item.business_stage,
     item.stage,
@@ -2677,6 +2832,88 @@ function workbenchStateValues(row = {}) {
     item.rejectTransferStatus,
     item.reject_transfer_status
   ]).map((value) => firstText(value)).filter(Boolean)
+}
+
+function isPendingAcceptanceText(value = '') {
+  const normalized = firstText(value).toLowerCase()
+  return [
+    'awaiting_supplier_acceptance',
+    'supplier_acceptance_published',
+    'accept_pending',
+    'pending_acceptance',
+    'pending_supplier_acceptance',
+    'awaiting_acceptance',
+    'waiting_supplier_acceptance',
+    'order_pending_acceptance',
+    'quote_submitted_to_erp'
+  ].includes(normalized) || /待接单|待供应商接单|待供应商确认|待确认接单|已下单/.test(firstText(value))
+}
+
+function isSupplierAcceptanceResponseText(value = '') {
+  const normalized = firstText(value).toLowerCase()
+  return isPendingAcceptanceText(value) || [
+    'accepted',
+    'order_accepted',
+    'supplier_order_accepted',
+    'confirmed',
+    'supplier_confirmed',
+    'followup',
+    'followup_active',
+    'supplier_order_followup_active',
+    'submitted_to_erp',
+    'rejected',
+    'order_rejected',
+    'supplier_rejected',
+    'refused',
+    'declined',
+    'reject_transfer_pending',
+    'pending_reject_transfer'
+  ].includes(normalized) || /已接单|接单成功|确认接单|跟单中|接单|已拒绝|已拒单|拒单|拒绝/.test(firstText(value))
+}
+
+function hasSupplierAcceptanceStatusEvidence(row = {}, matcher = isSupplierAcceptanceResponseText) {
+  const records = workbenchSourceRecords(row)
+  const directValues = records.flatMap((item) => [
+    item.status,
+    item.statusLabel,
+    item.status_label,
+    item.acceptanceStatus,
+    item.acceptance_status,
+    item.acceptanceStatusLabel,
+    item.acceptance_status_label,
+    item.orderAcceptanceStatus,
+    item.order_acceptance_status,
+    item.orderAcceptanceStatusLabel,
+    item.order_acceptance_status_label,
+    item.acceptStatus,
+    item.accept_status,
+    item.acceptStatusLabel,
+    item.accept_status_label,
+  ])
+  const candidateValues = todoQuoteCandidateSources(row).flatMap((item) => [
+    item.status,
+    item.statusCode,
+    item.status_code,
+    item.statusLabel,
+    item.status_label,
+    item.acceptanceStatus,
+    item.acceptance_status,
+    item.acceptanceStatusLabel,
+    item.acceptance_status_label,
+    item.orderAcceptanceStatus,
+    item.order_acceptance_status,
+    item.orderAcceptanceStatusLabel,
+    item.order_acceptance_status_label,
+    item.acceptStatus,
+    item.accept_status,
+    item.acceptStatusLabel,
+    item.accept_status_label,
+  ])
+  return [...directValues, ...candidateValues].some(matcher)
+}
+
+function hasPendingAcceptanceEvidence(row = {}) {
+  return hasSupplierAcceptanceStatusEvidence(row, isPendingAcceptanceText)
 }
 
 function workbenchStatusFromRow(row = {}) {
@@ -2728,6 +2965,9 @@ function workbenchStatusFromRow(row = {}) {
   }
   if (['pending_reject_transfer', 'reject_transfer_pending', 'pending_transfer', 'manual_required', 'supplier_rejected_pending_transfer', 'supplier_rejected_pending_backend_decision', 'rejected', 'order_rejected', 'supplier_rejected', '已拒单', '拒单', '待转单', '供应商拒绝', '供应商拒单', '供应商拒单待转单'].includes(normalized)) {
     return { label: '待转单', tone: 'danger' }
+  }
+  if (hasPendingAcceptanceEvidence(row)) {
+    return { label: '待接单', tone: 'accepting' }
   }
   if (normalized === 'price_approval_required' || priceStatus === 'price_approval_required') {
     return { label: '待提交价格审批', tone: 'active' }
@@ -2843,6 +3083,10 @@ function workbenchRowProgress(row = {}) {
   if (isPurchaseOrderWorkbenchRow(row)) {
     const details = workbenchDetailRows(row)
     const total = sumTodoDetailQuantity(details, ['quantity', 'qty', 'orderQuantity', 'order_quantity', 'totalQuantity', 'total_quantity'])
+    if (status.tone === 'accepting') {
+      const completed = workbenchCompletedCount(row, status.tone)
+      return workbenchProgressLabel(completed, total || workbenchDetailCount(row), status.tone)
+    }
     const shipped = sumTodoDetailQuantity(details, ['deliveryQuantity', 'delivery_quantity', 'deliveryQty', 'delivery_qty', 'deliveredQuantity', 'delivered_quantity', 'supplierDeliveryQuantity', 'supplier_delivery_quantity'])
     return `发货 ${formatTodoQuantity(shipped)}/${formatTodoQuantity(total)}`
   }
@@ -2900,6 +3144,14 @@ function isPurchaseOrderWorkbenchRow(row = {}) {
     .flatMap((item) => [item.stage, item.businessStage, item.business_stage, item.orderType, item.order_type])
     .map((value) => firstText(value).toLowerCase())
   return stages.some((value) => ['order', 'purchase', 'followup'].includes(value))
+}
+
+function isAcceptanceQueueWorkbenchRow(row = {}) {
+  return workbenchRowTone(row) === 'accepting' || hasPendingAcceptanceEvidence(row)
+}
+
+function isPurchaseOrderAcceptingRow(row = {}) {
+  return isAcceptanceQueueWorkbenchRow(row)
 }
 
 function isPurchaseOrderFollowupRow(row = {}) {
@@ -3661,19 +3913,18 @@ function todoDetailIndexLabel(detail = {}, index = 0) {
 
 function todoDrawingSourceRecords(detail = {}) {
   const source = record(detail)
-  const snapshot = ['drawingSnapshot', 'drawing_snapshot']
-    .map((key) => record(source[key]))
-    .find(recordHasValues) || {}
-  return [source, snapshot].filter(recordHasValues)
+  const attachments = ['technicalAttachments', 'technical_attachments'].map((key) => record(source[key]))
+  const snapshots = ['drawingSnapshot', 'drawing_snapshot'].map((key) => record(source[key]))
+  return [source, ...attachments, ...snapshots].filter(recordHasValues)
 }
 
 function todoDetailDrawingInfo(detail = {}) {
   const records = todoDrawingSourceRecords(detail)
-  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url', 'previewUrl', 'preview_url'])
-  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url', 'downloadUrl', 'download_url'])
-  const status = firstRecordText(records, ['drawingStatus', 'drawing_status'])
-  const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label'])
-  const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name'])
+  const previewUrl = firstRecordText(records, ['imagePreviewUrl', 'image_preview_url', 'drawingPreviewUrl', 'drawing_preview_url', 'previewUrl', 'preview_url'])
+  const downloadUrl = firstRecordText(records, ['imageDownloadUrl', 'image_download_url', 'drawingDownloadUrl', 'drawing_download_url', 'downloadUrl', 'download_url'])
+  const status = firstRecordText(records, ['imageStatus', 'image_status', 'drawingStatus', 'drawing_status'])
+  const statusLabel = firstRecordText(records, ['imageStatusLabel', 'image_status_label', 'drawingStatusLabel', 'drawing_status_label'])
+  const fileName = firstRecordText(records, ['imageFileName', 'image_file_name', 'drawingFileName', 'drawing_file_name', 'fileName', 'file_name'])
   const source = firstRecordText(records, ['drawingSource', 'drawing_source'])
   const normalizedStatus = firstText(status, statusLabel).toLowerCase()
   const explicitNoDrawing = ['no_drawing', '无图', '无', 'false', '0', 'none', '-'].includes(normalizedStatus)
@@ -3698,7 +3949,18 @@ function todoDetailDrawingLabel(detail = {}) {
 }
 
 function todoDetailDrawingSourceLabel(detail = {}) {
-  return todoDetailDrawingInfo(detail)?.source || ''
+  const source = todoDetailDrawingInfo(detail)?.source || ''
+  const normalized = source.toLowerCase()
+  return ({
+    auto_split: '自动拆图',
+    auto: '自动拆图',
+    split: '自动拆图',
+    design_upload: '设计上传',
+    manual_upload: '手工上传',
+    user_upload: '手工上传',
+    entrust_drawings: 'ERP图纸',
+    erp: 'ERP图纸'
+  })[normalized] || source
 }
 
 function todoDetailDrawingClass(detail = {}) {
@@ -3712,11 +3974,7 @@ function todoDetailRemark(detail = {}) {
 function todoDetailDrawingUrl(detail = {}, preferred = 'preview') {
   const info = todoDetailDrawingInfo(detail)
   const raw = preferred === 'download' ? firstText(info?.downloadUrl, info?.previewUrl) : firstText(info?.previewUrl, info?.downloadUrl)
-  if (!raw || raw.startsWith('\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(raw)) return raw
-  const path = raw.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  const base = String(/^\/api\/(?:procurement|agent|sessions)(?:\/|$)/i.test(path) ? CAIGOU_API_URL : BASE_URL).replace(/\/$/, '')
-  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveDrawingFileUrl(raw)
 }
 
 function todoDetailDrawingCanPreview(detail = {}) {
@@ -3754,12 +4012,80 @@ function todoDetailDrawingIsImage(detail = {}, url = '', response = {}) {
   return [url, info?.fileName, info?.previewUrl, info?.downloadUrl].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(value)))
 }
 
+function authoritativeTodoDrawingInfo(detail = {}) {
+  const source = record(detail)
+  const status = firstText(source.drawingStatus, source.drawing_status).toLowerCase()
+  const statusLabel = firstText(source.drawingStatusLabel, source.drawing_status_label)
+  const statusText = firstText(status, statusLabel).toLowerCase()
+  const explicitNoDrawing = ['no_drawing', '无图', '无'].includes(statusText)
+  const hasDrawing = status === 'has_drawing' || statusLabel === '有图'
+  if (!hasDrawing && !explicitNoDrawing) return null
+  return {
+    previewUrl: explicitNoDrawing ? '' : firstText(source.drawingPreviewUrl, source.drawing_preview_url),
+    downloadUrl: explicitNoDrawing ? '' : firstText(source.drawingDownloadUrl, source.drawing_download_url),
+    fileName: explicitNoDrawing ? '' : firstText(source.drawingFileName, source.drawing_file_name),
+    source: explicitNoDrawing ? '' : firstText(source.drawingSource, source.drawing_source),
+    statusLabel: explicitNoDrawing ? '无图' : (statusLabel || '有图')
+  }
+}
+
+function purchaseOrderAuthoritativeDetails(order = {}) {
+  const source = record(order)
+  const payload = record(source.payload)
+  const detailCandidates = [
+    normalizeList(payload.details),
+    normalizeList(source.details),
+    normalizeList(source.items),
+    normalizeList(source.rows),
+    normalizeList(source.detailList),
+    normalizeList(source.detail_list)
+  ]
+  const details = detailCandidates.find((items) => items.length) || []
+  return details.length ? details.map(record).filter(recordHasValues) : workbenchDetailRowsFromSnapshot(source)
+}
+
+function matchAuthoritativeTodoDetail(detail = {}, details = []) {
+  const requestDetailId = todoDetailIdentity(detail).toLowerCase()
+  if (requestDetailId) {
+    const matched = details.find((item) => todoDetailIdentity(item).toLowerCase() === requestDetailId)
+    if (matched) return matched
+  }
+  const materialKeys = priceApprovalMaterialKeys(detail)
+  if (!materialKeys.length) return null
+  const matches = details.filter((item) => {
+    const detailKeys = priceApprovalMaterialKeys(item)
+    return materialKeys.some((key) => detailKeys.includes(key))
+  })
+  return matches.length === 1 ? matches[0] : null
+}
+
+async function loadAuthoritativeDrawingOrder(owner = {}) {
+  const purchaseOrderId = todoPurchaseOrderId(owner)
+  if (!purchaseOrderId) return null
+  if (drawingOrderDetailCache.has(purchaseOrderId)) return drawingOrderDetailCache.get(purchaseOrderId)
+  const promise = purchaseAiWorkbenchApi.getPurchaseOrder(purchaseOrderId)
+    .then((res) => (res.code === API_CODE_SUCCESS && res.data ? record(res.data) : null))
+    .catch(() => null)
+  drawingOrderDetailCache.set(purchaseOrderId, promise)
+  const order = await promise
+  drawingOrderDetailCache.set(purchaseOrderId, order)
+  drawingOrderDetailVersion.value += 1
+  return order
+}
+
+async function authoritativeTodoDetailForDrawing(detail = {}, owner = null) {
+  if (!owner) return detail
+  const order = await loadAuthoritativeDrawingOrder(owner)
+  if (!order) return detail
+  const matched = matchAuthoritativeTodoDetail(detail, purchaseOrderAuthoritativeDetails(order))
+  return authoritativeTodoDrawingInfo(matched) ? { ...record(detail), ...record(matched) } : detail
+}
+
 function downloadTodoDetailDrawingFile(url) {
-  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   return new Promise((resolve, reject) => {
     uni.downloadFile({
       url,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
+      header: drawingAuthHeader(),
       success: resolve,
       fail: reject
     })
@@ -3779,34 +4105,60 @@ function saveDownloadedDrawingInBrowser(filePath = '', fileName = '') {
   return true
 }
 
-async function previewTodoDetailDrawing(detail = {}) {
-  const url = todoDetailDrawingUrl(detail, 'preview')
+async function previewTodoDetailDrawing(detail = {}, owner = null) {
+  const drawingDetail = await authoritativeTodoDetailForDrawing(detail, owner)
+  const url = todoDetailDrawingUrl(drawingDetail, 'preview')
   if (!url) return toast.showToast('当前图纸缺少可预览地址')
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
-    const res = await downloadTodoDetailDrawingFile(url)
-    if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
-    const filePath = res.tempFilePath || res.filePath
-    if (!filePath) throw new Error('图纸下载失败')
+    const res = await fetchDrawingPreviewResource(url, { label: '图纸预览失败' })
+    const resource = res
+    const info = todoDetailDrawingInfo(drawingDetail) || {}
+    const fileName = drawingFileNameFromDisposition(resource, info.fileName || todoDetailName(drawingDetail) || 'drawing-file')
+    const contentType = drawingResourceMimeType(resource, resource.contentType || drawingDownloadResponseHeader(resource, 'content-type'))
     uni.hideLoading()
-    if (todoDetailDrawingIsImage(detail, url, res)) {
-      uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+    if (
+      isImageDrawingResource({ ...resource, contentType, url, fileName }) ||
+      todoDetailDrawingIsImage(detail, url, res) ||
+      todoDetailDrawingIsImage(drawingDetail, url, resource)
+    ) {
+      const imageUrl = drawingResourceObjectUrl(resource, contentType || 'image/png')
+      const previewUrl = imageUrl || url
+      if (!previewUrl) throw new Error('图纸图片预览失败')
+      drawingPreviewDialog.value?.open({
+        mode: 'image',
+        title: todoDetailName(drawingDetail) || info.fileName || '采购图纸',
+        fileName,
+        imageUrl: previewUrl,
+        releaseUrl: imageUrl
+      })
       return
     }
-    if (globalThis?.window?.open) {
-      globalThis.window.open(filePath, '_blank', 'noopener,noreferrer')
+    const dxfText = await drawingResourceText(resource)
+    resource.text = dxfText
+    if (await isDxfDrawingResource(resource, [url, fileName, info.previewUrl, info.downloadUrl])) {
+      drawingPreviewDialog.value?.open({
+        mode: 'dxf',
+        title: todoDetailName(drawingDetail) || info.fileName || '采购图纸',
+        fileName,
+        dxfText
+      })
       return
     }
-    if (typeof uni.openDocument !== 'function') return toast.showToast('当前设备暂不支持打开该图纸')
-    uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('当前设备可能不支持预览该图纸') })
+    drawingPreviewDialog.value?.open({
+      title: todoDetailName(drawingDetail) || info.fileName || '采购图纸',
+      fileName,
+      notice: '移动端暂不支持该图纸格式，请在后台查看预览。'
+    })
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸预览失败')
   }
 }
 
-async function downloadTodoDetailDrawing(detail = {}) {
-  const url = todoDetailDrawingUrl(detail, 'download')
+async function downloadTodoDetailDrawing(detail = {}, owner = null) {
+  const drawingDetail = await authoritativeTodoDetailForDrawing(detail, owner)
+  const url = todoDetailDrawingUrl(drawingDetail, 'download')
   if (!url) return toast.showToast('当前图纸缺少可下载地址')
   uni.showLoading({ title: '下载图纸', mask: true })
   try {
@@ -3815,7 +4167,7 @@ async function downloadTodoDetailDrawing(detail = {}) {
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
     uni.hideLoading()
-    const fileName = drawingDownloadResponseFileName(res, todoDetailDrawingInfo(detail)?.fileName)
+    const fileName = drawingDownloadResponseFileName(res, todoDetailDrawingInfo(drawingDetail)?.fileName)
     if (saveDownloadedDrawingInBrowser(filePath, fileName)) {
       toast.showSuccessToast('图纸已开始下载')
       return
@@ -3853,9 +4205,13 @@ function todoDetailExpanded(todo = {}) {
 
 function toggleTodoDetails(todo = {}) {
   const key = todoKey(todo)
+  const expanded = !todoDetailExpanded(todo)
   expandedTodoDetails.value = {
     ...expandedTodoDetails.value,
-    [key]: !todoDetailExpanded(todo)
+    [key]: expanded
+  }
+  if (expanded && isPurchaseOrderWorkbenchRow(todo)) {
+    void loadAuthoritativeDrawingOrder(todo)
   }
 }
 
@@ -3913,7 +4269,9 @@ function todoAwaitingPriceApproval(todo = {}) {
 
 function todoActions(todo = {}) {
   const actions = []
-  actions.push({ value: 'detail', label: isQuoteWorkbenchRow(todo) ? '报价详情' : '明细' })
+  if (!isAcceptanceQueueWorkbenchRow(todo)) {
+    actions.push({ value: 'detail', label: isQuoteWorkbenchRow(todo) ? '报价详情' : '明细' })
+  }
   if (isPurchaseOrderWorkbenchRow(todo)) {
     if (isPurchaseOrderFollowupRow(todo)) {
       actions.push({ value: 'followup', label: '跟单' })
@@ -4168,6 +4526,186 @@ function todoQuoteCandidates(todo = {}) {
       hasQuote
     }
   }).filter(Boolean)
+}
+
+function acceptanceQueueStatus(candidate = {}) {
+  const rawStatus = firstText(
+    candidate.acceptanceStatus,
+    candidate.acceptance_status,
+    candidate.orderAcceptanceStatus,
+    candidate.order_acceptance_status,
+    candidate.acceptStatus,
+    candidate.accept_status,
+    candidate.status,
+    candidate.statusCode,
+    candidate.status_code
+  ).toLowerCase()
+  const rawLabel = firstText(
+    candidate.acceptanceStatusLabel,
+    candidate.acceptance_status_label,
+    candidate.orderAcceptanceStatusLabel,
+    candidate.order_acceptance_status_label,
+    candidate.acceptStatusLabel,
+    candidate.accept_status_label,
+    candidate.statusLabel,
+    candidate.status_label
+  )
+  const labelText = rawLabel.toLowerCase()
+  const acceptedStatuses = ['accepted', 'order_accepted', 'supplier_order_accepted', 'confirmed', 'supplier_confirmed']
+  const rejectedStatuses = ['rejected', 'order_rejected', 'supplier_rejected', 'refused', 'declined']
+  const timeoutStatuses = ['timeout', 'timed_out', 'expired', 'accept_timeout', 'acceptance_timeout']
+  const pendingStatuses = [
+    'published',
+    'quote_replied',
+    'quote_submitted',
+    'quoted',
+    'submitted_to_erp',
+    'quote_submitted_to_erp',
+    'awaiting_supplier_acceptance',
+    'supplier_acceptance_published',
+    'accept_pending',
+    'pending_acceptance',
+    'pending_supplier_acceptance',
+    'awaiting_acceptance',
+    'waiting_supplier_acceptance',
+    'order_pending_acceptance'
+  ]
+
+  if (acceptedStatuses.includes(rawStatus) || /已接单|接单成功|确认接单/.test(rawLabel) || rawLabel === '接单') {
+    return { label: '已接单', tone: 'accepted' }
+  }
+  if (rejectedStatuses.includes(rawStatus) || /拒单|拒绝|已拒/.test(rawLabel)) {
+    return { label: '已拒单', tone: 'rejected' }
+  }
+  if (timeoutStatuses.includes(rawStatus) || /超时|逾期/.test(rawLabel)) {
+    return { label: '已超时', tone: 'timeout' }
+  }
+  if (pendingStatuses.includes(rawStatus) || /待接单|待确认|等待|询价|报价/.test(rawLabel) || /quote|inquiry/.test(labelText)) {
+    return { label: '待接单', tone: 'pending' }
+  }
+  return { label: rawLabel || '待接单', tone: 'pending' }
+}
+
+function formatAcceptanceQueueAmount(value) {
+  const text = firstText(value)
+  if (!text) return '-'
+  const normalized = text.replace(/[,\s￥¥]/g, '')
+  const number = Number(normalized)
+  if (!Number.isFinite(number)) return text
+  return number.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function acceptanceQueueAmountValue(candidate = {}) {
+  const direct = firstText(
+    candidate.acceptanceAmount,
+    candidate.acceptance_amount,
+    candidate.orderAmount,
+    candidate.order_amount,
+    candidate.totalAmount,
+    candidate.total_amount,
+    candidate.totalPrice,
+    candidate.total_price,
+    candidate.quoteAmount,
+    candidate.quote_amount,
+    candidate.amount,
+    candidate.price
+  )
+  if (direct) return direct
+  const price = quoteCandidatePrice(candidate)
+  return price === null ? '' : price
+}
+
+function acceptanceQueueTimeLabel(candidate = {}, tone = 'pending') {
+  const acceptedAt = firstText(candidate.acceptedAt, candidate.accepted_at, candidate.confirmedAt, candidate.confirmed_at)
+  const rejectedAt = firstText(candidate.rejectedAt, candidate.rejected_at, candidate.refusedAt, candidate.refused_at)
+  const quotedAt = firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at, candidate.replyAt, candidate.reply_at)
+  const submittedAt = firstText(candidate.submittedAt, candidate.submitted_at, candidate.dispatchAt, candidate.dispatch_at, candidate.sentAt, candidate.sent_at)
+  if (tone === 'accepted') return acceptedAt ? `接单 ${formatQuoteDateTime(acceptedAt)}` : '供应商已接单'
+  if (tone === 'rejected') return rejectedAt ? `拒单 ${formatQuoteDateTime(rejectedAt)}` : '供应商已拒单'
+  if (quotedAt) return `报价 ${formatQuoteDateTime(quotedAt)}`
+  if (submittedAt) return `派单 ${formatQuoteDateTime(submittedAt)}`
+  return '等待供应商接单'
+}
+
+function acceptanceQueueDeliveryLabel(candidate = {}) {
+  const deliveryDate = firstText(
+    candidate.deliveryDate,
+    candidate.delivery_date,
+    candidate.promisedDeliveryDate,
+    candidate.promised_delivery_date,
+    candidate.planDeliveryDate,
+    candidate.plan_delivery_date,
+    candidate.requiredDeliveryDate,
+    candidate.required_delivery_date
+  )
+  const deadlineAt = firstText(candidate.deadlineAt, candidate.deadline_at, candidate.replyDeadlineAt, candidate.reply_deadline_at)
+  return deliveryDate ? formatQuoteDateTime(deliveryDate) : (deadlineAt ? formatQuoteDateTime(deadlineAt) : '-')
+}
+
+function todoAcceptanceQueueFallbackSources(todo = {}) {
+  const records = workbenchSourceRecords(todo)
+  const supplierName = firstRecordText(records, ['supplierName', 'supplier_name', 'partnerName', 'partner_name', 'vendorName', 'vendor_name'])
+  const supplierId = firstRecordText(records, ['supplierId', 'supplier_id', 'partnerId', 'partner_id', 'vendorId', 'vendor_id'])
+  const supplierCode = firstRecordText(records, ['supplierCode', 'supplier_code', 'partnerCode', 'partner_code', 'vendorCode', 'vendor_code'])
+  if (!supplierName && !supplierId && !supplierCode) return []
+  return [{
+    supplierName,
+    supplierId,
+    supplierCode,
+    status: firstRecordText(records, ['acceptanceStatus', 'acceptance_status', 'status', 'statusCode', 'status_code']),
+    statusLabel: firstRecordText(records, ['acceptanceStatusLabel', 'acceptance_status_label', 'statusLabel', 'status_label']),
+    quotedAt: firstRecordText(records, ['quotedAt', 'quoted_at', 'repliedAt', 'replied_at']),
+    submittedAt: firstRecordText(records, ['submittedAt', 'submitted_at', 'dispatchAt', 'dispatch_at', 'sentAt', 'sent_at']),
+    deliveryDate: firstRecordText(records, ['deliveryDate', 'delivery_date', 'promisedDeliveryDate', 'promised_delivery_date', 'planDeliveryDate', 'plan_delivery_date']),
+    totalAmount: firstRecordText(records, ['totalAmount', 'total_amount', 'orderAmount', 'order_amount', 'totalPrice', 'total_price', 'amount'])
+  }]
+}
+
+function todoAcceptanceQueueCandidates(todo = {}) {
+  const source = record(todo)
+  if (!Object.keys(source).length) return []
+  const authoritativeOrder = cachedAuthoritativePurchaseOrder(source)
+  const rows = [
+    ...(authoritativeOrder ? todoQuoteCandidateSources(authoritativeOrder) : []),
+    ...todoQuoteCandidateSources(source)
+  ]
+  const queueRows = rows.length ? rows : todoAcceptanceQueueFallbackSources(source)
+  const seen = new Set()
+  return queueRows.map((candidate, index) => {
+    const supplierId = firstText(candidate.supplierId, candidate.supplier_id, candidate.partnerId, candidate.partner_id, candidate.vendorId, candidate.vendor_id)
+    const supplierName = displayValue(firstText(candidate.supplierName, candidate.supplier_name, candidate.partnerName, candidate.partner_name, candidate.vendorName, candidate.vendor_name), '未命名供应商')
+    const supplierCode = firstText(candidate.supplierCode, candidate.supplier_code, candidate.partnerCode, candidate.partner_code, candidate.vendorCode, candidate.vendor_code)
+    const key = firstText(supplierId, supplierCode, supplierName, candidate.dispatchId, candidate.dispatch_id, candidate.id, `acceptance:${index}`)
+    if (seen.has(key)) return null
+    seen.add(key)
+    const status = acceptanceQueueStatus(candidate)
+    const priorityIndex = Number(firstText(candidate.priorityIndex, candidate.priority_index, candidate.rank, candidate.rankNo, candidate.rank_no))
+    return {
+      ...candidate,
+      key,
+      supplierId,
+      supplierCode,
+      supplierName,
+      supplierMeta: supplierCode || supplierId || '-',
+      priorityIndex: Number.isFinite(priorityIndex) && priorityIndex > 0 ? priorityIndex : index + 1,
+      statusLabel: status.label,
+      statusTone: status.tone,
+      amountLabel: formatAcceptanceQueueAmount(acceptanceQueueAmountValue(candidate)),
+      timeLabel: acceptanceQueueTimeLabel(candidate, status.tone),
+      deliveryLabel: acceptanceQueueDeliveryLabel(candidate),
+      accepted: status.tone === 'accepted'
+    }
+  }).filter(Boolean).sort((left, right) => left.priorityIndex - right.priorityIndex)
+}
+
+function todoAcceptanceQueueProgress(todo = {}) {
+  const candidates = todoAcceptanceQueueCandidates(todo)
+  const records = workbenchSourceRecords(todo)
+  const explicitAccepted = firstNumber(records, ['acceptedCount', 'accepted_count', 'confirmedCount', 'confirmed_count', 'completedCount', 'completed_count'])
+  const explicitTotal = firstPositiveNumber(records, ['supplierCount', 'supplier_count', 'candidateCount', 'candidate_count', 'assignmentCount', 'assignment_count'])
+  const accepted = explicitAccepted !== null ? explicitAccepted : candidates.filter((candidate) => candidate.accepted).length
+  const total = explicitTotal || candidates.length
+  return `${formatTodoQuantity(accepted)}/${formatTodoQuantity(total)} 已接单`
 }
 
 function quoteCandidatesFromApprovalPreview(preview = {}) {
@@ -5006,6 +5544,17 @@ async function claimPublishInquiryRequest() {
   try {
     const res = await purchaseAiWorkbenchApi.claimPurchaseRequest(requestId, todoClaimVersion(todo))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '领取采购申请失败')
+    const claimResult = record(res.data)
+    publishInquiryTarget.value = {
+      ...todo,
+      claimStatus: firstText(claimResult.claimStatus, claimResult.claim_status, 'claimed'),
+      claimVersion: numericValue(claimResult.claimVersion ?? claimResult.claim_version) ?? todoClaimVersion(todo),
+      buyerId: claimResult.buyerId ?? claimResult.buyer_id,
+      buyerName: firstText(claimResult.buyerName, claimResult.buyer_name),
+      claimedAt: claimResult.claimedAt ?? claimResult.claimed_at,
+      canClaim: false,
+      canProcess: true
+    }
     closePublishInquiryPopup()
     await loadTodoPage()
     toast.showSuccessToast(res.message || '领取成功')
@@ -5460,6 +6009,8 @@ async function loadProcurementContext() {
 
 async function loadTodoPage(options = {}) {
   await ensureResidentSession()
+  drawingOrderDetailCache.clear()
+  drawingOrderDetailVersion.value += 1
   todoLoading.value = true
   todoError.value = ''
   if (!options.preserveExpansion) {
@@ -5580,7 +6131,11 @@ async function loadPurchaseWorkbenchRows() {
     PURCHASE_WORKBENCH_LIST_PARAMS,
     { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
   )
-  if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '采购订单读取失败')
+  if (res.code !== API_CODE_SUCCESS) {
+    const error = new Error(res.message || '采购订单读取失败')
+    error.statusCode = Number(res.statusCode || res.code) || 500
+    throw error
+  }
   return buildPurchaseWorkbenchRows(normalizeList(res.data))
 }
 
@@ -5700,18 +6255,38 @@ function normalizeScopedOutsourceTrace(raw = {}, index = 0) {
 }
 
 async function refreshPurchaseWorkbench() {
+  if (!purchaseWorkbenchPageIsActive()) {
+    stopTodoAutoRefresh()
+    return
+  }
   if (workbenchRefreshInFlight || todoLoading.value || currentMode.value !== 'todo') return
   workbenchRefreshInFlight = true
+  drawingOrderDetailCache.clear()
+  drawingOrderDetailVersion.value += 1
   try {
     const rows = await loadPurchaseWorkbenchRows()
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
     todoError.value = ''
   } catch (error) {
+    if ([401, 403].includes(Number(error?.statusCode))) stopTodoAutoRefresh()
     const message = workbenchRequestErrorMessage(error, '采购待办刷新失败')
     todoError.value = erpTodoRows.value.length ? `${message}已保留当前列表。` : message
   } finally {
     workbenchRefreshInFlight = false
+  }
+}
+
+function purchaseWorkbenchPageIsActive() {
+  try {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+    const currentPage = pages[pages.length - 1]
+    const route = firstText(currentPage?.route, currentPage?.$page?.route, currentPage?.$page?.fullPath)
+      .replace(/^\//, '')
+      .split('?')[0]
+    return route === PURCHASE_WORKBENCH_PAGE_ROUTE
+  } catch (_) {
+    return false
   }
 }
 
@@ -5725,6 +6300,10 @@ function stopTodoAutoRefresh() {
 function startTodoAutoRefresh() {
   stopTodoAutoRefresh()
   workbenchRefreshTimer = setInterval(() => {
+    if (!purchaseWorkbenchPageIsActive()) {
+      stopTodoAutoRefresh()
+      return
+    }
     void refreshPurchaseWorkbench()
   }, PURCHASE_WORKBENCH_REFRESH_INTERVAL)
 }
@@ -7399,6 +7978,103 @@ onUnload(stopTodoAutoRefresh)
   display: grid;
   gap: 12rpx;
 }
+.purchase-acceptance-queue {
+  overflow: hidden;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #fff;
+}
+.purchase-acceptance-head {
+  min-height: 62rpx;
+  padding: 0 14rpx;
+  border-bottom: 1rpx solid #dbe4ef;
+  background: #f1f5f9;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.purchase-acceptance-title {
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8rpx;
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.purchase-acceptance-head > text {
+  flex: none;
+  color: #475569;
+  font-size: 20rpx;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.purchase-acceptance-list {
+  display: grid;
+}
+.purchase-acceptance-row {
+  min-height: 92rpx;
+  padding: 12rpx 14rpx;
+  border-top: 1rpx solid #f1f5f9;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.86fr) minmax(88rpx, 0.72fr);
+  align-items: center;
+  gap: 10rpx;
+  box-sizing: border-box;
+}
+.purchase-acceptance-row:first-child {
+  border-top: 0;
+}
+.purchase-acceptance-supplier,
+.purchase-acceptance-state,
+.purchase-acceptance-amount {
+  min-width: 0;
+}
+.purchase-acceptance-supplier text,
+.purchase-acceptance-state text,
+.purchase-acceptance-amount text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purchase-acceptance-supplier text:first-child {
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.purchase-acceptance-supplier text:last-child,
+.purchase-acceptance-state text:last-child,
+.purchase-acceptance-amount text:last-child {
+  margin-top: 4rpx;
+  color: #64748b;
+  font-size: 18rpx;
+}
+.purchase-acceptance-state text:first-child {
+  color: #1d4ed8;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.purchase-acceptance-state text:first-child.acceptance-state-accepted {
+  color: #047857;
+}
+.purchase-acceptance-state text:first-child.acceptance-state-rejected {
+  color: #dc2626;
+}
+.purchase-acceptance-state text:first-child.acceptance-state-timeout {
+  color: #b45309;
+}
+.purchase-acceptance-amount {
+  text-align: right;
+}
+.purchase-acceptance-amount text:first-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 900;
+}
 .purchase-order-fulfillment-table {
   overflow: hidden;
   border: 1rpx solid #e2e8f0;
@@ -7468,6 +8144,37 @@ onUnload(stopTodoAutoRefresh)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.purchase-order-fulfillment-drawing {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 8rpx;
+}
+.purchase-order-fulfillment-drawing-source {
+  color: #64748b;
+  font-size: 18rpx;
+}
+.purchase-order-fulfillment-drawing button {
+  min-width: 76rpx;
+  min-height: 40rpx;
+  margin: 0;
+  padding: 0 9rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 18rpx;
+  line-height: 38rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4rpx;
+}
+.purchase-order-fulfillment-drawing button::after {
+  border: 0;
 }
 .mobile-quote-detail {
   width: 100%;

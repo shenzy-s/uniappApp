@@ -19,7 +19,10 @@
   "type": "commonjs",
   "dependencies": {
     "dxf-viewer": "^1.0.48",
-    "echarts": "^6.1.0"
+    "echarts": "^6.1.0",
+    "exceljs": "^4.4.0",
+    "qrcode": "^1.5.4",
+    "qrcode-generator": "^1.4.4"
   },
   "devDependencies": {
     "sass": "^1.101.0"
