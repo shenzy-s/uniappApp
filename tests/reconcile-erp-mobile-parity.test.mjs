@@ -13,7 +13,6 @@ test('ERP mobile reconciliation exposes the authoritative web endpoints', () => 
     '/reconcile/statement/candidates',
     '/reconcile/statement/candidate-months',
     '/reconcile/statement/candidate-companies',
-    '/reconcile/statement/approval-preference',
     '/reconcile/statement/preview/export',
     '/publication/withdraw',
     '/dispute/handle',
@@ -26,6 +25,7 @@ test('ERP mobile reconciliation exposes the authoritative web endpoints', () => 
   assert.match(api, /\/details\/\$\{encodeURIComponent\(detailId \|\| ''\)\}\/reviews/)
   assert.match(api, /\/details\/\$\{encodeURIComponent\(detailId \|\| ''\)\}\/review/)
   assert.match(api, /uploadFile\('\/common\/upload'/)
+  assert.doesNotMatch(api, /\/reconcile\/statement\/approval-preference/)
 })
 
 test('ERP mobile generation uses exact eligible ledger selection and one canonical payload', () => {
@@ -38,6 +38,8 @@ test('ERP mobile generation uses exact eligible ledger selection and one canonic
   assert.match(page, /completeOnly:\s*false[\s\S]*?completeOnly:\s*true/)
   assert.match(page, /periodPolicyVersion:[\s\S]*?lookbackMonths:/)
   assert.match(page, /expectedAssemblyStatus:/)
+  assert.doesNotMatch(page, /approverOverrides|approvalOverrideForm/)
+  assert.doesNotMatch(page, /function buildGeneratePayload\(\)[\s\S]*?assemblyStatus:/)
   assert.match(page, /function periodInclusionBasisText[\s\S]*?上月未对账，且在\$\{targetMonth\}组装完成/)
   assert.match(page, /本月分项/)
   assert.match(page, /上月带入/)
@@ -47,14 +49,25 @@ test('ERP mobile generation uses exact eligible ledger selection and one canonic
 })
 
 test('ERP mobile launch scope and candidate query stay usable after criteria changes', () => {
-  assert.match(page, /scopeTypeOptions = computed\(\(\) => \{[\s\S]*partner_month[\s\S]*mold_batch/)
-  assert.match(page, /v-if="generateForm\.scopeType === 'mold_batch'"[\s\S]*candidateMoldOptions/)
+  assert.match(page, /scopeTypeOptions = computed\(\(\) => \[[\s\S]*partner_month[\s\S]*showCandidateAssemblyFields\.value[\s\S]*mold_batch/)
+  assert.match(page, /filterMoldId: isMoldBatch \? undefined : candidateFilters\.moldId/)
   assert.match(page, /function canQueryCandidates\(\)[\s\S]*generateForm\.partnerId[\s\S]*mold_batch/)
   assert.match(page, /function refreshCandidatesAfterCriteriaChange\(\)[\s\S]*clearCandidateSelection\(\)[\s\S]*void loadCandidates\(\)/)
   assert.match(page, /function selectGeneratePartner\(event\)[\s\S]*refreshCandidatesAfterCriteriaChange\(\)/)
   assert.match(page, /function selectCandidateAssembly\(event\)[\s\S]*refreshCandidatesAfterCriteriaChange\(\)/)
   assert.match(page, /const requestVersion = \+\+candidateRequestVersion\.value[\s\S]*requestVersion !== candidateRequestVersion\.value/)
   assert.match(page, /candidateLoading \? '查询中...' : '查询未对账明细'/)
+})
+
+test('ERP mobile candidate facts use the current web contract', () => {
+  assert.match(page, /candidateQualityStatusText\(row\)/)
+  assert.match(page, /candidateQualityConfirmationText\(row\)/)
+  assert.match(page, /qualityReconcileConfirmedAt \|\| row\.quality_reconcile_confirmed_at/)
+  assert.match(page, /unresolvedSettlementExceptionCount \?\? row\.unresolved_settlement_exception_count/)
+  assert.match(page, /Array\.isArray\(row\.blockedReasons\)/)
+  assert.match(page, /quality_reconcile_confirmation_required: '尚未经过品质对账确认'/)
+  assert.doesNotMatch(page, /unresolvedExceptionCount \?\? row\.unresolved_exception_count/)
+  assert.doesNotMatch(page, /summaryAmount|ledgerTotal|exceptionTotal|class="stat-grid"/)
 })
 
 test('ERP mobile reconciliation keeps role permissions and launch filters aligned', () => {
@@ -114,6 +127,29 @@ test('ERP mobile displays authoritative amounts, dispute comparisons, and docume
   assert.match(page, /主单流水/)
   assert.match(page, /sourceChainCurrentLedgers/)
   assert.match(page, /sourceChainDocumentLedgers/)
+})
+
+test('ERP mobile preview and line dispute expose the same monetary evidence as web', () => {
+  assert.match(page, /未税：\{\{ currencyMoney\(item\.amountWithoutTax, item\) \}\}/)
+  assert.match(page, /税额：\{\{ currencyMoney\(item\.taxAmount, item\) \}\}/)
+  assert.match(page, /采购单：\{\{ displayText\(row\.purchaseOrderNo\) \}\}/)
+  assert.match(page, /发货单：\{\{ displayText\(row\.deliveryNo\) \}\}/)
+  assert.match(page, /入库单：\{\{ displayText\(row\.inboundNo \|\| row\.returnNo\) \}\}/)
+  assert.match(page, /质检单：\{\{ displayText\(row\.inspectionNo\) \}\}/)
+  assert.match(page, /异常单：\{\{ disputeExceptionText\(row\) \}\}/)
+  assert.match(page, /function disputeExceptionText\(row = \{\}\)[\s\S]*?item\.ledgerId \|\| item\.ledger_id[\s\S]*?\$\{exceptionNos\[0\]\} 等 \$\{exceptionNos\.length\} 条/)
+  assert.match(page, /@click\.stop="openDetailDocumentChain\(row\)"/)
+  assert.match(page, /const disputeRequestedFinalTotal = computed\(\(\) => \{[\s\S]*?selectedIds\.has\(Number\(row\.id\)\)[\s\S]*?Number\(row\.requestedFinalAmount\)/)
+  assert.match(page, /所选行异议后最终金额合计/)
+})
+
+test('ERP mobile preview export is permission-gated and the current page has one count', () => {
+  assert.match(page, /const canExportPreview = computed\(\(\) => isInternalUser\.value && hasAnyPermission\(\['reconcile:statement:export'\]\)\)/)
+  assert.match(page, /button v-if="canExportPreview"[\s\S]*?@click="exportPreview"/)
+  assert.match(page, /async function exportPreview\(\) \{[\s\S]*?if \(!canExportPreview\.value\)/)
+  assert.match(page, /class="summary-badge"/)
+  assert.doesNotMatch(page, /listTipText|class="section-tip"/)
+  assert.doesNotMatch(page, /\.type-tabs|\.status-tabs|\.approval-picker-field\.placeholder/)
 })
 
 test('ERP mobile warehouse scope hides financial summaries and uses warehouse facts', () => {

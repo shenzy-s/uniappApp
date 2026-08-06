@@ -53,21 +53,6 @@
             </button>
           </view>
 
-          <view class="stat-grid">
-            <view class="stat-item">
-              <text>{{ amountText(summaryAmount) }}</text>
-              <text>价税合计</text>
-            </view>
-            <view class="stat-item">
-              <text>{{ ledgerTotal }}</text>
-              <text>流水数</text>
-            </view>
-            <view class="stat-item">
-              <text>{{ exceptionTotal }}</text>
-              <text>异常数</text>
-            </view>
-          </view>
-
           <view v-if="canLaunchReconcile && (launchCandidateOverviewLoading || launchCandidateGroups.length)" class="launch-overview">
             <view class="launch-overview-head">
               <view>
@@ -96,7 +81,6 @@
           <view class="list-head">
             <view>
               <text class="section-title">对账单列表</text>
-              <text class="section-tip">{{ listTipText }}</text>
             </view>
           </view>
       </view>
@@ -411,11 +395,11 @@
           <view class="field-block"><text class="label required-label">业务类型</text><picker mode="selector" :range="generateBizTypes" range-key="text" :value="generateBizTypeIndex" @change="selectGenerateBizType"><view class="picker-field">{{ generateBizTypes[generateBizTypeIndex]?.text || '选择业务类型' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">供应商/加工方</text><picker mode="selector" :range="supplierOptions" range-key="fullName" :value="generatePartnerIndex" @change="selectGeneratePartner"><view class="picker-field">{{ generateForm.partnerName || '选择供应商/加工方' }}</view></picker></view>
           <view class="field-block"><text class="label required-label">发起口径</text><uni-data-checkbox v-model="generateForm.scopeType" mode="button" :localdata="scopeTypeOptions" selected-color="#2563eb" @change="handleCandidateScopeChange" /></view>
-          <view v-if="generateForm.scopeType === 'mold_batch'" class="field-block"><text class="label required-label">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '选择模具' }}</view></picker></view>
-          <template v-if="generateForm.scopeType === 'mold_batch'">
-            <view class="field-block"><text class="label required-label">组装单</text><picker mode="selector" :range="assemblyOptions" range-key="assemblyNo" :value="assemblyOptionIndex" @change="selectCandidateAssembly"><view class="picker-field">{{ selectedAssembly?.assemblyNo || '选择组装单' }}</view></picker></view>
+          <view class="field-block"><text :class="generateForm.scopeType === 'mold_batch' ? 'label required-label' : 'label'">模具</text><picker mode="selector" :range="candidateMoldOptions" range-key="moldNo" :value="moldOptionIndex" @change="selectCandidateMold"><view class="picker-field">{{ selectedMold?.moldNo || '全部模具' }}</view></picker></view>
+          <template v-if="showCandidateAssemblyFields">
+            <view class="field-block"><text :class="generateForm.scopeType === 'mold_batch' ? 'label required-label' : 'label'">组装单</text><picker mode="selector" :range="assemblyOptions" range-key="assemblyNo" :value="assemblyOptionIndex" @change="selectCandidateAssembly"><view class="picker-field">{{ selectedAssembly?.assemblyNo || '全部组装单' }}</view></picker></view>
+            <view class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
           </template>
-          <view class="field-block"><text class="label">组装状态</text><picker mode="selector" :range="assemblyStatusOptions" range-key="text" :value="assemblyStatusIndex" @change="selectAssemblyStatus"><view class="picker-field">{{ selectedAssemblyStatus?.text || '全部状态' }}</view></picker></view>
           <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="generateForm.remark" type="textarea" placeholder="可不填" :input-border="false" :styles="inputStyles" /></view>
 
           <view class="filter-actions candidate-actions">
@@ -444,66 +428,56 @@
               <text>{{ candidateSubjectText(row) }} · 数量 {{ reconcileCandidateSignedValue(row, 'quantity') }}</text>
               <text>项目/模具/组装：{{ [row.projectNo || row.project_no, row.moldNo || row.mold_no, row.assemblyNo || row.assembly_no].filter(Boolean).join(' / ') || '-' }}</text>
               <text>含税单价：{{ currencyMoney(row.unitPrice, row) }} · 组装状态：{{ displayText(row.assemblyStatusLabel || row.assembly_status_label, '无') }}</text>
-              <text>异常 {{ displayText(row.exceptionCount ?? row.exception_count, '0') }} 条 · 未解决 {{ displayText(row.unresolvedExceptionCount ?? row.unresolved_exception_count, '0') }} 条</text>
+              <text v-if="showCandidateQualityGate">品质放行：{{ candidateQualityStatusText(row) }}{{ candidateQualityConfirmationText(row) }}</text>
+              <text>异常 {{ displayText(row.exceptionCount ?? row.exception_count, '0') }} 条 · 未解决 {{ displayText(row.unresolvedSettlementExceptionCount ?? row.unresolved_settlement_exception_count, '0') }} 条</text>
               <text>{{ periodInclusionText(row) }}</text>
               <text v-if="generateForm.bizType === 'part_outsource'">{{ periodInclusionBasisText(row, generateForm.statementMonth) }}</text>
               <text v-if="row.eligible !== true" class="candidate-block-reason">{{ candidateBlockedReason(row) }}</text>
               <button @click.stop="openCandidateDocumentChain(row)">查看单据链</button>
             </view>
           </view>
+          <view v-if="showCandidateQualityGate && candidatePendingQualityCount" class="candidate-gate-alert">
+            当前有 {{ candidatePendingQualityCount }} 条零件委外流水尚未品质放行，请由品质在组装校验页完成放行。
+          </view>
 
           <view class="approval-picker-section">
             <view class="approval-picker-head">
-              <text class="label required-label">内部审批人</text>
-              <text>{{ approvalLaunchNodes.length }} 个节点</text>
+              <view>
+                <text class="label">内部审批流程</text>
+                <text class="approval-picker-summary">{{ approvalLaunchConfig ? `${approvalLaunchNodes.length} 个节点` : '按需读取' }}</text>
+              </view>
+              <button :disabled="approvalLaunchLoading" @click="toggleLaunchApprovalFlow">
+                <uni-icons type="eye" size="16" color="#2563eb" />
+                <text>{{ approvalLaunchLoading ? '读取中...' : approvalLaunchVisible ? '收起' : '查看' }}</text>
+              </button>
             </view>
-            <view v-if="approvalLaunchLoading" class="approval-picker-state">
-              <uni-icons type="spinner-cycle" size="22" color="#2563eb" />
-              <text>正在读取审批流程...</text>
-            </view>
-            <view v-else-if="approvalLaunchNodes.length" class="approval-picker-list">
-              <view class="approval-parallel-grid">
-                <view v-for="node in approvalParallelLaunchNodes" :key="launchNodeCode(node)" class="approval-picker-item">
+            <template v-if="approvalLaunchVisible">
+              <view v-if="approvalLaunchLoading" class="approval-picker-state">
+                <uni-icons type="spinner-cycle" size="22" color="#2563eb" />
+                <text>正在读取审批流程...</text>
+              </view>
+              <view v-else-if="approvalLaunchNodes.length" class="approval-picker-list">
+                <view class="approval-parallel-grid">
+                  <view v-for="node in approvalParallelLaunchNodes" :key="launchNodeCode(node)" class="approval-picker-item">
+                    <text class="approval-picker-label">{{ launchNodeName(node) }}</text>
+                    <view class="picker-field approval-picker-field"><text>{{ launchNodePeopleText(node) }}</text></view>
+                    <text class="approval-picker-meta">由 ERP 流程定义自动分配</text>
+                  </view>
+                </view>
+                <view v-if="approvalParallelLaunchNodes.length && approvalSerialLaunchNodes.length" class="approval-picker-arrow">
+                  <view></view><text>并行确认后进入下一步</text><view></view>
+                </view>
+                <view v-for="node in approvalSerialLaunchNodes" :key="launchNodeCode(node)" class="approval-picker-item serial">
                   <text class="approval-picker-label">{{ launchNodeName(node) }}</text>
-                  <picker
-                    mode="selector"
-                    :range="launchNodeCandidateUsers(node)"
-                    range-key="label"
-                    :value="launchNodeCandidateIndex(node)"
-                    @change="selectLaunchNodeUser(node, $event)"
-                  >
-                    <view :class="selectedLaunchNodeUser(node) ? 'picker-field approval-picker-field' : 'picker-field approval-picker-field placeholder'">
-                      <text>{{ selectedLaunchNodeUser(node)?.label || '按职位选择审批人' }}</text>
-                      <uni-icons type="down" size="15" color="#94a3b8" />
-                    </view>
-                  </picker>
-                  <text v-if="selectedLaunchNodeUser(node)?.meta" class="approval-picker-meta">{{ selectedLaunchNodeUser(node).meta }}</text>
+                  <view class="picker-field approval-picker-field"><text>{{ launchNodePeopleText(node) }}</text></view>
+                  <text class="approval-picker-meta">由 ERP 流程定义自动分配</text>
                 </view>
               </view>
-              <view v-if="approvalParallelLaunchNodes.length && approvalSerialLaunchNodes.length" class="approval-picker-arrow">
-                <view></view><text>并行确认后进入下一步</text><view></view>
+              <view v-else class="approval-picker-state error">
+                <uni-icons type="info" size="22" color="#dc2626" />
+                <text>未读取到采购对账审批模板，请检查流程定义</text>
               </view>
-              <view v-for="node in approvalSerialLaunchNodes" :key="launchNodeCode(node)" class="approval-picker-item serial">
-                <text class="approval-picker-label">{{ launchNodeName(node) }}</text>
-                <picker
-                  mode="selector"
-                  :range="launchNodeCandidateUsers(node)"
-                  range-key="label"
-                  :value="launchNodeCandidateIndex(node)"
-                  @change="selectLaunchNodeUser(node, $event)"
-                >
-                  <view :class="selectedLaunchNodeUser(node) ? 'picker-field approval-picker-field' : 'picker-field approval-picker-field placeholder'">
-                    <text>{{ selectedLaunchNodeUser(node)?.label || '按职位选择审批人' }}</text>
-                    <uni-icons type="down" size="15" color="#94a3b8" />
-                  </view>
-                </picker>
-                <text v-if="selectedLaunchNodeUser(node)?.meta" class="approval-picker-meta">{{ selectedLaunchNodeUser(node).meta }}</text>
-              </view>
-            </view>
-            <view v-else class="approval-picker-state error">
-              <uni-icons type="info" size="22" color="#dc2626" />
-              <text>未读取到采购对账审批模板，请检查流程定义</text>
-            </view>
+            </template>
           </view>
 
           <view class="generate-tip">
@@ -518,7 +492,7 @@
         </scroll-view>
         <view class="filter-actions generate-actions">
           <button class="ghost-btn action-btn" @click="closeGenerate">取消</button>
-          <button class="primary-btn action-btn" :disabled="previewLoading || approvalLaunchLoading || !selectedCandidateRows.length" @click="previewStatement">{{ previewLoading ? '预览中...' : '预览并确认生成' }}</button>
+          <button class="primary-btn action-btn" :disabled="previewLoading || !selectedCandidateRows.length" @click="previewStatement">{{ previewLoading ? '预览中...' : '预览并确认生成' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -553,12 +527,13 @@
             <view v-for="(item, index) in previewRows" :key="`${item.id || item.ledgerId || 'preview'}-${index}`" class="detail-row-card">
               <view class="detail-row-head"><view><text class="detail-row-title">{{ displayText(item.ledgerNo || item.sourceChainText, '未维护流水号') }}</text><text class="detail-row-subtitle">{{ detailSubjectText(item) }} · {{ displayText(item.businessActionLabel || item.businessAction) }}</text></view><text class="detail-row-money">{{ currencyMoney(item.amountWithTax, item) }}</text></view>
               <view class="detail-row-info"><text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text><text>单价 {{ currencyMoney(item.unitPrice, item) }}</text><text>{{ taxRateText(item.taxRate) }}</text></view>
+              <view class="detail-row-extra"><text>未税：{{ currencyMoney(item.amountWithoutTax, item) }}</text><text>税额：{{ currencyMoney(item.taxAmount, item) }}</text></view>
               <button class="chain-link-btn" @click="openCandidateDocumentChain(item)">查看单据链</button>
             </view>
             <view v-if="!previewRows.length" class="mini-empty">当前条件下没有可生成的流水</view>
           </view>
         </scroll-view>
-        <view class="form-actions"><button class="ghost-btn action-btn" @click="closePreview">返回修改</button><button class="ghost-btn action-btn" :disabled="previewExporting" @click="exportPreview">{{ previewExporting ? '导出中...' : '导出预览' }}</button><button class="primary-btn action-btn" :disabled="!previewRows.length || generateLoading" @click="generateStatement">{{ generateLoading ? '生成中...' : '确认生成' }}</button></view>
+        <view class="form-actions"><button class="ghost-btn action-btn" @click="closePreview">返回修改</button><button v-if="canExportPreview" class="ghost-btn action-btn" :disabled="previewExporting" @click="exportPreview">{{ previewExporting ? '导出中...' : '导出预览' }}</button><button class="primary-btn action-btn" :disabled="!previewRows.length || generateLoading" @click="generateStatement">{{ generateLoading ? '生成中...' : '确认生成' }}</button></view>
       </view>
     </uni-popup>
 
@@ -622,12 +597,17 @@
             <uni-easyinput v-model="disputeForm.requestedAdjustmentAmount" type="digit" placeholder="可不填" :input-border="false" :styles="inputStyles" />
             <view class="dispute-amount-comparison"><text>调整前 {{ currencyMoney(statementDisputeDraftComparison.beforeAmount, detailStatement) }}</text><text>调整后 {{ currencyMoney(statementDisputeDraftComparison.afterAmount, detailStatement) }}</text></view>
           </view>
-          <view v-else class="candidate-list">
-            <view v-for="(row, index) in disputeDetailRows" :key="`${row.id || 'dispute'}-${index}`" :class="disputeRowSelected(row) ? 'candidate-card selected' : 'candidate-card'" @click="toggleDisputeRow(row)">
-              <view class="candidate-card-head"><text>{{ disputeRowSelected(row) ? '☑' : '□' }}</text><view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ detailSubjectText(row) }}</text></view><text>{{ currencyMoney(row.amountWithTax, row) }}</text></view>
-              <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.requestedFinalAmount" type="digit" placeholder="该条期望最终金额" :input-border="false" :styles="inputStyles" @click.stop />
-              <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.disputeReason" placeholder="该条异议原因" :input-border="false" :styles="inputStyles" @click.stop />
+          <view v-else>
+            <view class="candidate-list">
+              <view v-for="(row, index) in disputeDetailRows" :key="`${row.id || 'dispute'}-${index}`" :class="disputeRowSelected(row) ? 'candidate-card selected' : 'candidate-card'" @click="toggleDisputeRow(row)">
+                <view class="candidate-card-head"><text>{{ disputeRowSelected(row) ? '☑' : '□' }}</text><view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ detailSubjectText(row) }}</text></view><text>{{ currencyMoney(row.amountWithTax, row) }}</text></view>
+                <view class="detail-row-extra dispute-evidence"><text>采购单：{{ displayText(row.purchaseOrderNo) }}</text><text>发货单：{{ displayText(row.deliveryNo) }}</text><text>入库单：{{ displayText(row.inboundNo || row.returnNo) }}</text><text>质检单：{{ displayText(row.inspectionNo) }}</text><text class="dispute-exception-evidence">异常单：{{ disputeExceptionText(row) }}</text></view>
+                <button class="chain-link-btn" @click.stop="openDetailDocumentChain(row)">查看单据链</button>
+                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.requestedFinalAmount" type="digit" placeholder="该条期望最终金额" :input-border="false" :styles="inputStyles" @click.stop />
+                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.disputeReason" placeholder="该条异议原因" :input-border="false" :styles="inputStyles" @click.stop />
+              </view>
             </view>
+            <view class="dispute-selected-total"><text>所选行异议后最终金额合计</text><text>{{ currencyMoney(disputeRequestedFinalTotal, detailStatement) }}</text></view>
           </view>
           <view class="field-block"><text class="label required-label">异议说明</text><uni-easyinput v-model="disputeForm.reason" type="textarea" placeholder="请填写异议原因" :input-border="false" :styles="inputStyles" /></view>
           <view class="field-block">
@@ -737,7 +717,7 @@ const previewPayload = ref(null)
 const previewExporting = ref(false)
 const approvalLaunchConfig = ref(null)
 const approvalLaunchLoading = ref(false)
-const approvalOverrideForm = reactive({})
+const approvalLaunchVisible = ref(false)
 const previewLoading = ref(false)
 const generateLoading = ref(false)
 const queryForm = reactive({ statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', lifecycleStage: 'all' })
@@ -784,12 +764,12 @@ const supplierStatusOptions = [
   { text: '已完成', value: 'confirmed' },
 ]
 const generateBizTypes = allStatementTypeOptions.filter((item) => item.value !== 'outsource')
-const scopeTypeOptions = computed(() => {
-  return [
-    { text: '单位月度', value: 'partner_month' },
-    { text: '模具批次', value: 'mold_batch' },
-  ]
-})
+const showCandidateAssemblyFields = computed(() => generateForm.bizType !== 'material')
+const showCandidateQualityGate = computed(() => generateForm.bizType === 'part_outsource')
+const scopeTypeOptions = computed(() => [
+  { text: '单位月度', value: 'partner_month' },
+  ...(showCandidateAssemblyFields.value ? [{ text: '模具批次', value: 'mold_batch' }] : []),
+])
 const lifecycleStageOptions = [
   { text: '全部阶段', value: 'all' },
   { text: '进行中', value: 'in_progress' },
@@ -858,16 +838,13 @@ const pageSubtitle = computed(() => isProcessorEntry.value
     ? '同步 ERP 供应商对账，查看账期、金额、异议、流程和归档'
     : '同步网页端 ERP 对账管理，查看候选、金额、流程、异议与归档')
 const showEmpty = computed(() => loaded.value && !rows.value.length)
-const listTipText = computed(() => `共 ${total.value || rows.value.length} 张对账单`)
-const summaryAmount = computed(() => rows.value.reduce((sum, item) => sum + toNumber(item.amountWithTax, 0), 0))
-const ledgerTotal = computed(() => rows.value.reduce((sum, item) => sum + toNumber(item.ledgerCount, 0), 0))
-const exceptionTotal = computed(() => rows.value.reduce((sum, item) => sum + toNumber(item.exceptionCount, 0), 0))
 const detailStatement = computed(() => detail.value?.statement || {})
 const detailRows = computed(() => detail.value?.details || [])
 const canLaunchReconcile = computed(() => isInternalUser.value
   && hasAnyPermission(['reconcile:statement:query'])
   && hasAnyPermission(['reconcile:statement:generate']))
 const canGenerate = computed(() => canLaunchReconcile.value)
+const canExportPreview = computed(() => isInternalUser.value && hasAnyPermission(['reconcile:statement:export']))
 const canShowCancelAction = computed(() => isInternalUser.value && (hasAnyPermission(['reconcile:statement:generate']) || hasAnyRole(['admin'])))
 const generateBizTypeIndex = computed(() => Math.max(0, generateBizTypes.findIndex((item) => item.value === generateForm.bizType)))
 const generatePartnerIndex = computed(() => Math.max(0, supplierOptions.value.findIndex((item) => String(item.id) === String(generateForm.partnerId))))
@@ -875,6 +852,7 @@ const candidateMonthIndex = computed(() => Math.max(0, candidateMonthOptions.val
 const selectedCandidateRows = computed(() => [...candidateSelectionMap.value.values()])
 const selectableCandidateRows = computed(() => candidateRows.value.filter((row) => row?.eligible === true))
 const allCandidatesSelected = computed(() => selectableCandidateRows.value.length > 0 && selectableCandidateRows.value.every(candidateSelected))
+const candidatePendingQualityCount = computed(() => candidateRows.value.filter((row) => trimText(row.qualityReconcileStatus || row.quality_reconcile_status || 'pending').toLowerCase() !== 'approved').length)
 const candidateSelectedAmount = computed(() => selectedCandidateRows.value.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'amountWithTax'), 0))
 const candidateSelectedQuantity = computed(() => selectedCandidateRows.value.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'quantity'), 0))
 const candidateMoldOptions = computed(() => [
@@ -964,6 +942,14 @@ const statementDisputeDraftComparison = computed(() => reconcileWholeDraftCompar
   disputeForm.requestedAdjustmentAmount,
   'adjustment'
 ))
+const disputeRequestedFinalTotal = computed(() => {
+  const selectedIds = new Set(disputeForm.detailIds.map(Number))
+  return disputeDetailRows.value.reduce((sum, row) => {
+    if (!selectedIds.has(Number(row.id))) return sum
+    const amount = Number(row.requestedFinalAmount)
+    return Number.isFinite(amount) ? sum + amount : sum
+  }, 0)
+})
 const sourceChainNodes = computed(() => {
   const chain = sourceChainData.value?.chain || {}
   const nodes = chain.nodes || chain.documents || chain.documentChain || chain.document_chain || []
@@ -1132,9 +1118,9 @@ async function openGenerate() {
   previewSummary.value = {}
   previewPayload.value = null
   approvalLaunchConfig.value = null
-  resetApprovalOverrideForm()
+  approvalLaunchVisible.value = false
   generatePopup.value?.open('bottom')
-  await Promise.all([loadApprovalLaunchConfig(), loadLaunchBootstrap(), loadMoldOptions()])
+  await Promise.all([loadLaunchBootstrap(), loadMoldOptions()])
 }
 function closeGenerate() { generatePopup.value?.close() }
 function closePreview(reopenGenerate = true) {
@@ -1147,6 +1133,7 @@ function selectGenerateMonth(event) {
 }
 async function selectGenerateBizType(event) {
   generateForm.bizType = generateBizTypes[Number(event.detail.value)]?.value || 'material'
+  if (generateForm.bizType === 'material') generateForm.scopeType = 'partner_month'
   candidateFilters.moldId = ''
   candidateFilters.assemblyId = ''
   candidateFilters.assemblyStatus = ''
@@ -1278,7 +1265,7 @@ async function loadMoldOptions() {
 }
 async function loadCandidateAssemblyOptions(moldId) {
   assemblyOptions.value = []
-  if (!moldId || generateForm.scopeType !== 'mold_batch') return
+  if (!moldId || !showCandidateAssemblyFields.value) return
   try {
     const res = await reconcileStatementApi.listAssemblies({ pageNum: 1, pageSize: 1000, moldId })
     assemblyOptions.value = (res?.rows || res?.data?.rows || res?.data || []).map((row) => ({
@@ -1290,9 +1277,7 @@ async function loadCandidateAssemblyOptions(moldId) {
   }
 }
 async function handleCandidateScopeChange() {
-  candidateFilters.moldId = ''
-  candidateFilters.assemblyId = ''
-  candidateFilters.assemblyStatus = ''
+  if (generateForm.scopeType !== 'mold_batch') candidateFilters.assemblyId = ''
   await loadCandidateAssemblyOptions(candidateFilters.moldId)
   refreshCandidatesAfterCriteriaChange()
 }
@@ -1349,14 +1334,16 @@ async function resetCandidateFilters() {
 }
 function candidateQueryPayload(pageNum = 1, pageSize = 200) {
   const isMoldBatch = generateForm.scopeType === 'mold_batch'
+  const includeAssembly = showCandidateAssemblyFields.value
   return {
     statementMonth: generateForm.statementMonth,
     bizType: generateForm.bizType,
     partnerId: generateForm.partnerId,
     scopeType: generateForm.scopeType,
     moldId: isMoldBatch ? candidateFilters.moldId : undefined,
-    assemblyId: isMoldBatch ? candidateFilters.assemblyId : undefined,
-    assemblyStatus: candidateFilters.assemblyStatus,
+    filterMoldId: isMoldBatch ? undefined : candidateFilters.moldId,
+    assemblyId: isMoldBatch && includeAssembly ? candidateFilters.assemblyId : undefined,
+    assemblyStatus: includeAssembly ? candidateFilters.assemblyStatus : undefined,
     pageNum,
     pageSize,
   }
@@ -1438,7 +1425,48 @@ function toggleAllCandidates() {
   previewPayload.value = null
 }
 function candidateBlockedReason(row = {}) {
+  const reasons = Array.isArray(row.blockedReasons) ? row.blockedReasons : (Array.isArray(row.blocked_reasons) ? row.blocked_reasons : [])
+  const labels = {
+    partner_missing: '伙伴缺失',
+    partner_config_missing: '伙伴对账配置缺失',
+    already_in_active_statement: '已进入有效对账单',
+    business_action_not_billable: '业务动作不可结算',
+    scope_policy_mismatch: '发起口径与伙伴策略不一致',
+    relation_confirmation_required: '项目/模具关系待确认',
+    relation_unresolved: '项目/模具关系未解析',
+    project_relation_missing: '项目关联缺失',
+    mold_relation_missing: '模具关联缺失',
+    assembly_relation_missing: '组装单关联缺失',
+    assembly_not_found: '组装单不存在',
+    assembly_relation_conflict: '组装单关联冲突',
+    assembly_scope_unresolved: '组装范围未明确',
+    assembly_pending: '组装尚未开始',
+    assembly_cancelled: '组装已取消',
+    assembly_status_unsupported: '组装状态不支持对账',
+    scope_mold_mismatch: '模具不属于当前范围',
+    scope_assembly_mismatch: '组装单不属于当前范围',
+    source_identity_missing: '来源明细缺失',
+    unit_price_missing: '单价缺失',
+    tax_rate_missing: '税率缺失',
+    tax_included_missing: '含税口径缺失',
+    amount_without_tax_missing: '未税金额缺失',
+    tax_amount_missing: '税额缺失',
+    amount_with_tax_missing: '价税合计缺失',
+    tax_policy_mismatch: '税务口径与伙伴配置不一致',
+    currency_unsupported: '币种暂不支持',
+    settlement_exception_unresolved: '关联异常尚未完成品质结算确认',
+    quality_reconcile_confirmation_required: '尚未经过品质对账确认',
+  }
+  if (reasons.length) return reasons.map((reason) => labels[reason] || reason).join('；')
   return trimText(row.ineligibleReason || row.ineligible_reason || row.blockReason || row.block_reason || row.reason) || 'ERP 判定该流水当前不可发起'
+}
+function candidateQualityStatusText(row = {}) {
+  return trimText(row.qualityReconcileStatus || row.quality_reconcile_status || 'pending').toLowerCase() === 'approved' ? '已放行' : '待品质放行'
+}
+function candidateQualityConfirmationText(row = {}) {
+  if (candidateQualityStatusText(row) !== '已放行') return ''
+  const confirmedAt = row.qualityReconcileConfirmedAt || row.quality_reconcile_confirmed_at
+  return confirmedAt ? ` · 放行时间 ${dateTimeText(confirmedAt)}` : ''
 }
 function candidateBusinessMeta(row = {}) {
   return [reconcileCandidateActionText(row), reconcileCandidateDocumentNo(row)].filter(Boolean).join(' · ')
@@ -1498,13 +1526,8 @@ function buildGeneratePayload() {
   const businessPayload = {
     ledgerIds: selectedCandidateRows.value.map((row) => Number(row.ledgerId || row.ledger_id)).sort((a, b) => a - b),
     scopeType: generateForm.scopeType,
-    ...(isMoldBatch ? {
-      moldId: Number(candidateFilters.moldId),
-      assemblyId: Number(candidateFilters.assemblyId),
-      assemblyStatus: candidateFilters.assemblyStatus === '' ? null : Number(candidateFilters.assemblyStatus),
-    } : {
-      assemblyStatus: candidateFilters.assemblyStatus === '' ? null : Number(candidateFilters.assemblyStatus),
-    }),
+    moldId: isMoldBatch ? Number(candidateFilters.moldId) : null,
+    assemblyId: isMoldBatch ? Number(candidateFilters.assemblyId) : null,
     statementMonth: generateForm.statementMonth,
     bizType: generateForm.bizType,
     partnerId: Number(generateForm.partnerId),
@@ -1513,8 +1536,7 @@ function buildGeneratePayload() {
     generationSource: 'manual',
     periodPolicyVersion: selectedPolicyField('periodPolicyVersion', 'period_policy_version') ?? launchBootstrap.value.periodPolicyVersion ?? launchBootstrap.value.period_policy_version,
     lookbackMonths: selectedPolicyField('lookbackMonths', 'lookback_months') ?? launchBootstrap.value.lookbackMonths ?? launchBootstrap.value.lookback_months,
-    approverOverrides: buildApproverOverrides().map((item) => ({ nodeCode: item.nodeCode, roleIds: [...item.roleIds].map(Number).sort((a, b) => a - b), userIds: [...item.userIds].map(Number).sort((a, b) => a - b) })).sort((a, b) => a.nodeCode.localeCompare(b.nodeCode)),
-    remark: generateForm.remark || null,
+    remark: generateForm.remark ?? null,
   }
   const fingerprint = JSON.stringify(businessPayload)
   if (generateIdempotencyState.value.fingerprint !== fingerprint) {
@@ -1528,6 +1550,10 @@ function newIdempotencyKey(prefix = 'reconcile') {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
 }
 async function exportPreview() {
+  if (!canExportPreview.value) {
+    toast.showToast('当前账号无权导出对账预览')
+    return
+  }
   if (!previewPayload.value || previewExporting.value) return
   previewExporting.value = true
   try {
@@ -1543,22 +1569,8 @@ async function exportPreview() {
 async function loadApprovalLaunchConfig() {
   approvalLaunchLoading.value = true
   try {
-    const [configRes, preferenceRes] = await Promise.all([
-      reconcileStatementApi.launchConfig(RECONCILE_WORKFLOW_PROCESS_CODE),
-      reconcileStatementApi.approverPreference().catch(() => null),
-    ])
+    const configRes = await reconcileStatementApi.launchConfig(RECONCILE_WORKFLOW_PROCESS_CODE)
     approvalLaunchConfig.value = dataOf(configRes) || {}
-    const preference = dataOf(preferenceRes) || {}
-    const preferredUserByNode = preference.preferredUserByNode || preference.preferred_user_by_node || {}
-    approvalLaunchNodes.value.forEach((node) => {
-      const users = launchNodeCandidateUsers(node)
-      const preferredUserId = Number(preferredUserByNode[launchNodeCode(node)] || 0)
-      if (preferredUserId && users.some((user) => user.value === preferredUserId)) {
-        approvalOverrideForm[launchNodeCode(node)] = preferredUserId
-      } else if (users.length === 1) {
-        approvalOverrideForm[launchNodeCode(node)] = users[0].value
-      }
-    })
   } catch (error) {
     approvalLaunchConfig.value = null
     toast.showErrorToast(error.message || '读取采购对账审批模板失败，请检查流程定义')
@@ -1566,8 +1578,13 @@ async function loadApprovalLaunchConfig() {
     approvalLaunchLoading.value = false
   }
 }
-function resetApprovalOverrideForm() {
-  Object.keys(approvalOverrideForm).forEach((key) => delete approvalOverrideForm[key])
+async function toggleLaunchApprovalFlow() {
+  if (approvalLaunchVisible.value) {
+    approvalLaunchVisible.value = false
+    return
+  }
+  approvalLaunchVisible.value = true
+  if (!approvalLaunchConfig.value && !approvalLaunchLoading.value) await loadApprovalLaunchConfig()
 }
 function nodeTypeValue(node = {}) {
   return String(node.nodeType ?? node.node_type ?? node.type ?? '').toLowerCase()
@@ -1597,36 +1614,15 @@ function launchNodeCandidateUsers(node = {}) {
     }
   }).filter((user) => user.value && user.label)
 }
-function selectedLaunchNodeUser(node = {}) {
-  const selectedId = Number(approvalOverrideForm[launchNodeCode(node)] || 0)
-  return launchNodeCandidateUsers(node).find((user) => user.value === selectedId) || null
-}
-function launchNodeCandidateIndex(node = {}) {
+function launchNodePeopleText(node = {}) {
+  const resolved = node.resolvedAssigneeUsers || node.resolved_assignee_users
+  const resolvedNames = (Array.isArray(resolved) ? resolved : []).map((user) => user.nickName || user.nick_name || user.userName || user.user_name).filter(Boolean)
+  if (resolvedNames.length) return resolvedNames.join('、')
   const users = launchNodeCandidateUsers(node)
-  const index = users.findIndex((user) => user.value === Number(approvalOverrideForm[launchNodeCode(node)] || 0))
-  return Math.max(index, 0)
-}
-function selectLaunchNodeUser(node, event) {
-  const user = launchNodeCandidateUsers(node)[Number(event.detail.value)]
-  if (user) approvalOverrideForm[launchNodeCode(node)] = user.value
-}
-function buildApproverOverrides() {
-  return approvalLaunchNodes.value.map((node) => {
-    const userId = Number(approvalOverrideForm[launchNodeCode(node)] || 0)
-    return { nodeCode: launchNodeCode(node), roleIds: [], userIds: userId ? [userId] : [] }
-  })
-}
-function validateApprovalOverrides() {
-  if (!approvalLaunchNodes.value.length) {
-    toast.showToast('未读取到采购对账审批模板，请先检查流程定义')
-    return false
-  }
-  const missingNode = approvalLaunchNodes.value.find((node) => !Number(approvalOverrideForm[launchNodeCode(node)] || 0))
-  if (missingNode) {
-    toast.showToast(`请选择${launchNodeName(missingNode)}审批人`)
-    return false
-  }
-  return true
+  const directIds = new Set((node.approverUserIds || node.approver_user_ids || []).map(Number).filter(Boolean))
+  const directNames = users.filter((user) => directIds.has(user.value)).map((user) => user.label)
+  const fallbackNames = [...users].sort((left, right) => left.value - right.value).slice(0, 1).map((user) => user.label)
+  return (directNames.length ? directNames : fallbackNames).join('、') || '未配置审批人'
 }
 function validateGenerateForm() {
   if (!generateForm.statementMonth || !generateForm.bizType || !generateForm.partnerId) {
@@ -1652,11 +1648,9 @@ async function previewStatement() {
   }
   if (!validateCandidateSelectionLimit()) return
   if (!validateSelectedGenerationAuthority()) return
-  if (!validateApprovalOverrides()) return
   if (previewLoading.value) return
   previewLoading.value = true
   try {
-    await reconcileStatementApi.saveApproverPreference({ approverOverrides: buildApproverOverrides() })
     const requestPayload = buildGeneratePayload()
     const res = await reconcileStatementApi.preview(requestPayload)
     const payload = dataOf(res) || {}
@@ -1674,7 +1668,6 @@ async function previewStatement() {
 function generateStatement() {
   if (!validateCandidateSelectionLimit()) return
   if (!previewRows.value.length || generateLoading.value) return
-  if (!validateApprovalOverrides()) return
   uni.showModal({ title: '确认生成', content: '生成后将进入对账流程，是否继续？', confirmColor: '#2563eb', success: async (res) => {
     if (!res.confirm) return
     generateLoading.value = true
@@ -2045,6 +2038,19 @@ function toggleDisputeRow(row = {}) {
   if (ids.has(Number(row.id))) ids.delete(Number(row.id))
   else ids.add(Number(row.id))
   disputeForm.detailIds = [...ids]
+}
+function disputeExceptionText(row = {}) {
+  const ledgerId = Number(row.ledgerId || row.ledger_id || 0)
+  const matched = ledgerId
+    ? (detail.value.exceptions || []).find((item) => Number(item.ledgerId || item.ledger_id || 0) === ledgerId)
+    : null
+  const exceptionNos = (Array.isArray(matched?.items) ? matched.items : [])
+    .map((item) => item.exceptionNo || item.exception_no || (item.id ? `EX-${item.id}` : ''))
+    .filter(Boolean)
+  if (exceptionNos.length === 1) return exceptionNos[0]
+  if (exceptionNos.length > 1) return `${exceptionNos[0]} 等 ${exceptionNos.length} 条`
+  const count = Number(row.exceptionCount ?? row.exception_count ?? 0)
+  return count > 0 ? `异常 ${count} 条` : '-'
 }
 async function chooseDisputeAttachments() {
   const remaining = 5 - disputeAttachments.value.length
@@ -2730,8 +2736,6 @@ onShow(() => {
 .summary-badge text:last-child { margin-top:8rpx; color:#2563eb; font-size:24rpx; font-weight:800; }
 .external-workbench-card{margin-top:18rpx;padding:20rpx;border:2rpx solid #b9d4cd;border-radius:18rpx;background:#fff;display:grid;gap:14rpx}.external-workbench-eyebrow{display:block;color:#0f766e;font-size:20rpx;font-weight:800}.external-workbench-title{display:block;margin-top:4rpx;color:#0f172a;font-size:28rpx;font-weight:900}.external-workbench-tip{display:block;margin-top:5rpx;color:#64748b;font-size:20rpx}.external-workbench-scope{display:flex;flex-wrap:wrap;gap:8rpx}.external-workbench-scope text{padding:5rpx 12rpx;border:1rpx solid #86b9ad;border-radius:999rpx;color:#0f766e;font-size:19rpx}.external-workbench-scope .muted{border-color:#cbd5e1;color:#64748b}
 .exception-evidence-list{margin-top:10rpx;display:grid;gap:8rpx}.exception-evidence-row{padding:10rpx;border:1rpx solid #fecaca;border-radius:10rpx;background:#fff7f7;display:grid;gap:4rpx}.exception-evidence-row text:first-child{color:#b91c1c;font-weight:800}.exception-evidence-row text{color:#64748b;font-size:19rpx}.chain-summary-grid{margin-bottom:14rpx}
-.type-tabs,.status-tabs { width:100%; margin-top:18rpx; white-space:nowrap; }
-.type-tabs-inner,.status-tabs-inner { display:inline-flex; align-items:center; min-width:100%; padding:2rpx 0; box-sizing:border-box; }
 .type-tab,.status-tab { min-width:122rpx; height:62rpx; margin-right:12rpx; padding:0 20rpx; border-radius:31rpx; background:#fff; border:2rpx solid #dbe5f1; color:#334155; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
 .type-tab.active,.status-tab.active { color:#fff; border-color:#2563eb; background:#2563eb; box-shadow:0 10rpx 22rpx rgba(37,99,235,.22); }
 .type-tab text,.status-tab text { font-size:25rpx; font-weight:900; line-height:1; }
@@ -2742,14 +2746,8 @@ onShow(() => {
 .filter-btn { height:82rpx; margin:0 0 0 12rpx; padding:0 22rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
 .filter-btn text { margin-left:8rpx; font-size:26rpx; font-weight:900; }
 .filter-btn.active { border-color:#93c5fd; background:#eff6ff; color:#2563eb; }
-.stat-grid { margin-top:18rpx; display:grid; grid-template-columns:repeat(3, 1fr); }
-.stat-item { min-height:92rpx; margin-right:10rpx; padding:14rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
-.stat-item:last-child { margin-right:0; }
-.stat-item text:first-child { display:block; color:#0f172a; font-size:27rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.stat-item text:last-child { display:block; margin-top:8rpx; color:#64748b; font-size:22rpx; }
 .list-head { margin-top:20rpx; display:flex; align-items:flex-end; justify-content:space-between; }
 .section-title { display:block; color:#0f172a; font-size:34rpx; font-weight:900; }
-.section-tip { display:block; margin-top:8rpx; color:#64748b; font-size:25rpx; }
 .statement-list { padding:18rpx 24rpx 0; }
 .table-shell { padding-bottom:8rpx; }
 .statement-table-scroll { width:100%; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
@@ -2841,9 +2839,11 @@ onShow(() => {
 .generate-actions { flex-shrink:0; margin-top:18rpx; padding-top:18rpx; border-top:2rpx solid #f1f5f9; }
 .required-label::before { content:'*'; margin-right:8rpx; color:#ef4444; }
 .approval-picker-section { margin-top:26rpx; padding:20rpx; border:2rpx solid #dbe5f1; border-radius:18rpx; background:#fbfdff; box-sizing:border-box; }
-.approval-picker-head { display:flex; align-items:center; justify-content:space-between; }
+.approval-picker-head { display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.approval-picker-head > view { min-width:0; }
 .approval-picker-head .label { margin-bottom:0; }
-.approval-picker-head > text:last-child { color:#64748b; font-size:21rpx; }
+.approval-picker-summary { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; }
+.approval-picker-head > button { width:auto; min-width:132rpx; height:56rpx; margin:0; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; color:#2563eb; display:flex; align-items:center; justify-content:center; gap:7rpx; font-size:21rpx; font-weight:900; }
 .approval-picker-list { margin-top:18rpx; }
 .approval-parallel-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:14rpx; }
 .approval-picker-item { min-width:0; margin-top:18rpx; }
@@ -2851,7 +2851,6 @@ onShow(() => {
 .approval-picker-label { display:block; margin-bottom:10rpx; color:#334155; font-size:23rpx; font-weight:900; }
 .approval-picker-field { min-height:70rpx; padding:0 16rpx; justify-content:space-between; border:2rpx solid #e2e8f0; background:#fff; font-size:23rpx; }
 .approval-picker-field text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.approval-picker-field.placeholder { color:#94a3b8; }
 .approval-picker-meta { display:block; margin-top:7rpx; color:#94a3b8; font-size:19rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .approval-picker-arrow { margin:20rpx 0 2rpx; display:flex; align-items:center; }
 .approval-picker-arrow view { flex:1; height:2rpx; background:#e2e8f0; }
@@ -2911,6 +2910,7 @@ onShow(() => {
 .candidate-card { padding:16rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; display:grid; gap:8rpx; }.candidate-card.selected { border-color:#2563eb; background:#eff6ff; }.candidate-card.blocked { border-color:#fecaca; background:#fff7f7; opacity:.82; }
 .candidate-card-head { display:flex; align-items:flex-start; gap:10rpx; }.candidate-card-head > text:first-child { color:#2563eb; font-size:25rpx; font-weight:900; }.candidate-card-head > view { flex:1; min-width:0; }.candidate-card-head > view text { display:block; }.candidate-card-head > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }.candidate-card-head > view text:last-child { margin-top:4rpx; color:#64748b; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.candidate-card-head > text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; white-space:nowrap; }
 .candidate-card > text { color:#64748b; font-size:20rpx; }.candidate-card .candidate-block-reason { color:#b91c1c; }.candidate-card > button,.chain-link-btn { width:auto; height:48rpx; margin:0 0 0 auto; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; }
+.candidate-gate-alert { margin-top:14rpx; padding:14rpx; border:2rpx solid #fde68a; border-radius:12rpx; background:#fffbeb; color:#92400e; font-size:20rpx; line-height:1.45; }
 .preview-policy-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }.preview-policy-grid > view { padding:13rpx; border:2rpx solid #e2e8f0; border-radius:12rpx; background:#fff; }.preview-policy-grid text { display:block; }.preview-policy-grid text:first-child { color:#64748b; font-size:19rpx; }.preview-policy-grid text:last-child { margin-top:5rpx; color:#0f172a; font-size:21rpx; font-weight:900; line-height:1.35; }
 .continuation-alert,.workflow-warning { display:block; margin-top:14rpx; padding:13rpx; border:2rpx solid #fcd34d; border-radius:12rpx; background:#fffbeb; color:#92400e; font-size:21rpx; line-height:1.45; }.continuation-alert text { display:block; }.continuation-alert text + text { margin-top:4rpx; }
 .statement-dispute-alert { margin-top:14rpx; padding:16rpx; border:2rpx solid #ef4444; border-radius:14rpx; background:#fff1f2; color:#991b1b; font-size:20rpx; line-height:1.45; }.statement-dispute-head { display:flex; justify-content:space-between; gap:12rpx; font-weight:900; }.statement-dispute-amounts { margin:10rpx 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8rpx; }.statement-dispute-amounts text { padding:8rpx; border-radius:8rpx; background:#fff; font-weight:900; text-align:center; }
@@ -2922,5 +2922,7 @@ onShow(() => {
 .workflow-action-section { padding:16rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#f8fbff; }.workflow-action-section > button { width:100%; height:58rpx; margin:10rpx 0; border-radius:10rpx; font-size:21rpx; }.workflow-actions { margin-top:12rpx; display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }.workflow-actions button { height:62rpx; margin:0; border-radius:12rpx; font-size:22rpx; font-weight:900; }
 .danger-outline-btn { border:2rpx solid #ef4444; background:#fff; color:#dc2626; }.danger-btn { border:0; background:#dc2626; color:#fff; }.chain-panel,.dispute-panel { height:82vh; display:flex; flex-direction:column; }
 .dispute-amount-comparison { margin-top:10rpx; padding:12rpx; border:2rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; display:flex; justify-content:space-between; gap:10rpx; }.dispute-amount-comparison text { color:#b91c1c; font-size:20rpx; font-weight:900; }
+.dispute-evidence .dispute-exception-evidence { grid-column:1 / span 2; }
+.dispute-selected-total { margin-top:14rpx; padding:14rpx; border:2rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; display:flex; justify-content:space-between; gap:12rpx; }.dispute-selected-total text { color:#991b1b; font-size:21rpx; font-weight:900; }.dispute-selected-total text:last-child { white-space:nowrap; }
 .dispute-attachments { display:grid; gap:8rpx; }.dispute-attachments view { padding:10rpx 12rpx; border:2rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:10rpx; }.dispute-attachments text { flex:1; min-width:0; color:#475569; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.dispute-attachments button { width:auto; height:44rpx; margin:0; padding:0 10rpx; border:0; background:transparent; color:#dc2626; font-size:18rpx; }.attachment-upload-btn { width:100%; height:58rpx; margin:10rpx 0 0; border:2rpx dashed #93c5fd; border-radius:10rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; font-weight:900; }
 </style>

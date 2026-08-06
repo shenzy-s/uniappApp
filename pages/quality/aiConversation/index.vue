@@ -387,8 +387,11 @@
             </view>
           </view>
         </scroll-view>
-        <view class="reconcile-dialog-footer">
+        <view class="reconcile-dialog-footer reconcile-preview-footer">
           <button class="reconcile-secondary-action" @click="closeReconcilePreview">关闭</button>
+          <button class="reconcile-secondary-action" :disabled="reconcileDownloadBusy || !reconcileStatementId(activeReconcileTask)" @click="downloadActiveReconcileStatement">
+            {{ reconcileDownloadBusy ? '下载中' : '下载' }}
+          </button>
           <button class="primary-action" :disabled="Boolean(reconcileSubmitting)" @click="previewToReconcileReview">
             {{ activeReconcileMissingRows.length ? '复核并审批' : '通过' }}
           </button>
@@ -637,6 +640,7 @@ const reconcileReviewRemarks = ref({})
 const reconcileRowSavingState = ref({})
 const reconcileSubmittingState = ref({})
 const reconcileSubmitting = computed(() => reconcileTaskSubmittingAction(activeReconcileTask.value))
+const reconcileDownloadBusy = ref(false)
 const reconcileRejectReason = ref('')
 const orderTraceQueryDraft = ref('')
 const notificationBell = ref(null)
@@ -1712,6 +1716,20 @@ function closeReconcilePreview() {
   closeReconcileDocumentChain()
 }
 
+async function downloadActiveReconcileStatement() {
+  const statementId = reconcileStatementId(activeReconcileTask.value)
+  if (!statementId || reconcileDownloadBusy.value) return
+  reconcileDownloadBusy.value = true
+  try {
+    const result = await qualityAiConversationApi.downloadReconcileStatement(statementId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '下载对账单失败')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '下载对账单失败')
+  } finally {
+    reconcileDownloadBusy.value = false
+  }
+}
+
 function reconcileChainNodeTitle(node = {}) {
   return reconcileDocumentChainNodeTitle(node)
 }
@@ -2254,6 +2272,7 @@ onUnload(() => { stopPolling(); uni.$off('quality-inspection-updated', refreshAf
 .reconcile-flow-step text { color: #64748b; font-size: 20rpx; line-height: 1.35; }
 .reconcile-flow-step > view text:first-child { color: #0f172a; font-size: 22rpx; font-weight: 900; }
 .reconcile-dialog-footer { flex: 0 0 auto; padding: 14rpx 18rpx calc(14rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #dbe4ef; background: #fff; display: grid; grid-template-columns: 1fr 1fr; gap: 12rpx; }
+.reconcile-dialog-footer.reconcile-preview-footer { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .reconcile-dialog-footer button { width: 100%; height: 64rpx; min-height: 64rpx; }
 .reconcile-secondary-action { margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; color: #334155; font-size: 22rpx; font-weight: 900; }
 .reconcile-chain-dialog { width: 100vw; height: 78vh; max-height: 78vh; border-radius: 20rpx 20rpx 0 0; background: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }

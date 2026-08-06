@@ -2605,6 +2605,7 @@ async function generateReconcileSelection() {
     activeReconcileWorkflowTask.value = null
     const formalResults = []
     const statementNos = []
+    let firstGeneratedSessionId = ''
     for (const request of requests) {
       const result = await purchaseManagerAiConversationApi.generateReconcileSelection(request)
       if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '生成对账单失败')
@@ -2648,6 +2649,7 @@ async function generateReconcileSelection() {
       if (sessionResult.code !== API_CODE_SUCCESS) throw new Error(sessionResult.message || '创建对账会话失败')
       const createdSessionId = firstText(sessionResult.data?.sessionId)
       if (!createdSessionId) throw new Error('对账单已生成，但对账会话缺少 sessionId。')
+      if (!firstGeneratedSessionId) firstGeneratedSessionId = createdSessionId
     }
     const generatedDetail = combineReconcileSelectionResults(
       formalResults,
@@ -2660,9 +2662,13 @@ async function generateReconcileSelection() {
     reconcilePreviewPopup.value?.close()
     reconcilePopup.value?.close()
     await Promise.all([loadReconcileBootstrap(true), loadRoleTasks()])
-    await loadLocalSessions()
     reconcileStatementDrawer.value?.refresh?.()
-    currentMode.value = PAGE_MODE.TODO
+    if (firstGeneratedSessionId) {
+      await openReconcileStatementSession({ sessionId: firstGeneratedSessionId })
+    } else {
+      await loadLocalSessions()
+      currentMode.value = PAGE_MODE.TODO
+    }
   } catch (error) {
     toast.showErrorToast(error?.message || '生成对账单失败，请稍后重试。')
   } finally {

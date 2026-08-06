@@ -237,13 +237,13 @@
             <view class="archive-tools">
               <view class="tool-input">
                 <uni-icons type="search" size="16" color="#64748b" />
-                <input v-model="archiveKeyword" placeholder="供应商/加工方" confirm-type="search" @confirm="loadArchivedStatements" />
+                <input v-model="archiveKeyword" placeholder="供应商/加工方" confirm-type="search" @confirm="applyArchiveFilters" />
               </view>
               <view class="tool-input month-input">
                 <uni-icons type="search" size="16" color="#64748b" />
-                <input v-model="archiveMonth" placeholder="月份" confirm-type="search" @confirm="loadArchivedStatements" />
+                <input v-model="archiveMonth" placeholder="月份" confirm-type="search" @confirm="applyArchiveFilters" />
               </view>
-              <button class="search-btn" :disabled="archiveLoading" @click="loadArchivedStatements"><uni-icons type="search" size="14" color="#fff" /><text>搜索</text></button>
+              <button class="search-btn" :disabled="archiveLoading" @click="applyArchiveFilters"><uni-icons type="search" size="14" color="#fff" /><text>搜索</text></button>
             </view>
             <view v-if="archiveExpanded" class="archive-list">
               <view v-if="archiveLoading" class="plain-state">正在同步已归档对账记录...</view>
@@ -303,7 +303,7 @@
                     </view>
                     <view class="archive-detail-actions">
                       <button @click="openStatement(row)">预览</button>
-                      <button @click="downloadStatement(row)">下载</button>
+                      <button :disabled="reconcileDownloadBusy" @click="downloadStatement(row)">{{ reconcileDownloadBusy ? '下载中' : '下载' }}</button>
                     </view>
                   </view>
                 </view>
@@ -563,6 +563,7 @@
         </scroll-view>
         <view class="gm-reconcile-dialog-footer">
           <button @click="closeGeneralManagerReconcilePreview">关闭</button>
+          <button class="reconcile-download-button" :disabled="reconcileDownloadBusy || !generalManagerReconcileStatementId(activeGeneralManagerReconcileTask)" @click="downloadStatement(activeGeneralManagerReconcileTask)">{{ reconcileDownloadBusy ? '下载中' : '下载' }}</button>
           <button v-if="generalManagerReconcileWorkflowTaskId(activeGeneralManagerReconcileTask)" :disabled="generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask)" @click="approveGeneralManagerReconcile(activeGeneralManagerReconcileTask)">确认通过</button>
         </view>
       </view>
@@ -632,7 +633,7 @@
             <text class="statement-preview-kicker">{{ previewStatementNo }}</text>
           </view>
           <view class="statement-preview-actions">
-            <button @click="downloadStatement(previewStatement)">下载 Excel</button>
+            <button :disabled="reconcileDownloadBusy" @click="downloadStatement(previewStatement)">{{ reconcileDownloadBusy ? '下载中' : '下载 Excel' }}</button>
             <button @click="showPreviewFlow">审批流</button>
             <button class="statement-preview-close" @click="closeStatementPreview">×</button>
           </view>
@@ -1025,6 +1026,7 @@ const generalManagerReconcileRejectPopup = ref(null)
 const previewStatement = ref({})
 const previewFlowVisible = ref(true)
 const previewLoading = ref(false)
+const reconcileDownloadBusy = ref(false)
 const previewSideMode = ref('flow')
 const selectedStatementChain = ref(null)
 const inputText = ref('')
@@ -3522,18 +3524,12 @@ async function submitPriceApproval(action) {
 async function loadArchivedStatements() {
   archiveLoading.value = true
   try {
-    const params = {
-      keyword: archiveKeyword.value.trim() || undefined,
-      periodMonth: archiveMonth.value.trim() || undefined
-    }
-    const res = await generalManagerAiConversationApi.listArchivedStatements(params)
+    const res = await generalManagerAiConversationApi.listArchivedStatements()
     if (res.code === API_CODE_SUCCESS) {
-      archivedRows.value = normalizeList(res.data)
-      archiveTotal.value = Number(res.total ?? res.meta?.total ?? archivedRows.value.length)
-      if (!archivedRows.value.some((row) => statementKey(row) === expandedStatementKey.value)) {
-        expandedStatementKey.value = ''
-      }
+      archivedAllRows.value = normalizeList(res.data)
+      applyArchiveFilters()
     } else {
+      archivedAllRows.value = []
       archivedRows.value = []
       archiveTotal.value = 0
     }
@@ -4206,19 +4202,23 @@ function openStatementChain(row = {}) {
   previewFlowVisible.value = true
 }
 
-function downloadStatement(row) {
+async function downloadStatement(row = {}) {
   const statement = statementRecord(row)
-  const url = statement.downloadUrl || statement.download_url || row.downloadUrl || row.download_url
-  if (!url) {
-    toast.showToast('暂无可下载文件')
+  const statementId = generalManagerReconcileStatementId(row) || Number(firstValue(statement, ['id', 'statementId', 'statement_id']))
+  if (!statementId) {
+    toast.showErrorToast('当前对账单缺少正式单据 ID，无法下载。')
     return
   }
-  uni.downloadFile({
-    url,
-    success: (res) => {
-      if (res.tempFilePath) uni.openDocument({ filePath: res.tempFilePath, showMenu: true })
-    }
-  })
+  if (reconcileDownloadBusy.value) return
+  reconcileDownloadBusy.value = true
+  try {
+    const result = await generalManagerAiConversationApi.downloadReconcileStatement(statementId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '下载对账单失败')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '下载对账单失败')
+  } finally {
+    reconcileDownloadBusy.value = false
+  }
 }
 
 async function resolveGeneralManagerReconcileConversationDetail(reference = {}) {
@@ -4226,7 +4226,7 @@ async function resolveGeneralManagerReconcileConversationDetail(reference = {}) 
   if (!(statementId > 0) && reference.statementNo) {
     const matched = await generalManagerAiConversationApi.findStatementByNo(reference.statementNo)
     if (matched.code !== API_CODE_SUCCESS) throw new Error(matched.message || '读取正式对账单失败')
-    statementId = Number(firstValue(record(matched.data), ['id', 'statementId', 'statement_id']))
+    statementId = Number(firstValue(statementRecord(matched.data), ['id', 'statementId', 'statement_id']))
   }
   if (!(statementId > 0)) throw new Error('当前对账会话缺少正式对账单引用。')
   const result = await generalManagerAiConversationApi.getReconcileStatement(statementId)
@@ -4424,6 +4424,10 @@ function applyArchiveFilters() {
     ].join(' ').toLowerCase()
     return (!keyword || keywordText.includes(keyword)) && (!month || monthText.includes(month))
   })
+  archiveTotal.value = archivedRows.value.length
+  if (!archivedRows.value.some((row) => statementKey(row) === expandedStatementKey.value)) {
+    expandedStatementKey.value = ''
+  }
 }
 
 function statementKey(row = {}) {
@@ -4638,6 +4642,7 @@ onShow(() => {
 .gm-reconcile-chain-note{padding:7rpx 9rpx;border-radius:8rpx;background:#fff7ed;color:#b45309!important}
 .gm-reconcile-chain-node.tone-deduction>text{background:#fff8eb;color:#9a4c08}.gm-reconcile-chain-node.tone-exception>text{background:#f7f2ff;color:#6d28d9}
 .gm-reconcile-conversation-card{margin:0 0 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx;box-sizing:border-box}.gm-reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.gm-reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.gm-reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.gm-reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b;word-break:break-all}.gm-reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.gm-reconcile-conversation-state{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#64748b;font-size:21rpx}.gm-reconcile-conversation-state.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.gm-reconcile-conversation-state.error button{width:auto;min-height:48rpx;margin:0;padding:0 13rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;color:#b91c1c;font-size:19rpx}.gm-reconcile-conversation-flow-scroll{width:100%}.gm-reconcile-conversation-flow{min-width:max-content;padding:4rpx 8rpx 7rpx;display:flex;align-items:flex-start}.gm-reconcile-conversation-flow-step{position:relative;width:150rpx;display:grid;justify-items:center;gap:5rpx;color:#64748b;text-align:center}.gm-reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#cbd5e1}.gm-reconcile-conversation-flow-step:first-child:before{display:none}.gm-reconcile-conversation-flow-dot{z-index:1;width:22rpx;height:22rpx;border:4rpx solid #cbd5e1;border-radius:50%;background:#fff;box-sizing:border-box}.gm-reconcile-conversation-flow-step.done .gm-reconcile-conversation-flow-dot{border-color:#3b82f6;background:#dbeafe}.gm-reconcile-conversation-flow-step>text:nth-child(2){font-size:19rpx;font-weight:900;color:#0f172a}.gm-reconcile-conversation-flow-step>text:last-child{font-size:17rpx;color:#64748b}.gm-reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.gm-reconcile-conversation-summary>view{min-width:0;padding:11rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.gm-reconcile-conversation-summary>view:last-child:nth-child(odd){grid-column:1/-1}.gm-reconcile-conversation-summary text:first-child{font-size:18rpx;color:#64748b}.gm-reconcile-conversation-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.gm-reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
+.gm-reconcile-dialog-footer button.reconcile-download-button{background:#fff;color:#3f7d6d}
 </style>
 
 

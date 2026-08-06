@@ -5,7 +5,6 @@ import {
   STORAGE_KEY_USER_INFO,
   TIMEOUT
 } from '../../constants/app'
-import { reconcileStatementApi } from '../reconcile/statement'
 
 const ROLE_CONTEXT = {
   key: 'general_manager',
@@ -68,6 +67,22 @@ function responseErrorMessage(payload, fallback) {
 function caigouUrl(path) {
   const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
   return String(path).startsWith('http') ? path : `${base}${String(path).startsWith('/') ? path : `/${path}`}`
+}
+
+function reconcileDownloadHeaders() {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'x-client-surface': 'uniapp'
+  }
+  if (hasText(token)) {
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
+  }
+  return header
 }
 
 function buildQuery(params = {}) {
@@ -368,14 +383,14 @@ export const generalManagerAiConversationApi = {
     }
   },
 
-  async listArchivedStatements(params = {}) {
+  async listArchivedStatements() {
     try {
-      const response = await reconcileStatementApi.list({
-        archiveStatus: 'archived',
-        pageNum: 1,
-        pageSize: 20,
-        ...params
+      const response = await caigouRequest({
+        url: `/api/reconcile/statements${buildQuery({ archiveStatus: 'archived', pageNum: 1, pageSize: 200 })}`
       })
+      if (response && typeof response === 'object' && response.code !== undefined && Number(response.code) !== 200) {
+        throw new Error(response.message || response.msg || '加载已归档对账记录失败')
+      }
       const rows = normalizeList(response)
       const total = response?.total ?? response?.data?.total ?? rows.length
       return success(rows, { total })
@@ -386,7 +401,12 @@ export const generalManagerAiConversationApi = {
 
   async getStatementDetail(statementId) {
     try {
-      const response = await reconcileStatementApi.detail(statementId)
+      const response = await caigouRequest({
+        url: `/api/reconcile/statements/${encodeURIComponent(String(statementId))}${buildQuery({ roleKey: ROLE_CONTEXT.key })}`
+      })
+      if (response && typeof response === 'object' && response.code !== undefined && Number(response.code) !== 200) {
+        throw new Error(response.message || response.msg || '加载对账单详情失败')
+      }
       return success(response?.data || response)
     } catch (error) {
       return failure(error, '加载对账单详情失败', { data: null })
@@ -395,15 +415,46 @@ export const generalManagerAiConversationApi = {
 
   async findStatementByNo(statementNo) {
     try {
-      const response = await reconcileStatementApi.list({
-        statementNo,
-        pageNum: 1,
-        pageSize: 1
+      const response = await caigouRequest({
+        url: `/api/reconcile/statements/by-no/${encodeURIComponent(String(statementNo))}`
       })
-      const rows = normalizeList(response)
-      return success(rows[0] || null)
+      if (response && typeof response === 'object' && response.code !== undefined && Number(response.code) !== 200) {
+        throw new Error(response.message || response.msg || '按对账单号查找失败')
+      }
+      return success(response?.data || response || null)
     } catch (error) {
       return failure(error, '按对账单号查找失败', { data: null })
+    }
+  },
+
+  async downloadReconcileStatement(statementId) {
+    try {
+      const tempFilePath = await new Promise((resolve, reject) => {
+        uni.downloadFile({
+          url: caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export`),
+          header: reconcileDownloadHeaders(),
+          timeout: 120000,
+          success: (res) => {
+            if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
+              resolve(res.tempFilePath)
+              return
+            }
+            reject(new Error(`下载对账单失败 (${res.statusCode})`))
+          },
+          fail: (error) => reject(new Error(error.errMsg || '下载对账单失败'))
+        })
+      })
+      await new Promise((resolve, reject) => {
+        uni.openDocument({
+          filePath: tempFilePath,
+          showMenu: true,
+          success: resolve,
+          fail: (error) => reject(new Error(error.errMsg || '打开对账单失败'))
+        })
+      })
+      return success({ tempFilePath })
+    } catch (error) {
+      return failure(error, '下载对账单失败')
     }
   },
 

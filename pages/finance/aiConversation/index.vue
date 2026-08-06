@@ -157,13 +157,13 @@
             <view class="archive-tools">
               <view class="tool-input">
                 <uni-icons type="search" size="16" color="#64748b" />
-                <input v-model="archiveKeyword" placeholder="供应商/加工方" confirm-type="search" @confirm="loadArchivedStatements" />
+                <input v-model="archiveKeyword" placeholder="供应商/加工方" confirm-type="search" @confirm="applyArchiveFilters" />
               </view>
               <view class="tool-input month-input">
                 <uni-icons type="search" size="16" color="#64748b" />
-                <input v-model="archiveMonth" placeholder="月份" confirm-type="search" @confirm="loadArchivedStatements" />
+                <input v-model="archiveMonth" placeholder="月份" confirm-type="search" @confirm="applyArchiveFilters" />
               </view>
-              <button class="search-btn" :disabled="archiveLoading" @click="loadArchivedStatements"><uni-icons type="search" size="14" color="#fff" /><text>搜索</text></button>
+              <button class="search-btn" :disabled="archiveLoading" @click="applyArchiveFilters"><uni-icons type="search" size="14" color="#fff" /><text>搜索</text></button>
             </view>
             <view v-if="archiveExpanded" class="archive-list">
               <view v-if="archiveLoading" class="plain-state">正在同步已归档对账记录...</view>
@@ -223,7 +223,7 @@
                     </view>
                     <view class="archive-detail-actions">
                       <button @click="openStatement(row)">预览</button>
-                      <button @click="downloadStatement(row)">下载</button>
+                      <button :disabled="reconcileDownloadBusy" @click="downloadStatement(row)">{{ reconcileDownloadBusy ? '下载中' : '下载' }}</button>
                     </view>
                   </view>
                 </view>
@@ -391,7 +391,7 @@
             <text class="statement-preview-kicker">{{ previewStatementNo }}</text>
           </view>
           <view class="statement-preview-actions">
-            <button @click="downloadStatement(previewStatement)">下载 Excel</button>
+            <button :disabled="reconcileDownloadBusy" @click="downloadStatement(previewStatement)">{{ reconcileDownloadBusy ? '下载中' : '下载 Excel' }}</button>
             <button @click="showPreviewFlow">审批流</button>
             <button class="statement-preview-close" @click="closeStatementPreview">×</button>
           </view>
@@ -545,6 +545,7 @@
         </scroll-view>
         <view class="finance-reconcile-dialog-footer">
           <button @click="closeFinanceReconcilePreview">关闭</button>
+          <button :disabled="reconcileDownloadBusy || !financeReconcileStatementId(activeFinanceReconcileTask)" @click="downloadStatement(activeFinanceReconcileTask)">{{ reconcileDownloadBusy ? '下载中' : '下载' }}</button>
           <button :disabled="Boolean(financeReconcileSubmitting)" @click="previewToFinanceReconcileReview">{{ activeFinanceReconcileMissingRows.length ? '复核并审批' : '通过' }}</button>
         </view>
       </view>
@@ -715,6 +716,7 @@ const financeReconcileRejectPopup = ref(null)
 const previewStatement = ref({})
 const previewFlowVisible = ref(true)
 const previewLoading = ref(false)
+const reconcileDownloadBusy = ref(false)
 const previewSideMode = ref('flow')
 const selectedStatementChain = ref(null)
 const inputText = ref('')
@@ -1891,18 +1893,12 @@ async function loadTodo() {
 async function loadArchivedStatements() {
   archiveLoading.value = true
   try {
-    const params = {
-      keyword: archiveKeyword.value.trim() || undefined,
-      periodMonth: archiveMonth.value.trim() || undefined
-    }
-    const res = await financeAiConversationApi.listArchivedStatements(params)
+    const res = await financeAiConversationApi.listArchivedStatements()
     if (res.code === API_CODE_SUCCESS) {
-      archivedRows.value = normalizeList(res.data)
-      archiveTotal.value = Number(res.total ?? res.meta?.total ?? archivedRows.value.length)
-      if (!archivedRows.value.some((row) => statementKey(row) === expandedStatementKey.value)) {
-        expandedStatementKey.value = ''
-      }
+      archivedAllRows.value = normalizeList(res.data)
+      applyArchiveFilters()
     } else {
+      archivedAllRows.value = []
       archivedRows.value = []
       archiveTotal.value = 0
     }
@@ -2229,19 +2225,22 @@ function openStatementChain(row = {}) {
   previewFlowVisible.value = true
 }
 
-function downloadStatement(row) {
-  const statement = statementRecord(row)
-  const url = statement.downloadUrl || statement.download_url || row.downloadUrl || row.download_url
-  if (!url) {
-    toast.showToast('暂无可下载文件')
+async function downloadStatement(row = {}) {
+  const statementId = financeReconcileStatementId(row) || financeStatementIdentity(row).id
+  if (!statementId) {
+    toast.showErrorToast('当前对账单缺少正式单据 ID，无法下载。')
     return
   }
-  uni.downloadFile({
-    url,
-    success: (res) => {
-      if (res.tempFilePath) uni.openDocument({ filePath: res.tempFilePath, showMenu: true })
-    }
-  })
+  if (reconcileDownloadBusy.value) return
+  reconcileDownloadBusy.value = true
+  try {
+    const result = await financeAiConversationApi.downloadReconcileStatement(statementId)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '下载对账单失败')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '下载对账单失败')
+  } finally {
+    reconcileDownloadBusy.value = false
+  }
 }
 
 function financeStatementIdentity(statement = {}) {
@@ -2569,6 +2568,10 @@ function applyArchiveFilters() {
     ].join(' ').toLowerCase()
     return (!keyword || keywordText.includes(keyword)) && (!month || monthText.includes(month))
   })
+  archiveTotal.value = archivedRows.value.length
+  if (!archivedRows.value.some((row) => statementKey(row) === expandedStatementKey.value)) {
+    expandedStatementKey.value = ''
+  }
 }
 
 function statementKey(row = {}) {
