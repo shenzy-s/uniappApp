@@ -1,0 +1,310 @@
+import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { isDxfText } from './dxfCanvas'
+
+const ERP_DRAWING_FILE_PATH_PREFIXES = ['/design/upload/', '/entrust/drawing/', '/supplier/', '/profile/']
+const AGENT_ERP_PROXY_PREFIX = '/api/procurement-agent/erp/'
+
+export function drawingAuthHeader() {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  if (!token) return {}
+  const authorization = `Bearer ${token}`
+  return {
+    Authorization: authorization,
+    'x-procurement-token': authorization,
+    'x-erp-token': authorization,
+    'x-erp-authorization': authorization,
+  }
+}
+
+function pathWithSearchAndHash(value = '') {
+  try {
+    const parsed = new URL(value, 'http://agent.local')
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+  } catch (_error) {
+    return String(value || '')
+  }
+}
+
+function stripDrawingPathGatewayPrefix(value = '') {
+  return String(value || '')
+    .replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
+    .replace(/^\/api\/procurement-agent\/erp(?=\/)/, '')
+}
+
+function isAgentDrawingFileProxyUrl(value = '') {
+  try {
+    const parsed = new URL(value, 'http://agent.local')
+    return parsed.pathname.startsWith(AGENT_ERP_PROXY_PREFIX)
+  } catch (_error) {
+    return String(value || '').includes(AGENT_ERP_PROXY_PREFIX)
+  }
+}
+
+export function isErpDrawingFilePath(value = '') {
+  const pathname = stripDrawingPathGatewayPrefix(pathWithSearchAndHash(value)).split(/[?#]/)[0]
+  return ERP_DRAWING_FILE_PATH_PREFIXES.some((prefix) => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix))
+}
+
+export function resolveDrawingFileUrl(value = '') {
+  const raw = String(value || '').trim()
+  if (!raw || raw.startsWith('\\')) return ''
+  if (/^(blob:|data:)/i.test(raw)) return raw
+  const isHttpUrl = /^https?:\/\//i.test(raw)
+  const rawPath = pathWithSearchAndHash(raw)
+  const normalizedPath = stripDrawingPathGatewayPrefix(rawPath)
+  if (isErpDrawingFilePath(normalizedPath)) {
+    const base = String(BASE_URL || '').replace(/\/$/, '')
+    return `${base}${normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`}`
+  }
+  if (isAgentDrawingFileProxyUrl(raw)) {
+    if (isHttpUrl) return raw
+    const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
+    return `${base}${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`
+  }
+  if (isHttpUrl) return raw
+  if (/^\/api\/(?:procurement|agent|sessions)(?:\/|$)/i.test(normalizedPath)) {
+    const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
+    return `${base}${normalizedPath}`
+  }
+  const base = String(BASE_URL || '').replace(/\/$/, '')
+  return `${base}${normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`}`
+}
+
+export function drawingResponseHeader(response = {}, headerName = '') {
+  const headers = response.header || response.headers || {}
+  const target = String(headerName || '').toLowerCase()
+  const matchedKey = Object.keys(headers).find((key) => key.toLowerCase() === target)
+  return matchedKey ? String(headers[matchedKey] || '') : ''
+}
+
+export function drawingFileNameFromDisposition(response = {}, fallback = '') {
+  const disposition = drawingResponseHeader(response, 'content-disposition')
+  const encoded = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]
+  const plain = disposition.match(/filename\s*=\s*"?([^";]+)"?/i)?.[1]
+  const raw = String(encoded || plain || fallback || 'drawing-file').trim()
+  try {
+    return decodeURIComponent(raw)
+  } catch (_error) {
+    return raw
+  }
+}
+
+async function fetchResponseMessage(response, label) {
+  const fallback = `${label}：HTTP ${response.status}`
+  try {
+    const text = await response.text()
+    if (!text) return fallback
+    try {
+      const payload = JSON.parse(text)
+      const detail = Array.isArray(payload.detail) ? payload.detail.join('; ') : payload.detail
+      return String(payload.msg ?? payload.message ?? detail ?? fallback)
+    } catch (_error) {
+      const normalized = text.trim().toLowerCase()
+      return normalized.startsWith('<!doctype') || normalized.startsWith('<html') ? fallback : text
+    }
+  } catch (_error) {
+    return fallback
+  }
+}
+
+async function assertDrawingPayload(buffer, contentType = '', label = '图纸加载失败') {
+  const normalizedType = String(contentType || '').toLowerCase()
+  const size = buffer?.byteLength || buffer?.size || 0
+  const shouldInspectText = normalizedType.includes('application/json') || normalizedType.startsWith('text/') || (
+    !normalizedType.startsWith('image/') && !normalizedType.includes('pdf') && size > 0 && size < 16_384
+  )
+  if (!shouldInspectText) return
+  const text = await drawingResourceText({ buffer, header: { 'content-type': contentType } })
+  const normalized = text.trim().toLowerCase()
+  if (normalizedType.includes('text/html') || normalized.startsWith('<!doctype') || normalized.startsWith('<html')) {
+    throw new Error(`${label}：接口返回了页面内容，请检查预览地址或权限。`)
+  }
+  try {
+    const payload = JSON.parse(text)
+    const detail = Array.isArray(payload.detail) ? payload.detail.join('; ') : payload.detail
+    if (payload.success === false || payload.code || payload.msg || payload.message || detail) {
+      throw new Error(String(payload.msg ?? payload.message ?? detail ?? label))
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError) return
+    throw error
+  }
+}
+
+function responseHeadersObject(headers) {
+  if (!headers) return {}
+  if (typeof headers.forEach === 'function') {
+    const result = {}
+    headers.forEach((value, key) => { result[key] = value })
+    return result
+  }
+  return headers
+}
+
+export async function fetchDrawingPreviewResource(url, { label = '图纸加载失败' } = {}) {
+  const resolvedUrl = resolveDrawingFileUrl(url)
+  if (!resolvedUrl) throw new Error('当前图纸缺少可预览地址')
+  const header = drawingAuthHeader()
+  // #ifdef H5
+  if (typeof fetch === 'function') {
+    const response = await fetch(resolvedUrl, { headers: header, cache: 'no-store' })
+    if (!response.ok) throw new Error(await fetchResponseMessage(response, label))
+    const contentType = response.headers.get('content-type') || ''
+    const buffer = await response.arrayBuffer()
+    await assertDrawingPayload(buffer, contentType, label)
+    return {
+      statusCode: API_CODE_SUCCESS,
+      buffer,
+      header: responseHeadersObject(response.headers),
+      contentType,
+      url: resolvedUrl,
+      sourceUrl: url,
+    }
+  }
+  // #endif
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: resolvedUrl,
+      method: 'GET',
+      header,
+      responseType: 'arraybuffer',
+      success: async (response) => {
+        try {
+          if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
+            throw new Error(`${label} (${response.statusCode || '-'})`)
+          }
+          const contentType = drawingResponseHeader(response, 'content-type')
+          await assertDrawingPayload(response.data, contentType, label)
+          resolve({
+            statusCode: response.statusCode,
+            buffer: response.data,
+            header: response.header || {},
+            contentType,
+            url: resolvedUrl,
+            sourceUrl: url,
+          })
+        } catch (error) {
+          reject(error)
+        }
+      },
+      fail: reject,
+    })
+  })
+}
+
+function bufferToUint8Array(buffer) {
+  if (!buffer) return new Uint8Array()
+  if (buffer instanceof Uint8Array) return buffer
+  return new Uint8Array(buffer)
+}
+
+function resourceBytes(resource = {}) {
+  return bufferToUint8Array(resource.buffer || resource.data)
+}
+
+function resourceTextPrefix(resource = {}, length = 256) {
+  const bytes = resourceBytes(resource).slice(0, length)
+  if (!bytes.length || typeof TextDecoder !== 'function') return ''
+  try {
+    return new TextDecoder('utf-8').decode(bytes).trim().toLowerCase()
+  } catch (_error) {
+    return ''
+  }
+}
+
+function bytesToSingleByteText(buffer) {
+  const bytes = bufferToUint8Array(buffer)
+  if (!bytes.length) return ''
+  let text = ''
+  const chunkSize = 0x8000
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    text += String.fromCharCode(...bytes.subarray(index, index + chunkSize))
+  }
+  return text
+}
+
+function imageMimeTypeFromBytes(bytes = new Uint8Array()) {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png'
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif'
+  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return 'image/bmp'
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) return 'image/webp'
+  return ''
+}
+
+export function drawingResourceMimeType(resource = {}, fallback = '') {
+  const declaredType = String(resource.contentType || drawingResponseHeader(resource, 'content-type') || '').split(';')[0].trim().toLowerCase()
+  const imageType = imageMimeTypeFromBytes(resourceBytes(resource))
+  if (imageType) return imageType
+  const prefix = resourceTextPrefix(resource)
+  if (prefix.startsWith('<svg') || (prefix.startsWith('<?xml') && prefix.includes('<svg'))) return 'image/svg+xml'
+  return declaredType || fallback
+}
+
+function decodeWithEncoding(buffer, encoding) {
+  if (typeof TextDecoder !== 'function') return ''
+  try {
+    return new TextDecoder(encoding).decode(bufferToUint8Array(buffer))
+  } catch (_error) {
+    return ''
+  }
+}
+
+function textScore(text = '') {
+  const replacementCount = (text.match(/\uFFFD/g) || []).length
+  const chineseCount = (text.match(/[\u4e00-\u9fff]/g) || []).length
+  const sectionScore = /SECTION/i.test(text) ? 100 : 0
+  return sectionScore + chineseCount - replacementCount * 10
+}
+
+export async function drawingResourceText(resource = {}) {
+  if (typeof resource.text === 'string') return resource.text
+  const buffer = resource.buffer || resource.data
+  if (!buffer) return ''
+  const fallback = bytesToSingleByteText(buffer)
+  if (typeof TextDecoder !== 'function') return fallback
+  const candidates = ['utf-8', 'gb18030', 'gbk', 'windows-1252']
+    .map((encoding) => decodeWithEncoding(buffer, encoding))
+    .filter(Boolean)
+  if (fallback) candidates.push(fallback)
+  return candidates.sort((left, right) => textScore(right) - textScore(left))[0] || ''
+}
+
+function dxfHintFromValues(values = []) {
+  return values.some((value) => {
+    const text = String(value || '')
+    return /\.(dxf)(?:[?#].*)?$/i.test(text) || /\/entrust\/drawing\/preview-file\/\d+(?:[/?#]|$)/i.test(text)
+  })
+}
+
+export function drawingResourceObjectUrl(resource = {}, contentType = '') {
+  if (!resource.buffer || !globalThis?.URL?.createObjectURL || typeof Blob !== 'function') return ''
+  const blob = new Blob([resource.buffer], { type: drawingResourceMimeType(resource, contentType || 'application/octet-stream') })
+  return globalThis.URL.createObjectURL(blob)
+}
+
+export function releaseDrawingObjectUrl(url = '') {
+  if (!url || !globalThis?.URL?.revokeObjectURL) return
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 60_000)
+}
+
+export function isImageDrawingResource(resource = {}) {
+  const { contentType = '', url = '', fileName = '' } = resource
+  const normalizedType = String(drawingResourceMimeType(resource, contentType) || contentType || '').toLowerCase()
+  if (normalizedType.startsWith('image/')) return true
+  const prefix = resourceTextPrefix(resource)
+  if (prefix.startsWith('<svg') || (prefix.startsWith('<?xml') && prefix.includes('<svg'))) return true
+  return [url, fileName].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(String(value || '')))
+}
+
+export async function isDxfDrawingResource(resource = {}, values = []) {
+  const contentType = String(resource.contentType || drawingResponseHeader(resource, 'content-type') || '').toLowerCase()
+  const hintedDxf = contentType.includes('dxf') || contentType.includes('autocad') || dxfHintFromValues(values)
+  const text = await drawingResourceText(resource)
+  if (isDxfText(text)) return true
+  return hintedDxf
+}

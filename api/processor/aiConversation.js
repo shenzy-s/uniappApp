@@ -311,11 +311,10 @@ export const processorAiConversationApi = {
       if (data && typeof data === 'object' && data.code !== undefined && Number(data.code) !== 200) {
         throw new Error(errorMessage(data.detail ?? data.message ?? data.msg, '加载已归档对账失败'))
       }
-      const payload = data?.data || data || {}
       const rows = normalizeList(data)
       return success({
         rows,
-        total: Number(data?.total ?? payload?.total ?? rows.length) || rows.length
+        total: Number(data?.total ?? data?.data?.total ?? rows.length) || rows.length
       })
     } catch (error) {
       return failure(error, '加载已归档对账失败', { data: { rows: [], total: 0 } })

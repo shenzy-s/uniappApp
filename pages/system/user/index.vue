@@ -144,7 +144,9 @@
             <text class="foot-text">{{ displayText(item.email || item.remark, '暂无邮箱/备注') }}</text>
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">查看</button>
+              <button v-if="canViewWorkTime" class="primary-soft-btn mini-btn" @click.stop="openWorkTime(item)">工时</button>
               <button v-if="canEdit && !isAdminUser(item)" class="primary-soft-btn mini-btn" @click.stop="openForm(item)">编辑</button>
+              <button v-if="canEdit && !isAdminUser(item)" class="primary-soft-btn mini-btn" @click.stop="openAuthRole(item)">角色</button>
               <button v-if="canEdit && !isAdminUser(item)" class="primary-soft-btn mini-btn" @click.stop="confirmStatusChange(item)">{{ item.status === '0' ? '停用' : '启用' }}</button>
               <button v-if="canResetPwd && !isAdminUser(item)" class="warning-btn mini-btn" @click.stop="openResetPwd(item)">重置</button>
               <button v-if="canRemove && !isAdminUser(item)" class="danger-btn mini-btn" @click.stop="confirmDelete(item)">删除</button>
@@ -328,6 +330,141 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="authRolePopup" type="bottom" background-color="#ffffff" :is-mask-click="!submitting">
+      <view class="popup-panel auth-role-panel">
+        <view class="popup-head">
+          <view class="popup-title-wrap">
+            <text class="popup-title">分配角色</text>
+            <text class="popup-subtitle">{{ displayText(authRoleUser.nickName || authRoleUser.userName, '-') }} · {{ selectedAuthRoleText }}</text>
+          </view>
+          <button class="popup-close" :disabled="submitting" @click="closeAuthRole">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="auth-role-scroll">
+          <view v-if="authRoleLoading" class="work-time-state">加载中...</view>
+          <view v-else-if="!authRoleOptions.length" class="work-time-state">暂无可分配角色</view>
+          <view v-else class="auth-role-list">
+            <button
+              v-for="role in authRoleOptions"
+              :key="role.roleId"
+              :class="authRoleItemClass(role)"
+              :disabled="!isRoleSelectable(role)"
+              @click="toggleAuthRole(role)"
+            >
+              <view class="auth-role-check">
+                <uni-icons v-if="isAuthRoleSelected(role)" type="checkmarkempty" size="16" color="#ffffff" />
+              </view>
+              <view class="auth-role-copy">
+                <text class="auth-role-name">{{ displayText(role.roleName, '未命名角色') }}</text>
+                <text class="auth-role-key">{{ displayText(role.roleKey, '无权限字符') }}</text>
+              </view>
+              <text :class="String(role.status) === '0' ? 'role-status enabled' : 'role-status disabled'">{{ String(role.status) === '0' ? '正常' : '停用' }}</text>
+            </button>
+          </view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" :disabled="submitting" @click="closeAuthRole">取消</button>
+          <button class="primary-btn action-btn" :disabled="submitting || authRoleLoading" @click="submitAuthRole">{{ submitting ? '提交中...' : '提交' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="workTimePopup" type="bottom" background-color="#ffffff" :is-mask-click="!submitting">
+      <view class="popup-panel work-time-panel">
+        <view class="popup-head">
+          <view class="popup-title-wrap">
+            <text class="popup-title">工作时间维护</text>
+            <text class="popup-subtitle">{{ displayText(currentWorkUser.nickName || currentWorkUser.userName, '-') }}</text>
+          </view>
+          <button class="popup-close" :disabled="submitting" @click="closeWorkTime">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <view class="work-time-toolbar">
+          <button v-if="canEdit" class="primary-btn work-time-add-btn" @click="openWorkTimeForm()">
+            <uni-icons type="plusempty" size="16" color="#ffffff" />
+            <text>新增</text>
+          </button>
+          <text class="work-time-count">共 {{ userWorkTimeList.length }} 条</text>
+        </view>
+        <scroll-view scroll-y class="work-time-scroll">
+          <view v-if="workTimeLoading" class="work-time-state">加载中...</view>
+          <view v-else-if="!userWorkTimeList.length" class="work-time-state">暂无工作时间</view>
+          <view v-else class="work-time-list">
+            <view v-for="item in userWorkTimeList" :key="item.id || workTimeKey(item)" class="work-time-card">
+              <view class="work-time-card-head">
+                <view>
+                  <text class="work-time-title">{{ displayText(item.shiftType, '未设置班次') }}</text>
+                  <text class="work-time-date">{{ displayDateRange(item) }}</text>
+                </view>
+                <view :class="statusClass(item.status)">
+                  <text>{{ statusText(item.status) }}</text>
+                </view>
+              </view>
+              <view class="work-time-range">
+                <text>{{ displayText(item.startTime) }}</text>
+                <text>至</text>
+                <text>{{ displayText(item.endTime) }}</text>
+              </view>
+              <text class="work-time-remark">{{ displayText(item.remark, '暂无备注') }}</text>
+              <view v-if="canEdit" class="work-time-actions">
+                <button class="primary-soft-btn mini-btn" @click="openWorkTimeForm(item)">修改</button>
+                <button class="danger-btn mini-btn" @click="confirmDeleteWorkTime(item)">删除</button>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="workTimeFormPopup" type="bottom" background-color="#ffffff" :is-mask-click="!submitting">
+      <view class="popup-panel form-panel">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">{{ workTimeFormTitle }}</text>
+            <text class="popup-subtitle">维护工作日期、班次、开始结束时间和状态</text>
+          </view>
+          <button class="popup-close" :disabled="submitting" @click="closeWorkTimeForm">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view scroll-y class="form-scroll">
+          <view class="field-block">
+            <text class="label required">班次类型</text>
+            <uni-data-checkbox v-model="workTimeForm.shiftType" mode="button" :localdata="shiftTypeOptions" selected-color="#2f7df6" @change="onShiftTypeCheckboxChange" />
+          </view>
+          <view class="field-grid">
+            <view class="field-block"><text class="label required">工作日期</text><uni-datetime-picker v-model="workTimeForm.workDate" type="date" :clear-icon="false" @change="handleWorkDateChange" /></view>
+            <view class="field-block"><text class="label">结束日期</text><uni-datetime-picker v-model="workTimeForm.endDate" type="date" :clear-icon="true" /></view>
+          </view>
+          <view class="field-grid">
+            <view class="field-block">
+              <text class="label required">开始时间</text>
+              <picker mode="time" :value="timePickerValue(workTimeForm.startTime)" @change="handleStartTimeChange">
+                <view class="picker-btn time-picker-btn">{{ displayText(workTimeForm.startTime, '请选择开始时间') }}</view>
+              </picker>
+            </view>
+            <view class="field-block">
+              <text class="label required">结束时间</text>
+              <picker mode="time" :value="timePickerValue(workTimeForm.endTime)" @change="handleEndTimeChange">
+                <view class="picker-btn time-picker-btn">{{ displayText(workTimeForm.endTime, '请选择结束时间') }}</view>
+              </picker>
+            </view>
+          </view>
+          <view class="field-block">
+            <text class="label">状态</text>
+            <uni-data-checkbox v-model="workTimeForm.status" mode="button" :localdata="formStatusOptions" selected-color="#2f7df6" />
+          </view>
+          <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="workTimeForm.remark" type="textarea" placeholder="请输入备注" :input-border="false" :styles="inputStyles" /></view>
+        </scroll-view>
+        <view class="form-actions">
+          <button class="ghost-btn action-btn" :disabled="submitting" @click="closeWorkTimeForm">取消</button>
+          <button class="primary-btn action-btn" :disabled="submitting" @click="submitWorkTimeForm">{{ submitting ? '保存中...' : '保存' }}</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="confirmPopup" type="center" background-color="transparent">
       <view class="confirm-dialog">
         <text class="confirm-title">{{ confirmState.title }}</text>
@@ -360,6 +497,9 @@ const detailPopup = ref(null)
 const formPopup = ref(null)
 const deptPopup = ref(null)
 const passwordPopup = ref(null)
+const authRolePopup = ref(null)
+const workTimePopup = ref(null)
+const workTimeFormPopup = ref(null)
 const confirmPopup = ref(null)
 const filterVisible = ref(false)
 const initialized = ref(false)
@@ -379,10 +519,18 @@ const roleOptions = ref([])
 const deptPickerTarget = ref('filter')
 const resetTarget = ref({})
 const resetPassword = ref('')
+const authRoleUser = ref({})
+const authRoleOptions = ref([])
+const authRoleIds = ref([])
+const authRoleLoading = ref(false)
+const currentWorkUser = ref({})
+const userWorkTimeList = ref([])
+const workTimeLoading = ref(false)
 const confirmState = reactive({ title: '', desc: '', action: null })
 
 const queryForm = reactive({ userName: '', phonenumber: '', status: '', deptId: undefined })
 const form = reactive(defaultForm())
+const workTimeForm = reactive(defaultWorkTimeForm())
 
 const statusOptions = [
   { text: '全部', value: '' },
@@ -395,13 +543,21 @@ const sexOptions = [
   { text: '女', value: '1' },
   { text: '未知', value: '2' },
 ]
+const shiftTypeOptions = [
+  { text: '白班', value: '白班' },
+  { text: '夜班', value: '夜班' },
+  { text: '加班', value: '加班' },
+]
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
 
 const canAdd = computed(() => hasAnyPermission(['system:user:add']))
 const canEdit = computed(() => hasAnyPermission(['system:user:edit']))
 const canRemove = computed(() => hasAnyPermission(['system:user:remove']))
+const canViewWorkTime = computed(() => hasAnyPermission(['system:user:query']))
 const canResetPwd = computed(() => hasAnyPermission(['system:user:resetPwd']))
 const formTitle = computed(() => editingId.value ? '编辑用户' : '新增用户')
+const workTimeFormTitle = computed(() => workTimeForm.id ? '修改工作时间' : '新增工作时间')
+const selectedAuthRoleText = computed(() => `已选 ${authRoleIds.value.length} 个角色`)
 const selectableRows = computed(() => rows.value.filter((item) => item?.userId && !isAdminUser(item)))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(item.userId)))
 const activeFilterCount = computed(() => {
@@ -456,6 +612,20 @@ function defaultForm() {
   }
 }
 
+function defaultWorkTimeForm() {
+  return {
+    id: undefined,
+    userId: undefined,
+    workDate: '',
+    endDate: '',
+    startTime: '08:00:00',
+    endTime: '18:00:00',
+    shiftType: '白班',
+    status: '0',
+    remark: '',
+  }
+}
+
 function trimText(value) { return value == null ? '' : String(value).trim() }
 function hasText(value) { return trimText(value).length > 0 }
 function displayText(value, fallback = '-') { return trimText(value) || fallback }
@@ -468,6 +638,12 @@ function isAdminUser(item = {}) { return Number(item.userId) === 1 || item.admin
 function avatarText(item = {}) { return displayText(item.nickName || item.userName, '用').slice(0, 1) }
 function deptName(item = {}) { return displayText(item.dept?.deptName || item.deptName) }
 function rowKey(item, index) { return item.userId || item.userName || String(index) }
+function workTimeKey(item = {}) { return [item.userId, item.workDate, item.endDate, item.startTime, item.endTime, item.shiftType].filter(Boolean).join('-') }
+function displayDateRange(item = {}) {
+  const start = displayText(item.workDate)
+  const end = item.endDate || item.workDate
+  return end && end !== item.workDate ? `${start} 至 ${end}` : start
+}
 
 function normalizeUser(row = {}) {
   return {
@@ -489,6 +665,62 @@ function normalizeUser(row = {}) {
     dept: row.dept,
     admin: row.admin,
   }
+}
+
+function normalizeWorkTime(row = {}) {
+  return {
+    ...row,
+    id: row.id ?? row.workTimeId ?? row.work_time_id,
+    userId: row.userId ?? row.user_id,
+    workDate: row.workDate ?? row.work_date,
+    endDate: row.endDate ?? row.end_date,
+    startTime: normalizeTimeText(row.startTime ?? row.start_time),
+    endTime: normalizeTimeText(row.endTime ?? row.end_time),
+    shiftType: row.shiftType ?? row.shift_type,
+    status: String(row.status ?? '0'),
+    remark: row.remark,
+  }
+}
+
+function normalizeRole(row = {}) {
+  const flag = row.flag ?? row.checked ?? row.selected ?? row.isSelected ?? row.is_selected
+  return {
+    ...row,
+    roleId: row.roleId ?? row.role_id,
+    roleName: row.roleName ?? row.role_name,
+    roleKey: row.roleKey ?? row.role_key,
+    status: String(row.status ?? '0'),
+    createTime: row.createTime ?? row.create_time,
+    flag: flag === true || flag === 1 || String(flag).toLowerCase() === 'true' || String(flag) === '1',
+  }
+}
+
+function firstArray(...values) {
+  return values.find((value) => Array.isArray(value)) || []
+}
+
+function authRolePayload(response = {}) {
+  const data = response.data && typeof response.data === 'object' ? response.data : {}
+  return {
+    user: response.user || response.userInfo || response.user_info || data.user || data.userInfo || data.user_info || {},
+    roles: firstArray(
+      response.roles,
+      response.roleList,
+      response.role_list,
+      data.roles,
+      data.roleList,
+      data.role_list,
+      data.rows,
+      data.list
+    ),
+  }
+}
+
+function normalizeTimeText(value) {
+  const text = trimText(value)
+  if (!text) return ''
+  const time = text.includes('T') ? text.split('T').pop() : text.split(' ').pop()
+  return time.length === 5 ? `${time}:00` : time.slice(0, 8)
 }
 
 function flattenDept(list = [], level = 0) {
@@ -669,6 +901,240 @@ async function submitResetPwd() {
   }
 }
 
+function isRoleSelectable(role = {}) { return String(role.status ?? '0') === '0' }
+function isAuthRoleSelected(role = {}) { return authRoleIds.value.includes(Number(role.roleId)) }
+function authRoleItemClass(role = {}) {
+  return [
+    'auth-role-item',
+    isAuthRoleSelected(role) ? 'selected' : '',
+    isRoleSelectable(role) ? '' : 'disabled',
+  ].filter(Boolean).join(' ')
+}
+
+async function openAuthRole(row = {}) {
+  const user = normalizeUser(row)
+  if (!user.userId || isAdminUser(user)) return
+  authRoleUser.value = user
+  authRoleOptions.value = []
+  authRoleIds.value = []
+  authRoleLoading.value = true
+  authRolePopup.value?.open?.('bottom')
+  try {
+    const response = await userApi.authRole(user.userId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '加载授权角色失败')
+      return
+    }
+    const payload = authRolePayload(response)
+    authRoleUser.value = normalizeUser(payload.user || user)
+    authRoleOptions.value = payload.roles.map(normalizeRole)
+    authRoleIds.value = authRoleOptions.value
+      .filter((role) => role.flag && isRoleSelectable(role))
+      .map((role) => Number(role.roleId))
+      .filter(Boolean)
+  } finally {
+    authRoleLoading.value = false
+  }
+}
+
+function closeAuthRole() {
+  if (!submitting.value) authRolePopup.value?.close?.()
+}
+
+function toggleAuthRole(role = {}) {
+  if (!isRoleSelectable(role)) return
+  const roleId = Number(role.roleId)
+  if (!roleId) return
+  authRoleIds.value = isAuthRoleSelected(role)
+    ? authRoleIds.value.filter((id) => id !== roleId)
+    : [...authRoleIds.value, roleId]
+}
+
+async function submitAuthRole() {
+  if (!authRoleUser.value?.userId) {
+    toast.showToast('缺少用户信息')
+    return
+  }
+  submitting.value = true
+  try {
+    const roleIds = authRoleIds.value.join(',')
+    const response = await userApi.updateAuthRole({ userId: authRoleUser.value.userId, roleIds })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '授权角色失败')
+      return
+    }
+    toast.showSuccessToast('授权成功')
+    authRolePopup.value?.close?.()
+    refreshList()
+  } finally {
+    submitting.value = false
+  }
+}
+
+function resetWorkTimeForm() { Object.assign(workTimeForm, defaultWorkTimeForm()) }
+
+async function loadUserWorkTime(userId) {
+  if (!userId) return
+  workTimeLoading.value = true
+  try {
+    const response = await userApi.listWorkTime(userId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '加载工作时间失败')
+      userWorkTimeList.value = []
+      return
+    }
+    userWorkTimeList.value = (Array.isArray(response.data) ? response.data : []).map(normalizeWorkTime)
+  } finally {
+    workTimeLoading.value = false
+  }
+}
+
+function openWorkTime(row = {}) {
+  currentWorkUser.value = normalizeUser(row)
+  userWorkTimeList.value = []
+  workTimePopup.value?.open?.('bottom')
+  loadUserWorkTime(currentWorkUser.value.userId)
+}
+
+function closeWorkTime() {
+  if (submitting.value) return
+  workTimePopup.value?.close?.()
+}
+
+function openWorkTimeForm(row) {
+  if (!currentWorkUser.value?.userId) {
+    toast.showToast('请先选择用户')
+    return
+  }
+  resetWorkTimeForm()
+  if (row?.id) {
+    Object.assign(workTimeForm, { ...defaultWorkTimeForm(), ...normalizeWorkTime(row) })
+  } else {
+    workTimeForm.userId = currentWorkUser.value.userId
+    handleShiftTypeChange(workTimeForm.shiftType)
+  }
+  workTimeFormPopup.value?.open?.('bottom')
+}
+
+function closeWorkTimeForm() {
+  if (!submitting.value) workTimeFormPopup.value?.close?.()
+}
+
+function getNextDateText(dateText) {
+  if (!dateText) return ''
+  const date = new Date(`${dateText}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return ''
+  date.setDate(date.getDate() + 1)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function onShiftTypeCheckboxChange(event = {}) {
+  handleShiftTypeChange(event.detail?.value ?? workTimeForm.shiftType)
+}
+
+function handleShiftTypeChange(shiftType) {
+  if (shiftType === '夜班') {
+    workTimeForm.startTime = '20:00:00'
+    workTimeForm.endTime = '08:00:00'
+    workTimeForm.endDate = getNextDateText(workTimeForm.workDate)
+    return
+  }
+  if (shiftType === '加班') {
+    workTimeForm.startTime = '18:00:00'
+    workTimeForm.endTime = '21:00:00'
+    workTimeForm.endDate = workTimeForm.workDate
+    return
+  }
+  workTimeForm.startTime = '08:00:00'
+  workTimeForm.endTime = '18:00:00'
+  workTimeForm.endDate = workTimeForm.workDate
+}
+
+function timePickerValue(value) {
+  const time = normalizeTimeText(value)
+  return time ? time.slice(0, 5) : ''
+}
+
+function timePickerResult(event = {}) {
+  const value = trimText(event.detail?.value)
+  return value ? `${value}:00` : ''
+}
+
+function handleStartTimeChange(event) {
+  workTimeForm.startTime = timePickerResult(event)
+}
+
+function handleEndTimeChange(event) {
+  workTimeForm.endTime = timePickerResult(event)
+}
+
+function handleWorkDateChange(workDate) {
+  if (workTimeForm.shiftType === '夜班') {
+    workTimeForm.endDate = getNextDateText(workDate)
+    return
+  }
+  if (!workTimeForm.endDate || workTimeForm.endDate < workDate) {
+    workTimeForm.endDate = workDate
+  }
+}
+
+function buildWorkTimePayload() {
+  return {
+    ...workTimeForm,
+    userId: workTimeForm.userId || currentWorkUser.value.userId,
+    startTime: normalizeTimeText(workTimeForm.startTime),
+    endTime: normalizeTimeText(workTimeForm.endTime),
+    endDate: workTimeForm.endDate || workTimeForm.workDate,
+  }
+}
+
+function validateWorkTimeForm() {
+  if (!workTimeForm.userId && !currentWorkUser.value?.userId) return '缺少用户信息'
+  if (!hasText(workTimeForm.shiftType)) return '请选择班次类型'
+  if (!hasText(workTimeForm.workDate)) return '请选择工作日期'
+  if (!hasText(workTimeForm.startTime) || !hasText(workTimeForm.endTime)) return '请选择开始和结束时间'
+  if (workTimeForm.endDate && workTimeForm.endDate < workTimeForm.workDate) return '结束日期不能早于工作日期'
+  return ''
+}
+
+async function submitWorkTimeForm() {
+  const message = validateWorkTimeForm()
+  if (message) {
+    toast.showToast(message)
+    return
+  }
+  submitting.value = true
+  try {
+    const payload = buildWorkTimePayload()
+    const response = payload.id ? await userApi.updateWorkTime(payload) : await userApi.addWorkTime(payload)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '保存工作时间失败')
+      return
+    }
+    toast.showSuccessToast(payload.id ? '工作时间已修改' : '工作时间已新增')
+    workTimeFormPopup.value?.close?.()
+    loadUserWorkTime(currentWorkUser.value.userId)
+  } finally {
+    submitting.value = false
+  }
+}
+
+function confirmDeleteWorkTime(row = {}) {
+  if (!row.id) return
+  openConfirm('删除工作时间', '确认删除这条工作时间记录吗？', async () => {
+    const response = await userApi.removeWorkTime(row.id)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '删除工作时间失败')
+      return
+    }
+    toast.showSuccessToast('工作时间已删除')
+    loadUserWorkTime(currentWorkUser.value.userId)
+  })
+}
+
 function openConfirm(title, desc, action) { confirmState.title = title; confirmState.desc = desc; confirmState.action = action; confirmPopup.value?.open?.('center') }
 function closeConfirm() { confirmPopup.value?.close?.(); confirmState.action = null }
 async function submitConfirm() { const action = confirmState.action; if (!action || submitting.value) return; submitting.value = true; try { await action(); closeConfirm() } finally { submitting.value = false } }
@@ -815,6 +1281,36 @@ button::after { border:0; }
 .filter-actions,.form-actions { gap:14rpx; margin-top:24rpx; }
 .detail-panel,.form-panel,.dept-panel { min-height:72vh; }
 .detail-scroll,.form-scroll,.dept-scroll { max-height:66vh; }
+.auth-role-panel { min-height:72vh; }
+.auth-role-scroll { max-height:62vh; }
+.auth-role-list { display:flex; flex-direction:column; gap:14rpx; }
+.auth-role-item { width:100%; min-height:102rpx; padding:18rpx; border-radius:18rpx; background:#f8fafc; border:2rpx solid #e2e8f0; display:flex; align-items:center; gap:16rpx; text-align:left; box-sizing:border-box; }
+.auth-role-item.selected { background:#eff6ff; border-color:#93c5fd; }
+.auth-role-item.disabled { opacity:.56; }
+.auth-role-check { flex-shrink:0; width:42rpx; height:42rpx; border-radius:50%; background:#fff; border:2rpx solid #bfdbfe; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
+.auth-role-item.selected .auth-role-check { background:#2563eb; border-color:#2563eb; }
+.auth-role-copy { flex:1; min-width:0; display:flex; flex-direction:column; }
+.auth-role-name { color:#0f172a; font-size:27rpx; line-height:1.3; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.auth-role-key { margin-top:8rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.role-status { flex-shrink:0; min-width:72rpx; height:42rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; font-size:21rpx; font-weight:900; box-sizing:border-box; }
+.role-status.enabled { background:#ecfdf5; color:#16a34a; border:2rpx solid #bbf7d0; }
+.role-status.disabled { background:#f1f5f9; color:#64748b; border:2rpx solid #e2e8f0; }
+.work-time-panel { min-height:72vh; }
+.work-time-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16rpx; margin-bottom:18rpx; }
+.work-time-add-btn { min-width:132rpx; height:64rpx; padding:0 20rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:900; }
+.work-time-count { color:#64748b; font-size:23rpx; font-weight:800; }
+.work-time-scroll { max-height:62vh; }
+.work-time-state { min-height:240rpx; display:flex; align-items:center; justify-content:center; color:#64748b; font-size:25rpx; }
+.work-time-list { display:flex; flex-direction:column; gap:14rpx; }
+.work-time-card { padding:20rpx; border-radius:18rpx; background:#f8fafc; border:2rpx solid #e2e8f0; }
+.work-time-card-head,.work-time-range,.work-time-actions { display:flex; align-items:center; }
+.work-time-card-head { justify-content:space-between; gap:14rpx; }
+.work-time-title { display:block; color:#0f172a; font-size:29rpx; line-height:1.3; font-weight:900; }
+.work-time-date { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.35; }
+.work-time-range { margin-top:18rpx; min-height:66rpx; padding:0 18rpx; border-radius:16rpx; background:#fff; border:2rpx solid #edf2f7; justify-content:center; gap:16rpx; color:#0f172a; font-size:28rpx; font-weight:900; }
+.work-time-range text:nth-child(2) { color:#94a3b8; font-size:22rpx; font-weight:800; }
+.work-time-remark { display:block; margin-top:14rpx; color:#64748b; font-size:23rpx; line-height:1.45; word-break:break-all; }
+.work-time-actions { justify-content:flex-end; gap:10rpx; margin-top:16rpx; }
 .overview-card { padding:20rpx; border-radius:18rpx; border:2rpx solid #dbe5f1; align-items:center; }
 .overview-title { display:block; font-size:31rpx; line-height:1.25; font-weight:900; color:#0f172a; }
 .detail-item { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }

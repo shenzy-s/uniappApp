@@ -120,6 +120,7 @@
               <button class="primary-soft-btn mini-btn" @click.stop="openDetail(item)">详情</button>
               <button v-if="canShowSupplyBtn(item)" class="warning-btn mini-btn" @click.stop="openSupply(item)">供料</button>
               <button v-if="item.status === 'open' && item.stage !== 'shipping' && item.stage !== 'delivered'" class="danger-soft-btn mini-btn" @click.stop="openCancel(item)">撤单</button>
+              <button v-if="canConfirmReturn(item)" class="primary-btn mini-btn return-mini-btn" :disabled="returnConfirming" @click.stop="confirmReturn(item)">退货到货</button>
             </view>
           </view>
         </view>
@@ -219,6 +220,7 @@
           </button>
           <button v-if="canShowSupplyBtn(detail)" class="warning-btn action-btn" @click="openSupply(detail)">供料处理</button>
           <button v-if="detail.status === 'open' && detail.stage !== 'shipping' && detail.stage !== 'delivered'" class="danger-soft-btn action-btn" @click="openCancel(detail)">撤单</button>
+          <button v-if="canConfirmReturn(detail)" class="primary-btn action-btn" :disabled="returnConfirming" @click="confirmReturn(detail)">{{ returnConfirming ? '确认中...' : '退货到货' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -234,7 +236,7 @@
           </button>
         </view>
         <scroll-view scroll-y class="detail-scroll">
-          <view class="field-block">
+          <view v-if="!supplyReadOnly" class="field-block">
             <text class="label">供料来源</text>
             <uni-data-checkbox v-model="supplySourceType" mode="button" :localdata="supplySourceOptions" selected-color="#f97316" @change="autoFillSupply" />
           </view>
@@ -252,27 +254,28 @@
               <text>物料库 {{ numberText(part.inventory_qty ?? part.inventoryQty) }}</text>
               <text>半成品 {{ numberText(part.semi_finished_qty ?? part.semiFinishedQty) }}</text>
             </view>
-            <view class="field-block compact-field">
+            <view v-if="!supplyReadOnly" class="field-block compact-field">
               <text class="label">本次发货量（最多 {{ numberText(supplyMaxQty(part)) }}）</text>
               <uni-easyinput v-model="part._ship_qty" type="number" placeholder="0" :input-border="false" :styles="inputStyles" />
             </view>
           </view>
-          <view class="field-block">
+          <view v-if="!supplyReadOnly" class="field-block">
             <text class="label">物流公司</text>
             <uni-easyinput v-model="supplyForm.logisticsCompany" placeholder="可选" :input-border="false" :styles="inputStyles" />
           </view>
-          <view class="field-block">
+          <view v-if="!supplyReadOnly" class="field-block">
             <text class="label">运单号</text>
             <uni-easyinput v-model="supplyForm.trackingNo" placeholder="可选" :input-border="false" :styles="inputStyles" />
           </view>
-          <view class="field-block">
+          <view v-if="!supplyReadOnly" class="field-block">
             <text class="label">备注</text>
             <uni-easyinput v-model="supplyForm.remark" type="textarea" placeholder="可选" :input-border="false" :styles="inputStyles" />
           </view>
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeSupply">关闭</button>
-          <button class="warning-btn action-btn" :disabled="supplySubmitting || !hasValidSupplyLines" @click="submitSupply">{{ supplySubmitting ? '提交中...' : '确认供料' }}</button>
+          <button v-if="supplyData.order?.status === 'open'" class="primary-soft-btn action-btn" :disabled="supplyReconciling || supplySubmitting" @click="reconcileSupply">{{ supplyReconciling ? '匹配中...' : '重新匹配并通知' }}</button>
+          <button v-if="!supplyReadOnly" class="warning-btn action-btn" :disabled="supplySubmitting || supplyReconciling || !hasValidSupplyLines" @click="submitSupply">{{ supplySubmitting ? '提交中...' : '确认供料' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -331,7 +334,9 @@ const loading = ref(false)
 const exporting = ref(false)
 const supplyLoading = ref(false)
 const supplySubmitting = ref(false)
+const supplyReconciling = ref(false)
 const cancelSubmitting = ref(false)
+const returnConfirming = ref(false)
 const detail = ref({})
 const supplyData = ref({})
 const supplySourceType = ref('material_stock')
@@ -374,6 +379,7 @@ const showEmpty = computed(() => loaded.value && !loading.value && rows.value.le
 const supplyParts = computed(() => Array.isArray(supplyData.value.parts) ? supplyData.value.parts : [])
 const supplyOrderNo = computed(() => supplyData.value.order?.order_no || supplyData.value.order?.orderNo || '-')
 const supplySourceText = computed(() => sourceText(supplySourceType.value))
+const supplyReadOnly = computed(() => supplyData.value.order?.status !== 'open')
 const supplySourceOptions = computed(() => {
   const sources = new Set()
   supplyParts.value.forEach((part) => {
@@ -573,6 +579,7 @@ function canCancelOrder(order = {}) {
   if (order.status !== 'open') return false
   return !['shipping', 'delivered'].includes(order.stage)
 }
+function canConfirmReturn(order = {}) { return order.status === 'returning' }
 function supplyMaxQty(part = {}) {
   const remaining = Number(part.remaining_qty ?? part.remainingQty ?? 0)
   if (supplySourceType.value === 'purchase_direct') {
@@ -612,7 +619,7 @@ async function openSupply(order = {}) {
   }
 }
 function closeSupply() {
-  if (!supplySubmitting.value) supplyPopup.value?.close?.()
+  if (!supplySubmitting.value && !supplyReconciling.value) supplyPopup.value?.close?.()
 }
 async function submitSupply() {
   const invalidPart = supplyParts.value.find((part) => {
@@ -656,6 +663,37 @@ async function submitSupply() {
     supplySubmitting.value = false
   }
 }
+async function reconcileSupply() {
+  const orderId = supplyData.value.order?.id
+  if (!orderId || supplyReconciling.value) return
+  supplyReconciling.value = true
+  try {
+    const response = await entrustMyOrderApi.reconcileSupplyTasks(orderId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '重新匹配供料失败')
+      return
+    }
+    const result = response.data || {}
+    const createdCount = Number(result.created_count ?? result.createdCount ?? 0)
+    const updatedCount = Number(result.updated_count ?? result.updatedCount ?? 0)
+    if (createdCount || updatedCount) {
+      toast.showSuccessToast(`已补建 ${createdCount} 条、更新 ${updatedCount} 条供料任务并通知`)
+    } else {
+      toast.showToast('当前库存和采购订单未产生新的供料任务')
+    }
+    const infoResponse = await entrustMyOrderApi.getSupplyInfo(orderId)
+    if (infoResponse.code === API_CODE_SUCCESS) {
+      supplyData.value = infoResponse.data || {}
+      supplyParts.value.forEach((part) => { part._ship_qty = 0 })
+      const first = supplyParts.value.find((part) => part.default_source_type || part.defaultSourceType)
+      supplySourceType.value = first?.default_source_type || first?.defaultSourceType || supplySourceOptions.value[0]?.value || 'material_stock'
+      autoFillSupply()
+    }
+    refreshList()
+  } finally {
+    supplyReconciling.value = false
+  }
+}
 async function openCancel(order = {}) {
   cancelRow.value = normalizeOrder(order)
   cancelInfo.value = {}
@@ -690,6 +728,33 @@ async function submitCancel() {
     refreshList()
   } finally {
     cancelSubmitting.value = false
+  }
+}
+async function confirmReturn(order = {}) {
+  const target = normalizeOrder(order)
+  if (!target.id || target.status !== 'returning' || returnConfirming.value) return
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: '确认退货到货',
+      content: `确认工单 ${displayText(target.orderNo)} 的退货原料已到货？确认后将恢复库存并关闭工单。`,
+      confirmText: '确认到货',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false),
+    })
+  })
+  if (!confirmed) return
+  returnConfirming.value = true
+  try {
+    const response = await entrustMyOrderApi.confirmReturnReceived(target.id)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '确认退货到货失败')
+      return
+    }
+    toast.showSuccessToast(response.message && response.message !== 'success' ? response.message : '退货到货已确认，库存已恢复')
+    closeDetail()
+    refreshList()
+  } finally {
+    returnConfirming.value = false
   }
 }
 async function exportOrder(order = {}) {
@@ -820,6 +885,7 @@ button::after { border:0; }
 .warning-btn { background:#fff7ed; color:#f97316; border:2rpx solid #fed7aa; }
 .danger-soft-btn { background:#fef2f2; color:#ef4444; border:2rpx solid #fecaca; }
 .mini-btn { width:92rpx; height:56rpx; font-size:22rpx; }
+.return-mini-btn { width:126rpx; }
 .action-btn { flex:1; }
 .empty-card { min-height:360rpx; margin:80rpx 40rpx; padding:40rpx 24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
 .empty-title { margin-top:16rpx; }

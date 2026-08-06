@@ -102,6 +102,14 @@ export const processorApi = {
     )
   },
 
+  listOrderRejectReasons() {
+    return executeRequest(
+      () => http.get('/entrust/inquiry/order/options/reject-reasons'),
+      'load order reject reasons failed',
+      { data: [] }
+    )
+  },
+
   acceptOrder(orderId) {
     return executeRequest(
       () => http.post(`/entrust/inquiry/order/${orderId}/accept`),
@@ -109,8 +117,8 @@ export const processorApi = {
     )
   },
 
-  rejectOrder(orderId, reason = '') {
-    const query = queryString({ reason })
+  rejectOrder(orderId, reasonCode = '') {
+    const query = queryString({ reasonCode })
     return executeRequest(
       () => http.post(`/entrust/inquiry/order/${orderId}/reject${query ? `?${query}` : ''}`),
       'reject processor order failed'
@@ -171,6 +179,14 @@ export const processorApi = {
     return executeRequest(
       () => http.get('/entrust/fulfillment/material-shipment/list', { order_id: orderId }),
       'load material shipments failed',
+      { data: [] }
+    )
+  },
+
+  listMaterialReceiptExceptionReasons() {
+    return executeRequest(
+      () => http.get('/entrust/inquiry/order/options/material-receipt-exception-reasons'),
+      'load material receipt exception reasons failed',
       { data: [] }
     )
   },

@@ -921,17 +921,25 @@
         </view>
       </view>
     </uni-popup>
+
+    <!-- #ifdef H5 -->
+    <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
+    <!-- #endif -->
   </view>
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { designManagerAiConversationApi } from '../api/design/managerAiConversation'
 import { designDensityApi } from '../api/design/density'
 import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
+import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+// #ifdef H5
+import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
+// #endif
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -1684,21 +1692,79 @@ function downloadOrderDrawingFile(url) {
     })
   })
 }
+// H5 端 DXF 图纸预览：ERP 预览接口对 CAD 图纸返回 DXF 文本，浏览器无法直接显示，
+// 交给 components/DxfDrawingPreview.vue 用 dxf-viewer 渲染
+const dxfPreviewVisible = ref(false)
+const dxfPreviewUrl = ref('')
+const dxfPreviewFileName = ref('')
+watch(dxfPreviewVisible, (visible) => {
+  if (visible || !dxfPreviewUrl.value) return
+  URL.revokeObjectURL(dxfPreviewUrl.value)
+  dxfPreviewUrl.value = ''
+  dxfPreviewFileName.value = ''
+})
+function previewDrawingImage(filePath) {
+  uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+}
 async function previewOrderDrawing(item = {}) {
   const url = orderDrawingUrl(item, 'preview')
   if (!url) {
     toast.showToast('当前图纸缺少可预览地址')
     return
   }
+  const fileName = orderDrawingFileName(item)
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
+    // #ifdef H5
+    const blob = await fetchDrawingBlob(url)
+    let isImage = drawingContentTypeIsImage(blob.type)
+    if (isImage === null) isImage = await sniffBlobImage(blob)
+    if (!isImage && orderDrawingIsImage(item, url)) isImage = true
+    uni.hideLoading()
+    if (isImage) {
+      const objectUrl = URL.createObjectURL(blob)
+      uni.previewImage({
+        current: objectUrl,
+        urls: [objectUrl],
+        fail: () => {
+          // H5 个别场景不支持 blob 预览时，退回新窗口查看
+          window.open(objectUrl, '_blank')
+        }
+      })
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+      return
+    }
+    const dxfText = await blob.text()
+    if (!isDxfText(dxfText)) {
+      // 不是图片也不是 DXF（如未知二进制），不要再触发浏览器下载
+      toast.showToast('无法预览该图纸，请点击下载查看')
+      return
+    }
+    dxfPreviewFileName.value = fileName
+    dxfPreviewUrl.value = URL.createObjectURL(new Blob([dxfText], { type: 'application/dxf' }))
+    dxfPreviewVisible.value = true
+    return
+    // #endif
+
+    // #ifndef H5
     const res = await downloadOrderDrawingFile(url)
     if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
     uni.hideLoading()
-    if (orderDrawingIsImage(item, url)) {
+    const typeIsImage = drawingResponseIsImage(res)
+    const resolvedIsImage = typeIsImage === null ? orderDrawingIsImage(item, url) || null : typeIsImage
+    if (resolvedIsImage === null) {
       uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+      return
+    }
+    if (resolvedIsImage) {
+      previewDrawingImage(filePath)
+      return
+    }
+    if (drawingResponseIsDxf(res)) {
+      // DXF/DWG 图纸小程序端无法渲染，给出明确提示而不是 openDocument 报错
+      toast.showToast('该图纸为 CAD 文件，小程序端暂不支持预览，请下载后用 CAD 软件查看')
       return
     }
     if (typeof uni.openDocument !== 'function') {
@@ -1710,6 +1776,7 @@ async function previewOrderDrawing(item = {}) {
       showMenu: true,
       fail: () => toast.showToast('当前设备可能不支持预览该图纸')
     })
+    // #endif
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸预览失败')

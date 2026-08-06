@@ -404,17 +404,42 @@ async function handleAccept(order) {
   refreshData()
 }
 
+async function chooseOrderRejectReason() {
+  const response = await processorApi.listOrderRejectReasons()
+  if (response.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(response.message || '加载拒单原因失败')
+    return null
+  }
+  const options = (Array.isArray(response.data) ? response.data : [])
+    .map((item) => ({ code: String(item?.code || '').trim(), label: String(item?.label || '').trim() }))
+    .filter((item) => item.code && item.label)
+  if (!options.length) {
+    toast.showErrorToast('暂无可用拒单原因，请联系管理员配置')
+    return null
+  }
+  const selectedIndex = await new Promise((resolve) => {
+    uni.showActionSheet({
+      itemList: options.map((item) => item.label),
+      success: (result) => resolve(result.tapIndex),
+      fail: () => resolve(-1),
+    })
+  })
+  return selectedIndex >= 0 ? options[selectedIndex] : null
+}
+
 async function handleReject(order) {
+  const reason = await chooseOrderRejectReason()
+  if (!reason) return
   const confirmed = await new Promise((resolve) => {
     uni.showModal({
       title: '拒绝接单',
-      content: `确认拒绝 ${displayText(order.order_no)} 吗？`,
+      content: `确认拒绝 ${displayText(order.order_no)} 吗？\n原因：${reason.label}`,
       success: (res) => resolve(Boolean(res.confirm)),
       fail: () => resolve(false),
     })
   })
   if (!confirmed) return
-  const res = await processorApi.rejectOrder(order.id, '')
+  const res = await processorApi.rejectOrder(order.id, reason.code)
   if (res.code !== API_CODE_SUCCESS) {
     toast.showErrorToast(res.message || '拒绝失败')
     return

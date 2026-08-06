@@ -84,7 +84,7 @@
 
           <view v-if="rejecting" class="reject-block">
             <text class="field-label">拒绝原因</text>
-            <textarea v-model="rejectReason" class="textarea" placeholder="选填，请说明不能接单的原因" placeholder-class="placeholder" />
+            <uni-data-checkbox v-model="rejectReasonCode" mode="button" :localdata="rejectReasonOptions" selected-color="#dc2626" />
           </view>
         </view>
 
@@ -147,7 +147,8 @@ const submitting = ref(false)
 const currentOrder = ref({})
 const currentTodo = ref({})
 const rejecting = ref(false)
-const rejectReason = ref('')
+const rejectReasonCode = ref('')
+const rejectReasonOptions = ref([])
 const confirmingAccept = ref(false)
 let loadSequence = 0
 
@@ -218,7 +219,8 @@ async function initialize(todo = {}) {
   currentTodo.value = todo
   currentOrder.value = {}
   rejecting.value = false
-  rejectReason.value = ''
+  rejectReasonCode.value = ''
+  rejectReasonOptions.value = []
   confirmingAccept.value = false
   const sequence = ++loadSequence
   await loadOrder(todo, sequence)
@@ -254,14 +256,27 @@ function lineKey(line, index) {
   return `${line.part_no || line.part_code || 'line'}-${index}`
 }
 
-function startReject() {
+async function startReject() {
+  rejectReasonOptions.value = []
+  const response = await processorApi.listOrderRejectReasons()
+  if (response.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(response.message || '加载拒单原因失败')
+    return
+  }
+  rejectReasonOptions.value = (Array.isArray(response.data) ? response.data : [])
+    .map((item) => ({ value: trimText(item?.code), text: trimText(item?.label) }))
+    .filter((item) => item.value && item.text)
+  if (!rejectReasonOptions.value.length) {
+    toast.showErrorToast('暂无可用拒单原因，请联系管理员配置')
+    return
+  }
   rejecting.value = true
-  rejectReason.value = ''
+  rejectReasonCode.value = ''
 }
 
 function cancelReject() {
   rejecting.value = false
-  rejectReason.value = ''
+  rejectReasonCode.value = ''
 }
 
 function requestAccept() {
@@ -294,9 +309,13 @@ async function submitAccept() {
 
 async function submitReject() {
   if (!currentOrder.value?.id) return
+  if (!rejectReasonCode.value) {
+    toast.showErrorToast('请选择拒单原因')
+    return
+  }
   submitting.value = true
   try {
-    const response = await processorApi.rejectOrder(currentOrder.value.id, trimText(rejectReason.value))
+    const response = await processorApi.rejectOrder(currentOrder.value.id, rejectReasonCode.value)
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '拒绝失败')
       return

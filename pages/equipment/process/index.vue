@@ -12,7 +12,7 @@
       :refresher-enabled="true"
       :show-refresher-when-reload="true"
       :hide-empty-view="true"
-      loading-more-no-more-text="没有更多工序了"
+      loading-more-no-more-text="没有更多工艺了"
       loading-more-default-text="上拉加载更多"
       @query="queryRows"
     >
@@ -116,7 +116,7 @@
               <text>{{ item.isStandard === 1 ? '标' : '工' }}</text>
             </view>
             <view class="process-main">
-              <text class="process-title">{{ displayText(item.processName || item.processNo, '未命名工序') }}</text>
+              <text class="process-title">{{ displayText(item.processName || item.processNo, '未命名工艺') }}</text>
               <text class="process-subtitle">{{ displayText(item.processNo) }} · 版本 {{ displayText(item.version) }}</text>
             </view>
             <view :class="item.isStandard === 1 ? 'tag-pill tag-success' : 'tag-pill tag-muted'">
@@ -188,7 +188,7 @@
       <view class="popup-panel detail-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">{{ displayText(detail.processName, '工序详情') }}</text>
+            <text class="popup-title">{{ displayText(detail.processName, '工艺详情') }}</text>
             <text class="popup-subtitle">{{ displayText(detail.processNo) }} · {{ standardText(detail.isStandard) }}</text>
           </view>
           <button class="popup-close" @click="closeDetail">
@@ -533,7 +533,7 @@ async function submitForm() {
 function handleDelete(item) {
   uni.showModal({
     title: '删除工艺',
-    content: `确认删除 ${displayText(item.processName || item.processNo, '该工序')}？`,
+    content: `确认删除 ${displayText(item.processName || item.processNo, '该工艺')}？`,
     confirmText: '删除',
     confirmColor: '#dc2626',
     success: async (res) => {

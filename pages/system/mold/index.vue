@@ -113,6 +113,14 @@
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">详情</button>
               <button v-if="canEdit" class="primary-soft-btn mini-btn" @click.stop="openForm(item)">编辑</button>
+              <button
+                v-if="canEdit"
+                class="success-soft-btn mini-btn"
+                :disabled="isLaunchingOutsource(item)"
+                @click.stop="confirmOutsource(item)"
+              >
+                {{ isLaunchingOutsource(item) ? '提交中' : '委外' }}
+              </button>
               <button v-if="canRemove" class="danger-soft-btn mini-btn" @click.stop="confirmDelete(item)">删除</button>
             </view>
           </view>
@@ -291,6 +299,14 @@
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
           <button v-if="canEdit" class="primary-soft-btn action-btn" @click="editFromDetail">编辑</button>
+          <button
+            v-if="canEdit"
+            class="success-soft-btn action-btn"
+            :disabled="isLaunchingOutsource(detail)"
+            @click="confirmOutsource(detail)"
+          >
+            {{ isLaunchingOutsource(detail) ? '提交中...' : '模具委外' }}
+          </button>
         </view>
       </view>
     </uni-popup>
@@ -360,6 +376,7 @@ const loaded = ref(false)
 const initialized = ref(false)
 const saving = ref(false)
 const importing = ref(false)
+const outsourceMoldId = ref('')
 const detailLoading = ref(false)
 const materialCheckLoading = ref(false)
 const partCheckLoading = ref(false)
@@ -733,6 +750,44 @@ function buildPayload() {
   }
 }
 
+function isLaunchingOutsource(row) {
+  return Boolean(outsourceMoldId.value) && String(row?.id || '') === outsourceMoldId.value
+}
+
+function navigateToEntrustProject(params = {}) {
+  const query = Object.keys(params)
+    .filter((key) => params[key] !== undefined && params[key] !== null && String(params[key]).trim() !== '')
+    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`)
+    .join('&')
+  uni.navigateTo({ url: `/pages/entrust/project/index${query ? `?${query}` : ''}` })
+}
+
+function confirmOutsource(row) {
+  if (!row?.id) return toast.showToast('请选择需要发起委外的模具')
+  if (outsourceMoldId.value) return
+  const moldNo = displayText(row.moldNo || row.mold_no, row.id)
+  uni.showModal({
+    title: '模具委外',
+    content: `确认按模具号「${moldNo}」汇总零件并发起整套模具委外？`,
+    confirmColor: '#16a34a',
+    success: async (res) => {
+      if (!res.confirm) return
+      outsourceMoldId.value = String(row.id)
+      try {
+        const response = await moldApi.launchOutsource(row.id)
+        const data = response?.data || response || {}
+        toast.showSuccessToast(data.created === false ? '已存在模具委外项目' : '已发起模具委外')
+        closeDetail()
+        navigateToEntrustProject({ outsource_type: 'mold', mold_no: moldNo, t: Date.now() })
+      } catch (error) {
+        toast.showErrorToast(error.message || '发起模具委外失败')
+      } finally {
+        outsourceMoldId.value = ''
+      }
+    }
+  })
+}
+
 function confirmDelete(row) {
   uni.showModal({
     title: '删除模具',
@@ -929,6 +984,7 @@ onShow(() => {
 .mini-btn { min-width:82rpx; height:54rpx; margin:0 0 0 8rpx; padding:0 16rpx; border-radius:16rpx; font-size:24rpx; font-weight:900; }
 .ghost-btn { border:2rpx solid #dbe5f1; background:#fff; color:#0f172a; }
 .primary-soft-btn { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.success-soft-btn { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; }
 .danger-soft-btn { border:2rpx solid #fecaca; background:#fef2f2; color:#dc2626; }
 .primary-btn { border:0; background:#2563eb; color:#fff; }
 .state-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }

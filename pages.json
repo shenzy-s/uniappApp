@@ -152,9 +152,9 @@
           }
         },
         {
-          "path": "supplierInbound/index",
+          "path": "arrivalConfirm/index",
           "style": {
-            "navigationBarTitleText": "物料商入库结果"
+            "navigationBarTitleText": "收货确认"
           }
         },
         {
@@ -512,6 +512,12 @@
           }
         },
         {
+          "path": "processConfirm/index",
+          "style": {
+            "navigationBarTitleText": "加工状态确认"
+          }
+        },
+        {
           "path": "deliveryException/index",
           "style": {
             "navigationBarTitleText": "发货异常"
@@ -651,6 +657,12 @@
           }
         },
         {
+          "path": "chat/index",
+          "style": {
+            "navigationBarTitleText": "消息沟通"
+          }
+        },
+        {
           "path": "production/index",
           "style": {
             "navigationBarTitleText": "生产进度"
@@ -692,6 +704,12 @@
             "app-plus": {
               "softinputMode": "adjustResize"
             }
+          }
+        },
+        {
+          "path": "todo/index",
+          "style": {
+            "navigationBarTitleText": "待办事项"
           }
         },
         {
@@ -920,13 +938,13 @@
         {
           "path": "operation/index",
           "style": {
-            "navigationBarTitleText": "工艺管理"
+            "navigationBarTitleText": "工序管理"
           }
         },
         {
           "path": "process/index",
           "style": {
-            "navigationBarTitleText": "工序管理"
+            "navigationBarTitleText": "工艺管理"
           }
         },
         {
@@ -1051,7 +1069,10 @@
         {
           "path": "query/index",
           "style": {
-            "navigationBarTitleText": "零件状态查询"
+            "navigationBarTitleText": "多模具协同看板",
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#020712",
+            "backgroundColor": "#020712"
           }
         }
       ]

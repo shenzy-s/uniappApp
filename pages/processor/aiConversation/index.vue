@@ -1807,6 +1807,23 @@ function chooseDeliveryImpact() {
   return new Promise((resolve) => uni.showActionSheet({ itemList: ['不影响交期', '影响交期'], success: (result) => resolve(result.tapIndex === 1), fail: () => resolve(null) }))
 }
 
+async function chooseOrderRejectReason() {
+  const response = await processorApi.listOrderRejectReasons()
+  if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '加载拒单原因失败')
+  const options = (Array.isArray(response.data) ? response.data : [])
+    .map((item) => ({ code: compactText(item?.code), label: compactText(item?.label) }))
+    .filter((item) => item.code && item.label)
+  if (!options.length) throw new Error('暂无可用拒单原因，请联系管理员配置')
+  const selectedIndex = await new Promise((resolve) => {
+    uni.showActionSheet({
+      itemList: options.map((item) => item.label),
+      success: (result) => resolve(result.tapIndex),
+      fail: () => resolve(-1),
+    })
+  })
+  return selectedIndex >= 0 ? options[selectedIndex] : null
+}
+
 function confirmModal(title, content) {
   return new Promise((resolve) => uni.showModal({ title, content, success: (result) => resolve(Boolean(result.confirm)), fail: () => resolve(false) }))
 }
@@ -1857,9 +1874,12 @@ async function handleRejectOrder({ action }) {
   const values = getRecord(action.values) || {}
   const orderId = compactText(action.payload?.orderId || action.payload?.order_id || values.orderId || values.order_id)
   if (!orderId) throw new Error('订单缺少 orderId')
-  const reason = await promptModal('拒绝订单', '请填写拒单原因')
+  const reason = await chooseOrderRejectReason()
   if (!reason) return { handled: true, cancelled: true }
-  const response = await processorApi.rejectOrder(orderId, reason)
+  const orderNo = compactText(action.payload?.orderNo || values.orderNo) || orderId
+  const confirmed = await confirmModal('拒绝订单', `确认拒绝订单 ${orderNo}？\n原因：${reason.label}`)
+  if (!confirmed) return { handled: true, cancelled: true }
+  const response = await processorApi.rejectOrder(orderId, reason.code)
   if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '拒单失败')
   toast.showSuccessToast('已拒绝订单')
   return { refreshTasks: true, refreshNotifications: true }
