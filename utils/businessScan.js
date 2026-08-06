@@ -20,6 +20,10 @@ export function scanBusinessCode(userInfo = {}) {
     uni.showToast({ title: '当前账号无扫码权限', icon: 'none' })
     return false
   }
+  if (typeof uni.scanCode !== 'function') {
+    uni.showToast({ title: '当前环境不支持摄像头扫码，请使用手机 App/小程序扫码', icon: 'none' })
+    return false
+  }
 
   uni.scanCode({
     scanType: ['qrCode'],

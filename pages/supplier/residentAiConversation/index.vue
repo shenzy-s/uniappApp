@@ -384,15 +384,31 @@
                     </view>
                   </view>
 
-                  <view class="supplier-order-actions">
-                    <button class="shipment-button" @click.stop="openShipmentRegistration(order)">
-                      <uni-icons type="paperplane" size="16" color="#ffffff" />
-                      <text>发货登记</text>
-                    </button>
-                    <button class="exception-button" :disabled="exceptionOpening" @click.stop="openExceptionConsultation(order)">
-                      <uni-icons type="info" size="16" color="#dc2626" />
-                      <text>异常咨询</text>
-                    </button>
+                  <view :class="supplierOrderIsShipped(order) ? 'supplier-order-actions shipped-actions' : 'supplier-order-actions'">
+                    <template v-if="supplierOrderIsShipped(order)">
+                      <button class="preview-button" :disabled="orderPreviewLoading" @click.stop="openOrderPreview(order)">
+                        <uni-icons type="eye" size="16" color="#334155" />
+                        <text>预览</text>
+                      </button>
+                      <button class="qr-button" :disabled="deliveryQrLoading" @click.stop="openOrderDeliveryQr(order)">
+                        <uni-icons type="scan" size="16" color="#334155" />
+                        <text>二维码</text>
+                      </button>
+                      <button class="export-button" :disabled="orderExporting" @click.stop="exportOrderExcel(order)">
+                        <uni-icons type="download" size="16" color="#334155" />
+                        <text>导出 Excel</text>
+                      </button>
+                    </template>
+                    <template v-else>
+                      <button class="shipment-button" @click.stop="openShipmentRegistration(order)">
+                        <uni-icons type="paperplane" size="16" color="#ffffff" />
+                        <text>发货登记</text>
+                      </button>
+                      <button class="exception-button" :disabled="exceptionOpening" @click.stop="openExceptionConsultation(order)">
+                        <uni-icons type="info" size="16" color="#dc2626" />
+                        <text>异常咨询</text>
+                      </button>
+                    </template>
                   </view>
 
                   <view v-if="expandedOrders[orderKey(order)]" class="supplier-order-detail">
@@ -604,8 +620,8 @@
       <view class="order-process-dialog">
         <view class="order-process-head">
           <view>
-            <text class="order-process-title">订单处理</text>
-            <text class="order-process-subtitle">请核对订单明细，并完成当前处理。</text>
+            <text class="order-process-title">{{ orderProcessReadonly ? '订单预览' : '订单处理' }}</text>
+            <text class="order-process-subtitle">{{ orderProcessReadonly ? '查看已发货订单明细。' : '请核对订单明细，并完成当前处理。' }}</text>
           </view>
           <button class="icon-btn process-close" :disabled="orderProcessSubmitting" @click="closeOrderProcess">
             <uni-icons type="closeempty" size="23" color="#334155" />
@@ -620,7 +636,7 @@
                 <view>
                   <text class="process-kicker">订单履约</text>
                   <text class="process-order-no">采购订单号：{{ orderNo(processOrder) }}</text>
-                  <text class="process-order-hint">订单已接单，可在下方选择待发物料登记发货。</text>
+                  <text class="process-order-hint">{{ orderProcessReadonly ? '订单已发货，可核对订单料单和基础信息。' : '订单已接单，可在下方选择待发物料登记发货。' }}</text>
                 </view>
                 <view class="process-status">
                   <uni-icons type="checkbox-filled" size="18" color="#2f6f5f" />
@@ -649,7 +665,7 @@
               </scroll-view>
             </view>
 
-            <view class="process-section shipment-register">
+            <view v-if="!orderProcessReadonly" class="process-section shipment-register">
               <view class="process-section-head shipment-register-head">
                 <view><text>发货登记</text><text>仅显示当前订单尚未发完的物料</text></view>
                 <view class="process-selection-actions">
@@ -693,12 +709,44 @@
           </template>
         </scroll-view>
 
-        <view class="order-process-footer">
+        <view v-if="!orderProcessReadonly" class="order-process-footer">
           <button :disabled="orderProcessSubmitting || orderProcessLoading" @click="submitOrderShipment">
             <uni-icons type="paperplane" size="17" color="#ffffff" />
             <text>{{ orderProcessSubmitting ? '正在登记...' : '登记发货' }}</text>
           </button>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="deliveryQrPopup" type="center" background-color="transparent">
+      <view class="delivery-qr-dialog">
+        <view class="delivery-qr-head">
+          <view>
+            <text>发货二维码</text>
+            <text>{{ deliveryQrTitle }}</text>
+          </view>
+          <button class="icon-btn" @click="closeDeliveryQr">
+            <uni-icons type="closeempty" size="23" color="#334155" />
+          </button>
+        </view>
+        <view v-if="deliveryQrLoading" class="delivery-qr-state">正在加载发货二维码...</view>
+        <template v-else>
+          <view v-if="deliveryQrImage" class="delivery-qr-code">
+            <image :src="deliveryQrImage" mode="aspectFit" />
+          </view>
+          <view v-else class="delivery-qr-state">当前发货单暂未返回二维码链接。</view>
+          <view class="delivery-qr-info">
+            <text>发货单号</text>
+            <text>{{ deliveryQrDeliveryNo }}</text>
+          </view>
+          <view class="delivery-qr-link">
+            <text>{{ deliveryQrUrl || '暂无扫码链接' }}</text>
+          </view>
+          <view class="delivery-qr-actions">
+            <button :disabled="!deliveryQrUrl" @click="copyDeliveryQrUrl">复制链接</button>
+            <button :disabled="!deliveryQrUrl" @click="openDeliveryQrUrl">打开详情页</button>
+          </view>
+        </template>
       </view>
     </uni-popup>
 
@@ -1209,12 +1257,19 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import qrcodeGenerator from 'qrcode-generator'
 import { supplierResidentAiConversationApi } from '../api/supplier/residentAiConversation'
 import { supplierApi } from '../api/supplier/supplier'
 import { supplierQuoteApi } from '../api/supplier/quote'
 import { authGuard } from '../router/guard'
 import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
+import { openSupplierDeliveryScanResult } from '../../../utils/supplierDeliveryScan'
+import {
+  exportSupplierOrderDeliveryWorkbook,
+  supplierDeliveryExportBatches,
+  supplierDeliveryQrContent
+} from '../../../utils/supplierDeliveryWorkbook'
 import {
   createReconcileDisputeIdempotencyKey,
   latestReconcileDispute,
@@ -1319,6 +1374,14 @@ const statusQueryError = ref('')
 const orderProcessPopup = ref(null)
 const orderProcessLoading = ref(false)
 const orderProcessSubmitting = ref(false)
+const orderProcessReadonly = ref(false)
+const orderPreviewLoading = ref(false)
+const orderExporting = ref(false)
+const deliveryQrPopup = ref(null)
+const deliveryQrLoading = ref(false)
+const deliveryQrDetail = ref({})
+const deliveryQrUrl = ref('')
+const deliveryQrImage = ref('')
 const processDetailsLoading = ref(false)
 const processOrder = ref({})
 const processAvailableDetails = ref([])
@@ -1529,6 +1592,8 @@ const processDestinationLabels = computed(() => processDestinations.value.map(pr
 const processDestinationIndex = computed(() => Math.max(processDestinations.value.findIndex((item) => item.key === processSelectedDestinationKey.value), 0))
 const processDestinationLabel = computed(() => processSelectedDestination.value ? processDestinationText(processSelectedDestination.value) : '请选择本次发货的收货点')
 const processSelectedCount = computed(() => processAvailableDetails.value.filter((item) => item.selected && Number(item.deliveryQty) > 0).length)
+const deliveryQrTitle = computed(() => firstText(orderNo(deliveryQrDetail.value), deliveryQrDetail.value.purchaseOrderNo, deliveryQrDetail.value.purchase_order_no, '已发货订单'))
+const deliveryQrDeliveryNo = computed(() => firstText(deliveryQrDetail.value.deliveryNo, deliveryQrDetail.value.delivery_no, '-'))
 const processBuyerName = computed(() => firstText(
   processOrder.value.buyerName,
   processOrder.value.buyer_name,
@@ -4074,6 +4139,10 @@ function supplierOrderStatusText(order) {
     exception_reported: '异常已上报',
     shipped: '已发货',
     delivered: '已发货',
+    shipping: '发货中',
+    partial_delivery: '部分发货',
+    partial_inbound: '部分收货',
+    inbound: '已收货',
     completed: '已完成'
   }
   return map[status.toLowerCase()] || status || '-'
@@ -4097,9 +4166,13 @@ function supplierOrderShipmentStatus(order) {
     payload.status,
     nestedPayload.status
   ).toLowerCase()
-  if (['shipped', 'delivered', 'shipping', 'partial', 'partial_delivery', '已发货', '已送货', '部分发货'].includes(status)) return 'shipped'
+  if (['shipped', 'delivered', 'shipping', 'partial', 'partial_delivery', 'partial_inbound', 'inbound', '已发货', '已送货', '部分发货', '部分收货', '已收货'].includes(status)) return 'shipped'
   if (supplierOrderHasShipment(order)) return 'shipped'
   return 'not_shipped'
+}
+
+function supplierOrderIsShipped(order = {}) {
+  return supplierOrderShipmentStatus(order) === 'shipped'
 }
 
 function supplierOrderHasShipment(order = {}) {
@@ -5045,6 +5118,7 @@ function resetOrderProcess() {
   processDestinations.value = []
   processSelectedDestinationKey.value = ''
   processForm.value = { logisticsNo: '', expectedArrivalTime: '', remark: '' }
+  orderProcessReadonly.value = false
 }
 
 function closeOrderProcess() {
@@ -5116,6 +5190,229 @@ async function resolveSupplierShipmentOrder(order = {}) {
   } catch (error) {
     console.warn('[supplier-ai] resolve shipment order ignored:', error)
     return getObject(order)
+  }
+}
+
+async function loadSupplierPurchaseOrderForAction(order = {}) {
+  const resolvedOrder = await resolveSupplierShipmentOrder(order)
+  const erpOrderId = supplierOrderErpId(resolvedOrder)
+  if (!erpOrderId) throw new Error('缺少采购订单标识')
+  const response = await supplierApi.getPurchaseOrder(erpOrderId)
+  if (!success(response)) throw new Error(response?.message || '加载订单详情失败')
+  return {
+    erpOrderId,
+    order: { ...getObject(order), ...getObject(resolvedOrder), ...getObject(response.data) }
+  }
+}
+
+async function openOrderPreview(order = {}) {
+  if (orderPreviewLoading.value) return
+  resetOrderProcess()
+  orderProcessReadonly.value = true
+  processOrder.value = getObject(order)
+  orderPreviewLoading.value = true
+  orderProcessLoading.value = true
+  await nextTick()
+  orderProcessPopup.value?.open?.('center')
+  try {
+    const result = await loadSupplierPurchaseOrderForAction(order)
+    processOrder.value = result.order
+  } catch (error) {
+    uni.showToast({ title: error?.message || '订单预览加载失败', icon: 'none' })
+  } finally {
+    orderProcessLoading.value = false
+    orderPreviewLoading.value = false
+  }
+}
+
+function supplierOrderDeliveryRows(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const candidates = [
+    order.lastShipment,
+    order.lastDelivery,
+    order.latestShipment,
+    order.latestDelivery,
+    order.delivery,
+    order.shipment,
+    payload.lastShipment,
+    payload.lastDelivery,
+    payload.latestShipment,
+    payload.latestDelivery,
+    payload.delivery,
+    payload.shipment,
+    nestedPayload.lastShipment,
+    nestedPayload.lastDelivery,
+    nestedPayload.latestShipment,
+    nestedPayload.latestDelivery,
+    nestedPayload.delivery,
+    nestedPayload.shipment,
+    ...getArray(order.shipments),
+    ...getArray(order.deliveries),
+    ...getArray(payload.shipments),
+    ...getArray(payload.deliveries),
+    ...getArray(nestedPayload.shipments),
+    ...getArray(nestedPayload.deliveries)
+  ]
+  return candidates.map(getObject).filter((item) => Object.keys(item).length)
+}
+
+function deliveryId(delivery = {}) {
+  return firstText(delivery.id, delivery.deliveryId, delivery.delivery_id, delivery.supplierDeliveryId, delivery.supplier_delivery_id)
+}
+
+function deliveryQrVersion(delivery = {}) {
+  const version = Number(firstText(delivery.qrVersion, delivery.qr_version, delivery.version, 1))
+  return Number.isInteger(version) && version > 0 ? version : 1
+}
+
+function deliveryQrRawUrl(delivery = {}) {
+  const direct = firstText(delivery.qrCodeUrl, delivery.qr_code_url, delivery.qrcodeUrl, delivery.qrcode_url)
+  if (direct) return direct
+  const token = firstText(delivery.qrToken, delivery.qr_token, delivery.token)
+  if (!token) return ''
+  return `/scan/supplier-delivery?token=${encodeURIComponent(token)}&version=${deliveryQrVersion(delivery)}`
+}
+
+function buildDeliveryQrImage(url = '') {
+  const text = trimText(url)
+  if (!text) return ''
+  try {
+    const qr = qrcodeGenerator(0, 'M')
+    qr.addData(text)
+    qr.make()
+    return qr.createDataURL(7, 8)
+  } catch (error) {
+    console.warn('[supplier-ai] build delivery qr image ignored:', error?.message || error)
+    return ''
+  }
+}
+
+async function loadLatestOrderDeliveryDetail(order = {}) {
+  const resolvedOrder = await resolveSupplierShipmentOrder(order)
+  const erpOrderId = supplierOrderErpId(resolvedOrder)
+  const targetOrderNo = orderNo(resolvedOrder)
+  const embeddedRows = supplierDeliveryExportBatches({ ...getObject(order), ...getObject(resolvedOrder) })
+  const sortedRows = embeddedRows.slice().sort((left, right) => {
+    const leftTime = Date.parse(firstText(left.deliveryTime, left.delivery_time, left.createdAt, left.created_at).replace(' ', 'T')) || 0
+    const rightTime = Date.parse(firstText(right.deliveryTime, right.delivery_time, right.createdAt, right.created_at).replace(' ', 'T')) || 0
+    return rightTime - leftTime
+  })
+  let delivery = sortedRows.find((item) => deliveryQrRawUrl(item)) || sortedRows[0] || {}
+
+  if (!deliveryId(delivery) && (erpOrderId || targetOrderNo)) {
+    const response = await supplierApi.listDeliveries({
+      purchaseOrderId: erpOrderId,
+      purchaseOrderNo: targetOrderNo,
+      pageNum: 1,
+      pageSize: 10
+    })
+    if (success(response)) {
+      const rows = normalizeList(response)
+      delivery = rows.find((item) => deliveryQrRawUrl(item)) || rows[0] || delivery
+    }
+  }
+
+  const id = deliveryId(delivery)
+  if (id) {
+    const detailResponse = await supplierApi.getDelivery(id)
+    if (success(detailResponse)) return { ...getObject(delivery), ...getObject(detailResponse.data) }
+  }
+  return getObject(delivery)
+}
+
+function closeDeliveryQr() {
+  deliveryQrPopup.value?.close?.()
+}
+
+async function openOrderDeliveryQr(order = {}) {
+  if (deliveryQrLoading.value) return
+  deliveryQrDetail.value = getObject(order)
+  deliveryQrUrl.value = ''
+  deliveryQrImage.value = ''
+  deliveryQrLoading.value = true
+  await nextTick()
+  deliveryQrPopup.value?.open?.('center')
+  try {
+    const detail = await loadLatestOrderDeliveryDetail(order)
+    deliveryQrDetail.value = { ...getObject(order), ...detail }
+    const url = supplierDeliveryQrContent(detail, {
+      ...getObject(order),
+      purchaseOrderId: supplierOrderErpId(order)
+    })
+    deliveryQrUrl.value = url
+    deliveryQrImage.value = buildDeliveryQrImage(url)
+    if (!url) uni.showToast({ title: '当前发货单暂未生成二维码', icon: 'none' })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '加载发货二维码失败', icon: 'none' })
+  } finally {
+    deliveryQrLoading.value = false
+  }
+}
+
+function copyDeliveryQrUrl() {
+  if (!deliveryQrUrl.value) return
+  uni.setClipboardData({
+    data: deliveryQrUrl.value,
+    success: () => uni.showToast({ title: '二维码链接已复制', icon: 'none' })
+  })
+}
+
+function openDeliveryQrUrl() {
+  if (!deliveryQrUrl.value) return
+  if (!openSupplierDeliveryScanResult(deliveryQrUrl.value) && typeof window !== 'undefined') {
+    window.open(deliveryQrUrl.value, '_blank')
+  }
+}
+
+function openExportedSupplierOrderFile(file, order = {}) {
+  if (!file) return
+  const filePath = firstText(file.tempFilePath, file.filePath)
+  const fileName = firstText(file.fileName, `${orderNo(order) || '供应商订单'}.xlsx`)
+  if (filePath && file.isObjectUrl && typeof document !== 'undefined') {
+    const link = document.createElement('a')
+    link.href = filePath
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => {
+      if (typeof URL !== 'undefined') URL.revokeObjectURL(filePath)
+    }, 60 * 1000)
+    return
+  }
+  if (filePath && typeof uni.openDocument === 'function') {
+    uni.openDocument({
+      filePath,
+      fileType: 'xlsx',
+      showMenu: true,
+      fail: () => uni.showToast({ title: '文件已导出，请在下载目录查看', icon: 'none' })
+    })
+    return
+  }
+  uni.showToast({ title: '导出成功', icon: 'success' })
+}
+
+async function exportOrderExcel(order = {}) {
+  if (orderExporting.value) return
+  orderExporting.value = true
+  uni.showLoading({ title: '正在导出', mask: true })
+  try {
+    const result = await loadSupplierPurchaseOrderForAction(order)
+    let exportOrder = { ...result.order, purchaseOrderId: result.erpOrderId }
+    if (!supplierDeliveryExportBatches(exportOrder).length) {
+      const delivery = await loadLatestOrderDeliveryDetail(exportOrder)
+      if (Object.keys(getObject(delivery)).length) {
+        exportOrder = { ...exportOrder, deliveryBatches: [delivery], deliveries: [delivery] }
+      }
+    }
+    await exportSupplierOrderDeliveryWorkbook(exportOrder)
+    uni.showToast({ title: '导出成功', icon: 'success' })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '导出 Excel 失败', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+    orderExporting.value = false
   }
 }
 
@@ -5908,9 +6205,10 @@ onShow(() => {
 .reconcile-chain-attachments text { flex:1; min-width:0; color:#475569; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .reconcile-chain-attachments button { width:auto; height:42rpx; min-height:42rpx; margin:0; padding:0 9rpx; border:0; background:transparent; color:#dc2626; font-size:18rpx; }
 .top-notice { margin-bottom:14rpx; color:#475569; font-size:23rpx; text-align:center; }
-.order-head-row { align-items:center; }
-.order-head-row > view:first-child { flex:1; min-width:0; }
-.order-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10rpx; }
+.order-head-row { display:grid; grid-template-columns:minmax(0, 1fr); align-items:start; gap:12rpx; }
+.order-head-row > view:first-child { min-width:0; }
+.order-actions { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10rpx; }
+.order-actions .small-btn,.order-actions .primary-small { width:100%; padding:0 10rpx; font-size:22rpx; white-space:nowrap; }
 .order-search { height:66rpx; margin-bottom:14rpx; padding:0 12rpx 0 18rpx; border:1rpx solid #cfdbe8; border-radius:12rpx; background:#fff; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
 .order-search input { flex:1; min-width:0; height:60rpx; color:#0f172a; font-size:24rpx; }
 .query-btn { height:50rpx; min-height:50rpx; padding:0 18rpx; }
@@ -5936,8 +6234,13 @@ onShow(() => {
 .status-pill { flex:0 0 auto; align-self:flex-start; padding:5rpx 12rpx; border-radius:999rpx; background:#eff6ff; border:1rpx solid #bfdbfe; color:#2563eb; font-size:20rpx; font-weight:900; }
 .supplier-order-actions { padding:0 16rpx 16rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
 .supplier-order-actions button { height:64rpx; min-height:64rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:900; }
+.supplier-order-actions.shipped-actions { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+.supplier-order-actions.shipped-actions button { padding:0 10rpx; font-size:22rpx; }
 .shipment-button { border:1rpx solid #2f6f5f; background:#2f6f5f; color:#fff; }
 .exception-button { border:1rpx solid #fca5a5; background:#fff; color:#dc2626; }
+.preview-button,.qr-button,.export-button { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
+.qr-button { border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }
+.export-button { border-color:#bbf7d0; background:#f0fdf4; color:#15803d; }
 .supplier-order-detail { margin:0 16rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow:hidden; }
 .detail-state { padding:28rpx 16rpx; color:#64748b; font-size:22rpx; text-align:center; }
 .detail-state.error { color:#dc2626; background:#fff1f2; }
@@ -6096,6 +6399,23 @@ onShow(() => {
 .order-process-footer { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; }
 .order-process-footer button { width:100%; height:74rpx; min-height:74rpx; margin:0; border:0; border-radius:12rpx; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:9rpx; font-size:26rpx; font-weight:900; }
 .order-process-footer button[disabled] { background:#94b0a9; color:#fff; opacity:1; }
+.delivery-qr-dialog { width:min(650rpx, calc(100vw - 52rpx)); border-radius:20rpx; background:#fff; box-shadow:0 28rpx 70rpx rgba(15,23,42,.25); overflow:hidden; }
+.delivery-qr-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.delivery-qr-head > view { min-width:0; display:grid; gap:4rpx; }
+.delivery-qr-head text:first-child { color:#0f172a; font-size:29rpx; font-weight:900; }
+.delivery-qr-head text:last-child { color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-qr-state { margin:24rpx; padding:46rpx 20rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#f8fafc; color:#64748b; font-size:23rpx; text-align:center; }
+.delivery-qr-code { width:360rpx; height:360rpx; margin:28rpx auto 18rpx; padding:18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-sizing:border-box; }
+.delivery-qr-code image { width:100%; height:100%; display:block; }
+.delivery-qr-info { margin:0 24rpx 14rpx; padding:14rpx 16rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.delivery-qr-info text:first-child { flex:0 0 auto; color:#64748b; font-size:21rpx; }
+.delivery-qr-info text:last-child { min-width:0; color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-qr-link { margin:0 24rpx 20rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; }
+.delivery-qr-link text { color:#475569; font-size:20rpx; line-height:1.45; word-break:break-all; }
+.delivery-qr-actions { padding:0 24rpx 24rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
+.delivery-qr-actions button { height:66rpx; min-height:66rpx; margin:0; border:1rpx solid #2f6f5f; border-radius:10rpx; background:#fff; color:#2f6f5f; font-size:23rpx; font-weight:900; }
+.delivery-qr-actions button:nth-child(2) { background:#2f6f5f; color:#fff; }
+.delivery-qr-actions button[disabled] { opacity:.55; }
 .supplier-quote-sheet { max-height:88vh; padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); background:#fff; display:flex; flex-direction:column; }
 .supplier-quote-head { flex:0 0 auto; padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
 .supplier-quote-title { display:block; color:#0f172a; font-size:31rpx; font-weight:900; }
