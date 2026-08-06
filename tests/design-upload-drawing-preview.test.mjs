@@ -9,8 +9,12 @@ test('design upload mobile previews hardware drawings like the web page', () => 
   assert.match(pageSource, /drawing_preview_url[\s\S]*drawingPreviewUrl/, 'preview should support snake_case and camelCase response fields')
   assert.match(pageSource, /drawing_source[\s\S]*drawingSource/, 'preview should support both drawing source field styles')
   assert.match(pageSource, /source === '附图订购'[\s\S]*\/entrust\/drawing\/preview-file\//, 'attached-order drawings should use the drawing preview endpoint')
-  assert.match(pageSource, /source === '米思米'[\s\S]*\/design\/upload\/misumi-drawing-preview/, 'Misumi drawings should use the same preview endpoint as web')
-  assert.match(pageSource, /\/design\/upload\/standard-drawing-preview/, 'standard drawings should use the same preview endpoint as web')
+  // The backend dropped standard-drawing-preview and misumi-drawing-preview and
+  // now ships drawing_preview_url with the parse result instead.
+  assert.doesNotMatch(pageSource, /\/design\/upload\/misumi-drawing-preview/, 'the retired Misumi preview endpoint must not be called')
+  assert.doesNotMatch(pageSource, /\/design\/upload\/standard-drawing-preview/, 'the retired standard drawing preview endpoint must not be called')
+  assert.match(pageSource, /drawingStatus !== 'has_drawing'\) return false/, 'preview should require a row that claims a drawing')
+  assert.match(pageSource, /accessStatus === 'unavailable'\) return false/, 'preview should skip rows whose drawing file is unreachable')
   assert.match(pageSource, /uni\.downloadFile\([\s\S]*Authorization:\s*`Bearer \$\{token\}`/, 'drawing downloads should carry the current login token')
   assert.match(pageSource, /uni\.previewImage\(\{[\s\S]*current:\s*filePath[\s\S]*urls:\s*\[filePath\]/, 'downloaded image drawings should open in the native image preview')
 })

@@ -139,6 +139,29 @@ export const designUploadApi = {
     }
   },
 
+  // Steel-only: recomputes ERP pricing for the given preview rows.
+  async reprice(data = {}) {
+    try {
+      const response = await http.post('/design/upload/reprice', data, { timeout: TIMEOUT })
+      return normalizeResponse(response, '钢料重新核价成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '钢料核价失败，请稍后重试', { data: {} })
+    }
+  },
+
+  async confirmMoldRepairQuantity(exceptionId, data = {}) {
+    try {
+      const response = await http.post(
+        `/design/upload/mold-repair/${encodeURIComponent(exceptionId)}/quantity/confirm`,
+        data,
+        { timeout: TIMEOUT }
+      )
+      return normalizeResponse(response, '新图数量确认成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '新图数量确认失败', { data: {} })
+    }
+  },
+
   async confirmImport(data = {}) {
     try {
       const response = await http.post('/design/upload/confirm-import', data, { timeout: TIMEOUT })

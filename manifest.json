@@ -146,6 +146,14 @@
                 },
                 {
                     "type" : "file",
+                    "value" : "api/design/drawingVersion.js"
+                },
+                {
+                    "type" : "file",
+                    "value" : "api/design/standardHardware.js"
+                },
+                {
+                    "type" : "file",
                     "value" : "api/design/upload.js"
                 },
                 {

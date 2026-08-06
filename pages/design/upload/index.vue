@@ -207,6 +207,66 @@
                   <text class="material-subtitle">{{ displayText(item.summary || item.message || item.reason || item.exceptionReason || item.exception_reason) }}</text>
                 </view>
               </view>
+              <view class="main-fields quantity-fields">
+                <view class="field-cell">
+                  <text>旧图数量</text>
+                  <text>{{ repairQuantityText(item, 'oldQty', 'old_qty') }}</text>
+                </view>
+                <view class="field-cell primary">
+                  <text>新图数量</text>
+                  <text>{{ repairQuantityText(item, 'newQty', 'new_qty') }}</text>
+                </view>
+                <view class="field-cell">
+                  <text>单位</text>
+                  <text>{{ repairUnitText(item) }}</text>
+                </view>
+              </view>
+
+              <view class="main-fields quantity-fields">
+                <view class="field-cell">
+                  <text>已下单</text>
+                  <text>{{ repairOrderedText(item) }}</text>
+                </view>
+                <view :class="repairShortage(item) > 0 ? 'field-cell warning' : 'field-cell'">
+                  <text>缺少</text>
+                  <text>{{ numberText(repairShortage(item)) }}</text>
+                </view>
+                <view class="field-cell">
+                  <text>业务来源</text>
+                  <text>{{ repairBusinessCategoryLabel(item) }}</text>
+                </view>
+              </view>
+
+              <view v-if="needsQuantityConfirm(item)" class="repair-confirm">
+                <text class="repair-confirm-label">新图数量待人工确认</text>
+                <view class="repair-confirm-row">
+                  <input
+                    v-model="item.quantityDraft"
+                    class="steel-quantity-input"
+                    type="number"
+                    placeholder="新图数量"
+                    placeholder-class="input-placeholder"
+                  />
+                  <button
+                    class="primary-btn repair-confirm-btn"
+                    :disabled="quantityConfirmingId === String(repairExceptionId(item))"
+                    @click="confirmRepairQuantity(item)"
+                  >
+                    {{ quantityConfirmingId === String(repairExceptionId(item)) ? '确认中...' : '确认' }}
+                  </button>
+                </view>
+              </view>
+
+              <view class="repair-tags">
+                <text :class="repairInboundClass(item)">{{ repairInboundLabel(item) }}</text>
+                <text class="repair-tag">{{ repairHandlingLabel(item) }}</text>
+                <text v-if="displayText(repairStageLabel(item), '')" class="repair-tag">{{ repairStageLabel(item) }}</text>
+              </view>
+
+              <text v-if="displayText(repairReceiverText(item), '')" class="repair-receiver">
+                接收方：{{ repairReceiverText(item) }}
+              </text>
+
               <view class="material-meta">
                 <text v-if="displayText(item.material, '')">材质 {{ displayText(item.material) }}</text>
                 <text v-if="displayText(item.exceptionId || item.exception_id, '')">异常ID {{ displayText(item.exceptionId || item.exception_id) }}</text>
@@ -360,6 +420,39 @@
                   <view v-if="displayText(rowValue(item, 'angle_degree', 'angleDegree'), '')"><text>度数</text><text>{{ displayText(rowValue(item, 'angle_degree', 'angleDegree')) }}</text></view>
                   <view v-if="displayText(rowValue(item, 'deep_cooling', 'deepCooling'), '')"><text>深冷</text><text>{{ displayText(rowValue(item, 'deep_cooling', 'deepCooling')) }}</text></view>
                 </view>
+              </view>
+
+              <view v-if="sheetType === 'steel'" class="pricing-fields">
+                <view class="pricing-field">
+                  <text>核算单价</text>
+                  <text>{{ item._steel_price_loading ? '核算中' : accountingUnitPriceText(item) }}</text>
+                </view>
+                <view class="pricing-field">
+                  <text>核算金额</text>
+                  <text>{{ item._steel_price_loading ? '核算中' : accountingAmountText(item) }}</text>
+                </view>
+                <view class="pricing-field">
+                  <text>价格来源</text>
+                  <text>{{ displayText(rowValue(item, 'final_price_source', 'finalPriceSource')) }}</text>
+                </view>
+              </view>
+
+              <view v-if="sheetType === 'steel' && hasSteelTolerance(item)" class="row-tolerance">
+                <view class="row-tolerance-head">
+                  <text>允许公差</text>
+                  <text>{{ steelToleranceValue(item, 'tier') }}</text>
+                </view>
+                <view class="row-tolerance-grid">
+                  <view><text>长度</text><text>{{ steelToleranceValue(item, 'lengthRange') }}</text></view>
+                  <view><text>宽度</text><text>{{ steelToleranceValue(item, 'widthRange') }}</text></view>
+                  <view><text>厚度</text><text>{{ steelToleranceValue(item, 'thicknessRange') }}</text></view>
+                  <view><text>对角</text><text>{{ steelToleranceValue(item, 'diagonalTolerance') }}</text></view>
+                </view>
+              </view>
+
+              <view v-if="sheetType === 'steel'" class="calculation-field">
+                <text>计算过程</text>
+                <text>{{ accountingCalculation(item) }}</text>
               </view>
 
               <view v-if="sheetType === 'hardware' && isAttachedOrderRow(item)" class="attached-order-fields">
@@ -694,6 +787,7 @@ const COLLAPSED_ROW_COUNT = 8
 
 const currentCard = reactive(createEmptyCard())
 const repairCard = reactive(createEmptyRepairCard())
+const quantityConfirmingId = ref('')
 
 const sheetTypeOptions = [
   { text: '五金清单', tabText: '五金', value: 'hardware', short: '五', desc: '标准件、外购件清单', accept: 'Excel/CSV' },
@@ -1021,6 +1115,13 @@ function normalizeSteelPreviewRow(row = {}) {
   })
   if (row.material_shape === '圆环') row.material_shape = '圆环料'
   if (!row.material_type && row.material_shape) row.material_type = row.material_shape
+  // Steel rows must carry a 是/否 时效处理; default it and flag the row so the
+  // price gets recalculated against that default.
+  if (!['是', '否'].includes(trimText(row.post_treatment))) {
+    row.post_treatment = '否'
+    row.postTreatment = '否'
+    row._requires_default_aging_reprice = true
+  }
   return row
 }
 
@@ -1112,6 +1213,21 @@ function normalizeCard(rawSource = {}) {
   return card
 }
 
+// Seeds quantityDraft from the recognized new quantity so the confirm input
+// starts on the value the parser proposed.
+function normalizeRepairExceptions(value) {
+  if (!Array.isArray(value)) return []
+  return value.map((row) => {
+    if (!row || typeof row !== 'object') return row
+    const recognition = row.quantityRecognition || row.quantity_recognition || {}
+    const suggested = recognition.newQty ?? recognition.new_qty
+    return {
+      ...row,
+      quantityDraft: Number.isFinite(Number(suggested)) && Number(suggested) > 0 ? Number(suggested) : '',
+    }
+  })
+}
+
 function normalizeRepairCard(source = {}, fileName = '') {
   return {
     ...createEmptyRepairCard(),
@@ -1122,7 +1238,7 @@ function normalizeRepairCard(source = {}, fileName = '') {
     summaryAdd: Number(source.summaryAdd ?? source.summary_add ?? 0),
     summaryDelete: Number(source.summaryDelete ?? source.summary_delete ?? 0),
     totalExceptions: Number(source.totalExceptions ?? source.total_exceptions ?? 0),
-    exceptions: Array.isArray(source.exceptions) ? source.exceptions : [],
+    exceptions: normalizeRepairExceptions(source.exceptions),
     warnings: normalizeList(source.warnings),
     errors: normalizeList(source.errors),
     statusText: source.message ?? source.statusText ?? source.status_text ?? '已处理',
@@ -1135,6 +1251,7 @@ function applyCard(source) {
   previewRows.value = [...currentCard.previewRows]
   listExpanded.value = false
   loaded.value = true
+  repriceDefaultedAgingRows()
 }
 
 function mergeValidationResult(card = currentCard, validation = {}) {
@@ -1788,6 +1905,166 @@ function repairKey(item, index) {
   return item.exceptionId || item.exception_id || item.partNo || item.part_no || index
 }
 
+function repairExceptionId(item = {}) {
+  return item.exceptionId ?? item.exception_id ?? ''
+}
+
+function repairSection(item = {}, ...keys) {
+  for (const key of keys) {
+    const value = item[key]
+    if (value && typeof value === 'object') return value
+  }
+  return {}
+}
+
+function repairQuantityText(item = {}, ...keys) {
+  const recognition = repairSection(item, 'quantityRecognition', 'quantity_recognition')
+  const value = rowValue(recognition, ...keys)
+  return value === '' ? '-' : numberText(value)
+}
+
+function repairUnitText(item = {}) {
+  const recognition = repairSection(item, 'quantityRecognition', 'quantity_recognition')
+  return displayText(recognition.unit, 'PCS')
+}
+
+function repairOrderedText(item = {}) {
+  const comparison = repairSection(item, 'quantityComparison', 'quantity_comparison')
+  const value = rowValue(comparison, 'orderedQty', 'ordered_qty', 'mergedOrderedQty', 'merged_ordered_qty')
+  return value === '' ? '-' : numberText(value)
+}
+
+function repairShortage(item = {}) {
+  const comparison = repairSection(item, 'quantityComparison', 'quantity_comparison')
+  return numberValue(rowValue(comparison, 'shortageQty', 'shortage_qty'))
+}
+
+const REPAIR_BUSINESS_CATEGORY_LABELS = {
+  purchase: '采购',
+  outsource: '委外',
+  entrust: '委托',
+  production: '生产',
+}
+
+function repairBusinessCategoryLabel(item = {}) {
+  const receiver = repairSection(item, 'receiver')
+  const category = trimText(rowValue(receiver, 'businessCategory', 'business_category'))
+  return REPAIR_BUSINESS_CATEGORY_LABELS[category] || displayText(category)
+}
+
+const REPAIR_RECEIVER_TYPE_LABELS = {
+  supplier: '供应商',
+  processor: '加工商',
+  partner: '合作方',
+}
+
+function repairReceiverText(item = {}) {
+  const receiver = repairSection(item, 'receiver')
+  const status = trimText(rowValue(receiver, 'receiverStatus', 'receiver_status'))
+  const name = trimText(rowValue(receiver, 'receiverName', 'receiver_name'))
+  const type = trimText(rowValue(receiver, 'receiverType', 'receiver_type'))
+  const typeLabel = REPAIR_RECEIVER_TYPE_LABELS[type] || type
+
+  if (status === 'partner_bound') {
+    const receiverId = trimText(rowValue(receiver, 'receiverId', 'receiver_id'))
+    return [typeLabel, name || (receiverId ? `ID ${receiverId}` : '')].filter(Boolean).join('：')
+  }
+  if (status === 'multiple_candidates') {
+    const candidates = rowValue(receiver, 'candidateReceivers', 'candidate_receivers')
+    const count = Array.isArray(candidates) ? candidates.length : 0
+    return count ? `${count} 个候选订单` : '待确认候选订单'
+  }
+  if (status === 'type_matched') {
+    return [typeLabel, '待绑定公司'].filter(Boolean).join(' · ')
+  }
+  return trimText(rowValue(receiver, 'matchReason', 'match_reason'))
+}
+
+function repairInboundLabel(item = {}) {
+  const inbound = repairSection(item, 'inbound')
+  if (inbound.isInbound ?? inbound.is_inbound) return '已入库'
+  if (trimText(rowValue(inbound, 'checkStatus', 'check_status')) === 'ok') return '未入库'
+  return '入库查询失败'
+}
+
+function repairInboundClass(item = {}) {
+  const inbound = repairSection(item, 'inbound')
+  if (inbound.isInbound ?? inbound.is_inbound) return 'repair-tag is-danger'
+  if (trimText(rowValue(inbound, 'checkStatus', 'check_status')) === 'ok') return 'repair-tag is-success'
+  return 'repair-tag is-warning'
+}
+
+// Mirrors the web client's 处理方式 column so mobile reviewers see the same
+// verdict on every exception row.
+function repairHandlingLabel(item = {}) {
+  if (!(item.actionable ?? item.is_actionable)) return '仅展示'
+  const inbound = repairSection(item, 'inbound')
+  if (inbound.isInbound ?? inbound.is_inbound) return '待驳回'
+  if (needsQuantityConfirm(item)) return '待确认数量'
+  const receiver = repairSection(item, 'receiver')
+  const status = trimText(rowValue(receiver, 'receiverStatus', 'receiver_status'))
+  if (['type_matched', 'partner_bound', 'multiple_candidates', 'multi_category_matched'].includes(status)) {
+    return '可审批'
+  }
+  return '待选择类型'
+}
+
+function repairStageLabel(item = {}) {
+  const partStatus = repairSection(item, 'partStatus', 'part_status')
+  return trimText(rowValue(partStatus, 'stageLabel', 'stage_label'))
+}
+
+function needsQuantityConfirm(item = {}) {
+  const recognition = repairSection(item, 'quantityRecognition', 'quantity_recognition')
+  const status = trimText(rowValue(recognition, 'status'))
+  return Boolean(item.actionable ?? item.is_actionable) && status === 'needs_confirmation'
+}
+
+async function confirmRepairQuantity(item = {}) {
+  const exceptionId = repairExceptionId(item)
+  if (!exceptionId || quantityConfirmingId.value) return
+
+  const newQty = Number(item.quantityDraft)
+  if (!Number.isFinite(newQty) || newQty < 1) {
+    toast.showToast('请输入不小于 1 的新图数量')
+    return
+  }
+
+  quantityConfirmingId.value = String(exceptionId)
+  try {
+    const response = await designUploadApi.confirmMoldRepairQuantity(exceptionId, { newQty })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '新图数量确认失败')
+      return
+    }
+    toast.showSuccessToast('新图数量已确认')
+    applyRepairQuantityResult(item, response.data)
+  } finally {
+    quantityConfirmingId.value = ''
+  }
+}
+
+// The confirm endpoint returns the recalculated row, so patch it in place
+// instead of forcing the user to re-upload the drawing.
+function applyRepairQuantityResult(item, data) {
+  const payload = data && typeof data === 'object' ? data : {}
+  const recognition = repairSection(payload, 'quantityRecognition', 'quantity_recognition')
+  const comparison = repairSection(payload, 'quantityComparison', 'quantity_comparison')
+
+  if (Object.keys(recognition).length) {
+    item.quantityRecognition = { ...repairSection(item, 'quantityRecognition', 'quantity_recognition'), ...recognition }
+  } else {
+    const current = repairSection(item, 'quantityRecognition', 'quantity_recognition')
+    item.quantityRecognition = { ...current, newQty: Number(item.quantityDraft), status: 'confirmed' }
+  }
+  if (Object.keys(comparison).length) {
+    item.quantityComparison = { ...repairSection(item, 'quantityComparison', 'quantity_comparison'), ...comparison }
+  }
+  if (payload.inbound) item.inbound = { ...repairSection(item, 'inbound'), ...payload.inbound }
+  if (payload.receiver) item.receiver = { ...repairSection(item, 'receiver'), ...payload.receiver }
+  item.quantityDraft = ''
+}
+
 function rowTitle(item = {}, index = 0) {
   return displayText(rowValue(item, 'item_name', 'material_name', 'materialName', 'name', 'part_name', 'partName'), `明细 ${index + 1}`)
 }
@@ -1967,7 +2244,10 @@ function recalculateSteelRow(item) {
   item.unit_weight = Number(unitWeight.toFixed(4))
   item.unitWeight = item.unit_weight
   item.weight = Number((unitWeight * numberValue(rowValue(item, 'qty', 'quantity'))).toFixed(4))
+  // Show a locally derived amount immediately, then let the backend overwrite it
+  // with the authoritative ERP price.
   recalculateSteelPricing(item)
+  requestSteelReprice(item)
 }
 
 function recalculateSteelPricing(item) {
@@ -1982,8 +2262,149 @@ function recalculateSteelPricing(item) {
   item.totalPrice = amount
 }
 
+// Pricing fields the backend owns. Cleared before every reprice so a stale
+// price is never shown next to new dimensions.
+const STEEL_PRICE_FIELDS = [
+  'unit_price', 'unitPrice', 'material_unit_price', 'materialUnitPrice',
+  'material_amount', 'materialAmount', 'total_price', 'totalPrice',
+  'final_price_source', 'finalPriceSource', 'steel_surcharge_amount', 'steelSurchargeAmount',
+  'steel_base_unit_price', 'steelBaseUnitPrice', 'steel_surcharge_piece_fee', 'steelSurchargePieceFee',
+  'steel_surcharge_rule_ids', 'steelSurchargeRuleIds',
+  'steel_aging_price_id', 'steelAgingPriceId', 'steel_aging_unit_price', 'steelAgingUnitPrice',
+  'steel_aging_partner_id', 'steelAgingPartnerId', 'steel_aging_partner_name', 'steelAgingPartnerName',
+]
+
+function clearSteelPricing(item) {
+  STEEL_PRICE_FIELDS.forEach((key) => { item[key] = null })
+}
+
+function setCalculationProcess(item, text) {
+  item.calculation_process = text
+  item.calculationProcess = text
+}
+
+function clearFailedSteelPrice(item) {
+  clearSteelPricing(item)
+  setCalculationProcess(item, '核价失败，请重新选择时效处理或修改尺寸后重试')
+}
+
+// Guards against out-of-order responses when a row is edited repeatedly.
+const repriceTokens = new WeakMap()
+
+function requestSteelReprice(item) {
+  if (!item || sheetType.value !== 'steel') return
+  clearSteelPricing(item)
+  const treatment = trimText(rowValue(item, 'post_treatment', 'postTreatment'))
+  if (!['是', '否'].includes(treatment)) {
+    item.post_treatment = '否'
+    item.postTreatment = '否'
+  }
+  setCalculationProcess(item, '正在按ERP价格重新核算...')
+  repriceSteelRow(item)
+}
+
+async function repriceSteelRow(item) {
+  const token = (repriceTokens.get(item) || 0) + 1
+  repriceTokens.set(item, token)
+  item._steel_price_loading = true
+  try {
+    const payload = { ...item }
+    delete payload._steel_price_loading
+    const response = await designUploadApi.reprice({
+      sheetType: 'steel',
+      previewRows: [payload],
+    })
+    if (repriceTokens.get(item) !== token) return
+    if (response.code !== API_CODE_SUCCESS) {
+      clearFailedSteelPrice(item)
+      toast.showErrorToast(response.message || '钢料核价失败，请稍后重试')
+      return
+    }
+    const data = response.data && typeof response.data === 'object' ? response.data : {}
+    const pricedRow = (data.previewRows || data.preview_rows || [])[0]
+    if (pricedRow) Object.assign(item, pricedRow)
+    const warnings = normalizeList(data.warnings)
+    if (warnings.length) toast.showToast(warnings.join('；'))
+  } finally {
+    if (repriceTokens.get(item) === token) item._steel_price_loading = false
+  }
+}
+
+// Steel rows arriving without a valid 时效处理 are defaulted and repriced, so the
+// list never shows a price that predates the default.
+function repriceDefaultedAgingRows() {
+  if (sheetType.value !== 'steel') return
+  currentCard.previewRows.forEach((row) => {
+    if (!row || !row._requires_default_aging_reprice) return
+    delete row._requires_default_aging_reprice
+    setCalculationProcess(row, '正在按ERP基础价格核算...')
+    requestSteelReprice(row)
+  })
+}
+
 function dimensionText(value) {
   return numberValue(value).toFixed(4).replace(/\.?0+$/, '') || '0'
+}
+
+// Steel tolerance derivation, mirroring the web client's steelTolerance.js.
+function parseToleranceRange(value) {
+  const values = String(value || '').match(/[+-]?\d+(?:\.\d+)?/g)
+  if (!values || values.length < 2) return null
+  const range = values.slice(0, 2).map(Number)
+  return range.every(Number.isFinite) ? range : null
+}
+
+function formatAllowedRange(nominalValue, toleranceValue) {
+  const nominal = optionalNumber(nominalValue)
+  const range = parseToleranceRange(toleranceValue)
+  if (nominal === null || nominal <= 0 || !range) return '-'
+  return `${dimensionText(nominal + range[0])}～${dimensionText(nominal + range[1])}`
+}
+
+function toleranceRuleBySequence(rules, sequence) {
+  return rules.find((rule) => Number(rule?.seq) === sequence) || rules[sequence - 1] || null
+}
+
+const EMPTY_STEEL_TOLERANCE = Object.freeze({
+  tier: '-',
+  lengthRange: '-',
+  widthRange: '-',
+  thicknessRange: '-',
+  diagonalTolerance: '-',
+})
+
+function calculateSteelTolerance(item = {}) {
+  if (materialShape(item) !== '方料') return EMPTY_STEEL_TOLERANCE
+
+  const length = optionalNumber(item.length)
+  const width = optionalNumber(item.width)
+  if (length === null || width === null || length <= 0 || width <= 0) return EMPTY_STEEL_TOLERANCE
+
+  const specification = Math.max(length, width)
+  const sequence = specification <= 500 ? 1 : specification <= 800 ? 2 : 3
+  const rules = steelToleranceRows.value
+  const rule = toleranceRuleBySequence(Array.isArray(rules) ? rules : [], sequence)
+  if (!rule) return EMPTY_STEEL_TOLERANCE
+
+  const lengthTolerance = rule.length_tol ?? rule.lengthTol
+  const thicknessTolerance = rule.thick_tol ?? rule.thickTol
+  const diagonalTolerance = rule.diag_tol ?? rule.diagTol
+  return {
+    tier: String(rule.spec || '-'),
+    // Width intentionally uses the length tolerance, matching the web client.
+    lengthRange: formatAllowedRange(length, lengthTolerance),
+    widthRange: formatAllowedRange(width, lengthTolerance),
+    thicknessRange: formatAllowedRange(item.height, thicknessTolerance),
+    diagonalTolerance: String(diagonalTolerance || '-'),
+  }
+}
+
+function steelToleranceValue(item = {}, field) {
+  return calculateSteelTolerance(item)[field] || '-'
+}
+
+function hasSteelTolerance(item = {}) {
+  return calculateSteelTolerance(item).tier !== '-'
 }
 
 function unitWeightText(item = {}) {
@@ -2075,19 +2496,16 @@ function drawingFileName(item = {}) {
   return displayText(rowValue(item, 'drawing_file_name', 'drawingFileName', 'drawing_name', 'drawingName'), '图纸')
 }
 
+// The backend now ships drawing_preview_url with the parse result. The old
+// standard-drawing-preview / misumi-drawing-preview endpoints were removed, so
+// only the server-provided URL (or an attached-order drawing id) is used.
 function drawingPreviewUrl(item = {}) {
   const explicitUrl = displayText(rowValue(item, 'drawing_preview_url', 'drawingPreviewUrl'), '')
   if (explicitUrl) return explicitUrl
 
   const source = displayText(rowValue(item, 'drawing_source', 'drawingSource'), '')
   const drawingId = rowValue(item, 'drawing_id', 'drawingId')
-  const fileName = displayText(rowValue(item, 'drawing_file_name', 'drawingFileName'), '')
-  const category = displayText(rowValue(item, 'drawing_part_category', 'drawingPartCategory'), '')
   if (source === '附图订购' && drawingId) return `/entrust/drawing/preview-file/${encodeURIComponent(drawingId)}`
-  if (source === '米思米' && fileName && category) {
-    return `/design/upload/misumi-drawing-preview?category=${encodeURIComponent(category)}&fileName=${encodeURIComponent(fileName)}`
-  }
-  if (fileName) return `/design/upload/standard-drawing-preview?fileName=${encodeURIComponent(fileName)}`
   return ''
 }
 
@@ -2100,7 +2518,13 @@ function absoluteDrawingUrl(item = {}) {
   return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
 }
 
+// Same gate as the web preview table: the row must claim a drawing, the file
+// must be reachable, and a preview URL must exist.
 function canPreviewDrawing(item = {}) {
+  const drawingStatus = displayText(rowValue(item, 'drawing_status', 'drawingStatus'), '')
+  const accessStatus = displayText(rowValue(item, 'drawing_access_status', 'drawingAccessStatus'), '')
+  if (drawingStatus && drawingStatus !== 'has_drawing') return false
+  if (accessStatus === 'unavailable') return false
   return Boolean(absoluteDrawingUrl(item))
 }
 
@@ -2285,6 +2709,19 @@ button::after { border:0; }
 .field-cell text:last-child { display:block; margin-top:6rpx; font-size:24rpx; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .field-cell.primary text:last-child { color:#2563eb; }
 .steel-quantity-input { width:100%; height:38rpx; margin-top:4rpx; padding:0; color:#2563eb; font-size:24rpx; line-height:38rpx; font-weight:900; box-sizing:border-box; }
+.field-cell.warning { background:#fff7ed; border-color:#fed7aa; }
+.field-cell.warning text:last-child { color:#c2410c; }
+.repair-confirm { margin-top:14rpx; padding:16rpx; border-radius:14rpx; background:#fff7ed; border:2rpx solid #fed7aa; }
+.repair-confirm-label { display:block; font-size:21rpx; font-weight:900; color:#c2410c; }
+.repair-confirm-row { display:flex; align-items:center; gap:12rpx; margin-top:12rpx; }
+.repair-confirm-row .steel-quantity-input { flex:1; min-width:0; height:64rpx; margin-top:0; padding:0 16rpx; border:2rpx solid #fed7aa; border-radius:12rpx; background:#fff; line-height:64rpx; }
+.repair-confirm-btn { flex:0 0 auto; width:150rpx; height:64rpx; margin:0; border:0; border-radius:12rpx; font-size:24rpx; }
+.repair-tags { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:14rpx; }
+.repair-tag { padding:8rpx 14rpx; border-radius:10rpx; background:#f1f5f9; color:#475569; font-size:20rpx; font-weight:800; }
+.repair-tag.is-success { background:#f0fdf4; color:#16a34a; }
+.repair-tag.is-danger { background:#fef2f2; color:#dc2626; }
+.repair-tag.is-warning { background:#fff7ed; color:#c2410c; }
+.repair-receiver { display:block; margin-top:12rpx; font-size:21rpx; line-height:1.45; color:#64748b; }
 .steel-editor { margin-top:14rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; }
 .steel-control-grid,.steel-dimension-grid,.steel-weight-grid,.steel-process-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
 .steel-control-grid.secondary { margin-top:12rpx; }
@@ -2324,6 +2761,14 @@ button::after { border:0; }
 .pricing-field:nth-child(3) { grid-column:1 / 3; border-right:0; }
 .pricing-field text:first-child { display:block; font-size:20rpx; color:#64748b; }
 .pricing-field text:last-child { display:block; margin-top:6rpx; font-size:24rpx; color:#0f172a; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.row-tolerance { margin-top:12rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; overflow:hidden; }
+.row-tolerance-head { display:flex; align-items:center; justify-content:space-between; padding:11rpx 14rpx; background:#eff6ff; }
+.row-tolerance-head text:first-child { font-size:20rpx; font-weight:900; color:#1d4ed8; }
+.row-tolerance-head text:last-child { font-size:21rpx; font-weight:900; color:#2563eb; }
+.row-tolerance-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.row-tolerance-grid > view { min-width:0; padding:11rpx 14rpx; border-top:2rpx solid #eef2f7; }
+.row-tolerance-grid > view text:first-child { display:block; font-size:19rpx; color:#94a3b8; }
+.row-tolerance-grid > view text:last-child { display:block; margin-top:4rpx; font-size:21rpx; color:#334155; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .calculation-field,.row-detail-remark { margin-top:12rpx; padding:13rpx 14rpx; border-left:5rpx solid #93c5fd; background:#f8fafc; }
 .calculation-field text:first-child,.row-detail-remark text:first-child { display:block; font-size:20rpx; color:#64748b; }
 .calculation-field text:last-child,.row-detail-remark text:last-child { display:block; margin-top:6rpx; font-size:22rpx; line-height:1.45; color:#334155; word-break:break-all; }
@@ -2432,8 +2877,8 @@ button::after { border:0; }
 .approval-footer { padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:2rpx solid #eef2f7; background:#fff; display:flex; gap:14rpx; }
 .footer-btn { flex:1; height:76rpx; }
 /* #ifdef APP-PLUS */
-  .result-head,.result-actions,.list-head,.material-head,.material-meta,.notice-list,.main-fields,.preview-list,.repair-list,.row-topline,.form-grid,.choice-grid,.floating-actions,.config-head,.upload-row,.type-track,.type-chip,.attached-order-fields,.rule-row,.approval-sheet-head,.approval-hero-card,.approval-section-head,.approval-node-head,.selected-person,.person-option,.approval-footer,.people-menu-head,.people-filter,.candidate-title-row { gap:0; }
-  .result-head > * + *,.result-actions > * + *,.list-head > * + *,.material-head > * + *,.material-meta > * + *,.main-fields > * + *,.row-topline > * + *,.choice-grid > * + *,.floating-actions > * + *,.config-head > * + *,.upload-row > * + *,.type-chip > * + *,.attached-order-fields > * + *,.rule-row > * + *,.approval-sheet-head > * + *,.approval-hero-card > * + *,.approval-section-head > * + *,.approval-node-head > * + *,.selected-person > * + *,.person-option > * + *,.approval-footer > * + *,.people-menu-head > * + *,.people-filter > * + *,.candidate-title-row > * + * { margin-left:10rpx; }
+  .result-head,.result-actions,.list-head,.material-head,.material-meta,.notice-list,.main-fields,.preview-list,.repair-list,.row-topline,.form-grid,.choice-grid,.floating-actions,.config-head,.upload-row,.type-track,.type-chip,.attached-order-fields,.rule-row,.approval-sheet-head,.approval-hero-card,.approval-section-head,.approval-node-head,.selected-person,.person-option,.approval-footer,.people-menu-head,.people-filter,.candidate-title-row,.repair-confirm-row,.repair-tags { gap:0; }
+  .result-head > * + *,.result-actions > * + *,.list-head > * + *,.material-head > * + *,.material-meta > * + *,.main-fields > * + *,.row-topline > * + *,.choice-grid > * + *,.floating-actions > * + *,.config-head > * + *,.upload-row > * + *,.type-chip > * + *,.attached-order-fields > * + *,.rule-row > * + *,.approval-sheet-head > * + *,.approval-hero-card > * + *,.approval-section-head > * + *,.approval-node-head > * + *,.selected-person > * + *,.person-option > * + *,.approval-footer > * + *,.people-menu-head > * + *,.people-filter > * + *,.candidate-title-row > * + *,.repair-confirm-row > * + *,.repair-tags > * + * { margin-left:10rpx; }
 .notice-list > * + * { margin-top:10rpx; }
 .preview-list > * + *,.repair-list > * + *,.approval-flow-list > * + * { margin-top:14rpx; }
   .form-grid > * + * { margin-left:0; }

@@ -102,6 +102,14 @@
             <text class="foot-text">{{ formatTime(item.createdAt) }}</text>
             <view class="foot-actions">
               <button class="ghost-btn mini-btn" @click="openDetail(item)">查看</button>
+              <button
+                v-if="canRemoveOrder"
+                class="danger-btn mini-btn"
+                :disabled="removingRequestId === String(orderRequestId(item))"
+                @click.stop="confirmRemoveOrder(item)"
+              >
+                {{ removingRequestId === String(orderRequestId(item)) ? '删除中' : '删除' }}
+              </button>
             </view>
           </view>
         </view>
@@ -219,7 +227,7 @@
                 </view>
                 <view class="approval-row result">
                   <text class="approval-label">审批状态</text>
-                  <text class="approval-value">{{ displayText(detail.approvalStatus) }}</text>
+                  <text class="approval-value">{{ approvalStatusLabel(detail.approvalStatus) }}</text>
                 </view>
               </view>
             </view>
@@ -299,6 +307,9 @@
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
           <button v-if="canShowApproveButton" class="primary-btn action-btn" :disabled="submitting" @click="confirmApprove">
             {{ submitting ? '处理中...' : '审批通过' }}
+          </button>
+          <button v-if="canShowResubmitButton" class="primary-btn action-btn" :disabled="resubmitting" @click="confirmResubmit">
+            {{ resubmitting ? '提交中...' : '重新提交' }}
           </button>
         </view>
       </view>
@@ -456,6 +467,8 @@ const activeIdleCandidates = ref([])
 const idleActionSubmitting = ref(false)
 const idleActionError = ref('')
 const itemEditSubmitting = ref(false)
+const resubmitting = ref(false)
+const removingRequestId = ref('')
 
 const queryForm = reactive({
   keyword: '',
@@ -491,6 +504,11 @@ const itemEditSubtitle = computed(() => {
   return item ? `${displayText(item.materialNo)} · ${displayText(item.materialName)}` : '物料明细'
 })
 const canShowApproveButton = computed(() => Boolean(detail.canDesignApprove) && canOperateDesignOrder.value)
+const canRemoveOrder = computed(() => hasAnyPermission(['design:order:edit']))
+// Matches the web client: resubmit is only offered on a rejected order.
+const canShowResubmitButton = computed(() => {
+  return trimText(detail.approvalStatus).toLowerCase() === 'rejected' && hasAnyPermission(['design:order:edit'])
+})
 const idleDecisionSummary = computed(() => {
   const label = trimText(activeIdleRow.value?.scrapDecisionLabel || activeIdleRow.value?.scrapMatchSummary)
   return label || `有 ${activeIdleCandidates.value.length} 条闲置料可匹配，请确认是否使用`
@@ -689,6 +707,25 @@ function nodeClass(node = {}) {
   if (status === 'completed') return 'progress-node completed'
   if (status === 'current') return 'progress-node current'
   return 'progress-node'
+}
+
+const APPROVAL_STATUS_LABELS = {
+  draft: '草稿',
+  design_pending: '待设计主管审批',
+  pending_design: '待设计主管审批',
+  pending: '审批中',
+  design_approved: '设计审批已通过',
+  approved: '已通过',
+  rejected: '已驳回',
+  not_required: '无需审批',
+  completed: '已完成',
+  canceled: '已取消',
+  cancelled: '已取消',
+}
+
+function approvalStatusLabel(value) {
+  const normalized = trimText(value).toLowerCase()
+  return APPROVAL_STATUS_LABELS[normalized] || trimText(value) || '-'
 }
 
 function approvalNodeLabel(source = {}) {
@@ -1138,6 +1175,74 @@ async function approveCurrentOrder() {
   }
 }
 
+function confirmResubmit() {
+  if (!detail.requestId || resubmitting.value) return
+  uni.showModal({
+    title: '重新提交设计订单',
+    content: '确认补充资料后重新提交当前设计订单审批？',
+    confirmText: '重新提交',
+    confirmColor: '#2563eb',
+    success: async (result) => {
+      if (!result.confirm) return
+      await resubmitCurrentOrder()
+    },
+  })
+}
+
+async function resubmitCurrentOrder() {
+  resubmitting.value = true
+  try {
+    const response = await designOrderApi.resubmit(detail.requestId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '设计订单重新提交失败')
+      return
+    }
+    toast.showSuccessToast('重新提交成功')
+    await openDetail({ requestId: detail.requestId, orderNo: detail.orderNo })
+    refreshList()
+  } finally {
+    resubmitting.value = false
+  }
+}
+
+function orderRequestId(item = {}) {
+  return item.requestId ?? item.request_id ?? item.id ?? ''
+}
+
+function confirmRemoveOrder(item = {}) {
+  const requestId = orderRequestId(item)
+  if (!requestId || removingRequestId.value) return
+  uni.showModal({
+    title: '删除设计订单',
+    content: '确认删除该设计订单？删除后会释放已占用的闲置料，并从设计订单和采购审批中移除。',
+    confirmText: '确认删除',
+    confirmColor: '#dc2626',
+    success: async (result) => {
+      if (!result.confirm) return
+      await removeOrder(requestId)
+    },
+  })
+}
+
+async function removeOrder(requestId) {
+  removingRequestId.value = String(requestId)
+  try {
+    const response = await designOrderApi.remove(requestId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '删除设计订单失败')
+      return
+    }
+    toast.showSuccessToast('删除成功')
+    // Close the detail sheet when the order it shows has just been removed.
+    if (String(detail.requestId || '') === String(requestId)) {
+      closeDetail()
+    }
+    refreshList()
+  } finally {
+    removingRequestId.value = ''
+  }
+}
+
 async function initPage(options = {}) {
   const ok = await authGuard(ACCESS_PERMISSIONS)
   if (!ok) return
@@ -1207,9 +1312,11 @@ button::after { border:0; }
 .card-foot { align-items:center; justify-content:space-between; gap:14rpx; margin-top:18rpx; }
 .foot-text { flex:1; min-width:0; color:#94a3b8; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .foot-actions { flex-shrink:0; gap:10rpx; }
-.ghost-btn,.primary-btn { height:68rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }
+.ghost-btn,.primary-btn,.danger-btn { height:68rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }
 .ghost-btn { background:#fff; border:2rpx solid #dbe5f1; color:#334155; }
 .primary-btn { background:#2563eb; color:#fff; }
+.danger-btn { background:#fef2f2; border:2rpx solid #fecaca; color:#dc2626; }
+.danger-btn[disabled] { opacity:.6; }
 .mini-btn { width:104rpx; height:58rpx; font-size:23rpx; }
 .action-btn { flex:1; }
 .empty-card { min-height:360rpx; margin:80rpx 40rpx; padding:40rpx 24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }

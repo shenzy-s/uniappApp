@@ -330,10 +330,11 @@ test('设计人员移动端同步网页新对话提示词和快捷入口', () =>
   assert.match(page, /修改图纸/)
 })
 
-test('移动端 H5 直接使用当前主机的 Agent 服务端口', () => {
+test('移动端直接使用配置的 Agent 服务地址', () => {
   const appConfig = read('constants/app.js')
 
-  assert.match(appConfig, /resolvedCaiGouApiUrl = resolveRuntimeUrl\(19080\)/)
+  assert.match(appConfig, /const CAIGOU_BACKEND_URL = 'https?:\/\/[^']+:19080'/)
+  assert.match(appConfig, /resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL \|\| resolveRuntimeUrl\(CAIGOU_API_PORT\)/)
   assert.doesNotMatch(appConfig, /h5ProxyUrl|\/agent-api/)
 })
 

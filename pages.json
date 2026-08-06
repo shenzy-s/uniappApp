@@ -344,6 +344,18 @@
           }
         },
         {
+          "path": "standardHardware/index",
+          "style": {
+            "navigationBarTitleText": "厂内标准件维护"
+          }
+        },
+        {
+          "path": "drawingVersion/index",
+          "style": {
+            "navigationBarTitleText": "图纸版本"
+          }
+        },
+        {
           "path": "aiConversation/index",
           "style": {
             "navigationBarTitleText": "设计人员AI对话",

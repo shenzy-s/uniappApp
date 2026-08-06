@@ -77,6 +77,20 @@ export const designOrderApi = {
     )
   },
 
+  resubmit(requestId) {
+    return executeRequest(
+      () => http.post(`/design/order/${encodeURIComponent(requestId)}/resubmit`),
+      '设计订单重新提交失败'
+    )
+  },
+
+  remove(requestId) {
+    return executeRequest(
+      () => http.delete(`/design/order/${encodeURIComponent(requestId)}`),
+      '删除设计订单失败'
+    )
+  },
+
   saveItemScrapDecision(detailId, data = {}) {
     return executeRequest(
       () => http.post(`/design/order/item/${encodeURIComponent(detailId)}/scrap-decision`, data),

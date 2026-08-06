@@ -628,16 +628,6 @@ export default {
         title: '设计管理',
         items: [
           {
-            name: '关键词列表', icon: '词', iconBg: '#eef4ff', iconColor: '#2563eb',
-            path: '/pages/design/keywordList/index', permissions: ['master:splitRule:list'],
-            routeKeys: ['design/keywordList|keywordList|关键词列表'], alwaysShowInHome: true, forceStaticGroup: true,
-          },
-          {
-            name: '分组列表', icon: '组', iconBg: '#f0fdf4', iconColor: '#16a34a',
-            path: '/pages/design/groupList/index', permissions: ['master:splitRule:list'],
-            routeKeys: ['design/groupList|groupList|分组列表'], alwaysShowInHome: true, forceStaticGroup: true,
-          },
-          {
             name: '设计上传',
             icon: '传',
             iconBg: '#eef4ff',
@@ -669,6 +659,20 @@ export default {
             ],
           },
           {
+            name: '图纸版本',
+            icon: '版',
+            iconBg: '#f5f3ff',
+            iconColor: '#7c3aed',
+            path: '/pages/design/drawingVersion/index',
+            routeKeys: ['design/drawingVersion|drawingVersion|DesignDrawingVersion|图纸版本'],
+            permissions: [
+              'design:drawingVersion:list',
+              'design:drawingVersion:query',
+              'design:drawingVersion:preview',
+              'design:drawingVersion:download',
+            ],
+          },
+          {
             name: '材质密度',
             icon: '密',
             iconBg: '#ecfdf5',
@@ -682,6 +686,20 @@ export default {
               'design:density:remove',
               'ai:procurementConversation:designUser',
               'ai:procurementConversation:designManager',
+            ],
+          },
+          {
+            name: '厂内标准件',
+            icon: '标',
+            iconBg: '#fff7ed',
+            iconColor: '#ea580c',
+            path: '/pages/design/standardHardware/index',
+            routeKeys: ['design/standardHardware|standardHardware|DesignStandardHardware|厂内标准件维护|厂内标准件'],
+            permissions: [
+              'design:standardHardware:list',
+              'design:standardHardware:upload',
+              'design:standardHardware:edit',
+              'design:standardHardware:remove',
             ],
           },
         ],

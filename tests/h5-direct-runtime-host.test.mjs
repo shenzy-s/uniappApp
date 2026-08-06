@@ -7,11 +7,13 @@ const appConfig = readFileSync(resolve('constants/app.js'), 'utf8')
 const request = readFileSync(resolve('api/request.js'), 'utf8')
 const packageJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8'))
 
-test('H5 uses the current page host to connect directly to backend services', () => {
-  assert.match(
-    appConfig,
-    /#ifdef H5[\s\S]*?resolvedBaseUrl = resolveRuntimeUrl\(9099\)[\s\S]*?resolvedCaiGouApiUrl = resolveRuntimeUrl\(19080\)[\s\S]*?#endif/,
-  )
+test('H5 connects directly to the configured backend hosts without a proxy', () => {
+  // H5 used to derive the host from the current page, which sent local dev
+  // servers to their own machine where no backend listens. Every platform now
+  // uses the explicit ERP (9099) and Agent (19080) addresses.
+  assert.match(appConfig, /const ERP_API_URL = 'https?:\/\/[^']+:9099'/)
+  assert.match(appConfig, /const CAIGOU_BACKEND_URL = 'https?:\/\/[^']+:19080'/)
+  assert.doesNotMatch(appConfig, /#ifdef H5[\s\S]*?resolveRuntimeUrl\([\s\S]*?#endif/)
   assert.doesNotMatch(appConfig, /h5ProxyUrl|\/erp-api|\/agent-api/)
   assert.doesNotMatch(request, /\/erp-api/)
 })

@@ -1,9 +1,11 @@
-export const ERP_WEB_URL = 'https://www.2007rlj.com:8815'
-const ERP_API_URL = 'https://www.2007rlj.com:8816'
+export const ERP_WEB_URL = 'http://192.168.3.51:18080'
+const ERP_API_URL = 'http://192.168.3.51:9099'
 const SCHEDULING_BACKEND_URL = ''
-export const AGENT_WEB_URL = 'https://www.2007rlj.com:8817'
-const CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
-const DEFAULT_API_HOST = 'www.2007rlj.com'
+export const AGENT_WEB_URL = 'http://192.168.3.51:19081'
+const CAIGOU_BACKEND_URL = 'http://192.168.3.51:19080'
+const DEFAULT_API_HOST = '192.168.3.51'
+const ERP_API_PORT = 9099
+const CAIGOU_API_PORT = 19080
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -13,15 +15,12 @@ function resolveRuntimeUrl(port) {
   return `${protocol}//${runtimeHost}:${port}`
 }
 
-let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(8816)
+// Every platform, H5 included, talks to the explicit LAN address of the ERP
+// (9099) and Agent (19080) backends. Deriving the host from the page would send
+// local dev servers to their own machine, where no backend is listening.
+let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(ERP_API_PORT)
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(8818)
-
-// #ifdef H5
-resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(8816)
-resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(8818)
-// #endif
+let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(CAIGOU_API_PORT)
 
 export const BASE_URL = resolvedBaseUrl
 export const SCHEDULING_API_URL = resolvedSchedulingApiUrl
@@ -33,9 +32,9 @@ function resolveCaiGouApiUrl() {
   const base = String(BASE_URL || '').trim()
   const match = base.match(/^(https?:\/\/)(\[[^\]]+\]|[^/:?#]+)(?::\d+)?/i)
   if (match) {
-    return `${match[1]}${match[2]}:8818`
+    return `${match[1]}${match[2]}:${CAIGOU_API_PORT}`
   }
-  return resolveRuntimeUrl(8818)
+  return resolveRuntimeUrl(CAIGOU_API_PORT)
 }
 
 export const CAIGOU_API_URL = resolveCaiGouApiUrl()
