@@ -20,6 +20,7 @@ export const processorTodoApi = {
   start: (todoId) => execute(() => http.post(`/entrust/todo/${encodeURIComponent(todoId)}/start`), '开始处理失败'),
   complete: (todoId, data = {}) => execute(() => http.post(`/entrust/todo/${encodeURIComponent(todoId)}/complete`, data), '完成待办失败'),
   respondFollowup: (todoId, data) => execute(() => http.post(`/entrust/todo/${encodeURIComponent(todoId)}/respond-followup`, data), '回复催单失败'),
+  listOrderRejectReasons: () => execute(() => http.get('/entrust/inquiry/order/options/reject-reasons'), '加载拒单原因失败', { data: [] }),
   acceptOrder: (orderId) => execute(() => http.post(`/entrust/inquiry/order/${encodeURIComponent(orderId)}/accept`), '接单失败'),
-  rejectOrder: (orderId, reason) => execute(() => http.post(`/entrust/inquiry/order/${encodeURIComponent(orderId)}/reject?reason=${encodeURIComponent(reason)}`), '拒单失败'),
+  rejectOrder: (orderId, reasonCode) => execute(() => http.post(`/entrust/inquiry/order/${encodeURIComponent(orderId)}/reject?reasonCode=${encodeURIComponent(reasonCode)}`), '拒单失败'),
 }

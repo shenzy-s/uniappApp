@@ -41,7 +41,7 @@
             <view class="line-section-head">
               <view>
                 <text>来料明细</text>
-                <text>本次将确认整张发货单的待收物料</text>
+                <text>{{ selectedLines.length }} 项已收 / {{ uncheckedLines.length }} 项异常</text>
               </view>
               <text>{{ pendingLines.length }} 项待确认</text>
             </view>
@@ -50,15 +50,16 @@
             <view
               v-for="line in receiptLines"
               :key="lineKey(line)"
-              :class="line.pending ? 'receipt-line active' : 'receipt-line'"
+              :class="line.pending && lineSelected(line) ? 'receipt-line active' : 'receipt-line'"
+              @click="toggleReceiptLine(line)"
             >
               <view class="line-head">
                 <view>
                   <text class="line-title">{{ displayText(line.partNo) }}</text>
                   <text class="line-subtitle">{{ displayText(line.partName) }}</text>
                 </view>
-                <view v-if="line.pending" class="check-dot checked">
-                  <uni-icons type="checkmarkempty" size="16" color="#fff" />
+                <view v-if="line.pending" :class="lineSelected(line) ? 'check-dot checked' : 'check-dot'">
+                  <uni-icons v-if="lineSelected(line)" type="checkmarkempty" size="16" color="#fff" />
                 </view>
                 <text v-else class="status-tag">{{ receiptStatusText(line.receiptStatus) }}</text>
               </view>
@@ -67,39 +68,20 @@
                 <view><text>发货量</text><text>{{ formatNumberText(line.qty, 3) }}</text></view>
                 <view><text>已收量</text><text>{{ formatNumberText(line.receivedQty, 3) }}</text></view>
               </view>
-
-              <view v-if="line.pending" class="received-field">
-                <text>本次实收数量</text>
-                <input
-                  v-model="line.receivedQtyText"
-                  type="digit"
-                  placeholder="请输入实收数量"
-                  placeholder-class="placeholder"
-                />
-              </view>
             </view>
+          </view>
+
+          <view v-if="uncheckedLines.length" class="field-block">
+            <text class="field-label required">未收原因（{{ uncheckedLines.length }} 项）</text>
+            <uni-data-checkbox v-model="exceptionReasonCodes" multiple mode="button" :localdata="exceptionReasonOptions" selected-color="#dc2626" />
           </view>
 
           <view class="field-block">
-            <text class="field-label">收货状态</text>
-            <view class="option-row">
-              <button
-                v-for="item in receiptOptions"
-                :key="item.value"
-                :class="receiptStatus === item.value ? 'option-btn active' : 'option-btn'"
-                @click="receiptStatus = item.value"
-              >
-                {{ item.label }}
-              </button>
-            </view>
-          </view>
-
-          <view v-if="receiptStatus === 'problem'" class="field-block">
-            <text class="field-label">问题描述</text>
+            <text class="field-label">备注</text>
             <textarea
-              v-model="problemNote"
+              v-model="receiptNote"
               class="textarea"
-              placeholder="填写短缺、破损或其他异常说明"
+              placeholder="选填，如有来料问题请说明"
               placeholder-class="placeholder"
             />
           </view>
@@ -107,10 +89,10 @@
 
         <view class="sheet-actions">
           <view>
-            <text>{{ selectedLines.length }} 项待确认</text>
+            <text>{{ selectedLines.length }} 项已收 / {{ uncheckedLines.length }} 项异常</text>
             <text>{{ selectedQuantityText }}</text>
           </view>
-          <button class="confirm-btn" :disabled="submitting || !selectedLines.length" @click="submitReceipt">
+          <button class="confirm-btn" :disabled="submitting || !pendingLines.length" @click="submitReceipt">
             {{ submitting ? '提交中...' : '确认收货' }}
           </button>
         </view>
@@ -127,7 +109,6 @@ import { useToast } from '../../hooks/useToast'
 import {
   displayText,
   formatNumberText,
-  parseNumberInput,
   receiptStatusText,
   trimText,
 } from '../../pages/processor/shared'
@@ -147,29 +128,23 @@ const submitting = ref(false)
 const currentTodo = ref({})
 const currentShipment = ref({})
 const receiptLines = ref([])
-const receiptStatus = ref('received')
-const problemNote = ref('')
+const confirmedLineKeys = ref([])
+const exceptionReasonOptions = ref([])
+const exceptionReasonCodes = ref([])
+const receiptNote = ref('')
 let loadSequence = 0
-
-const receiptOptions = [
-  { label: '全部收到', value: 'received' },
-  { label: '部分收货', value: 'partial' },
-  { label: '有异常', value: 'problem' },
-]
 
 const todoTitle = computed(() => trimText(currentTodo.value?.title))
 const pendingLines = computed(() => receiptLines.value.filter((line) => line.pending))
-const selectedLines = computed(() => pendingLines.value)
+const selectedLines = computed(() => pendingLines.value.filter(lineSelected))
+const uncheckedLines = computed(() => pendingLines.value.filter((line) => !lineSelected(line)))
 const shipmentLogistics = computed(() => [
   trimText(currentShipment.value.logisticsCompany),
   trimText(currentShipment.value.trackingNo),
 ].filter(Boolean).join(' · '))
 const selectedQuantityText = computed(() => {
-  const total = selectedLines.value.reduce((sum, line) => {
-    const value = parseNumberInput(line.receivedQtyText)
-    return sum + (value == null ? 0 : value)
-  }, 0)
-  return `实收 ${formatNumberText(total, 3)}`
+  const total = selectedLines.value.reduce((sum, line) => sum + Number(line.qty || 0), 0)
+  return `确认数量 ${formatNumberText(total, 3)}`
 })
 
 function record(value) {
@@ -234,7 +209,6 @@ function normalizeLine(line = {}, shipmentId = '') {
     receivedQty: Number(line.received_qty ?? line.receivedQty ?? 0),
     qty: Number.isFinite(qty) ? qty : 0,
     pending: status === 'pending',
-    receivedQtyText: status === 'pending' ? String(Number.isFinite(qty) ? qty : 0) : '',
   }
 }
 
@@ -288,6 +262,7 @@ async function loadReceipt(todo, sequence) {
     }
     currentShipment.value = shipment
     receiptLines.value = shipment.lines
+    confirmedLineKeys.value = shipment.lines.filter((line) => line.pending).map(lineKey)
     if (!shipment.lines.some((line) => line.pending)) {
       loadError.value = '该发货单已经完成收货'
     }
@@ -302,10 +277,12 @@ async function initialize(todo = {}) {
   currentTodo.value = todo
   currentShipment.value = {}
   receiptLines.value = []
-  receiptStatus.value = 'received'
-  problemNote.value = ''
+  confirmedLineKeys.value = []
+  exceptionReasonOptions.value = []
+  exceptionReasonCodes.value = []
+  receiptNote.value = ''
   const sequence = ++loadSequence
-  await loadReceipt(todo, sequence)
+  await Promise.all([loadReceipt(todo, sequence), loadExceptionReasonOptions(sequence)])
 }
 
 onMounted(() => initialize(props.todo))
@@ -313,6 +290,7 @@ onMounted(() => initialize(props.todo))
 function reload() {
   const sequence = ++loadSequence
   loadReceipt(currentTodo.value, sequence)
+  loadExceptionReasonOptions(sequence)
 }
 
 function close() {
@@ -321,31 +299,54 @@ function close() {
   emit('close')
 }
 
+async function loadExceptionReasonOptions(sequence) {
+  exceptionReasonOptions.value = []
+  const response = await processorApi.listMaterialReceiptExceptionReasons()
+  if (sequence !== loadSequence) return
+  if (response.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(response.message || '加载收料异常原因失败')
+    return
+  }
+  exceptionReasonOptions.value = (Array.isArray(response.data) ? response.data : [])
+    .map((item) => ({ value: trimText(item?.code), text: trimText(item?.label) }))
+    .filter((item) => item.value && item.text)
+}
+
+function lineSelected(line) {
+  return confirmedLineKeys.value.includes(lineKey(line))
+}
+
+function toggleReceiptLine(line) {
+  if (!line.pending) return
+  const key = lineKey(line)
+  confirmedLineKeys.value = confirmedLineKeys.value.includes(key)
+    ? confirmedLineKeys.value.filter((item) => item !== key)
+    : [...confirmedLineKeys.value, key]
+}
+
 async function submitReceipt() {
-  if (!currentShipment.value.id || submitting.value || !selectedLines.value.length) return
-  const linePayload = []
-  for (const line of selectedLines.value) {
-    const qty = parseNumberInput(line.receivedQtyText)
-    if (qty == null || qty < 0 || qty > Number(line.qty || 0)) {
-      toast.showToast(`${displayText(line.partNo)} 的实收数量不能超过发货数量`)
-      return
-    }
-    linePayload.push({
-      line_id: line.id,
-      received_qty: qty,
-      receipt_status: receiptStatus.value,
-      problem_note: trimText(problemNote.value) || undefined,
-    })
+  if (!currentShipment.value.id || submitting.value || !pendingLines.value.length) return
+  if (uncheckedLines.value.length && !exceptionReasonOptions.value.length) {
+    toast.showErrorToast('暂无可用收料异常原因，请联系管理员配置')
+    return
+  }
+  if (uncheckedLines.value.length && !exceptionReasonCodes.value.length) {
+    toast.showToast('请选择未收原因')
+    return
   }
 
   submitting.value = true
   try {
-    const response = await processorApi.confirmMaterialReceipt(currentShipment.value.id, { lines: linePayload })
+    const response = await processorApi.confirmMaterialReceipt(currentShipment.value.id, {
+      confirmed_line_ids: selectedLines.value.map((line) => line.id),
+      exception_reason_codes: uncheckedLines.value.length ? [...exceptionReasonCodes.value] : undefined,
+      note: trimText(receiptNote.value) || undefined,
+    })
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '收货失败')
       return
     }
-    toast.showSuccessToast('已确认收货')
+    toast.showSuccessToast(uncheckedLines.value.length ? '已确认收货，未收明细已上报异常' : '已确认收货')
     emit('received', {
       shipmentId: currentShipment.value.id,
       todoId: currentTodo.value.id,
@@ -399,6 +400,7 @@ async function submitReceipt() {
 .line-empty { padding:36rpx 0 20rpx; color:#94a3b8; font-size:23rpx; text-align:center; }
 .field-block { margin-top:18rpx; padding:18rpx; border:2rpx solid #e6ebf2; border-radius:16rpx; background:#fff; }
 .field-label { display:block; margin-bottom:10rpx; color:#334155; font-size:24rpx; font-weight:800; }
+.field-label.required::before { content:'* '; color:#dc2626; }
 .option-row { display:flex; flex-wrap:wrap; gap:10rpx; }
 .option-btn { min-height:62rpx; margin:0; padding:0 18rpx; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#334155; font-size:23rpx; font-weight:800; }
 .option-btn.active { border-color:#2f7df6; background:#eef4ff; color:#2f7df6; }

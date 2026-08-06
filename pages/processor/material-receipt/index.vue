@@ -70,7 +70,7 @@
                 </view>
               </view>
 
-              <button v-if="isPending(line)" class="primary-btn full-btn" @click.stop="openSingle(line)">确认收货</button>
+              <button v-if="isPending(line)" class="primary-btn full-btn" @click.stop="openSingle(line)">处理本发货单</button>
             </view>
           </view>
         </view>
@@ -97,35 +97,34 @@
           </button>
         </view>
 
-        <view v-if="confirmMode === 'single'" class="field-block">
-          <text class="field-label required">实收数量</text>
-          <input v-model="singleForm.receivedQtyText" class="input" type="number" placeholder="请输入实收数量" placeholder-class="placeholder" />
+        <view class="field-block">
+          <text class="field-label">已收明细</text>
+          <view class="batch-list">
+            <view
+              v-for="line in confirmLines"
+              :key="lineKey(line)"
+              :class="confirmLineSelected(line) ? 'batch-line active' : 'batch-line'"
+              @click="toggleConfirmLine(line)"
+            >
+              <view class="batch-main">
+                <text class="batch-name">{{ displayText(line.part_no || line.partNo) }}</text>
+                <text class="batch-qty">{{ displayText(line.shipmentNo) }} · {{ formatNumberText(line.qty, 0) }}</text>
+              </view>
+              <view :class="confirmLineSelected(line) ? 'check-dot checked' : 'check-dot'">
+                <uni-icons v-if="confirmLineSelected(line)" type="checkmarkempty" size="16" color="#ffffff" />
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="uncheckedConfirmLines.length" class="field-block">
+          <text class="field-label required">未收原因（{{ uncheckedConfirmLines.length }} 项）</text>
+          <uni-data-checkbox v-model="exceptionReasonCodes" multiple mode="button" :localdata="exceptionReasonOptions" selected-color="#dc2626" />
         </view>
 
         <view class="field-block">
-          <text class="field-label">收货状态</text>
-          <view class="option-row">
-            <button
-              v-for="item in receiptOptions"
-              :key="item.value"
-              :class="activeReceiptStatus === item.value ? 'option-btn active' : 'option-btn'"
-              @click="setReceiptStatus(item.value)"
-            >
-              {{ item.label }}
-            </button>
-          </view>
-        </view>
-
-        <view v-if="activeReceiptStatus === 'problem'" class="field-block">
-          <text class="field-label">问题描述</text>
-          <textarea v-model="problemNote" class="textarea" placeholder="填写异常说明" placeholder-class="placeholder" />
-        </view>
-
-        <view v-if="confirmMode === 'batch'" class="batch-list">
-          <view v-for="line in batchLines" :key="lineKey(line)" class="batch-line">
-            <text class="batch-name">{{ displayText(line.part_no || line.partNo) }}</text>
-            <text class="batch-qty">实收 {{ formatNumberText(line.qty, 0) }}</text>
-          </view>
+          <text class="field-label">备注</text>
+          <textarea v-model="receiptNote" class="textarea" placeholder="选填，如有来料问题请说明" placeholder-class="placeholder" />
         </view>
 
         <button class="primary-btn full-btn" :disabled="submitting" @click="submitConfirm">提交</button>
@@ -135,14 +134,14 @@
 </template>
 
 <script setup>
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { processorApi } from '../api/processor/processor'
 import { useToast } from '../hooks/useToast'
-import { displayText, formatNumberText, orderStageText, parseNumberInput, receiptStatusText } from '../shared'
+import { displayText, formatNumberText, orderStageText, receiptStatusText, trimText } from '../shared'
 
 const toast = useToast()
 const paging = ref(null)
@@ -154,33 +153,20 @@ const loaded = ref(false)
 const initialized = ref(false)
 const submitting = ref(false)
 const confirmMode = ref('single')
-const batchLines = ref([])
-const problemNote = ref('')
-const singleForm = reactive({
-  shipmentId: '',
-  lineId: '',
-  partNo: '',
-  qty: 0,
-  receivedQtyText: '',
-  receiptStatus: 'received',
-})
-
-const receiptOptions = [
-  { label: '全部收到', value: 'received' },
-  { label: '部分收货', value: 'partial' },
-  { label: '有异常', value: 'problem' },
-]
+const confirmLines = ref([])
+const confirmedLineKeys = ref([])
+const exceptionReasonOptions = ref([])
+const exceptionReasonCodes = ref([])
+const receiptNote = ref('')
 
 const allLines = computed(() => groups.value.flatMap((group) => group.lines || []))
 const pendingLineCount = computed(() => allLines.value.filter(isPending).length)
 const totalLineCount = computed(() => allLines.value.length)
 const selectedLines = computed(() => allLines.value.filter((line) => selectedKeys.value.includes(lineKey(line)) && isPending(line)))
-const activeReceiptStatus = computed(() => (confirmMode.value === 'batch' ? batchStatus.value : singleForm.receiptStatus))
+const uncheckedConfirmLines = computed(() => confirmLines.value.filter((line) => !confirmedLineKeys.value.includes(lineKey(line))))
 const confirmSubtitle = computed(() => {
-  if (confirmMode.value === 'batch') return `${batchLines.value.length} 项待确认`
-  return displayText(singleForm.partNo)
+  return `${confirmedLineKeys.value.length} 项确认已收 / ${uncheckedConfirmLines.value.length} 项异常`
 })
-const batchStatus = ref('received')
 const routeTarget = ref({ shipmentId: '', orderId: '', orderNo: '', autoOpen: false, attempted: false })
 const routeKeyword = ref('')
 
@@ -296,75 +282,90 @@ function applyRouteTarget(list = []) {
   openSingle(line)
 }
 
-function openSingle(line) {
-  confirmMode.value = 'single'
-  singleForm.shipmentId = line.shipmentId
-  singleForm.lineId = line.id
-  singleForm.partNo = line.part_no || line.partNo
-  singleForm.qty = Number(line.qty || 0)
-  singleForm.receivedQtyText = String(line.qty || 0)
-  singleForm.receiptStatus = 'received'
-  problemNote.value = ''
+async function loadExceptionReasonOptions() {
+  exceptionReasonOptions.value = []
+  const response = await processorApi.listMaterialReceiptExceptionReasons()
+  if (response.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(response.message || '加载收料异常原因失败')
+    return false
+  }
+  exceptionReasonOptions.value = (Array.isArray(response.data) ? response.data : [])
+    .map((item) => ({ value: trimText(item?.code), text: trimText(item?.label) }))
+    .filter((item) => item.value && item.text)
+  return exceptionReasonOptions.value.length > 0
+}
+
+function openConfirm(lines, selected) {
+  confirmLines.value = lines.map((line) => ({ ...line }))
+  confirmedLineKeys.value = selected.map(lineKey)
+  exceptionReasonCodes.value = []
+  receiptNote.value = ''
   confirmPopup.value?.open()
 }
 
-function openBatch() {
+async function openSingle(line) {
+  await loadExceptionReasonOptions()
+  confirmMode.value = 'single'
+  const lines = allLines.value.filter((item) => isPending(item) && String(item.shipmentId) === String(line.shipmentId))
+  openConfirm(lines, lines)
+}
+
+async function openBatch() {
   if (!selectedLines.value.length) return
+  await loadExceptionReasonOptions()
   confirmMode.value = 'batch'
-  batchLines.value = selectedLines.value.map((line) => ({ ...line }))
-  batchStatus.value = 'received'
-  problemNote.value = ''
-  confirmPopup.value?.open()
+  const shipmentIds = new Set(selectedLines.value.map((line) => String(line.shipmentId)))
+  const lines = allLines.value.filter((line) => isPending(line) && shipmentIds.has(String(line.shipmentId)))
+  openConfirm(lines, selectedLines.value)
 }
 
 function closeConfirm() {
   confirmPopup.value?.close()
 }
 
-function setReceiptStatus(status) {
-  if (confirmMode.value === 'batch') batchStatus.value = status
-  else singleForm.receiptStatus = status
+function confirmLineSelected(line) {
+  return confirmedLineKeys.value.includes(lineKey(line))
+}
+
+function toggleConfirmLine(line) {
+  const key = lineKey(line)
+  confirmedLineKeys.value = confirmedLineKeys.value.includes(key)
+    ? confirmedLineKeys.value.filter((item) => item !== key)
+    : [...confirmedLineKeys.value, key]
 }
 
 async function submitConfirm() {
-  const shipmentMap = {}
-  if (confirmMode.value === 'single') {
-    const qty = parseNumberInput(singleForm.receivedQtyText)
-    if (qty == null || qty < 0 || qty > Number(singleForm.qty || 0)) {
-      toast.showToast('实收数量不能超过发货数量')
-      return
-    }
-    shipmentMap[singleForm.shipmentId] = [{
-      line_id: singleForm.lineId,
-      received_qty: qty,
-      receipt_status: singleForm.receiptStatus,
-      problem_note: problemNote.value || undefined,
-    }]
-  } else {
-    batchLines.value.forEach((line) => {
-      if (!shipmentMap[line.shipmentId]) shipmentMap[line.shipmentId] = []
-      shipmentMap[line.shipmentId].push({
-        line_id: line.id,
-        received_qty: Number(line.qty || 0),
-        receipt_status: batchStatus.value,
-        problem_note: problemNote.value || undefined,
-      })
-    })
+  if (!confirmLines.value.length) return
+  if (uncheckedConfirmLines.value.length && !exceptionReasonOptions.value.length) {
+    toast.showErrorToast('暂无可用收料异常原因，请联系管理员配置')
+    return
+  }
+  if (uncheckedConfirmLines.value.length && !exceptionReasonCodes.value.length) {
+    toast.showToast('请选择未收原因')
+    return
   }
 
+  const shipmentIds = [...new Set(confirmLines.value.map((line) => String(line.shipmentId)))]
   submitting.value = true
   try {
     const results = await Promise.all(
-      Object.keys(shipmentMap).map((shipmentId) =>
-        processorApi.confirmMaterialReceipt(shipmentId, { lines: shipmentMap[shipmentId] })
-      )
+      shipmentIds.map((shipmentId) => {
+        const shipmentLines = confirmLines.value.filter((line) => String(line.shipmentId) === shipmentId)
+        const confirmedLineIds = shipmentLines.filter(confirmLineSelected).map((line) => line.id)
+        const hasExceptions = confirmedLineIds.length < shipmentLines.length
+        return processorApi.confirmMaterialReceipt(shipmentId, {
+          confirmed_line_ids: confirmedLineIds,
+          exception_reason_codes: hasExceptions ? [...exceptionReasonCodes.value] : undefined,
+          note: trimText(receiptNote.value) || undefined,
+        })
+      })
     )
     const failed = results.find((res) => res.code !== API_CODE_SUCCESS)
     if (failed) {
       toast.showErrorToast(failed.message || '收货失败')
       return
     }
-    toast.showSuccessToast(confirmMode.value === 'batch' ? '批量收货成功' : '已确认收货')
+    toast.showSuccessToast(uncheckedConfirmLines.value.length ? '已确认收货，未收明细已上报异常' : '已确认收货')
     closeConfirm()
     refreshList()
   } finally {
@@ -423,7 +424,7 @@ onShow(() => {
 .bottom-title { display:block; font-size:26rpx; font-weight:800; color:#162033; }
 .bottom-subtitle { display:block; margin-top:6rpx; font-size:22rpx; color:#64748b; }
 .bottom-btn { flex-shrink:0; min-width:180rpx; padding:0 22rpx; }
-.sheet { padding:28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); max-height:84vh; border-radius:28rpx 28rpx 0 0; background:#fff; }
+.sheet { padding:28rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); max-height:84vh; border-radius:28rpx 28rpx 0 0; background:#fff; overflow-y:auto; box-sizing:border-box; }
 .sheet-close { flex-shrink:0; width:60rpx; height:60rpx; min-height:0; padding:0; margin:0; border:none; border-radius:999rpx; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
 .field-block { margin-top:20rpx; }
 .field-label { display:block; margin-bottom:10rpx; font-size:24rpx; color:#334155; font-weight:800; }
@@ -434,9 +435,11 @@ onShow(() => {
 .option-row { flex-wrap:wrap; gap:10rpx; justify-content:flex-start; }
 .option-btn { min-height:62rpx; padding:0 18rpx; margin:0; border:none; border-radius:12rpx; background:#f8fafc; color:#334155; border:2rpx solid #dbe3ee; font-size:24rpx; font-weight:700; }
 .option-btn.active { background:#eef4ff; color:#2f7df6; border-color:#2f7df6; }
-.batch-list { max-height:240rpx; margin-top:18rpx; overflow:hidden; }
+.batch-list { max-height:360rpx; margin-top:18rpx; overflow-y:auto; }
 .batch-line { padding:14rpx; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.batch-line.active { background:#f8fbff; box-shadow:inset 0 0 0 2rpx #2f7df6; }
 .batch-line + .batch-line { margin-top:10rpx; }
+.batch-main { min-width:0; display:flex; flex-direction:column; gap:5rpx; }
 .batch-name { font-size:24rpx; font-weight:700; color:#334155; }
 .batch-qty { font-size:23rpx; color:#64748b; }
 .placeholder { color:#94a3b8; }

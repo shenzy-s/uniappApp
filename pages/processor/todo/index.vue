@@ -45,7 +45,7 @@
 
     <uni-popup ref="orderPopup" type="bottom" background-color="#fff">
       <view class="popup-panel"><view class="popup-head"><view><text class="popup-title">工单接单确认</text><text class="popup-subtitle">{{ orderForm.orderNo || text(activeTodo.title) }}</text></view><button class="icon-btn" @click="orderPopup?.close()"><uni-icons type="closeempty" size="24" color="#64748b" /></button></view>
-        <view class="field-block"><text class="label">拒单原因</text><textarea v-model="orderForm.reason" class="text-input" maxlength="500" placeholder="拒绝接单时必须填写" /></view>
+        <view class="field-block"><text class="label">拒单原因</text><uni-data-checkbox v-model="orderForm.reasonCode" mode="button" :localdata="rejectReasonOptions" selected-color="#dc2626" /></view>
         <view class="popup-actions three"><button class="ghost-btn" @click="orderPopup?.close()">取消</button><button class="danger-btn" :disabled="submitting" @click="submitOrder(false)">拒绝</button><button class="success-btn" :disabled="submitting" @click="submitOrder(true)">接单</button></view>
       </view>
     </uni-popup>
@@ -69,8 +69,9 @@ const loaded = ref(false)
 const submitting = ref(false)
 const filterStatus = ref('pending')
 const filterType = ref('')
+const rejectReasonOptions = ref([])
 const followupForm = reactive({ orderNo: '', reminderText: '', affectsDelivery: false, newDeliveryDate: '', remark: '' })
-const orderForm = reactive({ orderId: '', orderNo: '', reason: '' })
+const orderForm = reactive({ orderId: '', orderNo: '', reasonCode: '' })
 const statusOptions = [{ text: '待处理', value: 'pending' }, { text: '处理中', value: 'processing' }, { text: '已完成', value: 'completed' }]
 const affectsOptions = [{ text: '不影响交期', value: false }, { text: '影响交期', value: true }]
 const typeDefinitions = [{ key: 'inquiryResponse', type: 'inquiry_response', label: '询价回复' }, { key: 'orderAccept', type: 'order_accept', label: '工单接单' }, { key: 'followupResponse', type: 'followup_response', label: '催单回复' }, { key: 'progressReport', type: 'progress_report', label: '进度上报' }, { key: 'materialReceiptConfirm', type: 'material_receipt_confirm', label: '来料确认' }]
@@ -115,12 +116,31 @@ async function submitFollowup() {
   submitting.value = false
   if (response.code !== 200) return showError(response, '回复失败'); followupPopup.value?.close(); uni.showToast({ title: '回复已提交', icon: 'success' }); loadAll()
 }
-async function openOrderAction(item) { if (!await markStarted(item)) return; activeTodo.value = item; Object.assign(orderForm, { orderId: item.payload?.orderId || item.refId, orderNo: item.payload?.orderNo || '', reason: '' }); orderPopup.value?.open() }
+async function loadRejectReasonOptions() {
+  rejectReasonOptions.value = []
+  const response = await processorTodoApi.listOrderRejectReasons()
+  if (response.code !== 200) { showError(response, '加载拒单原因失败'); return false }
+  rejectReasonOptions.value = (Array.isArray(response.data) ? response.data : [])
+    .map((item) => ({ value: text(item?.code, ''), text: text(item?.label, '') }))
+    .filter((item) => item.value && item.text)
+  if (!rejectReasonOptions.value.length) { uni.showToast({ title: '暂无可用拒单原因，请联系管理员配置', icon: 'none' }); return false }
+  return true
+}
+async function openOrderAction(item) {
+  await loadRejectReasonOptions()
+  if (!await markStarted(item)) return
+  activeTodo.value = item
+  Object.assign(orderForm, { orderId: item.payload?.orderId || item.refId, orderNo: item.payload?.orderNo || '', reasonCode: '' })
+  orderPopup.value?.open()
+}
 async function submitOrder(accept) {
-  if (!accept && !orderForm.reason.trim()) return uni.showToast({ title: '请填写拒单原因', icon: 'none' })
+  if (!accept && !orderForm.reasonCode) {
+    return uni.showToast({ title: rejectReasonOptions.value.length ? '请选择拒单原因' : '暂无可用拒单原因，请联系管理员配置', icon: 'none' })
+  }
   submitting.value = true
-  const operation = accept ? await processorTodoApi.acceptOrder(orderForm.orderId) : await processorTodoApi.rejectOrder(orderForm.orderId, orderForm.reason.trim())
-  if (operation.code === 200) await processorTodoApi.complete(activeTodo.value.id, { accepted: accept, reason: accept ? '' : orderForm.reason.trim() })
+  const operation = accept ? await processorTodoApi.acceptOrder(orderForm.orderId) : await processorTodoApi.rejectOrder(orderForm.orderId, orderForm.reasonCode)
+  const selectedReason = rejectReasonOptions.value.find((item) => item.value === orderForm.reasonCode)
+  if (operation.code === 200) await processorTodoApi.complete(activeTodo.value.id, { accepted: accept, reasonCode: accept ? '' : orderForm.reasonCode, reason: accept ? '' : selectedReason?.text || '' })
   submitting.value = false
   if (operation.code !== 200) return showError(operation, accept ? '接单失败' : '拒单失败'); orderPopup.value?.close(); uni.showToast({ title: accept ? '已确认接单' : '已拒绝接单', icon: 'success' }); loadAll()
 }

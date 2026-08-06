@@ -112,7 +112,7 @@
         </view>
         <view class="field-block">
           <text class="field-label">拒绝原因</text>
-          <textarea v-model="rejectReason" class="textarea" placeholder="选填" placeholder-class="placeholder" />
+          <uni-data-checkbox v-model="rejectReasonCode" mode="button" :localdata="rejectReasonOptions" selected-color="#dc2626" />
         </view>
         <view class="sheet-actions">
           <button class="ghost-btn action-btn" :disabled="submitting" @click="closeReject">取消</button>
@@ -144,7 +144,8 @@ const loaded = ref(false)
 const initialized = ref(false)
 const submitting = ref(false)
 const currentOrder = ref({})
-const rejectReason = ref('')
+const rejectReasonCode = ref('')
+const rejectReasonOptions = ref([])
 const routeKeyword = ref('')
 const routeTarget = ref({ orderId: '', orderNo: '', autoOpen: false, attempted: false })
 
@@ -319,9 +320,27 @@ async function handleAccept(order) {
   }
 }
 
-function openReject(order) {
+async function loadRejectReasonOptions() {
+  rejectReasonOptions.value = []
+  const res = await processorApi.listOrderRejectReasons()
+  if (res.code !== API_CODE_SUCCESS) {
+    toast.showErrorToast(res.message || '加载拒单原因失败')
+    return false
+  }
+  rejectReasonOptions.value = (Array.isArray(res.data) ? res.data : [])
+    .map((item) => ({ value: trimText(item?.code), text: trimText(item?.label) }))
+    .filter((item) => item.value && item.text)
+  if (!rejectReasonOptions.value.length) {
+    toast.showErrorToast('暂无可用拒单原因，请联系管理员配置')
+    return false
+  }
+  return true
+}
+
+async function openReject(order) {
+  if (!await loadRejectReasonOptions()) return
   currentOrder.value = order
-  rejectReason.value = ''
+  rejectReasonCode.value = ''
   rejectPopup.value?.open()
 }
 
@@ -331,9 +350,13 @@ function closeReject() {
 
 async function confirmReject() {
   if (!currentOrder.value?.id) return
+  if (!rejectReasonCode.value) {
+    toast.showErrorToast('请选择拒单原因')
+    return
+  }
   submitting.value = true
   try {
-    const res = await processorApi.rejectOrder(currentOrder.value.id, trimText(rejectReason.value))
+    const res = await processorApi.rejectOrder(currentOrder.value.id, rejectReasonCode.value)
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '拒绝失败')
       return

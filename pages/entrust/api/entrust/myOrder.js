@@ -160,8 +160,8 @@ export const entrustMyOrderApi = {
     )
   },
 
-  rejectOrder(orderId, reason = '') {
-    const query = queryString({ reason })
+  rejectOrder(orderId, reasonCode = '') {
+    const query = queryString({ reasonCode })
     return executeRequest(
       () => http.post(`/entrust/inquiry/order/${orderId}/reject${query ? `?${query}` : ''}`),
       '拒绝接单失败'
