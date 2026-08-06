@@ -245,7 +245,53 @@
         </view>
 
         <view v-else class="chat-view">
-          <view v-if="!messages.length" class="chat-home">
+          <view v-if="activeFinanceReconcileConversation" class="finance-reconcile-conversation-card">
+            <view class="finance-reconcile-conversation-head">
+              <view>
+                <text>正式对账会话</text>
+                <text>{{ activeFinanceReconcileConversationTitle }}</text>
+              </view>
+              <button :disabled="financeReconcileConversationLoading" @click="loadFinanceReconcileConversation(true)">
+                <uni-icons type="refreshempty" size="15" color="#2563eb" />
+              </button>
+            </view>
+            <view v-if="financeReconcileConversationLoading && !financeReconcileConversationDetail" class="finance-reconcile-conversation-state">正在同步正式对账单...</view>
+            <view v-else-if="financeReconcileConversationError" class="finance-reconcile-conversation-state error">
+              <text>{{ financeReconcileConversationError }}</text>
+              <button @click="loadFinanceReconcileConversation(true)">重试</button>
+            </view>
+            <template v-else-if="financeReconcileConversationDetail">
+              <scroll-view
+                v-if="activeFinanceReconcileConversationApprovalSteps.length"
+                class="finance-reconcile-conversation-flow-scroll"
+                scroll-x
+                :show-scrollbar="false"
+              >
+                <view class="finance-reconcile-conversation-flow">
+                  <view
+                    v-for="step in activeFinanceReconcileConversationApprovalSteps"
+                    :key="`${step.stepCode || step.step_code}-${step.id || step.stepOrder || step.step_order}`"
+                    :class="['finance-reconcile-conversation-flow-step', { done: financeReconcileConversationStepDone(step) }]"
+                  >
+                    <view class="finance-reconcile-conversation-flow-dot" />
+                    <text>{{ step.stepName || step.step_name || '流程节点' }}</text>
+                    <text>{{ step.statusLabel || financeReconcileStepStatusLabel(step.status) }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+              <view class="finance-reconcile-conversation-summary">
+                <view v-for="item in activeFinanceReconcileConversationSummaryItems" :key="item.label">
+                  <text>{{ item.label }}</text>
+                  <text>{{ item.value }}</text>
+                </view>
+              </view>
+              <button class="finance-reconcile-conversation-open" @click="openFinanceReconcileConversationDetail">
+                <text>查看正式对账单与复核流程</text>
+                <uni-icons type="right" size="16" color="#2563eb" />
+              </button>
+            </template>
+          </view>
+          <view v-if="!messages.length && !activeFinanceReconcileConversation" class="chat-home">
             <text class="hero-title">有什么我能帮你的吗？</text>
             <view class="finance-prompt-groups">
               <view v-for="group in financePromptGroups" :key="group.title" class="finance-prompt-group">
@@ -605,6 +651,15 @@
         <button :class="drawerLinkClass('order')" @click="switchTab('order')"><uni-icons type="list" size="17" color="#0f172a" /><text>订单中心</text></button>
         <button :class="drawerLinkClass('chat')" @click="switchTab('chat')"><uni-icons type="plusempty" size="17" color="#0f172a" /><text>新对话</text></button>
         <view class="drawer-section">
+          <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>对话</text></view>
+          <reconcile-statement-drawer
+            role-key="finance_user"
+            role-label="财务人员"
+            :show-header="false"
+            @open-session="openReconcileStatementSession"
+          />
+        </view>
+        <view class="drawer-section">
           <view class="drawer-title"><uni-icons type="chat" size="18" color="#64748b" /><text>历史记录</text></view>
           <view v-if="historyLoading" class="session-empty">正在读取历史...</view>
           <view v-else-if="!historyRows.length" class="session-empty">暂无历史会话</view>
@@ -627,6 +682,11 @@ import { financeAiConversationApi } from '../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
+import {
+  isReconcileConversationSession,
+  reconcileStatementReferenceKey
+} from '../../../api/reconcile/conversationNavigation'
+import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
@@ -660,6 +720,7 @@ const selectedStatementChain = ref(null)
 const inputText = ref('')
 const messages = ref([])
 const sessionId = ref('')
+const sessionState = ref({})
 const residentSessionId = ref('')
 const sending = ref(false)
 const todoLoading = ref(false)
@@ -669,6 +730,12 @@ const financeReconcileTaskDetails = ref({})
 const financeReconcileLoadingState = ref({})
 const financeReconcileErrors = ref({})
 const activeFinanceReconcileTask = ref(null)
+const financeReconcileConversationDetail = ref(null)
+const financeReconcileConversationDetailKey = ref('')
+const financeReconcileConversationLoading = ref(false)
+const financeReconcileConversationError = ref('')
+const financeReconcileConversationReference = ref({})
+let financeReconcileConversationLoadToken = 0
 const financeReconcileSubmittingState = ref({})
 const financeReconcileSubmitting = computed(() => financeReconcileTaskSubmittingAction(activeFinanceReconcileTask.value))
 const financeReconcileRowSavingState = ref({})
@@ -750,6 +817,88 @@ const activeFinanceReconcileApprovalSteps = computed(() => normalizeList(
 ).sort((left, right) => Number(left.stepOrder ?? left.step_order) - Number(right.stepOrder ?? right.step_order)))
 const activeFinanceReconcileLatestDispute = computed(() => latestReconcileDispute(activeFinanceReconcileDetail.value || {}))
 const activeFinanceReconcileDisputeComparison = computed(() => reconcileDisputeStatementComparison(activeFinanceReconcileDetail.value || {}))
+const activeFinanceReconcileConversation = computed(() => (
+  isReconcileConversationSession(sessionState.value)
+  || Boolean(reconcileStatementReferenceKey(financeReconcileConversationReference.value))
+))
+const activeFinanceReconcileConversationReference = computed(() => {
+  const state = sessionState.value && typeof sessionState.value === 'object' ? sessionState.value : {}
+  const context = state.procurementContext || state.procurement_context || {}
+  const fallback = financeReconcileConversationReference.value && typeof financeReconcileConversationReference.value === 'object'
+    ? financeReconcileConversationReference.value
+    : {}
+  return {
+    statementId: Number(
+      firstValue(fallback, ['id', 'statementId', 'statement_id'])
+      || firstValue(context, ['statementId', 'statement_id'])
+    ) || 0,
+    statementNo: displayText(
+      firstValue(fallback, ['statementNo', 'statement_no'])
+      || firstValue(context, ['statementNo', 'statement_no']),
+      ''
+    ),
+    taskId: displayText(
+      firstValue(state, ['currentTaskId', 'current_task_id', 'taskId', 'task_id'])
+      || firstValue(context, ['taskId', 'task_id'])
+      || firstValue(fallback, ['taskId', 'task_id']),
+      ''
+    )
+  }
+})
+const activeFinanceReconcileConversationStatement = computed(() => statementRecord(
+  financeReconcileConversationDetail.value?.statement || {}
+))
+const activeFinanceReconcileConversationRows = computed(() => normalizeList(
+  financeReconcileConversationDetail.value?.details
+  || financeReconcileConversationDetail.value?.detailList
+  || financeReconcileConversationDetail.value?.detail_list
+  || financeReconcileConversationDetail.value?.rows
+))
+const activeFinanceReconcileConversationApprovalSteps = computed(() => normalizeList(
+  financeReconcileConversationDetail.value?.approvalSteps
+  || financeReconcileConversationDetail.value?.approval_steps
+  || financeReconcileConversationDetail.value?.workflowSteps
+  || financeReconcileConversationDetail.value?.workflow_steps
+  || financeReconcileConversationDetail.value?.steps
+).sort((left, right) => Number(left.stepOrder ?? left.step_order) - Number(right.stepOrder ?? right.step_order)))
+const activeFinanceReconcileConversationTitle = computed(() => {
+  const statement = activeFinanceReconcileConversationStatement.value
+  return [
+    displayText(
+      firstValue(statement, ['statementNo', 'statement_no'])
+      || activeFinanceReconcileConversationReference.value.statementNo,
+      '正式对账单'
+    ),
+    displayText(firstValue(statement, ['statusLabel', 'status_label', 'status']), '')
+  ].filter(Boolean).join(' · ')
+})
+const activeFinanceReconcileConversationSummaryItems = computed(() => {
+  const statement = activeFinanceReconcileConversationStatement.value
+  const rows = activeFinanceReconcileConversationRows.value
+  return [
+    {
+      label: '对账单号',
+      value: displayText(
+        firstValue(statement, ['statementNo', 'statement_no'])
+        || activeFinanceReconcileConversationReference.value.statementNo,
+        '-'
+      )
+    },
+    {
+      label: '对账月份',
+      value: displayText(firstValue(statement, ['statementMonth', 'statement_month', 'periodMonth', 'period_month']), '-')
+    },
+    {
+      label: '对账对象',
+      value: displayText(firstValue(statement, ['partnerName', 'partner_name', 'supplierName', 'supplier_name', 'processorName', 'processor_name']), '-')
+    },
+    { label: '明细数量', value: `${rows.length} 条` },
+    {
+      label: '价税合计',
+      value: financeReconcileMoney(firstValue(statement, ['amountWithTax', 'amount_with_tax', 'totalAmount', 'total_amount']) || 0)
+    }
+  ]
+})
 const financeReconcileChainTitle = computed(() => displayText(
   financeReconcileChainRow.value?.ledgerNo ||
   financeReconcileChainRow.value?.ledger_no ||
@@ -1686,8 +1835,13 @@ function switchTab(tab) {
   if (tab === 'order') loadTraces()
   if (tab === 'chat') {
     sessionId.value = ''
+    sessionState.value = {}
     messages.value = []
     inputText.value = ''
+    clearFinanceReconcileConversation()
+    activeFinanceReconcileTask.value = null
+    financeReconcilePreviewPopup.value?.close?.()
+    statementPreviewPopup.value?.close?.()
   }
 }
 
@@ -1771,7 +1925,10 @@ async function loadHistory() {
   try {
     const res = await financeAiConversationApi.listSidebarSummaries()
     historyRows.value = res.code === API_CODE_SUCCESS
-      ? normalizeList(res.data).map(normalizeSessionSummary).filter(isVisibleHistorySession)
+      ? normalizeList(res.data)
+        .filter((session) => !isReconcileConversationSession(session))
+        .map(normalizeSessionSummary)
+        .filter(isVisibleHistorySession)
       : []
   } finally {
     historyLoading.value = false
@@ -1780,20 +1937,23 @@ async function loadHistory() {
 
 function applySession(res = {}) {
   const data = res.data || {}
-  const state = data.state || data.session?.state || data.conversation?.state || {}
+  const state = res.state || data.state || data.session?.state || data.conversation?.state || {}
+  sessionState.value = state && typeof state === 'object' ? state : {}
   const rows = normalizeList(
     data.messages
       || data.message_list
       || data.conversation?.messages
       || data.session?.messages
-      || state.messages
-      || state.message_list
+      || sessionState.value.messages
+      || sessionState.value.message_list
   )
-  if (rows.length) {
-    const normalizedRows = rows.map(normalizeMessage).filter((item) => item.content || item.cards?.length)
-    messages.value = buildFinanceDisplayMessages(normalizedRows, data)
-    scrollToBottom()
+  if (!rows.length) {
+    messages.value = []
+    return
   }
+  const normalizedRows = rows.map(normalizeMessage).filter((item) => item.content || item.cards?.length)
+  messages.value = buildFinanceDisplayMessages(normalizedRows, data)
+  scrollToBottom()
 }
 
 function buildFinanceDisplayMessages(rows = [], data = {}) {
@@ -2084,19 +2244,236 @@ function downloadStatement(row) {
   })
 }
 
+function financeStatementIdentity(statement = {}) {
+  const source = statementRecord(statement)
+  return {
+    id: Number(firstValue(source, ['id', 'statementId', 'statement_id'])) || 0,
+    statementNo: displayText(firstValue(source, ['statementNo', 'statement_no', 'no', 'code']), '')
+  }
+}
+
+function financeReconcileTaskMatchesStatement(task = {}, statement = {}) {
+  const identity = financeStatementIdentity(statement)
+  const taskId = financeReconcileStatementId(task)
+  const taskNo = financeReconcileStatementNo(task)
+  return (
+    (identity.id > 0 && taskId > 0 && identity.id === taskId)
+    || (
+      Boolean(identity.statementNo)
+      && identity.statementNo !== '对账单'
+      && Boolean(taskNo)
+      && taskNo === identity.statementNo
+    )
+  )
+}
+
+function clearFinanceReconcileConversationDetail() {
+  financeReconcileConversationLoadToken += 1
+  financeReconcileConversationDetail.value = null
+  financeReconcileConversationDetailKey.value = ''
+  financeReconcileConversationLoading.value = false
+  financeReconcileConversationError.value = ''
+}
+
+function clearFinanceReconcileConversation() {
+  clearFinanceReconcileConversationDetail()
+  financeReconcileConversationReference.value = {}
+}
+
+function financeReconcileConversationStepDone(step = {}) {
+  if (step.done === true) return true
+  const status = displayText(step.status || step.statusLabel || step.status_label, '').toLowerCase()
+  return ['approved', 'completed', 'done', 'passed', '通过', '已完成', '已通过'].includes(status)
+}
+
+function financeStatementFromSessionState(fallback = {}) {
+  const fallbackIdentity = financeStatementIdentity(fallback)
+  if (fallbackIdentity.id > 0 || fallbackIdentity.statementNo) return statementRecord(fallback)
+  const state = sessionState.value && typeof sessionState.value === 'object' ? sessionState.value : {}
+  const context = state.procurementContext || state.procurement_context || {}
+  return {
+    id: Number(context.statementId || context.statement_id) || undefined,
+    statementNo: displayText(context.statementNo || context.statement_no, ''),
+    businessTitle: displayText(
+      state.title || state.conversationTitle || state.conversation_title,
+      '财务对账'
+    )
+  }
+}
+
+async function loadFinanceSession(targetSessionId) {
+  const res = await financeAiConversationApi.getSession(targetSessionId)
+  if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
+  const data = res.data || {}
+  const state = res.state || data.state || data.session?.state || data.conversation?.state || {}
+  const loadedRole = displayText(
+    state.roleResidentKey
+      || state.role_resident_key
+      || state.roleContextKey
+      || state.role_context_key,
+    ''
+  ).toLowerCase()
+  if (loadedRole && !['finance_user', 'finance', 'finance_manager'].includes(loadedRole)) {
+    throw new Error('该会话不属于财务人员，已阻止打开。')
+  }
+  sessionId.value = targetSessionId
+  applySession(res)
+  return state
+}
+
+async function findFinanceReconcileTask(statement = {}) {
+  let task = financeReconcileTasks.value.find((item) => financeReconcileTaskMatchesStatement(item, statement))
+  if (task) return task
+  await loadTodo()
+  task = financeReconcileTasks.value.find((item) => financeReconcileTaskMatchesStatement(item, statement))
+  return task || null
+}
+
+async function resolveFinanceReconcileConversationDetail(reference = {}) {
+  let statementId = Number(reference.statementId || 0)
+  if (!(statementId > 0) && reference.statementNo) {
+    const matched = await financeAiConversationApi.findStatementByNo(reference.statementNo)
+    if (matched.code !== API_CODE_SUCCESS) {
+      throw new Error(matched.message || '读取正式对账单失败')
+    }
+    statementId = Number(firstValue(statementRecord(matched.data), ['id', 'statementId', 'statement_id']))
+  }
+  if (!(statementId > 0)) throw new Error('当前对账会话缺少正式对账单引用。')
+  const result = await financeAiConversationApi.getReconcileStatement(statementId)
+  if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
+  const detail = result.data && typeof result.data === 'object' ? result.data : {}
+  if (!detail.statement || typeof detail.statement !== 'object') {
+    throw new Error('正式对账单未返回单据信息。')
+  }
+  return detail
+}
+
+async function loadFinanceReconcileConversation(force = false) {
+  if (!activeFinanceReconcileConversation.value || financeReconcileConversationLoading.value) return
+  const reference = activeFinanceReconcileConversationReference.value
+  const referenceKey = reconcileStatementReferenceKey(reference)
+  if (!referenceKey) {
+    financeReconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
+    return
+  }
+  if (
+    !force
+    && financeReconcileConversationDetail.value
+    && financeReconcileConversationDetailKey.value === referenceKey
+  ) return
+  const requestToken = ++financeReconcileConversationLoadToken
+  financeReconcileConversationLoading.value = true
+  financeReconcileConversationError.value = ''
+  activeFinanceReconcileTask.value = null
+  try {
+    const detail = await resolveFinanceReconcileConversationDetail(reference)
+    if (
+      requestToken !== financeReconcileConversationLoadToken
+      || reconcileStatementReferenceKey(activeFinanceReconcileConversationReference.value) !== referenceKey
+    ) return
+    financeReconcileConversationDetail.value = detail
+    financeReconcileConversationDetailKey.value = referenceKey
+    const task = await findFinanceReconcileTask({
+      id: reference.statementId,
+      statementNo: reference.statementNo
+    })
+    if (
+      requestToken !== financeReconcileConversationLoadToken
+      || reconcileStatementReferenceKey(activeFinanceReconcileConversationReference.value) !== referenceKey
+    ) return
+    if (task) {
+      activeFinanceReconcileTask.value = task
+      financeReconcileTaskDetails.value = {
+        ...financeReconcileTaskDetails.value,
+        [financeReconcileTaskStateKey(task)]: detail
+      }
+    }
+  } catch (error) {
+    if (
+      requestToken === financeReconcileConversationLoadToken
+      && reconcileStatementReferenceKey(activeFinanceReconcileConversationReference.value) === referenceKey
+    ) {
+      financeReconcileConversationDetail.value = null
+      financeReconcileConversationDetailKey.value = ''
+      financeReconcileConversationError.value = error?.message || '读取正式对账单失败'
+    }
+  } finally {
+    if (requestToken === financeReconcileConversationLoadToken) {
+      financeReconcileConversationLoading.value = false
+    }
+  }
+}
+
+async function openFinanceReconcileStatement(statement = {}) {
+  const identity = financeStatementIdentity(statement)
+  if (identity.id || identity.statementNo) {
+    financeReconcileConversationReference.value = statementRecord(statement)
+  }
+  await loadFinanceReconcileConversation()
+}
+
+async function openFinanceReconcileConversationDetail() {
+  const detail = financeReconcileConversationDetail.value
+  if (!detail) return
+  if (activeFinanceReconcileTask.value) {
+    financeReconcileTaskDetails.value = {
+      ...financeReconcileTaskDetails.value,
+      [financeReconcileTaskStateKey(activeFinanceReconcileTask.value)]: detail
+    }
+    await nextTick()
+    financeReconcilePreviewPopup.value?.open?.('bottom')
+    return
+  }
+  await openStatement({
+    ...detail,
+    statement: detail.statement
+  })
+}
+
 async function openHistory(session) {
   if (!session?.sessionId) return
   drawerPopup.value?.close()
   currentTab.value = 'chat'
   sessionId.value = session.sessionId
+  sessionState.value = {}
   messages.value = []
   inputText.value = ''
+  clearFinanceReconcileConversation()
+  activeFinanceReconcileTask.value = null
+  financeReconcilePreviewPopup.value?.close?.()
+  statementPreviewPopup.value?.close?.()
   try {
-    const res = await financeAiConversationApi.getSession(session.sessionId)
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
-    applySession(res)
+    await loadFinanceSession(session.sessionId)
+    if (isReconcileConversationSession(sessionState.value)) {
+      await openFinanceReconcileStatement()
+    }
   } catch (error) {
     toast.showErrorToast(error?.message || '加载历史会话失败')
+  }
+}
+
+async function openReconcileStatementSession(payload = {}) {
+  const targetSessionId = displayText(payload.sessionId, '')
+  const statement = payload.statement && typeof payload.statement === 'object' ? payload.statement : {}
+  const identity = financeStatementIdentity(statement)
+  if (!targetSessionId && !identity.id && !identity.statementNo) return
+  drawerPopup.value?.close()
+  currentTab.value = 'chat'
+  sessionId.value = targetSessionId
+  sessionState.value = {}
+  messages.value = []
+  inputText.value = ''
+  clearFinanceReconcileConversation()
+  financeReconcileConversationReference.value = statementRecord(statement)
+  activeFinanceReconcileTask.value = null
+  financeReconcilePreviewPopup.value?.close?.()
+  statementPreviewPopup.value?.close?.()
+  try {
+    if (targetSessionId) await loadFinanceSession(targetSessionId)
+    await openFinanceReconcileStatement(statement)
+  } catch (error) {
+    financeReconcileConversationError.value = error?.message || '打开财务对账会话失败'
+    toast.showErrorToast(error?.message || '打开财务对账会话失败')
   }
 }
 
@@ -2422,4 +2799,5 @@ onShow(() => {
 .finance-reconcile-dispute-summary{padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:7rpx}.finance-reconcile-dispute-summary>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.finance-reconcile-dispute-summary>view text:first-child{color:#991b1b;font-size:21rpx;font-weight:900}.finance-reconcile-dispute-summary>view text:last-child{padding:4rpx 8rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:17rpx;font-weight:900}.finance-reconcile-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.finance-reconcile-preview-row.disputed,.finance-reconcile-review-row.disputed{border:2rpx solid #ef4444;background:#fff1f2}.finance-reconcile-line-dispute{padding:10rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-line-dispute>text{color:#7f1d1d;font-size:18rpx;line-height:1.45}.finance-reconcile-line-dispute>text:first-child{font-weight:900;color:#b91c1c}
 .finance-reconcile-chain-note{padding:7rpx 9rpx;border-radius:8rpx;background:#fff7ed;color:#b45309!important}
 .finance-reconcile-chain-node.tone-deduction>text{background:#fff8eb;color:#9a4c08}.finance-reconcile-chain-node.tone-exception>text{background:#f7f2ff;color:#6d28d9}
+.finance-reconcile-conversation-card{margin:0 0 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx;box-sizing:border-box}.finance-reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.finance-reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.finance-reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b;word-break:break-all}.finance-reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.finance-reconcile-conversation-state{padding:16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#64748b;font-size:21rpx}.finance-reconcile-conversation-state.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.finance-reconcile-conversation-state.error button{width:auto;min-height:48rpx;margin:0;padding:0 13rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;color:#b91c1c;font-size:19rpx}.finance-reconcile-conversation-flow-scroll{width:100%}.finance-reconcile-conversation-flow{min-width:max-content;padding:4rpx 8rpx 7rpx;display:flex;align-items:flex-start}.finance-reconcile-conversation-flow-step{position:relative;width:150rpx;display:grid;justify-items:center;gap:5rpx;color:#64748b;text-align:center}.finance-reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#cbd5e1}.finance-reconcile-conversation-flow-step:first-child:before{display:none}.finance-reconcile-conversation-flow-dot{z-index:1;width:22rpx;height:22rpx;border:4rpx solid #cbd5e1;border-radius:50%;background:#fff;box-sizing:border-box}.finance-reconcile-conversation-flow-step.done .finance-reconcile-conversation-flow-dot{border-color:#3b82f6;background:#dbeafe}.finance-reconcile-conversation-flow-step>text:nth-child(2){font-size:19rpx;font-weight:900;color:#0f172a}.finance-reconcile-conversation-flow-step>text:last-child{font-size:17rpx;color:#64748b}.finance-reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.finance-reconcile-conversation-summary>view{min-width:0;padding:11rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-conversation-summary>view:last-child:nth-child(odd){grid-column:1/-1}.finance-reconcile-conversation-summary text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-conversation-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.finance-reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 </style>

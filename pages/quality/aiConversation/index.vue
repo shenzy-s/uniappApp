@@ -585,6 +585,7 @@ import { qualityAiConversationApi } from '../api/quality/aiConversation'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
+import { isReconcileConversationSession } from '../../../api/reconcile/conversationNavigation'
 import AiUiActionList from '../../../components/ai-conversation/ai-ui-action-list.vue'
 import AiInteractionCard from '../../../components/ai-conversation/ai-interaction-card.vue'
 import { normalizeAiMessage, normalizeRoleTask, resolveSessionId, resolveSessionState } from '../utils/aiConversationContract'
@@ -665,7 +666,11 @@ const {
   upsertSession: sharedUpsertSession,
   removeSession: sharedRemoveSession,
   togglePinned: sharedTogglePinned
-} = useRoleAiConversation({ roleKey: 'quality_user', storageKey: LOCAL_SESSIONS_KEY })
+} = useRoleAiConversation({
+  roleKey: 'quality_user',
+  storageKey: LOCAL_SESSIONS_KEY,
+  filterSession: (item) => !isQualityReconcileHistorySession(item)
+})
 
 function isQualityResidentSession(item = {}) {
   const text = [
@@ -685,8 +690,25 @@ function isQualityResidentSession(item = {}) {
   return /(\u54c1\u8d28\u4eba\u5458|\u54c1\u8d28).*(\u5e38\u9a7b\u4f1a\u8bdd|\u5e38\u9a7b\u5bf9\u8bdd|\u5e38\u9a7b)/.test(text) || /quality[_-]?resident/i.test(text)
 }
 
-function filterQualityResidentSessions(sessions = []) {
-  return (Array.isArray(sessions) ? sessions : []).filter((item) => item && !isQualityResidentSession(item))
+function isQualityReconcileHistorySession(item = {}) {
+  if (isReconcileConversationSession(item)) return true
+  const text = [
+    item.title,
+    item.name,
+    item.sessionTitle,
+    item.session_title,
+    item.conversationTitle,
+    item.conversation_title,
+    item.businessTitle,
+    item.business_title
+  ].map((value) => String(value ?? '')).join(' ')
+  return /\u5bf9\u8d26|reconcile/i.test(text)
+}
+
+function filterQualityHistorySessions(sessions = []) {
+  return (Array.isArray(sessions) ? sessions : []).filter((item) => (
+    item && !isQualityResidentSession(item) && !isQualityReconcileHistorySession(item)
+  ))
 }
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value).map(normalizeRoleTask))
@@ -722,7 +744,7 @@ const reconcileChainFlowLabel = computed(() => (
 ))
 const todoLoading = computed(() => roleQueueLoading.value)
 
-const visibleLocalSessions = computed(() => filterQualityResidentSessions(localSessions.value))
+const visibleLocalSessions = computed(() => filterQualityHistorySessions(localSessions.value))
 
 const groupedLocalSessions = computed(() => {
   const groups = []
@@ -1548,6 +1570,10 @@ function startNewChat() {
 }
 
 async function openHistorySession(item) {
+  if (!item?.sessionId || isQualityResidentSession(item) || isQualityReconcileHistorySession(item)) {
+    if (item?.sessionId) sharedRemoveSession(item.sessionId)
+    return
+  }
   currentMode.value = 'chat'
   sessionId.value = item.sessionId
   closeSessionDrawer()
@@ -1942,7 +1968,7 @@ async function syncSidebarSummaries() {
 }
 
 function saveLocalSession(item) {
-  if (!item.sessionId || isQualityResidentSession(item)) return
+  if (!item.sessionId || isQualityResidentSession(item) || isQualityReconcileHistorySession(item)) return
   sharedUpsertSession(item)
 }
 

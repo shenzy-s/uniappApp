@@ -992,7 +992,10 @@ import { generalManagerAiConversationApi } from '../api/generalManager/aiConvers
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
-import { isReconcileConversationSession } from '../../../api/reconcile/conversationNavigation'
+import {
+  isReconcileConversationSession,
+  reconcileStatementReferenceKey
+} from '../../../api/reconcile/conversationNavigation'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import {
   latestReconcileDispute,
@@ -1045,8 +1048,10 @@ const generalManagerReconcileChainNodes = ref([])
 const generalManagerReconcileChainLoading = ref(false)
 const generalManagerReconcileChainError = ref('')
 const generalManagerReconcileConversationDetail = ref(null)
+const generalManagerReconcileConversationDetailKey = ref('')
 const generalManagerReconcileConversationLoading = ref(false)
 const generalManagerReconcileConversationError = ref('')
+let generalManagerReconcileConversationLoadToken = 0
 const priceApprovalPopup = ref(null)
 const priceApprovalLoading = ref(false)
 const priceApprovalError = ref('')
@@ -1178,6 +1183,13 @@ const activeGeneralManagerReconcileReference = computed(() => {
     )
   }
 })
+function clearGeneralManagerReconcileConversationDetail() {
+  generalManagerReconcileConversationLoadToken += 1
+  generalManagerReconcileConversationDetail.value = null
+  generalManagerReconcileConversationDetailKey.value = ''
+  generalManagerReconcileConversationLoading.value = false
+  generalManagerReconcileConversationError.value = ''
+}
 const activeGeneralManagerReconcileConversationStatement = computed(() => record(generalManagerReconcileConversationDetail.value?.statement))
 const activeGeneralManagerReconcileConversationRows = computed(() => normalizeList(
   generalManagerReconcileConversationDetail.value?.details
@@ -3234,8 +3246,7 @@ function switchTab(tab) {
     sessionState.value = {}
     messages.value = []
     inputText.value = ''
-    generalManagerReconcileConversationDetail.value = null
-    generalManagerReconcileConversationError.value = ''
+    clearGeneralManagerReconcileConversationDetail()
   }
 }
 
@@ -3820,21 +3831,31 @@ async function loadHistory() {
 
 function applySession(res = {}) {
   const data = record(res.data)
-  const state = record(
+  const nextState = record(
     res.state
       || data.state
       || data.session?.state
       || data.conversation?.state
       || res.session?.state
   )
-  sessionState.value = state
+  const nextIsReconcile = isReconcileConversationSession(nextState)
+  const nextReferenceKey = nextIsReconcile
+    ? reconcileStatementReferenceKey(record(nextState.procurementContext))
+    : ''
+  if (
+    generalManagerReconcileConversationDetailKey.value
+    && generalManagerReconcileConversationDetailKey.value !== nextReferenceKey
+  ) {
+    clearGeneralManagerReconcileConversationDetail()
+  }
+  sessionState.value = nextState
   const rows = normalizeList(
     data.messages
       || data.message_list
       || data.conversation?.messages
       || data.session?.messages
-      || state.messages
-      || state.message_list
+      || nextState.messages
+      || nextState.message_list
   )
   if (rows.length) {
     const normalizedRows = rows.map(normalizeMessage).filter((item) => item.content || item.cards?.length)
@@ -3843,10 +3864,7 @@ function applySession(res = {}) {
   } else {
     messages.value = []
   }
-  if (!isReconcileConversationSession(state)) {
-    generalManagerReconcileConversationDetail.value = null
-    generalManagerReconcileConversationError.value = ''
-  }
+  if (!nextIsReconcile) clearGeneralManagerReconcileConversationDetail()
 }
 
 function buildFinanceDisplayMessages(rows = [], data = {}) {
@@ -4220,18 +4238,39 @@ async function resolveGeneralManagerReconcileConversationDetail(reference = {}) 
 
 async function loadGeneralManagerReconcileConversation(force = false) {
   if (!activeGeneralManagerReconcileConversation.value || generalManagerReconcileConversationLoading.value) return
-  if (!force && generalManagerReconcileConversationDetail.value) return
+  const reference = activeGeneralManagerReconcileReference.value
+  const referenceKey = reconcileStatementReferenceKey(reference)
+  if (!referenceKey) {
+    generalManagerReconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
+    return
+  }
+  if (!force && generalManagerReconcileConversationDetail.value && generalManagerReconcileConversationDetailKey.value === referenceKey) return
+  const requestToken = ++generalManagerReconcileConversationLoadToken
   generalManagerReconcileConversationLoading.value = true
   generalManagerReconcileConversationError.value = ''
   try {
-    generalManagerReconcileConversationDetail.value = await resolveGeneralManagerReconcileConversationDetail(
-      activeGeneralManagerReconcileReference.value
+    const detail = await resolveGeneralManagerReconcileConversationDetail(
+      reference
     )
+    if (
+      requestToken !== generalManagerReconcileConversationLoadToken
+      || reconcileStatementReferenceKey(activeGeneralManagerReconcileReference.value) !== referenceKey
+    ) return
+    generalManagerReconcileConversationDetail.value = detail
+    generalManagerReconcileConversationDetailKey.value = referenceKey
   } catch (error) {
-    generalManagerReconcileConversationDetail.value = null
-    generalManagerReconcileConversationError.value = error?.message || '读取正式对账单失败'
+    if (
+      requestToken === generalManagerReconcileConversationLoadToken
+      && reconcileStatementReferenceKey(activeGeneralManagerReconcileReference.value) === referenceKey
+    ) {
+      generalManagerReconcileConversationDetail.value = null
+      generalManagerReconcileConversationDetailKey.value = ''
+      generalManagerReconcileConversationError.value = error?.message || '读取正式对账单失败'
+    }
   } finally {
-    generalManagerReconcileConversationLoading.value = false
+    if (requestToken === generalManagerReconcileConversationLoadToken) {
+      generalManagerReconcileConversationLoading.value = false
+    }
   }
 }
 
@@ -4281,8 +4320,7 @@ async function openHistory(session) {
     currentTab.value = 'chat'
     sessionId.value = targetSessionId
     inputText.value = ''
-    generalManagerReconcileConversationDetail.value = null
-    generalManagerReconcileConversationError.value = ''
+    clearGeneralManagerReconcileConversationDetail()
     applySession(res)
     await loadGeneralManagerReconcileConversation()
   } catch (error) {

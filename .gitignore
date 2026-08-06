@@ -7,3 +7,5 @@ dev-cors-proxy.stdout.log
 dev-cors-proxy.stderr.log
 AGENTS.md
 scripts/dev-cors-proxy.log
+tmp/
+output/

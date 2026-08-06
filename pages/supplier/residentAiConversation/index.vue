@@ -311,7 +311,7 @@
                     <view class="archived-reconcile-tags">
                       <text>{{ firstText(item.statusLabel, '已归档') }}</text>
                       <text>{{ Number(item.ledgerCount || 0) }} 条明细</text>
-                      <text>¥{{ moneyText(item.amountWithTax) }}</text>
+                      <text>¥{{ moneyText(reconcileStatementSettlementAmount(item)) }}</text>
                       <text>{{ archivedReconcileTime(item) }}</text>
                     </view>
                     <view class="archived-reconcile-actions">

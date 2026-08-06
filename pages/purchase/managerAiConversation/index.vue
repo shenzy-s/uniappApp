@@ -122,8 +122,8 @@
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">发起对账</text><text class="panel-subtitle">先选择账期和对账单位，再进入明细勾选流水、预览并生成对账单。</text></view>
               <view class="reconcile-head-actions">
-                <button class="small-outline-btn" :disabled="reconcileLoading" @click="refreshReconcilePanel"><uni-icons type="refreshempty" size="15" color="#334155" /><text>刷新</text></button>
-                <button class="small-outline-btn" @click="reconcileExpanded = !reconcileExpanded"><text>{{ reconcileExpanded ? '收起' : '展开' }}</text><uni-icons :type="reconcileExpanded ? 'up' : 'down'" size="15" color="#334155" /></button>
+                <button class="small-outline-btn" :disabled="reconcileLoading" @click="refreshReconcilePanel"><text>刷新</text></button>
+                <button class="small-outline-btn" @click="reconcileExpanded = !reconcileExpanded"><text>{{ reconcileExpanded ? '收起' : '展开' }}</text></button>
               </view>
             </view>
             <template v-if="reconcileExpanded">
@@ -161,7 +161,7 @@
                 <view v-else-if="!filteredReconcileStatusRecords.length" class="state-card empty">{{ selectedReconcileStatus.value === 'archived' ? '当前筛选条件下暂无已归档对账单。' : '当前筛选条件下暂无进行中的对账单。' }}</view>
                 <button v-for="item in filteredReconcileStatusRecords" :key="item.key" class="business-card role-task-card" @click="openReconcileStatusRecord(item)">
                   <view class="card-top"><text class="business-no">{{ item.statementNo || '对账单' }}</text><text class="status-pill ai">{{ item.statusLabel || '处理中' }}</text></view>
-                  <text class="card-summary">{{ item.partnerName || '对账单位' }} · {{ item.statementMonth || '账期未知' }} · {{ item.detailCount }} 条 · {{ formatReconcileAmount(item.amountWithTax, 'CNY') }}</text>
+                  <text class="card-summary">{{ item.partnerName || '对账单位' }} · {{ item.statementMonth || '账期未知' }} · {{ item.detailCount }} 条 · {{ formatReconcileAmount(reconcileStatusDisplayAmount(item), 'CNY') }}</text>
                 </button>
               </view>
             </template>
@@ -579,8 +579,18 @@ import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
-import { reconcileConversationNavigationApi } from '../../../api/reconcile/conversationNavigation'
+import {
+  reconcileConversationNavigationApi,
+  reconcileStatementReferenceKey
+} from '../../../api/reconcile/conversationNavigation'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
+import {
+  RECONCILE_CANDIDATE_SELECTION_LIMIT,
+  reconcileCandidateActionText,
+  reconcileCandidateDocumentNo,
+  reconcileCandidateSignedNumber,
+  reconcileCandidateSignedValue,
+} from '../../../utils/reconcileCandidate'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
@@ -664,8 +674,10 @@ const chatLoading = ref(false)
 const chatError = ref('')
 const lastFailedContent = ref('')
 const reconcileConversationDetail = ref(null)
+const reconcileConversationDetailKey = ref('')
 const reconcileConversationLoading = ref(false)
 const reconcileConversationError = ref('')
+let reconcileConversationLoadToken = 0
 const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -801,7 +813,7 @@ const reconcileMoldOptions = computed(() => uniqueReconcileOptions(
   reconcileCandidates.value.filter((row) => !selectedReconcileCompany.value.value || reconcilePartnerId(row) === Number(selectedReconcileCompany.value.value)),
   'moldId',
   'moldNo',
-  '选择模具'
+  selectedReconcileScope.value.value === 'mold_batch' ? '选择模具' : '全部模具'
 ))
 const selectedReconcileMold = computed(() => reconcileMoldOptions.value[reconcileMoldIndex.value] || reconcileMoldOptions.value[0])
 const reconcileAssemblyOptions = computed(() => uniqueReconcileOptions(
@@ -954,6 +966,13 @@ const activeReconcileReference = computed(() => {
   )
   return { statementId: statementId > 0 ? statementId : 0, statementNo, taskId }
 })
+function clearReconcileConversationDetail() {
+  reconcileConversationLoadToken += 1
+  reconcileConversationDetail.value = null
+  reconcileConversationDetailKey.value = ''
+  reconcileConversationLoading.value = false
+  reconcileConversationError.value = ''
+}
 const normalizedReconcileConversationDetail = computed(() => reconcileResponseData(record(reconcileConversationDetail.value)))
 const activeReconcileConversationTitle = computed(() => {
   const data = normalizedReconcileConversationDetail.value
@@ -1286,13 +1305,18 @@ function responseErrorCode(result = {}) { const data = record(result.data); retu
 function approvalFailureMessage(code, fallback) { if (code === 'ERP_APPROVAL_UNAUTHORIZED') return '登录凭证已失效，请重新登录后读取 ERP 审批。'; if (code === 'ERP_APPROVAL_FORBIDDEN') return '当前 ERP 账号无权处理采购主管审批。'; if (code === 'ERP_APPROVAL_VERSION_CONFLICT') return '审批任务版本已变化，请刷新后重试。'; if (code === 'ERP_APPROVAL_TASK_NOT_FOUND') return '审批任务状态已变化，请刷新列表。'; if (code === 'ERP_APPROVAL_COMMENT_REQUIRED') return '请填写 ERP 要求的审批意见后重试。'; if (code === 'ERP_APPROVAL_IDEMPOTENCY_REQUIRED') return '审批请求缺少幂等键，请刷新详情后重试。'; return fallback || 'ERP 审批读取失败，请重试。' }
 function applySession(response) {
   const data = record(response?.data)
-  sessionState.value = response?.state || data.state || data.session?.state || sessionState.value
+  const nextState = response?.state || data.state || data.session?.state || sessionState.value
+  const nextIsReconcile = isReconcileConversationSession(nextState)
+  const nextReferenceKey = nextIsReconcile
+    ? reconcileStatementReferenceKey(record(nextState.procurementContext))
+    : ''
+  if (reconcileConversationDetailKey.value && reconcileConversationDetailKey.value !== nextReferenceKey) {
+    clearReconcileConversationDetail()
+  }
+  sessionState.value = nextState
   const source = sessionState.value.messages || data.messages || data.message_list || data.conversation?.messages
   messages.value = source ? normalizeList(source).map(normalizeMessage) : []
-  if (!isReconcileConversationSession(sessionState.value)) {
-    reconcileConversationDetail.value = null
-    reconcileConversationError.value = ''
-  }
+  if (!nextIsReconcile) clearReconcileConversationDetail()
   scrollToBottom()
 }
 function scrollToBottom() { nextTick(() => { scrollIntoView.value = ''; nextTick(() => { scrollIntoView.value = 'bottom-anchor' }) }) }
@@ -1316,25 +1340,37 @@ async function getReconcileStatementByReference(reference = {}) {
 
 async function loadActiveReconcileConversation(force = false) {
   if (!activeReconcileConversation.value || reconcileConversationLoading.value) return
-  if (!force && reconcileConversationDetail.value) return
   const reference = activeReconcileReference.value
+  const referenceKey = reconcileStatementReferenceKey(reference)
   if (!reference.statementId && !reference.statementNo) {
     reconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
     return
   }
+  if (!force && reconcileConversationDetail.value && reconcileConversationDetailKey.value === referenceKey) return
+  const requestToken = ++reconcileConversationLoadToken
   reconcileConversationLoading.value = true
   reconcileConversationError.value = ''
   try {
     const result = await getReconcileStatementByReference(reference)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
+    if (
+      requestToken !== reconcileConversationLoadToken
+      || reconcileStatementReferenceKey(activeReconcileReference.value) !== referenceKey
+    ) return
     reconcileConversationDetail.value = {
       ...reconcileResponseData(result.data),
       resultMode: 'generated'
     }
+    reconcileConversationDetailKey.value = referenceKey
   } catch (error) {
-    reconcileConversationError.value = error?.message || '读取正式对账单失败'
+    if (
+      requestToken === reconcileConversationLoadToken
+      && reconcileStatementReferenceKey(activeReconcileReference.value) === referenceKey
+    ) {
+      reconcileConversationError.value = error?.message || '读取正式对账单失败'
+    }
   } finally {
-    reconcileConversationLoading.value = false
+    if (requestToken === reconcileConversationLoadToken) reconcileConversationLoading.value = false
   }
 }
 function openActiveReconcileDetail() {
@@ -1867,7 +1903,8 @@ function reconcileTaxIncluded(row = {}) {
 }
 function reconcileAmount(row = {}) {
   const taxIncluded = reconcileTaxIncluded(row)
-  return Number(taxIncluded === false ? (row.amountWithoutTax ?? row.amount_without_tax) : (row.amountWithTax ?? row.amount_with_tax)) || 0
+  const amount = taxIncluded === false ? (row.amountWithoutTax ?? row.amount_without_tax) : (row.amountWithTax ?? row.amount_with_tax)
+  return reconcileCandidateSignedNumber(row, amount)
 }
 function reconcileCurrency(row = {}) { return firstText(row.currency, 'CNY') }
 function reconcileBizTypeLabel(value) { return RECONCILE_BIZ_TYPE_LABELS[firstText(value)] || firstText(value, '其他') }
@@ -1876,6 +1913,19 @@ function formatReconcileAmount(value, currency = 'CNY') {
   if (!Number.isFinite(amount)) return '-'
   const symbol = currency === 'CNY' ? '¥' : `${currency} `
   return `${symbol}${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+function reconcileStatementSettlementAmount(statement = {}) {
+  const invoiceAmount = statement.invoiceAmount ?? statement.invoice_amount
+  if (invoiceAmount !== undefined && invoiceAmount !== null && invoiceAmount !== '' && Number.isFinite(Number(invoiceAmount))) {
+    return Number(invoiceAmount)
+  }
+  const amountWithTax = Number(statement.amountWithTax ?? statement.amount_with_tax ?? 0) || 0
+  const adjustmentAmount = Number(statement.adjustmentAmount ?? statement.adjustment_amount ?? 0) || 0
+  const roundingAmount = Math.abs(Number(statement.roundingAmount ?? statement.rounding_amount ?? 0) || 0)
+  return amountWithTax - adjustmentAmount - roundingAmount
+}
+function reconcileStatusDisplayAmount(statement = {}) {
+  return statement.archived ? reconcileStatementSettlementAmount(statement) : statement.amountWithTax
 }
 function uniqueReconcileOptions(rows = [], idKey, labelKey, placeholder) {
   const snakeIdKey = idKey.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
@@ -1965,8 +2015,8 @@ function groupReconcileCandidatesByMold(rows = []) {
       eligibleRows,
       blockedCount: groupRows.length - eligibleRows.length,
       materialCount: materials.size,
-      amountWithTax: eligibleRows.reduce((sum, row) => sum + (Number(row.amountWithTax ?? row.amount_with_tax) || 0), 0),
-      amountWithoutTax: eligibleRows.reduce((sum, row) => sum + (Number(row.amountWithoutTax ?? row.amount_without_tax) || 0), 0),
+      amountWithTax: eligibleRows.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'amountWithTax'), 0),
+      amountWithoutTax: eligibleRows.reduce((sum, row) => sum + reconcileCandidateSignedValue(row, 'amountWithoutTax'), 0),
       currency: reconcileCurrency(groupRows[0]),
       taxIncluded: taxModes.size === 1 ? Array.from(taxModes)[0] : null,
       outsourceTypes,
@@ -1995,9 +2045,10 @@ function reconcileRowTitle(row = {}) {
 function reconcileRowMeta(row = {}) {
   return [
     firstText(row.ledgerNo, row.ledger_no),
+    [reconcileCandidateActionText(row), reconcileCandidateDocumentNo(row)].filter(Boolean).join(' '),
     reconcileBizTypeLabel(reconcileBizType(row)),
     firstText(row.moldNo, row.mold_no) ? `模具 ${firstText(row.moldNo, row.mold_no)}` : '',
-    `数量 ${firstText(row.quantity, '-')}`,
+    `数量 ${reconcileCandidateSignedValue(row, 'quantity')}`,
     formatReconcileAmount(reconcileAmount(row), reconcileCurrency(row))
   ].filter(Boolean).join(' · ')
 }
@@ -2020,6 +2071,9 @@ function normalizeReconcileStatusRecords(response = {}, view = 'active') {
       statusLabel: firstText(statement.statusLabel, statement.status_label, statement.status),
       detailCount: Number(statement.ledgerCount ?? statement.ledger_count ?? 0) || 0,
       amountWithTax: Number(statement.amountWithTax ?? statement.amount_with_tax ?? 0) || 0,
+      adjustmentAmount: Number(statement.adjustmentAmount ?? statement.adjustment_amount ?? 0) || 0,
+      roundingAmount: Number(statement.roundingAmount ?? statement.rounding_amount ?? 0) || 0,
+      invoiceAmount: statement.invoiceAmount ?? statement.invoice_amount,
       occurredAt: firstText(statement.updatedAt, statement.updated_at, statement.createdAt, statement.created_at),
       archived: view === 'archived'
     }))
@@ -2383,6 +2437,13 @@ function closeReconcileCandidateGroup() {
 function toggleReconcileRow(row) {
   if (!reconcileRowEligible(row)) return
   const ledgerId = reconcileLedgerId(row)
+  if (!selectedReconcileLedgerMap.value[ledgerId]) {
+    const limitMessage = reconcileSelectionLimitMessage([row])
+    if (limitMessage) {
+      toast.showErrorToast(limitMessage)
+      return
+    }
+  }
   selectedReconcileLedgerMap.value = {
     ...selectedReconcileLedgerMap.value,
     [ledgerId]: !selectedReconcileLedgerMap.value[ledgerId]
@@ -2403,6 +2464,13 @@ function reconcileMoldGroupAllSelected(group = {}) {
 }
 function toggleReconcileMoldSelection(group = {}) {
   if (reconcileBusy.value || !normalizeList(group.eligibleRows).length) return
+  if (!reconcileMoldGroupAllSelected(group)) {
+    const limitMessage = reconcileSelectionLimitMessage(group.eligibleRows)
+    if (limitMessage) {
+      toast.showErrorToast(limitMessage)
+      return
+    }
+  }
   selectedReconcileLedgerMap.value = toggleReconcileMoldLedgerSelection(
     group.eligibleRows,
     selectedReconcileLedgerMap.value
@@ -2411,11 +2479,36 @@ function toggleReconcileMoldSelection(group = {}) {
 }
 function toggleAllReconcileCandidateRows() {
   if (reconcileBusy.value || !selectedReconcileSelectableRows.value.length) return
+  if (!allReconcileCandidateRowsSelected.value) {
+    const limitMessage = reconcileSelectionLimitMessage(selectedReconcileSelectableRows.value)
+    if (limitMessage) {
+      toast.showErrorToast(limitMessage)
+      return
+    }
+  }
   selectedReconcileLedgerMap.value = toggleReconcileMoldLedgerSelection(
     selectedReconcileSelectableRows.value,
     selectedReconcileLedgerMap.value
   )
   reconcilePreview.value = null
+}
+function reconcileSelectionLimitMessage(additionalRows = []) {
+  const selectedIds = new Set(
+    selectedReconcileGroupRows.value
+      .filter((row) => Boolean(selectedReconcileLedgerMap.value[reconcileLedgerId(row)]))
+      .map(reconcileLedgerId)
+  )
+  normalizeList(additionalRows).forEach((row) => selectedIds.add(reconcileLedgerId(row)))
+  const counts = new Map()
+  selectedReconcileGroupRows.value.forEach((row) => {
+    if (!selectedIds.has(reconcileLedgerId(row))) return
+    const key = `${reconcilePartnerId(row)}:${reconcileBizType(row)}`
+    counts.set(key, (counts.get(key) || 0) + 1)
+  })
+  const exceeded = Array.from(counts.entries()).find(([, count]) => count > RECONCILE_CANDIDATE_SELECTION_LIMIT)
+  if (!exceeded) return ''
+  const bizType = exceeded[0].split(':').slice(1).join(':')
+  return `${reconcileBizTypeLabel(bizType)}一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水，请缩小筛选范围。`
 }
 async function refreshReconcileCandidateDetail() {
   if (reconcileBusy.value || !selectedReconcileGroup.value) return
@@ -2473,6 +2566,8 @@ function validateReconcileSelection(requests = reconcileSelectionRequests()) {
     return '模具批次对账必须选择模具和组装单。'
   }
   if (!requests.length) return '所选明细缺少对账单位或业务分类，不能发起对账。'
+  const oversizedRequest = requests.find((request) => request.ledgerIds.length > RECONCILE_CANDIDATE_SELECTION_LIMIT)
+  if (oversizedRequest) return `${reconcileBizTypeLabel(oversizedRequest.bizType)}一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水，请缩小筛选范围。`
   return ''
 }
 async function previewReconcileSelection() {
@@ -2733,7 +2828,7 @@ async function submitApproval(action) {
 }
 function openApprovalFromOrder(row) { const approval = matchingApproval(row); if (approval) { currentMode.value = PAGE_MODE.TODO; openApprovalDetail(approval) } }
 function changeMode(mode) { if (!Object.values(PAGE_MODE).includes(mode)) return; currentMode.value = mode; if (mode === PAGE_MODE.TODO) refreshTodoPage(); if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders(); if (mode === PAGE_MODE.CHAT) startNewChat() }
-function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; reconcileConversationDetail.value = null; reconcileConversationError.value = '' }
+function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; clearReconcileConversationDetail() }
 function sendSuggestedPrompt(prompt) {
   currentMode.value = PAGE_MODE.CHAT
   inputText.value = prompt
@@ -2847,7 +2942,7 @@ onShow(async () => {
 .query-btn{width:86rpx;padding:0;border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.trace-filters{display:grid;gap:10rpx;margin-bottom:18rpx}.filter-row{display:flex;flex-wrap:wrap;gap:10rpx}.filter-chip{width:auto;height:54rpx;min-height:54rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#fff;color:#475569;font-size:22rpx}.filter-chip.active{border-color:#2f6f5f;background:#e8f5ef;color:#24594d}.trace-panel{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 10rpx 26rpx rgba(15,23,42,.04)}.trace-title-row{padding:20rpx 22rpx;display:flex;align-items:center;justify-content:space-between;gap:14rpx}.trace-stats{padding:0 22rpx 18rpx;display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-stats view{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-stats text:first-child{color:#64748b;font-size:21rpx}.trace-stats text:last-child{font-size:26rpx;font-weight:900}.trace-body{display:grid;gap:14rpx;padding:0 22rpx 22rpx}.trace-left{max-height:560rpx;min-height:240rpx}.trace-group{display:grid;gap:8rpx;margin-bottom:10rpx}.trace-group-head,.trace-order{width:100%;margin:0;padding:14rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.trace-group-head text:nth-child(2){flex:1;font-size:27rpx;font-weight:900}.trace-group-head text:last-child,.trace-party-head text:last-child{color:#2563eb;font-size:21rpx;background:#eaf2ff;border-radius:999rpx;padding:4rpx 12rpx}.trace-orders{display:grid;gap:10rpx;padding-left:24rpx}.trace-party{display:grid;gap:8rpx}.trace-party-head{display:flex;justify-content:space-between;align-items:center;color:#334155;font-size:22rpx;font-weight:900}.trace-order{background:#fff;justify-content:space-between}.trace-order.active{border-color:#93c5fd;background:#eff6ff}.trace-order view{min-width:0;display:grid;gap:3rpx}.trace-order view text:first-child{font-size:24rpx;font-weight:900}.trace-order view text:last-child,.trace-order>text{color:#64748b;font-size:20rpx}.trace-detail{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:10rpx}.trace-detail-label{color:#64748b;font-size:21rpx}.trace-detail-title{font-size:30rpx;font-weight:900}.trace-detail-status{color:#64748b;font-size:22rpx}.trace-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-detail-grid view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-detail-grid text:first-child{color:#64748b;font-size:20rpx}.trace-detail-grid text:last-child{font-size:23rpx;font-weight:900}.recent-title{margin-top:8rpx;font-size:24rpx;font-weight:900}.recent-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8rpx;color:#64748b;font-size:20rpx}.new-chat-home{display:grid;gap:18rpx}.quick-action-row{margin-bottom:14rpx}.quick-action-btn{width:auto;height:50rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbeafe;border-radius:999rpx;background:#f8fbff;display:flex;align-items:center;gap:8rpx;color:#2563eb;font-size:22rpx;font-weight:900}.home-input-placeholder{color:#64748b;font-size:28rpx}.round-send-btn{display:flex;align-items:center;justify-content:center}.chat-page{padding-bottom:calc(104rpx + env(safe-area-inset-bottom))}.is-user .message-main{display:flex;flex-direction:column;align-items:flex-end}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.message-widgets{display:grid;gap:12rpx;margin-top:14rpx}.widget-title{display:block;font-size:25rpx;font-weight:900}.widget-subtitle{display:block;color:#64748b;font-size:21rpx}.widget-badges{display:flex;flex-wrap:wrap;gap:8rpx}.widget-badges text{padding:4rpx 10rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:19rpx;font-weight:800}.widget-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx}.widget-stats view{padding:10rpx;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.widget-stats text:first-child{color:#64748b;font-size:19rpx}.widget-stats text:last-child{color:#0f172a;font-size:22rpx;font-weight:900;word-break:break-all}.widget-action-btn{justify-self:start;min-height:52rpx;margin:0;padding:0 18rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx;font-weight:900}.bottom-anchor{height:1rpx}
 .web-todo-panel,.reconcile-launch-panel,.archive-panel{padding:22rpx;border-color:#d6e1ee;border-radius:17rpx;box-shadow:0 5rpx 18rpx rgba(15,23,42,.025)}.panel-heading-copy{min-width:0;display:grid;gap:5rpx}.panel-refresh{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center}.small-outline-btn{width:auto;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;color:#334155;font-size:21rpx;display:flex;align-items:center;justify-content:center;gap:8rpx}.web-empty-state{min-height:92rpx;padding:17rpx 20rpx;border:1rpx dashed #cbd5e1;border-radius:13rpx;background:#f8fafc;display:flex;align-items:center;gap:18rpx}.web-empty-state>view{display:grid;gap:4rpx}.web-empty-state text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.web-empty-state text:last-child{font-size:21rpx;color:#64748b;line-height:1.45}.role-task-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx}.role-task-stats>view{padding:12rpx;border-radius:11rpx;background:#f8fafc;text-align:center;display:grid;gap:4rpx}.role-task-stats text:first-child{font-size:19rpx;color:#64748b}.role-task-stats text:last-child{font-size:26rpx;font-weight:900;color:#1d4ed8}.role-task-card{border-left:5rpx solid #3b82f6}.auto-rule-panel{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.auto-rule-list{display:grid;gap:10rpx}.auto-rule-card{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.auto-rule-card>view{min-width:0;display:grid;gap:3rpx}.auto-rule-card text:first-child{font-size:23rpx;font-weight:900}.auto-rule-card text:last-child{font-size:19rpx;color:#64748b}.auto-rule-card button,.reconcile-option-card button,.reconcile-preview-card button,.archive-card-actions button{width:auto;min-height:52rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx}.reconcile-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.reconcile-filter-grid picker:last-child{grid-column:1/-1}.reconcile-filter{min-height:78rpx;padding:12rpx 15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:grid;gap:4rpx;box-sizing:border-box}.reconcile-filter text:first-child{font-size:19rpx;color:#64748b}.reconcile-filter text:last-child{overflow:hidden;font-size:23rpx;font-weight:800;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-filter-actions{display:flex;align-items:center;justify-content:flex-end;gap:10rpx}.reconcile-filter-actions>text{margin-right:auto;font-size:21rpx;color:#64748b}.reconcile-option-list{display:grid;gap:10rpx}.reconcile-option-card{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-option-card>view{min-width:0;display:grid;gap:5rpx}.reconcile-option-card text:first-child{font-size:23rpx;font-weight:900}.reconcile-option-card text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-card{padding:16rpx;border:1rpx solid #93c5fd;border-radius:13rpx;background:#eff6ff;display:grid;gap:14rpx}.reconcile-preview-card>view:first-child{display:grid;gap:5rpx}.reconcile-preview-card>view:first-child text:first-child{font-size:24rpx;font-weight:900}.reconcile-preview-card>view:first-child text:last-child{font-size:20rpx;color:#475569}.reconcile-preview-card>view:last-child{display:flex;justify-content:flex-end;gap:10rpx}.reconcile-preview-card>view:last-child button:last-child{border-color:#2563eb;background:#2563eb;color:#fff}.archive-search-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10rpx}.archive-search-row>view{min-height:62rpx;padding:0 13rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:flex;align-items:center;gap:8rpx}.archive-search-row input{min-width:0;flex:1;font-size:22rpx}.archive-card{border-left:5rpx solid #3f7d6d}.archive-card-actions{display:flex;justify-content:flex-end;gap:10rpx}.archive-card-actions button:last-child{border-color:#3f7d6d;background:#3f7d6d;color:#fff}
 .role-task-groups{display:grid;gap:13rpx}.role-task-collapsible{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.role-task-collapsible-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.role-task-collapsible-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.role-task-collapsible-head>view>view{min-width:0;display:grid;gap:4rpx}.role-task-collapsible-head text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.role-task-collapsible-head text:last-child{font-size:20rpx;color:#64748b}.reconcile-workflow-task-list{padding:13rpx;display:grid;gap:13rpx}.reconcile-workflow-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.reconcile-workflow-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-workflow-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:4rpx}.reconcile-workflow-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.reconcile-workflow-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4;word-break:break-word}.reconcile-workflow-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.reconcile-workflow-preview-btn{width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.reconcile-workflow-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-workflow-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-workflow-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.reconcile-workflow-meta text:first-child{font-size:18rpx;color:#64748b}.reconcile-workflow-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-workflow-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.reconcile-workflow-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.reconcile-workflow-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.reconcile-workflow-actions button[disabled]{opacity:.45}.reconcile-workflow-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:18rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:first-child{display:grid;gap:5rpx}.reconcile-workflow-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.reconcile-workflow-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.reconcile-workflow-reject-dialog textarea{width:100%;min-height:150rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#f8fafc;font-size:22rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:11rpx}.reconcile-workflow-reject-dialog>view:last-child button{min-height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;color:#475569;font-size:22rpx;font-weight:900}.reconcile-workflow-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.reconcile-workflow-reject-dialog button[disabled]{opacity:.45}
-.reconcile-head-actions{display:flex;align-items:center;gap:10rpx}.reconcile-launch-panel>.panel-head{align-items:flex-start}.reconcile-filter-grid picker:last-child{grid-column:auto}.reconcile-query-btn{min-height:78rpx;margin:0;padding:0 18rpx;border:0;border-radius:11rpx;background:#3f7d6d;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center;gap:9rpx}.reconcile-query-btn[disabled]{opacity:.55}.reconcile-candidate-section{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff}.reconcile-candidate-head{padding:16rpx 17rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-candidate-head>view{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-head>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-candidate-head>view text:last-child{font-size:19rpx;color:#64748b;line-height:1.4}.reconcile-candidate-head>text{flex:0 0 auto;font-size:19rpx;color:#3f7d6d}.reconcile-candidate-section>.state-card{margin:14rpx}.reconcile-candidate-grid{display:grid;gap:12rpx;padding:14rpx}.reconcile-candidate-card{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10rpx 14rpx}.reconcile-candidate-name{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-name text:first-child{overflow:hidden;font-size:25rpx;font-weight:900;text-overflow:ellipsis;white-space:nowrap}.reconcile-candidate-name text:last-child,.reconcile-candidate-meta text{font-size:19rpx;color:#64748b}.reconcile-candidate-meta{display:grid;justify-items:end;gap:3rpx}.reconcile-candidate-meta text:first-child{color:#15803d}.reconcile-candidate-meta text:last-child{color:#b45309}.reconcile-candidate-amount{grid-column:1/-1;padding-top:10rpx;border-top:1rpx solid #edf2f7;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-candidate-amount text:first-child{font-size:19rpx;color:#64748b}.reconcile-candidate-amount text:last-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-candidate-action{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:4rpx;color:#3f7d6d;font-size:21rpx;font-weight:900}.reconcile-status-results{display:grid;gap:12rpx}.reconcile-detail-popup{height:84vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-step-tip{margin-bottom:14rpx;padding:13rpx 15rpx;border-radius:11rpx;background:#eaf2ff;color:#475569;font-size:21rpx}.reconcile-ledger-card{width:100%;margin:0 0 12rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;text-align:left;display:flex;align-items:flex-start;gap:12rpx}.reconcile-ledger-card.selected{border-color:#60a5fa;background:#eff6ff}.reconcile-ledger-card.blocked{opacity:.78;background:#f8fafc}.reconcile-ledger-check{flex:0 0 38rpx;padding-top:2rpx}.reconcile-ledger-main{min-width:0;flex:1;display:grid;gap:7rpx}.reconcile-ledger-main>view{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-ledger-main>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-ledger-main>view text:last-child{flex:0 0 auto;padding:4rpx 9rpx;border-radius:999rpx;font-size:18rpx}.reconcile-ledger-main>view text.eligible{background:#dcfce7;color:#15803d}.reconcile-ledger-main>view text.blocked{background:#fef3c7;color:#b45309}.reconcile-ledger-main>text{font-size:20rpx;color:#64748b;line-height:1.5}.reconcile-ledger-main>.reconcile-block-reason{color:#b45309}.reconcile-detail-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:grid;gap:12rpx}.reconcile-detail-actions>text{font-size:21rpx;color:#64748b}.reconcile-detail-actions>view{display:flex;gap:12rpx}.reconcile-detail-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:24rpx;font-weight:900}.reconcile-detail-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-detail-actions button[disabled]{opacity:.45}
+.reconcile-head-actions{flex:0 0 auto;display:flex;align-items:center;gap:10rpx}.reconcile-head-actions .small-outline-btn{flex:0 0 auto;white-space:nowrap}.reconcile-launch-panel>.panel-head{align-items:flex-start}.reconcile-filter-grid picker:last-child{grid-column:auto}.reconcile-query-btn{min-height:78rpx;margin:0;padding:0 18rpx;border:0;border-radius:11rpx;background:#3f7d6d;color:#fff;font-size:23rpx;font-weight:900;display:flex;align-items:center;justify-content:center;gap:9rpx}.reconcile-query-btn[disabled]{opacity:.55}.reconcile-candidate-section{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff}.reconcile-candidate-head{padding:16rpx 17rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-candidate-head>view{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-head>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-candidate-head>view text:last-child{font-size:19rpx;color:#64748b;line-height:1.4}.reconcile-candidate-head>text{flex:0 0 auto;font-size:19rpx;color:#3f7d6d}.reconcile-candidate-section>.state-card{margin:14rpx}.reconcile-candidate-grid{display:grid;gap:12rpx;padding:14rpx}.reconcile-candidate-card{width:100%;margin:0;padding:16rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10rpx 14rpx}.reconcile-candidate-name{min-width:0;display:grid;gap:4rpx}.reconcile-candidate-name text:first-child{overflow:hidden;font-size:25rpx;font-weight:900;text-overflow:ellipsis;white-space:nowrap}.reconcile-candidate-name text:last-child,.reconcile-candidate-meta text{font-size:19rpx;color:#64748b}.reconcile-candidate-meta{display:grid;justify-items:end;gap:3rpx}.reconcile-candidate-meta text:first-child{color:#15803d}.reconcile-candidate-meta text:last-child{color:#b45309}.reconcile-candidate-amount{grid-column:1/-1;padding-top:10rpx;border-top:1rpx solid #edf2f7;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-candidate-amount text:first-child{font-size:19rpx;color:#64748b}.reconcile-candidate-amount text:last-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-candidate-action{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:4rpx;color:#3f7d6d;font-size:21rpx;font-weight:900}.reconcile-status-results{display:grid;gap:12rpx}.reconcile-detail-popup{height:84vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-step-tip{margin-bottom:14rpx;padding:13rpx 15rpx;border-radius:11rpx;background:#eaf2ff;color:#475569;font-size:21rpx}.reconcile-ledger-card{width:100%;margin:0 0 12rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;text-align:left;display:flex;align-items:flex-start;gap:12rpx}.reconcile-ledger-card.selected{border-color:#60a5fa;background:#eff6ff}.reconcile-ledger-card.blocked{opacity:.78;background:#f8fafc}.reconcile-ledger-check{flex:0 0 38rpx;padding-top:2rpx}.reconcile-ledger-main{min-width:0;flex:1;display:grid;gap:7rpx}.reconcile-ledger-main>view{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-ledger-main>view text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.reconcile-ledger-main>view text:last-child{flex:0 0 auto;padding:4rpx 9rpx;border-radius:999rpx;font-size:18rpx}.reconcile-ledger-main>view text.eligible{background:#dcfce7;color:#15803d}.reconcile-ledger-main>view text.blocked{background:#fef3c7;color:#b45309}.reconcile-ledger-main>text{font-size:20rpx;color:#64748b;line-height:1.5}.reconcile-ledger-main>.reconcile-block-reason{color:#b45309}.reconcile-detail-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:grid;gap:12rpx}.reconcile-detail-actions>text{font-size:21rpx;color:#64748b}.reconcile-detail-actions>view{display:flex;gap:12rpx}.reconcile-detail-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:24rpx;font-weight:900}.reconcile-detail-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-detail-actions button[disabled]{opacity:.45}
 .reconcile-mold-group{overflow:hidden;margin-bottom:12rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.reconcile-mold-head{padding:15rpx;display:grid;gap:12rpx}.reconcile-mold-toggle{width:100%;margin:0;padding:0;border:0;background:transparent;text-align:left;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12rpx}.reconcile-mold-copy{min-width:0;display:grid;gap:6rpx}.reconcile-mold-copy>view{display:flex;align-items:center;flex-wrap:wrap;gap:8rpx}.reconcile-mold-copy>view text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.reconcile-mold-copy>view text:not(:first-child){padding:3rpx 9rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:18rpx}.reconcile-mold-copy>text{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-mold-amount{grid-column:2;display:flex;align-items:flex-end;justify-content:space-between;gap:12rpx}.reconcile-mold-amount text:first-child{font-size:19rpx;color:#64748b}.reconcile-mold-amount text:last-child{font-size:23rpx;font-weight:900;color:#0f172a;text-align:right}.reconcile-mold-select{justify-self:end;width:auto;min-height:54rpx;margin:0;padding:0 15rpx;border:1rpx solid #b8d7cd;border-radius:10rpx;background:#f3faf7;color:#2f6f5f;font-size:21rpx;font-weight:900;display:flex;align-items:center;gap:7rpx;box-sizing:border-box}.reconcile-mold-select-active{background:#e2f2ec}.reconcile-mold-select.disabled{opacity:.45;pointer-events:none}.reconcile-mold-body{padding:14rpx 14rpx 2rpx;border-top:1rpx solid #e2e8f0;background:#f8fafc}.reconcile-mold-body .reconcile-ledger-card{border-radius:11rpx}
 .reconcile-detail-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10rpx;margin-bottom:14rpx}.reconcile-detail-toolbar button{width:auto;min-height:56rpx;margin:0;padding:0 14rpx;border:1rpx solid #d6e1ee;border-radius:10rpx;background:#fff;color:#475569;font-size:20rpx;display:flex;align-items:center;gap:7rpx}.reconcile-detail-toolbar button:last-child{border-color:#b8d7cd;background:#f3faf7;color:#2f6f5f}.reconcile-detail-toolbar button[disabled]{opacity:.45}
 .reconcile-preview-popup{height:90vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.popup-head .reconcile-preview-head-actions{display:flex;align-items:center;gap:8rpx}.reconcile-preview-head-actions button:first-child{width:auto;min-width:58rpx;padding:0 13rpx;gap:7rpx}.reconcile-preview-head-actions button:first-child text{font-size:20rpx;color:#475569}.reconcile-preview-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-preview-result,.reconcile-preview-section{margin-bottom:14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.reconcile-preview-result-head{padding:16rpx 18rpx;border-bottom:1rpx solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-result-head text:first-child{font-size:26rpx;font-weight:900;color:#0f172a}.reconcile-preview-result-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:800}.reconcile-preview-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e7edf4}.reconcile-preview-summary-grid>view{min-width:0;padding:14rpx 16rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-summary-grid text:first-child{font-size:19rpx;color:#94a3b8}.reconcile-preview-summary-grid text:last-child{font-size:23rpx;font-weight:800;color:#1e293b;word-break:break-all}.reconcile-preview-section{padding:16rpx;display:grid;gap:12rpx}.reconcile-preview-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-section-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-preview-section-head text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-row{padding:14rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-row-head text:first-child{min-width:0;font-size:23rpx;font-weight:900;color:#0f172a;word-break:break-all}.reconcile-preview-row-head text:last-child{flex:0 0 auto;font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-row>text{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-preview-adjustment{padding-top:8rpx;border-top:1rpx solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-preview-adjustment text:first-child{font-size:19rpx;color:#b45309}.reconcile-preview-adjustment text:last-child{font-size:20rpx;font-weight:800;color:#b45309;text-align:right}.reconcile-preview-chain-entry{justify-self:end;width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;font-weight:800}.reconcile-preview-unassigned{margin-bottom:14rpx;padding:15rpx;border:1rpx solid #f5c96d;border-radius:12rpx;background:#fffbeb;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5rpx 12rpx}.reconcile-preview-unassigned text:first-child,.reconcile-preview-unassigned text:nth-child(2){font-size:22rpx;font-weight:900;color:#92400e}.reconcile-preview-unassigned text:nth-child(2){text-align:right}.reconcile-preview-unassigned text:last-child{grid-column:1/-1;font-size:19rpx;color:#b45309}.reconcile-preview-step{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:7rpx}.reconcile-preview-step>view{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-preview-step>view>text:first-child{font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-preview-step>text{font-size:20rpx;color:#64748b}.reconcile-preview-actions{padding-top:16rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:12rpx}.reconcile-preview-actions button{flex:1;min-height:70rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:12rpx;background:#fff;color:#3f7d6d;font-size:23rpx;font-weight:900}.reconcile-preview-actions button:last-child{background:#3f7d6d;color:#fff}.reconcile-preview-actions button[disabled]{opacity:.45}

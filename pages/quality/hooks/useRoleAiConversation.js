@@ -3,7 +3,7 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { roleHistoryApi } from '../api/ai/roleHistory'
 import { normalizeSessionSummary } from '../utils/aiConversationContract'
 
-export function useRoleAiConversation({ roleKey, residentSessionId, storageKey }) {
+export function useRoleAiConversation({ roleKey, residentSessionId, storageKey, filterSession } = {}) {
   const sessions = ref([])
   const historyLoading = ref(false)
   const pinnedStorageKey = `${storageKey}:pinned:${roleKey}`
@@ -28,9 +28,17 @@ export function useRoleAiConversation({ roleKey, residentSessionId, storageKey }
       conversationKind === 'todo'
     )
   }
+  function isVisibleSession(item) {
+    return Boolean(
+      item?.sessionId &&
+      !isResident(item) &&
+      (typeof filterSession !== 'function' || filterSession(item))
+    )
+  }
   function readCache() {
     const rows = uni.getStorageSync(storageKey)
-    sessions.value = decorateAndSort((Array.isArray(rows) ? rows : []).map(normalizeSessionSummary).filter((item) => item.sessionId && !isResident(item)))
+    sessions.value = decorateAndSort((Array.isArray(rows) ? rows : []).map(normalizeSessionSummary).filter(isVisibleSession))
+    writeCache()
     return sessions.value
   }
   function writeCache() { uni.setStorageSync(storageKey, sessions.value.slice(0, 50)) }
@@ -41,14 +49,14 @@ export function useRoleAiConversation({ roleKey, residentSessionId, storageKey }
       const response = await roleHistoryApi.list(roleKey)
       if (response.code !== API_CODE_SUCCESS) return readCache()
       const rows = Array.isArray(response.data) ? response.data : response.data?.items || []
-      sessions.value = decorateAndSort(rows.map(normalizeSessionSummary).filter((item) => item.sessionId && !isResident(item)))
+      sessions.value = decorateAndSort(rows.map(normalizeSessionSummary).filter(isVisibleSession))
       writeCache()
       return sessions.value
     } finally { historyLoading.value = false }
   }
   function upsertSession(item) {
     const normalized = normalizeSessionSummary(item)
-    if (!normalized.sessionId || isResident(normalized)) return
+    if (!isVisibleSession(normalized)) return
     sessions.value = decorateAndSort([normalized, ...sessions.value.filter((row) => row.sessionId !== normalized.sessionId)])
     writeCache()
   }

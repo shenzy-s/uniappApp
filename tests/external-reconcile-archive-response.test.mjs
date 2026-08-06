@@ -45,3 +45,11 @@ test('processor todo refresh also refreshes the archived statement source', () =
   const loader = processorPage.match(/async function loadTodoPage\(\) \{[\s\S]*?\n\}/)?.[0] || ''
   assert.match(loader, /externalReconcilePanel\.value\?\.refreshArchivedReconcileRecords\?\.\(\)/)
 })
+
+test('archived reconciliation cards display the authoritative final amount', () => {
+  assert.match(supplierPage, /moneyText\(reconcileStatementSettlementAmount\(item\)\)/)
+  assert.doesNotMatch(supplierPage, /moneyText\(item\.amountWithTax\)/)
+  assert.match(processorPanel, /money\(statementSettlementAmount\(recordItem\)\)/)
+  assert.match(processorPanel, /invoiceAmount:\s*statement\.invoiceAmount\s*\?\?\s*statement\.invoice_amount/)
+  assert.match(processorPanel, /function statementSettlementAmount[\s\S]*?hasNumericValue\(invoice\)[\s\S]*?return Number\(invoice\)/)
+})
