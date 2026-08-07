@@ -103,6 +103,7 @@ export const designUploadApi = {
         url: '/design/upload/parse',
         filePath,
         fileName,
+        timeout: 15 * 60 * 1000,
         formData: {
           sheetType,
           originalFilename: fileName,

@@ -154,7 +154,7 @@
                       <text>{{ step.note || ' ' }}</text>
                     </view>
                   </view>
-                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">进入处理</button>
+                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">查看/处理</button>
                 </view>
               </view>
             </view>
@@ -483,7 +483,7 @@
                           <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key">{{ column.label }}</text>
                         </view>
                         <view v-for="(row, rowIndex) in designImportPreviewRows(message.interaction).map(designImportPreviewRow)" :key="`design-preview-${rowIndex}`" class="widget-row" :style="designImportRowStyle(message.interaction)">
-                          <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key">{{ cellText(row[column.key]) }}</text>
+                          <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key" :class="designImportCellClass(row, column)" @click.stop="previewDesignImportDrawing(row, column)">{{ cellText(row[column.key]) }}</text>
                         </view>
                       </view>
                     </scroll-view>
@@ -921,17 +921,20 @@
         </view>
       </view>
     </uni-popup>
+    <QualityDispatchActionPopup ref="qualityDispatchActionPopup" @updated="loadQualityDispatchTodos" />
   </view>
 </template>
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 import { designManagerAiConversationApi } from '../api/design/managerAiConversation'
 import { designDensityApi } from '../api/design/density'
 import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
+import { authGuard } from '../router/guard'
+import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 
 const toast = useToast()
 const currentMode = ref('todo')
@@ -962,6 +965,7 @@ const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const expandedQualityDispatchItems = ref({})
+const qualityDispatchActionPopup = ref(null)
 let todoLoadPromise = null
 const roleQueueItems = ref([])
 const roleQueuePendingCount = ref(0)
@@ -1192,51 +1196,9 @@ function toggleQualityDispatchItem(item) {
 function qualityDispatchStage(item) {
   return firstText(item.stage, item.currentNode, item.current_node, item.status)
 }
-function currentViewerUserId() {
-  const user = record(uni.getStorageSync(STORAGE_KEY_USER_INFO))
-  const userId = numberValue(firstText(user.userId, user.user_id, user.id))
-  return userId > 0 ? userId : 0
-}
-function qualityDispatchResponsibleUserIds(item = {}) {
-  const rawIds = item.responsibleUserIds ?? item.responsible_user_ids
-  const values = Array.isArray(rawIds)
-    ? rawIds
-    : firstText(rawIds).split(/[,，\s]+/).filter(Boolean)
-  const primaryId = firstText(item.responsibleUserId, item.responsible_user_id)
-  return new Set([...values, primaryId].map((value) => numberValue(value)).filter((value) => value > 0))
-}
-function qualityDispatchVisibleToDesignManager(item = {}) {
-  const viewerUserId = currentViewerUserId()
-  if (!viewerUserId) return false
-
-  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
-  const openStages = new Set([
-    'pending_quality_dispatch',
-    'pending_solution',
-    'pending_procurement_review',
-    'pending_supplier_reply',
-    'pending_buyer_confirmation',
-    'pending_supplier_ack',
-    'pending_procurement_archive',
-    'pending_reporter_confirm',
-    'pending_quality_archive'
-  ])
-  if (!openStages.has(stage)) return false
-
-  const reporterUserId = numberValue(firstText(item.reporterUserId, item.reporter_user_id))
-  if (reporterUserId > 0 && reporterUserId === viewerUserId) return true
-  if (stage === 'pending_solution') {
-    return qualityDispatchResponsibleUserIds(item).has(viewerUserId)
-  }
-  if (stage === 'pending_reporter_confirm') {
-    return reporterUserId > 0 && reporterUserId === viewerUserId
-  }
-  return false
-}
 function qualityDispatchVisibleRows(rows = []) {
   const byRepair = new Map()
   normalizeList(rows).forEach((item, index) => {
-    if (!qualityDispatchVisibleToDesignManager(item)) return
     const key = firstText(
       item.repairOrderId,
       item.repair_order_id,
@@ -1257,6 +1219,7 @@ function qualityDispatchStageLabel(item) {
   const map = {
     pending_quality_dispatch: '待品质分发',
     pending_solution: '待填解决方法',
+    pending_parallel_processing: '内部与供应商同步处理中',
     pending_reporter_confirm: '待上报方确认',
     pending_quality_archive: '待品质归档',
     closed: '已关闭',
@@ -1296,7 +1259,8 @@ function qualityDispatchTimeline(item) {
     { key: 'pending_reporter_confirm', label: '待上报方确认' },
     { key: 'pending_quality_archive', label: '待品质归档' }
   ]
-  const stageIndex = steps.findIndex((step) => step.key === stage)
+  const timelineStage = stage === 'pending_parallel_processing' ? 'pending_solution' : stage
+  const stageIndex = steps.findIndex((step) => step.key === timelineStage)
   const activeIndex = stageIndex >= 0 ? stageIndex : 0
   const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
   return steps.map((step, index) => ({
@@ -2347,29 +2311,8 @@ async function openDrawingAnomalyTodo(item) {
   closeSessionDrawer()
 }
 async function openQualityDispatchTodo(item) {
-  const orderKeyword = firstText(
-    item.repairNo,
-    item.repair_no,
-    item.requestNo,
-    item.request_no,
-    item.projectNo,
-    item.project_no,
-    item.moldNo,
-    item.mold_no,
-    item.exceptionId,
-    item.exception_id
-  )
-  if (orderKeyword) {
-    currentMode.value = 'orderCenter'
-    orderQueryDraft.value = orderKeyword
-    orderQuery.value = orderKeyword
-    closeSessionDrawer()
-    await loadDesignOrders()
-    return
-  }
-  currentMode.value = 'chat'
-  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
   closeSessionDrawer()
+  await qualityDispatchActionPopup.value?.open?.(item)
 }
 async function loadDesignOrders() {
   orderLoading.value = true
@@ -3193,10 +3136,105 @@ function designImportSheetType(interaction) {
   const values = designImportValues(interaction)
   return normalizeDesignImportSheetType(firstText(values.sheetType, values.sheet_type, values.sheetTypeLabel, values.sheet_type_label, findFirstDeep(values, ['sheetType', 'sheet_type']))) || inferDesignImportSheetTypeFromRows(designImportPreviewRows(interaction))
 }
+function designImportRawRow(row = {}) { return record(row.__raw || row.raw || row) }
+function designImportDrawingReference(row = {}) {
+  const raw = designImportRawRow(row)
+  const value = raw._drawing_preview_reference ?? raw.drawingPreviewReference ?? raw.drawing_preview_reference
+  if (typeof value !== 'string') return record(value)
+  try {
+    return record(JSON.parse(value))
+  } catch (error) {
+    return {}
+  }
+}
+function designImportDrawingResourceId(row = {}) {
+  const raw = designImportRawRow(row)
+  const reference = designImportDrawingReference(raw)
+  const data = record(reference.data)
+  return firstText(
+    data.resourceId,
+    data.resource_id,
+    reference.resourceId,
+    reference.resource_id,
+    raw.drawingResourceId,
+    raw.drawing_resource_id
+  )
+}
+function buildDesignImportFileUrl(path) {
+  const text = firstText(path)
+  if (!text || text.startsWith('\\\\')) return ''
+  if (/^(https?:|blob:|data:)/i.test(text)) return text
+  const base = String(BASE_URL || '').replace(/\/$/, '')
+  const normalized = text.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
+  return `${base}${normalized.startsWith('/') ? normalized : `/${normalized}`}`
+}
+function designImportDrawingRequestPath(row = {}) {
+  const raw = designImportRawRow(row)
+  const previewUrl = designImportRowValue(raw, 'drawing_preview_url', 'drawingPreviewUrl')
+  if (previewUrl) return previewUrl
+  const downloadUrl = designImportRowValue(raw, 'drawing_download_url', 'drawingDownloadUrl', 'download_url', 'downloadUrl')
+  if (downloadUrl) return downloadUrl
+  const resourceId = designImportDrawingResourceId(raw)
+  if (resourceId) return `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/preview`
+  const drawingId = designImportRowValue(raw, 'drawing_id', 'drawingId')
+  if (drawingId) return `/entrust/drawing/preview-file/${encodeURIComponent(drawingId)}`
+  return ''
+}
 function designImportDrawingText(row = {}) {
   const flag = firstText(designImportRowValue(row, 'drawing_flag', 'drawingFlag'))
   if (flag) return flag
-  return firstText(designImportRowValue(row, 'drawing_id', 'drawingId'), designImportRowValue(row, 'drawing_preview_url', 'drawingPreviewUrl'), designImportRowValue(row, 'drawing_file_name', 'drawingFileName')) ? '有图' : '-'
+  return designImportDrawingRequestPath(row) ? '有图' : '-'
+}
+function designImportDrawingIsImage(row = {}, requestPath = '') {
+  const raw = designImportRawRow(row)
+  const candidates = [
+    requestPath,
+    designImportRowValue(raw, 'drawing_file_name', 'drawingFileName'),
+    designImportRowValue(raw, 'drawing_file_path', 'drawingFilePath'),
+    designImportRowValue(raw, 'drawing_pdf', 'drawingPdf'),
+    designImportRowValue(raw, 'drawing_preview_url', 'drawingPreviewUrl')
+  ]
+  return candidates.some((item) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(item)))
+}
+function designImportCanPreviewDrawing(row = {}) {
+  return Boolean(firstText(row.drawing_flag).includes('有图') && buildDesignImportFileUrl(designImportDrawingRequestPath(row)))
+}
+function designImportCellClass(row = {}, column = {}) {
+  if (column.key !== 'drawing_flag' || !firstText(row.drawing_flag).includes('有图')) return ''
+  return designImportCanPreviewDrawing(row) ? 'has-drawing is-clickable' : 'has-drawing'
+}
+async function previewDesignImportDrawing(row = {}, column = {}) {
+  if (column.key !== 'drawing_flag' || !firstText(row.drawing_flag).includes('有图')) return
+  const requestPath = designImportDrawingRequestPath(row)
+  const url = buildDesignImportFileUrl(requestPath)
+  if (!url) {
+    toast.showToast('当前图纸缺少可预览地址')
+    return
+  }
+  uni.showLoading({ title: '加载图纸', mask: true })
+  try {
+    const res = await downloadOrderDrawingFile(url)
+    if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
+    const filePath = res.tempFilePath || res.filePath
+    if (!filePath) throw new Error('图纸下载失败')
+    uni.hideLoading()
+    if (designImportDrawingIsImage(row, requestPath)) {
+      uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+      return
+    }
+    if (typeof uni.openDocument !== 'function') {
+      toast.showToast('当前设备暂不支持打开该图纸')
+      return
+    }
+    uni.openDocument({
+      filePath,
+      showMenu: true,
+      fail: () => toast.showToast('当前设备可能不支持预览该图纸')
+    })
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸预览失败')
+  }
 }
 function designImportAttachedOrderShape(row = {}) {
   const value = designImportRowValue(row, 'attached_order_material_shape', 'attachedOrderMaterialShape')
@@ -3208,6 +3246,7 @@ function designImportTableStyle(interaction) { const count = Math.max(designImpo
 function designImportRowStyle(interaction) { return `grid-template-columns: repeat(${Math.max(designImportPreviewColumns(interaction).length, 1)}, minmax(130rpx, 1fr));` }
 function designImportPreviewRow(row = {}) {
   return {
+    __raw: row,
     item_name: designImportRowValue(row, 'item_name', 'itemName', 'material_name', 'materialName', 'name', 'part_name', 'partName'),
     item_code_full: designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo', 'part_no', 'partNo', 'item_code', 'itemCode'),
     spec_raw: designImportRowValue(row, 'spec_raw', 'specRaw', 'specification', 'spec'),
@@ -3742,6 +3781,11 @@ async function deleteHistorySession(item) {
 function messageKey(message, index) { return firstText(message.id, message.messageId, `${message.role}-${message.createdAt}-${index}`) }
 
 onLoad(async () => {
+  const ok = await authGuard(
+    ['ai:procurementConversation:designManager'],
+    ['design_manager']
+  )
+  if (!ok) return
   await loadTodoPage()
   loadLocalSessions()
   initialized.value = true
@@ -3948,6 +3992,8 @@ onShow(() => {
 .widget-row { display:grid; min-height:54rpx; border-bottom:1rpx solid #e2e8f0; }
 .widget-row:last-child { border-bottom:0; }
 .widget-row text { min-width:0; padding:12rpx 10rpx; border-right:1rpx solid #e2e8f0; color:#334155 !important; font-size:20rpx !important; line-height:1.35; font-weight:500 !important; word-break:break-word; box-sizing:border-box; }
+.widget-row text.has-drawing { color:#059669 !important; font-weight:900 !important; }
+.widget-row text.is-clickable { text-decoration:underline; }
 .widget-row text:last-child { border-right:0; }
 .widget-head { background:#f1f5f9; }
 .widget-head text { color:#0f172a !important; font-weight:900 !important; }

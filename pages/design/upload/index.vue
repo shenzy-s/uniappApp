@@ -1281,6 +1281,7 @@ function validatePayloadFromCard(card = currentCard) {
     sheetType: card.sheetType || sheetType.value,
     moldCode: card.moldCode,
     previewRows: card.previewRows,
+    pricingAlreadyEnriched: true,
   }
 }
 

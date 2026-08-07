@@ -87,7 +87,7 @@
                       <text>{{ step.note }}</text>
                     </view>
                   </view>
-                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">进入处理</button>
+                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">查看/处理</button>
                 </view>
               </view>
             </view>
@@ -775,6 +775,7 @@
         </view>
       </view>
     </uni-popup>
+    <QualityDispatchActionPopup ref="qualityDispatchActionPopup" @updated="loadQualityDispatchTodos" />
   </view>
 </template>
 
@@ -787,6 +788,7 @@ import { designDensityApi } from '../api/design/density'
 import { agentNotificationApi } from '../api/common/agentNotification'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 
 const toastApi = useToast()
 const toast = {
@@ -815,6 +817,7 @@ const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const expandedQualityDispatchItems = ref({})
+const qualityDispatchActionPopup = ref(null)
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
@@ -1013,6 +1016,7 @@ function qualityDispatchStageLabel(item) {
   const map = {
     pending_quality_dispatch: '待品质分发',
     pending_solution: '待填解决方法',
+    pending_parallel_processing: '内部与供应商同步处理中',
     pending_reporter_confirm: '待上报方确认',
     pending_quality_archive: '待品质归档',
     closed: '已关闭',
@@ -1052,7 +1056,8 @@ function qualityDispatchTimeline(item) {
     { key: 'pending_reporter_confirm', label: '待上报方确认' },
     { key: 'pending_quality_archive', label: '待品质归档' }
   ]
-  const activeIndex = Math.max(0, steps.findIndex((step) => step.key === stage))
+  const timelineStage = stage === 'pending_parallel_processing' ? 'pending_solution' : stage
+  const activeIndex = Math.max(0, steps.findIndex((step) => step.key === timelineStage))
   const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
   return steps.map((step, index) => ({
     ...step,
@@ -1487,18 +1492,8 @@ async function loadDrawingAnomalyTodos() {
   }
 }
 async function openQualityDispatchTodo(item) {
-  const orderKeyword = firstText(item.projectNo, item.project_no, item.moldNo, item.mold_no, item.repairNo, item.repair_no, item.exceptionId, item.exception_id)
-  if (orderKeyword) {
-    currentMode.value = 'orderCenter'
-    orderQueryDraft.value = orderKeyword
-    orderQuery.value = orderKeyword
-    closeSessionDrawer()
-    await loadDesignOrders()
-    return
-  }
-  currentMode.value = 'chat'
-  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
   closeSessionDrawer()
+  await qualityDispatchActionPopup.value?.open?.(item)
 }
 function agentNotificationPayload(notification) { return record(record(notification).payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
