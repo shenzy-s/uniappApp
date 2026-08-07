@@ -193,7 +193,7 @@ import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
   drawingResourceMimeType,
-  drawingResourceObjectUrl,
+  drawingResourcePreviewUrl,
   drawingResourceText,
   fetchDrawingPreviewResource,
   isDxfDrawingResource,
@@ -612,7 +612,7 @@ function drawingField(line = {}, ...keys) {
 function drawingUrl(line = {}, preferred = 'preview') {
   const previewUrl = drawingField(line, 'imagePreviewUrl', 'image_preview_url', 'drawingPreviewUrl', 'drawing_preview_url', 'previewUrl', 'preview_url')
   const downloadUrl = drawingField(line, 'imageDownloadUrl', 'image_download_url', 'drawingDownloadUrl', 'drawing_download_url', 'downloadUrl', 'download_url')
-  return preferred === 'download' ? (downloadUrl || previewUrl) : (previewUrl || downloadUrl)
+  return preferred === 'download' ? downloadUrl : previewUrl
 }
 
 function drawingFileName(line = {}) {
@@ -629,15 +629,15 @@ async function openDrawing(line) {
     const contentType = drawingResourceMimeType(result, result.contentType || responseHeader(result, 'content-type'))
     uni.hideLoading()
     if (isImageDrawingResource({ ...result, contentType, url, fileName }) || isImageDrawing(line, url, result)) {
-      const imageUrl = drawingResourceObjectUrl(result, contentType || 'image/png')
-      const previewUrl = imageUrl || url
+      const previewResource = await drawingResourcePreviewUrl(result, contentType || 'image/png', fileName)
+      const previewUrl = previewResource.imageUrl
       if (!previewUrl) throw new Error('图纸图片预览失败')
       drawingPreviewDialog.value?.open({
         mode: 'image',
         title: materialLabel(line) || '采购图纸',
         fileName,
         imageUrl: previewUrl,
-        releaseUrl: imageUrl,
+        releaseUrl: previewResource.releaseUrl,
       })
       return
     }

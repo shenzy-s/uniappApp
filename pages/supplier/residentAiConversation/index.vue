@@ -739,13 +739,6 @@
             <text>发货单号</text>
             <text>{{ deliveryQrDeliveryNo }}</text>
           </view>
-          <view class="delivery-qr-link">
-            <text>{{ deliveryQrUrl || '暂无扫码链接' }}</text>
-          </view>
-          <view class="delivery-qr-actions">
-            <button :disabled="!deliveryQrUrl" @click="copyDeliveryQrUrl">复制链接</button>
-            <button :disabled="!deliveryQrUrl" @click="openDeliveryQrUrl">打开详情页</button>
-          </view>
         </template>
       </view>
     </uni-popup>
@@ -1264,9 +1257,7 @@ import { supplierQuoteApi } from '../api/supplier/quote'
 import { authGuard } from '../router/guard'
 import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
-import { openSupplierDeliveryScanResult } from '../../../utils/supplierDeliveryScan'
 import {
-  exportSupplierOrderDeliveryWorkbook,
   supplierDeliveryExportBatches,
   supplierDeliveryQrContent
 } from '../../../utils/supplierDeliveryWorkbook'
@@ -5274,14 +5265,46 @@ function deliveryQrRawUrl(delivery = {}) {
   return `/scan/supplier-delivery?token=${encodeURIComponent(token)}&version=${deliveryQrVersion(delivery)}`
 }
 
-function buildDeliveryQrImage(url = '') {
+function qrFileSystemCall(fileSystem, method, options) {
+  return new Promise((resolve, reject) => {
+    fileSystem[method]({
+      ...options,
+      success: resolve,
+      fail: reject
+    })
+  })
+}
+
+function releaseDeliveryQrImage(filePath = '') {
+  const wechat = globalThis.wx
+  const userDataPath = wechat?.env?.USER_DATA_PATH
+  if (!userDataPath || !String(filePath).startsWith(`${userDataPath}/`)) return
+  const fileSystem = uni.getFileSystemManager?.() || wechat?.getFileSystemManager?.()
+  fileSystem?.unlink?.({ filePath, fail: () => {} })
+}
+
+async function buildDeliveryQrImage(url = '') {
   const text = trimText(url)
   if (!text) return ''
   try {
     const qr = qrcodeGenerator(0, 'M')
     qr.addData(text)
     qr.make()
-    return qr.createDataURL(7, 8)
+    const dataUrl = qr.createDataURL(7, 8)
+    const wechat = globalThis.wx
+    const fileSystem = uni.getFileSystemManager?.() || wechat?.getFileSystemManager?.()
+    const userDataPath = wechat?.env?.USER_DATA_PATH
+    if (!fileSystem || !userDataPath) return dataUrl
+    const matched = dataUrl.match(/^data:image\/([a-z0-9.+-]+);base64,(.+)$/i)
+    if (!matched) return ''
+    const extension = matched[1].toLowerCase() === 'jpeg' ? 'jpg' : matched[1].toLowerCase()
+    const filePath = `${userDataPath}/supplier-delivery-qr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`
+    await qrFileSystemCall(fileSystem, 'writeFile', {
+      filePath,
+      data: matched[2],
+      encoding: 'base64'
+    })
+    return filePath
   } catch (error) {
     console.warn('[supplier-ai] build delivery qr image ignored:', error?.message || error)
     return ''
@@ -5322,6 +5345,8 @@ async function loadLatestOrderDeliveryDetail(order = {}) {
 }
 
 function closeDeliveryQr() {
+  releaseDeliveryQrImage(deliveryQrImage.value)
+  deliveryQrImage.value = ''
   deliveryQrPopup.value?.close?.()
 }
 
@@ -5329,6 +5354,7 @@ async function openOrderDeliveryQr(order = {}) {
   if (deliveryQrLoading.value) return
   deliveryQrDetail.value = getObject(order)
   deliveryQrUrl.value = ''
+  releaseDeliveryQrImage(deliveryQrImage.value)
   deliveryQrImage.value = ''
   deliveryQrLoading.value = true
   await nextTick()
@@ -5341,27 +5367,12 @@ async function openOrderDeliveryQr(order = {}) {
       purchaseOrderId: supplierOrderErpId(order)
     })
     deliveryQrUrl.value = url
-    deliveryQrImage.value = buildDeliveryQrImage(url)
+    deliveryQrImage.value = await buildDeliveryQrImage(url)
     if (!url) uni.showToast({ title: '当前发货单暂未生成二维码', icon: 'none' })
   } catch (error) {
     uni.showToast({ title: error?.message || '加载发货二维码失败', icon: 'none' })
   } finally {
     deliveryQrLoading.value = false
-  }
-}
-
-function copyDeliveryQrUrl() {
-  if (!deliveryQrUrl.value) return
-  uni.setClipboardData({
-    data: deliveryQrUrl.value,
-    success: () => uni.showToast({ title: '二维码链接已复制', icon: 'none' })
-  })
-}
-
-function openDeliveryQrUrl() {
-  if (!deliveryQrUrl.value) return
-  if (!openSupplierDeliveryScanResult(deliveryQrUrl.value) && typeof window !== 'undefined') {
-    window.open(deliveryQrUrl.value, '_blank')
   }
 }
 
@@ -5399,14 +5410,8 @@ async function exportOrderExcel(order = {}) {
   uni.showLoading({ title: '正在导出', mask: true })
   try {
     const result = await loadSupplierPurchaseOrderForAction(order)
-    let exportOrder = { ...result.order, purchaseOrderId: result.erpOrderId }
-    if (!supplierDeliveryExportBatches(exportOrder).length) {
-      const delivery = await loadLatestOrderDeliveryDetail(exportOrder)
-      if (Object.keys(getObject(delivery)).length) {
-        exportOrder = { ...exportOrder, deliveryBatches: [delivery], deliveries: [delivery] }
-      }
-    }
-    await exportSupplierOrderDeliveryWorkbook(exportOrder)
+    const file = await supplierApi.downloadPurchaseOrderDeliveryExport(result.erpOrderId)
+    openExportedSupplierOrderFile(file, result.order)
     uni.showToast({ title: '导出成功', icon: 'success' })
   } catch (error) {
     uni.showToast({ title: error?.message || '导出 Excel 失败', icon: 'none' })
@@ -6410,12 +6415,6 @@ onShow(() => {
 .delivery-qr-info { margin:0 24rpx 14rpx; padding:14rpx 16rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .delivery-qr-info text:first-child { flex:0 0 auto; color:#64748b; font-size:21rpx; }
 .delivery-qr-info text:last-child { min-width:0; color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.delivery-qr-link { margin:0 24rpx 20rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; }
-.delivery-qr-link text { color:#475569; font-size:20rpx; line-height:1.45; word-break:break-all; }
-.delivery-qr-actions { padding:0 24rpx 24rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
-.delivery-qr-actions button { height:66rpx; min-height:66rpx; margin:0; border:1rpx solid #2f6f5f; border-radius:10rpx; background:#fff; color:#2f6f5f; font-size:23rpx; font-weight:900; }
-.delivery-qr-actions button:nth-child(2) { background:#2f6f5f; color:#fff; }
-.delivery-qr-actions button[disabled] { opacity:.55; }
 .supplier-quote-sheet { max-height:88vh; padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); background:#fff; display:flex; flex-direction:column; }
 .supplier-quote-head { flex:0 0 auto; padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
 .supplier-quote-title { display:block; color:#0f172a; font-size:31rpx; font-weight:900; }

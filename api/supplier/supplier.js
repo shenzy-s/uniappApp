@@ -277,6 +277,15 @@ export const supplierApi = {
     })
   },
 
+  downloadPurchaseOrderDeliveryExport(id) {
+    const orderId = normalizeSupplierPurchaseOrderId(id)
+    if (!orderId) throw new Error('缺少采购订单标识，无法导出发货记录')
+    return downloadFile(supplierPurchaseOrderPath(orderId, '/delivery-export'), {
+      method: 'GET',
+      fileName: `供应商发货记录_${orderId}_${Date.now()}.xlsx`
+    })
+  },
+
   acceptPurchaseOrder(id, data) {
     return executeRequest(
       () => http.put(supplierPurchaseOrderPath(id, '/accept'), data),

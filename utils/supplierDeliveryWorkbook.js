@@ -136,44 +136,69 @@ function browserOrigin() {
   return typeof window !== 'undefined' ? text(window.location?.origin, '') : ''
 }
 
+function httpOrigin(value = '') {
+  const matched = text(value, '').match(/^(https?):\/\/(\[[^\]]+\]|[^/?#]+)/i)
+  return matched ? `${matched[1].toLowerCase()}://${matched[2]}` : ''
+}
+
+function safeDecodeQueryValue(value = '') {
+  try {
+    return decodeURIComponent(String(value || '').replace(/\+/g, ' '))
+  } catch {
+    return String(value || '')
+  }
+}
+
+function scanQueryValue(rawUrl = '', key = '') {
+  const query = text(rawUrl, '').split('?').pop()?.split('#')[0] || ''
+  const normalizedKey = String(key || '').toLowerCase()
+  for (const item of query.split('&')) {
+    const separator = item.indexOf('=')
+    const rawKey = separator >= 0 ? item.slice(0, separator) : item
+    if (safeDecodeQueryValue(rawKey).toLowerCase() !== normalizedKey) continue
+    return safeDecodeQueryValue(separator >= 0 ? item.slice(separator + 1) : '')
+  }
+  return ''
+}
+
 export function supplierDeliveryScanOrigin() {
-  const configured = text(ERP_WEB_URL, '')
-  try {
-    const url = new URL(configured)
-    if (['http:', 'https:'].includes(url.protocol)) return url.origin
-  } catch {}
-  const current = browserOrigin()
-  try {
-    const url = new URL(current)
-    if (url.hostname && !['localhost', '127.0.0.1', '::1'].includes(url.hostname)) {
-      return url.origin
-    }
-  } catch {}
+  const configured = httpOrigin(ERP_WEB_URL)
+  if (configured) return configured
+  const current = httpOrigin(browserOrigin())
+  if (!current || /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(current)) return ''
   return current
 }
 
 export function supplierDeliveryQrContent(batch = {}, order = {}) {
   const rawUrl = deliveryBatchQrRawUrl(batch)
   if (!rawUrl) return ''
-  try {
-    const url = new URL(rawUrl, supplierDeliveryScanOrigin())
-    const firstDetail = deliveryBatchDetails(batch)[0] || {}
-    const purchaseOrderId = text(
-      batch.purchaseOrderId ??
-        batch.purchase_order_id ??
-        firstDetail.purchaseOrderId ??
-        firstDetail.purchase_order_id ??
-        order.purchaseOrderId ??
-        order.purchase_order_id,
-      ''
-    ).replace(/^erp:/i, '')
-    if (/^[1-9]\d*$/.test(purchaseOrderId)) {
-      url.searchParams.set('purchaseOrderId', purchaseOrderId)
-    }
-    return url.toString()
-  } catch {
-    return ''
+  const scanOrigin = supplierDeliveryScanOrigin()
+  const token = text(
+    batch.qrToken ?? batch.qr_token ?? batch.token,
+    scanQueryValue(rawUrl, 'token')
+  )
+  if (!scanOrigin || !token) return ''
+  const version = numberValue(
+    batch.qrVersion ?? batch.qr_version ?? batch.version ?? scanQueryValue(rawUrl, 'version')
+  ) || 1
+  const firstDetail = deliveryBatchDetails(batch)[0] || {}
+  const purchaseOrderId = text(
+    batch.purchaseOrderId ??
+      batch.purchase_order_id ??
+      firstDetail.purchaseOrderId ??
+      firstDetail.purchase_order_id ??
+      order.purchaseOrderId ??
+      order.purchase_order_id,
+    ''
+  ).replace(/^erp:/i, '')
+  const query = [
+    `token=${encodeURIComponent(token)}`,
+    `version=${encodeURIComponent(version)}`
+  ]
+  if (/^[1-9]\d*$/.test(purchaseOrderId)) {
+    query.push(`purchaseOrderId=${encodeURIComponent(purchaseOrderId)}`)
   }
+  return `${scanOrigin}/scan/supplier-delivery?${query.join('&')}`
 }
 
 function shipmentOptionFromDetail(batch = {}, detail = {}) {

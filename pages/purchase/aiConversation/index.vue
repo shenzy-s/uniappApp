@@ -1422,7 +1422,7 @@ import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
   drawingResourceMimeType,
-  drawingResourceObjectUrl,
+  drawingResourcePreviewUrl,
   drawingResourceText,
   fetchDrawingPreviewResource,
   isDxfDrawingResource,
@@ -3973,7 +3973,7 @@ function todoDetailRemark(detail = {}) {
 
 function todoDetailDrawingUrl(detail = {}, preferred = 'preview') {
   const info = todoDetailDrawingInfo(detail)
-  const raw = preferred === 'download' ? firstText(info?.downloadUrl, info?.previewUrl) : firstText(info?.previewUrl, info?.downloadUrl)
+  const raw = preferred === 'download' ? firstText(info?.downloadUrl) : firstText(info?.previewUrl)
   return resolveDrawingFileUrl(raw)
 }
 
@@ -4122,15 +4122,15 @@ async function previewTodoDetailDrawing(detail = {}, owner = null) {
       todoDetailDrawingIsImage(detail, url, res) ||
       todoDetailDrawingIsImage(drawingDetail, url, resource)
     ) {
-      const imageUrl = drawingResourceObjectUrl(resource, contentType || 'image/png')
-      const previewUrl = imageUrl || url
+      const previewResource = await drawingResourcePreviewUrl(resource, contentType || 'image/png', fileName)
+      const previewUrl = previewResource.imageUrl
       if (!previewUrl) throw new Error('图纸图片预览失败')
       drawingPreviewDialog.value?.open({
         mode: 'image',
         title: todoDetailName(drawingDetail) || info.fileName || '采购图纸',
         fileName,
         imageUrl: previewUrl,
-        releaseUrl: imageUrl
+        releaseUrl: previewResource.releaseUrl
       })
       return
     }
