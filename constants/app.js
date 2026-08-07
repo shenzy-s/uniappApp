@@ -1,11 +1,11 @@
-export const ERP_WEB_URL = 'http://192.168.3.51:18080'
-const ERP_API_URL = 'http://192.168.3.51:9099'
+export const ERP_WEB_URL = 'https://www.2007rlj.com:8815'
+const ERP_API_URL = 'https://www.2007rlj.com:8816'
 const SCHEDULING_BACKEND_URL = ''
-export const AGENT_WEB_URL = 'http://192.168.3.51:19081'
-const CAIGOU_BACKEND_URL = 'http://192.168.3.51:19080'
-const DEFAULT_API_HOST = '192.168.3.51'
-const ERP_API_PORT = 9099
-const CAIGOU_API_PORT = 19080
+export const AGENT_WEB_URL = 'https://www.2007rlj.com:8817'
+const CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
+const DEFAULT_API_HOST = 'www.2007rlj.com'
+const ERP_API_PORT = 8816
+const CAIGOU_API_PORT = 8818
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -15,8 +15,8 @@ function resolveRuntimeUrl(port) {
   return `${protocol}//${runtimeHost}:${port}`
 }
 
-// Every platform, H5 included, talks to the explicit LAN address of the ERP
-// (9099) and Agent (19080) backends. Deriving the host from the page would send
+// Every platform, H5 included, talks to the explicit ERP (8816) and Agent
+// (8818) backends. Deriving the host from the page would send
 // local dev servers to their own machine, where no backend is listening.
 let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(ERP_API_PORT)
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
