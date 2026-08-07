@@ -38,6 +38,7 @@
 <script setup>
 import { computed, getCurrentInstance, nextTick, reactive, ref } from 'vue'
 import { parseDxfDrawing } from '../../utils/dxfCanvas'
+import { releaseDrawingPreviewUrl } from '../../utils/drawingPreviewResource'
 
 const MOBILE_PREVIEW_NOTICE = '移动端暂不支持该图纸格式，请在后台查看预览。'
 const popup = ref(null)
@@ -84,9 +85,7 @@ function handlePopupChange(event = {}) {
     return
   }
   if (event.show) return
-  if (state.releaseUrl && globalThis?.URL?.revokeObjectURL) {
-    globalThis.URL.revokeObjectURL(state.releaseUrl)
-  }
+  releaseDrawingPreviewUrl(state.releaseUrl)
   state.title = ''
   state.fileName = ''
   state.mode = ''

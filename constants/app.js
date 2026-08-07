@@ -6,6 +6,8 @@ const CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
 const DEFAULT_API_HOST = 'www.2007rlj.com'
 const ERP_API_PORT = 8816
 const CAIGOU_API_PORT = 8818
+const WEIXIN_DEV_ERP_API_URL = 'http://192.168.3.99:9099'
+const WEIXIN_DEV_CAIGOU_API_URL = 'http://192.168.3.99:19080'
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -15,12 +17,30 @@ function resolveRuntimeUrl(port) {
   return `${protocol}//${runtimeHost}:${port}`
 }
 
-// Every platform, H5 included, talks to the explicit ERP (8816) and Agent
-// (8818) backends. Deriving the host from the page would send
-// local dev servers to their own machine, where no backend is listening.
 let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(ERP_API_PORT)
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
 let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(CAIGOU_API_PORT)
+
+function isLocalDevelopmentHost() {
+  const host = String(globalThis?.location?.hostname || '').trim()
+  return /^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+}
+
+// #ifdef H5
+if (isLocalDevelopmentHost()) {
+  resolvedBaseUrl = resolveRuntimeUrl(9099)
+  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+  resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
+}
+// #endif
+
+// #ifdef MP-WEIXIN
+if (process.env.NODE_ENV === 'development') {
+  resolvedBaseUrl = WEIXIN_DEV_ERP_API_URL
+  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+  resolvedCaiGouApiUrl = WEIXIN_DEV_CAIGOU_API_URL
+}
+// #endif
 
 export const BASE_URL = resolvedBaseUrl
 export const SCHEDULING_API_URL = resolvedSchedulingApiUrl

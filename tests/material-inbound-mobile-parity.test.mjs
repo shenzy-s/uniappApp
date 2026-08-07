@@ -31,6 +31,7 @@ test('mobile supplier inbound matches Web supplier delivery selection', () => {
   assert.match(page, /async function selectSupplier\(partner\)[\s\S]*await loadSupplierDeliveries\(true\)/)
   assert.match(page, /if \(!inboundForm\.deliveryId\)[\s\S]*请选择\$\{deliveryLabel\.value\}/)
   assert.match(page, /item\.supplierDeliveryDetailId == null \|\| item\.orderDetailId == null/)
+  assert.match(page, /supplier_delivery_detail_id \?\? item\.id \?\? null/)
   assert.match(page, /const missingSourceDetail = inboundDetails\.value\.find/)
   assert.match(page, /missingSourceDetail\.materialName[\s\S]*缺少发货明细来源/)
   assert.match(page, /const invalidQuantityDetail = inboundDetails\.value\.find/)

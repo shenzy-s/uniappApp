@@ -287,6 +287,62 @@ export function drawingResourceObjectUrl(resource = {}, contentType = '') {
   return globalThis.URL.createObjectURL(blob)
 }
 
+function drawingPreviewExtension(contentType = '', fileName = '') {
+  const normalizedType = String(contentType || '').split(';')[0].trim().toLowerCase()
+  const byMimeType = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/gif': '.gif',
+    'image/bmp': '.bmp',
+    'image/webp': '.webp',
+    'image/svg+xml': '.svg',
+  }[normalizedType]
+  if (byMimeType) return byMimeType
+  const matched = String(fileName || '').match(/\.(png|jpe?g|gif|bmp|webp|svg)(?:[?#].*)?$/i)
+  return matched ? `.${matched[1].toLowerCase().replace('jpeg', 'jpg')}` : '.png'
+}
+
+function drawingFileSystemCall(fileSystem, method, options) {
+  return new Promise((resolve, reject) => {
+    fileSystem[method]({
+      ...options,
+      success: resolve,
+      fail: reject,
+    })
+  })
+}
+
+export async function drawingResourcePreviewUrl(resource = {}, contentType = '', fileName = '') {
+  const objectUrl = drawingResourceObjectUrl(resource, contentType)
+  if (objectUrl) return { imageUrl: objectUrl, releaseUrl: objectUrl }
+
+  const wechat = globalThis.wx
+  const fileSystem = uni.getFileSystemManager?.() || wechat?.getFileSystemManager?.()
+  const userDataPath = wechat?.env?.USER_DATA_PATH
+  const buffer = resource.buffer || resource.data
+  if (!fileSystem || !userDataPath || !buffer) return { imageUrl: '', releaseUrl: '' }
+
+  const mimeType = drawingResourceMimeType(resource, contentType || 'image/png')
+  const extension = drawingPreviewExtension(mimeType, fileName)
+  const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  const filePath = `${userDataPath}/drawing-preview-${unique}${extension}`
+  await drawingFileSystemCall(fileSystem, 'writeFile', { filePath, data: buffer })
+  return { imageUrl: filePath, releaseUrl: filePath }
+}
+
+export function releaseDrawingPreviewUrl(url = '') {
+  if (!url) return
+  if (/^blob:/i.test(url) && globalThis?.URL?.revokeObjectURL) {
+    globalThis.URL.revokeObjectURL(url)
+    return
+  }
+  const wechat = globalThis.wx
+  const userDataPath = wechat?.env?.USER_DATA_PATH
+  if (!userDataPath || !String(url).startsWith(`${userDataPath}/`)) return
+  const fileSystem = uni.getFileSystemManager?.() || wechat?.getFileSystemManager?.()
+  fileSystem?.unlink?.({ filePath: url, fail: () => {} })
+}
+
 export function releaseDrawingObjectUrl(url = '') {
   if (!url || !globalThis?.URL?.revokeObjectURL) return
   globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 60_000)

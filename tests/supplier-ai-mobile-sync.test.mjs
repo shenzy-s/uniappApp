@@ -7,6 +7,7 @@ const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversatio
 const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
 const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConversation.js", import.meta.url), "utf8");
 const supplierPortalApiSource = readFileSync(new URL("../pages/supplier/api/supplier/supplier.js", import.meta.url), "utf8");
+const supplierDeliveryWorkbookSource = readFileSync(new URL("../utils/supplierDeliveryWorkbook.js", import.meta.url), "utf8");
 const chainUtilitySource = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 const disputeUtilitySource = readFileSync(new URL("../utils/reconcileDispute.js", import.meta.url), "utf8");
 
@@ -128,6 +129,29 @@ test("mobile supplier AI shipment registration resolves ERP orders before openin
   assert.doesNotMatch(pageSource, /缺少订单标识，无法登记发货/, "shipment registration should not fail immediately when the order card only has a PO number");
 });
 
+test("mobile supplier AI exposes shipped-order preview qr and export actions", () => {
+  assert.match(pageSource, /supplierOrderIsShipped\(order\)[\s\S]*?预览[\s\S]*?二维码[\s\S]*?导出 Excel/, "shipped supplier order cards should expose the web actions on mobile");
+  assert.match(pageSource, /async function openOrderPreview\(order = \{\}\)[\s\S]*?orderProcessReadonly\.value = true[\s\S]*?loadSupplierPurchaseOrderForAction\(order\)/, "preview should open the readonly order detail flow");
+  assert.match(pageSource, /ref="deliveryQrPopup"[\s\S]*?deliveryQrImage[\s\S]*?发货单号/, "QR action should render the QR image and delivery number");
+  assert.doesNotMatch(pageSource, /复制链接|打开详情页/, "QR popup should not expose link-copy or in-app detail actions");
+  assert.doesNotMatch(pageSource, /scanDeliveryQrCode|scanSupplierDeliveryCode|扫一扫/, "mobile supplier order center should not expose camera scan entry");
+  assert.match(pageSource, /qrcodeGenerator\(0,\s*'M'\)[\s\S]*?createDataURL/, "QR popup should generate an in-page QR image instead of only showing text");
+  assert.match(pageSource, /import \{[\s\S]*?supplierDeliveryExportBatches,[\s\S]*?supplierDeliveryQrContent[\s\S]*?\} from '\.\.\/\.\.\/\.\.\/utils\/supplierDeliveryWorkbook'/, "QR rendering should use the shared public scan URL builder");
+  assert.match(pageSource, /async function exportOrderExcel\(order = \{\}\)[\s\S]*?loadSupplierPurchaseOrderForAction\(order\)[\s\S]*?supplierApi\.downloadPurchaseOrderDeliveryExport\(result\.erpOrderId\)[\s\S]*?openExportedSupplierOrderFile/, "export should download the current supplier order's delivery workbook through the mini-program file API");
+  assert.match(supplierPortalApiSource, /downloadPurchaseOrderDeliveryExport\(id\)[\s\S]*?'\/delivery-export'/, "the supplier page API must expose the delivery workbook download method it calls");
+  assert.match(supplierPortalApiSource, /downloadPurchaseOrderDeliveryExport\(id\)[\s\S]*?'\/delivery-export'[\s\S]*?服务端尚未更新发货记录导出接口/, "a missing deployed backend route should be reported explicitly instead of looking like a mini-program limitation");
+  assert.doesNotMatch(pageSource, /exportOrderExcel\(order = \{\}\)[\s\S]*?supplierApi\.downloadPurchaseOrder\(result/, "mobile delivery export should not use the plain purchase-order workbook endpoint");
+  assert.match(pageSource, /\.supplier-quote-sheet \{ height:88vh; max-height:88vh; overflow:hidden;/, "the quote sheet should keep its content inside the mobile viewport");
+  assert.match(pageSource, /\.supplier-quote-lines \{ flex:1 1 0; min-height:0; height:0; max-height:none;/, "quote lines should own the scrollable space instead of being covered by the remark field");
+  assert.match(pageSource, /\.supplier-quote-total \+ \.supplier-quote-field textarea \{ height:82rpx; min-height:82rpx; max-height:82rpx;/, "the optional quote remark must stay compact");
+  assert.match(supplierDeliveryWorkbookSource, /import ExcelJS from 'exceljs\/dist\/exceljs\.min\.js'[\s\S]*?import QRCode from 'qrcode'[\s\S]*?workbook\.addImage[\s\S]*?extension: 'png'/, "delivery workbook export should embed QR images into the Excel workbook");
+  assert.match(supplierDeliveryWorkbookSource, /export async function buildSupplierOrderDeliveryWorkbook\(order = \{\}\)[\s\S]*?return workbook[\s\S]*?export async function exportSupplierOrderDeliveryWorkbook\(order = \{\}\)[\s\S]*?await buildSupplierOrderDeliveryWorkbook\(order\)/, "delivery workbook construction should be independently verifiable before browser download");
+  assert.match(supplierDeliveryWorkbookSource, /import \{ ERP_WEB_URL \} from '\.\.\/constants\/app'/, "mobile QR links should use the public ERP scan site rather than localhost or the Agent port");
+  assert.match(supplierDeliveryWorkbookSource, /function scanQueryValue\(rawUrl = '', key = ''\)[\s\S]*?export function supplierDeliveryQrContent\(batch = \{\}, order = \{\}\)[\s\S]*?scanQueryValue\(rawUrl, 'token'\)[\s\S]*?purchaseOrderId=\$\{encodeURIComponent\(purchaseOrderId\)\}/, "QR content should work without browser URL APIs, preserve the ERP token, and append the matching purchase order id");
+  assert.doesNotMatch(supplierDeliveryWorkbookSource, /new URL\(rawUrl|url\.searchParams/, "mini-program QR generation should not depend on browser URL APIs");
+  assert.match(supplierDeliveryWorkbookSource, /export function supplierDeliveryExportBatches\(order = \{\}\)[\s\S]*?for \(const chain of chains\)[\s\S]*?deliveryBatches[\s\S]*?if \(batches\.length\)/, "delivery workbook export should use the current order's authoritative ERP delivery batches");
+  assert.doesNotMatch(supplierDeliveryWorkbookSource, /AGENT_WEB_URL/, "supplier delivery QR links must not point at the Agent frontend port");
+});
 test("mobile supplier AI drawer renders the same project tree levels as the web sidebar", () => {
   assert.doesNotMatch(pageSource, /getProjectSidebarTree\(\{ state: 'active' \}\)/, "supplier AI drawer should not call the missing supplier sidebar-tree endpoint");
   assert.match(pageSource, /listSupplierOrderCenter\(\{[\s\S]*?shipmentStatus:\s*'all'[\s\S]*?includeDetails:\s*false[\s\S]*?\}\)/, "supplier AI drawer should build its project tree from the available supplier order center source");
