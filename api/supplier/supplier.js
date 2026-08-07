@@ -283,6 +283,11 @@ export const supplierApi = {
     return downloadFile(supplierPurchaseOrderPath(orderId, '/delivery-export'), {
       method: 'GET',
       fileName: `供应商发货记录_${orderId}_${Date.now()}.xlsx`
+    }).catch((error) => {
+      if (/\(404\)/.test(String(error?.message || ''))) {
+        throw new Error('服务端尚未更新发货记录导出接口，请发布后端服务后重试')
+      }
+      throw error
     })
   },
 

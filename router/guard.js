@@ -10,6 +10,37 @@ function getUserInfo() {
   return uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}
 }
 
+let reLaunchTarget = ''
+
+function normalizePagePath(value) {
+  return String(value || '').split('?')[0].replace(/^\/+/, '')
+}
+
+function currentPagePath() {
+  try {
+    const pages = getCurrentPages()
+    return normalizePagePath(pages[pages.length - 1]?.route)
+  } catch {
+    return ''
+  }
+}
+
+function reLaunchOnce(url) {
+  const target = normalizePagePath(url)
+  if (!target || currentPagePath() === target || reLaunchTarget === target) {
+    return
+  }
+  reLaunchTarget = target
+  uni.reLaunch({
+    url,
+    complete: () => {
+      setTimeout(() => {
+        if (reLaunchTarget === target) reLaunchTarget = ''
+      }, 300)
+    },
+  })
+}
+
 export function hasAnyPermission(requiredPermissions = []) {
   const required = toArray(requiredPermissions).filter(Boolean)
   if (!required.length) {
@@ -46,12 +77,12 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
   const userStore = useUserStore()
   const isLoggedIn = await userStore.checkLoginStatus()
   if (!isLoggedIn) {
-    uni.reLaunch({ url: '/pages/login/login' })
+    reLaunchOnce('/pages/login/login')
     return false
   }
   if (!hasAnyPermission(requiredPermissions) || !hasAnyRole(requiredRoles)) {
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
-    uni.reLaunch({ url: '/pages/index/index' })
+    reLaunchOnce('/pages/index/index')
     return false
   }
   return true

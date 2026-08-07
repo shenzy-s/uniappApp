@@ -4,6 +4,8 @@ const SCHEDULING_BACKEND_URL = ''
 export const AGENT_WEB_URL = 'https://www.2007rlj.com:8817'
 const CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
 const DEFAULT_API_HOST = 'www.2007rlj.com'
+const WEIXIN_DEV_ERP_API_URL = 'http://192.168.3.99:9099'
+const WEIXIN_DEV_CAIGOU_API_URL = 'http://192.168.3.99:19080'
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -13,14 +15,29 @@ function resolveRuntimeUrl(port) {
   return `${protocol}//${runtimeHost}:${port}`
 }
 
+function isLocalDevelopmentHost() {
+  const host = String(globalThis?.location?.hostname || '').trim()
+  return /^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+}
+
 let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(8816)
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
 let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(8818)
 
 // #ifdef H5
-resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(8816)
-resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(8818)
+if (isLocalDevelopmentHost()) {
+  resolvedBaseUrl = resolveRuntimeUrl(9099)
+  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+  resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
+}
+// #endif
+
+// #ifdef MP-WEIXIN
+if (process.env.NODE_ENV === 'development') {
+  resolvedBaseUrl = WEIXIN_DEV_ERP_API_URL
+  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+  resolvedCaiGouApiUrl = WEIXIN_DEV_CAIGOU_API_URL
+}
 // #endif
 
 export const BASE_URL = resolvedBaseUrl

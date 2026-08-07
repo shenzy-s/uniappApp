@@ -922,7 +922,8 @@ function normalizeInboundDetails(details = []) {
         ? Math.max(orderQuantity - occupiedQuantity, 0)
         : serverRemainingQuantity
       const quantity = Math.min(Math.max(numInput(item.quantityText) ?? remainingQuantity, 0), remainingQuantity)
-      const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? null
+      // 供应商发货明细接口通常以 id 表示明细主键，和 Web 端保持同一来源映射。
+      const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? item.id ?? null
       const supplierDeliveryId = item.supplierDeliveryId ?? item.supplier_delivery_id ?? item.deliveryId ?? item.delivery_id ?? inboundForm.deliveryId
       const deliveryNo = item.deliveryNo ?? item.delivery_no ?? inboundForm.deliveryNo
       const orderDetailId = item.orderDetailId ?? item.purchaseOrderDetailId ?? item.purchase_order_detail_id ?? item.order_detail_id

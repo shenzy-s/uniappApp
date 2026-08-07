@@ -6415,7 +6415,7 @@ onShow(() => {
 .delivery-qr-info { margin:0 24rpx 14rpx; padding:14rpx 16rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .delivery-qr-info text:first-child { flex:0 0 auto; color:#64748b; font-size:21rpx; }
 .delivery-qr-info text:last-child { min-width:0; color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.supplier-quote-sheet { max-height:88vh; padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); background:#fff; display:flex; flex-direction:column; }
+.supplier-quote-sheet { height:88vh; max-height:88vh; overflow:hidden; padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); background:#fff; display:flex; flex-direction:column; }
 .supplier-quote-head { flex:0 0 auto; padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
 .supplier-quote-title { display:block; color:#0f172a; font-size:31rpx; font-weight:900; }
 .supplier-quote-subtitle { display:block; margin-top:5rpx; color:#64748b; font-size:23rpx; }
@@ -6433,8 +6433,10 @@ onShow(() => {
 .supplier-quote-field input,.supplier-quote-field textarea,.supplier-quote-picker { width:100%; border:1rpx solid #cbd5e1; border-radius:11rpx; background:#fff; color:#0f172a; font-size:23rpx; box-sizing:border-box; }
 .supplier-quote-field input,.supplier-quote-picker { height:68rpx; padding:0 16rpx; line-height:68rpx; }
 .supplier-quote-field textarea { min-height:100rpx; padding:14rpx 16rpx; }
+.supplier-quote-total + .supplier-quote-field { flex:0 0 auto; }
+.supplier-quote-total + .supplier-quote-field textarea { height:82rpx; min-height:82rpx; max-height:82rpx; display:block; resize:none; }
 .supplier-quote-picker.placeholder { color:#94a3b8; }
-.supplier-quote-lines { flex:1 1 auto; min-height:180rpx; max-height:430rpx; margin-top:14rpx; padding:0 24rpx; box-sizing:border-box; }
+.supplier-quote-lines { flex:1 1 0; min-height:0; height:0; max-height:none; margin-top:14rpx; padding:0 24rpx; box-sizing:border-box; }
 .supplier-quote-line { margin-bottom:10rpx; padding:15rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:14rpx; }
 .supplier-quote-line-main { flex:1; min-width:0; }
 .supplier-quote-line-main text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
