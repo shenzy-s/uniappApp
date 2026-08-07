@@ -15,6 +15,22 @@ function caigouUrl(path) {
   return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
 }
 
+function reconcileDownloadHeaders() {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'x-client-surface': 'uniapp'
+  }
+  if (hasText(token)) {
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
+  }
+  return header
+}
+
 function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
@@ -161,6 +177,37 @@ export const qualityAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '读取对账单据链失败')
+    }
+  },
+
+  async downloadReconcileStatement(statementId) {
+    try {
+      const tempFilePath = await new Promise((resolve, reject) => {
+        uni.downloadFile({
+          url: caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export`),
+          header: reconcileDownloadHeaders(),
+          timeout: 120000,
+          success: (res) => {
+            if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
+              resolve(res.tempFilePath)
+              return
+            }
+            reject(new Error(`下载对账单失败 (${res.statusCode})`))
+          },
+          fail: (error) => reject(new Error(error.errMsg || '下载对账单失败'))
+        })
+      })
+      await new Promise((resolve, reject) => {
+        uni.openDocument({
+          filePath: tempFilePath,
+          showMenu: true,
+          success: resolve,
+          fail: (error) => reject(new Error(error.errMsg || '打开对账单失败'))
+        })
+      })
+      return success({ tempFilePath })
+    } catch (error) {
+      return failure(error, '下载对账单失败')
     }
   },
 

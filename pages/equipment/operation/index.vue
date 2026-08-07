@@ -12,7 +12,7 @@
       :refresher-enabled="true"
       :show-refresher-when-reload="true"
       :hide-empty-view="true"
-      loading-more-no-more-text="没有更多工艺了"
+      loading-more-no-more-text="没有更多工序了"
       loading-more-default-text="上拉加载更多"
       @query="queryRows"
     >
@@ -20,8 +20,8 @@
         <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
-              <text class="page-title">工艺管理</text>
-              <text class="page-subtitle">同步电脑端设备管理工艺数据，维护工序、主资源、程序单和按面配置</text>
+              <text class="page-title">工序管理</text>
+              <text class="page-subtitle">同步电脑端设备管理工序数据，维护工序、主资源、程序单和按面配置</text>
             </view>
             <view class="summary-badge">
               <text>{{ total || rows.length }}</text>
@@ -48,7 +48,7 @@
 
           <view class="list-head">
             <view>
-              <text class="section-title">工艺列表</text>
+              <text class="section-title">工序列表</text>
               <text class="section-tip">{{ listTipText }}</text>
             </view>
             <button v-if="canAdd" class="add-btn" @click="openForm()">
@@ -61,7 +61,7 @@
 
       <view v-if="showEmpty" class="state-card empty-card">
         <uni-icons type="compose" size="32" color="#94a3b8" />
-        <text class="empty-title">暂无工艺</text>
+        <text class="empty-title">暂无工序</text>
         <text class="empty-desc">请调整筛选条件后重试</text>
       </view>
 
@@ -72,7 +72,7 @@
               <text>艺</text>
             </view>
             <view class="operation-main">
-              <text class="operation-title">{{ displayText(item.operationName || item.operationNo, '未命名工艺') }}</text>
+              <text class="operation-title">{{ displayText(item.operationName || item.operationNo, '未命名工序') }}</text>
               <text class="operation-subtitle">{{ displayText(item.operationNo) }} · {{ displayText(item.workstation, '未维护工位') }}</text>
             </view>
             <view :class="item.isOutsourceable === 1 ? 'tag-pill tag-warning' : 'tag-pill tag-muted'">
@@ -128,7 +128,7 @@
       <view class="popup-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">筛选工艺</text>
+            <text class="popup-title">筛选工序</text>
             <text class="popup-subtitle">按工序编号、名称和主资源编号筛选</text>
           </view>
           <button class="popup-close" @click="closeFilter">
@@ -151,7 +151,7 @@
       <view class="popup-panel detail-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">{{ displayText(detail.operationName, '工艺详情') }}</text>
+            <text class="popup-title">{{ displayText(detail.operationName, '工序详情') }}</text>
             <text class="popup-subtitle">{{ displayText(detail.operationNo) }} · {{ displayText(detail.equipmentCode, '未绑定主资源') }}</text>
           </view>
           <button class="popup-close" @click="closeDetail">
@@ -183,7 +183,7 @@
       <view class="popup-panel form-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">{{ form.id ? '编辑工艺' : '新增工艺' }}</text>
+            <text class="popup-title">{{ form.id ? '编辑工序' : '新增工序' }}</text>
             <text class="popup-subtitle">工序编号和工序名称为必填项</text>
           </view>
           <button class="popup-close" :disabled="saving" @click="closeForm">
@@ -261,7 +261,7 @@ const canEdit = computed(() => hasAnyPermission(['system:operation:edit']))
 const canRemove = computed(() => hasAnyPermission(['system:operation:remove']))
 const activeFilterCount = computed(() => (hasText(keyword.value) ? 1 : 0) + (hasText(queryForm.operationNo) ? 1 : 0) + (hasText(queryForm.operationName) ? 1 : 0) + (hasText(queryForm.equipmentCode) ? 1 : 0))
 const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${activeFilterCount.value})` : '筛选')
-const listTipText = computed(() => `共 ${total.value || rows.value.length} 道工艺`)
+const listTipText = computed(() => `共 ${total.value || rows.value.length} 道工序`)
 const showEmpty = computed(() => loaded.value && !loading.value && rows.value.length === 0)
 
 function createForm() {
@@ -366,8 +366,8 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
     completePaging(pageNo === 1 ? pageRows : [...rows.value, ...pageRows], total.value, pageSize, pageRows)
   } catch (error) {
     loaded.value = true
-    completePagingError(error?.message || '加载工艺失败')
-    toast.showErrorToast(error?.message || '加载工艺失败')
+    completePagingError(error?.message || '加载工序失败')
+    toast.showErrorToast(error?.message || '加载工序失败')
   } finally {
     loading.value = false
   }
@@ -405,7 +405,7 @@ async function openDetail(row) {
     detail.value = await loadDetail(row.id)
     detailPopup.value?.open?.('bottom')
   } catch (error) {
-    toast.showErrorToast(error?.message || '加载工艺详情失败')
+    toast.showErrorToast(error?.message || '加载工序详情失败')
   }
 }
 function closeDetail() { detailPopup.value?.close?.() }
@@ -451,7 +451,7 @@ async function submitForm() {
     const payload = buildPayload()
     if (payload.id) await operationApi.update(payload)
     else await operationApi.create(payload)
-    toast.showSuccessToast(payload.id ? '工艺修改成功' : '工艺新增成功')
+    toast.showSuccessToast(payload.id ? '工序修改成功' : '工序新增成功')
     formPopup.value?.close?.()
     refreshList()
   } catch (error) {
@@ -462,8 +462,8 @@ async function submitForm() {
 }
 function handleDelete(item) {
   uni.showModal({
-    title: '删除工艺',
-    content: `确认删除 ${displayText(item.operationName || item.operationNo, '该工艺')}？`,
+    title: '删除工序',
+    content: `确认删除 ${displayText(item.operationName || item.operationNo, '该工序')}？`,
     confirmText: '删除',
     confirmColor: '#dc2626',
     success: async (res) => {

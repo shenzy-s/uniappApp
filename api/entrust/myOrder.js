@@ -160,8 +160,8 @@ export const entrustMyOrderApi = {
     )
   },
 
-  rejectOrder(orderId, reason = '') {
-    const query = queryString({ reason })
+  rejectOrder(orderId, reasonCode = '') {
+    const query = queryString({ reasonCode })
     return executeRequest(
       () => http.post(`/entrust/inquiry/order/${orderId}/reject${query ? `?${query}` : ''}`),
       '拒绝接单失败'
@@ -183,6 +183,14 @@ export const entrustMyOrderApi = {
     )
   },
 
+  reconcileSupplyTasks(orderId) {
+    return executeRequest(
+      () => http.post(`/entrust/material-supply/order/${orderId}/reconcile`),
+      '重新匹配供料失败',
+      { data: {} }
+    )
+  },
+
   getCancelInfo(orderId) {
     return executeRequest(
       () => http.get(`/entrust/fulfillment/order/${orderId}/cancel-info`),
@@ -195,6 +203,14 @@ export const entrustMyOrderApi = {
     return executeRequest(
       () => http.post(`/entrust/fulfillment/order/${orderId}/cancel`, data),
       '撤单失败'
+    )
+  },
+
+  confirmReturnReceived(orderId) {
+    return executeRequest(
+      () => http.post(`/entrust/fulfillment/order/${orderId}/confirm-return`),
+      '确认退货到货失败',
+      { data: {} }
     )
   },
 

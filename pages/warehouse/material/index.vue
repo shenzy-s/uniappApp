@@ -93,50 +93,45 @@
               <uni-icons v-if="isSelected(item)" type="checkmarkempty" size="15" color="#ffffff" />
             </button>
             <view class="material-main">
-              <text class="material-title">{{ materialTitleText(item) }}</text>
-              <text class="material-subtitle">{{ displayText(item.materialNo || item.boardPartCode) }} · {{ item.materialCategoryLabel || materialCategoryText(item.materialCategory) }} · {{ demandTypeText(item) }}</text>
-            </view>
-            <view :class="item.rowType === 'requirement' ? 'status-pill status-warning' : statusClass(item.status)">
-              <text>{{ item.rowType === 'requirement' ? '需求' : statusText(item.status) }}</text>
+              <text class="material-title">{{ displayText(item.materialNo || item.materialName || item.boardPartName || item.boardPartCode, '物料详情') }}</text>
             </view>
           </view>
 
-          <view class="metric-grid">
+          <view class="metric-grid material-stock-metric">
             <view class="metric-item primary">
               <text class="metric-value">{{ stockQuantityText(item) }}</text>
-              <text class="metric-label">{{ stockMetricLabel(item) }}</text>
-            </view>
-            <view class="metric-item">
-              <text class="metric-value">{{ displayText(item.unit) }}</text>
-              <text class="metric-label">单位</text>
-            </view>
-            <view class="metric-item">
-              <text class="metric-value">{{ moneyText(item.unitPrice) }}</text>
-              <text class="metric-label">单价</text>
+              <text class="metric-label">库存数量</text>
             </view>
           </view>
 
           <view class="info-grid">
             <view class="info-item">
-              <text class="info-label">模具号</text>
-              <text class="info-value">{{ displayText(item.moldNo) }}</text>
-            </view>
-            <view class="info-item">
-              <text class="info-label">零件号</text>
+              <text class="info-label">零件编号</text>
               <text class="info-value">{{ displayText(item.boardPartCode) }}</text>
             </view>
             <view class="info-item">
               <text class="info-label">零件名称</text>
               <text class="info-value">{{ displayText(item.boardPartName) }}</text>
             </view>
-            <view class="info-item wide">
+            <view class="info-item">
+              <text class="info-label">物料种类</text>
+              <text class="info-value">{{ item.materialCategoryLabel || materialCategoryText(item.materialCategory) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">需求类型</text>
+              <text class="info-value">{{ demandTypeText(item) }}</text>
+            </view>
+            <view class="info-item">
+              <text class="info-label">材质</text>
+              <text class="info-value">{{ displayText(item.materialName || item.materialType) }}</text>
+            </view>
+            <view class="info-item">
               <text class="info-label">规格/尺寸</text>
               <text class="info-value">{{ displayText(item.specificationDisplay || item.specification) }}</text>
             </view>
           </view>
 
-          <view class="card-foot">
-            <text class="foot-text">{{ displayText(item.ownershipModeLabel || ownershipModeText(item.ownershipMode) || item.supplierName, item.rowType === 'requirement' ? '钢料需求' : '暂无默认供应商') }}</text>
+          <view class="card-foot actions-only">
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openRowDetail(item)">查看</button>
               <button v-if="canEdit && item.rowType !== 'requirement'" class="primary-soft-btn mini-btn" @click.stop="openForm(item)">编辑</button>
@@ -1855,6 +1850,7 @@ button::after { border:0; }
 .flow-tag-row text { height:38rpx; padding:0 12rpx; border-radius:999rpx; background:#eff6ff; border:2rpx solid #bfdbfe; color:#2563eb; font-size:21rpx; line-height:34rpx; font-weight:900; box-sizing:border-box; }
 .flow-tag-row text + text { background:#fff7ed; border-color:#fed7aa; color:#ea580c; }
 .metric-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12rpx; margin-top:18rpx; }
+.material-stock-metric { grid-template-columns:minmax(0, 1fr); }
 .metric-item { min-width:0; padding:16rpx 12rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }
 .metric-value { display:block; font-size:27rpx; line-height:1.2; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1865,6 +1861,7 @@ button::after { border:0; }
 .info-label { display:block; font-size:22rpx; font-weight:800; color:#64748b; }
 .info-value { display:block; margin-top:8rpx; font-size:24rpx; line-height:1.35; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card-foot { align-items:center; justify-content:space-between; gap:14rpx; margin-top:18rpx; }
+.card-foot.actions-only { justify-content:flex-end; }
 .card-actions { align-items:center; gap:10rpx; }
 .foot-text { flex:1; min-width:0; color:#94a3b8; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ghost-btn,.primary-btn,.primary-soft-btn,.warning-btn,.danger-btn { height:68rpx; border-radius:16rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }

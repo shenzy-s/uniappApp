@@ -306,10 +306,6 @@
                 },
                 {
                     "type" : "file",
-                    "value" : "api/purchase/supplierInbound.js"
-                },
-                {
-                    "type" : "file",
                     "value" : "api/purchase/supplierOrder.js"
                 },
                 {
@@ -451,6 +447,10 @@
                 {
                     "type" : "file",
                     "value" : "utils/validate.js"
+                },
+                {
+                    "type" : "folder",
+                    "value" : "static/fonts"
                 }
             ]
         },

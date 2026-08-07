@@ -1,5 +1,6 @@
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
+import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -69,31 +70,38 @@ function parseUploadPayload(data) {
   }
 }
 
-function uploadFile({ url, filePath, fileName = '', formData = {}, timeout = 600000 }) {
-  return new Promise((resolve, reject) => {
-    const options = {
-      url: buildUrl(url),
-      filePath,
-      name: 'file',
-      formData,
-      header: getUploadHeader(),
-      timeout,
-      success: (res) => {
-        const statusCode = Number(res.statusCode || 0)
-        const payload = parseUploadPayload(res.data)
-        if (statusCode >= 200 && statusCode < 300) {
-          resolve(payload)
-          return
-        }
-        reject(new Error(payload?.msg || payload?.message || `上传失败 (${statusCode})`))
-      },
-      fail: (error) => {
-        reject(new Error(error?.errMsg || '文件上传失败'))
-      },
-    }
-    if (fileName) options.fileName = fileName
-    uni.uploadFile(options)
-  })
+async function uploadFile({ url, filePath, fileName = '', formData = {}, timeout = 600000 }) {
+  // 小程序端 uni.uploadFile 无法指定 multipart 文件名，上传的文件名取自临时路径（如 tmp_xxx，
+  // 不带扩展名），会导致后端按文件名校验失败；先复制为原文件名再上传。
+  const prepared = await prepareNamedWechatUpload(filePath, fileName)
+  try {
+    return await new Promise((resolve, reject) => {
+      const options = {
+        url: buildUrl(url),
+        filePath: prepared.filePath,
+        name: 'file',
+        formData,
+        header: getUploadHeader(),
+        timeout,
+        success: (res) => {
+          const statusCode = Number(res.statusCode || 0)
+          const payload = parseUploadPayload(res.data)
+          if (statusCode >= 200 && statusCode < 300) {
+            resolve(payload)
+            return
+          }
+          reject(new Error(payload?.msg || payload?.message || `上传失败 (${statusCode})`))
+        },
+        fail: (error) => {
+          reject(new Error(error?.errMsg || '文件上传失败'))
+        },
+      }
+      if (fileName) options.fileName = fileName
+      uni.uploadFile(options)
+    })
+  } finally {
+    await prepared.cleanup()
+  }
 }
 
 export const designUploadApi = {

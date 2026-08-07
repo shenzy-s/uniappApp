@@ -31,6 +31,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import {
+  isArchivedReconcileConversationSession,
   isReusableReconcileConversationSession,
   reconcileConversationNavigationApi,
 } from '../../api/reconcile/conversationNavigation'
@@ -64,7 +65,10 @@ async function refresh() {
     statements.value = (Array.isArray(result.data?.rows) ? result.data.rows : []).map((statement) => {
       const session = sessions.find((item) => isReusableReconcileConversationSession(item, statement, props.roleKey))
       return { ...statement, sessionId: session?.sessionId || session?.session_id || session?.id || '' }
-    }).filter(Boolean)
+    }).filter((statement) => {
+      const session = sessions.find((item) => isReusableReconcileConversationSession(item, statement, props.roleKey))
+      return !session || !isArchivedReconcileConversationSession(session)
+    })
   } catch (reason) {
     if (!disposed) error.value = reason?.message || '读取进行中对账单失败'
   } finally {

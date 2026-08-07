@@ -395,7 +395,7 @@ const quickSource = [
   { key: 'purchaseRequest', label: '采购申请', desc: '处理采购需求', icon: '采', bg: '#ecfeff', color: '#0891b2', path: '/pages/purchase/request/index', permissions: ['purchase:request:list'] },
   { key: 'approval', label: '采购审批', desc: '审批待处理', icon: '审', bg: '#fff1f2', color: '#e11d48', path: '/pages/purchase/approval/index', permissions: ['purchase:approval:list', 'purchase:approval:approve'] },
   { key: 'exception', label: '异常中心', desc: '质量与生产异常', icon: '异', bg: '#fef2f2', color: '#dc2626', path: '/pages/exception/index', permissions: ['production:exception:list', 'exception:list'] },
-  { key: 'partStatus', label: '\u96f6\u4ef6\u72b6\u6001\u67e5\u8be2', desc: '\u6309\u6a21\u5177\u53f7\u67e5\u8be2\u96f6\u4ef6\u8fdb\u5ea6', icon: '\u67e5', bg: '#ecfeff', color: '#0891b2', path: '/pages/part-status/query/index', permissions: ['partStatus:query'] },
+  { key: 'partStatus', label: '多模具协同看板', desc: '同步 Web 端全业务协同状态舱', icon: '追', bg: '#ecfeff', color: '#0891b2', path: '/pages/part-status/query/index', permissions: ['partStatus:query'] },
 ]
 
 const toolEntries = [
@@ -820,7 +820,7 @@ function buildPurchaseTodos(summary = {}) {
     { key: 'splitItems', label: '待拆单', mark: '拆', path: '/pages/purchase/splitGroup/index', tone: 'primary' },
     { key: 'decisionItems', label: '待决策', mark: '供', path: '/pages/purchase/request/index', tone: 'primary' },
     { key: 'pricingItems', label: '待报价', mark: '价', path: '/pages/purchase/request/index', tone: 'warning' },
-    { key: 'arrivalItems', label: '待入库', mark: '到', path: '/pages/purchase/supplierInbound/index', tone: 'success' },
+    { key: 'arrivalItems', label: '到货通知', mark: '到', path: '/pages/purchase/arrivalConfirm/index', tone: 'success' },
     { key: 'exceptionItems', label: '异常', mark: '异', path: '/pages/exception/index', tone: 'danger' },
     { key: 'enhancementItems', label: '流程增强', mark: '补', path: '/pages/purchase/request/index', tone: 'warning' },
   ]

@@ -4,11 +4,19 @@ import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/design/upload/index.vue", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../api/design/upload.js", import.meta.url), "utf8");
+const pageApiSource = readFileSync(new URL("../pages/design/api/design/upload.js", import.meta.url), "utf8");
 
 test("design upload mobile preserves the selected file name during upload", () => {
   assert.match(apiSource, /function uploadFile\(\{ url, filePath, fileName = ''/, "upload helper should accept the selected file name");
   assert.match(apiSource, /options\.fileName = fileName/, "uni.uploadFile should receive the selected file name on H5");
   assert.match(apiSource, /originalFilename:\s*fileName/, "upload form data should preserve the selected file name for backends that receive blob filenames");
+  for (const source of [apiSource, pageApiSource]) {
+    assert.match(
+      source,
+      /prepareNamedWechatUpload\(filePath,\s*fileName\)[\s\S]*?prepared\.filePath[\s\S]*?finally[\s\S]*?prepared\.cleanup\(\)/,
+      "WeChat multipart filename should keep the selected file name so backend filename validation passes"
+    );
+  }
   assert.match(apiSource, /designOrderType:\s*'new_model'/, "parse upload should send the same default design order type as the web flow");
   assert.match(apiSource, /\/design\/upload\/ai-check/, "mobile design upload should expose the same validation endpoint as the web flow");
   assert.match(apiSource, /ERP 后端服务未连接或正在重启/, "upload failures from a stopped ERP backend should show a clear mobile message");

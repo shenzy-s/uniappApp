@@ -178,15 +178,28 @@
           </button>
         </view>
       </template>
+      <drawing-preview-dialog ref="drawingPreviewDialog" />
     </view>
   </uni-popup>
 </template>
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { API_CODE_SUCCESS, BASE_URL } from '../../constants/app'
+import { API_CODE_SUCCESS } from '../../constants/app'
 import { manualDispatchApi } from '../../api/purchase/manualDispatch'
 import { useToast } from '../../hooks/useToast'
+import DrawingPreviewDialog from '../drawing-preview-dialog/drawing-preview-dialog.vue'
+import {
+  drawingFileNameFromDisposition,
+  drawingAuthHeader,
+  drawingResourceMimeType,
+  drawingResourceObjectUrl,
+  drawingResourceText,
+  fetchDrawingPreviewResource,
+  isDxfDrawingResource,
+  isImageDrawingResource,
+  resolveDrawingFileUrl
+} from '../../utils/drawingPreviewResource'
 
 const props = defineProps({
   orderId: { type: [Number, String], default: '' },
@@ -195,6 +208,7 @@ const props = defineProps({
 const emit = defineEmits(['updated', 'closed'])
 const toast = useToast()
 const popup = ref(null)
+const drawingPreviewDialog = ref(null)
 const loading = ref(false)
 const loadError = ref('')
 const submitting = ref(false)
@@ -579,30 +593,171 @@ function lineTotal(line = {}) {
   return Number(line.quantity || 0) * unitPrice
 }
 
-function drawingUrl(line = {}) {
+function drawingSourceRecords(line = {}) {
   const attachments = line.technicalAttachments || line.technical_attachments || {}
-  return attachments.drawing_preview_url || attachments.drawingPreviewUrl || ''
+  const snapshot = line.drawingSnapshot || line.drawing_snapshot || {}
+  return [line, attachments, snapshot].filter((item) => item && typeof item === 'object' && !Array.isArray(item))
 }
 
-function openDrawing(line) {
+function drawingField(line = {}, ...keys) {
+  for (const source of drawingSourceRecords(line)) {
+    for (const key of keys) {
+      const value = source[key]
+      if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim()
+    }
+  }
+  return ''
+}
+
+function drawingUrl(line = {}, preferred = 'preview') {
+  const previewUrl = drawingField(line, 'imagePreviewUrl', 'image_preview_url', 'drawingPreviewUrl', 'drawing_preview_url', 'previewUrl', 'preview_url')
+  const downloadUrl = drawingField(line, 'imageDownloadUrl', 'image_download_url', 'drawingDownloadUrl', 'drawing_download_url', 'downloadUrl', 'download_url')
+  return preferred === 'download' ? (downloadUrl || previewUrl) : (previewUrl || downloadUrl)
+}
+
+function drawingFileName(line = {}) {
+  return drawingField(line, 'drawingFileName', 'drawing_file_name', 'imageFileName', 'image_file_name', 'fileName', 'file_name') || materialLabel(line)
+}
+
+async function openDrawing(line) {
   const url = absoluteUrl(drawingUrl(line))
-  if (!url) return
+  if (!url) return toast.showErrorToast('当前图纸缺少可预览地址')
+  uni.showLoading({ title: '加载图纸', mask: true })
+  try {
+    const result = await fetchDrawingPreviewResource(url, { label: '图纸加载失败' })
+    const fileName = drawingFileNameFromDisposition(result, drawingFileName(line))
+    const contentType = drawingResourceMimeType(result, result.contentType || responseHeader(result, 'content-type'))
+    uni.hideLoading()
+    if (isImageDrawingResource({ ...result, contentType, url, fileName }) || isImageDrawing(line, url, result)) {
+      const imageUrl = drawingResourceObjectUrl(result, contentType || 'image/png')
+      const previewUrl = imageUrl || url
+      if (!previewUrl) throw new Error('图纸图片预览失败')
+      drawingPreviewDialog.value?.open({
+        mode: 'image',
+        title: materialLabel(line) || '采购图纸',
+        fileName,
+        imageUrl: previewUrl,
+        releaseUrl: imageUrl,
+      })
+      return
+    }
+    const dxfText = await drawingResourceText(result)
+    result.text = dxfText
+    if (await isDxfDrawingResource(result, [url, fileName, drawingUrl(line, 'preview'), drawingUrl(line, 'download')])) {
+      drawingPreviewDialog.value?.open({
+        mode: 'dxf',
+        title: materialLabel(line) || '采购图纸',
+        fileName,
+        dxfText,
+      })
+      return
+    }
+    drawingPreviewDialog.value?.open({
+      title: materialLabel(line) || '采购图纸',
+      fileName,
+      notice: '移动端暂不支持该图纸格式，请在后台查看预览。',
+    })
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸加载失败')
+  }
+}
+
+function downloadDrawingFile(url) {
+  const header = drawingAuthHeader()
   // #ifdef H5
-  globalThis.open(url, '_blank', 'noopener,noreferrer')
+  if (typeof fetch === 'function' && globalThis?.URL?.createObjectURL) {
+    return fetchDrawingFileInBrowser(url, header)
+  }
   // #endif
-  // #ifndef H5
-  uni.downloadFile({
-    url,
-    success: (result) => uni.openDocument({ filePath: result.tempFilePath, showMenu: true }),
-    fail: () => toast.showErrorToast('图纸打开失败'),
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url,
+      header,
+      success: resolve,
+      fail: reject,
+    })
   })
-  // #endif
+}
+
+async function fetchDrawingFileInBrowser(url, header = {}) {
+  const response = await fetch(url, { headers: header, cache: 'no-store' })
+  const contentType = response.headers.get('content-type') || ''
+  if (!response.ok) throw new Error(await drawingFetchResponseMessage(response, '图纸加载失败'))
+  const blob = await response.blob()
+  await assertDrawingBlob(blob, contentType)
+  const objectUrl = URL.createObjectURL(blob)
+  return {
+    statusCode: API_CODE_SUCCESS,
+    tempFilePath: objectUrl,
+    filePath: objectUrl,
+    header: { 'content-type': contentType || blob.type || '' },
+    __objectUrl: objectUrl,
+  }
+}
+
+function responseHeader(response = {}, headerName = '') {
+  const headers = response.header || response.headers || {}
+  const target = String(headerName || '').toLowerCase()
+  const matchedKey = Object.keys(headers).find((key) => key.toLowerCase() === target)
+  return matchedKey ? String(headers[matchedKey] || '') : ''
+}
+
+function isImageDrawing(line = {}, url = '', response = {}) {
+  const contentType = responseHeader(response, 'content-type').toLowerCase()
+  if (contentType.startsWith('image/')) return true
+  return [url, drawingFileName(line), drawingUrl(line, 'preview'), drawingUrl(line, 'download')]
+    .some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(String(value || '')))
+}
+
+async function drawingFetchResponseMessage(response, label) {
+  const fallback = `${label}：HTTP ${response.status}`
+  try {
+    const text = await response.text()
+    if (!text) return fallback
+    try {
+      const payload = JSON.parse(text)
+      const detail = Array.isArray(payload.detail) ? payload.detail.join('; ') : payload.detail
+      return String(payload.msg ?? payload.message ?? detail ?? fallback)
+    } catch (_error) {
+      const normalized = text.trim().toLowerCase()
+      return normalized.startsWith('<!doctype') || normalized.startsWith('<html') ? fallback : text
+    }
+  } catch (_error) {
+    return fallback
+  }
+}
+
+async function assertDrawingBlob(blob, contentType = '') {
+  const normalizedType = String(contentType || blob.type || '').toLowerCase()
+  const shouldInspectText = normalizedType.includes('application/json') || normalizedType.startsWith('text/') || (
+    !normalizedType.startsWith('image/') && !normalizedType.includes('pdf') && blob.size > 0 && blob.size < 16_384
+  )
+  if (!shouldInspectText) return
+  const text = await blob.text()
+  const normalized = text.trim().toLowerCase()
+  if (normalizedType.includes('text/html') || normalized.startsWith('<!doctype') || normalized.startsWith('<html')) {
+    throw new Error('图纸加载失败：接口返回了页面内容，请检查预览地址或权限。')
+  }
+  try {
+    const payload = JSON.parse(text)
+    const detail = Array.isArray(payload.detail) ? payload.detail.join('; ') : payload.detail
+    if (payload.success === false || payload.code || payload.msg || payload.message || detail) {
+      throw new Error(String(payload.msg ?? payload.message ?? detail ?? '图纸加载失败'))
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError) return
+    throw error
+  }
+}
+
+function releaseObjectUrl(url = '') {
+  if (!url || !globalThis?.URL?.revokeObjectURL) return
+  globalThis.setTimeout(() => globalThis.URL.revokeObjectURL(url), 60_000)
 }
 
 function absoluteUrl(value) {
-  const url = String(value || '').trim()
-  if (!url || /^https?:\/\//i.test(url)) return url
-  return `${String(BASE_URL || '').replace(/\/$/, '')}/${url.replace(/^\//, '')}`
+  return resolveDrawingFileUrl(value)
 }
 
 function approvalTone(node = {}) {

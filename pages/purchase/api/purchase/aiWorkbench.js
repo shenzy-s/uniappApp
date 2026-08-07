@@ -1,4 +1,4 @@
-﻿import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+﻿import { BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { API_CODE_SUCCESS } from '../../constants/app'
 
@@ -25,24 +25,33 @@ function caigouUrl(path) {
   return String(path).startsWith('http') ? path : `${base}${String(path).startsWith('/') ? path : `/${path}`}`
 }
 
-function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+function erpApiUrl(path) {
+  const base = String(BASE_URL || '').replace(/\/$/, '')
+  return String(path).startsWith('http') ? path : `${base}${String(path).startsWith('/') ? path : `/${path}`}`
+}
+
+function procurementAuthHeader() {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
     'Content-Type': 'application/json'
   }
   if (hasText(token)) {
+    header.Authorization = `Bearer ${token}`
     header['x-procurement-token'] = `Bearer ${token}`
     header['x-erp-token'] = `Bearer ${token}`
     header['x-erp-authorization'] = `Bearer ${token}`
   }
+  return header
+}
 
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
   return new Promise((resolve, reject) => {
     uni.request({
       url: caigouUrl(url),
       method,
       data,
-      header,
+      header: procurementAuthHeader(),
       timeout,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -50,10 +59,35 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           return
         }
         const message = caigouErrorMessage(res.data?.detail || res.data?.message || res.data?.msg)
-        reject(new Error(message || `CAIGOU 请求失败 (${res.statusCode})`))
+        const error = new Error(message || `CAIGOU 请求失败 (${res.statusCode})`)
+        error.statusCode = res.statusCode
+        reject(error)
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAIGOU 网络请求失败'))
+      }
+    })
+  })
+}
+
+function erpRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: erpApiUrl(url),
+      method,
+      data,
+      header: procurementAuthHeader(),
+      timeout,
+      success: (res) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve(res.data)
+          return
+        }
+        const message = caigouErrorMessage(res.data?.detail || res.data?.message || res.data?.msg)
+        reject(new Error(message || `ERP 请求失败 (${res.statusCode})`))
+      },
+      fail: (error) => {
+        reject(new Error(error.errMsg || 'ERP 网络请求失败'))
       }
     })
   })
@@ -395,7 +429,8 @@ export const purchaseAiWorkbenchApi = {
       })
       return success(normalizeList(data))
     } catch (error) {
-      return failure(error, '采购订单读取失败', { data: [] })
+      const statusCode = Number(error?.statusCode) || 500
+      return failure(error, '采购订单读取失败', { code: statusCode, statusCode, data: [] })
     }
   },
 
@@ -633,8 +668,8 @@ export const purchaseAiWorkbenchApi = {
 
   async listPriceApprovalApprovers() {
     try {
-      const data = await caigouRequest({
-        url: '/api/procurement/price-approval/approvers',
+      const data = await erpRequest({
+        url: erpApiUrl('/purchase/price-approval/approvers'),
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))

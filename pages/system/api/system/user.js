@@ -15,6 +15,14 @@ function cleanQuery(params = {}) {
   }, {})
 }
 
+function queryString(params = {}) {
+  const query = cleanQuery(params)
+  const text = Object.keys(query)
+    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(query[key])}`)
+    .join('&')
+  return text ? `?${text}` : ''
+}
+
 function messageText(value, fallback) {
   const text = normalizeText(value)
   return text.length > 0 ? text : fallback
@@ -158,6 +166,21 @@ export const userApi = {
       () => http.get('/system/user/deptTree'),
       '加载部门树失败',
       { data: [] }
+    )
+  },
+
+  authRole(userId = '') {
+    return executeRequest(
+      () => http.get(`/system/user/authRole/${encodeURIComponent(userId || '')}`),
+      '加载授权角色失败',
+      { user: {}, roles: [] }
+    )
+  },
+
+  updateAuthRole(data = {}) {
+    return executeRequest(
+      () => http.put(`/system/user/authRole${queryString(data)}`),
+      '保存授权角色失败'
     )
   },
 

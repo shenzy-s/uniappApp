@@ -88,6 +88,6 @@ export const moldApi = {
   },
 
   async launchOutsource(moldId) {
-    return ensureSuccess(await http.post(`/system/mold/${encodeURIComponent(moldId || '')}/launch-mold-outsource`), '发起模具委外失败')
+    return ensureSuccess(await http.post(`/system/mold/${encodeURIComponent(moldId || '')}/launch-mold-outsource`, {}), '发起模具委外失败')
   }
 }

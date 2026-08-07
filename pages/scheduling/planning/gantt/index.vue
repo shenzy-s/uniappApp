@@ -832,7 +832,7 @@ function applyRoutePartContext() {
 async function startPage() {
   if (pageStarted.value) return
   pageStarted.value = true
-  initialized.value = await authGuard(['scheduling:smart:list', 'scheduling:preplan:query'])
+  initialized.value = await authGuard(['scheduling:machine:list', 'scheduling:smart:list', 'scheduling:preplan:query'])
   if (initialized.value) await loadPlan()
 }
 onLoad((options = {}) => {
