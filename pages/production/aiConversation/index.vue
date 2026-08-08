@@ -1048,7 +1048,7 @@
           <view class="outsource-batch-head-stats">
             <text>{{ outsourceBatchTreeStats.operationCount }} 工序</text>
             <text>{{ outsourceBatchStats.leafCount }} 已选</text>
-            <text>{{ outsourceBatchStats.operationCount }} 工序/面别已选</text>
+            <text>{{ outsourceBatchStats.operationCount }} 工序已选</text>
           </view>
           <button @click="closeOutsourceBatchDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
@@ -1144,7 +1144,7 @@
         <view class="outsource-batch-foot">
           <button class="outsource-batch-cancel" :disabled="outsourceBatchSaving" @click="closeOutsourceBatchDialog">取消</button>
           <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedLeafKeys.length || !outsourceBatchDueDate" @click="submitOutsourceBatch">
-            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchStats.leafCount + ' 项（' + outsourceBatchStats.operationCount + ' 工序/面别）' }}
+            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchStats.leafCount + ' 项（' + outsourceBatchStats.operationCount + ' 工序）' }}
           </button>
         </view>
       </view>
@@ -2849,12 +2849,12 @@ const outsourceBatchFilteredRows = computed(() => outsourceBatchRows.value.filte
 const outsourceBatchGroups = computed(() => groupBatchOutsourceOperations(outsourceBatchFilteredRows.value))
 const outsourceBatchTreeData = computed(() => {
   const serverTree = normalizeList(outsourceBatchTree.value)
-  const sourceTree = outsourceBatchRows.value.length ? buildBatchOutsourceTree(outsourceBatchGroups.value) : buildOutsourceBatchHierarchyTree(serverTree)
+  const sourceTree = serverTree.length ? buildOutsourceBatchHierarchyTree(serverTree) : buildBatchOutsourceTree(outsourceBatchGroups.value)
   return filterOutsourceBatchTree(normalizeOutsourceBatchDisplayTree(sourceTree))
 })
 const outsourceBatchLeafKeys = computed(() => collectOutsourceBatchLeafKeys(outsourceBatchTreeData.value))
 const outsourceBatchSelectableKeys = computed(() => collectOutsourceBatchSelectableKeys(outsourceBatchTreeData.value))
-const outsourceBatchLeafKeySet = computed(() => new Set(outsourceBatchSelectableKeys.value))
+const outsourceBatchLeafKeySet = computed(() => new Set(outsourceBatchLeafKeys.value))
 const outsourceBatchCheckedLeafKeys = computed(() => outsourceBatchCheckedKeys.value.filter((key) => outsourceBatchLeafKeySet.value.has(String(key || '').trim())))
 const outsourceBatchVisibleRows = computed(() => flattenOutsourceBatchRows(outsourceBatchTreeData.value))
 const outsourceBatchSelectedParts = computed(() => collectOutsourceBatchSelectedNodes(outsourceBatchTreeData.value, 'part'))
@@ -4868,28 +4868,24 @@ function outsourceBatchHierarchyLabel(value, fallback) {
 }
 
 function groupBatchOutsourceOperations(rows = []) {
-  const grouped = new Map()
-  normalizeList(rows).forEach((row) => {
-    const part = row.partNo || row.partName || ''
-    const process = row.operationType || row.operationName || ''
-    const key = ['process', row.orderNo || '', part, process].join(':')
-    grouped.set(key, [...(grouped.get(key) || []), row])
-  })
-  return Array.from(grouped.entries()).map(([key, operationRows]) => {
-    const first = operationRows[0] || {}
-    const equipmentNos = Array.from(new Set(operationRows.map((row) => row.equipmentNo || row.equipmentName).filter(Boolean))).join(' / ')
+  return normalizeList(rows).map((row, index) => {
+    const first = row || {}
+    const key = first.key || first.reference || ['operation', first.orderNo || '', first.partNo || first.partName || '', first.operationType || first.operationName || '', first.faceDetail || '', index].join(':')
+    const equipmentNos = first.equipmentNo || first.equipmentName || ''
+    const operationTitle = outsourceBatchOperationTitle(first)
     return {
       key,
       orderNo: first.orderNo || '',
       projectNo: first.projectNo || '',
       moldNo: first.moldNo || '',
       partName: first.partNo || first.partName || '',
-      operationName: first.operationName || '',
+      operationName: operationTitle || first.operationName || '',
       operationType: first.operationType || '',
       equipmentNos,
-      faceCount: operationRows.length,
+      faceCount: 1,
       status: first.status || '',
-      rows: operationRows,
+      row: first,
+      rows: [first],
     }
   }).sort((left, right) => {
     const orderComparison = compareUndoText(left.orderNo, right.orderNo)
@@ -4898,6 +4894,12 @@ function groupBatchOutsourceOperations(rows = []) {
     if (partComparison) return partComparison
     return compareUndoText(left.operationName, right.operationName)
   })
+}
+
+function outsourceBatchOperationTitle(row = {}) {
+  const face = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, row.faceCode, row.face_code)
+  const operation = firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation, row.process)
+  return [face, operation].filter(Boolean).join(' / ') || operation || face || '-'
 }
 
 function buildBatchOutsourceTree(groups = []) {
@@ -4950,18 +4952,11 @@ function buildBatchOutsourceTree(groups = []) {
                   key: group.key,
                   type: 'operation',
                   title: group.operationName || '-',
-                  meta: [group.faceCount + ' 道面别', group.equipmentNos, group.status || '已排未开工'].filter(Boolean).join(' · '),
+                  meta: [group.equipmentNos, group.status || '已排未开工'].filter(Boolean).join(' · '),
                   selectable: true,
                   group,
-                  children: normalizeList(group.rows).map((row, index) => ({
-                    key: 'operation:' + (row.reference || index),
-                    type: 'face',
-                    title: row.faceDetail || '无面别',
-                    meta: [row.equipmentNo || row.equipmentName, row.status || '已排未开工'].filter(Boolean).join(' · '),
-                    selectable: true,
-                    row,
-                    children: [],
-                  })),
+                  row: group.row || normalizeList(group.rows)[0] || null,
+                  children: [],
                 })),
               })),
             }
@@ -5019,7 +5014,7 @@ function normalizeOutsourceBatchTreeNodes(nodes = []) {
 }
 
 function isOutsourceBatchNodeTypeSelectable(type = '') {
-  if (outsourceBatchScope.value === 'operation') return ['part', 'operation', 'face'].includes(type)
+  if (outsourceBatchScope.value === 'operation') return ['part', 'operation'].includes(type)
   if (outsourceBatchScope.value === 'part') return type === 'part'
   return false
 }
@@ -5028,6 +5023,7 @@ function normalizeOutsourceBatchDisplayTree(nodes = []) {
   function visit(node = {}, context = {}) {
     const nodeType = firstText(node.type)
     const nodeTitle = firstText(node.title)
+    if (outsourceBatchScope.value === 'operation' && nodeType === 'face') return []
     const nextContext = {
       projectNo: firstText(node.projectNo, node.project_no, context.projectNo, nodeType === 'project' ? nodeTitle : ''),
       moldNo: firstText(node.moldNo, node.mold_no, context.moldNo, nodeType === 'mold' ? nodeTitle : ''),
@@ -5036,6 +5032,8 @@ function normalizeOutsourceBatchDisplayTree(nodes = []) {
       partName: firstText(node.partName, node.part_name, context.partName, nodeType === 'part' ? nodeTitle : ''),
     }
     const children = normalizeList(node.children).flatMap((child) => visit(child, nextContext))
+    const visibleChildren = outsourceBatchScope.value === 'operation' && nodeType === 'operation' ? [] : children
+    const bulkSelectablePart = outsourceBatchScope.value === 'operation' && nodeType === 'part' && hasOutsourceBatchOperationDescendant({ children })
 
     return [{
       ...node,
@@ -5049,12 +5047,17 @@ function normalizeOutsourceBatchDisplayTree(nodes = []) {
       part_no: firstText(node.partNo, node.part_no, nextContext.partNo),
       partName: firstText(node.partName, node.part_name, nextContext.partName),
       part_name: firstText(node.partName, node.part_name, nextContext.partName),
-      selectable: Boolean(node.selectable) && isOutsourceBatchNodeTypeSelectable(nodeType),
-      children,
+      selectable: (Boolean(node.selectable) || bulkSelectablePart) && isOutsourceBatchNodeTypeSelectable(nodeType),
+      children: visibleChildren,
     }]
   }
 
   return normalizeList(nodes).flatMap((node) => visit(node))
+}
+
+function hasOutsourceBatchOperationDescendant(node = {}) {
+  if (node.type === 'operation') return true
+  return normalizeList(node.children).some(hasOutsourceBatchOperationDescendant)
 }
 
 function buildOutsourceBatchHierarchyTree(nodes = []) {
@@ -5254,6 +5257,9 @@ function collectOutsourceBatchTargetKeys(nodes = []) {
 }
 
 function canToggleOutsourceBatchRow(row = {}) {
+  if (outsourceBatchScope.value === 'operation' && row.type === 'part') {
+    return collectOutsourceBatchOperationLeafKeys(row.children).length > 0
+  }
   return isOutsourceBatchSelectableTarget(row)
 }
 
@@ -5275,8 +5281,19 @@ function collectOutsourceBatchSelectableKeys(nodes = []) {
 }
 
 function collectOutsourceBatchRowLeafKeys(row = {}) {
+  if (outsourceBatchScope.value === 'operation' && row.type === 'part') {
+    return collectOutsourceBatchOperationLeafKeys(row.children)
+  }
   if (isOutsourceBatchSelectableTarget(row)) return [row.key]
   return normalizeList(row.children).flatMap(collectOutsourceBatchRowLeafKeys)
+}
+
+function collectOutsourceBatchOperationLeafKeys(nodes = []) {
+  const keys = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type === 'operation' && isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+  })
+  return keys
 }
 
 function collectOutsourceBatchPartAncestorKeys(targetKey = '') {
@@ -5326,7 +5343,7 @@ function normalizeOutsourceBatchCheckedKeys(keys = []) {
     const children = normalizeList(node.children)
     children.forEach(visit)
 
-    if (node.type === 'part' && isOutsourceBatchSelectableTarget(node) && selected.has(nodeKey)) {
+    if (outsourceBatchScope.value !== 'operation' && node.type === 'part' && isOutsourceBatchSelectableTarget(node) && selected.has(nodeKey)) {
       collectOutsourceBatchTargetKeys(children).forEach((key) => selected.delete(key))
       return
     }
@@ -5440,7 +5457,8 @@ function toggleOutsourceBatchRow(row = {}) {
   if (!keys.length) return
   const selected = new Set(outsourceBatchCheckedKeys.value)
   const allChecked = keys.every((key) => selected.has(key))
-  const childTargetKeys = (row.type === 'part' || row.type === 'operation') ? collectOutsourceBatchTargetKeys(row.children) : []
+  const shouldClearChildTargetKeys = row.type === 'operation' || (row.type === 'part' && outsourceBatchScope.value !== 'operation')
+  const childTargetKeys = shouldClearChildTargetKeys ? collectOutsourceBatchTargetKeys(row.children) : []
   keys.forEach((key) => {
     if (allChecked) selected.delete(key)
     else {
@@ -5448,7 +5466,7 @@ function toggleOutsourceBatchRow(row = {}) {
       collectOutsourceBatchPartAncestorKeys(key).forEach((ancestorKey) => selected.delete(ancestorKey))
     }
   })
-  if ((row.type === 'part' || row.type === 'operation') && !allChecked) {
+  if (shouldClearChildTargetKeys && !allChecked) {
     childTargetKeys.forEach((key) => selected.delete(key))
   }
   outsourceBatchCheckedKeys.value = normalizeOutsourceBatchCheckedKeys(Array.from(selected))
@@ -5500,6 +5518,7 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
     const sourceRows = Array.isArray(data) ? data : normalizeList(data.candidates || data.rows || data.items || [])
     const rows = sourceRows.map(normalizeOutsourceBatchRow).filter((row) => row.reference && row.operationName)
     outsourceBatchRows.value = rows
+    outsourceBatchCollapsedKeys.value = []
     outsourceBatchNo.value = firstText(data.batch_no_preview, data.batchNoPreview, data.batch_no)
     const serverOptions = normalizeOutsourceBatchProcessOptions(data.process_options || data.processOptions)
     const treeOptions = collectOutsourceBatchProcessOptionsFromTree(outsourceBatchTree.value)
