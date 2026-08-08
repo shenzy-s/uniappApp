@@ -6,8 +6,6 @@ const CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
 const DEFAULT_API_HOST = 'www.2007rlj.com'
 const ERP_API_PORT = 8816
 const CAIGOU_API_PORT = 8818
-const WEIXIN_DEV_ERP_API_URL = 'http://192.168.3.99:9099'
-const WEIXIN_DEV_CAIGOU_API_URL = 'http://192.168.3.99:19080'
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -31,14 +29,6 @@ if (isLocalDevelopmentHost()) {
   resolvedBaseUrl = resolveRuntimeUrl(9099)
   resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
   resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
-}
-// #endif
-
-// #ifdef MP-WEIXIN
-if (process.env.NODE_ENV === 'development') {
-  resolvedBaseUrl = WEIXIN_DEV_ERP_API_URL
-  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-  resolvedCaiGouApiUrl = WEIXIN_DEV_CAIGOU_API_URL
 }
 // #endif
 
