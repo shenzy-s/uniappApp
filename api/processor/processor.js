@@ -206,10 +206,25 @@ export const processorApi = {
     )
   },
 
+  getProductShipmentContext() {
+    return executeRequest(
+      () => http.get('/entrust/fulfillment/processor/product-shipments/context'),
+      'load processor product shipment context failed',
+      { data: { orders: [], rows: [] } }
+    )
+  },
+
   createProductShipment(data) {
     return executeRequest(
       () => http.post('/entrust/fulfillment/product-shipment', data),
       'create product shipment failed'
+    )
+  },
+
+  createProductShipmentBatch(data) {
+    return executeRequest(
+      () => http.post('/entrust/fulfillment/product-shipment/batch', data),
+      'create processor product shipment batch failed'
     )
   },
 

@@ -503,13 +503,21 @@
         </view>
         <scroll-view class="processor-ship-list" scroll-y>
           <view v-if="processorShipLoading" class="processor-ship-empty">正在加载可发货零件...</view>
+          <view v-else-if="processorShipLoadError" class="processor-ship-empty error">{{ processorShipLoadError }}</view>
           <view v-else-if="!processorShippableParts.length" class="processor-ship-empty">当前没有可发货零件</view>
-          <view v-for="group in processorShipGroups" :key="group.orderId" class="processor-ship-group">
+          <view v-else-if="processorShipBlockedOrderCount" class="processor-ship-warning">
+            {{ processorShipBlockedOrderCount }} 张工单存在 ERP 关联异常，已禁止勾选；其他工单可正常发货。
+          </view>
+          <view v-for="group in processorShipGroups" :key="group.orderId" :class="group.validationError ? 'processor-ship-group error' : 'processor-ship-group'">
             <view class="processor-ship-group-head">
-              <view><text>{{ group.moldNo }}</text><text>{{ group.orderNo }}</text></view>
-              <button @click="toggleProcessorShipGroup(group)">{{ processorShipGroupSelected(group) ? '取消全选' : '全选' }}</button>
+              <view>
+                <text>{{ group.moldNo }}</text>
+                <text>{{ group.orderNo }}</text>
+                <text v-if="group.validationError" class="processor-ship-group-error">ERP 关联异常：{{ group.validationError }}</text>
+              </view>
+              <button :class="group.validationError ? 'disabled' : ''" @click="toggleProcessorShipGroup(group)">{{ group.validationError ? '不可发货' : (processorShipGroupSelected(group) ? '取消全选' : '全选') }}</button>
             </view>
-            <view v-for="part in group.parts" :key="part.key" :class="processorShipPartSelected(part) ? 'processor-ship-part active' : 'processor-ship-part'" @click="toggleProcessorShipPart(part)">
+            <view v-for="part in group.parts" :key="part.key" :class="part.validationError ? 'processor-ship-part disabled' : (processorShipPartSelected(part) ? 'processor-ship-part active' : 'processor-ship-part')" @click="toggleProcessorShipPart(part)">
               <view class="processor-ship-check"><uni-icons v-if="processorShipPartSelected(part)" type="checkmarkempty" size="15" color="#fff" /></view>
               <view><text>{{ part.partNo }} · {{ part.partName || '未命名零件' }}</text><text>模号 {{ part.moldCode || group.moldNo }} · 剩余 {{ part.remainingQty }} 件</text></view>
             </view>
@@ -642,7 +650,9 @@ const processorShipPopup = ref(null)
 const processorShipLoading = ref(false)
 const processorShipSubmitting = ref(false)
 const processorShippableParts = ref([])
+const processorShipLoadError = ref('')
 const selectedProcessorShipParts = ref({})
+const processorShipQrDraft = ref({})
 const processorShipForm = reactive({
   logisticsCompany: '',
   trackingNo: '',
@@ -815,12 +825,13 @@ const processorOrderEntries = computed(() => processorOrderGroups.value)
 const processorShipGroups = computed(() => {
   const groups = new Map()
   processorShippableParts.value.forEach((part) => {
-    if (!groups.has(part.orderId)) groups.set(part.orderId, { orderId: part.orderId, orderNo: part.orderNo, moldNo: part.moldCode || part.moldNo || '未标明模号', parts: [] })
+    if (!groups.has(part.orderId)) groups.set(part.orderId, { orderId: part.orderId, orderNo: part.orderNo, moldNo: part.moldCode || part.moldNo || '未标明模号', validationError: part.validationError, parts: [] })
     groups.get(part.orderId).parts.push(part)
   })
   return Array.from(groups.values())
 })
-const processorSelectedShipParts = computed(() => processorShippableParts.value.filter((part) => selectedProcessorShipParts.value[part.key]))
+const processorShipBlockedOrderCount = computed(() => processorShipGroups.value.filter((group) => group.validationError).length)
+const processorSelectedShipParts = computed(() => processorShippableParts.value.filter((part) => !part.validationError && selectedProcessorShipParts.value[part.key]))
 const processorSelectedShipQty = computed(() => processorSelectedShipParts.value.reduce((total, part) => total + part.remainingQty, 0))
 const processorOrderSummaryText = computed(() => {
   if (processorOrderLoading.value && !processorOrderRows.value.length) return '正在加载委外工单'
@@ -1058,6 +1069,31 @@ function normalizeProcessorOrder(value) {
     shipBlockedReason: compactText(row.shipBlockedReason || row.ship_blocked_reason),
     updatedAt: compactText(row.updatedAt || row.updated_at)
   }
+}
+
+function normalizeProcessorShipPart(value) {
+  const row = getRecord(value)
+  if (!row) return null
+  const id = Number(row.orderPartId ?? row.order_part_id ?? row.id)
+  const orderId = Number(row.orderId ?? row.order_id)
+  const remainingQty = Number(row.remainingQty ?? row.remaining_qty ?? 0) || 0
+  if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(orderId) || orderId <= 0 || remainingQty <= 0) return null
+  return {
+    key: compactText(row.rowKey || row.row_key) || `${orderId}-${id}`,
+    id,
+    orderId,
+    orderNo: compactText(row.orderNo || row.order_no),
+    moldNo: compactText(row.moldNo || row.mold_no) || '未标明模号',
+    moldCode: compactText(row.moldCode || row.mold_code || row.moldNo || row.mold_no),
+    partNo: compactText(row.partNo || row.part_no),
+    partName: compactText(row.partName || row.part_name),
+    remainingQty,
+    validationError: ''
+  }
+}
+
+function processorShipErrorText(value, fallback = 'ERP 关联校验失败') {
+  return compactText(value).replace(/:\s*https?:\/\/\S+$/i, '') || fallback
 }
 
 function groupProcessorOrders(rows = []) {
@@ -2072,39 +2108,34 @@ async function openProcessorProductShip() {
   processorShipPopup.value?.open()
   processorShipLoading.value = true
   processorShippableParts.value = []
+  processorShipLoadError.value = ''
   selectedProcessorShipParts.value = {}
+  processorShipQrDraft.value = {}
   try {
-    const orderResponse = await processorApi.listOrderCenter({
-      shipmentStatus: 'not_shipped',
-      includeDetails: true,
-      pageSize: 200
-    })
-    if (orderResponse.code !== API_CODE_SUCCESS) throw new Error(orderResponse.message || '加载可发货工单失败')
-    const orders = responseRows(orderResponse).map(normalizeProcessorOrder).filter((order) => order?.canProductShip)
-    const results = await Promise.all(orders.map(async (order) => {
-      const response = await processorApi.getOrderParts(order.id)
-      if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || `加载工单 ${order.orderNo} 明细失败`)
-      return responseRows(response).map((part) => {
-        const partId = Number(part.id ?? part.orderPartId ?? part.order_part_id)
-        const orderQty = Number(part.order_qty ?? part.orderQty ?? 0) || 0
-        const shippedQty = Number(part.product_shipped_qty ?? part.productShippedQty ?? part.shipped_qty ?? part.shippedQty ?? 0) || 0
-        return {
-          key: `${order.id}-${partId}`,
-          id: partId,
-          orderId: order.id,
-          orderNo: order.orderNo,
-          moldNo: order.moldNo,
-          moldCode: compactText(part.mold_code || part.moldCode),
-          partNo: compactText(part.part_no || part.partNo),
-          partName: compactText(part.part_name || part.partName),
-          remainingQty: Math.max(0, orderQty - shippedQty)
-        }
-      })
+    const contextResponse = await processorApi.getProductShipmentContext()
+    if (contextResponse.code !== API_CODE_SUCCESS) throw new Error(contextResponse.message || '加载可发货工单失败')
+    const context = getRecord(contextResponse.data) || {}
+    const shipper = getRecord(context.shipper) || {}
+    const qrDraft = getRecord(context.qrDraft || context.qr_draft) || {}
+    const contextParts = getArray(context.rows).map(normalizeProcessorShipPart).filter(Boolean)
+    const orderIds = Array.from(new Set(contextParts.map((part) => part.orderId)))
+    const validationResults = await Promise.allSettled(orderIds.map(async (orderId) => {
+      const response = await processorApi.getOrderParts(orderId)
+      if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || `工单 ${orderId} ERP 关联校验失败`)
+      return orderId
     }))
-    processorShippableParts.value = results.flat().filter((part) => Number.isFinite(part.id) && part.remainingQty > 0)
-    selectedProcessorShipParts.value = Object.fromEntries(processorShippableParts.value.map((part) => [part.key, true]))
+    const validationErrors = new Map()
+    validationResults.forEach((result, index) => {
+      if (result.status === 'rejected') validationErrors.set(orderIds[index], processorShipErrorText(result.reason?.message))
+    })
+    processorShippableParts.value = contextParts.map((part) => ({ ...part, validationError: validationErrors.get(part.orderId) || '' }))
+    selectedProcessorShipParts.value = Object.fromEntries(processorShippableParts.value.filter((part) => !part.validationError).map((part) => [part.key, true]))
+    processorShipForm.shipFrom = compactText(shipper.address)
+    processorShipForm.shipTo = compactText(context.defaultShipTo || context.default_ship_to) || '青岛瑞利杰金属有限公司'
+    processorShipQrDraft.value = qrDraft
   } catch (error) {
-    toast.showErrorToast(error?.message || '加载可发货零件失败')
+    processorShipLoadError.value = processorShipErrorText(error?.message, '加载可发货零件失败')
+    toast.showErrorToast(processorShipLoadError.value)
   } finally {
     processorShipLoading.value = false
   }
@@ -2115,10 +2146,11 @@ function closeProcessorShipPopup() {
 }
 
 function processorShipPartSelected(part = {}) {
-  return Boolean(selectedProcessorShipParts.value[part.key])
+  return !part.validationError && Boolean(selectedProcessorShipParts.value[part.key])
 }
 
 function toggleProcessorShipPart(part = {}) {
+  if (part.validationError) return
   selectedProcessorShipParts.value = {
     ...selectedProcessorShipParts.value,
     [part.key]: !processorShipPartSelected(part)
@@ -2126,10 +2158,11 @@ function toggleProcessorShipPart(part = {}) {
 }
 
 function processorShipGroupSelected(group = {}) {
-  return group.parts?.length > 0 && group.parts.every(processorShipPartSelected)
+  return !group.validationError && group.parts?.length > 0 && group.parts.every(processorShipPartSelected)
 }
 
 function toggleProcessorShipGroup(group = {}) {
+  if (group.validationError) return
   const selected = processorShipGroupSelected(group)
   const next = { ...selectedProcessorShipParts.value }
   group.parts.forEach((part) => { next[part.key] = !selected })
@@ -2145,17 +2178,17 @@ async function submitProcessorShipment() {
   }, {})
   processorShipSubmitting.value = true
   try {
-    const results = await Promise.all(Object.entries(grouped).map(([orderId, lines]) => processorApi.createProductShipment({
-      order_id: Number(orderId),
+    const response = await processorApi.createProductShipmentBatch({
+      orders: Object.entries(grouped).map(([orderId, lines]) => ({ order_id: Number(orderId), lines })),
       logistics_company: compactText(processorShipForm.logisticsCompany) || null,
       tracking_no: compactText(processorShipForm.trackingNo) || null,
       ship_from: compactText(processorShipForm.shipFrom) || null,
       ship_to: compactText(processorShipForm.shipTo) || null,
-      lines
-    })))
-    const failed = results.find((response) => response.code !== API_CODE_SUCCESS)
-    if (failed) {
-      toast.showErrorToast(failed.message || '发货登记失败')
+      qr_token: compactText(processorShipQrDraft.value.token) || null,
+      qr_version: Number(processorShipQrDraft.value.version) || null
+    })
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '发货登记失败')
       return
     }
     toast.showSuccessToast('发货登记成功')
@@ -2441,17 +2474,24 @@ onUnload(stopPolling)
 .processor-ship-fields input { height:62rpx; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; font-size:22rpx; box-sizing:border-box; }
 .processor-ship-list { flex:1; min-height:0; height:0; padding:18rpx 24rpx; box-sizing:border-box; }
 .processor-ship-empty { padding:60rpx 20rpx; color:#64748b; font-size:23rpx; text-align:center; }
+.processor-ship-empty.error { color:#b42318; }
+.processor-ship-warning { margin-bottom:14rpx; padding:14rpx 16rpx; border:1rpx solid #f5c2c0; border-radius:10rpx; background:#fff5f5; color:#b42318; font-size:21rpx; line-height:1.5; }
 .processor-ship-group { margin-bottom:14rpx; border:1rpx solid #dbe4ef; border-radius:13rpx; background:#fff; overflow:hidden; }
+.processor-ship-group.error { border-color:#f5c2c0; }
 .processor-ship-group-head { padding:14rpx 16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .processor-ship-group-head > view { min-width:0; display:grid; gap:3rpx; }
 .processor-ship-group-head text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }
 .processor-ship-group-head text:last-child { color:#64748b; font-size:20rpx; }
+.processor-ship-group-head .processor-ship-group-error { color:#b42318; font-size:20rpx; line-height:1.45; }
 .processor-ship-group-head button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 14rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
+.processor-ship-group-head button.disabled { border-color:#e2e8f0; background:#f1f5f9; color:#94a3b8; }
 .processor-ship-part { padding:14rpx 16rpx; border-bottom:1rpx solid #eef2f7; display:flex; align-items:center; gap:12rpx; }
 .processor-ship-part:last-child { border-bottom:0; }
 .processor-ship-part.active { background:#f0fdf4; }
+.processor-ship-part.disabled { background:#fffafa; opacity:.72; }
 .processor-ship-check { width:32rpx; height:32rpx; flex:0 0 32rpx; border:1rpx solid #94a3b8; border-radius:6rpx; display:flex; align-items:center; justify-content:center; }
 .processor-ship-part.active .processor-ship-check { border-color:#2f6f5f; background:#2f6f5f; }
+.processor-ship-part.disabled .processor-ship-check { border-color:#cbd5e1; background:#f1f5f9; }
 .processor-ship-part > view:last-child { min-width:0; display:grid; gap:4rpx; }
 .processor-ship-part text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
 .processor-ship-part text:last-child { color:#64748b; font-size:20rpx; }
