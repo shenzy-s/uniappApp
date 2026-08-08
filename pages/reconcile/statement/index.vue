@@ -635,7 +635,7 @@ import {
   reconcileCandidateActionText,
   reconcileCandidateDocumentNo,
   reconcileCandidateSignedValue,
-} from '../../../utils/reconcileCandidate'
+} from '../utils/reconcileCandidate'
 import { useToast } from '../hooks/useToast'
 import {
   reconcileDisputeLineComparison,
