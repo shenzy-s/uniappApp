@@ -116,7 +116,10 @@ test('ERP mobile displays authoritative amounts, dispute comparisons, and docume
   assert.match(page, /reconcileDisputeStatementComparison/)
   assert.match(page, /reconcileDisputeLineComparison/)
   assert.match(page, /reconcileWholeDraftComparison/)
-  assert.match(page, /reconcileWholeDraftComparison\([\s\S]*?'adjustment'/)
+  assert.match(page, /reconcileWholeDraftComparison\([\s\S]*?'final'/)
+  assert.match(page, /v-model="disputeForm\.requestedFinalAmount" type="digit"/)
+  assert.match(page, /requestedFinalAmount:\s*disputeForm\.requestedFinalAmount/)
+  assert.doesNotMatch(page, /requestedAdjustmentAmount/)
   assert.match(disputeUtility, /previousInvoiceAmount|previous_invoice_amount/)
   assert.match(disputeUtility, /proposedInvoiceAmount|proposed_invoice_amount/)
   assert.match(disputeUtility, /invoiceDelta|invoice_delta/)
@@ -141,6 +144,10 @@ test('ERP mobile preview and line dispute expose the same monetary evidence as w
   assert.match(page, /@click\.stop="openDetailDocumentChain\(row\)"/)
   assert.match(page, /const disputeRequestedFinalTotal = computed\(\(\) => \{[\s\S]*?selectedIds\.has\(Number\(row\.id\)\)[\s\S]*?Number\(row\.requestedFinalAmount\)/)
   assert.match(page, /所选行异议后最终金额合计/)
+  assert.match(page, /class="candidate-card-head" @click="toggleDisputeRow\(row\)"/)
+  assert.doesNotMatch(page, /:class="disputeRowSelected\(row\) \? 'candidate-card selected' : 'candidate-card'" @click="toggleDisputeRow\(row\)"/)
+  assert.match(page, /v-model="row\.requestedFinalAmount" type="digit"/)
+  assert.match(page, /v-model="row\.disputeReason" placeholder="该条异议原因"/)
 })
 
 test('ERP mobile preview export is permission-gated and the current page has one count', () => {

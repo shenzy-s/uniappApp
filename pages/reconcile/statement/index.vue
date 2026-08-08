@@ -593,18 +593,18 @@
         <scroll-view scroll-y class="generate-scroll">
           <view class="field-block"><text class="label required-label">异议范围</text><uni-data-checkbox v-model="disputeForm.scope" mode="button" :localdata="disputeScopeOptions" selected-color="#dc2626" @change="resetDisputeSelection" /></view>
           <view v-if="disputeForm.scope === 'statement'" class="field-block">
-            <text class="label">整单调整/扣款金额</text>
-            <uni-easyinput v-model="disputeForm.requestedAdjustmentAmount" type="digit" placeholder="可不填" :input-border="false" :styles="inputStyles" />
-            <view class="dispute-amount-comparison"><text>调整前 {{ currencyMoney(statementDisputeDraftComparison.beforeAmount, detailStatement) }}</text><text>调整后 {{ currencyMoney(statementDisputeDraftComparison.afterAmount, detailStatement) }}</text></view>
+            <text class="label">整单异议后的最终金额</text>
+            <uni-easyinput v-model="disputeForm.requestedFinalAmount" type="digit" placeholder="请输入异议后的最终金额" :input-border="false" :styles="inputStyles" />
+            <view class="dispute-amount-comparison"><text>当前金额 {{ currencyMoney(statementDisputeDraftComparison.beforeAmount, detailStatement) }}</text><text>异议后最终金额 {{ currencyMoney(statementDisputeDraftComparison.afterAmount, detailStatement) }}</text></view>
           </view>
           <view v-else>
             <view class="candidate-list">
-              <view v-for="(row, index) in disputeDetailRows" :key="`${row.id || 'dispute'}-${index}`" :class="disputeRowSelected(row) ? 'candidate-card selected' : 'candidate-card'" @click="toggleDisputeRow(row)">
-                <view class="candidate-card-head"><text>{{ disputeRowSelected(row) ? '☑' : '□' }}</text><view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ detailSubjectText(row) }}</text></view><text>{{ currencyMoney(row.amountWithTax, row) }}</text></view>
+              <view v-for="(row, index) in disputeDetailRows" :key="`${row.id || 'dispute'}-${index}`" :class="disputeRowSelected(row) ? 'candidate-card selected' : 'candidate-card'">
+                <view class="candidate-card-head" @click="toggleDisputeRow(row)"><text>{{ disputeRowSelected(row) ? '☑' : '□' }}</text><view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ detailSubjectText(row) }}</text></view><text>{{ currencyMoney(row.amountWithTax, row) }}</text></view>
                 <view class="detail-row-extra dispute-evidence"><text>采购单：{{ displayText(row.purchaseOrderNo) }}</text><text>发货单：{{ displayText(row.deliveryNo) }}</text><text>入库单：{{ displayText(row.inboundNo || row.returnNo) }}</text><text>质检单：{{ displayText(row.inspectionNo) }}</text><text class="dispute-exception-evidence">异常单：{{ disputeExceptionText(row) }}</text></view>
                 <button class="chain-link-btn" @click.stop="openDetailDocumentChain(row)">查看单据链</button>
-                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.requestedFinalAmount" type="digit" placeholder="该条期望最终金额" :input-border="false" :styles="inputStyles" @click.stop />
-                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.disputeReason" placeholder="该条异议原因" :input-border="false" :styles="inputStyles" @click.stop />
+                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.requestedFinalAmount" type="digit" placeholder="该条期望最终金额" :input-border="false" :styles="inputStyles" />
+                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.disputeReason" placeholder="该条异议原因" :input-border="false" :styles="inputStyles" />
               </view>
             </view>
             <view class="dispute-selected-total"><text>所选行异议后最终金额合计</text><text>{{ currencyMoney(disputeRequestedFinalTotal, detailStatement) }}</text></view>
@@ -693,7 +693,7 @@ const disputeDetailRows = ref([])
 const disputeAttachments = ref([])
 const disputeAttachmentUploading = ref(false)
 const disputeAttachmentUploadFailed = ref(false)
-const disputeForm = reactive({ scope: 'statement', detailIds: [], requestedAdjustmentAmount: '', reason: '', idempotencyKey: '' })
+const disputeForm = reactive({ scope: 'statement', detailIds: [], requestedFinalAmount: '', reason: '', idempotencyKey: '' })
 const pagingStyle = {}
 // #ifdef MP-WEIXIN
 pagingStyle.height = '100vh'
@@ -939,8 +939,8 @@ const warehouseDetailStats = computed(() => ({
 const statementDisputeComparison = computed(() => reconcileDisputeStatementComparison(detail.value))
 const statementDisputeDraftComparison = computed(() => reconcileWholeDraftComparison(
   detailStatement.value,
-  disputeForm.requestedAdjustmentAmount,
-  'adjustment'
+  disputeForm.requestedFinalAmount,
+  'final'
 ))
 const disputeRequestedFinalTotal = computed(() => {
   const selectedIds = new Set(disputeForm.detailIds.map(Number))
@@ -2019,7 +2019,7 @@ function canSupplierDispute(row = {}) {
 }
 function openDispute() {
   if (!canSupplierDispute(detailStatement.value)) return
-  Object.assign(disputeForm, { scope: 'statement', detailIds: [], requestedAdjustmentAmount: '', reason: '', businessRevision: externalBusinessRevision(detailStatement.value), idempotencyKey: newIdempotencyKey('reconcile-dispute') })
+  Object.assign(disputeForm, { scope: 'statement', detailIds: [], requestedFinalAmount: '', reason: '', businessRevision: externalBusinessRevision(detailStatement.value), idempotencyKey: newIdempotencyKey('reconcile-dispute') })
   disputeDetailRows.value = detailRows.value.map((row) => ({ ...row, requestedFinalAmount: '', disputeReason: '' }))
   disputeAttachments.value = []
   disputeAttachmentUploading.value = false
@@ -2028,6 +2028,7 @@ function openDispute() {
 }
 function resetDisputeSelection() {
   disputeForm.detailIds = []
+  disputeForm.requestedFinalAmount = ''
   disputeDetailRows.value.forEach((row) => { row.requestedFinalAmount = ''; row.disputeReason = '' })
 }
 function disputeRowSelected(row = {}) {
@@ -2162,7 +2163,7 @@ async function submitDispute() {
       attachments: JSON.stringify(disputeAttachments.value.map((item) => ({ url: item.url }))),
       detailIds: lineMode ? detailItems.map((item) => item.detailId) : [],
       detailItems,
-      ...(lineMode ? {} : { requestedAdjustmentAmount: disputeForm.requestedAdjustmentAmount === '' ? undefined : Number(disputeForm.requestedAdjustmentAmount) }),
+      ...(lineMode ? {} : { requestedFinalAmount: disputeForm.requestedFinalAmount === '' ? undefined : Number(disputeForm.requestedFinalAmount) }),
     })
     disputePopup.value?.close()
     await refreshCurrentDetail()
