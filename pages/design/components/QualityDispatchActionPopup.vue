@@ -128,9 +128,15 @@ const stageLabel = computed(() => ({
   pending_quality_dispatch: '待品质分发',
   pending_solution: '待填解决方法',
   pending_parallel_processing: '内部与供应商同步处理中',
+  pending_procurement_review: '待采购发起',
+  pending_supplier_collaboration: '待采购发起',
+  pending_supplier_reply: '待供应商回复',
+  pending_buyer_confirmation: '待采购确认',
+  pending_supplier_ack: '待供应商确认',
+  pending_procurement_archive: '待采购归档',
   pending_reporter_confirm: '待上报方确认',
   pending_quality_archive: '待品质归档',
-  archive: '已归档',
+  archive: '已处理归档',
   archived: '已归档',
   closed: '已关闭'
 }[stage.value] || stage.value || '品质处理'))

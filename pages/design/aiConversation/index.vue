@@ -1025,8 +1025,15 @@ function qualityDispatchStageLabel(item) {
     pending_quality_dispatch: '待品质分发',
     pending_solution: '待填解决方法',
     pending_parallel_processing: '内部与供应商同步处理中',
+    pending_procurement_review: '待采购发起',
+    pending_supplier_collaboration: '待采购发起',
+    pending_supplier_reply: '待供应商回复',
+    pending_buyer_confirmation: '待采购确认',
+    pending_supplier_ack: '待供应商确认',
+    pending_procurement_archive: '待采购归档',
     pending_reporter_confirm: '待上报方确认',
     pending_quality_archive: '待品质归档',
+    archive: '已处理归档',
     closed: '已关闭',
     archived: '已归档'
   }
@@ -2612,8 +2619,9 @@ const DESIGN_IMPORT_HARDWARE_COLUMNS = [
   { key: 'qty', label: '数量' },
   { key: 'brand', label: '品牌' },
   { key: 'material_type', label: '类型' },
-  { key: 'attached_order_material_shape', label: '订购料型' },
   { key: 'drawing_flag', label: '图纸' },
+  { key: 'accounting_price', label: '核算价格' },
+  { key: 'calculation_process', label: '计算过程' },
   { key: 'remark', label: '备注' }
 ]
 const DESIGN_IMPORT_STEEL_COLUMNS = [
@@ -2658,12 +2666,36 @@ function designImportRowValue(row = {}, ...keys) {
   return ''
 }
 function designImportRawRow(row = {}) { return record(row.__raw || row.raw || row) }
+function designImportDrawingReference(row = {}) {
+  const raw = designImportRawRow(row)
+  const value = raw._drawing_preview_reference ?? raw.drawingPreviewReference ?? raw.drawing_preview_reference
+  if (typeof value !== 'string') return record(value)
+  try {
+    return record(JSON.parse(value))
+  } catch (error) {
+    return {}
+  }
+}
+function designImportDrawingResourceId(row = {}) {
+  const raw = designImportRawRow(row)
+  const reference = designImportDrawingReference(raw)
+  const data = record(reference.data)
+  return firstText(
+    data.resourceId,
+    data.resource_id,
+    reference.resourceId,
+    reference.resource_id,
+    raw.drawingResourceId,
+    raw.drawing_resource_id
+  )
+}
 function buildDesignImportFileUrl(path) {
   const text = firstText(path)
   if (!text || text.startsWith('\\\\')) return ''
-  if (/^https?:\/\//i.test(text)) return text
+  if (/^(https?:|blob:|data:)/i.test(text)) return text
   const base = String(BASE_URL || '').replace(/\/$/, '')
-  return `${base}${text.startsWith('/') ? text : `/${text}`}`
+  const normalized = text.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
+  return `${base}${normalized.startsWith('/') ? normalized : `/${normalized}`}`
 }
 function designImportDrawingRequestPath(row = {}) {
   const raw = designImportRawRow(row)
@@ -2671,6 +2703,8 @@ function designImportDrawingRequestPath(row = {}) {
   if (previewUrl) return previewUrl
   const downloadUrl = designImportRowValue(raw, 'drawing_download_url', 'drawingDownloadUrl', 'download_url', 'downloadUrl')
   if (downloadUrl) return downloadUrl
+  const resourceId = designImportDrawingResourceId(raw)
+  if (resourceId) return `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/preview`
   const drawingId = designImportRowValue(raw, 'drawing_id', 'drawingId')
   if (drawingId) return `/entrust/drawing/preview-file/${encodeURIComponent(drawingId)}`
   const fileName = designImportRowValue(raw, 'drawing_file_name', 'drawingFileName')
@@ -2683,13 +2717,20 @@ function designImportDrawingRequestPath(row = {}) {
 }
 function designImportDrawingIsImage(row = {}, requestPath = '') {
   const raw = designImportRawRow(row)
+  const reference = designImportDrawingReference(raw)
+  const data = record(reference.data)
   const candidates = [
     requestPath,
     designImportRowValue(raw, 'drawing_file_name', 'drawingFileName'),
     designImportRowValue(raw, 'drawing_file_path', 'drawingFilePath'),
     designImportRowValue(raw, 'drawing_pdf', 'drawingPdf'),
-    designImportRowValue(raw, 'drawing_preview_url', 'drawingPreviewUrl')
+    designImportRowValue(raw, 'drawing_preview_url', 'drawingPreviewUrl'),
+    data.fileName,
+    data.file_name,
+    reference.fileName,
+    reference.file_name
   ]
+  if (firstText(data.previewKind, reference.previewKind).toLowerCase() === 'image') return true
   return candidates.some((item) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(item)))
 }
 function designImportCanPreviewDrawing(row = {}) {
@@ -2735,7 +2776,9 @@ function designImportDrawingText(row = {}) {
     designImportRowValue(row, 'drawing_id', 'drawingId'),
     designImportRowValue(row, 'drawing_preview_url', 'drawingPreviewUrl'),
     designImportRowValue(row, 'drawing_download_url', 'drawingDownloadUrl'),
-    designImportRowValue(row, 'drawing_file_name', 'drawingFileName')
+    designImportRowValue(row, 'drawing_file_name', 'drawingFileName'),
+    designImportDrawingResourceId(row),
+    designImportDrawingRequestPath(row)
   ))
   if (hasDrawing) {
     return '有图'
@@ -2771,6 +2814,8 @@ function designImportPreviewRow(row = {}) {
     material_type: materialType,
     attached_order_material_shape: designImportAttachedOrderShape(row),
     drawing_flag: designImportDrawingText(row),
+    accounting_price: designImportRowValue(row, 'attached_order_total_price', 'attachedOrderTotalPrice', 'accounting_unit_price', 'accountingUnitPrice', 'unit_price', 'unitPrice', '核算价格'),
+    calculation_process: designImportRowValue(row, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess', '计算过程'),
     remark: designImportRowValue(row, 'remark', 'note'),
     material_mark: designImportRowValue(row, 'material_mark', 'materialMark', 'material'),
     milling_surface: designImportRowValue(row, 'milling_surface', 'millingSurface'),

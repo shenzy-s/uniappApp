@@ -1228,8 +1228,15 @@ function qualityDispatchStageLabel(item) {
     pending_quality_dispatch: '待品质分发',
     pending_solution: '待填解决方法',
     pending_parallel_processing: '内部与供应商同步处理中',
+    pending_procurement_review: '待采购发起',
+    pending_supplier_collaboration: '待采购发起',
+    pending_supplier_reply: '待供应商回复',
+    pending_buyer_confirmation: '待采购确认',
+    pending_supplier_ack: '待供应商确认',
+    pending_procurement_archive: '待采购归档',
     pending_reporter_confirm: '待上报方确认',
     pending_quality_archive: '待品质归档',
+    archive: '已处理归档',
     closed: '已关闭',
     archived: '已归档'
   }
@@ -3159,8 +3166,9 @@ const DESIGN_IMPORT_HARDWARE_COLUMNS = [
   { key: 'qty', label: '数量' },
   { key: 'brand', label: '品牌' },
   { key: 'material_type', label: '类型' },
-  { key: 'attached_order_material_shape', label: '订购料型' },
   { key: 'drawing_flag', label: '图纸' },
+  { key: 'accounting_price', label: '核算价格' },
+  { key: 'calculation_process', label: '计算过程' },
   { key: 'remark', label: '备注' }
 ]
 const DESIGN_IMPORT_STEEL_COLUMNS = [
@@ -3322,6 +3330,8 @@ function designImportPreviewRow(row = {}) {
     material_type: designImportRowValue(row, 'material_type', 'materialType', 'type'),
     attached_order_material_shape: designImportAttachedOrderShape(row),
     drawing_flag: designImportDrawingText(row),
+    accounting_price: designImportRowValue(row, 'attached_order_total_price', 'attachedOrderTotalPrice', 'accounting_unit_price', 'accountingUnitPrice', 'unit_price', 'unitPrice', '核算价格'),
+    calculation_process: designImportRowValue(row, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess', '计算过程'),
     remark: designImportRowValue(row, 'remark', 'note'),
     material_mark: designImportRowValue(row, 'material_mark', 'materialMark', 'material'),
     milling_surface: designImportRowValue(row, 'milling_surface', 'millingSurface'),
