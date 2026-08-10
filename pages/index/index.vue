@@ -32,9 +32,21 @@
         </button>
       </view>
       <scroll-view scroll-y class="drawer-scroll">
-        <view v-if="groupedMenus.length === 0" class="drawer-empty">
+        <view v-if="menuLoading" class="drawer-state loading">
+          <view class="drawer-loading-icon"></view>
+          <text>正在加载菜单</text>
+        </view>
+        <view v-else-if="menuError" class="drawer-state error">
+          <view class="drawer-error-icon">
+            <uni-icons type="info" size="20" color="#ef4444" />
+          </view>
+          <text>{{ menuError }}</text>
+          <button :disabled="menuLoading" @click="reloadMenuDrawer">重新加载</button>
+        </view>
+        <view v-else-if="groupedMenus.length === 0" class="drawer-empty">
           <text>暂无可用入口</text>
         </view>
+        <template v-else>
         <view v-for="group in groupedMenus" :key="group.key" :class="isMenuGroupExpanded(group.key) ? 'drawer-group expanded' : 'drawer-group'">
           <view v-if="group.standalone" class="drawer-standalone-item" @click="navigateFromDrawer(group.items[0].path)">
             <view class="drawer-standalone-icon" :style="{ background: group.items[0].iconBg, color: group.items[0].iconColor }">
@@ -94,6 +106,7 @@
           </view>
           </template>
         </view>
+        </template>
       </scroll-view>
     </view>
 
@@ -252,6 +265,9 @@ export default {
     const toast = useToast()
     const routerMenus = ref([])
     const routerMenusLoaded = ref(false)
+    const menuLoading = ref(false)
+    const menuError = ref('')
+    const menuLoadedSuccessfully = ref(false)
     const navigationCatalog = ref([])
     const navigationCatalogLoaded = ref(false)
     const todoPendingCount = ref(0)
@@ -2994,9 +3010,6 @@ export default {
         .filter((group) => group.title && group.items.length > 0)
         .map((group, index) => applyMenuGroupDisplayOrder(group, index))
         .sort((a, b) => compareOrderPath(a.orderPath, b.orderPath))
-      if (!groups.length) {
-        return buildStaticGroups()
-      }
       return mergeStaticFallbackItems(groups)
     }
 
@@ -3680,9 +3693,11 @@ export default {
       permissionKeys.value
       routerMenusLoaded.value
       navigationCatalogLoaded.value
+      menuLoadedSuccessfully.value
       todoPendingCount.value
       unreadMessageCount.value
       applicationCount.value
+      if (!menuLoadedSuccessfully.value) return []
       if (navigationCatalogLoaded.value && navigationCatalog.value.length > 0) {
         return buildCatalogGroups()
           .map(filterVisibleItems)
@@ -3690,6 +3705,7 @@ export default {
           .map((group) => ({ ...group, displayItems: createDisplayItems(group) }))
           .filter((group) => group.items.length > 0)
       }
+      if (!toArray(routerMenus.value).length) return []
       const groups = (routerMenusLoaded.value ? buildBackendGroups() : buildStaticGroups())
         .map(filterVisibleItems)
         .map(withMenuBadges)
@@ -3705,11 +3721,16 @@ export default {
     }
 
     async function loadRouterMenus() {
+      menuLoading.value = true
+      menuError.value = ''
+      menuLoadedSuccessfully.value = false
       try {
         const [routerResult, catalogResult] = await Promise.allSettled([
           userApi.getRouters(),
           menuApi.navigationCatalog(),
         ])
+        const routerSucceeded = routerResult.status === 'fulfilled'
+        const catalogSucceeded = catalogResult.status === 'fulfilled' && Number(catalogResult.value?.code ?? 200) === 200
         if (routerResult.status === 'fulfilled') {
           routerMenus.value = toArray(routerResult.value?.data)
           setWarehouseInventoryRoutes(routerMenus.value)
@@ -3724,12 +3745,19 @@ export default {
           console.error('Load navigation catalog failed:', catalogResult.reason || catalogResult.value?.message)
           navigationCatalog.value = []
         }
+        if (!routerSucceeded && !catalogSucceeded) {
+          throw new Error('网络请求失败')
+        }
+        menuLoadedSuccessfully.value = true
       } catch (error) {
         console.error('Load navigation menus failed:', error)
         routerMenus.value = []
         navigationCatalog.value = []
+        menuLoadedSuccessfully.value = false
+        menuError.value = '网络请求失败'
         setWarehouseInventoryRoutes([])
       } finally {
+        menuLoading.value = false
         routerMenusLoaded.value = true
         navigationCatalogLoaded.value = true
         syncExpandedMenuGroups()
@@ -3802,6 +3830,10 @@ export default {
     function openMenuDrawer() {
       syncExpandedMenuGroups()
       drawerVisible.value = true
+    }
+
+    function reloadMenuDrawer() {
+      loadRouterMenus()
     }
 
     function closeMenuDrawer() {
@@ -3879,6 +3911,9 @@ export default {
 
     return {
       groupedMenus,
+      menuLoading,
+      menuError,
+      reloadMenuDrawer,
       navigateTo,
       navigateFromDrawer,
       navigateFromDrawerItem,
@@ -3922,6 +3957,12 @@ export default {
 .drawer-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawer-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawer-scroll { flex:1; min-height:0; padding:16rpx 14rpx 28rpx; background:#f8fafc; box-sizing:border-box; }
+.drawer-state { min-height:46vh; padding:32rpx 24rpx; color:#64748b; font-size:24rpx; line-height:1.4; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18rpx; box-sizing:border-box; }
+.drawer-state.error { color:#ef4444; }
+.drawer-state button { height:60rpx; min-height:60rpx; margin:2rpx 0 0; padding:0 32rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#eff6ff; color:#2563eb; font-size:24rpx; font-weight:900; line-height:56rpx; }
+.drawer-error-icon { width:50rpx; height:50rpx; border-radius:50%; background:#fef2f2; display:flex; align-items:center; justify-content:center; }
+.drawer-loading-icon { width:42rpx; height:42rpx; border:5rpx solid #dbeafe; border-top-color:#2563eb; border-radius:50%; animation:drawerSpin .85s linear infinite; box-sizing:border-box; }
+@keyframes drawerSpin { to { transform:rotate(360deg); } }
 .drawer-empty { margin-top:18rpx; padding:54rpx 24rpx; border:2rpx dashed #cbd5e1; border-radius:18rpx; background:#fff; color:#64748b; font-size:25rpx; text-align:center; }
 .drawer-group { margin-bottom:10rpx; overflow:hidden; border-radius:18rpx; background:#fff; border:2rpx solid transparent; }
 .drawer-standalone-item { min-height:84rpx; margin-bottom:10rpx; padding:0 24rpx 0 14rpx; border-radius:18rpx; background:#fff; display:flex; align-items:center; box-sizing:border-box; }
