@@ -1017,7 +1017,7 @@
           </template>
         </scroll-view>
         <view class="reconcile-preview-actions">
-          <button @click="downloadArchivedReconcile(activeArchivedReconcileStatement)">下载 Excel</button>
+          <button :disabled="reconcileDownloadBusy" @click="downloadArchivedReconcile(activeArchivedReconcileStatement)">{{ reconcileDownloadBusy ? '下载中' : '下载 Excel' }}</button>
           <button @click="closeReconcilePreview">关闭</button>
         </view>
       </view>
@@ -1315,6 +1315,7 @@ const archivedReconcileLoading = ref(false)
 const archivedReconcileMonthFilter = ref('')
 const archivedReconcileCollapsed = ref(false)
 const archivedReconcileDetailLoading = ref(false)
+const reconcileDownloadBusy = ref(false)
 const activeArchivedReconcileStatement = ref({})
 const activeArchivedReconcileRows = ref([])
 const reconcilePreviewPopup = ref(null)
@@ -2226,24 +2227,28 @@ function closeReconcilePreview() {
 async function downloadArchivedReconcile(item = {}) {
   const statement = normalizeArchivedReconcileStatement(item)
   if (!statement.id) {
-    console.warn('[supplier-ai] download archived reconcile ignored: missing statement id')
+    uni.showToast({ title: '当前对账单缺少正式单据 ID，无法下载', icon: 'none' })
     return
   }
+  if (reconcileDownloadBusy.value) return
+  reconcileDownloadBusy.value = true
   try {
     const result = await supplierResidentAiConversationApi.downloadReconcileStatement(statement.id)
-    if (result?.tempFilePath && typeof uni.openDocument === 'function') {
-      await new Promise((resolve, reject) => {
-        uni.openDocument({
-          filePath: result.tempFilePath,
-          fileType: 'xlsx',
-          showMenu: true,
-          success: resolve,
-          fail: reject
-        })
+    if (!result?.tempFilePath) throw new Error('ERP 未返回可打开的对账单文件')
+    if (typeof uni.openDocument !== 'function') throw new Error('当前环境不支持打开 Excel 文件')
+    await new Promise((resolve, reject) => {
+      uni.openDocument({
+        filePath: result.tempFilePath,
+        fileType: 'xlsx',
+        showMenu: true,
+        success: resolve,
+        fail: (error) => reject(new Error(error?.errMsg || '打开对账单失败'))
       })
-    }
+    })
   } catch (error) {
-    console.warn('[supplier-ai] download archived reconcile ignored:', error?.message || error)
+    uni.showToast({ title: error?.message || '下载对账单失败', icon: 'none' })
+  } finally {
+    reconcileDownloadBusy.value = false
   }
 }
 

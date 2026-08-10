@@ -45,11 +45,13 @@ test('all internal reconcile roles use the same ERP credential headers as the we
     assert.match(source.api, /header\['x-procurement-token'\] = authorization/, role)
     assert.match(source.api, /header\['x-erp-token'\] = authorization/, role)
     assert.match(source.api, /header\['x-erp-authorization'\] = authorization/, role)
+    assert.match(source.api, /function reconcileDownloadHeaders\(\)/, role)
+    const downloadMethod = source.api.match(
+      /async downloadReconcileStatement\(statementId\) \{[\s\S]*?(?=\n\s*async [A-Za-z])/,
+    )?.[0] || ''
+    assert.match(downloadMethod, /header: reconcileDownloadHeaders\(\)/, role)
+    assert.doesNotMatch(downloadMethod, /requestHeaders/, role)
   }
-  assert.match(
-    sources.purchaseManager.api,
-    /async downloadReconcileStatement\(statementId\) \{\s*const header = requestHeaders\(\)/
-  )
 })
 
 test('all internal roles defer invoice consistency authority to the current web backend', () => {

@@ -23,6 +23,11 @@ const roleSources = {
     runtimeApi: read('pages/finance/api/finance/aiConversation.js'),
     page: read('pages/finance/aiConversation/index.vue')
   },
+  purchaseManager: {
+    api: read('api/purchase/managerAiConversation.js'),
+    runtimeApi: read('pages/purchase/api/purchase/managerAiConversation.js'),
+    page: read('pages/purchase/managerAiConversation/index.vue')
+  },
   generalManager: {
     api: read('api/generalManager/aiConversation.js'),
     runtimeApi: read('pages/generalManager/api/generalManager/aiConversation.js'),
@@ -36,8 +41,17 @@ test('internal reconcile previews download the formal Agent Excel and open it', 
     assert.match(source.api, /async downloadReconcileStatement\(statementId\)/, role)
     assert.match(source.api, /\/api\/reconcile\/statements\/\$\{encodeURIComponent\(String\(statementId\)\)\}\/export/, role)
     assert.match(source.api, /uni\.openDocument\(/, role)
-    assert.match(source.page, /downloadReconcileStatement\(statementId\)/, role)
+    assert.match(source.page, /downloadReconcileStatement\(/, role)
   }
+})
+
+test('supplier archived reconcile download exposes progress and actionable failures', () => {
+  const page = read('pages/supplier/residentAiConversation/index.vue')
+  assert.match(page, /const reconcileDownloadBusy = ref\(false\)/)
+  assert.match(page, /:disabled="reconcileDownloadBusy"/)
+  assert.match(page, /if \(!result\?\.tempFilePath\) throw new Error\('ERP 未返回可打开的对账单文件'\)/)
+  assert.match(page, /uni\.showToast\(\{ title: error\?\.message \|\| '下载对账单失败'/)
+  assert.doesNotMatch(page, /download archived reconcile ignored/)
 })
 
 test('finance and general manager archives use Agent data and local filters only', () => {

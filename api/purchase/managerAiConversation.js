@@ -35,6 +35,22 @@ function caigouUrl(path) {
   return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
 }
 
+function reconcileDownloadHeaders() {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  const header = {
+    Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'x-client-surface': 'uniapp'
+  }
+  if (hasText(token)) {
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
+  }
+  return header
+}
+
 function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
@@ -341,12 +357,11 @@ export const purchaseManagerAiConversationApi = {
   },
 
   async downloadReconcileStatement(statementId) {
-    const header = requestHeaders()
     try {
       const tempFilePath = await new Promise((resolve, reject) => {
         uni.downloadFile({
           url: caigouUrl(`/api/reconcile/statements/${encodeURIComponent(String(statementId))}/export`),
-          header,
+          header: reconcileDownloadHeaders(),
           timeout: 120000,
           success: (res) => {
             if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
