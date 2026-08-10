@@ -63,7 +63,7 @@ export const capacityReserveApi = {
     return execute(
       () => schedulingHttp.get('/scheduling/api/capacity-reserve/policy/', {
         category: queryCategory(input.category),
-      }, { timeout: 120000 }),
+      }),
       '产能余量策略读取失败',
       fallback
     )
@@ -71,7 +71,7 @@ export const capacityReserveApi = {
 
   preview(input = {}) {
     return execute(
-      () => schedulingHttp.post('/scheduling/api/capacity-reserve/preview/', payload(input), { timeout: 120000 }),
+      () => schedulingHttp.post('/scheduling/api/capacity-reserve/preview/', payload(input)),
       '产能余量预览失败',
       fallback
     )
@@ -79,7 +79,7 @@ export const capacityReserveApi = {
 
   apply(input = {}) {
     return execute(
-      () => schedulingHttp.post('/scheduling/api/capacity-reserve/apply/', payload(input), { timeout: 600000 }),
+      () => schedulingHttp.post('/scheduling/api/capacity-reserve/apply/', payload(input)),
       '产能余量调整失败',
       fallback
     )

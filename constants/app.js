@@ -1,11 +1,11 @@
-export const ERP_WEB_URL = 'https://www.2007rlj.com:8815'
-const ERP_API_URL = 'https://www.2007rlj.com:8816'
+export const ERP_WEB_URL = 'http://192.168.3.66:18080'
+const ERP_API_URL = 'http://192.168.3.66:9099'
 const SCHEDULING_BACKEND_URL = ''
-export const AGENT_WEB_URL = 'https://www.2007rlj.com:8817'
-const CAIGOU_BACKEND_URL = 'https://www.2007rlj.com:8818'
-const DEFAULT_API_HOST = 'www.2007rlj.com'
-const ERP_API_PORT = 8816
-const CAIGOU_API_PORT = 8818
+export const AGENT_WEB_URL = 'http://192.168.3.66:19081'
+const CAIGOU_BACKEND_URL = 'http://192.168.3.66:19080'
+const DEFAULT_API_HOST = '192.168.3.66'
+const ERP_API_PORT = 9099
+const CAIGOU_API_PORT = 19080
 
 function resolveRuntimeUrl(port) {
   const location = globalThis?.location
@@ -32,6 +32,11 @@ if (isLocalDevelopmentHost()) {
 }
 // #endif
 
+// #ifdef MP-WEIXIN
+resolvedBaseUrl = 'http://localhost:9099'
+resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
+// #endif
+
 export const BASE_URL = resolvedBaseUrl
 export const SCHEDULING_API_URL = resolvedSchedulingApiUrl
 
@@ -49,7 +54,7 @@ function resolveCaiGouApiUrl() {
 
 export const CAIGOU_API_URL = resolveCaiGouApiUrl()
 
-export const TIMEOUT = 30000
+export { API_REQUEST_TIMEOUT, TIMEOUT, resolveApiRequestTimeout } from './requestTimeout'
 
 export const API_CODE_SUCCESS = 200
 export const API_CODE_TOKEN_EXPIRED = 401

@@ -2,6 +2,7 @@ import {
   BASE_URL,
   SCHEDULING_API_URL,
   TIMEOUT,
+  resolveApiRequestTimeout,
   API_CODE_SUCCESS,
   API_CODE_TOKEN_EXPIRED,
   STORAGE_KEY_TOKEN,
@@ -71,7 +72,7 @@ export async function request(config) {
   const method = String(config.method || 'GET').toUpperCase()
   const data = config.data || null
   const header = config.header || null
-  const timeout = config.timeout || TIMEOUT
+  const timeout = resolveApiRequestTimeout(config.timeout || TIMEOUT)
   const withCredentials = config.withCredentials || false
 
   const authToken = getAuthToken()
