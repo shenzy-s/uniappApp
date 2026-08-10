@@ -794,6 +794,7 @@ import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -1976,44 +1977,49 @@ function prepareRepairUpload() {
   designBusinessType.value = 'repair_other'
   chooseDesignFile('mold_repair')
 }
-function chooseDesignFile(uploadSheetType = designSheetType.value) {
-  const useMessageFilePicker = typeof uni.chooseMessageFile === 'function'
-  const choose = useMessageFilePicker ? uni.chooseMessageFile : uni.chooseFile
-  if (!choose) {
-    toast.error('当前端不支持选择文件')
+function showFilePickerError(message) {
+  if (!message) return
+  if (typeof uni.showModal === 'function') {
+    uni.showModal({
+      title: '文件选择失败',
+      content: message,
+      showCancel: false,
+      confirmText: '知道了'
+    })
     return
   }
+  toast.error(message)
+}
+async function chooseDesignFile(uploadSheetType = designSheetType.value) {
   const explicitSheetType = typeof uploadSheetType === 'string' ? uploadSheetType : ''
   const sheetType = firstText(explicitSheetType, designSheetType.value, 'hardware')
-  const options = {
-    count: 1,
-    type: 'file',
-    success: (res) => {
-      const file = res.tempFiles?.[0] || null
-      if (!file) return
-      const name = firstText(file.name, file.file?.name, file.path, file.tempFilePath)
-      const validFileName = sheetType === 'mold_repair'
-        ? /\.dxf$/i.test(name)
-        : /\.(xls|xlsx|csv)$/i.test(name)
-      if (!validFileName) {
-        toast.error(sheetType === 'mold_repair' ? '修改图纸仅支持 DXF 文件' : '料单仅支持 XLS、XLSX、CSV 文件')
-        selectedFile.value = null
-        return
-      }
-      designSheetType.value = sheetType
-      selectedFile.value = file
-    },
-    fail: (error) => {
-      if (!String(error?.errMsg || '').toLowerCase().includes('cancel')) {
-        toast.error('文件选择失败，请重试')
-      }
-    }
+  let result
+  try {
+    result = await chooseFileCompat({
+      extensions: sheetType === 'mold_repair' ? ['.dxf'] : ['.xls', '.xlsx', '.csv']
+    })
+  } catch (error) {
+    if (error?.cancelled) return
+    const message = chooseErrorMessage(error)
+    showFilePickerError(message || '系统文件选择器打开失败，请检查模拟器文件管理器后重试')
+    return
   }
-  // 微信真机的 extension 过滤区分大小写，因此微信端选择后再统一校验。
-  if (!useMessageFilePicker) {
-    options.extension = sheetType === 'mold_repair' ? ['.dxf'] : ['.xls', '.xlsx', '.csv']
+
+  const file = normalizeChosenFile(result)
+  if (!file.path) {
+    toast.error('未选择文件')
+    return
   }
-  choose(options)
+  const validFileName = sheetType === 'mold_repair'
+    ? /\.dxf$/i.test(file.name)
+    : /\.(xls|xlsx|csv)$/i.test(file.name)
+  if (!validFileName) {
+    toast.error(sheetType === 'mold_repair' ? '修改图纸仅支持 DXF 文件' : '料单仅支持 XLS、XLSX、CSV 文件')
+    selectedFile.value = null
+    return
+  }
+  designSheetType.value = sheetType
+  selectedFile.value = file
 }
 
 async function openTodo() { currentMode.value = 'todo'; closeSessionDrawer(); await loadTodoData() }

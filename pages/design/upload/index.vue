@@ -1523,19 +1523,31 @@ function copyAndroidUriToCache(uri, fileName) {
         reject(new Error('无法读取所选文件'))
         return
       }
+      plus.android.importClass(inputStream)
       const File = plus.android.importClass('java.io.File')
       const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
       const outFile = new File(main.getCacheDir(), `${Date.now()}_${sanitizeCacheFileName(fileName)}`)
       outputStream = new FileOutputStream(outFile)
+      plus.android.importClass(outputStream)
       try {
         const Channels = plus.android.importClass('java.nio.channels.Channels')
         inputChannel = Channels.newChannel(inputStream)
         outputChannel = outputStream.getChannel()
+        plus.android.importClass(inputChannel)
+        plus.android.importClass(outputChannel)
         let position = 0
-        let copied = outputChannel.transferFrom(inputChannel, position, 1024 * 1024)
+        let copied = Number(outputChannel.transferFrom(inputChannel, position, 1024 * 1024))
         while (copied > 0) {
           position += copied
-          copied = outputChannel.transferFrom(inputChannel, position, 1024 * 1024)
+          copied = Number(outputChannel.transferFrom(inputChannel, position, 1024 * 1024))
+        }
+        // Android 9's DocumentsUI can report zero from transferFrom even when the URI has data.
+        if (position <= 0) {
+          let value = inputStream.read()
+          while (value !== -1) {
+            outputStream.write(value)
+            value = inputStream.read()
+          }
         }
       } catch (channelError) {
         let value = inputStream.read()

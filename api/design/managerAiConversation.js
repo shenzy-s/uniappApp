@@ -2,6 +2,7 @@ import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { designOrderApi } from './order'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
+import { uploadMultipartFile } from '../../utils/uploadFileCompat'
 
 const ROLE_CONTEXT = {
   key: 'design_manager',
@@ -104,6 +105,16 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
 
   const prepared = await prepareNamedWechatUpload(filePath, fileName)
   try {
+    const nativeUpload = uploadMultipartFile({
+      url: caigouUrl(url),
+      filePath: prepared.filePath,
+      fileName,
+      name,
+      formData,
+      header,
+      timeout,
+    })
+    if (nativeUpload) return await nativeUpload
     return await new Promise((resolve, reject) => {
       uni.uploadFile({
       url: caigouUrl(url),
