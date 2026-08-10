@@ -249,18 +249,7 @@
         </scroll-view>
         <view class="dialog-actions">
           <button :disabled="detailLoading" @click="downloadStatement">下载 Excel</button>
-          <button v-if="activeTaskReadOnly" :disabled="detailLoading" @click="closePreview">关闭</button>
-          <button
-            v-else-if="lineDrafts.length"
-            class="submit-dispute-button"
-            :disabled="detailLoading || submitting"
-            @click="submitActiveDispute"
-          >
-            {{ submitting ? '提交中...' : `提交异议 (${lineDrafts.length})` }}
-          </button>
-          <button v-else :disabled="detailLoading || submitting" @click="confirmActiveTask">
-            {{ submitting ? '提交中...' : '确认对账' }}
-          </button>
+          <button :disabled="detailLoading" @click="closePreview">关闭</button>
         </view>
       </view>
     </uni-popup>
@@ -995,14 +984,6 @@ async function confirmTask(task = {}) {
   })
   if (!confirmed) return
   await submitAction(task, 'confirm', { detailIds: [], detailItems: [] })
-}
-
-async function confirmActiveTask() {
-  if (taskKey(activeTask.value)) await confirmTask(activeTask.value)
-}
-
-async function submitActiveDispute() {
-  if (taskKey(activeTask.value)) await submitDispute(activeTask.value)
 }
 
 async function submitDispute(task = {}) {

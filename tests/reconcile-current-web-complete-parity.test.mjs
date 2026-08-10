@@ -26,8 +26,9 @@ test('ERP external identity, business scope and actions come from ERP authority'
 })
 
 test('ERP dispute amounts and attachments cannot silently submit invalid data', () => {
-  assert.match(erp, /row\.requestedFinalAmount === ''[\s\S]*?\? undefined[\s\S]*?: Number\(row\.requestedFinalAmount\)/)
-  assert.match(erp, /item\.requestedFinalAmount === undefined \|\| !Number\.isFinite/)
+  assert.match(erp, /parseDisputeAmount\(row\.requestedFinalAmount, \{ nonNegative: true \}\)/)
+  assert.match(erp, /parseDisputeAmount\(disputeForm\.requestedFinalAmount\)/)
+  assert.match(erp, /wholeAmount\.provided && !wholeAmount\.valid/)
   assert.match(erp, /disputeAttachmentUploadFailed\.value = true/)
   assert.match(erp, /存在上传失败的附件，请重新上传后提交/)
   assert.match(externalPanel, /attachmentUploadFailed\.value = true/)

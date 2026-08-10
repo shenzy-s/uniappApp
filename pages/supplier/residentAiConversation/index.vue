@@ -1018,18 +1018,7 @@
         </scroll-view>
         <view class="reconcile-preview-actions">
           <button @click="downloadArchivedReconcile(activeArchivedReconcileStatement)">下载 Excel</button>
-          <button
-            v-if="activeReconcileExternalActionable && reconcileLineDisputes.length"
-            class="reconcile-submit-dispute-button"
-            :disabled="reconcileSubmitting"
-            @click="submitActiveReconcileLineDisputes"
-          >
-            {{ reconcileSubmitting ? '提交中...' : `提交异议 (${reconcileLineDisputes.length})` }}
-          </button>
-          <button v-else-if="activeReconcileExternalActionable" :disabled="reconcileSubmitting" @click="confirmActiveSupplierReconcile">
-            {{ reconcileSubmitting ? '提交中...' : '确认对账' }}
-          </button>
-          <button v-else @click="closeReconcilePreview">关闭</button>
+          <button @click="closeReconcilePreview">关闭</button>
         </view>
       </view>
     </uni-popup>
@@ -2304,11 +2293,6 @@ async function confirmSupplierReconcile(task = {}) {
   })
 }
 
-async function confirmActiveSupplierReconcile() {
-  if (!supplierReconcileTaskKey(activeReconcileTask.value)) return
-  await confirmSupplierReconcile(activeReconcileTask.value)
-}
-
 function openSupplierReconcileDispute(task = {}) {
   if (!supplierReconcileTaskIsActionable(task)) {
     uni.showToast({ title: '采购方正在处理异议，当前仅可预览进度', icon: 'none' })
@@ -2402,11 +2386,6 @@ async function submitSupplierReconcileAction(task = {}, action, payload) {
   } finally {
     setSupplierReconcileTaskSubmitting(task)
   }
-}
-
-async function submitActiveReconcileLineDisputes() {
-  if (!supplierReconcileTaskKey(activeReconcileTask.value)) return
-  await submitSupplierReconcileDispute(activeReconcileTask.value)
 }
 
 async function openReconcileDocumentChain(detail = {}) {

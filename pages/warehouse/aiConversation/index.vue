@@ -774,7 +774,6 @@
           <button class="secondary-action" :disabled="reconcileDownloadBusy || !reconcileStatementId(activeReconcileTask)" @click="downloadActiveReconcileStatement">
             {{ reconcileDownloadBusy ? '下载中' : '下载' }}
           </button>
-          <button class="primary-action" @click="previewToReconcileReview">复核并审批</button>
         </view>
       </view>
     </uni-popup>
@@ -1539,7 +1538,7 @@ function reconcileRowReviewed(row = {}) {
 function reconcileTaskReviewed(task = {}) {
   const detail = reconcileTaskDetail(task)
   const rows = reconcileRowsFromDetail(detail)
-  return Boolean(detail && rows.length && rows.every((row) => {
+  return Boolean(detail && rows.every((row) => {
     const review = reconcileReviewForRow(detail, row)
     return review && (review.confirmed === true || review.confirmed === 1 || review.confirmed === '1')
   }))
@@ -1964,12 +1963,6 @@ async function handleReconcilePrimaryAction(task) {
 }
 function closeReconcileReview() {
   reconcileReviewPopup.value?.close?.()
-}
-async function previewToReconcileReview() {
-  const task = activeReconcileTask.value
-  closeReconcilePreview()
-  await nextTick()
-  if (task) await openReconcileReview(task)
 }
 function reconcileRowSaving(row = {}) {
   return Boolean(reconcileRowSavingState.value[reconcileDetailId(row)])
@@ -3609,7 +3602,7 @@ onShow(() => {
 .reconcile-flow-step text { color: #64748b; font-size: 20rpx; line-height: 1.35; }
 .reconcile-flow-step > view text:first-child { color: #0f172a; font-size: 22rpx; font-weight: 900; }
 .reconcile-dialog-footer { flex: 0 0 auto; padding: 14rpx 18rpx calc(14rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #dbe4ef; background: #fff; display: grid; grid-template-columns: 1fr 1fr; gap: 12rpx; }
-.reconcile-dialog-footer.reconcile-preview-footer { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.reconcile-dialog-footer.reconcile-preview-footer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .reconcile-dialog-footer button { width: 100%; height: 64rpx; min-height: 64rpx; }
 .reconcile-chain-dialog { width: 100vw; height: 78vh; max-height: 78vh; border-radius: 20rpx 20rpx 0 0; background: #f8fafc; display: flex; flex-direction: column; overflow: hidden; }
 .reconcile-chain-evidence { padding: 17rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: grid; gap: 5rpx; }

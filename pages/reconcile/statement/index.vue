@@ -122,14 +122,17 @@
               <text class="table-cell num">{{ displayText(item.exceptionCount, '0') }}</text>
               <view class="table-cell status"><view :class="statusClass(item.status)"><text>{{ statusText(item) }}</text></view></view>
               <text v-if="isExternalUser" class="table-cell progress">{{ externalRowProgressText(item) }}</text>
-              <text class="table-cell archive">{{ archiveStatusText(item) }}</text>
+              <view class="table-cell archive archive-cell">
+                <text>{{ archiveStatusText(item) }}</text>
+                <text v-if="item.archivedAt" class="archive-time">{{ dateTimeText(item.archivedAt) }}</text>
+              </view>
               <text class="table-cell created">{{ dateTimeText(item.createdAt) }}</text>
               <view class="table-cell action action-links">
                 <text v-if="canOpenScrapUsageCheck(item)" @click.stop="openScrapUsageCheck(item)">闲置核查</text>
                 <text v-if="canOpenDetail(item)" @click.stop="openDetail(item)">明细</text>
                 <text v-if="canExport(item)" @click.stop="exportStatement(item)">导出</text>
-                <text v-if="canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</text>
-                <text v-if="canSupplierDispute(item)" @click.stop="openDetail(item, { view: 'dispute' })">异议</text>
+                <text v-if="canShowSupplierConfirmAction" :class="canSupplierConfirm(item) ? '' : 'muted-link'" @click.stop="confirmStatement(item)">确认</text>
+                <text v-if="canShowSupplierDisputeAction" :class="canSupplierDispute(item) ? '' : 'muted-link'" @click.stop="canSupplierDispute(item) && openDetail(item, { view: 'dispute' })">异议</text>
                 <text v-if="canWithdrawPublication(item)" @click.stop="withdrawPublication(item)">撤回发布</text>
                 <text v-if="canShowCancelAction" :class="canCancel(item) ? 'danger-link' : 'danger-link muted-link'" @click.stop="cancelStatement(item)">作废</text>
               </view>
@@ -146,7 +149,7 @@
         <view class="popup-head">
           <view>
             <text class="popup-title">筛选对账单</text>
-            <text class="popup-subtitle">按账期、伙伴、模具、来源单号、状态和归档状态筛选</text>
+            <text class="popup-subtitle">按账期、伙伴、模具、来源单号和状态筛选</text>
           </view>
           <button class="popup-close" @click="closeFilter">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -168,7 +171,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff">
+    <uni-popup ref="detailPopup" type="bottom" background-color="#ffffff" @change="onDetailPopupChange">
       <view class="popup-panel detail-panel">
         <view class="popup-head">
           <view>
@@ -221,6 +224,9 @@
             <view v-if="detailStatement.bizType === 'part_outsource'" class="detail-item wide"><text>本月分项</text><text>{{ statementPeriodSummary(detailStatement, 'currentMonth') }}</text></view>
             <view v-if="detailStatement.bizType === 'part_outsource'" class="detail-item wide"><text>上月带入</text><text>{{ statementPeriodSummary(detailStatement, 'carryover') }}</text></view>
             <view class="detail-item"><text>归档</text><text>{{ archiveStatusText(detailStatement) }}</text></view>
+            <view v-if="detailStatement.archivedAt" class="detail-item"><text>归档时间</text><text>{{ dateTimeText(detailStatement.archivedAt) }}</text></view>
+            <view v-if="detailStatement.assemblyStatusAtGeneration !== undefined && detailStatement.assemblyStatusAtGeneration !== null" class="detail-item"><text>生成时整件状态</text><text>{{ assemblyStatusText(detailStatement.assemblyStatusAtGeneration) }}</text></view>
+            <view v-if="detailStatement.currentAssemblyStatus !== undefined && detailStatement.currentAssemblyStatus !== null" class="detail-item"><text>当前整件状态</text><text>{{ assemblyStatusText(detailStatement.currentAssemblyStatus) }}</text></view>
             <view class="detail-item"><text>创建时间</text><text>{{ dateTimeText(detailStatement.createdAt) }}</text></view>
             <view class="detail-item"><text>当前版本</text><text>{{ detailRevisionLabel }}</text></view>
             <view class="detail-item"><text>模板编码</text><text>{{ displayText(detailStatement.statementTemplateCode) }}</text></view>
@@ -230,6 +236,17 @@
           <view v-if="statementContinuation.readOnly || statementContinuation.staleTask" class="continuation-alert">
             <text>{{ statementContinuation.readOnly ? '当前仅可只读查看 ERP 最新版本' : '原任务已失效，已切换至 ERP 当前任务' }}</text>
             <text v-if="statementContinuation.requestedTaskId">原任务：{{ statementContinuation.requestedTaskId }}</text>
+          </view>
+
+          <view v-if="!isWarehouseScopedDetail && linkedStatementExceptions.length" class="detail-section">
+            <view class="detail-section-head"><text>关联异常与协商证据</text><text>{{ linkedStatementExceptions.length }} 条</text></view>
+            <view v-for="exception in linkedStatementExceptions" :key="exception.id || exception.exceptionNo || exception.exception_no" class="exception-evidence-row">
+              <text>{{ displayText(exception.exceptionNo || exception.exception_no, '异常单') }} · {{ displayText(exception.typeLabel || exception.type_label || exception.exceptionTypeLabel || exception.exception_type_label || exception.type, '异常') }}</text>
+              <text>状态：{{ displayText(exception.negotiationStatusLabel || exception.negotiation_status_label || exception.statusLabel || exception.status_label, '状态未返回') }}</text>
+              <text v-if="exception.settlementAmount !== undefined || exception.settlement_amount !== undefined">影响金额：{{ currencyMoney(exception.settlementAmount ?? exception.settlement_amount, detailStatement) }}</text>
+              <text>证据：{{ exceptionEvidenceText(exception) }}</text>
+              <text>数量变更：{{ exceptionOrderChangeText(exception) }}</text>
+            </view>
           </view>
 
           <view v-if="!isWarehouseScopedDetail && isOutsourceStatement(detailStatement)" class="outsource-summary-card">
@@ -270,7 +287,7 @@
               </view>
               <view class="detail-row-actions">
                 <button @click="openDetailDocumentChain(item)">查看单据链</button>
-                <button v-if="canReviewApprovalDetails" @click="openDetailReview(item)">{{ hasDetailReviewForRole(item, 'warehouse') ? '修改确认' : '仓库确认' }}</button>
+                <button v-if="canReviewApprovalDetails" @click="openDetailReview(item)">{{ hasDetailReviewRecordForRole(item, 'warehouse') ? '修改确认' : '仓库确认' }}</button>
               </view>
             </view>
           </view>
@@ -308,14 +325,17 @@
               </view>
               <view class="detail-row-extra">
                 <text>订单号：{{ displayText(item.outsourceOrderNo || item.purchaseOrderNo || item.deliveryNo || item.inboundNo || item.returnNo || item.ledgerNo) }}</text>
+                <text v-if="item.projectNo || item.partNo">项目/零件：{{ [item.projectNo, item.partNo].filter(Boolean).join(' / ') }}</text>
+                <text v-if="item.sourceMonth">来源月份：{{ item.sourceMonth }} · {{ periodInclusionBasisText(item, detailStatement.statementMonth) }}</text>
                 <text v-if="approvalReviewRole === 'quality'">质检与数量：{{ qualityInspectionText(item) }}</text>
                 <text v-if="approvalReviewRole === 'quality'" class="quality-exception-text">异常/扣款/责任：{{ qualityExceptionText(item) }}</text>
                 <text>未税：{{ amountText(item.amountWithoutTax) }}</text>
                 <text>税额：{{ amountText(item.taxAmount) }}</text>
+                <text>含税口径：{{ taxIncludedText(item.taxIncluded) }}</text>
                 <text>税率：{{ taxRateText(item.taxRate) }}</text>
                 <text>税务校验：{{ taxPolicyStatusText(item.taxPolicyCheckStatus) }}</text>
               </view>
-              <view v-if="approvalReviewRole === 'quality' && exceptionsForDetail(item).length" class="exception-evidence-list">
+              <view v-if="exceptionsForDetail(item).length" class="exception-evidence-list">
                 <view v-for="exception in exceptionsForDetail(item)" :key="exception.id || exception.exceptionNo || exception.exception_no" class="exception-evidence-row">
                   <text>{{ displayText(exception.exceptionNo || exception.exception_no, '异常单') }} · {{ displayText(exception.negotiationStatusLabel || exception.negotiation_status_label || exception.statusLabel || exception.status_label, '状态未返回') }}</text>
                   <text>证据：{{ exceptionEvidenceText(exception) }}</text>
@@ -326,7 +346,7 @@
               <text class="detail-row-chain">{{ sourceDocumentText(item) }}</text>
               <view class="detail-row-actions">
                 <button @click="openDetailDocumentChain(item)">查看单据链</button>
-                <button v-if="canReviewApprovalDetails" @click="openDetailReview(item)">{{ hasDetailReviewForRole(item, approvalReviewRole) ? '修改确认' : '明细确认' }}</button>
+                <button v-if="canReviewApprovalDetails" @click="openDetailReview(item)">{{ hasDetailReviewRecordForRole(item, approvalReviewRole) ? '修改确认' : '明细确认' }}</button>
               </view>
             </view>
           </view>
@@ -351,8 +371,8 @@
             <view class="detail-section-head"><text>当前节点处理</text><text>{{ approvalReviewRoleLabel }}</text></view>
             <text v-if="workflowRevisionMismatch" class="workflow-warning">ERP 任务版本与对账单版本不一致，请刷新后再处理。</text>
             <text v-else-if="approvalMissingReviewRows.length" class="workflow-warning">请先完成 {{ approvalReviewRoleLabel }} 明细确认：{{ approvalMissingReviewRows.length }} 条未确认</text>
-            <button v-if="canReviewApprovalDetails && approvalMissingReviewRows.length" class="ghost-btn" :disabled="approvalReviewBatchSaving" @click="confirmAllApprovalReviewRows">
-              {{ approvalReviewBatchSaving ? '确认中...' : `全部确认（${approvalMissingReviewRows.length}）` }}
+            <button v-if="canReviewApprovalDetails && approvalUnreviewedRows.length" class="ghost-btn" :disabled="approvalReviewBatchSaving" @click="confirmAllApprovalReviewRows">
+              {{ approvalReviewBatchSaving ? '确认中...' : `全部确认（${approvalUnreviewedRows.length}）` }}
             </button>
             <uni-easyinput v-model="workflowApproveComment" type="textarea" placeholder="审批意见；驳回时必填" :input-border="false" :styles="inputStyles" />
             <view class="workflow-actions">
@@ -411,9 +431,10 @@
             <text>{{ candidatePeriodRuleText }}</text>
           </view>
           <view class="candidate-selection-summary">
-            <text>已选 {{ selectedCandidateRows.length }} / {{ candidateTotal }} 条</text>
+            <text>已选流水 {{ selectedCandidateLedgerIds.length }} 条（{{ selectedCandidateRows.length }} 个候选）</text>
             <text>数量 {{ candidateSelectedQuantity }} · {{ currencyMoney(candidateSelectedAmount, selectedCandidateRows[0] || {}) }}</text>
-            <button v-if="selectableCandidateRows.length" @click="toggleAllCandidates">{{ allCandidatesSelected ? '取消全选' : `全选可发起（${selectableCandidateRows.length}）` }}</button>
+            <button v-if="selectableCandidateRows.length" @click="toggleAllCandidates">{{ allCandidatesSelected ? '取消全选' : `全选已加载可发起（${selectableCandidateRows.length}）` }}</button>
+            <button v-if="candidateHasMore" :disabled="candidateLoadingMore" @click="selectAllCandidatePages">{{ candidateLoadingMore ? '读取全部中...' : '读取并全选全部可发起' }}</button>
           </view>
           <view v-if="candidateLoading" class="loading-text">正在加载 ERP 未对账明细...</view>
           <view v-else-if="!candidateRows.length" class="mini-empty">请查询未对账明细</view>
@@ -435,7 +456,11 @@
               <text v-if="row.eligible !== true" class="candidate-block-reason">{{ candidateBlockedReason(row) }}</text>
               <button @click.stop="openCandidateDocumentChain(row)">查看单据链</button>
             </view>
+            <button v-if="candidateHasMore" class="ghost-btn candidate-load-more" :disabled="candidateLoadingMore" @click="loadMoreCandidates">
+              {{ candidateLoadingMore ? '加载中...' : `加载更多（已加载 ${candidateRows.length}/${candidateTotal}）` }}
+            </button>
           </view>
+
           <view v-if="showCandidateQualityGate && candidatePendingQualityCount" class="candidate-gate-alert">
             当前有 {{ candidatePendingQualityCount }} 条零件委外流水尚未品质放行，请由品质在组装校验页完成放行。
           </view>
@@ -643,6 +668,12 @@ import {
   reconcileWholeDraftComparison,
 } from '../../../utils/reconcileDispute'
 import { resolveReconcileActorType } from '../../../utils/reconcileRole'
+import {
+  candidateLedgerIds,
+  parseDisputeAmount,
+  selectedCandidateLedgerIds as collectCandidateLedgerIds,
+  uniqueSortedLedgerIds,
+} from './model'
 
 const ACCESS_PERMISSIONS = [
   'reconcile:statement:list',
@@ -671,6 +702,8 @@ const firstShowHandled = ref(false)
 const loaded = ref(false)
 const filterVisible = ref(false)
 const detailLoading = ref(false)
+const detailOpen = ref(false)
+const detailRequestVersion = ref(0)
 const entryMode = ref('')
 const activeRoleKeys = ref(getCurrentRoleKeys())
 const detail = ref({ statement: {}, details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} })
@@ -704,6 +737,9 @@ const completeCandidateMonths = ref([])
 const launchBootstrap = ref({})
 const launchCandidateOverviewLoading = ref(false)
 const candidateLoading = ref(false)
+const candidateLoadingMore = ref(false)
+const candidatePageNum = ref(0)
+const candidateHasMore = ref(false)
 const candidateRequestVersion = ref(0)
 const candidateRows = ref([])
 const candidateTotal = ref(0)
@@ -793,21 +829,18 @@ const disputeScopeOptions = [
   { text: '单条异议', value: 'line' },
 ]
 
-const entryActorType = computed(() => {
-  return resolveReconcileActorType(activeRoleKeys.value, entryMode.value)
-})
-const isExternalPortalUser = computed(() => Boolean(entryActorType.value))
-const isInternalUser = computed(() => !isExternalPortalUser.value && hasAnyPermission(['reconcile:statement:list', 'reconcile:statement:query', 'reconcile:statement:detail']))
-const isExternalUser = computed(() => isExternalPortalUser.value || !isInternalUser.value)
+const entryActorType = computed(() => resolveReconcileActorType(activeRoleKeys.value, entryMode.value))
+const isInternalUser = computed(() => hasAnyPermission(['reconcile:statement:list']))
+const isExternalUser = computed(() => !isInternalUser.value)
 const statusOptions = computed(() => isInternalUser.value ? internalStatusOptions : supplierStatusOptions)
-const externalActorType = computed(() => entryActorType.value || trimText(
+const externalActorType = computed(() => trimText(
   statementContinuation.value?.actorType
   || statementContinuation.value?.actor_type
   || detail.value?.externalWorkbench?.actorType
   || detail.value?.externalWorkbench?.actor_type
   || externalWorkbenchSummary.value?.actorType
   || externalWorkbenchSummary.value?.actor_type
-))
+) || entryActorType.value)
 const externalBizTypeScope = computed(() => {
   const scope = statementContinuation.value?.bizTypeScope
     || statementContinuation.value?.biz_type_scope
@@ -846,10 +879,13 @@ const canLaunchReconcile = computed(() => isInternalUser.value
 const canGenerate = computed(() => canLaunchReconcile.value)
 const canExportPreview = computed(() => isInternalUser.value && hasAnyPermission(['reconcile:statement:export']))
 const canShowCancelAction = computed(() => isInternalUser.value && (hasAnyPermission(['reconcile:statement:generate']) || hasAnyRole(['admin'])))
+const canShowSupplierConfirmAction = computed(() => isExternalUser.value && hasAnyPermission(['supplier:reconcile:confirm']))
+const canShowSupplierDisputeAction = computed(() => isExternalUser.value && hasAnyPermission(['supplier:reconcile:dispute']))
 const generateBizTypeIndex = computed(() => Math.max(0, generateBizTypes.findIndex((item) => item.value === generateForm.bizType)))
 const generatePartnerIndex = computed(() => Math.max(0, supplierOptions.value.findIndex((item) => String(item.id) === String(generateForm.partnerId))))
 const candidateMonthIndex = computed(() => Math.max(0, candidateMonthOptions.value.findIndex((item) => item === generateForm.statementMonth)))
 const selectedCandidateRows = computed(() => [...candidateSelectionMap.value.values()])
+const selectedCandidateLedgerIds = computed(() => collectCandidateLedgerIds(selectedCandidateRows.value))
 const selectableCandidateRows = computed(() => candidateRows.value.filter((row) => row?.eligible === true))
 const allCandidatesSelected = computed(() => selectableCandidateRows.value.length > 0 && selectableCandidateRows.value.every(candidateSelected))
 const candidatePendingQualityCount = computed(() => candidateRows.value.filter((row) => trimText(row.qualityReconcileStatus || row.quality_reconcile_status || 'pending').toLowerCase() !== 'approved').length)
@@ -874,6 +910,20 @@ const previewPartnerFullName = computed(() => {
   return partner?.fullName || generateForm.partnerName || '-'
 })
 const launchCandidateGroups = computed(() => buildLaunchCandidateGroups(launchBootstrap.value?.candidates || []))
+const linkedStatementExceptions = computed(() => {
+  const rows = []
+  const seen = new Set()
+  ;(detail.value.exceptions || []).forEach((group) => {
+    const items = Array.isArray(group?.items) ? group.items : [group]
+    items.forEach((item) => {
+      const key = item?.id || item?.exceptionNo || item?.exception_no
+      if (!key || seen.has(String(key))) return
+      seen.add(String(key))
+      rows.push(item)
+    })
+  })
+  return rows
+})
 const detailBusinessRevision = computed(() => positiveRevision(detail.value?.businessRevision ?? detail.value?.business_revision))
 const statementModelRevision = computed(() => positiveRevision(detailStatement.value?.statementRevision ?? detailStatement.value?.statement_revision))
 const detailWorkflow = computed(() => detail.value?.workflow || {})
@@ -896,6 +946,7 @@ const approvalReviewRoleLabel = computed(() => approvalRoleLabel(approvalReviewR
 const approvalReviewRows = computed(() => filterApprovalReviewRows())
 const canReviewApprovalDetails = computed(() => workflowActionContext.value !== 'supplier_dispute' && !workflowRevisionMismatch.value && workflowAllowedActions.value.includes('review') && !!approvalReviewRole.value)
 const approvalMissingReviewRows = computed(() => canReviewApprovalDetails.value ? approvalReviewRows.value.filter((row) => !hasDetailReviewForRole(row, approvalReviewRole.value)) : [])
+const approvalUnreviewedRows = computed(() => canReviewApprovalDetails.value ? approvalReviewRows.value.filter((row) => !hasDetailReviewRecordForRole(row, approvalReviewRole.value)) : [])
 const approvalFlowNodes = computed(() => {
   const nodes = detail.value?.approvalSteps || detail.value?.approval_steps
   if (Array.isArray(nodes) && nodes.length) return nodes.filter((node) => nodeTypeValue(node) !== 'start' && approvalNodeStatus(node) !== 'skipped')
@@ -914,6 +965,7 @@ const authoritativeExternalDispute = computed(() => {
   return (detail.value.disputes || []).find((item) => Number(item.id) === latestId) || null
 })
 const canHandleDispute = computed(() => isInternalUser.value
+  && hasAnyPermission([PURCHASE_MANAGER_APPROVAL_PERMISSION])
   && !statementContinuation.value.readOnly
   && !!currentWorkflowTaskId()
   && !!detailBusinessRevision.value
@@ -1031,7 +1083,6 @@ function completePaging(list, pageNo = 1, pageSize = 20) {
 }
 function reload() {
   loaded.value = false
-  detail.value = { statement: {}, details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} }
   reloadList()
 }
 function reloadList() {
@@ -1060,18 +1111,22 @@ async function openDetail(row, options = {}) {
     toast.showToast('当前账号无权查看对账明细')
     return
   }
+  const requestVersion = ++detailRequestVersion.value
+  detailOpen.value = true
   detailPopup.value?.open('bottom')
   detail.value = { statement: normalizeRow(row), details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} }
   detailLoading.value = true
   try {
     const requestedTaskId = Number(options.taskId || 0)
     const continuationRes = await reconcileStatementApi.continuation(row.id, isExternalUser.value, requestedTaskId ? { taskId: requestedTaskId } : {})
+    if (requestVersion !== detailRequestVersion.value || !detailOpen.value) return
     statementContinuation.value = dataOf(continuationRes) || {}
     const currentTaskId = Number(statementContinuation.value.currentTaskId || statementContinuation.value.current_task_id || 0)
     const [res, timelineRes] = await Promise.all([
       reconcileStatementApi.detail(row.id, isExternalUser.value, currentTaskId ? { taskId: currentTaskId } : {}),
       reconcileStatementApi.timeline(row.id, isExternalUser.value),
     ])
+    if (requestVersion !== detailRequestVersion.value || !detailOpen.value) return
     const payload = dataOf(res) || {}
     detail.value = {
       statement: normalizeRow(payload.statement || row),
@@ -1093,12 +1148,33 @@ async function openDetail(row, options = {}) {
     }
     if (options.view === 'dispute' && isExternalUser.value) openDispute()
   } catch (error) {
-    toast.showErrorToast(error.message || '加载对账明细失败')
+    if (requestVersion === detailRequestVersion.value && detailOpen.value) toast.showErrorToast(error.message || '加载对账明细失败')
   } finally {
-    detailLoading.value = false
+    if (requestVersion === detailRequestVersion.value) detailLoading.value = false
   }
 }
-function closeDetail() { detailPopup.value?.close() }
+function clearDetailContext() {
+  detailOpen.value = false
+  detailRequestVersion.value += 1
+  detailLoading.value = false
+  detail.value = { statement: {}, details: [], exceptions: [], disputes: [], detailReviews: [], workflow: {}, reviewScope: {} }
+  statementContinuation.value = {}
+  erpTimelineEvents.value = []
+  workflowApproveComment.value = ''
+  internalDisputeActionState.value = null
+  sourceChainData.value = { statement: null, detail: null, chain: null, visibleScope: '' }
+}
+function onDetailPopupChange(event = {}) {
+  if (event.show) {
+    detailOpen.value = true
+    return
+  }
+  if (detailOpen.value || detailStatement.value?.id) clearDetailContext()
+}
+function closeDetail() {
+  detailPopup.value?.close()
+  clearDetailContext()
+}
 
 async function openGenerate() {
   if (!canLaunchReconcile.value) {
@@ -1111,8 +1187,11 @@ async function openGenerate() {
   Object.assign(candidateFilters, { moldId: '', assemblyId: '', assemblyStatus: '' })
   candidateRequestVersion.value += 1
   candidateLoading.value = false
+  candidateLoadingMore.value = false
   candidateRows.value = []
   candidateTotal.value = 0
+  candidatePageNum.value = 0
+  candidateHasMore.value = false
   candidateSelectionMap.value = new Map()
   previewRows.value = []
   previewSummary.value = {}
@@ -1230,23 +1309,22 @@ function buildLaunchCandidateGroups(candidates = []) {
     const partnerName = trimText(row.partnerFullName || row.partner_full_name || row.companyName || row.company_name || row.partnerName || row.partner_name) || '未命名对账单位'
     const statementMonth = trimText(row.targetStatementMonth || row.target_statement_month || row.statementMonth || row.statement_month || launchBootstrap.value.initialMonth || launchBootstrap.value.initial_month)
     const key = `${partnerId}:${statementMonth}`
-    if (!groups.has(key)) groups.set(key, { key, partnerId, partnerName, statementMonth, totalCount: 0, eligibleCount: 0, amountWithTax: 0, currency: row.currency || row.currencyCode || row.currency_code || '', types: new Set() })
+    if (!groups.has(key)) groups.set(key, { key, partnerId, partnerName, statementMonth, totalCount: 0, eligibleCount: 0, amountWithTax: 0, currency: row.currency || row.currencyCode || row.currency_code || '', typeMap: new Map() })
     const group = groups.get(key)
     const bizType = trimText(row.bizType || row.biz_type)
     group.totalCount += 1
-    if (row.eligible === true) {
-      group.eligibleCount += 1
-      group.amountWithTax += reconcileCandidateSignedValue(row, 'amountWithTax')
-    }
-    if (bizType) group.types.add(bizType)
+    group.eligibleCount += row.eligible === true ? 1 : 0
+    group.amountWithTax += Number(row.amountWithTax ?? row.amount_with_tax ?? 0) || 0
+    if (bizType) group.typeMap.set(bizType, Number(group.typeMap.get(bizType) || 0) + 1)
   })
   return [...groups.values()]
     .filter((group) => group.eligibleCount > 0)
     .map((group) => ({
       ...group,
-      primaryBizType: [...group.types][0] || 'material',
-      typeLabels: [...group.types].map((value) => bizTypeText(value)).join('、') || '-',
+      primaryBizType: [...group.typeMap.keys()][0] || 'material',
+      typeLabels: [...group.typeMap.entries()].map(([value, count]) => `${bizTypeText(value)} ${count} 条`).join('、') || '-',
     }))
+    .sort((left, right) => right.statementMonth.localeCompare(left.statementMonth) || left.partnerName.localeCompare(right.partnerName, 'zh-CN'))
 }
 function candidateMonthLabel(month) {
   if (!month) return ''
@@ -1299,8 +1377,11 @@ function selectAssemblyStatus(event) {
 function clearCandidateSelection() {
   candidateRequestVersion.value += 1
   candidateLoading.value = false
+  candidateLoadingMore.value = false
   candidateRows.value = []
   candidateTotal.value = 0
+  candidatePageNum.value = 0
+  candidateHasMore.value = false
   candidateSelectionMap.value = new Map()
   previewRows.value = []
   previewSummary.value = {}
@@ -1348,13 +1429,57 @@ function candidateQueryPayload(pageNum = 1, pageSize = 200) {
     pageSize,
   }
 }
-async function loadCandidates() {
+async function loadCandidates({ append = false } = {}) {
   if (!validateGenerateForm()) return
   const requestVersion = ++candidateRequestVersion.value
-  candidateLoading.value = true
-  candidateSelectionMap.value = new Map()
-  previewRows.value = []
-  previewPayload.value = null
+  const pageSize = 200
+  const pageNum = append ? candidatePageNum.value + 1 : 1
+  if (append) candidateLoadingMore.value = true
+  else {
+    candidateLoading.value = true
+    candidateSelectionMap.value = new Map()
+    previewRows.value = []
+    previewPayload.value = null
+  }
+  try {
+    const res = await reconcileStatementApi.candidates(candidateQueryPayload(pageNum, pageSize))
+    if (requestVersion !== candidateRequestVersion.value) return
+    const currentRows = res?.rows || res?.data?.rows || (Array.isArray(res?.data) ? res.data : [])
+    const expectedTotal = Number(res?.total ?? res?.data?.total ?? 0) || 0
+    const allRowsByLedgerId = new Map((append ? candidateRows.value : []).map((row) => [candidateSelectionKey(row), row]).filter(([key]) => key))
+    currentRows.forEach((row) => {
+      const ledgerId = candidateSelectionKey(row)
+      if (ledgerId) allRowsByLedgerId.set(ledgerId, row)
+    })
+    const allRows = [...allRowsByLedgerId.values()]
+    candidateRows.value = allRows
+    candidateTotal.value = expectedTotal || allRows.length
+    candidatePageNum.value = pageNum
+    candidateHasMore.value = expectedTotal > 0 ? allRows.length < expectedTotal : currentRows.length === pageSize
+  } catch (error) {
+    if (requestVersion !== candidateRequestVersion.value) return
+    if (!append) {
+      candidateRows.value = []
+      candidateTotal.value = 0
+      candidatePageNum.value = 0
+      candidateHasMore.value = false
+    }
+    toast.showErrorToast(error.message || '加载未对账明细失败')
+  } finally {
+    if (requestVersion === candidateRequestVersion.value) {
+      candidateLoading.value = false
+      candidateLoadingMore.value = false
+    }
+  }
+}
+function loadMoreCandidates() {
+  if (!candidateHasMore.value || candidateLoading.value || candidateLoadingMore.value) return
+  void loadCandidates({ append: true })
+}
+async function selectAllCandidatePages() {
+  if (!validateGenerateForm() || candidateLoading.value || candidateLoadingMore.value) return
+  const requestVersion = ++candidateRequestVersion.value
+  candidateLoadingMore.value = true
   try {
     const pageSize = 200
     const allRowsByLedgerId = new Map()
@@ -1364,47 +1489,57 @@ async function loadCandidates() {
       const res = await reconcileStatementApi.candidates(candidateQueryPayload(pageNum, pageSize))
       if (requestVersion !== candidateRequestVersion.value) return
       const currentRows = res?.rows || res?.data?.rows || (Array.isArray(res?.data) ? res.data : [])
-      expectedTotal = Number(res?.total ?? res?.data?.total ?? expectedTotal ?? 0) || 0
-      const beforeCount = allRowsByLedgerId.size
+      expectedTotal = Number(res?.total ?? res?.data?.total ?? expectedTotal) || 0
       currentRows.forEach((row) => {
-        const ledgerId = Number(row.ledgerId || row.ledger_id || 0)
-        if (ledgerId) allRowsByLedgerId.set(ledgerId, row)
+        const key = candidateSelectionKey(row)
+        if (key) allRowsByLedgerId.set(key, row)
       })
-      if (!currentRows.length || allRowsByLedgerId.size === beforeCount || (expectedTotal > 0 ? allRowsByLedgerId.size >= expectedTotal : currentRows.length < pageSize)) break
+      if (!currentRows.length || (expectedTotal > 0 ? allRowsByLedgerId.size >= expectedTotal : currentRows.length < pageSize)) break
       pageNum += 1
     }
     const allRows = [...allRowsByLedgerId.values()]
-    if (requestVersion !== candidateRequestVersion.value) return
+    const eligibleRows = allRows.filter((row) => row?.eligible === true)
+    const allLedgerIds = uniqueSortedLedgerIds(eligibleRows.flatMap(candidateLedgerIds))
     candidateRows.value = allRows
     candidateTotal.value = expectedTotal || allRows.length
-    if (expectedTotal > allRows.length) throw new Error(`ERP 返回 ${expectedTotal} 条候选，但仅加载到 ${allRows.length} 条，请刷新后重试`)
+    candidatePageNum.value = pageNum
+    candidateHasMore.value = expectedTotal > allRows.length
+    if (candidateHasMore.value) throw new Error(`ERP 返回 ${expectedTotal} 个候选，但只读取到 ${allRows.length} 个，请重新查询`)
+    if (allLedgerIds.length > RECONCILE_CANDIDATE_SELECTION_LIMIT) {
+      toast.showToast(`全部可发起候选包含 ${allLedgerIds.length} 条流水，超过 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条，请缩小筛选范围`)
+      return
+    }
+    candidateSelectionMap.value = new Map(eligibleRows.map((row) => [candidateSelectionKey(row), row]))
+    previewRows.value = []
+    previewPayload.value = null
   } catch (error) {
-    if (requestVersion !== candidateRequestVersion.value) return
-    candidateRows.value = []
-    candidateTotal.value = 0
-    toast.showErrorToast(error.message || '加载未对账明细失败')
+    if (requestVersion === candidateRequestVersion.value) toast.showErrorToast(error.message || '读取全部候选失败')
   } finally {
-    if (requestVersion === candidateRequestVersion.value) candidateLoading.value = false
+    if (requestVersion === candidateRequestVersion.value) candidateLoadingMore.value = false
   }
 }
+function candidateSelectionKey(row = {}) {
+  return candidateLedgerIds(row)[0] || 0
+}
 function candidateSelected(row = {}) {
-  return candidateSelectionMap.value.has(Number(row.ledgerId || row.ledger_id || 0))
+  return candidateSelectionMap.value.has(candidateSelectionKey(row))
 }
 function toggleCandidate(row = {}) {
   if (row.eligible !== true) {
     toast.showToast(candidateBlockedReason(row))
     return
   }
-  const ledgerId = Number(row.ledgerId || row.ledger_id || 0)
-  if (!ledgerId) return
+  const selectionKey = candidateSelectionKey(row)
+  if (!selectionKey) return
   const next = new Map(candidateSelectionMap.value)
-  if (next.has(ledgerId)) next.delete(ledgerId)
+  if (next.has(selectionKey)) next.delete(selectionKey)
   else {
-    if (next.size >= RECONCILE_CANDIDATE_SELECTION_LIMIT) {
-      toast.showToast(`一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水`)
+    next.set(selectionKey, row)
+    const ledgerCount = uniqueSortedLedgerIds([...next.values()].flatMap(candidateLedgerIds)).length
+    if (ledgerCount > RECONCILE_CANDIDATE_SELECTION_LIMIT) {
+      toast.showToast(`选择该候选后将达到 ${ledgerCount} 条流水，一次最多 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条`)
       return
     }
-    next.set(ledgerId, row)
   }
   candidateSelectionMap.value = next
   previewRows.value = []
@@ -1412,13 +1547,14 @@ function toggleCandidate(row = {}) {
 }
 function toggleAllCandidates() {
   const next = new Map(candidateSelectionMap.value)
-  if (allCandidatesSelected.value) selectableCandidateRows.value.forEach((row) => next.delete(Number(row.ledgerId || row.ledger_id)))
+  if (allCandidatesSelected.value) selectableCandidateRows.value.forEach((row) => next.delete(candidateSelectionKey(row)))
   else {
-    if (selectableCandidateRows.value.length > RECONCILE_CANDIDATE_SELECTION_LIMIT) {
-      toast.showToast(`可发起流水超过 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条，请缩小筛选范围`)
+    const allLedgerIds = uniqueSortedLedgerIds(selectableCandidateRows.value.flatMap(candidateLedgerIds))
+    if (allLedgerIds.length > RECONCILE_CANDIDATE_SELECTION_LIMIT) {
+      toast.showToast(`当前可发起候选包含 ${allLedgerIds.length} 条流水，超过 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条，请缩小筛选范围`)
       return
     }
-    selectableCandidateRows.value.forEach((row) => next.set(Number(row.ledgerId || row.ledger_id), row))
+    selectableCandidateRows.value.forEach((row) => next.set(candidateSelectionKey(row), row))
   }
   candidateSelectionMap.value = next
   previewRows.value = []
@@ -1524,7 +1660,7 @@ function validateSelectedGenerationAuthority() {
 function buildGeneratePayload() {
   const isMoldBatch = generateForm.scopeType === 'mold_batch'
   const businessPayload = {
-    ledgerIds: selectedCandidateRows.value.map((row) => Number(row.ledgerId || row.ledger_id)).sort((a, b) => a - b),
+    ledgerIds: selectedCandidateLedgerIds.value,
     scopeType: generateForm.scopeType,
     moldId: isMoldBatch ? Number(candidateFilters.moldId) : null,
     assemblyId: isMoldBatch ? Number(candidateFilters.assemblyId) : null,
@@ -1636,7 +1772,7 @@ function validateGenerateForm() {
   return true
 }
 function validateCandidateSelectionLimit() {
-  if (selectedCandidateRows.value.length <= RECONCILE_CANDIDATE_SELECTION_LIMIT) return true
+  if (selectedCandidateLedgerIds.value.length <= RECONCILE_CANDIDATE_SELECTION_LIMIT) return true
   toast.showToast(`一次最多选择 ${RECONCILE_CANDIDATE_SELECTION_LIMIT} 条流水`)
   return false
 }
@@ -1745,8 +1881,10 @@ function timelineEventsOf(response) {
   if (Array.isArray(value)) return value
   return Array.isArray(value.events) ? value.events : []
 }
-async function refreshCurrentDetail() {
-  if (!detailStatement.value?.id) return
+async function refreshCurrentDetail(expectedStatementId = null) {
+  const statementId = Number(detailStatement.value?.id || 0)
+  if (!detailOpen.value || !statementId) return
+  if (expectedStatementId !== null && Number(expectedStatementId) !== statementId) return
   await openDetail(detailStatement.value)
 }
 function sourceDocumentText(row = {}) {
@@ -1834,6 +1972,10 @@ function hasDetailReviewForRole(row = {}, role = '') {
   if (!role) return true
   return detailReviewsForRow(row).some((item) => (item.reviewRole || item.review_role) === role && (item.confirmed === true || Number(item.confirmed) === 1))
 }
+function hasDetailReviewRecordForRole(row = {}, role = '') {
+  if (!role) return true
+  return detailReviewsForRow(row).some((item) => (item.reviewRole || item.review_role) === role)
+}
 async function openDetailReview(row = {}) {
   if (!detailStatement.value?.id || !row.id || !approvalReviewRole.value) {
     toast.showToast('ERP 未返回当前逐条复核范围')
@@ -1885,8 +2027,19 @@ async function saveDetailReview() {
 }
 async function confirmAllApprovalReviewRows() {
   if (!canReviewApprovalDetails.value || !detailBusinessRevision.value || approvalReviewBatchSaving.value) return
-  const rowsToConfirm = approvalMissingReviewRows.value
+  const rowsToConfirm = approvalUnreviewedRows.value
   if (!rowsToConfirm.length) return
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: `${approvalReviewRoleLabel.value}批量确认`,
+      content: `将 ${rowsToConfirm.length} 条从未复核的明细确认无误；已保存为“不确认”的明细不会被覆盖。是否继续？`,
+      confirmText: '确认无误',
+      confirmColor: '#2563eb',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false),
+    })
+  })
+  if (!confirmed) return
   approvalReviewBatchSaving.value = true
   let completed = 0
   try {
@@ -1897,7 +2050,8 @@ async function confirmAllApprovalReviewRows() {
     await refreshCurrentDetail()
     toast.showSuccessToast(`已确认 ${completed} 条${approvalReviewRoleLabel.value}明细`)
   } catch (error) {
-    toast.showErrorToast(completed ? `已确认 ${completed} 条，其余失败：${error.message || '请重试'}` : error.message || '批量确认失败')
+    await refreshCurrentDetail().catch(() => {})
+    toast.showErrorToast(completed ? `已确认 ${completed} 条，剩余明细已按 ERP 最新结果刷新：${error.message || '请重试'}` : error.message || '批量确认失败')
   } finally {
     approvalReviewBatchSaving.value = false
   }
@@ -2142,15 +2296,20 @@ async function submitDispute() {
   }
   const lineMode = disputeForm.scope === 'line'
   const selectedIds = new Set(disputeForm.detailIds.map(Number))
-  const detailItems = lineMode ? disputeDetailRows.value.filter((row) => selectedIds.has(Number(row.id))).map((row) => ({
+  const selectedDetailRows = lineMode ? disputeDetailRows.value.filter((row) => selectedIds.has(Number(row.id))) : []
+  const parsedLineAmounts = selectedDetailRows.map((row) => parseDisputeAmount(row.requestedFinalAmount, { nonNegative: true }))
+  const detailItems = selectedDetailRows.map((row, index) => ({
     detailId: row.id,
-    requestedFinalAmount: row.requestedFinalAmount === '' || row.requestedFinalAmount === null || row.requestedFinalAmount === undefined
-      ? undefined
-      : Number(row.requestedFinalAmount),
+    requestedFinalAmount: parsedLineAmounts[index].value,
     reason: trimText(row.disputeReason),
-  })) : []
-  if (lineMode && (!detailItems.length || detailItems.some((item) => item.requestedFinalAmount === undefined || !Number.isFinite(item.requestedFinalAmount)))) {
+  }))
+  if (lineMode && (!detailItems.length || parsedLineAmounts.some((item) => !item.provided || !item.valid))) {
     toast.showToast('所选行必须填写异议后的最终含税金额')
+    return
+  }
+  const wholeAmount = parseDisputeAmount(disputeForm.requestedFinalAmount)
+  if (!lineMode && wholeAmount.provided && !wholeAmount.valid) {
+    toast.showToast('整单异议后的最终金额必须是最多两位小数的有效数字')
     return
   }
   externalActionSubmitting.value = true
@@ -2163,7 +2322,7 @@ async function submitDispute() {
       attachments: JSON.stringify(disputeAttachments.value.map((item) => ({ url: item.url }))),
       detailIds: lineMode ? detailItems.map((item) => item.detailId) : [],
       detailItems,
-      ...(lineMode ? {} : { requestedFinalAmount: disputeForm.requestedFinalAmount === '' ? undefined : Number(disputeForm.requestedFinalAmount) }),
+      ...(lineMode ? {} : { requestedFinalAmount: wholeAmount.provided ? wholeAmount.value : undefined }),
     })
     disputePopup.value?.close()
     await refreshCurrentDetail()
@@ -2260,13 +2419,14 @@ function withdrawPublication(row = {}) {
         withdrawActionState.value = { fingerprint, idempotencyKey: newIdempotencyKey('reconcile-withdraw') }
       }
       try {
+        const refreshOpenDetail = detailOpen.value && Number(detailStatement.value?.id || 0) === Number(row.id)
         await reconcileStatementApi.withdrawPublication(row.id, {
           statementRevision,
           idempotencyKey: withdrawActionState.value.idempotencyKey,
           reason,
         })
         withdrawActionState.value = null
-        await refreshCurrentDetail()
+        if (refreshOpenDetail) await refreshCurrentDetail(row.id)
         reloadList()
         toast.showSuccessToast('已撤回对外发布')
       } catch (error) {
@@ -2356,7 +2516,7 @@ function canCancel(row) {
 function openScrapUsageCheck(row = {}) {
   if (!canOpenScrapUsageCheck()) return
   uni.navigateTo({
-    url: `/pages/warehouse/inventory/index?inventoryType=idle&tab=usage&month=${encodeURIComponent(row.statementMonth || '')}`,
+    url: `/pages/reconcile/statement/scrapUsage?inventoryType=idle&tab=usage&month=${encodeURIComponent(row.statementMonth || '')}`,
   })
 }
 function normalizeRow(row = {}) {
@@ -2388,6 +2548,9 @@ function normalizeRow(row = {}) {
     statementRevision: row.statementRevision ?? row.statement_revision,
     businessRevision: row.businessRevision ?? row.business_revision,
     statementTemplateCode: row.statementTemplateCode ?? row.statement_template_code,
+    assemblyStatusAtGeneration: row.assemblyStatusAtGeneration ?? row.assembly_status_at_generation,
+    currentAssemblyStatus: row.currentAssemblyStatus ?? row.current_assembly_status,
+    assemblyStatusChangedAfterGenerate: row.assemblyStatusChangedAfterGenerate ?? row.assembly_status_changed_after_generate,
     externalConfirmedAt: row.externalConfirmedAt ?? row.external_confirmed_at,
     latestDisputeId: row.latestDisputeId ?? row.latest_dispute_id,
     disputeCount: row.disputeCount ?? row.dispute_count,
@@ -2430,10 +2593,15 @@ function normalizeDetailRow(row = {}) {
     operationName: row.operationName ?? row.operation_name,
     partNo: row.partNo ?? row.part_no,
     partName: row.partName ?? row.part_name,
+    projectNo: row.projectNo ?? row.project_no,
     materialNo: row.materialNo ?? row.material_no,
     materialName: row.materialName ?? row.material_name,
     moldNo: row.moldNo ?? row.mold_no,
     assemblyNo: row.assemblyNo ?? row.assembly_no,
+    sourceMonth: row.sourceMonth ?? row.source_month,
+    isCarryover: row.isCarryover ?? row.is_carryover,
+    carryoverReason: row.carryoverReason ?? row.carryover_reason,
+    taxIncluded: row.taxIncluded ?? row.tax_included,
     occurTime: row.occurTime ?? row.occur_time,
     taxPolicyCheckStatus: row.taxPolicyCheckStatus ?? row.tax_policy_check_status,
     taxPolicyCheckMessage: row.taxPolicyCheckMessage ?? row.tax_policy_check_message,
@@ -2466,6 +2634,16 @@ function statusClass(value) {
   if (['supplier_disputed', 'dispute_processing'].includes(value)) return 'status-pill warning'
   if (['internal_rejected', 'cancelled'].includes(value)) return 'status-pill danger'
   return 'status-pill muted'
+}
+function assemblyStatusText(value) {
+  const status = assemblyStatusOptions.find((item) => item.value !== '' && Number(item.value) === Number(value))
+  return status?.text || displayText(value)
+}
+function taxIncludedText(value) {
+  if (value === undefined || value === null || value === '') return '未返回'
+  if (value === true || Number(value) === 1) return '含税'
+  if (value === false || Number(value) === 0) return '未税'
+  return '未返回'
 }
 function archiveStatusText(row = {}) {
   if (row.archiveStatusLabel) return row.archiveStatusLabel
@@ -2716,7 +2894,7 @@ onShow(() => {
     return
   }
   if (!loaded.value) return
-  if (detailStatement.value?.id) {
+  if (detailOpen.value && detailStatement.value?.id) {
     refreshCurrentDetail().then(reloadList).catch((error) => toast.showErrorToast(error.message || '刷新当前对账单失败'))
   } else {
     reload()
@@ -2770,7 +2948,10 @@ onShow(() => {
 .table-cell.money { width:150rpx; text-align:right; }
 .table-cell.money.strong { color:#2563eb; font-weight:900; }
 .table-cell.status { width:170rpx; display:flex; align-items:center; justify-content:center; }
-.table-cell.archive { width:130rpx; text-align:center; }
+.table-cell.progress { width:260rpx; }
+.table-cell.archive { width:210rpx; text-align:center; }
+.archive-cell { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4rpx; }
+.archive-time { color:#64748b; font-size:20rpx; }
 .table-cell.action { width:260rpx; }
 .link-text { color:#2563eb; font-weight:900; }
 .action-links { display:flex; align-items:center; justify-content:center; }
@@ -2903,6 +3084,7 @@ onShow(() => {
 .launch-overview-head > view text { display:block; }.launch-overview-head > view text:first-child { color:#0f172a; font-size:27rpx; font-weight:900; }.launch-overview-head > view text:last-child { margin-top:5rpx; color:#64748b; font-size:20rpx; }
 .launch-overview-head button { width:auto; height:54rpx; margin:0; padding:0 18rpx; border:2rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; color:#2563eb; font-size:21rpx; }
 .launch-overview-list,.candidate-list { margin-top:14rpx; display:grid; gap:12rpx; }
+.candidate-load-more { width:100%; margin-top:4rpx; }
 .launch-overview-card { padding:16rpx; border:2rpx solid #e2e8f0; border-radius:14rpx; background:#fbfdff; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10rpx 16rpx; }
 .launch-overview-card > view text { display:block; }.launch-overview-card > view:first-child text:first-child { color:#0f172a; font-size:24rpx; font-weight:900; }.launch-overview-card > view text:last-child { margin-top:5rpx; color:#64748b; font-size:20rpx; }.launch-overview-card > view:nth-child(2) { text-align:right; }.launch-overview-card > view:nth-child(2) text:last-child { color:#0f172a; font-weight:900; }.launch-overview-card > text { grid-column:1 / span 2; color:#2563eb; font-size:21rpx; font-weight:900; text-align:right; }
 .candidate-query-btn { width:100%; height:68rpx; margin:22rpx 0 0; border:0; border-radius:14rpx; background:#2563eb; color:#fff; font-size:24rpx; font-weight:900; }

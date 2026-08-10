@@ -851,6 +851,13 @@
           "style": {
             "navigationBarTitleText": "对账单管理"
           }
+        },
+        {
+          "path": "statement/scrapUsage",
+          "style": {
+            "navigationBarTitleText": "闲置核查",
+            "disableScroll": true
+          }
         }
       ]
     },

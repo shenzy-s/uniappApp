@@ -189,6 +189,20 @@ export const reconcileStatementApi = {
     return ensureSuccess(await http.get('/reconcile/statement/launch-bootstrap', cleanQuery(params)), '加载对账发起数据失败')
   },
 
+  async scrapUsageRecords(params = {}) {
+    return ensureSuccess(
+      await http.get('/material/scrap/usage-record/list', cleanQuery(params)),
+      '加载闲置料使用记录失败'
+    )
+  },
+
+  async scrapUsageRecordDetail(decisionId) {
+    return ensureSuccess(
+      await http.get(`/material/scrap/usage-record/${encodeURIComponent(decisionId || '')}`),
+      '加载闲置料使用追溯失败'
+    )
+  },
+
   async detailReviews(statementId, detailId) {
     return ensureSuccess(
       await http.get(`/reconcile/statement/${encodeURIComponent(statementId || '')}/details/${encodeURIComponent(detailId || '')}/reviews`),

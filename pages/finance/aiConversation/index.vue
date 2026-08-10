@@ -545,8 +545,7 @@
         </scroll-view>
         <view class="finance-reconcile-dialog-footer">
           <button @click="closeFinanceReconcilePreview">关闭</button>
-          <button :disabled="reconcileDownloadBusy || !financeReconcileStatementId(activeFinanceReconcileTask)" @click="downloadStatement(activeFinanceReconcileTask)">{{ reconcileDownloadBusy ? '下载中' : '下载' }}</button>
-          <button :disabled="Boolean(financeReconcileSubmitting)" @click="previewToFinanceReconcileReview">{{ activeFinanceReconcileMissingRows.length ? '复核并审批' : '通过' }}</button>
+          <button class="reconcile-download-button" :disabled="reconcileDownloadBusy || !financeReconcileStatementId(activeFinanceReconcileTask)" @click="downloadStatement(activeFinanceReconcileTask)">{{ reconcileDownloadBusy ? '下载中' : '下载' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -678,7 +677,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { financeAiConversationApi } from '../api/finance/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
@@ -688,6 +687,11 @@ import {
   reconcileStatementReferenceKey
 } from '../../../api/reconcile/conversationNavigation'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import {
+  RECONCILE_CONVERSATION_POLL_INTERVAL,
+  reconcileConversationIsTerminal,
+  reconcileConversationProgressSignature
+} from '../../../utils/reconcileConversationPolling'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
@@ -738,6 +742,9 @@ const financeReconcileConversationLoading = ref(false)
 const financeReconcileConversationError = ref('')
 const financeReconcileConversationReference = ref({})
 let financeReconcileConversationLoadToken = 0
+let financeReconcileConversationPollTimer = null
+let financeReconcileConversationPolling = false
+let financeReconcileConversationProgressKey = ''
 const financeReconcileSubmittingState = ref({})
 const financeReconcileSubmitting = computed(() => financeReconcileTaskSubmittingAction(activeFinanceReconcileTask.value))
 const financeReconcileRowSavingState = ref({})
@@ -1372,7 +1379,7 @@ function financeReconcileLatestReview(detail = {}, row = {}) {
 function financeReconcileTaskReviewed(task = {}) {
   const detail = financeReconcileTaskDetail(task)
   const rows = financeReconcileDetailRows(task)
-  return Boolean(detail && rows.length && rows.every((row) => financeReconcileReviewForRow(detail, row)))
+  return Boolean(detail && rows.every((row) => financeReconcileReviewForRow(detail, row)))
 }
 
 function financeReconcileGroups(task = {}) {
@@ -1629,16 +1636,6 @@ async function handleFinanceReconcilePrimaryAction(task = {}) {
   } catch (error) {
     toast.showErrorToast(error?.message || '读取财务对账明细失败')
   }
-}
-
-async function previewToFinanceReconcileReview() {
-  financeReconcilePreviewPopup.value?.close?.()
-  if (!activeFinanceReconcileMissingRows.value.length) {
-    await approveActiveFinanceReconcile()
-    return
-  }
-  await new Promise((resolve) => setTimeout(resolve, 400))
-  openFinanceReconcileReview()
 }
 
 function financeReconcileRowSaving(row = {}) {
@@ -2266,12 +2263,41 @@ function financeReconcileTaskMatchesStatement(task = {}, statement = {}) {
   )
 }
 
+function clearFinanceReconcileConversationPollTimer() {
+  if (!financeReconcileConversationPollTimer) return
+  clearTimeout(financeReconcileConversationPollTimer)
+  financeReconcileConversationPollTimer = null
+}
+
+function pauseFinanceReconcileConversationPolling() {
+  financeReconcileConversationPolling = false
+  clearFinanceReconcileConversationPollTimer()
+  financeReconcileConversationLoadToken += 1
+  financeReconcileConversationLoading.value = false
+}
+
+function scheduleFinanceReconcileConversationPoll(detail = financeReconcileConversationDetail.value) {
+  clearFinanceReconcileConversationPollTimer()
+  if (
+    !financeReconcileConversationPolling
+    || !activeFinanceReconcileConversation.value
+    || (detail && reconcileConversationIsTerminal(detail))
+  ) return
+  financeReconcileConversationPollTimer = setTimeout(() => {
+    financeReconcileConversationPollTimer = null
+    void loadFinanceReconcileConversation(true, { background: true })
+  }, RECONCILE_CONVERSATION_POLL_INTERVAL)
+}
+
 function clearFinanceReconcileConversationDetail() {
+  financeReconcileConversationPolling = false
+  clearFinanceReconcileConversationPollTimer()
   financeReconcileConversationLoadToken += 1
   financeReconcileConversationDetail.value = null
   financeReconcileConversationDetailKey.value = ''
   financeReconcileConversationLoading.value = false
   financeReconcileConversationError.value = ''
+  financeReconcileConversationProgressKey = ''
 }
 
 function clearFinanceReconcileConversation() {
@@ -2347,11 +2373,18 @@ async function resolveFinanceReconcileConversationDetail(reference = {}) {
   return detail
 }
 
-async function loadFinanceReconcileConversation(force = false) {
-  if (!activeFinanceReconcileConversation.value || financeReconcileConversationLoading.value) return
+async function loadFinanceReconcileConversation(force = false, { background = false } = {}) {
+  if (!activeFinanceReconcileConversation.value) {
+    pauseFinanceReconcileConversationPolling()
+    return
+  }
+  if (financeReconcileConversationLoading.value) return
+  financeReconcileConversationPolling = true
+  clearFinanceReconcileConversationPollTimer()
   const reference = activeFinanceReconcileConversationReference.value
   const referenceKey = reconcileStatementReferenceKey(reference)
   if (!referenceKey) {
+    financeReconcileConversationPolling = false
     financeReconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
     return
   }
@@ -2359,19 +2392,30 @@ async function loadFinanceReconcileConversation(force = false) {
     !force
     && financeReconcileConversationDetail.value
     && financeReconcileConversationDetailKey.value === referenceKey
-  ) return
+  ) {
+    scheduleFinanceReconcileConversationPoll()
+    return
+  }
   const requestToken = ++financeReconcileConversationLoadToken
-  financeReconcileConversationLoading.value = true
-  financeReconcileConversationError.value = ''
-  activeFinanceReconcileTask.value = null
+  if (!background || !financeReconcileConversationDetail.value) financeReconcileConversationLoading.value = true
+  if (!background) financeReconcileConversationError.value = ''
+  if (!background) activeFinanceReconcileTask.value = null
   try {
     const detail = await resolveFinanceReconcileConversationDetail(reference)
     if (
       requestToken !== financeReconcileConversationLoadToken
       || reconcileStatementReferenceKey(activeFinanceReconcileConversationReference.value) !== referenceKey
     ) return
+    const nextProgressKey = reconcileConversationProgressSignature(detail)
+    const progressChanged = Boolean(
+      financeReconcileConversationProgressKey
+      && nextProgressKey
+      && financeReconcileConversationProgressKey !== nextProgressKey
+    )
     financeReconcileConversationDetail.value = detail
     financeReconcileConversationDetailKey.value = referenceKey
+    financeReconcileConversationProgressKey = nextProgressKey
+    financeReconcileConversationError.value = ''
     const task = await findFinanceReconcileTask({
       id: reference.statementId,
       statementNo: reference.statementNo
@@ -2387,18 +2431,20 @@ async function loadFinanceReconcileConversation(force = false) {
         [financeReconcileTaskStateKey(task)]: detail
       }
     }
+    if (progressChanged) void loadTodo()
   } catch (error) {
     if (
       requestToken === financeReconcileConversationLoadToken
       && reconcileStatementReferenceKey(activeFinanceReconcileConversationReference.value) === referenceKey
     ) {
-      financeReconcileConversationDetail.value = null
-      financeReconcileConversationDetailKey.value = ''
-      financeReconcileConversationError.value = error?.message || '读取正式对账单失败'
+      if (!background || !financeReconcileConversationDetail.value) {
+        financeReconcileConversationError.value = error?.message || '读取正式对账单失败'
+      }
     }
   } finally {
     if (requestToken === financeReconcileConversationLoadToken) {
       financeReconcileConversationLoading.value = false
+      scheduleFinanceReconcileConversationPoll()
     }
   }
 }
@@ -2757,10 +2803,16 @@ onLoad(() => {
 })
 
 onShow(() => {
-  if (initialized.value) return
-  initialized.value = true
-  loadTodo()
+  if (!initialized.value) {
+    initialized.value = true
+    loadTodo()
+  }
+  if (activeFinanceReconcileConversation.value) {
+    void loadFinanceReconcileConversation(true, { background: Boolean(financeReconcileConversationDetail.value) })
+  }
 })
+onHide(() => pauseFinanceReconcileConversationPolling())
+onUnload(() => pauseFinanceReconcileConversationPolling())
 </script>
 
 <style scoped>
@@ -2798,6 +2850,7 @@ onShow(() => {
 .message-divider{height:2rpx;background:#e2e8f0;margin:2rpx 0}
 .finance-reconcile-group{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.finance-reconcile-group-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.finance-reconcile-group-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.finance-reconcile-group-head>view>view{min-width:0;display:grid;gap:4rpx}.finance-reconcile-group-head text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.finance-reconcile-group-head text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-task-list{padding:13rpx;display:grid;gap:14rpx}.finance-reconcile-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.finance-reconcile-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:5rpx}.finance-reconcile-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.finance-reconcile-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4}.finance-reconcile-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.finance-reconcile-stage{padding:4rpx 10rpx;border-radius:999rpx;background:#eef2ff;color:#4338ca;font-size:19rpx;font-weight:900}.finance-reconcile-task-head button{width:auto;min-height:50rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.finance-reconcile-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.finance-reconcile-task-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.finance-reconcile-task-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.finance-reconcile-task-meta text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-task-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.finance-reconcile-message{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#f8fafc;color:#64748b;font-size:20rpx}.finance-reconcile-message.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c}.finance-reconcile-overview{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:9rpx}.finance-reconcile-overview>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.finance-reconcile-overview>view:first-child text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-overview>view:first-child text:last-child{font-size:18rpx;color:#64748b}.finance-reconcile-overview-row{padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-overview-row text:first-child{font-size:20rpx;font-weight:900}.finance-reconcile-overview-row text:not(:first-child){font-size:18rpx;color:#64748b}.finance-reconcile-task-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.finance-reconcile-task-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.finance-reconcile-task-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.finance-reconcile-task-actions button[disabled]{opacity:.45}
 .finance-reconcile-dialog,.finance-reconcile-review-dialog{height:90vh;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.finance-reconcile-review-dialog{height:94vh}.finance-reconcile-chain-dialog{height:68vh;padding:22rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-radius:22rpx 22rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.finance-reconcile-dialog-head{padding-bottom:14rpx;border-bottom:1rpx solid #dbe4ef;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-dialog-head>view:first-child{min-width:0;display:grid;gap:4rpx}.finance-reconcile-dialog-head>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.finance-reconcile-dialog-head>view:first-child text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-dialog-head>button,.finance-reconcile-review-head-actions>button:last-child{flex:0 0 54rpx;width:54rpx;height:54rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:center;justify-content:center}.finance-reconcile-review-head-actions{display:flex;align-items:center;gap:8rpx}.finance-reconcile-review-head-actions>button:first-child{width:auto;min-height:54rpx;margin:0;padding:0 12rpx;border:1rpx solid #b8d7cd;border-radius:9rpx;background:#f3faf7;color:#2f6f5f;font-size:19rpx;font-weight:900}.finance-reconcile-dialog-scroll{flex:1;min-height:0}.finance-reconcile-dialog-content{padding:15rpx 0;display:grid;gap:13rpx}.finance-reconcile-overview-card,.finance-reconcile-dialog-section{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#fff;display:grid;gap:12rpx}.finance-reconcile-overview-card>text{font-size:24rpx;font-weight:900;color:#0f172a;line-height:1.4}.finance-reconcile-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;background:#e2e8f0}.finance-reconcile-summary-grid>view{min-width:0;padding:11rpx;background:#f8fafc;display:grid;gap:4rpx}.finance-reconcile-summary-grid text:first-child{font-size:18rpx;color:#64748b}.finance-reconcile-summary-grid text:last-child{font-size:20rpx;font-weight:900;color:#0f172a;word-break:break-all}.finance-reconcile-section-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.finance-reconcile-section-head text:first-child{font-size:24rpx;font-weight:900}.finance-reconcile-section-head text:last-child{font-size:19rpx;color:#64748b}.finance-reconcile-preview-row,.finance-reconcile-review-row{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.finance-reconcile-preview-row>view:first-child,.finance-reconcile-review-row>view:first-child{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-preview-row>view:first-child text:first-child,.finance-reconcile-review-row>view:first-child text:first-child{min-width:0;font-size:21rpx;font-weight:900}.finance-reconcile-preview-row>view:first-child text:last-child,.finance-reconcile-review-row>view:first-child text:last-child{flex:0 0 auto;font-size:20rpx;font-weight:900}.finance-reconcile-preview-row>text,.finance-reconcile-review-row>text{font-size:19rpx;color:#64748b;line-height:1.45}.finance-reconcile-preview-row>button{justify-self:end;width:auto;min-height:48rpx;margin:0;padding:0 12rpx;border:1rpx solid #bfdbfe;border-radius:8rpx;background:#eff6ff;color:#1d4ed8;font-size:19rpx;font-weight:900}.finance-reconcile-flow-row{padding:12rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.finance-reconcile-flow-row>view{min-width:0;display:grid;gap:3rpx}.finance-reconcile-flow-row>view text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-flow-row>view text:last-child,.finance-reconcile-flow-row>text{font-size:18rpx;color:#64748b}.finance-reconcile-dialog-footer,.finance-reconcile-review-footer{padding-top:14rpx;border-top:1rpx solid #dbe4ef;display:flex;gap:10rpx}.finance-reconcile-dialog-footer button,.finance-reconcile-review-footer button{flex:1;min-height:66rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#fff;color:#3f7d6d;font-size:22rpx;font-weight:900}.finance-reconcile-dialog-footer button:last-child,.finance-reconcile-review-footer button:last-child{background:#3f7d6d;color:#fff}.finance-reconcile-dialog-footer button[disabled],.finance-reconcile-review-footer button[disabled],.finance-reconcile-review-head-actions button[disabled]{opacity:.45}.finance-reconcile-review-row.rejected{border-color:#fecaca;background:#fff7f7}.finance-reconcile-review-amounts{display:grid;grid-template-columns:1fr 1fr;gap:8rpx}.finance-reconcile-review-amounts>view{padding:9rpx;border:1rpx solid #e2e8f0;border-radius:8rpx;background:#fff;display:grid;gap:3rpx}.finance-reconcile-review-amounts text:first-child{font-size:17rpx;color:#64748b}.finance-reconcile-review-amounts text:last-child{font-size:20rpx;font-weight:900}.finance-reconcile-review-row>input{min-height:58rpx;padding:0 12rpx;border:1rpx solid #dbe4ef;border-radius:9rpx;background:#fff;font-size:20rpx}.finance-reconcile-review-actions{display:grid;grid-template-columns:1fr 1fr;gap:8rpx}.finance-reconcile-review-actions button{min-height:54rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:9rpx;background:#3f7d6d;color:#fff;font-size:20rpx;font-weight:900}.finance-reconcile-review-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.finance-reconcile-review-footer{align-items:center}.finance-reconcile-review-footer>text{flex:1.4;font-size:18rpx;color:#64748b;line-height:1.35}.finance-reconcile-review-footer>button{flex:.8}.finance-reconcile-chain-node{padding:13rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:flex;align-items:flex-start;gap:12rpx}.finance-reconcile-chain-node>text{flex:0 0 40rpx;width:40rpx;height:40rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:18rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.finance-reconcile-chain-node>view{min-width:0;display:grid;gap:4rpx}.finance-reconcile-chain-node>view text:first-child{font-size:21rpx;font-weight:900}.finance-reconcile-chain-node>view text:not(:first-child){font-size:18rpx;color:#64748b}
+.finance-reconcile-dialog-footer button.reconcile-download-button{background:#fff;color:#3f7d6d}
 .finance-reconcile-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:18rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:first-child{display:grid;gap:5rpx}.finance-reconcile-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900}.finance-reconcile-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.finance-reconcile-reject-dialog textarea{width:100%;min-height:150rpx;padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;font-size:21rpx;box-sizing:border-box}.finance-reconcile-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.finance-reconcile-reject-dialog>view:last-child button{min-height:62rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:9rpx;background:#fff;color:#475569;font-size:21rpx;font-weight:900}.finance-reconcile-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.finance-reconcile-reject-dialog button[disabled]{opacity:.45}
 .finance-reconcile-dispute-summary{padding:13rpx;border:2rpx solid #ef4444;border-radius:10rpx;background:#fff1f2;display:grid;gap:7rpx}.finance-reconcile-dispute-summary>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.finance-reconcile-dispute-summary>view text:first-child{color:#991b1b;font-size:21rpx;font-weight:900}.finance-reconcile-dispute-summary>view text:last-child{padding:4rpx 8rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:17rpx;font-weight:900}.finance-reconcile-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.finance-reconcile-preview-row.disputed,.finance-reconcile-review-row.disputed{border:2rpx solid #ef4444;background:#fff1f2}.finance-reconcile-line-dispute{padding:10rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.finance-reconcile-line-dispute>text{color:#7f1d1d;font-size:18rpx;line-height:1.45}.finance-reconcile-line-dispute>text:first-child{font-weight:900;color:#b91c1c}
 .finance-reconcile-chain-note{padding:7rpx 9rpx;border-radius:8rpx;background:#fff7ed;color:#b45309!important}

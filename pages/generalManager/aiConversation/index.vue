@@ -564,7 +564,6 @@
         <view class="gm-reconcile-dialog-footer">
           <button @click="closeGeneralManagerReconcilePreview">关闭</button>
           <button class="reconcile-download-button" :disabled="reconcileDownloadBusy || !generalManagerReconcileStatementId(activeGeneralManagerReconcileTask)" @click="downloadStatement(activeGeneralManagerReconcileTask)">{{ reconcileDownloadBusy ? '下载中' : '下载' }}</button>
-          <button v-if="generalManagerReconcileWorkflowTaskId(activeGeneralManagerReconcileTask)" :disabled="generalManagerReconcileTaskSubmitting(activeGeneralManagerReconcileTask)" @click="approveGeneralManagerReconcile(activeGeneralManagerReconcileTask)">确认通过</button>
         </view>
       </view>
     </uni-popup>
@@ -988,7 +987,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { generalManagerAiConversationApi } from '../api/generalManager/aiConversation'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
@@ -998,6 +997,11 @@ import {
   reconcileStatementReferenceKey
 } from '../../../api/reconcile/conversationNavigation'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import {
+  RECONCILE_CONVERSATION_POLL_INTERVAL,
+  reconcileConversationIsTerminal,
+  reconcileConversationProgressSignature
+} from '../../../utils/reconcileConversationPolling'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
@@ -1054,6 +1058,9 @@ const generalManagerReconcileConversationDetailKey = ref('')
 const generalManagerReconcileConversationLoading = ref(false)
 const generalManagerReconcileConversationError = ref('')
 let generalManagerReconcileConversationLoadToken = 0
+let generalManagerReconcileConversationPollTimer = null
+let generalManagerReconcileConversationPolling = false
+let generalManagerReconcileConversationProgressKey = ''
 const priceApprovalPopup = ref(null)
 const priceApprovalLoading = ref(false)
 const priceApprovalError = ref('')
@@ -1185,12 +1192,38 @@ const activeGeneralManagerReconcileReference = computed(() => {
     )
   }
 })
+function clearGeneralManagerReconcileConversationPollTimer() {
+  if (!generalManagerReconcileConversationPollTimer) return
+  clearTimeout(generalManagerReconcileConversationPollTimer)
+  generalManagerReconcileConversationPollTimer = null
+}
+function pauseGeneralManagerReconcileConversationPolling() {
+  generalManagerReconcileConversationPolling = false
+  clearGeneralManagerReconcileConversationPollTimer()
+  generalManagerReconcileConversationLoadToken += 1
+  generalManagerReconcileConversationLoading.value = false
+}
+function scheduleGeneralManagerReconcileConversationPoll(detail = generalManagerReconcileConversationDetail.value) {
+  clearGeneralManagerReconcileConversationPollTimer()
+  if (
+    !generalManagerReconcileConversationPolling
+    || !activeGeneralManagerReconcileConversation.value
+    || (detail && reconcileConversationIsTerminal(detail))
+  ) return
+  generalManagerReconcileConversationPollTimer = setTimeout(() => {
+    generalManagerReconcileConversationPollTimer = null
+    void loadGeneralManagerReconcileConversation(true, { background: true })
+  }, RECONCILE_CONVERSATION_POLL_INTERVAL)
+}
 function clearGeneralManagerReconcileConversationDetail() {
+  generalManagerReconcileConversationPolling = false
+  clearGeneralManagerReconcileConversationPollTimer()
   generalManagerReconcileConversationLoadToken += 1
   generalManagerReconcileConversationDetail.value = null
   generalManagerReconcileConversationDetailKey.value = ''
   generalManagerReconcileConversationLoading.value = false
   generalManagerReconcileConversationError.value = ''
+  generalManagerReconcileConversationProgressKey = ''
 }
 const activeGeneralManagerReconcileConversationStatement = computed(() => record(generalManagerReconcileConversationDetail.value?.statement))
 const activeGeneralManagerReconcileConversationRows = computed(() => normalizeList(
@@ -4236,18 +4269,28 @@ async function resolveGeneralManagerReconcileConversationDetail(reference = {}) 
   return detail
 }
 
-async function loadGeneralManagerReconcileConversation(force = false) {
-  if (!activeGeneralManagerReconcileConversation.value || generalManagerReconcileConversationLoading.value) return
+async function loadGeneralManagerReconcileConversation(force = false, { background = false } = {}) {
+  if (!activeGeneralManagerReconcileConversation.value) {
+    pauseGeneralManagerReconcileConversationPolling()
+    return
+  }
+  if (generalManagerReconcileConversationLoading.value) return
+  generalManagerReconcileConversationPolling = true
+  clearGeneralManagerReconcileConversationPollTimer()
   const reference = activeGeneralManagerReconcileReference.value
   const referenceKey = reconcileStatementReferenceKey(reference)
   if (!referenceKey) {
+    generalManagerReconcileConversationPolling = false
     generalManagerReconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
     return
   }
-  if (!force && generalManagerReconcileConversationDetail.value && generalManagerReconcileConversationDetailKey.value === referenceKey) return
+  if (!force && generalManagerReconcileConversationDetail.value && generalManagerReconcileConversationDetailKey.value === referenceKey) {
+    scheduleGeneralManagerReconcileConversationPoll()
+    return
+  }
   const requestToken = ++generalManagerReconcileConversationLoadToken
-  generalManagerReconcileConversationLoading.value = true
-  generalManagerReconcileConversationError.value = ''
+  if (!background || !generalManagerReconcileConversationDetail.value) generalManagerReconcileConversationLoading.value = true
+  if (!background) generalManagerReconcileConversationError.value = ''
   try {
     const detail = await resolveGeneralManagerReconcileConversationDetail(
       reference
@@ -4256,20 +4299,30 @@ async function loadGeneralManagerReconcileConversation(force = false) {
       requestToken !== generalManagerReconcileConversationLoadToken
       || reconcileStatementReferenceKey(activeGeneralManagerReconcileReference.value) !== referenceKey
     ) return
+    const nextProgressKey = reconcileConversationProgressSignature(detail)
+    const progressChanged = Boolean(
+      generalManagerReconcileConversationProgressKey
+      && nextProgressKey
+      && generalManagerReconcileConversationProgressKey !== nextProgressKey
+    )
     generalManagerReconcileConversationDetail.value = detail
     generalManagerReconcileConversationDetailKey.value = referenceKey
+    generalManagerReconcileConversationProgressKey = nextProgressKey
+    generalManagerReconcileConversationError.value = ''
+    if (progressChanged) void loadTodo()
   } catch (error) {
     if (
       requestToken === generalManagerReconcileConversationLoadToken
       && reconcileStatementReferenceKey(activeGeneralManagerReconcileReference.value) === referenceKey
     ) {
-      generalManagerReconcileConversationDetail.value = null
-      generalManagerReconcileConversationDetailKey.value = ''
-      generalManagerReconcileConversationError.value = error?.message || '读取正式对账单失败'
+      if (!background || !generalManagerReconcileConversationDetail.value) {
+        generalManagerReconcileConversationError.value = error?.message || '读取正式对账单失败'
+      }
     }
   } finally {
     if (requestToken === generalManagerReconcileConversationLoadToken) {
       generalManagerReconcileConversationLoading.value = false
+      scheduleGeneralManagerReconcileConversationPoll()
     }
   }
 }
@@ -4606,10 +4659,16 @@ onLoad(() => {
 })
 
 onShow(() => {
-  if (initialized.value) return
-  initialized.value = true
-  loadTodo()
+  if (!initialized.value) {
+    initialized.value = true
+    loadTodo()
+  }
+  if (activeGeneralManagerReconcileConversation.value) {
+    void loadGeneralManagerReconcileConversation(true, { background: Boolean(generalManagerReconcileConversationDetail.value) })
+  }
 })
+onHide(() => pauseGeneralManagerReconcileConversationPolling())
+onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 </script>
 
 <style scoped>

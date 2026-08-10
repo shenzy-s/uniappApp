@@ -18,12 +18,12 @@ const statementApis = [
   source('../pages/reconcile/api/reconcile/statement.js'),
 ]
 
-test('supplier and processor entries take precedence over overlapping internal permissions', () => {
+test('formal ERP list permission determines the internal portal and ERP authority determines the external actor', () => {
   assert.match(statementPage, /const activeRoleKeys = ref\(getCurrentRoleKeys\(\)\)/)
   assert.match(statementPage, /resolveReconcileActorType\(activeRoleKeys\.value, entryMode\.value\)/)
-  assert.match(statementPage, /const isInternalUser = computed\(\(\) => !isExternalPortalUser\.value && hasAnyPermission/)
-  assert.match(statementPage, /const isExternalUser = computed\(\(\) => isExternalPortalUser\.value \|\| !isInternalUser\.value\)/)
-  assert.match(statementPage, /const externalActorType = computed\(\(\) => entryActorType\.value \|\| trimText/)
+  assert.match(statementPage, /const isInternalUser = computed\(\(\) => hasAnyPermission\(\['reconcile:statement:list'\]\)\)/)
+  assert.match(statementPage, /const isExternalUser = computed\(\(\) => !isInternalUser\.value\)/)
+  assert.match(statementPage, /const externalActorType = computed\(\(\) => trimText\([\s\S]*?externalWorkbenchSummary[\s\S]*?\) \|\| entryActorType\.value\)/)
   for (const guard of guards) {
     assert.match(guard, /export function getCurrentRoleKeys\(\)/)
     assert.match(guard, /const roles = getCurrentRoleKeys\(\)/)

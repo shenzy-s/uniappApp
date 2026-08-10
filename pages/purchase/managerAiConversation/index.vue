@@ -224,6 +224,19 @@
             <view v-else-if="reconcileConversationError" class="state-card error"><text>{{ reconcileConversationError }}</text><button @click="loadActiveReconcileConversation(true)">重试</button></view>
             <template v-else-if="reconcileConversationDetail">
               <view class="reconcile-conversation-summary"><view v-for="item in reconcileConversationSummaryItems" :key="item.label"><text>{{ item.label }}</text><text>{{ item.value }}</text></view></view>
+              <scroll-view v-if="reconcileConversationApprovalSteps.length" scroll-x class="reconcile-conversation-flow">
+                <view class="reconcile-conversation-flow-steps">
+                  <view
+                    v-for="step in reconcileConversationApprovalSteps"
+                    :key="`${step.stepCode || step.step_code}-${step.id || step.stepOrder || step.step_order}`"
+                    :class="['reconcile-conversation-flow-step', { done: reconcileConversationStepDone(step) }]"
+                  >
+                    <text class="reconcile-conversation-flow-dot"></text>
+                    <text>{{ step.stepName || step.step_name || '流程节点' }}</text>
+                    <text>{{ step.statusLabel || step.status_label || workflowStatusLabel(step) }}</text>
+                  </view>
+                </view>
+              </scroll-view>
               <button class="reconcile-conversation-open" @click="openActiveReconcileDetail"><text>查看正式对账单与审批流程</text><uni-icons type="right" size="16" color="#2563eb" /></button>
             </template>
           </view>
@@ -429,12 +442,8 @@
             </view>
           </view>
         </scroll-view>
-        <view class="reconcile-preview-actions">
-          <template v-if="activeReconcileWorkflowTask">
-            <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="openReconcileWorkflowReject(activeReconcileWorkflowTask)">{{ reconcileWorkflowRejectLabel(activeReconcileWorkflowTask) }}</button>
-            <button :disabled="reconcileWorkflowTaskSubmitting(activeReconcileWorkflowTask)" @click="approveReconcileWorkflowTask(activeReconcileWorkflowTask)">{{ reconcileWorkflowApproveLabel(activeReconcileWorkflowTask) }}</button>
-          </template>
-          <template v-else>
+        <view v-if="!activeReconcileWorkflowTask" class="reconcile-preview-actions">
+          <template>
             <button @click="closeReconcilePreview">{{ reconcilePreviewGenerated ? '关闭' : '返回选择' }}</button>
             <button v-if="!reconcilePreviewGenerated" :disabled="!selectedReconcileRows.length || !!reconcileBusy" @click="generateReconcileSelection">{{ reconcileBusy === 'generate' ? '生成中...' : '确认生成对账单' }}</button>
           </template>
@@ -536,7 +545,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
@@ -583,6 +592,11 @@ import {
   reconcileConversationNavigationApi,
   reconcileStatementReferenceKey
 } from '../../../api/reconcile/conversationNavigation'
+import {
+  RECONCILE_CONVERSATION_POLL_INTERVAL,
+  reconcileConversationIsTerminal,
+  reconcileConversationProgressSignature
+} from '../../../utils/reconcileConversationPolling'
 import { assertAgentReconcileAction } from '../api/reconcile/agentContinuation'
 import {
   RECONCILE_CANDIDATE_SELECTION_LIMIT,
@@ -678,6 +692,9 @@ const reconcileConversationDetailKey = ref('')
 const reconcileConversationLoading = ref(false)
 const reconcileConversationError = ref('')
 let reconcileConversationLoadToken = 0
+let reconcileConversationPollTimer = null
+let reconcileConversationPolling = false
+let reconcileConversationProgressKey = ''
 const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -966,12 +983,38 @@ const activeReconcileReference = computed(() => {
   )
   return { statementId: statementId > 0 ? statementId : 0, statementNo, taskId }
 })
+function clearReconcileConversationPollTimer() {
+  if (!reconcileConversationPollTimer) return
+  clearTimeout(reconcileConversationPollTimer)
+  reconcileConversationPollTimer = null
+}
+function pauseReconcileConversationPolling() {
+  reconcileConversationPolling = false
+  clearReconcileConversationPollTimer()
+  reconcileConversationLoadToken += 1
+  reconcileConversationLoading.value = false
+}
+function scheduleReconcileConversationPoll(detail = reconcileConversationDetail.value) {
+  clearReconcileConversationPollTimer()
+  if (
+    !reconcileConversationPolling
+    || !activeReconcileConversation.value
+    || (detail && reconcileConversationIsTerminal(detail))
+  ) return
+  reconcileConversationPollTimer = setTimeout(() => {
+    reconcileConversationPollTimer = null
+    void loadActiveReconcileConversation(true, { background: true })
+  }, RECONCILE_CONVERSATION_POLL_INTERVAL)
+}
 function clearReconcileConversationDetail() {
+  reconcileConversationPolling = false
+  clearReconcileConversationPollTimer()
   reconcileConversationLoadToken += 1
   reconcileConversationDetail.value = null
   reconcileConversationDetailKey.value = ''
   reconcileConversationLoading.value = false
   reconcileConversationError.value = ''
+  reconcileConversationProgressKey = ''
 }
 const normalizedReconcileConversationDetail = computed(() => reconcileResponseData(record(reconcileConversationDetail.value)))
 const activeReconcileConversationTitle = computed(() => {
@@ -992,6 +1035,17 @@ const reconcileConversationSummaryItems = computed(() => {
     { label: '价税合计', value: formatReconcileAmount(data.amountWithTax ?? data.amount_with_tax, currency) }
   ]
 })
+const reconcileConversationApprovalSteps = computed(() => normalizeList(
+  normalizedReconcileConversationDetail.value.approvalSteps
+  || normalizedReconcileConversationDetail.value.approval_steps
+  || normalizedReconcileConversationDetail.value.workflowSteps
+  || normalizedReconcileConversationDetail.value.workflow_steps
+  || normalizedReconcileConversationDetail.value.steps
+).sort((left, right) => Number(left.stepOrder ?? left.step_order) - Number(right.stepOrder ?? right.step_order)))
+function reconcileConversationStepDone(step = {}) {
+  if (step.done === true) return true
+  return ['approved', 'completed', 'done', 'passed'].includes(firstText(step.status).toLowerCase())
+}
 const purchaseWorkbenchGroups = computed(() => {
   const molds = new Map()
   workbenchRows.value.forEach((source, index) => {
@@ -1338,18 +1392,28 @@ async function getReconcileStatementByReference(reference = {}) {
   return { code: 400, message: '当前对账记录缺少正式单据标识。' }
 }
 
-async function loadActiveReconcileConversation(force = false) {
-  if (!activeReconcileConversation.value || reconcileConversationLoading.value) return
+async function loadActiveReconcileConversation(force = false, { background = false } = {}) {
+  if (!activeReconcileConversation.value) {
+    pauseReconcileConversationPolling()
+    return
+  }
+  if (reconcileConversationLoading.value) return
+  reconcileConversationPolling = true
+  clearReconcileConversationPollTimer()
   const reference = activeReconcileReference.value
   const referenceKey = reconcileStatementReferenceKey(reference)
   if (!reference.statementId && !reference.statementNo) {
+    reconcileConversationPolling = false
     reconcileConversationError.value = '当前对账会话缺少正式对账单引用。'
     return
   }
-  if (!force && reconcileConversationDetail.value && reconcileConversationDetailKey.value === referenceKey) return
+  if (!force && reconcileConversationDetail.value && reconcileConversationDetailKey.value === referenceKey) {
+    scheduleReconcileConversationPoll()
+    return
+  }
   const requestToken = ++reconcileConversationLoadToken
-  reconcileConversationLoading.value = true
-  reconcileConversationError.value = ''
+  if (!background || !reconcileConversationDetail.value) reconcileConversationLoading.value = true
+  if (!background) reconcileConversationError.value = ''
   try {
     const result = await getReconcileStatementByReference(reference)
     if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '读取正式对账单失败')
@@ -1357,20 +1421,34 @@ async function loadActiveReconcileConversation(force = false) {
       requestToken !== reconcileConversationLoadToken
       || reconcileStatementReferenceKey(activeReconcileReference.value) !== referenceKey
     ) return
-    reconcileConversationDetail.value = {
+    const nextDetail = {
       ...reconcileResponseData(result.data),
       resultMode: 'generated'
     }
+    const nextProgressKey = reconcileConversationProgressSignature(nextDetail)
+    const progressChanged = Boolean(
+      reconcileConversationProgressKey
+      && nextProgressKey
+      && reconcileConversationProgressKey !== nextProgressKey
+    )
+    reconcileConversationDetail.value = nextDetail
     reconcileConversationDetailKey.value = referenceKey
+    reconcileConversationProgressKey = nextProgressKey
+    reconcileConversationError.value = ''
+    if (progressChanged) void refreshTodoPage()
   } catch (error) {
     if (
       requestToken === reconcileConversationLoadToken
       && reconcileStatementReferenceKey(activeReconcileReference.value) === referenceKey
+      && (!background || !reconcileConversationDetail.value)
     ) {
       reconcileConversationError.value = error?.message || '读取正式对账单失败'
     }
   } finally {
-    if (requestToken === reconcileConversationLoadToken) reconcileConversationLoading.value = false
+    if (requestToken === reconcileConversationLoadToken) {
+      reconcileConversationLoading.value = false
+      scheduleReconcileConversationPoll()
+    }
   }
 }
 function openActiveReconcileDetail() {
@@ -2935,7 +3013,12 @@ onShow(async () => {
   if (lastTodoRefreshAt.value && Date.now() - lastTodoRefreshAt.value > REFRESH_INTERVAL) {
     refreshTodoPage()
   }
+  if (activeReconcileConversation.value) {
+    void loadActiveReconcileConversation(true, { background: Boolean(reconcileConversationDetail.value) })
+  }
 })
+onHide(() => pauseReconcileConversationPolling())
+onUnload(() => pauseReconcileConversationPolling())
 </script>
 
 <style scoped>
@@ -2955,6 +3038,7 @@ onShow(async () => {
 .reconcile-chain-popup{height:76vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.reconcile-chain-scroll{flex:1;min-height:0;padding:18rpx 0}.reconcile-chain-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx;margin-bottom:12rpx}.reconcile-chain-summary>view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;display:grid;gap:5rpx}.reconcile-chain-summary>view:last-child{grid-column:1/-1}.reconcile-chain-summary text:first-child{font-size:18rpx;color:#64748b}.reconcile-chain-summary text:last-child{font-size:21rpx;font-weight:900;color:#0f172a;word-break:break-all}.reconcile-chain-overview{margin-bottom:12rpx;padding:13rpx;border:1rpx solid #cfe0da;border-radius:10rpx;background:#f1f7f5;display:grid;gap:5rpx}.reconcile-chain-overview text:first-child{font-size:22rpx;font-weight:900;color:#0f172a}.reconcile-chain-overview text:nth-child(2){font-size:19rpx;color:#2f6f5f}.reconcile-chain-overview text:last-child{font-size:18rpx;color:#64748b}.reconcile-chain-list{display:grid;gap:12rpx}.reconcile-chain-node{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:flex-start;gap:13rpx}.reconcile-chain-index{flex:0 0 44rpx;width:44rpx;height:44rpx;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-size:20rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.reconcile-chain-node>view:last-child{min-width:0;flex:1;display:grid;gap:6rpx}.reconcile-chain-node-head{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-chain-node-head text:first-child{font-size:23rpx;font-weight:900;color:#0f172a}.reconcile-chain-node-head text:last-child{font-size:17rpx;color:#047857}.reconcile-chain-document-no{font-size:20rpx;font-weight:800;color:#334155;word-break:break-all}.reconcile-chain-node>view:last-child>text:not(.reconcile-chain-document-no){font-size:19rpx;color:#64748b;line-height:1.45}.reconcile-chain-node-note{padding:7rpx;border-radius:7rpx;background:#fff7ed;color:#b45309!important}
 .reconcile-chain-node.tone-deduction .reconcile-chain-index{background:#fff8eb;color:#9a4c08}.reconcile-chain-node.tone-exception .reconcile-chain-index{background:#f7f2ff;color:#6d28d9}
 .reconcile-conversation-card{margin:0 auto 18rpx;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:16rpx;background:#f8fbff;display:grid;gap:15rpx}.reconcile-conversation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-conversation-head>view{min-width:0;display:grid;gap:5rpx}.reconcile-conversation-head>view text:first-child{font-size:27rpx;font-weight:900;color:#1e3a8a}.reconcile-conversation-head>view text:last-child{font-size:20rpx;color:#64748b}.reconcile-conversation-head>button{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #d6e1ee;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:center}.reconcile-conversation-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx}.reconcile-conversation-summary>view{min-width:0;padding:12rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;display:grid;gap:4rpx}.reconcile-conversation-summary text:first-child{font-size:18rpx;color:#94a3b8}.reconcile-conversation-summary text:last-child{font-size:22rpx;font-weight:800;color:#334155;word-break:break-all}.reconcile-conversation-open{width:100%;min-height:64rpx;margin:0;padding:0 15rpx;border:1rpx solid #bfdbfe;border-radius:11rpx;background:#eff6ff;color:#1d4ed8;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:space-between}
+.reconcile-conversation-flow{width:100%;padding:4rpx 0}.reconcile-conversation-flow-steps{min-width:720rpx;display:grid;grid-template-columns:repeat(5,minmax(130rpx,1fr));align-items:start}.reconcile-conversation-flow-step{position:relative;display:grid;justify-items:center;gap:6rpx;color:#64748b;font-size:19rpx;text-align:center}.reconcile-conversation-flow-step:before{content:"";position:absolute;top:11rpx;left:-50%;right:50%;height:2rpx;background:#bfdbfe}.reconcile-conversation-flow-step:first-child:before{display:none}.reconcile-conversation-flow-dot{width:22rpx;height:22rpx;border:4rpx solid #93c5fd;border-radius:50%;background:#fff;box-sizing:border-box;z-index:1}.reconcile-conversation-flow-step.done .reconcile-conversation-flow-dot{border-color:#2563eb;background:#dbeafe}.reconcile-conversation-flow-step text:nth-child(2){color:#0f172a;font-weight:800}.reconcile-conversation-flow-step text:nth-child(3){color:#64748b}
 .reconcile-approval-section>.reconcile-preview-section-head>view{display:grid;gap:3rpx}.reconcile-approval-section>.reconcile-preview-section-head>view>text:first-child{font-size:25rpx;font-weight:900;color:#0f172a}.reconcile-approval-section>.reconcile-preview-section-head>view>text:last-child{font-size:19rpx;font-weight:400;color:#64748b}.reconcile-approval-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-approval-group-head>view{min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:8rpx}.reconcile-approval-group-head>view>text:first-child{font-size:23rpx;font-weight:900;color:#0f172a}.reconcile-approval-group-head>text{flex:0 0 auto;font-size:19rpx;color:#64748b}.reconcile-approval-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-approval-people.single{grid-template-columns:minmax(0,1fr)}.reconcile-approval-person{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;display:flex;align-items:center;gap:9rpx}.reconcile-approval-person>text{flex:0 0 42rpx;width:42rpx;height:42rpx;border-radius:50%;background:#e8f5ef;color:#2f6f5f;font-size:19rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.reconcile-approval-person>view{min-width:0;display:grid;gap:3rpx}.reconcile-approval-person>view>text:first-child{overflow:hidden;font-size:21rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-approval-person>view>text:last-child{overflow:hidden;font-size:18rpx;color:#64748b;text-overflow:ellipsis;white-space:nowrap}
 .new-chat-home{gap:22rpx;max-width:960rpx;margin:28rpx auto 0}.new-chat-greeting{display:grid;gap:20rpx}.new-chat-title{display:block;color:#0f172a;font-size:42rpx;line-height:1.25;font-weight:900;text-align:center;word-break:break-word}.new-chat-disclaimer{display:block;margin-top:-12rpx;color:#94a3b8;font-size:20rpx;text-align:center}.prompt-panel{display:grid;gap:18rpx}.prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:flex-start;gap:16rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.prompt-group:last-child{padding-bottom:0;border-bottom:0}.prompt-group-title{color:#475569;font-size:22rpx;line-height:58rpx;font-weight:800}.prompt-group-title::before{content:'';display:inline-block;width:8rpx;height:8rpx;margin-right:10rpx;border-radius:50%;background:#3b82f6;vertical-align:middle}.prompt-chip-row{min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10rpx}.prompt-chip{width:auto;min-width:0;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:22rpx;line-height:1.3;text-align:center;white-space:normal;word-break:break-word;display:flex;align-items:center;justify-content:center}.prompt-chip:active{border-color:#bfdbfe;background:#eff6ff}.new-chat-home .composer-card{min-height:232rpx;padding:22rpx 86rpx 22rpx 24rpx;box-shadow:0 14rpx 30rpx rgba(15,23,42,.06)}
 .reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}

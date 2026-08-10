@@ -88,7 +88,8 @@ test("processor shows exact before and after amounts for whole and line disputes
   assert.match(panel, /disputeComparison\.hasDispute[\s\S]*?异议前对账金额[\s\S]*?异议后对账金额[\s\S]*?当前生效金额/);
   assert.match(panel, /lineDisputeFor\(detail\)[\s\S]*?调整前[\s\S]*?异议后[\s\S]*?当前生效/);
   assert.match(panel, /detail-row--disputed[\s\S]*?border:2rpx solid #ef4444/);
-  assert.match(panel, /lineDrafts\.length[\s\S]*?submitActiveDispute[\s\S]*?提交异议/);
+  assert.match(panel, /draftCount\(task\)[\s\S]*?submitDispute\(task\)[\s\S]*?提交异议/);
+  assert.doesNotMatch(panel, /submitActiveDispute|confirmActiveTask/);
   assert.match(panel, /function lineDisputeOriginalAmount[\s\S]*?if \(draft\) return detailSettlementAmount\(detail\)/);
   assert.doesNotMatch(panel, /verifySubmittedAction|服务器尚未保存异议/, 'web treats a successful external action response as success and refreshes asynchronously');
   assert.match(panel, /submitReconcileExternalAction\([\s\S]*?closeWholeDispute\(\)[\s\S]*?emit\('refresh'\)/);

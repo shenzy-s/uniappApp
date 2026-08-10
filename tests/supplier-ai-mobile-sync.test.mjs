@@ -109,7 +109,8 @@ test("supplier line disputes persist through the formal web workflow and show am
   assert.match(normalizer, /reconcile_external_progress/, "supplier mobile should keep formal dispute-progress tasks visible");
   assert.doesNotMatch(normalizer, /internal_confirmed/, "supplier mobile should not delete disputed tasks with a second status filter");
   assert.match(pageSource, /function supplierReconcileTaskIsActionable[\s\S]*?status === 'internal_confirmed'/, "only an internally confirmed statement should expose external actions");
-  assert.match(pageSource, /activeReconcileExternalActionable && reconcileLineDisputes\.length[\s\S]*?submitActiveReconcileLineDisputes[\s\S]*?提交异议/, "the preview should provide a reachable final submit action for line drafts");
+  assert.match(pageSource, /reconcileLineDisputeCountForTask\(task\)[\s\S]*?openSupplierReconcileDispute\(task\)[\s\S]*?submitSupplierReconcileDispute\(task\)/, "line drafts should be submitted from the task card like the web workflow");
+  assert.doesNotMatch(pageSource, /submitActiveReconcileLineDisputes|confirmActiveSupplierReconcile/, "the preview should not duplicate final external workflow actions");
   assert.match(pageSource, /saveReconcileLineDispute[\s\S]*?reconcileLineDisputeTaskKey\.value = supplierReconcileTaskKey\(activeReconcileTask\.value\)[\s\S]*?已暂存本条异议，请点击“提交异议”同步网页端/, "saving a row should preserve its task association and explain that it is not submitted yet");
   assert.doesNotMatch(pageSource, /verifySupplierReconcileAction|服务器尚未保存异议/, "mobile should follow web and accept the formal action response instead of reporting a false failure during eventual consistency");
   assert.match(pageSource, /submitReconcileExternalAction\([\s\S]*?loadRoleQueue\(\)/, "successful external actions should clear drafts and refresh the formal role queue");

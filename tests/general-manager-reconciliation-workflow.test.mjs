@@ -47,7 +47,10 @@ test('general manager approval mirrors web direct approve and whole-statement re
 
   assert.match(page, /@click\.stop="approveGeneralManagerReconcile\(task\)">确认通过/)
   assert.match(page, /@click\.stop="openGeneralManagerReconcileReject\(task\)">整单退回/)
-  assert.match(page, /@click="approveGeneralManagerReconcile\(activeGeneralManagerReconcileTask\)">确认通过/)
+  const previewFooter = page.match(/<view class="gm-reconcile-dialog-footer">([\s\S]*?)<\/view>/)?.[1] || ''
+  assert.doesNotMatch(previewFooter, /approveGeneralManagerReconcile/)
+  assert.match(previewFooter, /closeGeneralManagerReconcilePreview/)
+  assert.match(previewFooter, /downloadStatement/)
   assert.match(page, /请输入整单退回原因/)
   assert.match(page, /submitGeneralManagerReconcileAction\(task, 'approve', '同意'\)/)
   assert.match(page, /submitGeneralManagerReconcileAction\(activeGeneralManagerReconcileTask\.value, 'reject', reason\)/)

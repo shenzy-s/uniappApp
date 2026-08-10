@@ -30,7 +30,8 @@ test('ERP mobile reconciliation exposes the authoritative web endpoints', () => 
 
 test('ERP mobile generation uses exact eligible ledger selection and one canonical payload', () => {
   assert.match(page, /row\?\.eligible === true/)
-  assert.match(page, /ledgerIds:\s*selectedCandidateRows\.value/)
+  assert.match(page, /ledgerIds:\s*selectedCandidateLedgerIds\.value/)
+  assert.match(page, /selectedCandidateLedgerIds = computed\(\(\) => collectCandidateLedgerIds\(selectedCandidateRows\.value\)\)/)
   assert.match(page, /const requestPayload = buildGeneratePayload\(\)[\s\S]*?reconcileStatementApi\.preview\(requestPayload\)/)
   assert.match(page, /reconcileStatementApi\.generate\(buildGeneratePayload\(\)\)/)
   assert.match(page, /const fingerprint = JSON\.stringify\(businessPayload\)/)
@@ -80,7 +81,7 @@ test('ERP mobile reconciliation keeps role permissions and launch filters aligne
   assert.match(page, /const canLaunchReconcile = computed\(\(\) => isInternalUser\.value[\s\S]*?reconcile:statement:query[\s\S]*?reconcile:statement:generate/)
   assert.match(page, /launchBootstrap\(\{[\s\S]*?refresh: true[\s\S]*?statementMonth: queryForm\.statementMonth/)
   assert.match(page, /\.filter\(\(group\) => group\.eligibleCount > 0\)/)
-  assert.match(page, /buildLaunchCandidateGroups\(candidates = \[\]\)[\s\S]*?group\.amountWithTax \+= reconcileCandidateSignedValue\(row, 'amountWithTax'\)/)
+  assert.match(page, /buildLaunchCandidateGroups\(candidates = \[\]\)[\s\S]*?group\.amountWithTax \+= Number\(row\.amountWithTax \?\? row\.amount_with_tax \?\? 0\)/)
 })
 
 test('ERP mobile details obey workflow authority and revision checks', () => {
@@ -89,6 +90,8 @@ test('ERP mobile details obey workflow authority and revision checks', () => {
   assert.match(page, /businessRevision:\s*detailBusinessRevision\.value/)
   assert.match(page, /currentWorkflowTaskId\(\)/)
   assert.match(page, /approvalMissingReviewRows\.value\.length/)
+  assert.match(page, /approvalUnreviewedRows\.value/)
+  assert.match(page, /hasDetailReviewRecordForRole/)
   assert.match(page, /statementContinuation\.value\?\.readOnly/)
   assert.match(page, /reconcileStatementApi\.timeline/)
   assert.match(page, /reconcileStatementApi\.detailReviews/)
@@ -97,6 +100,16 @@ test('ERP mobile details obey workflow authority and revision checks', () => {
   assert.match(page, /function approvalNodeOrder[\s\S]*?stepOrder/)
   assert.match(page, /function groupApprovalNodesByPhase[\s\S]*?parallelGroupKey/)
   assert.match(page, /并行阶段/)
+  assert.match(page, /const rowsToConfirm = approvalUnreviewedRows\.value/)
+  assert.match(page, /已保存为“不确认”的明细不会被覆盖/)
+})
+
+test('ERP detail refresh is isolated to the currently open matching statement', () => {
+  assert.match(page, /const detailOpen = ref\(false\)/)
+  assert.match(page, /function clearDetailContext\(\)[\s\S]*?detailRequestVersion\.value \+= 1/)
+  assert.match(page, /if \(!detailOpen\.value \|\| !statementId\) return/)
+  assert.match(page, /refreshOpenDetail = detailOpen\.value && Number\(detailStatement\.value\?\.id \|\| 0\) === Number\(row\.id\)/)
+  assert.match(page, /if \(detailOpen\.value && detailStatement\.value\?\.id\)/)
 })
 
 test('ERP mobile external actions use server permissions, versions, and stable idempotency', () => {
@@ -118,7 +131,7 @@ test('ERP mobile displays authoritative amounts, dispute comparisons, and docume
   assert.match(page, /reconcileWholeDraftComparison/)
   assert.match(page, /reconcileWholeDraftComparison\([\s\S]*?'final'/)
   assert.match(page, /v-model="disputeForm\.requestedFinalAmount" type="digit"/)
-  assert.match(page, /requestedFinalAmount:\s*disputeForm\.requestedFinalAmount/)
+  assert.match(page, /requestedFinalAmount:\s*wholeAmount\.provided \? wholeAmount\.value : undefined/)
   assert.doesNotMatch(page, /requestedAdjustmentAmount/)
   assert.match(disputeUtility, /previousInvoiceAmount|previous_invoice_amount/)
   assert.match(disputeUtility, /proposedInvoiceAmount|proposed_invoice_amount/)
