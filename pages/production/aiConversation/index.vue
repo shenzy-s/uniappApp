@@ -1077,7 +1077,7 @@
               <view class="outsource-batch-select">{{ outsourceBatchProcessLabel }}</view>
             </picker>
           </view>
-          <button class="outsource-batch-reload" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click="loadOutsourceBatchCandidates">
+          <button class="outsource-batch-reload" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click="applyOutsourceBatchSearch">
             <uni-icons type="search" size="15" color="#334155" />
             <text>{{ outsourceBatchLoading ? '查询中...' : '查询工序' }}</text>
           </button>
@@ -4899,7 +4899,15 @@ function groupBatchOutsourceOperations(rows = []) {
 function outsourceBatchOperationTitle(row = {}) {
   const face = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, row.faceCode, row.face_code)
   const operation = firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation, row.process)
-  return [face, operation].filter(Boolean).join(' / ') || operation || face || '-'
+  return outsourceBatchOperationDisplayTitle(face, operation)
+}
+
+function outsourceBatchOperationDisplayTitle(operationType = '', operationName = '') {
+  const type = firstText(operationType)
+  const name = firstText(operationName)
+  if (!type) return name || '-'
+  if (!name || type.toUpperCase() === name.toUpperCase()) return type
+  return [type, name].join(' / ')
 }
 
 function buildBatchOutsourceTree(groups = []) {
@@ -4979,7 +4987,13 @@ function normalizeOutsourceBatchTreeNodes(nodes = []) {
     const children = normalizeOutsourceBatchTreeNodes(node.children || [])
     const key = firstText(node.key, node.id, node.value)
     const type = firstText(node.type, node.node_type, node.nodeType)
-    const title = firstText(node.title, node.label, node.name)
+    const rawTitle = firstText(node.title, node.label, node.name)
+    const processType = firstText(node.processType, node.process_type, node.operationType, node.operation_type)
+    const processName = firstText(node.processName, node.process_name, node.operationName, node.operation_name, rawTitle)
+    const faceSuffix = type === 'operation' ? firstText(rawTitle.match(/（[^）]*面[^）]*）$/)?.[0], rawTitle.match(/\([^)]*面[^)]*\)$/)?.[0]) : ''
+    const title = type === 'operation'
+      ? outsourceBatchOperationDisplayTitle(processType, processName).replace(faceSuffix, '') + faceSuffix
+      : rawTitle
     const disabledReason = firstText(node.disabledReason, node.disabled_reason)
     const alreadyBatched = Boolean(node.alreadyBatched || node.already_batched)
     const projectNo = firstText(node.projectNo, node.project_no, node.project, node.projectCode, node.project_code)
@@ -5000,7 +5014,10 @@ function normalizeOutsourceBatchTreeNodes(nodes = []) {
       disabled_reason: disabledReason,
       statusLabel: firstText(node.statusLabel, node.status_label),
       status_label: firstText(node.statusLabel, node.status_label),
-      processType: firstText(node.processType, node.process_type, node.operationType, node.operation_type),
+      processType,
+      process_type: processType,
+      processName,
+      process_name: processName,
       projectNo,
       project_no: projectNo,
       moldNo,
@@ -5171,7 +5188,8 @@ function filterOutsourceBatchTree(nodes = []) {
     if (orderNo && node.type === 'order' && nodeOrder !== orderNo) return null
     const children = normalizeList(node.children).map(visit).filter(Boolean)
     const hasFilter = Boolean(projectNo || moldNo || orderNo)
-    if (children.length || !hasFilter) return { ...node, children }
+    const isFilterLevel = ['project', 'mold', 'order'].includes(node.type)
+    if (children.length || !hasFilter || !isFilterLevel) return { ...node, children }
     return null
   }
   return normalizeList(nodes).map(visit).filter(Boolean)
@@ -5526,6 +5544,12 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   try {
     const params = { outsource_scope: outsourceBatchScope.value }
     if (outsourceBatchScope.value === 'operation' && outsourceBatchProcessType.value) params.process_type = outsourceBatchProcessType.value
+    if (outsourceBatchProjectNo.value) params.project_no = outsourceBatchProjectNo.value
+    if (outsourceBatchMoldNo.value) params.mold_no = outsourceBatchMoldNo.value
+    if (outsourceBatchOrderNo.value) {
+      params.order_no = outsourceBatchOrderNo.value
+      params.work_order_no = outsourceBatchOrderNo.value
+    }
     const response = await schedulingDashboardApi.outsourceBatchCandidates(params)
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载批量委外候选失败')
     const data = response.data || {}
@@ -5561,6 +5585,11 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   } finally {
     outsourceBatchLoading.value = false
   }
+}
+
+async function applyOutsourceBatchSearch() {
+  await loadOutsourceBatchCandidates({ keepSelection: false })
+  collapseAllOutsourceBatchNodes()
 }
 
 function changeOutsourceBatchProject(event) {
