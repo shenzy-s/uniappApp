@@ -9539,6 +9539,13 @@ onShow(() => {
 .new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
 /* #endif */
 
+/* #ifdef APP-PLUS */
+.chat-head { top:0; }
+.mode-tabs { top:108rpx; }
+.content-scroll { top:220rpx; }
+.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+/* #endif */
+
 .message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
 .message-row.is-user { flex-direction:row-reverse; }
 .avatar { width:62rpx; height:62rpx; margin:0 12rpx; border-radius:50%; background:#3f7568; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
