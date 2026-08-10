@@ -19,18 +19,9 @@ let resolvedBaseUrl = ERP_API_URL || resolveRuntimeUrl(ERP_API_PORT)
 let resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
 let resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL || resolveRuntimeUrl(CAIGOU_API_PORT)
 
-function isLocalDevelopmentHost() {
-  const host = String(globalThis?.location?.hostname || '').trim()
-  return /^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
-}
-
-// #ifdef H5
-if (isLocalDevelopmentHost()) {
-  resolvedBaseUrl = resolveRuntimeUrl(9099)
-  resolvedSchedulingApiUrl = SCHEDULING_BACKEND_URL || resolvedBaseUrl
-  resolvedCaiGouApiUrl = resolveRuntimeUrl(19080)
-}
-// #endif
+// H5 and the WeChat development build use the same public service endpoints.
+// The local 9099/19080 ports are only for the separate backend development
+// stack and must not be selected implicitly by a localhost frontend URL.
 
 export const BASE_URL = resolvedBaseUrl
 export const SCHEDULING_API_URL = resolvedSchedulingApiUrl

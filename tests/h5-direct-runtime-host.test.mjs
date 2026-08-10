@@ -7,13 +7,10 @@ const appConfig = readFileSync(resolve('constants/app.js'), 'utf8')
 const request = readFileSync(resolve('api/request.js'), 'utf8')
 const packageJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8'))
 
-test('local H5 uses local services while production keeps public defaults', () => {
+test('H5 and WeChat use the public ERP and Agent services', () => {
   assert.match(appConfig, /const ERP_API_URL = 'https:\/\/www\.2007rlj\.com:8816'/)
   assert.match(appConfig, /const CAIGOU_BACKEND_URL = 'https:\/\/www\.2007rlj\.com:8818'/)
-  assert.match(
-    appConfig,
-    /#ifdef H5[\s\S]*?isLocalDevelopmentHost\(\)[\s\S]*?resolvedBaseUrl = resolveRuntimeUrl\(9099\)[\s\S]*?resolvedCaiGouApiUrl = resolveRuntimeUrl\(19080\)[\s\S]*?#endif/,
-  )
+  assert.doesNotMatch(appConfig, /resolveRuntimeUrl\(9099\)|resolveRuntimeUrl\(19080\)/)
   assert.doesNotMatch(appConfig, /h5ProxyUrl|\/erp-api|\/agent-api/)
   assert.doesNotMatch(request, /\/erp-api/)
 })
