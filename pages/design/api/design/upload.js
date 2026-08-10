@@ -1,6 +1,7 @@
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
+import { uploadMultipartFile } from '../../utils/uploadFileCompat'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -75,6 +76,16 @@ async function uploadFile({ url, filePath, fileName = '', formData = {}, timeout
   // 不带扩展名），会导致后端按文件名校验失败；先复制为原文件名再上传。
   const prepared = await prepareNamedWechatUpload(filePath, fileName)
   try {
+    const nativeUpload = uploadMultipartFile({
+      url: buildUrl(url),
+      filePath: prepared.filePath,
+      fileName,
+      name: 'file',
+      formData,
+      header: getUploadHeader(),
+      timeout,
+    })
+    if (nativeUpload) return await nativeUpload
     return await new Promise((resolve, reject) => {
       const options = {
         url: buildUrl(url),
