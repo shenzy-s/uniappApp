@@ -794,6 +794,7 @@ import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { chooseDesignDocument, isFilePickerCancel } from '../utils/documentPicker'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -1749,6 +1750,14 @@ async function ensureSession(title = '设计人员对话') {
   saveLocalSession({ sessionId: sessionId.value, title, updatedAt: new Date().toISOString() })
   return sessionId.value
 }
+function showUploadErrorDialog(error) {
+  uni.showModal({
+    title: '文件上传失败',
+    content: firstText(error?.message, error, '文件上传失败，请重试'),
+    showCancel: false,
+    confirmText: '知道了'
+  })
+}
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
@@ -1762,16 +1771,19 @@ async function sendMessage() {
   const optimisticMessage = normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })
   messages.value = [...messages.value, optimisticMessage]
   const assistantCountBefore = messages.value.filter((message) => message.role === 'assistant').length
+  let uploadingFile = false
   sending.value = true
   scrollToBottom()
   try {
     await ensureSession(content.slice(0, 30) || userText.slice(0, 30) || '设计人员对话')
     if (file) {
+      uploadingFile = true
       const uploadRes = await designAiConversationApi.parseDesignUpload(sessionId.value, file.path || file.tempFilePath, {
         ...buildDesignUploadOptions(),
         originalFilename: designUploadOriginalFilename(file)
       })
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
+      uploadingFile = false
     }
     if (content) {
       const res = await designAiConversationApi.sendMessage(sessionId.value, content)
@@ -1788,7 +1800,8 @@ async function sendMessage() {
     }
     syncSidebarSummaries()
   } catch (error) {
-    toast.error(error?.message || '发送失败')
+    if (uploadingFile) showUploadErrorDialog(error)
+    else toast.error(error?.message || '发送失败')
   } finally {
     sending.value = false
     if (designSheetType.value === 'mold_repair') {
@@ -1976,44 +1989,26 @@ function prepareRepairUpload() {
   designBusinessType.value = 'repair_other'
   chooseDesignFile('mold_repair')
 }
-function chooseDesignFile(uploadSheetType = designSheetType.value) {
-  const useMessageFilePicker = typeof uni.chooseMessageFile === 'function'
-  const choose = useMessageFilePicker ? uni.chooseMessageFile : uni.chooseFile
-  if (!choose) {
-    toast.error('当前端不支持选择文件')
-    return
-  }
+async function chooseDesignFile(uploadSheetType = designSheetType.value) {
   const explicitSheetType = typeof uploadSheetType === 'string' ? uploadSheetType : ''
   const sheetType = firstText(explicitSheetType, designSheetType.value, 'hardware')
-  const options = {
-    count: 1,
-    type: 'file',
-    success: (res) => {
-      const file = res.tempFiles?.[0] || null
-      if (!file) return
-      const name = firstText(file.name, file.file?.name, file.path, file.tempFilePath)
-      const validFileName = sheetType === 'mold_repair'
-        ? /\.dxf$/i.test(name)
-        : /\.(xls|xlsx|csv)$/i.test(name)
-      if (!validFileName) {
-        toast.error(sheetType === 'mold_repair' ? '修改图纸仅支持 DXF 文件' : '料单仅支持 XLS、XLSX、CSV 文件')
-        selectedFile.value = null
-        return
-      }
-      designSheetType.value = sheetType
-      selectedFile.value = file
-    },
-    fail: (error) => {
-      if (!String(error?.errMsg || '').toLowerCase().includes('cancel')) {
-        toast.error('文件选择失败，请重试')
-      }
+  try {
+    const extensions = sheetType === 'mold_repair' ? ['.dxf'] : ['.xls', '.xlsx', '.csv']
+    const file = await chooseDesignDocument({ extensions })
+    const name = firstText(file.name, file.file?.name, file.path, file.tempFilePath)
+    const validFileName = sheetType === 'mold_repair'
+      ? /\.dxf$/i.test(name)
+      : /\.(xls|xlsx|csv)$/i.test(name)
+    if (!validFileName) {
+      toast.error(sheetType === 'mold_repair' ? '修改图纸仅支持 DXF 文件' : '料单仅支持 XLS、XLSX、CSV 文件')
+      selectedFile.value = null
+      return
     }
+    designSheetType.value = sheetType
+    selectedFile.value = file
+  } catch (error) {
+    if (!isFilePickerCancel(error)) toast.error(error?.message || '文件选择失败，请重试')
   }
-  // 微信真机的 extension 过滤区分大小写，因此微信端选择后再统一校验。
-  if (!useMessageFilePicker) {
-    options.extension = sheetType === 'mold_repair' ? ['.dxf'] : ['.xls', '.xlsx', '.csv']
-  }
-  choose(options)
 }
 
 async function openTodo() { currentMode.value = 'todo'; closeSessionDrawer(); await loadTodoData() }

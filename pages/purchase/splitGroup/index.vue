@@ -385,12 +385,20 @@ async function queryRows(pageNum, pageSize) {
   if (pageNum === 1) {
     const response = await purchaseSplitGroupApi.list()
     if (response.code !== API_CODE_SUCCESS) {
-      toast.showErrorToast(response.message || '加载拆单分组列表失败')
+      toast.showErrorToast(response.message || response.msg || '加载拆单分组列表失败')
       paging.value?.complete(false)
       loaded.value = true
       return
     }
-    allRows.value = (response.data || response.rows || response || []).map(normalizeSplitRow)
+    const payload = response.data
+    const responseRows = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.rows)
+        ? payload.rows
+        : Array.isArray(response.rows)
+          ? response.rows
+          : []
+    allRows.value = responseRows.map(normalizeSplitRow)
     total.value = allRows.value.length
   }
   const kw = trimText(keyword.value).toLowerCase()

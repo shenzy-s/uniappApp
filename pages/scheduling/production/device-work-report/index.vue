@@ -422,8 +422,11 @@ onShow(() => {
 .status-badge.active { color:#047857; background:#d1fae5; }
 .status-badge.inactive { color:#be123c; background:#ffe4e6; }
 .status-badge.other { color:#64748b; background:#f1f5f9; }
-.metric-grid { margin-top:18rpx; display:grid; grid-template-columns:1.3fr .7fr 1fr; gap:12rpx; }
-.metric-grid view { min-width:0; padding:14rpx; background:#f8fafc; border:2rpx solid #e2e8f0; border-radius:16rpx; }
+.metric-grid { margin-top:18rpx; display:flex; align-items:stretch; width:100%; }
+.metric-grid view { flex:10 1 0; width:0; min-width:0; padding:14rpx; background:#f8fafc; border:2rpx solid #e2e8f0; border-radius:16rpx; box-sizing:border-box; }
+.metric-grid view + view { margin-left:12rpx; }
+.metric-grid view:first-child { flex-grow:13; }
+.metric-grid view:nth-child(2) { flex-grow:7; }
 .metric-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .metric-grid text:first-child { color:#64748b; font-size:20rpx; }
 .metric-grid text:last-child { margin-top:6rpx; color:#0f172a; font-size:24rpx; font-weight:900; }

@@ -66,7 +66,7 @@
             </view>
           </view>
 
-          <view class="detail-grid">
+          <view class="order-highlight detail-pairs">
             <view class="detail-item">
               <text class="detail-label">模具号</text>
               <text class="detail-value">{{ displayText(firstPartFromOrder(item).moldCode) }}</text>
@@ -428,7 +428,8 @@ onShow(() => {
 .highlight-label, .detail-label { display:block; font-size:22rpx; color:#94a3b8; line-height:1.2; }
 .highlight-value, .detail-value { display:block; margin-top:7rpx; font-size:25rpx; line-height:1.35; font-weight:800; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .highlight-value.price { color:#dc2626; }
-.detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; margin-top:14rpx; }
+.detail-pairs { margin-top:14rpx; }
+.detail-pairs > *:nth-child(n + 3) { margin-top:12rpx; }
 .detail-value { font-size:23rpx; font-weight:700; }
 .quick-actions { flex-wrap:wrap; gap:10rpx; margin-top:18rpx; }
 .success-btn, .danger-btn, .ghost-btn, .icon-btn { height:64rpx; min-height:0; margin:0; border:none; border-radius:12rpx; font-size:24rpx; font-weight:700; display:flex; align-items:center; justify-content:center; }
@@ -452,9 +453,8 @@ button::after { border:none; }
 /* #ifdef APP-PLUS */
 .summary-head, .card-head, .quick-actions, .sheet-head, .sheet-actions { gap:0; }
 .summary-head > * + *, .card-head > * + *, .quick-actions > * + *, .sheet-head > * + *, .sheet-actions > * + * { margin-left:12rpx; }
-.status-tabs, .order-highlight, .detail-grid { gap:0; }
+.status-tabs, .order-highlight { gap:0; }
 .status-tabs > *:not(:nth-child(6n + 1)) { margin-left:8rpx; }
-.order-highlight > *:not(:nth-child(2n + 1)), .detail-grid > *:not(:nth-child(2n + 1)) { margin-left:12rpx; }
-.detail-grid > *:nth-child(n + 3) { margin-top:12rpx; }
+.order-highlight > *:not(:nth-child(2n + 1)) { margin-left:12rpx; }
 /* #endif */
 </style>

@@ -26,18 +26,20 @@
             </view>
 
             <view class="query-grid">
-              <view class="field-block">
-                <text class="field-label">项目编号</text>
-                <view class="picker-field" @click="openSelector('project')">
-                  <text :class="query.projectNo ? 'picker-text' : 'placeholder'">{{ projectLabel || '全部项目' }}</text>
-                  <uni-icons type="right" size="16" color="#94a3b8" />
+              <view class="query-pair">
+                <view class="field-block">
+                  <text class="field-label">项目编号</text>
+                  <view class="picker-field" @click="openSelector('project')">
+                    <text :class="query.projectNo ? 'picker-text' : 'placeholder'">{{ projectLabel || '全部项目' }}</text>
+                    <uni-icons type="right" size="16" color="#94a3b8" />
+                  </view>
                 </view>
-              </view>
-              <view class="field-block">
-                <text class="field-label">模具编号</text>
-                <view class="picker-field" @click="openSelector('mold')">
-                  <text :class="query.moldCode ? 'picker-text' : 'placeholder'">{{ query.moldCode || '全部模具' }}</text>
-                  <uni-icons type="right" size="16" color="#94a3b8" />
+                <view class="field-block">
+                  <text class="field-label">模具编号</text>
+                  <view class="picker-field" @click="openSelector('mold')">
+                    <text :class="query.moldCode ? 'picker-text' : 'placeholder'">{{ query.moldCode || '全部模具' }}</text>
+                    <uni-icons type="right" size="16" color="#94a3b8" />
+                  </view>
                 </view>
               </view>
               <view class="field-block full">
@@ -634,9 +636,10 @@ onShow(() => {
 .page-subtitle, .drawing-subtitle, .mold-subtitle, .empty-desc { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.45; color:#64748b; }
 .route-notice { margin-top:16rpx; padding:14rpx; border-radius:12rpx; background:#eef4ff; display:flex; align-items:center; }
 .route-notice text { margin-left:8rpx; font-size:23rpx; color:#2f7df6; }
-.query-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; margin-top:18rpx; }
+.query-grid { display:flex; flex-direction:column; width:100%; margin-top:18rpx; }
+.query-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; width:100%; }
 .field-block { min-width:0; }
-.field-block.full { grid-column:1 / -1; }
+.field-block.full { width:100%; margin-top:12rpx; box-sizing:border-box; }
 .field-label { display:block; margin-bottom:10rpx; font-size:24rpx; color:#334155; font-weight:800; }
 .picker-field, .input { width:100%; box-sizing:border-box; height:72rpx; padding:0 18rpx; border:2rpx solid #dbe3ee; border-radius:12rpx; background:#f8fafc; color:#162033; font-size:26rpx; }
 .picker-field { display:flex; align-items:center; justify-content:space-between; }
@@ -696,8 +699,8 @@ onShow(() => {
 button::after { border:none; }
 
 /* #ifdef APP-PLUS */
-.query-grid, .action-row, .card-actions, .drawing-head, .mold-head, .mold-actions, .current-mold-bar, .download-3d-bar, .meta-grid, .tag-column { gap:0; }
-.query-grid > *:not(:nth-child(2n + 1)), .meta-grid > *:not(:nth-child(2n + 1)) { margin-left:12rpx; }
+.query-pair, .action-row, .card-actions, .drawing-head, .mold-head, .mold-actions, .current-mold-bar, .download-3d-bar, .meta-grid, .tag-column { gap:0; }
+.query-pair > * + *, .meta-grid > *:not(:nth-child(2n + 1)) { margin-left:12rpx; }
 .action-row > * + *, .card-actions > * + *, .drawing-head > * + *, .mold-head > * + *, .mold-actions > * + *, .current-mold-bar > * + *, .download-3d-bar > * + * { margin-left:12rpx; }
 .tag-column > * + * { margin-top:8rpx; }
 .hint-card text { margin-left:8rpx; }
