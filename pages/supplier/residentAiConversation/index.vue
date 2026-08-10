@@ -240,7 +240,7 @@
                   <view :class="['supplier-reconcile-actions', { 'progress-only': supplierReconcileTaskIsProgress(task) }]">
                     <button :disabled="supplierReconcileTaskBusy(task)" @click="previewSupplierReconcile(task)">预览</button>
                     <template v-if="supplierReconcileTaskIsActionable(task)">
-                      <button :disabled="supplierReconcileTaskBusy(task) || reconcileLineDisputeCountForTask(task) > 0" @click="confirmSupplierReconcile(task)">确认对账</button>
+                      <button :disabled="supplierReconcileTaskBusy(task) || reconcileLineDisputeCountForTask(task) > 0 || hasUnsubmittedSupplierWholeDispute(task)" @click="confirmSupplierReconcile(task)">确认对账</button>
                       <button :disabled="supplierReconcileTaskBusy(task)" @click="openSupplierReconcileDispute(task)">提出异议</button>
                     </template>
                   </view>
@@ -2087,6 +2087,12 @@ function reconcileLineDisputeCountForTask(task = {}) {
   return taskKey && taskKey === reconcileLineDisputeTaskKey.value ? reconcileLineDisputes.value.length : 0
 }
 
+function hasUnsubmittedSupplierWholeDispute(task = {}) {
+  const taskKey = supplierReconcileTaskKey(task)
+  if (!taskKey || taskKey !== reconcileLineDisputeTaskKey.value) return false
+  return Boolean(trimText(supplierReconcileDisputeAmount.value) || trimText(supplierReconcileDisputeReason.value))
+}
+
 function supplierWholeDraftComparison(task = {}) {
   return reconcileWholeDraftComparison(
     supplierReconcileTaskStatement(task),
@@ -2277,6 +2283,10 @@ async function confirmSupplierReconcile(task = {}) {
   }
   if (reconcileLineDisputeCountForTask(task)) {
     uni.showToast({ title: '已有明细异议，请提交或移除后再确认', icon: 'none' })
+    return
+  }
+  if (hasUnsubmittedSupplierWholeDispute(task)) {
+    uni.showToast({ title: '已填写整单异议，请点击“提出异议”提交后再确认', icon: 'none' })
     return
   }
   const confirmed = await new Promise((resolve) => {

@@ -93,7 +93,7 @@ test("supplier reconciliation rebuilds the web document chain and line-dispute w
   assert.match(chainUtilitySource, /label:\s*'仓库入库'[\s\S]*?row\.inboundNo/, "the chain should derive warehouse inbound from the authoritative detail");
   assert.match(chainUtilitySource, /label:\s*'品质检验'[\s\S]*?row\.inspectionNo/, "the fourth material chain node should be the inspection document returned by the formal detail");
   assert.doesNotMatch(chainUtilitySource, /rawNodes\.map/, "raw chain exception nodes must not replace the web business chain");
-  assert.match(chainUtilitySource, /function reconcileDocumentChainExceptions[\s\S]*?group\.ledgerId[\s\S]*?=== ledgerId[\s\S]*?flatMap/, "exception facts should only be appended when their ledger id matches the current detail");
+  assert.match(chainUtilitySource, /function reconcileDocumentChainExceptions[\s\S]*?flatMap[\s\S]*?groupLedgerId[\s\S]*?groupMatchesLedger/, "exception facts should match the current ledger or business material identity");
   assert.match(pageSource, /对账单位[\s\S]*?对账月份[\s\S]*?业务分类[\s\S]*?明细数量[\s\S]*?价税合计[\s\S]*?协商扣款[\s\S]*?抹零[\s\S]*?开票金额/, "mobile preview should expose the same statement summary as the web");
   assert.match(pageSource, /purchaseType === 'material'[\s\S]*?item\.materialName[\s\S]*?: `零件 \$\{\[firstText\(item\.partNo\), firstText\(item\.partName\)\]/, "raw material and outsource part labels should use the same business fields as the web");
   assert.match(pageSource, /此明细金额异议[\s\S]*?异议后的最终含税金额[\s\S]*?附件上传[\s\S]*?暂存本条异议/, "each detail chain should expose the web line-dispute controls and clearly identify the draft action");

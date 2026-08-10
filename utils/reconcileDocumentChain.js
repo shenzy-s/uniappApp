@@ -34,13 +34,26 @@ export function reconcileDocumentChainExceptions(context = {}, detail = {}) {
   const source = record(context)
   const row = record(detail)
   const ledgerId = Number(row.ledgerId ?? row.ledger_id)
-  if (!Number.isFinite(ledgerId) || ledgerId <= 0) return []
+  const rowPartNo = text(row.partNo, row.part_no)
+  const rowMaterialCode = text(row.materialCode, row.material_code)
   const groups = list(source.exceptions || source.exceptionGroups || source.exception_groups)
   if (!groups.length) return list(row.exceptions).map(record)
   return groups
     .map(record)
-    .filter((group) => Number(group.ledgerId ?? group.ledger_id) === ledgerId)
-    .flatMap((group) => list(group.items).map(record))
+    .flatMap((group) => {
+      const groupLedgerId = Number(group.ledgerId ?? group.ledger_id)
+      const groupMatchesLedger = Number.isFinite(ledgerId) && ledgerId > 0 && groupLedgerId === ledgerId
+      return list(group.items)
+        .map(record)
+        .filter((item) => {
+          if (groupMatchesLedger) return true
+          if (groupLedgerId > 0) return false
+          return Boolean(
+            (rowPartNo && text(item.partNo, item.part_no) === rowPartNo)
+            || (rowMaterialCode && text(item.materialCode, item.material_code) === rowMaterialCode)
+          )
+        })
+    })
 }
 
 export function buildReconcileDocumentChain(
@@ -106,7 +119,8 @@ export function buildReconcileDocumentChain(
       description: '本批物料存在退货记录，对账时按业务规则扣减。',
       value: text(row.returnNo, row.return_no),
       timeLabel: '退货时间',
-      tone: 'deduction'
+      tone: 'deduction',
+      returnOffsetAmount: numeric(row.returnOffsetAmount ?? row.return_offset_amount)
     }
   ]
     .filter((item) => item.value)
@@ -114,7 +128,7 @@ export function buildReconcileDocumentChain(
       ...item,
       status: '已关联',
       tone: item.tone || 'linked',
-      note: '',
+      note: item.returnOffsetAmount > 0 ? `本次对账退货扣款 ${formatMoney(item.returnOffsetAmount)}` : '',
       occurredAt: nodeTime(rawNodes, item.type)
     }))
 
@@ -125,19 +139,38 @@ export function buildReconcileDocumentChain(
     const impactStatus = text(item.settlementImpactStatus, item.settlement_impact_status)
     const archiveStatus = text(item.archiveStatus, item.archive_status)
     const status = text(item.status)
+    const decision = text(
+      item.buyerConfirmedDecision,
+      item.buyer_confirmed_decision,
+      item.negotiationDecision,
+      item.negotiation_decision,
+      item.decision,
+    ).toLowerCase()
     const amount = numeric(
-      item.settlementAmount
+      item.buyerConfirmedAmount
+      ?? item.buyer_confirmed_amount
+      ?? item.settlementAmount
       ?? item.settlement_amount
       ?? item.deductionAmount
       ?? item.deduction_amount
     )
-    const deduction = impactType === 'deduction' || ['supplier_refund', 'processor_refund'].includes(type)
+    const deduction = decision === 'refund_return'
+      || impactType === 'deduction'
+      || ['supplier_refund', 'processor_refund'].includes(type)
+    const decisionLabels = {
+      refund_return: '退款/退货',
+      supplement_price: '补价',
+      replacement: '换货/补料',
+      no_adjustment: '无需调整',
+      partial_adjustment: '部分调整'
+    }
+    const label = decisionLabels[decision] || '品质异常处理'
     const archived = archiveStatus === 'archived'
     const completed = archived || status === 'closed'
     return {
       key: `exception-${text(item.id, index)}`,
       type: 'production_exception',
-      label: deduction ? '协商退款' : '品质异常处理',
+      label,
       description: text(
         item.handlingResult,
         item.handling_result,
@@ -154,17 +187,38 @@ export function buildReconcileDocumentChain(
       ),
       status: archived ? '已归档' : (completed ? '已完成' : '处理中'),
       tone: deduction ? 'deduction' : 'exception',
-      note: deduction && impactStatus === 'confirmed_to_reconcile' && amount > 0
-        ? `本次对账扣款 ${formatMoney(amount)}`
-        : (impactType === 'none' || impactStatus === 'confirmed_no_adjustment'
-            ? '已确认，不影响本次对账金额'
-            : ''),
+      note: decision === 'supplement_price' && amount > 0
+        ? `本次对账补价 ${formatMoney(amount)}`
+        : decision === 'refund_return' && amount > 0
+          ? `本次对账扣款 ${formatMoney(amount)}`
+          : decision === 'replacement'
+            ? '已确认换货/补料，不重复计入本次对账金额'
+            : decision === 'no_adjustment' || impactType === 'none' || impactStatus === 'confirmed_no_adjustment'
+              ? '已确认，不影响本次对账金额'
+              : deduction && impactStatus === 'confirmed_to_reconcile' && amount > 0
+                ? `本次对账扣款 ${formatMoney(amount)}`
+                : '',
       timeLabel: archived ? '归档时间' : '处理时间',
       occurredAt: item.archivedAt ?? item.archived_at ?? item.createdAt ?? item.created_at
     }
   })
 
-  return [...businessNodes, ...exceptionNodes]
+  const adjustmentNodes = list(row.adjustmentBreakdown ?? row.adjustment_breakdown)
+    .map(record)
+    .filter((item) => numeric(item.amount) > 0)
+    .map((item, index) => ({
+      key: `adjustment-${text(item.referenceNo, item.reference_no, index)}`,
+      type: 'settlement_adjustment',
+      label: text(item.label, '异常协商'),
+      description: text(item.reason, '已确认计入本次对账'),
+      value: text(item.referenceNo, item.reference_no, '关联调整记录'),
+      status: '已确认',
+      tone: 'deduction',
+      note: `本次对账扣款 ${formatMoney(item.amount)}`,
+      timeLabel: '处理时间',
+      occurredAt: item.createdAt ?? item.created_at
+    }))
+  return [...businessNodes, ...exceptionNodes, ...adjustmentNodes]
 }
 
 export function reconcileDocumentChainNodeTitle(node = {}) {

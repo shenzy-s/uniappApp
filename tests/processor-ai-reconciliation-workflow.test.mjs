@@ -34,6 +34,11 @@ test("processor reconciliation uses the formal web preview and external action c
   assert.match(panel, /预览[\s\S]*?确认对账[\s\S]*?提出异议/);
 });
 
+test("processor mobile blocks confirmation while a whole-statement dispute is still local", () => {
+  assert.match(panel, /draftCount\(task\) > 0 \|\| hasUnsubmittedWholeDispute\(task\)/);
+  assert.match(panel, /function hasUnsubmittedWholeDispute\(task = \{\}\)[\s\S]*?wholeAmount\.value[\s\S]*?wholeReason\.value/);
+});
+
 test("processor document chain and line dispute follow the web behavior", () => {
   assert.match(panel, /buildReconcileDocumentChain\([\s\S]*?reconcileDocumentChainExceptions/);
   assert.match(chainUtility, /label: '委外任务'[\s\S]*?value: text\(row\.outsourceOrderNo, row\.outsource_order_no\)/);

@@ -443,12 +443,14 @@
               <view class="candidate-card-head">
                 <text>{{ candidateSelected(row) ? '☑' : row.eligible === true ? '□' : '×' }}</text>
                 <view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ candidatePartnerFullName(row) }}</text></view>
-                <text>{{ currencyMoney(reconcileCandidateSignedValue(row, 'amountWithTax'), row) }}</text>
+                <text :title="candidateAmountTitle(row)">{{ candidateAmountLabel(row) }}{{ currencyMoney(reconcileCandidateSignedValue(row, 'amountWithTax'), row) }}</text>
               </view>
               <text>{{ candidateBusinessMeta(row) }}</text>
               <text>{{ candidateSubjectText(row) }} · 数量 {{ reconcileCandidateSignedValue(row, 'quantity') }}</text>
+              <text v-if="generateForm.bizType === 'material'">总重量 {{ weightText(row.totalWeight ?? row.total_weight) }} · 入库实际重量 {{ weightText(row.actualWeight ?? row.actual_weight) }} · 重量差异 {{ signedWeightText(row.weightDifference ?? row.weight_difference) }}</text>
               <text>项目/模具/组装：{{ [row.projectNo || row.project_no, row.moldNo || row.mold_no, row.assemblyNo || row.assembly_no].filter(Boolean).join(' / ') || '-' }}</text>
               <text>含税单价：{{ currencyMoney(row.unitPrice, row) }} · 组装状态：{{ displayText(row.assemblyStatusLabel || row.assembly_status_label, '无') }}</text>
+              <text>异常协商金额：{{ candidateAdjustmentText(row) }}</text>
               <text v-if="showCandidateQualityGate">品质放行：{{ candidateQualityStatusText(row) }}{{ candidateQualityConfirmationText(row) }}</text>
               <text>异常 {{ displayText(row.exceptionCount ?? row.exception_count, '0') }} 条 · 未解决 {{ displayText(row.unresolvedSettlementExceptionCount ?? row.unresolved_settlement_exception_count, '0') }} 条</text>
               <text>{{ periodInclusionText(row) }}</text>
@@ -550,9 +552,9 @@
           <view class="detail-section">
             <view class="detail-section-head"><text>待生成明细</text><text>{{ previewRows.length }} 条</text></view>
             <view v-for="(item, index) in previewRows" :key="`${item.id || item.ledgerId || 'preview'}-${index}`" class="detail-row-card">
-              <view class="detail-row-head"><view><text class="detail-row-title">{{ displayText(item.ledgerNo || item.sourceChainText, '未维护流水号') }}</text><text class="detail-row-subtitle">{{ detailSubjectText(item) }} · {{ displayText(item.businessActionLabel || item.businessAction) }}</text></view><text class="detail-row-money">{{ currencyMoney(item.amountWithTax, item) }}</text></view>
-              <view class="detail-row-info"><text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text><text>单价 {{ currencyMoney(item.unitPrice, item) }}</text><text>{{ taxRateText(item.taxRate) }}</text></view>
-              <view class="detail-row-extra"><text>未税：{{ currencyMoney(item.amountWithoutTax, item) }}</text><text>税额：{{ currencyMoney(item.taxAmount, item) }}</text></view>
+              <view class="detail-row-head"><view><text class="detail-row-title">{{ displayText(item.ledgerNo || item.sourceChainText, '未维护流水号') }}</text><text class="detail-row-subtitle">{{ detailSubjectText(item) }} · {{ displayText(item.businessActionLabel || item.businessAction) }}</text></view><text class="detail-row-money">{{ candidateAmountLabel(item) }}{{ currencyMoney(item.amountWithTax, item) }}</text></view>
+              <view class="detail-row-info"><text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text><text v-if="generateForm.bizType === 'material'">总重量 {{ weightText(item.totalWeight ?? item.total_weight) }}</text><text v-if="generateForm.bizType === 'material'">实际重量 {{ weightText(item.actualWeight ?? item.actual_weight) }}</text><text v-if="generateForm.bizType === 'material'">重量差异 {{ signedWeightText(item.weightDifference ?? item.weight_difference) }}</text><text>单价 {{ currencyMoney(item.unitPrice, item) }}</text><text>{{ taxRateText(item.taxRate) }}</text></view>
+              <view class="detail-row-extra"><text>未税：{{ currencyMoney(item.amountWithoutTax, item) }}</text><text>税额：{{ currencyMoney(item.taxAmount, item) }}</text><text>异常协商：{{ candidateAdjustmentText(item) }}</text></view>
               <button class="chain-link-btn" @click="openCandidateDocumentChain(item)">查看单据链</button>
             </view>
             <view v-if="!previewRows.length" class="mini-empty">当前条件下没有可生成的流水</view>
@@ -1271,11 +1273,11 @@ async function openLaunchCandidateGroup(group) {
   applyBootstrapCandidates()
 }
 function applyBootstrapCandidates() {
-  candidateRows.value = (launchBootstrap.value.candidates || []).filter((row) => (
+  candidateRows.value = mergeCandidateRows((launchBootstrap.value.candidates || []).filter((row) => (
     row.bizType === generateForm.bizType
     && (!row.statementMonth || !generateForm.statementMonth || row.statementMonth === generateForm.statementMonth)
     && (!generateForm.partnerId || Number(row.partnerId) === Number(generateForm.partnerId))
-  ))
+  )))
   candidateTotal.value = candidateRows.value.length
 }
 function dataOf(response) {
@@ -1452,8 +1454,9 @@ async function loadCandidates({ append = false } = {}) {
       if (ledgerId) allRowsByLedgerId.set(ledgerId, row)
     })
     const allRows = [...allRowsByLedgerId.values()]
-    candidateRows.value = allRows
-    candidateTotal.value = expectedTotal || allRows.length
+    const mergedRows = mergeCandidateRows(allRows)
+    candidateRows.value = mergedRows
+    candidateTotal.value = mergedRows.length
     candidatePageNum.value = pageNum
     candidateHasMore.value = expectedTotal > 0 ? allRows.length < expectedTotal : currentRows.length === pageSize
   } catch (error) {
@@ -1498,10 +1501,11 @@ async function selectAllCandidatePages() {
       pageNum += 1
     }
     const allRows = [...allRowsByLedgerId.values()]
-    const eligibleRows = allRows.filter((row) => row?.eligible === true)
+    const mergedRows = mergeCandidateRows(allRows)
+    const eligibleRows = mergedRows.filter((row) => row?.eligible === true)
     const allLedgerIds = uniqueSortedLedgerIds(eligibleRows.flatMap(candidateLedgerIds))
-    candidateRows.value = allRows
-    candidateTotal.value = expectedTotal || allRows.length
+    candidateRows.value = mergedRows
+    candidateTotal.value = mergedRows.length
     candidatePageNum.value = pageNum
     candidateHasMore.value = expectedTotal > allRows.length
     if (candidateHasMore.value) throw new Error(`ERP 返回 ${expectedTotal} 个候选，但只读取到 ${allRows.length} 个，请重新查询`)
@@ -1520,6 +1524,99 @@ async function selectAllCandidatePages() {
 }
 function candidateSelectionKey(row = {}) {
   return candidateLedgerIds(row)[0] || 0
+}
+
+function candidateIsReturn(row = {}) {
+  const action = trimText(row.businessAction || row.business_action).toLowerCase()
+  const direction = trimText(row.direction).toLowerCase()
+  return action === 'supplier_return' || direction === 'out'
+}
+
+function mergeCandidateRows(rows = []) {
+  const groups = new Map()
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const orderNo = row.purchaseOrderNo || row.purchase_order_no || row.inboundNo || row.inbound_no || row.returnNo || row.return_no || ''
+    const material = row.materialCode || row.material_code || row.partNo || row.part_no || row.materialName || row.material_name || ''
+    const orderDetail = row.purchaseOrderDetailId || row.purchase_order_detail_id || material
+    const key = [row.partnerId || row.partner_id || '', row.bizType || row.biz_type || '', orderNo, orderDetail].join('|')
+    const existing = groups.get(key)
+    if (existing) {
+      existing.rows.push(row)
+      existing.ledgerIds = uniqueSortedLedgerIds([...existing.ledgerIds, ...candidateLedgerIds(row)])
+    } else {
+      groups.set(key, { rows: [row], ledgerIds: uniqueSortedLedgerIds(candidateLedgerIds(row)) })
+    }
+  }
+  return [...groups.values()].map(({ rows: sourceRows, ledgerIds }) => {
+    const normalRows = sourceRows.filter((row) => !candidateIsReturn(row))
+    const returnRows = sourceRows.filter(candidateIsReturn)
+    const preferred = normalRows[0] || sourceRows[0] || {}
+    const backendMerged = sourceRows.length === 1 && ledgerIds.length > 1
+    const readFieldValue = (row, camelField, snakeField) => row?.[camelField] ?? row?.[snakeField] ?? 0
+    const signedAmount = (camelField, snakeField) => {
+      if (backendMerged) return Number(readFieldValue(preferred, camelField, snakeField) || 0)
+      const inboundAmount = normalRows.reduce((sum, row) => sum + Math.abs(Number(readFieldValue(row, camelField, snakeField)) || 0), 0)
+      if (!returnRows.length) return inboundAmount
+      const inboundQuantity = normalRows.reduce((sum, row) => sum + Math.abs(Number(row.quantity ?? row.quantity_amount ?? 0) || 0), 0)
+      const returnQuantity = returnRows.reduce((sum, row) => sum + Math.abs(Number(row.quantity ?? row.quantity_amount ?? 0) || 0), 0)
+      const returned = inboundQuantity > 0 ? inboundAmount * returnQuantity / inboundQuantity : 0
+      return Math.max(inboundAmount - returned, 0)
+    }
+    const inboundWeight = (field) => {
+      const values = normalRows.filter((row) => row[field] !== undefined && row[field] !== null).map((row) => Math.abs(Number(row[field]) || 0))
+      return values.length ? values.reduce((sum, value) => sum + value, 0) : null
+    }
+    const merged = {
+      ...preferred,
+      ledgerId: ledgerIds[0] || Number(preferred.ledgerId || preferred.ledger_id || 0),
+      ledgerIds,
+      totalWeight: inboundWeight('totalWeight') ?? inboundWeight('total_weight'),
+      actualWeight: inboundWeight('actualWeight') ?? inboundWeight('actual_weight'),
+      amountWithoutTax: signedAmount('amountWithoutTax', 'amount_without_tax'),
+      amountWithTax: signedAmount('amountWithTax', 'amount_with_tax'),
+      taxAmount: signedAmount('taxAmount', 'tax_amount'),
+      exceptionCount: Math.max(...sourceRows.map((row) => Number(row.exceptionCount ?? row.exception_count ?? 0)), 0),
+      unresolvedSettlementExceptionCount: Math.max(...sourceRows.map((row) => Number(row.unresolvedSettlementExceptionCount ?? row.unresolved_settlement_exception_count ?? 0)), 0),
+      eligible: sourceRows.every((row) => row.eligible === true),
+      blockedReasons: [...new Set(sourceRows.flatMap((row) => row.blockedReasons || row.blocked_reasons || []))],
+      adjustmentAmount: sourceRows.reduce((sum, row) => sum + Number(row.adjustmentAmount ?? row.adjustment_amount ?? 0), 0),
+      adjustmentLabel: [...new Set(sourceRows.map((row) => row.adjustmentLabel || row.adjustment_label).filter(Boolean))].join('、') || null,
+      inboundNo: preferred.inboundNo || preferred.inbound_no || sourceRows.find((row) => row.inboundNo || row.inbound_no)?.inboundNo || sourceRows.find((row) => row.inbound_no)?.inbound_no,
+      returnNo: sourceRows.find((row) => row.returnNo || row.return_no)?.returnNo || sourceRows.find((row) => row.return_no)?.return_no,
+    }
+    const totalWeight = Number(merged.totalWeight)
+    const actualWeight = Number(merged.actualWeight)
+    merged.weightDifference = Number.isFinite(totalWeight) && Number.isFinite(actualWeight) ? Number((actualWeight - totalWeight).toFixed(3)) : null
+    return merged
+  })
+}
+
+function weightText(value) {
+  const number = Number(value)
+  return Number.isFinite(number) ? number.toFixed(3) : '-'
+}
+
+function signedWeightText(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '-'
+  return `${number > 0 ? '+' : ''}${number.toFixed(3)}`
+}
+
+function candidateAmountLabel(row = {}) {
+  if (candidateLedgerIds(row).length > 1) return '最终金额 '
+  return candidateIsReturn(row) ? '协商金额 ' : ''
+}
+
+function candidateAmountTitle(row = {}) {
+  if (candidateLedgerIds(row).length > 1) return '订单明细合并后的最终金额'
+  return candidateIsReturn(row) ? '退货按协商金额方向记负' : '采购入库价税合计'
+}
+
+function candidateAdjustmentText(row = {}) {
+  const amount = Number(row.adjustmentAmount ?? row.adjustment_amount ?? 0)
+  if (!Number.isFinite(amount) || Math.abs(amount) < 0.000001) return '-'
+  const label = row.adjustmentLabel || row.adjustment_label || '异常调整'
+  return `${label} ${amount > 0 ? '+' : '-'}${currencyMoney(Math.abs(amount), row)}`
 }
 function candidateSelected(row = {}) {
   return candidateSelectionMap.value.has(candidateSelectionKey(row))
@@ -1915,8 +2012,8 @@ async function openDetailDocumentChain(row = {}) {
   }
 }
 async function openCandidateDocumentChain(row = {}) {
-  const ledgerId = Number(row.ledgerId || row.ledger_id || 0)
-  if (!ledgerId) {
+  const ledgerIds = uniqueSortedLedgerIds(candidateLedgerIds(row))
+  if (!ledgerIds.length) {
     toast.showToast('缺少 ERP 流水信息，无法查看单据链')
     return
   }
@@ -1924,9 +2021,30 @@ async function openCandidateDocumentChain(row = {}) {
   chainPopup.value?.open('bottom')
   sourceChainLoading.value = true
   try {
-    const res = await reconcileStatementApi.ledgerDocumentChain(ledgerId)
-    const payload = dataOf(res) || {}
-    sourceChainData.value = { statement: null, detail: row, chain: payload.chain || payload, visibleScope: payload.visibleScope || payload.visible_scope || 'internal' }
+    const results = await Promise.allSettled(ledgerIds.map((ledgerId) => reconcileStatementApi.ledgerDocumentChain(ledgerId)))
+    const payloads = results.filter((result) => result.status === 'fulfilled').map((result) => dataOf(result.value) || {})
+    if (!payloads.length) throw new Error('读取单据链失败')
+    const first = payloads[0]
+    const chains = payloads.map((payload) => payload.chain || payload)
+    const mergeList = (keys) => {
+      const values = chains.flatMap((chain) => keys.flatMap((key) => Array.isArray(chain?.[key]) ? chain[key] : []))
+      const seen = new Set()
+      return values.filter((item, index) => {
+        const key = JSON.stringify(item)
+        if (seen.has(key)) return false
+        seen.add(key)
+        return index >= 0
+      })
+    }
+    const chain = {
+      ...(first.chain || first),
+      nodes: mergeList(['nodes', 'documents', 'documentChain', 'document_chain']),
+      ledgers: mergeList(['ledgers', 'currentLedgers', 'current_ledgers', 'detailLedgers', 'detail_ledgers', 'rows']),
+      documentLedgers: mergeList(['documentLedgers', 'document_ledgers', 'mainLedgers', 'main_ledgers']),
+      exceptionHits: mergeList(['exceptionHits', 'exception_hits', 'exceptions']),
+      ledgerIds,
+    }
+    sourceChainData.value = { statement: null, detail: row, chain, visibleScope: first.visibleScope || first.visible_scope || 'internal' }
   } catch (error) {
     toast.showErrorToast(error.message || '读取单据链失败')
   } finally {

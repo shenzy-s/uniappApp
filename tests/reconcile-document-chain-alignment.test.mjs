@@ -89,7 +89,7 @@ test("shared mobile document chain follows the web fixed order and labels", () =
       "仓库入库",
       "品质检验",
       "退货处理",
-      "协商退款",
+      "品质异常处理",
       "品质异常处理",
     ],
   );

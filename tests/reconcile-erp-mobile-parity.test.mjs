@@ -71,6 +71,18 @@ test('ERP mobile candidate facts use the current web contract', () => {
   assert.doesNotMatch(page, /summaryAmount|ledgerTotal|exceptionTotal|class="stat-grid"/)
 })
 
+test('ERP mobile candidate display follows the latest web merge and material evidence contract', () => {
+  assert.match(page, /function mergeCandidateRows\(rows = \[\]\)/)
+  assert.match(page, /purchaseOrderDetailId \|\| row\.purchase_order_detail_id/)
+  assert.match(page, /ledgerIds = uniqueSortedLedgerIds/)
+  assert.match(page, /readFieldValue\(preferred, camelField, snakeField\)/)
+  assert.match(page, /:title="candidateAmountTitle\(row\)"/)
+  assert.match(page, /总重量 \{\{ weightText\(row\.totalWeight/)
+  assert.match(page, /入库实际重量 \{\{ weightText\(row\.actualWeight/)
+  assert.match(page, /异常协商金额：\{\{ candidateAdjustmentText\(row\) \}\}/)
+  assert.match(page, /Promise\.allSettled\(ledgerIds\.map\(\(ledgerId\) => reconcileStatementApi\.ledgerDocumentChain/)
+})
+
 test('ERP mobile reconciliation keeps role permissions and launch filters aligned', () => {
   assert.match(page, /canOpenScrapUsageCheck\(item\)/)
   assert.match(page, /function canOpenScrapUsageCheck\(\)[\s\S]*?material:scrap:query/)

@@ -32,7 +32,7 @@
         <view :class="['task-actions', { 'progress-only': isProgressTask(task) }]">
           <button :disabled="taskBusy(task)" @click="openPreview(task)">预览</button>
           <template v-if="!isProgressTask(task)">
-            <button :disabled="taskBusy(task) || draftCount(task) > 0" @click="confirmTask(task)">确认对账</button>
+            <button :disabled="taskBusy(task) || draftCount(task) > 0 || hasUnsubmittedWholeDispute(task)" @click="confirmTask(task)">确认对账</button>
             <button :disabled="taskBusy(task)" @click="openWholeDispute(task)">提出异议</button>
           </template>
         </view>
@@ -204,6 +204,7 @@
                   <text v-else-if="hasPriceAdjustment(detail)" class="price-adjusted-tag">价格已调整</text>
                   <text>{{ detail.moldNo || '-' }} · 零件 {{ partLabel(detail) }}</text>
                   <text>{{ processLabel(detail) }} · {{ bizTypeLabel(detail.purchaseType || activeStatement.bizType) }} · 数量 {{ quantityText(detail) }}</text>
+                  <text v-if="String(detail.purchaseType || activeStatement.bizType || '').toLowerCase() === 'material'">总重量 {{ weightText(detail.totalWeight ?? detail.total_weight) }} · 入库实际重量 {{ weightText(detail.actualWeight ?? detail.actual_weight) }} · 重量差异 {{ signedWeightText(detail.weightDifference ?? detail.weight_difference) }}</text>
                   <view v-if="lineDisputeFor(detail)" class="line-dispute-alert">
                     <text v-if="lineDisputeHasAmount(detail)">
                       调整前 ¥{{ money(lineDisputeOriginalAmount(detail)) }}
@@ -752,6 +753,17 @@ function quantityText(detail = {}) {
   return `${firstText(detail.quantity, '0')}${firstText(detail.unit)}`
 }
 
+function weightText(value) {
+  const number = Number(value)
+  return Number.isFinite(number) ? number.toFixed(3) : '-'
+}
+
+function signedWeightText(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '-'
+  return `${number > 0 ? '+' : ''}${number.toFixed(3)}`
+}
+
 function moldAssembly(detail = {}) {
   return [firstText(detail.moldNo, detail.mold_no), firstText(detail.assemblyNo, detail.assembly_no)].filter(Boolean).join(' / ') || '-'
 }
@@ -860,6 +872,11 @@ function lineDisputeReason(detail = {}) {
 
 function draftCount(task = {}) {
   return taskKey(task) === taskKey(activeTask.value) ? lineDrafts.value.length : 0
+}
+
+function hasUnsubmittedWholeDispute(task = {}) {
+  if (taskKey(task) !== taskKey(activeTask.value)) return false
+  return Boolean(text(wholeAmount.value) || text(wholeReason.value))
 }
 
 function changeArchiveMonth(event) {
@@ -971,6 +988,10 @@ async function confirmTask(task = {}) {
   }
   if (draftCount(task)) {
     uni.showToast({ title: '已有明细异议，请提交或移除后再确认', icon: 'none' })
+    return
+  }
+  if (hasUnsubmittedWholeDispute(task)) {
+    uni.showToast({ title: '已填写整单异议，请点击“提出异议”提交后再确认', icon: 'none' })
     return
   }
   const confirmed = await new Promise((resolve) => {
