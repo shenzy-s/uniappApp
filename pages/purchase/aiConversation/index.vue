@@ -4117,6 +4117,13 @@ async function previewTodoDetailDrawing(detail = {}, owner = null) {
     const fileName = drawingFileNameFromDisposition(resource, info.fileName || todoDetailName(drawingDetail) || 'drawing-file')
     const contentType = drawingResourceMimeType(resource, resource.contentType || drawingDownloadResponseHeader(resource, 'content-type'))
     uni.hideLoading()
+    console.info('[purchase-ai] drawing preview resource:', {
+      url,
+      resolvedUrl: resource.url,
+      contentType,
+      fileName,
+      size: resource.buffer?.byteLength || resource.data?.byteLength || 0
+    })
     if (
       isImageDrawingResource({ ...resource, contentType, url, fileName }) ||
       todoDetailDrawingIsImage(detail, url, res) ||
@@ -4125,6 +4132,12 @@ async function previewTodoDetailDrawing(detail = {}, owner = null) {
       const previewResource = await drawingResourcePreviewUrl(resource, contentType || 'image/png', fileName)
       const previewUrl = previewResource.imageUrl
       if (!previewUrl) throw new Error('图纸图片预览失败')
+      console.info('[purchase-ai] drawing image preview opened:', {
+        previewUrl,
+        releaseUrl: previewResource.releaseUrl,
+        contentType,
+        fileName
+      })
       drawingPreviewDialog.value?.open({
         mode: 'image',
         title: todoDetailName(drawingDetail) || info.fileName || '采购图纸',

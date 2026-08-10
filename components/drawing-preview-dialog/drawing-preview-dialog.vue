@@ -16,7 +16,17 @@
       </view>
       <view v-if="state.notice" class="drawing-preview-state notice">{{ state.notice }}</view>
       <view v-else-if="state.mode === 'image' && state.imageUrl" class="drawing-preview-image-wrap">
-        <image class="drawing-preview-image" :src="state.imageUrl" mode="widthFix" @click="previewImage" />
+        <image
+          class="drawing-preview-image"
+          :class="{ 'is-loading': state.imageLoading }"
+          :src="state.imageUrl"
+          mode="widthFix"
+          @load="handleImageLoad"
+          @error="handleImageError"
+          @click="previewImage"
+        />
+        <view v-if="state.imageLoading" class="drawing-preview-image-state">图纸加载中</view>
+        <view v-if="state.imageError" class="drawing-preview-image-state error">{{ state.imageError }}</view>
       </view>
       <scroll-view v-else-if="state.mode === 'dxf'" scroll-x scroll-y class="drawing-preview-cad-scroll">
         <view class="drawing-preview-canvas-wrap" :style="canvasStyle">
@@ -54,6 +64,8 @@ const state = reactive({
   dxfText: '',
   notice: '',
   releaseUrl: '',
+  imageLoading: false,
+  imageError: '',
 })
 
 const canvasStyle = computed(() => `width:${canvasWidth}px;height:${canvasHeight}px;`)
@@ -71,6 +83,8 @@ function open(options = {}) {
   state.dxfText = options.dxfText || ''
   state.notice = options.notice || options.error || ''
   state.releaseUrl = options.releaseUrl || ''
+  state.imageLoading = state.mode === 'image' && Boolean(state.imageUrl)
+  state.imageError = ''
   popup.value?.open('center')
   if (state.mode === 'dxf') nextTick(drawDxf)
 }
@@ -93,6 +107,28 @@ function handlePopupChange(event = {}) {
   state.dxfText = ''
   state.notice = ''
   state.releaseUrl = ''
+  state.imageLoading = false
+  state.imageError = ''
+}
+
+function handleImageLoad(event = {}) {
+  state.imageLoading = false
+  state.imageError = ''
+  console.info('[drawing-preview] image loaded:', {
+    imageUrl: state.imageUrl,
+    fileName: state.fileName,
+    detail: event.detail
+  })
+}
+
+function handleImageError(event = {}) {
+  state.imageLoading = false
+  state.imageError = '图纸图片加载失败，请在网页端后台查看'
+  console.warn('[drawing-preview] image load failed:', {
+    imageUrl: state.imageUrl,
+    fileName: state.fileName,
+    error: event.detail || event
+  })
 }
 
 function previewImage() {
@@ -202,8 +238,11 @@ defineExpose({ open, close })
 .drawing-preview-meta text:last-child { flex: none; padding: 4rpx 10rpx; border: 1rpx solid #bbf7d0; border-radius: 999rpx; color: #15803d; background: #f0fdf4; font-weight: 900; }
 .drawing-preview-state { min-height: 420rpx; padding: 42rpx 26rpx; color: #64748b; font-size: 24rpx; line-height: 1.5; display: flex; align-items: center; justify-content: center; text-align: center; box-sizing: border-box; }
 .drawing-preview-state.notice { color: #475569; background: #f8fafc; }
-.drawing-preview-image-wrap { min-height: 420rpx; max-height: calc(88vh - 152rpx); overflow: auto; background: #050505; display: flex; align-items: flex-start; justify-content: center; }
+.drawing-preview-image-wrap { position: relative; min-height: 420rpx; max-height: calc(88vh - 152rpx); overflow: auto; background: #050505; display: flex; align-items: flex-start; justify-content: center; }
 .drawing-preview-image { width: 100%; }
+.drawing-preview-image.is-loading { opacity: 0.01; }
+.drawing-preview-image-state { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 260rpx; max-width: 82%; padding: 24rpx 28rpx; border-radius: 10rpx; background: rgba(15, 23, 42, 0.82); color: #fff; font-size: 24rpx; line-height: 1.45; text-align: center; box-sizing: border-box; }
+.drawing-preview-image-state.error { background: rgba(127, 29, 29, 0.88); }
 .drawing-preview-cad-scroll { width: 100%; height: min(68vh, 780px); background: #050505; }
 .drawing-preview-canvas-wrap { background: #050505; }
 .drawing-preview-canvas { display: block; background: #050505; }

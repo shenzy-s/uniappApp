@@ -1,4 +1,4 @@
-import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../constants/app'
 import { isDxfText } from './dxfCanvas'
 
 const ERP_DRAWING_FILE_PATH_PREFIXES = ['/design/upload/', '/entrust/drawing/', '/supplier/', '/profile/']
@@ -354,6 +354,34 @@ async function appDrawingPreviewUrl(resource = {}, contentType = '', fileName = 
   return { imageUrl: localUrl, releaseUrl: localUrl }
 }
 
+function appDownloadDrawingPreviewUrl(resource = {}) {
+  const url = String(resource.url || resource.sourceUrl || '').trim()
+  if (!/^https?:\/\//i.test(url) || typeof uni.downloadFile !== 'function') {
+    return Promise.resolve({ imageUrl: '', releaseUrl: '' })
+  }
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url,
+      header: drawingAuthHeader(),
+      timeout: TIMEOUT,
+      success: (response) => {
+        const statusCode = Number(response.statusCode || 0)
+        if (statusCode >= 200 && statusCode < 300 && response.tempFilePath) {
+          console.info('[drawing-preview] app download preview ready:', {
+            url,
+            tempFilePath: response.tempFilePath,
+            statusCode
+          })
+          resolve({ imageUrl: response.tempFilePath, releaseUrl: response.tempFilePath })
+          return
+        }
+        reject(new Error(`App 图纸临时文件下载失败 (${response.statusCode || '-'})`))
+      },
+      fail: (error) => reject(new Error(error?.errMsg || 'App 图纸临时文件下载失败'))
+    })
+  })
+}
+
 export async function drawingResourcePreviewUrl(resource = {}, contentType = '', fileName = '') {
   const objectUrl = drawingResourceObjectUrl(resource, contentType)
   if (objectUrl) return { imageUrl: objectUrl, releaseUrl: objectUrl }
@@ -365,6 +393,12 @@ export async function drawingResourcePreviewUrl(resource = {}, contentType = '',
 
   // App uses plus.io because the WeChat file system is unavailable there.
   if (typeof plus !== 'undefined' && plus.io && buffer) {
+    try {
+      const downloaded = await appDownloadDrawingPreviewUrl(resource)
+      if (downloaded.imageUrl) return downloaded
+    } catch (error) {
+      console.warn('[drawing-preview] app download preview fallback to plus.io:', error?.message || error)
+    }
     return appDrawingPreviewUrl(resource, contentType, fileName)
   }
 
@@ -385,6 +419,12 @@ export function releaseDrawingPreviewUrl(url = '') {
     return
   }
   if (typeof plus !== 'undefined' && plus.io && /^file:/i.test(url)) {
+    plus.io.resolveLocalFileSystemURL(url, (entry) => {
+      entry.remove(() => {}, () => {})
+    }, () => {})
+    return
+  }
+  if (typeof plus !== 'undefined' && plus.io && !/^(https?:|data:)/i.test(url)) {
     plus.io.resolveLocalFileSystemURL(url, (entry) => {
       entry.remove(() => {}, () => {})
     }, () => {})
