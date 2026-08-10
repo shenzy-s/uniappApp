@@ -17,6 +17,51 @@ function caigouUrl(path) {
   return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
 }
 
+function readableMessage(value, fallback = '') {
+  if (value === undefined || value === null || value === '') return fallback
+  if (typeof value === 'string') return value.trim() || fallback
+  if (Array.isArray(value)) {
+    return value.map((item) => readableMessage(item)).filter(Boolean).join('; ') || fallback
+  }
+  if (typeof value === 'object') {
+    const nested = readableMessage(value.detail)
+      || readableMessage(value.message)
+      || readableMessage(value.msg)
+      || readableMessage(value.error)
+      || readableMessage(value.reason)
+    if (nested) return nested
+    if (Array.isArray(value.loc)) {
+      const location = value.loc.map((item) => readableMessage(item)).filter(Boolean).join('.')
+      const message = readableMessage(value.msg || value.message)
+      if (location || message) return [location, message].filter(Boolean).join('：')
+    }
+    try {
+      return JSON.stringify(value)
+    } catch (error) {
+      return fallback
+    }
+  }
+  return String(value)
+}
+
+function caigouErrorMessage(payload, fallback) {
+  return readableMessage(payload?.detail)
+    || readableMessage(payload?.message)
+    || readableMessage(payload?.msg)
+    || readableMessage(payload?.error)
+    || readableMessage(payload, fallback)
+    || fallback
+}
+
+function isMissingUploadFileField(payload) {
+  const detail = Array.isArray(payload?.detail) ? payload.detail : []
+  return detail.some((item) => {
+    const location = Array.isArray(item?.loc) ? item.loc.map((value) => String(value)).join('.') : ''
+    const message = String(item?.msg || item?.message || '').toLowerCase()
+    return /(^|\.)file$/.test(location) && /field required|required|missing/.test(message)
+  })
+}
+
 function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
@@ -39,7 +84,7 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           resolve(res.data)
           return
         }
-        const message = res.data?.detail || res.data?.message || res.data?.msg || `CAI_GOU 请求失败 (${res.statusCode})`
+        const message = caigouErrorMessage(res.data, `CAI_GOU 请求失败 (${res.statusCode})`)
         reject(new Error(String(message)))
       },
       fail: (error) => {
@@ -49,7 +94,7 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
   })
 }
 
-function caigouUploadFile({ url, filePath, name = 'file', formData = {}, timeout = 120000 }) {
+function caigouUploadFile({ url, filePath, fileName = '', name = 'file', formData = {}, timeout = 120000 }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json'
@@ -58,35 +103,70 @@ function caigouUploadFile({ url, filePath, name = 'file', formData = {}, timeout
     header['x-procurement-token'] = `Bearer ${token}`
   }
 
-  return new Promise((resolve, reject) => {
-    uni.uploadFile({
-      url: caigouUrl(url),
-      filePath,
-      name,
-      formData,
-      header,
-      timeout,
-      success: (res) => {
-        const statusCode = Number(res.statusCode || 0)
-        let payload = res.data
-        if (typeof payload === 'string') {
-          try {
-            payload = JSON.parse(payload)
-          } catch (error) {
-            payload = { message: payload }
+  function uploadOnce(currentFilePath) {
+    return new Promise((resolve, reject) => {
+      uni.uploadFile({
+        url: caigouUrl(url),
+        filePath: currentFilePath,
+        fileName,
+        name,
+        formData,
+        header,
+        timeout,
+        success: (res) => {
+          const statusCode = Number(res.statusCode || 0)
+          let payload = res.data
+          if (typeof payload === 'string') {
+            try {
+              payload = JSON.parse(payload)
+            } catch (error) {
+              payload = { message: payload }
+            }
           }
+          if (statusCode >= 200 && statusCode < 300) {
+            resolve(payload)
+            return
+          }
+          const message = caigouErrorMessage(payload, `CAI_GOU 上传失败 (${statusCode})`)
+          const error = new Error(String(message))
+          error.fromServer = true
+          error.retryUploadPath = isMissingUploadFileField(payload)
+          error.payload = payload
+          reject(error)
+        },
+        fail: (error) => {
+          reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
         }
-        if (statusCode >= 200 && statusCode < 300) {
-          resolve(payload)
-          return
-        }
-        const message = payload?.detail || payload?.message || payload?.msg || `CAI_GOU 上传失败 (${statusCode})`
-        reject(new Error(String(message)))
-      },
-      fail: (error) => {
-        reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
-      }
+      })
     })
+  }
+
+  function uploadPathCandidates(value = '') {
+    const text = String(value || '').trim()
+    if (!text) return [text]
+    if (/^file:\/\//i.test(text)) return [text, text.replace(/^file:\/\//i, '')]
+    if (/^\//.test(text)) return [`file://${text}`, text]
+    return [text]
+  }
+
+  return new Promise((resolve, reject) => {
+    const candidates = uploadPathCandidates(filePath)
+    let index = 0
+    let lastError = null
+    const tryNext = () => {
+      uploadOnce(candidates[index])
+        .then(resolve)
+        .catch((error) => {
+          lastError = error
+          index += 1
+          if ((!error?.fromServer || error?.retryUploadPath) && index < candidates.length) {
+            tryNext()
+            return
+          }
+          reject(lastError)
+        })
+    }
+    tryNext()
   })
 }
 
@@ -390,11 +470,13 @@ export const productionPlannerAiConversationApi = {
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preview`,
         filePath,
+        fileName: options.fileName || '',
         formData: {
+          fileName: options.fileName || '',
           sheetScope: options.sheetScope || 'first',
           previewLimit: String(options.previewLimit || 200)
         },
-        timeout: 120000
+        timeout: 600000
       })
       return success(data)
     } catch (error) {

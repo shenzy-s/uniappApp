@@ -2004,6 +2004,9 @@ import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
 const toast = useToast()
+if (typeof toast.error !== 'function') {
+  toast.error = toast.showErrorToast
+}
 const currentMode = ref('todo')
 const sessionId = ref('')
 const messages = ref([])
@@ -3348,8 +3351,33 @@ function uploadTaskId(response = {}) {
 function uploadTaskStatus(task = {}) {
   return firstText(task.status, task.state, task.taskStatus, task.task_status).toLowerCase()
 }
+function readableErrorText(value, fallback = '') {
+  if (value === undefined || value === null || value === '') return fallback
+  if (typeof value === 'string') return value.trim() || fallback
+  if (Array.isArray(value)) return value.map((item) => readableErrorText(item)).filter(Boolean).join('; ') || fallback
+  if (typeof value === 'object') {
+    const nested = readableErrorText(value.errorSummary)
+      || readableErrorText(value.error_summary)
+      || readableErrorText(value.detail)
+      || readableErrorText(value.message)
+      || readableErrorText(value.msg)
+      || readableErrorText(value.error)
+      || readableErrorText(value.reason)
+    if (nested) return nested
+    try {
+      return JSON.stringify(value)
+    } catch (error) {
+      return fallback
+    }
+  }
+  return String(value)
+}
 function uploadTaskError(task = {}) {
-  return firstText(task.errorSummary, task.error_summary, task.error, task.message, task.msg)
+  return readableErrorText(task.errorSummary)
+    || readableErrorText(task.error_summary)
+    || readableErrorText(task.error)
+    || readableErrorText(task.message)
+    || readableErrorText(task.msg)
 }
 function isUploadTaskDone(status) {
   return ['completed', 'success', 'succeeded', 'done', 'finished', 'partial_failed'].includes(status)
@@ -3628,24 +3656,221 @@ async function sendPrompt(prompt) {
   inputText.value = prompt
   await sendMessage()
 }
-function chooseFile() {
-  const choose = uni.chooseMessageFile || uni.chooseFile
-  if (!choose) {
-    toast.error('当前端不支持选择文件')
-    return
-  }
-  const rule = uploadFileRule()
-  choose({
-    count: 1,
-    type: 'file',
-    extension: rule.extensions,
-    success: async (res) => {
-      const file = res.tempFiles?.[0] || null
-      if (!file) return
-      if (!validateUploadFile(file, uploadType.value)) return
-      await uploadFileAsNewChat(file, inputText.value.trim())
+function cleanFileText(value = '') {
+  return String(value === undefined || value === null ? '' : value).trim()
+}
+function isAndroidApp() {
+  const info = uni.getSystemInfoSync?.() || {}
+  return info.platform === 'android' && typeof plus !== 'undefined' && plus.android
+}
+function chooseFileErrorMessage(error) {
+  const message = cleanFileText(error?.errMsg || error?.message || error)
+  if (!message || /cancel|取消/i.test(message)) return ''
+  return message
+}
+function chooseFileCompat() {
+  return new Promise((resolve, reject) => {
+    if (isAndroidApp()) {
+      chooseAndroidFile().then(resolve).catch(reject)
+      return
+    }
+    const rule = uploadFileRule()
+    const options = {
+      count: 1,
+      type: 'file',
+      extension: rule.extensions,
+      success: resolve,
+      fail: reject
+    }
+    if (typeof uni.chooseFile === 'function') {
+      uni.chooseFile(options)
+      return
+    }
+    if (typeof uni.chooseMessageFile === 'function') {
+      uni.chooseMessageFile(options)
+      return
+    }
+    reject(new Error('当前端不支持选择文件'))
+  })
+}
+function chooseAndroidFile() {
+  return new Promise((resolve, reject) => {
+    try {
+      const main = plus.android.runtimeMainActivity()
+      const Intent = plus.android.importClass('android.content.Intent')
+      const intent = new Intent(Intent.ACTION_OPEN_DOCUMENT || Intent.ACTION_GET_CONTENT)
+      intent.addCategory(Intent.CATEGORY_OPENABLE)
+      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      intent.setType('*/*')
+      const requestCode = 8139
+      const previousHandler = main.onActivityResult
+      let settled = false
+      const finish = (callback, value) => {
+        if (settled) return
+        settled = true
+        main.onActivityResult = previousHandler
+        callback(value)
+      }
+      main.onActivityResult = (code, resultCode, data) => {
+        if (code !== requestCode) {
+          if (typeof previousHandler === 'function') previousHandler(code, resultCode, data)
+          return
+        }
+        try {
+          if (resultCode !== -1 || !data) {
+            finish(reject, new Error('已取消选择文件'))
+            return
+          }
+          plus.android.importClass(data)
+          const uri = data.getData()
+          if (!uri) {
+            finish(reject, new Error('未获取到文件路径'))
+            return
+          }
+          resolveAndroidFileUri(uri).then((res) => finish(resolve, res)).catch((error) => finish(reject, error))
+        } catch (error) {
+          finish(reject, error)
+        }
+      }
+      main.startActivityForResult(intent, requestCode)
+      setTimeout(() => {
+        if (!settled) main.onActivityResult = previousHandler
+      }, 60000)
+    } catch (error) {
+      reject(error)
     }
   })
+}
+function androidUriDisplayName(uri) {
+  try {
+    const main = plus.android.runtimeMainActivity()
+    const resolver = main.getContentResolver()
+    plus.android.importClass(resolver)
+    const OpenableColumns = plus.android.importClass('android.provider.OpenableColumns')
+    const cursor = resolver.query(uri, null, null, null, null)
+    if (!cursor) return ''
+    plus.android.importClass(cursor)
+    try {
+      const index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+      if (index >= 0 && cursor.moveToFirst()) return cleanFileText(cursor.getString(index))
+    } finally {
+      cursor.close()
+    }
+  } catch (error) {
+    return ''
+  }
+  return ''
+}
+function androidFileName(uri) {
+  const displayName = androidUriDisplayName(uri)
+  if (displayName) return displayName
+  const raw = cleanFileText(uri?.getLastPathSegment?.() || uri)
+  try {
+    const decoded = decodeURIComponent(raw)
+    return decoded.split('/').pop() || decoded || `production-upload-${Date.now()}`
+  } catch (error) {
+    return raw.split('/').pop() || `production-upload-${Date.now()}`
+  }
+}
+function sanitizeAndroidCacheFileName(fileName = '') {
+  return cleanFileText(fileName || `production-upload-${Date.now()}`).replace(/[\\/:*?"<>|]+/g, '_')
+}
+function copyAndroidUriToCache(uri, fileName) {
+  return new Promise((resolve, reject) => {
+    let inputStream
+    let outputStream
+    let inputChannel
+    let outputChannel
+    try {
+      const main = plus.android.runtimeMainActivity()
+      const resolver = main.getContentResolver()
+      plus.android.importClass(resolver)
+      try {
+        inputStream = resolver.openInputStream(uri)
+      } catch (streamError) {
+        inputStream = plus.android.invoke(resolver, 'openInputStream', uri)
+      }
+      if (!inputStream) {
+        reject(new Error('无法读取所选文件'))
+        return
+      }
+      const File = plus.android.importClass('java.io.File')
+      const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
+      const outFile = new File(main.getCacheDir(), sanitizeAndroidCacheFileName(fileName))
+      outputStream = new FileOutputStream(outFile)
+      try {
+        const Channels = plus.android.importClass('java.nio.channels.Channels')
+        inputChannel = Channels.newChannel(inputStream)
+        outputChannel = plus.android.invoke(outputStream, 'getChannel')
+        let position = 0
+        let copied = plus.android.invoke(outputChannel, 'transferFrom', inputChannel, position, 1024 * 1024)
+        while (copied > 0) {
+          position += copied
+          copied = plus.android.invoke(outputChannel, 'transferFrom', inputChannel, position, 1024 * 1024)
+        }
+      } catch (channelError) {
+        let value = plus.android.invoke(inputStream, 'read')
+        while (value !== -1) {
+          plus.android.invoke(outputStream, 'write', value)
+          value = plus.android.invoke(inputStream, 'read')
+        }
+      }
+      plus.android.invoke(outputStream, 'flush')
+      resolve(outFile.getAbsolutePath())
+    } catch (error) {
+      reject(new Error(error?.message || error?.toString?.() || '复制所选文件失败'))
+    } finally {
+      try { if (inputChannel) plus.android.invoke(inputChannel, 'close') } catch (error) {}
+      try { if (outputChannel) plus.android.invoke(outputChannel, 'close') } catch (error) {}
+      try { if (inputStream) plus.android.invoke(inputStream, 'close') } catch (error) {}
+      try { if (outputStream) plus.android.invoke(outputStream, 'close') } catch (error) {}
+    }
+  })
+}
+async function resolveAndroidFileUri(uri) {
+  const name = androidFileName(uri)
+  const scheme = cleanFileText(uri?.getScheme?.()).toLowerCase()
+  if (scheme === 'file') return { tempFiles: [{ path: uri.getPath(), name }] }
+  const path = await copyAndroidUriToCache(uri, name)
+  return { tempFiles: [{ path: `file://${path}`, name }] }
+}
+async function normalizeChosenUploadFile(res = {}) {
+  const file = res.tempFiles?.[0] || (res.tempFilePaths?.[0] ? { path: res.tempFilePaths[0] } : null)
+  if (!file) return null
+  if (typeof file === 'string') return { path: file, name: file.split(/[\\/]/).pop() || '上传文件' }
+  const path = uploadFilePath(file)
+  if (isAndroidApp() && /^content:\/\//i.test(path)) {
+    const Uri = plus.android.importClass('android.net.Uri')
+    const resolved = await resolveAndroidFileUri(Uri.parse(path))
+    return resolved.tempFiles?.[0] || null
+  }
+  return {
+    path,
+    tempFilePath: file.tempFilePath,
+    name: file.name || file.fileName || path.split(/[\\/]/).pop() || '上传文件',
+    type: file.type
+  }
+}
+async function chooseFile() {
+  let loadingShown = false
+  try {
+    const res = await chooseFileCompat()
+    uni.showLoading({ title: '正在处理文件...', mask: true })
+    loadingShown = true
+    const file = await normalizeChosenUploadFile(res)
+    if (!file) return
+    if (!validateUploadFile(file, uploadType.value)) return
+    await uploadFileAsNewChat(file, inputText.value.trim())
+  } catch (error) {
+    if (loadingShown) {
+      uni.hideLoading()
+      loadingShown = false
+    }
+    const message = chooseFileErrorMessage(error)
+    if (message) toast.error(message)
+  } finally {
+    if (loadingShown) uni.hideLoading()
+  }
 }
 function goPage(url) {
   uni.navigateTo({ url })
@@ -9517,11 +9742,11 @@ onShow(() => {
 .new-chat-subtitle { display:block; max-width:560rpx; margin:18rpx auto 0; color:#64748b; font-size:24rpx; line-height:1.45; font-weight:700; }
 .conversation-prompt-groups { width:100%; max-width:920rpx; margin:44rpx auto 0; display:grid; gap:22rpx; box-sizing:border-box; }
 .conversation-prompt-group { min-width:0; display:grid; grid-template-columns:128rpx minmax(0, 1fr); align-items:center; gap:18rpx; }
-.conversation-prompt-group + .conversation-prompt-group { padding-top:22rpx; border-top:1rpx solid #e2e8f0; }
-.conversation-prompt-label { position:relative; padding-left:18rpx; color:#475569; font-size:23rpx; line-height:1.35; font-weight:900; text-align:left; white-space:nowrap; }
+.conversation-prompt-group + .conversation-prompt-group { margin-top:22rpx; padding-top:22rpx; border-top:1rpx solid #e2e8f0; }
+.conversation-prompt-label { position:relative; margin-right:18rpx; padding-left:18rpx; color:#475569; font-size:23rpx; line-height:1.35; font-weight:900; text-align:left; white-space:nowrap; }
 .conversation-prompt-label::before { content:''; position:absolute; left:0; top:50%; width:7rpx; height:7rpx; margin-top:-3.5rpx; border-radius:50%; background:#2563eb; }
 .conversation-prompt-list { min-width:0; display:flex; align-items:center; justify-content:center; gap:14rpx; flex-wrap:wrap; }
-.conversation-prompt-chip { width:auto; max-width:100%; min-height:56rpx; margin:0; padding:10rpx 24rpx; border:1rpx solid #d8e4f2; border-radius:999rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:800; line-height:1.25; box-shadow:0 8rpx 18rpx rgba(15,23,42,.055); white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
+.conversation-prompt-chip { width:auto; max-width:100%; min-height:56rpx; margin:7rpx; padding:10rpx 24rpx; border:1rpx solid #d8e4f2; border-radius:999rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:800; line-height:1.25; box-shadow:0 8rpx 18rpx rgba(15,23,42,.055); white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
 .conversation-prompt-chip:active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; transform:translateY(1rpx); }
 .composer-card { width:100%; max-width:none; margin-top:auto; margin-bottom:18rpx; padding:18rpx 22rpx; min-height:210rpx; border:1rpx solid #dbe4ef; border-radius:28rpx; background:#fff; display:grid; gap:14rpx; box-sizing:border-box; box-shadow:0 10rpx 28rpx rgba(15,23,42,.06); }
 .quick-action-row { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }
@@ -10625,10 +10850,10 @@ button::after { border:0; }
   .new-chat-subtitle { max-width:520rpx; margin-top:16rpx; font-size:23rpx; }
   .conversation-prompt-groups { max-width:100%; margin-top:30rpx; gap:16rpx; }
   .conversation-prompt-group { grid-template-columns:1fr; justify-items:center; gap:12rpx; }
-  .conversation-prompt-group + .conversation-prompt-group { padding-top:16rpx; }
-  .conversation-prompt-label { padding-left:16rpx; font-size:22rpx; }
+  .conversation-prompt-group + .conversation-prompt-group { margin-top:16rpx; padding-top:16rpx; }
+  .conversation-prompt-label { margin-right:0; margin-bottom:12rpx; padding-left:16rpx; font-size:22rpx; }
   .conversation-prompt-list { justify-content:center; gap:10rpx; }
-  .conversation-prompt-chip { min-height:50rpx; padding:8rpx 18rpx; font-size:20rpx; line-height:1.22; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
+  .conversation-prompt-chip { min-height:50rpx; margin:5rpx; padding:8rpx 18rpx; font-size:20rpx; line-height:1.22; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
   .composer-card { margin-top:auto; }
   .planner-tools-popover { width:calc(100vw - 32rpx); max-width:none; max-height:78vh; margin:0; border-radius:16rpx; }
   .planner-tools-scroll { max-height:calc(78vh - 68rpx); padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); }
