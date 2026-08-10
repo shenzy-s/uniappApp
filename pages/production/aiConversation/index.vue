@@ -5897,7 +5897,7 @@ async function submitOutsourceBatch() {
     const data = response.data || {}
     const conflictMessage = getOutsourceBatchConflictMessage(data.conflicts)
     if (data.success === false || data.error) throw new Error([data.error || data.message || '批量委外提交失败', conflictMessage].filter(Boolean).join('；'))
-    uni.showToast({ title: data.message || '批量委外提交成功', icon: 'success' })
+    uni.showToast({ title: data.message || '批量委外提交成功', icon: 'none' })
     outsourceBatchCheckedKeys.value = []
     outsourceBatchRemark.value = ''
     await loadOutsourceBatchCandidates({ keepSelection: false })
@@ -6239,6 +6239,17 @@ function scheduleCapacityReservePreview() {
   }, 220)
 }
 
+function showCapacityReserveResult(message, requiresBatchSchedule = false) {
+  uni.showToast({
+    title: firstText(message, requiresBatchSchedule ? '产能调节已提交' : '产能调节完成'),
+    icon: 'none',
+    duration: 3000,
+    complete: () => {
+      capacityReserveDialog.value?.close?.()
+    }
+  })
+}
+
 async function previewCapacityReserve() {
   capacityReserveLoading.value = true
   capacityReserveError.value = ''
@@ -6269,19 +6280,14 @@ async function applyCapacityReserve() {
       capacityReservePercent.value = clampCapacityReservePercent(result.reservePercent)
     }
     capacityReserveNotice.value = result.message || response.msg || '产能调节完成'
-    uni.showToast({
-      title: capacityReserveNotice.value,
-      icon: result.requiresBatchSchedule ? 'none' : 'success',
-      duration: 3000
-    })
-    capacityReserveDialog.value?.close?.()
+    showCapacityReserveResult(capacityReserveNotice.value, Boolean(result.requiresBatchSchedule))
     await loadProductionOrders()
     if (ganttPlanRows.value.length || ganttBars.value.length) {
       await reloadGanttView()
     }
   } catch (error) {
     capacityReserveError.value = error?.message || '产能余量调整失败'
-    uni.showToast({ title: capacityReserveError.value, icon: 'none' })
+    uni.showToast({ title: capacityReserveError.value, icon: 'none', duration: 3000 })
   } finally {
     capacityReserveSaving.value = false
   }
@@ -6880,6 +6886,8 @@ async function submitExceptionReport() {
     const response = await exceptionApi.report(payload)
     exceptionReportNotice.value = response?.msg || response?.message || '异常已上报成功'
     uni.showToast({ title: '异常已上报', icon: 'success' })
+    exceptionReportDialog.value?.close?.()
+    exceptionReportForm.value = createExceptionReportForm()
   } catch (error) {
     exceptionReportError.value = error?.message || '异常上报失败'
   } finally {
@@ -9996,6 +10004,7 @@ onShow(() => {
 .cost-sheet-stat-grid text:last-child { margin-top:4rpx; color:#64748b; font-size:18rpx; line-height:1.2; }
 .cost-sheet-section-list { margin-top:14rpx; display:grid; gap:10rpx; }
 .cost-sheet-section { border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
+.cost-sheet-section + .cost-sheet-section { margin-top:10rpx; }
 .cost-sheet-section:active { background:#f8fafc; }
 .cost-sheet-section-head { min-height:64rpx; padding:0 16rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
 .cost-sheet-section-head > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -10045,10 +10054,12 @@ onShow(() => {
 .preplan-detail-part { display:block; margin-top:10rpx; color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:800; word-break:break-word; }
 .preplan-operation-list { margin-top:14rpx; padding-left:12rpx; border-left:2rpx solid #d6e4f3; display:grid; gap:8rpx; }
 .preplan-operation-row { min-height:56rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; align-items:center; box-sizing:border-box; }
+.preplan-operation-row + .preplan-operation-row { margin-top:8rpx; }
 .preplan-operation-row text { min-width:0; color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preplan-operation-empty { margin-top:14rpx; padding:14rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#94a3b8; font-size:21rpx; }
 .preplan-outsource-list { margin-top:14rpx; display:grid; gap:8rpx; }
 .preplan-outsource-list view { padding:12rpx 14rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; display:grid; gap:4rpx; }
+.preplan-outsource-list view + view { margin-top:8rpx; }
 .preplan-outsource-list text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; }
 .preplan-outsource-list text:last-child { color:#9a3412; font-size:20rpx; }
 .preplan-due-panel { margin-bottom:14rpx; padding:16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; gap:10rpx; }
@@ -10071,6 +10082,7 @@ onShow(() => {
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
 .preplan-add-panel button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
 .preplan-approval-card { position:relative; padding:16rpx; margin-bottom:10rpx; border-radius:12rpx; background:#eef3f8; box-sizing:border-box; }
+.preplan-approval-card + .preplan-approval-card { margin-top:10rpx; }
 .preplan-approval-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .preplan-approval-head text:first-child { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.35; word-break:break-word; }
 .preplan-approval-head text:last-child { flex:0 0 auto; color:#1d4ed8; font-size:20rpx; font-weight:900; }
@@ -10081,7 +10093,7 @@ onShow(() => {
 .preplan-reason-field picker { width:100%; }
 .preplan-due-status { display:block; margin-top:6rpx; color:#64748b; font-size:19rpx; line-height:1.3; }
 .preplan-operation-choice-list { margin-top:10rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
-.preplan-operation-choice { height:38rpx; min-height:38rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; color:#94a3b8; font-size:20rpx; line-height:38rpx; }
+.preplan-operation-choice { height:38rpx; min-height:38rpx; margin:0 8rpx 8rpx 0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; color:#94a3b8; font-size:20rpx; line-height:38rpx; }
 .preplan-operation-choice.active { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
 .preplan-approval-actions { margin-top:12rpx; display:flex; gap:10rpx; }
 .preplan-approval-actions button { height:40rpx; min-height:40rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; }
@@ -10090,12 +10102,14 @@ onShow(() => {
 .preplan-due-submit.active { background:#2563eb; box-shadow:0 8rpx 18rpx rgba(37,99,235,.22); }
 .preplan-due-submit[disabled] { opacity:1; }
 .preplan-skip-group { margin-bottom:12rpx; }
+.preplan-skip-group + .preplan-skip-group { margin-top:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
 .preplan-skip-summary > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preplan-skip-summary > view { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; color:#64748b; }
 .preplan-skip-summary > view text { color:#64748b; font-size:21rpx; }
 .preplan-skip-list { margin-top:8rpx; display:grid; gap:8rpx; }
 .preplan-skip-row { padding:14rpx 16rpx; border-radius:10rpx; background:#f8fafc; }
+.preplan-skip-row + .preplan-skip-row { margin-top:8rpx; }
 .preplan-skip-row text { color:#0f172a; font-size:21rpx; font-weight:800; line-height:1.35; word-break:break-word; }
 .urgent-order-dialog { width:calc(100vw - 64rpx); max-width:1720rpx; height:86vh; max-height:1560rpx; border-radius:20rpx; background:#fff; box-shadow:0 28rpx 90rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .urgent-order-head { flex:0 0 auto; padding:28rpx 32rpx 20rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:20rpx; box-sizing:border-box; }
@@ -10403,7 +10417,7 @@ onShow(() => {
 .capacity-reserve-stats view { min-width:0; padding:16rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; gap:5rpx; box-sizing:border-box; }
 .capacity-reserve-stats text:first-child { color:#0f172a; font-size:34rpx; line-height:1.1; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .capacity-reserve-stats text:last-child { color:#64748b; font-size:21rpx; line-height:1.2; font-weight:800; }
-.capacity-reserve-alert { flex:0 0 auto; margin:0 30rpx 12rpx; padding:12rpx 16rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; line-height:1.35; font-weight:800; }
+.capacity-reserve-alert { flex:0 0 auto; margin:0 30rpx 12rpx; padding:12rpx 16rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; line-height:1.35; font-weight:800; white-space:normal; word-break:break-word; overflow:visible; }
 .capacity-reserve-alert.error { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
 .capacity-reserve-body { flex:1 1 auto; min-height:0; height:0; padding:0 30rpx 20rpx; box-sizing:border-box; overflow:hidden; }
 .capacity-reserve-lists { min-height:100%; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16rpx; }
@@ -10558,6 +10572,7 @@ onShow(() => {
 .route-adjust-history { grid-column:1 / -1; }
 .route-adjust-history-list { padding:12rpx 16rpx 16rpx; display:grid; gap:10rpx; box-sizing:border-box; }
 .route-adjust-history-row { padding:12rpx 14rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#f8fafc; display:grid; gap:7rpx; box-sizing:border-box; }
+.route-adjust-history-row + .route-adjust-history-row { margin-top:10rpx; }
 .route-adjust-history-row > view { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .route-adjust-history-row > view:first-child text:first-child { color:#7c3aed; font-size:19rpx; font-weight:900; }
 .route-adjust-history-row > view:first-child text:last-child { color:#64748b; font-size:17rpx; }
@@ -10962,10 +10977,12 @@ button::after { border:0; }
   .machine-detail-grid { grid-template-columns:1fr; }
   .machine-detail-grid > view { grid-template-columns:122rpx minmax(0, 1fr); border-right:0; }
   .outsource-batch-dialog { width:calc(100vw - 24rpx); height:calc(100vh - 220rpx); max-height:86vh; border-radius:16rpx; }
-  .outsource-batch-head { position:relative; min-height:88rpx; padding:10rpx 72rpx 10rpx 18rpx; align-items:center; flex-wrap:wrap; }
-  .outsource-batch-head > view:first-child text:first-child { font-size:19rpx; }
-  .outsource-batch-head > view:first-child text:last-child { font-size:30rpx; }
-  .outsource-batch-head-stats { flex:1 1 100%; gap:6rpx; flex-wrap:wrap; }
+  .outsource-batch-head { position:relative; min-height:126rpx; padding:10rpx 72rpx 10rpx 18rpx; align-items:flex-start; flex-direction:column; flex-wrap:nowrap; justify-content:center; }
+  .outsource-batch-head > view:first-child { width:100%; min-width:0; display:grid; gap:2rpx; }
+  .outsource-batch-head > view:first-child text { display:block; width:100%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; word-break:normal; }
+  .outsource-batch-head > view:first-child text:first-child { font-size:19rpx; line-height:1.2; }
+  .outsource-batch-head > view:first-child text:last-child { font-size:30rpx; line-height:1.2; }
+  .outsource-batch-head-stats { width:100%; flex:0 0 auto; margin-top:8rpx; gap:6rpx; flex-wrap:wrap; }
   .outsource-batch-head-stats text { height:36rpx; padding:0 10rpx; font-size:19rpx; line-height:34rpx; }
   .outsource-batch-head button { position:absolute; top:12rpx; right:14rpx; width:54rpx; height:54rpx; min-height:54rpx; }
   .outsource-batch-toolbar { padding:10rpx 12rpx; grid-template-columns:1fr 1fr; gap:8rpx; }
@@ -11061,6 +11078,7 @@ button::after { border:0; }
   .route-adjust-preview-row text:last-child { font-size:20rpx; }
   .route-adjust-history-list { padding:9rpx 10rpx 12rpx; gap:9rpx; }
   .route-adjust-history-row { padding:12rpx; gap:6rpx; }
+  .route-adjust-history-row + .route-adjust-history-row { margin-top:9rpx; }
   .route-adjust-history-row > view { align-items:flex-start; flex-direction:column; gap:5rpx; }
   .route-adjust-history-row > view:first-child text:first-child { font-size:21rpx; }
   .route-adjust-history-row > view:first-child text:last-child { font-size:19rpx; }
