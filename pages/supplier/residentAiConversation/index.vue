@@ -5406,19 +5406,7 @@ function openExportedSupplierOrderFile(file, order = {}) {
 
 async function exportOrderExcel(order = {}) {
   if (orderExporting.value) return
-  orderExporting.value = true
-  uni.showLoading({ title: '正在导出', mask: true })
-  try {
-    const result = await loadSupplierPurchaseOrderForAction(order)
-    const file = await supplierApi.downloadPurchaseOrderDeliveryExport(result.erpOrderId)
-    openExportedSupplierOrderFile(file, result.order)
-    uni.showToast({ title: '导出成功', icon: 'success' })
-  } catch (error) {
-    uni.showToast({ title: error?.message || '导出 Excel 失败', icon: 'none' })
-  } finally {
-    uni.hideLoading()
-    orderExporting.value = false
-  }
+  uni.showToast({ title: '请前往网页端后台导出发货记录 Excel', icon: 'none' })
 }
 
 async function openShipmentRegistration(order) {
