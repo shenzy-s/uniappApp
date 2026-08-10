@@ -388,10 +388,22 @@ async function submitReject() {
 button::after { border:none; }
 
 /* #ifdef APP-PLUS */
-.sheet-head { gap:0; }
-.sheet-head>*+* { margin-left:16rpx; }
-.highlight-grid, .detail-grid, .sheet-actions { gap:0; }
-.highlight-grid>*:nth-child(2n), .detail-grid>*:nth-child(2n), .sheet-actions>*+* { margin-left:12rpx; }
-.detail-grid>*:nth-child(n+3) { margin-top:12rpx; }
+.order-sheet .sheet-head { gap:0; }
+.order-sheet .sheet-head > * + * { margin-left:16rpx; }
+.order-sheet .highlight-grid,
+.order-sheet .detail-grid {
+  display:grid !important;
+  flex-wrap:nowrap !important;
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  gap:12rpx !important;
+}
+.order-sheet .highlight-grid > view,
+.order-sheet .detail-grid > view {
+  width:auto !important;
+  margin:0 !important;
+  margin-bottom:0 !important;
+}
+.order-sheet .sheet-actions { gap:0; }
+.order-sheet .sheet-actions > * + * { margin-left:12rpx; }
 /* #endif */
 </style>
