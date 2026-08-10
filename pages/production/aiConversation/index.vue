@@ -216,7 +216,7 @@
                 </view>
               </view>
             </view>
-            <view class="composer-card">
+            <view v-if="false" class="composer-card new-chat-inline-composer">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openWorkOrderPicker">
                   <uni-icons type="search" size="15" color="#334155" />
@@ -406,7 +406,7 @@
       </view>
     </scroll-view>
 
-    <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
+    <view v-if="currentMode === 'chat'" class="input-bar">
       <view class="history-composer">
         <view class="quick-action-row input-quick-actions">
           <button class="quick-action-btn" @click="openWorkOrderPicker">
@@ -426,7 +426,7 @@
             <text>排产工具</text>
           </button>
         </view>
-        <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." />
+        <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." @focus="onComposerFocus" @blur="onComposerBlur" />
         <view v-if="selectedFile" class="file-chip">
           <uni-icons type="paperclip" size="16" color="#64748b" />
           <text>{{ selectedFile.name }}</text>
@@ -2009,6 +2009,7 @@ const sessionId = ref('')
 const messages = ref([])
 const inputText = ref('')
 const composerFocused = ref(false)
+const composerInputFocused = ref(false)
 const loading = ref(false)
 const sending = ref(false)
 const activeUploadCount = ref(0)
@@ -2311,7 +2312,7 @@ const canSend = computed(() => {
   const hasFile = Boolean(selectedFile.value)
   return Boolean(inputText.value.trim() || hasFile) && (!sending.value || (hasFile && uploadSubmitting.value))
 })
-const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value)
+const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value || composerInputFocused.value)
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.queue || roleQueueSummary.value))
 const qualityDispatchTodoItems = computed(() => normalizeList(qualityDispatchTodos.value))
 const todoDisplayItems = computed(() => qualityDispatchTodoItems.value)
@@ -3616,6 +3617,12 @@ function useSuggestion(text) {
   nextTick(() => {
     composerFocused.value = true
   })
+}
+function onComposerFocus() {
+  composerInputFocused.value = true
+}
+function onComposerBlur() {
+  composerInputFocused.value = false
 }
 async function sendPrompt(prompt) {
   inputText.value = prompt
@@ -7574,18 +7581,21 @@ function applyOrderQuery() {
 }
 async function openTodo() {
   currentMode.value = 'todo'
+  composerInputFocused.value = false
   resetContentScroll()
   closeSessionDrawer()
   await loadRoleQueue()
 }
 async function openOrderCenter() {
   currentMode.value = 'orderCenter'
+  composerInputFocused.value = false
   resetContentScroll()
   closeSessionDrawer()
   await loadProductionOrders()
 }
 function startNewChat() {
   currentMode.value = 'chat'
+  composerInputFocused.value = false
   resetContentScroll()
   activeUploadViewToken.value = ''
   sessionId.value = ''
@@ -7598,6 +7608,7 @@ async function openHistorySession(item) {
   openSessionMenuId.value = ''
   setPageNavigationTitle()
   currentMode.value = 'chat'
+  composerInputFocused.value = false
   resetContentScroll()
   activeUploadViewToken.value = ''
   sessionId.value = item.sessionId
@@ -9499,8 +9510,8 @@ onShow(() => {
 .schedule-head { background:#f8fafc; }
 .schedule-head text { color:#64748b; font-weight:900; }
 .schedule-empty { padding:22rpx; color:#0f172a; font-size:23rpx; font-weight:800; }
-.new-chat-home { width:100%; min-height:calc(100vh - 44px - 220rpx - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
-.new-chat-title-wrap { flex:1; min-height:0; padding:118rpx 28rpx 40rpx; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; }
+.new-chat-home { width:100%; min-height:calc(100vh - 44px - 520rpx - env(safe-area-inset-bottom) - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
+.new-chat-title-wrap { flex:1; min-height:0; padding:70rpx 28rpx 36rpx; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; }
 .new-chat-logo { display:block; width:92rpx; height:92rpx; margin:0 auto 18rpx; }
 .new-chat-title { display:block; color:#0f172a; font-size:44rpx; line-height:1.24; font-weight:900; }
 .new-chat-subtitle { display:block; max-width:560rpx; margin:18rpx auto 0; color:#64748b; font-size:24rpx; line-height:1.45; font-weight:700; }
@@ -9530,20 +9541,20 @@ onShow(() => {
 .file-chip button { width:42rpx; height:42rpx; min-height:42rpx; margin:0; padding:0; border:0; background:transparent; }
 .hint-text { display:block; margin-top:18rpx; color:#64748b; font-size:21rpx; }
 .chat-page { min-height:100%; padding-bottom:calc(300rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
-.chat-page.is-empty-chat { padding-bottom:0; }
+.chat-page.is-empty-chat { min-height:auto; padding-bottom:calc(300rpx + env(safe-area-inset-bottom)); }
 
 /* #ifdef MP-WEIXIN */
 .chat-head { top:0; }
 .mode-tabs { top:108rpx; }
 .content-scroll { top:220rpx; }
-.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+.new-chat-home { min-height:calc(100vh - 520rpx - env(safe-area-inset-bottom) - 40rpx); }
 /* #endif */
 
 /* #ifdef APP-PLUS */
 .chat-head { top:0; }
 .mode-tabs { top:108rpx; }
 .content-scroll { top:220rpx; }
-.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+.new-chat-home { min-height:calc(100vh - 520rpx - env(safe-area-inset-bottom) - 40rpx); }
 /* #endif */
 
 .message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
