@@ -5435,6 +5435,21 @@ function flattenOutsourceBatchRows(nodes = [], level = 0) {
   })
 }
 
+function collectOutsourceBatchExpandableKeys(nodes = []) {
+  const keys = []
+  normalizeList(nodes).forEach((node) => {
+    if (node.key && normalizeList(node.children).length) keys.push(node.key)
+    keys.push(...collectOutsourceBatchExpandableKeys(node.children))
+  })
+  return keys
+}
+
+function collapseAllOutsourceBatchNodes() {
+  nextTick(() => {
+    outsourceBatchCollapsedKeys.value = collectOutsourceBatchExpandableKeys(outsourceBatchTreeData.value)
+  })
+}
+
 function outsourceBatchNodeTypeLabel(type = '') {
   return { project: '项目', mold: '模具', order: '工单', part: '零件', operation: '工序', face: '面别' }[type] || '节点'
 }
@@ -5518,7 +5533,7 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
     const sourceRows = Array.isArray(data) ? data : normalizeList(data.candidates || data.rows || data.items || [])
     const rows = sourceRows.map(normalizeOutsourceBatchRow).filter((row) => row.reference && row.operationName)
     outsourceBatchRows.value = rows
-    outsourceBatchCollapsedKeys.value = []
+    collapseAllOutsourceBatchNodes()
     outsourceBatchNo.value = firstText(data.batch_no_preview, data.batchNoPreview, data.batch_no)
     const serverOptions = normalizeOutsourceBatchProcessOptions(data.process_options || data.processOptions)
     const treeOptions = collectOutsourceBatchProcessOptionsFromTree(outsourceBatchTree.value)
@@ -5554,6 +5569,7 @@ function changeOutsourceBatchProject(event) {
   outsourceBatchMoldNo.value = ''
   outsourceBatchOrderNo.value = ''
   outsourceBatchCheckedKeys.value = []
+  collapseAllOutsourceBatchNodes()
 }
 
 function changeOutsourceBatchMold(event) {
@@ -5561,12 +5577,14 @@ function changeOutsourceBatchMold(event) {
   outsourceBatchMoldNo.value = index > 0 ? outsourceBatchMoldOptions.value[index - 1] || '' : ''
   outsourceBatchOrderNo.value = ''
   outsourceBatchCheckedKeys.value = []
+  collapseAllOutsourceBatchNodes()
 }
 
 function changeOutsourceBatchOrder(event) {
   const index = Number(event?.detail?.value || 0)
   outsourceBatchOrderNo.value = index > 0 ? outsourceBatchOrderOptions.value[index - 1] || '' : ''
   outsourceBatchCheckedKeys.value = []
+  collapseAllOutsourceBatchNodes()
 }
 
 async function changeOutsourceBatchProcessType(event) {

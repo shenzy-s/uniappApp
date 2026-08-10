@@ -24,8 +24,13 @@ test('production AI batch outsource does not treat face as selectable operation 
   assert.doesNotMatch(page, /工序\/面别/)
 })
 
-test('production AI batch outsource resets collapsed state after loading candidates', () => {
-  assert.match(page, /outsourceBatchRows\.value = rows\s+outsourceBatchCollapsedKeys\.value = \[\]/)
+test('production AI batch outsource collapses all detail nodes by default', () => {
+  assert.match(page, /function collectOutsourceBatchExpandableKeys\(nodes = \[\]\)/)
+  assert.match(page, /function collapseAllOutsourceBatchNodes\(\) \{[\s\S]*?outsourceBatchCollapsedKeys\.value = collectOutsourceBatchExpandableKeys\(outsourceBatchTreeData\.value\)[\s\S]*?\}/)
+  assert.match(page, /outsourceBatchRows\.value = rows\s+collapseAllOutsourceBatchNodes\(\)/)
+  assert.match(page, /function changeOutsourceBatchProject\(event\) \{[\s\S]*?outsourceBatchCheckedKeys\.value = \[\]\s+collapseAllOutsourceBatchNodes\(\)/)
+  assert.match(page, /function changeOutsourceBatchMold\(event\) \{[\s\S]*?outsourceBatchCheckedKeys\.value = \[\]\s+collapseAllOutsourceBatchNodes\(\)/)
+  assert.match(page, /function changeOutsourceBatchOrder\(event\) \{[\s\S]*?outsourceBatchCheckedKeys\.value = \[\]\s+collapseAllOutsourceBatchNodes\(\)/)
 })
 
 test('production AI batch outsource part selection selects child operations', () => {
