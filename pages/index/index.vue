@@ -118,7 +118,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import BottomNav from '../../components/bottom-nav/bottom-nav.vue'
-import DashboardWorkbench from '../dashboard/workbench.vue'
+import DashboardWorkbench from '../../components/dashboard-workbench/dashboard-workbench.vue'
 import { userApi } from '../../api/system/user'
 import { menuApi } from '../../api/system/menu'
 import { navigationCatalogItems } from '../../api/system/menuNavigationProjection'

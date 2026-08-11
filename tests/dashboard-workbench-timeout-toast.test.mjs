@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const pageSource = readFileSync(new URL("../pages/dashboard/workbench.vue", import.meta.url), "utf8");
+const pageSource = readFileSync(new URL("../components/dashboard-workbench/dashboard-workbench.vue", import.meta.url), "utf8");
 
 test("dashboard workbench query failures do not show repeated error toasts on home", () => {
   assert.doesNotMatch(pageSource, /const\s+failed\s*=\s*\[workflowRes,\s*purchaseRes,\s*workOrderRes,\s*messageRes,\s*designOrderRes,\s*designRepairRes\]/, "partial workbench source failures should not trigger a toast branch");

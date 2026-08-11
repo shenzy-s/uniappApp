@@ -106,6 +106,7 @@
         "setting" : {
             "urlCheck" : false,
             "minified" : true,
+            "ignoreUploadUnusedFiles" : true,
             "swc" : false
         },
         "optimization" : {
@@ -451,7 +452,27 @@
                 },
                 {
                     "type" : "folder",
-                    "value" : "static/fonts"
+                    "value" : "assets/fonts"
+                },
+                {
+                    "type" : "file",
+                    "value" : "api/dashboard/workbench.js"
+                },
+                {
+                    "type" : "file",
+                    "value" : "api/design/order.js"
+                },
+                {
+                    "type" : "file",
+                    "value" : "api/production/visualScreen.js"
+                },
+                {
+                    "type" : "file",
+                    "value" : "api/quality/exception.js"
+                },
+                {
+                    "type" : "file",
+                    "value" : "workbench.js"
                 }
             ]
         },

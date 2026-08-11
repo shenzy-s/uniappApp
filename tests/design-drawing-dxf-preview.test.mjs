@@ -24,9 +24,10 @@ test("drawing preview helper detects ERP image / DXF responses", () => {
 
 test("H5 DXF preview component renders CAD drawings with dxf-viewer", () => {
   assert.match(componentSource, /import \{ DxfViewer \} from 'dxf-viewer'/, "component should use the same dxf-viewer library as the web ERP");
+  assert.match(componentSource, /import simplifiedChineseFontUrl from '\.\.\/assets\/fonts\/noto-sans-sc-chinese-simplified-400-normal\.woff'/, "component should keep CAD fonts out of the mini-program root static package");
   assert.match(componentSource, /new DxfViewer\(container/, "component should mount the viewer into its canvas container");
   assert.match(componentSource, /viewer\.Load\(\{ url: props\.url, fonts: PREVIEW_FONTS, progressCbk: onProgress \}\)/, "component should load the drawing blob with font support");
-  assert.match(componentSource, /staticFontUrl\('noto-sans-sc-chinese-simplified-400-normal\.woff'\)/, "component should load the simplified-Chinese font for CAD text");
+  assert.match(componentSource, /simplifiedChineseFontUrl/, "component should load the simplified-Chinese font for CAD text");
   assert.match(componentSource, /function fitView\(\)/, "component should offer fit-to-window");
   assert.match(componentSource, /function destroyViewer\(\)[\s\S]*?viewer\.Destroy\(\)/, "component should release the WebGL renderer when closed");
 });
