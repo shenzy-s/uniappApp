@@ -1,5 +1,5 @@
 // Change only this value when switching the backend used by H5, Android and iOS.
-export const ACTIVE_ENV = 'test'
+export const ACTIVE_ENV = 'production'
 
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
@@ -41,7 +41,7 @@ export const CAIGOU_API_URL = createServiceUrl(activeConfig.ports.caigouApi)
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)
 export const AGENT_WEB_URL = createServiceUrl(activeConfig.ports.agentWeb)
 
-export const TIMEOUT = 30000
+export { API_REQUEST_TIMEOUT, TIMEOUT, resolveApiRequestTimeout } from './requestTimeout'
 
 export const API_CODE_SUCCESS = 200
 export const API_CODE_TOKEN_EXPIRED = 401

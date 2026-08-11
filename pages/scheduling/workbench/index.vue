@@ -136,11 +136,12 @@
                   v-for="action in item.actions"
                   :key="action.value"
                   :class="['table-action-btn', action.danger ? 'danger' : '', action.primary ? 'primary' : '']"
-                  :disabled="action.disabled || action.loading"
+                  :disabled="isOrderActionDisabled(item.raw, action.value)"
+                  :loading="isOrderActionLoading(item.raw, action.value)"
                   hover-class="none"
                   @tap.stop.prevent="handleAction(item.raw, action.value)"
                 >
-                  {{ action.loading ? '处理中' : action.label }}
+                  {{ action.label }}
                 </button>
               </view>
             </view>
@@ -859,7 +860,7 @@ export default {
     }
 
     function normalizeOrder(row, index) {
-      const reference = pick(row, ['reference', 'gongdan_id', 'order_no', 'id'], index)
+      const reference = getOrderActionReference(row, index)
       const processLabel = formatText(pick(row, ['process_label', 'operation', 'process']))
       const rowLoading = actionLoading.value[reference]
       const actions = ORDER_ACTIONS.map((action) => ({
@@ -900,6 +901,101 @@ export default {
         statusClass: statusClass(row),
         actions,
       }
+    }
+
+    function getOrderActionReference(record = {}, fallback = '') {
+      return pick(record, ['reference', 'gongdan_id', 'order_no', 'id'], fallback)
+    }
+
+    function isOrderActionLoading(record = {}, action = '') {
+      return actionLoading.value[getOrderActionReference(record)] === action
+    }
+
+    function isOrderRowActionBusy(record = {}) {
+      return Boolean(actionLoading.value[getOrderActionReference(record)])
+    }
+
+    function isOrderActionDisabled(record = {}, action = '') {
+      return isOrderRowActionBusy(record) || !canOrderAction(record, action)
+    }
+
+    function getOrderActionResultRecord(data = {}) {
+      const candidates = [data?.row, data?.record, data?.order, data?.work_order, data?.workOrder, data?.item]
+      return candidates.find((item) => item && typeof item === 'object' && !Array.isArray(item)) || null
+    }
+
+    function buildOrderActionPatch(record = {}, action = '', data = {}) {
+      const serverRecord = getOrderActionResultRecord(data)
+      if (serverRecord) return serverRecord
+      const now = new Date().toISOString()
+      if (action === 'start') return { db_status: 'confirmed', business_status: 'running', actual_start: record.actual_start || record.actualStart || now }
+      if (action === 'pause') return { db_status: 'paused', business_status: 'paused' }
+      if (action === 'sendback') return { business_status: 'sendback' }
+      if (action === 'finish') return { db_status: 'completed', business_status: 'completed', actual_end: record.actual_end || record.actualEnd || now }
+      if (action === 'cancel') return { db_status: 'canceled', business_status: 'canceled' }
+      if (action === 'outsource') return { requires_outsource: true, outsource_intent_status: data?.deferred || data?.pending_trigger ? 'pending' : 'triggered' }
+      return {}
+    }
+
+    function patchOrderListRecord(reference = '', patch = {}) {
+      const normalizedReference = formatText(reference, '').trim()
+      if (!normalizedReference) return null
+      let updatedRaw = null
+      orderList.value = orderList.value.map((item, index) => {
+        const raw = item.raw || item
+        if (formatText(getOrderActionReference(raw), '').trim() !== normalizedReference) return item
+        updatedRaw = { ...raw, ...patch, seq: item.seq }
+        return normalizeOrder(updatedRaw, index)
+      })
+      if (detailRecord.value && formatText(getOrderActionReference(detailRecord.value), '').trim() === normalizedReference) {
+        detailRecord.value = { ...detailRecord.value, ...patch }
+      }
+      return updatedRaw
+    }
+
+    function orderProcessSequence(record = {}) {
+      const value = Number(record.process_sequence ?? record.operation_sequence ?? record.sequence ?? record.seq)
+      return Number.isFinite(value) ? value : null
+    }
+
+    function unblockNextOrderStartAfterFinish(record = {}) {
+      const reference = formatText(getOrderActionReference(record), '').trim()
+      if (!reference) return
+      const currentIndex = orderList.value.findIndex((item) => formatText(getOrderActionReference(item.raw || item), '').trim() === reference)
+      if (currentIndex < 0) return
+      const currentRaw = orderList.value[currentIndex]?.raw || record
+      const currentSequence = orderProcessSequence(currentRaw)
+      const candidates = orderList.value
+        .map((item, index) => ({ item, index, raw: item.raw || item, sequence: orderProcessSequence(item.raw || item) }))
+        .filter(({ raw, index, sequence }) => {
+          if (index === currentIndex) return false
+          if (!sameOutsourcePart(raw, currentRaw)) return false
+          if (isOrderDone(raw)) return false
+          if (raw?.is_outsourced || raw?.isOutsourced || raw?.requires_outsource || raw?.requiresOutsource) return false
+          if (currentSequence !== null && sequence !== null) return sequence > currentSequence
+          return index > currentIndex
+        })
+        .sort((left, right) => {
+          if (left.sequence !== null && right.sequence !== null && left.sequence !== right.sequence) return left.sequence - right.sequence
+          return left.index - right.index
+        })
+      const next = candidates[0]?.raw
+      if (!next) return
+      patchOrderListRecord(getOrderActionReference(next), {
+        start_blocked: false,
+        startBlocked: false,
+        start_block_reason: '',
+        startBlockReason: '',
+        predecessor_completed: true,
+        predecessorCompleted: true,
+      })
+    }
+
+    function applyOrderActionResult(record = {}, action = '', data = {}) {
+      const reference = getOrderActionReference(record)
+      const updated = patchOrderListRecord(reference, buildOrderActionPatch(record, action, data))
+      if (action === 'finish') unblockNextOrderStartAfterFinish(updated || record)
+      return updated
     }
 
     async function loadOverview() {
@@ -1192,7 +1288,6 @@ export default {
         outsource_scope: requestScope,
         due_date: outsourceDueDate.value,
       })
-      const currentScrollTop = pagingScrollTop.value
       outsourceSaving.value = true
       actionLoading.value = { ...actionLoading.value, [row.reference]: 'outsource' }
       try {
@@ -1209,9 +1304,9 @@ export default {
         const deferred = Boolean(data.deferred || data.pending_trigger)
         const successText = data.message || (deferred ? '手动委外已登记，等待前置工序完成后自动触发' : selectedScope === 'part' ? '零件委外同步成功' : '委外同步成功')
         toast.showSuccessToast(successText)
+        applyOrderActionResult(row, 'outsource', data)
         cancelOutsource(true)
-        await refreshCurrentList()
-        restorePagingScroll(currentScrollTop)
+        await loadOverview()
       } finally {
         outsourceSaving.value = false
         actionLoading.value = { ...actionLoading.value, [row.reference]: '' }
@@ -1219,23 +1314,25 @@ export default {
     }
 
     async function handleAction(record, action) {
-      const reference = pick(record, ['reference', 'gongdan_id', 'order_no'], '')
-      if (!reference || !canOrderAction(record, action)) return
+      const reference = getOrderActionReference(record)
+      if (!reference || isOrderRowActionBusy(record) || !canOrderAction(record, action)) return
       if (action === 'outsource') {
         openOutsource(record)
         return
       }
-      const currentScrollTop = pagingScrollTop.value
       actionLoading.value = { ...actionLoading.value, [reference]: action }
-      const res = await schedulingWorkbenchApi.orderAction({ reference, action })
-      actionLoading.value = { ...actionLoading.value, [reference]: '' }
-      if (res.code !== API_CODE_SUCCESS) {
-        toast.showErrorToast(res.msg || '工单操作失败')
-        return
+      try {
+        const res = await schedulingWorkbenchApi.orderAction({ reference, action })
+        if (res.code !== API_CODE_SUCCESS) {
+          toast.showErrorToast(res.msg || '工单操作失败')
+          return
+        }
+        toast.showSuccessToast(res.data?.message || `${ACTION_LABELS[action]}成功`)
+        applyOrderActionResult(record, action, res.data || {})
+        await loadOverview()
+      } finally {
+        actionLoading.value = { ...actionLoading.value, [reference]: '' }
       }
-      toast.showSuccessToast(res.data?.message || `${ACTION_LABELS[action]}成功`)
-      await refreshCurrentList()
-      restorePagingScroll(currentScrollTop)
     }
 
     function start() {
@@ -1318,6 +1415,8 @@ export default {
       closeDetail,
       handlePagingScroll,
       handleAction,
+      isOrderActionDisabled,
+      isOrderActionLoading,
       refreshCurrentList,
     }
   },

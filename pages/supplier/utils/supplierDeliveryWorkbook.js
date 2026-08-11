@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs/dist/exceljs.min.js'
 import QRCode from 'qrcode'
-import { ERP_WEB_URL } from '../constants/app'
+import { ERP_WEB_URL } from '../../../constants/app'
 
 const HIDDEN_HISTORICAL_COLUMNS = new Set(['deliveredQuantity', 'remainingQuantity'])
 

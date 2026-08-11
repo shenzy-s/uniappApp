@@ -1,4 +1,4 @@
-import { API_CODE_SUCCESS } from '../../constants/app'
+﻿import { API_CODE_SUCCESS } from '../../constants/app'
 import { schedulingHttp } from '../request'
 
 function success(response = {}, fallback = {}) {
@@ -73,7 +73,7 @@ export const schedulingWorkbenchApi = {
 
   outsourceBatchCandidates(query = {}) {
     return execute(
-      () => schedulingHttp.get('/scheduling/api/outsource-batch/candidates/', cleanQuery(query), { timeout: 15000 }),
+      () => schedulingHttp.get('/scheduling/api/outsource-batch/candidates/', cleanQuery(query)),
       '加载批量委外候选失败',
       { tree: [], process_options: [], batch_no_preview: '' }
     )
@@ -81,7 +81,7 @@ export const schedulingWorkbenchApi = {
 
   createOutsourceBatch(payload = {}) {
     return execute(
-      () => schedulingHttp.post('/scheduling/api/outsource-batch/create/', payload, { timeout: 20000 }),
+      () => schedulingHttp.post('/scheduling/api/outsource-batch/create/', payload),
       '创建批量委外失败',
       {}
     )
@@ -89,7 +89,7 @@ export const schedulingWorkbenchApi = {
 
   outsourceOperation(payload = {}) {
     return execute(
-      () => schedulingHttp.post('/scheduling/api/machine-schedule/outsource/', payload, { timeout: 20000 }),
+      () => schedulingHttp.post('/scheduling/api/machine-schedule/outsource/', payload),
       '提交工序委外失败'
     )
   },

@@ -604,7 +604,7 @@ import {
   reconcileCandidateDocumentNo,
   reconcileCandidateSignedNumber,
   reconcileCandidateSignedValue,
-} from '../../../utils/reconcileCandidate'
+} from '../utils/reconcileCandidate'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,

@@ -216,7 +216,7 @@
                 </view>
               </view>
             </view>
-            <view class="composer-card">
+            <view v-if="false" class="composer-card new-chat-inline-composer">
               <view class="quick-action-row">
                 <button class="quick-action-btn" @click="openWorkOrderPicker">
                   <uni-icons type="search" size="15" color="#334155" />
@@ -406,7 +406,7 @@
       </view>
     </scroll-view>
 
-    <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
+    <view v-if="currentMode === 'chat'" class="input-bar">
       <view class="history-composer">
         <view class="quick-action-row input-quick-actions">
           <button class="quick-action-btn" @click="openWorkOrderPicker">
@@ -426,7 +426,7 @@
             <text>排产工具</text>
           </button>
         </view>
-        <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." />
+        <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." @focus="onComposerFocus" @blur="onComposerBlur" />
         <view v-if="selectedFile" class="file-chip">
           <uni-icons type="paperclip" size="16" color="#64748b" />
           <text>{{ selectedFile.name }}</text>
@@ -1048,7 +1048,7 @@
           <view class="outsource-batch-head-stats">
             <text>{{ outsourceBatchTreeStats.operationCount }} 工序</text>
             <text>{{ outsourceBatchStats.leafCount }} 已选</text>
-            <text>{{ outsourceBatchStats.operationCount }} 工序/面别已选</text>
+            <text>{{ outsourceBatchStats.operationCount }} 工序已选</text>
           </view>
           <button @click="closeOutsourceBatchDialog"><image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" /></button>
         </view>
@@ -1077,7 +1077,7 @@
               <view class="outsource-batch-select">{{ outsourceBatchProcessLabel }}</view>
             </picker>
           </view>
-          <button class="outsource-batch-reload" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click="loadOutsourceBatchCandidates">
+          <button class="outsource-batch-reload" :disabled="outsourceBatchLoading || outsourceBatchSaving" @click="applyOutsourceBatchSearch">
             <uni-icons type="search" size="15" color="#334155" />
             <text>{{ outsourceBatchLoading ? '查询中...' : '查询工序' }}</text>
           </button>
@@ -1144,7 +1144,7 @@
         <view class="outsource-batch-foot">
           <button class="outsource-batch-cancel" :disabled="outsourceBatchSaving" @click="closeOutsourceBatchDialog">取消</button>
           <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedLeafKeys.length || !outsourceBatchDueDate" @click="submitOutsourceBatch">
-            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchStats.leafCount + ' 项（' + outsourceBatchStats.operationCount + ' 工序/面别）' }}
+            {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchStats.leafCount + ' 项（' + outsourceBatchStats.operationCount + ' 工序）' }}
           </button>
         </view>
       </view>
@@ -2004,11 +2004,15 @@ import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
 const toast = useToast()
+if (typeof toast.error !== 'function') {
+  toast.error = toast.showErrorToast
+}
 const currentMode = ref('todo')
 const sessionId = ref('')
 const messages = ref([])
 const inputText = ref('')
 const composerFocused = ref(false)
+const composerInputFocused = ref(false)
 const loading = ref(false)
 const sending = ref(false)
 const activeUploadCount = ref(0)
@@ -2311,7 +2315,7 @@ const canSend = computed(() => {
   const hasFile = Boolean(selectedFile.value)
   return Boolean(inputText.value.trim() || hasFile) && (!sending.value || (hasFile && uploadSubmitting.value))
 })
-const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value)
+const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value || composerInputFocused.value)
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value?.items || roleQueueSummary.value?.tasks || roleQueueSummary.value?.queue || roleQueueSummary.value))
 const qualityDispatchTodoItems = computed(() => normalizeList(qualityDispatchTodos.value))
 const todoDisplayItems = computed(() => qualityDispatchTodoItems.value)
@@ -2849,12 +2853,12 @@ const outsourceBatchFilteredRows = computed(() => outsourceBatchRows.value.filte
 const outsourceBatchGroups = computed(() => groupBatchOutsourceOperations(outsourceBatchFilteredRows.value))
 const outsourceBatchTreeData = computed(() => {
   const serverTree = normalizeList(outsourceBatchTree.value)
-  const sourceTree = outsourceBatchRows.value.length ? buildBatchOutsourceTree(outsourceBatchGroups.value) : buildOutsourceBatchHierarchyTree(serverTree)
+  const sourceTree = serverTree.length ? buildOutsourceBatchHierarchyTree(serverTree) : buildBatchOutsourceTree(outsourceBatchGroups.value)
   return filterOutsourceBatchTree(normalizeOutsourceBatchDisplayTree(sourceTree))
 })
 const outsourceBatchLeafKeys = computed(() => collectOutsourceBatchLeafKeys(outsourceBatchTreeData.value))
 const outsourceBatchSelectableKeys = computed(() => collectOutsourceBatchSelectableKeys(outsourceBatchTreeData.value))
-const outsourceBatchLeafKeySet = computed(() => new Set(outsourceBatchSelectableKeys.value))
+const outsourceBatchLeafKeySet = computed(() => new Set(outsourceBatchLeafKeys.value))
 const outsourceBatchCheckedLeafKeys = computed(() => outsourceBatchCheckedKeys.value.filter((key) => outsourceBatchLeafKeySet.value.has(String(key || '').trim())))
 const outsourceBatchVisibleRows = computed(() => flattenOutsourceBatchRows(outsourceBatchTreeData.value))
 const outsourceBatchSelectedParts = computed(() => collectOutsourceBatchSelectedNodes(outsourceBatchTreeData.value, 'part'))
@@ -3347,8 +3351,33 @@ function uploadTaskId(response = {}) {
 function uploadTaskStatus(task = {}) {
   return firstText(task.status, task.state, task.taskStatus, task.task_status).toLowerCase()
 }
+function readableErrorText(value, fallback = '') {
+  if (value === undefined || value === null || value === '') return fallback
+  if (typeof value === 'string') return value.trim() || fallback
+  if (Array.isArray(value)) return value.map((item) => readableErrorText(item)).filter(Boolean).join('; ') || fallback
+  if (typeof value === 'object') {
+    const nested = readableErrorText(value.errorSummary)
+      || readableErrorText(value.error_summary)
+      || readableErrorText(value.detail)
+      || readableErrorText(value.message)
+      || readableErrorText(value.msg)
+      || readableErrorText(value.error)
+      || readableErrorText(value.reason)
+    if (nested) return nested
+    try {
+      return JSON.stringify(value)
+    } catch (error) {
+      return fallback
+    }
+  }
+  return String(value)
+}
 function uploadTaskError(task = {}) {
-  return firstText(task.errorSummary, task.error_summary, task.error, task.message, task.msg)
+  return readableErrorText(task.errorSummary)
+    || readableErrorText(task.error_summary)
+    || readableErrorText(task.error)
+    || readableErrorText(task.message)
+    || readableErrorText(task.msg)
 }
 function isUploadTaskDone(status) {
   return ['completed', 'success', 'succeeded', 'done', 'finished', 'partial_failed'].includes(status)
@@ -3617,28 +3646,231 @@ function useSuggestion(text) {
     composerFocused.value = true
   })
 }
+function onComposerFocus() {
+  composerInputFocused.value = true
+}
+function onComposerBlur() {
+  composerInputFocused.value = false
+}
 async function sendPrompt(prompt) {
   inputText.value = prompt
   await sendMessage()
 }
-function chooseFile() {
-  const choose = uni.chooseMessageFile || uni.chooseFile
-  if (!choose) {
-    toast.error('当前端不支持选择文件')
-    return
-  }
-  const rule = uploadFileRule()
-  choose({
-    count: 1,
-    type: 'file',
-    extension: rule.extensions,
-    success: async (res) => {
-      const file = res.tempFiles?.[0] || null
-      if (!file) return
-      if (!validateUploadFile(file, uploadType.value)) return
-      await uploadFileAsNewChat(file, inputText.value.trim())
+function cleanFileText(value = '') {
+  return String(value === undefined || value === null ? '' : value).trim()
+}
+function isAndroidApp() {
+  const info = uni.getSystemInfoSync?.() || {}
+  return info.platform === 'android' && typeof plus !== 'undefined' && plus.android
+}
+function chooseFileErrorMessage(error) {
+  const message = cleanFileText(error?.errMsg || error?.message || error)
+  if (!message || /cancel|取消/i.test(message)) return ''
+  return message
+}
+function chooseFileCompat() {
+  return new Promise((resolve, reject) => {
+    if (isAndroidApp()) {
+      chooseAndroidFile().then(resolve).catch(reject)
+      return
+    }
+    const rule = uploadFileRule()
+    const options = {
+      count: 1,
+      type: 'file',
+      extension: rule.extensions,
+      success: resolve,
+      fail: reject
+    }
+    if (typeof uni.chooseFile === 'function') {
+      uni.chooseFile(options)
+      return
+    }
+    if (typeof uni.chooseMessageFile === 'function') {
+      uni.chooseMessageFile(options)
+      return
+    }
+    reject(new Error('当前端不支持选择文件'))
+  })
+}
+function chooseAndroidFile() {
+  return new Promise((resolve, reject) => {
+    try {
+      const main = plus.android.runtimeMainActivity()
+      const Intent = plus.android.importClass('android.content.Intent')
+      const intent = new Intent(Intent.ACTION_OPEN_DOCUMENT || Intent.ACTION_GET_CONTENT)
+      intent.addCategory(Intent.CATEGORY_OPENABLE)
+      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      intent.setType('*/*')
+      const requestCode = 8139
+      const previousHandler = main.onActivityResult
+      let settled = false
+      const finish = (callback, value) => {
+        if (settled) return
+        settled = true
+        main.onActivityResult = previousHandler
+        callback(value)
+      }
+      main.onActivityResult = (code, resultCode, data) => {
+        if (code !== requestCode) {
+          if (typeof previousHandler === 'function') previousHandler(code, resultCode, data)
+          return
+        }
+        try {
+          if (resultCode !== -1 || !data) {
+            finish(reject, new Error('已取消选择文件'))
+            return
+          }
+          plus.android.importClass(data)
+          const uri = data.getData()
+          if (!uri) {
+            finish(reject, new Error('未获取到文件路径'))
+            return
+          }
+          resolveAndroidFileUri(uri).then((res) => finish(resolve, res)).catch((error) => finish(reject, error))
+        } catch (error) {
+          finish(reject, error)
+        }
+      }
+      main.startActivityForResult(intent, requestCode)
+      setTimeout(() => {
+        if (!settled) main.onActivityResult = previousHandler
+      }, 60000)
+    } catch (error) {
+      reject(error)
     }
   })
+}
+function androidUriDisplayName(uri) {
+  try {
+    const main = plus.android.runtimeMainActivity()
+    const resolver = main.getContentResolver()
+    plus.android.importClass(resolver)
+    const OpenableColumns = plus.android.importClass('android.provider.OpenableColumns')
+    const cursor = resolver.query(uri, null, null, null, null)
+    if (!cursor) return ''
+    plus.android.importClass(cursor)
+    try {
+      const index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+      if (index >= 0 && cursor.moveToFirst()) return cleanFileText(cursor.getString(index))
+    } finally {
+      cursor.close()
+    }
+  } catch (error) {
+    return ''
+  }
+  return ''
+}
+function androidFileName(uri) {
+  const displayName = androidUriDisplayName(uri)
+  if (displayName) return displayName
+  const raw = cleanFileText(uri?.getLastPathSegment?.() || uri)
+  try {
+    const decoded = decodeURIComponent(raw)
+    return decoded.split('/').pop() || decoded || `production-upload-${Date.now()}`
+  } catch (error) {
+    return raw.split('/').pop() || `production-upload-${Date.now()}`
+  }
+}
+function sanitizeAndroidCacheFileName(fileName = '') {
+  return cleanFileText(fileName || `production-upload-${Date.now()}`).replace(/[\\/:*?"<>|]+/g, '_')
+}
+function copyAndroidUriToCache(uri, fileName) {
+  return new Promise((resolve, reject) => {
+    let inputStream
+    let outputStream
+    let inputChannel
+    let outputChannel
+    try {
+      const main = plus.android.runtimeMainActivity()
+      const resolver = main.getContentResolver()
+      plus.android.importClass(resolver)
+      try {
+        inputStream = resolver.openInputStream(uri)
+      } catch (streamError) {
+        inputStream = plus.android.invoke(resolver, 'openInputStream', uri)
+      }
+      if (!inputStream) {
+        reject(new Error('无法读取所选文件'))
+        return
+      }
+      const File = plus.android.importClass('java.io.File')
+      const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
+      const outFile = new File(main.getCacheDir(), sanitizeAndroidCacheFileName(fileName))
+      outputStream = new FileOutputStream(outFile)
+      try {
+        const Channels = plus.android.importClass('java.nio.channels.Channels')
+        inputChannel = Channels.newChannel(inputStream)
+        outputChannel = plus.android.invoke(outputStream, 'getChannel')
+        let position = 0
+        let copied = plus.android.invoke(outputChannel, 'transferFrom', inputChannel, position, 1024 * 1024)
+        while (copied > 0) {
+          position += copied
+          copied = plus.android.invoke(outputChannel, 'transferFrom', inputChannel, position, 1024 * 1024)
+        }
+      } catch (channelError) {
+        let value = plus.android.invoke(inputStream, 'read')
+        while (value !== -1) {
+          plus.android.invoke(outputStream, 'write', value)
+          value = plus.android.invoke(inputStream, 'read')
+        }
+      }
+      plus.android.invoke(outputStream, 'flush')
+      resolve(outFile.getAbsolutePath())
+    } catch (error) {
+      reject(new Error(error?.message || error?.toString?.() || '复制所选文件失败'))
+    } finally {
+      try { if (inputChannel) plus.android.invoke(inputChannel, 'close') } catch (error) {}
+      try { if (outputChannel) plus.android.invoke(outputChannel, 'close') } catch (error) {}
+      try { if (inputStream) plus.android.invoke(inputStream, 'close') } catch (error) {}
+      try { if (outputStream) plus.android.invoke(outputStream, 'close') } catch (error) {}
+    }
+  })
+}
+async function resolveAndroidFileUri(uri) {
+  const name = androidFileName(uri)
+  const scheme = cleanFileText(uri?.getScheme?.()).toLowerCase()
+  if (scheme === 'file') return { tempFiles: [{ path: uri.getPath(), name }] }
+  const path = await copyAndroidUriToCache(uri, name)
+  return { tempFiles: [{ path: `file://${path}`, name }] }
+}
+async function normalizeChosenUploadFile(res = {}) {
+  const file = res.tempFiles?.[0] || (res.tempFilePaths?.[0] ? { path: res.tempFilePaths[0] } : null)
+  if (!file) return null
+  if (typeof file === 'string') return { path: file, name: file.split(/[\\/]/).pop() || '上传文件' }
+  const path = uploadFilePath(file)
+  if (isAndroidApp() && /^content:\/\//i.test(path)) {
+    const Uri = plus.android.importClass('android.net.Uri')
+    const resolved = await resolveAndroidFileUri(Uri.parse(path))
+    return resolved.tempFiles?.[0] || null
+  }
+  return {
+    path,
+    tempFilePath: file.tempFilePath,
+    name: file.name || file.fileName || path.split(/[\\/]/).pop() || '上传文件',
+    type: file.type
+  }
+}
+async function chooseFile() {
+  let loadingShown = false
+  try {
+    const res = await chooseFileCompat()
+    uni.showLoading({ title: '正在处理文件...', mask: true })
+    loadingShown = true
+    const file = await normalizeChosenUploadFile(res)
+    if (!file) return
+    if (!validateUploadFile(file, uploadType.value)) return
+    await uploadFileAsNewChat(file, inputText.value.trim())
+  } catch (error) {
+    if (loadingShown) {
+      uni.hideLoading()
+      loadingShown = false
+    }
+    const message = chooseFileErrorMessage(error)
+    if (message) toast.error(message)
+  } finally {
+    if (loadingShown) uni.hideLoading()
+  }
 }
 function goPage(url) {
   uni.navigateTo({ url })
@@ -4868,28 +5100,24 @@ function outsourceBatchHierarchyLabel(value, fallback) {
 }
 
 function groupBatchOutsourceOperations(rows = []) {
-  const grouped = new Map()
-  normalizeList(rows).forEach((row) => {
-    const part = row.partNo || row.partName || ''
-    const process = row.operationType || row.operationName || ''
-    const key = ['process', row.orderNo || '', part, process].join(':')
-    grouped.set(key, [...(grouped.get(key) || []), row])
-  })
-  return Array.from(grouped.entries()).map(([key, operationRows]) => {
-    const first = operationRows[0] || {}
-    const equipmentNos = Array.from(new Set(operationRows.map((row) => row.equipmentNo || row.equipmentName).filter(Boolean))).join(' / ')
+  return normalizeList(rows).map((row, index) => {
+    const first = row || {}
+    const key = first.key || first.reference || ['operation', first.orderNo || '', first.partNo || first.partName || '', first.operationType || first.operationName || '', first.faceDetail || '', index].join(':')
+    const equipmentNos = first.equipmentNo || first.equipmentName || ''
+    const operationTitle = outsourceBatchOperationTitle(first)
     return {
       key,
       orderNo: first.orderNo || '',
       projectNo: first.projectNo || '',
       moldNo: first.moldNo || '',
       partName: first.partNo || first.partName || '',
-      operationName: first.operationName || '',
+      operationName: operationTitle || first.operationName || '',
       operationType: first.operationType || '',
       equipmentNos,
-      faceCount: operationRows.length,
+      faceCount: 1,
       status: first.status || '',
-      rows: operationRows,
+      row: first,
+      rows: [first],
     }
   }).sort((left, right) => {
     const orderComparison = compareUndoText(left.orderNo, right.orderNo)
@@ -4898,6 +5126,20 @@ function groupBatchOutsourceOperations(rows = []) {
     if (partComparison) return partComparison
     return compareUndoText(left.operationName, right.operationName)
   })
+}
+
+function outsourceBatchOperationTitle(row = {}) {
+  const face = firstText(row.faceDetail, row.face_detail, row.faceName, row.face_name, row.faceCode, row.face_code)
+  const operation = firstText(row.operationName, row.operation_name, row.processName, row.process_name, row.operation, row.process)
+  return outsourceBatchOperationDisplayTitle(face, operation)
+}
+
+function outsourceBatchOperationDisplayTitle(operationType = '', operationName = '') {
+  const type = firstText(operationType)
+  const name = firstText(operationName)
+  if (!type) return name || '-'
+  if (!name || type.toUpperCase() === name.toUpperCase()) return type
+  return [type, name].join(' / ')
 }
 
 function buildBatchOutsourceTree(groups = []) {
@@ -4950,18 +5192,11 @@ function buildBatchOutsourceTree(groups = []) {
                   key: group.key,
                   type: 'operation',
                   title: group.operationName || '-',
-                  meta: [group.faceCount + ' 道面别', group.equipmentNos, group.status || '已排未开工'].filter(Boolean).join(' · '),
+                  meta: [group.equipmentNos, group.status || '已排未开工'].filter(Boolean).join(' · '),
                   selectable: true,
                   group,
-                  children: normalizeList(group.rows).map((row, index) => ({
-                    key: 'operation:' + (row.reference || index),
-                    type: 'face',
-                    title: row.faceDetail || '无面别',
-                    meta: [row.equipmentNo || row.equipmentName, row.status || '已排未开工'].filter(Boolean).join(' · '),
-                    selectable: true,
-                    row,
-                    children: [],
-                  })),
+                  row: group.row || normalizeList(group.rows)[0] || null,
+                  children: [],
                 })),
               })),
             }
@@ -4984,7 +5219,13 @@ function normalizeOutsourceBatchTreeNodes(nodes = []) {
     const children = normalizeOutsourceBatchTreeNodes(node.children || [])
     const key = firstText(node.key, node.id, node.value)
     const type = firstText(node.type, node.node_type, node.nodeType)
-    const title = firstText(node.title, node.label, node.name)
+    const rawTitle = firstText(node.title, node.label, node.name)
+    const processType = firstText(node.processType, node.process_type, node.operationType, node.operation_type)
+    const processName = firstText(node.processName, node.process_name, node.operationName, node.operation_name, rawTitle)
+    const faceSuffix = type === 'operation' ? firstText(rawTitle.match(/（[^）]*面[^）]*）$/)?.[0], rawTitle.match(/\([^)]*面[^)]*\)$/)?.[0]) : ''
+    const title = type === 'operation'
+      ? outsourceBatchOperationDisplayTitle(processType, processName).replace(faceSuffix, '') + faceSuffix
+      : rawTitle
     const disabledReason = firstText(node.disabledReason, node.disabled_reason)
     const alreadyBatched = Boolean(node.alreadyBatched || node.already_batched)
     const projectNo = firstText(node.projectNo, node.project_no, node.project, node.projectCode, node.project_code)
@@ -5005,7 +5246,10 @@ function normalizeOutsourceBatchTreeNodes(nodes = []) {
       disabled_reason: disabledReason,
       statusLabel: firstText(node.statusLabel, node.status_label),
       status_label: firstText(node.statusLabel, node.status_label),
-      processType: firstText(node.processType, node.process_type, node.operationType, node.operation_type),
+      processType,
+      process_type: processType,
+      processName,
+      process_name: processName,
       projectNo,
       project_no: projectNo,
       moldNo,
@@ -5019,7 +5263,7 @@ function normalizeOutsourceBatchTreeNodes(nodes = []) {
 }
 
 function isOutsourceBatchNodeTypeSelectable(type = '') {
-  if (outsourceBatchScope.value === 'operation') return ['part', 'operation', 'face'].includes(type)
+  if (outsourceBatchScope.value === 'operation') return ['part', 'operation'].includes(type)
   if (outsourceBatchScope.value === 'part') return type === 'part'
   return false
 }
@@ -5028,6 +5272,7 @@ function normalizeOutsourceBatchDisplayTree(nodes = []) {
   function visit(node = {}, context = {}) {
     const nodeType = firstText(node.type)
     const nodeTitle = firstText(node.title)
+    if (outsourceBatchScope.value === 'operation' && nodeType === 'face') return []
     const nextContext = {
       projectNo: firstText(node.projectNo, node.project_no, context.projectNo, nodeType === 'project' ? nodeTitle : ''),
       moldNo: firstText(node.moldNo, node.mold_no, context.moldNo, nodeType === 'mold' ? nodeTitle : ''),
@@ -5036,6 +5281,8 @@ function normalizeOutsourceBatchDisplayTree(nodes = []) {
       partName: firstText(node.partName, node.part_name, context.partName, nodeType === 'part' ? nodeTitle : ''),
     }
     const children = normalizeList(node.children).flatMap((child) => visit(child, nextContext))
+    const visibleChildren = outsourceBatchScope.value === 'operation' && nodeType === 'operation' ? [] : children
+    const bulkSelectablePart = outsourceBatchScope.value === 'operation' && nodeType === 'part' && hasOutsourceBatchOperationDescendant({ children })
 
     return [{
       ...node,
@@ -5049,12 +5296,17 @@ function normalizeOutsourceBatchDisplayTree(nodes = []) {
       part_no: firstText(node.partNo, node.part_no, nextContext.partNo),
       partName: firstText(node.partName, node.part_name, nextContext.partName),
       part_name: firstText(node.partName, node.part_name, nextContext.partName),
-      selectable: Boolean(node.selectable) && isOutsourceBatchNodeTypeSelectable(nodeType),
-      children,
+      selectable: (Boolean(node.selectable) || bulkSelectablePart) && isOutsourceBatchNodeTypeSelectable(nodeType),
+      children: visibleChildren,
     }]
   }
 
   return normalizeList(nodes).flatMap((node) => visit(node))
+}
+
+function hasOutsourceBatchOperationDescendant(node = {}) {
+  if (node.type === 'operation') return true
+  return normalizeList(node.children).some(hasOutsourceBatchOperationDescendant)
 }
 
 function buildOutsourceBatchHierarchyTree(nodes = []) {
@@ -5168,7 +5420,8 @@ function filterOutsourceBatchTree(nodes = []) {
     if (orderNo && node.type === 'order' && nodeOrder !== orderNo) return null
     const children = normalizeList(node.children).map(visit).filter(Boolean)
     const hasFilter = Boolean(projectNo || moldNo || orderNo)
-    if (children.length || !hasFilter) return { ...node, children }
+    const isFilterLevel = ['project', 'mold', 'order'].includes(node.type)
+    if (children.length || !hasFilter || !isFilterLevel) return { ...node, children }
     return null
   }
   return normalizeList(nodes).map(visit).filter(Boolean)
@@ -5254,6 +5507,9 @@ function collectOutsourceBatchTargetKeys(nodes = []) {
 }
 
 function canToggleOutsourceBatchRow(row = {}) {
+  if (outsourceBatchScope.value === 'operation' && row.type === 'part') {
+    return collectOutsourceBatchOperationLeafKeys(row.children).length > 0
+  }
   return isOutsourceBatchSelectableTarget(row)
 }
 
@@ -5275,8 +5531,19 @@ function collectOutsourceBatchSelectableKeys(nodes = []) {
 }
 
 function collectOutsourceBatchRowLeafKeys(row = {}) {
+  if (outsourceBatchScope.value === 'operation' && row.type === 'part') {
+    return collectOutsourceBatchOperationLeafKeys(row.children)
+  }
   if (isOutsourceBatchSelectableTarget(row)) return [row.key]
   return normalizeList(row.children).flatMap(collectOutsourceBatchRowLeafKeys)
+}
+
+function collectOutsourceBatchOperationLeafKeys(nodes = []) {
+  const keys = []
+  visitOutsourceBatchNodes(nodes, (node) => {
+    if (node.type === 'operation' && isOutsourceBatchSelectableTarget(node)) keys.push(node.key)
+  })
+  return keys
 }
 
 function collectOutsourceBatchPartAncestorKeys(targetKey = '') {
@@ -5326,7 +5593,7 @@ function normalizeOutsourceBatchCheckedKeys(keys = []) {
     const children = normalizeList(node.children)
     children.forEach(visit)
 
-    if (node.type === 'part' && isOutsourceBatchSelectableTarget(node) && selected.has(nodeKey)) {
+    if (outsourceBatchScope.value !== 'operation' && node.type === 'part' && isOutsourceBatchSelectableTarget(node) && selected.has(nodeKey)) {
       collectOutsourceBatchTargetKeys(children).forEach((key) => selected.delete(key))
       return
     }
@@ -5418,6 +5685,21 @@ function flattenOutsourceBatchRows(nodes = [], level = 0) {
   })
 }
 
+function collectOutsourceBatchExpandableKeys(nodes = []) {
+  const keys = []
+  normalizeList(nodes).forEach((node) => {
+    if (node.key && normalizeList(node.children).length) keys.push(node.key)
+    keys.push(...collectOutsourceBatchExpandableKeys(node.children))
+  })
+  return keys
+}
+
+function collapseAllOutsourceBatchNodes() {
+  nextTick(() => {
+    outsourceBatchCollapsedKeys.value = collectOutsourceBatchExpandableKeys(outsourceBatchTreeData.value)
+  })
+}
+
 function outsourceBatchNodeTypeLabel(type = '') {
   return { project: '项目', mold: '模具', order: '工单', part: '零件', operation: '工序', face: '面别' }[type] || '节点'
 }
@@ -5440,7 +5722,8 @@ function toggleOutsourceBatchRow(row = {}) {
   if (!keys.length) return
   const selected = new Set(outsourceBatchCheckedKeys.value)
   const allChecked = keys.every((key) => selected.has(key))
-  const childTargetKeys = (row.type === 'part' || row.type === 'operation') ? collectOutsourceBatchTargetKeys(row.children) : []
+  const shouldClearChildTargetKeys = row.type === 'operation' || (row.type === 'part' && outsourceBatchScope.value !== 'operation')
+  const childTargetKeys = shouldClearChildTargetKeys ? collectOutsourceBatchTargetKeys(row.children) : []
   keys.forEach((key) => {
     if (allChecked) selected.delete(key)
     else {
@@ -5448,7 +5731,7 @@ function toggleOutsourceBatchRow(row = {}) {
       collectOutsourceBatchPartAncestorKeys(key).forEach((ancestorKey) => selected.delete(ancestorKey))
     }
   })
-  if ((row.type === 'part' || row.type === 'operation') && !allChecked) {
+  if (shouldClearChildTargetKeys && !allChecked) {
     childTargetKeys.forEach((key) => selected.delete(key))
   }
   outsourceBatchCheckedKeys.value = normalizeOutsourceBatchCheckedKeys(Array.from(selected))
@@ -5493,6 +5776,12 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   try {
     const params = { outsource_scope: outsourceBatchScope.value }
     if (outsourceBatchScope.value === 'operation' && outsourceBatchProcessType.value) params.process_type = outsourceBatchProcessType.value
+    if (outsourceBatchProjectNo.value) params.project_no = outsourceBatchProjectNo.value
+    if (outsourceBatchMoldNo.value) params.mold_no = outsourceBatchMoldNo.value
+    if (outsourceBatchOrderNo.value) {
+      params.order_no = outsourceBatchOrderNo.value
+      params.work_order_no = outsourceBatchOrderNo.value
+    }
     const response = await schedulingDashboardApi.outsourceBatchCandidates(params)
     if (response.code !== API_CODE_SUCCESS && response.code !== 200) throw new Error(response.msg || '加载批量委外候选失败')
     const data = response.data || {}
@@ -5500,6 +5789,7 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
     const sourceRows = Array.isArray(data) ? data : normalizeList(data.candidates || data.rows || data.items || [])
     const rows = sourceRows.map(normalizeOutsourceBatchRow).filter((row) => row.reference && row.operationName)
     outsourceBatchRows.value = rows
+    collapseAllOutsourceBatchNodes()
     outsourceBatchNo.value = firstText(data.batch_no_preview, data.batchNoPreview, data.batch_no)
     const serverOptions = normalizeOutsourceBatchProcessOptions(data.process_options || data.processOptions)
     const treeOptions = collectOutsourceBatchProcessOptionsFromTree(outsourceBatchTree.value)
@@ -5529,12 +5819,18 @@ async function loadOutsourceBatchCandidates({ keepSelection = false } = {}) {
   }
 }
 
+async function applyOutsourceBatchSearch() {
+  await loadOutsourceBatchCandidates({ keepSelection: false })
+  collapseAllOutsourceBatchNodes()
+}
+
 function changeOutsourceBatchProject(event) {
   const index = Number(event?.detail?.value || 0)
   outsourceBatchProjectNo.value = index > 0 ? outsourceBatchProjectOptions.value[index - 1] || '' : ''
   outsourceBatchMoldNo.value = ''
   outsourceBatchOrderNo.value = ''
   outsourceBatchCheckedKeys.value = []
+  collapseAllOutsourceBatchNodes()
 }
 
 function changeOutsourceBatchMold(event) {
@@ -5542,12 +5838,14 @@ function changeOutsourceBatchMold(event) {
   outsourceBatchMoldNo.value = index > 0 ? outsourceBatchMoldOptions.value[index - 1] || '' : ''
   outsourceBatchOrderNo.value = ''
   outsourceBatchCheckedKeys.value = []
+  collapseAllOutsourceBatchNodes()
 }
 
 function changeOutsourceBatchOrder(event) {
   const index = Number(event?.detail?.value || 0)
   outsourceBatchOrderNo.value = index > 0 ? outsourceBatchOrderOptions.value[index - 1] || '' : ''
   outsourceBatchCheckedKeys.value = []
+  collapseAllOutsourceBatchNodes()
 }
 
 async function changeOutsourceBatchProcessType(event) {
@@ -5599,7 +5897,7 @@ async function submitOutsourceBatch() {
     const data = response.data || {}
     const conflictMessage = getOutsourceBatchConflictMessage(data.conflicts)
     if (data.success === false || data.error) throw new Error([data.error || data.message || '批量委外提交失败', conflictMessage].filter(Boolean).join('；'))
-    uni.showToast({ title: data.message || '批量委外提交成功', icon: 'success' })
+    uni.showToast({ title: data.message || '批量委外提交成功', icon: 'none' })
     outsourceBatchCheckedKeys.value = []
     outsourceBatchRemark.value = ''
     await loadOutsourceBatchCandidates({ keepSelection: false })
@@ -5941,6 +6239,17 @@ function scheduleCapacityReservePreview() {
   }, 220)
 }
 
+function showCapacityReserveResult(message, requiresBatchSchedule = false) {
+  uni.showToast({
+    title: firstText(message, requiresBatchSchedule ? '产能调节已提交' : '产能调节完成'),
+    icon: 'none',
+    duration: 3000,
+    complete: () => {
+      capacityReserveDialog.value?.close?.()
+    }
+  })
+}
+
 async function previewCapacityReserve() {
   capacityReserveLoading.value = true
   capacityReserveError.value = ''
@@ -5971,19 +6280,14 @@ async function applyCapacityReserve() {
       capacityReservePercent.value = clampCapacityReservePercent(result.reservePercent)
     }
     capacityReserveNotice.value = result.message || response.msg || '产能调节完成'
-    uni.showToast({
-      title: capacityReserveNotice.value,
-      icon: result.requiresBatchSchedule ? 'none' : 'success',
-      duration: 3000
-    })
-    capacityReserveDialog.value?.close?.()
+    showCapacityReserveResult(capacityReserveNotice.value, Boolean(result.requiresBatchSchedule))
     await loadProductionOrders()
     if (ganttPlanRows.value.length || ganttBars.value.length) {
       await reloadGanttView()
     }
   } catch (error) {
     capacityReserveError.value = error?.message || '产能余量调整失败'
-    uni.showToast({ title: capacityReserveError.value, icon: 'none' })
+    uni.showToast({ title: capacityReserveError.value, icon: 'none', duration: 3000 })
   } finally {
     capacityReserveSaving.value = false
   }
@@ -6582,6 +6886,8 @@ async function submitExceptionReport() {
     const response = await exceptionApi.report(payload)
     exceptionReportNotice.value = response?.msg || response?.message || '异常已上报成功'
     uni.showToast({ title: '异常已上报', icon: 'success' })
+    exceptionReportDialog.value?.close?.()
+    exceptionReportForm.value = createExceptionReportForm()
   } catch (error) {
     exceptionReportError.value = error?.message || '异常上报失败'
   } finally {
@@ -7508,18 +7814,21 @@ function applyOrderQuery() {
 }
 async function openTodo() {
   currentMode.value = 'todo'
+  composerInputFocused.value = false
   resetContentScroll()
   closeSessionDrawer()
   await loadRoleQueue()
 }
 async function openOrderCenter() {
   currentMode.value = 'orderCenter'
+  composerInputFocused.value = false
   resetContentScroll()
   closeSessionDrawer()
   await loadProductionOrders()
 }
 function startNewChat() {
   currentMode.value = 'chat'
+  composerInputFocused.value = false
   resetContentScroll()
   activeUploadViewToken.value = ''
   sessionId.value = ''
@@ -7532,6 +7841,7 @@ async function openHistorySession(item) {
   openSessionMenuId.value = ''
   setPageNavigationTitle()
   currentMode.value = 'chat'
+  composerInputFocused.value = false
   resetContentScroll()
   activeUploadViewToken.value = ''
   sessionId.value = item.sessionId
@@ -9433,18 +9743,18 @@ onShow(() => {
 .schedule-head { background:#f8fafc; }
 .schedule-head text { color:#64748b; font-weight:900; }
 .schedule-empty { padding:22rpx; color:#0f172a; font-size:23rpx; font-weight:800; }
-.new-chat-home { width:100%; min-height:calc(100vh - 44px - 220rpx - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
-.new-chat-title-wrap { flex:1; min-height:0; padding:118rpx 28rpx 40rpx; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; }
+.new-chat-home { width:100%; min-height:calc(100vh - 44px - 520rpx - env(safe-area-inset-bottom) - 40rpx); margin:0 auto; display:flex; flex-direction:column; box-sizing:border-box; }
+.new-chat-title-wrap { flex:1; min-height:0; padding:70rpx 28rpx 36rpx; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; }
 .new-chat-logo { display:block; width:92rpx; height:92rpx; margin:0 auto 18rpx; }
 .new-chat-title { display:block; color:#0f172a; font-size:44rpx; line-height:1.24; font-weight:900; }
 .new-chat-subtitle { display:block; max-width:560rpx; margin:18rpx auto 0; color:#64748b; font-size:24rpx; line-height:1.45; font-weight:700; }
 .conversation-prompt-groups { width:100%; max-width:920rpx; margin:44rpx auto 0; display:grid; gap:22rpx; box-sizing:border-box; }
 .conversation-prompt-group { min-width:0; display:grid; grid-template-columns:128rpx minmax(0, 1fr); align-items:center; gap:18rpx; }
-.conversation-prompt-group + .conversation-prompt-group { padding-top:22rpx; border-top:1rpx solid #e2e8f0; }
-.conversation-prompt-label { position:relative; padding-left:18rpx; color:#475569; font-size:23rpx; line-height:1.35; font-weight:900; text-align:left; white-space:nowrap; }
+.conversation-prompt-group + .conversation-prompt-group { margin-top:22rpx; padding-top:22rpx; border-top:1rpx solid #e2e8f0; }
+.conversation-prompt-label { position:relative; margin-right:18rpx; padding-left:18rpx; color:#475569; font-size:23rpx; line-height:1.35; font-weight:900; text-align:left; white-space:nowrap; }
 .conversation-prompt-label::before { content:''; position:absolute; left:0; top:50%; width:7rpx; height:7rpx; margin-top:-3.5rpx; border-radius:50%; background:#2563eb; }
 .conversation-prompt-list { min-width:0; display:flex; align-items:center; justify-content:center; gap:14rpx; flex-wrap:wrap; }
-.conversation-prompt-chip { width:auto; max-width:100%; min-height:56rpx; margin:0; padding:10rpx 24rpx; border:1rpx solid #d8e4f2; border-radius:999rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:800; line-height:1.25; box-shadow:0 8rpx 18rpx rgba(15,23,42,.055); white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
+.conversation-prompt-chip { width:auto; max-width:100%; min-height:56rpx; margin:7rpx; padding:10rpx 24rpx; border:1rpx solid #d8e4f2; border-radius:999rpx; background:#fff; color:#0f172a; font-size:22rpx; font-weight:800; line-height:1.25; box-shadow:0 8rpx 18rpx rgba(15,23,42,.055); white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
 .conversation-prompt-chip:active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; transform:translateY(1rpx); }
 .composer-card { width:100%; max-width:none; margin-top:auto; margin-bottom:18rpx; padding:18rpx 22rpx; min-height:210rpx; border:1rpx solid #dbe4ef; border-radius:28rpx; background:#fff; display:grid; gap:14rpx; box-sizing:border-box; box-shadow:0 10rpx 28rpx rgba(15,23,42,.06); }
 .quick-action-row { display:flex; align-items:center; gap:12rpx; flex-wrap:wrap; }
@@ -9464,13 +9774,20 @@ onShow(() => {
 .file-chip button { width:42rpx; height:42rpx; min-height:42rpx; margin:0; padding:0; border:0; background:transparent; }
 .hint-text { display:block; margin-top:18rpx; color:#64748b; font-size:21rpx; }
 .chat-page { min-height:100%; padding-bottom:calc(300rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
-.chat-page.is-empty-chat { padding-bottom:0; }
+.chat-page.is-empty-chat { min-height:auto; padding-bottom:calc(300rpx + env(safe-area-inset-bottom)); }
 
 /* #ifdef MP-WEIXIN */
 .chat-head { top:0; }
 .mode-tabs { top:108rpx; }
 .content-scroll { top:220rpx; }
-.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+.new-chat-home { min-height:calc(100vh - 520rpx - env(safe-area-inset-bottom) - 40rpx); }
+/* #endif */
+
+/* #ifdef APP-PLUS */
+.chat-head { top:0; }
+.mode-tabs { top:108rpx; }
+.content-scroll { top:220rpx; }
+.new-chat-home { min-height:calc(100vh - 520rpx - env(safe-area-inset-bottom) - 40rpx); }
 /* #endif */
 
 /* App 页面原点已位于原生导航栏下方，无需再次预留 44px。 */
@@ -9695,6 +10012,7 @@ onShow(() => {
 .cost-sheet-stat-grid text:last-child { margin-top:4rpx; color:#64748b; font-size:18rpx; line-height:1.2; }
 .cost-sheet-section-list { margin-top:14rpx; display:grid; gap:10rpx; }
 .cost-sheet-section { border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; overflow:hidden; }
+.cost-sheet-section + .cost-sheet-section { margin-top:10rpx; }
 .cost-sheet-section:active { background:#f8fafc; }
 .cost-sheet-section-head { min-height:64rpx; padding:0 16rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
 .cost-sheet-section-head > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -9744,10 +10062,12 @@ onShow(() => {
 .preplan-detail-part { display:block; margin-top:10rpx; color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:800; word-break:break-word; }
 .preplan-operation-list { margin-top:14rpx; padding-left:12rpx; border-left:2rpx solid #d6e4f3; display:grid; gap:8rpx; }
 .preplan-operation-row { min-height:56rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; align-items:center; box-sizing:border-box; }
+.preplan-operation-row + .preplan-operation-row { margin-top:8rpx; }
 .preplan-operation-row text { min-width:0; color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preplan-operation-empty { margin-top:14rpx; padding:14rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#94a3b8; font-size:21rpx; }
 .preplan-outsource-list { margin-top:14rpx; display:grid; gap:8rpx; }
 .preplan-outsource-list view { padding:12rpx 14rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; display:grid; gap:4rpx; }
+.preplan-outsource-list view + view { margin-top:8rpx; }
 .preplan-outsource-list text:first-child { color:#0f172a; font-size:21rpx; font-weight:900; }
 .preplan-outsource-list text:last-child { color:#9a3412; font-size:20rpx; }
 .preplan-due-panel { margin-bottom:14rpx; padding:16rpx; border-bottom:1rpx solid #e2e8f0; background:#f8fafc; display:grid; gap:10rpx; }
@@ -9770,6 +10090,7 @@ onShow(() => {
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
 .preplan-add-panel button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
 .preplan-approval-card { position:relative; padding:16rpx; margin-bottom:10rpx; border-radius:12rpx; background:#eef3f8; box-sizing:border-box; }
+.preplan-approval-card + .preplan-approval-card { margin-top:10rpx; }
 .preplan-approval-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .preplan-approval-head text:first-child { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.35; word-break:break-word; }
 .preplan-approval-head text:last-child { flex:0 0 auto; color:#1d4ed8; font-size:20rpx; font-weight:900; }
@@ -9780,7 +10101,7 @@ onShow(() => {
 .preplan-reason-field picker { width:100%; }
 .preplan-due-status { display:block; margin-top:6rpx; color:#64748b; font-size:19rpx; line-height:1.3; }
 .preplan-operation-choice-list { margin-top:10rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
-.preplan-operation-choice { height:38rpx; min-height:38rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; color:#94a3b8; font-size:20rpx; line-height:38rpx; }
+.preplan-operation-choice { height:38rpx; min-height:38rpx; margin:0 8rpx 8rpx 0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; color:#94a3b8; font-size:20rpx; line-height:38rpx; }
 .preplan-operation-choice.active { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
 .preplan-approval-actions { margin-top:12rpx; display:flex; gap:10rpx; }
 .preplan-approval-actions button { height:40rpx; min-height:40rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; }
@@ -9789,12 +10110,14 @@ onShow(() => {
 .preplan-due-submit.active { background:#2563eb; box-shadow:0 8rpx 18rpx rgba(37,99,235,.22); }
 .preplan-due-submit[disabled] { opacity:1; }
 .preplan-skip-group { margin-bottom:12rpx; }
+.preplan-skip-group + .preplan-skip-group { margin-top:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
 .preplan-skip-summary > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preplan-skip-summary > view { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; color:#64748b; }
 .preplan-skip-summary > view text { color:#64748b; font-size:21rpx; }
 .preplan-skip-list { margin-top:8rpx; display:grid; gap:8rpx; }
 .preplan-skip-row { padding:14rpx 16rpx; border-radius:10rpx; background:#f8fafc; }
+.preplan-skip-row + .preplan-skip-row { margin-top:8rpx; }
 .preplan-skip-row text { color:#0f172a; font-size:21rpx; font-weight:800; line-height:1.35; word-break:break-word; }
 .urgent-order-dialog { width:calc(100vw - 64rpx); max-width:1720rpx; height:86vh; max-height:1560rpx; border-radius:20rpx; background:#fff; box-shadow:0 28rpx 90rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .urgent-order-head { flex:0 0 auto; padding:28rpx 32rpx 20rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:20rpx; box-sizing:border-box; }
@@ -10102,7 +10425,7 @@ onShow(() => {
 .capacity-reserve-stats view { min-width:0; padding:16rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; gap:5rpx; box-sizing:border-box; }
 .capacity-reserve-stats text:first-child { color:#0f172a; font-size:34rpx; line-height:1.1; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .capacity-reserve-stats text:last-child { color:#64748b; font-size:21rpx; line-height:1.2; font-weight:800; }
-.capacity-reserve-alert { flex:0 0 auto; margin:0 30rpx 12rpx; padding:12rpx 16rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; line-height:1.35; font-weight:800; }
+.capacity-reserve-alert { flex:0 0 auto; margin:0 30rpx 12rpx; padding:12rpx 16rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:22rpx; line-height:1.35; font-weight:800; white-space:normal; word-break:break-word; overflow:visible; }
 .capacity-reserve-alert.error { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
 .capacity-reserve-body { flex:1 1 auto; min-height:0; height:0; padding:0 30rpx 20rpx; box-sizing:border-box; overflow:hidden; }
 .capacity-reserve-lists { min-height:100%; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16rpx; }
@@ -10257,6 +10580,7 @@ onShow(() => {
 .route-adjust-history { grid-column:1 / -1; }
 .route-adjust-history-list { padding:12rpx 16rpx 16rpx; display:grid; gap:10rpx; box-sizing:border-box; }
 .route-adjust-history-row { padding:12rpx 14rpx; border:1rpx solid #e2e8f0; border-radius:8rpx; background:#f8fafc; display:grid; gap:7rpx; box-sizing:border-box; }
+.route-adjust-history-row + .route-adjust-history-row { margin-top:10rpx; }
 .route-adjust-history-row > view { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .route-adjust-history-row > view:first-child text:first-child { color:#7c3aed; font-size:19rpx; font-weight:900; }
 .route-adjust-history-row > view:first-child text:last-child { color:#64748b; font-size:17rpx; }
@@ -10549,10 +10873,10 @@ button::after { border:0; }
   .new-chat-subtitle { max-width:520rpx; margin-top:16rpx; font-size:23rpx; }
   .conversation-prompt-groups { max-width:100%; margin-top:30rpx; gap:16rpx; }
   .conversation-prompt-group { grid-template-columns:1fr; justify-items:center; gap:12rpx; }
-  .conversation-prompt-group + .conversation-prompt-group { padding-top:16rpx; }
-  .conversation-prompt-label { padding-left:16rpx; font-size:22rpx; }
+  .conversation-prompt-group + .conversation-prompt-group { margin-top:16rpx; padding-top:16rpx; }
+  .conversation-prompt-label { margin-right:0; margin-bottom:12rpx; padding-left:16rpx; font-size:22rpx; }
   .conversation-prompt-list { justify-content:center; gap:10rpx; }
-  .conversation-prompt-chip { min-height:50rpx; padding:8rpx 18rpx; font-size:20rpx; line-height:1.22; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
+  .conversation-prompt-chip { min-height:50rpx; margin:5rpx; padding:8rpx 18rpx; font-size:20rpx; line-height:1.22; box-shadow:0 6rpx 14rpx rgba(15,23,42,.05); }
   .composer-card { margin-top:auto; }
   .planner-tools-popover { width:calc(100vw - 32rpx); max-width:none; max-height:78vh; margin:0; border-radius:16rpx; }
   .planner-tools-scroll { max-height:calc(78vh - 68rpx); padding-bottom:calc(18rpx + env(safe-area-inset-bottom)); }
@@ -10661,10 +10985,12 @@ button::after { border:0; }
   .machine-detail-grid { grid-template-columns:1fr; }
   .machine-detail-grid > view { grid-template-columns:122rpx minmax(0, 1fr); border-right:0; }
   .outsource-batch-dialog { width:calc(100vw - 24rpx); height:calc(100vh - 220rpx); max-height:86vh; border-radius:16rpx; }
-  .outsource-batch-head { position:relative; min-height:88rpx; padding:10rpx 72rpx 10rpx 18rpx; align-items:center; flex-wrap:wrap; }
-  .outsource-batch-head > view:first-child text:first-child { font-size:19rpx; }
-  .outsource-batch-head > view:first-child text:last-child { font-size:30rpx; }
-  .outsource-batch-head-stats { flex:1 1 100%; gap:6rpx; flex-wrap:wrap; }
+  .outsource-batch-head { position:relative; min-height:126rpx; padding:10rpx 72rpx 10rpx 18rpx; align-items:flex-start; flex-direction:column; flex-wrap:nowrap; justify-content:center; }
+  .outsource-batch-head > view:first-child { width:100%; min-width:0; display:grid; gap:2rpx; }
+  .outsource-batch-head > view:first-child text { display:block; width:100%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; word-break:normal; }
+  .outsource-batch-head > view:first-child text:first-child { font-size:19rpx; line-height:1.2; }
+  .outsource-batch-head > view:first-child text:last-child { font-size:30rpx; line-height:1.2; }
+  .outsource-batch-head-stats { width:100%; flex:0 0 auto; margin-top:8rpx; gap:6rpx; flex-wrap:wrap; }
   .outsource-batch-head-stats text { height:36rpx; padding:0 10rpx; font-size:19rpx; line-height:34rpx; }
   .outsource-batch-head button { position:absolute; top:12rpx; right:14rpx; width:54rpx; height:54rpx; min-height:54rpx; }
   .outsource-batch-toolbar { padding:10rpx 12rpx; grid-template-columns:1fr 1fr; gap:8rpx; }
@@ -10760,6 +11086,7 @@ button::after { border:0; }
   .route-adjust-preview-row text:last-child { font-size:20rpx; }
   .route-adjust-history-list { padding:9rpx 10rpx 12rpx; gap:9rpx; }
   .route-adjust-history-row { padding:12rpx; gap:6rpx; }
+  .route-adjust-history-row + .route-adjust-history-row { margin-top:9rpx; }
   .route-adjust-history-row > view { align-items:flex-start; flex-direction:column; gap:5rpx; }
   .route-adjust-history-row > view:first-child text:first-child { font-size:21rpx; }
   .route-adjust-history-row > view:first-child text:last-child { font-size:19rpx; }

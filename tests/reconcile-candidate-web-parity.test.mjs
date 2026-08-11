@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
-const utilitySource = read('utils/reconcileCandidate.js')
+const utilitySource = read('pages/reconcile/utils/reconcileCandidate.js')
 const utility = await import(`data:text/javascript;base64,${Buffer.from(utilitySource).toString('base64')}`)
 
 test('手机端候选流水按业务动作和方向计算退货负数', () => {
