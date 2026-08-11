@@ -691,7 +691,7 @@ import {
   RECONCILE_CONVERSATION_POLL_INTERVAL,
   reconcileConversationIsTerminal,
   reconcileConversationProgressSignature
-} from '../../../utils/reconcileConversationPolling'
+} from '../utils/reconcileConversationPolling'
 import {
   latestReconcileDispute,
   reconcileDisputeLineComparison,
