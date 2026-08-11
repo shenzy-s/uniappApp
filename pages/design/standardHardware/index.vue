@@ -28,8 +28,13 @@
           </view>
 
           <view :class="directoryExists ? 'directory-tip' : 'directory-tip is-warning'">
-            <uni-icons :type="directoryExists ? 'folder-add' : 'info'" size="16" :color="directoryExists ? '#2563eb' : '#c2410c'" />
-            <text>{{ directoryTipText }}</text>
+            <view class="directory-icon">
+              <uni-icons :type="directoryExists ? 'folder-add' : 'info'" size="17" :color="directoryExists ? '#2563eb' : '#c2410c'" />
+            </view>
+            <view class="directory-content">
+              <text class="directory-title">{{ directoryTipTitle }}</text>
+              <text class="directory-path">{{ directoryTipPath }}</text>
+            </view>
           </view>
 
           <view class="query-toolbar">
@@ -191,11 +196,12 @@ const canUpload = computed(() => hasAnyPermission(['design:standardHardware:uplo
 const canEdit = computed(() => hasAnyPermission(['design:standardHardware:edit']))
 const canRemove = computed(() => hasAnyPermission(['design:standardHardware:remove']))
 
-const directoryTipText = computed(() => {
+const directoryTipPath = computed(() => {
   const path = trimText(rootPath.value)
-  if (!path) return '图纸目录：读取中'
-  return directoryExists.value ? `图纸目录：${path}` : `图纸目录不存在：${path}`
+  return path || '读取中...'
 })
+
+const directoryTipTitle = computed(() => directoryExists.value ? '图纸存储目录' : '图纸目录不可用')
 
 const listTipText = computed(() => {
   if (!loaded.value) return '下拉刷新并同步电脑端数据'
@@ -561,10 +567,15 @@ onShow(() => {
 .summary-badge { width:96rpx; height:96rpx; border-radius:24rpx; background:#eef4ff; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#2563eb; }
 .summary-badge text:first-child { font-size:32rpx; line-height:1; font-weight:900; }
 .summary-badge text:last-child { margin-top:4rpx; font-size:21rpx; font-weight:800; }
-.directory-tip { margin-top:16rpx; padding:14rpx 18rpx; border-radius:16rpx; background:#eff6ff; display:flex; align-items:center; gap:10rpx; }
-.directory-tip text { flex:1; min-width:0; font-size:21rpx; line-height:1.45; color:#1d4ed8; word-break:break-all; }
-.directory-tip.is-warning { background:#fff7ed; }
-.directory-tip.is-warning text { color:#c2410c; }
+.directory-tip { margin-top:16rpx; padding:16rpx 18rpx; border:2rpx solid #dbeafe; border-radius:16rpx; background:#eff6ff; display:flex; align-items:flex-start; gap:14rpx; box-sizing:border-box; }
+.directory-icon { flex:0 0 48rpx; width:48rpx; height:48rpx; border-radius:50%; background:rgba(37,99,235,.1); display:flex; align-items:center; justify-content:center; }
+.directory-content { flex:1; min-width:0; padding-top:1rpx; }
+.directory-title { display:block; font-size:23rpx; line-height:1.35; font-weight:800; color:#1d4ed8; }
+.directory-path { display:block; margin-top:3rpx; font-size:21rpx; line-height:1.45; color:#3b6fc4; overflow-wrap:anywhere; word-break:break-all; }
+.directory-tip.is-warning { border-color:#fed7aa; background:#fff7ed; }
+.directory-tip.is-warning .directory-icon { background:rgba(194,65,12,.1); }
+.directory-tip.is-warning .directory-title { color:#9a3412; }
+.directory-tip.is-warning .directory-path { color:#c2410c; }
 .query-toolbar,.list-head,.hardware-head,.card-actions,.popup-head,.form-actions { display:flex; }
 .query-toolbar { align-items:center; gap:14rpx; margin-top:18rpx; }
 .search-bar { flex:1; min-width:0; padding:0 !important; }

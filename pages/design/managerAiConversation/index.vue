@@ -2560,6 +2560,14 @@ function sendSuggestedPrompt(prompt) {
   inputText.value = prompt
   selectedFile.value = null
 }
+function showUploadErrorDialog(error) {
+  uni.showModal({
+    title: '文件上传失败',
+    content: firstText(error?.message, error, '文件上传失败，请重试'),
+    showCancel: false,
+    confirmText: '知道了'
+  })
+}
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
@@ -2572,13 +2580,16 @@ async function sendMessage() {
   const uploadLabel = selectedFileChipText.value
   const userText = file ? `${uploadLabel}：${file.name || '设计文件'}${content ? `\n${content}` : ''}` : content
   messages.value.push(normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() }))
+  let uploadingFile = false
   scrollToBottom()
   try {
     const id = await ensureCurrentSession(content.slice(0, 30) || userText.slice(0, 30) || '设计主管对话')
     if (!id) return
     if (file) {
+      uploadingFile = true
       const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, buildDesignUploadOptions(file.name))
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
+      uploadingFile = false
     }
     if (content) {
       const res = await designManagerAiConversationApi.sendMessage(id, content)
@@ -2588,7 +2599,8 @@ async function sendMessage() {
     if (sessionRes.code === API_CODE_SUCCESS) applySession(sessionRes)
     upsertLocalSession({ sessionId: id, title: content.slice(0, 30) || userText.slice(0, 30) || '设计主管对话', updatedAt: new Date().toISOString() })
   } catch (error) {
-    toast.showErrorToast(error?.message || '发送失败')
+    if (uploadingFile) showUploadErrorDialog(error)
+    else toast.showErrorToast(error?.message || '发送失败')
   } finally {
     sending.value = false
     if (designSheetType.value === 'mold_repair') designSheetType.value = 'hardware'

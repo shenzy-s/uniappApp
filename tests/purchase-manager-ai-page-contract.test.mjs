@@ -333,8 +333,8 @@ test('设计人员移动端同步网页新对话提示词和快捷入口', () =>
 test('移动端直接使用配置的 Agent 服务地址', () => {
   const appConfig = read('constants/app.js')
 
-  assert.match(appConfig, /const CAIGOU_BACKEND_URL = 'https:\/\/www\.2007rlj\.com:8818'/)
-  assert.match(appConfig, /resolvedCaiGouApiUrl = CAIGOU_BACKEND_URL \|\| resolveRuntimeUrl\(CAIGOU_API_PORT\)/)
+  assert.match(appConfig, /caigouApi: 8818/)
+  assert.match(appConfig, /export const CAIGOU_API_URL = createServiceUrl\(activeConfig\.ports\.caigouApi\)/)
   assert.doesNotMatch(appConfig, /h5ProxyUrl|\/agent-api/)
 })
 

@@ -1750,6 +1750,14 @@ async function ensureSession(title = '设计人员对话') {
   saveLocalSession({ sessionId: sessionId.value, title, updatedAt: new Date().toISOString() })
   return sessionId.value
 }
+function showUploadErrorDialog(error) {
+  uni.showModal({
+    title: '文件上传失败',
+    content: firstText(error?.message, error, '文件上传失败，请重试'),
+    showCancel: false,
+    confirmText: '知道了'
+  })
+}
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
@@ -1763,16 +1771,19 @@ async function sendMessage() {
   const optimisticMessage = normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })
   messages.value = [...messages.value, optimisticMessage]
   const assistantCountBefore = messages.value.filter((message) => message.role === 'assistant').length
+  let uploadingFile = false
   sending.value = true
   scrollToBottom()
   try {
     await ensureSession(content.slice(0, 30) || userText.slice(0, 30) || '设计人员对话')
     if (file) {
+      uploadingFile = true
       const uploadRes = await designAiConversationApi.parseDesignUpload(sessionId.value, file.path || file.tempFilePath, {
         ...buildDesignUploadOptions(),
         originalFilename: designUploadOriginalFilename(file)
       })
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
+      uploadingFile = false
     }
     if (content) {
       const res = await designAiConversationApi.sendMessage(sessionId.value, content)
@@ -1789,7 +1800,8 @@ async function sendMessage() {
     }
     syncSidebarSummaries()
   } catch (error) {
-    toast.error(error?.message || '发送失败')
+    if (uploadingFile) showUploadErrorDialog(error)
+    else toast.error(error?.message || '发送失败')
   } finally {
     sending.value = false
     if (designSheetType.value === 'mold_repair') {

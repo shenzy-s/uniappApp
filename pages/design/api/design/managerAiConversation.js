@@ -116,15 +116,12 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
     })
     if (nativeUpload) return await nativeUpload
     return await new Promise((resolve, reject) => {
-      uni.uploadFile({
-      url: caigouUrl(url),
-      filePath: prepared.filePath,
-      fileName,
-      name,
-      formData,
-      header,
-      timeout,
-      success: (res) => {
+      const uploadOptions = {
+        url: caigouUrl(url),
+        formData,
+        header,
+        timeout,
+        success: (res) => {
         const statusCode = Number(res.statusCode || 0)
         let payload = res.data
         if (typeof payload === 'string') {
@@ -140,11 +137,19 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
         }
         const message = responseErrorMessage(payload, `CAI_GOU 上传失败 (${statusCode})`)
         reject(new Error(String(message)))
-      },
-      fail: (error) => {
-        reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
+        },
+        fail: (error) => {
+          reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
+        }
       }
-      })
+      if (typeof plus !== 'undefined') {
+        uploadOptions.files = [{ name, uri: prepared.filePath }]
+      } else {
+        uploadOptions.filePath = prepared.filePath
+        uploadOptions.fileName = fileName
+        uploadOptions.name = name
+      }
+      uni.uploadFile(uploadOptions)
     })
   } finally {
     await prepared.cleanup()
