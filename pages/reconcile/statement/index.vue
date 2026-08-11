@@ -131,8 +131,8 @@
                 <text v-if="canOpenScrapUsageCheck(item)" @click.stop="openScrapUsageCheck(item)">闲置核查</text>
                 <text v-if="canOpenDetail(item)" @click.stop="openDetail(item)">明细</text>
                 <text v-if="canExport(item)" @click.stop="exportStatement(item)">导出</text>
-                <text v-if="canShowSupplierConfirmAction" :class="canSupplierConfirm(item) ? '' : 'muted-link'" @click.stop="confirmStatement(item)">确认</text>
-                <text v-if="canShowSupplierDisputeAction" :class="canSupplierDispute(item) ? '' : 'muted-link'" @click.stop="canSupplierDispute(item) && openDetail(item, { view: 'dispute' })">异议</text>
+                <button v-if="canShowSupplierConfirmAction" :class="['action-link-button', { 'muted-link': !canSupplierConfirm(item) }]" :disabled="!canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</button>
+                <button v-if="canShowSupplierDisputeAction" :class="['action-link-button', { 'muted-link': !canSupplierDispute(item) }]" :disabled="!canSupplierDispute(item)" @click.stop="openDetail(item, { view: 'dispute' })">异议</button>
                 <text v-if="canWithdrawPublication(item)" @click.stop="withdrawPublication(item)">撤回发布</text>
                 <text v-if="canShowCancelAction" :class="canCancel(item) ? 'danger-link' : 'danger-link muted-link'" @click.stop="cancelStatement(item)">作废</text>
               </view>
@@ -1982,7 +1982,8 @@ async function refreshCurrentDetail(expectedStatementId = null) {
   const statementId = Number(detailStatement.value?.id || 0)
   if (!detailOpen.value || !statementId) return
   if (expectedStatementId !== null && Number(expectedStatementId) !== statementId) return
-  await openDetail(detailStatement.value)
+  const currentTaskId = Number(statementContinuation.value.currentTaskId || statementContinuation.value.current_task_id || 0)
+  await openDetail(detailStatement.value, currentTaskId ? { taskId: currentTaskId } : {})
 }
 function sourceDocumentText(row = {}) {
   return [
@@ -2585,7 +2586,9 @@ function confirmStatement(row) {
         })
         externalConfirmActionState.value = null
         toast.showSuccessToast('对账单已确认')
-        closeDetail()
+        if (detailOpen.value && Number(detailStatement.value?.id || 0) === Number(row.id)) {
+          await refreshCurrentDetail(row.id)
+        }
         reload()
       } catch (error) {
         toast.showErrorToast(error.message || '确认失败；相同内容重试将复用本次幂等键')
@@ -3073,8 +3076,9 @@ onShow(() => {
 .table-cell.action { width:260rpx; }
 .link-text { color:#2563eb; font-weight:900; }
 .action-links { display:flex; align-items:center; justify-content:center; }
-.action-links text { margin-right:14rpx; color:#2563eb; font-size:23rpx; font-weight:900; }
-.action-links text:last-child { margin-right:0; }
+.action-links text,.action-links .action-link-button { margin:0 14rpx 0 0; padding:0; border:0; background:transparent; color:#2563eb; font-size:23rpx; font-weight:900; line-height:1.35; }
+.action-links .action-link-button::after { border:0; }
+.action-links text:last-child,.action-links .action-link-button:last-child { margin-right:0; }
 .action-links .danger-link { color:#ef4444; }
 .action-links .muted-link { color:#fca5a5; }
 .statement-card { margin-bottom:18rpx; padding:22rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
