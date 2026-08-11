@@ -118,3 +118,29 @@ test('设计分包接口副本与主包一致且被主包忽略', () => {
   )
   assert.ok(ignoredFiles.has('api/design/drawingVersion.js'))
 })
+
+test('图标与提示文字使用独立的 flex 布局，不拉伸图标', () => {
+  const standardHardware = read('pages/design/standardHardware/index.vue')
+  const upload = read('pages/design/upload/index.vue')
+
+  assert.match(page, /<uni-icons class="scope-tip-icon"/)
+  assert.match(page, /<text class="scope-tip-message"/)
+  assert.match(page, /\.scope-tip-icon,\.evidence-warning-icon \{ flex:0 0 auto; \}/)
+  assert.doesNotMatch(page, /\.scope-tip text\s*\{/)
+  assert.doesNotMatch(page, /\.evidence-warning text\s*\{/)
+
+  assert.match(standardHardware, /<view class="directory-icon">/)
+  assert.match(standardHardware, /<view class="directory-content">/)
+  assert.match(standardHardware, /<text class="directory-title"/)
+  assert.match(standardHardware, /<text class="directory-path"/)
+  assert.match(standardHardware, /\.directory-icon \{ flex:0 0 48rpx;/)
+  assert.doesNotMatch(standardHardware, /\.directory-tip text\s*\{/)
+
+  assert.match(upload, /<text class="select-input-value"/)
+  assert.match(upload, /<uni-icons class="select-input-icon"/)
+  assert.match(upload, /<text class="people-filter-value"/)
+  assert.match(upload, /<uni-icons class="people-filter-icon"/)
+  assert.match(upload, /\.select-input-icon,\.people-filter-icon \{ flex:0 0 auto; \}/)
+  assert.doesNotMatch(upload, /\.select-input text\s*\{/)
+  assert.doesNotMatch(upload, /\.people-filter text\s*\{/)
+})

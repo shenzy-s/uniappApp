@@ -139,8 +139,8 @@
                   <text class="label">类型 <text class="required-mark">*</text></text>
                   <picker :range="orderTypeOptions" range-key="text" :value="orderTypeIndex" @change="handleOrderTypeChange">
                     <view class="form-input select-input">
-                      <text>{{ orderTypeLabel }}</text>
-                      <uni-icons type="down" size="16" color="#64748b" />
+                      <text class="select-input-value">{{ orderTypeLabel }}</text>
+                      <uni-icons class="select-input-icon" type="down" size="16" color="#64748b" />
                     </view>
                   </picker>
                 </view>
@@ -148,8 +148,8 @@
                   <text class="label">加急状态</text>
                   <picker :range="urgencyOptions" range-key="text" :value="urgencyIndex" @change="handleUrgencyChange">
                     <view class="form-input select-input">
-                      <text>{{ urgencyLabel }}</text>
-                      <uni-icons type="down" size="16" color="#64748b" />
+                      <text class="select-input-value">{{ urgencyLabel }}</text>
+                      <uni-icons class="select-input-icon" type="down" size="16" color="#64748b" />
                     </view>
                   </picker>
                 </view>
@@ -157,8 +157,8 @@
                   <text class="label">请购原因 <text class="required-mark">*</text></text>
                   <picker :range="purchaseReasonOptions" range-key="text" :value="purchaseReasonIndex" @change="handlePurchaseReasonChange">
                     <view class="form-input select-input">
-                      <text :class="currentCard.purchaseReason ? 'input-value' : 'input-placeholder-text'">{{ purchaseReasonLabel }}</text>
-                      <uni-icons type="down" size="16" color="#64748b" />
+                      <text class="select-input-value" :class="currentCard.purchaseReason ? 'input-value' : 'input-placeholder-text'">{{ purchaseReasonLabel }}</text>
+                      <uni-icons class="select-input-icon" type="down" size="16" color="#64748b" />
                     </view>
                   </picker>
                 </view>
@@ -676,14 +676,14 @@
                       <view class="people-filter-row">
                         <picker :range="launchNodeDeptOptions(item.node)" :value="launchNodeDeptIndex(item.node)" @change="handleNodeDeptFilterChange(item.node, $event)">
                           <view class="people-filter">
-                            <text>{{ currentNodeDeptFilter(item.node) || '全部部门' }}</text>
-                            <uni-icons type="down" size="14" color="#94a3b8" />
+                            <text class="people-filter-value">{{ currentNodeDeptFilter(item.node) || '全部部门' }}</text>
+                            <uni-icons class="people-filter-icon" type="down" size="14" color="#94a3b8" />
                           </view>
                         </picker>
                         <picker :range="launchNodePostOptions(item.node)" :value="launchNodePostIndex(item.node)" @change="handleNodePostFilterChange(item.node, $event)">
                           <view class="people-filter">
-                            <text>{{ currentNodePostFilter(item.node) || '全部岗位' }}</text>
-                            <uni-icons type="down" size="14" color="#94a3b8" />
+                            <text class="people-filter-value">{{ currentNodePostFilter(item.node) || '全部岗位' }}</text>
+                            <uni-icons class="people-filter-icon" type="down" size="14" color="#94a3b8" />
                           </view>
                         </picker>
                       </view>
@@ -2756,7 +2756,8 @@ onLoad(initPage)
 .form-textarea { width:100%; min-height:136rpx; padding:16rpx 18rpx 42rpx; border-radius:12rpx; border:2rpx solid #dbe5f1; background:#f8fafc; color:#0f172a; font-size:25rpx; line-height:1.45; box-sizing:border-box; }
 .text-count { position:absolute; right:16rpx; bottom:12rpx; font-size:20rpx; color:#94a3b8; }
 .date-input,.select-input { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
-.select-input text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.select-input-value { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.select-input-icon,.people-filter-icon { flex:0 0 auto; }
 .input-placeholder,.input-placeholder-text { color:#94a3b8; font-weight:600; }
 .input-value { color:#0f172a; font-weight:800; }
 .notice-list { margin-top:14rpx; display:flex; flex-direction:column; gap:10rpx; }
@@ -2947,7 +2948,7 @@ button::after { border:0; }
 .people-menu { margin-top:8rpx; padding:12rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #dbe5f1; }
 .people-filter-row { display:grid; grid-template-columns:1fr 1fr; gap:10rpx; margin-bottom:8rpx; }
 .people-filter { height:54rpx; padding:0 12rpx; border-radius:10rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
-.people-filter text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#334155; font-size:21rpx; font-weight:800; }
+.people-filter-value { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#334155; font-size:21rpx; font-weight:800; }
 .people-menu-head { margin:8rpx 2rpx 6rpx; display:flex; align-items:center; justify-content:space-between; }
 .people-menu-head text:first-child { font-size:22rpx; font-weight:900; color:#334155; }
 .people-menu-head text:last-child { font-size:21rpx; color:#94a3b8; font-weight:800; }

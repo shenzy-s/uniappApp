@@ -1,7 +1,7 @@
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
-import { uploadMultipartFile } from '../../utils/uploadFileCompat'
+import { uploadMultipartFile } from './uploadFileCompat'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()

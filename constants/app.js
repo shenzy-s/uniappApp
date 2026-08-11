@@ -41,7 +41,15 @@ export const CAIGOU_API_URL = createServiceUrl(activeConfig.ports.caigouApi)
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)
 export const AGENT_WEB_URL = createServiceUrl(activeConfig.ports.agentWeb)
 
-export { API_REQUEST_TIMEOUT, TIMEOUT, resolveApiRequestTimeout } from './requestTimeout'
+// Keep the timeout contract in this root module so WeChat subpackages do not
+// need to register an extra cross-package constants module at runtime.
+export const API_REQUEST_TIMEOUT = 30 * 60 * 1000
+export const TIMEOUT = API_REQUEST_TIMEOUT
+
+export function resolveApiRequestTimeout(timeout) {
+  const value = Number(timeout)
+  return Number.isFinite(value) && value > API_REQUEST_TIMEOUT ? value : API_REQUEST_TIMEOUT
+}
 
 export const API_CODE_SUCCESS = 200
 export const API_CODE_TOKEN_EXPIRED = 401
