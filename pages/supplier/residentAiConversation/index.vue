@@ -853,19 +853,25 @@
             <text>{{ aiRejectReasonOptionsError }}</text>
             <button @click="loadAiRejectReasonOptions">重新加载</button>
           </view>
-          <picker
-            v-else
-            mode="selector"
-            :range="aiRejectReasonOptions"
-            range-key="label"
-            :value="aiRejectReasonIndex"
-            @change="onAiRejectReasonChange"
-          >
-            <view :class="aiRejectReasonCode ? 'ai-reject-picker' : 'ai-reject-picker placeholder'">
+          <template v-else>
+            <view :class="aiRejectReasonCode ? 'ai-reject-picker' : 'ai-reject-picker placeholder'" @click="toggleAiRejectReasonList">
               <text>{{ aiRejectReasonLabel || '请选择拒单原因' }}</text>
-              <uni-icons type="bottom" size="16" color="#64748b" />
+              <view class="ai-reject-picker-arrow">
+                <uni-icons :type="aiRejectReasonListOpen ? 'top' : 'bottom'" size="16" color="#64748b" />
+              </view>
             </view>
-          </picker>
+            <scroll-view v-if="aiRejectReasonListOpen" class="ai-reject-reason-list" scroll-y :show-scrollbar="false">
+              <view
+                v-for="option in aiRejectReasonOptions"
+                :key="option.code"
+                :class="option.code === aiRejectReasonCode ? 'ai-reject-reason-option active' : 'ai-reject-reason-option'"
+                @click="selectAiRejectReason(option)"
+              >
+                <text>{{ option.label }}</text>
+                <uni-icons v-if="option.code === aiRejectReasonCode" type="checkmarkempty" size="18" color="#15803d" />
+              </view>
+            </scroll-view>
+          </template>
         </view>
         <view class="ai-reject-actions">
           <button class="ai-reject-cancel" :disabled="acceptanceSubmitting" @click="closeAiRejectDialog">取消</button>
@@ -1282,6 +1288,7 @@ const aiRejectReasonCode = ref('')
 const aiRejectReasonOptions = ref([])
 const aiRejectReasonOptionsLoading = ref(false)
 const aiRejectReasonOptionsError = ref('')
+const aiRejectReasonListOpen = ref(false)
 const sessionSummaries = ref([])
 const SUPPLIER_ROLE_API_COOLDOWN_MS = 10 * 60 * 1000
 const SUPPLIER_HISTORY_403_KEY = 'supplier_ai_history_403_at'
@@ -5400,19 +5407,7 @@ function openExportedSupplierOrderFile(file, order = {}) {
 
 async function exportOrderExcel(order = {}) {
   if (orderExporting.value) return
-  orderExporting.value = true
-  uni.showLoading({ title: '正在导出', mask: true })
-  try {
-    const result = await loadSupplierPurchaseOrderForAction(order)
-    const file = await supplierApi.downloadPurchaseOrderDeliveryExport(result.erpOrderId)
-    openExportedSupplierOrderFile(file, result.order)
-    uni.showToast({ title: '导出成功', icon: 'success' })
-  } catch (error) {
-    uni.showToast({ title: error?.message || '导出 Excel 失败', icon: 'none' })
-  } finally {
-    uni.hideLoading()
-    orderExporting.value = false
-  }
+  uni.showToast({ title: '请前往网页端后台导出发货记录 Excel', icon: 'none' })
 }
 
 async function openShipmentRegistration(order) {
@@ -5596,11 +5591,6 @@ function openActiveAcceptance() {
   if (activeSupplierOrderId.value) acceptanceSheet.value?.open?.()
 }
 
-const aiRejectReasonIndex = computed(() => {
-  const index = aiRejectReasonOptions.value.findIndex((item) => item.code === aiRejectReasonCode.value)
-  return index >= 0 ? index : 0
-})
-
 const aiRejectReasonLabel = computed(() => {
   return aiRejectReasonOptions.value.find((item) => item.code === aiRejectReasonCode.value)?.label || ''
 })
@@ -5626,21 +5616,28 @@ async function loadAiRejectReasonOptions() {
   }
 }
 
-function onAiRejectReasonChange(event) {
-  const option = aiRejectReasonOptions.value[Number(event.detail.value)]
+function toggleAiRejectReasonList() {
+  if (!aiRejectReasonOptions.value.length) return
+  aiRejectReasonListOpen.value = !aiRejectReasonListOpen.value
+}
+
+function selectAiRejectReason(option = {}) {
   aiRejectReasonCode.value = option?.code || ''
+  aiRejectReasonListOpen.value = false
 }
 
 async function openAiRejectDialog() {
   aiRejectReasonCode.value = ''
   aiRejectReasonOptions.value = []
   aiRejectReasonOptionsError.value = ''
+  aiRejectReasonListOpen.value = false
   aiRejectPopup.value?.open?.('bottom')
   await loadAiRejectReasonOptions()
 }
 
 function closeAiRejectDialog() {
   if (acceptanceSubmitting.value) return
+  aiRejectReasonListOpen.value = false
   aiRejectPopup.value?.close?.()
 }
 
@@ -6448,16 +6445,22 @@ onShow(() => {
 .supplier-quote-actions button:first-child { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
 .supplier-quote-actions button:last-child { border:0; background:#2563eb; color:#fff; }
 .supplier-quote-actions button[disabled] { opacity:.55; }
-.ai-reject-panel { padding-bottom:env(safe-area-inset-bottom); background:#fff; }
+.ai-reject-panel { width:100vw; max-width:100vw; padding-bottom:env(safe-area-inset-bottom); background:#fff; box-sizing:border-box; }
 .ai-reject-head { padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; }
 .ai-reject-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; }
 .ai-reject-subtitle { display:block; margin-top:5rpx; color:#64748b; font-size:23rpx; }
-.ai-reject-body { padding:24rpx; }
+.ai-reject-body { width:100%; padding:24rpx; box-sizing:border-box; }
 .ai-reject-label { display:block; margin-bottom:12rpx; color:#334155; font-size:25rpx; font-weight:800; }
 .ai-reject-label::before { content:'*'; margin-right:5rpx; color:#ef4444; }
-.ai-reject-picker { width:100%; min-height:76rpx; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; display:flex; align-items:center; justify-content:space-between; gap:12rpx; font-size:25rpx; box-sizing:border-box; }
+.ai-reject-picker { position:relative; width:100%; min-height:76rpx; padding:0 78rpx 0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; display:flex; align-items:center; font-size:25rpx; box-sizing:border-box; }
 .ai-reject-picker.placeholder { color:#94a3b8; }
-.ai-reject-picker text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ai-reject-picker text { display:block; width:100%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ai-reject-picker-arrow { position:absolute; right:0; top:0; bottom:0; width:72rpx; display:flex; align-items:center; justify-content:center; }
+.ai-reject-reason-list { max-height:360rpx; margin-top:12rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-shadow:0 16rpx 36rpx rgba(15,23,42,.12); overflow:hidden; box-sizing:border-box; }
+.ai-reject-reason-option { min-height:76rpx; padding:16rpx 18rpx; border-bottom:1rpx solid #edf2f7; display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#0f172a; font-size:24rpx; line-height:1.4; box-sizing:border-box; }
+.ai-reject-reason-option:last-child { border-bottom:0; }
+.ai-reject-reason-option.active { background:#f0fdf4; color:#15803d; font-weight:900; }
+.ai-reject-reason-option text { flex:1; min-width:0; white-space:normal; word-break:break-word; }
 .ai-reject-state { min-height:76rpx; padding:16rpx 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#64748b; display:flex; align-items:center; justify-content:space-between; gap:12rpx; font-size:23rpx; box-sizing:border-box; }
 .ai-reject-state.error { border-color:#fecaca; background:#fff7f7; color:#b91c1c; }
 .ai-reject-state text { flex:1; min-width:0; line-height:1.45; }

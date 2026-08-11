@@ -1,4 +1,4 @@
-import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../constants/app'
 import { isDxfText } from './dxfCanvas'
 
 const ERP_DRAWING_FILE_PATH_PREFIXES = ['/design/upload/', '/entrust/drawing/', '/supplier/', '/profile/']
@@ -312,6 +312,76 @@ function drawingFileSystemCall(fileSystem, method, options) {
   })
 }
 
+function appPreviewBuffer(buffer) {
+  if (buffer instanceof ArrayBuffer) return buffer
+  if (ArrayBuffer.isView(buffer)) {
+    return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
+  }
+  return buffer
+}
+
+function appFileSystemCall(entry, method, path, options = {}) {
+  return new Promise((resolve, reject) => {
+    entry[method](path, options, resolve, reject)
+  })
+}
+
+function appFileWriterCall(fileEntry, buffer) {
+  return new Promise((resolve, reject) => {
+    fileEntry.createWriter((writer) => {
+      writer.onwrite = resolve
+      writer.onerror = reject
+      writer.write(appPreviewBuffer(buffer))
+    }, reject)
+  })
+}
+
+async function appDrawingPreviewUrl(resource = {}, contentType = '', fileName = '') {
+  const buffer = resource.buffer || resource.data
+  if (!buffer || typeof plus === 'undefined' || !plus.io) return { imageUrl: '', releaseUrl: '' }
+
+  const mimeType = drawingResourceMimeType(resource, contentType || 'image/png')
+  const extension = drawingPreviewExtension(mimeType, fileName)
+  const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  const fileNameOnDevice = `drawing-preview-${unique}${extension}`
+  const root = await new Promise((resolve, reject) => {
+    plus.io.resolveLocalFileSystemURL('_doc/', resolve, reject)
+  })
+  const directory = await appFileSystemCall(root, 'getDirectory', 'drawing-preview', { create: true })
+  const fileEntry = await appFileSystemCall(directory, 'getFile', fileNameOnDevice, { create: true })
+  await appFileWriterCall(fileEntry, buffer)
+  const localUrl = fileEntry.toLocalURL()
+  return { imageUrl: localUrl, releaseUrl: localUrl }
+}
+
+function appDownloadDrawingPreviewUrl(resource = {}) {
+  const url = String(resource.url || resource.sourceUrl || '').trim()
+  if (!/^https?:\/\//i.test(url) || typeof uni.downloadFile !== 'function') {
+    return Promise.resolve({ imageUrl: '', releaseUrl: '' })
+  }
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url,
+      header: drawingAuthHeader(),
+      timeout: TIMEOUT,
+      success: (response) => {
+        const statusCode = Number(response.statusCode || 0)
+        if (statusCode >= 200 && statusCode < 300 && response.tempFilePath) {
+          console.info('[drawing-preview] app download preview ready:', {
+            url,
+            tempFilePath: response.tempFilePath,
+            statusCode
+          })
+          resolve({ imageUrl: response.tempFilePath, releaseUrl: response.tempFilePath })
+          return
+        }
+        reject(new Error(`App 图纸临时文件下载失败 (${response.statusCode || '-'})`))
+      },
+      fail: (error) => reject(new Error(error?.errMsg || 'App 图纸临时文件下载失败'))
+    })
+  })
+}
+
 export async function drawingResourcePreviewUrl(resource = {}, contentType = '', fileName = '') {
   const objectUrl = drawingResourceObjectUrl(resource, contentType)
   if (objectUrl) return { imageUrl: objectUrl, releaseUrl: objectUrl }
@@ -320,6 +390,18 @@ export async function drawingResourcePreviewUrl(resource = {}, contentType = '',
   const fileSystem = uni.getFileSystemManager?.() || wechat?.getFileSystemManager?.()
   const userDataPath = wechat?.env?.USER_DATA_PATH
   const buffer = resource.buffer || resource.data
+
+  // App uses plus.io because the WeChat file system is unavailable there.
+  if (typeof plus !== 'undefined' && plus.io && buffer) {
+    try {
+      const downloaded = await appDownloadDrawingPreviewUrl(resource)
+      if (downloaded.imageUrl) return downloaded
+    } catch (error) {
+      console.warn('[drawing-preview] app download preview fallback to plus.io:', error?.message || error)
+    }
+    return appDrawingPreviewUrl(resource, contentType, fileName)
+  }
+
   if (!fileSystem || !userDataPath || !buffer) return { imageUrl: '', releaseUrl: '' }
 
   const mimeType = drawingResourceMimeType(resource, contentType || 'image/png')
@@ -334,6 +416,18 @@ export function releaseDrawingPreviewUrl(url = '') {
   if (!url) return
   if (/^blob:/i.test(url) && globalThis?.URL?.revokeObjectURL) {
     globalThis.URL.revokeObjectURL(url)
+    return
+  }
+  if (typeof plus !== 'undefined' && plus.io && /^file:/i.test(url)) {
+    plus.io.resolveLocalFileSystemURL(url, (entry) => {
+      entry.remove(() => {}, () => {})
+    }, () => {})
+    return
+  }
+  if (typeof plus !== 'undefined' && plus.io && !/^(https?:|data:)/i.test(url)) {
+    plus.io.resolveLocalFileSystemURL(url, (entry) => {
+      entry.remove(() => {}, () => {})
+    }, () => {})
     return
   }
   const wechat = globalThis.wx
