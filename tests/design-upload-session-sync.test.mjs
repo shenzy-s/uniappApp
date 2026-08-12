@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+function read(path) {
+  return readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+}
+
+const rootUploadApi = read('api/design/upload.js')
+const subpackageUploadApi = read('pages/design/api/design/upload.js')
+const sessionHelper = read('pages/design/utils/designUploadSession.js')
+const uploadPage = read('pages/design/upload/index.vue')
+const designerPage = read('pages/design/aiConversation/index.vue')
+const managerPage = read('pages/design/managerAiConversation/index.vue')
+const designerApi = read('api/design/aiConversation.js')
+const managerApi = read('api/design/managerAiConversation.js')
+const approvalHelper = read('pages/design/utils/designApproval.js')
+
+test('design upload session APIs cover async drawing, result, approval, and rematch routes', () => {
+  const normalizeAdapterPath = (source) => source.replace(
+    "from './uploadFileCompat'",
+    "from '../../utils/uploadFileCompat'",
+  )
+
+  assert.equal(normalizeAdapterPath(subpackageUploadApi), normalizeAdapterPath(rootUploadApi))
+  for (const source of [rootUploadApi, subpackageUploadApi]) {
+    assert.match(source, /\/design\/upload\/session\/\$\{encodeURIComponent\(sessionId\)\}\/drawing-status/)
+    assert.match(source, /\/design\/upload\/session\/\$\{encodeURIComponent\(sessionId\)\}\/result/)
+    assert.match(source, /\/design\/upload\/session\/\$\{encodeURIComponent\(sessionId\)\}\/approval-launch-config/)
+    assert.match(source, /\/design\/upload\/session\/\$\{encodeURIComponent\(sessionId\)\}\/rematch-no-drawing/)
+  }
+})
+
+test('async drawing helper does not treat queued work as a final upload result', () => {
+  assert.match(sessionHelper, /export function normalizeDesignUploadSessionId\(value\)/)
+  assert.match(sessionHelper, /if \(!\/\^\\d\+\$\/.test\(text\)\) return ''/)
+  assert.match(sessionHelper, /normalizeDesignUploadSessionId\(object\.sessionId \?\? object\.session_id\)/)
+  assert.match(sessionHelper, /const id = normalizeDesignUploadSessionId\(uploadSessionId\)/)
+  assert.doesNotMatch(sessionHelper, /firstText\(object\.sessionId, object\.session_id\)/)
+  assert.match(sessionHelper, /state !== 'processing' && state !== 'pending' && state !== 'queued'/)
+  assert.match(sessionHelper, /\['processing', 'pending', 'queued'\]\.includes\(status\)/)
+  assert.match(sessionHelper, /export function designUploadHasDrawingStatus\(source\)/)
+  assert.match(sessionHelper, /getDesignUploadResult\(id\)/)
+  assert.match(sessionHelper, /drawing_processing_message, '图纸处理失败'/)
+  assert.match(sessionHelper, /getDesignUploadResult\(id\)[\s\S]*?resultResponse\?\.code/)
+  assert.match(sessionHelper, /options\.onStatus\?\./)
+  assert.match(sessionHelper, /options\.onResult\?\./)
+})
+
+test('AI conversations keep refreshing while Agent drawing processing is active', () => {
+  assert.match(sessionHelper, /export async function waitForDesignAgentSessionUploadCompletion\(/)
+  assert.match(sessionHelper, /const interval = Math\.max\(Number\(options\.interval\) \|\| 2000, 250\)/)
+  assert.match(sessionHelper, /latestState\.procurement_design_import \|\| latestState\.procurementDesignImport/)
+  assert.match(sessionHelper, /status !== 'drawing_processing'/)
+  assert.match(sessionHelper, /isCurrent\(\)/)
+  assert.match(sessionHelper, /catch \(error\) \{\s*options\.onError\?\.\(error\)\s*continue/)
+  for (const page of [designerPage, managerPage]) {
+    assert.match(page, /waitForDesignAgentSessionUploadCompletion/)
+    assert.match(page, /interval: 2000/)
+    assert.match(page, /maxAttempts: 300/)
+    assert.match(page, /function stopDesignImportSessionPolling\(\)/)
+    assert.match(page, /onHide\(stopDesignImportSessionPolling\)/)
+    assert.match(page, /onUnload\(stopDesignImportSessionPolling\)/)
+  }
+})
+
+test('standalone upload page guards processing state and clears polling', () => {
+  assert.match(uploadPage, /import \{ computed, onBeforeUnmount, reactive, ref, watch \} from 'vue'/)
+  assert.match(uploadPage, /function stopAllDrawingStatusPolling\(\)/)
+  assert.match(uploadPage, /new Set\(\[\.\.\.drawingStatusTimers\.keys\(\), \.\.\.drawingStatusRequests\]\)/)
+  assert.match(uploadPage, /function clearResult\(\) \{\s*stopAllDrawingStatusPolling\(\)/)
+  assert.match(uploadPage, /onBeforeUnmount\(\(\) => \{\s*stopAllDrawingStatusPolling\(\)/)
+  assert.match(uploadPage, /applyCard\(next, \{ reprice: false \}\)/)
+  assert.match(uploadPage, /getSessionApprovalLaunchConfig\(currentCard\.sessionId/)
+  assert.match(uploadPage, /rematchNoDrawing\(currentCard\.sessionId\)/)
+  assert.match(uploadPage, /currentCard\.drawingProcessing/)
+})
+
+test('designer and manager AI flows wait for the same upload session contract', () => {
+  for (const page of [designerPage, managerPage]) {
+    assert.match(page, /extractDesignUploadSessionId/)
+    assert.match(page, /waitForDesignAgentSessionUploadCompletion/)
+    assert.match(page, /waitForDesignUploadCompletion/)
+    assert.match(page, /waitForDesignUploadCompletion\(/)
+    assert.match(page, /getDesignUploadApprovalLaunchConfig\(/)
+    assert.match(page, /rematchDesignImportNoDrawing\(/)
+    assert.match(page, /designImportIsProcessing\(/)
+    assert.match(page, /supplier_id:/)
+    assert.match(page, /supplier_name:/)
+    assert.match(page, /supplier_source:/)
+    assert.match(page, /final_price_source:/)
+    assert.match(page, /attached_square_price_coverage:/)
+    assert.match(page, /const uploadSessionId = extractDesignUploadSessionId\(\{ \.\.\.data, parseResult \}\)/)
+    assert.match(page, /duplicateUpload: Boolean\(data\.duplicateUpload/)
+    assert.match(page, /launchConfigs: data\.launchConfigs/)
+    assert.match(page, /normalizeDesignApprovalConfig/)
+    assert.match(page, /designApprovalNodeCandidates/)
+    assert.match(page, /resolvedAssigneeUsers|designApprovalFixedUserText/)
+    assert.doesNotMatch(page, /\/design\/upload\/(?:standard|misumi)-drawing-preview/)
+  }
+})
+
+test('shared approval adapter preserves ERP names and hides machine codes', () => {
+  assert.match(approvalHelper, /user\.nickName/)
+  assert.match(approvalHelper, /node\.resolvedAssigneeUsers/)
+  assert.match(approvalHelper, /label: displayName \|\| '姓名未返回'/)
+  assert.match(approvalHelper, /pending_supplier_collaboration: '待采购发起'/)
+  assert.match(approvalHelper, /return \/\^\[a-z\]/)
+})
+
+test('AI APIs expose status, final result, session approval, and no-drawing rematch methods', () => {
+  for (const source of [designerApi, managerApi]) {
+    assert.match(source, /getDesignUploadDrawingStatus\(/)
+    assert.match(source, /getDesignUploadResult\(/)
+    assert.match(source, /getDesignUploadApprovalLaunchConfig\(/)
+    assert.match(source, /rematchDesignUploadNoDrawing\(/)
+    assert.match(source, /\/design\/upload\/session\/\$\{encodeURIComponent\(uploadSessionId\)\}\/(?:drawing-status|result|approval-launch-config|rematch-no-drawing)/)
+  }
+})

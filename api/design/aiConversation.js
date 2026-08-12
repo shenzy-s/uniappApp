@@ -463,6 +463,43 @@ export const designAiConversationApi = {
     }
   },
 
+  async getDesignUploadDrawingStatus(uploadSessionId, includeResult = false) {
+    try {
+      const query = includeResult ? '?includeResult=true' : ''
+      const data = await http.get(`/design/upload/session/${encodeURIComponent(uploadSessionId)}/drawing-status${query}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '图纸处理状态读取失败', { data: {} })
+    }
+  },
+
+  async getDesignUploadResult(uploadSessionId) {
+    try {
+      const data = await http.get(`/design/upload/session/${encodeURIComponent(uploadSessionId)}/result`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计上传结果读取失败', { data: {} })
+    }
+  },
+
+  async getDesignUploadApprovalLaunchConfig(uploadSessionId, designOrderType = 'new_model') {
+    try {
+      const data = await http.get(`/design/upload/session/${encodeURIComponent(uploadSessionId)}/approval-launch-config?designOrderType=${encodeURIComponent(designOrderType)}`)
+      return success(data)
+    } catch (error) {
+      return failure(error, '审批流程配置读取失败', { data: null })
+    }
+  },
+
+  async rematchDesignUploadNoDrawing(uploadSessionId) {
+    try {
+      const data = await http.post(`/design/upload/session/${encodeURIComponent(uploadSessionId)}/rematch-no-drawing`, {}, { timeout: 10 * 60 * 1000 })
+      return success(data)
+    } catch (error) {
+      return failure(error, '无图明细重新匹配失败')
+    }
+  },
+
   async getWorkflowLaunchConfig(processCode) {
     try {
       const data = await http.get(`/workflow/process/${encodeURIComponent(processCode)}/launchConfig`)

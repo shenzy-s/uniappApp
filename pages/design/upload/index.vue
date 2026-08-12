@@ -91,6 +91,10 @@
             <view v-if="currentCard.duplicateUpload" class="notice-box warning">
               <text>检测到重复上传：{{ displayText(currentCard.duplicateRequestNo, '已有设计上传单') }}</text>
             </view>
+            <view v-if="currentCard.drawingProcessing" class="notice-box info drawing-processing-notice">
+              <text>{{ currentCard.drawingProcessingMessage || '图纸匹配与归档处理中，完成前不能配置审批流。' }}</text>
+              <text v-if="currentCard.progressPercent !== null && currentCard.progressPercent !== undefined">{{ currentCard.progressPercent }}%</text>
+            </view>
             <view v-if="noticeList.length" class="notice-list">
               <view v-for="(item, index) in noticeList" :key="`${item.type}-${index}`" :class="item.type === 'error' ? 'notice-box danger' : 'notice-box warning'">
                 <text>{{ item.text }}</text>
@@ -192,13 +196,19 @@
               <text>{{ sheetTypeLabel }}</text>
             </view>
           </view>
+          <view v-if="noDrawingRows.length" class="no-drawing-actions">
+            <text>有 {{ noDrawingRows.length }} 条五金明细暂未匹配图纸</text>
+            <button class="ghost-btn rematch-btn" :disabled="currentCard.drawingProcessing || currentCard.drawingRematching" @click="rematchNoDrawing">
+              {{ currentCard.drawingRematching ? '匹配中...' : '重新匹配无图明细' }}
+            </button>
+          </view>
 
           <view v-if="sheetType === 'mold_repair' && visibleRepairRows.length" class="repair-list">
             <view v-for="(item, index) in visibleRepairRows" :key="repairKey(item, index)" class="material-card">
               <view class="row-topline">
                 <text class="row-index">#{{ index + 1 }}</text>
                 <view class="item-status status-warning">
-                  <text>{{ displayText(item.action || item.changeType || item.change_type, '异常') }}</text>
+                  <text>{{ designCodeLabel(item.action || item.changeType || item.change_type, '异常') }}</text>
                 </view>
               </view>
               <view class="material-head">
@@ -433,7 +443,7 @@
                 </view>
                 <view class="pricing-field">
                   <text>价格来源</text>
-                  <text>{{ displayText(rowValue(item, 'final_price_source', 'finalPriceSource')) }}</text>
+                  <text>{{ designCodeLabel(rowValue(item, 'final_price_source', 'finalPriceSource')) }}</text>
                 </view>
               </view>
 
@@ -492,10 +502,10 @@
               </view>
 
               <view v-if="sheetType === 'hardware'" class="material-meta">
-                <text v-if="sheetType === 'hardware' && displayText(rowValue(item, 'material_type', 'materialType'), '')">类型 {{ displayText(rowValue(item, 'material_type', 'materialType')) }}</text>
+                <text v-if="sheetType === 'hardware' && displayText(rowValue(item, 'material_type', 'materialType'), '')">类型 {{ designBusinessTypeLabel(rowValue(item, 'material_type', 'materialType')) }}</text>
                 <text v-if="sheetType === 'hardware' && displayText(rowValue(item, 'brand'), '')">品牌 {{ displayText(rowValue(item, 'brand')) }}</text>
                 <text v-if="displayText(rowValue(item, 'material_mark'), '')">材质 {{ displayText(rowValue(item, 'material_mark')) }}</text>
-                <text v-if="displayText(rowValue(item, 'drawing_flag'), '')">图纸 {{ displayText(rowValue(item, 'drawing_flag')) }}</text>
+                <text v-if="displayText(rowValue(item, 'drawing_flag'), '')">图纸 {{ designDrawingStatusLabel(rowValue(item, 'drawing_flag')) }}</text>
                 <text v-if="displayText(rowValue(item, 'post_treatment'), '')">时效 {{ displayText(rowValue(item, 'post_treatment')) }}</text>
               </view>
               <view v-else class="material-meta">
@@ -582,7 +592,7 @@
 
     <view v-if="showFloatingActions" class="floating-actions">
       <button class="ghost-btn action-btn" @click.stop="clearResult">取消</button>
-      <button class="primary-btn action-btn" :disabled="!canConfirmImport || submitting" @click.stop="confirmImport">
+      <button class="primary-btn action-btn" :disabled="!canConfirmImport || submitting || currentCard.drawingProcessing" @click.stop="confirmImport">
         {{ submitting ? '导入中...' : '确认导入' }}
       </button>
     </view>
@@ -756,13 +766,26 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { designUploadApi } from '../api/design/upload'
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { designUploadDrawingProcessing, designUploadDrawingStatus, designUploadHasDrawingStatus } from '../utils/designUploadSession'
+import {
+  designApprovalFixedUserText,
+  designApprovalNodeCanSelectUser,
+  designApprovalNodeCandidates,
+  designApprovalNodeCode,
+  designApprovalNodeName,
+  designApprovalUserMeta,
+  designBusinessTypeLabel,
+  designCodeLabel,
+  designDrawingStatusLabel,
+  normalizeDesignApprovalConfig
+} from '../utils/designApproval'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -791,6 +814,9 @@ const approvalLaunchConfig = ref(null)
 const approvalOverrideForm = reactive({})
 const approvalPickerFilters = reactive({})
 const openPickerNodeCode = ref('')
+const drawingStatusTimers = new Map()
+const drawingStatusRequests = new Set()
+const drawingStatusGenerations = new Map()
 const COLLAPSED_ROW_COUNT = 8
 
 const currentCard = reactive(createEmptyCard())
@@ -871,6 +897,7 @@ const hasUploadResult = computed(() => {
 })
 const summaryCount = computed(() => sheetType.value === 'mold_repair' ? repairCard.totalExceptions || repairExceptions.value.length || 0 : previewRows.value.length || 0)
 const canConfirmImport = computed(() => Boolean(currentCard.sessionId && currentCard.canImport && !currentCard.errors.length
+  && !currentCard.drawingProcessing && currentCard.drawingProcessingStatus !== 'failed'
   && !currentCard.requestNo
   && trimText(currentCard.moldCode)
   && trimText(currentCard.expectedDate)
@@ -912,6 +939,8 @@ const resultSubtitle = computed(() => {
 const resultStatusText = computed(() => {
   if (sheetType.value === 'mold_repair') return repairCard.totalExceptions ? '已上报' : '已处理'
   if (currentCard.requestNo) return '已提交'
+  if (currentCard.drawingProcessing) return '图纸处理中'
+  if (currentCard.drawingProcessingStatus === 'failed') return '图纸处理失败'
   if (!currentCard.canImport) return '待修正'
   return '可提交'
 })
@@ -927,6 +956,9 @@ const noticeList = computed(() => {
     ...source.warnings.map((text) => ({ type: 'warning', text })),
   ].filter((item) => trimText(item.text))
 })
+const noDrawingRows = computed(() => sheetType.value === 'hardware'
+  ? previewRows.value.filter((item) => !rowHasDrawing(item))
+  : [])
 const repairExceptions = computed(() => repairCard.exceptions.length ? repairCard.exceptions : [])
 const visiblePreviewRows = computed(() => listExpanded.value ? previewRows.value : previewRows.value.slice(0, COLLAPSED_ROW_COUNT))
 const visibleRepairRows = computed(() => listExpanded.value ? repairExceptions.value : repairExceptions.value.slice(0, COLLAPSED_ROW_COUNT))
@@ -972,6 +1004,12 @@ function createEmptyCard() {
     parseCanImport: false,
     duplicateUpload: false,
     duplicateRequestNo: '',
+    drawingProcessing: false,
+    drawingProcessingStatus: 'completed',
+    drawingProcessingMessage: '',
+    processingPhase: '',
+    progressPercent: null,
+    drawingRematching: false,
     totalQuantity: 0,
     expectedDate: '',
     designOrderType: 'new_model',
@@ -1186,6 +1224,7 @@ function normalizeCard(rawSource = {}) {
       row.tech_requirements = cloneSteelTechRequirements(techRequirements)
     })
   }
+  const drawingProcessing = designUploadDrawingProcessing(rawSource)
   const card = {
     ...createEmptyCard(),
     sessionId: Number(source.sessionId ?? source.session_id ?? 0),
@@ -1198,10 +1237,16 @@ function normalizeCard(rawSource = {}) {
     validationWarnings: normalizeList(source.validationWarnings || source.validation_warnings),
     validationErrors: normalizeList(source.validationErrors || source.validation_errors),
     previewRows: importableRows,
-    canImport: Boolean(source.canImport ?? source.can_import),
+    canImport: Boolean(source.canImport ?? source.can_import) && !drawingProcessing,
     parseCanImport: Boolean(source.parseCanImport ?? source.parse_can_import ?? source.canImport ?? source.can_import),
     duplicateUpload: Boolean(source.duplicateUpload ?? source.duplicate_upload),
     duplicateRequestNo: source.duplicateRequestNo ?? source.duplicate_request_no ?? '',
+    drawingProcessing: designUploadDrawingProcessing(source),
+    drawingProcessingStatus: source.drawingProcessingStatus ?? source.drawing_processing_status ?? (drawingProcessing ? 'processing' : 'completed'),
+    drawingProcessingMessage: source.drawingProcessingMessage ?? source.drawing_processing_message ?? '',
+    processingPhase: source.processingPhase ?? source.processing_phase ?? '',
+    progressPercent: source.progressPercent ?? source.progress_percent ?? null,
+    drawingRematching: Boolean(source.drawingRematching ?? source.drawing_rematching),
     totalQuantity: importableRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0),
     expectedDate: source.expectedDate ?? source.expected_date ?? '',
     designOrderType: normalizeDesignOrderType(
@@ -1253,14 +1298,103 @@ function normalizeRepairCard(source = {}, fileName = '') {
   }
 }
 
-function applyCard(source) {
+function applyCard(source, options = {}) {
   Object.assign(currentCard, normalizeCard(source))
   Object.assign(repairCard, createEmptyRepairCard())
   previewRows.value = [...currentCard.previewRows]
   listExpanded.value = false
   loaded.value = true
-  repriceDefaultedAgingRows()
+  if (options.reprice !== false) repriceDefaultedAgingRows()
 }
+
+function stopDrawingStatusPolling(sessionId) {
+  const id = Number(sessionId)
+  const timer = drawingStatusTimers.get(id)
+  if (timer) clearTimeout(timer)
+  drawingStatusTimers.delete(id)
+  drawingStatusGenerations.set(id, (drawingStatusGenerations.get(id) || 0) + 1)
+}
+
+function stopAllDrawingStatusPolling() {
+  const activeIds = new Set([...drawingStatusTimers.keys(), ...drawingStatusRequests])
+  drawingStatusTimers.forEach((timer) => clearTimeout(timer))
+  activeIds.forEach((id) => drawingStatusGenerations.set(id, (drawingStatusGenerations.get(id) || 0) + 1))
+  drawingStatusTimers.clear()
+  drawingStatusRequests.clear()
+}
+
+function clearDrawingStatusTimer(sessionId) {
+  const id = Number(sessionId)
+  const timer = drawingStatusTimers.get(id)
+  if (timer) clearTimeout(timer)
+  drawingStatusTimers.delete(id)
+}
+
+function startDrawingStatusPolling(sessionId) {
+  const id = Number(sessionId)
+  if (!id) return
+  stopDrawingStatusPolling(id)
+  const generation = drawingStatusGenerations.get(id) || 0
+  const poll = async () => {
+    if (!drawingStatusTimers.has(id) || drawingStatusGenerations.get(id) !== generation) return
+    await refreshDrawingStatus(id, generation)
+    if (drawingStatusTimers.has(id) && drawingStatusGenerations.get(id) === generation) drawingStatusTimers.set(id, setTimeout(poll, 700))
+  }
+  drawingStatusTimers.set(id, setTimeout(poll, 0))
+}
+
+async function refreshDrawingStatus(sessionId, generation = drawingStatusGenerations.get(Number(sessionId))) {
+  const id = Number(sessionId)
+  if (!id || drawingStatusRequests.has(id) || drawingStatusGenerations.get(id) !== generation) return
+  drawingStatusRequests.add(id)
+  try {
+    const response = await designUploadApi.getDrawingProcessingStatus(id)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '图纸处理状态读取失败')
+    if (drawingStatusGenerations.get(id) !== generation) return
+    const status = response.data || response || {}
+    const statusOverride = designUploadHasDrawingStatus(status)
+      ? {
+          drawingProcessing: designUploadDrawingProcessing(status),
+          drawingProcessingStatus: designUploadDrawingStatus(status)
+        }
+      : {}
+    const next = normalizeCard({ ...currentCard, ...status, ...statusOverride })
+    if (next.drawingProcessing) {
+      applyCard(next, { reprice: false })
+      return
+    }
+    clearDrawingStatusTimer(id)
+    if (String(next.drawingProcessingStatus || '').toLowerCase() === 'failed') {
+      applyCard({ ...next, canImport: false, statusText: next.drawingProcessingMessage || '图纸处理失败' })
+      return
+    }
+    applyCard({ ...next, drawingProcessing: true, drawingProcessingMessage: '正在生成最终结果，请稍候...' }, { reprice: false })
+    const resultResponse = await designUploadApi.getSessionResult(id)
+    if (resultResponse.code !== API_CODE_SUCCESS) throw new Error(resultResponse.message || '设计上传结果读取失败')
+    if (drawingStatusGenerations.get(id) !== generation) return
+    const result = resultResponse.data || resultResponse || {}
+    const completed = normalizeCard({ ...next, ...result, drawingProcessing: false, drawingProcessingStatus: 'completed' })
+    const checked = await validateCurrentCard(completed)
+    applyCard(checked)
+  } catch (error) {
+    if (drawingStatusGenerations.get(id) !== generation) return
+    clearDrawingStatusTimer(id)
+    applyCard({
+      ...currentCard,
+      drawingProcessing: false,
+      drawingProcessingStatus: 'failed',
+      drawingProcessingMessage: error?.message || '图纸处理状态查询失败',
+      canImport: false,
+      errors: uniqueMessages([...(currentCard.errors || []), error?.message || '图纸处理状态查询失败'])
+    }, { reprice: false })
+  } finally {
+    drawingStatusRequests.delete(id)
+  }
+}
+
+onBeforeUnmount(() => {
+  stopAllDrawingStatusPolling()
+})
 
 function mergeValidationResult(card = currentCard, validation = {}) {
   const validationErrors = uniqueMessages(validation.errors || [])
@@ -1336,6 +1470,7 @@ function applyRepairCard(source, fileName) {
 }
 
 function clearResult() {
+  stopAllDrawingStatusPolling()
   Object.assign(currentCard, createEmptyCard())
   Object.assign(repairCard, createEmptyRepairCard())
   previewRows.value = []
@@ -1625,6 +1760,12 @@ async function uploadSelectedFile(file) {
         toast.showErrorToast(designUploadFailureMessage(response, '设计上传解析失败'))
         return
       }
+      if (parsedCard.drawingProcessing) {
+        applyCard({ ...parsedCard, statusText: parsedCard.drawingProcessingMessage || '图纸匹配与归档处理中' })
+        startDrawingStatusPolling(parsedCard.sessionId)
+        toast.showSuccessToast('文件已解析，正在后台处理图纸')
+        return
+      }
       const checkedCard = await validateCurrentCard(parsedCard)
       applyCard(checkedCard)
       if (checkedCard.errors.length) {
@@ -1642,6 +1783,17 @@ async function uploadSelectedFile(file) {
 
 async function confirmImport() {
   if (!canConfirmImport.value || submitting.value) return
+  if (currentCard.drawingProcessing) {
+    toast.showToast(currentCard.drawingProcessingMessage || '图纸处理完成后才能导入')
+    return
+  }
+  if (currentCard.duplicateUpload) {
+    const confirmed = await confirmDialog(
+      `当前清单为重复上传${currentCard.duplicateRequestNo ? `（已有申请：${currentCard.duplicateRequestNo}）` : ''}，是否仍要导入？`,
+      '确认导入'
+    )
+    if (!confirmed) return
+  }
   const checkedCard = await validateCurrentCard(currentCard)
   applyCard(checkedCard)
   if (checkedCard.errors.length || !checkedCard.canImport) {
@@ -1654,13 +1806,19 @@ async function confirmImport() {
   resetApprovalOverrideForm()
   approvalPopup.value?.open?.('bottom')
   try {
-    const response = await designUploadApi.getApprovalLaunchConfig(resolveDesignApprovalProcessCode(currentCard.designOrderType))
+    const response = await designUploadApi.getSessionApprovalLaunchConfig(currentCard.sessionId, currentCard.designOrderType)
     if (response.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(response.message || '审批流程读取失败')
       closeApprovalPicker()
       return
     }
-    approvalLaunchConfig.value = response.data || response || null
+    approvalLaunchConfig.value = normalizeDesignApprovalConfig(response)
+    const unnamedNode = approvalNodes.value.find((node) => designApprovalNodeCanSelectUser(node) && !launchNodeCandidateUsers(node).length)
+    if (unnamedNode) {
+      toast.showErrorToast(`${launchNodeName(unnamedNode)}未返回可选审批人员姓名，请检查流程配置`)
+      closeApprovalPicker()
+      return
+    }
     resetApprovalOverrideForm()
   } finally {
     approvalPickerLoading.value = false
@@ -1752,11 +1910,11 @@ function resetApprovalOverrideForm() {
 }
 
 function launchNodeCode(node = {}) {
-  return node.nodeCode || node.node_code || ''
+  return designApprovalNodeCode(node)
 }
 
 function launchNodeName(node = {}) {
-  return node.nodeName || node.node_name || '审批节点'
+  return designApprovalNodeName(node)
 }
 
 function launchNodeRoleIds(node = {}) {
@@ -1773,37 +1931,11 @@ function isLaunchNodeRequired(node = {}) {
 }
 
 function launchNodeCandidateUsers(node = {}) {
-  const users = []
-  const seen = new Set()
-  const addUser = (source = {}, roleName = '') => {
-    const id = Number(source.userId ?? source.user_id)
-    if (!id || seen.has(id)) return
-    seen.add(id)
-    users.push({
-      ...source,
-      value: String(id),
-      label: String(source.nickName || source.nick_name || source.userName || source.user_name || id),
-      roleName: roleName || source.roleName || source.role_name || '',
-      deptName: source.deptName || source.dept_name || '',
-      postNames: normalizeTextList(source.postNames || source.post_names),
-    })
-  }
-  const directUsers = Array.isArray(node.candidateUsers || node.candidate_users) ? (node.candidateUsers || node.candidate_users) : []
-  directUsers.forEach((user) => addUser(user))
-  const roles = Array.isArray(node.roles) ? node.roles : []
-  roles.forEach((role) => {
-    const roleName = role.roleName || role.role_name || ''
-    const roleUsers = Array.isArray(role.candidateUsers || role.candidate_users) ? (role.candidateUsers || role.candidate_users) : []
-    roleUsers.forEach((user) => addUser(user, roleName))
-  })
-  return users
+  return designApprovalNodeCandidates(node)
 }
 
 function nodeCanSelectUser(node = {}) {
-  const selectionMode = node.selectionMode || node.selection_mode || 'role_auto'
-  const approverType = node.approverType || node.approver_type || ''
-  const allowOverride = node.allowSubmitterOverride === true || node.allow_submitter_override === true
-  return launchNodeCandidateUsers(node).length > 0 && (selectionMode === 'role_user_select' || allowOverride || approverType === 'dept_head')
+  return designApprovalNodeCanSelectUser(node)
 }
 
 function selectedApprovalUser(node = {}) {
@@ -1886,11 +2018,11 @@ function uniqueTexts(values = []) {
 }
 
 function userMetaText(user = {}) {
-  return uniqueTexts([user.deptName || '', ...(user.postNames || []), user.roleName || '']).join(' / ')
+  return designApprovalUserMeta(user)
 }
 
 function userCandidateMetaText(user = {}) {
-  return uniqueTexts([user.deptName || '', ...(user.postNames || [])]).join(' / ')
+  return designApprovalUserMeta(user, false)
 }
 
 function launchNodeRuleText(node = {}) {
@@ -1898,6 +2030,8 @@ function launchNodeRuleText(node = {}) {
   const approverType = node.approverType || node.approver_type
   if (approverType === 'dept_head') return '不选则自动匹配部门主管，也可以指定本节点审批人'
   if (selectionMode === 'role_user_select') return '发起时必须从该角色人员中选择'
+  const fixedNames = designApprovalFixedUserText(node)
+  if (fixedNames) return `固定人员：${fixedNames}`
   return '按流程模板自动处理'
 }
 
@@ -2088,6 +2222,38 @@ function applyRepairQuantityResult(item, data) {
 
 function rowTitle(item = {}, index = 0) {
   return displayText(rowValue(item, 'item_name', 'material_name', 'materialName', 'name', 'part_name', 'partName'), `明细 ${index + 1}`)
+}
+
+function rowHasDrawing(item = {}) {
+  const status = trimText(rowValue(item, 'drawing_status', 'drawingStatus'))
+  if (status) return ['has_drawing', 'available'].includes(status)
+  if (rowValue(item, 'drawing_match', 'drawingMatch') === true) return true
+  return ['有图', 'has_drawing', 'available'].includes(trimText(rowValue(item, 'drawing_flag', 'drawingFlag')).toLowerCase())
+}
+
+function confirmDialog(content, title = '确认操作') {
+  return new Promise((resolve) => {
+    if (typeof uni.showModal !== 'function') {
+      resolve(true)
+      return
+    }
+    uni.showModal({ title, content, confirmText: '确认', cancelText: '取消', success: (result) => resolve(Boolean(result?.confirm)), fail: () => resolve(false) })
+  })
+}
+
+async function rematchNoDrawing() {
+  if (!currentCard.sessionId || currentCard.drawingProcessing || currentCard.drawingRematching) return
+  currentCard.drawingRematching = true
+  try {
+    const response = await designUploadApi.rematchNoDrawing(currentCard.sessionId)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '无图明细重新匹配失败')
+    const data = response.data || response || {}
+    applyCard({ ...currentCard, ...data, drawingRematching: false })
+    toast.showSuccessToast('无图明细重新匹配完成')
+  } catch (error) {
+    currentCard.drawingRematching = false
+    toast.showErrorToast(error?.message || '无图明细重新匹配失败')
+  }
 }
 
 function rowSubtitle(item = {}) {
@@ -2763,6 +2929,7 @@ onLoad(initPage)
 .notice-list { margin-top:14rpx; display:flex; flex-direction:column; gap:10rpx; }
 .notice-box { margin-top:14rpx; padding:14rpx; border-radius:12rpx; font-size:23rpx; line-height:1.45; }
 .notice-box.warning { background:#fffbeb; color:#92400e; }
+.notice-box.info { background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .notice-box.danger { background:#fef2f2; color:#b91c1c; }
 .notice-box.success { background:#ecfdf5; color:#15803d; }
 button::after { border:0; }
@@ -2776,6 +2943,8 @@ button::after { border:0; }
 .list-head { align-items:center; margin-bottom:16rpx; }
 .section-title { display:block; font-size:32rpx; line-height:1.3; font-weight:900; color:#0f172a; }
 .sheet-badge { flex-shrink:0; min-width:86rpx; height:46rpx; padding:0 14rpx; border-radius:999rpx; background:#eef4ff; color:#2563eb; display:flex; align-items:center; justify-content:center; font-size:22rpx; font-weight:900; }
+.no-drawing-actions { margin:0 0 16rpx; padding:14rpx 16rpx; border:2rpx solid #fed7aa; border-radius:12rpx; background:#fff7ed; color:#9a3412; display:flex; align-items:center; justify-content:space-between; gap:14rpx; font-size:22rpx; }
+.rematch-btn { flex:0 0 auto; min-width:220rpx; height:54rpx; margin:0; padding:0 16rpx; font-size:21rpx; }
 .preview-list,.repair-list { display:flex; flex-direction:column; gap:14rpx; }
 .material-card { padding:18rpx; box-shadow:none; }
 .row-topline { align-items:center; margin-bottom:10rpx; }
