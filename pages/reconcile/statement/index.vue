@@ -133,7 +133,7 @@
                 <text v-if="canExport(item)" @click.stop="exportStatement(item)">导出</text>
                 <button v-if="canShowSupplierConfirmAction" :class="['action-link-button', { 'muted-link': !canSupplierConfirm(item) }]" :disabled="!canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</button>
                 <button v-if="canShowSupplierDisputeAction" :class="['action-link-button', { 'muted-link': !canSupplierDispute(item) }]" :disabled="!canSupplierDispute(item)" @click.stop="openDetail(item, { view: 'dispute' })">异议</button>
-                <text v-if="canWithdrawPublication(item)" @click.stop="withdrawPublication(item)">撤回发布</text>
+                <text v-if="canWithdrawPublication(item)" :class="withdrawSubmittingId === Number(item.id) ? 'muted-link' : ''" @click.stop="withdrawPublication(item)">{{ withdrawSubmittingId === Number(item.id) ? '撤回中...' : '撤回发布' }}</text>
                 <text v-if="canShowCancelAction" :class="canCancel(item) ? 'danger-link' : 'danger-link muted-link'" @click.stop="cancelStatement(item)">作废</text>
               </view>
             </view>
@@ -184,7 +184,7 @@
         </view>
 
         <scroll-view scroll-y class="detail-scroll">
-          <view v-if="!isWarehouseScopedDetail" class="detail-summary">
+          <view v-if="!isInternalReviewScopedDetail" class="detail-summary">
             <view class="detail-money">
               <text>{{ amountText(detailStatement.amountWithTax) }}</text>
               <text>价税合计</text>
@@ -199,7 +199,7 @@
             </view>
           </view>
 
-          <view v-if="!isWarehouseScopedDetail && statementDisputeComparison.hasDispute" class="statement-dispute-alert">
+          <view v-if="!isInternalReviewScopedDetail && statementDisputeComparison.hasDispute" class="statement-dispute-alert">
             <view class="statement-dispute-head">
               <text>{{ statementDisputeComparison.scopeLabel }}</text>
               <text>{{ statementDisputeComparison.statusLabel }}</text>
@@ -212,7 +212,7 @@
             <text>{{ statementDisputeComparison.decisionText }}</text>
           </view>
 
-          <view v-if="!isWarehouseScopedDetail" class="detail-grid">
+          <view v-if="!isInternalReviewScopedDetail" class="detail-grid">
             <view class="detail-item"><text>账期</text><text>{{ displayText(detailStatement.statementMonth) }}</text></view>
             <view class="detail-item"><text>业务类型</text><text>{{ bizTypeText(detailStatement.bizType, detailStatement.bizTypeLabel) }}</text></view>
             <view class="detail-item"><text>伙伴</text><text>{{ displayText(detailStatement.partnerName) }}</text></view>
@@ -238,7 +238,7 @@
             <text v-if="statementContinuation.requestedTaskId">原任务：{{ statementContinuation.requestedTaskId }}</text>
           </view>
 
-          <view v-if="!isWarehouseScopedDetail && linkedStatementExceptions.length" class="detail-section">
+          <view v-if="!isInternalReviewScopedDetail && linkedStatementExceptions.length" class="detail-section">
             <view class="detail-section-head"><text>关联异常与协商证据</text><text>{{ linkedStatementExceptions.length }} 条</text></view>
             <view v-for="exception in linkedStatementExceptions" :key="exception.id || exception.exceptionNo || exception.exception_no" class="exception-evidence-row">
               <text>{{ displayText(exception.exceptionNo || exception.exception_no, '异常单') }} · {{ displayText(exception.typeLabel || exception.type_label || exception.exceptionTypeLabel || exception.exception_type_label || exception.type, '异常') }}</text>
@@ -249,7 +249,7 @@
             </view>
           </view>
 
-          <view v-if="!isWarehouseScopedDetail && isOutsourceStatement(detailStatement)" class="outsource-summary-card">
+          <view v-if="!isInternalReviewScopedDetail && isOutsourceDetail" class="outsource-summary-card">
             <view class="detail-section-head">
               <text>加工方对账单</text>
               <text>{{ outsourceCounterpartyName(detailStatement) }}</text>
@@ -262,37 +262,70 @@
             </view>
           </view>
 
-          <view v-if="isWarehouseScopedDetail" class="warehouse-reconcile-detail">
+          <view v-if="isInternalReviewScopedDetail" class="warehouse-reconcile-detail">
             <view class="warehouse-detail-head">
               <view>
-                <text>仓库入库与退货核对</text>
+                <text>{{ isWarehouseScopedDetail ? '仓库入库与退货核对' : '品质异常核对' }}</text>
                 <text>{{ displayText(detailStatement.statementNo) }} · {{ displayText(detailStatement.partnerName) }} · {{ displayText(detailStatement.statementMonth) }}</text>
               </view>
               <view class="warehouse-detail-stats">
-                <view><text>入库</text><text>{{ warehouseDetailStats.inbound }}</text></view>
-                <view><text>退货</text><text>{{ warehouseDetailStats.returned }}</text></view>
+                <view v-if="isWarehouseScopedDetail"><text>入库</text><text>{{ warehouseDetailStats.inbound }}</text></view>
+                <view v-if="isWarehouseScopedDetail"><text>退货</text><text>{{ warehouseDetailStats.returned }}</text></view>
+                <view v-if="isQualityScopedDetail"><text>异常</text><text>{{ reviewScopedDetailRows.reduce((count, row) => count + Number(row.exceptionCount || 0), 0) }}</text></view>
                 <view :class="warehouseDetailStats.pending ? 'pending' : ''"><text>待确认</text><text>{{ warehouseDetailStats.pending }}</text></view>
               </view>
             </view>
-            <view v-for="(item, detailIndex) in detailRows" :key="`${item.id || item.ledgerNo || 'warehouse-detail'}-${detailIndex}`" :class="warehouseActionText(item) === '供应商退货' ? 'warehouse-detail-row returned' : 'warehouse-detail-row'">
+            <view v-for="(item, detailIndex) in detailRows" :key="`${item.id || item.ledgerNo || 'review-detail'}-${detailIndex}`" :class="isWarehouseScopedDetail && warehouseActionText(item) === '供应商退货' ? 'warehouse-detail-row returned' : 'warehouse-detail-row'">
               <view class="detail-row-head">
-                <view><text class="detail-row-title">{{ displayText(item.ledgerNo) }}</text><text class="detail-row-subtitle">{{ warehouseActionText(item) }} · {{ dateTimeText(item.occurTime || item.occur_time) }}</text></view>
-                <text class="warehouse-review-state">{{ warehouseReviewText(item) }}</text>
+                <view><text class="detail-row-title">{{ displayText(item.ledgerNo) }}</text><text class="detail-row-subtitle">{{ isQualityScopedDetail ? qualityInspectionText(item) : warehouseActionText(item) }} · {{ dateTimeText(item.occurTime || item.occur_time) }}</text></view>
+                <text class="warehouse-review-state">{{ isQualityScopedDetail ? (hasDetailReviewForRole(item, 'quality') ? '已确认' : '待确认') : warehouseReviewText(item) }}</text>
               </view>
               <view class="detail-row-extra">
-                <text>入库/退货单：{{ displayText(item.returnNo || item.inboundNo, '待关联') }}</text>
+                <text v-if="isWarehouseScopedDetail">入库/退货单：{{ displayText(item.returnNo || item.inboundNo, '待关联') }}</text>
+                <text v-if="isQualityScopedDetail">质检单：{{ displayText(item.inspectionNo || item.qualityReferenceNo) }}</text>
                 <text>模具/组装：{{ [item.moldNo, item.assemblyNo].filter(Boolean).join(' / ') || '-' }}</text>
                 <text>物料/零件：{{ detailSubjectText(item) }}</text>
                 <text>数量：{{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text>
+                <text v-if="isQualityScopedDetail">异常类型：{{ displayText(item.qualityIssueLabel || item.quality_issue_label, '异常处理') }}</text>
+                <text v-if="isQualityScopedDetail">价税合计：{{ amountText(item.amountWithTax) }}</text>
+                <text v-if="isQualityScopedDetail">异常/扣款/责任：{{ qualityExceptionText(item) }}</text>
               </view>
               <view class="detail-row-actions">
                 <button @click="openDetailDocumentChain(item)">查看单据链</button>
-                <button v-if="canReviewApprovalDetails" @click="openDetailReview(item)">{{ hasDetailReviewRecordForRole(item, 'warehouse') ? '修改确认' : '仓库确认' }}</button>
+                <button v-if="canReviewApprovalDetails" @click="openDetailReview(item)">{{ hasDetailReviewRecordForRole(item, approvalReviewRole) ? '修改确认' : `${approvalReviewRoleLabel}确认` }}</button>
               </view>
             </view>
           </view>
 
-          <view v-if="!isWarehouseScopedDetail" class="detail-section">
+          <view v-if="isSupplierDetail && !isInternalReviewScopedDetail" class="detail-section formal-statement-detail">
+            <view class="detail-section-head"><text>供应商正式对账明细</text><text>{{ detailRows.length }} 条</text></view>
+            <view class="detail-summary-grid">
+              <view><text>未税金额</text><text>{{ amountText(detailStatement.amountWithoutTax) }}</text></view>
+              <view><text>税额</text><text>{{ amountText(detailStatement.taxAmount) }}</text></view>
+              <view><text>价税合计</text><text>{{ amountText(detailStatement.amountWithTax) }}</text></view>
+              <view><text>最终金额</text><text>{{ amountText(detailStatement.invoiceAmount) }}</text></view>
+            </view>
+            <view v-for="(item, detailIndex) in detailRows" :key="`formal-${item.id || item.ledgerNo || detailIndex}`" class="detail-row-card">
+              <view class="detail-row-head"><view><text class="detail-row-title">{{ detailSubjectText(item) }}</text><text class="detail-row-subtitle">{{ displayText(item.ledgerNo) }}</text></view><text class="detail-row-money">{{ amountText(detailFinalAmount(item)) }}</text></view>
+              <view class="detail-row-info"><text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text><text>单价 {{ amountText(item.unitPrice) }}</text><text>价税合计 {{ amountText(item.amountWithTax) }}</text></view>
+              <view v-if="detailDisputeComparison(item)?.hasDispute" class="line-dispute-comparison"><text>{{ detailDisputeComparison(item).statusLabel }}</text><text>{{ detailDisputeComparison(item).reason || '未填写单条说明' }}</text><text v-if="detailDisputeComparison(item).hasAmount">当前 {{ amountText(detailDisputeComparison(item).effectiveAmount) }}</text></view>
+              <view class="detail-row-extra"><text>采购单：{{ displayText(item.purchaseOrderNo) }}</text><text>发货单：{{ displayText(item.deliveryNo) }}</text><text>入库/退货单：{{ displayText(item.inboundNo || item.returnNo) }}</text><text>质检单：{{ displayText(item.inspectionNo) }}</text><text>税务校验：{{ taxPolicyStatusText(item.taxPolicyCheckStatus) }}</text></view>
+              <text class="detail-row-chain">{{ sourceDocumentText(item) }}</text>
+              <button class="chain-link-btn" @click="openDetailDocumentChain(item)">查看单据链</button>
+            </view>
+          </view>
+
+          <view v-if="isOutsourceDetail && !isInternalReviewScopedDetail" class="detail-section formal-statement-detail">
+            <view class="detail-section-head"><text>委外正式对账明细</text><text>{{ detailRows.length }} 条</text></view>
+            <view v-for="(item, detailIndex) in detailRows" :key="`outsource-${item.id || item.ledgerNo || detailIndex}`" class="detail-row-card">
+              <view class="detail-row-head"><view><text class="detail-row-title">{{ detailSubjectText(item) }}</text><text class="detail-row-subtitle">{{ bizTypeText(item.purchaseType || item.bizType, item.purchaseTypeLabel || item.bizTypeLabel) }}</text></view><text class="detail-row-money">{{ amountText(detailFinalAmount(item)) }}</text></view>
+              <view class="detail-row-info"><text>模具 {{ displayText(item.moldNo) }}</text><text>项目 {{ displayText(item.projectNo) }}</text><text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text><text>委外单：{{ displayText(item.outsourceOrderNo) }}</text></view>
+              <view class="detail-row-extra"><text>本月分项 {{ statementPeriodSummary(item, 'currentMonth') }}</text><text>上月带入 {{ statementPeriodSummary(item, 'carryover') }}</text><text>税率：{{ taxRateText(item.taxRate) }}</text></view>
+              <button class="chain-link-btn" @click="openDetailDocumentChain(item)">查看单据链</button>
+            </view>
+          </view>
+
+          <view v-if="!isInternalReviewScopedDetail && !isSupplierDetail && !isOutsourceDetail" class="detail-section">
             <view class="detail-section-head">
               <text>对账明细</text>
               <text>{{ detailRows.length }} 条</text>
@@ -394,7 +427,7 @@
 
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button v-if="canWithdrawPublication(detailStatement)" class="danger-outline-btn action-btn" @click="withdrawPublication(detailStatement)">撤回发布</button>
+          <button v-if="canWithdrawPublication(detailStatement)" class="danger-outline-btn action-btn" :disabled="withdrawSubmittingId === Number(detailStatement.id)" @click="withdrawPublication(detailStatement)">{{ withdrawSubmittingId === Number(detailStatement.id) ? '撤回中...' : '撤回发布' }}</button>
           <button v-if="canSupplierConfirm(detailStatement)" class="primary-btn action-btn" @click="confirmStatement(detailStatement)">确认无异议</button>
           <button v-if="canSupplierDispute(detailStatement)" class="danger-outline-btn action-btn" @click="openDispute">提出异议</button>
         </view>
@@ -724,6 +757,7 @@ const approvalReviewBatchSaving = ref(false)
 const externalActionSubmitting = ref(false)
 const externalConfirmActionState = ref(null)
 const withdrawActionState = ref(null)
+const withdrawSubmittingId = ref(null)
 const disputeDetailRows = ref([])
 const disputeAttachments = ref([])
 const disputeAttachmentUploading = ref(false)
@@ -874,7 +908,14 @@ const pageSubtitle = computed(() => isProcessorEntry.value
     : '同步网页端 ERP 对账管理，查看候选、金额、流程、异议与归档')
 const showEmpty = computed(() => loaded.value && !rows.value.length)
 const detailStatement = computed(() => detail.value?.statement || {})
-const detailRows = computed(() => detail.value?.details || [])
+const allDetailRows = computed(() => detail.value?.details || [])
+const detailRows = computed(() => {
+  if (!isInternalReviewScopedDetail.value) return allDetailRows.value
+  const ids = detailReviewScope.value?.detailIds || detailReviewScope.value?.detail_ids
+  if (!Array.isArray(ids) || !ids.length) return []
+  const visible = new Set(ids.map(Number).filter(Number.isFinite))
+  return allDetailRows.value.filter((row) => visible.has(Number(row.id)))
+})
 const canLaunchReconcile = computed(() => isInternalUser.value
   && hasAnyPermission(['reconcile:statement:query'])
   && hasAnyPermission(['reconcile:statement:generate']))
@@ -918,6 +959,11 @@ const linkedStatementExceptions = computed(() => {
   ;(detail.value.exceptions || []).forEach((group) => {
     const items = Array.isArray(group?.items) ? group.items : [group]
     items.forEach((item) => {
+      const evidence = item?.evidenceSummary || item?.evidence_summary || {}
+      const evidenceCount = Number(evidence.count ?? evidence.total ?? 0) || (Array.isArray(evidence.items) ? evidence.items.length : 0)
+      const orderChanges = item?.orderChangeLinks || item?.order_change_links || item?.quantityChangeLinks || item?.quantity_change_links
+      const negotiationId = item?.negotiationId ?? item?.negotiation_id
+      if (!negotiationId && !evidenceCount && !(Array.isArray(orderChanges) && orderChanges.length)) return
       const key = item?.id || item?.exceptionNo || item?.exception_no
       if (!key || seen.has(String(key))) return
       seen.add(String(key))
@@ -984,11 +1030,24 @@ const canDecideDisputeFollowup = computed(() => workflowActionContext.value === 
 const workflowApproveButtonText = computed(() => workflowActionContext.value === 'supplier_dispute' ? '同意异议' : ['quality', 'warehouse'].includes(approvalReviewRole.value) ? '完成确认' : '通过')
 const workflowRejectButtonText = computed(() => workflowActionContext.value === 'supplier_dispute' ? '不同意异议' : '驳回')
 const detailRevisionLabel = computed(() => detailBusinessRevision.value ? `V${detailBusinessRevision.value}` : '版本缺失')
-const isWarehouseScopedDetail = computed(() => trimText(detail.value?.visibleScope || detail.value?.visible_scope) === 'warehouse')
+const detailVisibleScope = computed(() => trimText(detail.value?.visibleScope || detail.value?.visible_scope))
+const isWarehouseScopedDetail = computed(() => detailVisibleScope.value === 'warehouse')
+const isQualityScopedDetail = computed(() => ['quality', 'quality_warehouse'].includes(detailVisibleScope.value))
+const isInternalReviewScopedDetail = computed(() => isWarehouseScopedDetail.value || isQualityScopedDetail.value || detailVisibleScope.value === 'quality_warehouse')
+const isHanyueDetail = computed(() => String(detailStatement.value.statementTemplateCode || '').trim().toLowerCase() === 'hanyue_material')
+const isSupplierDetail = computed(() => isHanyueDetail.value || ['material', 'hardware'].includes(String(detailStatement.value.bizType || '').trim()))
+const isOutsourceDetail = computed(() => isOutsourceStatement(detailStatement.value))
+const reviewScopedDetailRows = computed(() => {
+  if (!isInternalReviewScopedDetail.value) return detailRows.value
+  const ids = detailReviewScope.value?.detailIds || detailReviewScope.value?.detail_ids
+  if (!Array.isArray(ids) || !ids.length) return []
+  const visible = new Set(ids.map(Number).filter(Number.isFinite))
+  return detailRows.value.filter((row) => visible.has(Number(row.id)))
+})
 const warehouseDetailStats = computed(() => ({
-  inbound: detailRows.value.filter((row) => Boolean(row.inboundNo || row.inbound_no)).length,
-  returned: detailRows.value.filter((row) => Boolean(row.returnNo || row.return_no)).length,
-  pending: detailRows.value.filter((row) => !hasDetailReviewForRole(row, 'warehouse')).length,
+  inbound: reviewScopedDetailRows.value.filter((row) => Boolean(row.inboundNo || row.inbound_no)).length,
+  returned: reviewScopedDetailRows.value.filter((row) => Boolean(row.returnNo || row.return_no)).length,
+  pending: reviewScopedDetailRows.value.filter((row) => !hasDetailReviewForRole(row, approvalReviewRole.value || (isWarehouseScopedDetail.value ? 'warehouse' : 'quality'))).length,
 }))
 const statementDisputeComparison = computed(() => reconcileDisputeStatementComparison(detail.value))
 const statementDisputeDraftComparison = computed(() => reconcileWholeDraftComparison(
@@ -1022,7 +1081,10 @@ const sourceChainDocumentLedgers = computed(() => {
 })
 const approvalLaunchNodes = computed(() => {
   const nodes = approvalLaunchConfig.value?.nodes || []
-  return nodes.filter((node) => nodeTypeValue(node) === 'approval')
+  return nodes
+    .filter((node) => nodeTypeValue(node) === 'approval')
+    .slice()
+    .sort((left, right) => Number(left.nodeOrder ?? left.node_order ?? 0) - Number(right.nodeOrder ?? right.node_order ?? 0))
 })
 const approvalParallelLaunchNodes = computed(() => approvalLaunchNodes.value.filter(isReconcileParallelStartNode))
 const approvalSerialLaunchNodes = computed(() => approvalLaunchNodes.value.filter((node) => !isReconcileParallelStartNode(node)))
@@ -1106,6 +1168,7 @@ function onFilterPopupChange(event) { filterVisible.value = !!event.show }
 function confirmFilter() { closeFilter(); reload() }
 function resetFilter() {
   Object.assign(queryForm, { statementMonth: '', partnerName: '', moldNo: '', sourceNo: '', bizType: '', status: '', lifecycleStage: 'all' })
+  reload()
 }
 
 async function openDetail(row, options = {}) {
@@ -1829,7 +1892,12 @@ function launchNodeName(node = {}) {
   return node.nodeName ?? node.node_name ?? '-'
 }
 function isReconcileParallelStartNode(node = {}) {
-  return ['QUALITY_CONFIRM', 'WAREHOUSE_CONFIRM'].includes(launchNodeCode(node))
+  const explicit = node.parallel ?? node.isParallel ?? node.is_parallel ?? node.parallelGroup ?? node.parallel_group
+  if (explicit !== undefined && explicit !== null && explicit !== '') return explicit === true || Number(explicit) === 1 || String(explicit).toLowerCase() === 'true'
+  const order = Number(node.nodeOrder ?? node.node_order ?? 0)
+  if (!order) return false
+  const rawNodes = approvalLaunchConfig.value?.nodes || []
+  return rawNodes.filter((item) => Number(item.nodeOrder ?? item.node_order ?? 0) === order).length > 1
 }
 function launchNodeCandidateUsers(node = {}) {
   const users = Array.isArray(node.candidateUsers)
@@ -1918,6 +1986,8 @@ function generateStatement() {
   } })
 }
 function canExport(row) {
+  const visibleScope = trimText(row?.visibleScope || row?.visible_scope)
+  if (visibleScope === 'warehouse') return false
   return row?.id && (isInternalUser.value ? hasAnyPermission(['reconcile:statement:export']) : hasAnyPermission(['supplier:reconcile:export']))
 }
 function canOpenDetail(row = {}) {
@@ -2031,15 +2101,21 @@ async function openCandidateDocumentChain(row = {}) {
       const values = chains.flatMap((chain) => keys.flatMap((key) => Array.isArray(chain?.[key]) ? chain[key] : []))
       const seen = new Set()
       return values.filter((item, index) => {
-        const key = JSON.stringify(item)
+        const key = item?.id || item?.no || item?.documentNo || item?.document_no || item?.ledgerNo || item?.ledger_id || JSON.stringify(item)
         if (seen.has(key)) return false
         seen.add(key)
         return index >= 0
       })
     }
+    const fallbackNodes = candidateDocumentChainFallbackNodes(row)
+    const nodeMap = new Map()
+    ;[...mergeList(['nodes', 'documents', 'documentChain', 'document_chain']), ...fallbackNodes].forEach((node) => {
+      const key = `${node?.type || 'node'}-${node?.no || node?.id || JSON.stringify(node)}`
+      if (!nodeMap.has(key)) nodeMap.set(key, node)
+    })
     const chain = {
       ...(first.chain || first),
-      nodes: mergeList(['nodes', 'documents', 'documentChain', 'document_chain']),
+      nodes: [...nodeMap.values()],
       ledgers: mergeList(['ledgers', 'currentLedgers', 'current_ledgers', 'detailLedgers', 'detail_ledgers', 'rows']),
       documentLedgers: mergeList(['documentLedgers', 'document_ledgers', 'mainLedgers', 'main_ledgers']),
       exceptionHits: mergeList(['exceptionHits', 'exception_hits', 'exceptions']),
@@ -2051,6 +2127,17 @@ async function openCandidateDocumentChain(row = {}) {
   } finally {
     sourceChainLoading.value = false
   }
+}
+function candidateDocumentChainFallbackNodes(row = {}) {
+  return [
+    ['purchase_request', '采购申请', row.purchaseRequestNo || row.purchase_request_no],
+    ['purchase_order', '采购下单', row.purchaseOrderNo || row.purchase_order_no],
+    ['outsource_order', '委外任务', row.outsourceOrderNo || row.outsource_order_no],
+    ['delivery', '供应商发货', row.deliveryNo || row.delivery_no],
+    ['inbound', '入库单', row.inboundNo || row.inbound_no],
+    ['inspection', '质检单', row.inspectionNo || row.inspection_no],
+    ['return', '退货单', row.returnNo || row.return_no],
+  ].filter(([, , no]) => trimText(no)).map(([type, label, no]) => ({ type, label, no, status: 'linked' }))
 }
 function sourceChainScopeText(scope) {
   return { all: '全部链路', quality: '品质确认范围', warehouse: '仓储确认范围', quality_warehouse: '品质/仓储确认范围', external: '外部对账范围', internal: '内部 ERP 范围' }[scope] || '当前角色范围'
@@ -2514,7 +2601,7 @@ function canWithdrawPublication(row = {}) {
     && !isStatementArchived(row)
 }
 function withdrawPublication(row = {}) {
-  if (!canWithdrawPublication(row)) return
+  if (!canWithdrawPublication(row) || withdrawSubmittingId.value === Number(row.id)) return
   uni.showModal({
     title: '撤回对外发布',
     editable: true,
@@ -2537,6 +2624,7 @@ function withdrawPublication(row = {}) {
       if (withdrawActionState.value?.fingerprint !== fingerprint) {
         withdrawActionState.value = { fingerprint, idempotencyKey: newIdempotencyKey('reconcile-withdraw') }
       }
+      withdrawSubmittingId.value = Number(row.id)
       try {
         const refreshOpenDetail = detailOpen.value && Number(detailStatement.value?.id || 0) === Number(row.id)
         await reconcileStatementApi.withdrawPublication(row.id, {
@@ -2550,6 +2638,8 @@ function withdrawPublication(row = {}) {
         toast.showSuccessToast('已撤回对外发布')
       } catch (error) {
         toast.showErrorToast(error.message || '撤回失败')
+      } finally {
+        withdrawSubmittingId.value = null
       }
     },
   })
@@ -2677,6 +2767,9 @@ function normalizeRow(row = {}) {
     disputeCount: row.disputeCount ?? row.dispute_count,
     externalWorkbench: row.externalWorkbench ?? row.external_workbench,
     configSnapshot: row.configSnapshot ?? row.config_snapshot,
+    visibleScope: row.visibleScope ?? row.visible_scope,
+    reviewScope: row.reviewScope ?? row.review_scope,
+    allowedActions: row.allowedActions ?? row.allowed_actions,
   }
 }
 function normalizeDetailRow(row = {}) {
@@ -2751,7 +2844,8 @@ function bizTypeClass(value) {
 function statusText(row = {}) { return row.statusLabel || internalStatusOptions.concat(supplierStatusOptions).find((item) => item.value === row.status)?.text || displayText(row.status) }
 function statusClass(value) {
   if (['confirmed', 'external_confirmed'].includes(value)) return 'status-pill success'
-  if (['internal_confirmed', 'internal_confirming', 'generated'].includes(value)) return 'status-pill primary'
+  if (['internal_confirmed'].includes(value)) return 'status-pill success'
+  if (['internal_confirming', 'generated'].includes(value)) return 'status-pill warning'
   if (['supplier_disputed', 'dispute_processing'].includes(value)) return 'status-pill warning'
   if (['internal_rejected', 'cancelled'].includes(value)) return 'status-pill danger'
   return 'status-pill muted'
@@ -2848,9 +2942,11 @@ function detailFinalAmount(row = {}) {
   return toNumber(row.amountWithTax, 0) - toNumber(row.adjustmentAmount, 0)
 }
 function warehouseActionText(row = {}) {
+  if (isQualityScopedDetail.value) return qualityInspectionText(row)
   return previewLedgerActionKind(row) === 'return' ? '供应商退货' : '供应商入库'
 }
 function warehouseReviewText(row = {}) {
+  if (isQualityScopedDetail.value) return hasDetailReviewForRole(row, 'quality') ? '宸叉‘璁?' : '寰呯‘璁?'
   const review = detailReviewsForRow(row).find((item) => trimText(item.reviewRole || item.review_role) === 'warehouse')
   if (!review) return '待确认'
   return review.confirmed === true || Number(review.confirmed) === 1 ? '已确认' : '不确认'
@@ -2933,7 +3029,7 @@ function isOutsourceStatement(statement = {}) {
   return ['part_outsource', 'process_outsource', 'outsource'].includes(String(statement.bizType || '')) || ['outsource', 'processor'].some((key) => String(statement.statementTemplateCode || '').toLowerCase().includes(key))
 }
 function outsourceCounterpartyName(statement = {}) {
-  return isInternalUser.value ? displayText(statement.partnerName) : '委托方'
+  return isInternalUser.value ? displayText(statement.partnerName) : displayText(statement.companyName || statement.company_name || statement.partnerName, '委托方')
 }
 function outsourceAmount(list = [], purchaseType) {
   return list
