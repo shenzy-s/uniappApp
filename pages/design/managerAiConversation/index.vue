@@ -932,7 +932,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { designManagerAiConversationApi, setManagerAiRoleContext } from '../api/design/managerAiConversation'
 import { designDensityApi } from '../api/design/density'
 import { agentNotificationApi } from '../api/common/agentNotification'
@@ -948,6 +948,15 @@ import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 const toast = useToast()
 const managerRoleKey = ref('design_manager')
 const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具主管' : '设计主管')
+
+function roleKeyFromUserInfo(userInfo = {}) {
+  const directRoles = [userInfo.roleKey, userInfo.role_key, userInfo.activeRoleKey, userInfo.active_role_key, userInfo.role]
+  const roles = Array.isArray(userInfo.roles) ? userInfo.roles : []
+  return [...directRoles, ...roles]
+    .map((role) => typeof role === 'string' ? role : role?.roleKey || role?.role_key || role?.key || role?.name)
+    .map((role) => String(role || '').trim().toLowerCase().replace(/-/g, '_'))
+    .find((role) => role === 'mold_manager' || role === 'design_manager') || ''
+}
 const currentMode = ref('todo')
 const sessionId = ref('')
 const residentSessionId = ref('')
@@ -2273,11 +2282,12 @@ async function loadErpRoleTodos() {
   erpTodoLoading.value = true
   erpTodoError.value = ''
   try {
-    const res = await designManagerAiConversationApi.listProcurementRoleTodos('design_manager')
+    const activeRoleKey = managerRoleKey.value || 'design_manager'
+    const res = await designManagerAiConversationApi.listProcurementRoleTodos(activeRoleKey)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'ERP 业务待办读取失败')
     erpTodoRows.value = normalizeApprovalRows(normalizeList(res.data)).filter((todo) => {
       const roleKey = firstText(todo.role_key, todo.roleKey, payloadOf(todo).role_key, payloadOf(todo).roleKey)
-      return (!roleKey || roleKey === 'design_manager') && todo.todoVisible !== false
+      return (!roleKey || roleKey === activeRoleKey) && todo.todoVisible !== false
     })
   } catch (error) {
     erpTodoRows.value = []
@@ -2342,16 +2352,20 @@ async function loadDrawingAnomalyTodos() {
   try {
     await ensureResidentSession({ force: true })
     const roleRows = normalizeList(residentSessionState.value?.role_notifications || residentSessionState.value?.roleNotifications)
-    const [managerRes, designUserRes] = await Promise.all([
-      agentNotificationApi.listUnread({ roleResident: 'design_manager', limit: 50 }),
-      agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
-    ])
+    const activeRoleKey = managerRoleKey.value || 'design_manager'
+    const notificationResults = activeRoleKey === 'mold_manager'
+      ? await Promise.all([
+          agentNotificationApi.listUnread({ roleResident: 'mold_manager', limit: 50 })
+        ])
+      : await Promise.all([
+          agentNotificationApi.listUnread({ roleResident: 'design_manager', limit: 50 }),
+          agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
+        ])
     const notificationRows = [
-      ...(managerRes.code === API_CODE_SUCCESS ? normalizeList(managerRes.data) : []),
-      ...(designUserRes.code === API_CODE_SUCCESS ? normalizeList(designUserRes.data) : [])
+      ...notificationResults.flatMap((result) => result.code === API_CODE_SUCCESS ? normalizeList(result.data) : [])
     ].filter((item) => !item?.readAt && !item?.read_at)
-    if (managerRes.code !== API_CODE_SUCCESS && designUserRes.code !== API_CODE_SUCCESS && !roleRows.length) {
-      throw new Error(managerRes.message || designUserRes.message || '图纸型号异常待办读取失败')
+    if (notificationResults.every((result) => result.code !== API_CODE_SUCCESS) && !roleRows.length) {
+      throw new Error(notificationResults[0]?.message || '图纸型号异常待办读取失败')
     }
     drawingAnomalyRows.value = normalizeDrawingAnomalyTodos([...roleRows, ...notificationRows])
   } catch (error) {
@@ -3878,13 +3892,18 @@ async function deleteHistorySession(item) {
 function messageKey(message, index) { return firstText(message.id, message.messageId, `${message.role}-${message.createdAt}-${index}`) }
 
 onLoad(async (options = {}) => {
-  const activeRole = setManagerAiRoleContext(options.roleResident || options.roleKey || 'design_manager')
+  const urlRole = options.roleResident || options.roleResidentKey || options.roleKey || options.aiRole
+  const profileRole = roleKeyFromUserInfo(uni.getStorageSync(STORAGE_KEY_USER_INFO) || {})
+  const cachedRole = uni.getStorageSync('manager_ai_role_resident')
+  const requestedRole = urlRole || profileRole || cachedRole || 'design_manager'
+  const activeRole = setManagerAiRoleContext(requestedRole)
   managerRoleKey.value = activeRole.key
-  const isMoldManager = activeRole.key === 'mold_manager'
-  const ok = await authGuard(
-    isMoldManager ? ['ai:procurementConversation:moldManager'] : ['ai:procurementConversation:designManager'],
-    []
-  )
+  uni.setNavigationBarTitle({
+    title: `${activeRole.label}AI对话`
+  })
+  // Web 端先按 roleResident 建立会话，再由 Agent 后端做角色授权。
+  // 移动端不能用 ERP 菜单权限缓存提前拦截模具主管会话。
+  const ok = await authGuard([], [])
   if (!ok) return
   await loadTodoPage()
   loadLocalSessions()

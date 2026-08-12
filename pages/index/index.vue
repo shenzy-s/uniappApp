@@ -211,6 +211,7 @@ function getRouteKey(route = {}) {
   const isAiConversation = component === 'ai/procurementConversation'
     || path.includes('procurement-conversation')
     || path.includes('role-conversation')
+  if (isAiConversation && /(?:roleResident|roleResidentKey|roleKey|aiRole)[\"'=\s:]+mold_manager/i.test(query)) return 'ai:moldManager'
   if (isAiConversation && query.includes('design_user')) return 'ai:designUser'
   if (isAiConversation && query.includes('design_manager')) return 'ai:designManager'
   if (isAiConversation && query.includes('purchase_user')) return 'ai:purchaseUser'
@@ -1469,6 +1470,17 @@ export default {
             routeKeys: ['ai:designManager'],
           },
           {
+            name: '模具主管AI对话',
+            icon: '模',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/design/moldManagerAiConversation/index',
+            permissions: [],
+            accessRoles: ['mold_manager'],
+            routeKeys: ['ai:moldManager'],
+            alwaysShowInHome: true,
+          },
+          {
             name: '采购人员AI对话',
             icon: 'AI',
             iconBg: '#eefaf4',
@@ -2689,7 +2701,7 @@ export default {
     const aiRolePageMap = new Map([
       ['design_user', '/pages/design/aiConversation/index'],
       ['design_manager', '/pages/design/managerAiConversation/index'],
-      ['mold_manager', '/pages/design/managerAiConversation/index?roleResident=mold_manager'],
+      ['mold_manager', '/pages/design/moldManagerAiConversation/index'],
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
       ['outsource_manager', '/pages/purchase/aiConversation/index'],
@@ -2730,7 +2742,7 @@ export default {
         return ''
       }
       const roleResident = normalizeText(
-        query.match(/roleResident["'=\s:]+([a-zA-Z0-9_-]+)/)?.[1]
+        query.match(/(?:roleResident|roleResidentKey|roleKey|aiRole)["'=\s:]+([a-zA-Z0-9_-]+)/i)?.[1]
         || path.match(/(?:procurement|role)-conversation\/([^/?#]+)/)?.[1]?.replace(/-/g, '_')
       )
       return aiRolePageMap.get(roleResident) || '/pages/purchase/aiConversation/index'
@@ -3851,7 +3863,25 @@ export default {
         toast.warning(item.badgeText || '该功能建设中')
         return
       }
-      navigateFromDrawer(item.path)
+      const itemRoleSource = normalizeText(JSON.stringify(item))
+      const isMoldManagerConversation = itemRoleSource.includes('mold_manager')
+        || itemRoleSource.includes('模具主管')
+        || normalizeText(item.name).includes('模具主管')
+        || normalizeText(item.sourceRoutePath).includes('mold_manager')
+        || normalizeText(item.path).includes('roleResident=mold_manager')
+      const path = isMoldManagerConversation
+        && !normalizeText(item.path).includes('/pages/design/moldManagerAiConversation/index')
+        ? '/pages/design/moldManagerAiConversation/index'
+        : item.path
+      if (normalizeText(path).includes('/pages/design/moldManagerAiConversation/index')) {
+        uni.setStorageSync('manager_ai_role_resident', 'mold_manager')
+      } else if (normalizeText(path).includes('/pages/design/managerAiConversation/index')) {
+        uni.setStorageSync(
+          'manager_ai_role_resident',
+          'design_manager'
+        )
+      }
+      navigateFromDrawer(path)
     }
 
     function isMenuGroupExpanded(groupKey) {
