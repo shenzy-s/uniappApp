@@ -320,8 +320,8 @@
               <view><text>价税合计</text><text>{{ amountText(detailStatement.amountWithTax) }}</text></view>
               <view><text>最终金额</text><text>{{ amountText(detailStatement.invoiceAmount) }}</text></view>
             </view>
-            <view v-for="(item, detailIndex) in detailRows" :key="`formal-${item.id || item.ledgerNo || detailIndex}`" class="detail-row-card">
-              <view class="detail-row-head"><view><text class="detail-row-title">{{ detailSubjectText(item) }}</text><text class="detail-row-subtitle">{{ displayText(item.ledgerNo) }}</text></view><text class="detail-row-money">{{ amountText(detailFinalAmount(item)) }}</text></view>
+            <view v-for="(item, detailIndex) in detailRows" :key="`formal-${item.id || item.ledgerNo || detailIndex}`" :class="['detail-row-card', { adjusted: detailHasAdjustment(item) }]">
+              <view class="detail-row-head"><view><text class="detail-row-title">{{ detailSubjectText(item) }}</text><text class="detail-row-subtitle">{{ displayText(item.ledgerNo) }}</text></view><view class="detail-row-amounts"><text v-if="detailHasAdjustment(item)" class="original-amount">扣款前 {{ amountText(detailOriginalAmount(item)) }}</text><text class="detail-row-money">当前最终 {{ amountText(detailFinalAmount(item)) }}</text></view></view>
               <view class="detail-row-info"><text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text><text>单价 {{ amountText(item.unitPrice) }}</text><text>价税合计 {{ amountText(item.amountWithTax) }}</text></view>
               <view v-if="detailDisputeComparison(item)?.hasDispute" class="line-dispute-comparison"><text>{{ detailDisputeComparison(item).statusLabel }}</text><text>{{ detailDisputeComparison(item).reason || '未填写单条说明' }}</text><text v-if="detailDisputeComparison(item).hasAmount">当前 {{ amountText(detailDisputeComparison(item).effectiveAmount) }}</text></view>
               <view class="detail-row-extra"><text>采购单：{{ displayText(item.purchaseOrderNo) }}</text><text>发货单：{{ displayText(item.deliveryNo) }}</text><text>入库/退货单：{{ displayText(item.inboundNo || item.returnNo) }}</text><text>质检单：{{ displayText(item.inspectionNo) }}</text><text>税务校验：{{ taxPolicyStatusText(item.taxPolicyCheckStatus) }}</text></view>
@@ -332,8 +332,8 @@
 
           <view v-if="isOutsourceDetail && !isInternalReviewScopedDetail" class="detail-section formal-statement-detail">
             <view class="detail-section-head"><text>委外正式对账明细</text><text>{{ detailRows.length }} 条</text></view>
-            <view v-for="(item, detailIndex) in detailRows" :key="`outsource-${item.id || item.ledgerNo || detailIndex}`" class="detail-row-card">
-              <view class="detail-row-head"><view><text class="detail-row-title">{{ detailSubjectText(item) }}</text><text class="detail-row-subtitle">{{ bizTypeText(item.purchaseType || item.bizType, item.purchaseTypeLabel || item.bizTypeLabel) }}</text></view><text class="detail-row-money">{{ amountText(detailFinalAmount(item)) }}</text></view>
+            <view v-for="(item, detailIndex) in detailRows" :key="`outsource-${item.id || item.ledgerNo || detailIndex}`" :class="['detail-row-card', { adjusted: detailHasAdjustment(item) }]">
+              <view class="detail-row-head"><view><text class="detail-row-title">{{ detailSubjectText(item) }}</text><text class="detail-row-subtitle">{{ bizTypeText(item.purchaseType || item.bizType, item.purchaseTypeLabel || item.bizTypeLabel) }}</text></view><view class="detail-row-amounts"><text v-if="detailHasAdjustment(item)" class="original-amount">扣款前 {{ amountText(detailOriginalAmount(item)) }}</text><text class="detail-row-money">当前最终 {{ amountText(detailFinalAmount(item)) }}</text></view></view>
               <view class="detail-row-info"><text>模具 {{ displayText(item.moldNo) }}</text><text>项目 {{ displayText(item.projectNo) }}</text><text>数量 {{ displayText(item.quantity, '0') }}{{ item.unit || '' }}</text><text>委外单：{{ displayText(item.outsourceOrderNo) }}</text></view>
               <view class="detail-row-extra"><text>本月分项 {{ statementPeriodSummary(item, 'currentMonth') }}</text><text>上月带入 {{ statementPeriodSummary(item, 'carryover') }}</text><text>税率：{{ taxRateText(item.taxRate) }}</text></view>
               <button class="chain-link-btn" @click="openDetailDocumentChain(item)">查看单据链</button>
@@ -696,17 +696,17 @@
           </view>
           <view v-else>
             <view class="candidate-list">
-              <view v-for="(row, index) in disputeDetailRows" :key="`${row.id || 'dispute'}-${index}`" :class="disputeRowSelected(row) ? 'candidate-card selected' : 'candidate-card'">
-                <view class="candidate-card-head" @click="toggleDisputeRow(row)"><text>{{ disputeRowSelected(row) ? '☑' : '□' }}</text><view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ detailSubjectText(row) }}</text></view><text>{{ currencyMoney(row.amountWithTax, row) }}</text></view>
+              <view v-for="(row, index) in disputeDetailRows" :key="`${row.id || 'dispute'}-${index}`" :class="['candidate-card', { selected: disputeRowSelected(row), adjusted: detailHasAdjustment(row) }]">
+                <view class="candidate-card-head" @click="toggleDisputeRow(row)"><text>{{ disputeRowSelected(row) ? '☑' : '□' }}</text><view><text>{{ displayText(row.ledgerNo) }}</text><text>{{ detailSubjectText(row) }}</text></view><view class="dispute-row-amounts"><text v-if="detailHasAdjustment(row)">扣款前 {{ currencyMoney(detailOriginalAmount(row), row) }}</text><text>当前最终 {{ currencyMoney(detailFinalAmount(row), row) }}</text></view></view>
                 <view class="detail-row-extra dispute-evidence"><text>采购单：{{ displayText(row.purchaseOrderNo) }}</text><text>发货单：{{ displayText(row.deliveryNo) }}</text><text>入库单：{{ displayText(row.inboundNo || row.returnNo) }}</text><text>质检单：{{ displayText(row.inspectionNo) }}</text><text class="dispute-exception-evidence">异常单：{{ disputeExceptionText(row) }}</text></view>
                 <button class="chain-link-btn" @click.stop="openDetailDocumentChain(row)">查看单据链</button>
                 <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.requestedFinalAmount" type="digit" placeholder="该条期望最终金额" :input-border="false" :styles="inputStyles" />
-                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.disputeReason" placeholder="该条异议原因" :input-border="false" :styles="inputStyles" />
+                <uni-easyinput v-if="disputeRowSelected(row)" v-model="row.disputeReason" placeholder="该条异议原因（必填）" :input-border="false" :styles="inputStyles" />
               </view>
             </view>
             <view class="dispute-selected-total"><text>所选行异议后最终金额合计</text><text>{{ currencyMoney(disputeRequestedFinalTotal, detailStatement) }}</text></view>
           </view>
-          <view class="field-block"><text class="label required-label">异议说明</text><uni-easyinput v-model="disputeForm.reason" type="textarea" placeholder="请填写异议原因" :input-border="false" :styles="inputStyles" /></view>
+          <view v-if="disputeForm.scope === 'statement'" class="field-block"><text class="label required-label">异议说明</text><uni-easyinput v-model="disputeForm.reason" type="textarea" placeholder="请填写异议原因" :input-border="false" :styles="inputStyles" /></view>
           <view class="field-block">
             <text class="label">附件（最多 5 个，每个不超过 5MB）</text>
             <view v-if="disputeAttachments.length" class="dispute-attachments">
@@ -2498,7 +2498,8 @@ function removeDisputeAttachment(index) {
   disputeAttachmentUploadFailed.value = false
 }
 async function submitDispute() {
-  if (!trimText(disputeForm.reason)) {
+  const lineMode = disputeForm.scope === 'line'
+  if (!lineMode && !trimText(disputeForm.reason)) {
     toast.showToast('请填写异议说明')
     return
   }
@@ -2514,7 +2515,6 @@ async function submitDispute() {
     toast.showToast('存在上传失败的附件，请重新上传后提交')
     return
   }
-  const lineMode = disputeForm.scope === 'line'
   const selectedIds = new Set(disputeForm.detailIds.map(Number))
   const selectedDetailRows = lineMode ? disputeDetailRows.value.filter((row) => selectedIds.has(Number(row.id))) : []
   const parsedLineAmounts = selectedDetailRows.map((row) => parseDisputeAmount(row.requestedFinalAmount, { nonNegative: true }))
@@ -2525,6 +2525,10 @@ async function submitDispute() {
   }))
   if (lineMode && (!detailItems.length || parsedLineAmounts.some((item) => !item.provided || !item.valid))) {
     toast.showToast('所选行必须填写异议后的最终含税金额')
+    return
+  }
+  if (lineMode && detailItems.some((item) => !item.reason)) {
+    toast.showToast('所选行必须分别填写异议原因')
     return
   }
   const wholeAmount = parseDisputeAmount(disputeForm.requestedFinalAmount)
@@ -2940,20 +2944,24 @@ function taxPolicyStatusText(value) {
 function detailHasAdjustment(row = {}) {
   const comparison = detailDisputeComparison(row)
   if (comparison?.hasAmount) return true
-  return toNumber(row.adjustmentAmount, 0) !== 0 || (row.finalAmount !== undefined && row.finalAmount !== null && toNumber(row.finalAmount, 0) !== toNumber(row.amountWithTax, 0))
+  const adjustmentAmount = row.adjustmentAmount ?? row.adjustment_amount
+  const finalAmount = row.finalAmount ?? row.final_amount
+  const amountWithTax = row.amountWithTax ?? row.amount_with_tax
+  return toNumber(adjustmentAmount, 0) !== 0 || (finalAmount !== undefined && finalAmount !== null && finalAmount !== '' && toNumber(finalAmount, 0) !== toNumber(amountWithTax, 0))
 }
 function detailDisputeComparison(row = {}) {
   return reconcileDisputeLineComparison(detail.value, row)
 }
 function detailOriginalAmount(row = {}) {
   const comparison = detailDisputeComparison(row)
-  return comparison?.hasAmount ? comparison.originalAmount : row.amountWithTax
+  return comparison?.sourceOriginalAmount ?? row.amountWithTax ?? row.amount_with_tax
 }
 function detailFinalAmount(row = {}) {
   const comparison = detailDisputeComparison(row)
   if (comparison?.hasAmount) return comparison.effectiveAmount
-  if (row.finalAmount !== undefined && row.finalAmount !== null && row.finalAmount !== '') return row.finalAmount
-  return toNumber(row.amountWithTax, 0) - toNumber(row.adjustmentAmount, 0)
+  const finalAmount = row.finalAmount ?? row.final_amount
+  if (finalAmount !== undefined && finalAmount !== null && finalAmount !== '') return finalAmount
+  return toNumber(row.amountWithTax ?? row.amount_with_tax, 0) - toNumber(row.adjustmentAmount ?? row.adjustment_amount, 0)
 }
 function warehouseActionText(row = {}) {
   if (isQualityScopedDetail.value) return qualityInspectionText(row)
@@ -3388,7 +3396,7 @@ onShow(() => {
 .candidate-query-btn { width:100%; height:68rpx; margin:22rpx 0 0; border:0; border-radius:14rpx; background:#2563eb; color:#fff; font-size:24rpx; font-weight:900; }
 .candidate-rule { margin-top:14rpx; padding:14rpx; border-radius:12rpx; background:#eff6ff; display:grid; gap:5rpx; }.candidate-rule text:first-child { color:#1d4ed8; font-size:22rpx; font-weight:900; }.candidate-rule text:last-child { color:#475569; font-size:20rpx; line-height:1.45; }
 .candidate-selection-summary { margin-top:14rpx; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:12rpx; display:grid; grid-template-columns:1fr auto; gap:6rpx; }.candidate-selection-summary > text { color:#334155; font-size:21rpx; }.candidate-selection-summary > text:nth-child(2) { text-align:right; font-weight:900; }.candidate-selection-summary button { grid-column:1 / span 2; width:100%; height:52rpx; margin:4rpx 0 0; border:2rpx solid #93c5fd; border-radius:10rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
-.candidate-card { padding:16rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; display:grid; gap:8rpx; }.candidate-card.selected { border-color:#2563eb; background:#eff6ff; }.candidate-card.blocked { border-color:#fecaca; background:#fff7f7; opacity:.82; }
+.candidate-card { padding:16rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; display:grid; gap:8rpx; }.candidate-card.selected { border-color:#2563eb; background:#eff6ff; }.candidate-card.adjusted { border-color:#ef4444; background:#fff1f2; }.candidate-card.blocked { border-color:#fecaca; background:#fff7f7; opacity:.82; }
 .candidate-card-head { display:flex; align-items:flex-start; gap:10rpx; }.candidate-card-head > text:first-child { color:#2563eb; font-size:25rpx; font-weight:900; }.candidate-card-head > view { flex:1; min-width:0; }.candidate-card-head > view text { display:block; }.candidate-card-head > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }.candidate-card-head > view text:last-child { margin-top:4rpx; color:#64748b; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.candidate-card-head > text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; white-space:nowrap; }
 .candidate-card > text { color:#64748b; font-size:20rpx; }.candidate-card .candidate-block-reason { color:#b91c1c; }.candidate-card > button,.chain-link-btn { width:auto; height:48rpx; margin:0 0 0 auto; padding:0 14rpx; border:2rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#2563eb; font-size:19rpx; }
 .candidate-gate-alert { margin-top:14rpx; padding:14rpx; border:2rpx solid #fde68a; border-radius:12rpx; background:#fffbeb; color:#92400e; font-size:20rpx; line-height:1.45; }
@@ -3403,6 +3411,7 @@ onShow(() => {
 .workflow-action-section { padding:16rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#f8fbff; }.workflow-action-section > button { width:100%; height:58rpx; margin:10rpx 0; border-radius:10rpx; font-size:21rpx; }.workflow-actions { margin-top:12rpx; display:grid; grid-template-columns:1fr 1fr; gap:10rpx; }.workflow-actions button { height:62rpx; margin:0; border-radius:12rpx; font-size:22rpx; font-weight:900; }
 .danger-outline-btn { border:2rpx solid #ef4444; background:#fff; color:#dc2626; }.danger-btn { border:0; background:#dc2626; color:#fff; }.chain-panel,.dispute-panel { height:82vh; display:flex; flex-direction:column; }
 .dispute-amount-comparison { margin-top:10rpx; padding:12rpx; border:2rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; display:flex; justify-content:space-between; gap:10rpx; }.dispute-amount-comparison text { color:#b91c1c; font-size:20rpx; font-weight:900; }
+.candidate-card-head>.dispute-row-amounts { flex:0 0 auto; display:grid; justify-items:end; gap:3rpx; }.candidate-card-head>.dispute-row-amounts text { margin:0; color:#b91c1c; font-size:19rpx; font-weight:900; white-space:nowrap; }.candidate-card-head>.dispute-row-amounts text:first-child:not(:last-child) { color:#94a3b8; font-size:17rpx; font-weight:700; text-decoration:line-through; }
 .dispute-evidence .dispute-exception-evidence { grid-column:1 / span 2; }
 .dispute-selected-total { margin-top:14rpx; padding:14rpx; border:2rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; display:flex; justify-content:space-between; gap:12rpx; }.dispute-selected-total text { color:#991b1b; font-size:21rpx; font-weight:900; }.dispute-selected-total text:last-child { white-space:nowrap; }
 .dispute-attachments { display:grid; gap:8rpx; }.dispute-attachments view { padding:10rpx 12rpx; border:2rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:10rpx; }.dispute-attachments text { flex:1; min-width:0; color:#475569; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.dispute-attachments button { width:auto; height:44rpx; margin:0; padding:0 10rpx; border:0; background:transparent; color:#dc2626; font-size:18rpx; }.attachment-upload-btn { width:100%; height:58rpx; margin:10rpx 0 0; border:2rpx dashed #93c5fd; border-radius:10rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; font-weight:900; }

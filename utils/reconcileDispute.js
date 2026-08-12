@@ -185,6 +185,30 @@ function adjustmentMatchesDetail(adjustment = {}, row = {}) {
   return Boolean(rowLedgerId && adjustmentLedgerIds(adjustment).has(rowLedgerId))
 }
 
+function baseLineAdjustmentCents(detail = {}, row = {}) {
+  const source = record(row)
+  const explicit = numeric(source.adjustmentAmount ?? source.adjustment_amount)
+  const matchingRows = adjustmentRowsOf(detail)
+    .filter((item) => text(item.kind).toLowerCase() !== 'supplier_dispute_adjustment')
+    .filter((item) => adjustmentMatchesDetail(item, row))
+  if (matchingRows.length) return matchingRows.reduce((sum, item) => sum + cents(item.amount), 0)
+  return explicit === null ? 0 : cents(explicit)
+}
+
+function baseLineFinalAmount(detail = {}, row = {}, originalAmount = null) {
+  const original = originalAmount === null
+    ? numeric(record(row).amountWithTax ?? record(row).amount_with_tax)
+    : numeric(originalAmount)
+  if (original === null) return null
+  return amount(cents(original) - baseLineAdjustmentCents(detail, row))
+}
+
+export function reconcileDetailCurrentAmount(detail = {}, row = {}) {
+  const acceptedRow = acceptedSupplierRows(detail).find((item) => adjustmentMatchesDetail(item, row)) || null
+  const acceptedFinal = numeric(acceptedRow?.finalAmount ?? acceptedRow?.final_amount)
+  return acceptedFinal ?? baseLineFinalAmount(detail, row)
+}
+
 export function latestReconcileDispute(detail = {}) {
   return sortedDisputes(detail).reverse()[0] || null
 }
@@ -249,21 +273,18 @@ export function reconcileDisputeLineComparison(detail = {}, row = {}) {
       ?? acceptedRow?.finalAmount
       ?? acceptedRow?.final_amount
   )
-  const effective = numeric(
-    acceptedRow?.finalAmount
-      ?? acceptedRow?.final_amount
-      ?? record(row).amountWithTax
-      ?? record(row).amount_with_tax
-  )
   const status = latestItem ? reconcileDisputeStatus(latest) : 'accepted'
+  const baseFinal = baseLineFinalAmount(detail, row, sourceOriginal)
+  const acceptedFinal = numeric(acceptedRow?.finalAmount ?? acceptedRow?.final_amount)
+  const effective = acceptedFinal ?? (status === 'accepted' && latestItem ? proposed : baseFinal)
   const previousAcceptedFinal = latestItem
     ? acceptedLineFinalAmountBefore(detail, row, latest)
     : null
   const before = latestItem
     ? status === 'accepted'
-      ? previousAcceptedFinal ?? sourceOriginal
+      ? previousAcceptedFinal ?? baseFinal
       : effective
-    : sourceOriginal
+    : baseFinal
   return {
     dispute: latest,
     item: latestItem || acceptedRow,
@@ -364,7 +385,9 @@ export function reconcileDisputeStatementComparison(detail = {}) {
           ?? detailRow.amountWithTax
           ?? detailRow.amount_with_tax
       )
-      const comparison = priorFinalByDetailId.has(id) ? priorFinalByDetailId.get(id) : original
+      const comparison = priorFinalByDetailId.has(id)
+        ? priorFinalByDetailId.get(id)
+        : baseLineFinalAmount(source, detailRow, original)
       return comparison === null || comparison === undefined
         ? sum
         : sum + cents(requestedFinal) - cents(comparison)

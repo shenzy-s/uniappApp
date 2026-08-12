@@ -175,7 +175,20 @@ test('ERP mobile preview and line dispute expose the same monetary evidence as w
   assert.match(page, /class="candidate-card-head" @click="toggleDisputeRow\(row\)"/)
   assert.doesNotMatch(page, /:class="disputeRowSelected\(row\) \? 'candidate-card selected' : 'candidate-card'" @click="toggleDisputeRow\(row\)"/)
   assert.match(page, /v-model="row\.requestedFinalAmount" type="digit"/)
-  assert.match(page, /v-model="row\.disputeReason" placeholder="该条异议原因"/)
+  assert.match(page, /v-model="row\.disputeReason" placeholder="该条异议原因（必填）"/)
+})
+
+test('ERP mobile line disputes show current final amounts and remove duplicate reasons for every formal business type', () => {
+  assert.match(page, /`formal-\$\{item\.id[\s\S]*?:class="\['detail-row-card', \{ adjusted: detailHasAdjustment\(item\) \}\]"/)
+  assert.match(page, /`outsource-\$\{item\.id[\s\S]*?:class="\['detail-row-card', \{ adjusted: detailHasAdjustment\(item\) \}\]"/)
+  assert.match(page, /扣款前 \{\{ amountText\(detailOriginalAmount\(item\)\) \}\}[\s\S]*?当前最终 \{\{ amountText\(detailFinalAmount\(item\)\) \}\}/)
+  assert.match(page, /:class="\['candidate-card', \{ selected: disputeRowSelected\(row\), adjusted: detailHasAdjustment\(row\) \}\]"/)
+  assert.match(page, /扣款前 \{\{ currencyMoney\(detailOriginalAmount\(row\), row\) \}\}[\s\S]*?当前最终 \{\{ currencyMoney\(detailFinalAmount\(row\), row\) \}\}/)
+  assert.match(page, /function detailOriginalAmount\(row = \{\}\) \{[\s\S]*?comparison\?\.sourceOriginalAmount/)
+  assert.match(page, /v-if="disputeForm\.scope === 'statement'" class="field-block"[\s\S]*?v-model="disputeForm\.reason"/)
+  assert.match(page, /if \(!lineMode && !trimText\(disputeForm\.reason\)\)/)
+  assert.match(page, /detailItems\.some\(\(item\) => !item\.reason\)[\s\S]*?所选行必须分别填写异议原因/)
+  assert.match(page, /\.candidate-card\.adjusted \{ border-color:#ef4444; background:#fff1f2; \}/)
 })
 
 test('ERP mobile preview export is permission-gated and the current page has one count', () => {

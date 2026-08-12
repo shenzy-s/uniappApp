@@ -465,7 +465,7 @@
             <view :class="['reconcile-chain-summary', { 'reconcile-chain-summary--disputed': reconcilePreviewRowDispute(reconcileChainRow || {}) }]">
               <view><text>物料/零件</text><text>{{ reconcileChainSubject }}</text></view>
               <view><text>模具/组装</text><text>{{ reconcileChainMoldAssembly }}</text></view>
-              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '含税金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
+              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '当前最终金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount"><text>异议后金额</text><text>{{ formatReconcileAmount(reconcilePreviewRowDispute(reconcileChainRow || {}).proposedAmount, reconcilePreviewCurrency(reconcileChainRow || {})) }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})"><text>异议状态</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).statusLabel }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.reason"><text>异议说明</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).reason }}</text></view>
@@ -607,6 +607,7 @@ import {
 } from '../utils/reconcileCandidate'
 import {
   latestReconcileDispute,
+  reconcileDetailCurrentAmount,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
   reconcileWholeStatementRequestedFinalAmount
@@ -921,7 +922,9 @@ const reconcileChainMoldAssembly = computed(() => [
   firstText(reconcileChainRow.value?.assemblyNo, reconcileChainRow.value?.assembly_no)
 ].filter(Boolean).join(' / ') || '-')
 const reconcileChainAmount = computed(() => formatReconcileAmount(
-  reconcileChainRow.value?.amountWithTax ?? reconcileChainRow.value?.amount_with_tax ?? 0,
+  reconcilePreviewRowDispute(reconcileChainRow.value || {})?.hasAmount
+    ? reconcilePreviewRowDispute(reconcileChainRow.value || {}).originalAmount
+    : reconcilePreviewRowAmount(reconcileChainRow.value || {}),
   reconcilePreviewCurrency(reconcileChainRow.value || {})
 ))
 const reconcileChainFlowLabel = computed(() => reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → '))
@@ -2175,7 +2178,8 @@ function reconcilePreviewRowTitle(row = {}) {
   )
 }
 function reconcilePreviewRowAmount(row = {}) {
-  return Number(row.amountWithTax ?? row.amount_with_tax) || 0
+  return reconcileDetailCurrentAmount(normalizedReconcilePreview.value, row)
+    ?? (Number(row.amountWithTax ?? row.amount_with_tax) || 0)
 }
 function reconcilePreviewRowDispute(row = {}) {
   return reconcileDisputeLineComparison(normalizedReconcilePreview.value, row)
