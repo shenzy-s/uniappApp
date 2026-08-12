@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/processor/aiConversation/index.vue", import.meta.url), "utf8");
 const dialogSource = readFileSync(new URL("../components/processor-quote-dialog/processor-quote-dialog.vue", import.meta.url), "utf8");
+const processorApiSource = readFileSync(new URL("../api/processor/processor.js", import.meta.url), "utf8");
 
 test("processor inquiry todo opens the quote dialog without navigating to ERP", () => {
   assert.match(pageSource, /<processor-quote-dialog[\s\S]*:todo="activeQuoteTodo"[\s\S]*:open-request="quoteOpenRequest"/);
@@ -23,7 +24,18 @@ test("todo normalization keeps the identifiers required to load one invitation",
   assert.match(pageSource, /refId:\s*row\.refId \?\? row\.ref_id/);
   assert.match(pageSource, /payload:\s*getRecord\(row\.payload\) \|\| \{\}/);
   assert.match(dialogSource, /payload\.invitationId \|\| payload\.invitation_id/);
-  assert.match(dialogSource, /processorApi\.listInvitations\(\)/);
+  assert.match(dialogSource, /processorApi\.getInvitation\(invitationId\)/);
+  assert.match(
+    processorApiSource,
+    /http\.get\(`\/entrust\/inquiry\/invitation\/\$\{encodeURIComponent\(invitationId\)\}`\)/,
+    "the todo dialog must load the exact invitation instead of scanning a project-deduplicated list",
+  );
+  assert.match(
+    dialogSource,
+    /:\s*await processorApi\.listInvitations\(\)/,
+    "legacy todos without invitationId should retain the inquiryId list fallback",
+  );
+  assert.match(dialogSource, /询价数据与当前待办不一致/);
   assert.match(dialogSource, /watch\(\s*\(\) => props\.openRequest/);
 });
 

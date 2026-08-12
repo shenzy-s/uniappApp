@@ -229,16 +229,24 @@ async function loadInvitation(todo, sequence) {
   loading.value = true
   loadError.value = ''
   try {
-    const response = await processorApi.listInvitations()
+    const invitationId = invitationIdOf(todo)
+    const response = invitationId
+      ? await processorApi.getInvitation(invitationId)
+      : await processorApi.listInvitations()
     if (sequence !== loadSequence) return
     if (response.code !== API_CODE_SUCCESS) {
       loadError.value = response.message || '加载询价失败'
       return
     }
-    const rows = Array.isArray(response.data) ? response.data : []
-    const item = findInvitation(rows, todo)
+    const item = invitationId
+      ? (response.data && typeof response.data === 'object' && !Array.isArray(response.data) ? response.data : null)
+      : findInvitation(Array.isArray(response.data) ? response.data : [], todo)
     if (!item) {
       loadError.value = '未找到这条询价，请刷新待办后重试'
+      return
+    }
+    if (invitationId && String(item.invitation_id || item.invitationId || '') !== String(invitationId)) {
+      loadError.value = '询价数据与当前待办不一致，请刷新待办后重试'
       return
     }
     if (!['sent', 'draft_quoted'].includes(item.invitation_status)) {

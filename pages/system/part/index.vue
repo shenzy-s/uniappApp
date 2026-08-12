@@ -56,21 +56,9 @@
                 <uni-icons type="compose" size="15" :color="selectedIds.length === 1 ? '#16a34a' : '#94a3b8'" />
                 <text>修改</text>
               </button>
-              <button v-if="canImport" class="toolbar-btn warning" @click="openImportOnly">
-                <uni-icons type="upload" size="15" color="#ea580c" />
-                <text>JSON导入</text>
-              </button>
               <button v-if="canRemove" :class="selectedIds.length ? 'toolbar-btn danger' : 'toolbar-btn disabled'" @click="confirmBatchDelete">
                 <uni-icons type="trash" size="15" :color="selectedIds.length ? '#dc2626' : '#94a3b8'" />
                 <text>删除</text>
-              </button>
-              <button v-if="canRepair" class="toolbar-btn warning" @click="launchRepairFromSelected">
-                <uni-icons type="paperplane" size="15" color="#ea580c" />
-                <text>发起整修</text>
-              </button>
-              <button v-if="canDesignChange" class="toolbar-btn warning" @click="launchDesignChangeFromSelected">
-                <uni-icons type="paperplane" size="15" color="#ea580c" />
-                <text>发起设变</text>
               </button>
               <button v-if="canEdit" :class="selectedIds.length ? 'toolbar-btn success' : 'toolbar-btn disabled'" @click="confirmBatchOutsource">
                 <uni-icons type="paperplane" size="15" :color="selectedIds.length ? '#16a34a' : '#94a3b8'" />
@@ -89,7 +77,7 @@
               <text class="section-tip">{{ listTipText }}</text>
             </view>
             <view class="head-actions">
-              <button v-if="canImport || canExport" class="head-btn" @click="openImportPopup">导入/导出</button>
+              <button v-if="canExport" class="head-btn" @click="openImportPopup">导出</button>
               <button v-if="canSelect && selectableRows.length" class="head-btn" @click="toggleSelectAll">{{ allSelected ? '取消' : '全选' }}</button>
             </view>
           </view>
@@ -165,8 +153,6 @@
       <text class="batch-text">已选 {{ selectedIds.length }} 项</text>
       <button class="batch-btn ghost" @click="clearSelection">取消</button>
       <button v-if="canEdit && selectedIds.length === 1" class="batch-btn success" @click="editSelected">修改</button>
-      <button v-if="canRepair && selectedIds.length === 1" class="batch-btn warning" @click="launchRepairFromSelected">整修</button>
-      <button v-if="canDesignChange && selectedIds.length === 1" class="batch-btn warning" @click="launchDesignChangeFromSelected">设变</button>
       <button v-if="canEdit" class="batch-btn primary" @click="confirmBatchOutsource">发送委外</button>
       <button v-if="canRemove" class="batch-btn danger" @click="confirmBatchDelete">批量删除</button>
     </view>
@@ -175,8 +161,8 @@
       <view class="popup-panel import-panel">
         <view class="popup-head">
           <view>
-            <text class="popup-title">零件导入/导出</text>
-            <text class="popup-subtitle">同步电脑端 JSON 导入和按模具导出零件数据</text>
+            <text class="popup-title">零件导出</text>
+            <text class="popup-subtitle">按模具导出零件数据</text>
           </view>
           <button class="popup-close" :disabled="importing || exporting" @click="closeImportPopup">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -187,11 +173,6 @@
           <uni-data-select v-model="exportMoldId" :localdata="moldOptions" placeholder="请选择模具" />
         </view>
         <view class="import-grid">
-          <button v-if="canImport" class="import-card" :disabled="importing" @click="chooseJsonImport">
-            <view class="import-icon green"><uni-icons type="upload" size="22" color="#16a34a" /></view>
-            <text class="import-title">JSON导入</text>
-            <text class="import-desc">选择零件JSON文件导入</text>
-          </button>
           <button v-if="canExport" class="import-card" :disabled="exporting" @click="exportByMold">
             <view class="import-icon blue"><uni-icons type="download" size="22" color="#2563eb" /></view>
             <text class="import-title">按模具导出</text>
@@ -500,7 +481,7 @@ const canImport = computed(() => hasAnyPermission(['system:part:add']))
 const canExport = computed(() => hasAnyPermission(['system:part:list', 'system:part:query']))
 const canRepair = computed(() => hasAnyPermission(['system:repair:add']))
 const canDesignChange = computed(() => hasAnyPermission(['system:designChange:add', 'designChange:apply:add']))
-const canSelect = computed(() => canEdit.value || canRemove.value || canRepair.value || canDesignChange.value)
+const canSelect = computed(() => canEdit.value || canRemove.value)
 const selectableRows = computed(() => rows.value.filter((item) => item.id != null && item.id !== ''))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(String(item.id))))
 const showEmpty = computed(() => loaded.value && !rows.value.length)
