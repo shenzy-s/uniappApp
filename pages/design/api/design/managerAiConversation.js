@@ -10,6 +10,27 @@ const ROLE_CONTEXT = {
   title: '设计主管常驻会话'
 }
 
+const ROLE_CONTEXTS = Object.freeze({
+  design_manager: ROLE_CONTEXT,
+  mold_manager: {
+    key: 'mold_manager',
+    label: '模具主管',
+    title: '模具主管常驻会话'
+  }
+})
+
+let activeRoleContext = ROLE_CONTEXT
+
+export function setManagerAiRoleContext(roleKey = 'design_manager') {
+  const normalizedRoleKey = String(roleKey).trim().toLowerCase().replace(/-/g, '_')
+  activeRoleContext = ROLE_CONTEXTS[normalizedRoleKey] || ROLE_CONTEXT
+  return activeRoleContext
+}
+
+function currentRoleContext() {
+  return activeRoleContext
+}
+
 function hasText(value) {
   return value !== undefined && value !== null && String(value).trim() !== ''
 }
@@ -228,7 +249,9 @@ function normalizeDesignUploadOptions(sheetTypeOrOptions = 'hardware', legacyBus
 }
 
 export const designManagerAiConversationApi = {
-  roleContext: ROLE_CONTEXT,
+  get roleContext() {
+    return currentRoleContext()
+  },
   normalizeDesignUploadOptions,
 
   async getErpContext() {
@@ -240,16 +263,18 @@ export const designManagerAiConversationApi = {
     }
   },
 
-  async createChatSession(title = '设计主管对话') {
+  async createChatSession(title = '') {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
         url: '/api/sessions',
         method: 'POST',
         data: {
-          title,
-          roleContextKey: ROLE_CONTEXT.key,
-          roleContextLabel: ROLE_CONTEXT.label,
-          roleContextTitle: ROLE_CONTEXT.title
+          title: title || `${role.label}对话`,
+          roleContextKey: role.key,
+          roleContextLabel: role.label,
+          roleContextTitle: role.title,
+          activeRoleKey: role.key
         }
       })
       return success(data, { state: normalizeState(data) })
@@ -259,9 +284,10 @@ export const designManagerAiConversationApi = {
   },
 
   async getResidentSession() {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-resident/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-resident/${encodeURIComponent(role.key)}`
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
@@ -270,9 +296,10 @@ export const designManagerAiConversationApi = {
   },
 
   async getRoleQueueSummary() {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}`
       })
       return success(data)
     } catch (error) {
@@ -303,9 +330,10 @@ export const designManagerAiConversationApi = {
   },
 
   async getSession(sessionId) {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/${encodeURIComponent(sessionId)}${buildQuery({ roleResident: ROLE_CONTEXT.key })}`
+        url: `/api/sessions/${encodeURIComponent(sessionId)}${buildQuery({ roleResident: role.key })}`
       })
       return success(data, { state: normalizeState(data) })
     } catch (error) {
@@ -314,9 +342,10 @@ export const designManagerAiConversationApi = {
   },
 
   async listSidebarSummaries() {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(ROLE_CONTEXT.key)}`
+        url: `/api/sessions/sidebar-summaries/${encodeURIComponent(role.key)}`
       })
       return success(normalizeList(data))
     } catch (error) {
@@ -375,11 +404,12 @@ export const designManagerAiConversationApi = {
   },
 
   async sendMessage(sessionId, content, attachments = []) {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/messages`,
         method: 'POST',
-        data: { content, attachments },
+        data: { content, attachments, activeRoleKey: role.key },
         timeout: 120000
       })
       return success(data)
@@ -482,10 +512,12 @@ export const designManagerAiConversationApi = {
   },
 
   async bootstrapApproval(sessionId) {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/bootstrap`,
         method: 'POST',
+        data: { activeRoleKey: role.key, roleResident: role.key },
         timeout: 120000
       })
       return success(data, { state: normalizeState(data) })
@@ -495,11 +527,12 @@ export const designManagerAiConversationApi = {
   },
 
   async openApprovalDetail(sessionId, payload = {}) {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/detail`,
         method: 'POST',
-        data: payload,
+        data: { ...payload, activeRoleKey: role.key, roleResident: role.key },
         timeout: 120000
       })
       return success(data, { state: normalizeState(data) })
@@ -509,11 +542,12 @@ export const designManagerAiConversationApi = {
   },
 
   async submitApprovalAction(sessionId, payload = {}) {
+    const role = currentRoleContext()
     try {
       const data = await caigouRequest({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/approval/action`,
         method: 'POST',
-        data: payload,
+        data: { ...payload, activeRoleKey: role.key, roleResident: role.key },
         timeout: 120000
       })
       return success(data, { state: normalizeState(data) })

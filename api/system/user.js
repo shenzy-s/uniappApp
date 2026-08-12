@@ -1,6 +1,8 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { http } from '../request'
 
+const AUTH_REQUEST_TIMEOUT = 20 * 1000
+
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
 }
@@ -68,6 +70,7 @@ export const userApi = {
     }
 
     return http.post('/login', data, {
+      timeout: AUTH_REQUEST_TIMEOUT,
       header: {
         'Content-Type': 'application/x-www-form-urlencoded'
       }
@@ -83,7 +86,7 @@ export const userApi = {
   },
 
   getProfile() {
-    return http.get('/getInfo')
+    return http.get('/getInfo', null, { timeout: AUTH_REQUEST_TIMEOUT })
   },
 
   getUserProfile() {
@@ -99,7 +102,7 @@ export const userApi = {
   },
 
   checkLoginStatus() {
-    return http.get('/getInfo')
+    return http.get('/getInfo', null, { timeout: AUTH_REQUEST_TIMEOUT })
   },
 
   getRouters() {
@@ -107,7 +110,7 @@ export const userApi = {
   },
 
   getCodeImg() {
-    return http.get('/captchaImage')
+    return http.get('/captchaImage', null, { timeout: AUTH_REQUEST_TIMEOUT })
   },
 
   list(query = {}) {

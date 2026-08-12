@@ -7,10 +7,10 @@
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
       <view class="chat-title-wrap">
-        <text class="chat-title">设计主管AI对话</text>
+        <text class="chat-title">{{ managerLabel }}AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell role-resident="design_manager" />
+      <agent-notification-bell :role-resident="managerRoleKey" />
     </view>
 
     <view class="mode-tabs">
@@ -32,7 +32,7 @@
       <view class="content-inner">
         <view v-if="currentMode === 'todo'" class="todo-page">
           <view class="page-title-row todo-title-row">
-            <text class="view-title">设计主管待办事项</text>
+            <text class="view-title">{{ managerLabel }}待办事项</text>
           </view>
 
           <view class="drawing-anomaly-panel">
@@ -76,7 +76,7 @@
               </view>
               <view>
                 <text class="panel-title">审批工具</text>
-                <text class="panel-subtitle">设计主管审批待处理 {{ approvalToolRows.length }} / {{ approvalTotalText }}</text>
+                <text class="panel-subtitle">{{ managerLabel }}审批待处理 {{ approvalToolRows.length }} / {{ approvalTotalText }}</text>
               </view>
               <button class="icon-refresh" :disabled="approvalLoading" @click="loadApprovalInbox">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -709,7 +709,7 @@
         <view class="popup-head">
           <view>
             <text class="popup-title">审批详情</text>
-            <text class="popup-subtitle">{{ approvalRequestNo(activeApprovalDetail) || '设计主管审批' }}</text>
+            <text class="popup-subtitle">{{ approvalRequestNo(activeApprovalDetail) || `${managerLabel}审批` }}</text>
           </view>
           <button class="drawer-close" @click="approvalPopup?.close()">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -939,7 +939,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
-import { designManagerAiConversationApi } from '../api/design/managerAiConversation'
+import { designManagerAiConversationApi, setManagerAiRoleContext } from '../api/design/managerAiConversation'
 import { designDensityApi } from '../api/design/density'
 import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
@@ -967,6 +967,8 @@ import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
 
 const toast = useToast()
+const managerRoleKey = ref('design_manager')
+const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具主管' : '设计主管')
 const currentMode = ref('todo')
 const sessionId = ref('')
 const residentSessionId = ref('')
@@ -3955,10 +3957,13 @@ async function deleteHistorySession(item) {
 }
 function messageKey(message, index) { return firstText(message.id, message.messageId, `${message.role}-${message.createdAt}-${index}`) }
 
-onLoad(async () => {
+onLoad(async (options = {}) => {
+  const activeRole = setManagerAiRoleContext(options.roleResident || options.roleKey || 'design_manager')
+  managerRoleKey.value = activeRole.key
+  const isMoldManager = activeRole.key === 'mold_manager'
   const ok = await authGuard(
-    ['ai:procurementConversation:designManager'],
-    ['design_manager']
+    isMoldManager ? ['ai:procurementConversation:moldManager'] : ['ai:procurementConversation:designManager'],
+    []
   )
   if (!ok) return
   await loadTodoPage()

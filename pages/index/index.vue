@@ -2689,6 +2689,7 @@ export default {
     const aiRolePageMap = new Map([
       ['design_user', '/pages/design/aiConversation/index'],
       ['design_manager', '/pages/design/managerAiConversation/index'],
+      ['mold_manager', '/pages/design/managerAiConversation/index?roleResident=mold_manager'],
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
       ['outsource_manager', '/pages/purchase/aiConversation/index'],

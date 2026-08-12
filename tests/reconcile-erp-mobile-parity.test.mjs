@@ -25,6 +25,7 @@ test('ERP mobile reconciliation exposes the authoritative web endpoints', () => 
   assert.match(api, /\/details\/\$\{encodeURIComponent\(detailId \|\| ''\)\}\/reviews/)
   assert.match(api, /\/details\/\$\{encodeURIComponent\(detailId \|\| ''\)\}\/review/)
   assert.match(api, /uploadFile\('\/common\/upload'/)
+  assert.match(api, /async launchBootstrap\(params = \{\}\)[\s\S]*?launch-bootstrap', cleanQuery\(params\)/)
   assert.doesNotMatch(api, /\/reconcile\/statement\/approval-preference/)
 })
 
@@ -91,7 +92,8 @@ test('ERP mobile reconciliation keeps role permissions and launch filters aligne
   assert.match(page, /function canOpenDetail\(row = \{\}\)[\s\S]*?supplier:reconcile:list/)
   assert.match(page, /async function openDetail\(row, options = \{\}\) \{[\s\S]*?if \(!canOpenDetail\(row\)\)/)
   assert.match(page, /const canLaunchReconcile = computed\(\(\) => isInternalUser\.value[\s\S]*?reconcile:statement:query[\s\S]*?reconcile:statement:generate/)
-  assert.match(page, /launchBootstrap\(\{[\s\S]*?refresh: true[\s\S]*?statementMonth: queryForm\.statementMonth/)
+  assert.match(page, /launchBootstrap\(\{[\s\S]*?statementMonth: queryForm\.statementMonth/)
+  assert.doesNotMatch(page, /launchBootstrap\(\{[\s\S]*?refresh: true/)
   assert.match(page, /\.filter\(\(group\) => group\.eligibleCount > 0\)/)
   assert.match(page, /buildLaunchCandidateGroups\(candidates = \[\]\)[\s\S]*?group\.amountWithTax \+= Number\(row\.amountWithTax \?\? row\.amount_with_tax \?\? 0\)/)
 })
@@ -155,6 +157,7 @@ test('ERP mobile displays authoritative amounts, dispute comparisons, and docume
   assert.match(page, /主单流水/)
   assert.match(page, /sourceChainCurrentLedgers/)
   assert.match(page, /sourceChainDocumentLedgers/)
+  assert.match(page, /当前金额<\/text><text>\{\{ currencyMoney\(detailFinalAmount\(sourceChainData\.detail \|\| \{\}\)/)
 })
 
 test('ERP mobile preview and line dispute expose the same monetary evidence as web', () => {
@@ -184,14 +187,34 @@ test('ERP mobile preview export is permission-gated and the current page has one
   assert.doesNotMatch(page, /\.type-tabs|\.status-tabs|\.approval-picker-field\.placeholder/)
 })
 
-test('ERP mobile warehouse scope hides financial summaries and uses warehouse facts', () => {
-  assert.match(page, /v-if="!isWarehouseScopedDetail" class="detail-summary"/)
+test('ERP mobile warehouse scope keeps the web system summary and uses warehouse facts', () => {
+  assert.match(page, /<view class="detail-summary">/)
   assert.match(page, /仓库入库与退货核对/)
   assert.match(page, /warehouseDetailStats\.inbound/)
   assert.match(page, /warehouseDetailStats\.returned/)
   assert.match(page, /warehouseDetailStats\.pending/)
   assert.match(page, /item\.returnNo \|\| item\.inboundNo/)
   assert.match(page, /warehouseReviewText\(item\)/)
+})
+
+test('ERP mobile renders review history, full exception evidence and one workflow comment source', () => {
+  assert.match(page, /复核历史/)
+  assert.match(page, /reviewerName \|\| review\.reviewer_name/)
+  assert.match(page, /reviewedAt \|\| review\.reviewed_at/)
+  assert.match(page, /exceptionEvidenceItems\(exception\)/)
+  assert.match(page, /evidenceContentText/)
+  assert.match(page, /beforeQuantity \?\? change\.before_quantity/)
+  assert.match(page, /hasWorkflowActionPanel/)
+  assert.doesNotMatch(page, /handleDisputeFollowupDecision/)
+})
+
+test('ERP mobile preview exposes web policy and assembly authority fields', () => {
+  assert.match(page, /回溯月数/)
+  assert.match(page, /lookbackMonthsText/)
+  assert.match(page, /生成时组装状态/)
+  assert.match(page, /当前组装状态/)
+  assert.match(page, /来源单据：\{\{ sourceDocumentText\(item\) \}\}/)
+  assert.match(page, /业务动作：/)
 })
 
 test('ERP mobile quality review shows inspection, exception, deduction and responsibility facts', () => {
