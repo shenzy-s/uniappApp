@@ -1,10 +1,10 @@
 // Change only this value when switching the backend used by H5, Android and iOS.
-export const ACTIVE_ENV = 'production'
+export const ACTIVE_ENV = 'test'
 
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.56',
+    host: '192.168.3.99',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080
@@ -28,8 +28,23 @@ if (!activeConfig) {
   throw new Error(`Unknown app environment: ${ACTIVE_ENV}`)
 }
 
+function resolveRuntimeHost() {
+  // H5 development is served from either localhost or the LAN address.
+  // Use the page host so desktop and phone requests reach the same machine.
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const pageHost = window.location.hostname
+    if (pageHost === 'localhost' || pageHost === '127.0.0.1' || pageHost === '::1') {
+      return '127.0.0.1'
+    }
+    if (/^(10|192\.168|172\.(1[6-9]|2\d|3[0-1]))\./.test(pageHost)) {
+      return pageHost
+    }
+  }
+  return activeConfig.host
+}
+
 function createServiceUrl(port) {
-  return port ? `${activeConfig.protocol}://${activeConfig.host}:${port}` : ''
+  return port ? `${activeConfig.protocol}://${resolveRuntimeHost()}:${port}` : ''
 }
 
 // Backend services. All platforms use the same explicitly selected environment.
