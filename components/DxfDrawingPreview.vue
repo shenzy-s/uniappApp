@@ -27,6 +27,9 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { DxfViewer } from 'dxf-viewer'
 import * as THREE from 'three'
+import latinFontUrl from '../assets/fonts/noto-sans-latin-400-normal.woff'
+import symbolFontUrl from '../assets/fonts/seguisym.ttf'
+import simplifiedChineseFontUrl from '../assets/fonts/noto-sans-sc-chinese-simplified-400-normal.woff'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -37,15 +40,10 @@ const emit = defineEmits(['update:visible'])
 
 // dxf-viewer 按顺序查找字形：拉丁 → CAD 符号 → 简体中文（与 Web 端 ERP 一致）
 const PREVIEW_FONTS = [
-  staticFontUrl('noto-sans-latin-400-normal.woff'),
-  staticFontUrl('seguisym.ttf'),
-  staticFontUrl('noto-sans-sc-chinese-simplified-400-normal.woff')
+  latinFontUrl,
+  symbolFontUrl,
+  simplifiedChineseFontUrl
 ]
-
-function staticFontUrl(name) {
-  const base = import.meta.env.BASE_URL || '/'
-  return new URL(`static/fonts/${name}`, new URL(base, window.location.origin)).href
-}
 
 const title = computed(() => `图纸预览 — ${props.fileName || '未命名图纸'}`)
 const containerRef = ref(null)

@@ -429,7 +429,7 @@ onShow(() => {
 .highlight-value, .detail-value { display:block; margin-top:7rpx; font-size:25rpx; line-height:1.35; font-weight:800; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .highlight-value.price { color:#dc2626; }
 .detail-pairs { margin-top:14rpx; }
-.detail-pairs > *:nth-child(n + 3) { margin-top:12rpx; }
+.detail-pairs .detail-item:nth-child(n + 3) { margin-top:12rpx; }
 .detail-value { font-size:23rpx; font-weight:700; }
 .quick-actions { flex-wrap:wrap; gap:10rpx; margin-top:18rpx; }
 .success-btn, .danger-btn, .ghost-btn, .icon-btn { height:64rpx; min-height:0; margin:0; border:none; border-radius:12rpx; font-size:24rpx; font-weight:700; display:flex; align-items:center; justify-content:center; }

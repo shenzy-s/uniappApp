@@ -7,7 +7,7 @@ function read(path) {
 }
 
 const picker = read('pages/design/utils/androidFilePicker.js')
-const uploadCompat = read('pages/design/utils/uploadFileCompat.js')
+const uploadCompat = read('pages/design/api/design/uploadFileCompat.js')
 const uploadPage = read('pages/design/upload/index.vue')
 const designerPage = read('pages/design/aiConversation/index.vue')
 const managerPage = read('pages/design/managerAiConversation/index.vue')
@@ -46,6 +46,16 @@ test('App-Plus uploads use an explicit multipart file key', () => {
   assert.match(uploadCompat, /task\.setRequestHeader\(/)
   for (const api of [read('api/design/upload.js'), read('pages/design/api/design/upload.js'), read('pages/design/api/design/aiConversation.js'), read('pages/design/api/design/managerAiConversation.js')]) {
     assert.match(api, /uploadMultipartFile\(/)
+  }
+})
+
+test('微信设计分包 API 从同级模块加载上传适配器', () => {
+  for (const api of [
+    read('pages/design/api/design/aiConversation.js'),
+    read('pages/design/api/design/managerAiConversation.js'),
+    read('pages/design/api/design/upload.js'),
+  ]) {
+    assert.match(api, /from '\.\/uploadFileCompat'/)
   }
 })
 

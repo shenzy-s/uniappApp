@@ -343,7 +343,7 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import EchartsView from '../../components/EchartsView.vue'
-import { productionVisualScreenApi } from '../../api/production/visualScreen'
+import { productionVisualScreenApi } from './api/production/visualScreen'
 import { authGuard } from '../../router/guard'
 import { useToast } from '../../hooks/useToast'
 

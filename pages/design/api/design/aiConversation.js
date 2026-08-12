@@ -2,7 +2,7 @@ import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { designOrderApi } from './order'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
-import { uploadMultipartFile } from '../../utils/uploadFileCompat'
+import { uploadMultipartFile } from './uploadFileCompat'
 
 const ROLE_CONTEXT = {
   key: 'design_user',

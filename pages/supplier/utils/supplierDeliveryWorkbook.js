@@ -1,5 +1,3 @@
-import ExcelJS from 'exceljs/dist/exceljs.min.js'
-import QRCode from 'qrcode'
 import { ERP_WEB_URL } from '../../../constants/app'
 
 const HIDDEN_HISTORICAL_COLUMNS = new Set(['deliveredQuantity', 'remainingQuantity'])
@@ -280,6 +278,8 @@ function uniqueSheetName(workbook, deliveryNo, index) {
 
 async function qrDataUrl(content) {
   if (!content) return ''
+  const QRCodeModule = await import('qrcode')
+  const QRCode = QRCodeModule.default || QRCodeModule
   return QRCode.toDataURL(content, {
     errorCorrectionLevel: 'M',
     margin: 1,
@@ -435,6 +435,8 @@ export function supplierDeliveryExportBatches(order = {}) {
 export async function buildSupplierOrderDeliveryWorkbook(order = {}) {
   const batches = supplierDeliveryExportBatches(order)
   if (!batches.length) throw new Error('当前订单没有可导出的 ERP 发货记录')
+  const ExcelJSModule = await import('exceljs/dist/exceljs.min.js')
+  const ExcelJS = ExcelJSModule.default || ExcelJSModule
   const workbook = new ExcelJS.Workbook()
   for (let index = 0; index < batches.length; index += 1) {
     const batch = batches[index]

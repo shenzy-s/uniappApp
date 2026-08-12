@@ -59,14 +59,22 @@ test('厂内标准件页面已注册进设计分包与首页菜单', () => {
 })
 
 test('设计分包持有与主包一致的接口副本，且被主包忽略', () => {
-  // Design pages import '../api/design/*', which resolves inside the subpackage,
-  // so the copy must stay byte-identical to the root source of truth.
+  // Design pages import '../api/design/*', which resolves inside the subpackage.
+  // The upload adapter is kept beside the subpackage API files so WeChat registers
+  // it reliably; normalize that deployment-only relative import before comparing.
   const read = (file) => readFileSync(resolve(file), 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n')
 
+  const normalizeUploadAdapterPath = (source) => source.replace(
+    "from './uploadFileCompat'",
+    "from '../../utils/uploadFileCompat'",
+  )
+
   for (const name of ['standardHardware', 'order', 'upload', 'density', 'groupRule']) {
+    const subpackageSource = read(`pages/design/api/design/${name}.js`)
+    const rootSource = read(`api/design/${name}.js`)
     assert.equal(
-      read(`pages/design/api/design/${name}.js`),
-      read(`api/design/${name}.js`),
+      normalizeUploadAdapterPath(subpackageSource),
+      normalizeUploadAdapterPath(rootSource),
       `pages/design/api/design/${name}.js 与主包副本不一致`,
     )
   }

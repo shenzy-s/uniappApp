@@ -28,8 +28,8 @@
           </view>
 
           <view class="scope-tip">
-            <uni-icons type="info" size="15" color="#2563eb" />
-            <text>只有审批通过的图纸才生成正式版本；待审批和已驳回项目仅保留变更记录。</text>
+            <uni-icons class="scope-tip-icon" type="info" size="15" color="#2563eb" />
+            <text class="scope-tip-message">只有审批通过的图纸才生成正式版本；待审批和已驳回项目仅保留变更记录。</text>
           </view>
 
           <view class="query-toolbar">
@@ -248,8 +248,8 @@
               </view>
               <text v-if="row.changeReason" class="change-reason-text">变更/审批说明：{{ row.changeReason }}</text>
               <view v-if="row.evidenceStatus === 'incomplete'" class="evidence-warning">
-                <uni-icons type="info" size="15" color="#c2410c" />
-                <text>{{ displayText(row.evidenceError, '历史证据不完整') }}</text>
+                <uni-icons class="evidence-warning-icon" type="info" size="15" color="#c2410c" />
+                <text class="evidence-warning-message">{{ displayText(row.evidenceError, '历史证据不完整') }}</text>
               </view>
             </view>
           </view>
@@ -888,7 +888,8 @@ onShow(() => {
 .summary-badge text:first-child { font-size:32rpx; line-height:1; font-weight:900; }
 .summary-badge text:last-child { margin-top:4rpx; font-size:21rpx; font-weight:800; }
 .scope-tip { display:flex; align-items:flex-start; gap:10rpx; margin-top:16rpx; padding:14rpx 18rpx; border-radius:16rpx; background:#eff6ff; }
-.scope-tip text { flex:1; min-width:0; font-size:21rpx; line-height:1.5; color:#1d4ed8; }
+.scope-tip-icon,.evidence-warning-icon { flex:0 0 auto; }
+.scope-tip-message { flex:1; min-width:0; font-size:21rpx; line-height:1.5; color:#1d4ed8; }
 .query-toolbar { display:flex; align-items:center; gap:14rpx; margin-top:16rpx; }
 .search-bar { flex:1; min-width:0; padding:0 !important; }
 .search-bar :deep(.uni-searchbar) { padding:0 !important; }
@@ -970,7 +971,7 @@ onShow(() => {
 .change-summary-text { display:block; margin-top:12rpx; padding:12rpx 14rpx; border-radius:12rpx; background:#f8fafc; font-size:22rpx; line-height:1.5; color:#334155; }
 .change-reason-text { display:block; margin-top:10rpx; font-size:21rpx; line-height:1.5; color:#475569; }
 .evidence-warning { display:flex; align-items:flex-start; gap:8rpx; margin-top:12rpx; padding:12rpx 14rpx; border-radius:12rpx; background:#fff7ed; }
-.evidence-warning text { flex:1; min-width:0; font-size:21rpx; line-height:1.4; color:#c2410c; }
+.evidence-warning-message { flex:1; min-width:0; font-size:21rpx; line-height:1.4; color:#c2410c; }
 .timeline-card { border-left:6rpx solid #dbe5f1; }
 .tab-empty { padding:90rpx 0; text-align:center; font-size:23rpx; color:#94a3b8; }
 .detail-bottom-space { height:30rpx; }
@@ -993,4 +994,3 @@ button::after { border:0; }
   .badge-column > * + *,.tab-item > * + * { margin-top:6rpx; }
 /* #endif */
 </style>
-
