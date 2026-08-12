@@ -65,10 +65,10 @@
           <view class="order-head" @click="openDetail(item)">
             <view class="order-main">
               <text class="order-title">{{ displayText(item.orderNo) }}</text>
-              <text class="order-subtitle">{{ displayText(item.moldNo) }} · {{ displayText(item.sourceLabel) }}</text>
+              <text class="order-subtitle">{{ displayText(item.moldNo) }} · {{ orderSourceLabel(item.sourceLabel) }}</text>
             </view>
             <view :class="statusClass(item.statusLabel)">
-              <text>{{ displayText(item.statusLabel) }}</text>
+              <text>{{ orderStatusLabel(item.statusLabel) }}</text>
             </view>
           </view>
 
@@ -90,11 +90,11 @@
           <view class="info-grid" @click="openDetail(item)">
             <view class="info-item">
               <text class="info-label">类型</text>
-              <text class="info-value">{{ displayText(item.typeLabel) }}</text>
+              <text class="info-value">{{ orderTypeLabel(item.typeLabel) }}</text>
             </view>
             <view class="info-item">
               <text class="info-label">来源</text>
-              <text class="info-value">{{ displayText(item.sourceLabel) }}</text>
+              <text class="info-value">{{ orderSourceLabel(item.sourceLabel) }}</text>
             </view>
           </view>
 
@@ -170,7 +170,7 @@
                 </view>
                 <view class="detail-item">
                   <text>当前状态</text>
-                  <text>{{ displayText(detail.currentStatusLabel) }}</text>
+                  <text>{{ orderStatusLabel(detail.currentStatusLabel) }}</text>
                 </view>
                 <view class="detail-item">
                   <text>模具号</text>
@@ -178,11 +178,11 @@
                 </view>
                 <view class="detail-item">
                   <text>订单类型</text>
-                  <text>{{ displayText(detail.typeLabel) }}</text>
+                  <text>{{ orderTypeLabel(detail.typeLabel) }}</text>
                 </view>
                 <view class="detail-item">
                   <text>来源</text>
-                  <text>{{ displayText(detail.sourceLabel) }}</text>
+                  <text>{{ orderSourceLabel(detail.sourceLabel) }}</text>
                 </view>
                 <view class="detail-item">
                   <text>创建时间</text>
@@ -198,7 +198,7 @@
             <view class="detail-section">
               <view class="section-row">
                 <text class="section-label">采购流程进度</text>
-                <text class="section-count">{{ displayText(detail.currentStageLabel) }}</text>
+                <text class="section-count">{{ orderStatusLabel(detail.currentStageLabel) }}</text>
               </view>
               <view v-if="!detail.nodes.length" class="mini-empty">暂无流程节点</view>
               <view v-else class="progress-list">
@@ -219,7 +219,7 @@
               <view class="approval-list">
                 <view class="approval-row stage">
                   <text class="approval-label">业务阶段</text>
-                  <text class="approval-value">{{ displayText(detail.currentStageLabel || detail.currentStatusLabel) }}</text>
+                  <text class="approval-value">{{ orderStatusLabel(detail.currentStageLabel || detail.currentStatusLabel) }}</text>
                 </view>
                 <view class="approval-row node">
                   <text class="approval-label">当前审批节点</text>
@@ -270,7 +270,7 @@
                     <text class="material-subtitle">{{ displayText(item.materialNo) }} · {{ displayText(item.specification) }}</text>
                   </view>
                   <view :class="itemStatusClass(item.statusLabel)">
-                    <text>{{ displayText(item.statusLabel, '待下单') }}</text>
+                    <text>{{ orderStatusLabel(item.statusLabel, '待下单') }}</text>
                   </view>
                 </view>
                 <view class="material-meta">
@@ -429,6 +429,7 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { designOrderApi } from '../api/design/order'
+import { designBusinessTypeLabel, designCodeLabel, designStatusLabel } from '../utils/designApproval'
 
 const PAGE_SIZE = 20
 const IDLE_DECISION_STAGE_CODE = 'approval_confirm'
@@ -498,7 +499,7 @@ const activeStatusLabel = computed(() => statusOptions.find((item) => String(ite
 const filterButtonText = computed(() => queryForm.status ? activeStatusLabel.value : '状态')
 const listTipText = computed(() => `状态：${activeStatusLabel.value}，共 ${total.value || orderRows.value.length} 单`)
 const detailTitle = computed(() => displayText(detail.orderNo || activeRow.value?.orderNo, '设计订单详情'))
-const detailSubtitle = computed(() => `${displayText(detail.moldNo || activeRow.value?.moldNo)} · ${displayText(detail.currentStatusLabel || activeRow.value?.statusLabel)}`)
+const detailSubtitle = computed(() => `${displayText(detail.moldNo || activeRow.value?.moldNo)} · ${orderStatusLabel(detail.currentStatusLabel || activeRow.value?.statusLabel)}`)
 const itemEditSubtitle = computed(() => {
   const item = activeEditItem.value
   return item ? `${displayText(item.materialNo)} · ${displayText(item.materialName)}` : '物料明细'
@@ -526,6 +527,10 @@ function displayText(value, fallback = '-') {
   const text = trimText(value)
   return text || fallback
 }
+
+function orderStatusLabel(value, fallback = '-') { return designStatusLabel(value, fallback) }
+function orderTypeLabel(value, fallback = '-') { return designBusinessTypeLabel(value, fallback) }
+function orderSourceLabel(value, fallback = '-') { return designCodeLabel(value, fallback) }
 
 function numberValue(value) {
   const parsed = Number(value)
@@ -725,7 +730,7 @@ const APPROVAL_STATUS_LABELS = {
 
 function approvalStatusLabel(value) {
   const normalized = trimText(value).toLowerCase()
-  return APPROVAL_STATUS_LABELS[normalized] || trimText(value) || '-'
+  return APPROVAL_STATUS_LABELS[normalized] || designStatusLabel(value)
 }
 
 function approvalNodeLabel(source = {}) {

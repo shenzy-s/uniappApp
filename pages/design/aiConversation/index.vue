@@ -512,6 +512,12 @@
                     </view>
                   </scroll-view>
                   <text v-else class="design-upload-preview-empty">暂未识别到可预览明细</text>
+                  <view v-if="designImportNoDrawingRows(message.interaction).length" class="design-import-rematch">
+                    <text>有 {{ designImportNoDrawingRows(message.interaction).length }} 条五金明细暂未匹配图纸</text>
+                    <button :disabled="designImportRematching" @click.stop="rematchDesignImportNoDrawing(message.interaction)">
+                      {{ designImportRematching ? '匹配中...' : '重新匹配无图明细' }}
+                    </button>
+                  </view>
                 </view>
               </view>
               <view v-if="showDesignImportApprovalCard(message.interaction)" class="design-approval-card">
@@ -519,8 +525,8 @@
                   <text>提交设计审批</text>
                   <text>请确认新模、修模或改模，再按对应审批流程添加审批人员。</text>
                 </view>
-                <button :disabled="designImportSubmitting" @click="openDesignImportConfirm(message.interaction)">
-                  {{ designImportSubmitting ? '提交中' : '配置审批流' }}
+                <button :disabled="designImportSubmitting || designImportIsProcessing(message.interaction)" @click="openDesignImportConfirm(message.interaction)">
+                  {{ designImportIsProcessing(message.interaction) ? '图纸处理中' : (designImportSubmitting ? '提交中' : '配置审批流') }}
                 </button>
               </view>
             </view>
@@ -575,9 +581,9 @@
             <view v-for="row in dialogOrderRows" :key="designOrderId(row)" class="dialog-table-row">
               <text class="link-text">{{ displayValue(firstText(row.requestNo, row.request_no, row.orderNo, row.order_no)) }}</text>
               <text>{{ displayValue(firstText(row.moldNo, row.mold_no, row.projectNo, row.project_no)) }}</text>
-              <text>{{ displayValue(firstText(row.typeLabel, row.type_label, row.materialTypeLabel, row.material_type_label)) }}</text>
+              <text>{{ designBusinessTypeLabel(firstText(row.typeLabel, row.type_label, row.materialTypeLabel, row.material_type_label), '-') }}</text>
               <text>{{ designOrderItemCount(row) }}</text>
-              <text>{{ displayValue(firstText(row.sourceLabel, row.source_label, row.source), '-') }}</text>
+              <text>{{ designBusinessTypeLabel(firstText(row.sourceLabel, row.source_label, row.source), '-') }}</text>
               <text><text class="dialog-status">{{ designOrderStatus(row) }}</text></text>
               <text>{{ approvalNodeLabel(row) }}</text>
               <text>{{ displayValue(firstText(row.amount, row.totalAmount, row.total_amount)) }}</text>
@@ -700,10 +706,10 @@
                   <text>{{ approvalNodeName(node) }}</text>
                   <text>{{ approvalNodeHint(node) }}</text>
                 </view>
-                <picker v-if="approvalNodeCanSelectUser(node)" :range="approvalNodeCandidates(node)" range-key="label" :value="approvalNodePickerIndex(node)" @change="changeApprovalNodeUser(node, $event)">
+                <picker v-if="approvalNodeCanSelectUser(node)" :range="approvalNodeCandidates(node)" range-key="displayLabel" :value="approvalNodePickerIndex(node)" @change="changeApprovalNodeUser(node, $event)">
                   <view class="approval-picker">{{ approvalNodeSelectedLabel(node) }}</view>
                 </picker>
-                <text v-else class="approval-auto">自动处理</text>
+                <text v-else class="approval-auto">{{ approvalNodeAutoLabel(node) }}</text>
               </view>
             </view>
           </view>
@@ -785,7 +791,7 @@
 
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 import { designAiConversationApi } from '../api/design/aiConversation'
 import { designDensityApi } from '../api/design/density'
@@ -795,6 +801,20 @@ import { useToast } from '../hooks/useToast'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
+import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import {
+  designApprovalFixedUserText,
+  designApprovalNodeCanSelectUser,
+  designApprovalNodeCandidates,
+  designApprovalNodeCode,
+  designApprovalNodeName,
+  designApprovalUserMeta,
+  designBusinessTypeLabel,
+  designDrawingStatusLabel,
+  designStatusLabel,
+  normalizeDesignApprovalConfig,
+  normalizeDesignApprovalNodes
+} from '../utils/designApproval'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -807,11 +827,13 @@ const toast = {
 }
 const currentMode = ref('todo')
 const sessionId = ref('')
+const sessionState = ref({})
 const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
+let designImportSessionPollingGeneration = 0
 const scrollIntoView = ref('')
 const sessionDrawer = ref(null)
 const designOrderDialog = ref(null)
@@ -855,6 +877,7 @@ const approvalConfigs = ref({})
 const approvalConfigLoading = ref(false)
 const approvalConfigError = ref('')
 const approvalSelectedUsers = ref({})
+const designImportRematching = ref(false)
 const dialogOrderRows = ref([])
 const dialogOrderLoading = ref(false)
 const dialogOrderError = ref('')
@@ -1130,43 +1153,12 @@ function drawingAnomalyMeta(item) {
 function taskPayload(task) { const payload = record(task?.payload); return Object.keys(record(payload.design)).length ? record(payload.design) : payload }
 function taskKey(task) { return firstText(task?.id, task?.task_id, task?.source_biz_id, task?.title, Math.random()) }
 function taskStageText(task) { const s = firstText(task?.status); return s === 'in_progress' ? '处理中' : s === 'waiting_external' ? '外部等待' : s === 'done' ? '已完成' : '待处理' }
-function designTaskBadge(task) { return displayValue(firstText(taskPayload(task).stageLabel, taskPayload(task).statusLabel, taskPayload(task).status), '设计处理') }
+function designTaskBadge(task) { return designStatusLabel(firstText(taskPayload(task).stageLabel, taskPayload(task).statusLabel, taskPayload(task).status), '设计处理') }
 function designTaskTitle(task) { const p = taskPayload(task); const no = firstText(p.requestNo, p.request_no, p.designNo, p.design_no, p.moldNo, task?.source_biz_id); return no ? `设计任务：${no}` : displayValue(task?.title, '设计任务') }
-function designTaskMeta(task) { const p = taskPayload(task); return [{ label: '设计单', value: displayValue(firstText(p.requestNo, p.request_no, p.designNo)) }, { label: '模号', value: displayValue(firstText(p.moldNo, p.mold_no)) }, { label: '业务类型', value: displayValue(firstText(p.businessType, p.business_type, p.typeLabel)) }, { label: '当前阶段', value: displayValue(firstText(p.currentStageLabel, p.current_stage_label, p.stageLabel)) }] }
+function designTaskMeta(task) { const p = taskPayload(task); return [{ label: '设计单', value: displayValue(firstText(p.requestNo, p.request_no, p.designNo)) }, { label: '模号', value: displayValue(firstText(p.moldNo, p.mold_no)) }, { label: '业务类型', value: designBusinessTypeLabel(firstText(p.typeLabel, p.type_label, p.businessType, p.business_type), '-') }, { label: '当前阶段', value: designStatusLabel(firstText(p.currentStageLabel, p.current_stage_label, p.stageLabel, p.stage), '-') }] }
 function designTaskSummary(task) { return displayValue(firstText(taskPayload(task).summary, taskPayload(task).description, task?.summary), '可在订单中心查看设计单流转与物料明细。') }
 function statusLabel(value) {
-  const raw = firstText(value)
-  const text = raw.toLowerCase()
-  const map = {
-    approval_confirm: '审批确认',
-    approval_pending: '待审批',
-    approved: '已下单 / 待供应商接单',
-    converted: '已转单',
-    design_approved: '设计已审批',
-    design_pending: '待审批',
-    design_submitted: '设计已提交',
-    finish_inbound: '已完工入库',
-    follow_up: '跟单中',
-    imported: '已提交',
-    importable: '待提交',
-    order_created: '已下单 / 待供应商接单',
-    order_placed: '已下单 / 待供应商接单',
-    parsed: '待提交',
-    pending: '待审批',
-    place_order: '待下单',
-    procurement_design_imported: '已提交',
-    purchase_order_pending_supplier_acceptance: '待供应商接单',
-    receiving_inspection: '收货检验',
-    rejected: '已驳回',
-    shipping_logistics: '发货物流',
-    split_group: '拆单分组',
-    submitted: '已提交',
-    supplier_decision: '供应商接单或拒单',
-    upload_import: '上传导入',
-    已下单: '已下单 / 待供应商接单',
-    下单: '已下单 / 待供应商接单'
-  }
-  return map[text] || raw || '-'
+  return designStatusLabel(value)
 }
 function designOrderId(row) { return firstText(row.requestId, row.request_id, row.id, row.requestNo, row.request_no) }
 function designOrderNo(row) {
@@ -1236,7 +1228,7 @@ function designOrderNextAction(row, detail = null) {
   if (/shipping_logistics|发货/.test(stageText)) return '确认发货物流'
   if (/receiving_inspection|收货/.test(stageText)) return '收货验收'
   if (/finish_inbound|完工/.test(stageText)) return '流程已完成'
-  return displayValue(firstText(row.currentStageLabel, row.current_stage_label, row.stageLabel, row.stage_label), '查看详情')
+  return designStatusLabel(firstText(row.currentStageLabel, row.current_stage_label, row.stageLabel, row.stage_label), '查看详情')
 }
 function designOrderItemCount(row) { return numberValue(row.itemCount ?? row.item_count ?? row.detailCount ?? row.detail_count, 0) }
 function approvalNodeLabel(row, detail = null) {
@@ -1250,7 +1242,7 @@ function approvalNodeLabel(row, detail = null) {
 function detailItems(detail) { return normalizeList(detail?.items).length ? normalizeList(detail.items) : normalizeList(detail?.details || detail?.materialItems || detail?.data?.items) }
 function designOrderExceptionLabel(row) {
   if (firstText(row.rejected, row.isRejected, row.is_rejected) === 'true' || designOrderStatus(row) === '已驳回') return '驳回'
-  return firstText(row.exceptionLabel, row.exception_label, row.abnormalLabel, row.abnormal_label)
+  return designStatusLabel(firstText(row.exceptionLabel, row.exception_label, row.abnormalLabel, row.abnormal_label), '')
 }
 function orderMaterialKind(row = {}, detail = null) {
   const items = detailItems(detail)
@@ -1265,10 +1257,10 @@ function orderMaterialKind(row = {}, detail = null) {
   return 'steel'
 }
 function orderDetailKindClass(row = {}, detail = null) { return orderMaterialKind(row, detail) === 'hardware' ? 'kind-hardware' : 'kind-steel' }
-function itemMaterialType(item) { return displayValue(firstText(item.materialTypeLabel, item.material_type_label, item.materialType, item.material_type, item.categoryName, item.category_name)) }
+function itemMaterialType(item) { return designBusinessTypeLabel(firstText(item.materialTypeLabel, item.material_type_label, item.categoryName, item.category_name, item.materialType, item.material_type), '-') }
 function itemMaterialMark(item) { return displayValue(firstText(item.materialMark, item.material_mark, item.material, item.steelGrade, item.steel_grade, itemMaterialType(item))) }
-function itemDrawingStatus(item) { return displayValue(firstText(item.drawingStatusLabel, item.drawing_status_label, item.drawingStatus, item.drawing_status, item.fileStatus, item.file_status)) }
-function itemIdleScrapResult(item) { return displayValue(firstText(item.idleScrapResultLabel, item.idle_scrap_result_label, item.idleScrapResult, item.idle_scrap_result, item.disposalResult, item.disposal_result)) }
+function itemDrawingStatus(item) { return designDrawingStatusLabel(firstText(item.drawingStatusLabel, item.drawing_status_label, item.drawingStatus, item.drawing_status, item.fileStatus, item.file_status), '-') }
+function itemIdleScrapResult(item) { return designStatusLabel(firstText(item.idleScrapResultLabel, item.idle_scrap_result_label, item.idleScrapResult, item.idle_scrap_result, item.disposalResult, item.disposal_result), '-') }
 function itemChangeReason(item) { return displayValue(firstText(item.changeReason, item.change_reason, item.modifyReason, item.modify_reason, item.repairReason, item.repair_reason)) }
 function itemStatusText(item) { return statusLabel(firstText(item.statusLabel, item.status_label, item.status, item.currentStatusLabel, item.current_status_label, '已同步')) }
 function nestedRecords(source = {}) {
@@ -1729,6 +1721,7 @@ function extractState(response = {}) {
   }
 }
 function applySessionState(state = {}) {
+  sessionState.value = state
   const stateMessages = normalizeList(state.messages)
   const previewMap = buildDesignImportPreviewMap(state)
   const nextMessages = stateMessages.map((message) => normalizeMessage(message, previewMap)).filter(messageHasDisplayContent)
@@ -1784,6 +1777,13 @@ async function sendMessage() {
       })
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
       uploadingFile = false
+      const uploadSessionId = extractDesignUploadSessionId(uploadRes)
+      if (uploadSessionId && designSheetType.value !== 'mold_repair') {
+        await waitForDesignUploadCompletion(designAiConversationApi, uploadSessionId, {
+          onStatus: (status) => updateOptimisticDesignImportStatus(uploadSessionId, status),
+          onResult: (result) => updateOptimisticDesignImportResult(uploadSessionId, result)
+        })
+      }
     }
     if (content) {
       const res = await designAiConversationApi.sendMessage(sessionId.value, content)
@@ -1792,6 +1792,7 @@ async function sendMessage() {
     const refreshed = await refreshCurrentSessionMessages(assistantCountBefore, {
       expectedWidgetType: isMoldRepairUpload ? MOLD_REPAIR_REPORT_WIDGET : ''
     })
+    if (file && !isMoldRepairUpload) startDesignImportSessionPolling(sessionId.value)
     if (!refreshed && file) {
       const fallback = isMoldRepairUpload
         ? '修改图纸已上传，差异结果仍在生成，请稍后重新进入当前会话查看。'
@@ -1810,7 +1811,47 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
+
+function updateOptimisticDesignImportStatus(uploadSessionId, status = {}) {
+  const statusText = firstText(status.drawingProcessingMessage, status.drawing_processing_message, '图纸匹配与归档处理中')
+  const processing = Boolean(status.drawingProcessing ?? status.drawing_processing)
+  messages.value = messages.value.map((message) => {
+    if (!message.interaction || extractDesignUploadSessionId(message.interaction) !== String(uploadSessionId)) return message
+    message.interaction.__preview = { ...record(message.interaction.__preview), ...status, drawingProcessing: processing, drawingProcessingMessage: statusText }
+    return message
+  })
+}
+
+function updateOptimisticDesignImportResult(uploadSessionId, result = {}) {
+  messages.value = messages.value.map((message) => {
+    if (!message.interaction || extractDesignUploadSessionId(message.interaction) !== String(uploadSessionId)) return message
+    message.interaction.__preview = { ...record(message.interaction.__preview), ...result, drawingProcessing: false, status: 'parsed', importStatus: 'pending' }
+    return message
+  })
+}
 function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
+function designImportSessionIsProcessing(state = {}) {
+  const current = record(state.procurement_design_import || state.procurementDesignImport)
+  return designUploadDrawingProcessing(current)
+    || firstText(current.importStatus, current.import_status, current.status).toLowerCase() === 'drawing_processing'
+}
+function stopDesignImportSessionPolling() { designImportSessionPollingGeneration += 1 }
+function startDesignImportSessionPolling(targetSessionId = sessionId.value) {
+  const target = firstText(targetSessionId)
+  if (!target) return
+  const generation = ++designImportSessionPollingGeneration
+  void waitForDesignAgentSessionUploadCompletion(designAiConversationApi, target, {
+    interval: 2000,
+    maxAttempts: 300,
+    extractState,
+    isCurrent: () => generation === designImportSessionPollingGeneration && currentMode.value === 'chat' && sessionId.value === target,
+    onState: (state) => {
+      if (generation === designImportSessionPollingGeneration && sessionId.value === target) applySessionState(state)
+    }
+  }).then((result) => {
+    if (result.completed && generation === designImportSessionPollingGeneration) syncSidebarSummaries()
+  }).catch(() => {})
+}
 async function refreshCurrentSessionMessages(minAssistantCount = 0, options = {}) {
   if (!sessionId.value) return false
   const expectedWidgetType = firstText(options.expectedWidgetType)
@@ -2034,19 +2075,22 @@ async function chooseDesignFile(uploadSheetType = designSheetType.value) {
   selectedFile.value = file
 }
 
-async function openTodo() { currentMode.value = 'todo'; closeSessionDrawer(); await loadTodoData() }
-async function openOrderCenter() { currentMode.value = 'orderCenter'; closeSessionDrawer(); await loadDesignOrders() }
-function startNewChat() { currentMode.value = 'chat'; sessionId.value = ''; messages.value = []; inputText.value = ''; selectedFile.value = null; closeSessionDrawer() }
+async function openTodo() { stopDesignImportSessionPolling(); currentMode.value = 'todo'; closeSessionDrawer(); await loadTodoData() }
+async function openOrderCenter() { stopDesignImportSessionPolling(); currentMode.value = 'orderCenter'; closeSessionDrawer(); await loadDesignOrders() }
+function startNewChat() { stopDesignImportSessionPolling(); currentMode.value = 'chat'; sessionId.value = ''; sessionState.value = {}; messages.value = []; inputText.value = ''; selectedFile.value = null; closeSessionDrawer() }
 function sendSuggestedPrompt(prompt) {
   inputText.value = prompt
   selectedFile.value = null
 }
 async function openHistorySession(item) {
+  stopDesignImportSessionPolling()
   currentMode.value = 'chat'; sessionId.value = item.sessionId; closeSessionDrawer(); loading.value = true
   try {
     const res = await designAiConversationApi.getSession(item.sessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
-    applySessionState(extractState(res))
+    const state = extractState(res)
+    applySessionState(state)
+    if (designImportSessionIsProcessing(state)) startDesignImportSessionPolling(item.sessionId)
   } catch (error) { toast.error(error?.message || '加载会话失败') } finally { loading.value = false }
 }
 async function deleteHistorySession(item) {
@@ -2547,6 +2591,18 @@ function isDesignImportSubmitted(interaction) {
 function showDesignImportApprovalCard(interaction) {
   return isDesignImportInteraction(interaction) && !isDesignImportSubmitted(interaction)
 }
+function designImportIsProcessing(interaction) {
+  const values = designImportValues(interaction)
+  return designUploadDrawingProcessing(values)
+}
+function designImportNoDrawingRows(interaction) {
+  if (designImportSheetType(interaction) !== 'hardware') return []
+  return designImportPreviewRows(interaction).filter((row) => {
+    const flag = firstText(designImportRowValue(row, 'drawing_flag', 'drawingFlag')).toLowerCase()
+    const status = firstText(designImportRowValue(row, 'drawing_status', 'drawingStatus')).toLowerCase()
+    return !['有图', 'has_drawing', 'available', 'true', '1'].includes(flag) && !['has_drawing', 'available'].includes(status)
+  })
+}
 function buildDesignImportPreviewMap(state = {}) {
   const map = new Map()
   const add = (source) => {
@@ -2567,15 +2623,28 @@ function normalizeDesignImportPreview(source) {
   const parseResult = record(data.parseResult || data.parse_result)
   const rows = normalizeList(data.previewRows || data.preview_rows || parseResult.previewRows || parseResult.preview_rows || data.rows || data.items)
   const key = firstText(data.idempotencyKey, data.idempotency_key, parseResult.idempotencyKey, parseResult.idempotency_key)
+  const uploadSessionId = extractDesignUploadSessionId({ ...data, parseResult })
+  const drawingProcessing = designUploadDrawingProcessing({ ...data, parseResult })
   if (!key && !rows.length && !firstText(data.fileName, data.file_name, parseResult.fileName, parseResult.file_name)) return null
   return {
-    id: key || firstText(data.id, data.parseSessionId, data.parse_session_id, data.fileName, data.file_name),
+    id: key || uploadSessionId || firstText(data.id, data.parseSessionId, data.parse_session_id, data.fileName, data.file_name),
     idempotencyKey: key,
+    uploadSessionId,
+    sessionId: uploadSessionId,
     fileName: firstText(data.displayFileName, data.display_file_name, data.originalFilename, data.original_filename, data.fileName, data.file_name, parseResult.displayFileName, parseResult.display_file_name, parseResult.originalFilename, parseResult.original_filename, parseResult.fileName, parseResult.file_name),
     sheetType: firstText(data.sheetType, data.sheet_type, parseResult.sheetType, parseResult.sheet_type),
     moldCode: firstText(data.moldCode, data.mold_code, parseResult.moldCode, parseResult.mold_code),
     totalQuantity: firstText(data.totalQuantity, data.total_quantity, parseResult.totalQuantity, parseResult.total_quantity),
     statusLabel: firstText(data.statusLabel, data.status_label, data.importStatus, data.import_status, data.status, 'parsed'),
+    drawingProcessing,
+    drawingProcessingStatus: firstText(data.drawingProcessingStatus, data.drawing_processing_status, parseResult.drawingProcessingStatus, parseResult.drawing_processing_status, drawingProcessing ? 'processing' : 'completed'),
+    drawingProcessingMessage: firstText(data.drawingProcessingMessage, data.drawing_processing_message, parseResult.drawingProcessingMessage, parseResult.drawing_processing_message),
+    duplicateUpload: Boolean(data.duplicateUpload ?? data.duplicate_upload ?? parseResult.duplicateUpload ?? parseResult.duplicate_upload),
+    duplicateRequestNo: firstText(data.duplicateRequestNo, data.duplicate_request_no, parseResult.duplicateRequestNo, parseResult.duplicate_request_no),
+    designOrderType: firstText(data.designOrderType, data.design_order_type, parseResult.designOrderType, parseResult.design_order_type),
+    designOrderSubType: firstText(data.designOrderSubType, data.design_order_sub_type, parseResult.designOrderSubType, parseResult.design_order_sub_type),
+    launchConfig: data.launchConfig || data.launch_config || parseResult.launchConfig || parseResult.launch_config,
+    launchConfigs: data.launchConfigs || data.launch_configs || parseResult.launchConfigs || parseResult.launch_configs,
     previewRows: rows,
     techRequirements: data.techRequirements || data.tech_requirements || parseResult.techRequirements || parseResult.tech_requirements || rows[0]?.techRequirements || rows[0]?.tech_requirements,
     toleranceRows: data.toleranceRows || data.tolerance_rows || parseResult.toleranceRows || parseResult.tolerance_rows,
@@ -2725,13 +2794,7 @@ function designImportDrawingRequestPath(row = {}) {
   if (resourceId) return `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/preview`
   const drawingId = designImportRowValue(raw, 'drawing_id', 'drawingId')
   if (drawingId) return `/entrust/drawing/preview-file/${encodeURIComponent(drawingId)}`
-  const fileName = designImportRowValue(raw, 'drawing_file_name', 'drawingFileName')
-  if (!fileName) return ''
-  const source = firstText(designImportRowValue(raw, 'drawing_source', 'drawingSource'))
-  if (source === '附图订购') return ''
-  const category = designImportRowValue(raw, 'drawing_part_category', 'drawingPartCategory', 'drawing_category', 'drawingCategory')
-  if (source === '米思米' && category) return `/design/upload/misumi-drawing-preview?category=${encodeURIComponent(category)}&fileName=${encodeURIComponent(fileName)}`
-  return `/design/upload/standard-drawing-preview?fileName=${encodeURIComponent(fileName)}`
+  return ''
 }
 function designImportDrawingIsImage(row = {}, requestPath = '') {
   const raw = designImportRawRow(row)
@@ -2835,6 +2898,11 @@ function designImportPreviewRow(row = {}) {
     accounting_price: designImportRowValue(row, 'attached_order_total_price', 'attachedOrderTotalPrice', 'accounting_unit_price', 'accountingUnitPrice', 'unit_price', 'unitPrice', '核算价格'),
     calculation_process: designImportRowValue(row, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess', '计算过程'),
     remark: designImportRowValue(row, 'remark', 'note'),
+    supplier_id: designImportRowValue(row, 'supplier_id', 'supplierId'),
+    supplier_name: designImportRowValue(row, 'supplier_name', 'supplierName'),
+    supplier_source: designImportRowValue(row, 'supplier_source', 'supplierSource'),
+    final_price_source: designImportRowValue(row, 'final_price_source', 'finalPriceSource'),
+    attached_square_price_coverage: designImportRowValue(row, 'attachedSquarePriceCoverage', 'attached_square_price_coverage'),
     material_mark: designImportRowValue(row, 'material_mark', 'materialMark', 'material'),
     milling_surface: designImportRowValue(row, 'milling_surface', 'millingSurface'),
     grinding: designImportRowValue(row, 'grinding'),
@@ -2862,16 +2930,24 @@ function designImportTotalQuantity(interaction) {
   if (!total) return '-'
   return Number.isInteger(total) ? String(total) : total.toFixed(3).replace(/\.?0+$/, '')
 }
-function designImportStatusLabel(interaction) { return statusLabel(firstText(designImportValues(interaction).statusLabel, designImportValues(interaction).status_label, designImportValues(interaction).importStatus, designImportValues(interaction).import_status, designImportValues(interaction).status, 'parsed')) }
+function designImportStatusLabel(interaction) {
+  const values = designImportValues(interaction)
+  if (Boolean(values.drawingProcessing ?? values.drawing_processing)) return '图纸处理中'
+  return statusLabel(firstText(values.statusLabel, values.status_label, values.importStatus, values.import_status, values.status, 'parsed'))
+}
 function designImportHiddenColumn(key) { return DESIGN_IMPORT_INTERNAL_COLUMNS.includes(key) }
 function designImportColumnLabel(key) {
   const map = {
-    seq: '序号', quantity: '数量', qty: '数量', unit: '单位', brand: '品牌', width: '宽', height: '高', length: '长', remark: '备注', weight: '重量', grinding: '研磨',
-    itemName: '名称', item_name: '名称', itemCodeFull: '编号', item_code_full: '编号', itemCode: '编码', item_code: '编码', materialName: '材料名称', material_name: '材料名称', materialMark: '材质', material_mark: '材质',
-    specification: '规格', spec_raw: '规格', specRaw: '规格', materialType: '材料类型', material_type: '材料类型', drawingFlag: '图纸', drawing_flag: '图纸', drawingName: '图纸文件', drawing_name: '图纸文件',
+    rowIndex: '序号', row_index: '序号', seq: '序号', quantity: '数量', qty: '数量', unit: '单位', brand: '品牌', width: '宽度', height: '厚度', length: '长度', remark: '备注', weight: '重量', grinding: '研磨', density: '密度',
+    itemName: '名称', item_name: '名称', partName: '零件名称', part_name: '零件名称', itemCodeFull: '编号', item_code_full: '编号', itemCode: '编码', item_code: '编码', partNo: '零件号', part_no: '零件号', materialName: '材料名称', material_name: '材料名称', materialMark: '材质', material_mark: '材质',
+    specification: '规格', spec_raw: '规格', specRaw: '规格', materialType: '材料类型', material_type: '材料类型', materialShape: '材料形状', material_shape: '材料形状', outerDiameter: '外径', outer_diameter: '外径', innerDiameter: '内径', inner_diameter: '内径', unitWeight: '单件毛重', unit_weight: '单件毛重',
+    drawingFlag: '图纸状态', drawing_flag: '图纸状态', drawingMatch: '图纸匹配', drawing_match: '图纸匹配', drawingSource: '图纸来源', drawing_source: '图纸来源', drawingName: '图纸名称', drawing_name: '图纸名称', drawingFileName: '图纸文件', drawing_file_name: '图纸文件', drawingPartCategory: '图纸分类', drawing_part_category: '图纸分类', drawingPreviewUrl: '图纸预览', drawing_preview_url: '图纸预览',
+    millingSurface: '铣面', milling_surface: '铣面', chamferC: '倒角C', chamfer_c: '倒角C', angleDegree: '角度', angle_degree: '角度', deepCooling: '深冷', deep_cooling: '深冷', heatTreatment: '热处理', heat_treatment: '热处理', hardness: '硬度', postTreatment: '后处理', post_treatment: '后处理', processingTechnology: '加工工艺', processing_technology: '加工工艺',
+    unitPrice: '材料单价', unit_price: '材料单价', materialAmount: '材料金额', material_amount: '材料金额', processUnitPrice: '工艺单价', process_unit_price: '工艺单价', processAmount: '工艺金额', process_amount: '工艺金额', totalPrice: '总金额', total_price: '总金额', calculationProcess: '计算过程', calculation_process: '计算过程', scrapMatchSummary: '闲置料匹配', scrap_match_summary: '闲置料匹配', techRequirements: '技术要求', tech_requirements: '技术要求',
+    supplierId: '供应商', supplier_id: '供应商', supplierName: '供应商名称', supplier_name: '供应商名称', supplierSource: '供应商来源', supplier_source: '供应商来源', finalPriceSource: '价格来源', final_price_source: '价格来源',
     spec: '规格范围', diag_tol: '对角公差', diagTol: '对角公差', thick_tol: '厚度公差', thickTol: '厚度公差', length_tol: '长宽公差', lengthTol: '长宽公差'
   }
-  return map[key] || key
+  return map[key] || (/^[A-Za-z][A-Za-z0-9_]*$/.test(key) ? '其他信息' : key)
 }
 function designImportTechRequirements(interaction) {
   const values = designImportValues(interaction)
@@ -2950,9 +3026,7 @@ function resolveDesignImportOrderSubType(interaction) {
   return businessType === 'repair_model' || businessType === 'change_model' ? businessType : ''
 }
 function unwrapApprovalConfig(payload) {
-  const root = record(payload)
-  const data = record(root.data)
-  return record(data.config || data.launchConfig || data.launch_config || data) || record(root.config || root.launchConfig || root.launch_config || root)
+  return normalizeDesignApprovalConfig(payload)
 }
 function cacheApprovalConfigsFromInteraction(interaction) {
   const values = designImportRawValues(interaction)
@@ -2970,60 +3044,21 @@ function cacheApprovalConfigsFromInteraction(interaction) {
   approvalConfigs.value = next
 }
 function normalizeApprovalNodes(config = {}) {
-  return normalizeList(config.nodes)
-    .map((node, index) => ({ node: record(node), index }))
-    .filter(({ node }) => firstText(node.nodeType, node.node_type) === 'approval')
-    .sort((left, right) => numberValue(left.node.nodeOrder ?? left.node.node_order, left.index) - numberValue(right.node.nodeOrder ?? right.node.node_order, right.index))
-    .map(({ node }) => node)
+  return normalizeDesignApprovalNodes(config)
 }
-function approvalNodeCode(node) { return firstText(node.nodeCode, node.node_code, node.code, node.id) }
-function approvalNodeName(node) { return firstText(node.nodeName, node.node_name, node.name, '审批节点') }
-function approvalNodeSelectionMode(node) { return firstText(node.selectionMode, node.selection_mode, 'role_auto') }
-function approvalNodeCanSelectUser(node) { return approvalNodeSelectionMode(node) === 'role_user_select' }
+function approvalNodeCode(node) { return designApprovalNodeCode(node) }
+function approvalNodeName(node) { return designApprovalNodeName(node) }
+function approvalNodeCanSelectUser(node) { return designApprovalNodeCanSelectUser(node) }
 function approvalNodeHint(node) {
   if (approvalNodeCanSelectUser(node)) return '请选择审批人'
-  const users = fixedApprovalUsers(node).map((user) => user.label).filter(Boolean)
-  return users.length ? users.join('、') : '系统自动匹配'
-}
-function normalizeCandidateUser(user, roleName = '') {
-  const item = record(user)
-  const value = firstText(item.userId, item.user_id, item.id)
-  if (!value) return null
-  return {
-    value,
-    label: firstText(item.nickName, item.nick_name, item.userName, item.user_name, item.name, value),
-    roleName: firstText(roleName, item.roleName, item.role_name),
-    deptName: firstText(item.deptName, item.dept_name)
-  }
+  const names = designApprovalFixedUserText(node)
+  return names ? `固定人员：${names}` : '按流程角色自动匹配'
 }
 function approvalNodeCandidates(node) {
-  const seen = new Set()
-  const rows = []
-  const add = (user, roleName = '') => {
-    const candidate = normalizeCandidateUser(user, roleName)
-    if (!candidate || seen.has(candidate.value)) return
-    seen.add(candidate.value)
-    rows.push(candidate)
-  }
-  normalizeList(node.candidateUsers || node.candidate_users).forEach((user) => add(user))
-  normalizeList(node.roles).forEach((role) => {
-    const roleName = firstText(role.roleName, role.role_name, role.name)
-    normalizeList(role.candidateUsers || role.candidate_users).forEach((user) => add(user, roleName))
+  return designApprovalNodeCandidates(node).map((user) => {
+    const meta = designApprovalUserMeta(user)
+    return { ...user, displayLabel: meta ? `${user.label} · ${meta}` : user.label }
   })
-  fixedApprovalUsers(node).forEach((user) => add(user, user.roleName))
-  return rows
-}
-function fixedApprovalUsers(node) {
-  const users = [
-    ...normalizeList(node.fixedApproverUsers || node.fixed_approver_users),
-    ...normalizeList(node.approverUsers || node.approver_users),
-    ...normalizeList(node.users)
-  ].map((user) => normalizeCandidateUser(user)).filter(Boolean)
-  const ids = normalizeList(node.approverUserIds || node.approver_user_ids || node.userIds || node.user_ids || node.approverIds || node.approver_ids)
-  ids.forEach((id) => {
-    if (!users.some((user) => user.value === String(id))) users.push({ value: String(id), label: String(id), roleName: '', deptName: '' })
-  })
-  return users
 }
 function approvalNodePickerIndex(node) {
   const code = approvalNodeCode(node)
@@ -3034,23 +3069,35 @@ function approvalNodeSelectedLabel(node) {
   const code = approvalNodeCode(node)
   const selected = approvalSelectedUsers.value[code]
   const candidate = approvalNodeCandidates(node).find((item) => item.value === selected)
-  return candidate ? candidate.label : '请选择审批人'
+  if (!candidate) return '请选择审批人'
+  return candidate.displayLabel || candidate.label
 }
+function approvalNodeAutoLabel(node) { return designApprovalFixedUserText(node) ? '固定人员' : '自动匹配' }
 function changeApprovalNodeUser(node, event) {
   const candidate = approvalNodeCandidates(node)[Number(event.detail?.value || 0)]
   if (!candidate) return
   approvalSelectedUsers.value = { ...approvalSelectedUsers.value, [approvalNodeCode(node)]: candidate.value }
 }
 async function loadDesignApprovalConfig() {
-  const processCode = designApprovalProcessCode(activeDesignApprovalType.value)
   const configKey = designApprovalErpType(activeDesignApprovalType.value)
-  if (approvalConfigs.value[configKey]) return
+  const interaction = activeDesignImportInteraction.value
+  const uploadSessionId = extractDesignUploadSessionId(interaction)
+  if (!uploadSessionId && approvalConfigs.value[configKey]) return
+  if (uploadSessionId && designImportIsProcessing(interaction)) {
+    approvalConfigError.value = '图纸处理完成前不能配置审批流'
+    return
+  }
   approvalConfigLoading.value = true
   approvalConfigError.value = ''
+  if (uploadSessionId) approvalConfigs.value = { ...approvalConfigs.value, [configKey]: {} }
   try {
-    const res = await designAiConversationApi.getWorkflowLaunchConfig(processCode)
+    const res = uploadSessionId
+      ? await designAiConversationApi.getDesignUploadApprovalLaunchConfig(uploadSessionId, configKey)
+      : await designAiConversationApi.getWorkflowLaunchConfig(designApprovalProcessCode(activeDesignApprovalType.value))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批流程配置读取失败')
     const config = unwrapApprovalConfig(res.data)
+    const unnamedNode = normalizeApprovalNodes(config).find((node) => approvalNodeCanSelectUser(node) && !approvalNodeCandidates(node).length)
+    if (unnamedNode) throw new Error(`${approvalNodeName(unnamedNode)}未返回可选审批人员姓名，请检查流程配置`)
     approvalConfigs.value = { ...approvalConfigs.value, [configKey]: config }
   } catch (error) {
     approvalConfigError.value = error?.message || '审批流程配置读取失败'
@@ -3075,6 +3122,10 @@ function openDesignImportConfirm(interaction) {
     return
   }
   activeDesignImportInteraction.value = interaction
+  if (designImportIsProcessing(interaction)) {
+    toast.showErrorToast('图纸处理完成前不能配置审批流')
+    return
+  }
   activeDesignApprovalType.value = initialDesignApprovalType(interaction)
   designImportRemark.value = ''
   designImportExpectedDate.value = initialDesignImportExpectedDate(interaction)
@@ -3083,6 +3134,24 @@ function openDesignImportConfirm(interaction) {
   cacheApprovalConfigsFromInteraction(interaction)
   designImportConfirmPopup.value?.open?.('bottom')
   loadDesignApprovalConfig()
+}
+async function rematchDesignImportNoDrawing(interaction) {
+  const uploadSessionId = extractDesignUploadSessionId(interaction)
+  if (!uploadSessionId || designImportRematching.value) return
+  designImportRematching.value = true
+  try {
+    const response = await designAiConversationApi.rematchDesignUploadNoDrawing(uploadSessionId)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '无图明细重新匹配失败')
+    const result = response.data || response || {}
+    updateOptimisticDesignImportResult(uploadSessionId, result)
+    const sessionRes = await designAiConversationApi.getSession(sessionId.value)
+    if (sessionRes.code === API_CODE_SUCCESS) applySessionState(extractSessionState(sessionRes))
+    toast.showSuccessToast('无图明细重新匹配完成')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '无图明细重新匹配失败')
+  } finally {
+    designImportRematching.value = false
+  }
 }
 function closeDesignImportConfirm() {
   designImportConfirmPopup.value?.close?.()
@@ -3137,6 +3206,18 @@ async function submitDesignImportConfirm() {
   if (isDesignImportSubmitted(interaction)) {
     closeDesignImportConfirm()
     return
+  }
+  if (designImportIsProcessing(interaction)) {
+    toast.showErrorToast('图纸处理完成前不能提交设计审批')
+    return
+  }
+  const importValues = designImportRawValues(interaction)
+  if (Boolean(importValues.duplicateUpload ?? importValues.duplicate_upload)) {
+    const confirmed = await confirmDialog(
+      `当前清单为重复上传${firstText(importValues.duplicateRequestNo, importValues.duplicate_request_no) ? `（已有申请：${firstText(importValues.duplicateRequestNo, importValues.duplicate_request_no)}）` : ''}，是否仍要提交？`,
+      '确认重复上传'
+    )
+    if (!confirmed) return
   }
   if (!designImportExpectedDate.value) {
     toast.error('请选择交付日期后再提交')
@@ -3230,8 +3311,14 @@ onLoad(initPage)
 onShow(() => {
   if (!initialized.value) return
   if (currentMode.value === 'todo') loadTodoData()
-  if (currentMode.value === 'chat' && sessionId.value) refreshCurrentSessionMessages()
+  if (currentMode.value === 'chat' && sessionId.value) {
+    refreshCurrentSessionMessages().then(() => {
+      if (designImportSessionIsProcessing(sessionState.value)) startDesignImportSessionPolling(sessionId.value)
+    })
+  }
 })
+onHide(stopDesignImportSessionPolling)
+onUnload(stopDesignImportSessionPolling)
 </script>
 
 <style scoped>
@@ -3493,6 +3580,9 @@ onShow(() => {
 .design-upload-preview-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:18rpx; }
 .design-upload-preview-table-scroll { width:100%; max-width:100%; overflow:hidden; }
 .design-upload-preview-empty { display:block; padding:16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; }
+.design-import-rematch { margin-top:12rpx; padding:12rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; color:#9a3412; display:flex; align-items:center; justify-content:space-between; gap:10rpx; font-size:20rpx; }
+.design-import-rematch button { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #fdba74; border-radius:8rpx; background:#fff; color:#c2410c; font-size:20rpx; }
+.design-import-rematch button[disabled] { opacity:.55; }
 .design-upload-actions { margin-top:12rpx; display:flex; justify-content:flex-end; }
 .design-tech-panel { margin:12rpx 0; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow:hidden; }
 .design-tech-head { min-height:58rpx; padding:0 14rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
