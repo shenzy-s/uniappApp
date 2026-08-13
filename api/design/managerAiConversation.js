@@ -199,9 +199,11 @@ function normalizeState(response = {}) {
   const approvalState = response.approvalState || response.data?.approvalState || response.data?.data?.approvalState
   if (!approvalState || typeof approvalState !== 'object') return state
   const profile = String(approvalState.profile || '').trim()
-  const key = profile === 'design_manager_approval' || profile === 'design_manager'
-    ? 'design_order_transfer'
-    : 'procurement_approval'
+  const key = profile === 'mold_manager_approval' || profile === 'mold_manager'
+    ? 'mold_manager_approval'
+    : profile === 'design_manager_approval' || profile === 'design_manager'
+      ? 'design_order_transfer'
+      : 'procurement_approval'
   return {
     ...state,
     [key]: approvalState
@@ -299,7 +301,7 @@ export const designManagerAiConversationApi = {
     const role = currentRoleContext()
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}${buildQuery({ itemLimit: 100, forceRefresh: true })}`
       })
       return success(data)
     } catch (error) {

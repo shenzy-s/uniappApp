@@ -191,7 +191,7 @@
             <view v-else class="state-card">暂无 ERP 业务待办。</view>
           </view>
 
-          <view v-if="roleQueueError || visibleRoleTasks.length" class="task-panel">
+          <view v-if="managerRoleKey === 'mold_manager' || roleQueueError || visibleRoleTasks.length" class="task-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
@@ -780,6 +780,15 @@
               </view>
             </view>
           </view>
+          <view v-if="approvalExpectedDateRequired" class="approval-section">
+            <text class="section-title">{{ approvalExpectedDateLabel }}</text>
+            <picker mode="date" :value="approvalExpectedDate" @change="onApprovalExpectedDateChange">
+              <view :class="['approval-date-picker', { placeholder: !approvalExpectedDate }]">
+                <text>{{ approvalExpectedDate || '请选择最终要求到货日期' }}</text>
+                <uni-icons type="calendar" size="18" color="#64748b" />
+              </view>
+            </picker>
+          </view>
           <view class="approval-section">
             <text class="section-title">{{ approvalLabels.commentTitle }}</text>
             <textarea v-model="approvalComment" class="approval-comment" auto-height maxlength="300" :placeholder="approvalLabels.commentPlaceholder" />
@@ -1028,6 +1037,7 @@ const activeApprovalSelected = ref(null)
 const activeApprovalWidget = ref(null)
 const activeApprovalInteraction = ref(null)
 const approvalComment = ref('')
+const approvalExpectedDate = ref('')
 const approvalMaterialTitle = ref('物料明细')
 const activeIdleRow = ref(null)
 const activeIdleCandidates = ref([])
@@ -1125,8 +1135,16 @@ const approvalWorkflowRows = computed(() => normalizeWorkflowRows(activeApproval
 const approvalRecordRows = computed(() => normalizeApprovalRecords(activeApprovalDetail.value))
 const approvalSummary = computed(() => buildApprovalSummary(activeApprovalDetail.value, activeApprovalWidget.value, approvalWorkflowRows.value, activeApprovalSelected.value))
 const approvalMaterialSubtitle = computed(() => displayValue(firstText(activeApprovalWidget.value?.subtitle, activeApprovalWidget.value?.title, approvalSummary.value.headline), '设计上传提交明细'))
+const approvalExpectedDateField = computed(() => normalizeList(activeApprovalInteraction.value?.schema).find((field) => {
+  const item = record(field)
+  return firstText(item.name, item.prop) === 'expectedDate' && item.type === 'date'
+}) || null)
+const approvalExpectedDateRequired = computed(() => approvalExpectedDateField.value?.required === true)
+const approvalExpectedDateLabel = computed(() => firstText(approvalExpectedDateField.value?.label, '最终要求到货日期'))
 const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeIdleRow.value), `有${activeIdleCandidates.value.length}条闲置料可匹配，请确认是否使用闲置料后再下单`))
-const visibleRoleTasks = computed(() => roleQueueItems.value.filter((task) => !isApprovalLikeTask(task)))
+const visibleRoleTasks = computed(() => managerRoleKey.value === 'mold_manager'
+  ? roleQueueItems.value
+  : roleQueueItems.value.filter((task) => !isApprovalLikeTask(task)))
 const activeApprovalConfig = computed(() => record(approvalConfigs.value[designApprovalErpType(activeDesignApprovalType.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
 const sheetTypeLabel = computed(() => {
@@ -1457,14 +1475,17 @@ function normalizeApprovalRows(rows = []) {
     })
 }
 function mergeApprovalRows(rows = []) { return normalizeApprovalRows(rows) }
+function activeApprovalStateKey() {
+  return managerRoleKey.value === 'mold_manager' ? 'mold_manager_approval' : 'design_order_transfer'
+}
 function extractApprovalRows(response = {}) {
   const state = nonEmptyRecord(response.state) || nonEmptyRecord(response.data?.state) || nonEmptyRecord(response.data?.session?.state) || nonEmptyRecord(response.sessionState) || nonEmptyRecord(response.data) || record(response)
-  const designTransfer = record(state.design_order_transfer)
-  if (designTransfer) {
-    const rows = normalizeApprovalRows(normalizeList(designTransfer.rows))
+  const activeApprovalState = nonEmptyRecord(state[activeApprovalStateKey()])
+  if (activeApprovalState) {
+    const rows = normalizeApprovalRows(normalizeList(activeApprovalState.rows))
     return {
       rows,
-      total: Number(designTransfer.total || rows.length) || rows.length
+      total: Number(activeApprovalState.total || rows.length) || rows.length
     }
   }
   const candidates = [
@@ -1483,6 +1504,7 @@ function extractApprovalRows(response = {}) {
     response.approvalState,
     response.data?.approvalState,
     response.data?.data?.approvalState,
+    state.mold_manager_approval,
     response.state,
     response.data,
     response
@@ -3015,6 +3037,7 @@ function approvalDetailPayload(row = {}) {
   const identity = approvalIdentity(row)
   const taskId = approvalTaskIdFromSource(row)
   const sourceMode = approvalSourceModeFromSource(row)
+  const businessType = firstText(row.businessType, row.business_type)
   return {
     ...payloadOf(row),
     ...record(row),
@@ -3023,10 +3046,20 @@ function approvalDetailPayload(row = {}) {
     taskId,
     instanceId: approvalInstanceIdFromSource(row),
     sourceMode: firstText(sourceMode, taskId ? 'workflow' : ''),
-    businessType: firstText(row.businessType, row.business_type, row.type, 'design_order'),
+    ...(businessType ? { businessType } : {}),
     processCode: firstText(approvalProcessCodeFromSource(row), row.processCode, row.process_code)
   }
 }
+
+function syncApprovalFormValues(interaction = null) {
+  const values = record(interaction?.values)
+  approvalExpectedDate.value = firstText(values.expectedDate, values.expected_date).slice(0, 10)
+}
+
+function onApprovalExpectedDateChange(event = {}) {
+  approvalExpectedDate.value = firstText(event.detail?.value).slice(0, 10)
+}
+
 async function refreshActiveApprovalDetail() {
   const row = await resolveCurrentApprovalRow(activeApprovalSelected.value || activeApprovalDetail.value, true)
   if (!row) return
@@ -3040,6 +3073,7 @@ async function refreshActiveApprovalDetail() {
   activeApprovalDetail.value = { ...parsed.detail, selected: row }
   activeApprovalWidget.value = parsed.widget
   activeApprovalInteraction.value = parsed.interaction
+  syncApprovalFormValues(parsed.interaction)
 }
 async function refreshIdleDecisionContext(row = {}) {
   const orderKey = firstText(row.__orderKey, activeIdleOrderKey.value)
@@ -3832,6 +3866,25 @@ function extractApprovalDetailResponse(res = {}, fallback = {}) {
   const detail = record(payload.detail || payload.approvalDetail || payload.approval_detail || data.detail || data.approvalDetail || data.approval_detail || (isDirectErpDetail ? payload : null) || transferDetail || payload || data)
   return { detail: Object.keys(detail).length ? detail : fallback, widget, interaction, state }
 }
+function approvalActionResult(res = {}) {
+  const data = record(res.data)
+  const payload = nonEmptyRecord(data.data) || data
+  const approvalState = record(payload.approvalState || payload.approval_state || data.approvalState || data.approval_state)
+  const decision = firstText(payload.decision, data.decision)
+  const status = firstText(approvalState.status).toLowerCase()
+  return {
+    submitted: decision.endsWith('.submitted') || status.includes('submitted'),
+    message: firstText(
+      payload.assistant_message,
+      payload.assistantMessage,
+      data.assistant_message,
+      data.assistantMessage,
+      payload.message,
+      data.message
+    ),
+    state: res.state || data.state || payload.state || null
+  }
+}
 async function openApprovalDetail(row) {
   const resolvedRow = await resolveCurrentApprovalRow(row, !approvalTaskIdFromSource(row))
   const identity = approvalIdentity(resolvedRow)
@@ -3845,11 +3898,12 @@ async function openApprovalDetail(row) {
   activeApprovalWidget.value = null
   activeApprovalInteraction.value = null
   approvalComment.value = ''
+  approvalExpectedDate.value = ''
   approvalDetailLoading.value = true
   approvalPopup.value?.open('bottom')
   try {
     const id = await ensureResidentSession()
-    if (!id) throw new Error('缺少设计主管会话')
+    if (!id) throw new Error(`缺少${managerLabel.value}会话`)
     const res = await designManagerAiConversationApi.openApprovalDetail(id, approvalDetailPayload(resolvedRow))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || approvalLabels.detailOpenFailed)
     const parsed = extractApprovalDetailResponse(res, resolvedRow)
@@ -3860,6 +3914,7 @@ async function openApprovalDetail(row) {
     activeApprovalDetail.value = { ...detail, selected: activeApprovalSelected.value }
     activeApprovalWidget.value = detailMatches || taskId ? parsed.widget : null
     activeApprovalInteraction.value = detailMatches || taskId ? parsed.interaction : null
+    syncApprovalFormValues(activeApprovalInteraction.value)
   } catch (error) {
     toast.showErrorToast(error?.message || approvalLabels.detailOpenFailed)
   } finally {
@@ -3868,6 +3923,10 @@ async function openApprovalDetail(row) {
 }
 async function submitApproval(action) {
   if (!activeApprovalDetail.value) return
+  if (action === 'approve' && approvalExpectedDateRequired.value && !approvalExpectedDate.value) {
+    toast.showErrorToast('请选择最终要求到货日期后再通过审批')
+    return
+  }
   if (action === 'reject' && !approvalComment.value.trim()) {
     toast.showErrorToast('驳回时请填写审批意见')
     return
@@ -3880,16 +3939,16 @@ async function submitApproval(action) {
     const values = record(activeApprovalInteraction.value?.values)
     const valuesMatch = sameApprovalIdentity(values, resolvedRow)
     const identity = approvalIdentity(resolvedRow)
-    const requestId = firstText(identity.requestId, detailMatches ? approvalIdentity(detail).requestId : '', valuesMatch ? approvalIdentity(values).requestId : '')
+    const requestId = firstText(valuesMatch ? approvalIdentity(values).requestId : '', identity.requestId, detailMatches ? approvalIdentity(detail).requestId : '')
     const taskId = firstText(
+      valuesMatch ? firstText(values.taskId, values.task_id) : '',
       approvalTaskIdFromSource(resolvedRow),
-      detailMatches ? approvalTaskIdFromSource(detail) : '',
-      valuesMatch ? firstText(values.taskId, values.task_id) : ''
+      detailMatches ? approvalTaskIdFromSource(detail) : ''
     )
     const sourceMode = firstText(
+      valuesMatch ? firstText(values.sourceMode, values.source_mode) : '',
       approvalSourceModeFromSource(resolvedRow),
       detailMatches ? approvalSourceModeFromSource(detail) : '',
-      valuesMatch ? firstText(values.sourceMode, values.source_mode) : '',
       taskId ? 'workflow' : 'design_order_direct'
     )
     if (sourceMode === 'workflow' && !taskId) throw new Error('未找到当前审批任务 ID，请刷新待办后重试')
@@ -3899,25 +3958,63 @@ async function submitApproval(action) {
       detailMatches ? approvalBusinessVersionFromSource(detail) : '',
       approvalBusinessVersionFromSource(resolvedRow)
     )
+    const businessType = firstText(
+      values.businessType,
+      values.business_type,
+      resolvedRow.businessType,
+      resolvedRow.business_type,
+      detail.businessType,
+      detail.business_type
+    )
+    const processCode = firstText(
+      values.processCode,
+      values.process_code,
+      approvalProcessCodeFromSource(resolvedRow),
+      detailMatches ? approvalProcessCodeFromSource(detail) : ''
+    )
+    const instanceId = firstText(
+      values.instanceId,
+      values.instance_id,
+      approvalInstanceIdFromSource(resolvedRow),
+      detailMatches ? approvalInstanceIdFromSource(detail) : ''
+    )
+    const idempotencyKey = firstText(
+      values.idempotencyKey,
+      values.idempotency_key,
+      approvalIdempotencyKeyFromSource(resolvedRow),
+      detailMatches ? approvalIdempotencyKeyFromSource(detail) : '',
+      `${managerRoleKey.value}-approval-${taskId || requestId}-${action}-${Date.now()}`
+    )
     const id = await ensureResidentSession()
     if (!id) throw new Error('缺少设计主管会话')
     const res = await designManagerAiConversationApi.submitApprovalAction(id, {
       ...values,
       action,
-      comment: approvalComment.value || (action === 'reject' ? '设计主管驳回' : '设计主管通过'),
+      comment: approvalComment.value || (action === 'reject' ? `${managerLabel.value}驳回` : '同意'),
+      ...(action === 'approve' && approvalExpectedDateRequired.value ? { expectedDate: approvalExpectedDate.value } : {}),
       requestNo: firstText(identity.requestNo, approvalRequestNo(resolvedRow)),
       requestId,
       ...(taskId ? { taskId } : {}),
       version: firstText(approvalVersionFromSource(resolvedRow), detailMatches ? approvalVersionFromSource(detail) : ''),
-      idempotencyKey: firstText(approvalIdempotencyKeyFromSource(resolvedRow), detailMatches ? approvalIdempotencyKeyFromSource(detail) : ''),
       sourceMode,
-      instanceId: firstText(approvalInstanceIdFromSource(resolvedRow), detailMatches ? approvalInstanceIdFromSource(detail) : ''),
-      processCode: firstText(approvalProcessCodeFromSource(resolvedRow), detailMatches ? approvalProcessCodeFromSource(detail) : ''),
-      businessType: firstText(resolvedRow.businessType, resolvedRow.business_type, detail.businessType, detail.business_type, 'design_order'),
+      ...(instanceId ? { instanceId } : {}),
+      ...(processCode ? { processCode } : {}),
+      ...(businessType ? { businessType } : {}),
       ...(businessVersion ? { approvalVersion: businessVersion } : {}),
-      idempotencyKey: `design-manager-approval-${taskId || requestId}-${action}-${Date.now()}`
+      idempotencyKey
     })
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批提交失败')
+    const actionResult = approvalActionResult(res)
+    if (!actionResult.submitted) {
+      throw new Error(actionResult.message || '审批未提交成功，请刷新审批详情后重试')
+    }
+    if (actionResult.state) {
+      sessionState.value = actionResult.state
+      const inbox = extractApprovalRows({ data: res.data, state: actionResult.state, sessionState: actionResult.state })
+      approvalRows.value = inbox.rows
+      approvalTotal.value = inbox.total
+    }
+    toast.showSuccessToast(action === 'reject' ? '已驳回，待办已刷新' : '已通过，待办已刷新')
     approvalPopup.value?.close()
     await Promise.all([loadErpRoleTodos(), loadApprovalInbox(), loadRoleQueue()])
   } catch (error) {
@@ -3996,6 +4093,10 @@ onLoad(async (options = {}) => {
 })
 onShow(() => {
   if (!initialized.value) return
+  if (currentMode.value === 'todo') {
+    loadTodoPage()
+    return
+  }
   if (currentMode.value === 'orderCenter') loadDesignOrders()
   if (currentMode.value === 'chat' && sessionId.value) {
     designManagerAiConversationApi.getSession(sessionId.value).then((res) => {
@@ -4363,6 +4464,8 @@ onUnload(stopDesignImportSessionPolling)
 .approval-node-comment { margin-top:10rpx; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; display:flex; gap:8rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
 .approval-node-comment text:first-child { color:#94a3b8; }
 .approval-comment { min-height:120rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#0f172a; font-size:24rpx; line-height:1.45; box-sizing:border-box; }
+.approval-date-picker { height:68rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.approval-date-picker.placeholder { color:#94a3b8; }
 .approval-actions { flex:0 0 auto; padding-top:16rpx; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
 .reject-btn,.approve-btn { height:72rpx; margin:0; border:0; border-radius:12rpx; color:#fff; font-size:27rpx; font-weight:900; }
 .reject-btn { background:#ef4444; }
