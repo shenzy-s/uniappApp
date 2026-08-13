@@ -130,6 +130,27 @@ export const materialIOApi = {
     }
   },
 
+  async listPurchaseOrders({ query = '', limit = 1000 } = {}) {
+    try {
+      const params = { pageNum: 1, pageSize: limit }
+      const keyword = normalizeText(query)
+      if (keyword.length > 0) params.orderNo = keyword
+      const res = await http.get('/purchase/order/list', params)
+      return success(Array.isArray(res?.rows) ? res.rows : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '加载采购订单失败'))
+    }
+  },
+
+  async getPurchaseOrderDetails(orderId) {
+    try {
+      const res = await http.get(`/purchase/order/detail/list/${encodeURIComponent(orderId)}`)
+      return success(Array.isArray(res?.data) ? res.data : [], 'success')
+    } catch (error) {
+      return failure(messageText(error?.message, '加载采购订单明细失败'))
+    }
+  },
+
   async listProcessorPartners() {
     try {
       const res = await http.get('/entrust/arrival-confirm/suppliers')
@@ -234,6 +255,23 @@ export const materialIOApi = {
       }
     } catch (error) {
       return failure(messageText(error?.message, '加载入库确认列表失败'))
+    }
+  },
+
+  async listSupplierDeliveryRejectionRecords(query = {}) {
+    try {
+      const params = Object.fromEntries(
+        Object.entries(query).filter(([, value]) => value !== undefined && value !== null && value !== '')
+      )
+      const res = await http.get('/purchase/arrival-confirm/rejection-records', params)
+      return {
+        code: res?.code ?? API_CODE_SUCCESS,
+        message: messageText(res?.msg || res?.message, 'success'),
+        rows: Array.isArray(res?.rows) ? res.rows : [],
+        total: Number(res?.total ?? 0)
+      }
+    } catch (error) {
+      return failure(messageText(error?.message, '加载供应商拒收记录失败'))
     }
   },
 

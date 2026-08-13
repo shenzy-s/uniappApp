@@ -936,6 +936,12 @@
           "style": {
             "navigationBarTitleText": "修改发货单"
           }
+        },
+        {
+          "path": "rejection-records",
+          "style": {
+            "navigationBarTitleText": "供应商拒收记录"
+          }
         }
       ]
     },
