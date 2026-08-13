@@ -28,6 +28,21 @@
         <view v-if="state.imageLoading" class="drawing-preview-image-state">图纸加载中</view>
         <view v-if="state.imageError" class="drawing-preview-image-state error">{{ state.imageError }}</view>
       </view>
+      <!-- #ifdef H5 -->
+      <view v-else-if="state.mode === 'pdf' && state.documentUrl" class="drawing-preview-document-wrap">
+        <iframe
+          class="drawing-preview-document"
+          :src="state.documentUrl"
+          title="采购图纸 PDF 预览"
+        />
+      </view>
+      <!-- #endif -->
+      <!-- #ifndef H5 -->
+      <view v-else-if="state.mode === 'pdf' && state.documentUrl" class="drawing-preview-state document-action">
+        <text>PDF 图纸已加载，可使用系统文档预览器查看。</text>
+        <button class="drawing-preview-open-document" @click="openPdfDocument">打开 PDF 图纸</button>
+      </view>
+      <!-- #endif -->
       <scroll-view v-else-if="state.mode === 'dxf'" scroll-x scroll-y class="drawing-preview-cad-scroll">
         <view class="drawing-preview-canvas-wrap" :style="canvasStyle">
           <canvas
@@ -61,6 +76,7 @@ const state = reactive({
   fileName: '',
   mode: '',
   imageUrl: '',
+  documentUrl: '',
   dxfText: '',
   notice: '',
   releaseUrl: '',
@@ -72,6 +88,7 @@ const canvasStyle = computed(() => `width:${canvasWidth}px;height:${canvasHeight
 const previewModeLabel = computed(() => {
   if (state.mode === 'image') return '图片'
   if (state.mode === 'dxf') return 'CAD'
+  if (state.mode === 'pdf') return 'PDF'
   return '文件'
 })
 
@@ -80,6 +97,7 @@ function open(options = {}) {
   state.fileName = options.fileName || ''
   state.mode = options.mode || ''
   state.imageUrl = options.imageUrl || ''
+  state.documentUrl = options.documentUrl || options.pdfUrl || ''
   state.dxfText = options.dxfText || ''
   state.notice = options.notice || options.error || ''
   state.releaseUrl = options.releaseUrl || ''
@@ -104,6 +122,7 @@ function handlePopupChange(event = {}) {
   state.fileName = ''
   state.mode = ''
   state.imageUrl = ''
+  state.documentUrl = ''
   state.dxfText = ''
   state.notice = ''
   state.releaseUrl = ''
@@ -134,6 +153,20 @@ function handleImageError(event = {}) {
 function previewImage() {
   if (!state.imageUrl) return
   uni.previewImage({ current: state.imageUrl, urls: [state.imageUrl] })
+}
+
+function openPdfDocument() {
+  if (!state.documentUrl) return
+  if (typeof uni.openDocument !== 'function') {
+    uni.showToast({ title: '当前设备暂不支持 PDF 预览', icon: 'none' })
+    return
+  }
+  uni.openDocument({
+    filePath: state.documentUrl,
+    fileType: 'pdf',
+    showMenu: true,
+    fail: () => uni.showToast({ title: 'PDF 图纸打开失败', icon: 'none' })
+  })
 }
 
 function fitTransform(bounds) {
@@ -243,6 +276,11 @@ defineExpose({ open, close })
 .drawing-preview-image.is-loading { opacity: 0.01; }
 .drawing-preview-image-state { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 260rpx; max-width: 82%; padding: 24rpx 28rpx; border-radius: 10rpx; background: rgba(15, 23, 42, 0.82); color: #fff; font-size: 24rpx; line-height: 1.45; text-align: center; box-sizing: border-box; }
 .drawing-preview-image-state.error { background: rgba(127, 29, 29, 0.88); }
+.drawing-preview-document-wrap { width: 100%; height: min(72vh, 920px); min-height: 520rpx; overflow: hidden; background: #e5e7eb; }
+.drawing-preview-document { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.drawing-preview-state.document-action { min-height: 420rpx; flex-direction: column; gap: 24rpx; background: #f8fafc; }
+.drawing-preview-open-document { min-width: 260rpx; height: 72rpx; margin: 0; padding: 0 28rpx; border: 1rpx solid #bfdbfe; border-radius: 8rpx; background: #eff6ff; color: #2563eb; font-size: 24rpx; font-weight: 800; line-height: 72rpx; }
+.drawing-preview-open-document::after { border: 0; }
 .drawing-preview-cad-scroll { width: 100%; height: min(68vh, 780px); background: #050505; }
 .drawing-preview-canvas-wrap { background: #050505; }
 .drawing-preview-canvas { display: block; background: #050505; }

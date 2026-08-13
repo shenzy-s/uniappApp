@@ -236,6 +236,12 @@ function imageMimeTypeFromBytes(bytes = new Uint8Array()) {
   return ''
 }
 
+function resourceStartsWithPdf(resource = {}) {
+  const bytes = resourceBytes(resource)
+  return bytes.length >= 5 &&
+    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
+}
+
 export function drawingResourceMimeType(resource = {}, fallback = '') {
   const declaredType = String(resource.contentType || drawingResponseHeader(resource, 'content-type') || '').split(';')[0].trim().toLowerCase()
   const imageType = imageMimeTypeFromBytes(resourceBytes(resource))
@@ -290,6 +296,7 @@ export function drawingResourceObjectUrl(resource = {}, contentType = '') {
 function drawingPreviewExtension(contentType = '', fileName = '') {
   const normalizedType = String(contentType || '').split(';')[0].trim().toLowerCase()
   const byMimeType = {
+    'application/pdf': '.pdf',
     'image/png': '.png',
     'image/jpeg': '.jpg',
     'image/gif': '.gif',
@@ -298,7 +305,7 @@ function drawingPreviewExtension(contentType = '', fileName = '') {
     'image/svg+xml': '.svg',
   }[normalizedType]
   if (byMimeType) return byMimeType
-  const matched = String(fileName || '').match(/\.(png|jpe?g|gif|bmp|webp|svg)(?:[?#].*)?$/i)
+  const matched = String(fileName || '').match(/\.(pdf|png|jpe?g|gif|bmp|webp|svg)(?:[?#].*)?$/i)
   return matched ? `.${matched[1].toLowerCase().replace('jpeg', 'jpg')}` : '.png'
 }
 
@@ -449,6 +456,12 @@ export function isImageDrawingResource(resource = {}) {
   const prefix = resourceTextPrefix(resource)
   if (prefix.startsWith('<svg') || (prefix.startsWith('<?xml') && prefix.includes('<svg'))) return true
   return [url, fileName].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(String(value || '')))
+}
+
+export function isPdfDrawingResource(resource = {}, values = []) {
+  const normalizedType = String(drawingResourceMimeType(resource, resource.contentType) || '').toLowerCase()
+  if (normalizedType.includes('application/pdf') || resourceStartsWithPdf(resource)) return true
+  return values.some((value) => /\.pdf(?:[?#].*)?$/i.test(String(value || '')))
 }
 
 export async function isDxfDrawingResource(resource = {}, values = []) {

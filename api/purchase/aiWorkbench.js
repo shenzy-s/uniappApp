@@ -29,7 +29,7 @@ function erpApiUrl(path) {
   return String(path).startsWith('http') ? path : `${base}${String(path).startsWith('/') ? path : `/${path}`}`
 }
 
-function procurementAuthHeader() {
+function procurementAuthHeader(activeRoleKey = '') {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
@@ -41,16 +41,19 @@ function procurementAuthHeader() {
     header['x-erp-token'] = `Bearer ${token}`
     header['x-erp-authorization'] = `Bearer ${token}`
   }
+  if (hasText(activeRoleKey)) {
+    header['x-agent-role-resident'] = String(activeRoleKey).trim().toLowerCase()
+  }
   return header
 }
 
-function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT, activeRoleKey = '' }) {
   return new Promise((resolve, reject) => {
     uni.request({
       url: caigouUrl(url),
       method,
       data,
-      header: procurementAuthHeader(),
+      header: procurementAuthHeader(activeRoleKey),
       timeout,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -570,6 +573,7 @@ export const purchaseAiWorkbenchApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}`,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -584,6 +588,7 @@ export const purchaseAiWorkbenchApi = {
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups`,
         method: 'PUT',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -597,6 +602,7 @@ export const purchaseAiWorkbenchApi = {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups/${encodeURIComponent(clientGroupKey)}`,
         method: 'DELETE',
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -611,6 +617,7 @@ export const purchaseAiWorkbenchApi = {
         url: '/api/procurement/split-adjustments/preview',
         method: 'POST',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))

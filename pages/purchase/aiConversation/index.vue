@@ -1423,6 +1423,7 @@ import {
   drawingAuthHeader,
   drawingResourceMimeType,
   drawingResourcePreviewUrl,
+  isPdfDrawingResource,
   drawingResourceText,
   fetchDrawingPreviewResource,
   isDxfDrawingResource,
@@ -4124,6 +4125,19 @@ async function previewTodoDetailDrawing(detail = {}, owner = null) {
       fileName,
       size: resource.buffer?.byteLength || resource.data?.byteLength || 0
     })
+    if (isPdfDrawingResource(resource, [url, fileName, info.previewUrl, info.downloadUrl])) {
+      const previewResource = await drawingResourcePreviewUrl(resource, contentType || 'application/pdf', fileName)
+      const documentUrl = previewResource.imageUrl
+      if (!documentUrl) throw new Error('PDF 图纸预览加载失败')
+      drawingPreviewDialog.value?.open({
+        mode: 'pdf',
+        title: todoDetailName(drawingDetail) || info.fileName || '采购图纸',
+        fileName,
+        documentUrl,
+        releaseUrl: previewResource.releaseUrl
+      })
+      return
+    }
     if (
       isImageDrawingResource({ ...resource, contentType, url, fileName }) ||
       todoDetailDrawingIsImage(detail, url, res) ||
@@ -5414,14 +5428,22 @@ function openSplitAdjustment(todo = {}) {
     toast.showErrorToast('缺少采购申请 ID，无法维护临时分组。')
     return
   }
-  splitAdjustmentTarget.value = {
-    requestId,
-    taskId: todoBuyerTaskId(todo)
-  }
+  // Do not stack the full-screen adjustment editor on top of uni-popup.
+  // Its transition mask can remain above nested native pickers and consume taps.
+  publishInquiryPopup.value?.close?.()
+  setTimeout(() => {
+    splitAdjustmentTarget.value = {
+      requestId,
+      taskId: todoBuyerTaskId(todo)
+    }
+  }, 320)
 }
 
 function closeSplitAdjustment() {
   splitAdjustmentTarget.value = null
+  if (publishInquiryTarget.value) {
+    setTimeout(() => publishInquiryPopup.value?.open?.(), 50)
+  }
 }
 
 async function handleSplitAdjustmentSaved() {
