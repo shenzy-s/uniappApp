@@ -947,7 +947,7 @@ import { authGuard } from '../router/guard'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
-import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../../../utils/designUploadSession'
+import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -961,7 +961,7 @@ import {
   designStatusLabel,
   normalizeDesignApprovalConfig,
   normalizeDesignApprovalNodes
-} from '../../../utils/designApproval'
+} from '../utils/designApproval'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif

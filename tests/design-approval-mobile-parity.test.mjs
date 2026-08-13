@@ -6,7 +6,7 @@ function read(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 }
 
-const helperSource = read('utils/designApproval.js')
+const helperSource = read('pages/design/utils/designApproval.js')
 const helper = await import(`data:text/javascript;base64,${Buffer.from(helperSource).toString('base64')}`)
 const uploadPage = read('pages/design/upload/index.vue')
 const designerPage = read('pages/design/aiConversation/index.vue')
@@ -90,7 +90,7 @@ test('known design codes are Chinese and unknown machine codes are not exposed',
 
 test('all mobile design approval entry points use the shared Web-compatible adapter', () => {
   for (const page of [uploadPage, designerPage, managerPage]) {
-    assert.match(page, /from '\.\.\/\.\.\/\.\.\/utils\/designApproval'/)
+    assert.match(page, /from '\.\.\/utils\/designApproval'/)
     assert.match(page, /designApprovalNodeCandidates/)
     assert.match(page, /normalizeDesignApprovalConfig/)
   }

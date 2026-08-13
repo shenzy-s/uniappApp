@@ -8,13 +8,13 @@ function read(path) {
 
 const rootUploadApi = read('api/design/upload.js')
 const subpackageUploadApi = read('pages/design/api/design/upload.js')
-const sessionHelper = read('utils/designUploadSession.js')
+const sessionHelper = read('pages/design/utils/designUploadSession.js')
 const uploadPage = read('pages/design/upload/index.vue')
 const designerPage = read('pages/design/aiConversation/index.vue')
 const managerPage = read('pages/design/managerAiConversation/index.vue')
 const designerApi = read('api/design/aiConversation.js')
 const managerApi = read('api/design/managerAiConversation.js')
-const approvalHelper = read('utils/designApproval.js')
+const approvalHelper = read('pages/design/utils/designApproval.js')
 
 test('design upload session APIs cover async drawing, result, approval, and rematch routes', () => {
   const normalizeAdapterPath = (source) => source.replace(

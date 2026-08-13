@@ -429,7 +429,7 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { designOrderApi } from '../api/design/order'
-import { designBusinessTypeLabel, designCodeLabel, designStatusLabel } from '../../../utils/designApproval'
+import { designBusinessTypeLabel, designCodeLabel, designStatusLabel } from '../utils/designApproval'
 
 const PAGE_SIZE = 20
 const IDLE_DECISION_STAGE_CODE = 'approval_confirm'
