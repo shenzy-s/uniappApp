@@ -773,7 +773,7 @@ import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { designUploadApi } from '../api/design/upload'
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
-import { designUploadDrawingProcessing, designUploadDrawingStatus, designUploadHasDrawingStatus } from '../utils/designUploadSession'
+import { designUploadDrawingProcessing, designUploadDrawingStatus, designUploadHasDrawingStatus } from '../../../utils/designUploadSession'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -785,7 +785,7 @@ import {
   designCodeLabel,
   designDrawingStatusLabel,
   normalizeDesignApprovalConfig
-} from '../utils/designApproval'
+} from '../../../utils/designApproval'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
