@@ -19,17 +19,6 @@
     >
       <template #top>
         <view class="top-panel">
-          <view class="summary-card">
-            <view class="summary-main">
-              <text class="page-title">项目管理</text>
-              <text class="page-subtitle">同步电脑端数据管理项目管理，维护项目编号、合同、类型、委外和项目进度状态</text>
-            </view>
-            <view class="summary-badge">
-              <text>{{ total || rows.length }}</text>
-              <text>项</text>
-            </view>
-          </view>
-
           <view class="query-toolbar">
             <uni-search-bar v-model="keyword" class="search-bar" radius="18" placeholder="搜索项目编号/名称/合同" cancel-button="none" bg-color="#ffffff" @confirm="handleSearch" @clear="handleSearch" />
             <button :class="filterVisible ? 'filter-btn active' : 'filter-btn'" @click="openFilter">

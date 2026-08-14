@@ -123,7 +123,8 @@ export const materialIOApi = {
 
   async getSupplierDeliveryDetail(deliveryId) {
     try {
-      const res = await http.get(`/material/mobile/supplier-deliveries/${deliveryId}`)
+      // 供应商发货单详情复用 Web 端正式契约，带回总重量/单件毛重字段。
+      const res = await http.get(`/purchase/supplier-delivery/${encodeURIComponent(deliveryId)}`)
       return success(res?.data || res || {}, 'success')
     } catch (error) {
       return failure(messageText(error?.message, 'load supplier delivery detail failed'))

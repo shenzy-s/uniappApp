@@ -50,7 +50,7 @@ test('mobile supplier inbound matches Web supplier delivery selection', () => {
   assert.ok(supplierFieldIndex >= 0)
   assert.ok(deliveryFieldIndex > supplierFieldIndex)
   assert.match(api, /http\.get\('\/material\/mobile\/supplier-deliveries', params\)/)
-  assert.match(api, /http\.get\(`\/material\/mobile\/supplier-deliveries\/\$\{deliveryId\}`\)/)
+  assert.match(api, /http\.get\(`\/purchase\/supplier-delivery\/\$\{encodeURIComponent\(deliveryId\)\}`\)/)
   assert.doesNotMatch(api, /purchase-inbound-orders|purchase-inbound-details/)
   assert.doesNotMatch(sharedApi, /purchase-inbound-orders|purchase-inbound-details/)
   assert.doesNotMatch(page, /orderPopup|loadPurchaseInboundOrders|loadPurchaseInboundDetails/)
@@ -62,6 +62,20 @@ test('mobile supplier inbound matches Web supplier delivery selection', () => {
   assert.match(page, /missingSourceDetail\.materialName[\s\S]*缺少发货明细来源/)
   assert.match(page, /const invalidQuantityDetail = inboundDetails\.value\.find/)
   assert.match(page, /invalidQuantityDetail\.materialName[\s\S]*入库数量/)
+})
+
+test('mobile supplier inbound exposes and submits the Web weight fields', () => {
+  const page = read('pages/material-inbound/index.vue')
+  const draftStore = read('pages/material-inbound/store/materialInboundDraft.js')
+  assert.match(page, /总重量\(KG\)/)
+  assert.match(page, /入库实际重量\(KG\)/)
+  assert.match(page, /重量差异/)
+  assert.match(page, /v-model="actualWeightText"/)
+  assert.match(page, /actualWeight - weight/)
+  assert.match(page, /missingActualWeight[\s\S]*请填写入库实际重量/)
+  assert.match(page, /weight: optionalNumber\(item\.weight, 3\)/)
+  assert.match(page, /actualWeight: optionalNumber\(item\.actualWeight, 3\)/)
+  assert.match(draftStore, /actualWeight: item\.actualWeight \?\? null/)
 })
 
 test('加工商入库使用委外待入库接口并提交完整来源字段', () => {

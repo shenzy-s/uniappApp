@@ -4,7 +4,7 @@ export const ACTIVE_ENV = 'test'
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.57',
+    host: '192.168.3.56',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080

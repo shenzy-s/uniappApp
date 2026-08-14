@@ -229,8 +229,25 @@
             </view>
           </view>
 
+          <view v-if="isSupplierMode" class="weight-grid">
+            <view class="weight-item">
+              <text class="info-label">总重量(KG)</text>
+              <text class="weight-value">{{ optionalNumText(item.weight, 3) }}</text>
+            </view>
+            <view class="weight-item">
+              <text class="info-label">入库实际重量(KG)</text>
+              <text :class="item.actualWeight == null ? 'weight-value pending' : 'weight-value'">
+                {{ item.actualWeight == null ? '待填写' : numText(item.actualWeight, 3) }}
+              </text>
+            </view>
+            <view class="weight-item">
+              <text class="info-label">重量差异</text>
+              <text :class="weightDifferenceClass(item)">{{ weightDifferenceText(item) }}</text>
+            </view>
+          </view>
+
           <view class="detail-footer">
-            <text class="detail-entry">点击修改数量和备注</text>
+            <text class="detail-entry">{{ isSupplierMode ? '点击修改数量、实际重量和备注' : '点击修改数量和备注' }}</text>
             <uni-icons type="right" size="18" color="#2f7df6" />
           </view>
         </view>
@@ -484,6 +501,30 @@
           />
         </view>
 
+        <template v-if="isSupplierMode">
+          <view class="weight-preview">
+            <view>
+              <text class="info-label">总重量(KG)</text>
+              <text class="weight-value">{{ optionalNumText(selectedDetail?.weight, 3) }}</text>
+            </view>
+            <view>
+              <text class="info-label">重量差异</text>
+              <text :class="actualWeightDifferenceClass">{{ actualWeightDifferenceText }}</text>
+            </view>
+          </view>
+
+          <view class="field-block">
+            <text :class="selectedDetail?.weight != null ? 'label required' : 'label'">入库实际重量(KG)</text>
+            <uni-easyinput
+              v-model="actualWeightText"
+              type="digit"
+              placeholder="请输入入库实际重量"
+              :input-border="false"
+              :styles="easyInputStyles"
+            />
+          </view>
+        </template>
+
         <view class="field-block">
           <text class="label">明细备注</text>
           <uni-easyinput
@@ -563,6 +604,7 @@ const loadingDetails = ref(false)
 const savingInbound = ref(false)
 const selectedDetail = ref(null)
 const quantityText = ref('')
+const actualWeightText = ref('')
 const detailRemark = ref('')
 const dateYearOptions = ref(buildYearOptions())
 const dateMonthOptions = ref(Array.from({ length: 12 }, (_, index) => index + 1))
@@ -615,6 +657,7 @@ const userPartnerId = computed(() => userInfo.value.partnerId ?? userInfo.value.
 const userPartnerName = computed(() => userInfo.value.partnerName ?? userInfo.value.partner_name ?? '')
 const isProcessorMode = computed(() => entryMode.value === 'processor')
 const isPurchaseOrderMode = computed(() => entryMode.value === 'order')
+const isSupplierMode = computed(() => entryMode.value === 'supplier')
 const pageTitle = computed(() => isProcessorMode.value ? '加工商入库' : isPurchaseOrderMode.value ? '采购订单入库' : '供应商入库')
 const pageDescription = computed(() => isProcessorMode.value
   ? '按加工商发货单带出待入库零件'
@@ -687,7 +730,7 @@ const detailTipText = computed(() => {
   if (isProcessorMode.value && !inboundForm.deliveryId) return `请选择${partnerLabel.value}和${deliveryLabel.value}`
   if (!isProcessorMode.value && !inboundForm.partnerId) return '请先选择供应商'
   if (!isProcessorMode.value && !inboundForm.deliveryId) return '请选择该供应商的待入库发货单'
-  return `共 ${inboundDetails.value.length} 条，点击明细可修改数量`
+  return `共 ${inboundDetails.value.length} 条，点击明细可修改${isSupplierMode.value ? '数量和实际重量' : '数量'}`
 })
 const emptyDetailHint = computed(() => {
   if (isPurchaseOrderMode.value) return inboundForm.orderId ? '当前采购订单暂无可入库明细' : '请先选择采购订单'
@@ -700,6 +743,22 @@ const detailSourceTagText = computed(() => {
   if (isPurchaseOrderMode.value) return '采购订单'
   if (isProcessorMode.value) return '加工商发货'
   return '供应商发货'
+})
+const actualWeightDifference = computed(() => {
+  const weight = optionalNumber(selectedDetail.value?.weight, 3)
+  const actualWeight = optionalNumber(actualWeightText.value, 3)
+  if (weight == null || actualWeight == null) return null
+  return Number((actualWeight - weight).toFixed(3))
+})
+const actualWeightDifferenceText = computed(() => {
+  if (actualWeightDifference.value == null) return '-'
+  return Math.abs(actualWeightDifference.value) > 0.0005
+    ? `差异 ${numText(actualWeightDifference.value, 3)}`
+    : '一致'
+})
+const actualWeightDifferenceClass = computed(() => {
+  if (actualWeightDifference.value == null) return 'weight-result'
+  return Math.abs(actualWeightDifference.value) > 0.0005 ? 'weight-result mismatch' : 'weight-result match'
 })
 
 function trim(value) {
@@ -810,6 +869,12 @@ function numInput(value) {
   if (!text) return null
   const parsed = Number(text)
   return Number.isNaN(parsed) ? null : parsed
+}
+
+function optionalNumber(value, precision = null) {
+  const parsed = numInput(value)
+  if (parsed == null) return null
+  return precision == null ? parsed : Number(parsed.toFixed(precision))
 }
 
 function numText(value, precision = 2) {
@@ -942,6 +1007,26 @@ async function queryDetails() {
   completeDetailsView()
 }
 
+function optionalNumText(value, precision = 2, fallback = '-') {
+  const parsed = optionalNumber(value, precision)
+  return parsed == null ? fallback : numText(parsed, precision)
+}
+
+function weightDifferenceText(item = {}) {
+  const weight = optionalNumber(item.weight, 3)
+  const actualWeight = optionalNumber(item.actualWeight, 3)
+  if (weight == null || actualWeight == null) return '-'
+  const difference = Number((actualWeight - weight).toFixed(3))
+  return Math.abs(difference) > 0.0005 ? `差异 ${numText(difference, 3)}` : '一致'
+}
+
+function weightDifferenceClass(item = {}) {
+  const weight = optionalNumber(item.weight, 3)
+  const actualWeight = optionalNumber(item.actualWeight, 3)
+  if (weight == null || actualWeight == null) return 'weight-result'
+  return Math.abs(actualWeight - weight) > 0.0005 ? 'weight-result mismatch' : 'weight-result match'
+}
+
 function normalizePurchaseOrder(item = {}) {
   return {
     id: item.id,
@@ -967,6 +1052,10 @@ function normalizeInboundDetails(details = []) {
         ? Math.max(orderQuantity - occupiedQuantity, 0)
         : serverRemainingQuantity
       const quantity = Math.min(Math.max(numInput(item.quantityText) ?? remainingQuantity, 0), remainingQuantity)
+      const unitWeight = optionalNumber(item.unitWeight ?? item.unit_weight, 4)
+      const sourceWeight = optionalNumber(item.weight ?? item.totalWeight ?? item.total_weight, 3)
+      const weight = sourceWeight ?? (unitWeight == null ? null : Number((unitWeight * orderQuantity).toFixed(3)))
+      const actualWeight = optionalNumber(item.actualWeight ?? item.actual_weight, 3)
       // 供应商发货明细接口通常以 id 表示明细主键，和 Web 端保持同一来源映射。
       const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? item.id ?? null
       const supplierDeliveryId = item.supplierDeliveryId ?? item.supplier_delivery_id ?? item.deliveryId ?? item.delivery_id ?? inboundForm.deliveryId
@@ -985,6 +1074,11 @@ function normalizeInboundDetails(details = []) {
         materialName: item.materialName || item.material_name || '',
         specification: item.specification || '',
         unit: item.unit || '',
+        unitWeight,
+        weight,
+        actualWeight,
+        weightDifference: weight == null || actualWeight == null ? null : Number((actualWeight - weight).toFixed(3)),
+        weightMismatch: weight == null || actualWeight == null ? null : Math.abs(actualWeight - weight) > 0.0005,
         partnerId: item.partnerId ?? inboundForm.partnerId,
         supplierName: item.partnerName || item.supplierName || inboundForm.partnerName,
         orderQuantity: orderQuantity || item.deliveryQty || item.delivery_qty || 0,
@@ -1391,6 +1485,7 @@ async function loadSupplierDeliveryDetails(showTips = false) {
 function openQuantityDialog(item) {
   selectedDetail.value = item
   quantityText.value = item.quantityText || ''
+  actualWeightText.value = item.actualWeight == null ? '' : numText(item.actualWeight, 3)
   detailRemark.value = item.remark || ''
   quantityPopup.value?.open?.()
 }
@@ -1403,6 +1498,7 @@ function onQuantityPopupChange(event) {
   if (event.show) return
   selectedDetail.value = null
   quantityText.value = ''
+  actualWeightText.value = ''
   detailRemark.value = ''
 }
 
@@ -1419,6 +1515,15 @@ function confirmQuantity() {
     toast.showToast('入库数量不能超过剩余可入库数量')
     return
   }
+  const actualWeight = optionalNumber(actualWeightText.value, 3)
+  const invalidActualWeight = (
+    (detail.weight != null && actualWeight == null)
+    || (has(actualWeightText.value) && (actualWeight == null || actualWeight < 0))
+  )
+  if (quantity > 0 && isSupplierMode.value && invalidActualWeight) {
+    toast.showToast('请输入正确的入库实际重量')
+    return
+  }
 
   if (quantity === 0) {
     replaceInboundDetails(inboundDetails.value.filter((item) => detailIdentity(item) !== detailIdentity(detail)))
@@ -1426,12 +1531,23 @@ function confirmQuantity() {
     replaceInboundDetails(
       inboundDetails.value.map((item) =>
         detailIdentity(item) === detailIdentity(detail)
-          ? { ...item, quantityText: numText(quantity, 3), remark: trim(detailRemark.value) }
+          ? {
+              ...item,
+              quantityText: numText(quantity, 3),
+              actualWeight,
+              weightDifference: detail.weight == null || actualWeight == null
+                ? null
+                : Number((actualWeight - Number(detail.weight)).toFixed(3)),
+              weightMismatch: detail.weight == null || actualWeight == null
+                ? null
+                : Math.abs(actualWeight - Number(detail.weight)) > 0.0005,
+              remark: trim(detailRemark.value)
+            }
           : item
       )
     )
   }
-  reloadDetailsView()
+  completeDetailsView()
   closeQuantityDialog()
 }
 
@@ -1508,6 +1624,14 @@ function validInbound() {
     return false
   }
 
+  if (isSupplierMode.value) {
+    const missingActualWeight = inboundDetails.value.find((item) => item.weight != null && item.actualWeight == null)
+    if (missingActualWeight) {
+      toast.showToast(`${textOf(missingActualWeight.materialName)} 请填写入库实际重量`)
+      return false
+    }
+  }
+
   return true
 }
 
@@ -1547,6 +1671,8 @@ async function submitInbound() {
       partName: item.partName || null,
       orderQuantity: Number((num(item.orderQuantity) || 0).toFixed(3)),
       inboundQuantity: Number((numInput(item.quantityText) || 0).toFixed(3)),
+      weight: optionalNumber(item.weight, 3),
+      actualWeight: optionalNumber(item.actualWeight, 3),
       unitPrice: Number((numInput(item.unitPriceText) || 0).toFixed(2)),
       remark: trim(item.remark) || null,
     }))
@@ -1562,9 +1688,8 @@ async function submitInbound() {
       remark: trim(inboundForm.remark) || null,
       detailList,
     }
-    const res = (isProcessorMode.value || isPurchaseOrderMode.value)
-      ? await materialIOApi.saveInboundConfirmation(payload)
-      : await materialIOApi.saveInbound(payload)
+    // 供应商入库也使用 Web 端正式入库契约，确保实际重量能够落库。
+    const res = await materialIOApi.saveInboundConfirmation(payload)
 
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '入库单提交失败')
@@ -1873,6 +1998,49 @@ onLoad((options = {}) => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10rpx;
+}
+.weight-grid {
+  margin-top: 12rpx;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10rpx;
+}
+.weight-item {
+  min-height: 92rpx;
+  padding: 12rpx 10rpx;
+  border-radius: 16rpx;
+  background: #f8fafc;
+  border: 2rpx solid #edf2f7;
+}
+.weight-value,
+.weight-result {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-all;
+}
+.weight-value.pending,
+.weight-result {
+  color: #94a3b8;
+}
+.weight-result.mismatch {
+  color: #ef4444;
+}
+.weight-result.match {
+  color: #16a34a;
+}
+.weight-preview {
+  margin-top: 22rpx;
+  padding: 18rpx;
+  border-radius: 16rpx;
+  background: #f8fafc;
+  border: 2rpx solid #edf2f7;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18rpx;
 }
 .info-item {
   min-height: 82rpx;
@@ -2337,6 +2505,16 @@ button::after {
 
 .info-grid {
   gap: 0;
+}
+
+.weight-grid,
+.weight-preview {
+  gap: 0;
+}
+
+.weight-grid > * + *,
+.weight-preview > * + * {
+  margin-left: 10rpx;
 }
 
 .info-grid > *:not(:nth-child(2n + 1)) {
