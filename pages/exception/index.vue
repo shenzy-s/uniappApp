@@ -151,6 +151,8 @@
             </view>
             <view class="card-actions">
               <button class="mini-btn" @click="handleDetail(item)">详情</button>
+              <button v-if="item.repairOrderId" class="mini-btn quality" @click="openQualityRepair(item)">品质处理</button>
+              <button v-else-if="canHandleException && !isExceptionArchived(item)" class="mini-btn quality" :disabled="qualityEnsuringId === String(item.id)" @click="ensureQualityDispatch(item)">{{ qualityEnsuringId === String(item.id) ? '生成中' : '生成品质单' }}</button>
               <button v-if="canHandleException && item.status === 'open'" class="mini-btn warning" @click="openActionPopup(item, 'process')">处理</button>
               <button v-if="canHandleException && item.status === 'processing'" class="mini-btn success" @click="openActionPopup(item, 'close')">关闭</button>
             </view>
@@ -559,6 +561,7 @@ const initialized = ref(false)
 const reportSaving = ref(false)
 const actionSaving = ref(false)
 const attachmentUploading = ref(false)
+const qualityEnsuringId = ref('')
 const currentRow = ref(null)
 const actionMode = ref('process')
 const selectorMode = ref('')
@@ -951,6 +954,10 @@ function normalizeRow(row, index = 0, total = 0) {
     status: row.status || 'open',
     handler: row.handler || '',
     resolution: row.resolution || '',
+    repairOrderId: row.repairOrderId ?? row.repair_order_id,
+    repairOrderNo: row.repairOrderNo ?? row.repair_order_no ?? '',
+    currentNode: row.currentNode ?? row.current_node ?? '',
+    archiveStatus: row.archiveStatus ?? row.archive_status ?? '',
     machineFaultDetail: normalizeMachineFaultDetail(row.machineFaultDetail ?? row.machine_fault_detail),
     createdAt: row.createdAt ?? row.created_at,
     closedAt: row.closedAt ?? row.closed_at,
@@ -2079,6 +2086,36 @@ function handleDetail(item) {
   uni.navigateTo({ url: `/pages/exception/detail?id=${encodeURIComponent(item.id)}` })
 }
 
+function isExceptionArchived(item = {}) {
+  return ['archive', 'archived'].includes(cleanText(item.archiveStatus || item.currentNode).toLowerCase())
+}
+
+function openQualityRepair(item = {}, repairOrderId = item.repairOrderId) {
+  if (!repairOrderId) return toast.showErrorToast('该异常尚未关联品质处理单')
+  uni.navigateTo({
+    url: `/pages/exception/quality-repair/index?repairId=${encodeURIComponent(repairOrderId)}&exceptionId=${encodeURIComponent(item.id || '')}`
+  })
+}
+
+async function ensureQualityDispatch(item = {}) {
+  const id = Number(item.id || 0)
+  if (!id || qualityEnsuringId.value) return
+  qualityEnsuringId.value = String(id)
+  try {
+    const response = await exceptionApi.ensureQualityDispatch(id)
+    const result = response?.data || response?.result || response || {}
+    const linkedRepairId = result.repairOrderId ?? result.repair_order_id
+    toast.showToast(result.created ? '品质异常处理单已生成' : '品质异常处理单已关联')
+    await queryExceptions(1, 200)
+    if (linkedRepairId) openQualityRepair(item, linkedRepairId)
+    else toast.showErrorToast('接口未返回品质处理单 ID，请刷新后重试')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '生成品质异常处理单失败')
+  } finally {
+    qualityEnsuringId.value = ''
+  }
+}
+
 async function loadStats() {
   try {
     const response = await exceptionApi.list({ limit: 200, activeOnly: 0 })
@@ -2682,6 +2719,7 @@ onShow(() => {
 .card-actions {
   flex: 0 0 auto;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 12rpx;
 }
 
@@ -2701,6 +2739,11 @@ onShow(() => {
 .mini-btn.success {
   background: #f0fdf4;
   color: #16a34a;
+}
+
+.mini-btn.quality {
+  background: #ecfdf5;
+  color: #047857;
 }
 
 .empty-card {

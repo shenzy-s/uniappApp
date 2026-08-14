@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8')
+const readWorkspace = (relative) => fs.readFileSync(path.resolve(root, '..', relative), 'utf8')
+
+function loadRepairModule(http) {
+  const source = read('pages/exception/api/quality/repair.js')
+    .replace(/^import[^\n]+\n/, '')
+    .replace(/export\s+(?=(function|const)\s)/g, '')
+  return new Function('http', `${source}\nreturn { normalizeQualityOrder, normalizeQualityFlow, normalizeQualityContext, qualityRepairApi }`)(http)
+}
+
+test('quality model normalizes camelCase and snake_case without inventing state', () => {
+  const { normalizeQualityFlow, normalizeQualityContext } = loadRepairModule({})
+  const flow = normalizeQualityFlow({
+    repair_order: {
+      repair_order_id: '17', repair_no: 'Q-17', current_node: 'future_server_node',
+      solution_content: '完成', reporter_user_id: '8',
+      dispatch_assignees: JSON.stringify([{ dispatch_dept_key: 'design', responsible_user_id: 9 }]),
+    },
+    available_actions: ['quality_solution'],
+    actions: [{ action_code: 'quality_dispatch', operator_name: '品质员' }],
+  })
+  assert.equal(flow.repairOrder.repairOrderId, 17)
+  assert.equal(flow.repairOrder.repairNo, 'Q-17')
+  assert.equal(flow.repairOrder.currentNode, 'future_server_node')
+  assert.equal(flow.repairOrder.solutionContent, '完成')
+  assert.equal(flow.repairOrder.reporterUserId, 8)
+  assert.equal(flow.repairOrder.dispatchAssignees[0].userId, 9)
+  assert.deepEqual(flow.availableActions, ['quality_solution'])
+  assert.equal(flow.hasAllowedActions, true)
+  assert.equal(flow.actions[0].operatorName, '品质员')
+
+  const context = normalizeQualityContext({ attachments: JSON.stringify([{ name: '图纸', url: '/drawing/a.pdf' }]) })
+  assert.deepEqual(context.attachments, [{ name: '图纸', url: '/drawing/a.pdf' }])
+})
+
+test('quality API calls the same Web URLs and unwraps ResponseUtil data', async () => {
+  const calls = []
+  const http = {
+    get: async (url, data) => { calls.push(['GET', url, data]); return { code: 200, data: url.endsWith('/flow') ? { repairOrder: { id: 7 }, availableActions: [] } : { rows: [] } } },
+    post: async (url, data) => { calls.push(['POST', url, data]); return { code: 200, data: { ok: true } } },
+  }
+  const { qualityRepairApi } = loadRepairModule(http)
+  const flow = await qualityRepairApi.getFlow(7)
+  assert.equal(flow.repairOrder.id, 7)
+  await qualityRepairApi.getContext(7)
+  await qualityRepairApi.listPending({ limit: 20 })
+  await qualityRepairApi.listDeptUsers('design', 7)
+  await qualityRepairApi.dispatch(7, { executionMode: 'internal_only' })
+  await qualityRepairApi.submitSolution(7, { solutionContent: 'ok' })
+  await qualityRepairApi.confirm(7, { usable: true })
+  await qualityRepairApi.remindReporter(7)
+  await qualityRepairApi.archive(7, { idempotencyKey: 'x' })
+  await qualityRepairApi.close(7, { reason: 'x' })
+  assert.deepEqual(calls.map((item) => `${item[0]} ${item[1]}`), [
+    'GET /system/repair/7/flow',
+    'GET /system/repair/7/quality/context',
+    'GET /system/repair/quality/pending',
+    'GET /system/repair/quality/dept-users',
+    'POST /system/repair/7/quality/dispatch',
+    'POST /system/repair/7/quality/solution',
+    'POST /system/repair/7/quality/confirm',
+    'POST /system/repair/7/quality/remind-confirm',
+    'POST /system/repair/7/quality/archive',
+    'POST /system/repair/7/quality/close',
+  ])
+  assert.deepEqual(calls[3][2], { dispatchDeptKey: 'design', repairOrderId: 7 })
+})
+
+test('quality API rejects non-success business responses', async () => {
+  const { qualityRepairApi } = loadRepairModule({ get: async () => ({ code: 403, msg: '无权限' }) })
+  await assert.rejects(() => qualityRepairApi.getFlow(1), /无权限/)
+})
+
+test('exception association, route, entries and action safety match the plan', () => {
+  const exceptionApi = read('pages/exception/api/quality/exception.js')
+  const listPage = read('pages/exception/index.vue')
+  const centerPage = read('pages/exception/center/index.vue')
+  const detailPage = read('pages/exception/quality-repair/index.vue')
+  const pagesJson = read('pages.json')
+  const homePage = read('pages/index/index.vue')
+
+  assert.match(exceptionApi, /POST[\s\S]*\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch|http\.post\(`\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch`\)/)
+  assert.match(listPage, /repairOrderId[\s\S]*品质处理/)
+  assert.match(listPage, /ensureQualityDispatch\(item\)/)
+  assert.match(centerPage, /进入品质异常处理/)
+  assert.match(centerPage, /ensureQualityDispatch\(currentException\)/)
+  assert.match(pagesJson, /"path": "quality-repair\/index"/)
+  assert.match(homePage, /name: '品质异常处理'[\s\S]*path: '\/pages\/exception\/quality-repair\/index'/)
+
+  assert.match(detailPage, /flow\.availableActions\.includes\(action\)/)
+  assert.match(detailPage, /isUnknownNode[\s\S]*只读模式/)
+  assert.match(detailPage, /currentUserId\.value === Number\(order\.value\.reporterUserId/)
+  assert.match(detailPage, /dispatchAssignees[\s\S]*some\(\(item\) => Number\(item\.userId\) === currentUserId\.value\)/)
+  assert.match(detailPage, /executionMode: hasInternal && hasExternal \? 'internal_then_supplier'/)
+  assert.match(detailPage, /purchaseOrderDetailIds/)
+  assert.match(detailPage, /solutionContent\.trim|text\(solutionForm\.solutionContent\)/)
+  assert.match(detailPage, /idempotencyKey = createUuid\(\)/)
+  assert.match(detailPage, /deductionAmount <= 0/)
+  assert.match(detailPage, /submitting\.value = true[\s\S]*await action\(\)[\s\S]*await loadDetail\(false\)/)
+  assert.match(detailPage, /状态\|节点\|已归档\|已关闭\|重复/)
+})
+
+test('legacy design popup reuses the unified quality API', () => {
+  const legacy = read('pages/design/api/common/qualityDispatch.js')
+  assert.match(legacy, /import \{ qualityRepairApi \} from '\.\.\/\.\.\/\.\.\/exception\/api\/quality\/repair'/)
+  assert.match(legacy, /qualityRepairApi\.getContext/)
+  assert.match(legacy, /qualityRepairApi\.submitSolution/)
+  assert.match(legacy, /qualityRepairApi\.confirm/)
+  assert.doesNotMatch(legacy, /http\.(get|post)/)
+})
+
+test('mobile, Web and backend share one quality-dispatch contract', () => {
+  const mobileApi = read('pages/exception/api/quality/repair.js')
+  const mobilePage = read('pages/exception/quality-repair/index.vue')
+  const webApi = readWorkspace('management-system/ruoyi-fastapi-frontend/src/api/system/repair.js')
+  const webRepairPage = readWorkspace('management-system/ruoyi-fastapi-frontend/src/views/abnormal/repair/index.vue')
+  const webReportApi = readWorkspace('management-system/ruoyi-fastapi-frontend/src/api/production/exception.js')
+  const backendModels = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/entity/vo/repair_order_flow_vo.py')
+  const backendService = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/service/repair_order_service.py')
+
+  for (const suffix of ['context', 'dispatch', 'solution', 'confirm', 'remind-confirm', 'archive', 'close']) {
+    assert.match(mobileApi, new RegExp(`quality/${suffix}`))
+    assert.match(webApi, new RegExp(`quality/${suffix}`))
+  }
+  assert.match(webReportApi, /\/production\/exception\/' \+ id \+ '\/quality-dispatch'/)
+  assert.match(read('pages/exception/api/quality/exception.js'), /\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch/)
+
+  for (const field of ['executionMode', 'assignees', 'supplierCollaborations', 'dispatchDeptKey', 'responsibleUserId', 'purchaseOrderDetailIds']) {
+    assert.match(mobilePage, new RegExp(field))
+    assert.match(webRepairPage, new RegExp(field))
+  }
+  for (const field of ['handlingResult', 'impactAmount', 'deductionRequired', 'deductionAmount', 'attachments', 'idempotencyKey']) {
+    assert.match(mobilePage, new RegExp(field))
+    assert.match(webRepairPage, new RegExp(field))
+  }
+  assert.match(backendModels, /class QualityDispatchModel/)
+  assert.match(backendModels, /class QualityExceptionArchiveModel/)
+  assert.match(backendService, /'pending_quality_dispatch': \['quality_dispatch', 'quality_direct_close'\]/)
+  assert.match(backendService, /'pending_reporter_confirm': \['quality_reporter_confirm', 'quality_remind_confirm', 'quality_direct_close'\]/)
+  assert.match(backendService, /'pending_quality_archive': \['quality_archive', 'quality_direct_close'\]/)
+})

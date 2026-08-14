@@ -785,6 +785,16 @@ export default {
             permissions: ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser'],
             routeKeys: ['production/exceptionCenter|exception-center|ProductionExceptionCenter|异常中心'],
           },
+          {
+            name: '品质异常处理',
+            icon: '品',
+            iconBg: '#ecfdf5',
+            iconColor: '#059669',
+            path: '/pages/exception/quality-repair/index',
+            permissions: ['system:repair:list', 'production:exception:list', 'ai:procurementConversation:qualityUser'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
+          },
         ],
       },
       {

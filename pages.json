@@ -784,6 +784,12 @@
           }
         },
         {
+          "path": "quality-repair/index",
+          "style": {
+            "navigationBarTitleText": "品质异常处理"
+          }
+        },
+        {
           "path": "design-change/index",
           "style": {
             "navigationBarTitleText": "设变申请"

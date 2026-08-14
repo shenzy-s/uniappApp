@@ -1,0 +1,457 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refreshPage">
+      <view class="page-head">
+        <view>
+          <text class="page-title">品质异常处理</text>
+          <text class="page-subtitle">与 Web 共用同一整修单、状态和操作接口</text>
+        </view>
+        <button class="head-btn" :disabled="loading || submitting" @click="refreshPage">刷新</button>
+      </view>
+
+      <view v-if="!repairId" class="content">
+        <view class="card section-head-card">
+          <view>
+            <text class="section-title">品质待办</text>
+            <text class="section-tip">选择一条记录进入同一品质处理详情页</text>
+          </view>
+          <text class="count-pill">{{ pendingRows.length }}</text>
+        </view>
+        <view v-if="loading" class="state-card"><text>正在加载品质待办…</text></view>
+        <view v-else-if="loadError" class="state-card error"><text>{{ loadError }}</text><button @click="loadPending">重新加载</button></view>
+        <view v-else-if="!pendingRows.length" class="state-card"><text>当前没有可见的品质处理单</text></view>
+        <view v-else class="pending-list">
+          <view v-for="item in pendingRows" :key="item.repairOrderId || item.id" class="pending-card" @click="openPending(item)">
+            <view class="pending-head">
+              <text>{{ item.repairNo || `品质单 #${item.repairOrderId || item.id}` }}</text>
+              <text class="node-pill">{{ nodeLabel(item.currentNode) }}</text>
+            </view>
+            <text class="pending-desc">{{ item.abnormalDesc || '未填写异常描述' }}</text>
+            <text class="pending-meta">{{ [item.projectDisplay, item.moldDisplay, item.partDisplay].filter(Boolean).join(' / ') || '未关联项目对象' }}</text>
+          </view>
+        </view>
+      </view>
+
+      <view v-else class="content">
+        <view v-if="loading" class="state-card"><text>正在读取品质处理详情…</text></view>
+        <view v-else-if="loadError" class="state-card error">
+          <text>{{ loadError }}</text>
+          <button @click="loadDetail">重新加载</button>
+        </view>
+        <template v-else>
+          <view class="card hero-card">
+            <view class="hero-head">
+              <view class="hero-main">
+                <text class="hero-no">{{ order.repairNo || `品质单 #${repairId}` }}</text>
+                <text class="hero-exception">异常编号：{{ order.exceptionId ? `EX-${order.exceptionId}` : (exceptionId ? `EX-${exceptionId}` : '-') }}</text>
+              </view>
+              <text :class="['node-pill', isTerminal ? 'terminal' : '']">{{ nodeLabel(order.currentNode) }}</text>
+            </view>
+            <text class="hero-desc">{{ order.abnormalDesc || context.abnormalDesc || '未填写异常描述' }}</text>
+            <view class="object-grid">
+              <view><text>项目</text><text>{{ order.projectDisplay || '-' }}</text></view>
+              <view><text>模具</text><text>{{ order.moldDisplay || '-' }}</text></view>
+              <view><text>零件/工单</text><text>{{ order.partDisplay || '-' }}</text></view>
+            </view>
+            <view v-if="isUnknownNode" class="readonly-alert">未知节点“{{ order.currentNode || '空' }}”，移动端已进入只读模式，请联系管理员核对流程。</view>
+            <view v-else-if="!flow.hasAllowedActions" class="readonly-alert">接口未返回允许操作清单，当前按只读模式展示。</view>
+          </view>
+
+          <view class="card">
+            <text class="section-title">异常事实与来源</text>
+            <view class="info-grid">
+              <view class="info-item"><text>异常原因</text><text>{{ linkedException.description || linkedException.abnormalDesc || linkedException.abnormal_desc || order.abnormalDesc || '-' }}</text></view>
+              <view class="info-item"><text>来源模块</text><text>{{ linkedException.sourceModule || linkedException.source_module || linkedException.sourceType || linkedException.source_type || '-' }}</text></view>
+              <view class="info-item"><text>来源单据</text><text>{{ sourceDocumentText }}</text></view>
+              <view class="info-item"><text>关联工单</text><text>{{ linkedException.workId || linkedException.work_id || linkedException.workOrderId || linkedException.work_order_id || '-' }}</text></view>
+            </view>
+          </view>
+
+          <view class="card">
+            <text class="section-title">流程进度</text>
+            <text class="section-tip">当前节点与允许操作均来自服务端刷新结果</text>
+            <view class="flow-track">
+              <view v-for="step in flowSteps" :key="step.key" :class="['flow-step', step.state]">
+                <view class="flow-dot">{{ step.state === 'done' ? '✓' : step.index }}</view>
+                <view><text>{{ step.label }}</text><text>{{ step.note }}</text></view>
+              </view>
+            </view>
+          </view>
+
+          <view class="card">
+            <text class="section-title">分发与责任</text>
+            <view class="info-grid">
+              <view class="info-item"><text>上报部门</text><text>{{ order.reporterDeptName || context.reporterDeptName || '-' }}</text></view>
+              <view class="info-item"><text>上报人</text><text>{{ order.reporterUserName || context.reporterUserName || '-' }}</text></view>
+              <view class="info-item"><text>执行方式</text><text>{{ executionModeLabel(order.dispatchPlan?.executionMode) }}</text></view>
+              <view class="info-item"><text>责任部门</text><text>{{ order.responsibleDeptName || '-' }}</text></view>
+            </view>
+            <view v-if="order.dispatchAssignees.length" class="assignee-list">
+              <view v-for="item in order.dispatchAssignees" :key="`${item.deptKey}-${item.userId}`" class="sub-card">
+                <view class="sub-head"><text>{{ item.deptLabel || deptLabel(item.deptKey) }}</text><text>{{ item.userName || `用户${item.userId}` }}</text></view>
+                <text class="sub-content">{{ item.solutionContent || '尚未提交解决方法' }}</text>
+              </view>
+            </view>
+            <view v-if="order.supplierCollaboration" class="sub-card external-card">
+              <view class="sub-head"><text>外部协同</text><text>{{ order.supplierCollaboration.supplierName || '-' }}</text></view>
+              <text class="sub-content">{{ order.supplierCollaboration.orderNo || '-' }} · {{ order.supplierCollaboration.stage || order.supplierCollaboration.status || '-' }}</text>
+            </view>
+          </view>
+
+          <view class="card">
+            <text class="section-title">处理结论</text>
+            <view class="result-row"><text>解决方法</text><text>{{ order.solutionContent || context.solutionContent || '-' }}</text></view>
+            <view class="result-row"><text>上报方意见</text><text>{{ order.reporterConfirmComment || '-' }}</text></view>
+            <view class="result-row"><text>最终结果</text><text>{{ order.handlingResult || '-' }}</text></view>
+            <view class="result-row"><text>扣款</text><text>{{ deductionText }}</text></view>
+          </view>
+
+          <view class="card">
+            <text class="section-title">附件</text>
+            <view v-if="allAttachments.length" class="attachment-list">
+              <button v-for="(item, index) in allAttachments" :key="`${item.url}-${index}`" class="attachment-btn" @click="openAttachment(item)">{{ item.name || `附件${index + 1}` }}</button>
+            </view>
+            <text v-else class="empty-text">暂无可预览附件</text>
+          </view>
+
+          <view class="card">
+            <text class="section-title">全部处理记录</text>
+            <view v-if="flow.actions.length" class="timeline">
+              <view v-for="(item, index) in flow.actions" :key="`${item.actionCode}-${item.createdAt}-${index}`" class="timeline-item">
+                <view class="timeline-dot"></view>
+                <view class="timeline-body">
+                  <view><text>{{ item.actionName || actionLabel(item.actionCode) }}</text><text>{{ formatTime(item.createdAt) }}</text></view>
+                  <text>{{ item.actionContent || '-' }}</text>
+                  <text>{{ item.operatorName || '系统' }}</text>
+                </view>
+              </view>
+            </view>
+            <text v-else class="empty-text">暂无处理记录</text>
+          </view>
+
+          <view v-if="visibleActions.length" class="action-card">
+            <button v-if="canAct('quality_dispatch')" class="action-btn primary" :disabled="submitting" @click="openDispatch">品质分发</button>
+            <button v-if="canAct('quality_solution')" class="action-btn primary" :disabled="submitting" @click="openSimpleForm('solution')">填写解决方法</button>
+            <button v-if="canAct('quality_reporter_confirm')" class="action-btn success" :disabled="submitting" @click="openConfirm(true)">确认可用</button>
+            <button v-if="canAct('quality_reporter_confirm')" class="action-btn warning" :disabled="submitting" @click="openConfirm(false)">退回方案</button>
+            <button v-if="canAct('quality_remind_confirm')" class="action-btn plain" :disabled="submitting" @click="remindReporter">提醒确认</button>
+            <button v-if="canAct('quality_archive')" class="action-btn success" :disabled="submitting" @click="openClosure('archive')">品质归档</button>
+            <button v-if="canAct('quality_direct_close')" class="action-btn danger" :disabled="submitting" @click="openClosure('close')">关闭品质单</button>
+          </view>
+          <view v-else class="readonly-footer">当前用户在此节点无可执行操作</view>
+        </template>
+      </view>
+      <view class="safe-space"></view>
+    </scroll-view>
+
+    <view v-if="activeForm" class="mask" @click.self="closeForm">
+      <view class="sheet">
+        <view class="sheet-head"><view><text>{{ formTitle }}</text><text>{{ formSubtitle }}</text></view><button @click="closeForm">×</button></view>
+        <scroll-view class="sheet-body" scroll-y>
+          <template v-if="activeForm === 'dispatch'">
+            <view class="toolbar">
+              <button @click="addInternalNode">+ 内部人员</button>
+              <button :disabled="hasExternal('supplier')" @click="addExternalNode('supplier')">+ 供应商</button>
+              <button :disabled="hasExternal('processor')" @click="addExternalNode('processor')">+ 加工方</button>
+            </view>
+            <view v-for="(node, index) in dispatchForm.nodes" :key="node.id" class="form-card">
+              <view class="form-card-head"><text>{{ node.kind === 'internal' ? `内部节点 ${index + 1}` : `${node.externalType === 'processor' ? '加工方' : '供应商'}协同` }}</text><button @click="removeNode(node.id)">删除</button></view>
+              <template v-if="node.kind === 'internal'">
+                <text class="field-label">责任部门 *</text>
+                <picker :range="deptOptions" range-key="label" @change="selectDept(node, $event)"><view class="picker-field">{{ deptLabel(node.deptKey) || '请选择责任部门' }}</view></picker>
+                <text class="field-label">处理人 *</text>
+                <picker :range="deptUsers[node.id] || []" range-key="displayName" @change="selectUser(node, $event)"><view class="picker-field">{{ selectedUserLabel(node) || (userLoading[node.id] ? '正在加载…' : '请选择处理人') }}</view></picker>
+              </template>
+              <template v-else>
+                <text class="field-label">关联业务单 *</text>
+                <picker :range="externalOrders(node)" range-key="displayLabel" @change="selectExternalOrder(node, $event)"><view class="picker-field">{{ selectedOrderLabel(node) || '请选择业务单' }}</view></picker>
+                <text class="field-label">异常物料明细 *</text>
+                <checkbox-group class="line-list" @change="selectExternalLines(node, $event)">
+                  <label v-for="line in selectedOrderLines(node)" :key="line.purchaseOrderDetailId"><checkbox :value="String(line.purchaseOrderDetailId)" :checked="node.purchaseOrderDetailIds.includes(Number(line.purchaseOrderDetailId))" /><text>{{ lineLabel(line) }}</text></label>
+                </checkbox-group>
+                <text v-if="!selectedOrderLines(node).length" class="empty-text">请先选择业务单</text>
+              </template>
+            </view>
+            <text class="field-label">分发说明</text>
+            <textarea v-model="dispatchForm.comment" class="textarea" placeholder="选填" />
+          </template>
+
+          <template v-else-if="activeForm === 'solution'">
+            <text class="field-label">解决方法 *</text>
+            <textarea v-model="solutionForm.solutionContent" class="textarea tall" placeholder="请输入解决方法" />
+            <text class="field-label">补充说明</text>
+            <textarea v-model="solutionForm.comment" class="textarea" placeholder="选填" />
+          </template>
+
+          <template v-else-if="activeForm === 'confirm'">
+            <view :class="['decision-banner', confirmForm.usable ? 'usable' : 'reject']">{{ confirmForm.usable ? '确认当前解决方案可用' : '退回当前解决方案' }}</view>
+            <text class="field-label">确认意见</text>
+            <textarea v-model="confirmForm.comment" class="textarea" placeholder="选填" />
+          </template>
+
+          <template v-else-if="activeForm === 'archive' || activeForm === 'close'">
+            <text class="field-label">最终处理结果 *</text>
+            <textarea v-model="closureForm.handlingResult" class="textarea tall" placeholder="请输入最终处理结果" />
+            <text class="field-label">{{ activeForm === 'archive' ? '归档说明' : '关闭原因' }} *</text>
+            <textarea v-model="closureForm.comment" class="textarea" :placeholder="activeForm === 'archive' ? '请输入归档说明' : '请输入关闭原因'" />
+            <text class="field-label">影响金额</text>
+            <input v-model="closureForm.impactAmount" class="input" type="digit" placeholder="选填，不能小于 0" />
+            <text class="field-label">是否扣款</text>
+            <view class="segmented"><button :class="closureForm.deductionRequired === 0 ? 'active' : ''" @click="closureForm.deductionRequired = 0">不扣款</button><button :class="closureForm.deductionRequired === 1 ? 'active danger-choice' : ''" @click="closureForm.deductionRequired = 1">扣款</button></view>
+            <template v-if="closureForm.deductionRequired === 1"><text class="field-label">扣款金额 *</text><input v-model="closureForm.deductionAmount" class="input" type="digit" placeholder="必须大于 0" /></template>
+            <text class="field-label">附件</text>
+            <view class="upload-list"><view v-for="(item, index) in closureForm.attachments" :key="`${item.url}-${index}`"><text>{{ item.name || item.fileName }}</text><button @click="removeUpload(index)">删除</button></view></view>
+            <button class="upload-btn" :disabled="uploading" @click="chooseClosureAttachment">{{ uploading ? '上传中…' : '+ 上传附件' }}</button>
+          </template>
+        </scroll-view>
+        <view class="sheet-footer"><button class="cancel-btn" :disabled="submitting" @click="closeForm">取消</button><button class="submit-btn" :disabled="submitting || uploading" @click="submitActiveForm">{{ submitting ? '提交中…' : '确认提交' }}</button></view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { computed, reactive, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
+import { exceptionApi } from '../api/quality/exception'
+import { qualityRepairApi } from '../api/quality/repair'
+import { authGuard } from '../router/guard'
+import { useToast } from '../hooks/useToast'
+
+const KNOWN_NODES = ['pending_quality_dispatch', 'pending_solution', 'pending_parallel_processing', 'pending_supplier_collaboration', 'pending_reporter_confirm', 'pending_quality_archive', 'archive', 'archived', 'closed']
+const QUALITY_ROLES = ['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']
+const QUALITY_ACTIONS = ['quality_dispatch', 'quality_remind_confirm', 'quality_archive', 'quality_direct_close']
+const deptOptions = [
+  { label: '设计', value: 'design' }, { label: '采购', value: 'purchase' },
+  { label: '排产', value: 'scheduling' }, { label: '仓库', value: 'warehouse' },
+  { label: '装配', value: 'assembly' },
+]
+
+const toast = useToast()
+const repairId = ref('')
+const exceptionId = ref('')
+const loading = ref(false)
+const refreshing = ref(false)
+const submitting = ref(false)
+const uploading = ref(false)
+const loadError = ref('')
+const initialized = ref(false)
+const pendingRows = ref([])
+const flow = reactive({ repairOrder: {}, actions: [], availableActions: [], hasAllowedActions: false })
+const context = reactive({ supplierOrders: [], attachments: [] })
+const linkedException = reactive({})
+const activeForm = ref('')
+const deptUsers = reactive({})
+const userLoading = reactive({})
+let nodeSeed = 0
+
+const dispatchForm = reactive({ nodes: [], comment: '' })
+const solutionForm = reactive({ solutionContent: '', comment: '' })
+const confirmForm = reactive({ usable: true, comment: '' })
+const closureForm = reactive({ handlingResult: '', comment: '', impactAmount: '', deductionRequired: 0, deductionAmount: '', attachments: [], idempotencyKey: '' })
+
+const order = computed(() => flow.repairOrder || {})
+const isUnknownNode = computed(() => !KNOWN_NODES.includes(String(order.value.currentNode || '')))
+const isTerminal = computed(() => ['archive', 'archived', 'closed'].includes(String(order.value.currentNode || '')))
+const allAttachments = computed(() => {
+  const rows = [...(context.attachments || []), ...(order.value.attachments || [])]
+  const seen = new Set()
+  return rows.filter((item) => item?.url && !seen.has(item.url) && seen.add(item.url))
+})
+const currentProfile = computed(() => uni.getStorageSync(STORAGE_KEY_USER_INFO) || {})
+const currentUserId = computed(() => Number(currentProfile.value.userId ?? currentProfile.value.user_id ?? currentProfile.value.id ?? 0))
+const currentRoleKeys = computed(() => {
+  const profile = currentProfile.value
+  const roles = profile.roles ?? profile.roleList ?? profile.role_list ?? []
+  return (Array.isArray(roles) ? roles : [roles]).map((item) => String(item?.roleKey ?? item?.role_key ?? item ?? '').trim().toLowerCase()).filter(Boolean)
+})
+const isQualityActor = computed(() => Boolean(currentProfile.value.admin) || currentUserId.value === 1 || currentRoleKeys.value.some((key) => QUALITY_ROLES.includes(key)))
+const visibleActions = computed(() => flow.availableActions.filter((action) => canAct(action)))
+const deductionText = computed(() => {
+  if (order.value.deductionRequired === 1) return `扣款 ${order.value.deductionAmount ?? '-'} 元`
+  if (order.value.deductionRequired === 0) return '不扣款'
+  return '未确认'
+})
+const sourceDocumentText = computed(() => {
+  const type = linkedException.relatedDocType ?? linkedException.related_doc_type ?? ''
+  const no = linkedException.relatedDocNo ?? linkedException.related_doc_no ?? ''
+  return [type, no].filter(Boolean).join(' / ') || '-'
+})
+const formTitle = computed(() => ({ dispatch: '品质分发', solution: '填写解决方法', confirm: '方案确认', archive: '品质归档', close: '关闭品质异常处理单' }[activeForm.value] || '品质处理'))
+const formSubtitle = computed(() => activeForm.value === 'dispatch' ? '按 Web 字段选择内部与外部处理节点' : '提交后将重新读取服务端最新状态')
+const flowSteps = computed(() => {
+  const node = String(order.value.currentNode || '')
+  const sequence = ['pending_quality_dispatch', 'processing', 'pending_reporter_confirm', 'pending_quality_archive', 'archive']
+  const rank = node === 'pending_quality_dispatch' ? 0
+    : ['pending_solution', 'pending_parallel_processing', 'pending_supplier_collaboration'].includes(node) ? 1
+      : node === 'pending_reporter_confirm' ? 2 : node === 'pending_quality_archive' ? 3 : ['archive', 'archived', 'closed'].includes(node) ? 4 : -1
+  return sequence.map((key, index) => ({ key, index: index + 1, label: key === 'processing' ? '责任处理' : nodeLabel(key), note: index === rank ? '当前节点' : index < rank ? '已完成' : '未开始', state: index === rank ? 'current' : index < rank ? 'done' : 'pending' }))
+})
+
+onLoad(async (options = {}) => {
+  const ok = await authGuard(['system:repair:list', 'production:exception:list', 'exception:list', 'ai:procurementConversation:qualityUser'])
+  if (!ok) return
+  repairId.value = String(options.repairId || options.repair_order_id || options.id || '')
+  exceptionId.value = String(options.exceptionId || options.exception_id || '')
+  initialized.value = true
+  await refreshPage()
+})
+
+onShow(() => {
+  if (initialized.value && !loading.value && repairId.value) loadDetail(false)
+})
+
+function text(value) { return value == null ? '' : String(value).trim() }
+function positiveNumber(value) { const parsed = Number(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined }
+function nodeLabel(value) {
+  return ({ pending_quality_dispatch: '待品质分发', pending_solution: '待填写解决方法', pending_parallel_processing: '并行处理中', pending_supplier_collaboration: '供应商协同中', pending_reporter_confirm: '待上报方确认', pending_quality_archive: '待品质归档', archive: '已归档', archived: '已归档', closed: '已关闭' })[value] || value || '未知节点'
+}
+function actionLabel(value) { return ({ quality_dispatch: '品质分发', quality_solution: '提交解决方法', quality_reporter_confirm: '方案确认', quality_remind_confirm: '提醒确认', quality_archive: '品质归档', quality_direct_close: '品质关单' })[value] || value || '处理记录' }
+function executionModeLabel(value) { return ({ internal_only: '仅内部处理', supplier_only: '仅外部协同', internal_then_supplier: '内部后外部', supplier_then_internal: '外部后内部', parallel: '内外并行' })[value] || value || '未分发' }
+function deptLabel(value) { return deptOptions.find((item) => item.value === value)?.label || value || '' }
+function formatTime(value) { return value ? String(value).replace('T', ' ').slice(0, 16) : '-' }
+
+async function refreshPage() {
+  refreshing.value = true
+  try { repairId.value ? await loadDetail(false) : await loadPending() } finally { refreshing.value = false }
+}
+
+async function loadPending() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const result = await qualityRepairApi.listPending({ limit: 100, includeArchived: false })
+    pendingRows.value = result.rows
+  } catch (error) { loadError.value = error?.message || '加载品质待办失败' } finally { loading.value = false }
+}
+
+function openPending(item) {
+  const id = item.repairOrderId || item.id
+  if (!id) return toast.showErrorToast('该记录缺少整修单 ID')
+  uni.navigateTo({ url: `/pages/exception/quality-repair/index?repairId=${encodeURIComponent(id)}&exceptionId=${encodeURIComponent(item.exceptionId || '')}` })
+}
+
+async function loadDetail(showLoading = true) {
+  if (!repairId.value) return
+  if (showLoading || !order.value.id) loading.value = true
+  loadError.value = ''
+  try {
+    const [flowData, contextData] = await Promise.all([qualityRepairApi.getFlow(repairId.value), qualityRepairApi.getContext(repairId.value)])
+    Object.assign(flow, flowData)
+    Object.keys(context).forEach((key) => delete context[key])
+    Object.assign(context, contextData)
+    exceptionId.value = String(order.value.exceptionId || context.exceptionId || exceptionId.value || '')
+    if (exceptionId.value) {
+      try {
+        const exceptionResponse = await exceptionApi.get(exceptionId.value)
+        Object.keys(linkedException).forEach((key) => delete linkedException[key])
+        Object.assign(linkedException, exceptionResponse?.data || exceptionResponse || {})
+      } catch (error) {
+        console.warn('Linked exception refresh skipped:', error)
+      }
+    }
+  } catch (error) { loadError.value = error?.message || '加载品质处理详情失败' } finally { loading.value = false }
+}
+
+function canAct(action) {
+  if (isUnknownNode.value || !flow.hasAllowedActions || !flow.availableActions.includes(action)) return false
+  if (QUALITY_ACTIONS.includes(action)) return isQualityActor.value
+  if (action === 'quality_reporter_confirm') return currentUserId.value > 0 && currentUserId.value === Number(order.value.reporterUserId || context.reporterUserId || 0)
+  if (action === 'quality_solution') {
+    const assignees = order.value.dispatchAssignees || context.dispatchAssignees || []
+    return currentUserId.value > 0 && assignees.some((item) => Number(item.userId) === currentUserId.value)
+  }
+  return false
+}
+
+function newNode(kind, externalType = '') { nodeSeed += 1; return kind === 'internal' ? { id: `internal-${nodeSeed}`, kind, deptKey: 'purchase', responsibleUserId: undefined } : { id: `${externalType}-${nodeSeed}`, kind, externalType, purchaseOrderId: undefined, purchaseOrderDetailIds: [] } }
+function resetDispatch() { dispatchForm.nodes.splice(0, dispatchForm.nodes.length, newNode('internal')); dispatchForm.comment = ''; deptUsers[dispatchForm.nodes[0].id] = []; loadDeptUsers(dispatchForm.nodes[0]) }
+function openDispatch() { if (!canAct('quality_dispatch')) return; resetDispatch(); activeForm.value = 'dispatch' }
+function openSimpleForm(mode) { if (!canAct('quality_solution')) return; solutionForm.solutionContent = ''; solutionForm.comment = ''; activeForm.value = mode }
+function openConfirm(usable) { if (!canAct('quality_reporter_confirm')) return; confirmForm.usable = Boolean(usable); confirmForm.comment = ''; activeForm.value = 'confirm' }
+function openClosure(mode) { const action = mode === 'archive' ? 'quality_archive' : 'quality_direct_close'; if (!canAct(action)) return; closureForm.handlingResult = text(order.value.handlingResult || order.value.solutionContent || context.solutionContent); closureForm.comment = ''; closureForm.impactAmount = order.value.impactAmount ?? ''; closureForm.deductionRequired = order.value.deductionRequired === 1 ? 1 : 0; closureForm.deductionAmount = order.value.deductionAmount ?? ''; closureForm.attachments = []; closureForm.idempotencyKey = createUuid(); activeForm.value = mode }
+function closeForm() { if (!submitting.value && !uploading.value) activeForm.value = '' }
+function addInternalNode() { const node = newNode('internal'); dispatchForm.nodes.push(node); deptUsers[node.id] = []; loadDeptUsers(node) }
+function addExternalNode(type) { if (!hasExternal(type)) dispatchForm.nodes.push(newNode('external', type)) }
+function hasExternal(type) { return dispatchForm.nodes.some((node) => node.kind === 'external' && node.externalType === type) }
+function removeNode(id) { const index = dispatchForm.nodes.findIndex((item) => item.id === id); if (index >= 0) dispatchForm.nodes.splice(index, 1); delete deptUsers[id]; delete userLoading[id] }
+function selectDept(node, event) { const item = deptOptions[Number(event.detail.value)]; node.deptKey = item?.value || ''; node.responsibleUserId = undefined; loadDeptUsers(node) }
+async function loadDeptUsers(node) { if (!node.deptKey) return; userLoading[node.id] = true; try { const rows = await qualityRepairApi.listDeptUsers(node.deptKey, repairId.value); deptUsers[node.id] = rows.map((item) => ({ ...item, userId: Number(item.userId ?? item.user_id), displayName: text(item.nickName ?? item.nick_name ?? item.userName ?? item.user_name) || `用户${item.userId ?? item.user_id}` })) } catch (error) { deptUsers[node.id] = []; toast.showErrorToast(error?.message || '加载部门人员失败') } finally { userLoading[node.id] = false } }
+function selectUser(node, event) { const item = (deptUsers[node.id] || [])[Number(event.detail.value)]; node.responsibleUserId = item?.userId }
+function selectedUserLabel(node) { return (deptUsers[node.id] || []).find((item) => Number(item.userId) === Number(node.responsibleUserId))?.displayName || '' }
+function externalOrders(node) { return (context.supplierOrders || []).filter((item) => String(item.orderType || 'purchase_order') === (node.externalType === 'processor' ? 'outsource_order' : 'purchase_order')).map((item) => ({ ...item, displayLabel: `${item.orderLabel || '业务单'} / ${item.orderNo || item.purchaseOrderId} / ${item.supplierName || '协作单位'}` })) }
+function selectedExternalOrder(node) { return externalOrders(node).find((item) => Number(item.purchaseOrderId) === Number(node.purchaseOrderId)) }
+function selectedOrderLabel(node) { return selectedExternalOrder(node)?.displayLabel || '' }
+function selectExternalOrder(node, event) { const item = externalOrders(node)[Number(event.detail.value)]; node.purchaseOrderId = item?.purchaseOrderId; const lines = item?.lines || []; node.purchaseOrderDetailIds = lines.length === 1 ? [Number(lines[0].purchaseOrderDetailId)] : [] }
+function selectedOrderLines(node) { return selectedExternalOrder(node)?.lines || [] }
+function selectExternalLines(node, event) { node.purchaseOrderDetailIds = (event.detail.value || []).map(Number).filter((value) => value > 0) }
+function lineLabel(line) { return `${line.materialNo || line.partNo || `明细${line.purchaseOrderDetailId}`} ${line.materialName || line.partName || ''} · ${line.inspectionResultLabel || line.reportedExceptionLabel || '异常明细'}` }
+
+function buildDispatchPayload() {
+  if (!dispatchForm.nodes.length) throw new Error('请至少添加一个处理节点')
+  const internal = dispatchForm.nodes.filter((item) => item.kind === 'internal')
+  const external = dispatchForm.nodes.filter((item) => item.kind === 'external')
+  const assignees = internal.map((item) => { if (!item.deptKey) throw new Error('请选择内部责任部门'); const userId = positiveNumber(item.responsibleUserId); if (!userId) throw new Error(`请为${deptLabel(item.deptKey)}选择处理人`); return { dispatchDeptKey: item.deptKey, responsibleUserId: userId } })
+  const supplierCollaborations = external.map((node) => { const selected = selectedExternalOrder(node); const ids = [...new Set(node.purchaseOrderDetailIds.map(Number).filter((value) => value > 0))]; if (!selected || !ids.length) throw new Error(`请选择${node.externalType === 'processor' ? '委外加工单' : '采购单'}和异常物料明细`); return { orderType: selected.orderType || 'purchase_order', supplierId: Number(selected.supplierId), purchaseOrderId: Number(selected.purchaseOrderId), purchaseOrderDetailId: ids[0], purchaseOrderDetailIds: ids } })
+  const hasInternal = assignees.length > 0
+  const hasExternal = supplierCollaborations.length > 0
+  if (!hasInternal && !hasExternal) throw new Error('请至少添加一个有效处理节点')
+  return { executionMode: hasInternal && hasExternal ? 'internal_then_supplier' : hasExternal ? 'supplier_only' : 'internal_only', comment: text(dispatchForm.comment) || undefined, assignees: hasInternal ? assignees : undefined, supplierCollaborations: hasExternal ? supplierCollaborations : undefined }
+}
+
+function validateClosure() {
+  const handlingResult = text(closureForm.handlingResult)
+  const comment = text(closureForm.comment)
+  if (!handlingResult) throw new Error('请填写最终处理结果')
+  if (!comment) throw new Error(activeForm.value === 'archive' ? '请填写归档说明' : '请填写关闭原因')
+  const impactAmount = closureForm.impactAmount === '' ? undefined : Number(closureForm.impactAmount)
+  if (impactAmount !== undefined && (!Number.isFinite(impactAmount) || impactAmount < 0)) throw new Error('影响金额不能小于 0')
+  let deductionAmount = 0
+  if (closureForm.deductionRequired === 1) { deductionAmount = Number(closureForm.deductionAmount); if (!Number.isFinite(deductionAmount) || deductionAmount <= 0) throw new Error('扣款金额必须大于 0'); if (impactAmount !== undefined && deductionAmount > impactAmount) throw new Error('扣款金额不能大于影响金额') }
+  return { comment, reason: comment, handlingResult, impactAmount, deductionRequired: closureForm.deductionRequired, deductionAmount, attachments: closureForm.attachments, idempotencyKey: closureForm.idempotencyKey }
+}
+
+async function submitActiveForm() {
+  if (submitting.value) return
+  let action
+  let payload
+  try {
+    if (activeForm.value === 'dispatch') { action = () => qualityRepairApi.dispatch(repairId.value, buildDispatchPayload()) }
+    else if (activeForm.value === 'solution') { const solutionContent = text(solutionForm.solutionContent); if (!solutionContent) throw new Error('解决方法不能为空'); payload = { solutionContent, comment: text(solutionForm.comment) || undefined }; action = () => qualityRepairApi.submitSolution(repairId.value, payload) }
+    else if (activeForm.value === 'confirm') { payload = { usable: confirmForm.usable, comment: text(confirmForm.comment) || undefined }; action = () => qualityRepairApi.confirm(repairId.value, payload) }
+    else if (activeForm.value === 'archive') { payload = validateClosure(); action = () => qualityRepairApi.archive(repairId.value, payload) }
+    else if (activeForm.value === 'close') { payload = validateClosure(); action = () => qualityRepairApi.close(repairId.value, payload) }
+    if (!action) return
+    submitting.value = true
+    await action()
+    const message = activeForm.value === 'dispatch' ? '品质分发成功' : activeForm.value === 'solution' ? '解决方法已提交' : activeForm.value === 'confirm' ? (confirmForm.usable ? '已确认方案可用' : '已退回方案') : activeForm.value === 'archive' ? '品质归档完成' : '品质异常处理单已关闭'
+    activeForm.value = ''
+    toast.showToast(message)
+    await loadDetail(false)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '提交失败')
+    if (/状态|节点|已归档|已关闭|重复/i.test(String(error?.message || ''))) await loadDetail(false)
+  } finally { submitting.value = false }
+}
+
+async function remindReporter() {
+  if (!canAct('quality_remind_confirm') || submitting.value) return
+  const confirmed = await new Promise((resolve) => uni.showModal({ title: '提醒确认', content: '确定重新提醒原上报方确认当前方案吗？', success: (res) => resolve(Boolean(res.confirm)), fail: () => resolve(false) }))
+  if (!confirmed) return
+  submitting.value = true
+  try { await qualityRepairApi.remindReporter(repairId.value); toast.showToast('已提醒上报方确认'); await loadDetail(false) } catch (error) { toast.showErrorToast(error?.message || '提醒失败'); await loadDetail(false) } finally { submitting.value = false }
+}
+
+function createUuid() { if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID(); return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (token) => { const random = Math.floor(Math.random() * 16); return (token === 'x' ? random : (random & 0x3) | 0x8).toString(16) }) }
+function chooseFileCompat() { return new Promise((resolve, reject) => { const options = { count: Math.max(1, 5 - closureForm.attachments.length), type: 'file', success: resolve, fail: reject }; if (typeof uni.chooseFile === 'function') return uni.chooseFile(options); if (typeof uni.chooseMessageFile === 'function') return uni.chooseMessageFile(options); reject(new Error('当前设备不支持文件选择')) }) }
+async function chooseClosureAttachment() { if (closureForm.attachments.length >= 5) return toast.showErrorToast('最多上传 5 个附件'); uploading.value = true; try { const chosen = await chooseFileCompat(); const files = chosen?.tempFiles || (chosen?.tempFilePaths || []).map((path) => ({ path })); for (const file of files.slice(0, 5 - closureForm.attachments.length)) { const result = await exceptionApi.uploadAttachment(file.path, file.name || ''); closureForm.attachments.push({ name: file.name || result.fileName, fileName: result.fileName, url: result.fileName, previewUrl: result.url }) } } catch (error) { if (!/cancel/i.test(String(error?.errMsg || error?.message || ''))) toast.showErrorToast(error?.message || '附件上传失败') } finally { uploading.value = false } }
+function removeUpload(index) { closureForm.attachments.splice(index, 1) }
+
+function absoluteUrl(value) { const url = text(value); if (/^https?:\/\//i.test(url)) return url; return `${String(BASE_URL || '').replace(/\/$/, '')}/${url.replace(/^\//, '')}` }
+async function openAttachment(item) { const url = absoluteUrl(item.url); if (!url) return; uni.showLoading({ title: '打开附件…', mask: true }); try { const result = await new Promise((resolve, reject) => uni.downloadFile({ url, header: { Authorization: `Bearer ${uni.getStorageSync(STORAGE_KEY_TOKEN) || ''}` }, success: (res) => res.statusCode === 200 ? resolve(res) : reject(new Error(`附件下载失败(${res.statusCode})`)), fail: reject })); const filePath = result.tempFilePath || result.filePath; if (/\.(png|jpe?g|gif|bmp|webp)(\?|$)/i.test(item.name || item.url)) uni.previewImage({ urls: [filePath] }); else uni.openDocument({ filePath, showMenu: true, fail: () => toast.showErrorToast('当前设备无法预览该附件') }) } catch (error) { toast.showErrorToast(error?.message || error?.errMsg || '附件打开失败') } finally { uni.hideLoading() } }
+</script>
+
+<style scoped>
+.page,.scroll{height:calc(100vh - var(--window-top));background:#f4f7fb}.page-head{padding:26rpx 24rpx 20rpx;background:linear-gradient(135deg,#163b72,#2563eb);display:flex;align-items:center;justify-content:space-between;color:#fff}.page-title{display:block;font-size:38rpx;font-weight:900}.page-subtitle{display:block;margin-top:7rpx;font-size:22rpx;opacity:.82}.head-btn{width:auto;margin:0;padding:0 22rpx;height:62rpx;border:1rpx solid rgba(255,255,255,.45);border-radius:999rpx;background:rgba(255,255,255,.12);color:#fff;font-size:23rpx}.content{padding:20rpx 24rpx}.card,.pending-card,.state-card,.action-card,.readonly-footer{margin-bottom:18rpx;padding:22rpx;border:2rpx solid #dbe5f1;border-radius:20rpx;background:#fff;box-shadow:0 8rpx 24rpx rgba(15,23,42,.04)}.section-head-card,.hero-head,.pending-head,.sub-head,.sheet-head,.form-card-head,.timeline-body>view,.page-head{display:flex}.section-head-card,.hero-head,.pending-head,.sub-head,.form-card-head{align-items:flex-start;justify-content:space-between;gap:14rpx}.section-title{display:block;color:#0f172a;font-size:30rpx;font-weight:900}.section-tip,.empty-text{display:block;margin-top:7rpx;color:#64748b;font-size:22rpx;line-height:1.45}.count-pill,.node-pill{padding:7rpx 14rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx;font-weight:900}.node-pill.terminal{background:#ecfdf5;color:#059669}.state-card{min-height:180rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#64748b;font-size:25rpx}.state-card.error{color:#dc2626}.state-card button{width:auto;margin-top:18rpx;padding:0 24rpx;background:#2563eb;color:#fff}.pending-card{padding:22rpx}.pending-head>text:first-child,.hero-no{color:#0f172a;font-size:29rpx;font-weight:900}.pending-desc,.hero-desc{display:block;margin-top:14rpx;color:#334155;font-size:25rpx;line-height:1.55}.pending-meta,.hero-exception{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx}.hero-main{flex:1;min-width:0}.object-grid,.info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx;margin-top:18rpx}.object-grid>view,.info-item{padding:15rpx;border-radius:14rpx;background:#f8fafc}.object-grid text,.info-item text{display:block}.object-grid text:first-child,.info-item text:first-child{color:#64748b;font-size:20rpx}.object-grid text:last-child,.info-item text:last-child{margin-top:6rpx;color:#0f172a;font-size:23rpx;font-weight:800;word-break:break-all}.readonly-alert{margin-top:16rpx;padding:15rpx;border-radius:14rpx;background:#fff7ed;color:#9a3412;font-size:22rpx;line-height:1.5}.flow-track{margin-top:18rpx}.flow-step{position:relative;display:flex;gap:14rpx;padding-bottom:20rpx;color:#94a3b8}.flow-step:before{content:'';position:absolute;left:21rpx;top:42rpx;bottom:0;width:2rpx;background:#e2e8f0}.flow-step:last-child:before{display:none}.flow-dot{flex:none;width:42rpx;height:42rpx;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:20rpx;font-weight:900}.flow-step>view:last-child text{display:block}.flow-step>view:last-child text:first-child{font-size:25rpx;font-weight:900}.flow-step>view:last-child text:last-child{margin-top:4rpx;font-size:21rpx}.flow-step.current{color:#2563eb}.flow-step.current .flow-dot{background:#2563eb;color:#fff}.flow-step.done{color:#16a34a}.flow-step.done .flow-dot{background:#dcfce7}.assignee-list{margin-top:16rpx}.sub-card{margin-top:12rpx;padding:16rpx;border:1rpx solid #dbe5f1;border-radius:14rpx;background:#f8fafc}.sub-head text:first-child{color:#0f172a;font-size:23rpx;font-weight:900}.sub-head text:last-child{color:#2563eb;font-size:21rpx}.sub-content{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx;line-height:1.45}.external-card{background:#fff7ed;border-color:#fed7aa}.result-row{padding:15rpx 0;border-bottom:1rpx solid #e2e8f0}.result-row:last-child{border-bottom:0}.result-row text{display:block}.result-row text:first-child{color:#64748b;font-size:21rpx}.result-row text:last-child{margin-top:7rpx;color:#0f172a;font-size:24rpx;line-height:1.5}.attachment-list{display:flex;flex-wrap:wrap;gap:10rpx;margin-top:14rpx}.attachment-btn{width:auto;max-width:100%;margin:0;padding:8rpx 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.timeline{margin-top:18rpx}.timeline-item{position:relative;display:flex;gap:12rpx;padding-bottom:18rpx}.timeline-item:before{content:'';position:absolute;left:8rpx;top:18rpx;bottom:0;width:2rpx;background:#dbe5f1}.timeline-dot{z-index:1;flex:none;width:18rpx;height:18rpx;margin-top:7rpx;border-radius:50%;background:#2563eb}.timeline-body{flex:1;min-width:0}.timeline-body>view{justify-content:space-between;gap:10rpx}.timeline-body text{display:block;color:#64748b;font-size:21rpx}.timeline-body>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.timeline-body>text{margin-top:5rpx;line-height:1.45}.action-card{display:flex;flex-wrap:wrap;gap:12rpx;position:sticky;bottom:10rpx;z-index:3}.action-btn{flex:1;min-width:210rpx;height:70rpx;margin:0;border-radius:14rpx;font-size:23rpx;font-weight:900}.action-btn.primary{background:#2563eb;color:#fff}.action-btn.success{background:#16a34a;color:#fff}.action-btn.warning{background:#f59e0b;color:#fff}.action-btn.danger{background:#dc2626;color:#fff}.action-btn.plain{border:1rpx solid #cbd5e1;background:#fff;color:#334155}.readonly-footer{text-align:center;color:#64748b;font-size:22rpx}.safe-space{height:calc(50rpx + env(safe-area-inset-bottom))}.mask{position:fixed;inset:0;z-index:99;background:rgba(15,23,42,.48);display:flex;align-items:flex-end}.sheet{width:100%;max-height:90vh;border-radius:28rpx 28rpx 0 0;background:#fff;overflow:hidden}.sheet-head{padding:22rpx 24rpx;border-bottom:1rpx solid #e2e8f0;align-items:center;justify-content:space-between}.sheet-head text{display:block}.sheet-head text:first-child{color:#0f172a;font-size:31rpx;font-weight:900}.sheet-head text:last-child{margin-top:5rpx;color:#64748b;font-size:21rpx}.sheet-head button{width:60rpx;height:60rpx;margin:0;padding:0;border-radius:50%;background:#f1f5f9;color:#64748b;font-size:36rpx}.sheet-body{max-height:calc(90vh - 220rpx);padding:20rpx 24rpx;box-sizing:border-box}.sheet-footer{display:flex;gap:14rpx;padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #e2e8f0}.sheet-footer button{flex:1;height:74rpx;margin:0;border-radius:14rpx;font-size:25rpx;font-weight:900}.cancel-btn{background:#f1f5f9;color:#475569}.submit-btn{background:#2563eb;color:#fff}.toolbar{display:flex;gap:10rpx;flex-wrap:wrap}.toolbar button{width:auto;margin:0;padding:0 16rpx;height:58rpx;border:1rpx solid #bfdbfe;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.form-card{margin-top:16rpx;padding:18rpx;border:1rpx solid #dbe5f1;border-radius:16rpx;background:#f8fafc}.form-card-head>text{color:#0f172a;font-size:25rpx;font-weight:900}.form-card-head button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:21rpx}.field-label{display:block;margin-top:17rpx;color:#334155;font-size:23rpx;font-weight:800}.picker-field,.input,.textarea{width:100%;margin-top:8rpx;padding:0 16rpx;border:1rpx solid #cbd5e1;border-radius:14rpx;background:#fff;box-sizing:border-box;color:#0f172a;font-size:24rpx}.picker-field,.input{height:70rpx;line-height:70rpx}.textarea{height:140rpx;padding-top:14rpx}.textarea.tall{height:190rpx}.line-list label{display:flex;align-items:flex-start;gap:8rpx;margin-top:10rpx;padding:12rpx;border-radius:10rpx;background:#fff;color:#334155;font-size:21rpx;line-height:1.4}.decision-banner{padding:18rpx;border-radius:14rpx;background:#ecfdf5;color:#047857;font-size:25rpx;font-weight:900}.decision-banner.reject{background:#fff7ed;color:#c2410c}.segmented{display:flex;gap:10rpx;margin-top:8rpx}.segmented button{flex:1;height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;color:#64748b;font-size:22rpx}.segmented button.active{border-color:#2563eb;background:#eff6ff;color:#2563eb}.segmented button.danger-choice{border-color:#ef4444;background:#fef2f2;color:#dc2626}.upload-list>view{display:flex;align-items:center;gap:10rpx;margin-top:8rpx;padding:10rpx;border-radius:10rpx;background:#f8fafc}.upload-list text{flex:1;min-width:0;color:#475569;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.upload-list button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:20rpx}.upload-btn{width:100%;height:62rpx;margin:10rpx 0 0;border:1rpx dashed #93c5fd;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:22rpx}button::after{border:0}button[disabled]{opacity:.5}
+</style>
