@@ -7288,7 +7288,8 @@ onUnload(stopTodoAutoRefresh)
 
 <style scoped>
 .page {
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
+  min-height: 0;
   background: #f3f6fb;
   color: #0f172a;
   display: flex;
@@ -9086,8 +9087,8 @@ onUnload(stopTodoAutoRefresh)
 .session-drawer {
   width: 560rpx;
   max-width: 82vw;
-  height: 100vh;
-  padding: 24rpx 20rpx;
+  height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
+  padding: 24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom));
   background: #f8fafc;
   box-sizing: border-box;
   display: flex;

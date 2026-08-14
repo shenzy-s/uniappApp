@@ -410,4 +410,7 @@ button::after { border:0; }
 .filter-actions { margin-top:24rpx; }
 .filter-actions .action-btn + .action-btn { margin-left:14rpx; }
 .page-bottom-space { height:180rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

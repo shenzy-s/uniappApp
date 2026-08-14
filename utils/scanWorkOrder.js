@@ -1,5 +1,6 @@
 import { STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app.js'
 import { WORK_ORDER_SCAN_ACCESS_PERMISSIONS } from '../constants/workReport.js'
+import { showPlatformNotice } from './platformNotice'
 
 const PENDING_SCAN_WORK_ORDER_URL_KEY = 'pending_scan_work_order_url'
 export const SCAN_WORK_ORDER_PERMISSIONS = WORK_ORDER_SCAN_ACCESS_PERMISSIONS
@@ -75,14 +76,14 @@ export function consumePendingScanWorkOrderUrl() {
 export function openWorkOrderFromScanText(rawText) {
   const workOrderId = parseWorkOrderScanResult(rawText)
   if (!workOrderId) {
-    uni.showToast({ title: '未识别到电子工单二维码', icon: 'none' })
+    showPlatformNotice('未识别到电子工单二维码', { icon: 'none' })
     return false
   }
 
   const targetUrl = getWorkOrderDetailUrl(workOrderId)
   if (!hasLoginToken()) {
     uni.setStorageSync(PENDING_SCAN_WORK_ORDER_URL_KEY, targetUrl)
-    uni.showToast({ title: '请先登录后查看工单', icon: 'none' })
+    showPlatformNotice('请先登录后查看工单', { icon: 'none' })
     setTimeout(() => {
       uni.redirectTo({ url: '/pages/login/login' })
     }, 500)
@@ -97,7 +98,7 @@ export function openWorkOrderFromScanText(rawText) {
 
 export function scanWorkOrderCode() {
   if (!canScanWorkOrderCode()) {
-    uni.showToast({ title: '当前账号无扫码权限', icon: 'none' })
+    showPlatformNotice('当前账号无扫码权限', { icon: 'none' })
     return false
   }
   uni.scanCode({
@@ -107,7 +108,7 @@ export function scanWorkOrderCode() {
     },
     fail: (error) => {
       if (String(error?.errMsg || '').includes('cancel')) return
-      uni.showToast({ title: '扫码失败，请重试', icon: 'none' })
+      showPlatformNotice('扫码失败，请重试', { icon: 'none' })
     },
   })
   return true

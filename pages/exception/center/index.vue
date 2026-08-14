@@ -501,4 +501,7 @@ function formatTime(value) {
 .timeline-desc,.timeline-doc { display:block; margin-top:6rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
 .page-bottom-space { height:calc(48rpx + env(safe-area-inset-bottom)); }
 button::after { border:0; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

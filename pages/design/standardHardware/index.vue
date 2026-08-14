@@ -556,7 +556,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; }
 .page-paging { height:100%; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.hardware-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
@@ -624,4 +624,7 @@ onShow(() => {
 .static-value { display:block; padding:18rpx 20rpx; border-radius:16rpx; background:#f8fafc; font-size:24rpx; line-height:1.45; color:#475569; word-break:break-all; }
 .form-actions { gap:14rpx; margin-top:30rpx; }
 button::after { border:0; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

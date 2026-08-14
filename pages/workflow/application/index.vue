@@ -598,4 +598,7 @@ onShow(() => {
 .record-row { margin-top:14rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .record-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; }
 .record-subtitle,.record-comment { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

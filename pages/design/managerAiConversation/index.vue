@@ -566,6 +566,7 @@
             class="message-input"
             auto-height
             maxlength="-1"
+            :adjust-position="true"
             confirm-type="send"
             placeholder="输入设计主管相关问题，或上传料单后发送..."
             placeholder-class="message-input-placeholder"
@@ -3986,7 +3987,7 @@ onUnload(stopDesignImportSessionPolling)
 </script>
 
 <style scoped>
-.page { width:100vw; height:100vh; min-height:0; background:#f4f7fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
+.page { width:100vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
 .chat-head { flex:0 0 auto; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; }
 .chat-title-wrap { flex:1; min-width:0; }
 .chat-title { display:block; font-size:31rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -4108,7 +4109,7 @@ onUnload(stopDesignImportSessionPolling)
 .detail-stats view { min-width:0; padding:10rpx; border-radius:10rpx; background:#f8fafc; display:grid; gap:4rpx; }
 .detail-stats text:first-child { color:#64748b; font-size:20rpx; }
 .detail-stats text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .detail-table { min-width:1220rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
 .detail-row { min-height:58rpx; display:grid; border-bottom:1rpx solid #e2e8f0; }
 .detail-row.kind-hardware { grid-template-columns:.55fr 1fr 1.1fr 1.35fr .7fr 2fr 1.45fr .9fr; }
@@ -4214,7 +4215,7 @@ onUnload(stopDesignImportSessionPolling)
 .design-tech-head text:last-child { color:#64748b; font-size:18rpx; }
 .design-tech-list { padding:10rpx 12rpx; display:grid; gap:6rpx; }
 .design-tech-list text { color:#334155; font-size:20rpx; line-height:1.4; word-break:break-word; }
-.design-upload-preview-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow:hidden; }
+.design-upload-preview-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; overflow-x:auto; overflow-y:hidden; }
 .design-upload-preview-empty { display:block; padding:16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; text-align:center; }
 .design-import-rematch { margin-top:12rpx; padding:12rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; color:#9a3412; display:flex; align-items:center; justify-content:space-between; gap:10rpx; font-size:20rpx; }
 .design-import-rematch button { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #fdba74; border-radius:8rpx; background:#fff; color:#c2410c; font-size:20rpx; }
@@ -4244,7 +4245,7 @@ onUnload(stopDesignImportSessionPolling)
 .send-btn { display:none; }
 .send-btn[disabled] { background:#e5e7eb; color:#94a3b8; }
 .chat-round-send { flex:0 0 auto; margin-left:0; }
-.session-drawer { width:560rpx; max-width:82vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.session-drawer { width:560rpx; max-width:82vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
 .drawer-head { display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-title { font-size:30rpx; font-weight:900; color:#0f172a; }
 .drawer-close { width:58rpx; height:58rpx; margin:0; padding:0; border:0; border-radius:50%; background:#eef2f7; display:flex; align-items:center; justify-content:center; }
@@ -4351,7 +4352,7 @@ onUnload(stopDesignImportSessionPolling)
 .approval-material-section-head view { min-width:0; display:grid; gap:4rpx; }
 .approval-material-section-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
 .approval-material-section-head text:last-child { color:#64748b; font-size:20rpx; }
-.approval-material-table-scroll { width:100%; }
+.approval-material-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .idle-decision-dialog { width:640rpx; max-width:92vw; max-height:78vh; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 80rpx rgba(15,23,42,.22); display:flex; flex-direction:column; overflow:hidden; }
 .idle-decision-head { flex:0 0 auto; padding:20rpx 20rpx 16rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
 .idle-decision-head view { min-width:0; display:grid; gap:6rpx; }

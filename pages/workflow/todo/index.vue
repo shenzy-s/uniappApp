@@ -614,4 +614,7 @@ onShow(() => {
 .record-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; }
 .record-subtitle,.record-comment { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.45; }
 .action-section { padding-bottom:24rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

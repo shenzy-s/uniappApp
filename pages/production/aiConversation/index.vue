@@ -9650,20 +9650,20 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { width:100vw; height:100vh; min-height:0; background:#f4f7fb; overflow:hidden; color:#0f172a; box-sizing:border-box; }
+.page { width:100vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; overflow:hidden; color:#0f172a; box-sizing:border-box; }
 :global(html),:global(body),:global(uni-page-body),:global(uni-page-wrapper),:global(uni-page) { width:100%; height:100%; overflow:hidden !important; }
 :global(::-webkit-scrollbar) { width:0 !important; height:0 !important; display:none !important; }
-.chat-head { position:fixed; left:0; right:0; top:44px; z-index:80; min-height:108rpx; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
+.chat-head { position:fixed; left:0; right:0; top:var(--window-top, 0px); z-index:80; min-height:108rpx; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
 .chat-title-wrap { flex:1; min-width:0; }
 .chat-title { display:block; font-size:31rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-subtitle { display:block; margin-top:4rpx; font-size:22rpx; color:#64748b; }
 .icon-btn { width:60rpx; height:60rpx; min-height:60rpx; margin:0; padding:0; border:0; border-radius:14rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; }
 .menu-btn { background:transparent; }
-.mode-tabs { position:fixed; left:0; right:0; top:calc(44px + 108rpx); z-index:79; height:112rpx; padding:24rpx 20rpx 14rpx; background:#eef3f9; border-bottom:1rpx solid #dbe4ef; display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; box-sizing:border-box; }
+.mode-tabs { position:fixed; left:0; right:0; top:calc(var(--window-top, 0px) + 108rpx); z-index:79; height:112rpx; padding:24rpx 20rpx 14rpx; background:#eef3f9; border-bottom:1rpx solid #dbe4ef; display:grid; grid-template-columns:repeat(3,1fr); gap:10rpx; box-sizing:border-box; }
 .mode-tab { min-width:0; height:70rpx; min-height:70rpx; margin:0; padding:0 8rpx; border:0; border-radius:14rpx; background:transparent; display:flex; align-items:center; justify-content:center; gap:8rpx; }
 .mode-tab text { color:#334155; font-size:24rpx; font-weight:800; }
 .mode-tab.active { background:#dde7f3; }
-.content-scroll { position:fixed; left:0; right:0; top:calc(44px + 220rpx); bottom:0; z-index:1; height:auto; min-height:0; margin-top:0; box-sizing:border-box; overflow:hidden; scrollbar-width:none; -ms-overflow-style:none; overscroll-behavior:contain; }
+.content-scroll { position:fixed; left:0; right:0; top:calc(var(--window-top, 0px) + 220rpx); bottom:0; z-index:1; height:auto; min-height:0; margin-top:0; box-sizing:border-box; overflow:hidden; scrollbar-width:none; -ms-overflow-style:none; overscroll-behavior:contain; }
 .content-scroll.is-static { touch-action:none; overscroll-behavior:none; }
 .content-scroll::-webkit-scrollbar { width:0; height:0; display:none; }
 .content-inner { width:100%; min-height:100%; padding:20rpx; box-sizing:border-box; overflow-x:hidden; }
@@ -10192,7 +10192,7 @@ onShow(() => {
 .input-quick-actions { gap:10rpx; }
 .input-quick-actions .quick-action-btn { height:50rpx; min-height:50rpx; padding:0 16rpx; font-size:20rpx; box-shadow:none; }
 .message-input { width:100%; min-height:52rpx; max-height:150rpx; padding:0; border:0; background:transparent; font-size:25rpx; line-height:1.45; color:#334155; box-sizing:border-box; }
-.session-drawer { width:560rpx; max-width:82vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.session-drawer { width:560rpx; max-width:82vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
 .drawer-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-title { font-size:30rpx; font-weight:900; color:#0f172a; }
 .drawer-nav { flex:0 0 auto; padding:18rpx 0; border-bottom:1rpx solid #e2e8f0; }

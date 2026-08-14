@@ -684,4 +684,7 @@ onShow(() => {
 .section-label { display:block; font-size:28rpx; font-weight:900; color:#162033; }
 .detail-text { display:block; margin-top:12rpx; padding:16rpx; border-radius:14rpx; background:#f8fafc; font-size:24rpx; line-height:1.5; color:#334155; }
 button::after { border:none; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

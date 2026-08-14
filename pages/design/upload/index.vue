@@ -2859,7 +2859,7 @@ onLoad(initPage)
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#eef3f8; overflow:hidden; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#eef3f8; overflow:hidden; }
 .page-scroll { height:100%; }
 .page-shell { min-height:100%; padding:22rpx 24rpx calc(176rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
 .hero-panel { min-height:176rpx; padding:28rpx; border-radius:18rpx; background:#102033; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-shadow:0 12rpx 30rpx rgba(15,23,42,.12); }

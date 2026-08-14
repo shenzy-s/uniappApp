@@ -547,7 +547,7 @@
 
     <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
       <view class="textbox">
-        <textarea v-model="inputText" class="message-input" auto-height :adjust-position="false" maxlength="-1" :show-confirm-bar="false" confirm-type="send" placeholder="输入设计人员相关问题..." placeholder-class="message-input-placeholder" />
+        <textarea v-model="inputText" class="message-input" auto-height :adjust-position="true" maxlength="-1" :show-confirm-bar="false" confirm-type="send" placeholder="输入设计人员相关问题..." placeholder-class="message-input-placeholder" />
       </view>
       <button class="send-btn" :disabled="sending || !inputText.trim()" @touchend.stop.prevent="sendMessage" @click.stop="sendMessage">{{ sending ? '发送中' : '发送' }}</button>
     </view>
@@ -3322,7 +3322,7 @@ onUnload(stopDesignImportSessionPolling)
 </script>
 
 <style scoped>
-.page { width:100vw; height:100vh; min-height:0; background:#f4f7fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
+.page { width:100vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
 .chat-head { flex:0 0 auto; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; }
 .chat-title-wrap { flex:1; min-width:0; }
 .chat-title { display:block; font-size:31rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -3454,7 +3454,7 @@ onUnload(stopDesignImportSessionPolling)
 .detail-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .detail-stats text:first-child { color:#64748b; font-size:19rpx; }
 .detail-stats text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
-.table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .detail-table { min-width:1220rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
 .detail-row { min-height:58rpx; display:grid; border-bottom:1rpx solid #e2e8f0; }
 .detail-row.kind-hardware { grid-template-columns:.55fr 1fr 1.1fr 1.35fr .7fr 2fr 1.45fr .9fr; }
@@ -3578,7 +3578,7 @@ onUnload(stopDesignImportSessionPolling)
 .design-upload-preview-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .design-upload-preview-stats text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
 .design-upload-preview-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:18rpx; }
-.design-upload-preview-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.design-upload-preview-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .design-upload-preview-empty { display:block; padding:16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; }
 .design-import-rematch { margin-top:12rpx; padding:12rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; color:#9a3412; display:flex; align-items:center; justify-content:space-between; gap:10rpx; font-size:20rpx; }
 .design-import-rematch button { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #fdba74; border-radius:8rpx; background:#fff; color:#c2410c; font-size:20rpx; }
@@ -3608,7 +3608,7 @@ onUnload(stopDesignImportSessionPolling)
 .message-input-placeholder { color:#94a3b8; font-size:27rpx; }
 .send-btn { flex:0 0 auto; width:132rpx; height:40px; min-height:40px; margin:0; padding:0; border:0; border-radius:16rpx; background:#2563eb; color:#fff; font-size:27rpx; font-weight:900; }
 .send-btn[disabled],.round-send[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }
-.session-drawer { width:560rpx; max-width:82vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.session-drawer { width:560rpx; max-width:82vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
 .dialog-panel { width:calc(100vw - 48rpx); max-width:1280rpx; max-height:86vh; border-radius:14rpx; background:#fff; overflow:hidden; box-shadow:0 26rpx 80rpx rgba(15,23,42,.22); display:flex; flex-direction:column; }
 .density-dialog-panel { max-width:980rpx; }
 .dialog-head { flex:0 0 auto; min-height:92rpx; padding:0 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }

@@ -1036,4 +1036,7 @@ onUnload(() => {
 .detail-block text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:900; }
 .detail-block text:last-child { display:block; margin-top:10rpx; color:#334155; font-size:25rpx; line-height:1.5; }
 button::after { border:none; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

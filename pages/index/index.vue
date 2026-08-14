@@ -3943,7 +3943,7 @@ export default {
 .top-title text:first-child { color:#000; font-size:18px; font-weight:600; line-height:44px; }
 .top-title text:last-child { display:none; }
 .top-spacer { width:44px; height:44px; }
-.index-page { position:fixed; left:0; right:0; top:calc(44px + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
+.index-page { position:fixed; left:0; right:0; top:calc(44px + env(safe-area-inset-top)); bottom:calc(118rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
 .index-page :deep(.page.embedded) { height:100%; min-height:0; }
 .index-page :deep(.page.embedded .bottom-space) { height:24rpx; }
 .count-badge { flex-shrink:0; min-width:38rpx; height:30rpx; margin-left:10rpx; padding:0 10rpx; border-radius:999rpx; background:#2f7df6; color:#fff; font-size:19rpx; line-height:30rpx; font-weight:900; text-align:center; box-sizing:border-box; }

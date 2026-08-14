@@ -471,4 +471,7 @@ onShow(() => {
 .report-meta text:last-child { margin-top:4rpx; color:#334155; font-size:21rpx; font-weight:800; }
 .remark-text { display:block; margin-top:12rpx; padding:12rpx; background:#fff; border-radius:12rpx; color:#64748b; font-size:22rpx; line-height:1.45; }
 .page-bottom-space { height:34rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

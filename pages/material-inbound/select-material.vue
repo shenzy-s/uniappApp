@@ -206,7 +206,7 @@ onLoad(async () => {
 
 <style scoped>
 .page {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
   background: var(--app-bg);
   padding: 20rpx 0 40rpx;
 }

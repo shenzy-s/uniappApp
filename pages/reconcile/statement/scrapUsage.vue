@@ -612,4 +612,7 @@ button::after { border: 0; }
 .scope-tip, .record-tip, .query-toolbar, .tag-row, .popup-actions { gap: 0; }
 .scope-tip > * + *, .record-tip > * + *, .query-toolbar > * + *, .tag-row > * + *, .popup-actions > * + * { margin-left: 10rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

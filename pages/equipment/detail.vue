@@ -135,7 +135,7 @@ onLoad(async (options) => {
 
 <style scoped>
 .equipment-detail-page {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
   background: var(--app-bg);
 }
 
@@ -163,7 +163,10 @@ onLoad(async (options) => {
 }
 
 .page-body {
-  height: calc(100vh - 150rpx);
+  height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px) - 150rpx);
+  min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
 }
 
 .detail-card {

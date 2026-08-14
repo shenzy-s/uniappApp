@@ -751,4 +751,7 @@ onShow(() => {
 .loading-text,.mini-empty { padding:40rpx 0; color:#94a3b8; font-size:25rpx; text-align:center; }
 .part-info,.supplier-info { margin-top:14rpx; display:grid; grid-template-columns:repeat(3, 1fr); column-gap:12rpx; color:#64748b; font-size:22rpx; }
 .part-process { display:block; margin-top:14rpx; color:#475569; font-size:23rpx; line-height:1.45; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

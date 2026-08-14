@@ -683,4 +683,7 @@ button::after { border:0; }
 .inquiry-mini-card text:last-child { margin-top:8rpx; color:#64748b; font-size:22rpx; font-weight:400; }
 .picker-btn { width:100%; min-height:72rpx; padding:0 20rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #dbe5f1; color:#0f172a; font-size:25rpx; text-align:left; box-sizing:border-box; display:flex; align-items:center; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

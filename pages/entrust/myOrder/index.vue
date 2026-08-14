@@ -912,4 +912,7 @@ button::after { border:0; }
 .part-meta { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:12rpx; }
 .part-meta text { min-width:0; padding:12rpx; border-radius:12rpx; background:#f8fafc; color:#334155; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

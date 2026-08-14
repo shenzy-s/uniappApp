@@ -846,7 +846,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { width:100vw; height:calc(100vh - var(--window-top)); min-height:0; background:#f4f7fb; overflow:hidden; box-sizing:border-box; }
+.page { width:100vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; overflow:hidden; box-sizing:border-box; }
 .page-scroll { width:100%; height:100%; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; box-sizing:border-box; }
 .page-content { min-height:100%; background:#f4f7fb; box-sizing:border-box; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
