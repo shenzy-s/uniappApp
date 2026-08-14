@@ -92,6 +92,50 @@
       </view>
 
       <view v-else class="statement-list table-shell">
+        <view class="statement-cards">
+          <view
+            v-for="(item, index) in rows"
+            :key="`card-${rowKey(item, index)}`"
+            :class="canOpenDetail(item) ? 'statement-card clickable' : 'statement-card'"
+            @click="canOpenDetail(item) && openDetail(item)"
+          >
+            <view class="card-head">
+              <view :class="['statement-icon', bizTypeClass(item.bizType)]"><text>{{ bizTypeShort(item.bizType) }}</text></view>
+              <view class="card-main">
+                <text class="card-title">{{ displayText(item.statementNo) }}</text>
+                <text class="card-subtitle">{{ displayText(item.statementMonth) }} · {{ bizTypeText(item.bizType, item.bizTypeLabel) }}</text>
+              </view>
+              <view :class="statusClass(item.status)"><text>{{ statusText(item) }}</text></view>
+            </view>
+
+            <view class="metric-grid">
+              <view class="metric-item primary"><text class="metric-value">{{ currencyMoney(item.amountWithTax, item) }}</text><text class="metric-label">价税合计</text></view>
+              <view class="metric-item"><text class="metric-value">{{ currencyMoney(item.adjustmentAmount, item) }}</text><text class="metric-label">协商扣款</text></view>
+              <view class="metric-item"><text class="metric-value">{{ currencyMoney(item.invoiceAmount, item) }}</text><text class="metric-label">最终金额</text></view>
+            </view>
+
+            <view class="info-grid">
+              <view class="info-item"><text class="info-label">{{ isInternalUser ? '供应商/加工方' : externalCounterpartyLabel }}</text><text class="info-value">{{ partnerColumnValue(item) }}</text></view>
+              <view class="info-item"><text class="info-label">流水数</text><text class="info-value">{{ displayText(item.ledgerCount, '0') }}</text></view>
+              <view class="info-item"><text class="info-label">异常数</text><text class="info-value">{{ displayText(item.exceptionCount, '0') }}</text></view>
+              <view v-if="isExternalUser" class="info-item"><text class="info-label">当前进度</text><text class="info-value">{{ externalRowProgressText(item) }}</text></view>
+              <view class="info-item"><text class="info-label">归档状态</text><text class="info-value">{{ archiveStatusText(item) }}</text></view>
+            </view>
+
+            <view class="card-foot">
+              <text class="foot-text">创建于 {{ dateTimeText(item.createdAt) }}</text>
+              <view class="card-actions">
+                <button v-if="canOpenScrapUsageCheck(item)" class="mini-btn ghost-btn" @click.stop="openScrapUsageCheck(item)">闲置核查</button>
+                <button v-if="canOpenDetail(item)" class="mini-btn primary-soft-btn" @click.stop="openDetail(item)">明细</button>
+                <button v-if="canExport(item)" class="mini-btn ghost-btn" @click.stop="exportStatement(item)">导出</button>
+                <button v-if="canShowSupplierConfirmAction" class="mini-btn success-soft-btn" :disabled="!canSupplierConfirm(item)" @click.stop="confirmStatement(item)">确认</button>
+                <button v-if="canShowSupplierDisputeAction" class="mini-btn warning-soft-btn" :disabled="!canSupplierDispute(item)" @click.stop="openDetail(item, { view: 'dispute' })">异议</button>
+                <button v-if="canWithdrawPublication(item)" class="mini-btn ghost-btn" :disabled="withdrawSubmittingId === Number(item.id)" @click.stop="withdrawPublication(item)">{{ withdrawSubmittingId === Number(item.id) ? '撤回中...' : '撤回发布' }}</button>
+                <button v-if="canShowCancelAction" class="mini-btn danger-soft-btn" :disabled="!canCancel(item)" @click.stop="cancelStatement(item)">作废</button>
+              </view>
+            </view>
+          </view>
+        </view>
         <scroll-view scroll-x class="statement-table-scroll" :show-scrollbar="true">
           <view class="statement-table">
             <view class="table-row table-head-row">
@@ -3201,6 +3245,7 @@ onShow(() => {
 <style scoped>
 .page { min-height:100vh; background:#f4f7fb; }
 .page-paging { height:100vh; }
+button::after { border:0; }
 .top-panel { padding:24rpx 24rpx 0; box-sizing:border-box; }
 .summary-card { min-height:174rpx; padding:28rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 12rpx 28rpx rgba(15,23,42,.05); display:flex; align-items:center; box-sizing:border-box; }
 .summary-main { flex:1; min-width:0; }
@@ -3226,6 +3271,7 @@ onShow(() => {
 .section-title { display:block; color:#0f172a; font-size:34rpx; font-weight:900; }
 .statement-list { padding:18rpx 24rpx 0; }
 .table-shell { padding-bottom:8rpx; }
+.statement-cards { display:none; }
 .statement-table-scroll { width:100%; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
 .statement-table { min-width:2300rpx; background:#fff; }
 .table-row { min-height:72rpx; display:flex; align-items:center; border-bottom:2rpx solid #e8edf5; box-sizing:border-box; }
@@ -3258,6 +3304,7 @@ onShow(() => {
 .action-links .danger-link { color:#ef4444; }
 .action-links .muted-link { color:#fca5a5; }
 .statement-card { margin-bottom:18rpx; padding:22rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
+.statement-card.clickable:active { background:#f8fbff; border-color:#93c5fd; }
 .card-head { display:flex; align-items:center; }
 .statement-icon { width:58rpx; height:58rpx; margin-right:16rpx; border-radius:14rpx; background:#eff6ff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .statement-icon text { color:#2563eb; font-size:25rpx; font-weight:900; }
@@ -3266,8 +3313,8 @@ onShow(() => {
 .statement-icon.green { background:#f0fdf4; }
 .statement-icon.green text { color:#16a34a; }
 .card-main { flex:1; min-width:0; }
-.card-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.card-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; word-break:break-all; }
+.card-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.4; word-break:break-all; }
 .status-pill { min-width:88rpx; height:48rpx; margin-left:12rpx; padding:0 14rpx; border-radius:24rpx; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; border:2rpx solid #e2e8f0; background:#f8fafc; color:#64748b; }
 .status-pill.primary { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
 .status-pill.success { border-color:#bbf7d0; background:#f0fdf4; color:#16a34a; }
@@ -3282,18 +3329,19 @@ onShow(() => {
 .metric-item.primary .metric-value { color:#2563eb; }
 .metric-label { display:block; margin-top:10rpx; color:#64748b; font-size:22rpx; }
 .info-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(3, 1fr); }
-.info-item { min-height:86rpx; margin-right:10rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; overflow:hidden; }
+.info-item { min-width:0; min-height:86rpx; margin-right:10rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; box-sizing:border-box; overflow:hidden; }
 .info-item:last-child { margin-right:0; }
 .info-label { display:block; color:#64748b; font-size:21rpx; }
-.info-value { display:block; margin-top:8rpx; color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.info-value { display:block; margin-top:8rpx; color:#0f172a; font-size:23rpx; font-weight:900; line-height:1.35; word-break:break-all; overflow:visible; white-space:normal; }
 .amount-row { margin-top:14rpx; padding:14rpx; border-radius:14rpx; background:#fbfdff; border:2rpx solid #edf2f7; display:flex; align-items:center; justify-content:space-between; }
 .amount-row text { color:#64748b; font-size:22rpx; }
-.card-foot { margin-top:18rpx; display:flex; align-items:center; justify-content:space-between; }
+.card-foot { margin-top:18rpx; display:block; }
 .foot-text { flex:1; min-width:0; color:#94a3b8; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.card-actions { margin-left:12rpx; display:flex; align-items:center; }
-.mini-btn { min-width:82rpx; height:54rpx; margin:0 0 0 8rpx; padding:0 16rpx; border-radius:16rpx; font-size:24rpx; font-weight:900; }
+.card-actions { margin-top:12rpx; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8rpx; }
+.mini-btn { min-width:82rpx; height:54rpx; margin:0; padding:0 16rpx; border-radius:16rpx; font-size:24rpx; font-weight:900; line-height:54rpx; }
 .ghost-btn { border:2rpx solid #dbe5f1; background:#fff; color:#0f172a; }
 .success-soft-btn { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; }
+.warning-soft-btn { border:2rpx solid #fed7aa; background:#fff7ed; color:#ea580c; }
 .danger-soft-btn { border:2rpx solid #fecaca; background:#fef2f2; color:#dc2626; }
 .primary-btn { border:0; background:#2563eb; color:#fff; }
 .empty-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }
@@ -3406,4 +3454,14 @@ onShow(() => {
 .dispute-evidence .dispute-exception-evidence { grid-column:1 / span 2; }
 .dispute-selected-total { margin-top:14rpx; padding:14rpx; border:2rpx solid #fecaca; border-radius:10rpx; background:#fff1f2; display:flex; justify-content:space-between; gap:12rpx; }.dispute-selected-total text { color:#991b1b; font-size:21rpx; font-weight:900; }.dispute-selected-total text:last-child { white-space:nowrap; }
 .dispute-attachments { display:grid; gap:8rpx; }.dispute-attachments view { padding:10rpx 12rpx; border:2rpx solid #e2e8f0; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:10rpx; }.dispute-attachments text { flex:1; min-width:0; color:#475569; font-size:20rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.dispute-attachments button { width:auto; height:44rpx; margin:0; padding:0 10rpx; border:0; background:transparent; color:#dc2626; font-size:18rpx; }.attachment-upload-btn { width:100%; height:58rpx; margin:10rpx 0 0; border:2rpx dashed #93c5fd; border-radius:10rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; font-weight:900; }
+@media screen and (max-width: 767px) {
+  .statement-table-scroll { display:none; }
+  .statement-cards { display:block; }
+}
+@media screen and (min-width: 768px) {
+  .statement-cards { display:none; }
+}
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

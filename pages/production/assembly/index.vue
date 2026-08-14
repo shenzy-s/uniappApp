@@ -116,7 +116,7 @@
         </view>
       </scroll-view>
 
-      <view v-if="false" class="project-list">
+      <view v-if="!showEmpty" class="project-list">
         <view v-for="(item, index) in rows" :key="rowKey(item, index)" class="project-card">
           <view class="project-head" @click="toggleProject(item)">
             <button :class="isExpanded(item) ? 'expand-btn active' : 'expand-btn'">
@@ -455,6 +455,7 @@ onShow(() => {
 <style scoped>
 .page { min-height:100vh; background:#f4f7fb; }
 .page-paging { height:100vh; }
+button::after { border:0; }
 .top-panel { padding:24rpx 24rpx 0; box-sizing:border-box; }
 .summary-card { min-height:170rpx; padding:28rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 12rpx 28rpx rgba(15,23,42,.05); display:flex; align-items:center; box-sizing:border-box; }
 .summary-main { flex:1; min-width:0; }
@@ -501,14 +502,14 @@ onShow(() => {
 .table-action { min-width:180rpx; height:54rpx; margin:0; padding:0 14rpx; border-radius:14rpx; font-size:23rpx; font-weight:900; line-height:54rpx; }
 .table-action.primary { border:0; background:#eff6ff; color:#2563eb; }
 .table-action.warning { border:0; background:#fff7ed; color:#ea580c; }
-.project-list { padding:18rpx 24rpx 0; }
+.project-list { display:none; padding:18rpx 24rpx 0; }
 .project-card { margin-bottom:18rpx; padding:22rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-shadow:0 10rpx 24rpx rgba(15,23,42,.04); box-sizing:border-box; }
 .project-head { display:flex; align-items:center; }
 .expand-btn { width:46rpx; height:46rpx; margin:0 14rpx 0 0; padding:0; border:0; border-radius:50%; background:#eff6ff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .expand-btn.active { background:#dbeafe; }
 .project-main,.mold-main { flex:1; min-width:0; }
-.project-title,.mold-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.project-subtitle,.mold-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.project-title,.mold-title { display:block; color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.3; word-break:break-all; }
+.project-subtitle,.mold-subtitle { display:block; margin-top:8rpx; color:#64748b; font-size:23rpx; line-height:1.4; word-break:break-all; }
 .status-pill,.mini-tag { min-width:86rpx; height:46rpx; margin-left:12rpx; padding:0 14rpx; border-radius:23rpx; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
 .status-pill text,.mini-tag text { font-size:22rpx; font-weight:900; }
 .status-pill.success,.mini-tag.success { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; }
@@ -519,13 +520,13 @@ onShow(() => {
 .metric-value { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .metric-item.primary .metric-value { color:#2563eb; }
 .metric-label { display:block; margin-top:10rpx; color:#64748b; font-size:22rpx; }
-.card-foot { margin-top:18rpx; display:flex; align-items:center; justify-content:space-between; }
+.card-foot { margin-top:18rpx; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10rpx; }
 .foot-text { flex:1; min-width:0; color:#94a3b8; font-size:23rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mini-btn { min-width:132rpx; height:54rpx; margin:0 0 0 10rpx; padding:0 16rpx; border-radius:16rpx; font-size:23rpx; font-weight:900; line-height:54rpx; }
 .primary-soft-btn { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
 .warning-soft-btn { border:2rpx solid #fed7aa; background:#fff7ed; color:#ea580c; }
 .project-list .mold-list { margin-top:18rpx; border-top:2rpx solid #edf2f7; }
-.project-list .mold-row { padding:18rpx 0; border-bottom:2rpx solid #edf2f7; display:flex; align-items:center; }
+.project-list .mold-row { padding:18rpx 0; border-bottom:2rpx solid #edf2f7; display:flex; align-items:center; flex-wrap:wrap; gap:10rpx; }
 .state-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }
 .empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
@@ -555,4 +556,19 @@ onShow(() => {
 .detail-item.wide { grid-column:1 / span 2; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:25rpx; font-weight:800; line-height:1.4; word-break:break-all; }
+@media screen and (max-width: 767px) {
+  .assembly-table-scroll { display:none; }
+  .project-list { display:block; }
+  .project-list .card-foot { display:block; }
+  .project-list .foot-text { display:block; }
+  .project-list .card-foot .mini-btn { margin-top:12rpx; margin-left:0; }
+  .project-list .mold-main { flex:1 1 100%; min-width:0; }
+  .project-list .mold-row .mini-tag { margin-left:0; }
+}
+@media screen and (min-width: 768px) {
+  .project-list { display:none; }
+}
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>
