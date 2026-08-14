@@ -215,7 +215,12 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { exceptionApi } from '../api/quality/exception'
-import { qualityRepairApi } from '../api/quality/repair'
+import {
+  qualityLineHasReportedException,
+  qualityRepairApi,
+  qualitySelectableExternalLines,
+  resolveQualityExternalDefaults,
+} from '../api/quality/repair'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
@@ -373,7 +378,8 @@ function openConfirm(usable) { if (!canAct('quality_reporter_confirm')) return; 
 function openClosure(mode) { const action = mode === 'archive' ? 'quality_archive' : 'quality_direct_close'; if (!canAct(action)) return; closureForm.handlingResult = text(order.value.handlingResult || order.value.solutionContent || context.solutionContent); closureForm.comment = ''; closureForm.impactAmount = order.value.impactAmount ?? ''; closureForm.deductionRequired = order.value.deductionRequired === 1 ? 1 : 0; closureForm.deductionAmount = order.value.deductionAmount ?? ''; closureForm.attachments = []; closureForm.idempotencyKey = createUuid(); activeForm.value = mode }
 function closeForm() { if (!submitting.value && !uploading.value) activeForm.value = '' }
 function addInternalNode() { const node = newNode('internal'); dispatchForm.nodes.push(node); deptUsers[node.id] = []; loadDeptUsers(node) }
-function addExternalNode(type) { if (!hasExternal(type)) dispatchForm.nodes.push(newNode('external', type)) }
+function applyExternalDefaults(node, orders = context.supplierOrders) { const defaults = resolveQualityExternalDefaults(orders, node.externalType); node.purchaseOrderId = defaults.purchaseOrderId; node.purchaseOrderDetailIds = defaults.purchaseOrderDetailIds }
+function addExternalNode(type) { if (hasExternal(type)) return; const node = newNode('external', type); applyExternalDefaults(node); dispatchForm.nodes.push(node) }
 function hasExternal(type) { return dispatchForm.nodes.some((node) => node.kind === 'external' && node.externalType === type) }
 function removeNode(id) { const index = dispatchForm.nodes.findIndex((item) => item.id === id); if (index >= 0) dispatchForm.nodes.splice(index, 1); delete deptUsers[id]; delete userLoading[id] }
 function selectDept(node, event) { const item = deptOptions[Number(event.detail.value)]; node.deptKey = item?.value || ''; node.responsibleUserId = undefined; loadDeptUsers(node) }
@@ -383,10 +389,10 @@ function selectedUserLabel(node) { return (deptUsers[node.id] || []).find((item)
 function externalOrders(node) { return (context.supplierOrders || []).filter((item) => String(item.orderType || 'purchase_order') === (node.externalType === 'processor' ? 'outsource_order' : 'purchase_order')).map((item) => ({ ...item, displayLabel: `${item.orderLabel || '业务单'} / ${item.orderNo || item.purchaseOrderId} / ${item.supplierName || '协作单位'}` })) }
 function selectedExternalOrder(node) { return externalOrders(node).find((item) => Number(item.purchaseOrderId) === Number(node.purchaseOrderId)) }
 function selectedOrderLabel(node) { return selectedExternalOrder(node)?.displayLabel || '' }
-function selectExternalOrder(node, event) { const item = externalOrders(node)[Number(event.detail.value)]; node.purchaseOrderId = item?.purchaseOrderId; const lines = item?.lines || []; node.purchaseOrderDetailIds = lines.length === 1 ? [Number(lines[0].purchaseOrderDetailId)] : [] }
-function selectedOrderLines(node) { return selectedExternalOrder(node)?.lines || [] }
+function selectExternalOrder(node, event) { const item = externalOrders(node)[Number(event.detail.value)]; applyExternalDefaults(node, item ? [item] : []) }
+function selectedOrderLines(node) { return qualitySelectableExternalLines(selectedExternalOrder(node)) }
 function selectExternalLines(node, event) { node.purchaseOrderDetailIds = (event.detail.value || []).map(Number).filter((value) => value > 0) }
-function lineLabel(line) { return `${line.materialNo || line.partNo || `明细${line.purchaseOrderDetailId}`} ${line.materialName || line.partName || ''} · ${line.inspectionResultLabel || line.reportedExceptionLabel || '异常明细'}` }
+function lineLabel(line) { const status = qualityLineHasReportedException(line) ? (line.reportedExceptionLabel || line.reported_exception_label || '已上报异常') : (line.inspectionResultLabel || line.inspection_result_label || '异常明细'); return `${line.materialNo || line.partNo || `明细${line.purchaseOrderDetailId}`} ${line.materialName || line.partName || ''} · ${status}` }
 
 function buildDispatchPayload() {
   if (!dispatchForm.nodes.length) throw new Error('请至少添加一个处理节点')

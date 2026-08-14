@@ -12,8 +12,46 @@ function loadRepairModule(http) {
   const source = read('pages/exception/api/quality/repair.js')
     .replace(/^import[^\n]+\n/, '')
     .replace(/export\s+(?=(function|const)\s)/g, '')
-  return new Function('http', `${source}\nreturn { normalizeQualityOrder, normalizeQualityFlow, normalizeQualityContext, qualityRepairApi }`)(http)
+  return new Function('http', `${source}\nreturn { normalizeQualityOrder, normalizeQualityFlow, normalizeQualityContext, qualityLineHasReportedException, qualitySelectableExternalLines, resolveQualityExternalDefaults, qualityRepairApi }`)(http)
 }
+
+test('supplier collaboration only exposes related lines and prefills the reported material', () => {
+  const { qualitySelectableExternalLines, resolveQualityExternalDefaults } = loadRepairModule({})
+  const detailPage = read('pages/exception/quality-repair/index.vue')
+  const orders = [
+    {
+      orderType: 'purchase_order',
+      purchaseOrderId: 814061,
+      lines: [
+        { purchaseOrderDetailId: 1, materialNo: 'B2-05' },
+        { purchaseOrderDetailId: 2, materialNo: 'U2-12' },
+        { purchaseOrderDetailId: 3, materialNo: 'U2-13' },
+        { purchaseOrderDetailId: 4, materialNo: 'UP-02', reportedException: true, reportedExceptionType: 'supplier_delivery_weight_mismatch' },
+      ],
+    },
+  ]
+
+  assert.deepEqual(qualitySelectableExternalLines(orders[0]).map((line) => line.materialNo), ['UP-02'])
+  assert.deepEqual(resolveQualityExternalDefaults(orders, 'supplier'), {
+    purchaseOrderId: 814061,
+    purchaseOrderDetailIds: [4],
+  })
+  assert.match(detailPage, /addExternalNode[\s\S]*applyExternalDefaults/)
+  assert.match(detailPage, /selectedOrderLines[\s\S]*qualitySelectableExternalLines/)
+})
+
+test('supplier collaboration accepts snake_case and prefers the uniquely reported order', () => {
+  const { normalizeQualityContext, resolveQualityExternalDefaults } = loadRepairModule({})
+  const context = normalizeQualityContext({ supplier_orders: [
+    { order_type: 'purchase_order', purchase_order_id: 10, lines: [{ purchase_order_detail_id: 101 }] },
+    { order_type: 'purchase_order', purchase_order_id: 20, lines: [{ purchase_order_detail_id: 201, reported_exception: true }] },
+  ] })
+  assert.equal(context.supplierOrders[1].purchaseOrderId, 20)
+  assert.equal(context.supplierOrders[1].lines[0].purchaseOrderDetailId, 201)
+  assert.equal(context.supplierOrders[1].lines[0].reportedException, true)
+  const defaults = resolveQualityExternalDefaults(context.supplierOrders, 'supplier')
+  assert.deepEqual(defaults, { purchaseOrderId: 20, purchaseOrderDetailIds: [201] })
+})
 
 test('quality model normalizes camelCase and snake_case without inventing state', () => {
   const { normalizeQualityFlow, normalizeQualityContext } = loadRepairModule({})

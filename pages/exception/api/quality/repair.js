@@ -71,6 +71,73 @@ function normalizeAssignees(value) {
   }))
 }
 
+const SELECTABLE_INSPECTION_RESULTS = ['qualified', 'partial', 'unqualified']
+
+export function qualityLineHasReportedException(line = {}) {
+  return Boolean(line.reportedException ?? line.reported_exception)
+    || String(line.reportedExceptionType ?? line.reported_exception_type ?? '').trim() === 'supplier_delivery_weight_mismatch'
+}
+
+export function qualitySelectableExternalLines(order = {}) {
+  const lines = Array.isArray(order?.lines) ? order.lines : []
+  return lines.filter((line) => {
+    const inspectionResult = String(line?.inspectionResult ?? line?.inspection_result ?? '').trim()
+    return qualityLineHasReportedException(line) || SELECTABLE_INSPECTION_RESULTS.includes(inspectionResult)
+  })
+}
+
+export function resolveQualityExternalDefaults(orders = [], externalType = 'supplier') {
+  const expectedOrderType = externalType === 'processor' ? 'outsource_order' : 'purchase_order'
+  const candidates = (Array.isArray(orders) ? orders : []).filter((order) => (
+    String(order?.orderType ?? order?.order_type ?? 'purchase_order') === expectedOrderType
+  ))
+  const reportedCandidates = candidates.filter((order) => (
+    qualitySelectableExternalLines(order).some(qualityLineHasReportedException)
+  ))
+  const selectedOrder = reportedCandidates.length === 1
+    ? reportedCandidates[0]
+    : (candidates.length === 1 ? candidates[0] : undefined)
+  if (!selectedOrder) return { purchaseOrderId: undefined, purchaseOrderDetailIds: [] }
+
+  const selectableLines = qualitySelectableExternalLines(selectedOrder)
+  const reportedLines = selectableLines.filter(qualityLineHasReportedException)
+  const selectedLines = reportedLines.length ? reportedLines : (selectableLines.length === 1 ? selectableLines : [])
+  const purchaseOrderDetailIds = [...new Set(selectedLines
+    .map((line) => numberValue(line.purchaseOrderDetailId ?? line.purchase_order_detail_id))
+    .filter((value) => value > 0))]
+  return {
+    purchaseOrderId: numberValue(selectedOrder.purchaseOrderId ?? selectedOrder.purchase_order_id),
+    purchaseOrderDetailIds,
+  }
+}
+
+function normalizeSupplierOrders(value) {
+  return (Array.isArray(value) ? value : []).map((order = {}) => ({
+    ...order,
+    orderType: order.orderType ?? order.order_type ?? 'purchase_order',
+    purchaseOrderId: numberValue(order.purchaseOrderId ?? order.purchase_order_id),
+    orderLabel: order.orderLabel ?? order.order_label ?? '',
+    orderNo: order.orderNo ?? order.order_no ?? '',
+    supplierId: numberValue(order.supplierId ?? order.supplier_id),
+    supplierName: order.supplierName ?? order.supplier_name ?? '',
+    buyerName: order.buyerName ?? order.buyer_name ?? '',
+    lines: (Array.isArray(order.lines) ? order.lines : []).map((line = {}) => ({
+      ...line,
+      purchaseOrderDetailId: numberValue(line.purchaseOrderDetailId ?? line.purchase_order_detail_id),
+      materialNo: line.materialNo ?? line.material_no ?? '',
+      materialName: line.materialName ?? line.material_name ?? '',
+      partNo: line.partNo ?? line.part_no ?? '',
+      partName: line.partName ?? line.part_name ?? '',
+      inspectionResult: line.inspectionResult ?? line.inspection_result ?? '',
+      inspectionResultLabel: line.inspectionResultLabel ?? line.inspection_result_label ?? '',
+      reportedException: line.reportedException ?? line.reported_exception ?? false,
+      reportedExceptionType: line.reportedExceptionType ?? line.reported_exception_type ?? '',
+      reportedExceptionLabel: line.reportedExceptionLabel ?? line.reported_exception_label ?? '',
+      reportedExceptionReason: line.reportedExceptionReason ?? line.reported_exception_reason ?? '',
+    })),
+  }))
+}
+
 export function normalizeQualityOrder(source = {}) {
   const currentNode = source.currentNode ?? source.current_node ?? ''
   return {
@@ -142,9 +209,7 @@ export function normalizeQualityContext(source = {}) {
   return {
     ...source,
     ...order,
-    supplierOrders: Array.isArray(source.supplierOrders ?? source.supplier_orders)
-      ? (source.supplierOrders ?? source.supplier_orders)
-      : [],
+    supplierOrders: normalizeSupplierOrders(source.supplierOrders ?? source.supplier_orders),
     dispatchAssignees: normalizeAssignees(source.dispatchAssignees ?? source.dispatch_assignees),
     dispatchPlan: parseStructured(source.dispatchPlan ?? source.dispatch_plan, {}),
     attachments: normalizeAttachments(source.attachments),

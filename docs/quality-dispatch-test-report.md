@@ -40,8 +40,8 @@ npm test
 
 | 检查 | 结果 |
 |---|---|
-| `node --test tests/quality-dispatch-mobile-parity.test.mjs` | 6/6 通过 |
-| 品质相关 + 菜单定向回归（4 个测试文件） | 19/19 通过 |
+| `node --test tests/quality-dispatch-mobile-parity.test.mjs` | 8/8 通过（含当前异常物料过滤与自动回填） |
+| 品质相关 + 菜单定向回归（6 个测试文件） | 28/28 通过 |
 | Vue SFC 脚本和模板编译检查 | 4/4 通过 |
 | `pages.json` JSON 解析 | 通过 |
 | `git diff --check` | 通过（仅换行符提示，无空白错误） |
