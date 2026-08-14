@@ -4,6 +4,8 @@ import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/design/managerAiConversation/index.vue", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../api/design/managerAiConversation.js", import.meta.url), "utf8");
+const attachedCostingApiSource = readFileSync(new URL("../api/purchase/attachedOrderCosting.js", import.meta.url), "utf8");
+const attachedCostingPopupSource = readFileSync(new URL("../pages/design/components/AttachedOrderCostingPopup.vue", import.meta.url), "utf8");
 
 test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /图纸型号异常待办/, "mobile todo should render the web drawing anomaly panel");
@@ -32,6 +34,57 @@ test("mold manager mobile approval inbox reads the same profile state as web", (
   assert.match(pageSource, /managerRoleKey\.value === 'mold_manager'\s*\? roleQueueItems\.value\s*:\s*roleQueueItems\.value\.filter/, "mold manager role-queue tasks should remain visible when the same request is also in the approval inbox");
   assert.match(apiSource, /role-queue\/.*itemLimit:\s*100,\s*forceRefresh:\s*true/s, "mold manager current tasks should bypass stale role-queue cache");
   assert.match(pageSource, /currentMode\.value === 'todo'[\s\S]*?loadTodoPage\(\)/, "returning to the todo page should refresh the current task queue");
+});
+
+test("mold manager mobile attached order costing uses the authoritative ERP workflow", () => {
+  for (const route of [
+    "/purchase/attached-order-costing/todo/",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/parse",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/resolve-issue",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/confirm",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/return",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/download-package",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/download-template",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/attachments/${encodeURIComponent(String(attachmentId))}/download",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/details/${encodeURIComponent(String(detailId))}/drawing/download",
+  ]) {
+    assert.match(attachedCostingApiSource, new RegExp(route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${route} should be present`);
+  }
+  assert.match(attachedCostingApiSource, /prepareNamedWechatUpload/);
+  assert.match(attachedCostingApiSource, /uploadMultipartFile/);
+  assert.match(attachedCostingApiSource, /uni\.uploadFile/);
+  assert.match(attachedCostingApiSource, /uni\.downloadFile/);
+  assert.match(attachedCostingApiSource, /readDownloadedError/, "download failures should surface backend error details instead of a bare status code");
+  assert.match(pageSource, /@click="openRoleQueueTask\(task\)"/);
+  assert.match(pageSource, /@click="openRoleQueueTask\(row\)"/);
+  assert.match(pageSource, /@click="openRoleQueueTask\(todo\)"/);
+  assert.match(pageSource, /values\.includes\('attached_order_costing_todo'\) \|\| values\.includes\('purchase_attached_order_costing'\)/);
+  assert.match(pageSource, /titleText\.includes\('附图方料人工核价'\)/);
+  assert.match(pageSource, /if \(isAttachedOrderCostingTask\(task\)\) return false/);
+  assert.match(pageSource, /async function openApprovalDetail\(row\)[\s\S]*?if \(isAttachedOrderCostingTask\(resolvedRow\)\)/);
+  assert.match(pageSource, /attachedOrderCostingPopup\.value\?\.open\(todoId\)/);
+  assert.doesNotMatch(pageSource, /@click="openApprovalDetail\((task|row|todo)\)"/);
+  for (const action of [
+    "downloadPackage",
+    "downloadTemplate",
+    "downloadAttachment",
+    "downloadDrawing",
+    "chooseCostingFile",
+    "resolveIssue('ignore')",
+    "resolveIssue('supplement')",
+    "resolveIssue('select')",
+    "confirmTask",
+    "returnTask",
+  ]) {
+    assert.match(attachedCostingPopupSource, new RegExp(action.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${action} should be available`);
+  }
+  assert.match(attachedCostingPopupSource, /退回设计重审时请填写退回原因/);
+  assert.match(attachedCostingPopupSource, /emit\('updated'\)/);
+  assert.match(attachedCostingPopupSource, /<scroll-view[\s\S]*class="costing-scroll"[\s\S]*enable-flex[\s\S]*@touchmove\.stop\.prevent="onScrollTouchMove"/, "the mobile costing sheet should have native and manual scroll fallback in mp-weixin");
+  assert.match(attachedCostingPopupSource, /<view v-if="visible" class="costing-layer">/, "the mobile costing sheet should not depend on uni-popup touch handling");
+  assert.match(attachedCostingPopupSource, /updatePopupMetrics/, "the mp-weixin costing sheet should get a runtime pixel height");
+  assert.match(attachedCostingPopupSource, /\.costing-scroll \{ position:absolute;[\s\S]*bottom:106rpx/, "the costing scroll region should be pinned between header and footer");
+  assert.match(attachedCostingPopupSource, /returnReasonError/, "empty return reason should show a complete inline error");
 });
 
 test("mobile approval only advances after the Agent confirms submission", () => {

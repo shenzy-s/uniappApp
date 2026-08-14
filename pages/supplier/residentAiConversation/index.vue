@@ -1254,7 +1254,8 @@ import { AI_ACTION_FALLBACK_MESSAGE } from '../services/aiActionRouter'
 import { openAiNotification } from '../services/aiNotificationRouter'
 import {
   supplierDeliveryExportBatches,
-  supplierDeliveryQrContent
+  supplierDeliveryQrContent,
+  supplierDeliveryScanOrigin
 } from '../utils/supplierDeliveryWorkbook'
 import {
   createReconcileDisputeIdempotencyKey,
@@ -5369,7 +5370,12 @@ async function openOrderDeliveryQr(order = {}) {
     })
     deliveryQrUrl.value = url
     deliveryQrImage.value = await buildDeliveryQrImage(url)
-    if (!url) uni.showToast({ title: '当前发货单暂未生成二维码', icon: 'none' })
+    if (!url) {
+      const title = !supplierDeliveryScanOrigin()
+        ? '未配置 ERP Web 扫码地址'
+        : (!deliveryQrRawUrl(detail) ? '当前发货单暂未返回二维码信息' : '二维码链接生成失败')
+      uni.showToast({ title, icon: 'none' })
+    }
   } catch (error) {
     uni.showToast({ title: error?.message || '加载发货二维码失败', icon: 'none' })
   } finally {

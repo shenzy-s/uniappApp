@@ -97,7 +97,7 @@
                   v-for="row in approvalToolRows"
                   :key="approvalKey(row)"
                   class="approval-chip"
-                  @click="openApprovalDetail(row)"
+                  @click="openRoleQueueTask(row)"
                 >
                   <text>{{ approvalRequestNo(row) }}</text>
                   <text>{{ approvalTitle(row) }}</text>
@@ -179,7 +179,7 @@
                 v-for="todo in displayErpTodoRows"
                 :key="approvalKey(todo)"
                 class="erp-card"
-                @click="openApprovalDetail(todo)"
+                @click="openRoleQueueTask(todo)"
               >
                 <view class="erp-card-main">
                   <text>{{ approvalRequestNo(todo) }}</text>
@@ -212,11 +212,12 @@
               </view>
             </view>
             <view v-else class="task-list">
-              <button v-for="task in visibleRoleTasks" :key="taskKey(task)" class="task-card" @click="openApprovalDetail(task)">
+              <button v-for="task in visibleRoleTasks" :key="taskKey(task)" class="task-card" @click="openRoleQueueTask(task)">
                 <view>
                   <text>{{ displayValue(firstText(task.title, task.name, approvalRequestNo(task)), '设计主管任务') }}</text>
                   <text>{{ displayValue(firstText(task.summary, task.description, approvalTitle(task)), '待处理') }}</text>
                 </view>
+                <text v-if="isAttachedOrderCostingTask(task)" class="task-action-label">进入核价</text>
                 <uni-icons type="right" size="15" color="#94a3b8" />
               </button>
             </view>
@@ -937,6 +938,7 @@
       </view>
     </uni-popup>
     <QualityDispatchActionPopup ref="qualityDispatchActionPopup" @updated="loadQualityDispatchTodos" />
+    <AttachedOrderCostingPopup ref="attachedOrderCostingPopup" @updated="handleAttachedOrderCostingUpdated" />
 
     <!-- #ifdef H5 -->
     <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
@@ -959,6 +961,7 @@ import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
+import AttachedOrderCostingPopup from '../components/AttachedOrderCostingPopup.vue'
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
@@ -1022,6 +1025,7 @@ const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const expandedQualityDispatchItems = ref({})
 const qualityDispatchActionPopup = ref(null)
+const attachedOrderCostingPopup = ref(null)
 let todoLoadPromise = null
 const roleQueueItems = ref([])
 const roleQueuePendingCount = ref(0)
@@ -1517,11 +1521,71 @@ function extractApprovalRows(response = {}) {
   return { rows, total: rows.length }
 }
 function isApprovalLikeTask(task = {}) {
+  if (isAttachedOrderCostingTask(task)) return false
   const text = [task.type, task.taskType, task.task_type, task.title, task.name, task.summary, payloadOf(task).type, payloadOf(task).taskType, payloadOf(task).businessType, payloadOf(task).title].map((item) => firstText(item)).join(' ')
   if (/审批|approval|design_manager/i.test(text)) return true
   const requestNo = approvalRequestNo(task)
   const approvalNos = new Set([...approvalRows.value, ...erpTodoRows.value].map(approvalRequestNo).filter(Boolean))
   return Boolean(requestNo && approvalNos.has(requestNo))
+}
+function isAttachedOrderCostingTask(task = {}) {
+  const payload = payloadOf(task)
+  const values = [
+    task.kind,
+    task.type,
+    task.taskType,
+    task.task_type,
+    task.businessType,
+    task.business_type,
+    payload.kind,
+    payload.type,
+    payload.taskType,
+    payload.task_type,
+    payload.businessType,
+    payload.business_type
+  ].map((item) => firstText(item).toLowerCase()).filter(Boolean)
+  if (values.includes('attached_order_costing_todo') || values.includes('purchase_attached_order_costing')) return true
+  const titleText = [
+    task.title,
+    task.name,
+    task.summary,
+    task.description,
+    payload.title,
+    payload.name,
+    payload.summary,
+    payload.description
+  ].map((item) => firstText(item)).join(' ')
+  return titleText.includes('附图方料人工核价')
+}
+function attachedOrderCostingTodoId(task = {}) {
+  const payload = payloadOf(task)
+  return firstText(
+    task.todoId,
+    task.todo_id,
+    payload.todoId,
+    payload.todo_id,
+    task.id,
+    payload.id,
+    task.taskId,
+    task.task_id,
+    payload.taskId,
+    payload.task_id
+  )
+}
+async function openRoleQueueTask(task = {}) {
+  if (isAttachedOrderCostingTask(task)) {
+    const todoId = attachedOrderCostingTodoId(task)
+    if (!todoId) {
+      toast.showErrorToast('缺少核价待办 ID，请刷新后重试')
+      return
+    }
+    attachedOrderCostingPopup.value?.open(todoId)
+    return
+  }
+  await openApprovalDetail(task)
+}
+async function handleAttachedOrderCostingUpdated() {
+  await loadRoleQueue()
 }
 function designOrderId(row) { return firstText(row.requestId, row.request_id, row.id, row.requestNo, row.request_no) }
 function designOrderNo(row) {
@@ -3887,6 +3951,15 @@ function approvalActionResult(res = {}) {
 }
 async function openApprovalDetail(row) {
   const resolvedRow = await resolveCurrentApprovalRow(row, !approvalTaskIdFromSource(row))
+  if (isAttachedOrderCostingTask(resolvedRow)) {
+    const todoId = attachedOrderCostingTodoId(resolvedRow) || attachedOrderCostingTodoId(row)
+    if (!todoId) {
+      toast.showErrorToast('缺少核价待办 ID，请刷新后重试')
+      return
+    }
+    attachedOrderCostingPopup.value?.open(todoId)
+    return
+  }
   const identity = approvalIdentity(resolvedRow)
   const taskId = approvalTaskIdFromSource(resolvedRow)
   if (!taskId && !identity.requestId) {
@@ -4144,6 +4217,7 @@ onUnload(stopDesignImportSessionPolling)
 .erp-card-main,.task-card view { min-width:0; display:grid; gap:6rpx; }
 .erp-card-main text:first-child,.task-card view text:first-child { color:#0f172a; font-size:27rpx; line-height:1.25; font-weight:900; word-break:break-word; }
 .erp-card-main text:last-child,.task-card view text:last-child { color:#64748b; font-size:22rpx; line-height:1.25; word-break:break-word; }
+.task-action-label { flex:none; padding:6rpx 12rpx; border-radius:999rpx; background:#ecfdf5; color:#047857; font-size:20rpx; line-height:1.2; font-weight:900; }
 .erp-card > text { flex:0 0 auto; max-width:44%; color:#334155; font-size:22rpx; line-height:1.35; text-align:right; word-break:break-word; }
 .drawing-anomaly-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
 .drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }

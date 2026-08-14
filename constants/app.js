@@ -7,7 +7,9 @@ const ENV_CONFIG = Object.freeze({
     host: '192.168.3.99',
     ports: Object.freeze({
       erpApi: 9099,
-      caigouApi: 19080
+      caigouApi: 19080,
+      erpWeb: 18080,
+      agentWeb: 19081
     })
   }),
   production: Object.freeze({
@@ -52,7 +54,7 @@ export const BASE_URL = createServiceUrl(activeConfig.ports.erpApi)
 export const SCHEDULING_API_URL = BASE_URL
 export const CAIGOU_API_URL = createServiceUrl(activeConfig.ports.caigouApi)
 
-// Web frontends are separate from backend services and currently exist in production only.
+// Web frontends are separate from backend services and are used by scan pages and AI links.
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)
 export const AGENT_WEB_URL = createServiceUrl(activeConfig.ports.agentWeb)
 
