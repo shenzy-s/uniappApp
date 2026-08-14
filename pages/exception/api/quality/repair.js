@@ -15,6 +15,142 @@ function sanitizeQuery(params) {
   return next
 }
 
+function unwrapData(res, fallbackMessage) {
+  const payload = ensureSuccess(res, fallbackMessage)
+  return payload?.data ?? payload?.result ?? payload ?? {}
+}
+
+function numberValue(value) {
+  if (value === undefined || value === null || value === '') return undefined
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function parseStructured(value, fallback) {
+  if (Array.isArray(value)) return value
+  if (value && typeof value === 'object') return value
+  if (typeof value !== 'string' || !value.trim()) return fallback
+  try {
+    const parsed = JSON.parse(value)
+    return parsed && typeof parsed === 'object' ? parsed : fallback
+  } catch (error) {
+    return fallback
+  }
+}
+
+function normalizeAttachments(value) {
+  const parsed = parseStructured(value, value)
+  const rows = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object'
+      ? [parsed]
+      : String(parsed || '').split(',').map((item) => item.trim()).filter(Boolean)
+  return rows.map((item, index) => {
+    if (item && typeof item === 'object') {
+      const url = item.url ?? item.fileUrl ?? item.file_url ?? item.path ?? item.resource ?? ''
+      return {
+        ...item,
+        name: item.name ?? item.fileName ?? item.file_name ?? `附件${index + 1}`,
+        url,
+      }
+    }
+    return { name: String(item).split('/').pop() || `附件${index + 1}`, url: String(item) }
+  }).filter((item) => item.url)
+}
+
+function normalizeAssignees(value) {
+  const rows = parseStructured(value, [])
+  return (Array.isArray(rows) ? rows : []).map((item = {}) => ({
+    ...item,
+    deptKey: item.deptKey ?? item.dept_key ?? item.dispatchDeptKey ?? item.dispatch_dept_key ?? '',
+    deptLabel: item.deptLabel ?? item.dept_label ?? item.responsibleDeptName ?? item.responsible_dept_name ?? '',
+    userId: numberValue(item.userId ?? item.user_id ?? item.responsibleUserId ?? item.responsible_user_id),
+    userName: item.userName ?? item.user_name ?? item.responsibleUserName ?? item.responsible_user_name ?? '',
+    solutionContent: item.solutionContent ?? item.solution_content ?? '',
+    solutionAttachments: normalizeAttachments(item.solutionAttachments ?? item.solution_attachments),
+  }))
+}
+
+export function normalizeQualityOrder(source = {}) {
+  const currentNode = source.currentNode ?? source.current_node ?? ''
+  return {
+    ...source,
+    id: numberValue(source.id ?? source.repairOrderId ?? source.repair_order_id),
+    repairOrderId: numberValue(source.repairOrderId ?? source.repair_order_id ?? source.id),
+    repairNo: source.repairNo ?? source.repair_no ?? '',
+    exceptionId: numberValue(source.exceptionId ?? source.exception_id ?? source.sourceId ?? source.source_id),
+    flowType: source.flowType ?? source.flow_type ?? '',
+    currentNode,
+    status: numberValue(source.status),
+    abnormalStage: numberValue(source.abnormalStage ?? source.abnormal_stage),
+    repairLevel: numberValue(source.repairLevel ?? source.repair_level),
+    abnormalDesc: source.abnormalDesc ?? source.abnormal_desc ?? source.abnormalReason ?? source.abnormal_reason ?? '',
+    projectDisplay: source.projectDisplay ?? source.project_display ?? source.projectNo ?? source.project_no ?? '',
+    moldDisplay: source.moldDisplay ?? source.mold_display ?? source.moldNo ?? source.mold_no ?? '',
+    partDisplay: source.partDisplay ?? source.part_display ?? source.partNo ?? source.part_no ?? '',
+    reporterUserId: numberValue(source.reporterUserId ?? source.reporter_user_id ?? source.createdBy ?? source.created_by),
+    reporterUserName: source.reporterUserName ?? source.reporter_user_name ?? '',
+    reporterDeptName: source.reporterDeptName ?? source.reporter_dept_name ?? '',
+    responsibleUserId: numberValue(source.responsibleUserId ?? source.responsible_user_id),
+    responsibleUserName: source.responsibleUserName ?? source.responsible_user_name ?? '',
+    responsibleDeptName: source.responsibleDeptName ?? source.responsible_dept_name ?? '',
+    dispatchAssignees: normalizeAssignees(source.dispatchAssignees ?? source.dispatch_assignees),
+    dispatchPlan: parseStructured(source.dispatchPlan ?? source.dispatch_plan, {}),
+    supplierCollaboration: source.supplierCollaboration ?? source.supplier_collaboration ?? null,
+    solutionContent: source.solutionContent ?? source.solution_content ?? '',
+    handlingResult: source.handlingResult ?? source.handling_result ?? '',
+    impactAmount: source.impactAmount ?? source.impact_amount,
+    deductionRequired: numberValue(source.deductionRequired ?? source.deduction_required),
+    deductionAmount: source.deductionAmount ?? source.deduction_amount,
+    reporterConfirmResult: numberValue(source.reporterConfirmResult ?? source.reporter_confirm_result),
+    reporterConfirmComment: source.reporterConfirmComment ?? source.reporter_confirm_comment ?? '',
+    attachments: normalizeAttachments(source.attachments ?? source.evidenceFiles ?? source.evidence_files),
+  }
+}
+
+export function normalizeQualityFlow(source = {}) {
+  const orderSource = source.repairOrder ?? source.repair_order ?? source.order ?? source
+  const actions = source.actions ?? source.actionList ?? source.action_list ?? []
+  const hasAllowedActions = Object.prototype.hasOwnProperty.call(source, 'availableActions')
+    || Object.prototype.hasOwnProperty.call(source, 'available_actions')
+    || Object.prototype.hasOwnProperty.call(source, 'allowedActions')
+    || Object.prototype.hasOwnProperty.call(source, 'allowed_actions')
+  const availableActions = source.availableActions ?? source.available_actions
+    ?? source.allowedActions ?? source.allowed_actions ?? []
+  return {
+    repairOrder: normalizeQualityOrder(orderSource || {}),
+    actions: (Array.isArray(actions) ? actions : []).map((item = {}) => ({
+      ...item,
+      actionCode: item.actionCode ?? item.action_code ?? '',
+      actionName: item.actionName ?? item.action_name ?? '',
+      actionContent: item.actionContent ?? item.action_content ?? '',
+      operatorName: item.operatorName ?? item.operator_name ?? '',
+      createdAt: item.createdAt ?? item.created_at ?? '',
+      attachments: normalizeAttachments(item.attachments),
+    })),
+    plans: source.plans ?? [],
+    reviews: source.reviews ?? [],
+    progressList: source.progressList ?? source.progress_list ?? [],
+    acceptances: source.acceptances ?? [],
+    availableActions: Array.isArray(availableActions) ? availableActions.map(String) : [],
+    hasAllowedActions,
+  }
+}
+
+export function normalizeQualityContext(source = {}) {
+  const order = normalizeQualityOrder(source)
+  return {
+    ...source,
+    ...order,
+    supplierOrders: Array.isArray(source.supplierOrders ?? source.supplier_orders)
+      ? (source.supplierOrders ?? source.supplier_orders)
+      : [],
+    dispatchAssignees: normalizeAssignees(source.dispatchAssignees ?? source.dispatch_assignees),
+    dispatchPlan: parseStructured(source.dispatchPlan ?? source.dispatch_plan, {}),
+    attachments: normalizeAttachments(source.attachments),
+  }
+}
+
 export const repairApi = {
   async list(params = {}) {
     return ensureSuccess(await http.get('/system/repair/list', sanitizeQuery(params)), '加载整修单列表失败')
@@ -59,4 +195,89 @@ export const repairApi = {
   async listUsers(params = {}) {
     return ensureSuccess(await http.get('/system/user/list', sanitizeQuery(params)), '加载用户列表失败')
   }
+}
+
+/**
+ * 品质异常处理的唯一移动端 API 入口。
+ * 所有方法都复用 Web 端现有 URL，并把 ResponseUtil 的 data 层解包。
+ */
+export const qualityRepairApi = {
+  async getFlow(repairId) {
+    const data = unwrapData(
+      await http.get(`/system/repair/${encodeURIComponent(repairId)}/flow`),
+      '加载品质处理流程失败'
+    )
+    return normalizeQualityFlow(data)
+  },
+
+  async getContext(repairId) {
+    const data = unwrapData(
+      await http.get(`/system/repair/${encodeURIComponent(repairId)}/quality/context`),
+      '加载品质处理上下文失败'
+    )
+    return normalizeQualityContext(data)
+  },
+
+  async listPending(params = {}) {
+    const data = unwrapData(
+      await http.get('/system/repair/quality/pending', sanitizeQuery(params)),
+      '加载品质待办失败'
+    )
+    const rows = data.rows ?? data.data ?? []
+    const list = Array.isArray(rows) ? rows : []
+    return {
+      rows: list.map(normalizeQualityOrder),
+      total: Number(data.total ?? list.length),
+    }
+  },
+
+  async listDeptUsers(dispatchDeptKey, repairOrderId) {
+    const data = unwrapData(
+      await http.get('/system/repair/quality/dept-users', sanitizeQuery({ dispatchDeptKey, repairOrderId })),
+      '加载部门人员失败'
+    )
+    return Array.isArray(data.rows ?? data.data) ? (data.rows ?? data.data) : []
+  },
+
+  async dispatch(repairId, payload) {
+    return unwrapData(
+      await http.post(`/system/repair/${encodeURIComponent(repairId)}/quality/dispatch`, payload),
+      '品质分发失败'
+    )
+  },
+
+  async submitSolution(repairId, payload) {
+    return unwrapData(
+      await http.post(`/system/repair/${encodeURIComponent(repairId)}/quality/solution`, payload),
+      '解决方法提交失败'
+    )
+  },
+
+  async confirm(repairId, payload) {
+    return unwrapData(
+      await http.post(`/system/repair/${encodeURIComponent(repairId)}/quality/confirm`, payload),
+      '方案确认失败'
+    )
+  },
+
+  async remindReporter(repairId) {
+    return unwrapData(
+      await http.post(`/system/repair/${encodeURIComponent(repairId)}/quality/remind-confirm`),
+      '提醒上报方失败'
+    )
+  },
+
+  async archive(repairId, payload) {
+    return unwrapData(
+      await http.post(`/system/repair/${encodeURIComponent(repairId)}/quality/archive`, payload),
+      '品质归档失败'
+    )
+  },
+
+  async close(repairId, payload) {
+    return unwrapData(
+      await http.post(`/system/repair/${encodeURIComponent(repairId)}/quality/close`, payload),
+      '品质关单失败'
+    )
+  },
 }

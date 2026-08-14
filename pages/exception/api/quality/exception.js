@@ -88,6 +88,13 @@ export const exceptionApi = {
     )
   },
 
+  async ensureQualityDispatch(exceptionId) {
+    return ensureSuccess(
+      await http.post(`/production/exception/${encodeURIComponent(exceptionId)}/quality-dispatch`),
+      '生成品质异常处理单失败'
+    )
+  },
+
   async listProjects(params = {}) {
     return ensureSuccess(
       await http.get('/system/project/list', sanitizeQuery(params)),
