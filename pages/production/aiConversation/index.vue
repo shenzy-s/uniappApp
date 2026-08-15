@@ -264,6 +264,34 @@
               </view>
               <view class="bubble">
                 <text v-if="message.content" class="message-content">{{ message.content }}</text>
+                <view v-if="message.moldZipImportProgress" :class="['mold-zip-progress-card', moldZipProgressStatusClass(message.moldZipImportProgress)]">
+                  <view class="mold-zip-progress-head">
+                    <view class="cost-sheet-preplan-icon">
+                      <uni-icons type="folder-add" size="17" color="#2563eb" />
+                    </view>
+                    <view>
+                      <text>{{ moldZipProgressTitle(message.moldZipImportProgress) }}</text>
+                      <text>模具 ZIP 导入进度</text>
+                    </view>
+                    <text class="mold-zip-status">{{ moldZipStatusLabel(message.moldZipImportProgress) }}</text>
+                  </view>
+                  <view class="cost-sheet-progress-track mold-zip-progress-track">
+                    <view :style="{ width: `${moldZipProgressPercent(message.moldZipImportProgress)}%` }" />
+                  </view>
+                  <view class="cost-sheet-progress-meta">
+                    <text>{{ moldZipStageLabel(message.moldZipImportProgress) }}</text>
+                    <text>{{ moldZipProgressPercentLabel(message.moldZipImportProgress) }}</text>
+                  </view>
+                  <view class="mold-zip-progress-grid">
+                    <view v-for="item in moldZipProgressStats(message.moldZipImportProgress)" :key="item.label">
+                      <text>{{ item.label }}</text>
+                      <text>{{ item.value }}</text>
+                    </view>
+                  </view>
+                  <view v-if="moldZipProgressError(message.moldZipImportProgress)" class="mold-zip-progress-error">
+                    {{ moldZipProgressError(message.moldZipImportProgress) }}
+                  </view>
+                </view>
                 <view v-if="message.costSheetPreview && !message.costSheetPreplanResult" class="cost-sheet-preplan-card">
                   <view class="cost-sheet-preplan-head">
                     <view class="cost-sheet-preplan-icon">
@@ -3156,12 +3184,13 @@ function extractState(response = {}) {
 function normalizeMessage(raw = {}) {
   const role = raw.role || raw.sender || raw.messageRole || 'assistant'
   const sourceWidgets = normalizeList(raw.widgets || raw.messageWidgets || raw.message_widgets || raw.dataWidgets || raw.data_widgets)
+  const moldZipImportProgress = sourceWidgets.map(moldZipImportProgressDataFromWidget).find(Boolean) || null
   const costSheetPreview = sourceWidgets.map(costSheetPreviewDataFromWidget).find(Boolean)
   const costSheetDueConfirmationResult = sourceWidgets.map(costSheetDueConfirmationResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanResult = costSheetDueConfirmationResult ? null : sourceWidgets.map(costSheetPreplanResultDataFromWidget).find(Boolean) || null
   const costSheetPreplanProgress = sourceWidgets.map(costSheetPreplanProgressDataFromWidget).find(Boolean) || null
   let widgets = sourceWidgets
-    .filter((widget) => !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
+    .filter((widget) => !moldZipImportProgressDataFromWidget(widget) && !costSheetPreviewDataFromWidget(widget) && !costSheetPreplanResultDataFromWidget(widget) && !costSheetPreplanProgressDataFromWidget(widget) && !costSheetDueConfirmationResultDataFromWidget(widget))
     .map(normalizeSchedulingDisplayWidget)
   const uiActions = normalizeMessageUiActions(raw, widgets)
   if (uiActions.some(isSchedulingViewOpenAction)) widgets = []
@@ -3176,16 +3205,20 @@ function normalizeMessage(raw = {}) {
     createdAt: raw.createdAt || raw.created_at || raw.timestamp || new Date().toISOString(),
     widgets,
     uiActions,
+    moldZipImportProgress,
     costSheetPreview,
     costSheetPreplanResult,
     costSheetPreplanProgress
   }
 }
 function messageHasDisplayContent(message) {
-  return Boolean(message.content || message.widgets.length || message.uiActions.length || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
+  return Boolean(message.content || message.widgets.length || message.uiActions.length || message.moldZipImportProgress || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
 }
 function applySessionState(state = {}, options = {}) {
-  messages.value = normalizeSchedulingViewHistoryMessages(normalizeList(state.messages).map(normalizeMessage)).filter(messageHasDisplayContent)
+  messages.value = mergeMoldZipStateProgressMessages(
+    normalizeSchedulingViewHistoryMessages(normalizeList(state.messages).map(normalizeMessage)).filter(messageHasDisplayContent),
+    state
+  )
   sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
   saveLocalSession({
     sessionId: sessionId.value,
@@ -3509,6 +3542,17 @@ function updateCostSheetProgressMessage(messageId, patch = {}) {
     })
   })
 }
+function updateMoldZipProgressMessage(messageId, patch = {}) {
+  if (!messageId) return
+  messages.value = messages.value.map((message) => {
+    if (firstText(message.id, message.messageId) !== messageId) return message
+    const existing = record(message.moldZipImportProgress) || {}
+    return normalizeMessage({
+      ...message,
+      widgets: [{ type: 'production_mold_zip_import_progress', data: normalizeMoldZipProgress({ ...existing, ...patch }, existing) }]
+    })
+  })
+}
 function isCurrentUploadSession(uploadSessionId, uploadViewToken = '') {
   const sameSession = Boolean(currentMode.value === 'chat' && uploadSessionId && sessionId.value === uploadSessionId)
   if (!uploadViewToken) return sameSession
@@ -3602,22 +3646,53 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
 async function finishMoldZipUpload(uploadRes, fileName, uploadSessionId = sessionId.value, uploadViewToken = '') {
   const taskId = uploadTaskId(uploadRes)
   if (!uploadSessionId || !taskId) return false
-  for (let attempt = 0; attempt < 45; attempt += 1) {
-    if (attempt > 0) await wait(1200)
+  let lastProgress = normalizeMoldZipProgress(uploadTask(uploadRes), {
+    taskId,
+    zipFileName: fileName,
+    fileName,
+    status: 'uploading',
+    currentStage: 'uploading'
+  })
+  const progressMessageId = isCurrentUploadSession(uploadSessionId, uploadViewToken)
+    ? appendAssistantMessage('模具 ZIP 已上传，正在导入模具、零件与工序数据。', {
+        widgets: [{
+          type: 'production_mold_zip_import_progress',
+          data: lastProgress
+        }]
+      })
+    : ''
+  for (let attempt = 0; attempt < 360; attempt += 1) {
+    if (attempt > 0) await wait(1500)
     const res = await productionPlannerAiConversationApi.getMoldZipImportTask(uploadSessionId, taskId)
     if (res.code !== API_CODE_SUCCESS) continue
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
+    lastProgress = normalizeMoldZipProgress(task, lastProgress)
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      updateMoldZipProgressMessage(progressMessageId, lastProgress)
+    }
     if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '模具 ZIP 导入失败')
     if (isUploadTaskDone(status)) {
       if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-        await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
+        const doneProgress = normalizeMoldZipProgress(task, {
+          ...lastProgress,
+          status,
+          currentStage: status
+        })
+        updateMoldZipProgressMessage(progressMessageId, doneProgress)
+        upsertMoldZipSummaryMessage(doneProgress)
       }
       return true
     }
   }
   if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-    appendAssistantMessage(`${fileName} 已上传，模具 ZIP 导入任务仍在后台处理中。`)
+    updateMoldZipProgressMessage(progressMessageId, {
+      ...lastProgress,
+      status: firstText(lastProgress.status, 'part_enriching'),
+      currentStage: firstText(lastProgress.currentStage, 'part_enriching'),
+      statusText: '导入中'
+    })
+    refreshCurrentSessionMessages(0, { attempts: 2, delay: 800 })
   }
   return true
 }
@@ -8883,6 +8958,275 @@ function nativeRouteFromErpPath(path = '', action = {}) {
 function record(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null
 }
+const MOLD_ZIP_STAGE_PERCENT = {
+  uploading: 1,
+  pending: 1,
+  importing: 2,
+  processing: 2,
+  in_progress: 2,
+  preparing_workspace: 3,
+  extracting_zip: 4,
+  merging_workspace: 5,
+  resolving_json_root: 5,
+  collecting_json_files: 7,
+  building_sheet_index: 8,
+  building_nc_index: 9,
+  awaiting_first_part: 10
+}
+const MOLD_ZIP_STAGE_LABELS = {
+  uploading: '上传 ZIP',
+  pending: '等待后台任务启动',
+  importing: '后台导入中',
+  processing: '后台处理中',
+  in_progress: '后台处理中',
+  preparing_workspace: '准备导入工作区',
+  extracting_zip: '解压 ZIP 文件',
+  merging_workspace: '整理模具工作区',
+  resolving_json_root: '识别零件 JSON 目录',
+  collecting_json_files: '收集零件 JSON 文件',
+  building_sheet_index: '建立工程表索引',
+  building_nc_index: '建立 NC 程序索引',
+  awaiting_first_part: '等待进入零件补齐',
+  part_enriching: '逐零件补齐工艺与工时',
+  requirement_syncing: '同步共享物料',
+  completed: '全部完成',
+  partial_failed: '部分失败',
+  failed: '任务失败'
+}
+const MOLD_ZIP_STATUS_LABELS = {
+  uploading: '上传中',
+  pending: '导入中',
+  importing: '导入中',
+  processing: '导入中',
+  in_progress: '导入中',
+  preparing_workspace: '导入中',
+  extracting_zip: '导入中',
+  merging_workspace: '导入中',
+  resolving_json_root: '导入中',
+  collecting_json_files: '导入中',
+  building_sheet_index: '导入中',
+  building_nc_index: '导入中',
+  awaiting_first_part: '导入中',
+  part_enriching: '补齐中',
+  requirement_syncing: '同步物料',
+  completed: '导入成功',
+  partial_failed: '部分失败',
+  failed: '导入失败'
+}
+function moldZipImportProgressDataFromWidget(widget) {
+  const source = record(widget)
+  if (!source) return null
+  const type = firstText(source.type, source.widgetType, source.widget_type)
+  if (!['production_mold_zip_import_progress', 'production.mold_zip.import_progress', 'mold_zip_import_progress'].includes(type)) return null
+  return normalizeMoldZipProgress(record(source.data) || source)
+}
+function moldZipStateImports(state = {}) {
+  const source = state.productionMoldZipImports
+    || state.production_mold_zip_imports
+    || state.productionMoldZipImport
+    || state.production_mold_zip_import
+  if (Array.isArray(source)) return source.map((item) => normalizeMoldZipProgress(item)).filter(moldZipProgressKey)
+  const item = record(source)
+  return item ? [normalizeMoldZipProgress(item)].filter(moldZipProgressKey) : []
+}
+function moldZipProgressKey(progress = {}) {
+  return firstText(progress.taskId, progress.task_id, progress.moldNo, progress.mold_no, progress.zipFileName, progress.zip_file_name)
+}
+function mergeMoldZipStateProgressMessages(sourceMessages = [], state = {}) {
+  const imports = moldZipStateImports(state)
+  if (!imports.length) return sourceMessages
+  let merged = [...sourceMessages]
+  imports.forEach((progress) => {
+    const progressKey = moldZipProgressKey(progress)
+    const index = merged.findIndex((message) => {
+      const existing = record(message.moldZipImportProgress)
+      return existing && moldZipProgressKey(existing) === progressKey
+    })
+    const message = normalizeMessage({
+      id: `mold-zip-progress-${progressKey}`,
+      role: 'assistant',
+      content: '',
+      widgets: [{ type: 'production_mold_zip_import_progress', data: progress }]
+    })
+    if (index >= 0) {
+      merged[index] = normalizeMessage({
+        ...merged[index],
+        widgets: [{ type: 'production_mold_zip_import_progress', data: progress }]
+      })
+    } else {
+      merged = [...merged, message]
+    }
+    merged = upsertMoldZipSummaryIntoMessages(merged, progress)
+  })
+  return merged.filter(messageHasDisplayContent)
+}
+function moldZipSummaryMessageId(progress = {}) {
+  const key = moldZipProgressKey(progress)
+  const status = normalizeMoldZipStatus(progress)
+  return key && ['completed', 'partial_failed', 'failed'].includes(status)
+    ? `mold-zip-summary-${key}-${status}`
+    : ''
+}
+function moldZipSummaryContent(progress = {}) {
+  const source = normalizeMoldZipProgress(progress)
+  const status = normalizeMoldZipStatus(source)
+  const name = moldZipProgressTitle(source)
+  const failed = numberValue(source.failedPartCount, 0)
+  if (status === 'completed') return `${name} 导入成功，已补齐 ${numberValue(source.successPartCount, 0)}/${numberValue(source.totalJsonFiles, 0)} 个零件。`
+  if (status === 'partial_failed') return `${name} 部分导入，失败 ${failed} 个，请查看失败摘要后处理。`
+  if (status === 'failed') return `${name} 导入失败，请查看失败摘要后处理。`
+  return ''
+}
+function moldZipSummaryCreatedAt(progress = {}) {
+  return firstText(progress.completedAt, progress.completed_at, progress.updatedAt, progress.updated_at, progress.createdAt, progress.created_at, new Date().toISOString())
+}
+function upsertMoldZipSummaryIntoMessages(sourceMessages = [], progress = {}) {
+  const id = moldZipSummaryMessageId(progress)
+  const content = moldZipSummaryContent(progress)
+  if (!id || !content) return sourceMessages
+  const message = normalizeMessage({
+    id,
+    role: 'assistant',
+    content,
+    createdAt: moldZipSummaryCreatedAt(progress)
+  })
+  const existingIndex = sourceMessages.findIndex((item) => firstText(item.id, item.messageId) === id)
+  if (existingIndex >= 0) {
+    const next = [...sourceMessages]
+    next[existingIndex] = message
+    return next
+  }
+  const name = moldZipProgressTitle(progress)
+  const hasBackendSummary = sourceMessages.some((item) => {
+    const text = firstText(item.content, item.text)
+    return text.includes(name) && /导入成功|部分导入|导入失败/.test(text)
+  })
+  if (hasBackendSummary) return sourceMessages
+  const progressIndex = sourceMessages.findIndex((item) => {
+    const existing = record(item.moldZipImportProgress)
+    return existing && moldZipProgressKey(existing) === moldZipProgressKey(progress)
+  })
+  if (progressIndex < 0) return [...sourceMessages, message]
+  const next = [...sourceMessages]
+  next.splice(progressIndex + 1, 0, message)
+  return next
+}
+function upsertMoldZipSummaryMessage(progress = {}) {
+  messages.value = upsertMoldZipSummaryIntoMessages(messages.value, progress).filter(messageHasDisplayContent)
+  scrollToBottom()
+}
+function moldZipField(source = {}, fallback = {}, ...keys) {
+  for (const key of keys) {
+    const value = source[key]
+    if (value !== undefined && value !== null && value !== '') return value
+  }
+  for (const key of keys) {
+    const value = fallback[key]
+    if (value !== undefined && value !== null && value !== '') return value
+  }
+  return ''
+}
+function normalizeMoldZipStatus(progress = {}) {
+  const status = firstText(progress.status, progress.state, 'pending').toLowerCase()
+  const stage = firstText(progress.currentStage, progress.current_stage)
+  const total = numberValue(progress.totalJsonFiles ?? progress.total_json_files, 0)
+  const success = numberValue(progress.successPartCount ?? progress.success_part_count, 0)
+  const failed = numberValue(progress.failedPartCount ?? progress.failed_part_count, 0)
+  const processed = numberValue(progress.processedPartCount ?? progress.processed_part_count, success + failed)
+  const hasUnfinished = total > 0 && success + failed < total
+  const hasPartSignal = stage === 'part_enriching' || Boolean(firstText(progress.currentPartNo, progress.current_part_no)) || processed > 0
+  const error = firstText(progress.errorSummary, progress.error_summary, progress.error)
+  if (status === 'partial_failed' && !hasUnfinished) return 'partial_failed'
+  if (status === 'completed' && !hasUnfinished) return 'completed'
+  if ((status === 'completed' || status === 'partial_failed') && hasUnfinished && hasPartSignal && !error) return 'part_enriching'
+  if (status === 'failed' && total > 0 && processed < total && failed <= 0 && !error) return 'part_enriching'
+  return status
+}
+function normalizeMoldZipStage(progress = {}) {
+  const status = normalizeMoldZipStatus(progress)
+  const stage = firstText(progress.currentStage, progress.current_stage)
+  if (['completed', 'partial_failed', 'failed'].includes(status)) return status
+  if (status === 'part_enriching' && ['completed', 'partial_failed', 'failed'].includes(stage)) return 'part_enriching'
+  return stage || status
+}
+function normalizeMoldZipProgress(source = {}, fallback = {}) {
+  const success = numberValue(moldZipField(source, fallback, 'successPartCount', 'success_part_count'), 0)
+  const failed = numberValue(moldZipField(source, fallback, 'failedPartCount', 'failed_part_count'), 0)
+  const rawStatus = firstText(moldZipField(source, fallback, 'status', 'state'), 'pending').toLowerCase()
+  const terminalStatus = ['completed', 'partial_failed'].includes(rawStatus)
+  const sourceStatusText = firstText(source.statusText, source.status_text)
+  const fallbackStatusText = rawStatus === firstText(fallback.status, fallback.state).toLowerCase()
+    ? firstText(fallback.statusText, fallback.status_text)
+    : ''
+  const sourceCurrentPartNo = firstText(source.currentPartNo, source.current_part_no)
+  const progress = {
+    taskId: firstText(moldZipField(source, fallback, 'taskId', 'task_id', 'id')),
+    moldId: moldZipField(source, fallback, 'moldId', 'mold_id'),
+    moldNo: firstText(moldZipField(source, fallback, 'moldNo', 'mold_no')),
+    zipFileName: firstText(moldZipField(source, fallback, 'zipFileName', 'zip_file_name', 'fileName', 'file_name', 'name')),
+    status: rawStatus,
+    statusText: firstText(sourceStatusText, fallbackStatusText),
+    currentStage: firstText(moldZipField(source, fallback, 'currentStage', 'current_stage')),
+    currentPartNo: terminalStatus && !sourceCurrentPartNo ? '' : firstText(sourceCurrentPartNo, moldZipField(source, fallback, 'currentPartNo', 'current_part_no')),
+    totalJsonFiles: numberValue(moldZipField(source, fallback, 'totalJsonFiles', 'total_json_files'), 0),
+    skeletonCreatedCount: numberValue(moldZipField(source, fallback, 'skeletonCreatedCount', 'skeleton_created_count'), 0),
+    processedPartCount: numberValue(moldZipField(source, fallback, 'processedPartCount', 'processed_part_count'), success + failed),
+    successPartCount: success,
+    failedPartCount: failed,
+    errorSummary: firstText(moldZipField(source, fallback, 'errorSummary', 'error_summary', 'error', 'reason'))
+  }
+  progress.status = normalizeMoldZipStatus(progress)
+  progress.currentStage = normalizeMoldZipStage(progress)
+  return progress
+}
+function moldZipProgressPercent(progress = {}) {
+  const source = normalizeMoldZipProgress(progress)
+  const status = normalizeMoldZipStatus(source)
+  const stage = normalizeMoldZipStage(source)
+  if (['completed', 'partial_failed', 'failed'].includes(status)) return 100
+  if (stage === 'requirement_syncing' || status === 'requirement_syncing') return 99
+  if (Object.prototype.hasOwnProperty.call(MOLD_ZIP_STAGE_PERCENT, stage)) return MOLD_ZIP_STAGE_PERCENT[stage]
+  const total = numberValue(source.totalJsonFiles, 0)
+  if (stage === 'part_enriching' || status === 'part_enriching') {
+    if (total <= 0) return 10
+    const done = Math.max(numberValue(source.processedPartCount, 0), numberValue(source.successPartCount, 0) + numberValue(source.failedPartCount, 0))
+    return Math.round(Math.min(95, Math.max(10, 10 + (done / total) * 85)) * 10) / 10
+  }
+  if (total <= 0) return 1
+  return Math.round(Math.min(99, Math.max(1, (numberValue(source.processedPartCount, 0) / total) * 100)) * 10) / 10
+}
+function moldZipProgressPercentLabel(progress = {}) {
+  const percent = moldZipProgressPercent(progress)
+  return percent >= 100 || Number.isInteger(percent) ? `${Math.round(percent)}%` : `${percent.toFixed(1)}%`
+}
+function moldZipProgressTitle(progress = {}) {
+  return displayValue(firstText(progress.moldNo, progress.zipFileName, progress.fileName, progress.file_name), '模具 ZIP')
+}
+function moldZipStageLabel(progress = {}) {
+  return MOLD_ZIP_STAGE_LABELS[normalizeMoldZipStage(progress)] || '导入中'
+}
+function moldZipStatusLabel(progress = {}) {
+  return firstText(progress.statusText, progress.status_text, MOLD_ZIP_STATUS_LABELS[normalizeMoldZipStatus(progress)], '导入中')
+}
+function moldZipProgressStatusClass(progress = {}) {
+  const status = normalizeMoldZipStatus(progress)
+  if (status === 'completed') return 'is-success'
+  if (status === 'partial_failed') return 'is-warning'
+  if (status === 'failed') return 'is-error'
+  return 'is-running'
+}
+function moldZipProgressStats(progress = {}) {
+  const source = normalizeMoldZipProgress(progress)
+  return [
+    { label: '当前零件', value: displayValue(source.currentPartNo, '-') },
+    { label: '骨架落库', value: `${numberValue(source.skeletonCreatedCount, 0)}/${numberValue(source.totalJsonFiles, 0)}` },
+    { label: '已补齐', value: `${numberValue(source.successPartCount, 0)}/${numberValue(source.totalJsonFiles, 0)}` },
+    { label: '失败数', value: numberValue(source.failedPartCount, 0) }
+  ]
+}
+function moldZipProgressError(progress = {}) {
+  return firstText(progress.errorSummary, progress.error_summary)
+}
 function costSheetPreviewDataFromWidget(widget) {
   const source = record(widget)
   if (!source || firstText(source.type) !== 'production_cost_sheet_preview') return null
@@ -10024,6 +10368,27 @@ onShow(() => {
 .cost-sheet-progress-track view { height:100%; border-radius:999rpx; background:#2563eb; }
 .cost-sheet-progress-meta { margin-top:10rpx; display:flex; justify-content:space-between; gap:16rpx; }
 .cost-sheet-progress-meta text { color:#64748b; font-size:20rpx; font-weight:800; }
+.mold-zip-progress-card { margin-top:14rpx; padding:16rpx; border:1rpx solid #bfdbfe; border-radius:14rpx; background:#eff6ff; box-sizing:border-box; }
+.mold-zip-progress-card.is-success { border-color:#bbf7d0; background:#f0fdf4; }
+.mold-zip-progress-card.is-warning { border-color:#fde68a; background:#fffbeb; }
+.mold-zip-progress-card.is-error { border-color:#fecaca; background:#fef2f2; }
+.mold-zip-progress-head { display:flex; align-items:center; gap:12rpx; }
+.mold-zip-progress-head > view:nth-child(2) { flex:1; min-width:0; display:grid; gap:4rpx; }
+.mold-zip-progress-head > view:nth-child(2) text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mold-zip-progress-head > view:nth-child(2) text:last-child { color:#64748b; font-size:19rpx; font-weight:800; }
+.mold-zip-status { flex:0 0 auto; max-width:150rpx; height:40rpx; padding:0 12rpx; border:1rpx solid rgba(37,99,235,.22); border-radius:999rpx; background:#fff; color:#2563eb; font-size:19rpx; font-weight:900; line-height:38rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.mold-zip-progress-card.is-success .mold-zip-status { border-color:#bbf7d0; color:#16a34a; }
+.mold-zip-progress-card.is-warning .mold-zip-status { border-color:#fde68a; color:#d97706; }
+.mold-zip-progress-card.is-error .mold-zip-status { border-color:#fecaca; color:#dc2626; }
+.mold-zip-progress-track view { background:#2563eb; }
+.mold-zip-progress-card.is-success .mold-zip-progress-track view { background:#16a34a; }
+.mold-zip-progress-card.is-warning .mold-zip-progress-track view { background:#f59e0b; }
+.mold-zip-progress-card.is-error .mold-zip-progress-track view { background:#dc2626; }
+.mold-zip-progress-grid { margin-top:14rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
+.mold-zip-progress-grid > view { min-width:0; padding:10rpx 12rpx; border:1rpx solid rgba(148,163,184,.25); border-radius:10rpx; background:rgba(255,255,255,.72); display:grid; gap:4rpx; box-sizing:border-box; }
+.mold-zip-progress-grid text:first-child { color:#64748b; font-size:18rpx; font-weight:800; }
+.mold-zip-progress-grid text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mold-zip-progress-error { margin-top:12rpx; padding:10rpx 12rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff7f7; color:#b91c1c; font-size:20rpx; line-height:1.45; word-break:break-word; box-sizing:border-box; }
 .cost-sheet-preview-dialog { width:calc(100vw - 64rpx); max-width:1500rpx; height:82vh; max-height:82vh; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 90rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .preview-dialog-head { flex:0 0 auto; padding:24rpx 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
 .preview-dialog-head > view { flex:1; min-width:0; display:grid; gap:6rpx; }
