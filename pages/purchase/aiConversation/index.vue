@@ -4013,6 +4013,152 @@ function todoDetailDrawingIsImage(detail = {}, url = '', response = {}) {
   return [url, info?.fileName, info?.previewUrl, info?.downloadUrl].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(value)))
 }
 
+function imageExtensionFromBytes(bytes) {
+  if (!bytes?.length) return ''
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'gif'
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return 'bmp'
+  const header = String.fromCharCode(...Array.from(bytes.slice(0, 12)))
+  return header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP' ? 'webp' : ''
+}
+
+function readTodoDrawingFileImageExtension(filePath = '') {
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  if (!fs?.readFile || !filePath) return Promise.resolve('')
+  return new Promise((resolve) => {
+    fs.readFile({
+      filePath,
+      success: (result) => {
+        const buffer = result.data
+        const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array([])
+        resolve(imageExtensionFromBytes(bytes))
+      },
+      fail: () => resolve('')
+    })
+  })
+}
+
+function drawingFileTypeFromName(fileName = '') {
+  const extension = firstText(fileName).split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i)?.[1] || ''
+  return extension.toLowerCase() === 'jpeg' ? 'jpg' : extension.toLowerCase()
+}
+
+function isDrawingAlbumAuthError(error = {}) {
+  const message = firstText(error?.errMsg, error?.message, error)
+  return /auth|authorize|scope\.writePhotosAlbum|deny|denied/i.test(message)
+}
+
+function saveTodoDrawingImageToAlbum(filePath) {
+  if (typeof uni.saveImageToPhotosAlbum !== 'function') {
+    throw new Error('当前设备不支持保存图片到相册')
+  }
+  return new Promise((resolve, reject) => {
+    uni.saveImageToPhotosAlbum({
+      filePath,
+      success: resolve,
+      fail: reject
+    })
+  })
+}
+
+function copyTodoDrawingImageWithExtension(filePath = '', extension = '') {
+  const ext = firstText(extension).toLowerCase()
+  if (!filePath || !ext || new RegExp(`\\.${ext}(?:[?#].*)?$`, 'i').test(filePath)) return Promise.resolve(filePath)
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  const userDataPath = globalThis.wx?.env?.USER_DATA_PATH
+  if (!fs?.copyFile || !userDataPath) return Promise.resolve(filePath)
+  return new Promise((resolve) => {
+    const target = `${userDataPath}/purchase-drawing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+    fs.copyFile({
+      srcPath: filePath,
+      destPath: target,
+      success: () => resolve(target),
+      fail: () => resolve(filePath)
+    })
+  })
+}
+
+function openTodoDrawingAlbumSettings() {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '需要相册权限',
+      content: '请开启保存到相册权限后，再重新下载图纸。',
+      confirmText: '去设置',
+      success: (result) => {
+        if (!result.confirm || typeof uni.openSetting !== 'function') {
+          resolve(false)
+          return
+        }
+        uni.openSetting({ complete: resolve })
+      },
+      fail: () => resolve(false)
+    })
+  })
+}
+
+function saveTodoDrawingLocalFile(filePath) {
+  if (typeof uni.saveFile !== 'function') {
+    toast.showToast('图纸已下载，当前手机不支持直接保存，请到电脑后台下载原文件', 'none', 3500)
+    return Promise.resolve('')
+  }
+  return new Promise((resolve) => {
+    uni.saveFile({
+      tempFilePath: filePath,
+      success: (result) => {
+        toast.showToast('已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件', 'none', 3500)
+        resolve(result.savedFilePath || '')
+      },
+      fail: () => {
+        toast.showToast('当前手机不支持直接保存该图纸，请到电脑后台下载原文件', 'none', 3500)
+        resolve('')
+      }
+    })
+  })
+}
+
+function openTodoDrawingDocument(filePath, fileName = '') {
+  if (typeof uni.openDocument !== 'function') {
+    return saveTodoDrawingLocalFile(filePath)
+  }
+  return new Promise((resolve) => {
+    uni.openDocument({
+      filePath,
+      fileType: drawingFileTypeFromName(fileName),
+      showMenu: true,
+      success: () => {
+        toast.showToast('图纸已打开，可通过右上角菜单保存或转发', 'none', 3000)
+        resolve()
+      },
+      fail: async () => {
+        await saveTodoDrawingLocalFile(filePath)
+        resolve()
+      }
+    })
+  })
+}
+
+async function handleDownloadedTodoDrawingFile(detail = {}, url = '', response = {}, filePath = '', fileName = '') {
+  const imageExtension = todoDetailDrawingIsImage(detail, url, response)
+    ? drawingFileTypeFromName(fileName) || 'png'
+    : await readTodoDrawingFileImageExtension(filePath)
+  if (imageExtension) {
+    try {
+      const imagePath = await copyTodoDrawingImageWithExtension(filePath, imageExtension)
+      await saveTodoDrawingImageToAlbum(imagePath)
+      toast.showSuccessToast('图纸已保存到相册')
+    } catch (error) {
+      if (isDrawingAlbumAuthError(error)) {
+        await openTodoDrawingAlbumSettings()
+        return
+      }
+      await saveTodoDrawingLocalFile(filePath)
+    }
+    return
+  }
+  await openTodoDrawingDocument(filePath, fileName)
+}
+
 function authoritativeTodoDrawingInfo(detail = {}) {
   const source = record(detail)
   const status = firstText(source.drawingStatus, source.drawing_status).toLowerCase()
@@ -4199,15 +4345,7 @@ async function downloadTodoDetailDrawing(detail = {}, owner = null) {
       toast.showSuccessToast('图纸已开始下载')
       return
     }
-    if (typeof uni.saveFile === 'function') {
-      uni.saveFile({
-        tempFilePath: filePath,
-        success: () => toast.showSuccessToast('图纸已保存'),
-        fail: () => typeof uni.openDocument === 'function' && uni.openDocument({ filePath, showMenu: true })
-      })
-      return
-    }
-    if (typeof uni.openDocument === 'function') uni.openDocument({ filePath, showMenu: true })
+    await handleDownloadedTodoDrawingFile(drawingDetail, url, res, filePath, fileName)
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸下载失败')
