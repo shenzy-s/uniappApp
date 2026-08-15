@@ -10,14 +10,14 @@
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
+      :safe-area-inset-bottom="true"
       :show-refresher-when-reload="true"
       :hide-empty-view="true"
       loading-more-no-more-text="没有更多BOM"
       loading-more-default-text="上拉加载更多"
       @query="queryRows"
     >
-      <template #top>
-        <view class="top-panel">
+      <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
               <text class="page-title">BOM管理</text>
@@ -94,8 +94,7 @@
               <button v-if="activeView === 'demand' && canRemove && selectedIds.length" class="head-btn danger" @click="confirmBatchDelete">批量删除</button>
             </view>
           </view>
-        </view>
-      </template>
+      </view>
 
       <view v-if="showEmpty" class="state-card empty-card">
         <uni-icons type="folder" size="34" color="#94a3b8" />
@@ -330,7 +329,7 @@
         </template>
       </view>
 
-      <view class="page-bottom-space"></view>
+      <view :class="selectedIds.length ? 'page-bottom-space batch-space' : 'page-bottom-space'"></view>
     </z-paging>
 
     <view v-if="selectedIds.length" class="batch-bar">
@@ -1463,7 +1462,8 @@ onShow(() => {
 .state-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }
 .empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
-.page-bottom-space { height:140rpx; }
+.page-bottom-space { height:calc(42rpx + env(safe-area-inset-bottom)); }
+.page-bottom-space.batch-space { height:calc(140rpx + env(safe-area-inset-bottom)); }
 .batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:calc(26rpx + env(safe-area-inset-bottom)); z-index:25; min-height:86rpx; padding:14rpx 16rpx; border-radius:20rpx; background:#0f172a; color:#fff; box-shadow:0 18rpx 36rpx rgba(15,23,42,.22); display:flex; align-items:center; box-sizing:border-box; overflow-x:auto; white-space:nowrap; }
 .batch-text { flex:0 0 auto; min-width:140rpx; color:#fff; font-size:25rpx; font-weight:900; }
 .batch-btn { flex:0 0 auto; min-width:104rpx; height:58rpx; margin:0 0 0 12rpx; padding:0 16rpx; border:0; border-radius:14rpx; color:#fff; font-size:23rpx; font-weight:900; line-height:58rpx; display:flex; align-items:center; justify-content:center; box-sizing:border-box; }
