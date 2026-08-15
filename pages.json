@@ -381,6 +381,12 @@
               "softinputMode": "adjustResize"
             }
           }
+        },
+        {
+          "path": "drawingDownload/index",
+          "style": {
+            "navigationBarTitleText": "下载图纸"
+          }
         }
       ]
     },

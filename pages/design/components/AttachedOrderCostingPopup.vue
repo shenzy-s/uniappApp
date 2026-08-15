@@ -177,6 +177,9 @@ import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../ut
 
 const emit = defineEmits(['updated'])
 const toast = useToast()
+const DRAWING_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'])
+const DRAWING_LOCAL_SAVE_MESSAGE = '已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件'
+const DRAWING_DOCUMENT_OPEN_MESSAGE = '图纸已打开，可通过右上角菜单保存或转发'
 const issuePopup = ref(null)
 const visible = ref(false)
 const todoId = ref('')
@@ -414,26 +417,163 @@ function downloadAttachment() {
   return runFileAction('下载附件', () => attachedOrderCostingApi.downloadAttachment(id, attachmentId), '核价附件已下载，当前设备不支持打开')
 }
 
-function downloadDrawing(row = {}) {
+function drawingDownloadUrl(row = {}) {
+  return row.drawingDownloadUrl || row.drawing_download_url || row.imageDownloadUrl || row.image_download_url || ''
+}
+
+function drawingFileName(row = {}) {
+  return field(row, 'drawingFileName') || field(row, 'drawingName') || field(row, 'fileName') || field(row, 'name')
+}
+
+function fileExtensionFrom(value = '') {
+  const text = String(value || '').split(/[?#]/)[0]
+  return (text.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase()
+}
+
+function drawingFileExtension(row = {}, filePath = '') {
+  return fileExtensionFrom(drawingFileName(row)) || fileExtensionFrom(drawingDownloadUrl(row)) || fileExtensionFrom(filePath)
+}
+
+function drawingDocumentFileType(extension = '') {
+  return extension === 'jpeg' ? 'jpg' : extension
+}
+
+function isDrawingImage(row = {}, filePath = '') {
+  return DRAWING_IMAGE_EXTENSIONS.has(drawingFileExtension(row, filePath))
+}
+
+function isAlbumAuthError(reason = {}) {
+  const message = String(reason?.errMsg || reason?.message || reason || '')
+  return /auth|authorize|scope\.writePhotosAlbum|deny|denied/i.test(message)
+}
+
+function saveImageToAlbum(filePath) {
+  if (typeof uni.saveImageToPhotosAlbum !== 'function') {
+    throw new Error('当前设备不支持保存图片到相册')
+  }
+  return new Promise((resolve, reject) => {
+    uni.saveImageToPhotosAlbum({
+      filePath,
+      success: resolve,
+      fail: reject,
+    })
+  })
+}
+
+function openAlbumSettings() {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '需要相册权限',
+      content: '请开启保存到相册权限后重新下载图纸。',
+      confirmText: '去设置',
+      success: (result) => {
+        if (result.confirm && typeof uni.openSetting === 'function') {
+          uni.openSetting({ complete: resolve })
+          return
+        }
+        resolve()
+      },
+      fail: resolve,
+    })
+  })
+}
+
+function saveLocalFile(filePath) {
+  if (typeof uni.saveFile !== 'function') {
+    toast.showToast(DRAWING_LOCAL_SAVE_MESSAGE, 'none', 3000)
+    return Promise.resolve('')
+  }
+  return new Promise((resolve) => {
+    uni.saveFile({
+      tempFilePath: filePath,
+      success: (result) => {
+        toast.showToast(DRAWING_LOCAL_SAVE_MESSAGE, 'none', 3500)
+        resolve(result.savedFilePath || '')
+      },
+      fail: () => {
+        toast.showToast('当前手机不支持直接保存该图纸，请到电脑后台下载原文件', 'none', 3500)
+        resolve('')
+      },
+    })
+  })
+}
+
+async function handleDrawingImageFile(filePath) {
+  try {
+    await saveImageToAlbum(filePath)
+    toast.showSuccessToast('图纸已保存到相册')
+  } catch (reason) {
+    if (isAlbumAuthError(reason)) {
+      await openAlbumSettings()
+      return
+    }
+    await saveLocalFile(filePath)
+  }
+}
+
+function openDrawingDocumentFile(filePath, fileType = '') {
+  if (typeof uni.openDocument !== 'function') {
+    return saveLocalFile(filePath)
+  }
+  return new Promise((resolve) => {
+    uni.openDocument({
+      filePath,
+      fileType,
+      showMenu: true,
+      success: () => {
+        toast.showToast(DRAWING_DOCUMENT_OPEN_MESSAGE, 'none', 3000)
+        resolve()
+      },
+      fail: async () => {
+        await saveLocalFile(filePath)
+        resolve()
+      },
+    })
+  })
+}
+
+async function handleDownloadedDrawing(row = {}, filePath = '') {
+  if (!filePath) throw new Error('图纸下载失败')
+  if (isDrawingImage(row, filePath)) {
+    await handleDrawingImageFile(filePath)
+    return
+  }
+  await openDrawingDocumentFile(filePath, drawingDocumentFileType(drawingFileExtension(row, filePath)))
+}
+
+async function downloadDrawing(row = {}) {
+  if (busy.value) return
   const id = taskId()
   const detailId = field(row, 'detailId') || row.id
-  const url = row.drawingDownloadUrl || row.drawing_download_url
-  if (id && detailId) {
-    return runFileAction('下载图纸', async () => {
+  const url = drawingDownloadUrl(row)
+  if ((!id || !detailId) && !url) {
+    toast.showErrorToast('当前图纸缺少可下载地址')
+    return
+  }
+  busy.value = true
+  error.value = ''
+  uni.showLoading({ title: '下载图纸', mask: true })
+  try {
+    let filePath = ''
+    if (id && detailId) {
       try {
-        return await attachedOrderCostingApi.downloadDetailDrawing(id, detailId)
+        filePath = await attachedOrderCostingApi.downloadDetailDrawing(id, detailId)
       } catch (reason) {
         if (!url) throw reason
-        try {
-          return await attachedOrderCostingApi.downloadByUrl(url)
-        } catch (fallbackReason) {
-          throw new Error(`${reason?.message || '核价图纸下载失败'}；备用地址也失败：${fallbackReason?.message || '图纸下载失败'}`)
-        }
+        filePath = await attachedOrderCostingApi.downloadByUrl(url)
       }
-    }, '图纸已下载，当前设备不支持打开')
+    } else {
+      filePath = await attachedOrderCostingApi.downloadByUrl(url)
+    }
+    uni.hideLoading()
+    await handleDownloadedDrawing(row, filePath)
+  } catch (reason) {
+    uni.hideLoading()
+    error.value = reason?.message || '图纸下载失败'
+    toast.showErrorToast(error.value)
+  } finally {
+    busy.value = false
   }
-  if (!url) return
-  return runFileAction('下载图纸', () => attachedOrderCostingApi.downloadByUrl(url), '图纸已下载，当前设备不支持打开')
 }
 
 async function chooseCostingFile() {

@@ -6,6 +6,8 @@ const pageSource = readFileSync(new URL("../pages/design/managerAiConversation/i
 const apiSource = readFileSync(new URL("../api/design/managerAiConversation.js", import.meta.url), "utf8");
 const attachedCostingApiSource = readFileSync(new URL("../api/purchase/attachedOrderCosting.js", import.meta.url), "utf8");
 const attachedCostingPopupSource = readFileSync(new URL("../pages/design/components/AttachedOrderCostingPopup.vue", import.meta.url), "utf8");
+const drawingDownloadPageSource = readFileSync(new URL("../pages/design/drawingDownload/index.vue", import.meta.url), "utf8");
+const pagesJsonSource = readFileSync(new URL("../pages.json", import.meta.url), "utf8");
 
 test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /图纸型号异常待办/, "mobile todo should render the web drawing anomaly panel");
@@ -85,6 +87,31 @@ test("mold manager mobile attached order costing uses the authoritative ERP work
   assert.match(attachedCostingPopupSource, /updatePopupMetrics/, "the mp-weixin costing sheet should get a runtime pixel height");
   assert.match(attachedCostingPopupSource, /\.costing-scroll \{ position:absolute;[\s\S]*bottom:106rpx/, "the costing scroll region should be pinned between header and footer");
   assert.match(attachedCostingPopupSource, /returnReasonError/, "empty return reason should show a complete inline error");
+});
+
+test("mold manager mobile attached order drawing download saves or exposes the real file", () => {
+  assert.match(attachedCostingPopupSource, /async function downloadDrawing\(row = \{\}\)/);
+  const start = attachedCostingPopupSource.indexOf("async function downloadDrawing(row = {})");
+  const stop = attachedCostingPopupSource.indexOf("async function chooseCostingFile", start);
+  const drawingDownloadBlock = attachedCostingPopupSource.slice(start, stop);
+  assert.match(drawingDownloadBlock, /attachedOrderCostingApi\.downloadDetailDrawing\(id,\s*detailId\)/);
+  assert.match(drawingDownloadBlock, /attachedOrderCostingApi\.downloadByUrl\(url\)/);
+  assert.doesNotMatch(drawingDownloadBlock, /drawingPreviewUrl|drawing_preview_url|previewUrl|preview_url/);
+  assert.match(attachedCostingPopupSource, /uni\.saveImageToPhotosAlbum/);
+  assert.match(attachedCostingPopupSource, /uni\.openDocument\(\{[\s\S]*?showMenu:\s*true/);
+  assert.match(attachedCostingPopupSource, /uni\.saveFile\(\{[\s\S]*?tempFilePath:\s*filePath/);
+  assert.match(attachedCostingPopupSource, /已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件/);
+});
+
+test("mini-program web bridge drawing download page saves or exposes the real file", () => {
+  assert.match(pagesJsonSource, /"path":\s*"drawingDownload\/index"/);
+  assert.match(drawingDownloadPageSource, /attachedOrderCostingApi\.downloadDetailDrawing\(taskId,\s*detailId\)/);
+  assert.match(drawingDownloadPageSource, /attachedOrderCostingApi\.downloadByUrl\(url\)/);
+  assert.match(drawingDownloadPageSource, /uni\.saveImageToPhotosAlbum/);
+  assert.match(drawingDownloadPageSource, /uni\.openDocument\(\{[\s\S]*?showMenu:\s*true/);
+  assert.match(drawingDownloadPageSource, /uni\.saveFile\(\{[\s\S]*?tempFilePath:\s*filePath/);
+  assert.match(drawingDownloadPageSource, /图纸已保存到相册/);
+  assert.match(drawingDownloadPageSource, /已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件/);
 });
 
 test("mobile approval only advances after the Agent confirms submission", () => {
