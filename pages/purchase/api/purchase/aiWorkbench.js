@@ -421,6 +421,31 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async startProductionExceptionNegotiation(payload = {}) {
+    try {
+      const data = await http.post(
+        '/api/agent/procurement/actions/production-exception-negotiation',
+        payload,
+        {
+          timeout: 120000,
+          header: {
+            ...procurementAuthHeader(),
+            ...(payload.idempotencyKey ? { 'Idempotency-Key': payload.idempotencyKey } : {}),
+          },
+        },
+      )
+      if (
+        data?.success === false ||
+        (typeof data?.code === 'number' && ![0, 200].includes(data.code))
+      ) {
+        throw new Error(data.message || data.msg || '确认并发起协商失败')
+      }
+      return success(data?.data ?? data)
+    } catch (error) {
+      return failure(error, '确认并发起协商失败')
+    }
+  },
+
   async listPurchaseOrders(params = {}, options = {}) {
     try {
       const data = await caigouRequest({

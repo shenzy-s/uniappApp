@@ -106,16 +106,35 @@
             <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
             <view v-else-if="qualityDispatchLoading && !qualityDispatchRows.length" class="state-card">正在读取品质分发待办...</view>
             <view v-else-if="qualityDispatchRows.length" class="synced-todo-list">
-              <button v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="synced-todo-card quality-dispatch-card" @click="openQualityDispatchTodo(item)">
-                <view class="synced-todo-head">
-                  <text>{{ qualityDispatchTitle(item) }}</text>
-                  <text>{{ qualityDispatchStageLabel(item) }}</text>
+              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="synced-todo-card quality-dispatch-card">
+                <view class="quality-dispatch-detail">
+                  <view class="quality-dispatch-detail-head">
+                    <text>异常明细</text>
+                  </view>
+                  <view class="quality-dispatch-exception-facts">
+                    <view><text>异常单号</text><text>{{ qualityExceptionField(item, 'exceptionNo') }}</text></view>
+                    <view><text>采购单号</text><text>{{ qualityExceptionField(item, 'orderNo') }}</text></view>
+                    <view><text>影响数量</text><text>{{ qualityExceptionField(item, 'affectedQty') }}</text></view>
+                    <view><text>责任供应商</text><text>{{ qualityExceptionField(item, 'supplierName') }}</text></view>
+                    <view><text>模具</text><text>{{ qualityExceptionField(item, 'moldNo') }}</text></view>
+                    <view><text>异常问题</text><text>{{ qualityExceptionField(item, 'reason') }}</text></view>
+                    <view><text>当前状态</text><text>{{ qualityExceptionStatusLabel(item) }}</text></view>
+                    <view><text>发起日期</text><text>{{ qualityExceptionStartedAt(item) }}</text></view>
+                    <view v-if="qualityNegotiationInteractionType(item) === 'start'"><text>协商问题</text><text>{{ qualityExceptionQuestion(item) }}</text></view>
+                  </view>
+                  <view v-if="qualityDispatchExceptionLines(item).length" class="quality-dispatch-line-list">
+                    <view v-for="(line, index) in qualityDispatchExceptionLines(item)" :key="qualityDispatchLineKey(line, index)" class="quality-dispatch-line">
+                      <text>{{ qualityDispatchLineLabel(line, index) }}</text>
+                      <text>{{ qualityDispatchLineQuantity(line) }}</text>
+                    </view>
+                  </view>
+                  <text v-else class="quality-dispatch-empty-detail">当前接口未返回异常物料明细</text>
+                  <button v-if="qualityNegotiationInteractionType(item) === 'start'" class="quality-dispatch-action" :disabled="qualityNegotiationSubmitting" @click="openQualityNegotiation(item)">
+                    {{ qualityNegotiationSubmitting ? '提交中...' : '确认并发起协商' }}
+                  </button>
+                  <button v-else class="quality-dispatch-chat-action" @click="openQualityDispatchTodo(item)">查看品质处理</button>
                 </view>
-                <text class="synced-todo-content">{{ qualityDispatchContent(item) }}</text>
-                <view class="synced-todo-meta">
-                  <text v-for="meta in qualityDispatchMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
-                </view>
-              </button>
+              </view>
             </view>
             <view v-else class="state-card dashed">暂无品质分发待办</view>
           </view>
@@ -1609,6 +1628,9 @@ const supplierExceptionFilter = ref('active')
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
+const qualityNegotiationTarget = ref(null)
+const qualityNegotiationQuestion = ref('')
+const qualityNegotiationSubmitting = ref(false)
 const drawingAnomalyRows = ref([])
 const drawingAnomalyLoading = ref(false)
 const drawingAnomalyError = ref('')
@@ -2013,13 +2035,195 @@ function qualityDispatchVisibleRows(rows = []) {
 function qualityDispatchContent(item) {
   return displayValue(firstText(item.abnormalDesc, item.abnormal_desc, item.abnormalReason, item.abnormal_reason, item.description, item.remark), '品质分发待处理')
 }
-function qualityDispatchMeta(item) {
-  return [
-    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
-    { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
-    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
-    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) }
-  ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
+function qualityNegotiationSource(item = {}) {
+  const repairId = firstText(item.repairOrderId, item.repair_order_id)
+  const exceptionId = firstText(item.exceptionId, item.exception_id)
+  return supplierExceptionRows.value.find((row) => {
+    const rowRepairId = firstText(
+      row.qualityRepairOrderId,
+      row.quality_repair_order_id,
+      row.repairOrderId,
+      row.repair_order_id
+    )
+    const rowExceptionId = firstText(row.exceptionId, row.exception_id)
+    return (repairId && rowRepairId === repairId) || (exceptionId && rowExceptionId === exceptionId)
+  }) || null
+}
+function qualityExceptionSources(item = {}) {
+  const source = qualityNegotiationSource(item) || item
+  const latestNegotiation = record(source.latestNegotiation || source.latest_negotiation || source.negotiation)
+  const supplierReply = record(
+    latestNegotiation.supplierReply ||
+    latestNegotiation.supplier_reply ||
+    source.supplierReply ||
+    source.supplier_reply
+  )
+  return [latestNegotiation, supplierReply, source]
+}
+function qualityExceptionField(item, field) {
+  const sources = qualityExceptionSources(item)
+  const fields = {
+    exceptionNo: ['exceptionNo', 'exception_no', 'exceptionId', 'exception_id'],
+    orderNo: ['orderNo', 'order_no', 'purchaseOrderNo', 'purchase_order_no'],
+    affectedQty: ['affectedQty', 'affected_qty'],
+    supplierName: ['supplierName', 'supplier_name', 'counterpartyName', 'counterparty_name'],
+    moldNo: ['moldNo', 'mold_no'],
+    reason: ['reason', 'description', 'remark', 'message', 'content']
+  }
+  const value = firstRecordText(sources, fields[field] || [])
+  if (value) return displayValue(value)
+  if (field === 'exceptionNo') {
+    const exceptionId = firstRecordText(sources, ['exceptionId', 'exception_id', 'businessId', 'business_id'])
+    return /^\d+$/.test(exceptionId) ? `EXC-${exceptionId.padStart(6, '0')}` : displayValue(exceptionId)
+  }
+  if (field === 'orderNo') return '未绑定采购单'
+  if (field === 'reason') return '异常信息待核对'
+  return '-'
+}
+function qualityExceptionStatus(item = {}) {
+  return firstRecordText(qualityExceptionSources(item), ['negotiationStatus', 'negotiation_status', 'status']).toLowerCase() || 'waiting_procurement'
+}
+function qualityExceptionStatusLabel(item = {}) {
+  const linkedSource = qualityNegotiationSource(item)
+  if (!linkedSource) return qualityDispatchStageLabel(item)
+  const status = qualityExceptionStatus(item)
+  const subStatus = firstText(linkedSource.subStatus, linkedSource.sub_status)
+  const replacementDeliveryNo = firstText(linkedSource.replacementDeliveryNo, linkedSource.replacement_delivery_no)
+  if (['archived', 'closed', 'completed'].includes(status)) return '已归档'
+  if (['pending_supplier', 'waiting_supplier_reply'].includes(status)) return '待供应商处理'
+  if (status === 'waiting_internal_approval') return '采购方审批中'
+  if (['supplier_replied', 'buyer_reviewing'].includes(status)) return '待确认'
+  if (['buyer_confirmed', 'supplier_acknowledged'].includes(status)) {
+    if (subStatus.includes('补发') && !replacementDeliveryNo) return '待供应商补货'
+    if (replacementDeliveryNo) return '待核对归档'
+    return '待采购处理'
+  }
+  return '待协商'
+}
+function qualityExceptionStartedAt(item = {}) {
+  const source = qualityNegotiationSource(item) || {}
+  const latest = record(source.latestNegotiation || source.latest_negotiation || source.negotiation)
+  return formatQuoteDate(firstText(
+    latest.createdAt,
+    latest.created_at,
+    source.reportedAt,
+    source.reported_at,
+    source.createdAt,
+    source.created_at
+  ))
+}
+function qualityExceptionQuestion(item = {}) {
+  const value = firstRecordText(qualityExceptionSources(item), ['question'])
+  return displayValue(value, '待填写协商问题')
+}
+function qualityNegotiationInteractionType(item = {}) {
+  const source = qualityNegotiationSource(item)
+  if (!source) return ''
+  const sources = qualityExceptionSources(item)
+  const status = qualityExceptionStatus(item)
+  const actionValue = sources.map((source) => source.allowedActions || source.allowed_actions).find((value) => Array.isArray(value))
+  const actions = new Set(normalizeList(actionValue).map((value) => String(value)))
+  const allowedAction = firstText(source.allowedAction, source.allowed_action)
+  if (allowedAction) actions.add(allowedAction)
+  if (actions.has('production_exception_negotiation') || ['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)) return 'start'
+  if (actions.has('production_exception_buyer_confirm') || ['supplier_replied', 'buyer_reviewing'].includes(status)) return 'buyer_confirm'
+  if (actions.has('production_exception_archive') && ['buyer_confirmed', 'supplier_acknowledged'].includes(status)) return 'archive'
+  return ''
+}
+function qualityDispatchExceptionLines(item = {}) {
+  const source = qualityNegotiationSource(item) || item
+  const lines = normalizeList(source.lineItems || source.line_items || source.orderLineOptions || source.order_line_options)
+  if (lines.length) return lines
+  const detailId = firstText(source.purchaseOrderDetailId, source.purchase_order_detail_id, item.purchaseOrderDetailId, item.purchase_order_detail_id)
+  if (!detailId) return []
+  return [{
+    orderDetailId: detailId,
+    purchaseOrderDetailId: detailId,
+    materialNo: firstText(source.materialNo, source.material_no, item.partNo, item.part_no),
+    materialName: firstText(source.materialName, source.material_name, item.partName, item.part_name),
+    quantity: firstText(source.affectedQty, source.affected_qty, item.affectedQty, item.affected_qty),
+    unit: firstText(source.unit, item.unit)
+  }]
+}
+function qualityNegotiationLineItems(item = {}) {
+  return qualityDispatchExceptionLines(item)
+    .map((line) => ({
+      ...line,
+      orderDetailId: firstText(line.orderDetailId, line.order_detail_id, line.purchaseOrderDetailId, line.purchase_order_detail_id),
+      quantity: firstText(line.quantity, line.qty, line.affectedQty, line.affected_qty, line.orderQuantity, line.order_quantity)
+    }))
+    .filter((line) => firstText(line.orderDetailId))
+}
+function qualityDispatchLineKey(line = {}, index = 0) {
+  return firstText(line.purchaseOrderDetailId, line.purchase_order_detail_id, line.orderDetailId, line.order_detail_id, line.lineKey, `line-${index}`)
+}
+function qualityDispatchLineLabel(line = {}, index = 0) {
+  return displayValue([
+    firstText(line.materialNo, line.material_no),
+    firstText(line.materialName, line.material_name),
+    firstText(line.partNo, line.part_no),
+    firstText(line.partName, line.part_name)
+  ].filter(Boolean).join(' / '), `明细 ${index + 1}`)
+}
+function qualityDispatchLineQuantity(line = {}) {
+  const quantity = firstText(line.quantity, line.qty, line.affectedQty, line.affected_qty, line.orderQuantity, line.order_quantity)
+  const unit = firstText(line.unit, line.unitName, line.unit_name)
+  return quantity ? `${quantity}${unit}` : '数量待确认'
+}
+function qualityNegotiationCanStart(item = {}) {
+  return qualityNegotiationInteractionType(item) === 'start'
+}
+function qualityNegotiationDefaultQuestion(item = {}) {
+  const source = qualityNegotiationSource(item) || item
+  const orderNo = firstText(source.orderNo, source.order_no, item.relatedDocNo, item.related_doc_no) || '采购单'
+  const part = firstText(source.partNo, source.part_no, item.partNo, item.part_no)
+  return `请确认${orderNo}${part ? ` ${part}` : ''}的处理方案、影响数量、预计交期及金额调整。`
+}
+function qualityNegotiationQuestionType(item = {}) {
+  const source = qualityNegotiationSource(item) || item
+  const settlementChoiceEnabled = firstText(source.handleType, source.handle_type) === 'deduction' ||
+    firstText(source.collaborationMode, source.collaboration_mode) === 'supplier_choice'
+  return settlementChoiceEnabled ? 'refund_or_supplement_price' : 'replacement'
+}
+async function openQualityNegotiation(item) {
+  if (!qualityNegotiationCanStart(item)) return
+  qualityNegotiationTarget.value = item
+  qualityNegotiationQuestion.value = qualityNegotiationDefaultQuestion(item)
+  await submitQualityNegotiation()
+}
+async function submitQualityNegotiation() {
+  const item = qualityNegotiationTarget.value
+  const question = firstText(qualityNegotiationQuestion.value)
+  if (!item || !question || qualityNegotiationSubmitting.value) return
+  const source = qualityNegotiationSource(item) || {}
+  const negotiation = record(source.latestNegotiation || source.latest_negotiation || source.negotiation)
+  const payload = {
+    exceptionId: firstText(source.exceptionId, source.exception_id),
+    negotiationId: firstText(negotiation.id, negotiation.negotiationId, negotiation.negotiation_id, source.negotiationId, source.negotiation_id),
+    orderId: firstText(source.purchaseOrderId, source.purchase_order_id, source.orderId, source.order_id),
+    orderDetailId: firstText(source.purchaseOrderDetailId, source.purchase_order_detail_id, source.orderDetailId, source.order_detail_id),
+    supplierId: firstText(source.supplierId, source.supplier_id, source.partnerId, source.partner_id),
+    orderType: firstText(source.orderType, source.order_type, source.relatedDocType, source.related_doc_type),
+    proposalVersion: firstText(source.proposalVersion, source.proposal_version) || 1,
+    tenantId: firstText(source.tenantId, source.tenant_id),
+    questionType: qualityNegotiationQuestionType(item),
+    question,
+    lineItems: qualityNegotiationLineItems(item),
+    expectedVersion: firstText(source.expectedVersion, source.expected_version, source.statusVersion, source.status_version),
+    idempotencyKey: `erp-exception:${firstText(source.exceptionId, source.exception_id)}:start:${firstText(source.statusVersion, source.status_version) || '0'}`
+  }
+  qualityNegotiationSubmitting.value = true
+  try {
+    const result = await purchaseAiWorkbenchApi.startProductionExceptionNegotiation(payload)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '确认并发起协商失败')
+    qualityNegotiationTarget.value = null
+    toast.showToast('已确认并发起协商')
+    await Promise.all([loadSupplierExceptionTodos(), loadQualityDispatchTodos()])
+  } catch (error) {
+    toast.showErrorToast(error?.message || '确认并发起协商失败')
+  } finally {
+    qualityNegotiationSubmitting.value = false
+  }
 }
 function drawingAnomalyRowsFromNotifications(rows) {
   const byOrder = new Map()
@@ -7608,6 +7812,96 @@ onUnload(stopTodoAutoRefresh)
 }
 .quality-dispatch-card {
   border-left-color: #0f172a;
+}
+.quality-dispatch-detail {
+  margin-top: 6rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #e2e8f0;
+}
+.quality-dispatch-detail-head,
+.quality-dispatch-line,
+.quality-dispatch-detail-meta view {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.quality-dispatch-detail-head text:first-child {
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 900;
+}
+.quality-dispatch-exception-facts {
+  margin-top: 14rpx;
+  border: 1rpx solid #ead7d7;
+  border-radius: 10rpx;
+  overflow: hidden;
+}
+.quality-dispatch-exception-facts view {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 12rpx 14rpx;
+  background: #fffafa;
+  font-size: 21rpx;
+}
+.quality-dispatch-exception-facts view + view {
+  border-top: 1rpx solid #f1e4e4;
+}
+.quality-dispatch-exception-facts text:first-child {
+  width: 128rpx;
+  flex: 0 0 128rpx;
+  color: #64748b;
+}
+.quality-dispatch-exception-facts text:last-child {
+  flex: 1;
+  color: #0f172a;
+  font-weight: 700;
+  word-break: break-all;
+}
+.quality-dispatch-line-list {
+  margin-top: 12rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  overflow: hidden;
+}
+.quality-dispatch-line {
+  padding: 14rpx;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 22rpx;
+}
+.quality-dispatch-line + .quality-dispatch-line {
+  border-top: 1rpx solid #e2e8f0;
+}
+.quality-dispatch-line text:last-child {
+  flex-shrink: 0;
+  color: #0f172a;
+  font-weight: 800;
+}
+.quality-dispatch-empty-detail {
+  display: block;
+  margin-top: 12rpx;
+  color: #94a3b8;
+  font-size: 21rpx;
+}
+.quality-dispatch-action,
+.quality-dispatch-chat-action {
+  width: 100%;
+  height: 68rpx;
+  margin: 16rpx 0 0;
+  border-radius: 12rpx;
+  font-size: 23rpx;
+  font-weight: 900;
+}
+.quality-dispatch-action {
+  background: #3f766b;
+  color: #fff;
+}
+.quality-dispatch-chat-action {
+  border: 1rpx solid #cbd5e1;
+  background: #fff;
+  color: #334155;
 }
 .drawing-anomaly-card {
   border-left-color: #3b82f6;
