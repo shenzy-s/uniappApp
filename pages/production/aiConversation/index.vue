@@ -257,12 +257,12 @@
           <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>
           <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
             <view class="avatar"><text>{{ message.role === 'user' ? '我' : 'AI' }}</text></view>
-            <view class="bubble-wrap">
+            <view :class="['bubble-wrap', messageHasWideCard(message) ? 'has-wide-card' : '']">
               <view class="message-meta">
                 <text>{{ message.role === 'user' ? '排产人员' : '排产助手' }}</text>
                 <text>{{ formatTime(message.createdAt) }}</text>
               </view>
-              <view class="bubble">
+              <view :class="['bubble', messageHasWideCard(message) ? 'has-wide-card' : '']">
                 <text v-if="message.content" class="message-content">{{ message.content }}</text>
                 <view v-if="message.moldZipImportProgress" :class="['mold-zip-progress-card', moldZipProgressStatusClass(message.moldZipImportProgress)]">
                   <view class="mold-zip-progress-head">
@@ -3213,6 +3213,9 @@ function normalizeMessage(raw = {}) {
 }
 function messageHasDisplayContent(message) {
   return Boolean(message.content || message.widgets.length || message.uiActions.length || message.moldZipImportProgress || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
+}
+function messageHasWideCard(message = {}) {
+  return Boolean(message.moldZipImportProgress || message.costSheetPreview || message.costSheetPreplanResult || message.costSheetPreplanProgress)
 }
 function applySessionState(state = {}, options = {}) {
   messages.value = mergeMoldZipStateProgressMessages(
@@ -10250,9 +10253,11 @@ onShow(() => {
 .is-user .avatar { background:#2563eb; }
 .avatar text { color:#fff; font-size:22rpx; font-weight:900; }
 .bubble-wrap { max-width:86%; min-width:0; }
+.bubble-wrap.has-wide-card { flex:1; max-width:calc(100% - 86rpx); }
 .is-user .bubble-wrap { display:flex; flex-direction:column; align-items:flex-end; }
 .message-meta { display:flex; gap:10rpx; margin-bottom:8rpx; color:#64748b; font-size:20rpx; }
 .bubble { display:inline-block; max-width:100%; padding:18rpx 22rpx; border-radius:18rpx; background:#fff; box-sizing:border-box; }
+.bubble.has-wide-card { display:block; width:100%; }
 .is-user .bubble { background:#2563eb; }
 .message-content { display:block; color:#334155; font-size:26rpx; line-height:1.55; white-space:pre-wrap; word-break:break-word; }
 .is-user .message-content { color:#fff; }
@@ -11244,6 +11249,7 @@ button::after { border:0; }
   .preplan-operation-choice-list { gap:7rpx; }
   .preplan-operation-choice { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .preplan-detail-card { padding:16rpx; }
+  .bubble-wrap.has-wide-card { max-width:calc(100% - 86rpx); }
   .preplan-detail-part { margin-top:8rpx; font-size:21rpx; }
   .preplan-operation-list { margin-top:12rpx; gap:6rpx; }
   .preplan-operation-row { min-height:auto; padding:9rpx 12rpx; grid-template-columns:1fr; gap:4rpx; border-radius:8rpx; }
