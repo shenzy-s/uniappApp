@@ -39,47 +39,21 @@
             </button>
           </view>
 
-          <view class="supplier-exception-panel">
-            <view class="supplier-exception-head">
-              <view class="supplier-exception-icon">
-                <uni-icons type="checkbox" size="17" color="#64748b" />
-              </view>
-              <view class="supplier-exception-copy">
-                <text>供应商异常</text>
-                <text>{{ supplierExceptionLoading ? '正在读取 ERP' : `进行中 ${supplierExceptionItems.length} 项 · 已归档 ${supplierExceptionArchivedItems.length} 项` }}</text>
-              </view>
-              <button class="small-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptions">
-                <uni-icons type="refreshempty" size="14" color="#334155" />
-                <text>刷新</text>
-              </button>
-              <button class="small-btn" @click="supplierExceptionExpanded = !supplierExceptionExpanded">
-                <text>{{ supplierExceptionExpanded ? '收起' : '展开' }}</text>
-                <uni-icons :type="supplierExceptionExpanded ? 'top' : 'bottom'" size="13" color="#64748b" />
-              </button>
-            </view>
-            <view v-if="supplierExceptionExpanded" class="supplier-exception-body">
-              <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
-              <view v-else-if="!supplierExceptionItems.length" class="supplier-exception-empty">暂无进行中的异常</view>
-              <view v-else class="supplier-exception-list">
-                <view v-for="item in supplierExceptionItems" :key="supplierExceptionKey(item)" class="supplier-exception-card">
-                  <view><text>{{ supplierExceptionTitle(item) }}</text><text>{{ supplierExceptionDescription(item) }}</text></view>
-                  <button @click="openSupplierException(item)">沟通处理</button>
-                </view>
-              </view>
-            </view>
+          <view id="supplier-exception-workbench-anchor">
+            <supplier-exception-workbench
+              :items="supplierExceptionItems"
+              :archived-items="supplierExceptionArchivedItems"
+              :loading="supplierExceptionLoading"
+              :error="supplierExceptionError"
+              :submitting-key="supplierExceptionSubmittingKey"
+              @refresh="loadSupplierExceptions"
+              @submit="submitSupplierExceptionReply"
+              @conversation="openSupplierException"
+              @expanded="keepSupplierExceptionVisible"
+            />
           </view>
 
           <view class="agent-task-panel">
-            <view class="supplier-abnormal-strip">
-              <view class="abnormal-icon">
-                <uni-icons type="calendar" size="16" color="#9f5f63" />
-              </view>
-              <view>
-                <text class="abnormal-title">供应商异常</text>
-                <text class="abnormal-subtitle">进行中 {{ supplierAbnormalOngoingCount }} 项 · 已归档 {{ supplierAbnormalArchivedCount }} 项</text>
-              </view>
-            </view>
-
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
@@ -1246,6 +1220,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import qrcodeGenerator from 'qrcode-generator'
+import SupplierExceptionWorkbench from '../../../components/supplier-exception-workbench/supplier-exception-workbench.vue'
 import { supplierResidentAiConversationApi } from '../api/supplier/residentAiConversation'
 import { supplierApi } from '../api/supplier/supplier'
 import { supplierQuoteApi } from '../api/supplier/quote'
@@ -1315,7 +1290,7 @@ const supplierExceptionItems = ref([])
 const supplierExceptionArchivedItems = ref([])
 const supplierExceptionLoading = ref(false)
 const supplierExceptionError = ref('')
-const supplierExceptionExpanded = ref(false)
+const supplierExceptionSubmittingKey = ref('')
 const supplierOrdersExpanded = ref(true)
 const archivedReconcileRows = ref([])
 const archivedReconcileLoading = ref(false)
@@ -1511,8 +1486,6 @@ const orderStatusResultRows = computed(() => {
 const orderStatusRelatedCount = computed(() => orderStatusResultRows.value.length)
 const orderStatusShippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment === 'shipped').length)
 const orderStatusUnshippedCount = computed(() => orderStatusResultRows.value.filter((row) => row.shipment !== 'shipped').length)
-const supplierAbnormalOngoingCount = computed(() => roleQueueItems.value.filter(isSupplierAbnormalTask).length)
-const supplierAbnormalArchivedCount = computed(() => 0)
 const supplierTodoProcessingCount = computed(() => roleQueueItems.value.filter(isSupplierProcessingTask).length)
 const supplierTodoExternalWaitingCount = computed(() => roleQueueItems.value.filter(isSupplierExternalWaitingTask).length)
 const supplierTodoPendingCount = computed(() => Math.max(roleQueueItems.value.length - supplierTodoProcessingCount.value - supplierTodoExternalWaitingCount.value, 0))
@@ -2794,13 +2767,6 @@ function isSupplierProcessingTask(task) {
 function isSupplierExternalWaitingTask(task) {
   const status = taskStatusText(task)
   return ['external_waiting', 'waiting_external', 'external'].some((item) => status.includes(item)) || status.includes('外部等待')
-}
-
-function isSupplierAbnormalTask(task) {
-  const type = taskTypeRawText(task)
-  const status = taskStatusText(task)
-  const title = firstText(task.title, task.name).toLowerCase()
-  return type.includes('exception') || type.includes('abnormal') || status.includes('exception') || title.includes('异常')
 }
 
 function isSupplierSupplyTask(task = {}) {
@@ -5817,21 +5783,55 @@ function supplierTodoMeta(task = {}) {
   ].filter(Boolean).join(' · ')
 }
 
-function supplierExceptionKey(item = {}) {
-  return firstText(item.id, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, JSON.stringify(item))
+async function submitSupplierExceptionReply({ key, payload } = {}) {
+  if (!key || !payload || supplierExceptionSubmittingKey.value) return
+  supplierExceptionSubmittingKey.value = key
+  try {
+    const res = await supplierResidentAiConversationApi.submitSupplierExceptionReply(payload)
+    if (!success(res)) {
+      uni.showToast({ title: res?.message || '提交处理方案失败', icon: 'none' })
+      return
+    }
+    uni.showToast({ title: '处理方案已提交', icon: 'success' })
+    await loadSupplierExceptions()
+  } catch (error) {
+    uni.showToast({ title: error?.message || '提交处理方案失败', icon: 'none' })
+  } finally {
+    supplierExceptionSubmittingKey.value = ''
+  }
 }
 
-function supplierExceptionTitle(item = {}) {
-  return firstText(item.title, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, '供应商异常')
-}
-
-function supplierExceptionDescription(item = {}) {
-  return firstText(item.description, item.reason, item.question, item.remark, '供应商异常待沟通处理')
-}
-
-function openSupplierException(item = {}) {
+async function openSupplierException(item = {}) {
   currentMode.value = 'chat'
-  inputText.value = `沟通供应商异常：${supplierExceptionTitle(item)}。${supplierExceptionDescription(item)}`
+  const exceptionNo = firstText(item.exceptionNo, item.exception_no, item.title, '供应商异常')
+  const orderNo = firstText(item.orderNo, item.order_no, '未绑定采购单')
+  const reason = firstText(item.reason, item.description, '供应商异常待沟通处理')
+  const question = firstText(item.question, '请协助确认处理方案')
+  const prompt = `沟通供应商异常 ${exceptionNo}\n采购单：${orderNo}\n异常问题：${reason}\n待沟通事项：${question}`
+  if (item.conversationSessionId) {
+    await openSession(item.conversationSessionId)
+    inputText.value = prompt
+    return
+  }
+  inputText.value = prompt
+  try {
+    await ensureChatSession()
+    await sendMessage()
+  } catch (error) {
+    uni.showToast({ title: error?.message || '异常会话打开失败', icon: 'none' })
+  }
+}
+
+function keepSupplierExceptionVisible() {
+  // Android App-Plus may re-anchor a scroll-view when a large v-if block is
+  // inserted. Re-apply the card anchor after layout so the panel heading does
+  // not jump out of the viewport when the user expands it.
+  nextTick(() => {
+    scrollIntoView.value = ''
+    nextTick(() => {
+      scrollIntoView.value = 'supplier-exception-workbench-anchor'
+    })
+  })
 }
 
 async function initPage() {
@@ -5905,25 +5905,7 @@ onShow(() => {
 .small-btn,.query-btn { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
 .primary-small { border:0; background:#2f6f5f; color:#fff; }
 .agent-task-panel,.order-panel { background:#fff; border:1rpx solid #d5e0ec; border-radius:12rpx; overflow:hidden; }
-.supplier-exception-panel { margin-bottom:18rpx; border:1rpx solid #f2c6c6; border-radius:12rpx; background:#fff; overflow:hidden; }
-.supplier-exception-head { min-height:88rpx; padding:14rpx 18rpx; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
-.supplier-exception-icon,.supplier-order-group-icon,.supplier-todo-card-icon { width:50rpx; height:50rpx; border-radius:10rpx; background:#fff1f2; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
-.supplier-exception-copy { min-width:0; flex:1; display:grid; gap:2rpx; }
-.supplier-exception-copy text:first-child { font-size:26rpx; font-weight:900; }
-.supplier-exception-copy text:last-child { color:#64748b; font-size:20rpx; }
-.supplier-exception-head .small-btn { padding:0 12rpx; }
-.supplier-exception-body { padding:0 18rpx 18rpx; }
-.supplier-exception-empty { padding:20rpx; border:1rpx dashed #dbe4ef; border-radius:10rpx; color:#64748b; text-align:center; font-size:22rpx; }
-.supplier-exception-list { display:grid; gap:10rpx; }
-.supplier-exception-card { padding:14rpx; border:1rpx solid #fecaca; border-radius:10rpx; display:flex; align-items:center; gap:12rpx; }
-.supplier-exception-card>view { min-width:0; flex:1; display:grid; gap:4rpx; }
-.supplier-exception-card>view text:first-child { font-size:23rpx; font-weight:900; }
-.supplier-exception-card>view text:last-child { color:#64748b; font-size:20rpx; }
-.supplier-exception-card button { width:auto; height:52rpx; margin:0; padding:0 14rpx; border:0; border-radius:9rpx; background:#fff1f2; color:#b91c1c; font-size:20rpx; font-weight:900; }
-.supplier-abnormal-strip { margin:18rpx 18rpx 0; padding:18rpx; border:1rpx solid #fecaca; border-radius:10rpx; background:#fff7f7; display:flex; align-items:center; gap:16rpx; }
-.abnormal-icon { width:54rpx; height:54rpx; border-radius:12rpx; background:#f9e7e8; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
-.abnormal-title { display:block; color:#0f172a; font-size:25rpx; font-weight:900; line-height:1.3; }
-.abnormal-subtitle { display:block; margin-top:3rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
+.supplier-order-group-icon,.supplier-todo-card-icon { width:50rpx; height:50rpx; border-radius:10rpx; background:#fff1f2; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .panel-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .todo-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-bottom:1rpx solid #dbe4ef; }
 .todo-stats>view { padding:16rpx 20rpx; border-right:1rpx solid #dbe4ef; display:grid; gap:4rpx; }
