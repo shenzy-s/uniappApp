@@ -3343,10 +3343,33 @@ async function uploadFileAsNewChat(file, content = '') {
     if (activeUploadViewToken.value === uploadViewToken) {
       sessionId.value = uploadSessionId
     }
-    const uploadRes = currentUploadType === 'moldZip'
+    if (currentUploadType === 'moldZip') {
+      const moldNo = moldNoFromZipFileName(fileName)
+      if (moldNo) {
+        const checkRes = await productionPlannerAiConversationApi.checkMoldZipImport(uploadSessionId, moldNo)
+        const checkData = record(checkRes.data) || {}
+        if (checkRes.code !== API_CODE_SUCCESS || checkData.allowed === false) {
+          const error = new Error(moldZipCheckErrorMessage(checkRes, moldNo))
+          error.payload = checkData
+          error.moldZipCheckFailed = true
+          throw error
+        }
+      }
+    }
+    let uploadRes = currentUploadType === 'moldZip'
       ? await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
       : await productionPlannerAiConversationApi.previewCostSheet(uploadSessionId, filePath)
-    if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || `${fileLabel}上传失败`)
+    if (uploadRes.code !== API_CODE_SUCCESS) {
+      if (currentUploadType === 'moldZip') {
+        const recoveredRes = await recoverMoldZipUploadResult(uploadSessionId, fileName).catch(() => null)
+        if (recoveredRes) uploadRes = recoveredRes
+      }
+    }
+    if (uploadRes.code !== API_CODE_SUCCESS) {
+      const error = new Error(uploadRes.message || `${fileLabel}上传失败`)
+      error.payload = uploadRes.data
+      throw error
+    }
     const uploadHandled = currentUploadType === 'moldZip'
       ? await finishMoldZipUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
       : await finishCostSheetUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
@@ -3359,7 +3382,11 @@ async function uploadFileAsNewChat(file, content = '') {
     syncSidebarSummaries()
   } catch (error) {
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-      toast.error(error?.message || '上传失败')
+      if (currentUploadType === 'moldZip') {
+        await appendMoldZipUploadFailureMessage(error, fileName, uploadSessionId)
+      } else {
+        toast.error(error?.message || '上传失败')
+      }
     }
   } finally {
     activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
@@ -3552,6 +3579,81 @@ function updateMoldZipProgressMessage(messageId, patch = {}) {
       widgets: [{ type: 'production_mold_zip_import_progress', data: normalizeMoldZipProgress({ ...existing, ...patch }, existing) }]
     })
   })
+}
+function moldNoFromZipFileName(fileName = '') {
+  const baseName = String(fileName || '').split(/[\\/]/).pop().replace(/\.zip$/i, '')
+  const match = baseName.match(/[A-Z]\d{4,}-P\d+/i)
+  return match ? match[0].toUpperCase() : baseName
+}
+function moldZipCheckErrorMessage(response = {}, moldNo = '') {
+  const data = record(response.data) || {}
+  return readableErrorText(data.errorSummary)
+    || readableErrorText(data.error_summary)
+    || readableErrorText(data.message)
+    || readableErrorText(data.msg)
+    || readableErrorText(data.detail)
+    || readableErrorText(response.message)
+    || (moldNo ? `模具[${moldNo}]已完成导入，请勿重复提交模具资料` : '模具 ZIP 导入检查失败')
+}
+async function recoverMoldZipUploadResult(targetSessionId, fileName = '') {
+  const moldNo = moldNoFromZipFileName(fileName)
+  if (!targetSessionId || !moldNo) return null
+  const checkRes = await productionPlannerAiConversationApi.checkMoldZipImport(targetSessionId, moldNo)
+  const data = record(checkRes.data) || {}
+  const status = firstText(data.status, data.state).toLowerCase()
+  const recoverableStatuses = ['pending', 'importing', 'part_enriching', 'requirement_syncing', 'completed', 'partial_failed']
+  if (checkRes.code === API_CODE_SUCCESS && data.allowed === false && recoverableStatuses.includes(status)) {
+    return { code: API_CODE_SUCCESS, message: 'success', data }
+  }
+  return null
+}
+async function appendMoldZipUploadFailureMessage(error, fileName = '模具 ZIP', targetSessionId = sessionId.value) {
+  const payload = record(error?.payload) || {}
+  const errorSummary = readableErrorText(payload.errorSummary)
+    || readableErrorText(payload.error_summary)
+    || readableErrorText(payload.message)
+    || readableErrorText(payload.msg)
+    || readableErrorText(payload.detail)
+    || readableErrorText(error?.payload)
+    || readableErrorText(error?.message)
+    || '模具 ZIP 导入失败'
+  const progress = normalizeMoldZipProgress({
+    ...payload,
+    taskId: `upload-failed-${Date.now()}`,
+    moldNo: firstText(payload.moldNo, payload.mold_no, moldNoFromZipFileName(fileName)),
+    zipFileName: fileName,
+    fileName,
+    status: 'failed',
+    currentStage: 'failed',
+    statusText: '导入失败',
+    totalJsonFiles: 0,
+    processedPartCount: 0,
+    successPartCount: 0,
+    failedPartCount: 0,
+    errorSummary
+  })
+  const content = `${moldZipProgressTitle(progress)} 导入失败：${errorSummary}`
+  const progressMessage = normalizeMessage({
+    id: `mold-zip-upload-failed-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'assistant',
+    content: '',
+    createdAt: new Date().toISOString(),
+    widgets: [{ type: 'production_mold_zip_import_progress', data: progress }]
+  })
+  const textMessage = normalizeMessage({
+    id: `mold-zip-upload-failed-text-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'assistant',
+    content,
+    createdAt: new Date().toISOString()
+  })
+  if (targetSessionId) {
+    await persistMessageToSession(targetSessionId, progressMessage).catch(() => progressMessage)
+    const persistedText = await persistMessageToSession(targetSessionId, textMessage).catch(() => textMessage)
+    messages.value = [...messages.value, progressMessage, persistedText].filter(messageHasDisplayContent)
+  } else {
+    messages.value = [...messages.value, progressMessage, textMessage].filter(messageHasDisplayContent)
+  }
+  syncSidebarSummaries()
 }
 function isCurrentUploadSession(uploadSessionId, uploadViewToken = '') {
   const sameSession = Boolean(currentMode.value === 'chat' && uploadSessionId && sessionId.value === uploadSessionId)

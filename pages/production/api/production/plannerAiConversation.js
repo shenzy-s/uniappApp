@@ -85,7 +85,10 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
           return
         }
         const message = caigouErrorMessage(res.data, `CAI_GOU 请求失败 (${res.statusCode})`)
-        reject(new Error(String(message)))
+        const error = new Error(String(message))
+        error.payload = res.data
+        error.statusCode = res.statusCode
+        reject(error)
       },
       fail: (error) => {
         reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
@@ -183,6 +186,7 @@ function failure(error, fallback, defaults = {}) {
   return {
     code: 500,
     message: error?.message || fallback,
+    data: error?.payload,
     ...defaults
   }
 }
@@ -449,6 +453,21 @@ export const productionPlannerAiConversationApi = {
       return success(data)
     } catch (error) {
       return failure(error, '保存排产人员 AI 消息失败')
+    }
+  },
+
+  async checkMoldZipImport(sessionId, moldNo) {
+    if (!sessionId || !moldNo) return { code: 500, message: '会话或模具编号不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/mold-zip/check`,
+        method: 'POST',
+        data: { moldNo },
+        timeout: 60000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '模具 ZIP 导入检查失败')
     }
   },
 
