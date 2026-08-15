@@ -45,14 +45,10 @@
           <view class="supplier-exception-panel todo-sync-panel">
             <view class="panel-head">
               <view>
-                <text class="panel-title">供应商异常</text>
+                <text class="panel-title">供应商/加工方异常协同</text>
                 <text class="panel-subtitle">进行中 {{ supplierExceptionRows.length }} 项 · 已归档 {{ supplierExceptionArchivedRows.length }} 项</text>
               </view>
               <view class="panel-actions">
-                <button class="small-outline-btn" @click="startSupplierExceptionConversation">
-                  <uni-icons type="plusempty" size="15" color="#334155" />
-                  <text>发起异常协商</text>
-                </button>
                 <button class="small-outline-btn" :disabled="supplierExceptionLoading" @click="loadSupplierExceptionTodos">
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
@@ -72,22 +68,152 @@
                   已归档 {{ supplierExceptionArchivedRows.length }}
                 </button>
               </view>
-              <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
-              <view v-else-if="supplierExceptionLoading && !supplierExceptionVisibleRows.length" class="state-card">正在读取供应商异常...</view>
-              <view v-else-if="supplierExceptionVisibleRows.length" class="synced-todo-list">
-                <button v-for="item in supplierExceptionVisibleRows" :key="supplierExceptionKey(item)" class="synced-todo-card supplier-exception-card" @click="openSupplierExceptionTodo(item)">
-                  <view class="synced-todo-head">
-                    <text>{{ supplierExceptionTitle(item) }}</text>
-                    <text>{{ supplierExceptionStatus(item) }}</text>
+            <view v-if="supplierExceptionError" class="state-card error">{{ supplierExceptionError }}</view>
+            <view v-else-if="supplierExceptionLoading && !supplierExceptionVisibleRows.length" class="state-card">正在读取供应商/加工方异常...</view>
+            <view v-else-if="supplierExceptionVisibleRows.length" class="synced-todo-list">
+              <view
+                v-for="item in supplierExceptionVisibleRows"
+                :key="supplierExceptionKey(item)"
+                :class="['synced-todo-card', 'supplier-exception-card', { expanded: supplierExceptionCardExpanded(item) }]"
+              >
+                <view class="supplier-exception-card-head" @click="toggleSupplierExceptionTodo(item)">
+                  <view class="supplier-exception-card-head-main">
+                    <text class="supplier-exception-card-title">{{ supplierExceptionTitle(item) }}</text>
+                    <view class="supplier-exception-card-head-actions">
+                      <text class="supplier-exception-status-pill">{{ supplierExceptionStatus(item) }}</text>
+                      <text class="supplier-exception-expand-pill">{{ supplierExceptionCardExpanded(item) ? '收起' : '展开' }}</text>
+                      <uni-icons :type="supplierExceptionCardExpanded(item) ? 'up' : 'down'" size="15" color="#64748b" />
+                    </view>
                   </view>
-                  <text class="synced-todo-content">{{ supplierExceptionContent(item) }}</text>
+                  <text class="supplier-exception-card-content">{{ supplierExceptionContent(item) }}</text>
                   <view class="synced-todo-meta">
                     <text v-for="meta in supplierExceptionMeta(item)" :key="meta.label">{{ meta.label }} {{ meta.value }}</text>
                   </view>
-                </button>
+                </view>
+                <view v-if="supplierExceptionCardExpanded(item)" class="supplier-exception-card-body">
+                  <view class="supplier-exception-detail-grid">
+                    <view v-for="entry in supplierExceptionDetailEntries" :key="entry.key">
+                      <text>{{ entry.label }}</text>
+                      <text>{{ entry.value }}</text>
+                    </view>
+                  </view>
+                  <view class="supplier-exception-detail-section">
+                    <text>异常问题</text>
+                    <text>{{ supplierExceptionContent(supplierExceptionDetail) }}</text>
+                  </view>
+                  <view v-if="supplierExceptionDetailLines.length" class="supplier-exception-line-list">
+                    <text>物料 / 零件明细</text>
+                    <view v-for="(line, index) in supplierExceptionDetailLines" :key="`${supplierExceptionDetail.id}:line:${index}`">
+                      <text>{{ supplierExceptionLineLabel(line, index) }}</text>
+                      <template v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm' && supplierExceptionDraftSettlementMode !== 'none'">
+                        <input
+                          class="supplier-exception-line-input"
+                          type="number"
+                          min="1"
+                          :value="line.quantity"
+                          @input="updateSupplierExceptionLine(index, 'quantity', $event.detail.value)"
+                        />
+                        <text class="supplier-exception-line-unit">{{ firstText(line.unit, line.unitName, line.unit_name) || '件' }}</text>
+                        <input
+                          v-if="supplierExceptionDraftSettlementMode === 'line_amount'"
+                          class="supplier-exception-line-input"
+                          type="digit"
+                          min="0"
+                          :value="line.unitPrice"
+                          placeholder="单价"
+                          @input="updateSupplierExceptionLine(index, 'unitPrice', $event.detail.value)"
+                        />
+                      </template>
+                      <text v-else>{{ supplierExceptionLineQuantity(line) }}</text>
+                    </view>
+                  </view>
+                  <view v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'start'" class="supplier-exception-form">
+                    <text class="supplier-exception-form-title">协商问题</text>
+                    <textarea
+                      v-model="supplierExceptionDraft.question"
+                      maxlength="500"
+                      placeholder="请填写发给供应商的问题"
+                      :show-confirm-bar="false"
+                    />
+                  </view>
+                  <view v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm'" class="supplier-exception-form">
+                    <text class="supplier-exception-form-title">确认方案</text>
+                    <view class="supplier-exception-form-row">
+                      <text>处理方式</text>
+                      <picker :value="supplierExceptionDecisionIndex" :range="supplierExceptionDecisionOptions" range-key="label" @change="changeSupplierExceptionDecision">
+                        <view class="supplier-exception-picker-value">{{ supplierExceptionDraft.decisionLabel || '请选择处理方式' }}</view>
+                      </picker>
+                    </view>
+                    <view class="supplier-exception-form-row">
+                      <text>确认交期</text>
+                      <picker mode="date" :value="supplierExceptionDraft.deliveryDate" @change="supplierExceptionDraft.deliveryDate = $event.detail.value">
+                        <view class="supplier-exception-picker-value">{{ supplierExceptionDraft.deliveryDate || '请选择日期' }}</view>
+                      </picker>
+                    </view>
+                    <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
+                      <text>报价口径</text>
+                      <view class="supplier-exception-tax-toggle">
+                        <button :class="{ active: supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = true">含税</button>
+                        <button :class="{ active: !supplierExceptionDraft.taxIncluded }" @click="supplierExceptionDraft.taxIncluded = false">未税</button>
+                      </view>
+                    </view>
+                    <view v-if="supplierExceptionDraftHasFinancialAdjustment" class="supplier-exception-form-row">
+                      <text>币种 / 总额</text>
+                      <view class="supplier-exception-money-row">
+                        <input v-model="supplierExceptionDraft.currency" class="supplier-exception-inline-input" maxlength="12" />
+                        <input
+                          v-if="supplierExceptionDraftSettlementMode === 'total_amount'"
+                          v-model="supplierExceptionDraft.overallAmount"
+                          class="supplier-exception-inline-input"
+                          type="digit"
+                          placeholder="金额"
+                        />
+                        <text v-else class="supplier-exception-calculated-total">{{ supplierExceptionDraftCalculatedAmount }}</text>
+                      </view>
+                    </view>
+                    <view class="supplier-exception-form-row textarea-row">
+                      <text>供应商可见说明</text>
+                      <textarea v-model="supplierExceptionDraft.supplierVisibleRemark" maxlength="500" :show-confirm-bar="false" placeholder="可选" />
+                    </view>
+                    <view class="supplier-exception-form-row textarea-row">
+                      <text>内部备注</text>
+                      <textarea v-model="supplierExceptionDraft.internalRemark" maxlength="500" :show-confirm-bar="false" placeholder="可选" />
+                    </view>
+                  </view>
+                  <label v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'archive'" class="supplier-exception-archive-field">
+                    <text>归档说明</text>
+                    <textarea
+                      v-model="supplierExceptionArchiveReason"
+                      maxlength="500"
+                      placeholder="请填写执行结果或补货核对说明"
+                      :show-confirm-bar="false"
+                    />
+                  </label>
+                  <view v-if="!supplierExceptionActionLabel(supplierExceptionDetail)" class="supplier-exception-pending-note">
+                    {{ supplierExceptionPendingNote(supplierExceptionDetail) }}
+                  </view>
+                  <view
+                    v-if="supplierExceptionCanUseAi || supplierExceptionActionLabel(supplierExceptionDetail)"
+                    :class="['supplier-exception-popup-actions', { single: !supplierExceptionCanUseAi || !supplierExceptionActionLabel(supplierExceptionDetail) }]"
+                  >
+                    <button v-if="supplierExceptionCanUseAi" class="secondary" :disabled="supplierExceptionActionSubmitting" @click="openSupplierExceptionChat(item)">
+                      <uni-icons type="chatboxes" size="15" color="#334155" />
+                      <text>AI 协助</text>
+                    </button>
+                    <button
+                      v-if="supplierExceptionActionLabel(supplierExceptionDetail)"
+                      class="primary"
+                      :disabled="supplierExceptionActionSubmitting"
+                      @click="submitSupplierExceptionAction(item)"
+                    >
+                      {{ supplierExceptionActionSubmitting ? '提交中...' : supplierExceptionActionLabel(supplierExceptionDetail) }}
+                    </button>
+                  </view>
+                </view>
+              </view>
               </view>
               <view v-else class="state-card dashed">
-                {{ supplierExceptionFilter === 'archived' ? '暂无已归档供应商异常' : '暂无供应商异常待办' }}
+                {{ supplierExceptionFilter === 'archived' ? '暂无已归档供应商/加工方异常' : '暂无供应商/加工方异常待办' }}
               </view>
             </view>
           </view>
@@ -106,8 +232,29 @@
             <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
             <view v-else-if="qualityDispatchLoading && !qualityDispatchRows.length" class="state-card">正在读取品质分发待办...</view>
             <view v-else-if="qualityDispatchRows.length" class="synced-todo-list">
-              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="synced-todo-card quality-dispatch-card">
-                <view class="quality-dispatch-detail">
+              <view
+                v-for="item in qualityDispatchRows"
+                :key="qualityDispatchKey(item)"
+                :class="['synced-todo-card', 'quality-dispatch-card', { expanded: qualityDispatchCardExpanded(item) }]"
+              >
+                <view class="quality-dispatch-card-head" @click="toggleQualityDispatchTodo(item)">
+                  <view class="quality-dispatch-card-title-row">
+                    <text class="quality-dispatch-card-title">{{ qualityDispatchTitle(item) }}</text>
+                    <view class="quality-dispatch-card-actions">
+                      <text class="quality-dispatch-status-pill">{{ qualityExceptionStatusLabel(item) }}</text>
+                      <text class="quality-dispatch-expand-pill">{{ qualityDispatchCardExpanded(item) ? '收起' : '展开' }}</text>
+                      <uni-icons :type="qualityDispatchCardExpanded(item) ? 'up' : 'down'" size="15" color="#64748b" />
+                    </view>
+                  </view>
+                  <text class="quality-dispatch-card-content">{{ qualityDispatchContent(item) }}</text>
+                  <view class="synced-todo-meta">
+                    <text>异常单号 {{ qualityExceptionField(item, 'exceptionNo') }}</text>
+                    <text>采购单号 {{ qualityExceptionField(item, 'orderNo') }}</text>
+                    <text>供应商 {{ qualityExceptionField(item, 'supplierName') }}</text>
+                    <text>影响数量 {{ qualityExceptionField(item, 'affectedQty') }}</text>
+                  </view>
+                </view>
+                <view v-if="qualityDispatchCardExpanded(item)" class="quality-dispatch-detail">
                   <view class="quality-dispatch-detail-head">
                     <text>异常明细</text>
                   </view>
@@ -129,10 +276,10 @@
                     </view>
                   </view>
                   <text v-else class="quality-dispatch-empty-detail">当前接口未返回异常物料明细</text>
-                  <button v-if="qualityNegotiationInteractionType(item) === 'start'" class="quality-dispatch-action" :disabled="qualityNegotiationSubmitting" @click="openQualityNegotiation(item)">
+                  <button v-if="qualityNegotiationInteractionType(item) === 'start'" class="quality-dispatch-action" :disabled="qualityNegotiationSubmitting" @click.stop="openQualityNegotiation(item)">
                     {{ qualityNegotiationSubmitting ? '提交中...' : '确认并发起协商' }}
                   </button>
-                  <button v-else class="quality-dispatch-chat-action" @click="openQualityDispatchTodo(item)">查看品质处理</button>
+                  <button v-else class="quality-dispatch-chat-action" @click.stop="openQualityDispatchTodo(item)">查看品质处理</button>
                 </view>
               </view>
             </view>
@@ -1448,6 +1595,12 @@ import {
   isImageDrawingResource,
   resolveDrawingFileUrl
 } from '../../../utils/drawingPreviewResource'
+import {
+  normalizeSupplierExceptionCards as normalizeProductionExceptionCards,
+  supplierExceptionDecisionOptions as importedSupplierExceptionDecisionOptions,
+  supplierExceptionDecisionLabel,
+  supplierExceptionSettlementMode
+} from '../../../utils/supplierException'
 
 const roleKey = ref('purchase_user')
 const drawingPreviewDialog = ref(null)
@@ -1587,6 +1740,7 @@ const splitWorkbenchDetailCache = new Map()
 const sessionId = ref('')
 const residentSessionId = ref('')
 const sessionState = ref({})
+const roleNotifications = ref([])
 const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
@@ -1625,9 +1779,26 @@ const supplierExceptionLoading = ref(false)
 const supplierExceptionError = ref('')
 const supplierExceptionExpanded = ref(false)
 const supplierExceptionFilter = ref('active')
+const supplierExceptionDetail = ref(null)
+const supplierExceptionArchiveReason = ref('')
+const supplierExceptionActionSubmitting = ref(false)
+const supplierExceptionDraft = ref({
+  decision: 'replacement',
+  decisionLabel: '换货/补料',
+  deliveryDate: '',
+  taxIncluded: true,
+  currency: 'CNY',
+  overallAmount: '',
+  question: '',
+  supplierVisibleRemark: '',
+  internalRemark: '',
+  lineItems: []
+})
 const qualityDispatchRows = ref([])
 const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
+const qualityDispatchSignalVisible = computed(() => roleNotifications.value.some(isQualityDispatchNotification))
+const qualityDispatchDetail = ref(null)
 const qualityNegotiationTarget = ref(null)
 const qualityNegotiationQuestion = ref('')
 const qualityNegotiationSubmitting = ref(false)
@@ -1705,6 +1876,23 @@ const supplierExceptionVisibleRows = computed(() => (
     ? supplierExceptionArchivedRows.value
     : supplierExceptionRows.value
 ))
+const supplierExceptionDetailEntries = computed(() => supplierExceptionFactEntries(supplierExceptionDetail.value))
+const supplierExceptionDetailLines = computed(() => (
+  supplierExceptionActionKind(supplierExceptionDetail.value) === 'confirm' && supplierExceptionDraft.value.lineItems.length
+    ? supplierExceptionDraft.value.lineItems
+    : normalizeList(supplierExceptionDetail.value?.initialLineItems)
+))
+const supplierExceptionDecisionOptions = computed(() => supplierExceptionDetail.value
+  ? importedSupplierExceptionDecisionOptions(supplierExceptionDetail.value)
+  : [])
+const supplierExceptionDecisionIndex = computed(() => Math.max(0, supplierExceptionDecisionOptions.value.findIndex((item) => item.value === supplierExceptionDraft.value.decision)))
+const supplierExceptionDraftSettlementMode = computed(() => supplierExceptionBuyerSettlementMode(supplierExceptionDetail.value, supplierExceptionDraft.value.decision))
+const supplierExceptionDraftHasFinancialAdjustment = computed(() => ['line_amount', 'total_amount'].includes(supplierExceptionDraftSettlementMode.value))
+const supplierExceptionDraftCalculatedAmount = computed(() => {
+  const total = supplierExceptionLineTotal(supplierExceptionDraft.value.lineItems)
+  return total === undefined ? '填写明细后自动计算' : `${supplierExceptionDraft.value.currency || 'CNY'} ${total.toFixed(2)}`
+})
+const supplierExceptionCanUseAi = computed(() => !['purchase_user', 'purchase_manager'].includes(roleKey.value))
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
@@ -1906,34 +2094,36 @@ function supplierExceptionKey(item = {}) {
   return firstText(item.id, item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no, item.orderNo, item.order_no, JSON.stringify(item))
 }
 function supplierExceptionTitle(item = {}) {
-  return displayValue(firstText(item.exceptionNo, item.exception_no, item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no, item.title), '供应商异常')
+  return displayValue(firstText(item.exceptionNo, item.exception_no, item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no, item.title), '供应商/加工方异常')
 }
 function supplierExceptionStatus(item = {}) {
-  const status = firstText(item.statusLabel, item.status_label, item.processStatusLabel, item.process_status_label, item.status, item.processStatus)
-  const map = { negotiating: '协商中', confirmation: '待确认', archived: '已归档', pending: '待处理', processing: '处理中' }
-  return map[status] || status || '进行中'
+  return supplierExceptionBuyerStatusLabel(item)
 }
 function supplierExceptionContent(item = {}) {
-  return displayValue(firstText(item.description, item.reason, item.remark, item.message, item.content, item.summary), '供应商异常待处理，请跟进协商和确认。')
+  return displayValue(firstText(item.reason, item.description, item.remark, item.message, item.content, item.summary), '供应商/加工方异常待处理，请跟进协商和确认。')
 }
 function supplierExceptionMeta(item = {}) {
   return [
     { label: '订单', value: firstText(item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no) },
     { label: '模号', value: firstText(item.moldNo, item.mold_no, item.projectNo, item.project_no) },
     { label: '供应商', value: firstText(item.supplierName, item.supplier_name, item.partnerName, item.partner_name) },
-    { label: '类型', value: firstText(item.exceptionTypeLabel, item.exception_type_label, item.exceptionType, item.exception_type) }
+    { label: '影响数量', value: supplierExceptionQuantityText(item) },
+    { label: '类型', value: supplierExceptionModeLabel(item) }
   ].filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
 
 function supplierExceptionSourceRecords(item = {}) {
-  const latestNegotiation = record(item.latestNegotiation || item.latest_negotiation || item.negotiation)
+  const sourceItem = record(item)
+  const rawRecord = record(sourceItem.raw)
+  const raw = Object.keys(rawRecord).length ? rawRecord : sourceItem
+  const latestNegotiation = record(raw.latestNegotiation || raw.latest_negotiation || raw.negotiation)
   const supplierReply = record(
     latestNegotiation.supplierReply ||
     latestNegotiation.supplier_reply ||
-    item.supplierReply ||
-    item.supplier_reply
+    raw.supplierReply ||
+    raw.supplier_reply
   )
-  return [latestNegotiation, supplierReply, item]
+  return [latestNegotiation, supplierReply, raw, sourceItem]
 }
 
 function supplierExceptionIsArchived(item = {}) {
@@ -1947,21 +2137,251 @@ function supplierExceptionIsArchived(item = {}) {
 }
 
 function normalizeSupplierExceptionRows(rows = [], archiveMode = 'active') {
-  return normalizeList(rows).filter((item) => {
-    const sources = supplierExceptionSourceRecords(item)
-    const exceptionId = firstRecordText(sources, [
-      'exceptionId',
-      'exception_id',
-      'businessId',
-      'business_id'
-    ])
-    if (!exceptionId) return false
-    return (archiveMode === 'archived') === supplierExceptionIsArchived(item)
-  })
+  return normalizeProductionExceptionCards(normalizeList(rows), archiveMode).map((card) => ({
+    ...card,
+    statusLabel: supplierExceptionBuyerStatusLabel(card),
+    actionKind: supplierExceptionActionKind(card)
+  }))
+}
+
+function supplierExceptionBuyerStatusLabel(item = {}) {
+  const status = firstText(item.status, item.statusLabel, item.status_label, item.processStatusLabel, item.process_status_label, item.processStatus).toLowerCase()
+  const subStatus = firstText(item.subStatus, item.sub_status)
+  const replacementDeliveryNo = firstText(item.replacementDeliveryNo, item.replacement_delivery_no)
+  if (item.archived || supplierExceptionIsArchived(item)) return '已归档'
+  if (['pending_supplier', 'waiting_supplier_reply'].includes(status)) return '待供应商处理'
+  if (status === 'waiting_internal_approval') return '审批中'
+  if (['supplier_replied', 'buyer_reviewing'].includes(status)) return '待确认'
+  if (['buyer_confirmed', 'supplier_acknowledged'].includes(status)) {
+    if (subStatus.includes('补发') && !replacementDeliveryNo) return '待供应商补货'
+    if (replacementDeliveryNo) return '待核对归档'
+    return '待采购处理'
+  }
+  if (['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)) return '待发起协商'
+  const map = {
+    negotiating: '协商中',
+    confirmation: '待确认',
+    archived: '已归档',
+    pending: '待处理',
+    processing: '处理中'
+  }
+  return map[status] || firstText(item.statusLabel, item.status_label) || '进行中'
+}
+
+function supplierExceptionActionKind(item = {}) {
+  if (!item || item.archived || supplierExceptionIsArchived(item)) return ''
+  const status = firstText(item.status, item.processStatus, item.process_status).toLowerCase()
+  const actions = Array.isArray(item.allowedActions) ? item.allowedActions : []
+  const hasAction = (value) => actions.includes(value)
+  if (
+    hasAction('production_exception_negotiation') ||
+    ['', 'pending', 'open', 'processing', 'waiting_procurement', 'reopened', 'manual_required'].includes(status)
+  ) return 'start'
+  if (
+    hasAction('production_exception_buyer_confirm') ||
+    ['supplier_replied', 'buyer_reviewing'].includes(status)
+  ) return 'confirm'
+  if (
+    hasAction('production_exception_archive') &&
+    ['buyer_confirmed', 'supplier_acknowledged'].includes(status)
+  ) return 'archive'
+  return ''
+}
+
+function supplierExceptionActionLabel(item = {}) {
+  const kind = supplierExceptionActionKind(item)
+  if (kind === 'start') return '确认并发起协商'
+  if (kind === 'confirm') {
+    const selected = supplierExceptionDetail.value && supplierExceptionKey(item) === supplierExceptionKey(supplierExceptionDetail.value)
+    const decision = firstText(
+      selected ? supplierExceptionDraft.value.decision : '',
+      item.handlingDecision,
+      item.buyerConfirmedDecision,
+      item.buyer_confirmed_decision,
+      item.supplierProposedDecision,
+      item.supplier_proposed_decision,
+      item.decision
+    ) || 'replacement'
+    const settlementMode = supplierExceptionBuyerSettlementMode(item, decision)
+    if (['line_amount', 'total_amount'].includes(settlementMode)) return '确认并提交审批'
+    return decision === 'replacement' ? '确认并生成补货单' : '确认并归档'
+  }
+  if (kind === 'archive') {
+    const decision = firstText(item.handlingDecision, item.buyerConfirmedDecision, item.buyer_confirmed_decision, item.supplierProposedDecision, item.supplier_proposed_decision, item.decision) || 'replacement'
+    if (decision === 'replacement') {
+      return firstText(item.subStatus, item.sub_status).includes('补发') ? '核对并归档' : '生成退货单'
+    }
+    return '确认执行并归档'
+  }
+  return ''
+}
+
+function supplierExceptionModeLabel(item = {}) {
+  const mode = firstText(item.collaborationMode, item.collaboration_mode)
+  if (mode === 'deduction') return '扣款协商'
+  if (mode === 'supplier_choice') return '供应商方案协商'
+  if (mode === 'rectification') return '整改协同'
+  return firstText(item.collaborationLabel, item.originLabel, item.exceptionTypeLabel, item.exception_type_label, '供应商/加工方异常协同')
+}
+
+function supplierExceptionQuantityText(item = {}) {
+  const quantity = firstText(item.affectedQty, item.affected_qty)
+  if (!quantity || quantity === '-') return ''
+  return `${quantity}${firstText(item.unit, item.unitName, item.unit_name)}`
+}
+
+function supplierExceptionFactEntries(item = {}) {
+  if (!item) return []
+  const selected = supplierExceptionDetail.value && supplierExceptionKey(item) === supplierExceptionKey(supplierExceptionDetail.value)
+  return [
+    { key: 'exceptionNo', label: '异常单号', value: supplierExceptionTitle(item) },
+    { key: 'orderNo', label: '采购单号', value: firstText(item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no) },
+    { key: 'supplierName', label: '责任供应商', value: firstText(item.supplierName, item.supplier_name, item.partnerName, item.partner_name) },
+    { key: 'moldNo', label: '模具', value: firstText(item.moldNo, item.mold_no, item.projectNo, item.project_no) },
+    { key: 'affectedQty', label: '影响数量', value: supplierExceptionQuantityText(item) },
+    { key: 'decision', label: '处理方式', value: supplierExceptionDecisionLabel(selected ? supplierExceptionDraft.value.decision : item.handlingDecision) },
+    { key: 'startedAt', label: '发起日期', value: formatQuoteDate(item.startedAt) },
+    { key: 'replacementDeliveryNo', label: '补发单号', value: firstText(item.replacementDeliveryNo, item.replacement_delivery_no) },
+    { key: 'archivedAt', label: '归档时间', value: item.archived ? formatQuoteDate(item.archivedAt) : '' }
+  ].filter((entry) => firstText(entry.value) && entry.value !== '-')
+}
+
+function supplierExceptionPendingNote(item = {}) {
+  const status = firstText(item.status).toLowerCase()
+  if (status === 'waiting_internal_approval') return '该异常方案正在审批中，审批完成后会同步到这里。'
+  if (['pending_supplier', 'waiting_supplier_reply'].includes(status)) return '已转给供应商处理，等待供应商提交方案。'
+  if (['buyer_confirmed', 'supplier_acknowledged'].includes(status)) return '采购已确认处理方案，请继续跟进执行结果或补货发货。'
+  if (item.archived) return '该异常已归档，可作为后续对账依据。'
+  return '当前异常正在流程中，处理结果会自动同步。'
+}
+
+function supplierExceptionLineLabel(line = {}, index = 0) {
+  return firstText(
+    line.label,
+    [firstText(line.materialNo, line.material_no), firstText(line.materialName, line.material_name)].filter(Boolean).join(' / '),
+    [firstText(line.partNo, line.part_no), firstText(line.partName, line.part_name)].filter(Boolean).join(' / '),
+    `明细 ${index + 1}`
+  )
+}
+
+function supplierExceptionLineQuantity(line = {}) {
+  const quantity = firstText(line.quantity, line.qty, line.buyerConfirmedQuantity, line.buyer_confirmed_quantity, line.supplierProposedQuantity, line.supplier_proposed_quantity, line.orderQuantity, line.order_quantity)
+  const unit = firstText(line.unit, line.unitName, line.unit_name)
+  return quantity ? `${quantity}${unit}` : '-'
+}
+
+function supplierExceptionCardExpanded(item = {}) {
+  if (!supplierExceptionDetail.value) return false
+  return supplierExceptionKey(item) === supplierExceptionKey(supplierExceptionDetail.value)
+}
+
+function initializeSupplierExceptionDraft(item = {}) {
+  const sources = supplierExceptionSourceRecords(item)
+  const decision = firstRecordText(sources, [
+    'buyerConfirmedDecision',
+    'buyer_confirmed_decision',
+    'supplierProposedDecision',
+    'supplier_proposed_decision',
+    'decision'
+  ]) || firstText(item.handlingDecision) || 'replacement'
+  const options = importedSupplierExceptionDecisionOptions(item)
+  const option = options.find((entry) => entry.value === decision)
+  supplierExceptionDraft.value = {
+    decision,
+    decisionLabel: option?.label || supplierExceptionDecisionLabel(decision),
+    deliveryDate: supplierExceptionDateOnly(supplierExceptionFirstRecordValue(sources, [
+      'buyerConfirmedDeliveryAt',
+      'buyer_confirmed_delivery_at',
+      'supplierProposedDeliveryAt',
+      'supplier_proposed_delivery_at',
+      'orderDeliveryAt',
+      'order_delivery_at',
+      'expectedDeliveryAt',
+      'expected_delivery_at'
+    ]) || item.initialDeliveryDate),
+    taxIncluded: item.initialTaxIncluded !== false,
+    currency: firstRecordText(sources, ['currency']) || item.initialCurrency || 'CNY',
+    overallAmount: firstRecordText(sources, [
+      'buyerConfirmedAmount',
+      'buyer_confirmed_amount',
+      'supplierProposedAmount',
+      'supplier_proposed_amount',
+      'settlementAmount',
+      'settlement_amount'
+    ]) || item.initialAmount || '',
+    question: firstText(item.question),
+    supplierVisibleRemark: firstRecordText(sources, ['supplierVisibleRemark', 'supplier_visible_remark', 'supplierReplyRemark', 'supplier_reply_remark']) || item.initialRemark || '',
+    internalRemark: firstRecordText(sources, ['internalRemark', 'internal_remark']),
+    lineItems: normalizeList(item.initialLineItems).map((line) => ({ ...line }))
+  }
+}
+
+function changeSupplierExceptionDecision(event) {
+  const option = supplierExceptionDecisionOptions.value[Number(event.detail.value)]
+  if (!option) return
+  supplierExceptionDraft.value.decision = option.value
+  supplierExceptionDraft.value.decisionLabel = option.label
+}
+
+function updateSupplierExceptionLine(index, field, value) {
+  const line = supplierExceptionDraft.value.lineItems[index]
+  if (!line) return
+  line[field] = value
+}
+
+function toggleSupplierExceptionTodo(item = {}) {
+  if (supplierExceptionCardExpanded(item)) {
+    closeSupplierExceptionDetail()
+    return
+  }
+  supplierExceptionDetail.value = item
+  supplierExceptionArchiveReason.value = ''
+  initializeSupplierExceptionDraft(item)
+}
+
+function isQualityDispatchNotification(item = {}) {
+  const topic = firstText(item.topic, item.type, item.notificationType, item.notification_type)
+  return topic === 'quality_dispatch' || topic === 'quality_exception'
+}
+
+function clearQualityDispatchTodos() {
+  qualityDispatchRows.value = []
+  qualityDispatchError.value = ''
+  qualityDispatchLoading.value = false
+  qualityDispatchDetail.value = null
+}
+
+function qualityDispatchCardExpanded(item = {}) {
+  if (!qualityDispatchDetail.value) return false
+  return qualityDispatchKey(item) === qualityDispatchKey(qualityDispatchDetail.value)
+}
+
+function toggleQualityDispatchTodo(item = {}) {
+  if (qualityDispatchCardExpanded(item)) {
+    qualityDispatchDetail.value = null
+    return
+  }
+  qualityDispatchDetail.value = item
 }
 
 function qualityDispatchKey(item) {
-  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, Math.random())
+  return firstText(
+    item.repairOrderId,
+    item.repair_order_id,
+    item.repairNo,
+    item.repair_no,
+    item.exceptionId,
+    item.exception_id,
+    item.purchaseOrderDetailId,
+    item.purchase_order_detail_id,
+    item.exceptionNo,
+    item.exception_no,
+    item.orderNo,
+    item.order_no,
+    item.purchaseOrderNo,
+    item.purchase_order_no,
+    `${qualityDispatchContent(item)}|${qualityExceptionStatusLabel(item)}|${qualityExceptionStartedAt(item)}`
+  )
 }
 function qualityDispatchTitle(item) {
   return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
@@ -6258,31 +6678,50 @@ async function loadSupplierExceptionTodos() {
   supplierExceptionError.value = ''
   try {
     const res = await purchaseAiWorkbenchApi.listProductionExceptionTodos()
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '供应商异常待办读取失败')
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '供应商/加工方异常待办读取失败')
     supplierExceptionRows.value = normalizeSupplierExceptionRows(res.data?.items, 'active')
     supplierExceptionArchivedRows.value = normalizeSupplierExceptionRows(
       res.data?.archivedItems || res.data?.archived_items,
       'archived'
     )
+    if (supplierExceptionDetail.value) {
+      const selectedKey = supplierExceptionKey(supplierExceptionDetail.value)
+      const refreshedDetail = [...supplierExceptionRows.value, ...supplierExceptionArchivedRows.value]
+        .find((item) => supplierExceptionKey(item) === selectedKey)
+      if (refreshedDetail) {
+        supplierExceptionDetail.value = refreshedDetail
+      }
+    }
   } catch (error) {
     supplierExceptionRows.value = []
     supplierExceptionArchivedRows.value = []
-    supplierExceptionError.value = error?.message || '供应商异常待办读取失败'
+    supplierExceptionError.value = error?.message || '供应商/加工方异常待办读取失败'
   } finally {
     supplierExceptionLoading.value = false
   }
 }
 
 async function loadQualityDispatchTodos() {
+  if (!qualityDispatchSignalVisible.value) {
+    clearQualityDispatchTodos()
+    return []
+  }
   qualityDispatchLoading.value = true
   qualityDispatchError.value = ''
   try {
     const res = await purchaseAiWorkbenchApi.listPendingQualityDispatch(50)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '品质分发待办读取失败')
-    qualityDispatchRows.value = qualityDispatchVisibleRows(res.data?.data?.rows || res.data?.rows || res.data)
+    const rows = qualityDispatchVisibleRows(res.data?.data?.rows || res.data?.rows || res.data)
+    qualityDispatchRows.value = rows
+    if (qualityDispatchDetail.value) {
+      const selectedKey = qualityDispatchKey(qualityDispatchDetail.value)
+      qualityDispatchDetail.value = rows.find((item) => qualityDispatchKey(item) === selectedKey) || null
+    }
+    return rows
   } catch (error) {
     qualityDispatchRows.value = []
     qualityDispatchError.value = error?.message || '品质分发待办读取失败'
+    return []
   } finally {
     qualityDispatchLoading.value = false
   }
@@ -6302,14 +6741,21 @@ async function loadDrawingAnomalyTodos() {
     if (sessionRes?.code === API_CODE_SUCCESS) {
       sessionState.value = record(sessionRes.state || sessionRes.data?.state || sessionRes.data?.session?.state)
     }
-    const roleNotifications = normalizeList(
-      sessionState.value.role_notifications || sessionState.value.roleNotifications
-    )
-    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications([
-      ...roleNotifications,
+    roleNotifications.value = [
+      ...normalizeList(sessionState.value.role_notifications || sessionState.value.roleNotifications),
       ...normalizeList(res.data)
+    ]
+    drawingAnomalyRows.value = drawingAnomalyRowsFromNotifications([
+      ...roleNotifications.value
     ])
+    if (qualityDispatchSignalVisible.value) {
+      void loadQualityDispatchTodos()
+    } else {
+      clearQualityDispatchTodos()
+    }
   } catch (error) {
+    roleNotifications.value = []
+    clearQualityDispatchTodos()
     drawingAnomalyRows.value = []
     drawingAnomalyError.value = error?.message || '图纸型号异常读取失败'
   } finally {
@@ -6318,13 +6764,306 @@ async function loadDrawingAnomalyTodos() {
 }
 
 function openSupplierExceptionTodo(item) {
+  toggleSupplierExceptionTodo(item)
+}
+
+function closeSupplierExceptionDetail() {
+  supplierExceptionDetail.value = null
+  supplierExceptionArchiveReason.value = ''
+  initializeSupplierExceptionDraft({})
+}
+
+function openSupplierExceptionChat(item = supplierExceptionDetail.value) {
+  closeSupplierExceptionDetail()
   currentMode.value = 'chat'
-  inputText.value = `${supplierExceptionTitle(item)}：${supplierExceptionContent(item)}。请协助跟进供应商异常。`
+  inputText.value = `${supplierExceptionTitle(item)}：${supplierExceptionContent(item)}。请协助跟进供应商/加工方异常。`
+}
+
+function supplierExceptionFirstRecordValue(records = [], keys = []) {
+  for (const item of records) {
+    const source = record(item)
+    for (const key of keys) {
+      const value = source[key]
+      if (value !== undefined && value !== null && value !== '') return value
+    }
+  }
+  return undefined
+}
+
+function supplierExceptionCompact(values = {}) {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== ''))
+}
+
+function supplierExceptionDateOnly(value) {
+  return String(value ?? '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || ''
+}
+
+function supplierExceptionSettlementChoiceEnabled(item = {}) {
+  return ['deduction', 'supplier_choice'].includes(firstText(item.collaborationMode))
+}
+
+function supplierExceptionBuyerSettlementMode(item = {}, decision = '') {
+  const mode = supplierExceptionSettlementMode(decision)
+  if (supplierExceptionSettlementChoiceEnabled(item)) return mode
+  return mode === 'quantity_only' ? 'quantity_only' : 'none'
+}
+
+function supplierExceptionSubmittedLines(item = {}, includePrice = false) {
+  return normalizeList(item.initialLineItems).map((line, index) => {
+    const quantity = numericValue(firstText(
+      line.quantity,
+      line.qty,
+      line.buyerConfirmedQuantity,
+      line.buyer_confirmed_quantity,
+      line.supplierProposedQuantity,
+      line.supplier_proposed_quantity,
+      line.orderQuantity,
+      line.order_quantity
+    ))
+    const value = supplierExceptionCompact({
+      lineKey: firstText(line.lineKey, `line:${index + 1}`),
+      purchaseOrderDetailId: line.purchaseOrderDetailId ?? line.purchase_order_detail_id,
+      orderDetailId: line.orderDetailId ?? line.order_detail_id ?? line.purchaseOrderDetailId ?? line.purchase_order_detail_id,
+      materialId: line.materialId ?? line.material_id,
+      materialNo: firstText(line.materialNo, line.material_no),
+      materialName: firstText(line.materialName, line.material_name),
+      partId: line.partId ?? line.part_id,
+      partNo: firstText(line.partNo, line.part_no),
+      partName: firstText(line.partName, line.part_name),
+      specification: firstText(line.specification, line.spec, line.model),
+      requestedQuantity: line.requestedQuantity ?? line.requested_quantity ?? line.orderQuantity ?? line.order_quantity,
+      orderQuantity: line.orderQuantity ?? line.order_quantity,
+      quantity: quantity ?? firstText(line.quantity, line.qty),
+      unit: firstText(line.unit, line.unitName, line.unit_name),
+      isExceptionMainDetail: line.isExceptionMainDetail ?? line.is_exception_main_detail
+    })
+    if (includePrice) {
+      const price = numericValue(firstText(line.unitPrice, line.unit_price, line.buyerConfirmedUnitPrice, line.buyer_confirmed_unit_price, line.supplierProposedUnitPrice, line.supplier_proposed_unit_price))
+      if (price !== null) value.unitPrice = price
+    }
+    return value
+  }).filter((line) => firstText(line.lineKey, line.purchaseOrderDetailId, line.orderDetailId, line.materialNo, line.partNo))
+}
+
+function supplierExceptionLineTotal(lines = []) {
+  const total = normalizeList(lines).reduce((sum, line) => {
+    const quantity = numericValue(line.quantity)
+    const price = numericValue(line.unitPrice)
+    return quantity !== null && price !== null ? sum + quantity * price : sum
+  }, 0)
+  return total > 0 ? Number(total.toFixed(2)) : undefined
+}
+
+function supplierExceptionExpectedVersion(item = {}) {
+  return firstText(record(item.binding).expectedVersion, item.expectedVersion, item.expected_version, item.statusVersion, item.status_version, 0)
+}
+
+function buildSupplierExceptionStartPayload(item = {}, draft = supplierExceptionDraft.value) {
+  const binding = record(item.binding)
+  const statusVersion = supplierExceptionExpectedVersion(item)
+  const sources = supplierExceptionSourceRecords(item)
+  const settlementChoiceEnabled = supplierExceptionSettlementChoiceEnabled(item)
+  const lineItems = supplierExceptionSubmittedLines(item, firstText(item.collaborationMode) === 'deduction')
+  return supplierExceptionCompact({
+    ...binding,
+    questionType: firstRecordText(sources, ['questionType', 'question_type']) || (settlementChoiceEnabled ? 'refund_or_supplement_price' : 'replacement'),
+    question: firstText(draft.question, item.question) || `请确认${firstText(item.orderNo, '该采购单')}的处理方案、影响数量、预计交期及金额调整。`,
+    lineItems,
+    idempotencyKey: `erp-exception:${firstText(item.exceptionId, binding.exceptionId)}:start:${statusVersion}`
+  })
+}
+
+function buildSupplierExceptionConfirmPayload(item = {}, draft = supplierExceptionDraft.value) {
+  const binding = record(item.binding)
+  const sources = supplierExceptionSourceRecords(item)
+  const statusVersion = supplierExceptionExpectedVersion(item)
+  const decision = firstText(draft.decision) || firstRecordText(sources, [
+    'buyerConfirmedDecision',
+    'buyer_confirmed_decision',
+    'supplierProposedDecision',
+    'supplier_proposed_decision',
+    'decision'
+  ]) || firstText(item.handlingDecision, 'replacement')
+  const settlementMode = supplierExceptionBuyerSettlementMode(item, decision)
+  const hasMoney = ['line_amount', 'total_amount'].includes(settlementMode)
+  const lineItems = settlementMode === 'none'
+    ? undefined
+    : normalizeList(draft.lineItems).length
+      ? normalizeList(draft.lineItems).map((line) => ({ ...line, quantity: numericValue(line.quantity) ?? line.quantity }))
+      : supplierExceptionSubmittedLines(item, settlementMode === 'line_amount')
+  const deliveryDate = supplierExceptionDateOnly(draft.deliveryDate || supplierExceptionFirstRecordValue(sources, [
+    'buyerConfirmedDeliveryAt',
+    'buyer_confirmed_delivery_at',
+    'supplierProposedDeliveryAt',
+    'supplier_proposed_delivery_at',
+    'orderDeliveryAt',
+    'order_delivery_at',
+    'expectedDeliveryAt',
+    'expected_delivery_at'
+  ]) || item.initialDeliveryDate)
+  if (!deliveryDate) throw new Error('缺少确认交期，请先让供应商补充方案或到 web 端编辑后提交。')
+  const payload = supplierExceptionCompact({
+    ...binding,
+    buyerConfirmedDecision: decision,
+    lineItems,
+    buyerConfirmedDeliveryAt: deliveryDate,
+    supplierVisibleRemark: firstText(draft.supplierVisibleRemark) || firstRecordText(sources, ['supplierVisibleRemark', 'supplier_visible_remark', 'supplierReplyRemark', 'supplier_reply_remark']) || item.initialRemark,
+    internalRemark: firstText(draft.internalRemark) || firstRecordText(sources, ['internalRemark', 'internal_remark']),
+    idempotencyKey: `erp-exception:${firstText(item.exceptionId, binding.exceptionId)}:buyer-confirm:${statusVersion}`
+  })
+  if (supplierExceptionSettlementChoiceEnabled(item) && hasMoney) {
+    const amount = supplierExceptionFirstRecordValue(sources, [
+      'buyerConfirmedAmount',
+      'buyer_confirmed_amount',
+      'supplierProposedAmount',
+      'supplier_proposed_amount',
+      'settlementAmount',
+      'settlement_amount'
+    ]) ?? supplierExceptionLineTotal(lineItems)
+    const amountValue = numericValue(amount)
+    payload.currency = firstText(draft.currency) || firstRecordText(sources, ['currency']) || item.initialCurrency || 'CNY'
+    payload.buyerConfirmedTaxIncluded = draft.taxIncluded !== undefined
+      ? Boolean(draft.taxIncluded)
+      : firstText(supplierExceptionFirstRecordValue(sources, [
+      'buyerConfirmedTaxIncluded',
+      'buyer_confirmed_tax_included',
+      'supplierProposedTaxIncluded',
+      'supplier_proposed_tax_included'
+    ]), item.initialTaxIncluded === false ? '0' : '1') !== '0'
+    const draftAmount = numericValue(draft.overallAmount)
+    if (draftAmount !== null) payload.buyerConfirmedAmount = draftAmount
+    else if (amountValue !== null) payload.buyerConfirmedAmount = amountValue
+  }
+  return payload
+}
+
+function buildSupplierExceptionArchivePayload(item = {}) {
+  const archiveReason = firstText(supplierExceptionArchiveReason.value)
+  if (!archiveReason) throw new Error('请填写归档说明')
+  const binding = record(item.binding)
+  const sources = supplierExceptionSourceRecords(item)
+  const statusVersion = supplierExceptionExpectedVersion(item)
+  const exceptionStatusVersion = supplierExceptionFirstRecordValue(sources.slice(-2), [
+    'exceptionStatusVersion',
+    'exception_status_version',
+    'statusVersion',
+    'status_version'
+  ]) ?? 0
+  return supplierExceptionCompact({
+    ...binding,
+    buyerConfirmedDecision: firstRecordText(sources, [
+      'buyerConfirmedDecision',
+      'buyer_confirmed_decision',
+      'supplierProposedDecision',
+      'supplier_proposed_decision',
+      'decision'
+    ]) || firstText(item.handlingDecision, 'replacement'),
+    buyerConfirmedDeliveryAt: supplierExceptionDateOnly(supplierExceptionFirstRecordValue(sources, [
+      'buyerConfirmedDeliveryAt',
+      'buyer_confirmed_delivery_at',
+      'supplierProposedDeliveryAt',
+      'supplier_proposed_delivery_at'
+    ]) || item.initialDeliveryDate),
+    buyerConfirmedTaxIncluded: firstText(supplierExceptionFirstRecordValue(sources, [
+      'buyerConfirmedTaxIncluded',
+      'buyer_confirmed_tax_included',
+      'supplierProposedTaxIncluded',
+      'supplier_proposed_tax_included'
+    ]), item.initialTaxIncluded === false ? '0' : '1') !== '0',
+    buyerConfirmedAmount: supplierExceptionFirstRecordValue(sources, [
+      'buyerConfirmedAmount',
+      'buyer_confirmed_amount',
+      'settlementAmount',
+      'settlement_amount',
+      'supplierProposedAmount',
+      'supplier_proposed_amount'
+    ]),
+    currency: firstRecordText(sources, ['currency']) || item.initialCurrency || 'CNY',
+    supplierReplyRemark: firstRecordText(sources, ['supplierReplyRemark', 'supplier_reply_remark']) || item.initialRemark,
+    buyerConfirmedRemark: firstRecordText(sources, ['buyerConfirmedRemark', 'buyer_confirmed_remark', 'supplierVisibleRemark', 'supplier_visible_remark']),
+    subStatus: firstText(item.subStatus, item.sub_status),
+    lineItems: supplierExceptionSubmittedLines(item, true),
+    expectedExceptionVersion: exceptionStatusVersion,
+    archiveReason,
+    idempotencyKey: `erp-exception:${firstText(item.exceptionId, binding.exceptionId)}:archive:${statusVersion}:${exceptionStatusVersion}`
+  })
+}
+
+function confirmSupplierExceptionAction(item = {}) {
+  const label = supplierExceptionActionLabel(item)
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: label,
+      content: `确认对 ${supplierExceptionTitle(item)} 执行“${label}”？`,
+      confirmText: '确认',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+}
+
+function supplierExceptionActionSuccessText(kind, item = {}) {
+  if (kind === 'start') return '已发起异常协商'
+  if (kind === 'confirm') return `${supplierExceptionActionLabel(item)}成功`
+  if (kind === 'archive') return '异常已归档'
+  return '操作已提交'
+}
+
+async function submitSupplierExceptionAction(item = supplierExceptionDetail.value) {
+  const kind = supplierExceptionActionKind(item)
+  if (!kind || supplierExceptionActionSubmitting.value) return
+  let payload
+  try {
+    if (kind === 'start') {
+      if (!String(supplierExceptionDraft.value.question || '').trim()) throw new Error('请填写协商问题')
+      payload = buildSupplierExceptionStartPayload(item, supplierExceptionDraft.value)
+    }
+    if (kind === 'confirm') {
+      if (!supplierExceptionDraft.value.decision) throw new Error('请选择处理方式')
+      if (!supplierExceptionDateOnly(supplierExceptionDraft.value.deliveryDate)) throw new Error('请选择确认交期')
+      const lines = normalizeList(supplierExceptionDraft.value.lineItems)
+      const settlementMode = supplierExceptionBuyerSettlementMode(item, supplierExceptionDraft.value.decision)
+      if (settlementMode !== 'none' && (!lines.length || lines.some((line) => {
+        const quantity = numericValue(line.quantity)
+        if (quantity === null || quantity <= 0 || !Number.isInteger(quantity)) return true
+        if (settlementMode !== 'line_amount') return false
+        const price = numericValue(line.unitPrice)
+        return price === null || price < 0
+      }))) throw new Error(settlementMode === 'line_amount' ? '请填写有效的数量和单价' : '请填写有效的确认数量')
+      if (['line_amount', 'total_amount'].includes(settlementMode) && !String(supplierExceptionDraft.value.currency || '').trim()) throw new Error('请填写币种')
+      if (settlementMode === 'total_amount' && (numericValue(supplierExceptionDraft.value.overallAmount) ?? 0) <= 0) throw new Error('请填写大于 0 的协商总额')
+      if (settlementMode === 'line_amount' && (supplierExceptionLineTotal(lines) ?? 0) <= 0) throw new Error('请填写大于 0 的处理金额')
+      payload = buildSupplierExceptionConfirmPayload(item, supplierExceptionDraft.value)
+    }
+    if (kind === 'archive') payload = buildSupplierExceptionArchivePayload(item)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '异常处理信息不完整')
+    return
+  }
+  const confirmed = await confirmSupplierExceptionAction(item)
+  if (!confirmed) return
+  supplierExceptionActionSubmitting.value = true
+  try {
+    const res = kind === 'start'
+      ? await purchaseAiWorkbenchApi.startProductionExceptionNegotiation(payload)
+      : kind === 'confirm'
+        ? await purchaseAiWorkbenchApi.confirmProductionExceptionNegotiation(payload)
+        : await purchaseAiWorkbenchApi.archiveProductionExceptionNegotiation(payload)
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '异常处理提交失败')
+    toast.showSuccessToast(supplierExceptionActionSuccessText(kind, item))
+    closeSupplierExceptionDetail()
+    await Promise.all([loadSupplierExceptionTodos(), loadQualityDispatchTodos()])
+  } catch (error) {
+    toast.showErrorToast(error?.message || '异常处理提交失败，请刷新后重试。')
+  } finally {
+    supplierExceptionActionSubmitting.value = false
+  }
 }
 
 function startSupplierExceptionConversation() {
   currentMode.value = 'chat'
-  inputText.value = '我要发起供应商异常协商，请先列出当前处于跟单状态、可发起协商的供应商采购单。'
+  inputText.value = '我要发起供应商/加工方异常协商，请先列出当前处于跟单状态、可发起协商的供应商/加工方采购单。'
 }
 
 function openQualityDispatchTodo(item) {
@@ -6481,7 +7220,13 @@ async function refreshPurchaseWorkbench() {
   drawingOrderDetailCache.clear()
   drawingOrderDetailVersion.value += 1
   try {
-    const rows = await loadPurchaseWorkbenchRows()
+    const [rows] = await Promise.all([
+      loadPurchaseWorkbenchRows(),
+      loadSupplierExceptionTodos(),
+      loadQualityDispatchTodos(),
+      loadDrawingAnomalyTodos(),
+      isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
+    ])
     erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
     todoError.value = ''
@@ -7810,8 +8555,444 @@ onUnload(stopTodoAutoRefresh)
 .supplier-exception-card {
   border-left-color: #ef4444;
 }
+.supplier-exception-card.expanded {
+  border-color: #f4c7c7;
+  background: #fffdfd;
+}
+.supplier-exception-card-head {
+  display: grid;
+  gap: 10rpx;
+}
+.supplier-exception-card-head-main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.supplier-exception-card-title {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 27rpx;
+  font-weight: 900;
+  line-height: 1.3;
+  word-break: break-word;
+}
+.supplier-exception-card-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-shrink: 0;
+}
+.supplier-exception-status-pill,
+.supplier-exception-expand-pill {
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.supplier-exception-status-pill {
+  background: #dcfce7;
+  color: #166534;
+}
+.supplier-exception-expand-pill {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.supplier-exception-card-content {
+  color: #0f172a;
+  font-size: 23rpx;
+  line-height: 1.55;
+  word-break: break-word;
+}
+.supplier-exception-card-body {
+  padding-top: 16rpx;
+  border-top: 1rpx solid #f4d4d7;
+  display: grid;
+  gap: 16rpx;
+}
+.supplier-exception-next-action {
+  justify-self: start;
+  min-height: 42rpx;
+  padding: 8rpx 14rpx;
+  border-radius: 8rpx;
+  background: #fff1f2;
+  color: #be123c;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.supplier-exception-popup {
+  max-height: 88vh;
+  border-radius: 18rpx 18rpx 0 0;
+  background: #fff;
+  overflow: hidden;
+}
+.supplier-exception-popup-head {
+  min-height: 94rpx;
+  padding: 18rpx 22rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  box-sizing: border-box;
+}
+.supplier-exception-popup-head > view {
+  min-width: 0;
+  display: grid;
+  gap: 4rpx;
+}
+.supplier-exception-popup-head text:first-child {
+  color: #0f172a;
+  font-size: 28rpx;
+  font-weight: 900;
+}
+.supplier-exception-popup-head text:last-child {
+  color: #64748b;
+  font-size: 22rpx;
+  word-break: break-word;
+}
+.supplier-exception-popup-head button {
+  width: 58rpx;
+  height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 12rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.supplier-exception-popup-scroll {
+  max-height: 62vh;
+  padding: 20rpx 22rpx;
+  box-sizing: border-box;
+}
+.supplier-exception-popup-status {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+  margin-bottom: 16rpx;
+}
+.supplier-exception-popup-status text {
+  padding: 8rpx 14rpx;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 21rpx;
+  font-weight: 900;
+}
+.supplier-exception-popup-status text:last-child {
+  background: #f8fafc;
+  color: #334155;
+}
+.supplier-exception-detail-grid {
+  border: 1rpx solid #ead7d7;
+  border-radius: 10rpx;
+  overflow: hidden;
+}
+.supplier-exception-detail-grid view {
+  min-height: 58rpx;
+  padding: 12rpx 14rpx;
+  background: #fffafa;
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  box-sizing: border-box;
+}
+.supplier-exception-detail-grid view + view {
+  border-top: 1rpx solid #f1e4e4;
+}
+.supplier-exception-detail-grid text:first-child {
+  width: 132rpx;
+  flex: 0 0 132rpx;
+  color: #64748b;
+  font-size: 21rpx;
+}
+.supplier-exception-detail-grid text:last-child {
+  flex: 1;
+  color: #0f172a;
+  font-size: 22rpx;
+  font-weight: 800;
+  word-break: break-word;
+}
+.supplier-exception-detail-section,
+.supplier-exception-line-list,
+.supplier-exception-archive-field,
+.supplier-exception-pending-note {
+  margin-top: 16rpx;
+}
+.supplier-exception-detail-section {
+  display: grid;
+  gap: 8rpx;
+}
+.supplier-exception-detail-section > text:first-child,
+.supplier-exception-line-list > text:first-child,
+.supplier-exception-archive-field > text {
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.supplier-exception-detail-section > text:last-child {
+  padding: 14rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  color: #0f172a;
+  font-size: 22rpx;
+  line-height: 1.55;
+  word-break: break-word;
+}
+.supplier-exception-line-list {
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  overflow: hidden;
+}
+.supplier-exception-line-list > text:first-child {
+  display: block;
+  padding: 14rpx;
+  background: #f8fafc;
+}
+.supplier-exception-line-list view {
+  padding: 14rpx;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12rpx;
+  color: #334155;
+  font-size: 21rpx;
+}
+.supplier-exception-line-list view + view {
+  border-top: 1rpx solid #e2e8f0;
+}
+.supplier-exception-line-list view text:first-child {
+  flex: 1;
+  word-break: break-word;
+}
+.supplier-exception-line-list view text:last-child {
+  flex-shrink: 0;
+  color: #0f172a;
+  font-weight: 900;
+}
+.supplier-exception-line-input {
+  width: 132rpx;
+  min-height: 52rpx;
+  padding: 0 10rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 8rpx;
+  color: #0f172a;
+  font-size: 21rpx;
+  text-align: right;
+  box-sizing: border-box;
+}
+.supplier-exception-line-list view .supplier-exception-line-unit {
+  flex: 0 0 auto;
+  color: #475569;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+.supplier-exception-form {
+  display: grid;
+  gap: 12rpx;
+  padding: 16rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+}
+.supplier-exception-form-title {
+  color: #334155;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+.supplier-exception-form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  color: #475569;
+  font-size: 21rpx;
+}
+.supplier-exception-form-row > text:first-child {
+  flex: 0 0 150rpx;
+}
+.supplier-exception-form-row textarea {
+  width: 100%;
+  min-height: 112rpx;
+  padding: 12rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 8rpx;
+  background: #fff;
+  color: #0f172a;
+  font-size: 22rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.supplier-exception-form-row.textarea-row {
+  display: grid;
+  align-items: stretch;
+  gap: 8rpx;
+}
+.supplier-exception-picker-value,
+.supplier-exception-inline-input {
+  min-height: 52rpx;
+  padding: 10rpx 14rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 8rpx;
+  background: #fff;
+  color: #0f172a;
+  font-size: 22rpx;
+  box-sizing: border-box;
+}
+.supplier-exception-picker-value {
+  min-width: 260rpx;
+  text-align: right;
+}
+.supplier-exception-money-row {
+  flex: 1;
+  display: flex;
+  gap: 10rpx;
+}
+.supplier-exception-inline-input {
+  min-width: 0;
+  flex: 1;
+}
+.supplier-exception-calculated-total {
+  min-width: 0;
+  flex: 1;
+  align-self: center;
+  color: #0f172a;
+  font-size: 21rpx;
+  font-weight: 900;
+  text-align: right;
+}
+.supplier-exception-tax-toggle {
+  display: flex;
+  gap: 8rpx;
+}
+.supplier-exception-tax-toggle button {
+  min-height: 52rpx;
+  margin: 0;
+  padding: 0 16rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 8rpx;
+  background: #fff;
+  color: #475569;
+  font-size: 21rpx;
+}
+.supplier-exception-tax-toggle button.active {
+  border-color: #3f766b;
+  background: #e8f3ef;
+  color: #276457;
+}
+.supplier-exception-archive-field {
+  display: grid;
+  gap: 10rpx;
+}
+.supplier-exception-archive-field textarea {
+  min-height: 144rpx;
+  padding: 14rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 10rpx;
+  color: #0f172a;
+  font-size: 23rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.supplier-exception-pending-note {
+  padding: 16rpx;
+  border-radius: 10rpx;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+.supplier-exception-popup-actions {
+  padding: 16rpx 22rpx calc(16rpx + env(safe-area-inset-bottom));
+  border-top: 1rpx solid #e2e8f0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 14rpx;
+}
+.supplier-exception-popup-actions.single {
+  grid-template-columns: 1fr;
+}
+.supplier-exception-popup-actions button {
+  min-height: 68rpx;
+  margin: 0;
+  border-radius: 12rpx;
+  font-size: 23rpx;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+}
+.supplier-exception-popup-actions .secondary {
+  border: 1rpx solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+}
+.supplier-exception-popup-actions .primary {
+  background: #3f766b;
+  color: #fff;
+}
+.supplier-exception-popup-head button::after,
+.supplier-exception-popup-actions button::after {
+  border: 0;
+}
 .quality-dispatch-card {
   border-left-color: #0f172a;
+}
+.quality-dispatch-card.expanded {
+  border-color: #d7dee8;
+  background: #fbfdff;
+}
+.quality-dispatch-card-head {
+  display: grid;
+  gap: 10rpx;
+}
+.quality-dispatch-card-title-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.quality-dispatch-card-title {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 27rpx;
+  font-weight: 900;
+  line-height: 1.3;
+  word-break: break-word;
+}
+.quality-dispatch-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-shrink: 0;
+}
+.quality-dispatch-status-pill,
+.quality-dispatch-expand-pill {
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  font-weight: 900;
+}
+.quality-dispatch-status-pill {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.quality-dispatch-expand-pill {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.quality-dispatch-card-content {
+  color: #0f172a;
+  font-size: 23rpx;
+  line-height: 1.55;
+  word-break: break-word;
 }
 .quality-dispatch-detail {
   margin-top: 6rpx;
