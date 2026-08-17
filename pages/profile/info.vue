@@ -28,7 +28,7 @@
 
       <view class="section-card">
         <view class="section-title">个人信息</view>
-        <view v-if="loading" class="loading-block">加载中...</view>
+        <view v-if="loading && !profileLoaded" class="loading-block">加载中...</view>
         <view v-else class="info-list">
           <view v-for="item in infoRows" :key="item.label" class="info-row">
             <view class="row-label">
@@ -64,7 +64,7 @@
 <script>
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { BASE_URL } from '../../constants/app'
+import { BASE_URL, STORAGE_KEY_USER_INFO } from '../../constants/app'
 import { userApi } from '../../api/system/user'
 import { useToast } from '../../hooks/useToast'
 import { authGuard } from '../../router/guard'
@@ -75,9 +75,12 @@ export default {
     const toast = useToast()
     const userStore = useUserStore()
     const loading = ref(false)
-    const profile = ref({})
+    const profile = ref(userStore.userInfo.value || uni.getStorageSync(STORAGE_KEY_USER_INFO) || {})
+    const profileLoaded = ref(Boolean(Object.keys(profile.value || {}).length))
     const roleGroup = ref('')
     const postGroup = ref('')
+    const lastProfileLoadAt = ref(profileLoaded.value ? Date.now() : 0)
+    let profileRequest = null
 
     const userName = computed(() => profile.value.username || profile.value.userName || '-')
     const nickName = computed(() => profile.value.nickName || profile.value.nick_name || userName.value)
@@ -132,27 +135,42 @@ export default {
       return `${String(BASE_URL || '').replace(/\/$/, '')}/${path.replace(/^\/+/, '')}`
     }
 
-    async function loadProfile() {
-      if (loading.value) return
-      loading.value = true
-      try {
+    function applyProfile(normalized = {}) {
+      profile.value = normalized.user || {}
+      roleGroup.value = normalized.roleGroup || ''
+      postGroup.value = normalized.postGroup || ''
+      profileLoaded.value = Boolean(Object.keys(profile.value || {}).length)
+      userStore.setUserInfo({
+        ...(userStore.userInfo.value || {}),
+        ...profile.value,
+      })
+    }
+
+    async function loadProfile(options = {}) {
+      if (profileRequest) return profileRequest
+      const now = Date.now()
+      const force = Boolean(options.force)
+      if (!force && profileLoaded.value && now - lastProfileLoadAt.value < 30000) return null
+      const showLoading = !profileLoaded.value && !options.silent
+      if (showLoading) loading.value = true
+      profileRequest = (async () => {
         const res = await userApi.getUserProfile()
         if (res.code === 200) {
           const normalized = normalizeProfileResponse(res)
-          profile.value = normalized.user || {}
-          roleGroup.value = normalized.roleGroup || ''
-          postGroup.value = normalized.postGroup || ''
-          userStore.setUserInfo({
-            ...(userStore.userInfo.value || {}),
-            ...profile.value,
-          })
+          applyProfile(normalized)
+          lastProfileLoadAt.value = Date.now()
         } else {
           toast.showErrorToast(res.msg || res.message || '获取个人信息失败')
         }
+        return res
+      })()
+      try {
+        return await profileRequest
       } catch (error) {
         toast.showErrorToast(error.message || '获取个人信息失败')
       } finally {
-        loading.value = false
+        if (showLoading) loading.value = false
+        profileRequest = null
       }
     }
 
@@ -166,11 +184,11 @@ export default {
 
     onMounted(async () => {
       const canAccess = await authGuard()
-      if (canAccess) loadProfile()
+      if (canAccess) loadProfile({ force: true })
     })
 
     onShow(() => {
-      if (userStore.token.value) loadProfile()
+      if (userStore.token.value) loadProfile({ silent: true })
     })
 
     return {
@@ -183,6 +201,7 @@ export default {
       infoRows,
       loading,
       postGroup,
+      profileLoaded,
       userInitial,
       userName,
     }

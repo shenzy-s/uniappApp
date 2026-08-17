@@ -10244,7 +10244,8 @@ onShow(() => {
 .chat-head { top:0; }
 .mode-tabs { top:108rpx; }
 .content-scroll { top:220rpx; }
-.new-chat-home { min-height:calc(100vh - 220rpx - 40rpx); }
+.chat-page.is-empty-chat { padding-bottom:calc(360rpx + env(safe-area-inset-bottom)); }
+.new-chat-home { min-height:calc(100vh - 220rpx - 360rpx - env(safe-area-inset-bottom)); }
 /* #endif */
 
 .message-row { display:flex; align-items:flex-start; margin-bottom:26rpx; }
