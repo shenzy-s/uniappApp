@@ -124,7 +124,7 @@ test('exception association, route, entries and action safety match the plan', (
   const pagesJson = read('pages.json')
   const homePage = read('pages/index/index.vue')
 
-  assert.match(exceptionApi, /POST[\s\S]*\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch|http\.post\(`\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch`\)/)
+  assert.match(exceptionApi, /http\.post\(`\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch`, \{\}\)/)
   assert.match(listPage, /repairOrderId[\s\S]*品质处理/)
   assert.match(listPage, /ensureQualityDispatch\(item\)/)
   assert.match(centerPage, /进入品质异常处理/)

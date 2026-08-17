@@ -99,7 +99,8 @@ test('采购主管待办展示顺序与网页端保持一致', () => {
   assert.match(page, /下载 Excel/)
   assert.doesNotMatch(page, /<text class="panel-title">AI待办<\/text>/)
   assert.doesNotMatch(page, /class="panel compact-panel"/)
-  assert.doesNotMatch(page, /purchaseAiWorkbenchApi/)
+  assert.match(page, /purchaseAiWorkbenchApi/)
+  assert.ok(page.indexOf('<purchase-manager-exception-workbench') < approvalIndex)
 })
 
 test('采购主管对账待办使用网页端正式预览和审批流程', () => {

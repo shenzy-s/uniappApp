@@ -112,6 +112,7 @@ function failure(error, fallback, defaults = {}) {
   return {
     code: 500,
     message: error?.message || fallback,
+    ...(Number(error?.statusCode) ? { statusCode: Number(error.statusCode) } : {}),
     ...defaults
   }
 }
@@ -121,9 +122,11 @@ function assertErpSuccess(response = {}, fallback = '请求失败') {
   const code = Number(source.code)
   if (
     source.success === false ||
-    (source.code !== undefined && Number.isFinite(code) && code !== 0 && code !== API_CODE_SUCCESS)
+    (source.code !== undefined && code !== 0 && code !== API_CODE_SUCCESS)
   ) {
-    throw new Error(source.message || source.msg || fallback)
+    const error = new Error(source.message || source.msg || fallback)
+    if (Number.isFinite(code)) error.statusCode = code
+    throw error
   }
 }
 
@@ -145,6 +148,26 @@ function normalizeState(response = {}) {
 
 function normalizeList(response = {}) {
   return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+}
+
+function recordRows(value) {
+  return Array.isArray(value)
+    ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+    : []
+}
+
+function normalizeProductionExceptionTodoView(response = {}) {
+  assertErpSuccess(response, '供应商异常待办读取失败')
+  if (Array.isArray(response)) return { items: recordRows(response), archivedItems: [] }
+  const payload = response?.data !== undefined ? response.data : response
+  if (Array.isArray(payload)) return { items: recordRows(payload), archivedItems: [] }
+  const source = record(payload)
+  return {
+    items: recordRows(source.items || source.rows || response?.items || response?.rows),
+    archivedItems: recordRows(
+      source.archivedItems || source.archived_items || response?.archivedItems || response?.archived_items
+    )
+  }
 }
 
 function record(value) {
@@ -425,10 +448,7 @@ export const purchaseAiWorkbenchApi = {
   async listProductionExceptionTodos() {
     try {
       const data = await http.get('/api/agent/procurement/actions/production-exception-todos')
-      return success({
-        items: normalizeList(data?.data?.items || data?.items || data?.rows || data),
-        archivedItems: normalizeList(data?.data?.archivedItems || data?.data?.archived_items || data?.archivedItems || data?.archived_items)
-      })
+      return success(normalizeProductionExceptionTodoView(data))
     } catch (error) {
       return failure(error, '供应商异常待办读取失败', { data: { items: [], archivedItems: [] } })
     }
@@ -441,6 +461,30 @@ export const purchaseAiWorkbenchApi = {
       return success(normalizeList(data?.data?.rows || data?.rows || data?.data || data))
     } catch (error) {
       return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
+  async listProductionExceptionLaunchOptions() {
+    try {
+      const data = await http.get('/api/agent/procurement/actions/production-exception-negotiation/launch-options')
+      assertErpSuccess(data, '跟单供应商读取失败')
+      return success({
+        orders: recordRows(data?.data?.orders || data?.orders)
+      })
+    } catch (error) {
+      return failure(error, '跟单供应商读取失败', { data: { orders: [] } })
+    }
+  },
+
+  async submitProductionExceptionApproval(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation/approval-decision',
+        payload,
+        '供应商异常审批失败'
+      )
+    } catch (error) {
+      return failure(error, '供应商异常审批失败')
     }
   },
 

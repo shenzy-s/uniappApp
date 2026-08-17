@@ -20,6 +20,18 @@
             <text class="view-title">采购主管待办事项</text>
           </view>
 
+          <purchase-manager-exception-workbench
+            :items="managerExceptionRows"
+            :archived-items="managerExceptionArchivedRows"
+            :launch-orders="managerExceptionLaunchOrders"
+            :loading="managerExceptionLoading"
+            :error="managerExceptionError"
+            :warning="managerExceptionWarning"
+            :submitting-key="managerExceptionSubmittingKey"
+            @refresh="loadManagerExceptionTodos()"
+            @submit="submitManagerExceptionApproval"
+          />
+
           <view class="panel web-todo-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">审批工具</text><text class="panel-subtitle">{{ approvalRows.length ? `${approvalRows.length} 项待处理审批` : '采购主管审批暂无待处理审批' }}</text></view>
@@ -549,6 +561,7 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
+import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import {
   isProcurementProjectSessionSummary,
   procurementProjectTreeApi
@@ -588,6 +601,7 @@ import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import PurchaseManagerExceptionWorkbench from '../../../components/purchase-manager-exception-workbench/purchase-manager-exception-workbench.vue'
 import {
   reconcileConversationNavigationApi,
   reconcileStatementReferenceKey
@@ -665,6 +679,7 @@ const purchaseManagerPromptGroups = [
   }
 ]
 const REFRESH_INTERVAL = 60 * 1000
+const MANAGER_EXCEPTION_REFRESH_INTERVAL = 12 * 1000
 const toast = useToast()
 const {
   projectTree,
@@ -700,6 +715,18 @@ const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
 const approvalErrorCode = ref('')
+const managerExceptionRows = ref([])
+const managerExceptionArchivedRows = ref([])
+const managerExceptionLaunchOrders = ref([])
+const managerExceptionLoading = ref(false)
+const managerExceptionError = ref('')
+const managerExceptionWarning = ref('')
+const managerExceptionSubmittingKey = ref('')
+let managerExceptionRefreshing = false
+let managerExceptionPollTimer = null
+let managerExceptionAuthorized = false
+let managerExceptionPageVisible = false
+let managerExceptionConfirming = false
 const roleTaskRows = ref([])
 const roleTaskLoading = ref(false)
 const roleTaskError = ref('')
@@ -2768,8 +2795,116 @@ async function generateReconcileSelection() {
   }
 }
 
+async function loadManagerExceptionTodos(options = {}) {
+  const silent = options.silent === true
+  if (managerExceptionRefreshing || (silent && managerExceptionSubmittingKey.value && options.force !== true)) return false
+  managerExceptionRefreshing = true
+  if (!silent) managerExceptionLoading.value = true
+  try {
+    const [todoResult, optionResult] = await Promise.allSettled([
+      purchaseAiWorkbenchApi.listProductionExceptionTodos(),
+      purchaseAiWorkbenchApi.listProductionExceptionLaunchOptions()
+    ])
+
+    if (todoResult.status === 'fulfilled' && todoResult.value?.code === API_CODE_SUCCESS) {
+      managerExceptionRows.value = normalizeList(todoResult.value.data?.items)
+      managerExceptionArchivedRows.value = normalizeList(todoResult.value.data?.archivedItems)
+      managerExceptionError.value = ''
+    } else if (!silent) {
+      managerExceptionError.value = todoResult.status === 'rejected'
+        ? (todoResult.reason?.message || '供应商异常待办读取失败，请重试。')
+        : (todoResult.value?.message || '供应商异常待办读取失败，请重试。')
+    }
+
+    if (optionResult.status === 'fulfilled' && optionResult.value?.code === API_CODE_SUCCESS) {
+      managerExceptionLaunchOrders.value = normalizeList(optionResult.value.data?.orders)
+      managerExceptionWarning.value = ''
+    } else {
+      managerExceptionWarning.value = '可调整的供应商/采购单读取失败，当前审批仅可保留原业务绑定。'
+    }
+    return todoResult.status === 'fulfilled' && todoResult.value?.code === API_CODE_SUCCESS
+  } finally {
+    if (!silent) managerExceptionLoading.value = false
+    managerExceptionRefreshing = false
+  }
+}
+
+function managerExceptionConfirmation(card = {}, payload = {}) {
+  const exceptionNo = card.exceptionNo || card.exceptionId || '当前异常'
+  if (payload.approvalDecision === 'reject') {
+    return `确认驳回异常单 ${exceptionNo}？驳回后将返回采购处理阶段。`
+  }
+  const amount = payload.approvedAmount === undefined
+    ? '沿用采购确认金额'
+    : `${card.currency || 'CNY'} ${Number(payload.approvedAmount).toFixed(2)}`
+  return `确认批准异常单 ${exceptionNo}？核准金额：${amount}`
+}
+
+function showManagerExceptionConfirm(content) {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '确认提交异常审批',
+      content,
+      confirmText: '确认提交',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+}
+
+async function submitManagerExceptionApproval({ key, card, payload }) {
+  if (managerExceptionSubmittingKey.value || managerExceptionConfirming) return
+  managerExceptionConfirming = true
+  const confirmed = await showManagerExceptionConfirm(managerExceptionConfirmation(card, payload))
+  managerExceptionConfirming = false
+  if (!confirmed) return
+  managerExceptionSubmittingKey.value = key
+  try {
+    const result = await purchaseAiWorkbenchApi.submitProductionExceptionApproval(payload)
+    if (result.code !== API_CODE_SUCCESS) {
+      const error = new Error(result.message || '供应商异常审批失败')
+      error.statusCode = result.statusCode || result.code
+      throw error
+    }
+    toast.showSuccessToast(payload.approvalDecision === 'reject' ? '异常扣款方案已驳回' : '异常扣款方案已批准')
+    await Promise.all([loadManagerExceptionTodos(), loadRoleTasks()])
+  } catch (error) {
+    const message = error?.message || '供应商异常审批失败，请稍后重试。'
+    if (/版本|状态已变化|没有待处理的内部审批|已处理|expectedVersion/i.test(message)) {
+      toast.showErrorToast('该异常状态已变化，正在刷新最新数据。')
+      await loadManagerExceptionTodos({ silent: true, force: true })
+    } else {
+      toast.showErrorToast(message)
+      if (Number(error?.statusCode) === 403 || /403|无权限|权限|禁止/.test(message)) {
+        await loadManagerExceptionTodos({ silent: true, force: true })
+      }
+    }
+  } finally {
+    managerExceptionSubmittingKey.value = ''
+  }
+}
+
+function stopManagerExceptionPolling() {
+  if (managerExceptionPollTimer) clearInterval(managerExceptionPollTimer)
+  managerExceptionPollTimer = null
+}
+
+function startManagerExceptionPolling() {
+  stopManagerExceptionPolling()
+  if (!managerExceptionPageVisible || !managerExceptionAuthorized || currentMode.value !== PAGE_MODE.TODO) return
+  managerExceptionPollTimer = setInterval(() => {
+    void loadManagerExceptionTodos({ silent: true })
+  }, MANAGER_EXCEPTION_REFRESH_INTERVAL)
+}
+
 async function refreshTodoPage() {
-  await Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+  await Promise.all([
+    loadManagerExceptionTodos(),
+    loadApprovalInbox(),
+    loadRoleTasks(),
+    refreshReconcilePanel()
+  ])
 }
 async function loadOrders() { orderLoading.value = true; orderError.value = ''; try { const result = await purchaseManagerAiConversationApi.listOrders({ keyword: orderQuery.value || undefined }); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '订单中心加载失败'); orderAllRows.value = normalizeList(result.data); return true } catch (error) { orderError.value = error?.message || '订单中心加载失败，请重试。'; return false } finally { orderLoading.value = false } }
 function applyOrderQuery() { orderQuery.value = orderQueryDraft.value.trim(); loadOrders() }
@@ -2915,7 +3050,19 @@ async function submitApproval(action) {
   }
 }
 function openApprovalFromOrder(row) { const approval = matchingApproval(row); if (approval) { currentMode.value = PAGE_MODE.TODO; openApprovalDetail(approval) } }
-function changeMode(mode) { if (!Object.values(PAGE_MODE).includes(mode)) return; currentMode.value = mode; if (mode === PAGE_MODE.TODO) refreshTodoPage(); if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders(); if (mode === PAGE_MODE.CHAT) startNewChat() }
+function changeMode(mode) {
+  if (!Object.values(PAGE_MODE).includes(mode)) return
+  currentMode.value = mode
+  if (mode === PAGE_MODE.TODO) {
+    void loadManagerExceptionTodos({ silent: true })
+    startManagerExceptionPolling()
+    void Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+  } else {
+    stopManagerExceptionPolling()
+  }
+  if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders()
+  if (mode === PAGE_MODE.CHAT) startNewChat()
+}
 function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; clearReconcileConversationDetail() }
 function sendSuggestedPrompt(prompt) {
   currentMode.value = PAGE_MODE.CHAT
@@ -3003,6 +3150,7 @@ function initialize() {
         ['purchase_manager']
       )
       if (!authorized) return false
+      managerExceptionAuthorized = true
       await Promise.all([refreshTodoPage(), loadLocalSessions()])
       return true
     })()
@@ -3012,8 +3160,14 @@ function initialize() {
 
 onLoad(() => { initialize() })
 onShow(async () => {
+  managerExceptionPageVisible = true
+  const wasAuthorized = managerExceptionAuthorized
   const authorized = await initialize()
   if (!authorized) return
+  if (currentMode.value === PAGE_MODE.TODO) {
+    if (wasAuthorized) void loadManagerExceptionTodos({ silent: true })
+    startManagerExceptionPolling()
+  }
   if (lastTodoRefreshAt.value && Date.now() - lastTodoRefreshAt.value > REFRESH_INTERVAL) {
     refreshTodoPage()
   }
@@ -3021,8 +3175,16 @@ onShow(async () => {
     void loadActiveReconcileConversation(true, { background: Boolean(reconcileConversationDetail.value) })
   }
 })
-onHide(() => pauseReconcileConversationPolling())
-onUnload(() => pauseReconcileConversationPolling())
+onHide(() => {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
+})
+onUnload(() => {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
+})
 </script>
 
 <style scoped>
