@@ -351,6 +351,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import {
   designDrawingVersionApi,
   drawingVersionDownloadPath,
@@ -821,12 +822,21 @@ async function downloadVersion(row = {}) {
     }
     const filePath = response.tempFilePath || response.filePath
     if (!filePath) throw new Error('下载失败')
-    uni.hideLoading()
-    uni.saveFile({
+    const fileName = trimText(row.fileName) || `drawing-version-${row.versionId}`
+    const saved = await persistDownloadedFile({
       tempFilePath: filePath,
-      success: () => toast.showSuccessToast('图纸已保存'),
-      fail: () => toast.showToast('图纸已下载，可在系统下载记录中查看'),
+      fileName,
+      saveImageToAlbum: IMAGE_PATTERN.test(fileName) || IMAGE_PATTERN.test(filePath),
     })
+    uni.hideLoading()
+    await notifyPersistedDownload(saved, fileName)
+    if (!saved.savedToAlbum) {
+      try {
+        await openPersistedDownload(saved)
+      } catch (openError) {
+        toast.showToast('图纸已保存，请从下载目录或文件打开页查看')
+      }
+    }
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '下载失败')

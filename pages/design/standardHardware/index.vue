@@ -156,6 +156,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import { designStandardHardwareApi } from '../api/design/standardHardware'
 
 const ACCESS_PERMISSIONS = [
@@ -423,17 +424,15 @@ async function downloadFolder(item = {}) {
     }
     const filePath = response.tempFilePath || response.filePath
     if (!filePath) throw new Error('下载失败')
+    const fileName = `${baseName(relativePath) || baseName(item.fileName || item.file_name) || 'standard-hardware'}.zip`
+    const saved = await persistDownloadedFile({ tempFilePath: filePath, fileName })
     uni.hideLoading()
-    if (typeof uni.openDocument !== 'function') {
-      toast.showSuccessToast('下载完成')
-      return
+    await notifyPersistedDownload(saved, fileName)
+    try {
+      await openPersistedDownload(saved, { fileType: 'zip' })
+    } catch (error) {
+      toast.showToast('压缩包已保存，请从下载目录或文件打开页查看')
     }
-    uni.openDocument({
-      filePath,
-      fileType: 'zip',
-      showMenu: true,
-      fail: () => toast.showToast('压缩包已下载，请在文件管理中查看'),
-    })
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '下载失败')

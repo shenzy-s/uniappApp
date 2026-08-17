@@ -802,6 +802,7 @@ import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -1513,22 +1514,21 @@ async function downloadOrderDrawing(item = {}) {
     if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
+    const fileName = orderDrawingFileName(item)
+    const saved = await persistDownloadedFile({
+      tempFilePath: filePath,
+      fileName,
+      saveImageToAlbum: orderDrawingIsImage(item, url),
+    })
     uni.hideLoading()
-    if (typeof uni.saveFile === 'function') {
-      uni.saveFile({
-        tempFilePath: filePath,
-        success: () => toast.showSuccessToast(`${orderDrawingFileName(item)} 已保存`),
-        fail: () => {
-          if (typeof uni.openDocument === 'function') uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('图纸已下载，当前设备不支持打开') })
-        }
-      })
-      return
+    await notifyPersistedDownload(saved, fileName)
+    if (!saved.savedToAlbum) {
+      try {
+        await openPersistedDownload(saved)
+      } catch (openError) {
+        toast.showToast('图纸已保存，请从下载目录或文件打开页查看')
+      }
     }
-    if (typeof uni.openDocument === 'function') {
-      uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('图纸已下载，当前设备不支持打开') })
-      return
-    }
-    toast.showSuccessToast('图纸已下载')
     // #endif
   } catch (error) {
     uni.hideLoading()

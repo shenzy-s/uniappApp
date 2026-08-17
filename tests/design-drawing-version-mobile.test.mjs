@@ -87,7 +87,8 @@ test('生效时间筛选补全整日的 ISO 边界', () => {
 test('预览下载走带 token 的下载再打开', () => {
   assert.match(page, /uni\.downloadFile\(\{[\s\S]*?Authorization: `Bearer \$\{token\}`/)
   assert.match(page, /uni\.openDocument/)
-  assert.match(page, /uni\.saveFile/)
+  assert.match(page, /persistDownloadedFile/)
+  assert.match(page, /notifyPersistedDownload/)
 })
 
 test('页面已注册进设计分包、首页菜单与接口出口', () => {
