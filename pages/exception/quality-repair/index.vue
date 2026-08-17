@@ -1,6 +1,6 @@
 <template>
   <view class="page">
-    <scroll-view class="scroll" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refreshPage">
+    <scroll-view class="scroll" scroll-y refresher-enabled :refresher-triggered="refreshing" :lower-threshold="120" @refresherrefresh="refreshPage" @scrolltolower="handleScrollToLower">
       <view class="page-head">
         <view>
           <text class="page-title">品质异常处理</text>
@@ -12,22 +12,54 @@
       <view v-if="!repairId" class="content">
         <view class="card section-head-card">
           <view>
-            <text class="section-title">品质待办</text>
-            <text class="section-tip">选择一条记录进入同一品质处理详情页</text>
+            <text class="section-title">品质处理单</text>
+            <text class="section-tip">与 Web 同口径展示全部可见品质处理记录</text>
           </view>
-          <text class="count-pill">{{ pendingRows.length }}</text>
+          <text class="count-pill">{{ qualityTotal }}</text>
         </view>
-        <view v-if="loading" class="state-card"><text>正在加载品质待办…</text></view>
+        <view class="card quality-filter-card">
+          <view class="quality-filter-item">
+            <text class="quality-filter-label">异常环节</text>
+            <picker :range="abnormalStageFilterOptions" range-key="label" :value="filterOptionIndex(abnormalStageFilterOptions, qualityFilters.abnormalStage)" @change="selectAbnormalStageFilter">
+              <view :class="['quality-filter-picker', qualityFilters.abnormalStage ? 'active' : '']">
+                <text>{{ filterOptionLabel(abnormalStageFilterOptions, qualityFilters.abnormalStage, '请选择异常环节') }}</text>
+                <text class="quality-filter-arrow">⌄</text>
+              </view>
+            </picker>
+          </view>
+          <view class="quality-filter-item">
+            <text class="quality-filter-label">状态</text>
+            <picker :range="statusFilterOptions" range-key="label" :value="filterOptionIndex(statusFilterOptions, qualityFilters.status)" @change="selectStatusFilter">
+              <view :class="['quality-filter-picker', qualityFilters.status ? 'active' : '']">
+                <text>{{ filterOptionLabel(statusFilterOptions, qualityFilters.status, '请选择状态') }}</text>
+                <text class="quality-filter-arrow">⌄</text>
+              </view>
+            </picker>
+          </view>
+          <button v-if="qualityFilters.abnormalStage || qualityFilters.status" class="quality-filter-reset" @click="resetQualityFilters">重置</button>
+        </view>
+        <view v-if="loading" class="state-card"><text>正在加载品质处理单…</text></view>
         <view v-else-if="loadError" class="state-card error"><text>{{ loadError }}</text><button @click="loadPending">重新加载</button></view>
-        <view v-else-if="!pendingRows.length" class="state-card"><text>当前没有可见的品质处理单</text></view>
+        <view v-else-if="!pendingRows.length" class="state-card"><text>当前没有可见的品质处理记录</text></view>
         <view v-else class="pending-list">
           <view v-for="item in pendingRows" :key="item.repairOrderId || item.id" class="pending-card" @click="openPending(item)">
             <view class="pending-head">
               <text>{{ item.repairNo || `品质单 #${item.repairOrderId || item.id}` }}</text>
-              <text class="node-pill">{{ nodeLabel(item.currentNode) }}</text>
+              <text :class="['status-pill', `status-${repairStatusTag(item)}`]">{{ repairStatusLabel(item) }}</text>
             </view>
             <text class="pending-desc">{{ item.abnormalDesc || '未填写异常描述' }}</text>
             <text class="pending-meta">{{ [item.projectDisplay, item.moldDisplay, item.partDisplay].filter(Boolean).join(' / ') || '未关联项目对象' }}</text>
+            <view class="pending-info-grid">
+              <view class="wide"><text>异常环节</text><text>{{ abnormalStageLabel(item.abnormalStage) }}</text></view>
+              <view class="wide"><text>当前节点</text><text>{{ nodeLabel(item.currentNode || item.stage) }}</text></view>
+              <view><text>责任部门</text><text>{{ item.responsibleDeptName || item.dispatchDeptLabel || '-' }}</text></view>
+              <view><text>责任人</text><text>{{ item.responsibleUserName || '-' }}</text></view>
+            </view>
+          </view>
+          <view class="load-more-state">
+            <text v-if="loadingMore">正在加载更多...</text>
+            <text v-else-if="qualityHasMore">上拉加载更多</text>
+            <text v-else>已加载全部 {{ pendingRows.length }} 条</text>
           </view>
         </view>
       </view>
@@ -217,12 +249,15 @@ import { BASE_URL, STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from '../constants
 import { exceptionApi } from '../api/quality/exception'
 import {
   qualityLineHasReportedException,
+  normalizeQualityOrder,
+  repairApi,
   qualityRepairApi,
   qualitySelectableExternalLines,
   resolveQualityExternalDefaults,
 } from '../api/quality/repair'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
 const KNOWN_NODES = ['pending_quality_dispatch', 'pending_solution', 'pending_parallel_processing', 'pending_supplier_collaboration', 'pending_reporter_confirm', 'pending_quality_archive', 'archive', 'archived', 'closed']
 const QUALITY_ROLES = ['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']
@@ -232,10 +267,25 @@ const deptOptions = [
   { label: '排产', value: 'scheduling' }, { label: '仓库', value: 'warehouse' },
   { label: '装配', value: 'assembly' },
 ]
+const abnormalStageFilterOptions = [
+  { label: '全部异常环节', value: '' },
+  { label: '设计异常', value: 1 }, { label: '采购异常', value: 2 },
+  { label: '加工异常', value: 3 }, { label: '装配异常', value: 4 },
+  { label: '试模异常', value: 5 }, { label: '工艺改善', value: 6 },
+  { label: '委外异常', value: 7 },
+]
+const statusFilterOptions = [
+  { label: '全部状态', value: '' },
+  { label: '草稿', value: 1 }, { label: '待审批', value: 2 },
+  { label: '整改中', value: 3 }, { label: '待验收', value: 4 },
+  { label: '已完成', value: 5 }, { label: '已关闭', value: 6 },
+]
 
 const toast = useToast()
 const repairId = ref('')
+const repairNo = ref('')
 const exceptionId = ref('')
+const autoOpen = ref(false)
 const loading = ref(false)
 const refreshing = ref(false)
 const submitting = ref(false)
@@ -243,6 +293,12 @@ const uploading = ref(false)
 const loadError = ref('')
 const initialized = ref(false)
 const pendingRows = ref([])
+const qualityTotal = ref(0)
+const qualityPageNum = ref(1)
+const qualityPageSize = 20
+const qualityHasMore = ref(true)
+const loadingMore = ref(false)
+const qualityFilters = reactive({ abnormalStage: '', status: '' })
 const flow = reactive({ repairOrder: {}, actions: [], availableActions: [], hasAllowedActions: false })
 const context = reactive({ supplierOrders: [], attachments: [] })
 const linkedException = reactive({})
@@ -251,6 +307,8 @@ const actionPopup = ref(null)
 const deptUsers = reactive({})
 const userLoading = reactive({})
 let nodeSeed = 0
+let qualityListRequestSeed = 0
+let pendingMetadataById = new Map()
 
 const dispatchForm = reactive({ nodes: [], comment: '' })
 const solutionForm = reactive({ solutionContent: '', comment: '' })
@@ -299,8 +357,14 @@ onLoad(async (options = {}) => {
   const ok = await authGuard(['system:repair:list', 'production:exception:list', 'exception:list', 'ai:procurementConversation:qualityUser'])
   if (!ok) return
   repairId.value = String(options.repairId || options.repair_order_id || options.id || '')
+  repairNo.value = String(options.repairNo || options.repair_no || options.businessNo || '')
   exceptionId.value = String(options.exceptionId || options.exception_id || '')
+  autoOpen.value = String(options.autoOpen || options.auto_open || '') === '1'
   initialized.value = true
+  if (!repairId.value && repairNo.value) {
+    const located = await resolveRepairIdByNo()
+    if (!located) return
+  }
   await refreshPage()
 })
 
@@ -311,31 +375,172 @@ onShow(() => {
 function text(value) { return value == null ? '' : String(value).trim() }
 function positiveNumber(value) { const parsed = Number(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined }
 function nodeLabel(value) {
-  return ({ pending_quality_dispatch: '待品质分发', pending_solution: '待填写解决方法', pending_parallel_processing: '并行处理中', pending_supplier_collaboration: '供应商协同中', pending_reporter_confirm: '待上报方确认', pending_quality_archive: '待品质归档', archive: '已归档', archived: '已归档', closed: '已关闭' })[value] || value || '未知节点'
+  return ({ draft: '草稿', approve: '审批', plan_submit: '方案提报', plan_review: '方案评审', process_design: '设计整改', process_purchase: '采购整改', process_machining_simple: '加工整改-简单', process_machining_complex: '加工整改-复杂', process_assembly: '装配整改', process_trial: '试模整改', process_process_improvement: '工艺改善整改', acceptance: '验收', schedule_confirm: '闭环确认', pending_quality_dispatch: '待品质分发', pending_solution: '待责任部门填方案', pending_parallel_processing: '内部与供应商同步处理', pending_supplier_collaboration: '供应商异常协商', pending_supplier_reply: '待供应商回复', pending_buyer_confirmation: '待采购确认', pending_supplier_ack: '待供应商确认', pending_procurement_review: '待采购发起', pending_procurement_archive: '待采购归档', pending_reporter_confirm: '待上报方确认', pending_quality_archive: '待品质归档', archive: '归档', archived: '已归档', closed: '关闭' })[value] || value || '-'
+}
+function abnormalStageLabel(value) { return ({ 1: '设计异常', 2: '采购异常', 3: '加工异常', 4: '装配异常', 5: '试模异常', 6: '工艺改善', 7: '委外异常' })[Number(value)] || '-' }
+function repairStatusLabel(item = {}) {
+  const status = Number(item.status)
+  if (Number.isFinite(status) && status > 0) return ({ 1: '草稿', 2: '待审批', 3: '整改中', 4: '待验收', 5: '已完成', 6: '已关闭' })[status] || String(item.status)
+  return ({ pending_dispatch: '整改中', processing: '整改中', archived: '已完成' })[item.processStatus] || '-'
+}
+function repairStatusTag(item = {}) {
+  return ({ 1: 'info', 2: 'warning', 3: 'primary', 4: 'warning', 5: 'success', 6: 'danger' })[Number(item.status)] || 'info'
 }
 function actionLabel(value) { return ({ quality_dispatch: '品质分发', quality_solution: '提交解决方法', quality_reporter_confirm: '方案确认', quality_remind_confirm: '提醒确认', quality_archive: '品质归档', quality_direct_close: '品质关单' })[value] || value || '处理记录' }
 function executionModeLabel(value) { return ({ internal_only: '仅内部处理', supplier_only: '仅外部协同', internal_then_supplier: '内部后外部', supplier_then_internal: '外部后内部', parallel: '内外并行' })[value] || value || '未分发' }
 function deptLabel(value) { return deptOptions.find((item) => item.value === value)?.label || value || '' }
 function formatTime(value) { return value ? String(value).replace('T', ' ').slice(0, 16) : '-' }
+function filterOptionIndex(options, value) { return Math.max(0, options.findIndex((item) => item.value === value)) }
+function filterOptionLabel(options, value, placeholder) { return options.find((item) => item.value === value && item.value)?.label || placeholder }
+function selectAbnormalStageFilter(event) {
+  qualityFilters.abnormalStage = abnormalStageFilterOptions[Number(event.detail.value)]?.value || ''
+  loadPending(true)
+}
+function selectStatusFilter(event) {
+  qualityFilters.status = statusFilterOptions[Number(event.detail.value)]?.value || ''
+  loadPending(true)
+}
+function resetQualityFilters() {
+  qualityFilters.abnormalStage = ''
+  qualityFilters.status = ''
+  loadPending(true)
+}
 
 async function refreshPage() {
   refreshing.value = true
   try { repairId.value ? await loadDetail(false) : await loadPending() } finally { refreshing.value = false }
 }
 
-async function loadPending() {
+async function loadPending(reset = true) {
+  if (!reset && (loading.value || loadingMore.value || !qualityHasMore.value)) return
+  const requestSeed = ++qualityListRequestSeed
+  const pageNum = reset ? 1 : qualityPageNum.value + 1
+  if (reset) {
+    loading.value = true
+    loadError.value = ''
+  } else {
+    loadingMore.value = true
+  }
+  try {
+    const listResponse = await repairApi.list({
+      pageNum,
+      pageSize: qualityPageSize,
+      flowType: REPAIR_ENTRY_TYPE.QUALITY,
+      abnormalStage: qualityFilters.abnormalStage || undefined,
+      status: qualityFilters.status || undefined,
+    })
+    const rows = responseRows(listResponse).map(normalizeQualityOrder)
+    if (requestSeed !== qualityListRequestSeed) return
+    qualityTotal.value = responseTotal(listResponse, rows)
+    if (reset) {
+      try {
+        const pendingResult = await qualityRepairApi.listPending({ limit: 100, includeArchived: false })
+        if (requestSeed !== qualityListRequestSeed) return
+        pendingMetadataById = new Map((pendingResult.rows || []).map((row) => [String(row.repairOrderId || row.id || ''), row]))
+      } catch (error) {
+        console.warn('Quality pending enrichment skipped:', error)
+        if (requestSeed === qualityListRequestSeed) pendingMetadataById = new Map()
+      }
+      if (requestSeed !== qualityListRequestSeed) return
+    }
+    const enrichedRows = rows.map((metadata) => {
+      const pending = pendingMetadataById.get(String(metadata.repairOrderId || metadata.id || '')) || {}
+      return normalizeQualityOrder({
+        ...metadata,
+        ...pending,
+        abnormalStage: metadata.abnormalStage ?? pending.abnormalStage,
+        status: metadata.status ?? pending.status,
+        currentNode: metadata.currentNode || pending.currentNode || pending.stage,
+        responsibleDeptName: pending.responsibleDeptName || metadata.responsibleDeptName,
+        responsibleUserName: pending.responsibleUserName || metadata.responsibleUserName,
+      })
+    })
+    pendingRows.value = reset ? enrichedRows : mergeQualityRows(pendingRows.value, enrichedRows)
+    qualityPageNum.value = pageNum
+    qualityHasMore.value = pendingRows.value.length < qualityTotal.value && rows.length >= qualityPageSize
+  } catch (error) {
+    if (requestSeed !== qualityListRequestSeed) return
+    if (reset) {
+      qualityTotal.value = 0
+      pendingRows.value = []
+      qualityHasMore.value = false
+      loadError.value = error?.message || '加载品质处理单失败'
+    } else {
+      toast.showErrorToast(error?.message || '加载更多失败，请稍后重试')
+    }
+  } finally {
+    if (requestSeed === qualityListRequestSeed) {
+      loading.value = false
+      loadingMore.value = false
+    }
+  }
+}
+
+function mergeQualityRows(currentRows, nextRows) {
+  const result = [...currentRows]
+  const keys = new Set(currentRows.map((item) => String(item.repairOrderId || item.id || item.repairNo || '')))
+  nextRows.forEach((item) => {
+    const key = String(item.repairOrderId || item.id || item.repairNo || '')
+    if (!keys.has(key)) {
+      keys.add(key)
+      result.push(item)
+    }
+  })
+  return result
+}
+
+function handleScrollToLower() {
+  if (!repairId.value) loadPending(false)
+}
+
+function responseRows(response = {}) {
+  const data = response?.data ?? response?.result ?? response
+  if (Array.isArray(data)) return data
+  return data?.rows ?? data?.list ?? response?.rows ?? []
+}
+
+function responseTotal(response = {}, rows = []) {
+  const data = response?.data ?? response?.result ?? response
+  return Number(response?.total ?? data?.total ?? data?.count ?? rows.length) || 0
+}
+
+async function resolveRepairIdByNo() {
   loading.value = true
   loadError.value = ''
   try {
-    const result = await qualityRepairApi.listPending({ limit: 100, includeArchived: false })
-    pendingRows.value = result.rows
-  } catch (error) { loadError.value = error?.message || '加载品质待办失败' } finally { loading.value = false }
+    const response = await repairApi.list({
+      pageNum: 1,
+      pageSize: 20,
+      repairNo: repairNo.value,
+      flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    })
+    const matches = responseRows(response).filter((item) => String(item.repairNo ?? item.repair_no ?? '') === repairNo.value)
+    if (matches.length !== 1) {
+      loadError.value = matches.length ? '品质整修单号不唯一，请从品质待办列表进入' : `未找到品质整修单 ${repairNo.value}`
+      return false
+    }
+    repairId.value = String(matches[0].repairOrderId ?? matches[0].repair_order_id ?? matches[0].id ?? '')
+    return Boolean(repairId.value)
+  } catch (error) {
+    loadError.value = error?.message || '按单号定位品质整修单失败'
+    return false
+  } finally {
+    loading.value = false
+  }
 }
 
 function openPending(item) {
   const id = item.repairOrderId || item.id
   if (!id) return toast.showErrorToast('该记录缺少整修单 ID')
-  uni.navigateTo({ url: `/pages/exception/quality-repair/index?repairId=${encodeURIComponent(id)}&exceptionId=${encodeURIComponent(item.exceptionId || '')}` })
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId: id,
+    repairNo: item.repairNo,
+    exceptionId: item.exceptionId,
+    autoOpen: 1,
+    from: 'quality-pending',
+  })
+  uni.navigateTo({ url: target.url })
 }
 
 async function loadDetail(showLoading = true) {
@@ -343,10 +548,26 @@ async function loadDetail(showLoading = true) {
   if (showLoading || !order.value.id) loading.value = true
   loadError.value = ''
   try {
-    const [flowData, contextData] = await Promise.all([qualityRepairApi.getFlow(repairId.value), qualityRepairApi.getContext(repairId.value)])
+    const flowData = await qualityRepairApi.getFlow(repairId.value)
     Object.assign(flow, flowData)
+    if (String(flow.repairOrder?.flowType || '') !== REPAIR_ENTRY_TYPE.QUALITY) {
+      flow.availableActions = []
+      flow.hasAllowedActions = false
+      const target = resolveRepairMobilePath({
+        path: '/abnormal/repair',
+        businessType: REPAIR_ENTRY_TYPE.STANDARD,
+        repairId: flow.repairOrder?.repairOrderId || flow.repairOrder?.id || repairId.value,
+        repairNo: flow.repairOrder?.repairNo || repairNo.value,
+        autoOpen: autoOpen.value ? 1 : undefined,
+        from: 'quality-repair-guard',
+      })
+      uni.redirectTo({ url: target.url })
+      return
+    }
+    const contextData = await qualityRepairApi.getContext(repairId.value)
     Object.keys(context).forEach((key) => delete context[key])
     Object.assign(context, contextData)
+    autoOpen.value = false
     exceptionId.value = String(order.value.exceptionId || context.exceptionId || exceptionId.value || '')
     if (exceptionId.value) {
       try {
@@ -463,5 +684,7 @@ async function openAttachment(item) { const url = absoluteUrl(item.url); if (!ur
 </script>
 
 <style scoped>
-.page,.scroll{height:calc(100vh - var(--window-top));background:#f4f7fb}.page-head{padding:26rpx 24rpx 20rpx;background:linear-gradient(135deg,#163b72,#2563eb);display:flex;align-items:center;justify-content:space-between;color:#fff}.page-title{display:block;font-size:38rpx;font-weight:900}.page-subtitle{display:block;margin-top:7rpx;font-size:22rpx;opacity:.82}.head-btn{width:auto;margin:0;padding:0 22rpx;height:62rpx;border:1rpx solid rgba(255,255,255,.45);border-radius:999rpx;background:rgba(255,255,255,.12);color:#fff;font-size:23rpx}.content{padding:20rpx 24rpx}.card,.pending-card,.state-card,.action-card,.readonly-footer{margin-bottom:18rpx;padding:22rpx;border:2rpx solid #dbe5f1;border-radius:20rpx;background:#fff;box-shadow:0 8rpx 24rpx rgba(15,23,42,.04)}.section-head-card,.hero-head,.pending-head,.sub-head,.sheet-head,.form-card-head,.timeline-body>view,.page-head{display:flex}.section-head-card,.hero-head,.pending-head,.sub-head,.form-card-head{align-items:flex-start;justify-content:space-between;gap:14rpx}.section-title{display:block;color:#0f172a;font-size:30rpx;font-weight:900}.section-tip,.empty-text{display:block;margin-top:7rpx;color:#64748b;font-size:22rpx;line-height:1.45}.count-pill,.node-pill{padding:7rpx 14rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx;font-weight:900}.node-pill.terminal{background:#ecfdf5;color:#059669}.state-card{min-height:180rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#64748b;font-size:25rpx}.state-card.error{color:#dc2626}.state-card button{width:auto;margin-top:18rpx;padding:0 24rpx;background:#2563eb;color:#fff}.pending-card{padding:22rpx}.pending-head>text:first-child,.hero-no{color:#0f172a;font-size:29rpx;font-weight:900}.pending-desc,.hero-desc{display:block;margin-top:14rpx;color:#334155;font-size:25rpx;line-height:1.55}.pending-meta,.hero-exception{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx}.hero-main{flex:1;min-width:0}.object-grid,.info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx;margin-top:18rpx}.object-grid>view,.info-item{padding:15rpx;border-radius:14rpx;background:#f8fafc}.object-grid text,.info-item text{display:block}.object-grid text:first-child,.info-item text:first-child{color:#64748b;font-size:20rpx}.object-grid text:last-child,.info-item text:last-child{margin-top:6rpx;color:#0f172a;font-size:23rpx;font-weight:800;word-break:break-all}.readonly-alert{margin-top:16rpx;padding:15rpx;border-radius:14rpx;background:#fff7ed;color:#9a3412;font-size:22rpx;line-height:1.5}.flow-track{margin-top:18rpx}.flow-step{position:relative;display:flex;gap:14rpx;padding-bottom:20rpx;color:#94a3b8}.flow-step:before{content:'';position:absolute;left:21rpx;top:42rpx;bottom:0;width:2rpx;background:#e2e8f0}.flow-step:last-child:before{display:none}.flow-dot{flex:none;width:42rpx;height:42rpx;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:20rpx;font-weight:900}.flow-step>view:last-child text{display:block}.flow-step>view:last-child text:first-child{font-size:25rpx;font-weight:900}.flow-step>view:last-child text:last-child{margin-top:4rpx;font-size:21rpx}.flow-step.current{color:#2563eb}.flow-step.current .flow-dot{background:#2563eb;color:#fff}.flow-step.done{color:#16a34a}.flow-step.done .flow-dot{background:#dcfce7}.assignee-list{margin-top:16rpx}.sub-card{margin-top:12rpx;padding:16rpx;border:1rpx solid #dbe5f1;border-radius:14rpx;background:#f8fafc}.sub-head text:first-child{color:#0f172a;font-size:23rpx;font-weight:900}.sub-head text:last-child{color:#2563eb;font-size:21rpx}.sub-content{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx;line-height:1.45}.external-card{background:#fff7ed;border-color:#fed7aa}.result-row{padding:15rpx 0;border-bottom:1rpx solid #e2e8f0}.result-row:last-child{border-bottom:0}.result-row text{display:block}.result-row text:first-child{color:#64748b;font-size:21rpx}.result-row text:last-child{margin-top:7rpx;color:#0f172a;font-size:24rpx;line-height:1.5}.attachment-list{display:flex;flex-wrap:wrap;gap:10rpx;margin-top:14rpx}.attachment-btn{width:auto;max-width:100%;margin:0;padding:8rpx 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.timeline{margin-top:18rpx}.timeline-item{position:relative;display:flex;gap:12rpx;padding-bottom:18rpx}.timeline-item:before{content:'';position:absolute;left:8rpx;top:18rpx;bottom:0;width:2rpx;background:#dbe5f1}.timeline-dot{z-index:1;flex:none;width:18rpx;height:18rpx;margin-top:7rpx;border-radius:50%;background:#2563eb}.timeline-body{flex:1;min-width:0}.timeline-body>view{justify-content:space-between;gap:10rpx}.timeline-body text{display:block;color:#64748b;font-size:21rpx}.timeline-body>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.timeline-body>text{margin-top:5rpx;line-height:1.45}.action-card{display:flex;flex-wrap:wrap;gap:12rpx;position:sticky;bottom:10rpx;z-index:3}.action-btn{flex:1;min-width:210rpx;height:70rpx;margin:0;border-radius:14rpx;font-size:23rpx;font-weight:900}.action-btn.primary{background:#2563eb;color:#fff}.action-btn.success{background:#16a34a;color:#fff}.action-btn.warning{background:#f59e0b;color:#fff}.action-btn.danger{background:#dc2626;color:#fff}.action-btn.plain{border:1rpx solid #cbd5e1;background:#fff;color:#334155}.readonly-footer{text-align:center;color:#64748b;font-size:22rpx}.safe-space{height:calc(50rpx + env(safe-area-inset-bottom))}.sheet{width:100%;max-height:90vh;border-radius:28rpx 28rpx 0 0;background:#fff;overflow:hidden}.sheet-head{padding:22rpx 24rpx;border-bottom:1rpx solid #e2e8f0;align-items:center;justify-content:space-between}.sheet-head text{display:block}.sheet-head text:first-child{color:#0f172a;font-size:31rpx;font-weight:900}.sheet-head text:last-child{margin-top:5rpx;color:#64748b;font-size:21rpx}.sheet-head button{width:60rpx;height:60rpx;margin:0;padding:0;border-radius:50%;background:#f1f5f9;color:#64748b;font-size:36rpx}.sheet-body{max-height:calc(90vh - 220rpx);padding:20rpx 24rpx;box-sizing:border-box}.sheet-footer{display:flex;gap:14rpx;padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #e2e8f0}.sheet-footer button{flex:1;height:74rpx;margin:0;border-radius:14rpx;font-size:25rpx;font-weight:900}.cancel-btn{background:#f1f5f9;color:#475569}.submit-btn{background:#2563eb;color:#fff}.toolbar{display:flex;gap:10rpx;flex-wrap:wrap}.toolbar button{width:auto;margin:0;padding:0 16rpx;height:58rpx;border:1rpx solid #bfdbfe;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.form-card{margin-top:16rpx;padding:18rpx;border:1rpx solid #dbe5f1;border-radius:16rpx;background:#f8fafc}.form-card-head>text{color:#0f172a;font-size:25rpx;font-weight:900}.form-card-head button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:21rpx}.field-label{display:block;margin-top:17rpx;color:#334155;font-size:23rpx;font-weight:800}.picker-field,.input,.textarea{width:100%;margin-top:8rpx;padding:0 16rpx;border:1rpx solid #cbd5e1;border-radius:14rpx;background:#fff;box-sizing:border-box;color:#0f172a;font-size:24rpx}.picker-field,.input{height:70rpx;line-height:70rpx}.textarea{height:140rpx;padding-top:14rpx}.textarea.tall{height:190rpx}.line-list label{display:flex;align-items:flex-start;gap:8rpx;margin-top:10rpx;padding:12rpx;border-radius:10rpx;background:#fff;color:#334155;font-size:21rpx;line-height:1.4}.decision-banner{padding:18rpx;border-radius:14rpx;background:#ecfdf5;color:#047857;font-size:25rpx;font-weight:900}.decision-banner.reject{background:#fff7ed;color:#c2410c}.segmented{display:flex;gap:10rpx;margin-top:8rpx}.segmented button{flex:1;height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;color:#64748b;font-size:22rpx}.segmented button.active{border-color:#2563eb;background:#eff6ff;color:#2563eb}.segmented button.danger-choice{border-color:#ef4444;background:#fef2f2;color:#dc2626}.upload-list>view{display:flex;align-items:center;gap:10rpx;margin-top:8rpx;padding:10rpx;border-radius:10rpx;background:#f8fafc}.upload-list text{flex:1;min-width:0;color:#475569;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.upload-list button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:20rpx}.upload-btn{width:100%;height:62rpx;margin:10rpx 0 0;border:1rpx dashed #93c5fd;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:22rpx}button::after{border:0}button[disabled]{opacity:.5}
+.page,.scroll{height:calc(100vh - var(--window-top));background:#f4f7fb}.page-head{padding:26rpx 24rpx 20rpx;background:linear-gradient(135deg,#163b72,#2563eb);display:flex;align-items:center;justify-content:space-between;color:#fff}.page-title{display:block;font-size:38rpx;font-weight:900}.page-subtitle{display:block;margin-top:7rpx;font-size:22rpx;opacity:.82}.head-btn{width:auto;margin:0;padding:0 22rpx;height:62rpx;border:1rpx solid rgba(255,255,255,.45);border-radius:999rpx;background:rgba(255,255,255,.12);color:#fff;font-size:23rpx}.content{padding:20rpx 24rpx}.card,.pending-card,.state-card,.action-card,.readonly-footer{margin-bottom:18rpx;padding:22rpx;border:2rpx solid #dbe5f1;border-radius:20rpx;background:#fff;box-shadow:0 8rpx 24rpx rgba(15,23,42,.04)}.section-head-card,.hero-head,.pending-head,.sub-head,.sheet-head,.form-card-head,.timeline-body>view,.page-head{display:flex}.section-head-card,.hero-head,.pending-head,.sub-head,.form-card-head{align-items:flex-start;justify-content:space-between;gap:14rpx}.section-title{display:block;color:#0f172a;font-size:30rpx;font-weight:900}.section-tip,.empty-text{display:block;margin-top:7rpx;color:#64748b;font-size:22rpx;line-height:1.45}.count-pill,.node-pill{padding:7rpx 14rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx;font-weight:900}.node-pill.terminal{background:#ecfdf5;color:#059669}.state-card{min-height:180rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#64748b;font-size:25rpx}.state-card.error{color:#dc2626}.state-card button{width:auto;margin-top:18rpx;padding:0 24rpx;background:#2563eb;color:#fff}.pending-card{padding:22rpx}.pending-head>text:first-child,.hero-no{color:#0f172a;font-size:29rpx;font-weight:900}.pending-desc,.hero-desc{display:block;margin-top:14rpx;color:#334155;font-size:25rpx;line-height:1.55}.pending-meta,.hero-exception{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx}.pending-info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx;margin-top:16rpx;padding-top:16rpx;border-top:1rpx solid #e2e8f0}.pending-info-grid>view{min-width:0;padding:12rpx;border-radius:12rpx;background:#f8fafc}.pending-info-grid>view.wide{grid-column:1 / -1}.pending-info-grid text{display:block}.pending-info-grid text:first-child{color:#94a3b8;font-size:19rpx}.pending-info-grid text:last-child{margin-top:5rpx;color:#0f172a;font-size:22rpx;font-weight:800;line-height:1.35;word-break:break-all}.hero-main{flex:1;min-width:0}.object-grid,.info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx;margin-top:18rpx}.object-grid>view,.info-item{padding:15rpx;border-radius:14rpx;background:#f8fafc}.object-grid text,.info-item text{display:block}.object-grid text:first-child,.info-item text:first-child{color:#64748b;font-size:20rpx}.object-grid text:last-child,.info-item text:last-child{margin-top:6rpx;color:#0f172a;font-size:23rpx;font-weight:800;word-break:break-all}.readonly-alert{margin-top:16rpx;padding:15rpx;border-radius:14rpx;background:#fff7ed;color:#9a3412;font-size:22rpx;line-height:1.5}.flow-track{margin-top:18rpx}.flow-step{position:relative;display:flex;gap:14rpx;padding-bottom:20rpx;color:#94a3b8}.flow-step:before{content:'';position:absolute;left:21rpx;top:42rpx;bottom:0;width:2rpx;background:#e2e8f0}.flow-step:last-child:before{display:none}.flow-dot{flex:none;width:42rpx;height:42rpx;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:20rpx;font-weight:900}.flow-step>view:last-child text{display:block}.flow-step>view:last-child text:first-child{font-size:25rpx;font-weight:900}.flow-step>view:last-child text:last-child{margin-top:4rpx;font-size:21rpx}.flow-step.current{color:#2563eb}.flow-step.current .flow-dot{background:#2563eb;color:#fff}.flow-step.done{color:#16a34a}.flow-step.done .flow-dot{background:#dcfce7}.assignee-list{margin-top:16rpx}.sub-card{margin-top:12rpx;padding:16rpx;border:1rpx solid #dbe5f1;border-radius:14rpx;background:#f8fafc}.sub-head text:first-child{color:#0f172a;font-size:23rpx;font-weight:900}.sub-head text:last-child{color:#2563eb;font-size:21rpx}.sub-content{display:block;margin-top:8rpx;color:#64748b;font-size:22rpx;line-height:1.45}.external-card{background:#fff7ed;border-color:#fed7aa}.result-row{padding:15rpx 0;border-bottom:1rpx solid #e2e8f0}.result-row:last-child{border-bottom:0}.result-row text{display:block}.result-row text:first-child{color:#64748b;font-size:21rpx}.result-row text:last-child{margin-top:7rpx;color:#0f172a;font-size:24rpx;line-height:1.5}.attachment-list{display:flex;flex-wrap:wrap;gap:10rpx;margin-top:14rpx}.attachment-btn{width:auto;max-width:100%;margin:0;padding:8rpx 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.timeline{margin-top:18rpx}.timeline-item{position:relative;display:flex;gap:12rpx;padding-bottom:18rpx}.timeline-item:before{content:'';position:absolute;left:8rpx;top:18rpx;bottom:0;width:2rpx;background:#dbe5f1}.timeline-dot{z-index:1;flex:none;width:18rpx;height:18rpx;margin-top:7rpx;border-radius:50%;background:#2563eb}.timeline-body{flex:1;min-width:0}.timeline-body>view{justify-content:space-between;gap:10rpx}.timeline-body text{display:block;color:#64748b;font-size:21rpx}.timeline-body>view text:first-child{color:#0f172a;font-size:24rpx;font-weight:900}.timeline-body>text{margin-top:5rpx;line-height:1.45}.action-card{display:flex;flex-wrap:wrap;gap:12rpx;position:sticky;bottom:10rpx;z-index:3}.action-btn{flex:1;min-width:210rpx;height:70rpx;margin:0;border-radius:14rpx;font-size:23rpx;font-weight:900}.action-btn.primary{background:#2563eb;color:#fff}.action-btn.success{background:#16a34a;color:#fff}.action-btn.warning{background:#f59e0b;color:#fff}.action-btn.danger{background:#dc2626;color:#fff}.action-btn.plain{border:1rpx solid #cbd5e1;background:#fff;color:#334155}.readonly-footer{text-align:center;color:#64748b;font-size:22rpx}.safe-space{height:calc(50rpx + env(safe-area-inset-bottom))}.sheet{width:100%;max-height:90vh;border-radius:28rpx 28rpx 0 0;background:#fff;overflow:hidden}.sheet-head{padding:22rpx 24rpx;border-bottom:1rpx solid #e2e8f0;align-items:center;justify-content:space-between}.sheet-head text{display:block}.sheet-head text:first-child{color:#0f172a;font-size:31rpx;font-weight:900}.sheet-head text:last-child{margin-top:5rpx;color:#64748b;font-size:21rpx}.sheet-head button{width:60rpx;height:60rpx;margin:0;padding:0;border-radius:50%;background:#f1f5f9;color:#64748b;font-size:36rpx}.sheet-body{max-height:calc(90vh - 220rpx);padding:20rpx 24rpx;box-sizing:border-box}.sheet-footer{display:flex;gap:14rpx;padding:18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #e2e8f0}.sheet-footer button{flex:1;height:74rpx;margin:0;border-radius:14rpx;font-size:25rpx;font-weight:900}.cancel-btn{background:#f1f5f9;color:#475569}.submit-btn{background:#2563eb;color:#fff}.toolbar{display:flex;gap:10rpx;flex-wrap:wrap}.toolbar button{width:auto;margin:0;padding:0 16rpx;height:58rpx;border:1rpx solid #bfdbfe;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:21rpx}.form-card{margin-top:16rpx;padding:18rpx;border:1rpx solid #dbe5f1;border-radius:16rpx;background:#f8fafc}.form-card-head>text{color:#0f172a;font-size:25rpx;font-weight:900}.form-card-head button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:21rpx}.field-label{display:block;margin-top:17rpx;color:#334155;font-size:23rpx;font-weight:800}.picker-field,.input,.textarea{width:100%;margin-top:8rpx;padding:0 16rpx;border:1rpx solid #cbd5e1;border-radius:14rpx;background:#fff;box-sizing:border-box;color:#0f172a;font-size:24rpx}.picker-field,.input{height:70rpx;line-height:70rpx}.textarea{height:140rpx;padding-top:14rpx}.textarea.tall{height:190rpx}.line-list label{display:flex;align-items:flex-start;gap:8rpx;margin-top:10rpx;padding:12rpx;border-radius:10rpx;background:#fff;color:#334155;font-size:21rpx;line-height:1.4}.decision-banner{padding:18rpx;border-radius:14rpx;background:#ecfdf5;color:#047857;font-size:25rpx;font-weight:900}.decision-banner.reject{background:#fff7ed;color:#c2410c}.segmented{display:flex;gap:10rpx;margin-top:8rpx}.segmented button{flex:1;height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;color:#64748b;font-size:22rpx}.segmented button.active{border-color:#2563eb;background:#eff6ff;color:#2563eb}.segmented button.danger-choice{border-color:#ef4444;background:#fef2f2;color:#dc2626}.upload-list>view{display:flex;align-items:center;gap:10rpx;margin-top:8rpx;padding:10rpx;border-radius:10rpx;background:#f8fafc}.upload-list text{flex:1;min-width:0;color:#475569;font-size:21rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.upload-list button{width:auto;margin:0;padding:0;background:transparent;color:#dc2626;font-size:20rpx}.upload-btn{width:100%;height:62rpx;margin:10rpx 0 0;border:1rpx dashed #93c5fd;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:22rpx}button::after{border:0}button[disabled]{opacity:.5}
+.quality-filter-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18rpx;padding:20rpx 22rpx}.quality-filter-item{min-width:0}.quality-filter-label{display:block;margin-bottom:10rpx;color:#334155;font-size:22rpx;font-weight:800}.quality-filter-picker{height:68rpx;padding:0 16rpx;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:8rpx;box-sizing:border-box;color:#94a3b8;font-size:22rpx}.quality-filter-picker.active{border-color:#93c5fd;background:#eff6ff;color:#2563eb}.quality-filter-picker>text:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quality-filter-arrow{flex:none;color:#94a3b8;font-size:25rpx}.quality-filter-reset{grid-column:1 / -1;width:100%;height:60rpx;margin:0;border:1rpx solid #bfdbfe;border-radius:12rpx;background:#eff6ff;color:#2563eb;font-size:22rpx}.load-more-state{padding:10rpx 0 30rpx;text-align:center;color:#94a3b8;font-size:22rpx}
+.status-pill{flex:none;padding:5rpx 14rpx;border:1rpx solid;border-radius:8rpx;font-size:21rpx;font-weight:800;line-height:1.35}.status-info{border-color:#e9e9eb;background:#f4f4f5;color:#909399}.status-warning{border-color:#faecd8;background:#fdf6ec;color:#e6a23c}.status-primary{border-color:#d9ecff;background:#ecf5ff;color:#409eff}.status-success{border-color:#e1f3d8;background:#f0f9eb;color:#67c23a}.status-danger{border-color:#fde2e2;background:#fef0f0;color:#f56c6c}
 </style>

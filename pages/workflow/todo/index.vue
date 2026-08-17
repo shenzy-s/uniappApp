@@ -207,6 +207,7 @@
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
+          <button v-if="isRepairBusiness" class="primary-soft-btn action-btn" @click="openRepairBusiness">查看整修单</button>
           <button v-if="detailMode === 'approve'" class="danger-soft-btn action-btn" :disabled="saving" @click="submitApprove('reject')">驳回</button>
           <button v-if="detailMode === 'approve'" class="primary-btn action-btn" :disabled="saving" @click="submitApprove('approve')">通过</button>
         </view>
@@ -221,6 +222,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { workflowTodoApi } from '../api/workflow/todo'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '@/utils/repairNavigation'
 
 const ACCESS_PERMISSIONS = ['workflow:todo:list', 'workflow:myTodo:list', 'workflow:list', 'workflow:process:query']
 const paging = ref(null)
@@ -268,6 +270,14 @@ const detailInstance = computed(() => detailData.value.instance || detailData.va
 const timelineNodes = computed(() => detailData.value.nodes || detailData.value.nodeList || [])
 const records = computed(() => detailData.value.records || detailData.value.recordList || [])
 const detailTitle = computed(() => displayText(detailInstance.value.title || currentRow.value.title || detailInstance.value.processName, '待办详情'))
+const repairBusinessContext = computed(() => ({ ...currentRow.value, ...detailInstance.value }))
+const isRepairBusiness = computed(() => {
+  const source = repairBusinessContext.value
+  const nested = source.payload || source.businessData || source.business_data || {}
+  return [REPAIR_ENTRY_TYPE.QUALITY, REPAIR_ENTRY_TYPE.STANDARD].includes(
+    String(source.businessType ?? source.business_type ?? nested.businessType ?? nested.business_type ?? '')
+  )
+})
 
 function firstText(...values) {
   for (const value of values) {
@@ -455,6 +465,25 @@ function submitApprove(action) {
 
 function businessTypeText(value) {
   return businessTypeMap[value] || value || '流程待办'
+}
+
+function openRepairBusiness() {
+  const source = repairBusinessContext.value
+  const nested = source.payload || source.businessData || source.business_data || {}
+  const target = resolveRepairMobilePath({
+    path: source.path || source.routePath || source.route_path || nested.path || nested.routePath || nested.route_path || '/abnormal/repair',
+    query: source.query || source.routeQuery || source.route_query || nested.query || nested.routeQuery || nested.route_query,
+    data: nested,
+    businessType: source.businessType ?? source.business_type,
+    flowType: source.flowType ?? source.flow_type,
+    repairId: source.repairId ?? source.repair_order_id ?? source.repairOrderId,
+    repairNo: source.repairNo ?? source.repair_no ?? source.businessNo ?? source.business_no,
+    exceptionId: source.exceptionId ?? source.exception_id,
+    autoOpen: 1,
+    from: 'workflow-todo',
+  })
+  closeDetail()
+  uni.navigateTo({ url: target.url })
 }
 
 function dateTimeText(value) {

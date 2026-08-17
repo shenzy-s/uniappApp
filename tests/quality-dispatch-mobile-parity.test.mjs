@@ -131,6 +131,9 @@ test('exception association, route, entries and action safety match the plan', (
   assert.match(centerPage, /ensureQualityDispatch\(currentException\)/)
   assert.match(pagesJson, /"path": "quality-repair\/index"/)
   assert.match(homePage, /name: '品质异常处理'[\s\S]*path: '\/pages\/exception\/quality-repair\/index'/)
+  assert.match(homePage, /name: '品质异常处理'[\s\S]*routeKeys: \['quality:dispatch'\]/)
+  assert.match(homePage, /name: '整修单管理'[\s\S]*hideFromHome: true/)
+  assert.match(homePage, /resolveRepairMobilePath/)
 
   assert.match(detailPage, /flow\.availableActions\.includes\(action\)/)
   assert.match(detailPage, /isUnknownNode[\s\S]*只读模式/)
@@ -146,6 +149,30 @@ test('exception association, route, entries and action safety match the plan', (
   assert.match(detailPage, /deductionAmount <= 0/)
   assert.match(detailPage, /submitting\.value = true[\s\S]*await action\(\)[\s\S]*await loadDetail\(false\)/)
   assert.match(detailPage, /状态\|节点\|已归档\|已关闭\|重复/)
+  assert.match(detailPage, /flow\.availableActions = \[\][\s\S]*flow\.hasAllowedActions = false[\s\S]*uni\.redirectTo/)
+  for (const label of ['异常环节', '当前节点', '责任部门', '责任人']) {
+    assert.match(detailPage, new RegExp(`<text>${label}<\\/text>`))
+  }
+  assert.match(detailPage, /status-pill[\s\S]*repairStatusTag\(item\)[\s\S]*repairStatusLabel\(item\)/)
+  assert.match(detailPage, /1: 'info',[\s\S]*2: 'warning',[\s\S]*3: 'primary',[\s\S]*4: 'warning',[\s\S]*5: 'success',[\s\S]*6: 'danger'/)
+  assert.doesNotMatch(detailPage, /<view><text>状态<\/text><text>\{\{ repairStatusLabel\(item\) \}\}<\/text><\/view>/)
+  assert.match(detailPage, /nodeLabel\(item\.currentNode \|\| item\.stage\)/)
+  assert.match(detailPage, /const qualityPageSize = 20/)
+  assert.match(detailPage, /pageSize: qualityPageSize/)
+  assert.match(detailPage, /abnormalStage: qualityFilters\.abnormalStage \|\| undefined/)
+  assert.match(detailPage, /status: qualityFilters\.status \|\| undefined/)
+  assert.match(detailPage, /@scrolltolower="handleScrollToLower"/)
+  assert.match(detailPage, /handleScrollToLower[\s\S]*loadPending\(false\)/)
+  assert.match(detailPage, /selectAbnormalStageFilter[\s\S]*loadPending\(true\)/)
+  assert.match(detailPage, /selectStatusFilter[\s\S]*loadPending\(true\)/)
+  assert.match(detailPage, /qualityTotal\.value = responseTotal\(listResponse, rows\)/)
+  assert.match(detailPage, /qualityRepairApi\.listPending[\s\S]*pendingMetadataById/)
+  assert.match(detailPage, /abnormalStageLabel\(item\.abnormalStage\)/)
+  assert.match(detailPage, /repairStatusLabel\(item\)/)
+
+  const standardPage = read('pages/exception/repair-order/index.vue')
+  assert.match(standardPage, /excludeFlowType: REPAIR_ENTRY_TYPE\.QUALITY/)
+  assert.match(standardPage, /if \(isQualityDetail\.value\)[\s\S]*uni\.redirectTo/)
 })
 
 test('legacy design popup reuses the unified quality API', () => {

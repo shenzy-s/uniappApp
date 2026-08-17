@@ -420,6 +420,7 @@ import { moldApi } from '../api/system/mold'
 import { bomApi } from '../api/system/bom'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
 const ACCESS_PERMISSIONS = ['system:part:list', 'system:part:query']
 const toast = useToast()
@@ -896,9 +897,22 @@ async function launchRepairFromSelected() {
     const mold = moldRes?.data || moldRes || {}
     const projectId = mold.projectId ?? mold.project_id
     if (!projectId) return toast.showToast('当前零件关联模具未绑定项目')
-    uni.navigateTo({
-      url: `/pages/exception/repair-order/index?create=1&targetLevel=3&projectId=${encodeURIComponent(projectId)}&moldId=${encodeURIComponent(item.moldId)}&partId=${encodeURIComponent(item.id)}&abnormalStage=1&abnormalDesc=${encodeURIComponent('由零件管理页面发起的整修单')}&priority=1&repairLevel=1`
+    const target = resolveRepairMobilePath({
+      businessType: REPAIR_ENTRY_TYPE.STANDARD,
+      query: {
+        create: 1,
+        targetLevel: 3,
+        projectId,
+        moldId: item.moldId,
+        partId: item.id,
+        abnormalStage: 1,
+        abnormalDesc: '由零件管理页面发起的整修单',
+        priority: 1,
+        repairLevel: 1,
+        from: 'part-management',
+      },
     })
+    uni.navigateTo({ url: target.url })
   } catch (error) {
     toast.showErrorToast(error.message || '发起整修失败')
   }

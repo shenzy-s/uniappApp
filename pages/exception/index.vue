@@ -542,6 +542,7 @@ import { equipmentApi } from './api/system/equipment'
 import { authGuard, hasAnyPermission } from './router/guard'
 import { useToast } from './hooks/useToast'
 import { useUserStore } from './store/user'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../utils/repairNavigation'
 
 const toast = useToast()
 const userStore = useUserStore()
@@ -2092,9 +2093,15 @@ function isExceptionArchived(item = {}) {
 
 function openQualityRepair(item = {}, repairOrderId = item.repairOrderId) {
   if (!repairOrderId) return toast.showErrorToast('该异常尚未关联品质处理单')
-  uni.navigateTo({
-    url: `/pages/exception/quality-repair/index?repairId=${encodeURIComponent(repairOrderId)}&exceptionId=${encodeURIComponent(item.id || '')}`
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId: repairOrderId,
+    repairNo: item.repairNo ?? item.repair_no,
+    exceptionId: item.id,
+    autoOpen: 1,
+    from: 'exception-list',
   })
+  uni.navigateTo({ url: target.url })
 }
 
 async function ensureQualityDispatch(item = {}) {

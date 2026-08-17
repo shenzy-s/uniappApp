@@ -218,6 +218,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { exceptionApi } from '../api/quality/exception'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
 const ACCESS_PERMISSIONS = ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser']
 
@@ -378,9 +379,15 @@ function qualityNodeLabel(value) {
 
 function openQualityRepair(item = {}, linkedRepairId = currentQualityRepairId.value) {
   if (!linkedRepairId) return toast.showErrorToast('该异常尚未关联品质处理单')
-  uni.navigateTo({
-    url: `/pages/exception/quality-repair/index?repairId=${encodeURIComponent(linkedRepairId)}&exceptionId=${encodeURIComponent(item.id || queryForm.exceptionId || '')}`
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId: linkedRepairId,
+    repairNo: item.repairNo ?? item.repair_no,
+    exceptionId: item.id || queryForm.exceptionId,
+    autoOpen: 1,
+    from: 'exception-center',
   })
+  uni.navigateTo({ url: target.url })
 }
 
 async function ensureQualityDispatch(item = {}) {
