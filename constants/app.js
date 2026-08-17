@@ -8,6 +8,14 @@ const ENV_CONFIG = Object.freeze({
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080
+    }),
+    services: Object.freeze({
+      pressCollectionApi: Object.freeze({
+        protocol: 'http',
+        host: '58.56.142.254',
+        port: 8713,
+        basePath: '/api'
+      })
     })
   }),
   production: Object.freeze({
@@ -18,6 +26,14 @@ const ENV_CONFIG = Object.freeze({
       caigouApi: 8818,
       erpWeb: 8815,
       agentWeb: 8817
+    }),
+    services: Object.freeze({
+      pressCollectionApi: Object.freeze({
+        protocol: 'http',
+        host: '58.56.142.254',
+        port: 8713,
+        basePath: '/api'
+      })
     })
   })
 })
@@ -32,10 +48,22 @@ function createServiceUrl(port) {
   return port ? `${activeConfig.protocol}://${activeConfig.host}:${port}` : ''
 }
 
+function createExternalServiceUrl(service) {
+  if (!service) return ''
+  const port = service.port ? `:${service.port}` : ''
+  const basePath = service.basePath || ''
+  return `${service.protocol}://${service.host}${port}${basePath}`
+}
+
 // Backend services. All platforms use the same explicitly selected environment.
 export const BASE_URL = createServiceUrl(activeConfig.ports.erpApi)
 export const SCHEDULING_API_URL = BASE_URL
 export const CAIGOU_API_URL = createServiceUrl(activeConfig.ports.caigouApi)
+export const PRESS_COLLECTION_API_URL = createExternalServiceUrl(
+  activeConfig.services && activeConfig.services.pressCollectionApi
+)
+export const PRESS_COLLECTION_REPORT_API_URL = `${PRESS_COLLECTION_API_URL}/mold-reports/batch`
+export const PRESS_COLLECTION_ALARM_API_URL = `${PRESS_COLLECTION_API_URL}/alarms`
 
 // Web frontends are separate from backend services and currently exist in production only.
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)

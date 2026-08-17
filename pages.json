@@ -1101,6 +1101,25 @@
           }
         }
       ]
+    },
+    {
+      "root": "pages/press-collection",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "首页",
+            "backgroundColor": "#f3f4f6"
+          }
+        },
+        {
+          "path": "alarm",
+          "style": {
+            "navigationBarTitleText": "设备报警上报",
+            "backgroundColor": "#f3f4f6"
+          }
+        }
+      ]
     }
   ]
 }

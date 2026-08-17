@@ -1,22 +1,25 @@
 ﻿<template>
   <view class="index-layout">
-    <workbench-reminder />
+    <workbench-reminder v-if="!isPressCollectionHome" />
     <view class="top-bar" :style="topBarStyle">
-      <button class="menu-trigger" @click="openMenuDrawer">
+      <button v-if="!isPressCollectionHome" class="menu-trigger" @click="openMenuDrawer">
         <uni-icons type="list" size="28" color="#111827" />
       </button>
+      <view v-else class="top-spacer"></view>
       <view class="top-title">
         <text>首页</text>
         <text>{{ roleLabel }}</text>
       </view>
       <view class="top-spacer"></view>
     </view>
-    <view class="index-page" :style="indexPageStyle">
-      <dashboard-workbench embedded />
+    <view :class="['index-page', { 'press-index-page': isPressCollectionHome }]" :style="indexPageStyle">
+      <press-collection-home v-if="isPressCollectionHome && pressCollectionMode === 'mold'" />
+      <press-collection-alarm v-else-if="isPressCollectionHome" />
+      <dashboard-workbench v-else embedded />
     </view>
 
-    <view v-if="drawerVisible" class="drawer-mask" @click="closeMenuDrawer"></view>
-    <view :class="drawerVisible ? 'side-drawer open' : 'side-drawer'" :style="sideDrawerStyle">
+    <view v-if="drawerVisible && !isPressCollectionHome" class="drawer-mask" @click="closeMenuDrawer"></view>
+    <view v-if="!isPressCollectionHome" :class="drawerVisible ? 'side-drawer open' : 'side-drawer'" :style="sideDrawerStyle">
       <view class="drawer-head">
         <view class="drawer-brand">
           <view class="drawer-logo">
@@ -115,10 +118,12 @@
 </template>
 
 <script>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import BottomNav from '../../components/bottom-nav/bottom-nav.vue'
 import DashboardWorkbench from '../../components/dashboard-workbench/dashboard-workbench.vue'
+import PressCollectionAlarm from '../../pages/press-collection/alarm.vue'
+import PressCollectionHome from '../../pages/press-collection/index.vue'
 import { userApi } from '../../api/system/user'
 import { menuApi } from '../../api/system/menu'
 import { navigationCatalogItems } from '../../api/system/menuNavigationProjection'
@@ -129,6 +134,7 @@ import { useUserStore } from '../../store/user'
 import { setWarehouseInventoryRoutes } from '../../store/warehouseInventory'
 import { useToast } from '../../hooks/useToast'
 import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
+import { isPressCollectionUser } from '../../utils/roleHome'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
 import { hideNativeTabBarSafely } from '../../utils/tabBar'
 import {
@@ -259,6 +265,8 @@ export default {
   components: {
     BottomNav,
     DashboardWorkbench,
+    PressCollectionAlarm,
+    PressCollectionHome,
   },
   setup() {
     const userStore = useUserStore()
@@ -276,6 +284,7 @@ export default {
     const drawerVisible = ref(false)
     const expandedMenuGroups = ref([])
     const expandedMenuParents = ref([])
+    const pressCollectionMode = ref('mold')
     let homeBadgeCountPromise = null
     const statusBarHeight = ref(0)
 
@@ -285,6 +294,7 @@ export default {
     const isAdmin = computed(() => roleKeys.value.includes(ADMIN_ROLE_KEY) || permissionKeys.value.includes(ALL_PERMISSION_KEY))
     const isSupplier = computed(() => roleKeys.value.some((role) => RECONCILE_SUPPLIER_ROLE_KEYS.includes(role)))
     const isProcessor = computed(() => roleKeys.value.some((role) => RECONCILE_PROCESSOR_ROLE_KEYS.includes(role)))
+    const isPressCollectionHome = computed(() => isPressCollectionUser(userInfo.value))
     const roleLabel = computed(() => {
       if (isAdmin.value) return '管理员'
       if (isProcessor.value) return '加工方'
@@ -3720,6 +3730,10 @@ export default {
       if (!canAccess) return
     }
 
+    function handlePressCollectionModeChange(mode) {
+      pressCollectionMode.value = mode === 'alarm' ? 'alarm' : 'mold'
+    }
+
     async function loadRouterMenus() {
       menuLoading.value = true
       menuError.value = ''
@@ -3897,10 +3911,15 @@ export default {
     }
 
     onMounted(() => {
+      uni.$on('pressCollectionModeChange', handlePressCollectionModeChange)
       updateStatusBarHeight()
       checkAuth()
       loadRouterMenus()
       loadHomeBadgeCounts()
+    })
+
+    onUnmounted(() => {
+      uni.$off('pressCollectionModeChange', handlePressCollectionModeChange)
     })
 
     onShow(() => {
@@ -3924,6 +3943,8 @@ export default {
       toggleMenuGroup,
       toggleMenuParent,
       drawerVisible,
+      isPressCollectionHome,
+      pressCollectionMode,
       roleLabel,
       topBarStyle,
       indexPageStyle,
@@ -3943,6 +3964,7 @@ export default {
 .top-title text:last-child { display:none; }
 .top-spacer { width:44px; height:44px; }
 .index-page { position:fixed; left:0; right:0; top:calc(44px + env(safe-area-inset-top)); bottom:calc(108rpx + env(safe-area-inset-bottom)); width:100%; box-sizing:border-box; background:#f4f7fb; overflow:hidden; }
+.press-index-page { overflow-y:auto; -webkit-overflow-scrolling:touch; background:#f4f7fb; }
 .index-page :deep(.page.embedded) { height:100%; min-height:0; }
 .index-page :deep(.page.embedded .bottom-space) { height:24rpx; }
 .count-badge { flex-shrink:0; min-width:38rpx; height:30rpx; margin-left:10rpx; padding:0 10rpx; border-radius:999rpx; background:#2f7df6; color:#fff; font-size:19rpx; line-height:30rpx; font-weight:900; text-align:center; box-sizing:border-box; }

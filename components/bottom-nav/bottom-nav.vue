@@ -48,6 +48,7 @@
 import { computed, onMounted } from 'vue'
 import { useUserStore } from '../../store/user'
 import { canScanBusinessCode, scanBusinessCode } from '../../utils/businessScan'
+import { resolveHomePageUrl } from '../../utils/roleHome'
 
 export default {
   props: {
@@ -70,7 +71,12 @@ export default {
       if (props.current === key) {
         return
       }
-      uni.switchTab({ url })
+      const targetUrl = url === '/pages/index/index' ? resolveHomePageUrl(userStore.userInfo.value || {}) : url
+      if (targetUrl === '/pages/index/index' || targetUrl === '/pages/profile/index') {
+        uni.switchTab({ url: targetUrl })
+        return
+      }
+      uni.reLaunch({ url: targetUrl })
     }
 
     function goHome() {

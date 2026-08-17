@@ -126,6 +126,7 @@ import { useUserStore } from "../../store/user";
 import { useToast } from "../../hooks/useToast";
 import { STORAGE_KEY_TOKEN } from "../../constants/app";
 import { consumePendingScanWorkOrderUrl } from "../../utils/scanWorkOrder";
+import { resolvePostLoginUrl } from "../../utils/roleHome";
 
 const REMEMBER_LOGIN_KEY = "remember_login_credentials";
 
@@ -275,7 +276,10 @@ export default {
                 }
 
                 uni.reLaunch({
-                    url: consumePendingScanWorkOrderUrl() || "/pages/index/index",
+                    url: resolvePostLoginUrl(
+                        userStore.userInfo.value || {},
+                        consumePendingScanWorkOrderUrl(),
+                    ),
                 });
                 return true;
             })();
@@ -330,7 +334,10 @@ export default {
 
                     toast.showSuccessToast("登录成功");
                     uni.reLaunch({
-                        url: consumePendingScanWorkOrderUrl() || "/pages/index/index",
+                        url: resolvePostLoginUrl(
+                            userStore.userInfo.value || {},
+                            consumePendingScanWorkOrderUrl(),
+                        ),
                     });
                 } else {
                     toast.showErrorToast(res.msg || "登录失败");
