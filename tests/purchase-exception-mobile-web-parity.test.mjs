@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const page = readFileSync(new URL('../pages/purchase/aiConversation/index.vue', import.meta.url), 'utf8')
+const runtimeApi = readFileSync(new URL('../pages/purchase/api/purchase/aiWorkbench.js', import.meta.url), 'utf8')
+
+test('采购待办每十秒自动刷新', () => {
+  assert.match(page, /const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 10000/)
+})
 
 test('异常摘要始终显示并由卡片外侧展开收起详情', () => {
   assert.match(page, /class="supplier-exception-card-head" @click="toggleSupplierExceptionTodo\(item\)"/)
@@ -10,14 +15,44 @@ test('异常摘要始终显示并由卡片外侧展开收起详情', () => {
   assert.doesNotMatch(page, /supplier-exception-detail-toolbar/)
 })
 
+test('供应商异常卡片在窄屏内约束长单号和右侧操作区', () => {
+  assert.match(page, /\.synced-todo-list\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  assert.match(page, /\.synced-todo-card\s*\{[\s\S]*?max-width:\s*100%;[\s\S]*?min-width:\s*0;/)
+  assert.match(page, /\.supplier-exception-card-title\s*\{[\s\S]*?flex:\s*1 1 0;[\s\S]*?overflow-wrap:\s*anywhere;/)
+  assert.match(page, /\.supplier-exception-detail-grid text:last-child\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?overflow-wrap:\s*anywhere;/)
+})
+
+test('供应商异常展开区的详情、明细和表单不会撑出卡片', () => {
+  assert.match(page, /\.supplier-exception-card\s*\{[\s\S]*?overflow:\s*hidden;/)
+  assert.match(page, /\.supplier-exception-card-body > view,[\s\S]*?width:\s*100%;[\s\S]*?max-width:\s*100%;[\s\S]*?min-width:\s*0;/)
+  assert.match(page, /\.supplier-exception-detail-section > text:last-child\s*\{[\s\S]*?box-sizing:\s*border-box;[\s\S]*?overflow-wrap:\s*anywhere;/)
+  assert.match(page, /\.supplier-exception-line-list view text:first-child\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?overflow-wrap:\s*anywhere;/)
+  assert.match(page, /\.supplier-exception-form > textarea,[\s\S]*?max-width:\s*100%;[\s\S]*?min-width:\s*0;/)
+})
+
 test('采购异常确认按钮按 Web 端处理结果动态显示', () => {
   assert.match(page, /确认并提交审批/)
   assert.match(page, /decision === 'replacement' \? '确认并生成补货单' : '确认并归档'/)
-  assert.match(page, /return firstText\(item\.subStatus, item\.sub_status\)\.includes\('补发'\) \? '核对并归档' : '生成退货单'/)
+  assert.match(page, /return firstText\(item\.replacementDeliveryNo, item\.replacement_delivery_no\) \? '核对并归档' : '生成退货单'/)
+})
+
+test('换货补发尚未发货时与 Web 一致关闭归档入口', () => {
+  assert.match(page, /function supplierExceptionReplacementAwaitingShipment\(item = \{\}\)/)
+  assert.match(page, /decision === 'replacement' && collaborationMode !== 'deduction' && subStatus\.includes\('补发'\) && !replacementDeliveryNo/)
+  assert.match(page, /supplierExceptionActionKind\(supplierExceptionDetail\) === 'archive' && !supplierExceptionReplacementAwaitingShipment\(supplierExceptionDetail\)/)
+  assert.match(page, /已确认补发，等待供应商发货；供应商发货并完成复检后，再进行归档。/)
+})
+
+test('执行阶段展示确认交期、已审批结果和供应商说明', () => {
+  assert.match(page, /key: 'confirmedDeliveryAt', label: '确认交期'/)
+  assert.match(page, /class="supplier-exception-approved-result"/)
+  assert.match(page, />已审批结果<\/text>/)
+  assert.match(page, />供应商说明<\/text>/)
+  assert.match(page, /订单数量 \$\{orderQuantity\} · 涉及数量 \$\{affectedQuantity\} · 单位 \$\{unit\}/)
 })
 
 test('采购异常确认卡提供 Web 端关键编辑字段并提交草稿值', () => {
-  assert.match(page, />处理方式<\/text>/)
+  assert.doesNotMatch(page, />处理方式<\/text>/)
   assert.match(page, />确认交期<\/text>/)
   assert.match(page, />报价口径<\/text>/)
   assert.match(page, />供应商可见说明<\/text>/)
@@ -25,6 +60,29 @@ test('采购异常确认卡提供 Web 端关键编辑字段并提交草稿值', 
   assert.match(page, /buildSupplierExceptionConfirmPayload\(item, supplierExceptionDraft\.value\)/)
   assert.match(page, /buyerConfirmedDecision: decision/)
   assert.match(page, /buyerConfirmedDeliveryAt: deliveryDate/)
+})
+
+test('确认方案说明和备注使用撑满卡片的紧凑输入框', () => {
+  assert.match(page, /\.supplier-exception-form-row\.textarea-row\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  assert.match(page, /\.supplier-exception-form > textarea,[\s\S]*?width:\s*100%;[\s\S]*?height:\s*112rpx;[\s\S]*?max-height:\s*112rpx;/)
+  assert.match(page, />供应商可见说明<\/text>/)
+  assert.match(page, />内部备注<\/text>/)
+})
+
+test('异常提交使用宽版确认弹窗并在失败时输出完整错误', () => {
+  assert.match(page, /<uni-popup ref="supplierExceptionConfirmPopup" type="center" :is-mask-click="false" @change="handleSupplierExceptionConfirmChange">/)
+  assert.match(page, /\.supplier-exception-confirm-dialog\s*\{[\s\S]*?width:\s*710rpx;[\s\S]*?max-width:\s*calc\(100vw - 32rpx\)/)
+  assert.match(page, /function settleSupplierExceptionConfirmation\(confirmed\)/)
+  assert.match(page, /console\.error\('\[purchase-ai\]\[supplier-exception\] 异常处理提交失败'/)
+  assert.match(page, /response:\s*error\?\.response \|\| error\?\.data \|\| null/)
+})
+
+test('采购页面运行时 API 提供异常确认和归档操作', () => {
+  assert.match(runtimeApi, /async confirmProductionExceptionNegotiation\(payload = \{\}\)/)
+  assert.match(runtimeApi, /production-exception-negotiation\/buyer-confirm/)
+  assert.match(runtimeApi, /async archiveProductionExceptionNegotiation\(payload = \{\}\)/)
+  assert.match(runtimeApi, /production-exception-negotiation\/archive/)
+  assert.match(runtimeApi, /'Idempotency-Key': payload\.idempotencyKey/)
 })
 
 test('采购角色不显示异常 AI 按钮并统一协同类型', () => {

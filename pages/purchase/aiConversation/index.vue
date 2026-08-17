@@ -124,7 +124,24 @@
                           @input="updateSupplierExceptionLine(index, 'unitPrice', $event.detail.value)"
                         />
                       </template>
+                      <text v-else-if="supplierExceptionActionKind(supplierExceptionDetail) === 'archive'" class="supplier-exception-line-summary">
+                        {{ supplierExceptionArchiveLineSummary(line) }}
+                      </text>
                       <text v-else>{{ supplierExceptionLineQuantity(line) }}</text>
+                    </view>
+                  </view>
+                  <view v-if="supplierExceptionShowsApprovedResult(supplierExceptionDetail)" class="supplier-exception-approved-result">
+                    <view>
+                      <text>已审批结果</text>
+                      <text>{{ supplierExceptionApprovedDecisionLabel(supplierExceptionDetail) }}</text>
+                    </view>
+                    <view v-if="supplierExceptionSupplierRemark(supplierExceptionDetail)">
+                      <text>供应商说明</text>
+                      <text>{{ supplierExceptionSupplierRemark(supplierExceptionDetail) }}</text>
+                    </view>
+                    <view v-if="supplierExceptionBuyerRemark(supplierExceptionDetail)">
+                      <text>采购确认说明</text>
+                      <text>{{ supplierExceptionBuyerRemark(supplierExceptionDetail) }}</text>
                     </view>
                   </view>
                   <view v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'start'" class="supplier-exception-form">
@@ -138,12 +155,6 @@
                   </view>
                   <view v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'confirm'" class="supplier-exception-form">
                     <text class="supplier-exception-form-title">确认方案</text>
-                    <view class="supplier-exception-form-row">
-                      <text>处理方式</text>
-                      <picker :value="supplierExceptionDecisionIndex" :range="supplierExceptionDecisionOptions" range-key="label" @change="changeSupplierExceptionDecision">
-                        <view class="supplier-exception-picker-value">{{ supplierExceptionDraft.decisionLabel || '请选择处理方式' }}</view>
-                      </picker>
-                    </view>
                     <view class="supplier-exception-form-row">
                       <text>确认交期</text>
                       <picker mode="date" :value="supplierExceptionDraft.deliveryDate" @change="supplierExceptionDraft.deliveryDate = $event.detail.value">
@@ -180,7 +191,10 @@
                       <textarea v-model="supplierExceptionDraft.internalRemark" maxlength="500" :show-confirm-bar="false" placeholder="可选" />
                     </view>
                   </view>
-                  <label v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'archive'" class="supplier-exception-archive-field">
+                  <label
+                    v-if="supplierExceptionActionKind(supplierExceptionDetail) === 'archive' && !supplierExceptionReplacementAwaitingShipment(supplierExceptionDetail)"
+                    class="supplier-exception-archive-field"
+                  >
                     <text>归档说明</text>
                     <textarea
                       v-model="supplierExceptionArchiveReason"
@@ -1545,6 +1559,17 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="supplierExceptionConfirmPopup" type="center" :is-mask-click="false" @change="handleSupplierExceptionConfirmChange">
+      <view class="supplier-exception-confirm-dialog">
+        <text class="supplier-exception-confirm-title">{{ supplierExceptionConfirmTitle }}</text>
+        <text class="supplier-exception-confirm-content">{{ supplierExceptionConfirmContent }}</text>
+        <view class="supplier-exception-confirm-actions">
+          <button class="cancel" @click="settleSupplierExceptionConfirmation(false)">取消</button>
+          <button class="confirm" @click="settleSupplierExceptionConfirmation(true)">确认</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <purchase-manual-dispatch-sheet
       :order-id="manualDispatchTargetOrderId"
       :open-request="manualDispatchOpenRequest"
@@ -1730,7 +1755,7 @@ const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
 })
 const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
 const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 30000
-const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 5000
+const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 10000
 const toast = useToast()
 
 const currentMode = ref('todo')
@@ -1757,6 +1782,10 @@ const exceptionPopup = ref(null)
 const priceApprovalPopup = ref(null)
 const publishInquiryPopup = ref(null)
 const approvalPopup = ref(null)
+const supplierExceptionConfirmPopup = ref(null)
+const supplierExceptionConfirmTitle = ref('')
+const supplierExceptionConfirmContent = ref('')
+let supplierExceptionConfirmResolver = null
 
 const statusQuery = ref('')
 const statusShipmentIndex = ref(0)
@@ -1882,10 +1911,6 @@ const supplierExceptionDetailLines = computed(() => (
     ? supplierExceptionDraft.value.lineItems
     : normalizeList(supplierExceptionDetail.value?.initialLineItems)
 ))
-const supplierExceptionDecisionOptions = computed(() => supplierExceptionDetail.value
-  ? importedSupplierExceptionDecisionOptions(supplierExceptionDetail.value)
-  : [])
-const supplierExceptionDecisionIndex = computed(() => Math.max(0, supplierExceptionDecisionOptions.value.findIndex((item) => item.value === supplierExceptionDraft.value.decision)))
 const supplierExceptionDraftSettlementMode = computed(() => supplierExceptionBuyerSettlementMode(supplierExceptionDetail.value, supplierExceptionDraft.value.decision))
 const supplierExceptionDraftHasFinancialAdjustment = computed(() => ['line_amount', 'total_amount'].includes(supplierExceptionDraftSettlementMode.value))
 const supplierExceptionDraftCalculatedAmount = computed(() => {
@@ -2207,13 +2232,30 @@ function supplierExceptionActionLabel(item = {}) {
     return decision === 'replacement' ? '确认并生成补货单' : '确认并归档'
   }
   if (kind === 'archive') {
+    if (supplierExceptionReplacementAwaitingShipment(item)) return ''
     const decision = firstText(item.handlingDecision, item.buyerConfirmedDecision, item.buyer_confirmed_decision, item.supplierProposedDecision, item.supplier_proposed_decision, item.decision) || 'replacement'
     if (decision === 'replacement') {
-      return firstText(item.subStatus, item.sub_status).includes('补发') ? '核对并归档' : '生成退货单'
+      return firstText(item.replacementDeliveryNo, item.replacement_delivery_no) ? '核对并归档' : '生成退货单'
     }
     return '确认执行并归档'
   }
   return ''
+}
+
+function supplierExceptionReplacementAwaitingShipment(item = {}) {
+  if (supplierExceptionActionKind(item) !== 'archive') return false
+  const decision = firstText(
+    item.handlingDecision,
+    item.buyerConfirmedDecision,
+    item.buyer_confirmed_decision,
+    item.supplierProposedDecision,
+    item.supplier_proposed_decision,
+    item.decision
+  ) || 'replacement'
+  const collaborationMode = firstText(item.collaborationMode, item.collaboration_mode)
+  const subStatus = firstText(item.subStatus, item.sub_status)
+  const replacementDeliveryNo = firstText(item.replacementDeliveryNo, item.replacement_delivery_no)
+  return decision === 'replacement' && collaborationMode !== 'deduction' && subStatus.includes('补发') && !replacementDeliveryNo
 }
 
 function supplierExceptionModeLabel(item = {}) {
@@ -2233,6 +2275,13 @@ function supplierExceptionQuantityText(item = {}) {
 function supplierExceptionFactEntries(item = {}) {
   if (!item) return []
   const selected = supplierExceptionDetail.value && supplierExceptionKey(item) === supplierExceptionKey(supplierExceptionDetail.value)
+  const sources = supplierExceptionSourceRecords(item)
+  const confirmedDeliveryAt = supplierExceptionFirstRecordValue(sources, [
+    'buyerConfirmedDeliveryAt',
+    'buyer_confirmed_delivery_at',
+    'supplierProposedDeliveryAt',
+    'supplier_proposed_delivery_at'
+  ]) || item.initialDeliveryDate
   return [
     { key: 'exceptionNo', label: '异常单号', value: supplierExceptionTitle(item) },
     { key: 'orderNo', label: '采购单号', value: firstText(item.orderNo, item.order_no, item.purchaseOrderNo, item.purchase_order_no) },
@@ -2240,6 +2289,7 @@ function supplierExceptionFactEntries(item = {}) {
     { key: 'moldNo', label: '模具', value: firstText(item.moldNo, item.mold_no, item.projectNo, item.project_no) },
     { key: 'affectedQty', label: '影响数量', value: supplierExceptionQuantityText(item) },
     { key: 'decision', label: '处理方式', value: supplierExceptionDecisionLabel(selected ? supplierExceptionDraft.value.decision : item.handlingDecision) },
+    { key: 'confirmedDeliveryAt', label: '确认交期', value: formatQuoteDate(confirmedDeliveryAt) },
     { key: 'startedAt', label: '发起日期', value: formatQuoteDate(item.startedAt) },
     { key: 'replacementDeliveryNo', label: '补发单号', value: firstText(item.replacementDeliveryNo, item.replacement_delivery_no) },
     { key: 'archivedAt', label: '归档时间', value: item.archived ? formatQuoteDate(item.archivedAt) : '' }
@@ -2247,6 +2297,7 @@ function supplierExceptionFactEntries(item = {}) {
 }
 
 function supplierExceptionPendingNote(item = {}) {
+  if (supplierExceptionReplacementAwaitingShipment(item)) return '已确认补发，等待供应商发货；供应商发货并完成复检后，再进行归档。'
   const status = firstText(item.status).toLowerCase()
   if (status === 'waiting_internal_approval') return '该异常方案正在审批中，审批完成后会同步到这里。'
   if (['pending_supplier', 'waiting_supplier_reply'].includes(status)) return '已转给供应商处理，等待供应商提交方案。'
@@ -2268,6 +2319,46 @@ function supplierExceptionLineQuantity(line = {}) {
   const quantity = firstText(line.quantity, line.qty, line.buyerConfirmedQuantity, line.buyer_confirmed_quantity, line.supplierProposedQuantity, line.supplier_proposed_quantity, line.orderQuantity, line.order_quantity)
   const unit = firstText(line.unit, line.unitName, line.unit_name)
   return quantity ? `${quantity}${unit}` : '-'
+}
+
+function supplierExceptionArchiveLineSummary(line = {}) {
+  const orderQuantity = firstText(line.orderQuantity, line.order_quantity, line.requestedQuantity, line.requested_quantity) || '-'
+  const affectedQuantity = firstText(line.buyerConfirmedQuantity, line.buyer_confirmed_quantity, line.quantity, line.qty) || '-'
+  const unit = firstText(line.unit, line.unitName, line.unit_name) || '-'
+  return `订单数量 ${orderQuantity} · 涉及数量 ${affectedQuantity} · 单位 ${unit}`
+}
+
+function supplierExceptionShowsApprovedResult(item = {}) {
+  const status = firstText(item.status, item.processStatus, item.process_status).toLowerCase()
+  return supplierExceptionActionKind(item) === 'archive' || ['buyer_confirmed', 'supplier_acknowledged'].includes(status)
+}
+
+function supplierExceptionApprovedDecisionLabel(item = {}) {
+  const sources = supplierExceptionSourceRecords(item)
+  const decision = firstRecordText(sources, [
+    'buyerConfirmedDecision',
+    'buyer_confirmed_decision',
+    'supplierProposedDecision',
+    'supplier_proposed_decision',
+    'decision'
+  ]) || firstText(item.handlingDecision, 'replacement')
+  return supplierExceptionDecisionLabel(decision)
+}
+
+function supplierExceptionSupplierRemark(item = {}) {
+  return firstRecordText(supplierExceptionSourceRecords(item), [
+    'supplierReplyRemark',
+    'supplier_reply_remark',
+    'supplierVisibleRemark',
+    'supplier_visible_remark'
+  ]) || firstText(item.initialRemark)
+}
+
+function supplierExceptionBuyerRemark(item = {}) {
+  return firstRecordText(supplierExceptionSourceRecords(item), [
+    'buyerConfirmedRemark',
+    'buyer_confirmed_remark'
+  ])
 }
 
 function supplierExceptionCardExpanded(item = {}) {
@@ -2314,13 +2405,6 @@ function initializeSupplierExceptionDraft(item = {}) {
     internalRemark: firstRecordText(sources, ['internalRemark', 'internal_remark']),
     lineItems: normalizeList(item.initialLineItems).map((line) => ({ ...line }))
   }
-}
-
-function changeSupplierExceptionDecision(event) {
-  const option = supplierExceptionDecisionOptions.value[Number(event.detail.value)]
-  if (!option) return
-  supplierExceptionDraft.value.decision = option.value
-  supplierExceptionDraft.value.decisionLabel = option.label
 }
 
 function updateSupplierExceptionLine(index, field, value) {
@@ -6992,15 +7076,32 @@ function buildSupplierExceptionArchivePayload(item = {}) {
 function confirmSupplierExceptionAction(item = {}) {
   const label = supplierExceptionActionLabel(item)
   return new Promise((resolve) => {
-    uni.showModal({
-      title: label,
-      content: `确认对 ${supplierExceptionTitle(item)} 执行“${label}”？`,
-      confirmText: '确认',
-      cancelText: '取消',
-      success: (result) => resolve(Boolean(result.confirm)),
-      fail: () => resolve(false)
+    if (supplierExceptionConfirmResolver) supplierExceptionConfirmResolver(false)
+    supplierExceptionConfirmTitle.value = label
+    supplierExceptionConfirmContent.value = `确认对 ${supplierExceptionTitle(item)} 执行“${label}”？`
+    supplierExceptionConfirmResolver = resolve
+    nextTick(() => {
+      if (supplierExceptionConfirmPopup.value?.open) {
+        supplierExceptionConfirmPopup.value.open()
+        return
+      }
+      settleSupplierExceptionConfirmation(false)
     })
   })
+}
+
+function settleSupplierExceptionConfirmation(confirmed) {
+  const resolve = supplierExceptionConfirmResolver
+  supplierExceptionConfirmResolver = null
+  supplierExceptionConfirmPopup.value?.close?.()
+  if (resolve) resolve(Boolean(confirmed))
+}
+
+function handleSupplierExceptionConfirmChange(event = {}) {
+  if (event.show || !supplierExceptionConfirmResolver) return
+  const resolve = supplierExceptionConfirmResolver
+  supplierExceptionConfirmResolver = null
+  resolve(false)
 }
 
 function supplierExceptionActionSuccessText(kind, item = {}) {
@@ -7038,6 +7139,11 @@ async function submitSupplierExceptionAction(item = supplierExceptionDetail.valu
     }
     if (kind === 'archive') payload = buildSupplierExceptionArchivePayload(item)
   } catch (error) {
+    console.error('[purchase-ai][supplier-exception] 提交参数校验失败', {
+      exceptionNo: supplierExceptionTitle(item),
+      kind,
+      error
+    })
     toast.showErrorToast(error?.message || '异常处理信息不完整')
     return
   }
@@ -7050,11 +7156,22 @@ async function submitSupplierExceptionAction(item = supplierExceptionDetail.valu
       : kind === 'confirm'
         ? await purchaseAiWorkbenchApi.confirmProductionExceptionNegotiation(payload)
         : await purchaseAiWorkbenchApi.archiveProductionExceptionNegotiation(payload)
-    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '异常处理提交失败')
+    if (res.code !== API_CODE_SUCCESS) {
+      const submitError = new Error(res.message || '异常处理提交失败')
+      submitError.response = res
+      throw submitError
+    }
     toast.showSuccessToast(supplierExceptionActionSuccessText(kind, item))
     closeSupplierExceptionDetail()
     await Promise.all([loadSupplierExceptionTodos(), loadQualityDispatchTodos()])
   } catch (error) {
+    console.error('[purchase-ai][supplier-exception] 异常处理提交失败', {
+      exceptionNo: supplierExceptionTitle(item),
+      kind,
+      payload,
+      response: error?.response || error?.data || null,
+      error
+    })
     toast.showErrorToast(error?.message || '异常处理提交失败，请刷新后重试。')
   } finally {
     supplierExceptionActionSubmitting.value = false
@@ -8531,12 +8648,18 @@ onUnload(stopTodoAutoRefresh)
   border-color: #fecaca;
 }
 .synced-todo-list {
+  width: 100%;
+  min-width: 0;
   padding: 18rpx 22rpx;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14rpx;
+  box-sizing: border-box;
 }
 .synced-todo-card {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 168rpx;
   margin: 0;
   padding: 18rpx 20rpx 18rpx 24rpx;
@@ -8554,16 +8677,21 @@ onUnload(stopTodoAutoRefresh)
 }
 .supplier-exception-card {
   border-left-color: #ef4444;
+  overflow: hidden;
 }
 .supplier-exception-card.expanded {
   border-color: #f4c7c7;
   background: #fffdfd;
 }
 .supplier-exception-card-head {
+  width: 100%;
+  min-width: 0;
   display: grid;
   gap: 10rpx;
+  box-sizing: border-box;
 }
 .supplier-exception-card-head-main {
+  width: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -8571,14 +8699,17 @@ onUnload(stopTodoAutoRefresh)
   gap: 12rpx;
 }
 .supplier-exception-card-title {
+  flex: 1 1 0;
   min-width: 0;
   color: #0f172a;
   font-size: 27rpx;
   font-weight: 900;
   line-height: 1.3;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 .supplier-exception-card-head-actions {
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8rpx;
@@ -8606,10 +8737,21 @@ onUnload(stopTodoAutoRefresh)
   word-break: break-word;
 }
 .supplier-exception-card-body {
+  width: 100%;
+  min-width: 0;
   padding-top: 16rpx;
   border-top: 1rpx solid #f4d4d7;
   display: grid;
   gap: 16rpx;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.supplier-exception-card-body > view,
+.supplier-exception-card-body > label {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .supplier-exception-next-action {
   justify-self: start;
@@ -8689,11 +8831,17 @@ onUnload(stopTodoAutoRefresh)
   color: #334155;
 }
 .supplier-exception-detail-grid {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1rpx solid #ead7d7;
   border-radius: 10rpx;
+  box-sizing: border-box;
   overflow: hidden;
 }
 .supplier-exception-detail-grid view {
+  width: 100%;
+  min-width: 0;
   min-height: 58rpx;
   padding: 12rpx 14rpx;
   background: #fffafa;
@@ -8713,9 +8861,11 @@ onUnload(stopTodoAutoRefresh)
 }
 .supplier-exception-detail-grid text:last-child {
   flex: 1;
+  min-width: 0;
   color: #0f172a;
   font-size: 22rpx;
   font-weight: 800;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 .supplier-exception-detail-section,
@@ -8725,8 +8875,11 @@ onUnload(stopTodoAutoRefresh)
   margin-top: 16rpx;
 }
 .supplier-exception-detail-section {
+  width: 100%;
+  min-width: 0;
   display: grid;
   gap: 8rpx;
+  box-sizing: border-box;
 }
 .supplier-exception-detail-section > text:first-child,
 .supplier-exception-line-list > text:first-child,
@@ -8736,17 +8889,27 @@ onUnload(stopTodoAutoRefresh)
   font-weight: 900;
 }
 .supplier-exception-detail-section > text:last-child {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 14rpx;
   border: 1rpx solid #e2e8f0;
   border-radius: 10rpx;
   color: #0f172a;
   font-size: 22rpx;
   line-height: 1.55;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 .supplier-exception-line-list {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1rpx solid #dbe4ef;
   border-radius: 10rpx;
+  box-sizing: border-box;
   overflow: hidden;
 }
 .supplier-exception-line-list > text:first-child {
@@ -8755,6 +8918,8 @@ onUnload(stopTodoAutoRefresh)
   background: #f8fafc;
 }
 .supplier-exception-line-list view {
+  width: 100%;
+  min-width: 0;
   padding: 14rpx;
   display: flex;
   align-items: flex-start;
@@ -8762,18 +8927,31 @@ onUnload(stopTodoAutoRefresh)
   gap: 12rpx;
   color: #334155;
   font-size: 21rpx;
+  box-sizing: border-box;
 }
 .supplier-exception-line-list view + view {
   border-top: 1rpx solid #e2e8f0;
 }
 .supplier-exception-line-list view text:first-child {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 .supplier-exception-line-list view text:last-child {
   flex-shrink: 0;
   color: #0f172a;
   font-weight: 900;
+}
+.supplier-exception-line-list view .supplier-exception-line-summary {
+  flex: 1;
+  min-width: 0;
+  color: #475569;
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: right;
+  white-space: normal;
 }
 .supplier-exception-line-input {
   width: 132rpx;
@@ -8793,12 +8971,16 @@ onUnload(stopTodoAutoRefresh)
   font-weight: 700;
 }
 .supplier-exception-form {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   display: grid;
   gap: 12rpx;
   padding: 16rpx;
   border: 1rpx solid #dbe4ef;
   border-radius: 10rpx;
   background: #f8fafc;
+  box-sizing: border-box;
 }
 .supplier-exception-form-title {
   color: #334155;
@@ -8816,9 +8998,15 @@ onUnload(stopTodoAutoRefresh)
 .supplier-exception-form-row > text:first-child {
   flex: 0 0 150rpx;
 }
+.supplier-exception-form > textarea,
 .supplier-exception-form-row textarea {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 112rpx;
   min-height: 112rpx;
+  max-height: 112rpx;
   padding: 12rpx;
   border: 1rpx solid #cbd5e1;
   border-radius: 8rpx;
@@ -8827,11 +9015,16 @@ onUnload(stopTodoAutoRefresh)
   font-size: 22rpx;
   line-height: 1.5;
   box-sizing: border-box;
+  justify-self: stretch;
 }
 .supplier-exception-form-row.textarea-row {
+  width: 100%;
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: 8rpx;
+  box-sizing: border-box;
 }
 .supplier-exception-picker-value,
 .supplier-exception-inline-input {
@@ -8889,7 +9082,39 @@ onUnload(stopTodoAutoRefresh)
   display: grid;
   gap: 10rpx;
 }
+.supplier-exception-approved-result {
+  width: 100%;
+  min-width: 0;
+  padding: 14rpx 16rpx;
+  border: 1rpx solid #cfe4dc;
+  border-radius: 10rpx;
+  background: #f4faf7;
+  display: grid;
+  gap: 10rpx;
+  box-sizing: border-box;
+}
+.supplier-exception-approved-result > view {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 132rpx minmax(0, 1fr);
+  gap: 12rpx;
+  color: #334155;
+  font-size: 21rpx;
+}
+.supplier-exception-approved-result > view text:first-child {
+  color: #166534;
+  font-weight: 900;
+}
+.supplier-exception-approved-result > view text:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .supplier-exception-archive-field textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 144rpx;
   padding: 14rpx;
   border: 1rpx solid #cbd5e1;
@@ -8936,6 +9161,64 @@ onUnload(stopTodoAutoRefresh)
 .supplier-exception-popup-actions .primary {
   background: #3f766b;
   color: #fff;
+}
+.supplier-exception-confirm-dialog {
+  width: 710rpx;
+  max-width: calc(100vw - 32rpx);
+  border-radius: 18rpx;
+  background: #fff;
+  box-sizing: border-box;
+  overflow: hidden;
+  box-shadow: 0 18rpx 60rpx rgba(15, 23, 42, .2);
+}
+.supplier-exception-confirm-title,
+.supplier-exception-confirm-content {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.supplier-exception-confirm-title {
+  padding: 28rpx 30rpx 12rpx;
+  color: #0f172a;
+  font-size: 30rpx;
+  font-weight: 900;
+  line-height: 1.4;
+  text-align: center;
+}
+.supplier-exception-confirm-content {
+  padding: 10rpx 30rpx 30rpx;
+  color: #475569;
+  font-size: 24rpx;
+  line-height: 1.65;
+  text-align: center;
+}
+.supplier-exception-confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1rpx solid #e2e8f0;
+}
+.supplier-exception-confirm-actions button {
+  width: 100%;
+  min-height: 88rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  font-size: 26rpx;
+  box-sizing: border-box;
+}
+.supplier-exception-confirm-actions button::after {
+  border: 0;
+}
+.supplier-exception-confirm-actions .cancel {
+  color: #334155;
+}
+.supplier-exception-confirm-actions .confirm {
+  border-left: 1rpx solid #e2e8f0;
+  color: #1677ff;
+  font-weight: 800;
 }
 .supplier-exception-popup-head button::after,
 .supplier-exception-popup-actions button::after {

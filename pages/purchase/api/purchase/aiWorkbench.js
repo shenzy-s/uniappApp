@@ -116,6 +116,29 @@ function failure(error, fallback, defaults = {}) {
   }
 }
 
+function assertErpSuccess(response = {}, fallback = '请求失败') {
+  const source = record(response)
+  const code = Number(source.code)
+  if (
+    source.success === false ||
+    (source.code !== undefined && Number.isFinite(code) && code !== 0 && code !== API_CODE_SUCCESS)
+  ) {
+    throw new Error(source.message || source.msg || fallback)
+  }
+}
+
+async function submitProductionExceptionAction(url, payload = {}, fallback = '异常处理提交失败') {
+  const data = await http.post(url, payload, {
+    timeout: 120000,
+    header: {
+      ...procurementAuthHeader(),
+      ...(payload.idempotencyKey ? { 'Idempotency-Key': payload.idempotencyKey } : {}),
+    },
+  })
+  assertErpSuccess(data, fallback)
+  return success(data?.data || data)
+}
+
 function normalizeState(response = {}) {
   return response.state || response.data?.state || {}
 }
@@ -423,26 +446,37 @@ export const purchaseAiWorkbenchApi = {
 
   async startProductionExceptionNegotiation(payload = {}) {
     try {
-      const data = await http.post(
+      return await submitProductionExceptionAction(
         '/api/agent/procurement/actions/production-exception-negotiation',
         payload,
-        {
-          timeout: 120000,
-          header: {
-            ...procurementAuthHeader(),
-            ...(payload.idempotencyKey ? { 'Idempotency-Key': payload.idempotencyKey } : {}),
-          },
-        },
+        '确认并发起协商失败'
       )
-      if (
-        data?.success === false ||
-        (typeof data?.code === 'number' && ![0, 200].includes(data.code))
-      ) {
-        throw new Error(data.message || data.msg || '确认并发起协商失败')
-      }
-      return success(data?.data ?? data)
     } catch (error) {
       return failure(error, '确认并发起协商失败')
+    }
+  },
+
+  async confirmProductionExceptionNegotiation(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation/buyer-confirm',
+        payload,
+        '确认供应商异常方案失败'
+      )
+    } catch (error) {
+      return failure(error, '确认供应商异常方案失败')
+    }
+  },
+
+  async archiveProductionExceptionNegotiation(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation/archive',
+        payload,
+        '归档供应商异常失败'
+      )
+    } catch (error) {
+      return failure(error, '归档供应商异常失败')
     }
   },
 
