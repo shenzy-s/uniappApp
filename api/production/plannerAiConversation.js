@@ -486,15 +486,20 @@ export const productionPlannerAiConversationApi = {
 
   async previewCostSheet(sessionId, filePath, options = {}) {
     try {
+      const plannedDueTime = firstText(options.plannedDueTime, options.planned_due_time)
+      const preplanGranularity = firstText(options.preplanGranularity, options.preplan_granularity, 'face')
+      const formData = {
+        fileName: options.fileName || '',
+        sheetScope: options.sheetScope || 'first',
+        previewLimit: String(options.previewLimit || 200),
+        preplanGranularity
+      }
+      if (plannedDueTime) formData.plannedDueTime = plannedDueTime
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preview`,
         filePath,
         fileName: options.fileName || '',
-        formData: {
-          fileName: options.fileName || '',
-          sheetScope: options.sheetScope || 'first',
-          previewLimit: String(options.previewLimit || 200)
-        },
+        formData,
         timeout: 600000
       })
       return success(data)

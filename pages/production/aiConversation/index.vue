@@ -1729,6 +1729,56 @@
       </view>
     </uni-popup>
 
+    <uni-popup ref="costSheetDueDialog" type="center" background-color="transparent" :is-mask-click="false">
+      <view class="cost-sheet-due-dialog">
+        <view class="cost-sheet-due-head">
+          <view>
+            <text class="cost-sheet-due-kicker">核算清单统一预排产</text>
+            <text class="cost-sheet-due-title">填写本批预排产交期</text>
+          </view>
+          <button @click="cancelCostSheetPreplanOptions">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <view class="cost-sheet-due-body">
+          <view class="cost-sheet-due-field">
+            <text>预排产交期（必填）</text>
+            <view class="cost-sheet-due-picker-row">
+              <picker mode="date" :value="costSheetDueDate" @change="changeCostSheetDueDate">
+                <view :class="costSheetDueDate ? 'cost-sheet-due-picker' : 'cost-sheet-due-picker placeholder'">
+                  {{ costSheetDueDate || '年/月/日' }}
+                </view>
+              </picker>
+              <picker mode="time" :value="costSheetDueTime" @change="changeCostSheetDueTime">
+                <view :class="costSheetDueTime ? 'cost-sheet-due-picker' : 'cost-sheet-due-picker placeholder'">
+                  {{ costSheetDueTime || '--:--' }}
+                </view>
+              </picker>
+            </view>
+          </view>
+          <view class="cost-sheet-due-field">
+            <text>预排方式</text>
+            <view class="cost-sheet-mode-options">
+              <button
+                v-for="item in costSheetPreplanGranularityOptions"
+                :key="item.value"
+                :class="costSheetPreplanGranularity === item.value ? 'active' : ''"
+                @click="costSheetPreplanGranularity = item.value"
+              >
+                <view></view>
+                <text>{{ item.label }}</text>
+              </button>
+            </view>
+          </view>
+          <text class="cost-sheet-due-tip">本次填写的时间和预排方式将应用于整批核算清单；按工序会生成工序级预排建议。</text>
+        </view>
+        <view class="cost-sheet-due-foot">
+          <button @click="cancelCostSheetPreplanOptions">取消</button>
+          <button class="primary" :disabled="!canConfirmCostSheetDue" @click="confirmCostSheetPreplanOptions">开始统一预排产</button>
+        </view>
+      </view>
+    </uni-popup>
+
     <uni-popup ref="preplanDialog" type="center" background-color="transparent">
       <view class="preplan-dialog">
         <view class="preplan-dialog-head">
@@ -2187,6 +2237,15 @@ const selectedPickerItem = ref(null)
 const selectedPickerItems = ref([])
 const costSheetPreviewDialog = ref(null)
 const activeCostSheetPreview = ref({})
+const costSheetDueDialog = ref(null)
+const costSheetDueDate = ref(todayDateText())
+const costSheetDueTime = ref(currentTimeText())
+const costSheetPreplanGranularity = ref('face')
+const costSheetPreplanGranularityOptions = [
+  { label: '按面别（默认）', value: 'face' },
+  { label: '按工序', value: 'operation' }
+]
+const canConfirmCostSheetDue = computed(() => Boolean(costSheetDueDate.value && costSheetDueTime.value))
 const preplanDialog = ref(null)
 const activePreplanSection = ref({})
 const preplanDueOpen = ref(false)
@@ -2200,6 +2259,7 @@ const awardDialog = ref(null)
 const activeAwardAction = ref({})
 const awardSubmitting = ref(false)
 const awardForm = ref({ note: '' })
+let costSheetDueResolver = null
 const ganttLoading = ref(false)
 const ganttBarsLoading = ref(false)
 const ganttPlanRows = ref([])
@@ -3311,6 +3371,49 @@ function changeUploadType(type) {
     selectedFile.value = null
   }
 }
+function changeCostSheetDueDate(event) {
+  costSheetDueDate.value = event?.detail?.value || ''
+}
+function changeCostSheetDueTime(event) {
+  costSheetDueTime.value = event?.detail?.value || ''
+}
+function costSheetPlannedDueTimeText() {
+  if (!costSheetDueDate.value || !costSheetDueTime.value) return ''
+  return `${costSheetDueDate.value} ${costSheetDueTime.value}:00`
+}
+function closeCostSheetDueDialog() {
+  costSheetDueDialog.value?.close?.()
+}
+function cancelCostSheetPreplanOptions() {
+  const resolve = costSheetDueResolver
+  costSheetDueResolver = null
+  closeCostSheetDueDialog()
+  resolve?.(null)
+}
+function confirmCostSheetPreplanOptions() {
+  if (!canConfirmCostSheetDue.value) {
+    uni.showToast({ title: '请先填写预排产交期', icon: 'none' })
+    return
+  }
+  const resolve = costSheetDueResolver
+  costSheetDueResolver = null
+  closeCostSheetDueDialog()
+  resolve?.({
+    plannedDueTime: costSheetPlannedDueTimeText(),
+    preplanGranularity: costSheetPreplanGranularity.value || 'face'
+  })
+}
+function requestCostSheetPreplanOptions() {
+  costSheetDueResolver?.(null)
+  costSheetDueResolver = null
+  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
+  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
+  costSheetPreplanGranularity.value = costSheetPreplanGranularity.value || 'face'
+  return new Promise((resolve) => {
+    costSheetDueResolver = resolve
+    costSheetDueDialog.value?.open?.()
+  })
+}
 async function uploadFileAsNewChat(file, content = '') {
   if (!file || (sending.value && !uploadSubmitting.value)) return
   const filePath = uploadFilePath(file)
@@ -3323,6 +3426,8 @@ async function uploadFileAsNewChat(file, content = '') {
   const currentRule = uploadFileRule(currentUploadType)
   const fileName = uploadFileName(file)
   const fileLabel = currentRule.label
+  const costSheetPreplanOptions = currentUploadType === 'costSheet' ? await requestCostSheetPreplanOptions() : null
+  if (currentUploadType === 'costSheet' && !costSheetPreplanOptions) return
   const userText = `${fileLabel}：${fileName}${content ? `\n${content}` : ''}`
   const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   activeUploadViewToken.value = uploadViewToken
@@ -3361,7 +3466,11 @@ async function uploadFileAsNewChat(file, content = '') {
     }
     let uploadRes = currentUploadType === 'moldZip'
       ? await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
-      : await productionPlannerAiConversationApi.previewCostSheet(uploadSessionId, filePath)
+      : await productionPlannerAiConversationApi.previewCostSheet(uploadSessionId, filePath, {
+          fileName,
+          plannedDueTime: costSheetPreplanOptions.plannedDueTime,
+          preplanGranularity: costSheetPreplanOptions.preplanGranularity
+        })
     if (uploadRes.code !== API_CODE_SUCCESS) {
       if (currentUploadType === 'moldZip') {
         const recoveredRes = await recoverMoldZipUploadResult(uploadSessionId, fileName).catch(() => null)
@@ -4040,6 +4149,10 @@ async function chooseFile() {
     const file = await normalizeChosenUploadFile(res)
     if (!file) return
     if (!validateUploadFile(file, uploadType.value)) return
+    if (loadingShown) {
+      uni.hideLoading()
+      loadingShown = false
+    }
     await uploadFileAsNewChat(file, inputText.value.trim())
   } catch (error) {
     if (loadingShown) {
@@ -4678,6 +4791,13 @@ function todayDateText() {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${date.getFullYear()}-${month}-${day}`
+}
+
+function currentTimeText() {
+  const date = new Date()
+  const hour = String(date.getHours()).padStart(2, '0')
+  const minute = String(date.getMinutes()).padStart(2, '0')
+  return `${hour}:${minute}`
 }
 
 function togglePlannerTools() {
@@ -10449,11 +10569,13 @@ onShow(() => {
 .gantt-time-bar.outsourced { background:#ff4d4f; }
 .cost-sheet-preplan-card { margin-top:14rpx; padding:16rpx; border:1rpx solid #d8e2ee; border-radius:14rpx; background:#f0f5fa; box-sizing:border-box; box-shadow:0 8rpx 18rpx rgba(15,23,42,.04); }
 .cost-sheet-preplan-head { display:flex; align-items:center; gap:12rpx; min-width:0; }
-.cost-sheet-preplan-icon { flex:0 0 auto; width:52rpx; height:52rpx; border-radius:13rpx; background:#dcefe8; display:flex; align-items:center; justify-content:center; }
+.cost-sheet-preplan-icon { flex:0 0 auto; width:52rpx; height:52rpx; margin-right:12rpx; border-radius:13rpx; background:#dcefe8; display:flex; align-items:center; justify-content:center; }
 .cost-sheet-preplan-head > view:nth-child(2) { flex:1; min-width:0; display:grid; gap:4rpx; }
+.cost-sheet-preplan-head > view:nth-child(2):not(:last-child) { margin-right:12rpx; }
 .cost-sheet-preplan-head text:first-child { color:#0f172a; font-size:23rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-preplan-head > view:nth-child(2) text:first-child { margin-bottom:4rpx; }
 .cost-sheet-preplan-head text:last-child { color:#64748b; font-size:20rpx; line-height:1.35; }
-.cost-sheet-open-btn { flex:0 0 auto; width:auto; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#dbeafe; color:#1d4ed8; font-size:20rpx; font-weight:900; line-height:52rpx; }
+.cost-sheet-open-btn { flex:0 0 auto; width:auto; height:52rpx; min-height:52rpx; margin:0 0 0 12rpx; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#dbeafe; color:#1d4ed8; font-size:20rpx; font-weight:900; line-height:52rpx; }
 .cost-sheet-preview-summary { min-height:58rpx; margin-top:14rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:10rpx; box-sizing:border-box; }
 .cost-sheet-preview-summary text:first-child { flex:0 0 auto; color:#0f172a; font-size:21rpx; font-weight:900; }
 .cost-sheet-preview-summary text:nth-child(2) { flex:1; min-width:0; color:#64748b; font-size:20rpx; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -10483,8 +10605,9 @@ onShow(() => {
 .mold-zip-progress-head { display:flex; align-items:center; gap:12rpx; }
 .mold-zip-progress-head > view:nth-child(2) { flex:1; min-width:0; display:grid; gap:4rpx; }
 .mold-zip-progress-head > view:nth-child(2) text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mold-zip-progress-head > view:nth-child(2) text:first-child { margin-bottom:4rpx; }
 .mold-zip-progress-head > view:nth-child(2) text:last-child { color:#64748b; font-size:19rpx; font-weight:800; }
-.mold-zip-status { flex:0 0 auto; max-width:150rpx; height:40rpx; padding:0 12rpx; border:1rpx solid rgba(37,99,235,.22); border-radius:999rpx; background:#fff; color:#2563eb; font-size:19rpx; font-weight:900; line-height:38rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.mold-zip-status { flex:0 0 auto; max-width:150rpx; height:40rpx; margin-left:12rpx; padding:0 12rpx; border:1rpx solid rgba(37,99,235,.22); border-radius:999rpx; background:#fff; color:#2563eb; font-size:19rpx; font-weight:900; line-height:38rpx; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
 .mold-zip-progress-card.is-success .mold-zip-status { border-color:#bbf7d0; color:#16a34a; }
 .mold-zip-progress-card.is-warning .mold-zip-status { border-color:#fde68a; color:#d97706; }
 .mold-zip-progress-card.is-error .mold-zip-status { border-color:#fecaca; color:#dc2626; }
@@ -10517,6 +10640,30 @@ onShow(() => {
 .preview-head text { color:#64748b; font-weight:900; }
 .preview-dialog-foot { flex:0 0 auto; padding:12rpx 28rpx; border-top:1rpx solid #e2e8f0; }
 .preview-dialog-foot text { color:#64748b; font-size:20rpx; }
+.cost-sheet-due-dialog { width:calc(100vw - 64rpx); max-width:760rpx; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 90rpx rgba(15,23,42,.28); overflow:hidden; }
+.cost-sheet-due-head { padding:24rpx 28rpx 18rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.cost-sheet-due-head > view { flex:1; min-width:0; display:grid; gap:6rpx; }
+.cost-sheet-due-kicker { color:#64748b; font-size:21rpx; line-height:1.25; font-weight:800; }
+.cost-sheet-due-title { color:#0f172a; font-size:32rpx; line-height:1.25; font-weight:900; }
+.cost-sheet-due-head > button { flex:0 0 auto; width:58rpx; height:58rpx; min-height:58rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.cost-sheet-due-body { padding:22rpx 28rpx 24rpx; display:grid; gap:18rpx; box-sizing:border-box; }
+.cost-sheet-due-field { display:grid; gap:10rpx; }
+.cost-sheet-due-field > text { color:#334155; font-size:22rpx; line-height:1.3; font-weight:900; }
+.cost-sheet-due-picker-row { display:grid; grid-template-columns:1.2fr .8fr; gap:14rpx; }
+.cost-sheet-due-picker-row picker { min-width:0; }
+.cost-sheet-due-picker { width:100%; height:62rpx; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; line-height:62rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-due-picker.placeholder { color:#94a3b8; }
+.cost-sheet-mode-options { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
+.cost-sheet-mode-options button { height:64rpx; min-height:64rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:flex-start; gap:12rpx; color:#475569; font-size:22rpx; line-height:64rpx; font-weight:800; box-sizing:border-box; }
+.cost-sheet-mode-options button view { flex:0 0 auto; width:22rpx; height:22rpx; border:2rpx solid #cbd5e1; border-radius:50%; box-sizing:border-box; }
+.cost-sheet-mode-options button text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-mode-options button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
+.cost-sheet-mode-options button.active view { border:7rpx solid #1d4ed8; background:#fff; }
+.cost-sheet-due-tip { color:#64748b; font-size:21rpx; line-height:1.55; }
+.cost-sheet-due-foot { padding:16rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#f8fafc; display:flex; justify-content:flex-end; gap:12rpx; box-sizing:border-box; }
+.cost-sheet-due-foot button { height:58rpx; min-height:58rpx; margin:0; padding:0 24rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; line-height:58rpx; font-weight:900; }
+.cost-sheet-due-foot button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.cost-sheet-due-foot button[disabled] { opacity:.55; }
 .preplan-dialog { width:calc(100vw - 64rpx); max-width:980rpx; height:70vh; max-height:70vh; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 90rpx rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; }
 .preplan-dialog-head { flex:0 0 auto; padding:22rpx 26rpx 20rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
 .preplan-dialog-kicker { display:block; color:#64748b; font-size:21rpx; line-height:1.3; }

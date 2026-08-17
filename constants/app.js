@@ -1,5 +1,5 @@
 // Change only this value when switching the backend used by H5, Android and iOS.
-export const ACTIVE_ENV = 'test'
+export const ACTIVE_ENV = 'production'
 
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
@@ -29,8 +29,8 @@ const ENV_CONFIG = Object.freeze({
     }),
     services: Object.freeze({
       pressCollectionApi: Object.freeze({
-        protocol: 'http',
-        host: '58.56.142.254',
+        protocol: 'https',
+        host: 'www.2007rlj.com',
         port: 8713,
         basePath: '/api'
       })
