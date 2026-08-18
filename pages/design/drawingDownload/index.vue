@@ -18,6 +18,7 @@ import { attachedOrderCostingApi } from '../../../api/purchase/attachedOrderCost
 const DRAWING_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'])
 const DRAWING_LOCAL_SAVE_MESSAGE = '已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件'
 const DRAWING_DOCUMENT_OPEN_MESSAGE = '图纸已打开，可通过右上角菜单保存或转发'
+const DRAWING_DOWNLOAD_WEB_MESSAGE = '请前往web端进行下载'
 
 const loading = ref(false)
 const done = ref(false)
@@ -31,10 +32,17 @@ onLoad((query = {}) => {
 })
 
 function normalizeQuery(query = {}) {
+  const resourceId = decode(query.drawingResourceId || query.drawing_resource_id || query.resourceId || query.resource_id)
+  const urls = drawingCandidateUrls([
+    decode(query.url),
+    decode(query.fallbackUrl || query.fallback_url),
+    drawingResourceDownloadUrl(resourceId),
+  ])
   return {
     taskId: decode(query.taskId),
     detailId: decode(query.detailId),
-    url: decode(query.url),
+    url: urls[0] || '',
+    urls,
     fileName: decode(query.fileName) || 'drawing',
   }
 }
@@ -52,8 +60,30 @@ function fileExtensionFrom(value = '') {
   return (text.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase()
 }
 
+function normalizeDrawingResourceUrl(url = '') {
+  const text = String(url || '').trim()
+  if (!text || text.startsWith('\\\\')) return ''
+  return text.replace(/(\/purchase\/drawing\/resource\/[^/?#]+)\/preview(?=([?#]|$))/i, '$1/download')
+}
+
+function drawingResourceDownloadUrl(resourceId = '') {
+  return resourceId ? `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/download` : ''
+}
+
+function drawingCandidateUrls(values = []) {
+  const urls = []
+  for (const value of values) {
+    const text = String(value || '').trim()
+    if (!text || text.startsWith('\\\\')) continue
+    const candidate = normalizeDrawingResourceUrl(text)
+    if (candidate && !urls.includes(candidate)) urls.push(candidate)
+  }
+  return urls
+}
+
 function drawingFileExtension(filePath = '') {
-  return fileExtensionFrom(params.value.fileName) || fileExtensionFrom(params.value.url) || fileExtensionFrom(filePath)
+  const urlWithExtension = (params.value.urls || []).find((url) => fileExtensionFrom(url))
+  return fileExtensionFrom(params.value.fileName) || fileExtensionFrom(urlWithExtension) || fileExtensionFrom(filePath)
 }
 
 function drawingDocumentFileType(extension = '') {
@@ -62,6 +92,32 @@ function drawingDocumentFileType(extension = '') {
 
 function isDrawingImage(filePath = '') {
   return DRAWING_IMAGE_EXTENSIONS.has(drawingFileExtension(filePath))
+}
+
+function imageExtensionFromBytes(bytes) {
+  if (!bytes?.length) return ''
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'gif'
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return 'bmp'
+  const header = String.fromCharCode(...Array.from(bytes.slice(0, 12)))
+  return header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP' ? 'webp' : ''
+}
+
+function readDrawingFileImageExtension(filePath = '') {
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  if (!fs?.readFile || !filePath) return Promise.resolve('')
+  return new Promise((resolve) => {
+    fs.readFile({
+      filePath,
+      success: (result) => {
+        const buffer = result.data
+        const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array([])
+        resolve(imageExtensionFromBytes(bytes))
+      },
+      fail: () => resolve('')
+    })
+  })
 }
 
 function toast(text, icon = 'none', duration = 3000) {
@@ -82,6 +138,23 @@ function saveImageToAlbum(filePath) {
       filePath,
       success: resolve,
       fail: reject,
+    })
+  })
+}
+
+function copyDrawingImageWithExtension(filePath = '', extension = '') {
+  const ext = String(extension || '').toLowerCase()
+  if (!filePath || !ext || new RegExp(`\\.${ext}(?:[?#].*)?$`, 'i').test(filePath)) return Promise.resolve(filePath)
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  const userDataPath = globalThis.wx?.env?.USER_DATA_PATH
+  if (!fs?.copyFile || !userDataPath) return Promise.resolve(filePath)
+  return new Promise((resolve) => {
+    const target = `${userDataPath}/attached-order-drawing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+    fs.copyFile({
+      srcPath: filePath,
+      destPath: target,
+      success: () => resolve(target),
+      fail: () => resolve(filePath)
     })
   })
 }
@@ -124,9 +197,10 @@ function saveLocalFile(filePath) {
   })
 }
 
-async function handleImageFile(filePath) {
+async function handleImageFile(filePath, extension = '') {
   try {
-    await saveImageToAlbum(filePath)
+    const imagePath = await copyDrawingImageWithExtension(filePath, extension)
+    await saveImageToAlbum(imagePath)
     toast('图纸已保存到相册', 'success', 2500)
     title.value = '图纸已保存'
     message.value = '图片图纸已保存到手机相册。'
@@ -174,8 +248,10 @@ function openDocumentFile(filePath, fileType = '') {
 
 async function handleDownloadedFile(filePath = '') {
   if (!filePath) throw new Error('图纸下载失败')
-  if (isDrawingImage(filePath)) {
-    await handleImageFile(filePath)
+  const knownImageExtension = isDrawingImage(filePath) ? drawingDocumentFileType(drawingFileExtension(filePath)) || 'png' : ''
+  const imageExtension = knownImageExtension || await readDrawingFileImageExtension(filePath)
+  if (imageExtension) {
+    await handleImageFile(filePath, imageExtension)
     return
   }
   await openDocumentFile(filePath, drawingDocumentFileType(drawingFileExtension(filePath)))
@@ -183,10 +259,10 @@ async function handleDownloadedFile(filePath = '') {
 
 async function download() {
   if (loading.value) return
-  const { taskId, detailId, url } = params.value
-  if ((!taskId || !detailId) && !url) {
+  const urls = Array.isArray(params.value.urls) ? params.value.urls : []
+  if (!urls.length) {
     title.value = '缺少下载地址'
-    message.value = '当前图纸缺少可下载地址。'
+    message.value = DRAWING_DOWNLOAD_WEB_MESSAGE
     return
   }
   loading.value = true
@@ -196,22 +272,22 @@ async function download() {
   uni.showLoading({ title: '下载图纸', mask: true })
   try {
     let filePath = ''
-    if (taskId && detailId) {
+    let lastError = null
+    for (const candidateUrl of urls) {
+      if (filePath) break
       try {
-        filePath = await attachedOrderCostingApi.downloadDetailDrawing(taskId, detailId)
+        filePath = await attachedOrderCostingApi.downloadByUrl(candidateUrl)
       } catch (reason) {
-        if (!url) throw reason
-        filePath = await attachedOrderCostingApi.downloadByUrl(url)
+        lastError = reason
       }
-    } else {
-      filePath = await attachedOrderCostingApi.downloadByUrl(url)
     }
+    if (!filePath && lastError) throw lastError
     uni.hideLoading()
     await handleDownloadedFile(filePath)
   } catch (reason) {
     uni.hideLoading()
     title.value = '图纸下载失败'
-    message.value = reason?.message || '图纸下载失败，请稍后重试。'
+    message.value = DRAWING_DOWNLOAD_WEB_MESSAGE
     toast(message.value)
   } finally {
     loading.value = false

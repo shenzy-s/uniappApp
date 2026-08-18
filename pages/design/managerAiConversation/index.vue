@@ -35,7 +35,7 @@
             <text class="view-title">{{ managerLabel }}待办事项</text>
           </view>
 
-          <view class="drawing-anomaly-panel">
+          <view v-if="managerRoleKey !== 'mold_manager'" class="drawing-anomaly-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">图纸型号异常待办</text>
@@ -106,7 +106,7 @@
             </view>
           </view>
 
-          <view v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
+          <view v-if="managerRoleKey !== 'mold_manager' && (qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length)" class="quality-dispatch-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
@@ -161,41 +161,11 @@
             <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
           </view>
 
-          <view v-if="erpTodoError || erpTodoRows.length" class="erp-panel">
-            <view class="panel-head">
-              <view>
-                <text class="panel-title">ERP 业务待办</text>
-                <text class="panel-subtitle">{{ erpTodoLoading ? '正在读取' : `${displayErpTodoRows.length} 项需要处理` }}</text>
-              </view>
-              <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
-                <uni-icons type="list" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
-            </view>
-            <view v-if="erpTodoError && !displayErpTodoRows.length" class="state-card error">{{ erpTodoError }}</view>
-            <view v-else-if="erpTodoLoading && !displayErpTodoRows.length" class="state-card">正在读取 ERP 业务待办...</view>
-            <view v-else-if="displayErpTodoRows.length" class="erp-list">
-              <button
-                v-for="todo in displayErpTodoRows"
-                :key="approvalKey(todo)"
-                class="erp-card"
-                @click="openRoleQueueTask(todo)"
-              >
-                <view class="erp-card-main">
-                  <text>{{ approvalRequestNo(todo) }}</text>
-                  <text>设计审批: {{ approvalRequestNo(todo) }}</text>
-                </view>
-                <text>{{ approvalTitle(todo) }}</text>
-              </button>
-            </view>
-            <view v-else class="state-card">暂无 ERP 业务待办。</view>
-          </view>
-
           <view v-if="managerRoleKey === 'mold_manager' || roleQueueError || visibleRoleTasks.length" class="task-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">没有需要处理的任务卡</text>
+                <text class="panel-subtitle">{{ visibleRoleTasks.length ? `${visibleRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
               <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -1131,7 +1101,6 @@ const designManagerPromptGroups = [
 
 const todoBusy = computed(() => drawingAnomalyLoading.value || qualityDispatchLoading.value || erpTodoLoading.value || roleQueueLoading.value || approvalLoading.value)
 const canSend = computed(() => (inputText.value.trim().length > 0 || !!selectedFile.value) && !sending.value && !approvalActionLoading.value)
-const displayErpTodoRows = computed(() => erpTodoRows.value)
 const approvalToolRows = computed(() => mergeApprovalRows(approvalRows.value))
 const approvalTotalText = computed(() => Math.max(approvalToolRows.value.length, Number(approvalTotal.value) || 0))
 const approvalMaterialSections = computed(() => approvalWidgetSections(activeApprovalWidget.value).filter(isMaterialDetailSection))
@@ -1146,9 +1115,10 @@ const approvalExpectedDateField = computed(() => normalizeList(activeApprovalInt
 const approvalExpectedDateRequired = computed(() => approvalExpectedDateField.value?.required === true)
 const approvalExpectedDateLabel = computed(() => firstText(approvalExpectedDateField.value?.label, '最终要求到货日期'))
 const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeIdleRow.value), `有${activeIdleCandidates.value.length}条闲置料可匹配，请确认是否使用闲置料后再下单`))
-const visibleRoleTasks = computed(() => managerRoleKey.value === 'mold_manager'
-  ? roleQueueItems.value
-  : roleQueueItems.value.filter((task) => !isApprovalLikeTask(task)))
+const visibleRoleTasks = computed(() => {
+  const baseTasks = roleQueueItems.value.filter((task) => !isApprovalLikeTask(task))
+  return mergeAttachedOrderCostingTasks(baseTasks, erpTodoRows.value, approvalRows.value)
+})
 const activeApprovalConfig = computed(() => record(approvalConfigs.value[designApprovalErpType(activeDesignApprovalType.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
 const sheetTypeLabel = computed(() => {
@@ -1557,7 +1527,7 @@ function isAttachedOrderCostingTask(task = {}) {
   ].map((item) => firstText(item)).join(' ')
   return titleText.includes('附图方料人工核价')
 }
-function attachedOrderCostingTodoId(task = {}) {
+function attachedOrderCostingTaskIdentity(task = {}) {
   const payload = payloadOf(task)
   return firstText(
     task.todoId,
@@ -1569,23 +1539,68 @@ function attachedOrderCostingTodoId(task = {}) {
     task.taskId,
     task.task_id,
     payload.taskId,
-    payload.task_id
+    payload.task_id,
+    task.businessId,
+    task.business_id,
+    payload.businessId,
+    payload.business_id,
+    approvalRequestNo(task)
+  )
+}
+function mergeAttachedOrderCostingTasks(baseTasks = [], ...candidateGroups) {
+  const merged = normalizeList(baseTasks)
+  const seen = new Set(
+    merged
+      .filter(isAttachedOrderCostingTask)
+      .map(attachedOrderCostingTaskIdentity)
+      .filter(Boolean)
+  )
+  candidateGroups.flatMap(normalizeList).forEach((task) => {
+    if (!isAttachedOrderCostingTask(task)) return
+    const key = attachedOrderCostingTaskIdentity(task)
+    if (key && seen.has(key)) return
+    if (key) seen.add(key)
+    merged.push(task)
+  })
+  return merged
+}
+function attachedOrderCostingTodoId(task = {}) {
+  const payload = payloadOf(task)
+  return firstText(
+    task.todoId,
+    task.todo_id,
+    payload.todoId,
+    payload.todo_id
+  )
+}
+function attachedOrderCostingTaskId(task = {}) {
+  const payload = payloadOf(task)
+  return firstText(
+    task.taskId,
+    task.task_id,
+    payload.taskId,
+    payload.task_id,
+    task.businessId,
+    task.business_id,
+    payload.businessId,
+    payload.business_id
   )
 }
 async function openRoleQueueTask(task = {}) {
   if (isAttachedOrderCostingTask(task)) {
     const todoId = attachedOrderCostingTodoId(task)
-    if (!todoId) {
+    const taskId = attachedOrderCostingTaskId(task)
+    if (!todoId && !taskId) {
       toast.showErrorToast('缺少核价待办 ID，请刷新后重试')
       return
     }
-    attachedOrderCostingPopup.value?.open(todoId)
+    attachedOrderCostingPopup.value?.open(todoId, { taskId })
     return
   }
   await openApprovalDetail(task)
 }
 async function handleAttachedOrderCostingUpdated() {
-  await loadRoleQueue()
+  await loadTodoPage()
 }
 function designOrderId(row) { return firstText(row.requestId, row.request_id, row.id, row.requestNo, row.request_no) }
 function designOrderNo(row) {
@@ -2493,8 +2508,13 @@ function loadTodoPage() {
   if (todoLoadPromise) return todoLoadPromise
 
   todoLoadPromise = (async () => {
-    await Promise.all([loadQualityDispatchTodos(), loadErpRoleTodos(), loadApprovalInbox()])
-    await loadDrawingAnomalyTodos()
+    const isMoldManager = managerRoleKey.value === 'mold_manager'
+    await Promise.all([
+      loadErpRoleTodos(),
+      loadApprovalInbox(),
+      ...(isMoldManager ? [] : [loadQualityDispatchTodos()])
+    ])
+    if (!isMoldManager) await loadDrawingAnomalyTodos()
     await loadRoleQueue()
   })()
   return todoLoadPromise.finally(() => {
@@ -3953,11 +3973,12 @@ async function openApprovalDetail(row) {
   const resolvedRow = await resolveCurrentApprovalRow(row, !approvalTaskIdFromSource(row))
   if (isAttachedOrderCostingTask(resolvedRow)) {
     const todoId = attachedOrderCostingTodoId(resolvedRow) || attachedOrderCostingTodoId(row)
-    if (!todoId) {
+    const taskId = attachedOrderCostingTaskId(resolvedRow) || attachedOrderCostingTaskId(row)
+    if (!todoId && !taskId) {
       toast.showErrorToast('缺少核价待办 ID，请刷新后重试')
       return
     }
-    attachedOrderCostingPopup.value?.open(todoId)
+    attachedOrderCostingPopup.value?.open(todoId, { taskId })
     return
   }
   const identity = approvalIdentity(resolvedRow)
@@ -4202,8 +4223,8 @@ onUnload(stopDesignImportSessionPolling)
 .view-title { display:block; font-size:38rpx; line-height:1.25; font-weight:900; }
 .todo-title-row .view-title { font-size:46rpx; text-align:center; }
 .small-btn,.query-btn,.icon-refresh { height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; color:#334155; font-size:22rpx; font-weight:800; }
-.drawing-anomaly-panel,.quality-dispatch-panel,.erp-panel,.task-panel,.approval-panel,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
-.drawing-anomaly-panel,.quality-dispatch-panel,.erp-panel,.task-panel,.approval-panel { margin-bottom:20rpx; }
+.drawing-anomaly-panel,.quality-dispatch-panel,.task-panel,.approval-panel,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
+.drawing-anomaly-panel,.quality-dispatch-panel,.task-panel,.approval-panel { margin-bottom:20rpx; }
 .approval-panel { border-color:#9fc4ff; }
 .approval-panel-primary { margin:0 auto 20rpx; border-color:#9fc4ff; box-shadow:0 20rpx 52rpx rgba(37,99,235,.12); }
 .panel-head,.approval-head,.order-summary,.order-panel-head { min-height:88rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }

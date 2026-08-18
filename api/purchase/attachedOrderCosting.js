@@ -162,10 +162,10 @@ export const attachedOrderCostingApi = {
     )
   },
 
-  async resolveIssue(taskId, data = {}) {
+  async saveDetailPrice(taskId, detailId, data = {}) {
     return normalizeErpResponse(
-      await http.post(`/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/resolve-issue`, data, { timeout: Math.max(TIMEOUT, 120000) }),
-      '处理核价识别问题失败'
+      await http.put(`/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/details/${encodeURIComponent(String(detailId))}/price`, data, { timeout: Math.max(TIMEOUT, 120000) }),
+      '保存人工核价总价失败'
     )
   },
 
@@ -193,10 +193,6 @@ export const attachedOrderCostingApi = {
 
   downloadAttachment(taskId, attachmentId) {
     return downloadErpFile(`/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/attachments/${encodeURIComponent(String(attachmentId))}/download`)
-  },
-
-  downloadDetailDrawing(taskId, detailId) {
-    return downloadErpFile(`/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/details/${encodeURIComponent(String(detailId))}/drawing/download`)
   },
 
   downloadByUrl(url) {

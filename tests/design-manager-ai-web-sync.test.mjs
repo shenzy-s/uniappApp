@@ -33,25 +33,36 @@ test("mold manager mobile approval inbox reads the same profile state as web", (
   assert.match(apiSource, /profile === 'mold_manager_approval'.*?'mold_manager_approval'/s, "mold manager approval responses should keep the web state key");
   assert.match(pageSource, /managerRoleKey\.value === 'mold_manager' \? 'mold_manager_approval' : 'design_order_transfer'/, "the approval tool should select state by the active manager role");
   assert.match(pageSource, /nonEmptyRecord\(state\[activeApprovalStateKey\(\)\]\)/, "an empty design-manager state must not hide the current mold-manager inbox");
-  assert.match(pageSource, /managerRoleKey\.value === 'mold_manager'\s*\? roleQueueItems\.value\s*:\s*roleQueueItems\.value\.filter/, "mold manager role-queue tasks should remain visible when the same request is also in the approval inbox");
+  assert.match(pageSource, /const baseTasks = roleQueueItems\.value\.filter\(\(task\) => !isApprovalLikeTask\(task\)\)/, "current tasks should exclude approval cards already shown in the approval tool");
+  assert.match(pageSource, /return mergeAttachedOrderCostingTasks\(baseTasks,\s*erpTodoRows\.value,\s*approvalRows\.value\)/, "attached order costing tasks should remain visible in current tasks even when returned by ERP todo sources");
   assert.match(apiSource, /role-queue\/.*itemLimit:\s*100,\s*forceRefresh:\s*true/s, "mold manager current tasks should bypass stale role-queue cache");
   assert.match(pageSource, /currentMode\.value === 'todo'[\s\S]*?loadTodoPage\(\)/, "returning to the todo page should refresh the current task queue");
+  assert.match(pageSource, /v-if="managerRoleKey !== 'mold_manager'" class="drawing-anomaly-panel"/, "mold manager should not show mobile-only drawing anomaly data");
+  assert.match(pageSource, /v-if="managerRoleKey !== 'mold_manager' &&[\s\S]*?class="quality-dispatch-panel"/, "mold manager should not show mobile-only quality dispatch data");
 });
 
 test("mold manager mobile attached order costing uses the authoritative ERP workflow", () => {
+  assert.match(apiSource, /http\.get\('\/workflow\/roleTodo',\s*\{[\s\S]*?roleKey:\s*'mold_manager'[\s\S]*?\.\.\.query[\s\S]*?\}\)/, "mold manager mobile should read attached order costing todos from the ERP role workflow first");
+  assert.match(apiSource, /catch \(roleTodoError\) \{[\s\S]*?http\.get\('\/workflow\/myTodo', query\)/, "mold manager mobile should fall back to personal ERP todos when role todos are unavailable");
+  assert.doesNotMatch(apiSource, /attached-order-costing\/todos/, "mobile should not call the unavailable dedicated costing todo list");
+  assert.match(apiSource, /const ATTACHED_ORDER_COSTING_BUSINESS_TYPE = 'purchase_attached_order_costing'/);
+  assert.match(apiSource, /function normalizeAttachedOrderCostingTodoRows\(response = \{\}\)[\s\S]*?taskType:\s*'attached_order_costing_todo'[\s\S]*?businessType:\s*ATTACHED_ORDER_COSTING_BUSINESS_TYPE/);
+  assert.match(apiSource, /if \(normalizeRoleKey\(roleKey\) !== 'mold_manager'\) return success\(\[\]\)[\s\S]*?http\.get\('\/workflow\/roleTodo'/, "only non-mold-manager roles should keep the empty compatibility result");
   for (const route of [
     "/purchase/attached-order-costing/todo/",
     "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/parse",
-    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/resolve-issue",
+    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/details/${encodeURIComponent(String(detailId))}/price",
     "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/confirm",
     "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/return",
     "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/download-package",
     "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/download-template",
     "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/attachments/${encodeURIComponent(String(attachmentId))}/download",
-    "/purchase/attached-order-costing/${encodeURIComponent(String(taskId))}/details/${encodeURIComponent(String(detailId))}/drawing/download",
   ]) {
     assert.match(attachedCostingApiSource, new RegExp(route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${route} should be present`);
   }
+  assert.doesNotMatch(attachedCostingApiSource, /\/purchase\/attached-order-costing\/tasks\//);
+  assert.doesNotMatch(attachedCostingApiSource, /\/purchase\/attached-order-costing\/.*\/resolve-issue/);
+  assert.doesNotMatch(attachedCostingApiSource, /\/purchase\/attached-order-costing\/.*\/drawing\/download/);
   assert.match(attachedCostingApiSource, /prepareNamedWechatUpload/);
   assert.match(attachedCostingApiSource, /uploadMultipartFile/);
   assert.match(attachedCostingApiSource, /uni\.uploadFile/);
@@ -59,12 +70,13 @@ test("mold manager mobile attached order costing uses the authoritative ERP work
   assert.match(attachedCostingApiSource, /readDownloadedError/, "download failures should surface backend error details instead of a bare status code");
   assert.match(pageSource, /@click="openRoleQueueTask\(task\)"/);
   assert.match(pageSource, /@click="openRoleQueueTask\(row\)"/);
-  assert.match(pageSource, /@click="openRoleQueueTask\(todo\)"/);
   assert.match(pageSource, /values\.includes\('attached_order_costing_todo'\) \|\| values\.includes\('purchase_attached_order_costing'\)/);
   assert.match(pageSource, /titleText\.includes\('附图方料人工核价'\)/);
+  assert.match(pageSource, /function mergeAttachedOrderCostingTasks\(baseTasks = \[\], \.\.\.candidateGroups\)[\s\S]*?if \(!isAttachedOrderCostingTask\(task\)\) return[\s\S]*?merged\.push\(task\)/);
   assert.match(pageSource, /if \(isAttachedOrderCostingTask\(task\)\) return false/);
   assert.match(pageSource, /async function openApprovalDetail\(row\)[\s\S]*?if \(isAttachedOrderCostingTask\(resolvedRow\)\)/);
-  assert.match(pageSource, /attachedOrderCostingPopup\.value\?\.open\(todoId\)/);
+  assert.match(pageSource, /function attachedOrderCostingTaskId\(task = \{\}\)/);
+  assert.match(pageSource, /attachedOrderCostingPopup\.value\?\.open\(todoId,\s*\{ taskId \}\)/);
   assert.doesNotMatch(pageSource, /@click="openApprovalDetail\((task|row|todo)\)"/);
   for (const action of [
     "downloadPackage",
@@ -72,14 +84,13 @@ test("mold manager mobile attached order costing uses the authoritative ERP work
     "downloadAttachment",
     "downloadDrawing",
     "chooseCostingFile",
-    "resolveIssue('ignore')",
-    "resolveIssue('supplement')",
-    "resolveIssue('select')",
+    "saveDetailPrice",
     "confirmTask",
     "returnTask",
   ]) {
     assert.match(attachedCostingPopupSource, new RegExp(action.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${action} should be available`);
   }
+  assert.doesNotMatch(attachedCostingPopupSource, /resolveIssue|openIssue|issuePopup/);
   assert.match(attachedCostingPopupSource, /退回设计重审时请填写退回原因/);
   assert.match(attachedCostingPopupSource, /emit\('updated'\)/);
   assert.match(attachedCostingPopupSource, /<scroll-view[\s\S]*class="costing-scroll"[\s\S]*enable-flex[\s\S]*@touchmove\.stop\.prevent="onScrollTouchMove"/, "the mobile costing sheet should have native and manual scroll fallback in mp-weixin");
@@ -91,12 +102,31 @@ test("mold manager mobile attached order costing uses the authoritative ERP work
 
 test("mold manager mobile attached order drawing download saves or exposes the real file", () => {
   assert.match(attachedCostingPopupSource, /async function downloadDrawing\(row = \{\}\)/);
+  assert.doesNotMatch(attachedCostingPopupSource, /attachedOrderCostingApi\.getTask/);
+  assert.doesNotMatch(attachedCostingApiSource, /\/purchase\/attached-order-costing\/tasks\//);
   const start = attachedCostingPopupSource.indexOf("async function downloadDrawing(row = {})");
   const stop = attachedCostingPopupSource.indexOf("async function chooseCostingFile", start);
   const drawingDownloadBlock = attachedCostingPopupSource.slice(start, stop);
-  assert.match(drawingDownloadBlock, /attachedOrderCostingApi\.downloadDetailDrawing\(id,\s*detailId\)/);
-  assert.match(drawingDownloadBlock, /attachedOrderCostingApi\.downloadByUrl\(url\)/);
-  assert.doesNotMatch(drawingDownloadBlock, /drawingPreviewUrl|drawing_preview_url|previewUrl|preview_url/);
+  assert.match(drawingDownloadBlock, /for \(const candidateUrl of urls\)[\s\S]*?attachedOrderCostingApi\.downloadByUrl\(candidateUrl\)/);
+  assert.match(drawingDownloadBlock, /const urls = drawingDownloadCandidateUrls\(row\)/);
+  assert.match(attachedCostingPopupSource, /const DRAWING_DOWNLOAD_WEB_MESSAGE = '请前往web端进行下载'/);
+  assert.match(drawingDownloadBlock, /error\.value = DRAWING_DOWNLOAD_WEB_MESSAGE/);
+  assert.doesNotMatch(drawingDownloadBlock, /error\.value = reason\?\.message/);
+  assert.match(attachedCostingPopupSource, /function drawingCandidateUrls\(row = \{\}\)[\s\S]*?'drawingPreviewUrl', 'drawing_preview_url'[\s\S]*?'previewUrl', 'preview_url'[\s\S]*?'drawingDownloadUrl', 'drawing_download_url'/);
+  assert.doesNotMatch(attachedCostingPopupSource, /function drawingCandidateUrls\(row = \{\}\)[\s\S]*?\.\.\.downloadUrls,/);
+  assert.match(attachedCostingPopupSource, /function drawingDownloadCandidateUrls\(row = \{\}\)[\s\S]*?'drawingDownloadUrl', 'drawing_download_url'[\s\S]*?'downloadUrl', 'download_url'/);
+  assert.match(attachedCostingPopupSource, /function drawingPreviewUrl\(row = \{\}\)[\s\S]*?drawingCandidateUrls\(row\)\[0\]/);
+  assert.match(attachedCostingPopupSource, /function drawingDownloadUrl\(row = \{\}\)[\s\S]*?drawingDownloadCandidateUrls\(row\)\[0\]/);
+  assert.match(attachedCostingPopupSource, /function drawingCanDownload\(row = \{\}\)[\s\S]*?drawingDownloadCandidateUrls\(row\)\.length > 0/);
+  assert.match(attachedCostingPopupSource, /function normalizeDrawingResourceUrl\(url = ''\)[\s\S]*?\/purchase\\\/drawing\\\/resource\\\/\[\^\/\?\#\]\+[\s\S]*?\$1\/preview/);
+  assert.match(attachedCostingPopupSource, /function drawingResourcePreviewUrl\(row = \{\}\)[\s\S]*?drawingResourceId[\s\S]*?drawing_resource_id[\s\S]*?drawingId[\s\S]*?drawing_id[\s\S]*?`\/purchase\/drawing\/resource\/\$\{encodeURIComponent\(resourceId\)\}\/preview`/);
+  assert.match(attachedCostingPopupSource, /function normalizeDrawingDownloadResourceUrl\(url = ''\)[\s\S]*?\/purchase\\\/drawing\\\/resource\\\/\[\^\/\?\#\]\+[\s\S]*?\$1\/download/);
+  assert.match(attachedCostingPopupSource, /function drawingResourceDownloadUrl\(row = \{\}\)[\s\S]*?`\/purchase\/drawing\/resource\/\$\{encodeURIComponent\(resourceId\)\}\/download`/);
+  assert.match(attachedCostingPopupSource, /v-if="drawingCanDownload\(row\)"/);
+  assert.match(attachedCostingPopupSource, /function imageExtensionFromBytes\(bytes\)/);
+  assert.match(attachedCostingPopupSource, /readDrawingFileImageExtension\(filePath\)/);
+  assert.match(attachedCostingPopupSource, /copyDrawingImageWithExtension\(filePath,\s*extension\)/);
+  assert.match(attachedCostingPopupSource, /handleDrawingImageFile\(filePath,\s*imageExtension\)/);
   assert.match(attachedCostingPopupSource, /uni\.saveImageToPhotosAlbum/);
   assert.match(attachedCostingPopupSource, /uni\.openDocument\(\{[\s\S]*?showMenu:\s*true/);
   assert.match(attachedCostingPopupSource, /uni\.saveFile\(\{[\s\S]*?tempFilePath:\s*filePath/);
@@ -105,8 +135,25 @@ test("mold manager mobile attached order drawing download saves or exposes the r
 
 test("mini-program web bridge drawing download page saves or exposes the real file", () => {
   assert.match(pagesJsonSource, /"path":\s*"drawingDownload\/index"/);
-  assert.match(drawingDownloadPageSource, /attachedOrderCostingApi\.downloadDetailDrawing\(taskId,\s*detailId\)/);
-  assert.match(drawingDownloadPageSource, /attachedOrderCostingApi\.downloadByUrl\(url\)/);
+  assert.doesNotMatch(drawingDownloadPageSource, /attachedOrderCostingApi\.downloadDetailDrawing/);
+  assert.match(drawingDownloadPageSource, /for \(const candidateUrl of urls\)[\s\S]*?attachedOrderCostingApi\.downloadByUrl\(candidateUrl\)/);
+  assert.doesNotMatch(drawingDownloadPageSource, /if \(taskId && detailId\)/);
+  assert.match(drawingDownloadPageSource, /const urls = Array\.isArray\(params\.value\.urls\) \? params\.value\.urls : \[\]/);
+  assert.match(drawingDownloadPageSource, /const DRAWING_DOWNLOAD_WEB_MESSAGE = '请前往web端进行下载'/);
+  assert.match(drawingDownloadPageSource, /message\.value = DRAWING_DOWNLOAD_WEB_MESSAGE/);
+  assert.doesNotMatch(drawingDownloadPageSource, /message\.value = reason\?\.message/);
+  assert.match(drawingDownloadPageSource, /const resourceId = decode\(query\.drawingResourceId \|\| query\.drawing_resource_id \|\| query\.resourceId \|\| query\.resource_id\)/);
+  assert.match(drawingDownloadPageSource, /decode\(query\.fallbackUrl \|\| query\.fallback_url\)/);
+  assert.match(drawingDownloadPageSource, /url:\s*urls\[0\] \|\| ''/);
+  assert.match(drawingDownloadPageSource, /urls,/);
+  assert.match(drawingDownloadPageSource, /function drawingCandidateUrls\(values = \[\]\)/);
+  assert.doesNotMatch(drawingDownloadPageSource, /for \(const candidate of \[normalizeDrawingResourceUrl\(text\), text\]\)/);
+  assert.match(drawingDownloadPageSource, /function normalizeDrawingResourceUrl\(url = ''\)[\s\S]*?\/purchase\\\/drawing\\\/resource\\\/\[\^\/\?\#\]\+[\s\S]*?\$1\/download/);
+  assert.match(drawingDownloadPageSource, /function drawingResourceDownloadUrl\(resourceId = ''\)[\s\S]*?`\/purchase\/drawing\/resource\/\$\{encodeURIComponent\(resourceId\)\}\/download`/);
+  assert.match(drawingDownloadPageSource, /function imageExtensionFromBytes\(bytes\)/);
+  assert.match(drawingDownloadPageSource, /readDrawingFileImageExtension\(filePath\)/);
+  assert.match(drawingDownloadPageSource, /copyDrawingImageWithExtension\(filePath,\s*extension\)/);
+  assert.match(drawingDownloadPageSource, /handleImageFile\(filePath,\s*imageExtension\)/);
   assert.match(drawingDownloadPageSource, /uni\.saveImageToPhotosAlbum/);
   assert.match(drawingDownloadPageSource, /uni\.openDocument\(\{[\s\S]*?showMenu:\s*true/);
   assert.match(drawingDownloadPageSource, /uni\.saveFile\(\{[\s\S]*?tempFilePath:\s*filePath/);

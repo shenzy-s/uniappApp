@@ -199,8 +199,8 @@
                   <uni-icons type="list" size="18" color="#2563eb" />
                 </view>
                 <view>
-                  <text class="panel-title">{{ workbenchRequestCount }} 个采购待办</text>
-                  <text class="panel-subtitle">共 {{ workbenchMaterialGroupCount }} 个物料组</text>
+                  <text class="panel-title">{{ workbenchPanelTitle }}</text>
+                  <text class="panel-subtitle">{{ workbenchPanelSubtitle }}</text>
                 </view>
               </view>
               <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
@@ -208,9 +208,26 @@
               </button>
             </view>
 
+            <view class="workbench-search">
+              <uni-icons type="search" size="17" color="#2563eb" />
+              <input
+                v-model="workbenchMoldNoSearchDraft"
+                confirm-type="search"
+                placeholder="输入模具号，搜索全部采购待办"
+                @confirm="applyWorkbenchMoldNoSearch()"
+              />
+              <button
+                v-if="workbenchMoldNoSearchDraft"
+                class="workbench-search-clear"
+                @click="clearWorkbenchMoldNoSearch"
+              >
+                <uni-icons type="closeempty" size="16" color="#64748b" />
+              </button>
+            </view>
+
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
             <view v-else-if="todoLoading && !erpTodoRows.length" class="state-card">
-              正在同步采购工作台...
+              {{ hasWorkbenchMoldNoSearch ? `正在搜索模具号 ${workbenchMoldNoSearch}，请稍候。` : '正在同步采购工作台...' }}
             </view>
             <view v-else-if="workbenchGroups.length" class="workbench-tree">
               <view
@@ -590,7 +607,7 @@
               </view>
             </view>
             <view v-else class="state-card dashed">
-              当前还没有可展示的采购待办。
+              {{ hasWorkbenchMoldNoSearch ? `未找到模具号包含“${workbenchMoldNoSearch}”的采购待办。` : '当前还没有可展示的采购待办。' }}
             </view>
           </view>
 
@@ -1389,7 +1406,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
@@ -1565,6 +1582,7 @@ const toast = useToast()
 const currentMode = ref('todo')
 let workbenchRefreshTimer = null
 let workbenchRefreshInFlight = false
+let workbenchSearchTimer = null
 const splitWorkbenchDetailCache = new Map()
 const sessionId = ref('')
 const residentSessionId = ref('')
@@ -1601,6 +1619,8 @@ const erpTodoRows = ref([])
 const todoLoading = ref(false)
 const awardTodoPanel = ref(null)
 const todoError = ref('')
+const workbenchMoldNoSearchDraft = ref('')
+const workbenchMoldNoSearch = ref('')
 const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
 const supplierExceptionLoading = ref(false)
@@ -1688,6 +1708,17 @@ const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.va
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
 const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
+const hasWorkbenchMoldNoSearch = computed(() => Boolean(workbenchMoldNoSearch.value))
+const workbenchPanelTitle = computed(() => (
+  hasWorkbenchMoldNoSearch.value
+    ? `搜索到 ${workbenchRequestCount.value} 个采购待办`
+    : `当前显示 ${workbenchRequestCount.value} 个采购待办`
+))
+const workbenchPanelSubtitle = computed(() => (
+  hasWorkbenchMoldNoSearch.value
+    ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${workbenchRequestCount.value} 个 · ${workbenchMaterialGroupCount.value} 个物料组`
+    : `共 ${workbenchRequestCount.value} 个采购待办 · 当前 ${workbenchMaterialGroupCount.value} 个物料组`
+))
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
 )))
@@ -6299,9 +6330,42 @@ async function loadLegacyProcurementTodos() {
   return normalizeList(res.data)
 }
 
+function stopWorkbenchMoldNoSearchTimer() {
+  if (workbenchSearchTimer !== null) {
+    clearTimeout(workbenchSearchTimer)
+    workbenchSearchTimer = null
+  }
+}
+
+async function applyWorkbenchMoldNoSearch(value = workbenchMoldNoSearchDraft.value) {
+  stopWorkbenchMoldNoSearchTimer()
+  const moldNo = firstText(value).trim()
+  if (moldNo === workbenchMoldNoSearch.value) return
+  workbenchMoldNoSearch.value = moldNo
+  workbenchMoldNoSearchDraft.value = moldNo
+  expandedWorkbenchGroups.value = {}
+  expandedWorkbenchRows.value = {}
+  if (!initialized.value || currentMode.value !== 'todo') return
+  await loadTodoPage()
+}
+
+function clearWorkbenchMoldNoSearch() {
+  workbenchMoldNoSearchDraft.value = ''
+  void applyWorkbenchMoldNoSearch('')
+}
+
+watch(workbenchMoldNoSearchDraft, (value) => {
+  stopWorkbenchMoldNoSearchTimer()
+  workbenchSearchTimer = setTimeout(() => {
+    void applyWorkbenchMoldNoSearch(value)
+  }, 300)
+})
+
 async function loadPurchaseWorkbenchRows() {
+  const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS }
+  if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
   const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
-    PURCHASE_WORKBENCH_LIST_PARAMS,
+    params,
     { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
   )
   if (res.code !== API_CODE_SUCCESS) {
@@ -7441,9 +7505,13 @@ onShow(async () => {
 
 onHide(() => {
   stopTodoAutoRefresh()
+  stopWorkbenchMoldNoSearchTimer()
   initialized.value = false
 })
-onUnload(stopTodoAutoRefresh)
+onUnload(() => {
+  stopTodoAutoRefresh()
+  stopWorkbenchMoldNoSearchTimer()
+})
 </script>
 
 <style scoped>
@@ -7930,6 +7998,42 @@ onUnload(stopTodoAutoRefresh)
   padding: 0 22rpx 22rpx;
   display: grid;
   gap: 14rpx;
+}
+.workbench-search {
+  min-height: 66rpx;
+  margin: 0 22rpx 16rpx;
+  padding: 0 10rpx 0 18rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 12rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  box-sizing: border-box;
+}
+.workbench-search input {
+  flex: 1;
+  min-width: 0;
+  height: 66rpx;
+  color: #0f172a;
+  font-size: 24rpx;
+}
+.workbench-search-clear {
+  flex: none;
+  width: 54rpx;
+  height: 54rpx;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.workbench-search-clear::after {
+  border: 0;
 }
 .workbench-group {
   border: 1rpx solid #d6e1ee;

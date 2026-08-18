@@ -42,8 +42,8 @@
           </view>
 
           <view class="action-grid">
-            <button :disabled="busy" @click="downloadPackage">下载核算包</button>
-            <button :disabled="busy" @click="downloadTemplate">下载模板</button>
+            <button :disabled="busy" @click="downloadPackage">下载原始订单信息和图纸</button>
+            <button :disabled="busy" @click="downloadTemplate">下载核算模板</button>
             <button :disabled="busy || !canEdit" @click="chooseCostingFile">上传核算附件</button>
             <button :disabled="busy" @click="load">刷新</button>
           </view>
@@ -57,44 +57,49 @@
             <view v-for="row in targetDetails" :key="targetDetailKey(row)" class="detail-row">
               <view class="row-title">
                 <text>{{ display(row.name) }}</text>
-                <text :class="row.costed ? 'pill success' : 'pill warning'">{{ row.costed ? '已核价' : '待核价' }}</text>
+                <text :class="row.costed ? 'pill success' : 'pill warning'">{{ row.costed ? priceSourceLabel(row.priceSource) : '待填写' }}</text>
               </view>
               <view class="meta-grid">
                 <text>行号 {{ display(row.lineNo) }}</text>
                 <text>编号 {{ display(row.materialNo) }}</text>
                 <text>材料 {{ display(row.materialMark) }}</text>
                 <text>数量 {{ display(row.quantity) }}</text>
-                <text>总价 {{ display(row.totalPrice) }}</text>
                 <text>单价 {{ display(row.internalAccountingUnitPrice) }}</text>
               </view>
               <text v-if="row.specification" class="row-note">规格 {{ row.specification }}</text>
-              <button v-if="row.drawingDownloadUrl" class="mini-link" :disabled="busy" @click="downloadDrawing(row)">下载图纸</button>
+              <view v-if="canEdit" class="price-editor">
+                <text>内部核算总价</text>
+                <input v-model="priceInputs[rowDetailId(row)]" type="digit" :disabled="busy" />
+                <button class="save-price-btn" :disabled="busy" @click="saveDetailPrice(row)">
+                  {{ savingDetailId === rowDetailId(row) ? '保存中' : '保存' }}
+                </button>
+              </view>
+              <text v-else class="row-note">内部核算总价 {{ display(row.totalPrice) }}</text>
+              <button v-if="drawingCanDownload(row)" class="mini-link" :disabled="busy" @click="downloadDrawing(row)">下载图纸</button>
             </view>
           </view>
 
           <view class="section-card">
             <view class="section-head">
-              <text>解析结果与问题处理</text>
+              <text>附件解析结果（只读）</text>
               <text>{{ lineResults.length }} 行</text>
             </view>
             <view v-if="missingDetailCount" class="alert warning">
-              尚有 {{ missingDetailCount }} 条明细未形成有效核价，请处理下方问题。
+              尚有 {{ missingDetailCount }} 条明细未形成有效核价，请人工录入或重新核算后上传完整附件。
             </view>
-            <view v-if="!lineResults.length" class="empty-inline">尚未上传核算附件</view>
+            <view v-if="!lineResults.length" class="empty-inline">尚未上传核价附件，可直接在上方人工填写总价</view>
             <view v-for="row in lineResults" :key="lineResultKey(row)" class="result-row">
               <view class="row-title">
                 <text>附件行 {{ display(row.sourceRow) }} · {{ display(row.sourceName) }}</text>
-                <text :class="row.issueCode ? 'pill danger' : 'pill success'">{{ row.issueCode ? issueLabel(row.issueCode) : '已匹配' }}</text>
+                <text :class="resultStatusClass(row)">{{ resultStatusLabel(row) }}</text>
               </view>
               <view class="meta-grid">
                 <text>编号 {{ display(row.sourceMaterialNo) }}</text>
                 <text>材料 {{ display(row.sourceMaterialMark) }}</text>
                 <text>附件合计 {{ display(row.sourceTotalPrice) }}</text>
-                <text>识别总价 {{ display(row.normalizedTotalPrice) }}</text>
-                <text>换算单价 {{ display(row.normalizedUnitPrice) }}</text>
+                <text>处理提示 {{ resultHint(row) }}</text>
               </view>
               <text v-if="row.issueMessage" class="row-note">{{ row.issueMessage }}</text>
-              <button v-if="row.issueCode" class="mini-link" :disabled="!canEdit || busy" @click="openIssue(row)">处理问题</button>
             </view>
           </view>
 
@@ -128,45 +133,6 @@
       </view>
     </view>
   </view>
-
-  <uni-popup ref="issuePopup" type="center" background-color="transparent">
-    <view class="issue-popup">
-      <view class="popup-head compact">
-        <view>
-          <text class="popup-kicker">识别异常</text>
-          <text class="popup-title">{{ issueLabel(issueRow.issueCode) }}</text>
-        </view>
-        <button class="icon-button" @click="closeIssue">
-          <uni-icons type="closeempty" size="18" color="#334155" />
-        </button>
-      </view>
-      <view class="alert warning">{{ issueRow.issueMessage || issueLabel(issueRow.issueCode) }}</view>
-      <view v-if="issueRow.issueCode === 'incomplete_key'" class="issue-fields">
-        <label class="field"><text>名称</text><input v-model="issueForm.correctionName" /></label>
-        <label class="field"><text>编号</text><input v-model="issueForm.correctionMaterialNo" /></label>
-        <label class="field"><text>材料</text><input v-model="issueForm.correctionMaterialMark" /></label>
-      </view>
-      <view v-if="issueRow.issueCode === 'ambiguous' || issueRow.issueCode === 'duplicate_source_row'" class="candidate-list">
-        <button
-          v-for="candidate in issueCandidates"
-          :key="candidateId(candidate)"
-          :class="['candidate-card', { active: String(issueForm.selectedDetailId) === String(candidateId(candidate)) }]"
-          @click="issueForm.selectedDetailId = candidateId(candidate)"
-        >
-          <text>{{ display(field(candidate, 'name')) }}</text>
-          <text>{{ display(field(candidate, 'materialNo')) }} / {{ display(field(candidate, 'materialMark')) }} / 数量 {{ display(field(candidate, 'quantity')) }}</text>
-        </button>
-      </view>
-      <label class="field"><text>处理说明</text><textarea v-model="issueForm.reason" /></label>
-      <view v-if="error" class="alert danger">{{ error }}</view>
-      <view class="issue-actions">
-        <button class="secondary" :disabled="busy" @click="chooseCostingFile">重新上传</button>
-        <button v-if="issueRow.issueCode !== 'version_mismatch'" class="secondary" :disabled="busy" @click="resolveIssue('ignore')">忽略不写价</button>
-        <button v-if="issueRow.issueCode === 'incomplete_key'" class="primary" :disabled="busy" @click="resolveIssue('supplement')">补全后匹配</button>
-        <button v-if="issueRow.issueCode === 'ambiguous' || issueRow.issueCode === 'duplicate_source_row'" class="primary" :disabled="busy || !issueForm.selectedDetailId" @click="resolveIssue('select')">确认选择</button>
-      </view>
-    </view>
-  </uni-popup>
 </template>
 
 <script setup>
@@ -180,19 +146,20 @@ const toast = useToast()
 const DRAWING_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'])
 const DRAWING_LOCAL_SAVE_MESSAGE = '已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件'
 const DRAWING_DOCUMENT_OPEN_MESSAGE = '图纸已打开，可通过右上角菜单保存或转发'
-const issuePopup = ref(null)
+const DRAWING_DOWNLOAD_WEB_MESSAGE = '请前往web端进行下载'
 const visible = ref(false)
 const todoId = ref('')
+const activeTaskId = ref('')
 const detail = ref({})
 const loading = ref(false)
 const busy = ref(false)
+const savingDetailId = ref('')
 const error = ref('')
 const notice = ref('')
 const comment = ref('')
 const returnReason = ref('')
 const returnReasonError = ref('')
-const issueRow = ref({})
-const issueForm = ref(emptyIssueForm())
+const priceInputs = ref({})
 const popupHeight = ref('90vh')
 const manualScrollTop = ref(0)
 const touchStartY = ref(0)
@@ -203,7 +170,6 @@ const order = computed(() => detail.value.order || {})
 const attachment = computed(() => detail.value.attachment || null)
 const targetDetails = computed(() => Array.isArray(detail.value.targetDetails) ? detail.value.targetDetails : [])
 const lineResults = computed(() => Array.isArray(detail.value.lineResults) ? detail.value.lineResults : [])
-const issueCandidates = computed(() => Array.isArray(issueRow.value.candidates) ? issueRow.value.candidates : [])
 const missingDetailCount = computed(() => Number(detail.value.missingDetailCount || 0) || 0)
 const canEdit = computed(() => ['pending', 'uploaded', 'awaiting_supplement'].includes(String(task.value.status || '')))
 const popupStyle = computed(() => ({ height: popupHeight.value, maxHeight: popupHeight.value }))
@@ -211,16 +177,6 @@ const popupStyle = computed(() => ({ height: popupHeight.value, maxHeight: popup
 watch(returnReason, (value) => {
   if (String(value || '').trim()) returnReasonError.value = ''
 })
-
-function emptyIssueForm() {
-  return {
-    correctionName: '',
-    correctionMaterialNo: '',
-    correctionMaterialMark: '',
-    selectedDetailId: '',
-    reason: '',
-  }
-}
 
 function display(value, fallback = '-') {
   const text = value === undefined || value === null ? '' : String(value).trim()
@@ -272,20 +228,57 @@ function issueLabel(value) {
   })[String(value || '')] || '识别异常'
 }
 
+function priceSourceLabel(value) {
+  return ({
+    attachment: '附件解析',
+    manual: '人工录入',
+  })[String(value || '')] || '已核价'
+}
+
+function resultStatusLabel(row = {}) {
+  if (row.overriddenByManual) return '已被人工值覆盖'
+  if (row.issueCode) return issueLabel(row.issueCode)
+  if (row.isEffective) return '已同步到上方'
+  return '已精确匹配'
+}
+
+function resultStatusClass(row = {}) {
+  return `pill ${row.overriddenByManual ? 'warning' : row.issueCode ? 'danger' : 'success'}`
+}
+
+function resultHint(row = {}) {
+  return row.issueCode && !row.overriddenByManual ? '请人工录入或重新核算后上传完整附件' : '-'
+}
+
+function rowDetailId(row = {}) {
+  return display(row.detailId || row.detail_id || row.id, '')
+}
+
 function targetDetailKey(row = {}) {
-  return display(row.detailId || row.detail_id || row.id || row.lineNo || JSON.stringify(row))
+  return display(rowDetailId(row) || row.lineNo || JSON.stringify(row))
 }
 
 function lineResultKey(row = {}) {
   return display(row.id || row.sourceRow || JSON.stringify(row))
 }
 
-function candidateId(row = {}) {
-  return field(row, 'detailId')
-}
-
 function taskId() {
   return task.value.id || task.value.taskId || task.value.task_id
+}
+
+function syncPriceInputs() {
+  const next = {}
+  targetDetails.value.forEach((row) => {
+    const id = rowDetailId(row)
+    if (!id) return
+    next[id] = row.totalPrice === undefined || row.totalPrice === null ? '' : String(row.totalPrice)
+  })
+  priceInputs.value = next
+}
+
+function setDetail(value = {}) {
+  detail.value = value || {}
+  syncPriceInputs()
 }
 
 function updatePopupMetrics() {
@@ -323,9 +316,12 @@ function onScrollTouchMove(event = {}) {
   manualScrollTop.value = Math.max(0, nextTop)
 }
 
-async function open(id) {
+async function open(id, options = {}) {
   todoId.value = display(id, '')
+  activeTaskId.value = display(options.taskId || options.task_id, '')
   detail.value = {}
+  priceInputs.value = {}
+  savingDetailId.value = ''
   comment.value = ''
   returnReason.value = ''
   returnReasonError.value = ''
@@ -339,21 +335,17 @@ async function open(id) {
 
 function close() {
   visible.value = false
-  closeIssue()
-}
-
-function closeIssue() {
-  issuePopup.value?.close()
-  issueRow.value = {}
-  issueForm.value = emptyIssueForm()
 }
 
 async function load() {
-  if (!todoId.value) return
+  if (!todoId.value) {
+    error.value = activeTaskId.value ? '缺少核价待办 ID，请刷新待办后重试' : ''
+    return
+  }
   loading.value = true
   error.value = ''
   try {
-    detail.value = await attachedOrderCostingApi.getTodo(todoId.value)
+    setDetail(await attachedOrderCostingApi.getTodo(todoId.value))
   } catch (reason) {
     error.value = reason?.message || '读取附图方料核价任务失败'
   } finally {
@@ -417,12 +409,99 @@ function downloadAttachment() {
   return runFileAction('下载附件', () => attachedOrderCostingApi.downloadAttachment(id, attachmentId), '核价附件已下载，当前设备不支持打开')
 }
 
+function drawingSourceRecords(row = {}) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return []
+  return [row, row.drawingSnapshot, row.drawing_snapshot]
+    .filter((source) => source && typeof source === 'object' && !Array.isArray(source))
+}
+
+function drawingRowField(row = {}, ...keys) {
+  for (const source of drawingSourceRecords(row)) {
+    for (const key of keys) {
+      const value = source[key]
+      if (value !== undefined && value !== null && String(value).trim()) return String(value).trim()
+    }
+  }
+  return ''
+}
+
+function drawingRowFields(row = {}, ...keys) {
+  const values = []
+  for (const source of drawingSourceRecords(row)) {
+    for (const key of keys) {
+      const value = source[key]
+      if (value !== undefined && value !== null && String(value).trim()) values.push(String(value).trim())
+    }
+  }
+  return values
+}
+
+function normalizeDrawingResourceUrl(url = '') {
+  const text = String(url || '').trim()
+  if (!text || text.startsWith('\\\\')) return ''
+  return text.replace(/(\/purchase\/drawing\/resource\/[^/?#]+)\/download(?=([?#]|$))/i, '$1/preview')
+}
+
+function normalizeDrawingDownloadResourceUrl(url = '') {
+  const text = String(url || '').trim()
+  if (!text || text.startsWith('\\\\')) return ''
+  return text.replace(/(\/purchase\/drawing\/resource\/[^/?#]+)\/preview(?=([?#]|$))/i, '$1/download')
+}
+
+function drawingResourcePreviewUrl(row = {}) {
+  const resourceId = drawingRowField(row, 'drawingResourceId', 'drawing_resource_id', 'drawingId', 'drawing_id')
+  return resourceId ? `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/preview` : ''
+}
+
+function drawingResourceDownloadUrl(row = {}) {
+  const resourceId = drawingRowField(row, 'drawingResourceId', 'drawing_resource_id', 'drawingId', 'drawing_id')
+  return resourceId ? `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/download` : ''
+}
+
+function uniqueDrawingUrls(values = []) {
+  const urls = []
+  for (const value of values) {
+    const text = String(value || '').trim()
+    if (!text || text.startsWith('\\\\') || urls.includes(text)) continue
+    urls.push(text)
+  }
+  return urls
+}
+
+function drawingCandidateUrls(row = {}) {
+  const previewUrls = drawingRowFields(row, 'drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url')
+  const downloadUrls = drawingRowFields(row, 'drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url')
+  return uniqueDrawingUrls([
+    ...previewUrls.map(normalizeDrawingResourceUrl),
+    drawingResourcePreviewUrl(row),
+    ...downloadUrls.map(normalizeDrawingResourceUrl),
+  ])
+}
+
+function drawingDownloadCandidateUrls(row = {}) {
+  const downloadUrls = drawingRowFields(row, 'drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url')
+  const previewUrls = drawingRowFields(row, 'drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url')
+  return uniqueDrawingUrls([
+    ...downloadUrls.map(normalizeDrawingDownloadResourceUrl),
+    drawingResourceDownloadUrl(row),
+    ...previewUrls.map(normalizeDrawingDownloadResourceUrl),
+  ])
+}
+
+function drawingPreviewUrl(row = {}) {
+  return drawingCandidateUrls(row)[0] || ''
+}
+
 function drawingDownloadUrl(row = {}) {
-  return row.drawingDownloadUrl || row.drawing_download_url || row.imageDownloadUrl || row.image_download_url || ''
+  return drawingDownloadCandidateUrls(row)[0] || ''
+}
+
+function drawingCanDownload(row = {}) {
+  return drawingDownloadCandidateUrls(row).length > 0
 }
 
 function drawingFileName(row = {}) {
-  return field(row, 'drawingFileName') || field(row, 'drawingName') || field(row, 'fileName') || field(row, 'name')
+  return drawingRowField(row, 'drawingFileName', 'drawing_file_name', 'drawingName', 'drawing_name', 'fileName', 'file_name', 'name')
 }
 
 function fileExtensionFrom(value = '') {
@@ -431,7 +510,8 @@ function fileExtensionFrom(value = '') {
 }
 
 function drawingFileExtension(row = {}, filePath = '') {
-  return fileExtensionFrom(drawingFileName(row)) || fileExtensionFrom(drawingDownloadUrl(row)) || fileExtensionFrom(filePath)
+  const urlWithExtension = drawingDownloadCandidateUrls(row).find((url) => fileExtensionFrom(url)) || drawingCandidateUrls(row).find((url) => fileExtensionFrom(url))
+  return fileExtensionFrom(drawingFileName(row)) || fileExtensionFrom(urlWithExtension) || fileExtensionFrom(filePath)
 }
 
 function drawingDocumentFileType(extension = '') {
@@ -440,6 +520,32 @@ function drawingDocumentFileType(extension = '') {
 
 function isDrawingImage(row = {}, filePath = '') {
   return DRAWING_IMAGE_EXTENSIONS.has(drawingFileExtension(row, filePath))
+}
+
+function imageExtensionFromBytes(bytes) {
+  if (!bytes?.length) return ''
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'gif'
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return 'bmp'
+  const header = String.fromCharCode(...Array.from(bytes.slice(0, 12)))
+  return header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP' ? 'webp' : ''
+}
+
+function readDrawingFileImageExtension(filePath = '') {
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  if (!fs?.readFile || !filePath) return Promise.resolve('')
+  return new Promise((resolve) => {
+    fs.readFile({
+      filePath,
+      success: (result) => {
+        const buffer = result.data
+        const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array([])
+        resolve(imageExtensionFromBytes(bytes))
+      },
+      fail: () => resolve('')
+    })
+  })
 }
 
 function isAlbumAuthError(reason = {}) {
@@ -456,6 +562,23 @@ function saveImageToAlbum(filePath) {
       filePath,
       success: resolve,
       fail: reject,
+    })
+  })
+}
+
+function copyDrawingImageWithExtension(filePath = '', extension = '') {
+  const ext = String(extension || '').toLowerCase()
+  if (!filePath || !ext || new RegExp(`\\.${ext}(?:[?#].*)?$`, 'i').test(filePath)) return Promise.resolve(filePath)
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  const userDataPath = globalThis.wx?.env?.USER_DATA_PATH
+  if (!fs?.copyFile || !userDataPath) return Promise.resolve(filePath)
+  return new Promise((resolve) => {
+    const target = `${userDataPath}/attached-order-drawing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+    fs.copyFile({
+      srcPath: filePath,
+      destPath: target,
+      success: () => resolve(target),
+      fail: () => resolve(filePath)
     })
   })
 }
@@ -498,9 +621,10 @@ function saveLocalFile(filePath) {
   })
 }
 
-async function handleDrawingImageFile(filePath) {
+async function handleDrawingImageFile(filePath, extension = '') {
   try {
-    await saveImageToAlbum(filePath)
+    const imagePath = await copyDrawingImageWithExtension(filePath, extension)
+    await saveImageToAlbum(imagePath)
     toast.showSuccessToast('图纸已保存到相册')
   } catch (reason) {
     if (isAlbumAuthError(reason)) {
@@ -534,8 +658,10 @@ function openDrawingDocumentFile(filePath, fileType = '') {
 
 async function handleDownloadedDrawing(row = {}, filePath = '') {
   if (!filePath) throw new Error('图纸下载失败')
-  if (isDrawingImage(row, filePath)) {
-    await handleDrawingImageFile(filePath)
+  const knownImageExtension = isDrawingImage(row, filePath) ? drawingDocumentFileType(drawingFileExtension(row, filePath)) || 'png' : ''
+  const imageExtension = knownImageExtension || await readDrawingFileImageExtension(filePath)
+  if (imageExtension) {
+    await handleDrawingImageFile(filePath, imageExtension)
     return
   }
   await openDrawingDocumentFile(filePath, drawingDocumentFileType(drawingFileExtension(row, filePath)))
@@ -543,11 +669,9 @@ async function handleDownloadedDrawing(row = {}, filePath = '') {
 
 async function downloadDrawing(row = {}) {
   if (busy.value) return
-  const id = taskId()
-  const detailId = field(row, 'detailId') || row.id
-  const url = drawingDownloadUrl(row)
-  if ((!id || !detailId) && !url) {
-    toast.showErrorToast('当前图纸缺少可下载地址')
+  const urls = drawingDownloadCandidateUrls(row)
+  if (!urls.length) {
+    toast.showErrorToast(DRAWING_DOWNLOAD_WEB_MESSAGE)
     return
   }
   busy.value = true
@@ -555,21 +679,21 @@ async function downloadDrawing(row = {}) {
   uni.showLoading({ title: '下载图纸', mask: true })
   try {
     let filePath = ''
-    if (id && detailId) {
+    let lastError = null
+    for (const candidateUrl of urls) {
+      if (filePath) break
       try {
-        filePath = await attachedOrderCostingApi.downloadDetailDrawing(id, detailId)
+        filePath = await attachedOrderCostingApi.downloadByUrl(candidateUrl)
       } catch (reason) {
-        if (!url) throw reason
-        filePath = await attachedOrderCostingApi.downloadByUrl(url)
+        lastError = reason
       }
-    } else {
-      filePath = await attachedOrderCostingApi.downloadByUrl(url)
     }
+    if (!filePath && lastError) throw lastError
     uni.hideLoading()
     await handleDownloadedDrawing(row, filePath)
   } catch (reason) {
     uni.hideLoading()
-    error.value = reason?.message || '图纸下载失败'
+    error.value = DRAWING_DOWNLOAD_WEB_MESSAGE
     toast.showErrorToast(error.value)
   } finally {
     busy.value = false
@@ -600,9 +724,8 @@ async function uploadCostingFile(file) {
   notice.value = ''
   uni.showLoading({ title: '上传解析', mask: true })
   try {
-    detail.value = await attachedOrderCostingApi.parse(id, file.path, file.name)
-    closeIssue()
-    notice.value = '附件已由 ERP 解析，请核对识别结果并处理异常。'
+    setDetail(await attachedOrderCostingApi.parse(id, file.path, file.name))
+    notice.value = '附件已由 ERP 解析，请确认识别结果。'
   } catch (reason) {
     error.value = reason?.message || '核价附件上传解析失败'
     toast.showErrorToast(error.value)
@@ -612,47 +735,31 @@ async function uploadCostingFile(file) {
   }
 }
 
-function openIssue(row = {}) {
-  issueRow.value = row
-  issueForm.value = {
-    correctionName: field(row, 'correctionName') || field(row, 'sourceName'),
-    correctionMaterialNo: field(row, 'correctionMaterialNo') || field(row, 'sourceMaterialNo'),
-    correctionMaterialMark: field(row, 'correctionMaterialMark') || field(row, 'sourceMaterialMark'),
-    selectedDetailId: field(row, 'selectedDetailId'),
-    reason: field(row, 'resolutionReason'),
-  }
-  error.value = ''
-  issuePopup.value?.open('center')
-}
-
-async function resolveIssue(action) {
+async function saveDetailPrice(row = {}) {
   const id = taskId()
-  if (!id || !issueRow.value?.id || busy.value) return
-  if (action === 'supplement' && (!issueForm.value.correctionName.trim() || !issueForm.value.correctionMaterialNo.trim() || !issueForm.value.correctionMaterialMark.trim())) {
-    error.value = '补全时名称、编号、材料必须全部填写'
-    return
-  }
-  if (action === 'select' && !issueForm.value.selectedDetailId) {
-    error.value = '请选择一条 ERP 明细'
+  const detailId = rowDetailId(row)
+  if (!id || !detailId || busy.value) return
+  const totalPrice = String(priceInputs.value[detailId] ?? '').trim()
+  if (!/^(?:\d+|\d*\.\d{1,2})$/.test(totalPrice) || Number(totalPrice) <= 0 || Number(totalPrice) > 9999999999.99) {
+    error.value = '人工核价总价必须是有效正数、最多保留两位小数且不能超过ERP金额上限'
+    toast.showErrorToast(error.value)
     return
   }
   busy.value = true
+  savingDetailId.value = detailId
   error.value = ''
+  notice.value = ''
   try {
-    detail.value = await attachedOrderCostingApi.resolveIssue(id, {
-      lineResultId: issueRow.value.id,
-      action,
-      selectedDetailId: issueForm.value.selectedDetailId || null,
-      correctionName: issueForm.value.correctionName,
-      correctionMaterialNo: issueForm.value.correctionMaterialNo,
-      correctionMaterialMark: issueForm.value.correctionMaterialMark,
-      reason: issueForm.value.reason,
-    })
-    closeIssue()
-    notice.value = '识别问题已提交 ERP 重新校验。'
+    setDetail(await attachedOrderCostingApi.saveDetailPrice(id, detailId, {
+      totalPrice,
+      expectedVersion: row.priceVersion ?? null,
+    }))
+    notice.value = '总价已保存，单价已由 ERP 按采购数量自动换算。'
   } catch (reason) {
-    error.value = reason?.message || '处理核价识别问题失败'
+    error.value = reason?.message || '保存人工核价总价失败'
+    toast.showErrorToast(error.value)
   } finally {
+    savingDetailId.value = ''
     busy.value = false
   }
 }
@@ -672,7 +779,7 @@ async function confirmTask() {
   busy.value = true
   error.value = ''
   try {
-    detail.value = await attachedOrderCostingApi.confirm(id, { comment: comment.value.trim() })
+    setDetail(await attachedOrderCostingApi.confirm(id, { comment: comment.value.trim() }))
     toast.showSuccessToast('核价已确认')
     emit('updated')
     close()
@@ -728,7 +835,6 @@ defineExpose({ open, close, load })
 .costing-mask { position:absolute; z-index:0; top:0; right:0; bottom:0; left:0; background:rgba(15,23,42,.45); }
 .costing-popup { position:relative; z-index:1; width:100vw; height:90vh; max-height:90vh; border-radius:22rpx 22rpx 0 0; background:#fff; overflow:hidden; box-sizing:border-box; }
 .popup-head { position:absolute; z-index:2; top:0; right:0; left:0; height:116rpx; padding:22rpx 24rpx 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
-.popup-head.compact { padding:20rpx 22rpx 12rpx; }
 .popup-kicker,.popup-subtitle { display:block; color:#64748b; font-size:21rpx; line-height:1.4; }
 .popup-title { display:block; margin-top:4rpx; color:#0f172a; font-size:31rpx; line-height:1.25; font-weight:900; }
 .icon-button { width:54rpx; height:54rpx; min-height:54rpx; margin:0; padding:0; border:0; border-radius:50%; background:#f1f5f9; display:flex; align-items:center; justify-content:center; }
@@ -743,8 +849,8 @@ defineExpose({ open, close, load })
 .summary-grid text:first-child { color:#64748b; font-size:20rpx; }
 .summary-grid text:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#0f172a; font-size:24rpx; font-weight:900; }
 .action-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; margin-bottom:16rpx; }
-.action-grid button,.popup-footer button,.issue-actions button,.attachment-card button,.mini-link { min-height:62rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; color:#1d4ed8; font-size:22rpx; font-weight:900; }
-.action-grid button[disabled],.popup-footer button[disabled],.issue-actions button[disabled],.mini-link[disabled] { opacity:.55; }
+.action-grid button,.popup-footer button,.attachment-card button,.mini-link,.save-price-btn { min-height:62rpx; margin:0; padding:0 16rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; color:#1d4ed8; font-size:22rpx; font-weight:900; }
+.action-grid button[disabled],.popup-footer button[disabled],.mini-link[disabled],.save-price-btn[disabled] { opacity:.55; }
 .section-card { margin-bottom:16rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; }
 .section-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; margin-bottom:12rpx; }
 .section-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
@@ -760,6 +866,10 @@ defineExpose({ open, close, load })
 .meta-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7rpx 12rpx; margin-top:10rpx; }
 .meta-grid text,.row-note { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#64748b; font-size:20rpx; line-height:1.4; }
 .row-note { display:block; margin-top:8rpx; white-space:normal; }
+.price-editor { display:grid; grid-template-columns:1fr 1.2fr auto; align-items:center; gap:10rpx; margin-top:12rpx; }
+.price-editor text { color:#334155; font-size:21rpx; font-weight:900; }
+.price-editor input { min-width:0; height:58rpx; padding:0 12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; box-sizing:border-box; color:#0f172a; font-size:23rpx; }
+.save-price-btn { min-height:58rpx; padding:0 18rpx; border-color:#2f6f5f; background:#2f6f5f; color:#fff; }
 .mini-link { width:auto; min-height:46rpx; margin-top:10rpx; font-size:20rpx; }
 .attachment-card { display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
 .attachment-card view { flex:1; min-width:0; display:grid; gap:5rpx; }
@@ -772,15 +882,7 @@ defineExpose({ open, close, load })
 .field-error { color:#dc2626; font-size:21rpx; line-height:1.4; font-weight:800; }
 .popup-footer { position:absolute; z-index:2; right:0; bottom:0; left:0; min-height:106rpx; padding:14rpx 22rpx calc(14rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:flex; justify-content:flex-end; gap:10rpx; box-shadow:0 -8rpx 18rpx rgba(15,23,42,.05); box-sizing:border-box; }
 .popup-footer button { flex:1; width:auto; min-width:0; padding:0 10rpx; }
-.popup-footer .secondary,.issue-actions .secondary { border-color:#cbd5e1; background:#f8fafc; color:#334155; }
+.popup-footer .secondary { border-color:#cbd5e1; background:#f8fafc; color:#334155; }
 .popup-footer .danger-btn { border-color:#fecdd3; background:#fff1f2; color:#dc2626; }
-.popup-footer .primary,.issue-actions .primary { border-color:#2f6f5f; background:#2f6f5f; color:#fff; }
-.issue-popup { width:660rpx; max-width:92vw; max-height:86vh; padding-bottom:18rpx; border-radius:18rpx; background:#fff; overflow-y:auto; }
-.issue-popup > .alert,.issue-popup > .field,.issue-fields,.candidate-list { margin:16rpx 20rpx; }
-.candidate-list { display:grid; gap:10rpx; }
-.candidate-card { width:100%; margin:0; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:5rpx; text-align:left; }
-.candidate-card.active { border-color:#2f6f5f; background:#ecfdf5; }
-.candidate-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
-.candidate-card text:last-child { color:#64748b; font-size:20rpx; }
-.issue-actions { padding:0 20rpx; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10rpx; }
+.popup-footer .primary { border-color:#2f6f5f; background:#2f6f5f; color:#fff; }
 </style>
