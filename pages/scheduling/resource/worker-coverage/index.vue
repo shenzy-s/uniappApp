@@ -11,6 +11,8 @@
       :refresher-enabled="true"
       :safe-area-inset-bottom="true"
       :show-refresher-when-reload="true"
+      :auto-scroll-to-top-when-reload="false"
+      :auto-clean-list-when-reload="false"
       :hide-empty-view="true"
       loading-more-no-more-text="没有更多记录"
       loading-more-default-text="上拉加载更多记录"
@@ -710,10 +712,16 @@ function reloadRows() {
   paging.value?.reload()
 }
 
+function refreshRows() {
+  if (paging.value?.refresh) {
+    return paging.value.refresh()
+  }
+  return paging.value?.reload()
+}
+
 async function reloadData() {
   loaded.value = false
-  await loadAll()
-  reloadRows()
+  await refreshRows()
 }
 
 function switchTab(key) {
