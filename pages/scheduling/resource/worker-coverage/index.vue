@@ -46,8 +46,14 @@
         </view>
 
         <view class="action-card">
-          <button v-if="activeTab === 'workers'" class="upload-btn" @click="showImportNotice">上传文件</button>
+          <button v-if="activeTab === 'workers'" class="upload-btn" :disabled="importing" @click="showImportNotice">
+            {{ importing ? '导入中' : '上传文件' }}
+          </button>
           <button class="new-btn" @click="openForm">{{ primaryActionText }}</button>
+        </view>
+        <view v-if="activeTab === 'workers' && importing" class="import-progress">
+          <view class="import-progress-bar"><view :style="{ width: `${importProgress}%` }"></view></view>
+          <text>{{ importProgressText }}</text>
         </view>
 
         <view v-if="activeTabHint" class="tab-meta">
@@ -309,6 +315,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import * as XLSX from 'xlsx-js-style'
 import { API_CODE_SUCCESS } from '../../constants/app'
 import { deviceWorkReportApi } from '../../api/scheduling/deviceWorkReport'
 import { workerConfigApi } from '../../api/scheduling/workerConfig'
@@ -341,6 +348,9 @@ const visibleRows = ref([])
 const loading = ref(false)
 const loaded = ref(false)
 const saving = ref(false)
+const importing = ref(false)
+const importProgress = ref(0)
+const importProgressText = ref('准备读取人员名单')
 const batchDeletingWorkers = ref(false)
 const selectedWorkerKeys = ref([])
 const resourceRows = ref([])
@@ -370,6 +380,13 @@ const scheduleDayOptions = computed(() => {
   const year = yearOptions[yearIndex] || currentYear
   const month = (Number(monthIndex) || 0) + 1
   return Array.from({ length: daysInMonth(year, month) }, (_, index) => padTimeUnit(index + 1))
+})
+const WORKER_IMPORT_FINGERPRINT_KEY = 'scheduling.worker-import-fingerprint.v2'
+const WORKER_CAPABILITY_CODES = new Set(['CNC', 'CNC_ROUGH', 'CNC_DRILL', 'CNC_FINISH', 'LC', 'WE', 'WZ', 'WC', 'CK', 'M', 'EDM', 'DK'])
+const WORKER_CAPABILITY_GROUPS = Object.freeze({
+  CNC: ['CNC'],
+  线割: ['WE', 'WZ', 'WC'],
+  磨床: ['M'],
 })
 
 const counts = computed(() => ({
@@ -600,6 +617,136 @@ function normalizeTextList(value) {
   return String(value || '').split(/[,，、\s]+/).map((item) => item.trim()).filter(Boolean)
 }
 
+function normalizeImportText(value) {
+  return String(value ?? '').replace(/\u00a0/g, ' ').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function pushCapabilityCodes(target, values) {
+  for (const value of values || []) {
+    const code = String(value || '').trim().toUpperCase()
+    if (WORKER_CAPABILITY_CODES.has(code) && !target.includes(code)) target.push(code)
+  }
+}
+
+function capabilityCodesFromText(value) {
+  const text = String(value || '').trim()
+  if (!text) return []
+  const codes = []
+  const direct = text.toUpperCase()
+  if (WORKER_CAPABILITY_CODES.has(direct)) pushCapabilityCodes(codes, [direct])
+  if (/开粗|CNC[_ -]?ROUGH/i.test(text)) pushCapabilityCodes(codes, ['CNC_ROUGH'])
+  if (/钻孔|钻床|CNC[_ -]?DRILL/i.test(text)) pushCapabilityCodes(codes, ['CNC_DRILL'])
+  if (/精铣|CNC[_ -]?FINISH/i.test(text)) pushCapabilityCodes(codes, ['CNC_FINISH'])
+  if (!codes.some((code) => ['CNC_ROUGH', 'CNC_DRILL', 'CNC_FINISH'].includes(code)) && /CNC|数控|加工中心|龙门铣|高速龙门铣/i.test(text)) pushCapabilityCodes(codes, ['CNC'])
+  if (/立车|\bLC\b/i.test(text)) pushCapabilityCodes(codes, ['LC'])
+  if (/慢丝|\bWE\b/i.test(text)) pushCapabilityCodes(codes, ['WE'])
+  if (/中丝|\bWZ\b/i.test(text)) pushCapabilityCodes(codes, ['WZ'])
+  if (/快丝|\bWC\b/i.test(text)) pushCapabilityCodes(codes, ['WC'])
+  if (/车床|\bCK\b/i.test(text)) pushCapabilityCodes(codes, ['CK'])
+  if (/磨床|研磨|\bM\d*/i.test(text)) pushCapabilityCodes(codes, ['M'])
+  if (/电火花|\bEDM\b/i.test(text)) pushCapabilityCodes(codes, ['EDM'])
+  if (/雕刻|\bDK\b/i.test(text)) pushCapabilityCodes(codes, ['DK'])
+  if (/线割/.test(text) && !/慢丝|中丝|快丝/.test(text)) pushCapabilityCodes(codes, WORKER_CAPABILITY_GROUPS.线割)
+  return codes
+}
+
+function inferWorkerCapabilityCodesFromExcelCell(value, groupLabel = '') {
+  const codes = capabilityCodesFromText(value)
+  const group = String(groupLabel || '').trim()
+  if (!codes.length && WORKER_CAPABILITY_GROUPS[group]) pushCapabilityCodes(codes, WORKER_CAPABILITY_GROUPS[group])
+  return codes
+}
+
+function extractResourceHintNumbersFromExcelCell(value) {
+  const text = String(value || '').trim()
+  if (!text) return []
+  const numbers = []
+  const pushNumber = (valueToAdd) => {
+    const numeric = String(Number.parseInt(valueToAdd, 10))
+    if (numeric !== 'NaN' && numeric && !numbers.includes(numeric)) numbers.push(numeric)
+  }
+  for (const rangeMatch of text.matchAll(/\d+\s*#?(?:\s*[-–—~至到]\s*\d+\s*#?)+/g)) {
+    const rangeNumbers = [...rangeMatch[0].matchAll(/\d+/g)].map((match) => Number.parseInt(match[0], 10)).filter(Number.isFinite)
+    for (let index = 1; index < rangeNumbers.length; index += 1) {
+      const start = rangeNumbers[index - 1]
+      const end = rangeNumbers[index]
+      const step = start <= end ? 1 : -1
+      for (let current = start; current !== end + step; current += step) pushNumber(current)
+    }
+  }
+  for (const match of text.matchAll(/\d+/g)) pushNumber(match[0])
+  return numbers.sort((left, right) => Number(left) - Number(right))
+}
+
+function normalizeResourceHintId(value) {
+  const text = String(value || '').trim().toUpperCase()
+  if (!text) return ''
+  const typedResource = text.match(/^([A-Z]+)[\s_-]*0*(\d+)$/)
+  if (typedResource) return `${typedResource[1]}-${Number.parseInt(typedResource[2], 10)}`
+  const digits = text.match(/\d+/g)
+  if (!digits || !digits.length) return text
+  return String(Number.parseInt(digits[0], 10))
+}
+
+function resolveCapabilityGroupRowIndex(rows) {
+  const capabilityGroups = new Set(['CNC', '线割', '线切割', '磨床', '物料'])
+  let bestRowIndex = 0
+  let bestGroupCount = 0
+  for (let rowIndex = 0; rowIndex < Math.min(rows.length, 8); rowIndex += 1) {
+    const matchedGroups = new Set((rows[rowIndex] || []).map(normalizeImportText).filter((value) => capabilityGroups.has(value)))
+    if (matchedGroups.size > bestGroupCount) {
+      bestRowIndex = rowIndex
+      bestGroupCount = matchedGroups.size
+    }
+  }
+  return bestRowIndex
+}
+
+function resolveWorkerColumnMeta(rows, columnIndex, groupRowIndex) {
+  const groupTitle = normalizeImportText(rows[groupRowIndex]?.[columnIndex])
+  const columnTitle = normalizeImportText(rows[groupRowIndex + 1]?.[columnIndex])
+  const title = `${groupTitle} ${columnTitle}`
+  const team = title.match(/([AB])\s*班/i)?.[1]?.toUpperCase()
+  const explicitNonCapabilityColumn = /备料组|备料|编程|物料/.test(columnTitle)
+  return {
+    team_name: team ? `${team}班` : '',
+    group_title: groupTitle,
+    group_label: explicitNonCapabilityColumn ? '' : groupTitle,
+  }
+}
+
+function extractWorkerResourceHints(rowHeaderValue, groupTitle = '') {
+  const hints = extractResourceHintNumbersFromExcelCell(rowHeaderValue)
+  const headerText = normalizeImportText(rowHeaderValue)
+  if (/\bLC\b|立车/i.test(headerText)) return hints.map((hint) => `LC-${hint}`)
+  if (normalizeImportText(groupTitle).toUpperCase() === 'CNC') return hints.map((hint) => `CNC${String(hint).padStart(2, '0')}`)
+  return hints
+}
+
+function resolveWorkerCellHeader(rows, rowIndex, columnIndex, groupTitle, groupRowIndex) {
+  let groupStart = columnIndex
+  while (groupStart > 0 && normalizeImportText(rows[groupRowIndex]?.[groupStart - 1]) === groupTitle) groupStart -= 1
+  for (let headerColumn = columnIndex - 1; headerColumn >= groupStart; headerColumn -= 1) {
+    const headerText = normalizeImportText(rows[rowIndex]?.[headerColumn])
+    if (extractWorkerResourceHints(headerText).length) return headerText
+  }
+  return ''
+}
+
+function extractWorkerName(cellValue) {
+  let text = normalizeImportText(cellValue)
+  if (!text || /^合计$/.test(text)) return ''
+  text = text.replace(/[（(][^）)]*[）)]/g, ' ')
+  text = text
+    .replace(/[AB]\s*班/gi, ' ')
+    .replace(/CNC|数控|加工中心|开粗|钻孔|精铣|慢丝|中丝|快丝|线割|立车|高速龙门铣|高速龙门|龙门铣|龙门|磨床|车床|电火花|雕刻|钻床|备料组|备料|编程|物料|莱通|学徒机|合计/gi, ' ')
+    .replace(/\d+\s*#?(?:\s*[-—~至]\s*\d+\s*#?)*/g, ' ')
+    .replace(/[^\u4e00-\u9fff]/g, ' ')
+  const candidates = text.match(/[\u4e00-\u9fff]{2,4}/g) || []
+  const forbidden = new Set(['人员', '姓名', '班组', '设备', '工序', '机台', '组织架构'])
+  return candidates.find((item) => !forbidden.has(item)) || ''
+}
+
 function capabilityText(value) {
   const labels = normalizeTextList(value)
   return labels.length ? labels.join('、') : '暂无能力'
@@ -678,6 +825,148 @@ function extractRows(response) {
   if (Array.isArray(response?.rows)) return response.rows
   if (Array.isArray(response?.resources)) return response.resources
   return []
+}
+
+function fillMergedCells(rows, merges = []) {
+  const filled = rows.map((row) => [...row])
+  for (const merge of merges) {
+    const value = filled[merge.s.r]?.[merge.s.c] ?? ''
+    for (let rowIndex = merge.s.r; rowIndex <= merge.e.r; rowIndex += 1) {
+      if (!filled[rowIndex]) filled[rowIndex] = []
+      for (let columnIndex = merge.s.c; columnIndex <= merge.e.c; columnIndex += 1) {
+        if (!filled[rowIndex][columnIndex]) filled[rowIndex][columnIndex] = value
+      }
+    }
+  }
+  return filled
+}
+
+function parseWorkerImportRows(rawRows = [], merges = []) {
+  const rows = fillMergedCells(rawRows, merges)
+  const groupRowIndex = resolveCapabilityGroupRowIndex(rows)
+  const imported = new Map()
+  const columnCount = rows.reduce((count, row) => Math.max(count, row.length), 0)
+  for (let rowIndex = groupRowIndex + 1; rowIndex < rows.length; rowIndex += 1) {
+    for (let columnIndex = 1; columnIndex < columnCount; columnIndex += 1) {
+      const meta = resolveWorkerColumnMeta(rows, columnIndex, groupRowIndex)
+      const value = rows[rowIndex]?.[columnIndex]
+      const workerName = extractWorkerName(value)
+      if (!workerName) continue
+      const cellHeader = resolveWorkerCellHeader(rows, rowIndex, columnIndex, meta.group_title, groupRowIndex)
+      const valueCodes = inferWorkerCapabilityCodesFromExcelCell(value, meta.group_label)
+      const resourceHints = (meta.group_label || valueCodes.length) ? extractWorkerResourceHints(cellHeader, meta.group_title) : []
+      const current = imported.get(workerName) || {
+        worker_name: workerName,
+        team_names: new Set(),
+        capability_codes: new Set(),
+        resource_hints: new Set(),
+      }
+      if (meta.team_name) current.team_names.add(meta.team_name)
+      for (const hint of resourceHints) current.resource_hints.add(hint)
+      const inferredCodes = [...valueCodes]
+      const hasCncBranch = inferredCodes.some((code) => ['CNC_ROUGH', 'CNC_DRILL', 'CNC_FINISH'].includes(code))
+      if (hasCncBranch) current.capability_codes.delete('CNC')
+      for (const code of inferredCodes) {
+        if (code === 'CNC' && current.capability_codes.has('CNC_ROUGH')) continue
+        if (code === 'CNC' && current.capability_codes.has('CNC_DRILL')) continue
+        if (code === 'CNC' && current.capability_codes.has('CNC_FINISH')) continue
+        current.capability_codes.add(code)
+      }
+      imported.set(workerName, current)
+    }
+  }
+  return [...imported.values()]
+    .map((item) => ({
+      worker_name: item.worker_name,
+      team_name: [...item.team_names].sort().join('、'),
+      capability_codes: [...item.capability_codes].sort(),
+      default_resource_ids: [...item.resource_hints]
+        .sort((left, right) => Number(left) - Number(right))
+        .map((item) => String(item)),
+    }))
+    .sort((left, right) => left.worker_name.localeCompare(right.worker_name, 'zh-CN'))
+}
+
+function buildWorkerImportFingerprint(records) {
+  return JSON.stringify(records.map((item) => ({
+    worker_name: item.worker_name,
+    team_name: item.team_name,
+    capability_codes: [...item.capability_codes].sort(),
+    default_resource_ids: [...item.default_resource_ids].map(normalizeResourceHintId).sort((left, right) => Number(left) - Number(right)),
+  })))
+}
+
+function importedWorkersAlreadyPresent(importedWorkers) {
+  const existingByName = new Map(lists.value.workers.map((item) => [String(item.worker_name || '').trim(), item]))
+  return importedWorkers.every((item) => {
+    const existing = existingByName.get(item.worker_name)
+    if (!existing) return false
+    const existingCodes = normalizeTextList(existing.capability_codes)
+    const existingResources = new Set(normalizeTextList(existing.default_resource_ids).map(normalizeResourceHintId))
+    return item.capability_codes.every((code) => existingCodes.includes(code))
+      && item.default_resource_ids.every((resourceId) => existingResources.has(normalizeResourceHintId(resourceId)))
+  })
+}
+
+function nextImportedWorkerCode() {
+  const maxCode = lists.value.workers.reduce((max, item) => {
+    const numeric = Number.parseInt(String(item.worker_code || '').replace(/\D/g, ''), 10)
+    return Number.isFinite(numeric) ? Math.max(max, numeric) : max
+  }, 0)
+  return maxCode + 1
+}
+
+function chooseExcelFile() {
+  return new Promise((resolve, reject) => {
+    if (!uni.chooseFile) {
+      reject(new Error('当前运行环境不支持选择 Excel 文件'))
+      return
+    }
+    uni.chooseFile({
+      count: 1,
+      type: 'file',
+      extension: ['.xlsx', '.xls'],
+      success: (res) => resolve(res.tempFiles?.[0] || null),
+      fail: (error) => {
+        const message = String(error?.errMsg || '')
+        if (/cancel/i.test(message)) {
+          resolve(null)
+          return
+        }
+        reject(new Error(message || '选择文件失败'))
+      },
+    })
+  })
+}
+
+function readFileArrayBuffer(file) {
+  if (file?.file?.arrayBuffer) return file.file.arrayBuffer()
+  if (file?.arrayBuffer) return file.arrayBuffer()
+  return new Promise((resolve, reject) => {
+    const filePath = file?.path || file?.tempFilePath
+    if (!filePath || !uni.getFileSystemManager) {
+      reject(new Error('当前运行环境无法读取该文件，请选择 .xlsx 文件'))
+      return
+    }
+    uni.getFileSystemManager().readFile({
+      filePath,
+      success: (res) => resolve(res.data),
+      fail: (error) => reject(new Error(error?.errMsg || '读取文件失败')),
+    })
+  })
+}
+
+async function parseWorkerImportFile(file) {
+  const buffer = await readFileArrayBuffer(file)
+  const workbook = XLSX.read(buffer, { type: 'array' })
+  const firstSheetName = workbook.SheetNames.find((name) => {
+    const sheet = workbook.Sheets[name]
+    return sheet && sheet['!ref']
+  })
+  if (!firstSheetName) return []
+  const sheet = workbook.Sheets[firstSheetName]
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false })
+  return parseWorkerImportRows(rows, sheet['!merges'] || [])
 }
 
 async function loadAll() {
@@ -857,12 +1146,63 @@ function toast(title) {
   return false
 }
 
-function showImportNotice() {
-  uni.showModal({
-    title: '上传文件',
-    content: '移动端人员名单上传入口已保留。当前请在网页端使用 Excel 导入，移动端可新增或编辑单个人员。',
-    showCancel: false,
-  })
+async function showImportNotice() {
+  if (importing.value) return
+  importing.value = true
+  importProgress.value = 2
+  importProgressText.value = '请选择 Excel 文件'
+  try {
+    const file = await chooseExcelFile()
+    if (!file) {
+      importing.value = false
+      return
+    }
+    importProgress.value = 6
+    importProgressText.value = '正在读取 Excel 文件'
+    const importedWorkers = await parseWorkerImportFile(file)
+    if (!importedWorkers.length) throw new Error('未识别到有效人员，请确认表格列头和姓名内容')
+
+    importProgress.value = 10
+    importProgressText.value = `已识别 ${importedWorkers.length} 名有效人员`
+    const fingerprint = buildWorkerImportFingerprint(importedWorkers)
+    const previousFingerprint = uni.getStorageSync(WORKER_IMPORT_FINGERPRINT_KEY)
+    if (previousFingerprint === fingerprint && importedWorkersAlreadyPresent(importedWorkers)) {
+      uni.showToast({ title: '人员名单无变化', icon: 'none' })
+      return
+    }
+
+    let nextCode = nextImportedWorkerCode()
+    const existingByName = new Map(lists.value.workers.map((item) => [String(item.worker_name || '').trim(), item]))
+    for (const [index, item] of importedWorkers.entries()) {
+      const existing = existingByName.get(item.worker_name)
+      const payload = {
+        worker_id: existing?.worker_id,
+        worker_code: existing?.worker_code || String(nextCode).padStart(3, '0'),
+        worker_name: item.worker_name,
+        team_name: item.team_name,
+        capability_codes: item.capability_codes,
+        default_resource_ids: item.default_resource_ids,
+        is_active: existing ? isWorkerActive(existing) : true,
+        remark: existing?.remark || '',
+      }
+      if (!existing) nextCode += 1
+      const response = await workerConfigApi.save('workers', payload)
+      if (response.code !== API_CODE_SUCCESS) throw new Error(response.msg || `保存人员 ${item.worker_name} 失败`)
+      importProgress.value = Math.min(96, Math.round(10 + ((index + 1) / importedWorkers.length) * 86))
+      importProgressText.value = `正在保存人员 ${index + 1}/${importedWorkers.length}：${item.worker_name}`
+    }
+    uni.setStorageSync(WORKER_IMPORT_FINGERPRINT_KEY, fingerprint)
+    importProgress.value = 98
+    importProgressText.value = '正在刷新人员名单'
+    await reloadData()
+    importProgress.value = 100
+    importProgressText.value = `导入完成，共 ${importedWorkers.length} 名人员`
+    uni.showToast({ title: `导入完成 ${importedWorkers.length} 人`, icon: 'success' })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '导入失败', icon: 'none' })
+  } finally {
+    importing.value = false
+  }
 }
 
 function syncSelectedWorkers() {
@@ -972,6 +1312,11 @@ button::after { border:0; }
 .tab-meta > text { flex:1; min-width:0; }
 .upload-btn { flex:none; min-width:132rpx; height:72rpx; margin:0; padding:0 22rpx; border:2rpx solid #cbd5e1; border-radius:18rpx; background:#fff; color:#334155; font-size:24rpx; font-weight:800; line-height:72rpx; box-sizing:border-box; }
 .upload-btn:active { background:#f8fafc; border-color:#94a3b8; }
+.upload-btn[disabled] { color:#94a3b8; background:#f1f5f9; border-color:#dbe5f1; }
+.import-progress { margin-top:14rpx; display:grid; gap:8rpx; }
+.import-progress text { color:#64748b; font-size:22rpx; }
+.import-progress-bar { height:10rpx; border-radius:999rpx; background:#dbeafe; overflow:hidden; }
+.import-progress-bar view { height:100%; border-radius:999rpx; background:#2563eb; transition:width .2s ease; }
 .new-btn { min-width:136rpx; box-shadow:0 8rpx 18rpx rgba(37,99,235,.2); }
 .new-btn:active { background:#1d4ed8; }
 .popup-close { background:transparent; }
