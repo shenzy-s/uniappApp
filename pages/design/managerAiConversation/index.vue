@@ -55,7 +55,7 @@
             </view>
             <view v-if="drawingAnomalyError" class="state-card error">{{ drawingAnomalyError }}</view>
             <view v-else-if="drawingAnomalyRows.length" class="drawing-anomaly-list">
-              <button v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card" @click="openDrawingAnomalyTodo(item)">
+              <view v-for="item in drawingAnomalyRows" :key="drawingAnomalyKey(item)" class="drawing-anomaly-card">
                 <view class="drawing-anomaly-card-head">
                   <view>
                     <text class="drawing-anomaly-title">{{ drawingAnomalyTitle(item) }}</text>
@@ -70,7 +70,20 @@
                     <text>{{ meta.value }}</text>
                   </view>
                 </view>
-              </button>
+                <view v-if="drawingAnomalyAttachments(item).length" class="drawing-anomaly-attachments">
+                  <text class="drawing-anomaly-attachments-title">附件</text>
+                  <view v-for="attachment in drawingAnomalyAttachments(item)" :key="drawingAttachmentKey(attachment)" class="drawing-anomaly-attachment">
+                    <text class="drawing-anomaly-attachment-name">{{ attachment.name }}</text>
+                    <view class="drawing-anomaly-attachment-actions">
+                      <button class="small-btn" @click.stop="previewDrawingAnomalyAttachment(attachment)">查看</button>
+                      <button class="small-btn" @click.stop="downloadDrawingAnomalyAttachment(attachment)">下载</button>
+                    </view>
+                  </view>
+                </view>
+                <view class="drawing-anomaly-actions">
+                  <button class="small-btn primary" @click="openDrawingAnomalyTodo(item)">查看处理</button>
+                </view>
+              </view>
             </view>
             <view v-else-if="drawingAnomalyLoading" class="state-card">正在读取待办...</view>
             <view v-else class="state-card">暂无图纸型号异常待办。</view>
@@ -124,7 +137,7 @@
                   <uni-icons type="refreshempty" size="15" color="#334155" />
                   <text>刷新</text>
                 </button>
-                <button class="small-btn" @click="approvalHistoryOpen = !approvalHistoryOpen">
+                <button class="small-btn" @click="toggleApprovalHistory">
                   <text>{{ approvalHistoryOpen ? '收起' : '展开' }}</text>
                   <uni-icons :type="approvalHistoryOpen ? 'top' : 'bottom'" size="15" color="#334155" />
                 </button>
@@ -1010,6 +1023,7 @@ import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, dr
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
+import { notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -1036,6 +1050,19 @@ const sessionId = ref('')
 const residentSessionId = ref('')
 const sessionState = ref({})
 const residentSessionState = ref({})
+const roleNotifications = computed(() => {
+  const state = record(residentSessionState.value)
+  const rows = normalizeList(state.role_notifications || state.roleNotifications)
+  const viewerKey = firstText(state.roleNotificationViewerKey, state.role_notification_viewer_key)
+  const readByActor = record(state.role_notification_read_by_actor || state.roleNotificationReadByActor)
+  const dismissedByActor = record(state.role_notification_dismissed_by_actor || state.roleNotificationDismissedByActor)
+  const readIds = new Set(viewerKey && Array.isArray(readByActor[viewerKey]) ? readByActor[viewerKey].map((id) => firstText(id)) : [])
+  const dismissedIds = new Set(viewerKey && Array.isArray(dismissedByActor[viewerKey]) ? dismissedByActor[viewerKey].map((id) => firstText(id)) : [])
+  return rows.filter((item, index) => {
+    const id = firstText(item?.id, item?.notificationId, item?.notification_id, `role-${index}`)
+    return !readIds.has(id) && !dismissedIds.has(id)
+  })
+})
 const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
@@ -1071,6 +1098,11 @@ const approvalTotal = ref(0)
 const approvalLoading = ref(false)
 const approvalActionLoading = ref(false)
 const approvalDetailLoading = ref(false)
+const approvalHistoryOpen = ref(false)
+const approvalHistoryLoading = ref(false)
+const approvalHistoryRows = ref([])
+const approvalHistoryQuery = ref('')
+const approvalHistoryError = ref('')
 const activeApprovalDetail = ref(null)
 const activeApprovalSelected = ref(null)
 const activeApprovalWidget = ref(null)
@@ -1188,6 +1220,30 @@ const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeI
 const visibleRoleTasks = computed(() => roleQueueItems.value.filter((task) => !isApprovalLikeTask(task)))
 const activeApprovalConfig = computed(() => record(approvalConfigs.value[designApprovalErpType(activeDesignApprovalType.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
+const approvalRejectSupported = computed(() => {
+  const source = { ...record(activeApprovalSelected.value), ...record(activeApprovalDetail.value) }
+  const action = firstText(source.action, source.approvalAction, source.approval_action).toLowerCase()
+  const status = firstText(source.status, source.statusLabel, source.status_label, source.processStatus, source.process_status, source.approvalStatus, source.approval_status).toLowerCase()
+  if (!activeApprovalDetail.value || ['approved', 'rejected', 'completed', 'cancelled', 'canceled'].includes(status)) return false
+  return !action || ['approve', 'pending', 'todo', '待处理', '待审批'].includes(action)
+})
+const filteredApprovalHistoryRows = computed(() => {
+  const keyword = firstText(approvalHistoryQuery.value).toLowerCase()
+  if (!keyword) return approvalHistoryRows.value
+  return approvalHistoryRows.value.filter((item) => [
+    item.title,
+    item.businessNo,
+    item.business_no,
+    item.nodeName,
+    item.node_name,
+    item.initiatorName,
+    item.initiator_name,
+    item.comment,
+    item.opinion,
+    approvalHistoryActionLabel(item),
+    approvalHistoryMeta(item)
+  ].map((value) => firstText(value).toLowerCase()).join(' ').includes(keyword))
+})
 const sheetTypeLabel = computed(() => {
   const map = { hardware: '五金', steel: '钢料', mold_repair: '修改图纸' }
   return map[designSheetType.value] || '五金'
@@ -1259,6 +1315,63 @@ function normalizeList(value) {
   if (Array.isArray(value?.items)) return value.items
   if (Array.isArray(value?.tasks)) return value.tasks
   return []
+}
+function roleNotificationId(notification = {}, index = 0) {
+  return firstText(notification.id, notification.notificationId, notification.notification_id, `role-${index}`)
+}
+function applyManagerRoleNotificationResponse(data = {}) {
+  const current = record(residentSessionState.value)
+  const viewerKey = firstText(data.viewerKey, data.viewer_key, current.roleNotificationViewerKey, current.role_notification_viewer_key)
+  const notifications = Array.isArray(data.roleNotifications || data.role_notifications)
+    ? (data.roleNotifications || data.role_notifications)
+    : normalizeList(current.role_notifications || current.roleNotifications)
+  const readIds = Array.isArray(data.readNotificationIds || data.read_notification_ids)
+    ? (data.readNotificationIds || data.read_notification_ids)
+    : []
+  const dismissedIds = Array.isArray(data.dismissedNotificationIds || data.dismissed_notification_ids)
+    ? (data.dismissedNotificationIds || data.dismissed_notification_ids)
+    : []
+  residentSessionState.value = {
+    ...current,
+    role_notifications: notifications,
+    roleNotificationViewerKey: viewerKey,
+    role_notification_viewer_key: viewerKey,
+    role_notification_read_by_actor: {
+      ...record(current.role_notification_read_by_actor || current.roleNotificationReadByActor),
+      ...(viewerKey ? { [viewerKey]: readIds } : {})
+    },
+    role_notification_dismissed_by_actor: {
+      ...record(current.role_notification_dismissed_by_actor || current.roleNotificationDismissedByActor),
+      ...(viewerKey ? { [viewerKey]: dismissedIds } : {})
+    }
+  }
+}
+function approvalHistoryKey(item = {}) {
+  return firstText(item.id, item.instanceId, item.instance_id, item.businessId, item.business_id, `${item.businessNo || item.business_no || 'approval'}-${item.actionTime || item.action_time || ''}`)
+}
+function approvalHistoryAction(item = {}) {
+  return firstText(item.action, item.actionLabel, item.action_label, item.status, item.statusLabel, item.status_label).toLowerCase()
+}
+function approvalHistoryActionLabel(item = {}) {
+  const action = approvalHistoryAction(item)
+  if (['approve', 'approved', 'agree', 'pass', 'passed'].includes(action)) return '已通过'
+  if (['reject', 'rejected', 'refuse', 'refused'].includes(action)) return '已驳回'
+  if (['submit', 'submitted'].includes(action)) return '已提交'
+  if (['cancel', 'cancelled', 'canceled'].includes(action)) return '已撤回'
+  return '已处理'
+}
+function approvalHistoryActionClass(item = {}) {
+  const action = approvalHistoryAction(item)
+  if (['approve', 'approved', 'agree', 'pass', 'passed'].includes(action)) return 'approval-history-action success'
+  if (['reject', 'rejected', 'refuse', 'refused'].includes(action)) return 'approval-history-action danger'
+  return 'approval-history-action neutral'
+}
+function approvalHistoryMeta(item = {}) {
+  return [
+    firstText(item.businessNo, item.business_no, item.businessId, item.business_id),
+    firstText(item.nodeName, item.node_name, '审批节点'),
+    firstText(item.initiatorName, item.initiator_name) ? `发起人：${firstText(item.initiatorName, item.initiator_name)}` : ''
+  ].filter(Boolean).join(' · ')
 }
 function payloadOf(row = {}) {
   const source = record(row)
@@ -1383,7 +1496,7 @@ function qualityDispatchTimeline(item) {
     note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
   }))
 }
-function drawingAnomalyPayload(item = {}) { return record(record(item).payload) }
+function drawingAnomalyPayload(item = {}) { return notificationPayload(item) }
 function drawingAnomalyNotificationType(item = {}) {
   const payload = drawingAnomalyPayload(item)
   return firstText(item.notificationType, item.notification_type, item.topic, payload.notificationType, payload.notification_type, payload.topic, payload.type)
@@ -1436,6 +1549,15 @@ function drawingAnomalyMeta(item = {}) {
     { label: '加工方', value: firstText(item.supplierName, item.supplier_name, payload.supplierName, payload.supplier_name) }
   ].filter((entry) => entry.value)
 }
+function drawingAnomalyAttachments(item = {}) {
+  const payload = drawingAnomalyPayload(item)
+  return parseDrawingAttachments(
+    payload.attachments || payload.files || payload.drawingFiles || payload.drawing_files || item.attachments,
+    firstText(payload.exceptionId, payload.exception_id, item.exceptionId, item.exception_id)
+  )
+}
+function drawingAttachmentKey(attachment = {}) { return `${firstText(attachment.url)}:${firstText(attachment.name)}` }
+function drawingAnomalyPrompt(item = {}) { return notificationPrompt(item) }
 function drawingAnomalySearchKeyword(item = {}) {
   const payload = drawingAnomalyPayload(item)
   return firstText(
@@ -2352,6 +2474,45 @@ async function ensureResidentSession(options = {}) {
   }
   return residentSessionId.value
 }
+async function loadApprovalHistory() {
+  if (approvalHistoryLoading.value) return
+  approvalHistoryLoading.value = true
+  approvalHistoryError.value = ''
+  try {
+    const result = await designManagerAiConversationApi.getApprovalHistory(managerRoleKey.value, 50)
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '审批记录读取失败')
+    approvalHistoryRows.value = normalizeList(result.data?.items || result.data)
+  } catch (error) {
+    approvalHistoryRows.value = []
+    approvalHistoryError.value = error?.message || '审批记录读取失败'
+  } finally {
+    approvalHistoryLoading.value = false
+  }
+}
+async function toggleApprovalHistory() {
+  approvalHistoryOpen.value = !approvalHistoryOpen.value
+  if (approvalHistoryOpen.value && !approvalHistoryRows.value.length) await loadApprovalHistory()
+}
+async function markManagerRoleNotificationRead(notification = {}) {
+  const id = roleNotificationId(notification)
+  if (!id) return { code: 500, message: '提醒缺少 notificationId' }
+  const result = await designManagerAiConversationApi.markRoleNotificationRead(id, residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) applyManagerRoleNotificationResponse(record(result.data))
+  return result
+}
+async function clearManagerRoleNotifications() {
+  const result = await designManagerAiConversationApi.clearRoleNotifications(residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) applyManagerRoleNotificationResponse(record(result.data))
+  return result
+}
+async function refreshManagerRoleNotifications() {
+  const result = await designManagerAiConversationApi.getResidentSession()
+  if (result.code !== API_CODE_SUCCESS) return result
+  const state = result.state || result.data?.state || result.data?.session?.state || {}
+  residentSessionId.value = firstText(residentSessionId.value, result.data?.session_id, result.data?.sessionId, result.data?.id, result.data?.session?.id, state.id, state.sessionId, state.session_id)
+  residentSessionState.value = state
+  return result
+}
 async function ensureCurrentSession(title = '设计主管对话') {
   if (sessionId.value) return sessionId.value
   const res = await designManagerAiConversationApi.createChatSession(title)
@@ -2437,13 +2598,14 @@ async function loadDrawingAnomalyTodos() {
   try {
     await ensureResidentSession({ force: true })
     const roleRows = normalizeList(residentSessionState.value?.role_notifications || residentSessionState.value?.roleNotifications)
+      .map((item) => ({ ...item, __notificationSource: 'role' }))
     const [managerRes, designUserRes] = await Promise.all([
       agentNotificationApi.listUnread({ roleResident: 'design_manager', limit: 50 }),
       agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
     ])
     const notificationRows = [
-      ...(managerRes.code === API_CODE_SUCCESS ? normalizeList(managerRes.data) : []),
-      ...(designUserRes.code === API_CODE_SUCCESS ? normalizeList(designUserRes.data) : [])
+      ...(managerRes.code === API_CODE_SUCCESS ? normalizeList(managerRes.data).map((item) => ({ ...item, __notificationSource: 'erp' })) : []),
+      ...(designUserRes.code === API_CODE_SUCCESS ? normalizeList(designUserRes.data).map((item) => ({ ...item, __notificationSource: 'erp' })) : [])
     ].filter((item) => !item?.readAt && !item?.read_at)
     if (managerRes.code !== API_CODE_SUCCESS && designUserRes.code !== API_CODE_SUCCESS && !roleRows.length) {
       throw new Error(managerRes.message || designUserRes.message || '图纸型号异常待办读取失败')
@@ -2455,6 +2617,30 @@ async function loadDrawingAnomalyTodos() {
   } finally {
     drawingAnomalyLoading.value = false
   }
+}
+async function markDrawingAnomalyRead(item = {}) {
+  const id = firstText(item.id, item.notificationId, item.notification_id)
+  if (!id) return
+  const result = item.__notificationSource === 'role'
+    ? await markManagerRoleNotificationRead(item)
+    : await agentNotificationApi.markRead(id)
+  if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '通知标记已读失败')
+  drawingAnomalyRows.value = drawingAnomalyRows.value.filter((row) => drawingAnomalyKey(row) !== drawingAnomalyKey(item))
+}
+function drawingAnomalyAttachmentItem(attachment = {}) {
+  return {
+    drawingPreviewUrl: attachment.url,
+    drawingDownloadUrl: attachment.url,
+    drawingFileName: attachment.name
+  }
+}
+async function previewDrawingAnomalyAttachment(attachment = {}) {
+  if (!attachment.url) return
+  await previewOrderDrawing(drawingAnomalyAttachmentItem(attachment))
+}
+async function downloadDrawingAnomalyAttachment(attachment = {}) {
+  if (!attachment.url) return
+  await downloadOrderDrawing(drawingAnomalyAttachmentItem(attachment))
 }
 function loadTodoPage() {
   if (todoLoadPromise) return todoLoadPromise
@@ -2469,18 +2655,75 @@ function loadTodoPage() {
   })
 }
 async function openDrawingAnomalyTodo(item) {
-  const keyword = drawingAnomalySearchKeyword(item)
-  if (keyword) {
-    currentMode.value = 'orderCenter'
-    orderQueryDraft.value = keyword
-    orderQuery.value = keyword
-    closeSessionDrawer()
-    await loadDesignOrders()
-    return
+  try {
+    const prompt = drawingAnomalyPrompt(item)
+    if (prompt) {
+      currentMode.value = 'chat'
+      inputText.value = prompt
+      selectedFile.value = null
+      closeSessionDrawer()
+      await markDrawingAnomalyRead(item)
+      return
+    }
+    const keyword = drawingAnomalySearchKeyword(item)
+    if (keyword) {
+      currentMode.value = 'orderCenter'
+      orderQueryDraft.value = keyword
+      orderQuery.value = keyword
+      closeSessionDrawer()
+      await loadDesignOrders()
+    } else {
+      currentMode.value = 'chat'
+      inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请协助核对图纸型号异常并回复加工方。`
+      closeSessionDrawer()
+    }
+    await markDrawingAnomalyRead(item)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '图纸型号异常处理失败')
   }
-  currentMode.value = 'chat'
-  inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请协助核对图纸型号异常并回复加工方。`
-  closeSessionDrawer()
+}
+async function handleManagerNotificationOpen(notification, complete) {
+  try {
+    if (notification?.__notificationSource === 'role') {
+      currentMode.value = 'chat'
+      sessionId.value = residentSessionId.value || sessionId.value
+      applySession({ state: residentSessionState.value })
+      closeSessionDrawer()
+      await complete?.(true)
+      return
+    }
+    const payload = drawingAnomalyPayload(notification)
+    const prompt = notificationPrompt(notification)
+    const relatedSessionId = firstText(notification.sessionId, notification.session_id, payload.sessionId, payload.session_id)
+    if (relatedSessionId) {
+      await openHistorySession({ sessionId: relatedSessionId, title: firstText(notification.title, '设计主管通知'), updatedAt: firstText(notification.createdAt, notification.created_at) })
+      await complete?.(true)
+      return
+    }
+    if (prompt) {
+      currentMode.value = 'chat'
+      inputText.value = prompt
+      selectedFile.value = null
+      closeSessionDrawer()
+      await complete?.(true)
+      return
+    }
+    const orderKeyword = firstText(payload.requestNo, payload.request_no, payload.designOrderNo, payload.design_order_no, payload.orderNo, payload.order_no, payload.moldNo, payload.mold_no)
+    if (orderKeyword) {
+      currentMode.value = 'orderCenter'
+      orderQueryDraft.value = orderKeyword
+      orderQuery.value = orderKeyword
+      closeSessionDrawer()
+      await loadDesignOrders()
+      await complete?.(true)
+      return
+    }
+    toast.showSuccessToast('通知已读')
+    await complete?.(true)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '通知处理失败')
+    await complete?.(false)
+  }
 }
 async function openQualityDispatchTodo(item) {
   closeSessionDrawer()
@@ -4132,6 +4375,23 @@ onUnload(stopDesignImportSessionPolling)
 .drawing-anomaly-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawing-anomaly-meta text:first-child { color:#64748b; font-size:19rpx; }
 .drawing-anomaly-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.drawing-anomaly-attachments { padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; display:grid; gap:8rpx; }
+.drawing-anomaly-attachments-title { color:#64748b; font-size:20rpx; font-weight:900; }
+.drawing-anomaly-attachment { min-width:0; display:flex; align-items:center; gap:10rpx; }
+.drawing-anomaly-attachment-name { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawing-anomaly-attachment-actions,.drawing-anomaly-actions { display:flex; justify-content:flex-end; gap:8rpx; }
+.drawing-anomaly-attachment-actions .small-btn,.drawing-anomaly-actions .small-btn { width:auto; min-width:76rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
+.drawing-anomaly-actions { padding-top:2rpx; }
+.drawing-anomaly-actions .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.approval-history-list { margin:18rpx 22rpx; display:grid; gap:12rpx; }
+.approval-history-item { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:8rpx; }
+.approval-history-item-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#64748b; font-size:20rpx; }
+.approval-history-action { padding:4rpx 10rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
+.approval-history-action.success { background:#ecfdf5; color:#047857; }
+.approval-history-action.danger { background:#fef2f2; color:#b91c1c; }
+.approval-history-action.neutral { background:#f1f5f9; color:#475569; }
+.approval-history-item-title { color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.approval-history-item-meta,.approval-history-item-comment { color:#64748b; font-size:21rpx; line-height:1.45; word-break:break-word; }
 .quality-dispatch-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
 .quality-dispatch-card { width:100%; margin:0; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; overflow:hidden; box-sizing:border-box; }
 .quality-dispatch-summary { min-height:94rpx; padding:14rpx 16rpx; display:flex; align-items:center; gap:12rpx; cursor:pointer; box-sizing:border-box; }

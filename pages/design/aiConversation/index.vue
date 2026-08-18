@@ -135,6 +135,19 @@
                     <text>{{ meta.value }}</text>
                   </view>
                 </view>
+                <view v-if="drawingAnomalyAttachments(item).length" class="drawing-anomaly-attachments">
+                  <text class="drawing-anomaly-attachments-title">附件</text>
+                  <view v-for="attachment in drawingAnomalyAttachments(item)" :key="drawingAttachmentKey(attachment)" class="drawing-anomaly-attachment">
+                    <text class="drawing-anomaly-attachment-name">{{ attachment.name }}</text>
+                    <view class="drawing-anomaly-attachment-actions">
+                      <button class="small-btn" @click.stop="previewDrawingAnomalyAttachment(attachment)">查看</button>
+                      <button class="small-btn" @click.stop="downloadDrawingAnomalyAttachment(attachment)">下载</button>
+                    </view>
+                  </view>
+                </view>
+                <view class="drawing-anomaly-actions">
+                  <button class="small-btn primary" @click="openDrawingAnomalyTodo(item)">查看处理</button>
+                </view>
               </view>
             </view>
             <view v-else-if="drawingAnomalyLoading" class="state-card">正在读取待办...</view>
@@ -825,6 +838,7 @@ import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, dr
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
+import { notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -1183,7 +1197,7 @@ function qualityDispatchTimeline(item) {
     note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
   }))
 }
-function drawingNotificationPayload(notification) { return record(notification?.payload) }
+function drawingNotificationPayload(notification) { return notificationPayload(notification) }
 function drawingNotificationType(notification) {
   const payload = drawingNotificationPayload(notification)
   return firstText(notification?.notificationType, notification?.notification_type, notification?.topic, notification?.type, payload.notificationType, payload.notification_type, payload.topic)
@@ -1229,6 +1243,15 @@ function drawingAnomalyMeta(item) {
   ]
   return meta.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
+function drawingAnomalyAttachments(item = {}) {
+  const payload = drawingNotificationPayload(item)
+  return parseDrawingAttachments(
+    payload.attachments || payload.files || payload.drawingFiles || payload.drawing_files || item.attachments,
+    firstText(payload.exceptionId, payload.exception_id, item.exceptionId, item.exception_id)
+  )
+}
+function drawingAttachmentKey(attachment = {}) { return `${firstText(attachment.url)}:${firstText(attachment.name)}` }
+function drawingAnomalyPrompt(item = {}) { return notificationPrompt(item) }
 function taskPayload(task) { const payload = record(task?.payload); return Object.keys(record(payload.design)).length ? record(payload.design) : payload }
 function taskKey(task) { return firstText(task?.id, task?.task_id, task?.source_biz_id, task?.title, Math.random()) }
 function taskStageText(task) { const s = firstText(task?.status); return s === 'in_progress' ? '处理中' : s === 'waiting_external' ? '外部等待' : s === 'done' ? '已完成' : '待处理' }
@@ -1668,7 +1691,10 @@ async function loadDrawingAnomalyTodos() {
       roleNotificationState.value = residentState
     }
     const roleNotifications = normalizeList(residentState.role_notifications || residentState.roleNotifications)
-    const erpNotifications = erpRes.code === API_CODE_SUCCESS ? normalizeList(erpRes.data) : []
+      .map((item) => ({ ...item, __notificationSource: 'role' }))
+    const erpNotifications = erpRes.code === API_CODE_SUCCESS
+      ? normalizeList(erpRes.data).map((item) => ({ ...item, __notificationSource: 'erp' }))
+      : []
     if (residentRes.code !== API_CODE_SUCCESS && erpRes.code !== API_CODE_SUCCESS) {
       throw new Error(residentRes.message || erpRes.message || '图纸型号异常待办读取失败')
     }
@@ -1680,14 +1706,72 @@ async function loadDrawingAnomalyTodos() {
     drawingAnomalyLoading.value = false
   }
 }
+async function markDrawingAnomalyRead(item = {}) {
+  const id = firstText(item.id, item.notificationId, item.notification_id)
+  if (!id) return
+  const result = item.__notificationSource === 'role'
+    ? await markDesignUserRoleNotificationRead(item)
+    : await agentNotificationApi.markRead(id)
+  if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '通知标记已读失败')
+  drawingAnomalyRows.value = drawingAnomalyRows.value.filter((row) => drawingAnomalyKey(row) !== drawingAnomalyKey(item))
+}
+function drawingAnomalyAttachmentItem(attachment = {}) {
+  return {
+    drawingPreviewUrl: attachment.url,
+    drawingDownloadUrl: attachment.url,
+    drawingFileName: attachment.name
+  }
+}
+async function previewDrawingAnomalyAttachment(attachment = {}) {
+  if (!attachment.url) return
+  await previewOrderDrawing(drawingAnomalyAttachmentItem(attachment))
+}
+async function downloadDrawingAnomalyAttachment(attachment = {}) {
+  if (!attachment.url) return
+  await downloadOrderDrawing(drawingAnomalyAttachmentItem(attachment))
+}
+async function openDrawingAnomalyTodo(item = {}) {
+  try {
+    const prompt = drawingAnomalyPrompt(item)
+    if (prompt) {
+      currentMode.value = 'chat'
+      inputText.value = prompt
+      selectedFile.value = null
+      closeSessionDrawer()
+      await markDrawingAnomalyRead(item)
+      return
+    }
+    const keyword = firstText(
+      drawingNotificationPayload(item).orderNo,
+      drawingNotificationPayload(item).order_no,
+      drawingNotificationPayload(item).projectNo,
+      drawingNotificationPayload(item).project_no,
+      drawingNotificationPayload(item).moldNo,
+      drawingNotificationPayload(item).mold_no
+    )
+    if (keyword) {
+      currentMode.value = 'orderCenter'
+      orderQueryDraft.value = keyword
+      orderQuery.value = keyword
+      closeSessionDrawer()
+      await loadDesignOrders()
+    } else {
+      currentMode.value = 'chat'
+      inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请协助核对图纸型号异常并回复加工方。`
+      closeSessionDrawer()
+    }
+    await markDrawingAnomalyRead(item)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '图纸型号异常处理失败')
+  }
+}
 async function openQualityDispatchTodo(item) {
   closeSessionDrawer()
   await qualityDispatchActionPopup.value?.open?.(item)
 }
 function agentNotificationPayload(notification) { return record(record(notification).payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
-async function openAgentNotification(notification) {
-  const complete = arguments[1]
+async function openAgentNotification(notification, complete) {
   if (notification?.__notificationSource === 'role') {
     currentMode.value = 'chat'
     sessionId.value = residentSessionId.value || sessionId.value
@@ -3541,6 +3625,14 @@ onUnload(stopDesignImportSessionPolling)
 .drawing-anomaly-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawing-anomaly-meta text:first-child { color:#64748b; font-size:19rpx; }
 .drawing-anomaly-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.drawing-anomaly-attachments { padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; display:grid; gap:8rpx; }
+.drawing-anomaly-attachments-title { color:#64748b; font-size:20rpx; font-weight:900; }
+.drawing-anomaly-attachment { min-width:0; display:flex; align-items:center; gap:10rpx; }
+.drawing-anomaly-attachment-name { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawing-anomaly-attachment-actions,.drawing-anomaly-actions { display:flex; justify-content:flex-end; gap:8rpx; }
+.drawing-anomaly-attachment-actions .small-btn,.drawing-anomaly-actions .small-btn { width:auto; min-width:76rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
+.drawing-anomaly-actions { padding-top:2rpx; }
+.drawing-anomaly-actions .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
 .task-empty-card { margin:18rpx 22rpx; padding:22rpx; border:1rpx dashed #cbd5e1; border-radius:12rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:14rpx; }
 .task-empty-card > view { min-width:0; display:grid; gap:6rpx; }
 .task-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
