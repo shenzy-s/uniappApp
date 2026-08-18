@@ -15,8 +15,8 @@ export function resolveUserRoleKeys(userInfo = {}) {
     .map((role) => {
       if (role == null) return ''
       if (typeof role === 'string') return normalizeReconcileRoleKey(role)
-      return normalizeReconcileRoleKey(role) ||
-        String(role.roleName || role.role_name || role.label || role.title || '').trim().toLowerCase()
+      return normalizeReconcileRoleKey(role)
+        || String(role.roleKey || role.role_key || role.name || role.roleName || role.role_name || role.label || role.title || '').trim().toLowerCase()
     })
     .filter(Boolean)
 }
