@@ -641,12 +641,38 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async previewSplitMode(payload = {}) {
+    try {
+      const response = await http.post('/purchase/workbench/split/mode-preview', {
+        requestId: Number(payload.requestId),
+        splitMode: payload.splitMode || 'auto_split'
+      }, {
+        timeout: 120000
+      })
+      if (response?.code !== undefined && Number(response.code) !== API_CODE_SUCCESS) {
+        throw new Error(response?.msg || response?.message || '钢料处理方式预览失败')
+      }
+      return success(unwrapDataEnvelope(response), {
+        message: response?.msg || response?.message || 'success'
+      })
+    } catch (error) {
+      return failure(error, '钢料处理方式预览失败')
+    }
+  },
+
   async publishInquiry(requestId, payload = {}) {
     try {
-      const response = await http.post('/purchase/workbench/split/confirm', {
+      const splitMode = payload.splitMode || undefined
+      const confirmPayload = {
         requestId: Number(requestId),
-        assignments: buyerSplitConfirmAssignments(payload.groups),
-        autoRoute: true
+        splitMode,
+        expectedSplitModeVersion: payload.expectedSplitModeVersion ?? undefined,
+        assignments: splitMode === 'no_split' ? [] : buyerSplitConfirmAssignments(payload.groups),
+        receiveSiteId: splitMode === 'no_split' ? Number(payload.receiveSiteId) : undefined,
+        autoRoute: payload.autoRoute !== false
+      }
+      const response = await http.post('/purchase/workbench/split/confirm', {
+        ...confirmPayload
       }, {
         timeout: 120000
       })

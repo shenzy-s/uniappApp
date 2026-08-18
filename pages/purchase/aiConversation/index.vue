@@ -440,12 +440,21 @@
                           :flow-label="publishInquiryFlowLabel"
                           :groups="publishInquiryGroups"
                           :hint="publishInquiryPopupHint"
+                          :is-steel="publishInquiryIsSteel"
+                          :no-split-receive-site-id="steelNoSplitReceiveSiteId"
                           :quote-ttl-hours="publishInquiryQuoteTtlHours"
                           :receive-sites="receiveSiteOptions"
                           :refreshing="publishInquiryRefreshing"
+                          :show-drawing-column="!publishInquiryIsSteel"
+                          :steel-error="steelSplitModePreviewError"
+                          :steel-loading="steelSplitModePreviewLoading"
+                          :steel-mode="steelSplitMode"
+                          :steel-mode-locked="publishInquirySteelModeLocked"
+                          :steel-preview="steelSplitModePreview"
                           :pending-claim="publishInquiryPendingClaim"
                           :status-label="publishInquiryStatusLabel"
                           :submitting="publishInquirySubmitting"
+                          :confirm-label="publishInquiryConfirmLabel"
                           :title="publishInquiryPopupTitle"
                           @claim="claimPublishInquiryRequest"
                           @close="closePublishInquiryPopup"
@@ -453,7 +462,9 @@
                           @maintain="openSplitAdjustment(purchaseOrder)"
                           @preview="previewTodoDetailDrawing"
                           @refresh="refreshPublishSplitDetail"
+                          @select-no-split-site="selectSteelNoSplitReceiveSite"
                           @select-site="handleInlineSelectSite"
+                          @select-steel-mode="selectSteelSplitMode"
                           @submit="submitPublishInquiry"
                           @toggle-group="handleInlineToggleGroup"
                         />
@@ -585,12 +596,21 @@
                       :flow-label="publishInquiryFlowLabel"
                       :groups="publishInquiryGroups"
                       :hint="publishInquiryPopupHint"
+                      :is-steel="publishInquiryIsSteel"
+                      :no-split-receive-site-id="steelNoSplitReceiveSiteId"
                       :quote-ttl-hours="publishInquiryQuoteTtlHours"
                       :receive-sites="receiveSiteOptions"
                       :refreshing="publishInquiryRefreshing"
+                      :show-drawing-column="!publishInquiryIsSteel"
+                      :steel-error="steelSplitModePreviewError"
+                      :steel-loading="steelSplitModePreviewLoading"
+                      :steel-mode="steelSplitMode"
+                      :steel-mode-locked="publishInquirySteelModeLocked"
+                      :steel-preview="steelSplitModePreview"
                       :pending-claim="publishInquiryPendingClaim"
                       :status-label="publishInquiryStatusLabel"
                       :submitting="publishInquirySubmitting"
+                      :confirm-label="publishInquiryConfirmLabel"
                       :title="publishInquiryPopupTitle"
                       @claim="claimPublishInquiryRequest"
                       @close="closePublishInquiryPopup"
@@ -598,7 +618,9 @@
                       @maintain="openSplitAdjustment(row)"
                       @preview="previewTodoDetailDrawing"
                       @refresh="refreshPublishSplitDetail"
+                      @select-no-split-site="selectSteelNoSplitReceiveSite"
                       @select-site="handleInlineSelectSite"
+                      @select-steel-mode="selectSteelSplitMode"
                       @submit="submitPublishInquiry"
                       @toggle-group="handleInlineToggleGroup"
                     />
@@ -1217,130 +1239,45 @@
 
     <uni-popup ref="publishInquiryPopup" type="bottom">
       <view class="form-popup split-workbench-popup">
-        <view class="popup-head split-workbench-head">
-          <view class="split-workbench-title">
-            <text>{{ publishInquiryPopupTitle }}</text>
-            <text v-if="publishInquiryIsSplitHandling" class="split-status-badge">{{ publishInquiryStatusLabel }}</text>
-          </view>
-          <view class="split-head-actions">
-            <button :disabled="publishInquiryRefreshing" @click="refreshPublishSplitDetail">
-              <uni-icons type="refreshempty" size="18" color="#475569" />
-            </button>
-            <button @click="closePublishInquiryPopup">
-              <uni-icons type="closeempty" size="22" color="#64748b" />
-            </button>
-          </view>
-        </view>
-
         <scroll-view scroll-y class="split-workbench-scroll">
-          <text class="split-workbench-hint">{{ publishInquiryPopupHint }}</text>
-
-          <view class="split-summary-grid">
-            <view><text>明细</text><text>{{ publishInquiryDetailCount }} 条</text></view>
-            <view><text>固定分组</text><text>{{ publishInquiryGroups.length }} 个</text></view>
-            <view><text>询价时效</text><text>{{ publishInquiryQuoteTtlHours }} 小时</text></view>
-            <view><text>后续流向</text><text>{{ publishInquiryFlowLabel }}</text></view>
-          </view>
-
-          <view v-if="publishInquiryGroups.length" class="split-workbench-groups">
-            <view
-              v-for="(group, index) in publishInquiryGroups"
-              :key="publishGroupKey(group, index)"
-              class="split-workbench-group"
-            >
-              <view class="split-group-head-row">
-                <button class="split-group-toggle" @click="togglePublishGroup(group, index)">
-                  <uni-icons :type="publishGroupExpanded(group, index) ? 'bottom' : 'right'" size="16" color="#475569" />
-                  <view class="split-group-summary">
-                    <text class="split-group-name">{{ publishGroupLabel(group, index) }}</text>
-                    <text
-                      v-if="publishGroupPriceStatus(group)"
-                      :class="`split-group-price-status ${publishGroupPriceStatus(group).key}`"
-                    >
-                      {{ publishGroupPriceStatus(group).label }}
-                    </text>
-                    <text class="split-group-detail-count">· {{ publishGroupDetailText(group) }}</text>
-                  </view>
-                </button>
-                <view class="split-receive-sites">
-                  <button
-                    v-for="site in receiveSiteOptions"
-                    :key="site.receiveSiteId"
-                    :class="publishReceiveSiteClass(group, site)"
-                    :disabled="!publishInquiryCanProcess"
-                    @click="selectPublishReceiveSite(index, site)"
-                  >
-                    {{ site.optionLabel }}
-                  </button>
-                </view>
-              </view>
-
-              <scroll-view v-if="publishGroupExpanded(group, index)" scroll-x class="split-detail-table-scroll">
-                <view class="split-detail-table">
-                  <view class="split-detail-table-row split-detail-table-head">
-                    <text>序号</text><text>名称</text><text>规格</text><text>数量</text><text>图纸</text><text>备注</text>
-                  </view>
-                  <view
-                    v-for="(detail, detailIndex) in todoGroupDetails(group)"
-                    :key="todoDetailKey(detail, detailIndex)"
-                    class="split-detail-table-row"
-                  >
-                    <text>{{ todoDetailIndexLabel(detail, detailIndex) }}</text>
-                    <text class="split-detail-name">{{ todoDetailName(detail) }}</text>
-                    <text>{{ todoDetailSpecification(detail) }}</text>
-                    <text>{{ todoDetailQuantity(detail) }}</text>
-                    <view class="split-drawing-cell">
-                      <text :class="todoDetailDrawingClass(detail)">{{ todoDetailDrawingLabel(detail) }}</text>
-                      <button v-if="todoDetailDrawingCanPreview(detail)" @click.stop="previewTodoDetailDrawing(detail)">
-                        <uni-icons type="eye" size="14" color="#2563eb" />
-                      </button>
-                      <button v-if="todoDetailDrawingCanDownload(detail)" @click.stop="downloadTodoDetailDrawing(detail)">
-                        <uni-icons type="download" size="14" color="#2563eb" />
-                      </button>
-                    </view>
-                    <text>{{ todoDetailRemark(detail) }}</text>
-                  </view>
-                  <view v-if="!todoGroupDetails(group).length" class="split-detail-empty">当前分组暂无明细。</view>
-                </view>
-              </scroll-view>
-            </view>
-          </view>
-          <view v-else-if="publishInquiryRefreshing" class="state-card dashed">正在同步拆单明细...</view>
-          <view v-else class="state-card dashed">{{ publishInquiryPendingClaim ? '当前任务没有可查看的拆单分组。' : '当前任务没有可处理的拆单分组。' }}</view>
-          <view class="split-scroll-bottom-space" />
+          <purchase-agent-split-workbench
+            :can-claim="publishInquiryCanClaim"
+            :can-process="publishInquiryCanProcess"
+            :claiming="publishInquiryClaiming"
+            :detail-count="publishInquiryDetailCount"
+            :expanded-groups="expandedPublishGroups"
+            :flow-label="publishInquiryFlowLabel"
+            :groups="publishInquiryGroups"
+            :hint="publishInquiryPopupHint"
+            :is-steel="publishInquiryIsSteel"
+            :no-split-receive-site-id="steelNoSplitReceiveSiteId"
+            :quote-ttl-hours="publishInquiryQuoteTtlHours"
+            :receive-sites="receiveSiteOptions"
+            :refreshing="publishInquiryRefreshing"
+            :show-drawing-column="!publishInquiryIsSteel"
+            :steel-error="steelSplitModePreviewError"
+            :steel-loading="steelSplitModePreviewLoading"
+            :steel-mode="steelSplitMode"
+            :steel-mode-locked="publishInquirySteelModeLocked"
+            :steel-preview="steelSplitModePreview"
+            :pending-claim="publishInquiryPendingClaim"
+            :status-label="publishInquiryStatusLabel"
+            :submitting="publishInquirySubmitting"
+            :confirm-label="publishInquiryConfirmLabel"
+            :title="publishInquiryPopupTitle"
+            @claim="claimPublishInquiryRequest"
+            @close="closePublishInquiryPopup"
+            @download="downloadTodoDetailDrawing"
+            @maintain="openSplitAdjustment(publishInquiryTarget)"
+            @preview="previewTodoDetailDrawing"
+            @refresh="refreshPublishSplitDetail"
+            @select-no-split-site="selectSteelNoSplitReceiveSite"
+            @select-site="handleInlineSelectSite"
+            @select-steel-mode="selectSteelSplitMode"
+            @submit="submitPublishInquiry"
+            @toggle-group="handleInlineToggleGroup"
+          />
         </scroll-view>
-
-        <view class="split-workbench-footer">
-          <button
-            v-if="publishInquiryPendingClaim && publishInquiryCanClaim"
-            class="primary-wide-btn"
-            :disabled="publishInquiryClaiming"
-            @click="claimPublishInquiryRequest"
-          >
-            <uni-icons type="paperplane" size="17" color="#ffffff" />
-            <text>{{ publishInquiryClaiming ? '领取中...' : '领取处理' }}</text>
-          </button>
-          <text v-else-if="publishInquiryPendingClaim" class="split-readonly-message">当前账号仅可只读查看，等待符合责任域的采购人员领取。</text>
-          <button
-            v-else-if="publishInquiryCanProcess"
-            class="split-maintain-btn"
-            :disabled="publishInquirySubmitting || publishInquiryRefreshing"
-            @click="openSplitAdjustment(publishInquiryTarget)"
-          >
-            <uni-icons type="list" size="17" color="#ffffff" />
-            <text>维护临时分组</text>
-          </button>
-          <button
-            v-if="!publishInquiryPendingClaim && publishInquiryCanProcess"
-            class="primary-wide-btn"
-            :disabled="publishInquirySubmitting || publishInquiryRefreshing || !publishInquiryGroups.length"
-            @click="submitPublishInquiry"
-          >
-            <uni-icons type="paperplane" size="17" color="#ffffff" />
-            <text>{{ publishInquirySubmitting ? publishInquirySubmittingLabel : publishInquiryConfirmLabel }}</text>
-          </button>
-          <text v-if="!publishInquiryPendingClaim && !publishInquiryCanProcess" class="split-readonly-message">采购处理权限仅向 ERP 记录的领取人开放。</text>
-        </view>
       </view>
     </uni-popup>
 
@@ -1657,12 +1594,18 @@ const priceApprovalApproversError = ref('')
 const priceApprovalApproverId = ref('')
 const publishInquiryTarget = ref(null)
 const publishInquiryGroups = ref([])
+const publishSplitDetail = ref({})
 const expandedPublishGroups = ref({})
 const receiveSiteOptions = ref([])
 const receiveSiteLoading = ref(false)
 const publishInquirySubmitting = ref(false)
 const publishInquiryRefreshing = ref(false)
 const publishInquiryClaiming = ref(false)
+const steelSplitMode = ref('auto_split')
+const steelSplitModePreview = ref({})
+const steelSplitModePreviewLoading = ref(false)
+const steelSplitModePreviewError = ref('')
+const steelNoSplitReceiveSiteId = ref('')
 const splitAdjustmentTarget = ref(null)
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
@@ -1790,9 +1733,19 @@ const publishInquiryCanProcess = computed(() => {
   const status = todoClaimStatus(publishInquiryTarget.value)
   return status === 'not_required' || todoCanProcess(publishInquiryTarget.value)
 })
+const publishInquiryIsSteel = computed(() => isSteelPurchaseTodo(
+  publishInquiryTarget.value,
+  publishSplitDetail.value,
+  publishInquiryGroups.value
+))
+const publishInquirySteelModeLocked = computed(() => Boolean(splitDetailSteelMode(publishSplitDetail.value)))
+const publishInquirySteelPreviewFeasible = computed(() => {
+  if (!publishInquiryIsSteel.value) return true
+  return firstBoolean([steelSplitModePreview.value], ['feasible', 'isFeasible', 'is_feasible'], false)
+})
 const publishInquiryPopupTitle = computed(() => publishInquiryPendingClaim.value
   ? '领取处理'
-  : publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
+  : publishInquiryIsSteel.value ? '钢料采购处理方式' : publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
 const publishInquiryStatusLabel = computed(() => publishInquiryPendingClaim.value ? '待领单' : '待拆单')
 const publishInquiryPopupHint = computed(() => {
   if (publishInquiryPendingClaim.value) {
@@ -1802,11 +1755,21 @@ const publishInquiryPopupHint = computed(() => {
     const buyerName = todoClaimedBuyerName(publishInquiryTarget.value)
     return `该申请已由${buyerName ? `「${buyerName}」` : '其他采购员'}领取，当前账号仅可只读监督。`
   }
+  if (publishInquiryIsSteel.value) {
+    return steelSplitMode.value === 'no_split'
+      ? '整张钢料申请只生成一个采购组，系统价完整时由 ERP 自动下单。'
+      : '沿用当前规则分组，每组选择独立收货点后由 ERP 自动路由。'
+  }
   return publishInquiryIsSplitHandling.value
     ? '选择每个固定分组的收货地区后提交，系统会自动进入询价或已有价直采派单。'
     : '确认拆单分组与收货点后发布询价。'
 })
-const publishInquiryConfirmLabel = computed(() => publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价')
+const publishInquiryConfirmLabel = computed(() => {
+  if (publishInquiryIsSteel.value) {
+    return steelSplitMode.value === 'no_split' ? '确认不拆单，ERP 自动下单' : '确认拆单，ERP 自动下单'
+  }
+  return publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价'
+})
 const publishInquirySubmittingLabel = computed(() => publishInquiryIsSplitHandling.value ? '提交中...' : '发布中...')
 const publishInquiryDetailCount = computed(() => {
   const taskCount = todoTaskDetails(publishInquiryTarget.value || {}).length
@@ -2828,6 +2791,60 @@ function workbenchRowType(row = {}) {
   return displayValue(raw || workbenchMaterialLabel(row, workbenchDetailRows(row)), '采购')
 }
 
+function normalizeSteelSplitMode(value) {
+  return firstText(value).toLowerCase() === 'no_split' ? 'no_split' : 'auto_split'
+}
+
+function splitDetailSteelMode(detail = {}) {
+  return firstText(detail.splitMode, detail.split_mode)
+}
+
+function splitDetailModeVersion(detail = {}) {
+  return numericValue(detail.splitModeVersion ?? detail.split_mode_version) ?? 0
+}
+
+function isSteelPurchaseTodo(todo = {}, splitDetail = {}, groups = []) {
+  const groupRows = normalizeList(groups)
+  const detailRows = [
+    ...todoTaskDetails(todo || {}),
+    ...workbenchDetailRows(todo || {}),
+    ...groupRows.flatMap((group) => todoGroupDetails(group))
+  ]
+  const records = [
+    ...workbenchSourceRecords(todo || {}),
+    record(splitDetail),
+    ...groupRows.map(record),
+    ...detailRows.map(record)
+  ].filter(recordHasValues)
+  const exactCategory = firstRecordText(records, [
+    'materialCategory',
+    'material_category',
+    'procurementCategory',
+    'procurement_category',
+    'bizType',
+    'biz_type',
+    'categoryType',
+    'category_type'
+  ]).toLowerCase()
+  if (['steel', 'steel_plate', 'steel_material', 'raw_steel', 'steel_raw'].includes(exactCategory)) return true
+  const text = records.flatMap((item) => [
+    item.materialTypeLabel,
+    item.material_type_label,
+    item.materialType,
+    item.material_type,
+    item.categoryName,
+    item.category_name,
+    item.groupName,
+    item.group_name,
+    item.ruleLabel,
+    item.rule_label,
+    item.name,
+    item.materialName,
+    item.material_name
+  ]).map((value) => firstText(value)).join(' ')
+  return /钢料|钢板|板料|steel|steel_plate/i.test(text)
+}
+
 function workbenchStateValues(row = {}) {
   const records = workbenchSourceRecords(row)
   return records.flatMap((item) => [
@@ -3788,6 +3805,100 @@ async function loadPublishSplitDetail(todo = {}, options = {}) {
   return { detail, groups, pendingDetails }
 }
 
+function publishRequestIdForSteelPreview(todo = publishInquiryTarget.value) {
+  return firstText(
+    todoRequestId(todo || {}),
+    publishSplitDetail.value.requestId,
+    publishSplitDetail.value.request_id
+  )
+}
+
+function publishGroupReceiveSiteSnapshotMap() {
+  const sites = new Map()
+  publishInquiryGroups.value.forEach((group, index) => {
+    const key = publishGroupKey(group, index)
+    if (!key) return
+    sites.set(key, {
+      receiveSiteId: group.receiveSiteId,
+      receiveSiteName: group.receiveSiteName,
+      receiveSiteType: group.receiveSiteType,
+      receiveAddressSnapshot: group.receiveAddressSnapshot
+    })
+  })
+  return sites
+}
+
+function steelPreviewSourceGroups(preview = steelSplitModePreview.value) {
+  return normalizeList(preview.groups || preview.splitGroups || preview.split_groups)
+}
+
+function applySteelAutoSplitPreviewGroups(preview = steelSplitModePreview.value) {
+  const previewGroups = steelPreviewSourceGroups(preview)
+  if (!previewGroups.length || steelSplitMode.value !== 'auto_split') return false
+  const { groups } = splitGroupsFromSplitWorkbenchDetail({
+    ...record(publishSplitDetail.value),
+    groups: previewGroups,
+    splitGroups: previewGroups
+  })
+  const siteMap = publishGroupReceiveSiteSnapshotMap()
+  publishInquiryGroups.value = (groups.length ? groups : previewGroups).map((group, index) => {
+    const normalized = normalizePublishGroup(group, publishInquiryTarget.value, index)
+    const previous = siteMap.get(publishGroupKey(normalized, index))
+    if (!previous || firstText(normalized.receiveSiteId, normalized.receiveSiteName)) return normalized
+    return { ...normalized, ...previous }
+  })
+  resetExpandedPublishGroups()
+  return true
+}
+
+async function loadSteelSplitModePreview(mode = steelSplitMode.value) {
+  if (!publishInquiryIsSteel.value) return
+  const requestId = publishRequestIdForSteelPreview()
+  if (!requestId) {
+    steelSplitModePreview.value = {}
+    steelSplitModePreviewError.value = '缺少采购申请 ID，无法读取 ERP 钢料处理预览。'
+    return
+  }
+  steelSplitModePreviewLoading.value = true
+  steelSplitModePreviewError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.previewSplitMode({
+      requestId,
+      splitMode: normalizeSteelSplitMode(mode)
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '钢料处理方式预览失败')
+    steelSplitModePreview.value = record(res.data)
+    applySteelAutoSplitPreviewGroups(steelSplitModePreview.value)
+  } catch (error) {
+    steelSplitModePreview.value = {}
+    steelSplitModePreviewError.value = error?.message || '钢料处理方式预览失败'
+  } finally {
+    steelSplitModePreviewLoading.value = false
+  }
+}
+
+async function selectSteelSplitMode(mode) {
+  if (!publishInquiryCanProcess.value || publishInquirySteelModeLocked.value) return
+  const nextMode = normalizeSteelSplitMode(mode)
+  steelSplitMode.value = nextMode
+  if (nextMode === 'auto_split') steelNoSplitReceiveSiteId.value = ''
+  await loadSteelSplitModePreview(nextMode)
+}
+
+function selectSteelNoSplitReceiveSite(site = {}) {
+  if (!publishInquiryCanProcess.value) return
+  steelNoSplitReceiveSiteId.value = firstText(site.receiveSiteId, site.receive_site_id, site.id)
+}
+
+function resetSteelSplitModeState() {
+  publishSplitDetail.value = {}
+  steelSplitMode.value = 'auto_split'
+  steelSplitModePreview.value = {}
+  steelSplitModePreviewError.value = ''
+  steelSplitModePreviewLoading.value = false
+  steelNoSplitReceiveSiteId.value = ''
+}
+
 function todoWithRemoteSplitDetail(todo = {}, detail = {}, groups = [], pendingDetails = []) {
   const payload = payloadOf(todo)
   const erpPayload = record(payload.erpPayload || payload.erp_payload)
@@ -3821,6 +3932,13 @@ async function syncPublishSplitDetailFromErp(todo = {}, options = {}) {
   const { detail, groups, pendingDetails } = await loadPublishSplitDetail(todo, {
     force: Boolean(options.force)
   })
+  publishSplitDetail.value = record(detail)
+  if (publishInquiryIsSteel.value) {
+    const lockedMode = normalizeSteelSplitMode(splitDetailSteelMode(detail))
+    steelSplitMode.value = lockedMode
+    if (lockedMode === 'no_split') steelNoSplitReceiveSiteId.value = firstText(detail.receiveSiteId, detail.receive_site_id, steelNoSplitReceiveSiteId.value)
+    await loadSteelSplitModePreview(lockedMode)
+  }
   if (!groups.length) return false
   const target = todoWithRemoteSplitDetail(
     publishInquiryTarget.value || todo,
@@ -3830,6 +3948,9 @@ async function syncPublishSplitDetailFromErp(todo = {}, options = {}) {
   )
   publishInquiryTarget.value = target
   publishInquiryGroups.value = groups.map((group, index) => normalizePublishGroup(group, target, index))
+  if (publishInquiryIsSteel.value && steelSplitMode.value === 'auto_split') {
+    applySteelAutoSplitPreviewGroups(steelSplitModePreview.value)
+  }
   return true
 }
 
@@ -5227,12 +5348,16 @@ function todoPriceApprovalLines(todo = {}, selectedCandidate = null) {
   }).filter(Boolean)
 }
 
-function buildPublishInquiryPayload(todo = {}, groups = todoPublishGroups(todo)) {
+function buildPublishInquiryPayload(todo = {}, groups = todoPublishGroups(todo), extra = {}) {
   const { payload } = todoSource(todo)
   return cleanRecord({
     groups: groups.map((group, index) => normalizePublishGroup(group, todo, index)),
     quoteTtlHours: numberValue(payload.quoteTtlHours || payload.quote_ttl_hours),
-    replyTimeoutMinutes: numberValue(payload.replyTimeoutMinutes || payload.reply_timeout_minutes)
+    replyTimeoutMinutes: numberValue(payload.replyTimeoutMinutes || payload.reply_timeout_minutes),
+    splitMode: extra.splitMode || undefined,
+    expectedSplitModeVersion: extra.expectedSplitModeVersion ?? undefined,
+    receiveSiteId: extra.receiveSiteId ?? undefined,
+    autoRoute: extra.autoRoute ?? undefined
   })
 }
 
@@ -5555,6 +5680,7 @@ async function openPublishInquiryPopup(todo) {
     closePublishInquiryPopup()
     return
   }
+  resetSteelSplitModeState()
   publishInquiryTarget.value = todo
   const key = todoKey(todo)
   expandedTodoDetails.value = { ...expandedTodoDetails.value, [key]: false }
@@ -5571,6 +5697,9 @@ async function openPublishInquiryPopup(todo) {
       await syncPublishSplitDetailFromErp(todo, { preferRemote: true, force: true })
       resetExpandedPublishGroups()
     }
+    if (publishInquiryIsSteel.value && !steelSplitModePreviewLoading.value && !steelSplitModePreview.value?.groups?.length) {
+      await loadSteelSplitModePreview(steelSplitMode.value)
+    }
     if (canProcess) applyDefaultPublishReceiveSites()
   } catch (error) {
     toast.showErrorToast(error?.message || '同步拆单详情失败')
@@ -5584,6 +5713,7 @@ function closePublishInquiryPopup() {
   splitAdjustmentTarget.value = null
   publishInquiryTarget.value = null
   publishInquiryGroups.value = []
+  resetSteelSplitModeState()
   expandedPublishGroups.value = {}
 }
 
@@ -5681,6 +5811,9 @@ async function refreshPublishSplitDetail() {
     synced = erpSynced || synced
     resetExpandedPublishGroups()
     applyDefaultPublishReceiveSites()
+    if (publishInquiryIsSteel.value) {
+      await loadSteelSplitModePreview(steelSplitMode.value)
+    }
     toast.showSuccessToast(synced ? '拆单已刷新' : '未同步到新的拆单分组')
   } catch (error) {
     toast.showErrorToast(error?.message || '刷新拆单分组失败')
@@ -5702,14 +5835,38 @@ async function submitPublishInquiry() {
     toast.showErrorToast(splitHandling ? '缺少采购任务或拆单申请 ID，无法处理拆单。' : '缺少拆单申请 ID，无法发布询价。')
     return
   }
-  const missingSite = publishInquiryGroups.value.some((group) => todoGroupDetails(group).length > 0 && !firstText(group.receiveSiteId, group.receive_site_id, group.receiveSiteName, group.receive_site_name))
-  if (missingSite) {
-    toast.showErrorToast('请先为所有拆单分组选择收货点。')
-    return
+  if (publishInquiryIsSteel.value) {
+    if (steelSplitModePreviewLoading.value) {
+      toast.showErrorToast('正在读取 ERP 钢料处理预览，请稍后再提交。')
+      return
+    }
+    if (!publishInquirySteelPreviewFeasible.value) {
+      toast.showErrorToast('当前钢料处理方式 ERP 预览不可提交，请先处理阻塞原因。')
+      return
+    }
+  }
+  if (publishInquiryIsSteel.value && steelSplitMode.value === 'no_split') {
+    if (!firstText(steelNoSplitReceiveSiteId.value)) {
+      toast.showErrorToast('请先选择整单收货点。')
+      return
+    }
+  } else {
+    const missingSite = publishInquiryGroups.value.some((group) => todoGroupDetails(group).length > 0 && !firstText(group.receiveSiteId, group.receive_site_id, group.receiveSiteName, group.receive_site_name))
+    if (missingSite) {
+      toast.showErrorToast('请先为所有拆单分组选择收货点。')
+      return
+    }
   }
   publishInquirySubmitting.value = true
   try {
-    const payload = buildPublishInquiryPayload(todo, publishInquiryGroups.value)
+    const payload = buildPublishInquiryPayload(todo, publishInquiryGroups.value, publishInquiryIsSteel.value ? {
+      splitMode: steelSplitMode.value,
+      expectedSplitModeVersion: splitDetailModeVersion(publishSplitDetail.value),
+      receiveSiteId: steelSplitMode.value === 'no_split' ? steelNoSplitReceiveSiteId.value : undefined,
+      autoRoute: true
+    } : {
+      autoRoute: true
+    })
     const res = taskId
       ? await purchaseAiWorkbenchApi.publishBuyerTaskInquiry(taskId, payload)
       : await purchaseAiWorkbenchApi.publishInquiry(requestId, payload)
