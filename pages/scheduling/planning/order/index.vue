@@ -1006,4 +1006,7 @@ button[disabled] { opacity:.56; }
 .detail-scroll { max-height:54vh; }
 .detail-candidates { margin-top:0; }
 .muted-text { color:#94a3b8; font-size:23rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

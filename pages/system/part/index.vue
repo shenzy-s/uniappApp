@@ -1436,4 +1436,7 @@ onShow(() => {
 .face-row text { color:#334155; font-size:21rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .nc-card { align-items:center; }
 .nc-card > view { flex:1; min-width:0; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

@@ -787,4 +787,7 @@ button::after { border:0; }
 .confirm-cancel-btn { background:#f8fafc; color:#334155; }
 .confirm-danger-btn { background:#dc2626; color:#fff; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

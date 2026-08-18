@@ -592,7 +592,7 @@
 
     <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
       <view class="textbox">
-        <textarea v-model="inputText" class="message-input" auto-height :adjust-position="false" maxlength="-1" :show-confirm-bar="false" confirm-type="send" placeholder="输入仓库人员相关问题..." placeholder-class="message-input-placeholder" />
+        <textarea v-model="inputText" class="message-input" auto-height :adjust-position="true" maxlength="-1" :show-confirm-bar="false" confirm-type="send" placeholder="输入仓库人员相关问题..." placeholder-class="message-input-placeholder" />
       </view>
       <button class="send-btn" :disabled="sending || !inputText.trim()" @click="sendMessage">{{ sending ? '发送中' : '发送' }}</button>
     </view>
@@ -3216,7 +3216,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); min-height: 0; background: #f4f7fb; display: flex; flex-direction: column; overflow: hidden; color: #0f172a; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height: 0; background: #f4f7fb; display: flex; flex-direction: column; overflow: hidden; color: #0f172a; }
 .chat-head { flex: 0 0 auto; padding: 18rpx 24rpx; background: #fff; border-bottom: 1rpx solid #dbe4ef; display: flex; align-items: center; gap: 14rpx; }
 .chat-title-wrap { flex: 1; min-width: 0; }
 .chat-title { display: block; font-size: 31rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3533,7 +3533,7 @@ onShow(() => {
 .message-input-placeholder { color: #94a3b8; font-size: 27rpx; }
 .send-btn { flex: 0 0 auto; width: 132rpx; height: 40px; min-height: 40px; margin: 0; padding: 0; border: 0; border-radius: 16rpx; background: #2563eb; color: #fff; font-size: 27rpx; font-weight: 900; }
 .send-btn[disabled],.round-send[disabled] { background: #e5e7eb; color: #94a3b8; opacity: 1; }
-.session-drawer { width: 560rpx; max-width: 82vw; height: 100vh; padding: 24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background: #f8fafc; box-sizing: border-box; display: flex; flex-direction: column; }
+.session-drawer { width: 560rpx; max-width: 82vw; height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding: 24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background: #f8fafc; box-sizing: border-box; display: flex; flex-direction: column; }
 .drawer-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding-bottom: 18rpx; border-bottom: 1rpx solid #e2e8f0; }
 .drawer-title { font-size: 30rpx; font-weight: 900; color: #0f172a; }
 .drawer-nav { flex: 0 0 auto; padding: 18rpx 0; border-bottom: 1rpx solid #e2e8f0; }

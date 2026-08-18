@@ -232,6 +232,29 @@
                 </view>
               </view>
 
+              <view class="repair-quantity-comparison">
+                <view class="repair-quantity-comparison-head">
+                  <text class="repair-quantity-comparison-title">数量对比</text>
+                  <text :class="repairQuantityComparisonStatusClass(item)">
+                    {{ repairQuantityComparisonStatus(item) }}
+                  </text>
+                </view>
+                <view class="main-fields quantity-fields repair-quantity-comparison-grid">
+                  <view class="field-cell primary">
+                    <text>图纸数量</text>
+                    <text>{{ repairQuantityText(item, 'newQty', 'new_qty') }}</text>
+                  </view>
+                  <view :class="repairCostSheetQuantityValue(item) === '' ? 'field-cell pending' : 'field-cell'">
+                    <text>核算清单数量</text>
+                    <text>{{ repairCostSheetQuantityText(item) }}</text>
+                  </view>
+                  <view class="field-cell">
+                    <text>实际采购订单</text>
+                    <text>{{ repairOrderedText(item) }}</text>
+                  </view>
+                </view>
+              </view>
+
               <view class="main-fields quantity-fields">
                 <view class="field-cell">
                   <text>已下单</text>
@@ -2078,20 +2101,124 @@ function repairQuantityText(item = {}, ...keys) {
   return value === '' ? '-' : numberText(value)
 }
 
+function repairDrawingQuantityValue(item = {}) {
+  const recognition = repairSection(item, 'quantityRecognition', 'quantity_recognition')
+  return rowValue(recognition, 'newQty', 'new_qty')
+}
+
 function repairUnitText(item = {}) {
   const recognition = repairSection(item, 'quantityRecognition', 'quantity_recognition')
   return displayText(recognition.unit, 'PCS')
 }
 
-function repairOrderedText(item = {}) {
+function repairOrderedQuantityValue(item = {}) {
   const comparison = repairSection(item, 'quantityComparison', 'quantity_comparison')
-  const value = rowValue(comparison, 'orderedQty', 'ordered_qty', 'mergedOrderedQty', 'merged_ordered_qty')
+  return rowValue(comparison, 'orderedQty', 'ordered_qty', 'mergedOrderedQty', 'merged_ordered_qty')
+}
+
+function repairOrderedText(item = {}) {
+  const value = repairOrderedQuantityValue(item)
   return value === '' ? '-' : numberText(value)
 }
 
 function repairShortage(item = {}) {
   const comparison = repairSection(item, 'quantityComparison', 'quantity_comparison')
   return numberValue(rowValue(comparison, 'shortageQty', 'shortage_qty'))
+}
+
+const REPAIR_COST_SHEET_QUANTITY_KEYS = [
+  'costSheetQty',
+  'cost_sheet_qty',
+  'costSheetQuantity',
+  'cost_sheet_quantity',
+  'accountingQty',
+  'accounting_qty',
+]
+const REPAIR_COST_SHEET_CONTAINER_KEYS = [
+  'costSheet',
+  'cost_sheet',
+  'costSheetLine',
+  'cost_sheet_line',
+  'costSheetLines',
+  'cost_sheet_lines',
+  'accountingSheet',
+  'accounting_sheet',
+  'accountingLines',
+  'accounting_lines',
+]
+const REPAIR_COST_SHEET_LINE_QUANTITY_KEYS = ['quantity', 'qty', 'lineQuantity', 'line_quantity']
+
+function repairCostSheetQuantityAggregate(values = []) {
+  const availableValues = values.filter((value) => value !== '')
+  if (!availableValues.length) return ''
+  const numericValues = availableValues.map((value) => Number(value))
+  if (numericValues.every((value) => Number.isFinite(value))) return numericValues.reduce((sum, value) => sum + value, 0)
+  return availableValues[0]
+}
+
+function repairCostSheetQuantityFromSource(source, includeLineQuantity = false) {
+  if (Array.isArray(source)) {
+    return repairCostSheetQuantityAggregate(source.map((line) => {
+      if (!line || typeof line !== 'object') return ''
+      const directValue = rowValue(line, ...REPAIR_COST_SHEET_QUANTITY_KEYS)
+      return directValue === '' ? rowValue(line, ...REPAIR_COST_SHEET_LINE_QUANTITY_KEYS) : directValue
+    }))
+  }
+  if (!source || typeof source !== 'object') return ''
+  const directValue = rowValue(source, ...REPAIR_COST_SHEET_QUANTITY_KEYS)
+  if (directValue !== '') return directValue
+  return includeLineQuantity ? rowValue(source, ...REPAIR_COST_SHEET_LINE_QUANTITY_KEYS) : ''
+}
+
+function repairCostSheetQuantityValue(item = {}) {
+  const comparison = repairSection(item, 'quantityComparison', 'quantity_comparison')
+  const directSources = [comparison, item]
+  const nestedSources = directSources.flatMap((source) => REPAIR_COST_SHEET_CONTAINER_KEYS
+    .map((key) => source?.[key])
+    .filter((value) => value && typeof value === 'object'))
+
+  for (const source of directSources) {
+    const value = repairCostSheetQuantityFromSource(source)
+    if (value !== '') return value
+  }
+  for (const source of nestedSources) {
+    const value = repairCostSheetQuantityFromSource(source, true)
+    if (value !== '') return value
+  }
+
+  const demandComparisons = rowValue(comparison, 'demandComparisons', 'demand_comparisons')
+  if (Array.isArray(demandComparisons)) {
+    const groupValues = demandComparisons.map((group) => {
+      const directValue = repairCostSheetQuantityFromSource(group)
+      if (directValue !== '') return directValue
+      const nestedValue = group && typeof group === 'object'
+        ? repairCostSheetQuantityFromSource(group.costSheet || group.cost_sheet, true)
+        : ''
+      return nestedValue
+    })
+    const value = repairCostSheetQuantityAggregate(groupValues)
+    if (value !== '') return value
+  }
+
+  return ''
+}
+
+function repairCostSheetQuantityText(item = {}) {
+  const value = repairCostSheetQuantityValue(item)
+  return value === '' ? '待同步' : numberText(value)
+}
+
+function repairQuantityComparisonStatus(item = {}) {
+  if (repairDrawingQuantityValue(item) === '') return '图纸数量待确认'
+  if (repairCostSheetQuantityValue(item) === '') return '核算清单待同步'
+  if (repairOrderedQuantityValue(item) === '') return '采购订单待同步'
+  return '已完成三方比对'
+}
+
+function repairQuantityComparisonStatusClass(item = {}) {
+  return repairQuantityComparisonStatus(item) === '已完成三方比对'
+    ? 'repair-quantity-comparison-status is-ready'
+    : 'repair-quantity-comparison-status is-pending'
 }
 
 const REPAIR_BUSINESS_CATEGORY_LABELS = {
@@ -2859,7 +2986,7 @@ onLoad(initPage)
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#eef3f8; overflow:hidden; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#eef3f8; overflow:hidden; }
 .page-scroll { height:100%; }
 .page-shell { min-height:100%; padding:22rpx 24rpx calc(176rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
 .hero-panel { min-height:176rpx; padding:28rpx; border-radius:18rpx; background:#102033; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-shadow:0 12rpx 30rpx rgba(15,23,42,.12); }
@@ -2955,9 +3082,18 @@ button::after { border:0; }
 .quantity-fields { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .field-cell { min-width:0; padding:14rpx 12rpx; border-radius:12rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .field-cell.primary { background:#eef4ff; border-color:#bfdbfe; }
+.field-cell.pending { background:#fffbeb; border-color:#fde68a; }
 .field-cell text:first-child { display:block; font-size:20rpx; color:#64748b; }
 .field-cell text:last-child { display:block; margin-top:6rpx; font-size:24rpx; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .field-cell.primary text:last-child { color:#2563eb; }
+.field-cell.pending text:last-child { color:#b45309; }
+.repair-quantity-comparison { margin-top:14rpx; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; }
+.repair-quantity-comparison-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.repair-quantity-comparison-title { color:#0f172a; font-size:22rpx; font-weight:900; }
+.repair-quantity-comparison-status { flex-shrink:0; padding:6rpx 10rpx; border-radius:999rpx; font-size:19rpx; font-weight:800; }
+.repair-quantity-comparison-status.is-ready { background:#f0fdf4; color:#15803d; }
+.repair-quantity-comparison-status.is-pending { background:#fffbeb; color:#b45309; }
+.repair-quantity-comparison-grid { margin-top:12rpx; }
 .steel-quantity-input { width:100%; height:38rpx; margin-top:4rpx; padding:0; color:#2563eb; font-size:24rpx; line-height:38rpx; font-weight:900; box-sizing:border-box; }
 .field-cell.warning { background:#fff7ed; border-color:#fed7aa; }
 .field-cell.warning text:last-child { color:#c2410c; }

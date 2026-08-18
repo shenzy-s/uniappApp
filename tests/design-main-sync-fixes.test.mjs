@@ -26,7 +26,7 @@ test("design upload keeps main branch pricing and parse timeout contracts", () =
 
 test("design manager AI page guards the main branch role before loading data", () => {
   assert.match(managerPage, /import \{ authGuard \} from '\.\.\/router\/guard'/);
-  assert.match(managerPage, /const ok = await authGuard\(\s*\['ai:procurementConversation:designManager'\],\s*\['design_manager'\]\s*\)/);
+  assert.match(managerPage, /const ok = await authGuard\(\s*isMoldManager \? \['ai:procurementConversation:moldManager'\] : \['ai:procurementConversation:designManager'\],\s*\[\]\s*\)/);
   assert.match(managerPage, /if \(!ok\) return\s*await loadTodoPage\(\)/);
 });
 

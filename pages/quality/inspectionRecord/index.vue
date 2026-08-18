@@ -516,4 +516,7 @@ button::after { border:0; }
 .line-reason { display:block; margin-top:10rpx; color:#dc2626; font-size:22rpx; }
 .line-remark { display:block; margin-top:8rpx; color:#475569; font-size:22rpx; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

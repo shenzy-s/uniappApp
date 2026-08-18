@@ -705,4 +705,7 @@ button::after { border:none; }
 .tag-column > * + * { margin-top:8rpx; }
 .hint-card text { margin-left:8rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

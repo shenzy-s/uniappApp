@@ -627,4 +627,7 @@ onShow(() => {
 .delay-reason { display: block; margin-top: 12rpx; color: #dc2626; font-size: 22rpx; }
 .inline-empty { padding: 34rpx 0; text-align: center; color: #94a3b8; font-size: 24rpx; }
 .bottom-space { height: 40rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

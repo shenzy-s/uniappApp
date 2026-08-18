@@ -618,4 +618,7 @@ button::after { border:0; }
 .summary-card > * + *,.split-head > * + *,.group-head > * + *,.detail-actions > * + * { margin-left:14rpx; }
 .split-list > * + * { margin-top:16rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

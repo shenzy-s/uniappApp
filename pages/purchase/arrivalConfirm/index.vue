@@ -140,4 +140,7 @@ onShow(() => { if (!initialized.value) initialize() })
 .metric-grid text:first-child{color:#172033;font-size:29rpx;line-height:1.2;font-weight:800}
 .metric-grid text:last-child{margin-top:8rpx;color:#8492a6;font-size:21rpx}
 .metric-grid .danger-text{color:#dc2626}
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

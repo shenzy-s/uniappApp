@@ -1000,4 +1000,7 @@ button::after { border:0; }
 .query-toolbar > * + *,.list-tools > * + *,.filter-actions > * + *,.form-actions > * + *,.card-actions > * + *,.overview-card > * + *,.batch-bar > * + *,.confirm-actions > * + *,.progress-head > * + *,.detail-card-head > * + * { margin-left:12rpx; }
 .selector-item > * + * { margin-left:16rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

@@ -1,5 +1,6 @@
 import { BASE_URL,API_CODE_SUCCESS } from '../constants/app'
 import { appVersionApi } from '../api/common/appVersion'
+import { showPlatformNotice } from './platformNotice'
 
 let hasCheckedUpdate = false
 let isCheckingUpdate = false
@@ -39,11 +40,7 @@ function getRuntimeAppInfo() {
 
 function showUpdateError(message, error) {
   console.error('[app-update]', message, error || '')
-  uni.showToast({
-    title: message,
-    icon: 'none',
-    duration: 2500,
-  })
+  showPlatformNotice(message, { icon: 'none', duration: 2500 })
 }
 
 function openIosInstallUrl(installUrl) {

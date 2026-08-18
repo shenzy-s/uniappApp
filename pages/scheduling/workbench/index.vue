@@ -2693,4 +2693,7 @@ export default {
   height: 40rpx;
 }
 
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

@@ -279,6 +279,23 @@
                   <text v-if="hasText(sizeText(item))">尺寸 {{ sizeText(item) }}</text>
                   <text>供应商 {{ displayText(item.supplierName) }}</text>
                 </view>
+                <view v-if="!isSteelOrderDetail" class="material-drawing">
+                  <view class="material-drawing-head">
+                    <text class="material-drawing-label">图纸</text>
+                    <text :class="drawingStatusClass(item)">{{ drawingStatusLabel(item) }}</text>
+                  </view>
+                  <text v-if="!canPreviewDrawing(item) && !canDownloadDrawing(item)" class="drawing-unavailable">{{ drawingUnavailableLabel(item) }}</text>
+                  <view v-if="canPreviewDrawing(item) || canDownloadDrawing(item)" class="drawing-actions">
+                    <button v-if="canPreviewDrawing(item)" class="drawing-action preview" @click.stop="previewDrawing(item)">
+                      <uni-icons type="eye" size="15" color="#2563eb" />
+                      <text>预览</text>
+                    </button>
+                    <button v-if="canDownloadDrawing(item)" class="drawing-action download" @click.stop="downloadDrawing(item)">
+                      <uni-icons type="download" size="15" color="#15803d" />
+                      <text>下载</text>
+                    </button>
+                  </view>
+                </view>
                 <view v-if="hasText(item.modifyReason)" class="modify-reason">
                   <text>修改原因</text>
                   <text>{{ item.modifyReason }}</text>
@@ -418,6 +435,8 @@
         </view>
       </view>
     </uni-popup>
+
+    <drawing-preview-dialog ref="drawingPreviewDialog" />
   </view>
 </template>
 
@@ -425,11 +444,14 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS } from '../constants/app'
+import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { designOrderApi } from '../api/design/order'
 import { designBusinessTypeLabel, designCodeLabel, designStatusLabel } from '../utils/designApproval'
+import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
+import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 
 const PAGE_SIZE = 20
 const IDLE_DECISION_STAGE_CODE = 'approval_confirm'
@@ -452,6 +474,7 @@ const filterPopup = ref(null)
 const detailPopup = ref(null)
 const itemEditPopup = ref(null)
 const idleDecisionPopup = ref(null)
+const drawingPreviewDialog = ref(null)
 const filterVisible = ref(false)
 const initialized = ref(false)
 const loaded = ref(false)
@@ -509,6 +532,14 @@ const canRemoveOrder = computed(() => hasAnyPermission(['design:order:edit']))
 // Matches the web client: resubmit is only offered on a rejected order.
 const canShowResubmitButton = computed(() => {
   return trimText(detail.approvalStatus).toLowerCase() === 'rejected' && hasAnyPermission(['design:order:edit'])
+})
+const isSteelOrderDetail = computed(() => {
+  const typeLabel = trimText(detail.typeLabel).toLowerCase()
+  if (['steel', 'steel_plate', '钢料', '钢料单', '钢料清单'].includes(typeLabel)) return true
+  const categories = detail.items
+    .map((item) => trimText(item.materialCategory).toLowerCase())
+    .filter(Boolean)
+  return categories.length > 0 && categories.every((category) => ['steel', 'steel_plate', '钢料'].includes(category))
 })
 const idleDecisionSummary = computed(() => {
   const label = trimText(activeIdleRow.value?.scrapDecisionLabel || activeIdleRow.value?.scrapMatchSummary)
@@ -657,6 +688,12 @@ function normalizeDetail(source = {}) {
       width: item.width,
       height: item.height,
       quantity: item.quantity ?? 0,
+      drawingStatus: item.drawingStatus ?? item.drawing_status ?? '',
+      drawingStatusLabel: item.drawingStatusLabel ?? item.drawing_status_label ?? '',
+      drawingAccessStatus: item.drawingAccessStatus ?? item.drawing_access_status ?? '',
+      drawingPreviewUrl: item.drawingPreviewUrl ?? item.drawing_preview_url ?? '',
+      drawingDownloadUrl: item.drawingDownloadUrl ?? item.drawing_download_url ?? '',
+      drawingFileName: item.drawingFileName ?? item.drawing_file_name ?? '',
       statusLabel: item.statusLabel ?? item.status_label ?? '',
       supplierName: item.supplierName ?? item.supplier_name ?? '',
       editable: booleanValue(item.editable) === true,
@@ -705,6 +742,229 @@ function itemStatusClass(value) {
   if (['已收货', '已发货'].includes(text)) return 'item-status status-primary'
   if (['跟单中', '异常中'].includes(text)) return 'item-status status-warning'
   return 'item-status'
+}
+
+function drawingRawUrl(item = {}, preferred = 'preview') {
+  const previewUrl = trimText(item.drawingPreviewUrl)
+  const downloadUrl = trimText(item.drawingDownloadUrl)
+  return preferred === 'download'
+    ? downloadUrl || previewUrl
+    : previewUrl || downloadUrl
+}
+
+function drawingUrl(item = {}, preferred = 'preview') {
+  const rawUrl = drawingRawUrl(item, preferred)
+  if (!rawUrl || rawUrl.startsWith('\\\\')) return ''
+  if (/^(https?:|blob:|data:)/i.test(rawUrl)) return rawUrl
+  const baseUrl = String(BASE_URL || '').replace(/\/$/, '')
+  const path = rawUrl.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
+  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function drawingStatusValue(item = {}) {
+  return trimText(item.drawingStatus).toLowerCase()
+}
+
+function drawingStatusLabel(item = {}) {
+  const label = trimText(item.drawingStatusLabel)
+  if (label) return label
+  const status = drawingStatusValue(item)
+  if (['has_drawing', 'available', 'ready', 'true', '1', '有图'].includes(status)) return '有图'
+  return '无图'
+}
+
+function drawingStatusClass(item = {}) {
+  return drawingStatusLabel(item) === '无图' ? 'drawing-status empty' : 'drawing-status ready'
+}
+
+function drawingUnavailableLabel(item = {}) {
+  if (trimText(item.drawingAccessStatus).toLowerCase() === 'unavailable') return '图纸不可用'
+  return drawingStatusLabel(item)
+}
+
+function drawingCanAccess(item = {}) {
+  const drawingStatus = trimText(item.drawingStatus)
+  const accessStatus = trimText(item.drawingAccessStatus)
+  if (drawingStatus && drawingStatus !== 'has_drawing') return false
+  if (accessStatus === 'unavailable') return false
+  return true
+}
+
+function canPreviewDrawing(item = {}) {
+  return drawingCanAccess(item) && Boolean(drawingUrl(item, 'preview'))
+}
+
+function canDownloadDrawing(item = {}) {
+  return drawingCanAccess(item) && Boolean(drawingUrl(item, 'download'))
+}
+
+function drawingFileName(item = {}) {
+  return trimText(item.drawingFileName) || trimText(item.materialName) || trimText(item.materialNo) || '采购图纸'
+}
+
+function drawingIsImage(item = {}, url = '') {
+  return [url, item.drawingFileName, item.drawingPreviewUrl, item.drawingDownloadUrl]
+    .some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(trimText(value)))
+}
+
+function downloadDrawingFile(url) {
+  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url,
+      header: token ? { Authorization: `Bearer ${token}` } : {},
+      success: resolve,
+      fail: reject,
+    })
+  })
+}
+
+function openDrawingPreviewDialog(options = {}) {
+  drawingPreviewDialog.value?.open?.({
+    title: options.title || '采购图纸',
+    fileName: options.fileName || '采购图纸',
+    ...options,
+  })
+}
+
+async function previewDrawing(item = {}) {
+  const url = drawingUrl(item, 'preview')
+  if (!url) {
+    toast.showToast('当前图纸缺少可预览地址')
+    return
+  }
+  const fileName = drawingFileName(item)
+  uni.showLoading({ title: '加载图纸', mask: true })
+  try {
+    // #ifdef H5
+    const blob = await fetchDrawingBlob(url)
+    let isImage = drawingContentTypeIsImage(blob.type)
+    if (isImage === null) isImage = await sniffBlobImage(blob)
+    if (!isImage && drawingIsImage(item, url)) isImage = true
+    uni.hideLoading()
+    if (isImage) {
+      const objectUrl = URL.createObjectURL(blob)
+      openDrawingPreviewDialog({
+        mode: 'image',
+        title: trimText(item.materialName) || '采购图纸',
+        fileName,
+        imageUrl: objectUrl,
+        releaseUrl: objectUrl,
+      })
+      return
+    }
+    const dxfText = await blob.text()
+    if (isDxfText(dxfText)) {
+      openDrawingPreviewDialog({
+        mode: 'dxf',
+        title: trimText(item.materialName) || '采购图纸',
+        fileName,
+        dxfText,
+      })
+      return
+    }
+    openDrawingPreviewDialog({
+      title: trimText(item.materialName) || '采购图纸',
+      fileName,
+      notice: '移动端暂不支持该图纸格式，请在后台查看预览。',
+    })
+    return
+    // #endif
+
+    // #ifndef H5
+    const response = await downloadDrawingFile(url)
+    if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
+      throw new Error(`图纸加载失败 (${response.statusCode || '-'})`)
+    }
+    const filePath = response.tempFilePath || response.filePath
+    if (!filePath) throw new Error('图纸加载失败')
+    uni.hideLoading()
+    const responseIsImage = drawingResponseIsImage(response)
+    if (responseIsImage === true || (responseIsImage === null && drawingIsImage(item, url))) {
+      openDrawingPreviewDialog({
+        mode: 'image',
+        title: trimText(item.materialName) || '采购图纸',
+        fileName,
+        imageUrl: filePath,
+      })
+      return
+    }
+    if (drawingResponseIsDxf(response)) {
+      openDrawingPreviewDialog({
+        title: trimText(item.materialName) || '采购图纸',
+        fileName,
+        notice: '该图纸为 CAD 文件，请下载后使用 CAD 软件查看。',
+      })
+      return
+    }
+    if (typeof uni.openDocument !== 'function') {
+      toast.showToast('当前设备暂不支持打开该图纸')
+      return
+    }
+    uni.openDocument({
+      filePath,
+      showMenu: true,
+      fail: () => toast.showToast('当前设备可能不支持预览该图纸'),
+    })
+    // #endif
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸预览失败')
+  }
+}
+
+async function downloadDrawing(item = {}) {
+  const url = drawingUrl(item, 'download')
+  if (!url) {
+    toast.showToast('当前图纸缺少可下载地址')
+    return
+  }
+  const fileName = drawingFileName(item)
+  uni.showLoading({ title: '下载图纸', mask: true })
+  try {
+    // #ifdef H5
+    const blob = await fetchDrawingBlob(url)
+    const objectUrl = URL.createObjectURL(blob)
+    const documentRef = globalThis?.document
+    if (!documentRef?.createElement || !documentRef?.body) throw new Error('当前端不支持下载图纸')
+    const link = documentRef.createElement('a')
+    link.href = objectUrl
+    link.download = fileName
+    documentRef.body.appendChild(link)
+    link.click()
+    documentRef.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+    uni.hideLoading()
+    toast.showSuccessToast('图纸开始下载')
+    return
+    // #endif
+
+    // #ifndef H5
+    const response = await downloadDrawingFile(url)
+    if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
+      throw new Error(`图纸下载失败 (${response.statusCode || '-'})`)
+    }
+    const filePath = response.tempFilePath || response.filePath
+    if (!filePath) throw new Error('图纸下载失败')
+    const saved = await persistDownloadedFile({
+      tempFilePath: filePath,
+      fileName,
+      saveImageToAlbum: drawingIsImage(item, url),
+    })
+    uni.hideLoading()
+    await notifyPersistedDownload(saved, fileName)
+    if (!saved.savedToAlbum) {
+      try {
+        await openPersistedDownload(saved)
+      } catch (openError) {
+        toast.showToast('图纸已保存，请从下载目录或文件打开页查看')
+      }
+    }
+    // #endif
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸下载失败')
+  }
 }
 
 function nodeClass(node = {}) {
@@ -1272,7 +1532,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; }
 .page-paging { height:100%; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.order-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
@@ -1376,6 +1636,17 @@ button::after { border:0; }
 .item-status text { font-size:21rpx; font-weight:900; }
 .material-meta { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:12rpx; }
 .material-meta text { padding:7rpx 12rpx; border-radius:999rpx; background:#fff; color:#64748b; font-size:21rpx; }
+.material-drawing { margin-top:14rpx; padding:14rpx; border:2rpx solid #dbe5f1; border-radius:14rpx; background:#fff; }
+.material-drawing-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.material-drawing-label { color:#334155; font-size:22rpx; font-weight:900; }
+.drawing-status { padding:6rpx 12rpx; border-radius:999rpx; font-size:20rpx; font-weight:900; }
+.drawing-status.ready { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
+.drawing-status.empty { border:2rpx solid #e2e8f0; background:#f8fafc; color:#94a3b8; }
+.drawing-unavailable { display:block; margin-top:10rpx; color:#94a3b8; font-size:21rpx; line-height:1.4; }
+.drawing-actions { display:flex; align-items:center; justify-content:flex-end; gap:10rpx; margin-top:12rpx; }
+.drawing-action { width:auto; height:52rpx; min-height:52rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:21rpx; font-weight:900; }
+.drawing-action.preview { border:2rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.drawing-action.download { border:2rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
 .modify-reason { margin-top:12rpx; padding:12rpx; border-radius:14rpx; background:#fff7ed; color:#9a3412; font-size:22rpx; line-height:1.45; display:flex; flex-direction:column; gap:4rpx; }
 .modify-reason text:first-child { color:#c2410c; font-weight:900; }
 .material-actions { min-height:54rpx; margin-top:12rpx; padding-top:12rpx; border-top:2rpx solid #e2e8f0; display:flex; align-items:center; justify-content:flex-end; gap:12rpx; }
@@ -1420,9 +1691,12 @@ button::after { border:0; }
 .idle-candidate-actions button[disabled],.idle-decision-footer button[disabled] { opacity:.55; }
 .page-bottom-space { height:34rpx; }
 /* #ifdef APP-PLUS */
-.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.material-actions,.progress-list,.approval-list { gap:0; }
-.query-toolbar > * + *,.foot-actions > * + *,.filter-actions > * + *,.form-actions > * + *,.material-meta > * + * { margin-left:12rpx; }
+.query-toolbar,.foot-actions,.filter-actions,.form-actions,.material-meta,.material-actions,.drawing-actions,.progress-list,.approval-list { gap:0; }
+.query-toolbar > * + *,.foot-actions > * + *,.filter-actions > * + *,.form-actions > * + *,.material-meta > * + *,.drawing-actions > * + * { margin-left:12rpx; }
 .progress-list > * + * { margin-top:12rpx; }
 .approval-list > * + * { margin-top:12rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

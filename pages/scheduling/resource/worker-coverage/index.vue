@@ -511,4 +511,7 @@ onShow(() => {
 .check-row { margin:8rpx 0 20rpx; display:flex; align-items:center; gap:8rpx; color:#334155; font-size:24rpx; }
 .submit-btn { width:100%; height:84rpx; font-size:28rpx; }
 .page-bottom-space { height:34rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

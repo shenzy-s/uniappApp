@@ -55,7 +55,7 @@
           </view>
 
           <view class="rule-tip">
-            上传规则：一次选择同名的 PRT、DWG、DXF 三个文件，文件名必须以 R-BZ- 开头，且库内不能存在同名文件或文件夹。
+            上传规则：一次选择同名的 PRT、DWG 两个文件，DXF 由系统自动生成，文件名必须以 R-BZ- 开头，且库内不能存在同名文件或文件夹。
           </view>
 
           <view class="list-head">
@@ -156,6 +156,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import { designStandardHardwareApi } from '../api/design/standardHardware'
 
 const ACCESS_PERMISSIONS = [
@@ -165,8 +166,8 @@ const ACCESS_PERMISSIONS = [
   'design:standardHardware:remove',
 ]
 
-// The backend accepts exactly one PRT, one DWG and one DXF per package.
-const PACKAGE_EXTENSIONS = ['prt', 'dwg', 'dxf']
+// The backend accepts exactly one PRT and one DWG per package, then generates DXF.
+const PACKAGE_EXTENSIONS = ['prt', 'dwg']
 const IMAGE_PATTERN = /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i
 
 const toast = useToast()
@@ -423,17 +424,15 @@ async function downloadFolder(item = {}) {
     }
     const filePath = response.tempFilePath || response.filePath
     if (!filePath) throw new Error('下载失败')
+    const fileName = `${baseName(relativePath) || baseName(item.fileName || item.file_name) || 'standard-hardware'}.zip`
+    const saved = await persistDownloadedFile({ tempFilePath: filePath, fileName })
     uni.hideLoading()
-    if (typeof uni.openDocument !== 'function') {
-      toast.showSuccessToast('下载完成')
-      return
+    await notifyPersistedDownload(saved, fileName)
+    try {
+      await openPersistedDownload(saved, { fileType: 'zip' })
+    } catch (error) {
+      toast.showToast('压缩包已保存，请从下载目录或文件打开页查看')
     }
-    uni.openDocument({
-      filePath,
-      fileType: 'zip',
-      showMenu: true,
-      fail: () => toast.showToast('压缩包已下载，请在文件管理中查看'),
-    })
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '下载失败')
@@ -461,7 +460,7 @@ function chooseFileCompat(count) {
       })
       return
     }
-    reject(new Error('当前平台不支持选择 PRT/DWG/DXF 文件，请在电脑端上传'))
+    reject(new Error('当前平台不支持选择 PRT/DWG 文件，请在电脑端上传'))
   })
 }
 
@@ -479,7 +478,7 @@ function baseName(fileName) {
 // a multi-hundred-MB upload starts.
 function validatePackage(files) {
   if (files.length !== PACKAGE_EXTENSIONS.length) {
-    return '请一次选择 PRT、DWG、DXF 三个文件'
+    return '请一次选择 PRT、DWG 两个文件'
   }
   const extensions = files.map((file) => fileExtension(file.name).replace(/^\./, ''))
   for (const extension of PACKAGE_EXTENSIONS) {
@@ -489,7 +488,7 @@ function validatePackage(files) {
   }
   const stems = [...new Set(files.map((file) => baseName(file.name).toLowerCase()))]
   if (stems.length !== 1) {
-    return 'PRT、DWG、DXF 三个文件必须使用相同文件名'
+    return 'PRT、DWG 两个文件必须使用相同文件名'
   }
   const folderName = baseName(files[0].name)
   if (!/^R-BZ-.+/i.test(folderName)) {
@@ -556,7 +555,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; }
 .page-paging { height:100%; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.hardware-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
@@ -624,4 +623,7 @@ onShow(() => {
 .static-value { display:block; padding:18rpx 20rpx; border-radius:16rpx; background:#f8fafc; font-size:24rpx; line-height:1.45; color:#475569; word-break:break-all; }
 .form-actions { gap:14rpx; margin-top:30rpx; }
 button::after { border:0; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

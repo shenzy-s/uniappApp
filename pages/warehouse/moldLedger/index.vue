@@ -729,4 +729,7 @@ button::after { border:0; }
 .chain-ledger > view { flex:1; min-width:0; }
 .chain-ledger-qty { flex-shrink:0; max-width:170rpx; font-size:24rpx; font-weight:900; color:#2563eb; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .page-bottom-space { height:32rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

@@ -10,7 +10,14 @@
         <text class="chat-title">设计人员AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell role-resident="design_user" @open="openAgentNotification" />
+      <agent-notification-bell
+        role-resident="design_user"
+        :role-notifications="roleNotifications"
+        :mark-role-notification-read="markDesignUserRoleNotificationRead"
+        :clear-role-notification-list="clearDesignUserRoleNotifications"
+        :refresh-role-notification-list="refreshDesignUserRoleNotifications"
+        @open="openAgentNotification"
+      />
     </view>
 
     <view class="mode-tabs">
@@ -127,6 +134,19 @@
                     <text>{{ meta.label }}</text>
                     <text>{{ meta.value }}</text>
                   </view>
+                </view>
+                <view v-if="drawingAnomalyAttachments(item).length" class="drawing-anomaly-attachments">
+                  <text class="drawing-anomaly-attachments-title">附件</text>
+                  <view v-for="attachment in drawingAnomalyAttachments(item)" :key="drawingAttachmentKey(attachment)" class="drawing-anomaly-attachment">
+                    <text class="drawing-anomaly-attachment-name">{{ attachment.name }}</text>
+                    <view class="drawing-anomaly-attachment-actions">
+                      <button class="small-btn" @click.stop="previewDrawingAnomalyAttachment(attachment)">查看</button>
+                      <button class="small-btn" @click.stop="downloadDrawingAnomalyAttachment(attachment)">下载</button>
+                    </view>
+                  </view>
+                </view>
+                <view class="drawing-anomaly-actions">
+                  <button class="small-btn primary" @click="openDrawingAnomalyTodo(item)">查看处理</button>
                 </view>
               </view>
             </view>
@@ -547,7 +567,7 @@
 
     <view v-if="currentMode === 'chat' && messages.length" class="input-bar">
       <view class="textbox">
-        <textarea v-model="inputText" class="message-input" auto-height :adjust-position="false" maxlength="-1" :show-confirm-bar="false" confirm-type="send" placeholder="输入设计人员相关问题..." placeholder-class="message-input-placeholder" />
+        <textarea v-model="inputText" class="message-input" auto-height :adjust-position="true" maxlength="-1" :show-confirm-bar="false" confirm-type="send" placeholder="输入设计人员相关问题..." placeholder-class="message-input-placeholder" />
       </view>
       <button class="send-btn" :disabled="sending || !inputText.trim()" @touchend.stop.prevent="sendMessage" @click.stop="sendMessage">{{ sending ? '发送中' : '发送' }}</button>
     </view>
@@ -673,6 +693,21 @@
               <text>{{ item.label }}</text>
               <text>{{ item.description }}</text>
             </button>
+          </view>
+          <view v-if="activeDesignApprovalType !== 'new_model'" class="approval-delivery approval-purchase-reason">
+            <view class="approval-delivery-head">
+              <text>请购原因</text>
+              <text>*</text>
+            </view>
+            <picker :range="designImportPurchaseReasonOptions" range-key="label" :value="designImportPurchaseReasonIndex" @change="changeDesignImportPurchaseReason">
+              <view class="approval-delivery-picker">
+                <text :class="designImportPurchaseReason ? 'approval-delivery-value' : 'approval-delivery-placeholder'">
+                  {{ designImportPurchaseReasonLabel }}
+                </text>
+                <uni-icons type="down" size="18" color="#64748b" />
+              </view>
+            </picker>
+            <text class="approval-delivery-help">返修或改模必须选择请购原因。</text>
           </view>
           <view class="approval-delivery">
             <view class="approval-delivery-head">
@@ -802,6 +837,8 @@ import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup
 import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
 import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
+import { notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -828,6 +865,8 @@ const toast = {
 const currentMode = ref('todo')
 const sessionId = ref('')
 const sessionState = ref({})
+const residentSessionId = ref('')
+const roleNotificationState = ref({})
 const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
@@ -871,6 +910,7 @@ const submittedDesignImportKeys = ref({})
 const activeDesignImportInteraction = ref(null)
 const designImportRemark = ref('')
 const designImportExpectedDate = ref('')
+const designImportPurchaseReason = ref('')
 const designImportSubmitting = ref(false)
 const activeDesignApprovalType = ref('new_model')
 const approvalConfigs = ref({})
@@ -896,6 +936,16 @@ const designApprovalTypeOptions = [
   { label: '新模', value: 'new_model', description: '新模设计审批' },
   { label: '返修', value: 'repair_model', description: '修模返修审批' },
   { label: '改模', value: 'change_model', description: '设计改模审批' }
+]
+const designImportPurchaseReasonOptions = [
+  { label: '客户设变', value: 'customer_change' },
+  { label: '设计异常', value: 'design_abnormal' },
+  { label: '加工异常', value: 'machining_abnormal' },
+  { label: '组立异常', value: 'assembly_abnormal' },
+  { label: '试模异常', value: 'trial_mold_abnormal' },
+  { label: '外协异常', value: 'outsourcing_abnormal' },
+  { label: '制程改善', value: 'process_improvement' },
+  { label: '其他异常', value: 'other_abnormal' }
 ]
 const densityRows = ref([])
 const densityLoading = ref(false)
@@ -948,6 +998,19 @@ const designPromptGroups = [
 ]
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
+const roleNotifications = computed(() => {
+  const state = record(roleNotificationState.value)
+  const rows = normalizeList(state.role_notifications || state.roleNotifications)
+  const viewerKey = firstText(state.roleNotificationViewerKey, state.role_notification_viewer_key)
+  const readByActor = record(state.role_notification_read_by_actor || state.roleNotificationReadByActor)
+  const dismissedByActor = record(state.role_notification_dismissed_by_actor || state.roleNotificationDismissedByActor)
+  const readIds = new Set(viewerKey && Array.isArray(readByActor[viewerKey]) ? readByActor[viewerKey].map((id) => firstText(id)) : [])
+  const dismissedIds = new Set(viewerKey && Array.isArray(dismissedByActor[viewerKey]) ? dismissedByActor[viewerKey].map((id) => firstText(id)) : [])
+  return rows.filter((item, index) => {
+    const id = firstText(item?.id, item?.notificationId, item?.notification_id, `role-${index}`)
+    return !readIds.has(id) && !dismissedIds.has(id)
+  })
+})
 const todoRefreshing = computed(() => qualityDispatchLoading.value || drawingAnomalyLoading.value || roleQueueLoading.value)
 const todoSummary = computed(() => {
   const items = roleQueueItems.value
@@ -1005,6 +1068,36 @@ function designUploadOriginalFilename(file = {}) {
 function displayValue(value, fallback = '-') { return firstText(value) || fallback }
 function record(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
 function isAgentUnavailableMessage(value) { return /502|bad gateway|econnrefused|无法连接|agent 后端/i.test(String(value || '')) }
+function roleNotificationId(notification = {}, index = 0) {
+  return firstText(notification.id, notification.notificationId, notification.notification_id, `role-${index}`)
+}
+function applyRoleNotificationResponse(data = {}) {
+  const current = record(roleNotificationState.value)
+  const viewerKey = firstText(data.viewerKey, data.viewer_key, current.roleNotificationViewerKey, current.role_notification_viewer_key)
+  const notifications = Array.isArray(data.roleNotifications || data.role_notifications)
+    ? (data.roleNotifications || data.role_notifications)
+    : normalizeList(current.role_notifications || current.roleNotifications)
+  const readIds = Array.isArray(data.readNotificationIds || data.read_notification_ids)
+    ? (data.readNotificationIds || data.read_notification_ids)
+    : []
+  const dismissedIds = Array.isArray(data.dismissedNotificationIds || data.dismissed_notification_ids)
+    ? (data.dismissedNotificationIds || data.dismissed_notification_ids)
+    : []
+  roleNotificationState.value = {
+    ...current,
+    role_notifications: notifications,
+    roleNotificationViewerKey: viewerKey,
+    role_notification_viewer_key: viewerKey,
+    role_notification_read_by_actor: {
+      ...record(current.role_notification_read_by_actor || current.roleNotificationReadByActor),
+      ...(viewerKey ? { [viewerKey]: readIds } : {})
+    },
+    role_notification_dismissed_by_actor: {
+      ...record(current.role_notification_dismissed_by_actor || current.roleNotificationDismissedByActor),
+      ...(viewerKey ? { [viewerKey]: dismissedIds } : {})
+    }
+  }
+}
 function qualityDispatchKey(item) {
   return firstText(
     item.repairOrderId,
@@ -1104,7 +1197,7 @@ function qualityDispatchTimeline(item) {
     note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
   }))
 }
-function drawingNotificationPayload(notification) { return record(notification?.payload) }
+function drawingNotificationPayload(notification) { return notificationPayload(notification) }
 function drawingNotificationType(notification) {
   const payload = drawingNotificationPayload(notification)
   return firstText(notification?.notificationType, notification?.notification_type, notification?.topic, notification?.type, payload.notificationType, payload.notification_type, payload.topic)
@@ -1150,6 +1243,15 @@ function drawingAnomalyMeta(item) {
   ]
   return meta.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
 }
+function drawingAnomalyAttachments(item = {}) {
+  const payload = drawingNotificationPayload(item)
+  return parseDrawingAttachments(
+    payload.attachments || payload.files || payload.drawingFiles || payload.drawing_files || item.attachments,
+    firstText(payload.exceptionId, payload.exception_id, item.exceptionId, item.exception_id)
+  )
+}
+function drawingAttachmentKey(attachment = {}) { return `${firstText(attachment.url)}:${firstText(attachment.name)}` }
+function drawingAnomalyPrompt(item = {}) { return notificationPrompt(item) }
 function taskPayload(task) { const payload = record(task?.payload); return Object.keys(record(payload.design)).length ? record(payload.design) : payload }
 function taskKey(task) { return firstText(task?.id, task?.task_id, task?.source_biz_id, task?.title, Math.random()) }
 function taskStageText(task) { const s = firstText(task?.status); return s === 'in_progress' ? '处理中' : s === 'waiting_external' ? '外部等待' : s === 'done' ? '已完成' : '待处理' }
@@ -1513,22 +1615,21 @@ async function downloadOrderDrawing(item = {}) {
     if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
     const filePath = res.tempFilePath || res.filePath
     if (!filePath) throw new Error('图纸下载失败')
+    const fileName = orderDrawingFileName(item)
+    const saved = await persistDownloadedFile({
+      tempFilePath: filePath,
+      fileName,
+      saveImageToAlbum: orderDrawingIsImage(item, url),
+    })
     uni.hideLoading()
-    if (typeof uni.saveFile === 'function') {
-      uni.saveFile({
-        tempFilePath: filePath,
-        success: () => toast.showSuccessToast(`${orderDrawingFileName(item)} 已保存`),
-        fail: () => {
-          if (typeof uni.openDocument === 'function') uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('图纸已下载，当前设备不支持打开') })
-        }
-      })
-      return
+    await notifyPersistedDownload(saved, fileName)
+    if (!saved.savedToAlbum) {
+      try {
+        await openPersistedDownload(saved)
+      } catch (openError) {
+        toast.showToast('图纸已保存，请从下载目录或文件打开页查看')
+      }
     }
-    if (typeof uni.openDocument === 'function') {
-      uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('图纸已下载，当前设备不支持打开') })
-      return
-    }
-    toast.showSuccessToast('图纸已下载')
     // #endif
   } catch (error) {
     uni.hideLoading()
@@ -1577,8 +1678,23 @@ async function loadDrawingAnomalyTodos() {
       agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
     ])
     const residentState = residentRes.code === API_CODE_SUCCESS ? extractState(residentRes) : {}
+    if (residentRes.code === API_CODE_SUCCESS) {
+      residentSessionId.value = firstText(
+        residentRes.data?.session_id,
+        residentRes.data?.sessionId,
+        residentRes.data?.id,
+        residentRes.data?.session?.id,
+        residentState.id,
+        residentState.sessionId,
+        residentState.session_id
+      )
+      roleNotificationState.value = residentState
+    }
     const roleNotifications = normalizeList(residentState.role_notifications || residentState.roleNotifications)
-    const erpNotifications = erpRes.code === API_CODE_SUCCESS ? normalizeList(erpRes.data) : []
+      .map((item) => ({ ...item, __notificationSource: 'role' }))
+    const erpNotifications = erpRes.code === API_CODE_SUCCESS
+      ? normalizeList(erpRes.data).map((item) => ({ ...item, __notificationSource: 'erp' }))
+      : []
     if (residentRes.code !== API_CODE_SUCCESS && erpRes.code !== API_CODE_SUCCESS) {
       throw new Error(residentRes.message || erpRes.message || '图纸型号异常待办读取失败')
     }
@@ -1590,17 +1706,85 @@ async function loadDrawingAnomalyTodos() {
     drawingAnomalyLoading.value = false
   }
 }
+async function markDrawingAnomalyRead(item = {}) {
+  const id = firstText(item.id, item.notificationId, item.notification_id)
+  if (!id) return
+  const result = item.__notificationSource === 'role'
+    ? await markDesignUserRoleNotificationRead(item)
+    : await agentNotificationApi.markRead(id)
+  if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '通知标记已读失败')
+  drawingAnomalyRows.value = drawingAnomalyRows.value.filter((row) => drawingAnomalyKey(row) !== drawingAnomalyKey(item))
+}
+function drawingAnomalyAttachmentItem(attachment = {}) {
+  return {
+    drawingPreviewUrl: attachment.url,
+    drawingDownloadUrl: attachment.url,
+    drawingFileName: attachment.name
+  }
+}
+async function previewDrawingAnomalyAttachment(attachment = {}) {
+  if (!attachment.url) return
+  await previewOrderDrawing(drawingAnomalyAttachmentItem(attachment))
+}
+async function downloadDrawingAnomalyAttachment(attachment = {}) {
+  if (!attachment.url) return
+  await downloadOrderDrawing(drawingAnomalyAttachmentItem(attachment))
+}
+async function openDrawingAnomalyTodo(item = {}) {
+  try {
+    const prompt = drawingAnomalyPrompt(item)
+    if (prompt) {
+      currentMode.value = 'chat'
+      inputText.value = prompt
+      selectedFile.value = null
+      closeSessionDrawer()
+      await markDrawingAnomalyRead(item)
+      return
+    }
+    const keyword = firstText(
+      drawingNotificationPayload(item).orderNo,
+      drawingNotificationPayload(item).order_no,
+      drawingNotificationPayload(item).projectNo,
+      drawingNotificationPayload(item).project_no,
+      drawingNotificationPayload(item).moldNo,
+      drawingNotificationPayload(item).mold_no
+    )
+    if (keyword) {
+      currentMode.value = 'orderCenter'
+      orderQueryDraft.value = keyword
+      orderQuery.value = keyword
+      closeSessionDrawer()
+      await loadDesignOrders()
+    } else {
+      currentMode.value = 'chat'
+      inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请协助核对图纸型号异常并回复加工方。`
+      closeSessionDrawer()
+    }
+    await markDrawingAnomalyRead(item)
+  } catch (error) {
+    toast.showErrorToast(error?.message || '图纸型号异常处理失败')
+  }
+}
 async function openQualityDispatchTodo(item) {
   closeSessionDrawer()
   await qualityDispatchActionPopup.value?.open?.(item)
 }
 function agentNotificationPayload(notification) { return record(record(notification).payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
-async function openAgentNotification(notification) {
+async function openAgentNotification(notification, complete) {
+  if (notification?.__notificationSource === 'role') {
+    currentMode.value = 'chat'
+    sessionId.value = residentSessionId.value || sessionId.value
+    applySessionState(roleNotificationState.value)
+    closeSessionDrawer()
+    await complete?.(true)
+    return
+  }
   const payload = agentNotificationPayload(notification)
   const relatedSessionId = firstText(notification.sessionId, notification.session_id, payload.sessionId, payload.session_id)
   if (relatedSessionId) {
     await openHistorySession({ sessionId: relatedSessionId, title: agentNotificationTitle(notification), updatedAt: firstText(notification.createdAt, notification.created_at, new Date().toISOString()) })
+    await complete?.(true)
     return
   }
   const orderKeyword = firstText(payload.requestNo, payload.request_no, payload.designOrderNo, payload.design_order_no, payload.orderNo, payload.order_no, payload.moldNo, payload.mold_no)
@@ -1609,9 +1793,31 @@ async function openAgentNotification(notification) {
     orderQueryDraft.value = orderKeyword
     orderQuery.value = orderKeyword
     await loadDesignOrders()
+    await complete?.(true)
     return
   }
   toast.success('通知已读')
+  await complete?.(true)
+}
+async function markDesignUserRoleNotificationRead(notification = {}) {
+  const id = roleNotificationId(notification)
+  if (!id) return { code: 500, message: '提醒缺少 notificationId' }
+  const result = await designAiConversationApi.markRoleNotificationRead(id, residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) applyRoleNotificationResponse(record(result.data))
+  return result
+}
+async function refreshDesignUserRoleNotifications() {
+  const result = await designAiConversationApi.getResidentSession()
+  if (result.code !== API_CODE_SUCCESS) return result
+  const state = extractState(result)
+  residentSessionId.value = firstText(result.data?.session_id, result.data?.sessionId, result.data?.id, result.data?.session?.id, state.id, state.sessionId, state.session_id)
+  roleNotificationState.value = state
+  return result
+}
+async function clearDesignUserRoleNotifications() {
+  const result = await designAiConversationApi.clearRoleNotifications(residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) applyRoleNotificationResponse(record(result.data))
+  return result
 }
 async function loadDesignOrders() {
   orderLoading.value = true
@@ -3008,6 +3214,21 @@ function initialDesignImportExpectedDate(interaction) {
     values.required_delivery_date
   ))
 }
+function initialDesignImportPurchaseReason(interaction) {
+  const values = designImportRawValues(interaction)
+  return firstText(values.purchaseReason, values.purchase_reason)
+}
+const designImportPurchaseReasonIndex = computed(() => Math.max(
+  designImportPurchaseReasonOptions.findIndex((item) => item.value === designImportPurchaseReason.value),
+  0
+))
+const designImportPurchaseReasonLabel = computed(() => {
+  if (!designImportPurchaseReason.value) return '请选择请购原因'
+  return designImportPurchaseReasonOptions[designImportPurchaseReasonIndex.value]?.label || '请选择请购原因'
+})
+function changeDesignImportPurchaseReason(event) {
+  designImportPurchaseReason.value = designImportPurchaseReasonOptions[Number(event?.detail?.value || 0)]?.value || ''
+}
 function changeDesignImportExpectedDate(event) {
   designImportExpectedDate.value = normalizeDesignImportDate(event?.detail?.value)
 }
@@ -3112,6 +3333,9 @@ async function changeDesignApprovalType(type) {
   designImportExpectedDate.value = interaction && type === initialDesignApprovalType(interaction)
     ? initialDesignImportExpectedDate(interaction)
     : ''
+  designImportPurchaseReason.value = type === 'new_model'
+    ? ''
+    : initialDesignImportPurchaseReason(interaction)
   approvalSelectedUsers.value = {}
   approvalConfigError.value = ''
   await loadDesignApprovalConfig()
@@ -3129,6 +3353,9 @@ function openDesignImportConfirm(interaction) {
   activeDesignApprovalType.value = initialDesignApprovalType(interaction)
   designImportRemark.value = ''
   designImportExpectedDate.value = initialDesignImportExpectedDate(interaction)
+  designImportPurchaseReason.value = activeDesignApprovalType.value === 'new_model'
+    ? ''
+    : initialDesignImportPurchaseReason(interaction)
   approvalSelectedUsers.value = {}
   approvalConfigError.value = ''
   cacheApprovalConfigsFromInteraction(interaction)
@@ -3188,6 +3415,7 @@ function buildDesignImportConfirmPayload(interaction) {
     moldCode: firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no),
     designOrderType,
     designOrderSubType,
+    purchaseReason: designOrderType === 'new_model' ? '' : designImportPurchaseReason.value.trim(),
     expectedDate: designImportExpectedDate.value,
     deliveryDate: designImportExpectedDate.value,
     processCode: firstText(values.processCode, values.process_code, designApprovalProcessCode(activeDesignApprovalType.value), resolveDesignApprovalProcessCode(designOrderType)),
@@ -3221,6 +3449,10 @@ async function submitDesignImportConfirm() {
   }
   if (!designImportExpectedDate.value) {
     toast.error('请选择交付日期后再提交')
+    return
+  }
+  if (designApprovalErpType(activeDesignApprovalType.value) === 'repair_other' && !designImportPurchaseReason.value.trim()) {
+    toast.error('请先选择请购原因')
     return
   }
   const missing = approvalNodes.value.find((node) => approvalNodeCanSelectUser(node) && !approvalSelectedUsers.value[approvalNodeCode(node)])
@@ -3322,7 +3554,7 @@ onUnload(stopDesignImportSessionPolling)
 </script>
 
 <style scoped>
-.page { width:100vw; height:100vh; min-height:0; background:#f4f7fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
+.page { width:100vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; display:flex; flex-direction:column; overflow:hidden; color:#0f172a; }
 .chat-head { flex:0 0 auto; padding:18rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; gap:14rpx; }
 .chat-title-wrap { flex:1; min-width:0; }
 .chat-title { display:block; font-size:31rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -3393,6 +3625,14 @@ onUnload(stopDesignImportSessionPolling)
 .drawing-anomaly-meta text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .drawing-anomaly-meta text:first-child { color:#64748b; font-size:19rpx; }
 .drawing-anomaly-meta text:last-child { margin-top:3rpx; color:#0f172a; font-size:21rpx; font-weight:900; }
+.drawing-anomaly-attachments { padding:12rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; display:grid; gap:8rpx; }
+.drawing-anomaly-attachments-title { color:#64748b; font-size:20rpx; font-weight:900; }
+.drawing-anomaly-attachment { min-width:0; display:flex; align-items:center; gap:10rpx; }
+.drawing-anomaly-attachment-name { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drawing-anomaly-attachment-actions,.drawing-anomaly-actions { display:flex; justify-content:flex-end; gap:8rpx; }
+.drawing-anomaly-attachment-actions .small-btn,.drawing-anomaly-actions .small-btn { width:auto; min-width:76rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
+.drawing-anomaly-actions { padding-top:2rpx; }
+.drawing-anomaly-actions .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
 .task-empty-card { margin:18rpx 22rpx; padding:22rpx; border:1rpx dashed #cbd5e1; border-radius:12rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:14rpx; }
 .task-empty-card > view { min-width:0; display:grid; gap:6rpx; }
 .task-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
@@ -3454,7 +3694,7 @@ onUnload(stopDesignImportSessionPolling)
 .detail-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .detail-stats text:first-child { color:#64748b; font-size:19rpx; }
 .detail-stats text:last-child { margin-top:4rpx; color:#0f172a; font-size:22rpx; font-weight:900; }
-.table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.table-scroll,.widget-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .detail-table { min-width:1220rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; box-sizing:border-box; }
 .detail-row { min-height:58rpx; display:grid; border-bottom:1rpx solid #e2e8f0; }
 .detail-row.kind-hardware { grid-template-columns:.55fr 1fr 1.1fr 1.35fr .7fr 2fr 1.45fr .9fr; }
@@ -3578,7 +3818,7 @@ onUnload(stopDesignImportSessionPolling)
 .design-upload-preview-stats text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .design-upload-preview-stats text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
 .design-upload-preview-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:18rpx; }
-.design-upload-preview-table-scroll { width:100%; max-width:100%; overflow:hidden; }
+.design-upload-preview-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .design-upload-preview-empty { display:block; padding:16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; }
 .design-import-rematch { margin-top:12rpx; padding:12rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; color:#9a3412; display:flex; align-items:center; justify-content:space-between; gap:10rpx; font-size:20rpx; }
 .design-import-rematch button { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #fdba74; border-radius:8rpx; background:#fff; color:#c2410c; font-size:20rpx; }
@@ -3608,7 +3848,7 @@ onUnload(stopDesignImportSessionPolling)
 .message-input-placeholder { color:#94a3b8; font-size:27rpx; }
 .send-btn { flex:0 0 auto; width:132rpx; height:40px; min-height:40px; margin:0; padding:0; border:0; border-radius:16rpx; background:#2563eb; color:#fff; font-size:27rpx; font-weight:900; }
 .send-btn[disabled],.round-send[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }
-.session-drawer { width:560rpx; max-width:82vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.session-drawer { width:560rpx; max-width:82vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
 .dialog-panel { width:calc(100vw - 48rpx); max-width:1280rpx; max-height:86vh; border-radius:14rpx; background:#fff; overflow:hidden; box-shadow:0 26rpx 80rpx rgba(15,23,42,.22); display:flex; flex-direction:column; }
 .density-dialog-panel { max-width:980rpx; }
 .dialog-head { flex:0 0 auto; min-height:92rpx; padding:0 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }

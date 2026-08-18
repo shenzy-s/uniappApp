@@ -817,4 +817,7 @@ button::after { border:0; }
 .history-sub,.history-change,.history-reason { display:block; margin-top:8rpx; color:#475569; font-size:22rpx; line-height:1.4; word-break:break-all; }
 .history-change { color:#0f172a; font-weight:900; }
 .history-actions { display:flex; justify-content:flex-end; gap:10rpx; margin-top:12rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

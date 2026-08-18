@@ -861,4 +861,7 @@ button::after { border:0; }
 .timeline-head text:first-child { flex:1; min-width:0; font-size:24rpx; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .timeline-head text:last-child { flex:none; font-size:21rpx; color:#94a3b8; }
 .timeline-desc { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.5; color:#475569; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

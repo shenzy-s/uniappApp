@@ -351,6 +351,7 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
+import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import {
   designDrawingVersionApi,
   drawingVersionDownloadPath,
@@ -821,12 +822,21 @@ async function downloadVersion(row = {}) {
     }
     const filePath = response.tempFilePath || response.filePath
     if (!filePath) throw new Error('下载失败')
-    uni.hideLoading()
-    uni.saveFile({
+    const fileName = trimText(row.fileName) || `drawing-version-${row.versionId}`
+    const saved = await persistDownloadedFile({
       tempFilePath: filePath,
-      success: () => toast.showSuccessToast('图纸已保存'),
-      fail: () => toast.showToast('图纸已下载，可在系统下载记录中查看'),
+      fileName,
+      saveImageToAlbum: IMAGE_PATTERN.test(fileName) || IMAGE_PATTERN.test(filePath),
     })
+    uni.hideLoading()
+    await notifyPersistedDownload(saved, fileName)
+    if (!saved.savedToAlbum) {
+      try {
+        await openPersistedDownload(saved)
+      } catch (openError) {
+        toast.showToast('图纸已保存，请从下载目录或文件打开页查看')
+      }
+    }
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '下载失败')
@@ -876,7 +886,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; }
 .page-paging { height:100%; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.version-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
@@ -975,7 +985,7 @@ onShow(() => {
 .timeline-card { border-left:6rpx solid #dbe5f1; }
 .tab-empty { padding:90rpx 0; text-align:center; font-size:23rpx; color:#94a3b8; }
 .detail-bottom-space { height:30rpx; }
-.compare-panel { width:660rpx; max-height:80vh; padding:26rpx 24rpx; border-radius:24rpx; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; }
+.compare-panel { width:660rpx; max-width:calc(100vw - 48rpx); max-height:calc(80vh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding:26rpx 24rpx; border-radius:24rpx; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; }
 .compare-scroll { flex:1; min-height:0; margin-top:18rpx; }
 .compare-pair { display:flex; align-items:center; gap:12rpx; padding:16rpx; border-radius:16rpx; background:#f8fafc; }
 .compare-side { flex:1; min-width:0; }
@@ -988,9 +998,15 @@ onShow(() => {
 .compare-meta { margin-top:18rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; }
 .compare-meta text { display:block; margin-top:6rpx; font-size:21rpx; color:#64748b; }
 button::after { border:0; }
+@media screen and (max-width:480px) {
+  .compare-pair { flex-direction:column; align-items:stretch; }
+}
 /* #ifdef APP-PLUS */
   .summary-card,.scope-tip,.query-toolbar,.list-head,.card-head,.badge-column,.meta-grid,.card-foot,.form-actions,.tab-bar,.tab-item,.detail-card-head,.badge-row,.detail-actions,.evidence-warning,.range-row,.compare-pair { gap:0; }
   .summary-card > * + *,.scope-tip > * + *,.query-toolbar > * + *,.list-head > * + *,.card-head > * + *,.meta-grid > * + *,.card-foot > * + *,.form-actions > * + *,.tab-bar > * + *,.detail-card-head > * + *,.badge-row > * + *,.detail-actions > * + *,.evidence-warning > * + *,.range-row > * + *,.compare-pair > * + * { margin-left:12rpx; }
   .badge-column > * + *,.tab-item > * + * { margin-top:6rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

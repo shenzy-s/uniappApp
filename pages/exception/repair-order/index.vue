@@ -1011,10 +1011,10 @@ onShow(() => {
 .state-card { margin:20rpx 24rpx; padding:40rpx 24rpx; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; flex-direction:column; align-items:center; }
 .empty-title { margin-top:16rpx; color:#0f172a; font-size:30rpx; font-weight:900; }
 .empty-desc { margin-top:8rpx; color:#64748b; font-size:24rpx; }
-.page-bottom-space { height:140rpx; }
-.add-fab { position:fixed; right:28rpx; bottom:48rpx; z-index:20; min-width:132rpx; height:76rpx; margin:0; padding:0 24rpx; border:0; border-radius:38rpx; background:#2563eb; color:#fff; box-shadow:0 16rpx 32rpx rgba(37,99,235,.28); display:flex; align-items:center; justify-content:center; }
+.page-bottom-space { height:calc(140rpx + env(safe-area-inset-bottom)); }
+.add-fab { position:fixed; right:28rpx; bottom:calc(48rpx + env(safe-area-inset-bottom)); z-index:20; min-width:132rpx; height:76rpx; margin:0; padding:0 24rpx; border:0; border-radius:38rpx; background:#2563eb; color:#fff; box-shadow:0 16rpx 32rpx rgba(37,99,235,.28); display:flex; align-items:center; justify-content:center; }
 .add-fab text { margin-left:8rpx; color:#fff; font-size:26rpx; font-weight:900; }
-.batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:34rpx; z-index:21; min-height:82rpx; padding:12rpx 14rpx 12rpx 22rpx; border-radius:22rpx; background:#0f172a; box-shadow:0 18rpx 40rpx rgba(15,23,42,.25); display:flex; align-items:center; box-sizing:border-box; }
+.batch-bar { position:fixed; left:24rpx; right:24rpx; bottom:calc(34rpx + env(safe-area-inset-bottom)); z-index:21; min-height:82rpx; padding:12rpx 14rpx 12rpx 22rpx; border-radius:22rpx; background:#0f172a; box-shadow:0 18rpx 40rpx rgba(15,23,42,.25); display:flex; align-items:center; box-sizing:border-box; }
 .batch-bar text { flex:1; color:#fff; font-size:25rpx; font-weight:900; }
 .batch-btn { height:58rpx; margin:0 0 0 12rpx; padding:0 18rpx; border-radius:16rpx; font-size:24rpx; font-weight:900; }
 .batch-btn.ghost { background:#334155; color:#fff; border:0; }
@@ -1075,4 +1075,7 @@ onShow(() => {
 .record-content { display:block; margin-top:10rpx; color:#475569; font-size:23rpx; line-height:1.45; white-space:pre-wrap; }
 .record-meta { margin-top:12rpx; color:#64748b; font-size:21rpx; }
 .record-attachment { display:block; margin-top:10rpx; color:#2563eb; font-size:21rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>
