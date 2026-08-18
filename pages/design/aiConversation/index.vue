@@ -674,6 +674,21 @@
               <text>{{ item.description }}</text>
             </button>
           </view>
+          <view v-if="activeDesignApprovalType !== 'new_model'" class="approval-delivery approval-purchase-reason">
+            <view class="approval-delivery-head">
+              <text>请购原因</text>
+              <text>*</text>
+            </view>
+            <picker :range="designImportPurchaseReasonOptions" range-key="label" :value="designImportPurchaseReasonIndex" @change="changeDesignImportPurchaseReason">
+              <view class="approval-delivery-picker">
+                <text :class="designImportPurchaseReason ? 'approval-delivery-value' : 'approval-delivery-placeholder'">
+                  {{ designImportPurchaseReasonLabel }}
+                </text>
+                <uni-icons type="down" size="18" color="#64748b" />
+              </view>
+            </picker>
+            <text class="approval-delivery-help">返修或改模必须选择请购原因。</text>
+          </view>
           <view class="approval-delivery">
             <view class="approval-delivery-head">
               <text>交付日期</text>
@@ -872,6 +887,7 @@ const submittedDesignImportKeys = ref({})
 const activeDesignImportInteraction = ref(null)
 const designImportRemark = ref('')
 const designImportExpectedDate = ref('')
+const designImportPurchaseReason = ref('')
 const designImportSubmitting = ref(false)
 const activeDesignApprovalType = ref('new_model')
 const approvalConfigs = ref({})
@@ -897,6 +913,16 @@ const designApprovalTypeOptions = [
   { label: '新模', value: 'new_model', description: '新模设计审批' },
   { label: '返修', value: 'repair_model', description: '修模返修审批' },
   { label: '改模', value: 'change_model', description: '设计改模审批' }
+]
+const designImportPurchaseReasonOptions = [
+  { label: '客户设变', value: 'customer_change' },
+  { label: '设计异常', value: 'design_abnormal' },
+  { label: '加工异常', value: 'machining_abnormal' },
+  { label: '组立异常', value: 'assembly_abnormal' },
+  { label: '试模异常', value: 'trial_mold_abnormal' },
+  { label: '外协异常', value: 'outsourcing_abnormal' },
+  { label: '制程改善', value: 'process_improvement' },
+  { label: '其他异常', value: 'other_abnormal' }
 ]
 const densityRows = ref([])
 const densityLoading = ref(false)
@@ -3008,6 +3034,21 @@ function initialDesignImportExpectedDate(interaction) {
     values.required_delivery_date
   ))
 }
+function initialDesignImportPurchaseReason(interaction) {
+  const values = designImportRawValues(interaction)
+  return firstText(values.purchaseReason, values.purchase_reason)
+}
+const designImportPurchaseReasonIndex = computed(() => Math.max(
+  designImportPurchaseReasonOptions.findIndex((item) => item.value === designImportPurchaseReason.value),
+  0
+))
+const designImportPurchaseReasonLabel = computed(() => {
+  if (!designImportPurchaseReason.value) return '请选择请购原因'
+  return designImportPurchaseReasonOptions[designImportPurchaseReasonIndex.value]?.label || '请选择请购原因'
+})
+function changeDesignImportPurchaseReason(event) {
+  designImportPurchaseReason.value = designImportPurchaseReasonOptions[Number(event?.detail?.value || 0)]?.value || ''
+}
 function changeDesignImportExpectedDate(event) {
   designImportExpectedDate.value = normalizeDesignImportDate(event?.detail?.value)
 }
@@ -3112,6 +3153,9 @@ async function changeDesignApprovalType(type) {
   designImportExpectedDate.value = interaction && type === initialDesignApprovalType(interaction)
     ? initialDesignImportExpectedDate(interaction)
     : ''
+  designImportPurchaseReason.value = type === 'new_model'
+    ? ''
+    : initialDesignImportPurchaseReason(interaction)
   approvalSelectedUsers.value = {}
   approvalConfigError.value = ''
   await loadDesignApprovalConfig()
@@ -3129,6 +3173,9 @@ function openDesignImportConfirm(interaction) {
   activeDesignApprovalType.value = initialDesignApprovalType(interaction)
   designImportRemark.value = ''
   designImportExpectedDate.value = initialDesignImportExpectedDate(interaction)
+  designImportPurchaseReason.value = activeDesignApprovalType.value === 'new_model'
+    ? ''
+    : initialDesignImportPurchaseReason(interaction)
   approvalSelectedUsers.value = {}
   approvalConfigError.value = ''
   cacheApprovalConfigsFromInteraction(interaction)
@@ -3188,6 +3235,7 @@ function buildDesignImportConfirmPayload(interaction) {
     moldCode: firstText(values.moldCode, values.mold_code, values.moldNo, values.mold_no),
     designOrderType,
     designOrderSubType,
+    purchaseReason: designOrderType === 'new_model' ? '' : designImportPurchaseReason.value.trim(),
     expectedDate: designImportExpectedDate.value,
     deliveryDate: designImportExpectedDate.value,
     processCode: firstText(values.processCode, values.process_code, designApprovalProcessCode(activeDesignApprovalType.value), resolveDesignApprovalProcessCode(designOrderType)),
@@ -3221,6 +3269,10 @@ async function submitDesignImportConfirm() {
   }
   if (!designImportExpectedDate.value) {
     toast.error('请选择交付日期后再提交')
+    return
+  }
+  if (designApprovalErpType(activeDesignApprovalType.value) === 'repair_other' && !designImportPurchaseReason.value.trim()) {
+    toast.error('请先选择请购原因')
     return
   }
   const missing = approvalNodes.value.find((node) => approvalNodeCanSelectUser(node) && !approvalSelectedUsers.value[approvalNodeCode(node)])
