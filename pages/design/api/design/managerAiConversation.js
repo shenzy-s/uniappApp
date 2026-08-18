@@ -228,6 +228,13 @@ function buildQuery(params = {}) {
   return query ? `?${query}` : ''
 }
 
+function roleNotificationUrl(action, sessionId, notificationId, roleKey = currentRoleContext().key) {
+  const params = {}
+  if (hasText(sessionId)) params.sessionId = String(sessionId)
+  if (hasText(notificationId)) params.notificationId = String(notificationId)
+  return `/api/role-notifications/${encodeURIComponent(roleKey)}/${action}${buildQuery(params)}`
+}
+
 function normalizeDesignUploadOptions(sheetTypeOrOptions = 'hardware', legacyBusinessType = 'new_model') {
   const options = typeof sheetTypeOrOptions === 'object' && sheetTypeOrOptions !== null
     ? sheetTypeOrOptions
@@ -292,6 +299,44 @@ export const designManagerAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载设计主管 AI 对话失败', { state: {} })
+    }
+  },
+
+  async markRoleNotificationRead(notificationId, sessionId) {
+    const role = currentRoleContext()
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('read', sessionId, notificationId, role.key),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计主管提醒标记已读失败')
+    }
+  },
+
+  async clearRoleNotifications(sessionId) {
+    const role = currentRoleContext()
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('clear', sessionId, '', role.key),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计主管提醒清空失败')
+    }
+  },
+
+  async getApprovalHistory(roleKey = currentRoleContext().key, limit = 50) {
+    const role = String(roleKey || currentRoleContext().key).trim().toLowerCase()
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/approval-history/${encodeURIComponent(role)}${buildQuery({ limit: Math.min(Math.max(Number(limit) || 50, 1), 200) })}`
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '审批记录读取失败', { data: { items: [] } })
     }
   },
 

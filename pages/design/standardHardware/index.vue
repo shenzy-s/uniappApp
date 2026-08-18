@@ -55,7 +55,7 @@
           </view>
 
           <view class="rule-tip">
-            上传规则：一次选择同名的 PRT、DWG、DXF 三个文件，文件名必须以 R-BZ- 开头，且库内不能存在同名文件或文件夹。
+            上传规则：一次选择同名的 PRT、DWG 两个文件，DXF 由系统自动生成，文件名必须以 R-BZ- 开头，且库内不能存在同名文件或文件夹。
           </view>
 
           <view class="list-head">
@@ -166,8 +166,8 @@ const ACCESS_PERMISSIONS = [
   'design:standardHardware:remove',
 ]
 
-// The backend accepts exactly one PRT, one DWG and one DXF per package.
-const PACKAGE_EXTENSIONS = ['prt', 'dwg', 'dxf']
+// The backend accepts exactly one PRT and one DWG per package, then generates DXF.
+const PACKAGE_EXTENSIONS = ['prt', 'dwg']
 const IMAGE_PATTERN = /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i
 
 const toast = useToast()
@@ -460,7 +460,7 @@ function chooseFileCompat(count) {
       })
       return
     }
-    reject(new Error('当前平台不支持选择 PRT/DWG/DXF 文件，请在电脑端上传'))
+    reject(new Error('当前平台不支持选择 PRT/DWG 文件，请在电脑端上传'))
   })
 }
 
@@ -478,7 +478,7 @@ function baseName(fileName) {
 // a multi-hundred-MB upload starts.
 function validatePackage(files) {
   if (files.length !== PACKAGE_EXTENSIONS.length) {
-    return '请一次选择 PRT、DWG、DXF 三个文件'
+    return '请一次选择 PRT、DWG 两个文件'
   }
   const extensions = files.map((file) => fileExtension(file.name).replace(/^\./, ''))
   for (const extension of PACKAGE_EXTENSIONS) {
@@ -488,7 +488,7 @@ function validatePackage(files) {
   }
   const stems = [...new Set(files.map((file) => baseName(file.name).toLowerCase()))]
   if (stems.length !== 1) {
-    return 'PRT、DWG、DXF 三个文件必须使用相同文件名'
+    return 'PRT、DWG 两个文件必须使用相同文件名'
   }
   const folderName = baseName(files[0].name)
   if (!/^R-BZ-.+/i.test(folderName)) {

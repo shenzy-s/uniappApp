@@ -191,6 +191,13 @@ function buildQuery(params = {}) {
   return query ? `?${query}` : ''
 }
 
+function roleNotificationUrl(action, sessionId, notificationId) {
+  const params = {}
+  if (hasText(sessionId)) params.sessionId = String(sessionId)
+  if (hasText(notificationId)) params.notificationId = String(notificationId)
+  return `/api/role-notifications/${encodeURIComponent(ROLE_CONTEXT.key)}/${action}${buildQuery(params)}`
+}
+
 function normalizeDesignUploadOptions(sheetTypeOrOptions = 'hardware', legacyBusinessType = 'new_model') {
   const options = typeof sheetTypeOrOptions === 'object' && sheetTypeOrOptions !== null
     ? sheetTypeOrOptions
@@ -267,6 +274,30 @@ export const designAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '加载设计人员 AI 对话失败', { state: {} })
+    }
+  },
+
+  async markRoleNotificationRead(notificationId, sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('read', sessionId, notificationId),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计人员提醒标记已读失败')
+    }
+  },
+
+  async clearRoleNotifications(sessionId) {
+    try {
+      const data = await caigouRequest({
+        url: roleNotificationUrl('clear', sessionId),
+        method: 'POST'
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '设计人员提醒清空失败')
     }
   },
 

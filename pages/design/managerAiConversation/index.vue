@@ -10,7 +10,14 @@
         <text class="chat-title">{{ managerLabel }}AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell :role-resident="managerRoleKey" />
+      <agent-notification-bell
+        :role-resident="managerRoleKey"
+        :role-notifications="roleNotifications"
+        :mark-role-notification-read="markManagerRoleNotificationRead"
+        :clear-role-notification-list="clearManagerRoleNotifications"
+        :refresh-role-notification-list="refreshManagerRoleNotifications"
+        @open="handleManagerNotificationOpen"
+      />
     </view>
 
     <view class="mode-tabs">
@@ -102,6 +109,44 @@
                   <text>{{ approvalRequestNo(row) }}</text>
                   <text>{{ approvalTitle(row) }}</text>
                 </button>
+              </view>
+            </view>
+          </view>
+
+          <view class="approval-history-panel">
+            <view class="panel-head">
+              <view>
+                <text class="panel-title">审批已处理记录</text>
+                <text class="panel-subtitle">查看本人已处理的审批及处理意见</text>
+              </view>
+              <view class="panel-actions">
+                <button class="small-btn" :disabled="approvalHistoryLoading" @click="loadApprovalHistory">
+                  <uni-icons type="refreshempty" size="15" color="#334155" />
+                  <text>刷新</text>
+                </button>
+                <button class="small-btn" @click="approvalHistoryOpen = !approvalHistoryOpen">
+                  <text>{{ approvalHistoryOpen ? '收起' : '展开' }}</text>
+                  <uni-icons :type="approvalHistoryOpen ? 'top' : 'bottom'" size="15" color="#334155" />
+                </button>
+              </view>
+            </view>
+            <view v-if="approvalHistoryOpen" class="approval-history-body">
+              <view v-if="approvalHistoryRows.length" class="approval-history-search">
+                <uni-search-bar v-model="approvalHistoryQuery" radius="14" placeholder="搜索单号、标题、节点或审批意见" cancel-button="none" />
+              </view>
+              <view v-if="approvalHistoryLoading" class="state-card">正在读取审批记录...</view>
+              <view v-else-if="approvalHistoryError" class="state-card error">{{ approvalHistoryError }}</view>
+              <view v-else-if="!filteredApprovalHistoryRows.length" class="state-card">暂无已处理的审批记录。</view>
+              <view v-else class="approval-history-list">
+                <view v-for="item in filteredApprovalHistoryRows" :key="approvalHistoryKey(item)" class="approval-history-item">
+                  <view class="approval-history-item-head">
+                    <text :class="approvalHistoryActionClass(item)">{{ approvalHistoryActionLabel(item) }}</text>
+                    <text>{{ formatTime(firstText(item.actionTime, item.action_time, item.createdAt, item.created_at)) }}</text>
+                  </view>
+                  <text class="approval-history-item-title">{{ displayValue(firstText(item.title, item.businessNo, item.business_no), '审批记录') }}</text>
+                  <text class="approval-history-item-meta">{{ approvalHistoryMeta(item) }}</text>
+                  <text class="approval-history-item-comment">{{ firstText(item.comment, item.opinion, item.remark, '未填写审批意见') }}</text>
+                </view>
               </view>
             </view>
           </view>
@@ -802,7 +847,7 @@
           </view>
         </scroll-view>
         <view class="approval-actions">
-          <button class="reject-btn" :disabled="approvalActionLoading || approvalDetailLoading" @click="submitApproval('reject')">驳回</button>
+          <button v-if="approvalRejectSupported" class="reject-btn" :disabled="approvalActionLoading || approvalDetailLoading" @click="submitApproval('reject')">驳回</button>
           <button class="approve-btn" :disabled="approvalActionLoading || approvalDetailLoading" @click="submitApproval('approve')">通过</button>
         </view>
       </view>

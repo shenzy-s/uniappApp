@@ -114,9 +114,8 @@ export const designStandardHardwareApi = {
     )
   },
 
-  // The backend requires the PRT, DWG and DXF files of one R-BZ package in a
-  // single multipart request, so all three are sent through uni.uploadFile's
-  // `files` array rather than one call per file.
+  // The backend requires the PRT and DWG files of one R-BZ package in a
+  // single multipart request and generates the DXF preview on the server.
   uploadFolder(folderName, files = []) {
     return new Promise((resolve) => {
       const packageFiles = (Array.isArray(files) ? files : [])
@@ -124,7 +123,7 @@ export const designStandardHardwareApi = {
         .filter((file) => file.uri)
 
       if (!packageFiles.length) {
-        resolve({ code: 500, message: '请选择 PRT、DWG、DXF 三个文件', data: {} })
+        resolve({ code: 500, message: '请选择 PRT、DWG 两个文件', data: {} })
         return
       }
 

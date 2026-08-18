@@ -10,7 +10,14 @@
         <text class="chat-title">设计人员AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <agent-notification-bell role-resident="design_user" @open="openAgentNotification" />
+      <agent-notification-bell
+        role-resident="design_user"
+        :role-notifications="roleNotifications"
+        :mark-role-notification-read="markDesignUserRoleNotificationRead"
+        :clear-role-notification-list="clearDesignUserRoleNotifications"
+        :refresh-role-notification-list="refreshDesignUserRoleNotifications"
+        @open="openAgentNotification"
+      />
     </view>
 
     <view class="mode-tabs">
@@ -844,6 +851,8 @@ const toast = {
 const currentMode = ref('todo')
 const sessionId = ref('')
 const sessionState = ref({})
+const residentSessionId = ref('')
+const roleNotificationState = ref({})
 const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
@@ -975,6 +984,19 @@ const designPromptGroups = [
 ]
 
 const roleQueueItems = computed(() => normalizeList(roleQueueSummary.value))
+const roleNotifications = computed(() => {
+  const state = record(roleNotificationState.value)
+  const rows = normalizeList(state.role_notifications || state.roleNotifications)
+  const viewerKey = firstText(state.roleNotificationViewerKey, state.role_notification_viewer_key)
+  const readByActor = record(state.role_notification_read_by_actor || state.roleNotificationReadByActor)
+  const dismissedByActor = record(state.role_notification_dismissed_by_actor || state.roleNotificationDismissedByActor)
+  const readIds = new Set(viewerKey && Array.isArray(readByActor[viewerKey]) ? readByActor[viewerKey].map((id) => firstText(id)) : [])
+  const dismissedIds = new Set(viewerKey && Array.isArray(dismissedByActor[viewerKey]) ? dismissedByActor[viewerKey].map((id) => firstText(id)) : [])
+  return rows.filter((item, index) => {
+    const id = firstText(item?.id, item?.notificationId, item?.notification_id, `role-${index}`)
+    return !readIds.has(id) && !dismissedIds.has(id)
+  })
+})
 const todoRefreshing = computed(() => qualityDispatchLoading.value || drawingAnomalyLoading.value || roleQueueLoading.value)
 const todoSummary = computed(() => {
   const items = roleQueueItems.value
@@ -1032,6 +1054,36 @@ function designUploadOriginalFilename(file = {}) {
 function displayValue(value, fallback = '-') { return firstText(value) || fallback }
 function record(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
 function isAgentUnavailableMessage(value) { return /502|bad gateway|econnrefused|无法连接|agent 后端/i.test(String(value || '')) }
+function roleNotificationId(notification = {}, index = 0) {
+  return firstText(notification.id, notification.notificationId, notification.notification_id, `role-${index}`)
+}
+function applyRoleNotificationResponse(data = {}) {
+  const current = record(roleNotificationState.value)
+  const viewerKey = firstText(data.viewerKey, data.viewer_key, current.roleNotificationViewerKey, current.role_notification_viewer_key)
+  const notifications = Array.isArray(data.roleNotifications || data.role_notifications)
+    ? (data.roleNotifications || data.role_notifications)
+    : normalizeList(current.role_notifications || current.roleNotifications)
+  const readIds = Array.isArray(data.readNotificationIds || data.read_notification_ids)
+    ? (data.readNotificationIds || data.read_notification_ids)
+    : []
+  const dismissedIds = Array.isArray(data.dismissedNotificationIds || data.dismissed_notification_ids)
+    ? (data.dismissedNotificationIds || data.dismissed_notification_ids)
+    : []
+  roleNotificationState.value = {
+    ...current,
+    role_notifications: notifications,
+    roleNotificationViewerKey: viewerKey,
+    role_notification_viewer_key: viewerKey,
+    role_notification_read_by_actor: {
+      ...record(current.role_notification_read_by_actor || current.roleNotificationReadByActor),
+      ...(viewerKey ? { [viewerKey]: readIds } : {})
+    },
+    role_notification_dismissed_by_actor: {
+      ...record(current.role_notification_dismissed_by_actor || current.roleNotificationDismissedByActor),
+      ...(viewerKey ? { [viewerKey]: dismissedIds } : {})
+    }
+  }
+}
 function qualityDispatchKey(item) {
   return firstText(
     item.repairOrderId,
@@ -1603,6 +1655,18 @@ async function loadDrawingAnomalyTodos() {
       agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
     ])
     const residentState = residentRes.code === API_CODE_SUCCESS ? extractState(residentRes) : {}
+    if (residentRes.code === API_CODE_SUCCESS) {
+      residentSessionId.value = firstText(
+        residentRes.data?.session_id,
+        residentRes.data?.sessionId,
+        residentRes.data?.id,
+        residentRes.data?.session?.id,
+        residentState.id,
+        residentState.sessionId,
+        residentState.session_id
+      )
+      roleNotificationState.value = residentState
+    }
     const roleNotifications = normalizeList(residentState.role_notifications || residentState.roleNotifications)
     const erpNotifications = erpRes.code === API_CODE_SUCCESS ? normalizeList(erpRes.data) : []
     if (residentRes.code !== API_CODE_SUCCESS && erpRes.code !== API_CODE_SUCCESS) {
@@ -1623,10 +1687,20 @@ async function openQualityDispatchTodo(item) {
 function agentNotificationPayload(notification) { return record(record(notification).payload) }
 function agentNotificationTitle(notification) { return displayValue(firstText(notification.title, agentNotificationPayload(notification).title), '设计通知') }
 async function openAgentNotification(notification) {
+  const complete = arguments[1]
+  if (notification?.__notificationSource === 'role') {
+    currentMode.value = 'chat'
+    sessionId.value = residentSessionId.value || sessionId.value
+    applySessionState(roleNotificationState.value)
+    closeSessionDrawer()
+    await complete?.(true)
+    return
+  }
   const payload = agentNotificationPayload(notification)
   const relatedSessionId = firstText(notification.sessionId, notification.session_id, payload.sessionId, payload.session_id)
   if (relatedSessionId) {
     await openHistorySession({ sessionId: relatedSessionId, title: agentNotificationTitle(notification), updatedAt: firstText(notification.createdAt, notification.created_at, new Date().toISOString()) })
+    await complete?.(true)
     return
   }
   const orderKeyword = firstText(payload.requestNo, payload.request_no, payload.designOrderNo, payload.design_order_no, payload.orderNo, payload.order_no, payload.moldNo, payload.mold_no)
@@ -1635,9 +1709,31 @@ async function openAgentNotification(notification) {
     orderQueryDraft.value = orderKeyword
     orderQuery.value = orderKeyword
     await loadDesignOrders()
+    await complete?.(true)
     return
   }
   toast.success('通知已读')
+  await complete?.(true)
+}
+async function markDesignUserRoleNotificationRead(notification = {}) {
+  const id = roleNotificationId(notification)
+  if (!id) return { code: 500, message: '提醒缺少 notificationId' }
+  const result = await designAiConversationApi.markRoleNotificationRead(id, residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) applyRoleNotificationResponse(record(result.data))
+  return result
+}
+async function refreshDesignUserRoleNotifications() {
+  const result = await designAiConversationApi.getResidentSession()
+  if (result.code !== API_CODE_SUCCESS) return result
+  const state = extractState(result)
+  residentSessionId.value = firstText(result.data?.session_id, result.data?.sessionId, result.data?.id, result.data?.session?.id, state.id, state.sessionId, state.session_id)
+  roleNotificationState.value = state
+  return result
+}
+async function clearDesignUserRoleNotifications() {
+  const result = await designAiConversationApi.clearRoleNotifications(residentSessionId.value)
+  if (result.code === API_CODE_SUCCESS) applyRoleNotificationResponse(record(result.data))
+  return result
 }
 async function loadDesignOrders() {
   orderLoading.value = true
