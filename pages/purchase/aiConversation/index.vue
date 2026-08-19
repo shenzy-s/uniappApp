@@ -451,6 +451,10 @@
                           :steel-mode="steelSplitMode"
                           :steel-mode-locked="publishInquirySteelModeLocked"
                           :steel-preview="steelSplitModePreview"
+                          :split-adjustment-id="splitAdjustmentId"
+                          :split-adjustment-status="splitAdjustmentStatus"
+                          :saved-adjustment-ready="savedAdjustmentReady"
+                          :adjustment-blocks-system-confirm="splitAdjustmentBlocksSystemConfirm"
                           :pending-claim="publishInquiryPendingClaim"
                           :status-label="publishInquiryStatusLabel"
                           :submitting="publishInquirySubmitting"
@@ -605,9 +609,13 @@
                       :steel-error="steelSplitModePreviewError"
                       :steel-loading="steelSplitModePreviewLoading"
                       :steel-mode="steelSplitMode"
-                      :steel-mode-locked="publishInquirySteelModeLocked"
-                      :steel-preview="steelSplitModePreview"
-                      :pending-claim="publishInquiryPendingClaim"
+                          :steel-mode-locked="publishInquirySteelModeLocked"
+                          :steel-preview="steelSplitModePreview"
+                          :split-adjustment-id="splitAdjustmentId"
+                          :split-adjustment-status="splitAdjustmentStatus"
+                          :saved-adjustment-ready="savedAdjustmentReady"
+                          :adjustment-blocks-system-confirm="splitAdjustmentBlocksSystemConfirm"
+                          :pending-claim="publishInquiryPendingClaim"
                       :status-label="publishInquiryStatusLabel"
                       :submitting="publishInquirySubmitting"
                       :confirm-label="publishInquiryConfirmLabel"
@@ -1260,6 +1268,10 @@
             :steel-mode="steelSplitMode"
             :steel-mode-locked="publishInquirySteelModeLocked"
             :steel-preview="steelSplitModePreview"
+            :split-adjustment-id="splitAdjustmentId"
+            :split-adjustment-status="splitAdjustmentStatus"
+            :saved-adjustment-ready="savedAdjustmentReady"
+            :adjustment-blocks-system-confirm="splitAdjustmentBlocksSystemConfirm"
             :pending-claim="publishInquiryPendingClaim"
             :status-label="publishInquiryStatusLabel"
             :submitting="publishInquirySubmitting"
@@ -1285,6 +1297,8 @@
       v-if="splitAdjustmentTarget"
       :request-id="splitAdjustmentTarget.requestId"
       :task-id="splitAdjustmentTarget.taskId"
+      :split-mode="splitAdjustmentTarget.splitMode"
+      :expected-split-mode-version="splitAdjustmentTarget.expectedSplitModeVersion"
       @close="closeSplitAdjustment"
       @saved="handleSplitAdjustmentSaved"
     />
@@ -1607,6 +1621,8 @@ const steelSplitModePreviewLoading = ref(false)
 const steelSplitModePreviewError = ref('')
 const steelNoSplitReceiveSiteId = ref('')
 const splitAdjustmentTarget = ref(null)
+const splitAdjustmentId = ref('')
+const splitAdjustmentStatus = ref('')
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -1770,6 +1786,8 @@ const publishInquiryConfirmLabel = computed(() => {
   }
   return publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价'
 })
+const splitAdjustmentBlocksSystemConfirm = computed(() => ['draft', 'pending_approval', 'executing', 'failed'].includes(firstText(splitAdjustmentStatus.value).toLowerCase()))
+const savedAdjustmentReady = computed(() => ['previewed', 'approved'].includes(firstText(splitAdjustmentStatus.value).toLowerCase()) && Boolean(splitAdjustmentId.value))
 const publishInquirySubmittingLabel = computed(() => publishInquiryIsSplitHandling.value ? '提交中...' : '发布中...')
 const publishInquiryDetailCount = computed(() => {
   const taskCount = todoTaskDetails(publishInquiryTarget.value || {}).length
@@ -5681,6 +5699,8 @@ async function openPublishInquiryPopup(todo) {
     return
   }
   resetSteelSplitModeState()
+  splitAdjustmentId.value = ''
+  splitAdjustmentStatus.value = ''
   publishInquiryTarget.value = todo
   const key = todoKey(todo)
   expandedTodoDetails.value = { ...expandedTodoDetails.value, [key]: false }
@@ -5697,6 +5717,7 @@ async function openPublishInquiryPopup(todo) {
       await syncPublishSplitDetailFromErp(todo, { preferRemote: true, force: true })
       resetExpandedPublishGroups()
     }
+    await refreshSplitAdjustmentState(todoRequestId(todo))
     if (publishInquiryIsSteel.value && !steelSplitModePreviewLoading.value && !steelSplitModePreview.value?.groups?.length) {
       await loadSteelSplitModePreview(steelSplitMode.value)
     }
@@ -5713,6 +5734,8 @@ function closePublishInquiryPopup() {
   splitAdjustmentTarget.value = null
   publishInquiryTarget.value = null
   publishInquiryGroups.value = []
+  splitAdjustmentId.value = ''
+  splitAdjustmentStatus.value = ''
   resetSteelSplitModeState()
   expandedPublishGroups.value = {}
 }
@@ -5733,7 +5756,9 @@ function openSplitAdjustment(todo = {}) {
   setTimeout(() => {
     splitAdjustmentTarget.value = {
       requestId,
-      taskId: todoBuyerTaskId(todo)
+      taskId: todoBuyerTaskId(todo),
+      splitMode: publishInquiryIsSteel.value ? steelSplitMode.value : '',
+      expectedSplitModeVersion: publishInquiryIsSteel.value ? splitDetailModeVersion(publishSplitDetail.value) : null
     }
   }, 320)
 }
@@ -5745,8 +5770,40 @@ function closeSplitAdjustment() {
   }
 }
 
-async function handleSplitAdjustmentSaved() {
+async function refreshSplitAdjustmentState(requestId) {
+  if (!requestId) {
+    splitAdjustmentId.value = ''
+    splitAdjustmentStatus.value = ''
+    return
+  }
+  try {
+    const response = await purchaseAiWorkbenchApi.listSplitAdjustments(requestId)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message)
+    const rows = normalizeList(response.data?.items || response.data?.rows || response.data)
+    const latest = rows[0] || {}
+    splitAdjustmentId.value = firstText(latest.adjustmentId, latest.adjustment_id, latest.id)
+    splitAdjustmentStatus.value = firstText(latest.status, latest.state)
+  } catch {
+    splitAdjustmentId.value = ''
+    splitAdjustmentStatus.value = ''
+  }
+}
+
+async function handleSplitAdjustmentSaved(result = {}) {
+  const preview = record(result.preview || result)
+  const resultData = record(result.result)
+  const adjustmentId = firstText(
+    preview.adjustmentId,
+    preview.adjustment_id,
+    resultData.adjustmentId,
+    resultData.adjustment_id
+  )
+  if (adjustmentId) {
+    splitAdjustmentId.value = adjustmentId
+    splitAdjustmentStatus.value = firstText(resultData.status, resultData.state, 'previewed')
+  }
   await refreshPublishSplitDetail()
+  await refreshSplitAdjustmentState(todoRequestId(publishInquiryTarget.value))
 }
 
 function handleInlineSelectSite({ groupIndex, site } = {}) {
@@ -5814,6 +5871,7 @@ async function refreshPublishSplitDetail() {
     if (publishInquiryIsSteel.value) {
       await loadSteelSplitModePreview(steelSplitMode.value)
     }
+    await refreshSplitAdjustmentState(todoRequestId(publishInquiryTarget.value))
     toast.showSuccessToast(synced ? '拆单已刷新' : '未同步到新的拆单分组')
   } catch (error) {
     toast.showErrorToast(error?.message || '刷新拆单分组失败')
@@ -5831,11 +5889,12 @@ async function submitPublishInquiry() {
   const requestId = todoRequestId(todo)
   const taskId = todoBuyerTaskId(todo)
   const splitHandling = isPendingSplitTodo(todo)
+  const readyAdjustmentId = savedAdjustmentReady.value ? splitAdjustmentId.value : ''
   if (!taskId && !requestId) {
     toast.showErrorToast(splitHandling ? '缺少采购任务或拆单申请 ID，无法处理拆单。' : '缺少拆单申请 ID，无法发布询价。')
     return
   }
-  if (publishInquiryIsSteel.value) {
+  if (publishInquiryIsSteel.value && !readyAdjustmentId) {
     if (steelSplitModePreviewLoading.value) {
       toast.showErrorToast('正在读取 ERP 钢料处理预览，请稍后再提交。')
       return
@@ -5845,7 +5904,9 @@ async function submitPublishInquiry() {
       return
     }
   }
-  if (publishInquiryIsSteel.value && steelSplitMode.value === 'no_split') {
+  if (readyAdjustmentId) {
+    // ERP 将按 expectedAdjustmentId 内保存的 after_snapshot 确认分组，不再提交当前页面分组。
+  } else if (publishInquiryIsSteel.value && steelSplitMode.value === 'no_split') {
     if (!firstText(steelNoSplitReceiveSiteId.value)) {
       toast.showErrorToast('请先选择整单收货点。')
       return
@@ -5859,12 +5920,14 @@ async function submitPublishInquiry() {
   }
   publishInquirySubmitting.value = true
   try {
-    const payload = buildPublishInquiryPayload(todo, publishInquiryGroups.value, publishInquiryIsSteel.value ? {
+    const payload = buildPublishInquiryPayload(todo, readyAdjustmentId ? [] : publishInquiryGroups.value, publishInquiryIsSteel.value ? {
       splitMode: steelSplitMode.value,
       expectedSplitModeVersion: splitDetailModeVersion(publishSplitDetail.value),
       receiveSiteId: steelSplitMode.value === 'no_split' ? steelNoSplitReceiveSiteId.value : undefined,
+      expectedAdjustmentId: readyAdjustmentId || undefined,
       autoRoute: true
     } : {
+      expectedAdjustmentId: readyAdjustmentId || undefined,
       autoRoute: true
     })
     const res = taskId
@@ -5873,7 +5936,7 @@ async function submitPublishInquiry() {
     const failureMessage = splitHandling ? '拆单提交失败' : '发布询价失败'
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || failureMessage)
     closePublishInquiryPopup()
-    toast.showSuccessToast(splitHandling ? '拆单已提交' : '询价已发布')
+    toast.showSuccessToast(readyAdjustmentId ? '已确认执行保存分组' : splitHandling ? '拆单已提交' : '询价已发布')
     await loadTodoPage()
   } catch (error) {
     toast.showErrorToast(error?.message || (splitHandling ? '拆单提交失败' : '发布询价失败'))

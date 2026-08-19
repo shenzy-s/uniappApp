@@ -144,9 +144,11 @@ import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../ut
 const emit = defineEmits(['updated'])
 const toast = useToast()
 const DRAWING_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'])
-const DRAWING_LOCAL_SAVE_MESSAGE = '已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件'
-const DRAWING_DOCUMENT_OPEN_MESSAGE = '图纸已打开，可通过右上角菜单保存或转发'
+const DRAWING_CAD_EXTENSIONS = new Set(['dwg', 'dxf'])
 const DRAWING_DOWNLOAD_WEB_MESSAGE = '请前往web端进行下载'
+const DRAWING_ALBUM_SAVE_FAILED_MESSAGE = '图纸无法保存到相册，请到web端下载原文件'
+const DRAWING_CAD_WEB_MESSAGE = '当前图纸为 CAD 源文件，小程序无法保存到相册，请前往 Web 端下载原文件。'
+const DRAWING_NON_IMAGE_WEB_MESSAGE = '当前图纸不是图片格式，无法保存到相册，请前往 Web 端下载原文件。'
 const visible = ref(false)
 const todoId = ref('')
 const activeTaskId = ref('')
@@ -445,7 +447,7 @@ function normalizeDrawingResourceUrl(url = '') {
 function normalizeDrawingDownloadResourceUrl(url = '') {
   const text = String(url || '').trim()
   if (!text || text.startsWith('\\\\')) return ''
-  return text.replace(/(\/purchase\/drawing\/resource\/[^/?#]+)\/preview(?=([?#]|$))/i, '$1/download')
+  return text
 }
 
 function drawingResourcePreviewUrl(row = {}) {
@@ -480,11 +482,9 @@ function drawingCandidateUrls(row = {}) {
 
 function drawingDownloadCandidateUrls(row = {}) {
   const downloadUrls = drawingRowFields(row, 'drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url')
-  const previewUrls = drawingRowFields(row, 'drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url')
   return uniqueDrawingUrls([
     ...downloadUrls.map(normalizeDrawingDownloadResourceUrl),
     drawingResourceDownloadUrl(row),
-    ...previewUrls.map(normalizeDrawingDownloadResourceUrl),
   ])
 }
 
@@ -497,7 +497,7 @@ function drawingDownloadUrl(row = {}) {
 }
 
 function drawingCanDownload(row = {}) {
-  return drawingDownloadCandidateUrls(row).length > 0
+  return drawingCandidateUrls(row).length > 0 || drawingDownloadCandidateUrls(row).length > 0
 }
 
 function drawingFileName(row = {}) {
@@ -509,17 +509,24 @@ function fileExtensionFrom(value = '') {
   return (text.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase()
 }
 
-function drawingFileExtension(row = {}, filePath = '') {
-  const urlWithExtension = drawingDownloadCandidateUrls(row).find((url) => fileExtensionFrom(url)) || drawingCandidateUrls(row).find((url) => fileExtensionFrom(url))
-  return fileExtensionFrom(drawingFileName(row)) || fileExtensionFrom(urlWithExtension) || fileExtensionFrom(filePath)
+function drawingFileExtension(row = {}, filePath = '', candidateUrl = '') {
+  return fileExtensionFrom(candidateUrl) || fileExtensionFrom(filePath) || fileExtensionFrom(drawingFileName(row))
 }
 
 function drawingDocumentFileType(extension = '') {
   return extension === 'jpeg' ? 'jpg' : extension
 }
 
-function isDrawingImage(row = {}, filePath = '') {
-  return DRAWING_IMAGE_EXTENSIONS.has(drawingFileExtension(row, filePath))
+function isDrawingImage(row = {}, filePath = '', candidateUrl = '') {
+  return DRAWING_IMAGE_EXTENSIONS.has(drawingFileExtension(row, filePath, candidateUrl))
+}
+
+function isDrawingCad(row = {}, filePath = '', candidateUrl = '') {
+  return DRAWING_CAD_EXTENSIONS.has(drawingFileExtension(row, filePath, candidateUrl))
+}
+
+function drawingUrlLooksPreview(url = '') {
+  return /\/preview(?=([?#]|$))/i.test(String(url || ''))
 }
 
 function imageExtensionFromBytes(bytes) {
@@ -532,18 +539,30 @@ function imageExtensionFromBytes(bytes) {
   return header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP' ? 'webp' : ''
 }
 
-function readDrawingFileImageExtension(filePath = '') {
+function drawingTypeFromBytes(bytes) {
+  if (!bytes?.length) return { kind: 'unknown', extension: '' }
+  const imageExtension = imageExtensionFromBytes(bytes)
+  if (imageExtension) return { kind: 'image', extension: imageExtension }
+  const headerText = String.fromCharCode(...Array.from(bytes.slice(0, 256))).replace(/\u0000/g, '')
+  if (/^AC10\d{2}/i.test(headerText)) return { kind: 'cad', extension: 'dwg' }
+  if (/(^|\s)SECTION(\s|$)/i.test(headerText) && /HEADER|ENTITIES/i.test(headerText)) {
+    return { kind: 'cad', extension: 'dxf' }
+  }
+  return { kind: 'unknown', extension: '' }
+}
+
+function readDrawingFileType(filePath = '') {
   const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
-  if (!fs?.readFile || !filePath) return Promise.resolve('')
+  if (!fs?.readFile || !filePath) return Promise.resolve({ kind: 'unknown', extension: '' })
   return new Promise((resolve) => {
     fs.readFile({
       filePath,
       success: (result) => {
         const buffer = result.data
         const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array([])
-        resolve(imageExtensionFromBytes(bytes))
+        resolve(drawingTypeFromBytes(bytes))
       },
-      fail: () => resolve('')
+      fail: () => resolve({ kind: 'unknown', extension: '' })
     })
   })
 }
@@ -560,6 +579,17 @@ function saveImageToAlbum(filePath) {
   return new Promise((resolve, reject) => {
     uni.saveImageToPhotosAlbum({
       filePath,
+      success: resolve,
+      fail: reject,
+    })
+  })
+}
+
+function authorizeAlbum() {
+  if (typeof uni.authorize !== 'function') return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    uni.authorize({
+      scope: 'scope.writePhotosAlbum',
       success: resolve,
       fail: reject,
     })
@@ -601,75 +631,40 @@ function openAlbumSettings() {
   })
 }
 
-function saveLocalFile(filePath) {
-  if (typeof uni.saveFile !== 'function') {
-    toast.showToast(DRAWING_LOCAL_SAVE_MESSAGE, 'none', 3000)
-    return Promise.resolve('')
-  }
-  return new Promise((resolve) => {
-    uni.saveFile({
-      tempFilePath: filePath,
-      success: (result) => {
-        toast.showToast(DRAWING_LOCAL_SAVE_MESSAGE, 'none', 3500)
-        resolve(result.savedFilePath || '')
-      },
-      fail: () => {
-        toast.showToast('当前手机不支持直接保存该图纸，请到电脑后台下载原文件', 'none', 3500)
-        resolve('')
-      },
-    })
-  })
-}
-
 async function handleDrawingImageFile(filePath, extension = '') {
   try {
+    await authorizeAlbum()
     const imagePath = await copyDrawingImageWithExtension(filePath, extension)
     await saveImageToAlbum(imagePath)
     toast.showSuccessToast('图纸已保存到相册')
   } catch (reason) {
     if (isAlbumAuthError(reason)) {
       await openAlbumSettings()
-      return
+      throw new Error('请开启相册权限后重新下载图纸')
     }
-    await saveLocalFile(filePath)
+    throw reason
   }
 }
 
-function openDrawingDocumentFile(filePath, fileType = '') {
-  if (typeof uni.openDocument !== 'function') {
-    return saveLocalFile(filePath)
-  }
-  return new Promise((resolve) => {
-    uni.openDocument({
-      filePath,
-      fileType,
-      showMenu: true,
-      success: () => {
-        toast.showToast(DRAWING_DOCUMENT_OPEN_MESSAGE, 'none', 3000)
-        resolve()
-      },
-      fail: async () => {
-        await saveLocalFile(filePath)
-        resolve()
-      },
-    })
-  })
-}
-
-async function handleDownloadedDrawing(row = {}, filePath = '') {
+async function handleDownloadedDrawing(row = {}, filePath = '', candidateUrl = '') {
   if (!filePath) throw new Error('图纸下载失败')
-  const knownImageExtension = isDrawingImage(row, filePath) ? drawingDocumentFileType(drawingFileExtension(row, filePath)) || 'png' : ''
-  const imageExtension = knownImageExtension || await readDrawingFileImageExtension(filePath)
-  if (imageExtension) {
-    await handleDrawingImageFile(filePath, imageExtension)
-    return
+  const knownExtension = drawingFileExtension(row, filePath, candidateUrl)
+  const fileType = await readDrawingFileType(filePath)
+  if (fileType.kind === 'cad' || (!drawingUrlLooksPreview(candidateUrl) && isDrawingCad(row, filePath, candidateUrl))) {
+    throw new Error(DRAWING_CAD_WEB_MESSAGE)
   }
-  await openDrawingDocumentFile(filePath, drawingDocumentFileType(drawingFileExtension(row, filePath)))
+  const knownImageExtension = DRAWING_IMAGE_EXTENSIONS.has(knownExtension) ? drawingDocumentFileType(knownExtension) || 'png' : ''
+  const imageExtension = fileType.kind === 'image' ? fileType.extension : knownImageExtension
+  if (!imageExtension) throw new Error(DRAWING_NON_IMAGE_WEB_MESSAGE)
+  await handleDrawingImageFile(filePath, imageExtension)
 }
 
 async function downloadDrawing(row = {}) {
   if (busy.value) return
-  const urls = drawingDownloadCandidateUrls(row)
+  const urls = uniqueDrawingUrls([
+    ...drawingCandidateUrls(row),
+    ...drawingDownloadCandidateUrls(row),
+  ])
   if (!urls.length) {
     toast.showErrorToast(DRAWING_DOWNLOAD_WEB_MESSAGE)
     return
@@ -678,22 +673,28 @@ async function downloadDrawing(row = {}) {
   error.value = ''
   uni.showLoading({ title: '下载图纸', mask: true })
   try {
-    let filePath = ''
     let lastError = null
+    let saved = false
     for (const candidateUrl of urls) {
-      if (filePath) break
+      if (saved) break
       try {
-        filePath = await attachedOrderCostingApi.downloadByUrl(candidateUrl)
+        if (!drawingUrlLooksPreview(candidateUrl) && isDrawingCad(row, '', candidateUrl)) {
+          lastError = new Error(DRAWING_CAD_WEB_MESSAGE)
+          continue
+        }
+        const filePath = await attachedOrderCostingApi.downloadByUrl(candidateUrl)
+        await handleDownloadedDrawing(row, filePath, candidateUrl)
+        saved = true
       } catch (reason) {
         lastError = reason
+        if (/相册权限|CAD 源文件/.test(String(reason?.message || reason || ''))) break
       }
     }
-    if (!filePath && lastError) throw lastError
+    if (!saved) throw lastError || new Error(DRAWING_ALBUM_SAVE_FAILED_MESSAGE)
     uni.hideLoading()
-    await handleDownloadedDrawing(row, filePath)
   } catch (reason) {
     uni.hideLoading()
-    error.value = DRAWING_DOWNLOAD_WEB_MESSAGE
+    error.value = reason?.message || DRAWING_ALBUM_SAVE_FAILED_MESSAGE
     toast.showErrorToast(error.value)
   } finally {
     busy.value = false

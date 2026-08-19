@@ -1294,6 +1294,9 @@ const groupedLocalSessions = computed(() => {
 function modeClass(mode) { return currentMode.value === mode ? 'mode-tab active' : 'mode-tab' }
 function drawerModeClass(mode) { return currentMode.value === mode ? 'drawer-link active' : 'drawer-link' }
 function firstText(...values) { for (const value of values) if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim(); return '' }
+function designUploadOriginalFilename(file = {}) {
+  return firstText(file.name, file.fileName, file.originalFilename, file.original_filename)
+}
 function numericText(value) {
   const text = firstText(value)
   return /^\d+$/.test(text) ? text : ''
@@ -2182,7 +2185,18 @@ function normalizeMessage(raw = {}, designImportPreviewMap = new Map()) {
   const meta = record(raw.metadata || raw.meta || raw.state || raw.data || raw.payload)
   const widgets = normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || raw.messageWidgets || raw.message_widgets || meta.widgets)
   const interaction = normalizeInteraction(raw.interaction || raw.interactionRequest || raw.interaction_request || meta.interaction || meta.interactionRequest || meta.interaction_request || raw)
-  const content = firstText(raw.content, raw.text, raw.message, raw.displayContent)
+  const content = firstText(
+    raw.content,
+    raw.text,
+    raw.displayContent,
+    raw.display_content,
+    raw.assistant_message,
+    raw.assistantMessage,
+    meta.assistant_message,
+    meta.assistantMessage,
+    meta.message,
+    raw.message
+  )
   if (interaction) {
     interaction.__messageContent = content
     const previewKey = designImportInteractionKey(interaction)
@@ -3036,6 +3050,7 @@ function showUploadErrorDialog(error) {
 async function sendMessage() {
   const content = inputText.value.trim()
   const file = selectedFile.value
+  const isMoldRepairUpload = Boolean(file && designSheetType.value === 'mold_repair')
   if ((!content && !file) || sending.value) return
   sending.value = true
   inputText.value = ''
@@ -3045,6 +3060,7 @@ async function sendMessage() {
   const uploadLabel = selectedFileChipText.value
   const userText = file ? `${uploadLabel}：${file.name || '设计文件'}${content ? `\n${content}` : ''}` : content
   messages.value.push(normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() }))
+  const assistantCountBefore = messages.value.filter((message) => message.role === 'assistant').length
   let uploadingFile = false
   scrollToBottom()
   try {
@@ -3052,11 +3068,14 @@ async function sendMessage() {
     if (!id) return
     if (file) {
       uploadingFile = true
-      const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, buildDesignUploadOptions(file.name))
+      const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, {
+        ...buildDesignUploadOptions(file.name),
+        originalFilename: designUploadOriginalFilename(file)
+      })
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
       uploadingFile = false
       const uploadSessionId = extractDesignUploadSessionId(uploadRes)
-      if (uploadSessionId && designSheetType.value !== 'mold_repair') {
+      if (uploadSessionId && !isMoldRepairUpload) {
         await waitForDesignUploadCompletion(designManagerAiConversationApi, uploadSessionId, {
           onStatus: (status) => updateOptimisticDesignImportStatus(uploadSessionId, status),
           onResult: (result) => updateOptimisticDesignImportResult(uploadSessionId, result)
@@ -3067,10 +3086,13 @@ async function sendMessage() {
       const res = await designManagerAiConversationApi.sendMessage(id, content)
       if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
     }
-    const sessionRes = await designManagerAiConversationApi.getSession(id)
-    if (sessionRes.code === API_CODE_SUCCESS) {
-      applySession(sessionRes)
-      if (file && designSheetType.value !== 'mold_repair') startDesignImportSessionPolling(id)
+    const refreshed = await refreshCurrentSessionMessages(id, assistantCountBefore)
+    if (file && !isMoldRepairUpload) startDesignImportSessionPolling(id)
+    if (!refreshed && file) {
+      const fallback = isMoldRepairUpload
+        ? '修改图纸已上传，差异结果仍在生成，请稍后重新进入当前会话查看。'
+        : '料单已上传，正在解析结果；请在会话卡片中核对后继续确认。'
+      messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: fallback, createdAt: new Date().toISOString() })]
     }
     upsertLocalSession({ sessionId: id, title: content.slice(0, 30) || userText.slice(0, 30) || '设计主管对话', updatedAt: new Date().toISOString() })
   } catch (error) {
@@ -3097,6 +3119,23 @@ function updateOptimisticDesignImportResult(uploadSessionId, result = {}) {
     messageItem.interaction.__preview = { ...record(messageItem.interaction.__preview), ...result, drawingProcessing: false, importStatus: 'pending', status: 'parsed' }
     return messageItem
   })
+}
+function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
+async function refreshCurrentSessionMessages(targetSessionId = sessionId.value, minAssistantCount = 0) {
+  const target = firstText(targetSessionId)
+  if (!target) return false
+  let hasNewAssistantMessage = false
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt > 0) await wait(700)
+    const res = await designManagerAiConversationApi.getSession(target)
+    if (res.code !== API_CODE_SUCCESS) continue
+    const state = extractSessionState(res)
+    if (!normalizeList(state.messages).length) continue
+    applySession(res)
+    hasNewAssistantMessage = messages.value.filter((message) => message.role === 'assistant').length > minAssistantCount
+    if (hasNewAssistantMessage) return true
+  }
+  return hasNewAssistantMessage
 }
 function designImportSessionIsProcessing(state = {}) {
   const current = record(state.procurement_design_import || state.procurementDesignImport)

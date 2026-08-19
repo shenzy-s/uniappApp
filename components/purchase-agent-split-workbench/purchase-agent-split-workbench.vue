@@ -158,11 +158,11 @@
       <template v-else-if="canProcess">
         <button v-if="!isSteel || steelMode === 'auto_split'" class="maintain-btn" :disabled="submitting || refreshing || steelLoading" @click="$emit('maintain')">
           <uni-icons type="list" size="16" color="#ffffff" />
-          <text>维护临时分组</text>
+          <text>{{ adjustmentBlocksSystemConfirm ? '查看 / 继续临时调组' : '维护临时分组' }}</text>
         </button>
-        <button class="submit-btn" :disabled="submitDisabled()" @click="$emit('submit')">
+        <button class="submit-btn" :disabled="submitDisabled()" @click="$emit('submit', { savedAdjustmentReady, splitAdjustmentId })">
           <uni-icons type="paperplane" size="16" color="#fff" />
-          <text>{{ submitting ? '提交中...' : confirmLabel }}</text>
+          <text>{{ submitting ? '提交中...' : submitLabel() }}</text>
         </button>
       </template>
       <text v-else class="readonly-message">采购处理权限仅向 ERP 记录的领取人开放。</text>
@@ -196,6 +196,10 @@ const props = defineProps({
   steelMode: { type: String, default: 'auto_split' },
   steelModeLocked: { type: Boolean, default: false },
   steelPreview: { type: Object, default: () => ({}) },
+  splitAdjustmentId: { type: [Number, String], default: '' },
+  splitAdjustmentStatus: { type: String, default: '' },
+  savedAdjustmentReady: { type: Boolean, default: false },
+  adjustmentBlocksSystemConfirm: { type: Boolean, default: false },
   statusLabel: { type: String, default: '待拆单' },
   submitting: { type: Boolean, default: false },
   confirmLabel: { type: String, default: '确认拆单，自动询价/派单' },
@@ -321,10 +325,17 @@ function noSplitSiteClass(site = {}) {
 
 function submitDisabled() {
   if (props.submitting || props.refreshing || props.steelLoading) return true
+  if (props.adjustmentBlocksSystemConfirm) return true
+  if (props.savedAdjustmentReady) return !firstText(props.splitAdjustmentId)
   if (!props.isSteel) return !props.groups.length
   if (!steelPreviewFeasible()) return true
   if (props.steelMode === 'no_split') return !firstText(props.noSplitReceiveSiteId)
   return !props.groups.length
+}
+
+function submitLabel() {
+  if (props.savedAdjustmentReady) return '确认执行已保存分组'
+  return props.confirmLabel
 }
 
 function groupKey(group = {}, index = 0) {

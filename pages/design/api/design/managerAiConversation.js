@@ -346,8 +346,7 @@ export const designManagerAiConversationApi = {
           title: title || `${role.label}对话`,
           roleContextKey: role.key,
           roleContextLabel: role.label,
-          roleContextTitle: role.title,
-          activeRoleKey: role.key
+          roleContextTitle: role.title
         }
       })
       return success(data, { state: normalizeState(data) })

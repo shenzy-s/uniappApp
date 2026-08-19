@@ -4,10 +4,19 @@ import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/design/managerAiConversation/index.vue", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../api/design/managerAiConversation.js", import.meta.url), "utf8");
+const pagesApiSource = readFileSync(new URL("../pages/design/api/design/managerAiConversation.js", import.meta.url), "utf8");
 const attachedCostingApiSource = readFileSync(new URL("../api/purchase/attachedOrderCosting.js", import.meta.url), "utf8");
 const attachedCostingPopupSource = readFileSync(new URL("../pages/design/components/AttachedOrderCostingPopup.vue", import.meta.url), "utf8");
 const drawingDownloadPageSource = readFileSync(new URL("../pages/design/drawingDownload/index.vue", import.meta.url), "utf8");
 const pagesJsonSource = readFileSync(new URL("../pages.json", import.meta.url), "utf8");
+
+function sourceSlice(source, startText, endText) {
+  const start = source.indexOf(startText);
+  const end = source.indexOf(endText, start + startText.length);
+  assert.notEqual(start, -1, `${startText} should exist`);
+  assert.notEqual(end, -1, `${endText} should exist after ${startText}`);
+  return source.slice(start, end);
+}
 
 test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /图纸型号异常待办/, "mobile todo should render the web drawing anomaly panel");
@@ -27,6 +36,26 @@ test("design manager mobile approval tool uses the backend route mounted in agen
   assert.doesNotMatch(apiSource, /\/api\/erp-approvals/, "design manager mobile should not call the unavailable erp-approvals route");
   assert.match(pageSource, /approvalVersionFromSource/, "approval submission should preserve ERP task version");
   assert.match(pageSource, /approvalIdempotencyKeyFromSource/, "approval submission should preserve ERP idempotency key");
+});
+
+test("design manager mobile session creation only sends the web-compatible context fields", () => {
+  for (const source of [apiSource, pagesApiSource]) {
+    const createSessionBlock = sourceSlice(source, "async createChatSession", "async getResidentSession");
+    assert.doesNotMatch(createSessionBlock, /activeRoleKey/, "session creation must not send fields rejected by /api/sessions");
+    assert.match(createSessionBlock, /roleContextKey:\s*role\.key/);
+    assert.match(createSessionBlock, /roleContextLabel:\s*role\.label/);
+    assert.match(createSessionBlock, /roleContextTitle:\s*role\.title/);
+  }
+  assert.match(apiSource, /data:\s*\{ content, attachments, activeRoleKey:\s*role\.key \}/, "message sending should keep role routing context");
+  assert.match(apiSource, /procurement\/approval\/bootstrap[\s\S]*?activeRoleKey:\s*role\.key/, "approval bootstrap should keep role routing context");
+});
+
+test("design manager mobile upload refreshes the Agent session like the web flow", () => {
+  assert.match(pageSource, /function designUploadOriginalFilename\(file = \{\}\)/);
+  assert.match(pageSource, /originalFilename:\s*designUploadOriginalFilename\(file\)/);
+  assert.match(pageSource, /const refreshed = await refreshCurrentSessionMessages\(id, assistantCountBefore\)/);
+  assert.match(pageSource, /料单已上传，正在解析结果；请在会话卡片中核对后继续确认。/);
+  assert.match(pageSource, /raw\.assistant_message/);
 });
 
 test("mold manager mobile approval inbox reads the same profile state as web", () => {
@@ -100,65 +129,78 @@ test("mold manager mobile attached order costing uses the authoritative ERP work
   assert.match(attachedCostingPopupSource, /returnReasonError/, "empty return reason should show a complete inline error");
 });
 
-test("mold manager mobile attached order drawing download saves or exposes the real file", () => {
+test("mold manager mobile attached order drawing download saves images and rejects CAD source files", () => {
   assert.match(attachedCostingPopupSource, /async function downloadDrawing\(row = \{\}\)/);
   assert.doesNotMatch(attachedCostingPopupSource, /attachedOrderCostingApi\.getTask/);
   assert.doesNotMatch(attachedCostingApiSource, /\/purchase\/attached-order-costing\/tasks\//);
   const start = attachedCostingPopupSource.indexOf("async function downloadDrawing(row = {})");
   const stop = attachedCostingPopupSource.indexOf("async function chooseCostingFile", start);
   const drawingDownloadBlock = attachedCostingPopupSource.slice(start, stop);
+  const normalizeDownloadBlock = sourceSlice(attachedCostingPopupSource, "function normalizeDrawingDownloadResourceUrl", "function drawingResourcePreviewUrl");
   assert.match(drawingDownloadBlock, /for \(const candidateUrl of urls\)[\s\S]*?attachedOrderCostingApi\.downloadByUrl\(candidateUrl\)/);
-  assert.match(drawingDownloadBlock, /const urls = drawingDownloadCandidateUrls\(row\)/);
+  assert.match(drawingDownloadBlock, /const urls = uniqueDrawingUrls\(\[[\s\S]*?\.\.\.drawingCandidateUrls\(row\),[\s\S]*?\.\.\.drawingDownloadCandidateUrls\(row\),[\s\S]*?\]\)/);
   assert.match(attachedCostingPopupSource, /const DRAWING_DOWNLOAD_WEB_MESSAGE = '请前往web端进行下载'/);
-  assert.match(drawingDownloadBlock, /error\.value = DRAWING_DOWNLOAD_WEB_MESSAGE/);
-  assert.doesNotMatch(drawingDownloadBlock, /error\.value = reason\?\.message/);
+  assert.match(attachedCostingPopupSource, /const DRAWING_CAD_EXTENSIONS = new Set\(\['dwg', 'dxf'\]\)/);
+  assert.match(attachedCostingPopupSource, /const DRAWING_CAD_WEB_MESSAGE = '当前图纸为 CAD 源文件，小程序无法保存到相册，请前往 Web 端下载原文件。'/);
+  assert.match(attachedCostingPopupSource, /const DRAWING_NON_IMAGE_WEB_MESSAGE = '当前图纸不是图片格式，无法保存到相册，请前往 Web 端下载原文件。'/);
+  assert.match(drawingDownloadBlock, /error\.value = reason\?\.message \|\| DRAWING_ALBUM_SAVE_FAILED_MESSAGE/);
   assert.match(attachedCostingPopupSource, /function drawingCandidateUrls\(row = \{\}\)[\s\S]*?'drawingPreviewUrl', 'drawing_preview_url'[\s\S]*?'previewUrl', 'preview_url'[\s\S]*?'drawingDownloadUrl', 'drawing_download_url'/);
   assert.doesNotMatch(attachedCostingPopupSource, /function drawingCandidateUrls\(row = \{\}\)[\s\S]*?\.\.\.downloadUrls,/);
   assert.match(attachedCostingPopupSource, /function drawingDownloadCandidateUrls\(row = \{\}\)[\s\S]*?'drawingDownloadUrl', 'drawing_download_url'[\s\S]*?'downloadUrl', 'download_url'/);
   assert.match(attachedCostingPopupSource, /function drawingPreviewUrl\(row = \{\}\)[\s\S]*?drawingCandidateUrls\(row\)\[0\]/);
   assert.match(attachedCostingPopupSource, /function drawingDownloadUrl\(row = \{\}\)[\s\S]*?drawingDownloadCandidateUrls\(row\)\[0\]/);
-  assert.match(attachedCostingPopupSource, /function drawingCanDownload\(row = \{\}\)[\s\S]*?drawingDownloadCandidateUrls\(row\)\.length > 0/);
+  assert.match(attachedCostingPopupSource, /function drawingCanDownload\(row = \{\}\)[\s\S]*?drawingCandidateUrls\(row\)\.length > 0 \|\| drawingDownloadCandidateUrls\(row\)\.length > 0/);
   assert.match(attachedCostingPopupSource, /function normalizeDrawingResourceUrl\(url = ''\)[\s\S]*?\/purchase\\\/drawing\\\/resource\\\/\[\^\/\?\#\]\+[\s\S]*?\$1\/preview/);
   assert.match(attachedCostingPopupSource, /function drawingResourcePreviewUrl\(row = \{\}\)[\s\S]*?drawingResourceId[\s\S]*?drawing_resource_id[\s\S]*?drawingId[\s\S]*?drawing_id[\s\S]*?`\/purchase\/drawing\/resource\/\$\{encodeURIComponent\(resourceId\)\}\/preview`/);
-  assert.match(attachedCostingPopupSource, /function normalizeDrawingDownloadResourceUrl\(url = ''\)[\s\S]*?\/purchase\\\/drawing\\\/resource\\\/\[\^\/\?\#\]\+[\s\S]*?\$1\/download/);
+  assert.doesNotMatch(normalizeDownloadBlock, /replace/);
+  assert.match(normalizeDownloadBlock, /return text/);
   assert.match(attachedCostingPopupSource, /function drawingResourceDownloadUrl\(row = \{\}\)[\s\S]*?`\/purchase\/drawing\/resource\/\$\{encodeURIComponent\(resourceId\)\}\/download`/);
   assert.match(attachedCostingPopupSource, /v-if="drawingCanDownload\(row\)"/);
   assert.match(attachedCostingPopupSource, /function imageExtensionFromBytes\(bytes\)/);
-  assert.match(attachedCostingPopupSource, /readDrawingFileImageExtension\(filePath\)/);
+  assert.match(attachedCostingPopupSource, /function drawingTypeFromBytes\(bytes\)/);
+  assert.match(attachedCostingPopupSource, /readDrawingFileType\(filePath\)/);
   assert.match(attachedCostingPopupSource, /copyDrawingImageWithExtension\(filePath,\s*extension\)/);
   assert.match(attachedCostingPopupSource, /handleDrawingImageFile\(filePath,\s*imageExtension\)/);
+  assert.match(attachedCostingPopupSource, /scope:\s*'scope\.writePhotosAlbum'/);
   assert.match(attachedCostingPopupSource, /uni\.saveImageToPhotosAlbum/);
-  assert.match(attachedCostingPopupSource, /uni\.openDocument\(\{[\s\S]*?showMenu:\s*true/);
-  assert.match(attachedCostingPopupSource, /uni\.saveFile\(\{[\s\S]*?tempFilePath:\s*filePath/);
-  assert.match(attachedCostingPopupSource, /已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件/);
+  assert.match(attachedCostingPopupSource, /const DRAWING_ALBUM_SAVE_FAILED_MESSAGE = '图纸无法保存到相册，请到web端下载原文件'/);
+  assert.doesNotMatch(drawingDownloadBlock, /previewImage|previewDrawingImageFile|openDrawingDocumentFile|uni\.openDocument|uni\.saveFile/);
+  assert.doesNotMatch(attachedCostingPopupSource, /图纸已打开，长按图片可保存到相册/);
 });
 
-test("mini-program web bridge drawing download page saves or exposes the real file", () => {
+test("mini-program web bridge drawing download page saves images and rejects CAD source files", () => {
   assert.match(pagesJsonSource, /"path":\s*"drawingDownload\/index"/);
   assert.doesNotMatch(drawingDownloadPageSource, /attachedOrderCostingApi\.downloadDetailDrawing/);
   assert.match(drawingDownloadPageSource, /for \(const candidateUrl of urls\)[\s\S]*?attachedOrderCostingApi\.downloadByUrl\(candidateUrl\)/);
   assert.doesNotMatch(drawingDownloadPageSource, /if \(taskId && detailId\)/);
   assert.match(drawingDownloadPageSource, /const urls = Array\.isArray\(params\.value\.urls\) \? params\.value\.urls : \[\]/);
   assert.match(drawingDownloadPageSource, /const DRAWING_DOWNLOAD_WEB_MESSAGE = '请前往web端进行下载'/);
+  assert.match(drawingDownloadPageSource, /const DRAWING_CAD_EXTENSIONS = new Set\(\['dwg', 'dxf'\]\)/);
+  assert.match(drawingDownloadPageSource, /const DRAWING_CAD_WEB_MESSAGE = '当前图纸为 CAD 源文件，小程序无法保存到相册，请前往 Web 端下载原文件。'/);
+  assert.match(drawingDownloadPageSource, /const DRAWING_NON_IMAGE_WEB_MESSAGE = '当前图纸不是图片格式，无法保存到相册，请前往 Web 端下载原文件。'/);
   assert.match(drawingDownloadPageSource, /message\.value = DRAWING_DOWNLOAD_WEB_MESSAGE/);
-  assert.doesNotMatch(drawingDownloadPageSource, /message\.value = reason\?\.message/);
+  assert.match(drawingDownloadPageSource, /message\.value = reason\?\.message \|\| DRAWING_ALBUM_SAVE_FAILED_MESSAGE/);
   assert.match(drawingDownloadPageSource, /const resourceId = decode\(query\.drawingResourceId \|\| query\.drawing_resource_id \|\| query\.resourceId \|\| query\.resource_id\)/);
   assert.match(drawingDownloadPageSource, /decode\(query\.fallbackUrl \|\| query\.fallback_url\)/);
+  assert.match(drawingDownloadPageSource, /drawingResourcePreviewUrl\(resourceId\)/);
   assert.match(drawingDownloadPageSource, /url:\s*urls\[0\] \|\| ''/);
   assert.match(drawingDownloadPageSource, /urls,/);
   assert.match(drawingDownloadPageSource, /function drawingCandidateUrls\(values = \[\]\)/);
   assert.doesNotMatch(drawingDownloadPageSource, /for \(const candidate of \[normalizeDrawingResourceUrl\(text\), text\]\)/);
-  assert.match(drawingDownloadPageSource, /function normalizeDrawingResourceUrl\(url = ''\)[\s\S]*?\/purchase\\\/drawing\\\/resource\\\/\[\^\/\?\#\]\+[\s\S]*?\$1\/download/);
+  assert.match(drawingDownloadPageSource, /function normalizeDrawingPreviewResourceUrl\(url = ''\)[\s\S]*?\/purchase\\\/drawing\\\/resource\\\/\[\^\/\?\#\]\+[\s\S]*?\$1\/preview/);
+  assert.match(drawingDownloadPageSource, /function drawingResourcePreviewUrl\(resourceId = ''\)[\s\S]*?`\/purchase\/drawing\/resource\/\$\{encodeURIComponent\(resourceId\)\}\/preview`/);
   assert.match(drawingDownloadPageSource, /function drawingResourceDownloadUrl\(resourceId = ''\)[\s\S]*?`\/purchase\/drawing\/resource\/\$\{encodeURIComponent\(resourceId\)\}\/download`/);
   assert.match(drawingDownloadPageSource, /function imageExtensionFromBytes\(bytes\)/);
-  assert.match(drawingDownloadPageSource, /readDrawingFileImageExtension\(filePath\)/);
+  assert.match(drawingDownloadPageSource, /function drawingTypeFromBytes\(bytes\)/);
+  assert.match(drawingDownloadPageSource, /readDrawingFileType\(filePath\)/);
   assert.match(drawingDownloadPageSource, /copyDrawingImageWithExtension\(filePath,\s*extension\)/);
   assert.match(drawingDownloadPageSource, /handleImageFile\(filePath,\s*imageExtension\)/);
+  assert.match(drawingDownloadPageSource, /scope:\s*'scope\.writePhotosAlbum'/);
   assert.match(drawingDownloadPageSource, /uni\.saveImageToPhotosAlbum/);
-  assert.match(drawingDownloadPageSource, /uni\.openDocument\(\{[\s\S]*?showMenu:\s*true/);
-  assert.match(drawingDownloadPageSource, /uni\.saveFile\(\{[\s\S]*?tempFilePath:\s*filePath/);
+  assert.match(drawingDownloadPageSource, /const DRAWING_ALBUM_SAVE_FAILED_MESSAGE = '图纸无法保存到相册，请到web端下载原文件'/);
+  assert.match(drawingDownloadPageSource, /下载完成后会直接保存到手机相册/);
+  assert.doesNotMatch(drawingDownloadPageSource, /previewImage|previewImageFile|openDocumentFile|uni\.openDocument|uni\.saveFile/);
   assert.match(drawingDownloadPageSource, /图纸已保存到相册/);
-  assert.match(drawingDownloadPageSource, /已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件/);
 });
 
 test("mobile approval only advances after the Agent confirms submission", () => {

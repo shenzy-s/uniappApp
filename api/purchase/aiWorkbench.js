@@ -47,13 +47,13 @@ function procurementAuthHeader(activeRoleKey = '') {
   return header
 }
 
-function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT, activeRoleKey = '' }) {
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT, activeRoleKey = '', header = null }) {
   return new Promise((resolve, reject) => {
     uni.request({
       url: caigouUrl(url),
       method,
       data,
-      header: procurementAuthHeader(activeRoleKey),
+      header: { ...procurementAuthHeader(activeRoleKey), ...(header || {}) },
       timeout,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -626,6 +626,35 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async submitSplitAdjustment(adjustmentId, payload = {}, idempotencyKey = '') {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/${encodeURIComponent(adjustmentId)}/submit`,
+        method: 'POST',
+        data: payload,
+        header: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : null,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '确认执行 ERP 已保存分组失败')
+    }
+  },
+
+  async listSplitAdjustments(requestId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments?requestId=${encodeURIComponent(requestId)}`,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '读取 ERP 拆单调整记录失败')
+    }
+  },
+
   async publishBuyerTaskInquiry(taskId, payload = {}) {
     try {
       const data = await caigouRequest({
@@ -666,6 +695,7 @@ export const purchaseAiWorkbenchApi = {
         requestId: Number(requestId),
         splitMode,
         expectedSplitModeVersion: payload.expectedSplitModeVersion ?? undefined,
+        expectedAdjustmentId: payload.expectedAdjustmentId ?? undefined,
         assignments: splitMode === 'no_split' ? [] : buyerSplitConfirmAssignments(payload.groups),
         receiveSiteId: splitMode === 'no_split' ? Number(payload.receiveSiteId) : undefined,
         autoRoute: payload.autoRoute !== false

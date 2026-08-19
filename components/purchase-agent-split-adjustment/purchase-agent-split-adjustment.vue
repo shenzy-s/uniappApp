@@ -64,7 +64,7 @@
                 @tap.stop="editDraft(draft)"
               >
                 <text>{{ draft.displayName }}</text>
-                <text>{{ categoryLabel(draft.categoryName, draft.bizType) }}</text>
+                <text>物料 {{ draft.applicableDetailIds.length }} 项 · 候选 {{ draft.supplierIds.length }} 家</text>
               </view>
             </view>
           </scroll-view>
@@ -86,7 +86,7 @@
                   @tap.stop="editDraft(draft)"
                 >
                   <text>{{ draft.displayName }}</text>
-                  <text>{{ draft.supplierIds.length }} 家候选供应商</text>
+                  <text>物料 {{ draft.applicableDetailIds.length }} 项 · 候选 {{ draft.supplierIds.length }} 家 · {{ receiveSiteLabelById(draft.receiveSiteId) }}</text>
                 </view>
               </view>
             </scroll-view>
@@ -102,11 +102,30 @@
                 <text class="field-label required">物料明细</text>
                 <view class="mobile-select">
                   <view class="picker-box" role="button" @tap.stop="toggleSelector('detail')">
-                    <text>{{ selectedDetailOption?.label || '请选择物料明细' }}</text>
+                    <text>{{ selectedTemporarySummary }}</text>
                     <uni-icons :type="selectorOpen('detail') ? 'up' : 'down'" size="15" color="#64748b" />
                   </view>
                   <view v-if="selectorOpen('detail')" class="mobile-option-list">
-                    <view v-for="(option, index) in detailOptions" :key="option.requestDetailId" :class="['mobile-option', { active: index === detailIndex }]" @tap.stop="selectDetail(index)">{{ option.label }}</view>
+                    <view class="multi-select-actions">
+                      <view :class="['mini-action', { disabled: !detailOptions.length }]" role="button" @tap.stop="selectAllCompatibleDetails">全选同类可调整物料</view>
+                      <view :class="['mini-action', { disabled: !selectedDetailIds.length }]" role="button" @tap.stop="clearSelectedDetails">清空</view>
+                    </view>
+                    <view
+                      v-for="option in detailOptions"
+                      :key="option.requestDetailId"
+                      :class="['mobile-option', 'multi-option', { active: detailSelected(option.requestDetailId), disabled: temporaryMaterialDisabled(option) }]"
+                      @tap.stop="toggleDetail(option)"
+                    >
+                      <uni-icons
+                        :type="detailSelected(option.requestDetailId) ? 'checkbox-filled' : 'circle'"
+                        size="16"
+                        :color="detailSelected(option.requestDetailId) ? '#0f766e' : '#94a3b8'"
+                      />
+                      <view class="multi-option-main">
+                        <text>{{ option.label }}</text>
+                        <text class="multi-option-hint">{{ temporaryMaterialHint(option) }}</text>
+                      </view>
+                    </view>
                   </view>
                 </view>
               </view>
@@ -116,15 +135,15 @@
                   <text class="field-label required">业务分类</text>
                   <view class="mobile-select">
                     <view class="picker-box" role="button" @tap.stop="toggleSelector('category')">
-                      <text>{{ selectedCategory?.label || '请选择分类' }}</text>
+                      <text>{{ selectedCategory?.label || (selectedDetailIds.length ? '请选择分类' : '请先选择物料明细') }}</text>
                       <uni-icons :type="selectorOpen('category') ? 'up' : 'down'" size="15" color="#64748b" />
                     </view>
                     <view v-if="selectorOpen('category')" class="mobile-option-list">
-                      <view v-for="(option, index) in categoryOptions" :key="option.key" :class="['mobile-option', { active: index === categoryIndex }]" @tap.stop="selectCategory(index)">{{ option.label }}</view>
+                      <view v-for="(option, index) in compatibleCategoryOptions" :key="option.key" :class="['mobile-option', { active: index === categoryIndex }]" @tap.stop="selectCategory(index)">{{ option.label }}</view>
                     </view>
                   </view>
                 </view>
-                <view class="field">
+                <view v-if="!isHardwareBizType(form.bizType)" class="field">
                   <text class="field-label required">收货点</text>
                   <view class="mobile-select">
                     <view class="picker-box" role="button" @tap.stop="toggleSelector('draft-site')">
@@ -156,7 +175,7 @@
                     <text>{{ supplier.supplierName || `供应商 ${supplier.supplierId}` }}</text>
                   </view>
                 </view>
-                <view v-else class="empty-box">当前物料与分类暂无可选供应商。</view>
+                <view v-else class="empty-box">{{ selectedDetailIds.length ? '当前所选物料与分类暂无共同的候选供应商。' : '请先选择物料明细。' }}</view>
               </view>
 
               <view class="field">
@@ -249,11 +268,18 @@
                 </view>
                 <view class="field">
                   <text class="field-label required">调整原因</text>
+                  <view class="mobile-select">
+                    <view class="picker-box" role="button" @tap.stop="openAssignmentReasonSheet(row)">
+                      <text>{{ assignmentFor(row.detail.requestDetailId).remark || '选择原因或直接输入' }}</text>
+                      <uni-icons type="down" size="15" color="#64748b" />
+                    </view>
+                  </view>
                   <input
                     :value="assignmentFor(row.detail.requestDetailId).remark || ''"
                     maxlength="500"
-                    placeholder="选择目标组后填写原因"
-                    @input="updateAssignment(row, { remark: $event.detail.value })"
+                    placeholder="也可直接输入原因"
+                    @tap.stop
+                    @input="updateAssignment(row, { remark: $event.detail.value, reasonType: reasonTypeFromRemark($event.detail.value) })"
                   />
                 </view>
               </view>
@@ -265,12 +291,12 @@
 
       <view class="adjustment-actions">
         <view class="action-summary">
-          <strong>保存后返回拆单处理</strong>
-          <text>这里只保存分组方案，不会直接下单。</text>
+          <strong>保存后确认执行分组</strong>
+          <text>先生成 ERP 预览，确认后进入后续询价或采购决策流程。</text>
         </view>
         <button class="cancel-btn" :disabled="busy" @click="$emit('close')">取消</button>
         <button class="save-plan-btn" :disabled="busy || context.canAdjust === false" @click="saveAdjustmentPlan">
-          {{ savingPlan ? '保存中...' : '保存拆单分组' }}
+          {{ savingPlan ? '处理中...' : '保存并确认' }}
         </button>
       </view>
     </view>
@@ -285,7 +311,9 @@ import { useToast } from '../../hooks/useToast'
 
 const props = defineProps({
   requestId: { type: [Number, String], required: true },
-  taskId: { type: [Number, String], default: '' }
+  taskId: { type: [Number, String], default: '' },
+  splitMode: { type: String, default: '' },
+  expectedSplitModeVersion: { type: [Number, String], default: null }
 })
 const emit = defineEmits(['close', 'saved'])
 const toast = useToast()
@@ -300,6 +328,12 @@ const assignments = ref([])
 const receiveSiteByGroup = reactive({})
 const form = reactive(defaultForm())
 const openSelectorKey = ref('')
+const adjustmentReasonOptions = Object.freeze([
+  { value: 'recognition_error', label: '上传识别或分类不准确' },
+  { value: 'supplier_unavailable', label: '原供应商本次无法生产' },
+  { value: 'quantity_adjust', label: '采购数量需要重新分配' },
+  { value: 'other', label: '其他业务原因' }
+])
 const busy = computed(() => loading.value || savingDraft.value || deleting.value || savingPlan.value)
 const groups = computed(() => normalizeList(context.value.groups).map(normalizeGroup))
 const drafts = computed(() => normalizeList(context.value.temporaryGroupDrafts || context.value.temporary_group_drafts).map(normalizeDraft))
@@ -307,17 +341,37 @@ const detailRows = computed(() => groups.value.flatMap((sourceGroup) => sourceGr
 const detailOptions = computed(() => detailRows.value.map((row) => ({
   ...row.detail,
   sourceGroup: row.sourceGroup,
+  bizType: row.detail.bizType || row.sourceGroup.bizType,
+  categoryId: row.detail.categoryId ?? row.sourceGroup.categoryId,
+  categoryName: row.detail.categoryName || row.sourceGroup.categoryName,
   label: [row.detail.materialName || row.detail.materialNo || `明细 ${row.detail.requestDetailId}`, row.detail.materialNo, row.detail.specification].filter(Boolean).join(' · ')
 })))
 const categoryOptions = computed(() => normalizeList(context.value.categories).map(normalizeCategory).filter((item) => item.label))
+const selectedDetailIds = computed(() => uniqueIds(form.applicableDetailIds))
+const selectedTemporaryDetails = computed(() => {
+  const ids = new Set(selectedDetailIds.value)
+  return detailOptions.value.filter((item) => ids.has(item.requestDetailId))
+})
+const selectedBizType = computed(() => {
+  const types = [...new Set(selectedTemporaryDetails.value.map((item) => normalizeBizType(item.bizType)).filter(Boolean))]
+  return types.length === 1 ? types[0] : ''
+})
+const compatibleCategoryOptions = computed(() => {
+  if (!selectedTemporaryDetails.value.length) return categoryOptions.value
+  return categoryOptions.value.filter((category) => selectedTemporaryDetails.value.every((detail) => categoryMatchesDetail(category, detail)))
+})
 const siteOptions = computed(() => normalizeList(context.value.receiveSites || context.value.receive_sites).map(normalizeSite).filter((item) => item.label && item.receiveSiteId))
 const groupSiteOptions = computed(() => [{ receiveSiteId: null, label: '请选择收货点', key: 'empty' }, ...siteOptions.value])
-const detailIndex = computed(() => Math.max(0, detailOptions.value.findIndex((item) => item.requestDetailId === form.requestDetailId)))
-const categoryIndex = computed(() => Math.max(0, categoryOptions.value.findIndex((item) => item.key === form.categoryKey)))
+const categoryIndex = computed(() => Math.max(0, compatibleCategoryOptions.value.findIndex((item) => item.key === form.categoryKey)))
 const siteIndex = computed(() => Math.max(0, siteOptions.value.findIndex((item) => item.key === form.siteKey)))
-const selectedDetailOption = computed(() => detailOptions.value[detailIndex.value])
-const selectedCategory = computed(() => categoryOptions.value[categoryIndex.value])
+const selectedCategory = computed(() => compatibleCategoryOptions.value[categoryIndex.value])
 const selectedSite = computed(() => siteOptions.value[siteIndex.value])
+const selectedTemporarySummary = computed(() => {
+  const selected = selectedTemporaryDetails.value
+  if (!selected.length) return '请选择物料明细，可多选'
+  const names = selected.slice(0, 2).map((item) => item.materialName || item.materialNo || `明细 ${item.requestDetailId}`).filter(Boolean)
+  return `已选 ${selected.length} 项：${names.join('、')}${selected.length > 2 ? '等' : ''}`
+})
 const sourceStageLabel = computed(() => context.value.sourceStage === 'pre_confirm' ? '首次拆单确认前' : '已保存未下单')
 const requiredGroups = computed(() => groups.value.filter((group) => {
   const sourceQuantity = group.details.reduce((sum, detail) => sum + quantity(detail.availableQuantity), 0)
@@ -326,12 +380,17 @@ const requiredGroups = computed(() => groups.value.filter((group) => {
   return sourceQuantity - movedOut + movedIn > 0.000001
 }))
 const supplierOptions = computed(() => {
-  const detail = selectedDetailOption.value
+  const details = selectedTemporaryDetails.value
   const category = selectedCategory.value
-  const candidates = [...normalizeList(detail?.supplierCandidates), ...normalizeList(category?.supplierCandidates)].map(normalizeSupplier).filter((item) => item.supplierId)
+  if (!details.length || !category) return []
+  const candidates = [
+    ...details.flatMap((detail) => normalizeList(detail.supplierCandidates)),
+    ...normalizeList(category.supplierCandidates),
+    ...normalizeList(context.value.supplierCandidates || context.value.supplier_candidates),
+  ].map(normalizeSupplier).filter((item) => item.supplierId)
   const unique = new Map()
   candidates.forEach((candidate) => {
-    const covered = candidate.coversAllDetails || candidate.coversDetail || candidate.requestDetailId === detail?.requestDetailId || candidate.coveredDetailIds.includes(detail?.requestDetailId)
+    const covered = supplierCoversDetails(candidate, details)
     if (!covered) return
     const current = unique.get(candidate.supplierId)
     unique.set(candidate.supplierId, current ? { ...current, supplierName: current.supplierName || candidate.supplierName, candidateSources: [...new Set([...current.candidateSources, ...candidate.candidateSources])] } : candidate)
@@ -341,14 +400,16 @@ const supplierOptions = computed(() => {
 const canSaveDraft = computed(() => Boolean(
   context.value.canAdjust !== false &&
   form.displayName.trim() &&
-  selectedDetailOption.value &&
+  selectedDetailIds.value.length &&
+  selectedTemporaryDetails.value.length === selectedDetailIds.value.length &&
+  selectedBizType.value &&
   selectedCategory.value?.bizType &&
-  selectedSite.value?.receiveSiteId &&
+  (isHardwareBizType(form.bizType) || selectedSite.value?.receiveSiteId) &&
   form.supplierIds.length
 ))
 
 function defaultForm() {
-  return { clientGroupKey: '', displayName: '', requestDetailId: 0, categoryKey: '', siteKey: '', supplierIds: [], remark: '' }
+  return { clientGroupKey: '', displayName: '', bizType: '', applicableDetailIds: [], categoryKey: '', categoryId: null, categoryName: '', siteKey: '', supplierIds: [], remark: '' }
 }
 
 function normalizeList(value) {
@@ -362,6 +423,10 @@ function text(value) {
 function number(value) {
   const result = Number(value)
   return Number.isFinite(result) ? result : null
+}
+
+function uniqueIds(values = []) {
+  return [...new Set(normalizeList(values).map(number).filter(Boolean))]
 }
 
 function quantity(value) {
@@ -398,6 +463,10 @@ function normalizeDetail(value = {}) {
     materialNo: text(value.materialNo ?? value.material_no),
     materialName: text(value.materialName ?? value.material_name),
     specification: text(value.specification),
+    bizType: text(value.bizType ?? value.biz_type),
+    categoryId: number(value.categoryId ?? value.category_id),
+    categoryName: text(value.categoryName ?? value.category_name),
+    canAdjust: value.canAdjust ?? value.can_adjust,
     availableQuantity: value.availableQuantity ?? value.available_quantity ?? 0,
     supplierCandidates: value.supplierCandidates ?? value.supplier_candidates ?? []
   }
@@ -455,6 +524,31 @@ function categoryLabel(name, bizType) {
   return labels[cleanName.toLowerCase()] || cleanName || labels[text(bizType).toLowerCase()] || text(bizType) || '未分类'
 }
 
+function normalizeBizType(value) {
+  const clean = text(value).toLowerCase()
+  if (['hardware', 'hardware_standard', 'standard_hardware'].includes(clean)) return 'hardware_standard'
+  if (['steel', 'steel_plate', 'raw_material'].includes(clean)) return 'steel_plate'
+  return clean
+}
+
+function isHardwareBizType(value) {
+  return normalizeBizType(value) === 'hardware_standard'
+}
+
+function sameBizType(left, right) {
+  const a = normalizeBizType(left)
+  const b = normalizeBizType(right)
+  return Boolean(a && b && a === b)
+}
+
+function categoryMatchesDetail(category = {}, detail = {}) {
+  if (!category || !detail) return false
+  if (!sameBizType(category.bizType, detail.bizType)) return false
+  if (category.categoryId && detail.categoryId) return Number(category.categoryId) === Number(detail.categoryId)
+  if (category.label && detail.categoryName) return text(category.label) === text(detail.categoryName)
+  return true
+}
+
 function priceStatusLabel(value) {
   const status = text(value).toLowerCase()
   if (['priced', 'matched', 'has_price', 'with_price'].includes(status)) return '已有价'
@@ -468,12 +562,42 @@ function groupLabel(group) {
   return `${group.originType === 'manual_temporary' ? '临时分组' : '系统维护分组'}：${title}${status ? `（${status}）` : ''}`
 }
 
-function recommendedCategory(detail = selectedDetailOption.value) {
-  return categoryOptions.value.find((item) => detail?.sourceGroup?.categoryId ? item.categoryId === detail.sourceGroup.categoryId : item.bizType === detail?.sourceGroup?.bizType) || categoryOptions.value[0]
+function recommendedCategory(detail = detailOptions.value[0]) {
+  if (!detail) return compatibleCategoryOptions.value[0] || categoryOptions.value[0]
+  return categoryOptions.value.find((item) => item.categoryId && detail.categoryId ? Number(item.categoryId) === Number(detail.categoryId) : sameBizType(item.bizType, detail.bizType || detail.sourceGroup?.bizType))
+    || compatibleCategoryOptions.value[0]
+    || categoryOptions.value[0]
+}
+
+function recommendedTemporaryCategory(details = selectedTemporaryDetails.value) {
+  return compatibleCategoryOptions.value.find((category) => details.every((detail) => categoryMatchesDetail(category, detail)))
+    || compatibleCategoryOptions.value[0]
+    || categoryOptions.value[0]
+}
+
+function receiveSiteLabelById(receiveSiteId) {
+  return siteOptions.value.find((site) => Number(site.receiveSiteId) === Number(receiveSiteId))?.label || '未选收货点'
+}
+
+function supplierCoversDetails(candidate = {}, details = []) {
+  const requiredIds = uniqueIds(details.map((detail) => detail.requestDetailId))
+  if (!requiredIds.length) return true
+  if (candidate.coversAllDetails) return true
+  const coveredIds = new Set([
+    ...normalizeList(candidate.coveredDetailIds),
+    ...(candidate.requestDetailId == null ? [] : [candidate.requestDetailId]),
+  ].map(number).filter(Boolean))
+  if (!coveredIds.size && candidate.requestDetailId == null) return true
+  return requiredIds.every((detailId) => coveredIds.has(detailId))
 }
 
 function resetSupplierSelection() {
   form.supplierIds = supplierOptions.value.filter((item) => item.candidateSources.some((source) => ['category_config', 'supplier_master'].includes(source))).map((item) => item.supplierId)
+}
+
+function pruneSupplierSelection() {
+  const allowed = new Set(supplierOptions.value.map((item) => item.supplierId))
+  form.supplierIds = form.supplierIds.filter((supplierId) => allowed.has(supplierId))
 }
 
 function selectorKey(type, id = '') {
@@ -498,7 +622,7 @@ function toggleTemporaryEditor() {
   if (busy.value) return
   closeSelector()
   temporaryEditorOpen.value = !temporaryEditorOpen.value
-  if (temporaryEditorOpen.value && !form.requestDetailId) startNew()
+  if (temporaryEditorOpen.value && !selectedDetailIds.value.length) startNew()
 }
 
 function startNew() {
@@ -507,9 +631,12 @@ function startNew() {
   Object.assign(form, defaultForm())
   const detail = detailOptions.value[0]
   const category = recommendedCategory(detail)
-  form.requestDetailId = detail?.requestDetailId || 0
+  form.applicableDetailIds = detail ? [detail.requestDetailId] : []
+  form.bizType = detail?.bizType || detail?.sourceGroup?.bizType || ''
   form.categoryKey = category?.key || ''
-  form.siteKey = siteOptions.value[0]?.key || ''
+  form.categoryId = category?.categoryId || null
+  form.categoryName = category?.label || ''
+  form.siteKey = isHardwareBizType(form.bizType) ? '' : siteOptions.value[0]?.key || ''
   resetSupplierSelection()
   temporaryEditorOpen.value = true
 }
@@ -517,27 +644,114 @@ function startNew() {
 function editDraft(draft) {
   if (busy.value) return
   closeSelector()
-  const detail = detailOptions.value.find((item) => draft.applicableDetailIds.includes(item.requestDetailId)) || detailOptions.value[0]
-  const category = categoryOptions.value.find((item) => draft.categoryId ? item.categoryId === draft.categoryId : item.bizType === draft.bizType && item.label === draft.categoryName) || recommendedCategory(detail)
+  const selectedIds = uniqueIds(draft.applicableDetailIds)
+  const matchedDetails = detailOptions.value.filter((item) => selectedIds.includes(item.requestDetailId))
+  const detail = matchedDetails[0] || detailOptions.value[0]
+  const category = categoryOptions.value.find((item) => draft.categoryKey ? item.key === draft.categoryKey : draft.categoryId ? item.categoryId === draft.categoryId : sameBizType(item.bizType, draft.bizType) && item.label === draft.categoryName) || recommendedCategory(detail)
   const site = siteOptions.value.find((item) => item.receiveSiteId === draft.receiveSiteId) || siteOptions.value[0]
-  Object.assign(form, { clientGroupKey: draft.clientGroupKey, displayName: draft.displayName, requestDetailId: detail?.requestDetailId || 0, categoryKey: category?.key || '', siteKey: site?.key || '', supplierIds: [...draft.supplierIds], remark: draft.remark })
+  Object.assign(form, {
+    clientGroupKey: draft.clientGroupKey,
+    displayName: draft.displayName,
+    bizType: draft.bizType || detail?.bizType || detail?.sourceGroup?.bizType || '',
+    applicableDetailIds: selectedIds.length ? selectedIds : detail ? [detail.requestDetailId] : [],
+    categoryKey: category?.key || '',
+    siteKey: isHardwareBizType(draft.bizType || detail?.bizType || detail?.sourceGroup?.bizType) ? '' : site?.key || '',
+    supplierIds: [...draft.supplierIds],
+    remark: draft.remark
+  })
   temporaryEditorOpen.value = true
 }
 
-function selectDetail(index) {
+function detailSelected(requestDetailId) {
+  return selectedDetailIds.value.includes(Number(requestDetailId))
+}
+
+function temporaryMaterialDisabled(detail = {}) {
+  const currentIds = new Set(selectedDetailIds.value)
+  if (currentIds.has(Number(detail.requestDetailId))) return false
+  if (detail.canAdjust === false) return true
+  const first = selectedTemporaryDetails.value[0]
+  return Boolean(first && !sameBizType(detail.bizType || detail.sourceGroup?.bizType, first.bizType || first.sourceGroup?.bizType))
+}
+
+function temporaryMaterialHint(detail = {}) {
+  if (detailSelected(detail.requestDetailId)) return '已选'
+  if (temporaryMaterialDisabled(detail)) return '业务类型不同'
+  return detail.canAdjust === false ? '当前不可调整' : '点击加入'
+}
+
+function clearSelectedDetails() {
   if (busy.value) return
-  const detail = detailOptions.value[Number(index)]
-  if (!detail) return
-  form.requestDetailId = detail.requestDetailId
-  form.categoryKey = recommendedCategory(detail)?.key || ''
+  form.applicableDetailIds = []
+  form.bizType = ''
+  form.categoryKey = ''
+  form.categoryId = null
+  form.categoryName = ''
+  form.supplierIds = []
+  form.siteKey = ''
+  closeSelector()
+}
+
+function selectAllCompatibleDetails() {
+  if (busy.value || !detailOptions.value.length) return
+  const first = selectedTemporaryDetails.value[0] || detailOptions.value.find((item) => item.canAdjust !== false) || detailOptions.value[0]
+  if (!first) return
+  const selected = detailOptions.value.filter((item) => item.canAdjust !== false && sameBizType(item.bizType || item.sourceGroup?.bizType, first.bizType || first.sourceGroup?.bizType))
+  form.applicableDetailIds = uniqueIds(selected.map((item) => item.requestDetailId))
+  form.bizType = first.bizType || first.sourceGroup?.bizType || ''
+  const recommended = recommendedTemporaryCategory(selected)
+  form.categoryKey = recommended?.key || ''
+  form.categoryId = recommended?.categoryId || null
+  form.categoryName = recommended?.label || ''
+  form.siteKey = isHardwareBizType(form.bizType) ? '' : siteOptions.value[0]?.key || ''
   resetSupplierSelection()
   closeSelector()
 }
 
+function toggleDetail(detail) {
+  if (busy.value) return
+  if (!detail?.requestDetailId) return
+  if (temporaryMaterialDisabled(detail)) {
+    toast.showToast('同一个临时分组只能选择相同业务类型的物料明细')
+    return
+  }
+  const ids = new Set(selectedDetailIds.value)
+  if (ids.has(Number(detail.requestDetailId))) ids.delete(Number(detail.requestDetailId))
+  else ids.add(Number(detail.requestDetailId))
+  const selected = detailOptions.value.filter((item) => ids.has(item.requestDetailId))
+  form.applicableDetailIds = [...ids]
+  if (!selected.length) {
+    form.bizType = ''
+    form.categoryKey = ''
+    form.categoryId = null
+    form.categoryName = ''
+    form.siteKey = ''
+    form.supplierIds = []
+    closeSelector()
+    return
+  }
+  const first = selected[0]
+  const bizType = first.bizType || first.sourceGroup?.bizType || ''
+  if (selected.some((item) => !sameBizType(item.bizType || item.sourceGroup?.bizType, bizType))) {
+    toast.showToast('同一个临时分组只能选择相同业务类型的物料明细')
+    return
+  }
+  form.bizType = bizType
+  const recommended = recommendedTemporaryCategory(selected)
+  form.categoryKey = recommended?.key || ''
+  form.categoryId = recommended?.categoryId || null
+  form.categoryName = recommended?.label || ''
+  resetSupplierSelection()
+}
+
 function selectCategory(index) {
   if (busy.value) return
-  form.categoryKey = categoryOptions.value[Number(index)]?.key || ''
-  resetSupplierSelection()
+  form.categoryKey = compatibleCategoryOptions.value[Number(index)]?.key || ''
+  const category = selectedCategory.value
+  form.categoryId = category?.categoryId || null
+  form.categoryName = category?.label || ''
+  pruneSupplierSelection()
+  if (!form.supplierIds.length) resetSupplierSelection()
   closeSelector()
 }
 
@@ -578,6 +792,79 @@ function currentTargetValue(row) {
   return target ? `${target.type}:${target.key}` : `source:${row.sourceGroup.groupKey}`
 }
 
+function reasonTypeFromRemark(value) {
+  const remark = text(value)
+  return adjustmentReasonOptions.find((option) => option.label === remark)?.value || (remark ? 'other' : '')
+}
+
+function inferPlanReasonType() {
+  const types = new Set(assignments.value.map((item) => item.reasonType || reasonTypeFromRemark(item.remark)).filter(Boolean))
+  if (!types.size) return ''
+  return types.size === 1 ? [...types][0] : 'other'
+}
+
+function createIdempotencyKey() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  return `split-adjust-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function normalizeAdjustmentPreview(value = {}) {
+  const source = value && typeof value === 'object' ? value : {}
+  return {
+    adjustmentId: number(source.adjustmentId ?? source.adjustment_id),
+    adjustmentNo: text(source.adjustmentNo ?? source.adjustment_no),
+    previewToken: text(source.previewToken ?? source.preview_token),
+    sourceVersion: number(source.sourceVersion ?? source.source_version) || 0,
+    sourceSnapshotHash: text(source.sourceSnapshotHash ?? source.source_snapshot_hash),
+    approvalRequired: Boolean(source.approvalRequired ?? source.approval_required),
+    approvalReasons: normalizeList(source.approvalReasons ?? source.approval_reasons),
+    nextStep: text(source.nextStep ?? source.next_step)
+  }
+}
+
+function splitModeConfirmationPayload() {
+  const splitMode = text(props.splitMode)
+  if (!splitMode) return {}
+  const expectedSplitModeVersion = Number(props.expectedSplitModeVersion)
+  if (splitMode !== 'auto_split' || !Number.isInteger(expectedSplitModeVersion) || expectedSplitModeVersion < 0) {
+    throw new Error('钢料拆单处理方式已变化，请关闭后重新选择拆单。')
+  }
+  return { splitMode, expectedSplitModeVersion }
+}
+
+function confirmModal({ title, content, confirmText = '确认' } = {}) {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: title || '确认操作',
+      content: content || '确认继续？',
+      confirmText,
+      cancelText: '返回核对',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+}
+
+function selectAssignmentReason(row, option) {
+  if (busy.value || !option) return
+  updateAssignment(row, { remark: option.label, reasonType: option.value })
+  closeSelector()
+}
+
+function openAssignmentReasonSheet(row) {
+  if (busy.value || !assignmentFor(row.detail.requestDetailId)) return
+  closeSelector()
+  const itemList = adjustmentReasonOptions.map((option) => option.label)
+  uni.showActionSheet({
+    itemList,
+    success: (result) => {
+      const option = adjustmentReasonOptions[Number(result.tapIndex)]
+      selectAssignmentReason(row, option)
+    },
+    fail: () => {}
+  })
+}
+
 function selectTarget(row, target) {
   if (busy.value) return
   if (!target || target.type === 'source') {
@@ -606,6 +893,7 @@ function updateAssignment(row, patch = {}) {
     targetGroupKey: target.key,
     quantity: formatQuantity(row.detail.availableQuantity),
     remark: '',
+    reasonType: '',
     ...patch
   }]
 }
@@ -669,6 +957,7 @@ async function loadContext(reset = true) {
       requestNo: data.requestNo ?? data.request_no,
       groups: normalizeList(data.groups),
       receiveSites: normalizeList(data.receiveSites ?? data.receive_sites),
+      defaultReceiveSite: normalizeSite(data.defaultReceiveSite ?? data.default_receive_site ?? {}),
       temporaryGroupDrafts: normalizeList(data.temporaryGroupDrafts ?? data.temporary_group_drafts)
     }
     Object.keys(receiveSiteByGroup).forEach((key) => delete receiveSiteByGroup[key])
@@ -709,19 +998,26 @@ async function removeDraft() {
 
 async function saveTemporaryDraft() {
   if (!canSaveDraft.value || savingDraft.value) return
-  const detail = selectedDetailOption.value
-  const category = selectedCategory.value
-  const site = selectedSite.value
+  const details = selectedTemporaryDetails.value
+  const category = selectedCategory.value || recommendedTemporaryCategory(details)
+  const site = selectedSite.value || context.value.defaultReceiveSite || {}
+  const bizType = category?.bizType || selectedBizType.value || details[0]?.bizType || details[0]?.sourceGroup?.bizType || ''
+  const applicableDetailIds = uniqueIds(details.map((item) => item.requestDetailId))
+  if (!applicableDetailIds.length) {
+    error.value = '请至少选择一条物料明细。'
+    toast.showErrorToast(error.value)
+    return
+  }
   const draft = {
     clientGroupKey: form.clientGroupKey || `agent-temp-${Date.now()}-${Math.random().toString(16).slice(2)}`.slice(0, 100),
     displayName: form.displayName.trim(),
-    bizType: category.bizType || detail.sourceGroup.bizType,
-    categoryId: category.categoryId,
-    categoryName: category.label,
-    applicableDetailIds: [detail.requestDetailId],
+    bizType,
+    categoryId: category?.categoryId || null,
+    categoryName: category?.label || '',
+    applicableDetailIds,
     supplierIds: [...form.supplierIds],
-    receiveMode: 'company_warehouse',
-    receiveSiteId: site.receiveSiteId,
+    receiveMode: isHardwareBizType(bizType) ? 'direct_assign' : 'company_warehouse',
+    receiveSiteId: isHardwareBizType(bizType) ? (site.receiveSiteId || context.value.defaultReceiveSite?.receiveSiteId || null) : site.receiveSiteId,
     remark: form.remark.trim() || null
   }
   savingDraft.value = true
@@ -753,10 +1049,10 @@ async function saveAdjustmentPlan() {
     requestId: Number(context.value.requestId || props.requestId),
     sourceVersion: Number(context.value.sourceVersion || 0),
     sourceSnapshotHash: text(context.value.sourceSnapshotHash),
-    reasonType: 'other',
+    reasonType: inferPlanReasonType() || 'other',
     reason: assignments.value.map((item) => text(item.remark)).filter(Boolean).join('；').slice(0, 500),
     temporaryGroups: drafts.value.filter((draft) => referencedTemporaryKeys.has(draft.clientGroupKey)).map(temporaryGroupPayload),
-    assignments: assignments.value.map((item) => ({ ...item, quantity: formatQuantity(item.quantity), remark: text(item.remark) || null })),
+    assignments: assignments.value.map((item) => ({ ...item, reasonType: item.reasonType || reasonTypeFromRemark(item.remark) || 'other', quantity: formatQuantity(item.quantity), remark: text(item.remark) || null })),
     receiveSiteAssignments: context.value.sourceStage === 'pre_confirm' ? requiredGroups.value.map((group) => ({ targetGroupKey: group.groupKey, receiveSiteId: receiveSiteByGroup[group.groupKey] })) : [],
     sourceType: 'agent',
     taskId: text(props.taskId) || `erp:request:${context.value.requestId || props.requestId}`
@@ -764,13 +1060,47 @@ async function saveAdjustmentPlan() {
   savingPlan.value = true
   error.value = ''
   try {
-    const response = await purchaseAiWorkbenchApi.previewSplitAdjustment(payload)
-    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message)
-    toast.showSuccessToast('拆单分组方案已保存')
-    emit('saved', response.data)
+    const previewResponse = await purchaseAiWorkbenchApi.previewSplitAdjustment(payload)
+    if (previewResponse.code !== API_CODE_SUCCESS) throw new Error(previewResponse.message)
+    const preview = normalizeAdjustmentPreview(previewResponse.data)
+    if (!preview.adjustmentId) throw new Error('ERP 未返回有效的拆单调整单。')
+    if (!preview.previewToken && !(context.value.sourceStage === 'pre_confirm' && !preview.approvalRequired)) {
+      throw new Error('ERP 未返回有效的预览凭证。')
+    }
+    const confirmed = await confirmModal({
+      title: preview.approvalRequired ? '提交审批' : '确认执行',
+      content: preview.approvalRequired
+        ? '确认提交主管审批？审批通过时系统会再次校验分组、价格和订单状态。'
+        : '确认执行已保存分组？确认后将进入后续询价或采购决策流程。',
+      confirmText: preview.approvalRequired ? '提交' : '确认'
+    })
+    if (!confirmed) return
+
+    let result
+    if (context.value.sourceStage === 'pre_confirm' && !preview.approvalRequired) {
+      const confirmResponse = await purchaseAiWorkbenchApi.publishInquiry(context.value.requestId || props.requestId, {
+        groups: [],
+        expectedAdjustmentId: preview.adjustmentId,
+        ...splitModeConfirmationPayload(),
+        autoRoute: true
+      })
+      if (confirmResponse.code !== API_CODE_SUCCESS) throw new Error(confirmResponse.message)
+      result = confirmResponse.data
+      toast.showSuccessToast('已确认执行保存分组')
+    } else {
+      const submitResponse = await purchaseAiWorkbenchApi.submitSplitAdjustment(preview.adjustmentId, {
+        previewToken: preview.previewToken,
+        sourceVersion: preview.sourceVersion,
+        sourceSnapshotHash: preview.sourceSnapshotHash
+      }, createIdempotencyKey())
+      if (submitResponse.code !== API_CODE_SUCCESS) throw new Error(submitResponse.message)
+      result = submitResponse.data
+      toast.showSuccessToast(preview.approvalRequired ? '已提交主管审批' : '临时调组已提交系统处理')
+    }
+    emit('saved', { preview, result })
     emit('close')
   } catch (saveError) {
-    error.value = saveError?.message || '保存拆单分组方案失败'
+    error.value = saveError?.message || '确认执行已保存分组失败'
   } finally {
     savingPlan.value = false
   }
@@ -838,6 +1168,13 @@ onMounted(loadContext)
 .mobile-option { min-height:58rpx; padding:12rpx; border-bottom:1rpx solid #e2ebe8; color:#334155; display:flex; align-items:center; box-sizing:border-box; font-size:20rpx; line-height:1.4; overflow-wrap:anywhere; }
 .mobile-option:last-child { border-bottom:0; }
 .mobile-option.active { background:#e8f6f1; color:#0f594d; font-weight:800; }
+.mobile-option.disabled { opacity:.55; }
+.multi-select-actions { padding:10rpx 12rpx 6rpx; display:flex; gap:8rpx; }
+.mini-action { min-height:42rpx; padding:0 10rpx; border:1rpx solid #c5d8d2; border-radius:8rpx; background:#f7fbf9; color:#0f594d; display:flex; align-items:center; font-size:18rpx; }
+.multi-option { gap:8rpx; }
+.multi-option-main { min-width:0; display:grid; gap:3rpx; flex:1; }
+.multi-option-main text { display:block; }
+.multi-option-hint { color:#64748b; font-size:17rpx; line-height:1.3; overflow-wrap:anywhere; }
 .supplier-list { display:flex; flex-wrap:wrap; gap:8rpx; }
 .supplier-option { width:auto; min-height:50rpx; margin:0; padding:0 11rpx; border:1rpx solid #cbd5e1; border-radius:8rpx; background:#fff; color:#334155; display:flex; align-items:center; gap:6rpx; font-size:19rpx; }
 .supplier-option.active { border-color:#86c9ae; background:#ecfdf5; color:#166534; }
