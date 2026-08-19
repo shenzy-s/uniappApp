@@ -172,6 +172,15 @@
             <view class="detail-item"><text>报价进度</text><text>{{ detail.quotedSupplierCount || 0 }} / {{ detail.totalSupplierCount || 0 }}</text></view>
           </view>
 
+          <view v-if="buyerQuoteLoading" class="empty-mini">正在加载内部价格信息...</view>
+          <view v-else-if="buyerQuoteView" class="pricing-summary">
+            <view><text>核算总价</text><text>{{ moneyText(buyerQuoteView.referenceTotalAmount) }}</text></view>
+            <view><text>采购报价</text><text>{{ moneyText(buyerQuoteView.ourQuoteAmount) }}</text></view>
+            <view><text>接单区间</text><text>{{ moneyText(buyerQuoteView.autoAcceptMinAmount) }} ~ {{ moneyText(buyerQuoteView.autoAcceptMaxAmount) }}</text></view>
+            <view><text>最终成交价</text><text>{{ moneyText(buyerQuoteView.finalDealAmount) }}</text></view>
+          </view>
+          <view v-else-if="buyerQuoteError" class="price-load-error">{{ buyerQuoteError }}</view>
+
           <view class="section-row">
             <text class="section-title small">加工方报价排名</text>
             <text class="section-tip">{{ suppliers.length }} 家</text>
@@ -184,6 +193,7 @@
               <view class="supplier-main">
                 <text class="supplier-name">{{ displayText(supplier.supplierName) }}</text>
                 <text class="supplier-subtitle">{{ regionText(supplier) }} · {{ invitationStatusText(supplier.invitationStatus, detail) }}</text>
+                <text v-if="quoteRangeResult(supplier)" :class="['range-label', quoteRangeResult(supplier)]">{{ buyerQuoteRangeLabel(quoteRangeResult(supplier)) }}</text>
               </view>
               <text class="supplier-price">{{ moneyText(supplier.unitPrice) }}</text>
             </view>
@@ -212,8 +222,11 @@
             </view>
 
             <view class="supplier-actions">
-              <button v-if="canAwardSupplier(supplier)" class="primary-btn action-btn" @click="openAward(supplier)">确认下单</button>
+              <button v-if="canSubmitFinalPrice(supplier)" class="primary-btn action-btn" @click="openFinalPrice(supplier)">填写成交价并审批</button>
+              <button v-else-if="canAwardSupplier(supplier)" class="primary-btn action-btn" @click="openAward(supplier)">确认下单</button>
               <button v-else-if="supplier.hasEffectiveOrder" class="ghost-btn action-btn" disabled>已有有效订单</button>
+              <button v-else-if="quoteRangeResult(supplier) === 'in_range'" class="ghost-btn action-btn" disabled>区间内已自动处理</button>
+              <button v-else-if="quoteRangeResult(supplier) === 'range_unset'" class="ghost-btn action-btn" disabled>未设置接单区间</button>
               <button class="ghost-btn action-btn" @click="goChat(supplier)">对话</button>
               <button class="warning-btn action-btn" @click="exportQuotation(supplier)">导出报价单</button>
             </view>
@@ -264,6 +277,15 @@
         </view>
       </view>
     </uni-popup>
+
+    <uni-popup ref="finalPricePopup" type="bottom" background-color="transparent" :is-mask-click="false">
+      <OutsourceFinalPriceSheet
+        v-if="finalPriceInquiryId"
+        :inquiry-id="finalPriceInquiryId"
+        @close="closeFinalPrice"
+        @completed="handleFinalPriceCompleted"
+      />
+    </uni-popup>
   </view>
 </template>
 
@@ -274,7 +296,9 @@ import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.
 import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
-import { entrustInquiryApi } from '../api/entrust/inquiry'
+import { entrustInquiryApi } from '@/api/entrust/inquiry'
+import OutsourceFinalPriceSheet from '@/components/entrust/OutsourceFinalPriceSheet.vue'
+import { buyerQuoteRangeLabel, normalizeBuyerQuoteView } from '@/utils/entrustBuyerQuote'
 import { displayText, formatNumberText, trimText } from '../utils/processorShared'
 
 const PAGE_SIZE = 10
@@ -283,6 +307,7 @@ const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
 const awardPopup = ref(null)
+const finalPricePopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -293,6 +318,10 @@ const loaded = ref(false)
 const loading = ref(false)
 const submitting = ref(false)
 const detail = ref({})
+const buyerQuoteView = ref(null)
+const buyerQuoteLoading = ref(false)
+const buyerQuoteError = ref('')
+const finalPriceInquiryId = ref('')
 const awardTarget = ref({})
 const approvalLoading = ref(false)
 const approvalNodes = ref([])
@@ -339,6 +368,7 @@ function normalizeSupplier(row = {}) {
     supplierId: pick(row, ['supplierId', 'supplier_id']),
     supplierName: pick(row, ['supplierName', 'supplier_name']),
     requestId: pick(row, ['requestId', 'request_id']),
+    invitationId: pick(row, ['invitationId', 'invitation_id']),
     quotationId: pick(row, ['quotationId', 'quotation_id']),
     invitationStatus: pick(row, ['invitationStatus', 'invitation_status']),
     unitPrice: pick(row, ['unitPrice', 'unit_price']),
@@ -443,9 +473,35 @@ function resetFilter() {
   closeFilter()
   refreshList()
 }
-function openDetail(row = {}) { detail.value = normalizeRow(row); detailPopup.value?.open?.('bottom') }
+async function openDetail(row = {}) {
+  detail.value = normalizeRow(row)
+  buyerQuoteView.value = null
+  buyerQuoteError.value = ''
+  detailPopup.value?.open?.('bottom')
+  if (!['part', 'mold'].includes(detail.value.outsourceType)) return
+  const requestId = suppliers.value.find((supplier) => supplier.requestId)?.requestId
+  if (!requestId && !detail.value.projectId) return
+  buyerQuoteLoading.value = true
+  try {
+    const response = requestId
+      ? await entrustInquiryApi.buyerQuote(requestId)
+      : await entrustInquiryApi.projectBuyerQuote(detail.value.projectId)
+    if (response.code === API_CODE_SUCCESS) buyerQuoteView.value = normalizeBuyerQuoteView(response)
+    else buyerQuoteError.value = response.message || '内部价格信息加载失败'
+  } catch (error) {
+    buyerQuoteError.value = error?.message || '内部价格信息加载失败'
+  } finally {
+    buyerQuoteLoading.value = false
+  }
+}
 function closeDetail() { detailPopup.value?.close?.() }
-function onDetailPopupChange(event) { if (!event?.show) detail.value = {} }
+function onDetailPopupChange(event) {
+  if (!event?.show) {
+    detail.value = {}
+    buyerQuoteView.value = null
+    buyerQuoteError.value = ''
+  }
+}
 function outsourceTypeText(value) { return { operation: '工序委外', part: '零件委外', mold: '模具委外' }[value] || displayText(value) }
 function invitationStatusText(value, group = {}) {
   if (value === 'sent' || value === 'draft_quoted') return '待回复'
@@ -506,7 +562,36 @@ function canAwardSupplier(supplier = {}) {
   if (!canAward.value) return false
   if (supplier.hasEffectiveOrder) return false
   if (supplier.invitationStatus !== 'quoted') return false
+  if (quoteRangeResult(supplier)) return false
   return Boolean(supplier.unitPrice || supplier.quoteDeliveryDate) && supplier.requestId && supplier.quotationId
+}
+function quoteForSupplier(supplier = {}) {
+  if (!buyerQuoteView.value) return null
+  return buyerQuoteView.value.quotes.find((quote) =>
+    (supplier.quotationId && Number(quote.quotationId) === Number(supplier.quotationId)) ||
+    (supplier.invitationId && Number(quote.invitationId) === Number(supplier.invitationId)) ||
+    (supplier.supplierId && Number(quote.supplierId) === Number(supplier.supplierId))
+  ) || null
+}
+function quoteRangeResult(supplier = {}) { return quoteForSupplier(supplier)?.rangeResult || '' }
+function canSubmitFinalPrice(supplier = {}) {
+  return canAward.value && !supplier.hasEffectiveOrder && supplier.invitationStatus === 'quoted' && quoteRangeResult(supplier) === 'over_range'
+}
+function openFinalPrice(supplier = {}) {
+  const quote = quoteForSupplier(supplier)
+  const inquiryId = buyerQuoteView.value?.inquiryId
+  if (!quote?.quotationId || !inquiryId) { toast.showErrorToast('缺少超区间报价信息'); return }
+  finalPriceInquiryId.value = inquiryId
+  finalPricePopup.value?.open?.('bottom')
+}
+function closeFinalPrice() {
+  finalPricePopup.value?.close?.()
+  finalPriceInquiryId.value = ''
+}
+function handleFinalPriceCompleted() {
+  closeFinalPrice()
+  closeDetail()
+  refreshList()
 }
 async function openAward(supplier = {}) {
   awardTarget.value = supplier
@@ -666,11 +751,20 @@ button::after { border:0; }
 .detail-item,.supplier-info-grid view { padding:16rpx; border-radius:16rpx; background:#f8fafc; border:2rpx solid #eef2f7; min-width:0; }
 .detail-item text:first-child,.supplier-info-grid text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child,.supplier-info-grid text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
+.pricing-summary { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:16rpx; padding:16rpx; border-radius:16rpx; background:#fff7ed; border:2rpx solid #fed7aa; }
+.pricing-summary view { min-width:0; }
+.pricing-summary text:first-child { display:block; color:#9a3412; font-size:21rpx; }
+.pricing-summary text:last-child { display:block; margin-top:6rpx; color:#7c2d12; font-size:23rpx; font-weight:900; word-break:break-all; }
+.price-load-error { margin-top:14rpx; padding:14rpx; border-radius:12rpx; background:#fff1f2; color:#be123c; font-size:22rpx; }
 .section-row { align-items:center; justify-content:space-between; margin-top:24rpx; }
 .supplier-card,.inquiry-mini-card { margin-top:14rpx; padding:18rpx; border-radius:18rpx; background:#fff; border:2rpx solid #e6ebf2; }
 .supplier-head { align-items:flex-start; gap:14rpx; }
 .rank-badge { flex-shrink:0; width:58rpx; height:58rpx; border-radius:18rpx; background:#eff6ff; color:#2563eb; display:flex; align-items:center; justify-content:center; font-size:24rpx; font-weight:900; }
 .supplier-price { flex-shrink:0; max-width:180rpx; color:#dc2626; font-size:24rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.range-label { display:inline-flex; width:max-content; margin-top:8rpx; padding:4rpx 10rpx; border-radius:999rpx; background:#f1f5f9; color:#64748b; font-size:20rpx; font-weight:900; }
+.range-label.in_range { background:#dcfce7; color:#15803d; }
+.range-label.over_range { background:#fee2e2; color:#b91c1c; }
+.range-label.range_unset { background:#fef3c7; color:#a16207; }
 .supplier-info-grid .wide { grid-column:1 / -1; }
 .quote-lines,.history-box { margin-top:14rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #eef2f7; }
 .quote-line,.history-row { display:flex; align-items:center; justify-content:space-between; gap:14rpx; padding:8rpx 0; }

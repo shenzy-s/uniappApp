@@ -88,7 +88,7 @@
           <view class="quick-actions">
             <button v-if="isPendingAccept(item)" class="success-btn action-btn" :disabled="submitting" @click="handleAccept(item)">确认接单</button>
             <button v-if="isPendingAccept(item)" class="danger-btn action-btn" :disabled="submitting" @click="openReject(item)">拒绝</button>
-            <button v-if="item.stage === 'material_receiving'" class="ghost-btn action-btn" @click="goMaterialReceipt(item)">原料收货</button>
+            <button v-if="canReceiveMaterial(item)" class="ghost-btn action-btn" @click="goMaterialReceipt(item)">原料收货</button>
             <button v-if="canShipProduct(item)" class="ghost-btn action-btn" @click="goProductShip(item)">成品发货</button>
             <button class="ghost-btn icon-btn" @click="goDrawing(item)">
               <uni-icons type="folder-add" size="17" color="#334155" />
@@ -193,6 +193,9 @@ function displayOrderStatus(order = {}) {
   if (order.status === 'rejected') return '已拒绝'
   if (order.status === 'cancelled') return '已取消'
   if (order.status === 'closed' || order.stage === 'delivered') return '已交付'
+  if (order.stage === 'material_receiving' && String(order.outsource_type ?? order.outsourceType ?? '').trim().toLowerCase() === 'operation') {
+    return '我方备料完成，请安排取货'
+  }
   return {
     pending_accept: '待接单',
     accepted: '已接单',
@@ -212,6 +215,10 @@ function stageTagType(order = {}) {
 
 function outsourceTypeText(type) {
   return type === 'operation' ? '工序委外' : '零件委外'
+}
+function canReceiveMaterial(order = {}) {
+  const outsourceType = String(order.outsource_type ?? order.outsourceType ?? '').trim().toLowerCase()
+  return order.stage === 'material_receiving' && outsourceType !== 'operation'
 }
 
 function firstPartFromOrder(order = {}) {

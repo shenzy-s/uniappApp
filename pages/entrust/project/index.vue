@@ -265,7 +265,10 @@
             <view v-if="matchLoading" class="loading-text">正在加载候选加工商...</view>
             <view v-else-if="!matchSuppliers.length" class="mini-empty">暂无候选加工商</view>
             <template v-else>
-              <view v-if="noPriceSuppliers.length" class="detail-action-row">
+              <view v-if="isOperationOutsource" class="operation-flow-tip">
+                单工序委外由系统按匹配顺序逐家发送下单请求，不进入询价报价流程。
+              </view>
+              <view v-else-if="noPriceSuppliers.length" class="detail-action-row">
                 <button class="batch-inquiry-btn" @click="openBatchInquiry">
                   <uni-icons type="paperplane-filled" size="17" color="#ea580c" />
                   <text>批量询价（{{ noPriceSuppliers.length }}个无价格加工方）</text>
@@ -292,13 +295,26 @@
         </template>
       </view>
     </uni-popup>
+    <uni-popup ref="buyerQuotePopup" type="bottom" background-color="transparent" :is-mask-click="false">
+      <OutsourceBuyerQuoteSheet
+        v-if="activeBuyerQuote.inquiryId"
+        :inquiry-id="activeBuyerQuote.inquiryId"
+        :project-id="activeBuyerQuote.projectId"
+        initial-mode="buyer_quote"
+        @close="closeBuyerQuote"
+        @completed="handleBuyerQuoteCompleted"
+      />
+    </uni-popup>
   </view>
 </template>
 
 <script setup>
 import { computed, ref, reactive } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { entrustProjectApi } from '../api/entrust/project'
+import { entrustProjectApi } from '@/api/entrust/project'
+import { entrustInquiryApi } from '@/api/entrust/inquiry'
+import { normalizeBuyerQuoteView } from '@/utils/entrustBuyerQuote'
+import OutsourceBuyerQuoteSheet from '@/components/entrust/OutsourceBuyerQuoteSheet.vue'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 
@@ -307,6 +323,7 @@ const toast = useToast()
 const paging = ref(null)
 const filterPopup = ref(null)
 const detailPopup = ref(null)
+const buyerQuotePopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -320,6 +337,7 @@ const matchResult = ref({})
 const partLoading = ref(false)
 const matchLoading = ref(false)
 const batchInquiryOpen = ref(false)
+const activeBuyerQuote = ref({ inquiryId: null, projectId: null })
 const inquirySubmitting = ref(false)
 const selectedSupplierIds = ref([])
 const activeDetailTab = ref('base')
@@ -348,6 +366,7 @@ const matchSuppliers = computed(() => {
   return ['A', 'B', 'C'].flatMap((group) => (groups[group] || []).map((item) => normalizeSupplier(item, group)))
 })
 const noPriceSuppliers = computed(() => matchSuppliers.value.filter((item) => !item.hasPrice))
+const isOperationOutsource = computed(() => String(detail.value?.outsourceType || detail.value?.outsource_type || '').toLowerCase() === 'operation')
 const inquiryCandidates = computed(() => matchSuppliers.value.filter(canSelectSupplier))
 const allCandidatesSelected = computed(() => inquiryCandidates.value.length > 0 && inquiryCandidates.value.every((item) => selectedSupplierIds.value.includes(item.id)))
 
@@ -489,20 +508,31 @@ function localDateText(date) {
 function canSelectSupplier(item) {
   return !item.inquiryStatus || item.inquiryStatus === 'quoted' || item.inquiryStatus === 'declined'
 }
-function openBatchInquiry() {
-  const today = new Date()
-  const deadline = new Date(today)
-  deadline.setDate(deadline.getDate() + 3)
-  inquiryForm.title = `${displayText(detail.value?.name, detail.value?.projectNo || '委外项目')} - 加工询价`
-  inquiryForm.customerName = '青岛瑞利杰金属有限公司'
-  inquiryForm.customerContact = ''
-  inquiryForm.customerPhone = ''
-  inquiryForm.inquiryDate = localDateText(today)
-  inquiryForm.deadline = localDateText(deadline)
-  inquiryForm.deliveryDate = dateText(detail.value?.requiredReceiveDate) === '-' ? '' : dateText(detail.value.requiredReceiveDate)
-  inquiryForm.materialPreparation = 'our_side'
-  selectedSupplierIds.value = []
-  batchInquiryOpen.value = true
+async function openBatchInquiry() {
+  if (isOperationOutsource.value) {
+    toast.showToast('单工序委外由系统逐家发送下单请求，不进入询价流程')
+    return
+  }
+  if (!['part', 'mold'].includes(String(detail.value?.outsourceType || '').toLowerCase())) {
+    toast.showErrorToast('当前委外类型不支持采购填价询价')
+    return
+  }
+  try {
+    const response = await entrustInquiryApi.projectBuyerQuote(detail.value.id)
+    if (response.code !== 200) throw new Error(response.message || '加载待发送询价单失败')
+    const quoteView = normalizeBuyerQuoteView(response)
+    if (!quoteView) throw new Error('当前项目没有待发送的询价单')
+    activeBuyerQuote.value = { inquiryId: quoteView.inquiryId, projectId: quoteView.projectId || detail.value.id }
+    buyerQuotePopup.value?.open?.('bottom')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '打开采购填价失败')
+  }
+}
+function closeBuyerQuote() { buyerQuotePopup.value?.close?.(); activeBuyerQuote.value = { inquiryId: null, projectId: null } }
+async function handleBuyerQuoteCompleted(event = {}) {
+  if (event.action !== 'inquiry_sent') return
+  closeBuyerQuote()
+  await loadMatch(detail.value.id)
 }
 function closeBatchInquiry() {
   if (inquirySubmitting.value) return
@@ -520,6 +550,10 @@ function toggleAllSuppliers() {
   selectedSupplierIds.value = allCandidatesSelected.value ? [] : inquiryCandidates.value.map((item) => item.id)
 }
 async function submitBatchInquiry() {
+  if (isOperationOutsource.value) {
+    toast.showErrorToast('单工序委外不能发送询价')
+    return
+  }
   const title = String(inquiryForm.title || '').trim()
   const customerName = String(inquiryForm.customerName || '').trim()
   const supplierIds = [...new Set(selectedSupplierIds.value)]
@@ -737,6 +771,7 @@ onShow(() => {
 .detail-action-row { margin-bottom:16rpx; }
 .batch-inquiry-btn { min-height:66rpx; margin:0; padding:0 20rpx; border-radius:14rpx; border:2rpx solid #fed7aa; background:#fff7ed; color:#ea580c; display:flex; align-items:center; justify-content:center; font-size:24rpx; font-weight:900; }
 .batch-inquiry-btn text { margin-left:8rpx; }
+.operation-flow-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.55; }
 .supplier-select-head { margin:28rpx 0 14rpx; display:flex; align-items:flex-end; justify-content:space-between; }
 .supplier-select-label { margin-bottom:4rpx; }
 .select-tip { color:#64748b; font-size:22rpx; }

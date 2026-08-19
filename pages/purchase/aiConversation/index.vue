@@ -774,6 +774,13 @@
             </view>
           </view>
 
+          <outsource-buyer-quote-todo-panel
+            v-if="isOutsourceOnlyBuyer"
+            ref="buyerQuoteTodoPanel"
+            :enabled="outsourceOperationsEnabled && !procurementContextError"
+            @completed="loadTodoPage"
+          />
+
           <outsource-award-todo-panel
             v-if="isOutsourceOnlyBuyer"
             ref="awardTodoPanel"
@@ -1608,6 +1615,7 @@ import {
 } from '../api/purchase/splitGroupDisplayAdapter'
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
+import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import {
   drawingFileNameFromDisposition,
@@ -1801,6 +1809,7 @@ const exceptionForm = ref(defaultExceptionForm())
 const erpTodoRows = ref([])
 const todoLoading = ref(false)
 const awardTodoPanel = ref(null)
+const buyerQuoteTodoPanel = ref(null)
 const todoError = ref('')
 const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
@@ -8080,6 +8089,27 @@ function attachInlineInteractionToMessage(messageIndex, interaction, message = n
 }
 
 async function handleAiUiAction(action = {}, message = null, messageIndex = -1) {
+  const actionType = aiUiActionType(action)
+  if ([
+    'outsource.buyer_quote.open',
+    'outsource.buyer_quote.submit',
+    'outsource.buyer_quote.save',
+    'outsource.buyer_quote.send',
+    'outsource.final_price.open',
+    'outsource.final_price.submit'
+  ].includes(actionType)) {
+    if (!isOutsourceOnlyBuyer.value) {
+      toast.showErrorToast('当前账号无委外采购价格处理权限。')
+      return
+    }
+    await nextTick()
+    if (!buyerQuoteTodoPanel.value?.openAction) {
+      toast.showErrorToast('委外采购价格待办尚未就绪，请稍后重试。')
+      return
+    }
+    await buyerQuoteTodoPanel.value.openAction(actionType, action)
+    return
+  }
   const inlineAwardInteraction = buildInlineAwardInteraction(action, message)
   if (inlineAwardInteraction && attachInlineInteractionToMessage(messageIndex, inlineAwardInteraction, message)) {
     await nextTick()
