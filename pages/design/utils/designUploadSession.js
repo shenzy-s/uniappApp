@@ -70,34 +70,137 @@ export function unwrapDesignUploadPayload(source) {
   return isRecord(current) ? current : {}
 }
 
-export function designUploadDrawingProcessing(source) {
+const DRAWING_PROCESSING_STATES = new Set([
+  'drawing_processing',
+  'processing',
+  'pending',
+  'queued',
+  'claimed',
+  'matching',
+  'pricing',
+  'drawing-analysis',
+  'archive',
+  'retry-wait',
+])
+
+const DRAWING_FINAL_STATES = new Set([
+  'parsed',
+  'imported',
+  'completed',
+  'drawing_failed',
+  'failed',
+  'error',
+])
+
+const DRAWING_STATUS_KEYS = new Set([
+  'data',
+  'result',
+  'payload',
+  'parseResult',
+  'parse_result',
+  'state',
+  'drawingStatus',
+  'drawing_status',
+  'procurement_design_import',
+  'procurementDesignImport',
+])
+
+const DRAWING_STATUS_FIELDS = [
+  'drawingProcessing',
+  'drawing_processing',
+  'drawingProcessingStatus',
+  'drawing_processing_status',
+  'progressPercent',
+  'progress_percent',
+  'processingPhase',
+  'processing_phase',
+  'phase',
+  'drawingProcessingMessage',
+  'drawing_processing_message',
+]
+
+function hasDrawingStatusFields(object) {
+  return DRAWING_STATUS_FIELDS.some((key) => {
+    const value = object[key]
+    return value !== undefined && value !== null && (typeof value !== 'string' || value.trim() !== '')
+  })
+}
+
+function drawingStatusObjects(source) {
+  const queue = [{ value: source, allowStatus: true }]
+  const result = []
+  const seen = new Set()
+  while (queue.length && result.length < 32) {
+    const entry = queue.shift()
+    const current = entry?.value
+    if (!isRecord(current) || seen.has(current)) continue
+    seen.add(current)
+    result.push({ object: current, allowStatus: Boolean(entry.allowStatus) })
+    Object.entries(current).forEach(([key, value]) => {
+      if (isRecord(value)) {
+        queue.push({
+          value,
+          allowStatus: Boolean(entry.allowStatus || DRAWING_STATUS_KEYS.has(key) || hasDrawingStatusFields(value)),
+        })
+      } else if (Array.isArray(value)) {
+        value.forEach((item) => {
+          if (isRecord(item)) queue.push({ value: item, allowStatus: false })
+        })
+      }
+    })
+  }
+  return result
+}
+
+function normalizedStatus(value) {
+  return firstText(value).toLowerCase()
+}
+
+export function designUploadDrawingProcessing(source, fallback = false) {
   let explicit = null
-  for (const object of payloadObjects(source)) {
+  for (const { object, allowStatus } of drawingStatusObjects(source)) {
+    if (!allowStatus) continue
     if (object.drawingProcessing !== undefined || object.drawing_processing !== undefined) {
       if (Boolean(object.drawingProcessing ?? object.drawing_processing)) return true
       explicit = false
     }
-    const status = firstText(object.drawingProcessingStatus, object.drawing_processing_status).toLowerCase()
-    if (['processing', 'pending', 'queued'].includes(status)) return true
+    const drawingStatus = normalizedStatus(object.drawingProcessingStatus ?? object.drawing_processing_status)
+    if (DRAWING_PROCESSING_STATES.has(drawingStatus)) return true
+    if (allowStatus) {
+      const status = normalizedStatus(object.status)
+      if (DRAWING_PROCESSING_STATES.has(status)) return true
+      if (DRAWING_FINAL_STATES.has(status)) explicit = false
+    }
   }
-  return explicit === true
+  return explicit === null ? Boolean(fallback) : explicit
 }
 
 export function designUploadHasDrawingStatus(source) {
-  const keys = ['drawingProcessing', 'drawing_processing', 'drawingProcessingStatus', 'drawing_processing_status', 'status']
-  return payloadObjects(source).some((object) => keys.some((key) => object[key] !== undefined && object[key] !== null && String(object[key]).trim() !== ''))
+  return drawingStatusObjects(source).some(({ object, allowStatus }) => {
+    if (hasDrawingStatusFields(object)) return true
+    if (!allowStatus) return false
+    const status = normalizedStatus(object.status)
+    return DRAWING_PROCESSING_STATES.has(status) || DRAWING_FINAL_STATES.has(status)
+  })
 }
 
 export function designUploadDrawingStatus(source) {
-  for (const object of payloadObjects(source)) {
+  for (const { object, allowStatus } of drawingStatusObjects(source)) {
+    if (!allowStatus) continue
     const value = firstText(object.drawingProcessingStatus, object.drawing_processing_status)
     if (value) return value
   }
-  for (const object of payloadObjects(source)) {
+  for (const { object, allowStatus } of drawingStatusObjects(source)) {
+    if (!allowStatus) continue
     const value = firstText(object.status)
     if (value) return value
   }
   return 'completed'
+}
+
+export function designUploadStatusIsProcessing(source, fallback = false) {
+  if (designUploadDrawingProcessing(source, fallback)) return true
+  return DRAWING_PROCESSING_STATES.has(designUploadDrawingStatus(source).toLowerCase())
 }
 
 function wait(ms) {
@@ -169,13 +272,22 @@ export async function waitForDesignUploadCompletion(api, uploadSessionId, option
     if (Number(statusResponse?.code) >= 400) throw new Error(statusResponse.message || '图纸处理状态读取失败')
     statusPayload = unwrapDesignUploadPayload(statusResponse?.data ?? statusResponse)
     options.onStatus?.(statusPayload)
-    const processing = designUploadDrawingProcessing(statusPayload)
+    const processing = designUploadStatusIsProcessing(statusPayload, true)
     const state = designUploadDrawingStatus(statusPayload).toLowerCase()
     if (!processing && state !== 'processing' && state !== 'pending' && state !== 'queued') {
-      if (state === 'failed' || state === 'error') throw new Error(firstText(statusPayload.drawingProcessingMessage, statusPayload.drawing_processing_message, '图纸处理失败'))
+      if (['failed', 'error', 'drawing_failed'].includes(state)) throw new Error(firstText(statusPayload.drawingProcessingMessage, statusPayload.drawing_processing_message, '图纸处理失败'))
       const resultResponse = api.getDesignUploadResult ? await api.getDesignUploadResult(id) : null
       if (Number(resultResponse?.code) >= 400) throw new Error(resultResponse.message || '设计上传结果读取失败')
       const result = resultResponse ? unwrapDesignUploadPayload(resultResponse?.data ?? resultResponse) : statusPayload
+      const resultState = designUploadDrawingStatus(result).toLowerCase()
+      if (designUploadStatusIsProcessing(result)) {
+        options.onStatus?.(result)
+        if (attempt < maxAttempts - 1) await wait(interval)
+        continue
+      }
+      if (['failed', 'error', 'drawing_failed'].includes(resultState)) {
+        throw new Error(firstText(result.drawingProcessingMessage, result.drawing_processing_message, '图纸处理失败'))
+      }
       options.onResult?.(result)
       return { processing: false, result, status: statusPayload }
     }

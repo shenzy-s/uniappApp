@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 const pageSource = readFileSync(new URL("../pages/design/managerAiConversation/index.vue", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../api/design/managerAiConversation.js", import.meta.url), "utf8");
+const subpackageApiSource = readFileSync(new URL("../pages/design/api/design/managerAiConversation.js", import.meta.url), "utf8");
 
 test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /图纸型号异常待办/, "mobile todo should render the web drawing anomaly panel");
@@ -14,6 +15,18 @@ test("design manager mobile todo syncs the web drawing anomaly panel", () => {
   assert.match(pageSource, /residentSessionState/, "drawing anomalies should not depend on approval sessionState");
   assert.match(pageSource, /processor_drawing_anomaly_reported/, "drawing anomaly panel should filter the web notification topic");
   assert.match(pageSource, /请核对图纸后回复加工方/, "panel subtitle should match the design manager workflow");
+});
+
+test("design manager new sessions only send fields accepted by the sessions endpoint", () => {
+  for (const source of [apiSource, subpackageApiSource]) {
+    const start = source.indexOf("async createChatSession");
+    const end = source.indexOf("async getResidentSession", start);
+    const createSessionSource = source.slice(start, end);
+    assert.match(createSessionSource, /roleContextKey: role\.key/);
+    assert.match(createSessionSource, /roleContextLabel: role\.label/);
+    assert.match(createSessionSource, /roleContextTitle: role\.title/);
+    assert.doesNotMatch(createSessionSource, /activeRoleKey/);
+  }
 });
 
 test("design manager mobile approval tool uses the backend route mounted in agent-api", () => {

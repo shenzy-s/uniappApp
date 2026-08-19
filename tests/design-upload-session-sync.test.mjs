@@ -38,7 +38,9 @@ test('async drawing helper does not treat queued work as a final upload result',
   assert.match(sessionHelper, /const id = normalizeDesignUploadSessionId\(uploadSessionId\)/)
   assert.doesNotMatch(sessionHelper, /firstText\(object\.sessionId, object\.session_id\)/)
   assert.match(sessionHelper, /state !== 'processing' && state !== 'pending' && state !== 'queued'/)
-  assert.match(sessionHelper, /\['processing', 'pending', 'queued'\]\.includes\(status\)/)
+  assert.match(sessionHelper, /const DRAWING_PROCESSING_STATES = new Set\(/)
+  assert.match(sessionHelper, /'drawing_processing'/)
+  assert.match(sessionHelper, /export function designUploadStatusIsProcessing\(/)
   assert.match(sessionHelper, /export function designUploadHasDrawingStatus\(source\)/)
   assert.match(sessionHelper, /getDesignUploadResult\(id\)/)
   assert.match(sessionHelper, /drawing_processing_message, '图纸处理失败'/)
@@ -55,6 +57,7 @@ test('AI conversations keep refreshing while Agent drawing processing is active'
   assert.match(sessionHelper, /isCurrent\(\)/)
   assert.match(sessionHelper, /catch \(error\) \{\s*options\.onError\?\.\(error\)\s*continue/)
   for (const page of [designerPage, managerPage]) {
+    assert.match(page, /function wait\(ms\)/)
     assert.match(page, /waitForDesignAgentSessionUploadCompletion/)
     assert.match(page, /interval: 2000/)
     assert.match(page, /maxAttempts: 300/)
@@ -74,6 +77,23 @@ test('standalone upload page guards processing state and clears polling', () => 
   assert.match(uploadPage, /getSessionApprovalLaunchConfig\(currentCard\.sessionId/)
   assert.match(uploadPage, /rematchNoDrawing\(currentCard\.sessionId\)/)
   assert.match(uploadPage, /currentCard\.drawingProcessing/)
+})
+
+test('mobile upload exposes the same staged drawing progress as Web', () => {
+  assert.match(uploadPage, /const DRAWING_PHASE_PERCENT = \{/)
+  assert.match(uploadPage, /const DRAWING_PROGRESS_STEPS = \[/)
+  assert.match(uploadPage, /showDrawingProgress/)
+  assert.match(uploadPage, /drawing-progress-fill/)
+  assert.match(uploadPage, /drawingProgressStepState\(index\)/)
+  assert.match(uploadPage, /processingPhase: source\.processingPhase \?\? source\.processing_phase \?\? source\.phase/)
+})
+
+test('mobile upload keeps polling when the final-result endpoint is still processing', () => {
+  assert.doesNotMatch(uploadPage, /clearDrawingStatusTimer\(id\)/)
+  assert.match(uploadPage, /if \(designUploadStatusIsProcessing\(result\)\) \{[\s\S]*?return\n    \}/)
+  assert.match(uploadPage, /const completed = normalizeCard\([\s\S]*?progressPercent: 100/)
+  assert.match(uploadPage, /const checked = await validateCurrentCard\(completed\)/)
+  assert.match(uploadPage, /stopDrawingStatusPolling\(id\)\n    const checked/)
 })
 
 test('designer and manager AI flows wait for the same upload session contract', () => {

@@ -1109,7 +1109,7 @@ test('设计主管移动端同步网页品质分发待办事项', () => {
   assert.match(page, /Promise\.all\(\[loadQualityDispatchTodos\(\), loadErpRoleTodos\(\), loadApprovalInbox\(\)\]\)/)
   assert.match(page, /if \(todoLoadPromise\) return todoLoadPromise/)
   assert.match(page, /@click="loadErpRoleTodos"/)
-  assert.doesNotMatch(page, /if \(currentMode\.value === 'todo'\) loadTodoPage\(\)/)
+  assert.match(page, /if \(currentMode\.value === 'todo'\) loadTodoPage\(\)/)
   assert.match(page, /function qualityDispatchTimeline\(item\)/)
   assert.match(page, /async function openQualityDispatchTodo\(item\)/)
 })

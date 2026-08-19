@@ -146,11 +146,15 @@
         </view>
       </view>
     </uni-popup>
+
+    <!-- #ifdef H5 -->
+    <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
+    <!-- #endif -->
   </view>
 </template>
 
 <script setup>
-import { computed, reactive, ref, nextTick } from 'vue'
+import { computed, reactive, ref, nextTick, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
@@ -158,6 +162,10 @@ import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import { designStandardHardwareApi } from '../api/design/standardHardware'
+import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+// #ifdef H5
+import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
+// #endif
 
 const ACCESS_PERMISSIONS = [
   'design:standardHardware:list',
@@ -182,6 +190,16 @@ const uploading = ref(false)
 const renameOpen = ref(false)
 const rootPath = ref('')
 const directoryExists = ref(true)
+// H5 renders DXF text in the same viewer as the web client.
+const dxfPreviewVisible = ref(false)
+const dxfPreviewUrl = ref('')
+const dxfPreviewFileName = ref('')
+watch(dxfPreviewVisible, (visible) => {
+  if (visible || !dxfPreviewUrl.value) return
+  URL.revokeObjectURL(dxfPreviewUrl.value)
+  dxfPreviewUrl.value = ''
+  dxfPreviewFileName.value = ''
+})
 
 const queryForm = reactive({
   keyword: '',
@@ -366,6 +384,16 @@ function downloadWithAuth(url) {
   })
 }
 
+function isImageHardware(item = {}, url = '') {
+  return [
+    url,
+    item.fileName,
+    item.file_name,
+    item.filePath,
+    item.file_path,
+  ].some((value) => IMAGE_PATTERN.test(String(value || '')))
+}
+
 async function previewDrawing(item = {}) {
   const relativePath = relativePathOf(item)
   const url = designStandardHardwareApi.previewUrl(relativePath)
@@ -374,8 +402,37 @@ async function previewDrawing(item = {}) {
     return
   }
 
+  const fileName = trimText(item.fileName || item.file_name)
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
+    // #ifdef H5
+    const blob = await fetchDrawingBlob(url)
+    let isImage = drawingContentTypeIsImage(blob.type)
+    if (isImage === null) isImage = await sniffBlobImage(blob)
+    if (!isImage && isImageHardware(item, url)) isImage = true
+    uni.hideLoading()
+    if (isImage) {
+      const objectUrl = URL.createObjectURL(blob)
+      uni.previewImage({
+        current: objectUrl,
+        urls: [objectUrl],
+        fail: () => window.open(objectUrl, '_blank'),
+      })
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+      return
+    }
+    const dxfText = await blob.text()
+    if (!isDxfText(dxfText)) {
+      toast.showErrorToast('无法预览该图纸，请下载后用 CAD 软件查看')
+      return
+    }
+    dxfPreviewFileName.value = fileName || '厂内标准件图纸'
+    dxfPreviewUrl.value = URL.createObjectURL(new Blob([dxfText], { type: 'application/dxf' }))
+    dxfPreviewVisible.value = true
+    return
+    // #endif
+
+    // #ifndef H5
     const response = await downloadWithAuth(url)
     if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
       throw new Error(`图纸加载失败 (${response.statusCode || '-'})`)
@@ -384,8 +441,13 @@ async function previewDrawing(item = {}) {
     if (!filePath) throw new Error('图纸加载失败')
     uni.hideLoading()
 
-    const fileName = trimText(item.fileName || item.file_name)
-    if (IMAGE_PATTERN.test(fileName) || IMAGE_PATTERN.test(filePath)) {
+    const typeIsImage = drawingResponseIsImage(response)
+    const resolvedIsImage = typeIsImage === null ? isImageHardware(item, url) || null : typeIsImage
+    if (drawingResponseIsDxf(response)) {
+      toast.showErrorToast('该图纸为 CAD 文件，当前设备暂不支持预览，请下载后用 CAD 软件查看')
+      return
+    }
+    if (resolvedIsImage === true || resolvedIsImage === null) {
       uni.previewImage({
         current: filePath,
         urls: [filePath],
@@ -402,6 +464,7 @@ async function previewDrawing(item = {}) {
       showMenu: true,
       fail: () => toast.showErrorToast('图纸打开失败，请在电脑端查看'),
     })
+    // #endif
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸加载失败')

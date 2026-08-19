@@ -1,10 +1,10 @@
 // Change only this value when switching the backend used by H5, Android and iOS.
-export const ACTIVE_ENV = 'production'
+export const ACTIVE_ENV = 'test'
 
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.56',
+    host: '192.168.3.21',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080
