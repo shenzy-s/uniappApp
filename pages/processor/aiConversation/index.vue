@@ -469,7 +469,6 @@
     <processor-quote-dialog
       :todo="activeQuoteTodo"
       :open-request="quoteOpenRequest"
-      @saved="handleQuoteHandled"
       @submitted="handleQuoteHandled"
     />
     <processor-order-dialog

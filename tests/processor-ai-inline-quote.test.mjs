@@ -53,5 +53,19 @@ test("inline dialog supports the complete quote workflow", () => {
   assert.match(dialogSource, /承诺交付日期/);
   assert.match(dialogSource, /processorApi\.saveDraftQuote/);
   assert.match(dialogSource, /processorApi\.submitQuote/);
-  assert.match(dialogSource, /当前报价按含税价提交，默认税率 13%/);
+  assert.match(dialogSource, /报价含税（默认勾选，取消则为不含税）/);
+  assert.match(dialogSource, /quote_mode:\s*quoteMode\.value/);
+  assert.match(dialogSource, /tax_included:\s*quoteForm\.taxIncluded/);
+});
+
+test("inline quote details match the processor web quote form", () => {
+  for (const label of ["采购方目标报价", "报价截止", "要求交期", "所需工艺", "材质", "长 × 宽 × 高"]) {
+    assert.match(dialogSource, new RegExp(label));
+  }
+  assert.match(dialogSource, /currentItem\.value\.our_quote_amount \?\? currentItem\.value\.ourQuoteAmount/);
+  assert.match(dialogSource, /lineProcessesText\(line\)/);
+  assert.match(dialogSource, /lineDimensionsText\(line\)/);
+  assert.doesNotMatch(dialogSource, /参考\s*\{\{\s*formatMoney\(line\.total_amount\)/);
+  assert.doesNotMatch(dialogSource, /保存草稿/);
+  assert.doesNotMatch(pageSource, /@saved="handleQuoteHandled"/);
 });
