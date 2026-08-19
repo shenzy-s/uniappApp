@@ -3,6 +3,7 @@
     <workbench-reminder />
 
     <view class="chat-head">
+      <button class="icon-btn back-btn" @click="goBack"><uni-icons type="left" size="22" color="#334155" /></button>
       <button class="icon-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
       <view class="chat-title-wrap">
         <text class="chat-title">{{ pageTitle }}</text>
@@ -3018,6 +3019,14 @@ async function sendMessage() { const content = inputText.value.trim(); if (!cont
 function retrySendMessage() { const content = lastFailedContent.value; if (!content || sending.value) return; const last = messages.value[messages.value.length - 1]; if (last?.role === 'user' && last.content === content) messages.value.pop(); inputText.value = content; sendMessage() }
 
 function openSessionDrawer() { loadLocalSessions(); loadProjectTree(); sessionDrawer.value?.open() }
+function goBack() {
+  const pages = getCurrentPages?.() || []
+  if (pages.length > 1) {
+    uni.navigateBack({ delta: 1 })
+    return
+  }
+  uni.reLaunch({ url: '/pages/index/index' })
+}
 function normalizeSession(session = {}) { const normalized = normalizeManagerSession(session); return { ...normalized, updatedAtLabel: formatDate(normalized.updatedAt) } }
 async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).filter((item) => !isProcurementProjectSessionSummary(item)).map(normalizeSession).filter(isPurchaseManagerSession).filter((item) => !isReconcileConversationSession(item)).sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || ''))) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
 async function openReconcileStatementSession(payload = {}) {
@@ -3140,4 +3149,51 @@ onUnload(() => pauseReconcileConversationPolling())
 .new-chat-home{gap:22rpx;max-width:960rpx;margin:28rpx auto 0}.new-chat-greeting{display:grid;gap:20rpx}.new-chat-title{display:block;color:#0f172a;font-size:42rpx;line-height:1.25;font-weight:900;text-align:center;word-break:break-word}.new-chat-disclaimer{display:block;margin-top:-12rpx;color:#94a3b8;font-size:20rpx;text-align:center}.prompt-panel{display:grid;gap:18rpx}.prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:flex-start;gap:16rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.prompt-group:last-child{padding-bottom:0;border-bottom:0}.prompt-group-title{color:#475569;font-size:22rpx;line-height:58rpx;font-weight:800}.prompt-group-title::before{content:'';display:inline-block;width:8rpx;height:8rpx;margin-right:10rpx;border-radius:50%;background:#3b82f6;vertical-align:middle}.prompt-chip-row{min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10rpx}.prompt-chip{width:auto;min-width:0;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:22rpx;line-height:1.3;text-align:center;white-space:normal;word-break:break-word;display:flex;align-items:center;justify-content:center}.prompt-chip:active{border-color:#bfdbfe;background:#eff6ff}.new-chat-home .composer-card{min-height:232rpx;padding:22rpx 86rpx 22rpx 24rpx;box-shadow:0 14rpx 30rpx rgba(15,23,42,.06)}
 .reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
 .reconcile-dispute-review-note{padding:12rpx;border:2rpx solid #f59e0b;border-radius:10rpx;background:#fffbeb;display:grid;gap:5rpx}.reconcile-dispute-review-note text:first-child{color:#92400e;font-size:21rpx;font-weight:900}.reconcile-dispute-review-note text:nth-child(2){color:#b91c1c;font-size:22rpx;font-weight:900}.reconcile-dispute-review-note text:last-child{color:#78350f;font-size:19rpx;line-height:1.45}
+.chat-head > .icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+}
+.chat-head > .icon-btn::after {
+  border: 0;
+}
+.chat-head > .icon-btn :deep(uni-icons),
+.chat-head > .icon-btn :deep(.uni-icons) {
+  display: block;
+  line-height: 1;
+}
+.back-btn {
+  position: fixed;
+  left: 16rpx;
+  top: 16rpx;
+  z-index: 1000;
+  width: 58rpx;
+  height: 58rpx;
+  min-width: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.back-btn::after {
+  border: 0;
+}
+.back-btn :deep(uni-icons) {
+  display: block;
+  line-height: 1;
+}
 </style>
