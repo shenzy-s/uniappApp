@@ -657,6 +657,20 @@ export const designManagerAiConversationApi = {
     }
   },
 
+  async updateDesignOrderItem(sessionId, detailId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-order/item/${encodeURIComponent(detailId)}`,
+        method: 'PUT',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '修改设计订单明细失败')
+    }
+  },
+
   async saveDesignOrderItemScrapDecision(sessionId, detailId, payload = {}) {
     try {
       const data = await caigouRequest({

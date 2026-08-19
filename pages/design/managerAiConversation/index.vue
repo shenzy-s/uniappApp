@@ -875,6 +875,80 @@
               <text>{{ item.value }}</text>
             </view>
           </view>
+          <view v-if="approvalMoldRepairQuantitySections.length" class="approval-section approval-mold-repair-section">
+            <view class="approval-mold-repair-section-head">
+              <text class="section-title">修改图纸异常与数量确认</text>
+              <text>{{ approvalMoldRepairQuantityRowCount }} 条异常明细</text>
+            </view>
+            <view v-for="(section, sectionIndex) in approvalMoldRepairQuantitySections" :key="`mold-repair-section-${sectionIndex}`" class="approval-mold-repair-section-list">
+              <view v-for="(row, rowIndex) in widgetRows(section)" :key="moldRepairRowKey(row, rowIndex, sectionIndex)" class="approval-mold-repair-item">
+                <view class="approval-mold-repair-item-meta">
+                  <view>
+                    <text>模号</text>
+                    <text>{{ displayValue(firstText(row.moldNo, row.mold_no)) }}</text>
+                  </view>
+                  <view>
+                    <text>零件号</text>
+                    <text>{{ displayValue(firstText(row.materialNo, row.material_no, row.partNo, row.part_no)) }}</text>
+                  </view>
+                </view>
+                <view class="approval-mold-repair-item-actions">
+                  <view class="approval-mold-repair-action-block">
+                    <text class="approval-mold-repair-action-label">新图数量（PCS）</text>
+                    <view v-if="moldRepairChangeTypeLabel(row)" class="approval-mold-repair-confirmed">
+                      <text>{{ moldRepairChangeTypeLabel(row) }}</text>
+                      <text>无需确认数量</text>
+                    </view>
+                    <view v-else-if="moldRepairConfirmedQuantity(row) !== null" class="approval-mold-repair-confirmed">
+                      <text>{{ moldRepairConfirmedQuantity(row) }} PCS</text>
+                      <text>{{ moldRepairQuantityStatusLabel(row) }}</text>
+                    </view>
+                    <view v-else class="approval-mold-repair-quantity-editor">
+                      <input
+                        v-model="moldRepairQuantityDrafts[moldRepairRowKey(row, rowIndex, sectionIndex)]"
+                        type="number"
+                        min="1"
+                        step="1"
+                        placeholder="输入 PCS"
+                        placeholder-class="form-placeholder"
+                        :disabled="moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
+                      />
+                      <button
+                        :disabled="moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
+                        @click="confirmMoldRepairQuantity(row, rowIndex, sectionIndex)"
+                      >
+                        {{ moldRepairQuantitySubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)] ? '确认中...' : '确认数量' }}
+                      </button>
+                    </view>
+                    <text v-if="moldRepairQuantityErrors[moldRepairRowKey(row, rowIndex, sectionIndex)]" class="approval-mold-repair-error">
+                      {{ moldRepairQuantityErrors[moldRepairRowKey(row, rowIndex, sectionIndex)] }}
+                    </text>
+                  </view>
+                  <view class="approval-mold-repair-action-block">
+                    <text class="approval-mold-repair-action-label">异常关联</text>
+                    <text v-if="moldRepairAssociationStatus(row) !== 'receiver_conflict'" class="approval-mold-repair-association-status">
+                      {{ moldRepairAssociationStatusLabel(row) }}
+                    </text>
+                    <view v-else class="approval-mold-repair-association-options">
+                      <text class="approval-mold-repair-association-status">{{ moldRepairAssociationStatusLabel(row) }}</text>
+                      <button
+                        v-for="option in moldRepairAssociationOptions(row)"
+                        :key="`${moldRepairRowKey(row, rowIndex, sectionIndex)}:${moldRepairOrderId(option)}`"
+                        :disabled="moldRepairAssociationSubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)]"
+                        @click="confirmMoldRepairOrderLink(row, option, rowIndex, sectionIndex)"
+                      >
+                        {{ moldRepairAssociationSubmitting[moldRepairRowKey(row, rowIndex, sectionIndex)] ? '确认中...' : `选择 ${moldRepairOrderLabel(option)}` }}
+                      </button>
+                      <text v-if="!moldRepairAssociationOptions(row).length" class="approval-mold-repair-muted">暂无可选订单</text>
+                    </view>
+                    <text v-if="moldRepairAssociationErrors[moldRepairRowKey(row, rowIndex, sectionIndex)]" class="approval-mold-repair-error">
+                      {{ moldRepairAssociationErrors[moldRepairRowKey(row, rowIndex, sectionIndex)] }}
+                    </text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
           <view class="approval-section">
             <text class="section-title">{{ approvalLabels.workflow }}</text>
             <view v-if="approvalDetailLoading" class="approval-empty">{{ approvalLabels.loadingWorkflow }}</view>
@@ -963,24 +1037,47 @@
                   <view class="widget-row widget-head" :style="widgetRowStyle(section)">
                     <text v-for="column in widgetColumns(section)" :key="column.key">{{ column.label }}</text>
                   </view>
-                  <view v-for="(row, rowIndex) in widgetRows(section)" :key="`approval-material-row-${rowIndex}`" class="widget-row" :style="widgetRowStyle(section)">
+                  <view v-for="(row, rowIndex) in widgetRows(section)" :key="`approval-material-row-${rowIndex}`" class="approval-material-row-wrap">
+                    <view class="widget-row approval-material-row" :style="widgetRowStyle(section)" @click.stop="openApprovalMaterialItem(row)">
                     <view v-for="column in widgetColumns(section)" :key="column.key" class="approval-material-cell">
                       <view v-if="isIdleDecisionColumn(column)" class="approval-idle-cell">
                         <view v-if="idleDecisionDisplayLines(row).length && (!canChooseIdleMaterial(row) || canReleaseIdleMaterial(row))" class="approval-idle-label">
                           <text v-for="(line, lineIndex) in idleDecisionDisplayLines(row)" :key="`idle-line-${lineIndex}`">{{ line }}</text>
                         </view>
-                        <button v-if="canChooseIdleMaterial(row)" class="approval-idle-trigger" :disabled="idleActionLoading" @click="openIdleDecision(row)">
+                        <button v-if="canChooseIdleMaterial(row)" class="approval-idle-trigger" :disabled="idleActionLoading" @click.stop="openIdleDecision(row)">
                           有可用闲置料
                         </button>
-                        <button v-if="canReleaseIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click="releaseIdleDecision(row)">
+                        <button v-if="canReleaseIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="releaseIdleDecision(row)">
                           释放
                         </button>
-                        <button v-if="canReselectIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click="openIdleDecision(row)">
+                        <button v-if="canReselectIdleMaterial(row)" class="approval-idle-release" :disabled="idleActionLoading" @click.stop="openIdleDecision(row)">
                           重选
                         </button>
                         <text v-if="!idleDecisionDisplayLines(row).length && !canChooseIdleMaterial(row) && !canReleaseIdleMaterial(row) && !canReselectIdleMaterial(row)">-</text>
                       </view>
+                      <view v-else-if="isApprovalDrawingColumn(column)" class="approval-drawing-cell">
+                        <text :class="approvalDrawingStatusClass(row)">{{ approvalDrawingStatusLabel(row) }}</text>
+                        <button v-if="approvalDrawingCanPreview(row)" class="approval-drawing-action" @click.stop="previewOrderDrawing(row)">
+                          查看图纸
+                        </button>
+                      </view>
                       <text v-else>{{ cellText(tableCellValue(row, column.key)) }}</text>
+                    </view>
+                    </view>
+                    <view class="approval-material-row-footer" @click.stop>
+                      <view class="approval-material-row-hint">
+                        <text>{{ approvalMaterialRowLabel(row) }}</text>
+                        <text v-if="!approvalItemEditable(row) && approvalItemBlockedReason(row)">{{ approvalItemBlockedReason(row) }}</text>
+                      </view>
+                      <button v-if="approvalItemEditable(row)" class="approval-material-action edit" @click.stop="openApprovalMaterialItem(row)">
+                        修改
+                      </button>
+                      <button v-if="approvalDrawingCanPreview(row)" class="approval-material-action preview" @click.stop="previewOrderDrawing(row)">
+                        查看图纸
+                      </button>
+                      <button v-if="approvalDrawingCanDownload(row)" class="approval-material-action download" @click.stop="downloadOrderDrawing(row)">
+                        下载
+                      </button>
                     </view>
                   </view>
                 </view>
@@ -989,6 +1086,50 @@
             </view>
           </view>
         </scroll-view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="approvalItemEditPopup" type="bottom" :is-mask-click="false" @change="onApprovalItemEditPopupChange">
+      <view class="approval-item-edit-popup">
+        <view class="popup-head">
+          <view>
+            <text class="popup-title">修改物料明细</text>
+            <text class="popup-subtitle">{{ approvalItemEditSubtitle }}</text>
+          </view>
+          <button class="drawer-close" :disabled="approvalItemEditSubmitting" @click="closeApprovalItemEdit">
+            <uni-icons type="closeempty" size="24" color="#64748b" />
+          </button>
+        </view>
+        <scroll-view class="approval-item-edit-body" scroll-y>
+          <view class="approval-item-edit-context">
+            <view>
+              <text>物料名称</text>
+              <text>{{ displayValue(firstText(activeApprovalEditItem?.materialName, activeApprovalEditItem?.material_name)) }}</text>
+            </view>
+            <view>
+              <text>物料编码</text>
+              <text>{{ displayValue(firstText(activeApprovalEditItem?.materialNo, activeApprovalEditItem?.material_no)) }}</text>
+            </view>
+          </view>
+          <view class="approval-item-edit-field">
+            <text>材质</text>
+            <input v-model="approvalItemEditForm.materialMark" maxlength="100" placeholder="请输入材质" placeholder-class="form-placeholder" />
+          </view>
+          <view class="approval-item-edit-field">
+            <text>规格</text>
+            <input v-model="approvalItemEditForm.specification" maxlength="200" placeholder="请输入规格" placeholder-class="form-placeholder" />
+          </view>
+          <view class="approval-item-edit-field">
+            <text class="required-label">修改原因</text>
+            <textarea v-model="approvalItemEditForm.modifyReason" maxlength="500" :show-confirm-bar="false" placeholder="请填写修改原因" placeholder-class="form-placeholder" />
+          </view>
+        </scroll-view>
+        <view class="approval-item-edit-actions">
+          <button class="approval-item-edit-cancel" :disabled="approvalItemEditSubmitting" @click="closeApprovalItemEdit">取消</button>
+          <button class="approval-item-edit-save" :disabled="approvalItemEditSubmitting" @click="saveApprovalItemEdit">
+            {{ approvalItemEditSubmitting ? '保存中...' : '保存修改' }}
+          </button>
+        </view>
       </view>
     </uni-popup>
 
@@ -1077,11 +1218,12 @@
     <!-- #ifdef H5 -->
     <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
     <!-- #endif -->
+    <DrawingPreviewDialog ref="drawingPreviewDialog" />
   </view>
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
 import { designManagerAiConversationApi, setManagerAiRoleContext } from '../api/design/managerAiConversation'
@@ -1103,6 +1245,17 @@ import {
 } from '../utils/drawingCorrection'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import { notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
+import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
+import {
+  drawingFileNameFromDisposition,
+  drawingResourceMimeType,
+  drawingResourcePreviewUrl,
+  drawingResourceText,
+  fetchDrawingPreviewResource,
+  isDxfDrawingResource,
+  isImageDrawingResource,
+  resolveDrawingFileUrl
+} from '../../../utils/drawingPreviewResource'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -1152,6 +1305,8 @@ const scrollIntoView = ref('')
 const sessionDrawer = ref(null)
 const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
+const approvalItemEditPopup = ref(null)
+const drawingPreviewDialog = ref(null)
 const idleDecisionPopup = ref(null)
 const designImportConfirmPopup = ref(null)
 const densityDialog = ref(null)
@@ -1188,6 +1343,18 @@ const activeApprovalWidget = ref(null)
 const activeApprovalInteraction = ref(null)
 const approvalComment = ref('')
 const approvalMaterialTitle = ref('物料明细')
+const activeApprovalEditItem = ref(null)
+const approvalItemEditSubmitting = ref(false)
+const approvalItemEditForm = reactive({
+  materialMark: '',
+  specification: '',
+  modifyReason: ''
+})
+const moldRepairQuantityDrafts = reactive({})
+const moldRepairQuantitySubmitting = reactive({})
+const moldRepairQuantityErrors = reactive({})
+const moldRepairAssociationSubmitting = reactive({})
+const moldRepairAssociationErrors = reactive({})
 const activeIdleRow = ref(null)
 const activeIdleCandidates = ref([])
 const activeIdleOrderKey = ref('')
@@ -1304,11 +1471,33 @@ const canSend = computed(() => (inputText.value.trim().length > 0 || !!selectedF
 const displayErpTodoRows = computed(() => erpTodoRows.value)
 const approvalToolRows = computed(() => mergeApprovalRows(approvalRows.value))
 const approvalTotalText = computed(() => Math.max(approvalToolRows.value.length, Number(approvalTotal.value) || 0))
-const approvalMaterialSections = computed(() => approvalWidgetSections(activeApprovalWidget.value).filter(isMaterialDetailSection))
+const approvalMaterialSections = computed(() => buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value))
+const approvalMoldRepairQuantitySections = computed(() => buildApprovalMoldRepairQuantitySections(activeApprovalWidget.value, activeApprovalDetail.value))
+const approvalMoldRepairQuantityRowCount = computed(() => approvalMoldRepairQuantitySections.value.reduce((total, section) => total + widgetRows(section).length, 0))
+watch(approvalMoldRepairQuantitySections, (sections) => {
+  sections.forEach((section, sectionIndex) => {
+    widgetRows(section).forEach((row, rowIndex) => {
+      const key = moldRepairRowKey(row, rowIndex, sectionIndex)
+      if (Object.prototype.hasOwnProperty.call(moldRepairQuantityDrafts, key)) return
+      const recognition = moldRepairQuantityRecognition(row)
+      const status = moldRepairQuantityStatus(row)
+      const suggestedQuantity = Number(firstText(recognition.newQty, recognition.new_qty))
+      if (!['recognized', 'confirmed_manual', 'confirmed'].includes(status) && Number.isInteger(suggestedQuantity) && suggestedQuantity > 0) {
+        moldRepairQuantityDrafts[key] = String(suggestedQuantity)
+      }
+    })
+  })
+})
 const approvalWorkflowRows = computed(() => normalizeWorkflowRows(activeApprovalDetail.value, approvalWidgetSections(activeApprovalWidget.value).filter((section) => String(section.title || '').includes(approvalLabels.workflow))))
 const approvalRecordRows = computed(() => normalizeApprovalRecords(activeApprovalDetail.value))
 const approvalSummary = computed(() => buildApprovalSummary(activeApprovalDetail.value, activeApprovalWidget.value, approvalWorkflowRows.value, activeApprovalSelected.value))
 const approvalMaterialSubtitle = computed(() => displayValue(firstText(activeApprovalWidget.value?.subtitle, activeApprovalWidget.value?.title, approvalSummary.value.headline), '设计上传提交明细'))
+const approvalItemEditSubtitle = computed(() => {
+  const item = activeApprovalEditItem.value || {}
+  const no = firstText(item.materialNo, item.material_no)
+  const name = firstText(item.materialName, item.material_name)
+  return [no, name].filter(Boolean).join(' / ') || '设计订单物料明细'
+})
 const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeIdleRow.value), `有${activeIdleCandidates.value.length}条闲置料可匹配，请确认是否使用闲置料后再下单`))
 const visibleRoleTasks = computed(() => roleQueueItems.value.filter((task) => !isApprovalLikeTask(task)))
 const activeApprovalConfig = computed(() => record(approvalConfigs.value[designApprovalErpType(activeDesignApprovalType.value)]))
@@ -1930,8 +2119,8 @@ function drawingInfoFromRemark(remark = '') {
 function orderDrawingInfo(item = {}) {
   const records = nestedRecords(item)
   const remark = drawingInfoFromRemark(firstRecordText(records, ['detailRemark', 'detail_remark', 'remark']))
-  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'previewUrl', 'preview_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.previewUrl
-  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'downloadUrl', 'download_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.downloadUrl
+  const previewUrl = firstRecordText(records, ['drawingPreviewUrl', 'drawing_preview_url', 'imagePreviewUrl', 'image_preview_url', 'dxfUrl', 'dxf_url', 'previewUrl', 'preview_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.previewUrl
+  const downloadUrl = firstRecordText(records, ['drawingDownloadUrl', 'drawing_download_url', 'imageDownloadUrl', 'image_download_url', 'dxfUrl', 'dxf_url', 'downloadUrl', 'download_url', 'fileUrl', 'file_url', 'url', 'href']) || remark.downloadUrl
   const status = firstRecordText(records, ['drawingStatus', 'drawing_status']) || remark.status
   const statusLabel = firstRecordText(records, ['drawingStatusLabel', 'drawing_status_label', 'drawingFlag', 'drawing_flag', '图纸']) || remark.statusLabel
   const fileName = firstRecordText(records, ['drawingFileName', 'drawing_file_name', 'drawingName', 'drawing_name']) || remark.fileName
@@ -1953,11 +2142,7 @@ function orderDrawingStatusClass(item = {}) { return orderDrawingStatusLabel(ite
 function orderDrawingUrl(item = {}, preferred = 'preview') {
   const info = orderDrawingInfo(item)
   const raw = preferred === 'download' ? firstText(info?.downloadUrl, info?.previewUrl) : firstText(info?.previewUrl, info?.downloadUrl)
-  if (!raw || raw.startsWith('\\\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(raw)) return raw
-  const base = String(BASE_URL || '').replace(/\/$/, '')
-  const path = raw.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveDrawingFileUrl(raw)
 }
 function orderDrawingCanPreview(item = {}) { return Boolean(orderDrawingUrl(item, 'preview')) }
 function orderDrawingCanDownload(item = {}) { return Boolean(orderDrawingUrl(item, 'download')) }
@@ -1975,6 +2160,13 @@ function downloadOrderDrawingFile(url) {
       success: resolve,
       fail: reject
     })
+  })
+}
+function openDrawingPreviewDialog(options = {}) {
+  drawingPreviewDialog.value?.open?.({
+    title: options.title || '采购图纸',
+    fileName: options.fileName || '采购图纸',
+    ...options
   })
 }
 // H5 端 DXF 图纸预览：ERP 预览接口对 CAD 图纸返回 DXF 文本，浏览器无法直接显示，
@@ -2083,68 +2275,42 @@ async function previewOrderDrawing(item = {}) {
   const fileName = orderDrawingFileName(item)
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
-    // #ifdef H5
-    const blob = await fetchDrawingBlob(url)
-    let isImage = drawingContentTypeIsImage(blob.type)
-    if (isImage === null) isImage = await sniffBlobImage(blob)
-    if (!isImage && orderDrawingIsImage(item, url)) isImage = true
+    const resolvedUrl = resolveDrawingFileUrl(url)
+    const resource = await fetchDrawingPreviewResource(resolvedUrl, { label: '图纸加载失败' })
+    const contentType = drawingResourceMimeType(resource, 'application/octet-stream')
+    const title = firstText(item.materialName, item.material_name, '采购图纸')
     uni.hideLoading()
-    if (isImage) {
-      const objectUrl = URL.createObjectURL(blob)
-      uni.previewImage({
-        current: objectUrl,
-        urls: [objectUrl],
-        fail: () => {
-          // H5 个别场景不支持 blob 预览时，退回新窗口查看
-          window.open(objectUrl, '_blank')
-        }
-      })
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
-      return
-    }
-    const dxfText = await blob.text()
-    if (!isDxfText(dxfText)) {
-      // 不是图片也不是 DXF（如未知二进制），不要再触发浏览器下载
-      toast.showToast('无法预览该图纸，请点击下载查看')
-      return
-    }
-    dxfPreviewFileName.value = fileName
-    dxfPreviewUrl.value = URL.createObjectURL(new Blob([dxfText], { type: 'application/dxf' }))
-    dxfPreviewVisible.value = true
-    return
-    // #endif
 
-    // #ifndef H5
-    const res = await downloadOrderDrawingFile(url)
-    if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
-    const filePath = res.tempFilePath || res.filePath
-    if (!filePath) throw new Error('图纸下载失败')
-    uni.hideLoading()
-    const typeIsImage = drawingResponseIsImage(res)
-    const resolvedIsImage = typeIsImage === null ? orderDrawingIsImage(item, url) || null : typeIsImage
-    if (resolvedIsImage === null) {
-      uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+    if (isImageDrawingResource({ ...resource, contentType, url: resolvedUrl, fileName }) || orderDrawingIsImage(item, url)) {
+      const previewResource = await drawingResourcePreviewUrl(resource, contentType || 'image/png', fileName)
+      if (!previewResource.imageUrl) throw new Error('图纸图片预览失败')
+      openDrawingPreviewDialog({
+        mode: 'image',
+        title,
+        fileName: drawingFileNameFromDisposition(resource, fileName),
+        imageUrl: previewResource.imageUrl,
+        releaseUrl: previewResource.releaseUrl
+      })
       return
     }
-    if (resolvedIsImage) {
-      previewDrawingImage(filePath)
+
+    const dxfText = await drawingResourceText(resource)
+    resource.text = dxfText
+    if (await isDxfDrawingResource(resource, [resolvedUrl, url, fileName])) {
+      openDrawingPreviewDialog({
+        mode: 'dxf',
+        title,
+        fileName,
+        dxfText
+      })
       return
     }
-    if (drawingResponseIsDxf(res)) {
-      // DXF/DWG 图纸小程序端无法渲染，给出明确提示而不是 openDocument 报错
-      toast.showToast('该图纸为 CAD 文件，小程序端暂不支持预览，请下载后用 CAD 软件查看')
-      return
-    }
-    if (typeof uni.openDocument !== 'function') {
-      toast.showToast('当前设备暂不支持打开该图纸')
-      return
-    }
-    uni.openDocument({
-      filePath,
-      showMenu: true,
-      fail: () => toast.showToast('当前设备可能不支持预览该图纸')
+
+    openDrawingPreviewDialog({
+      title,
+      fileName,
+      notice: '移动端暂不支持该图纸格式，请下载后使用对应软件查看。'
     })
-    // #endif
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸预览失败')
@@ -2354,6 +2520,291 @@ function isMaterialDetailSection(section = {}) {
     ['quantity', 'qty', 'num']
   ]
   return groups.filter((group) => group.some((key) => keys.has(key))).length >= 3
+}
+function approvalDetailMaterialItems(detail = {}) {
+  const safeDetail = record(detail)
+  const sources = [
+    safeDetail,
+    record(safeDetail.data),
+    record(safeDetail.payload),
+    record(safeDetail.businessDetail),
+    record(safeDetail.business_detail),
+    record(safeDetail.erpDetail),
+    record(safeDetail.erp_detail),
+    record(safeDetail.approvalOrder),
+    record(safeDetail.approval_order),
+    record(safeDetail.request),
+    record(safeDetail.requestInfo),
+    record(safeDetail.request_info)
+  ]
+  const keys = ['items', 'details', 'rows', 'materialItems', 'material_items', 'materialRows', 'material_rows', 'previewRows', 'preview_rows', 'orderItems', 'order_items', 'pendingDetails', 'pending_details']
+  for (const source of sources) {
+    for (const key of keys) {
+      const rows = normalizeList(source[key])
+      if (rows.length) return rows
+    }
+  }
+  return []
+}
+function approvalMaterialRowIdentity(row = {}) {
+  return firstText(
+    row.id,
+    row.detailId,
+    row.detail_id,
+    row.seq,
+    row.lineNo,
+    row.line_no,
+    row.materialNo,
+    row.material_no
+  )
+}
+function mergeApprovalMaterialRow(detailRows = [], row = {}) {
+  const identity = approvalMaterialRowIdentity(row)
+  if (!identity) return row
+  const detailRow = detailRows.find((candidate) => approvalMaterialRowIdentity(candidate) === identity)
+  if (!detailRow) return row
+  const merged = { ...detailRow }
+  Object.keys(row).forEach((key) => {
+    if (row[key] !== undefined && row[key] !== null) merged[key] = row[key]
+  })
+  return merged
+}
+function approvalMaterialFallbackColumns() {
+  return [
+    { key: 'seq', label: '序号' },
+    { key: 'materialNo', label: '编码' },
+    { key: 'materialName', label: '名称' },
+    { key: 'specification', label: '规格' },
+    { key: 'materialMark', label: '材质' },
+    { key: 'quantity', label: '数量' },
+    { key: 'drawingPreviewUrl', label: '图纸' },
+    { key: 'statusLabel', label: '状态' }
+  ]
+}
+function buildApprovalMoldRepairQuantitySections(widget = {}, detail = {}) {
+  const visibleKeys = new Set(['moldNo', 'materialNo', 'newQtyConfirm', 'associationStatusLabel'])
+  const sections = approvalWidgetSections(widget)
+    .filter((section) => widgetColumns(section).some((column) => ['newQtyConfirm', 'new_qty_confirm'].includes(firstText(column.key, column.prop, column.field))))
+    .map((section) => ({
+      ...section,
+      title: '修改图纸异常与数量确认',
+      columns: widgetColumns(section).filter((column) => visibleKeys.has(firstText(column.key, column.prop, column.field))),
+      rows: widgetRows(section)
+    }))
+    .filter((section) => section.rows.length)
+  if (sections.length) return sections
+
+  const fallbackRows = approvalDetailMaterialItems(detail).filter((row) => firstText(row.exceptionId, row.exception_id))
+  if (!fallbackRows.length) return []
+  return [{
+    title: '修改图纸异常与数量确认',
+    rows: fallbackRows,
+    columns: [
+      { key: 'moldNo', label: '模号' },
+      { key: 'materialNo', label: '零件号' },
+      { key: 'newQtyConfirm', label: '新图数量（PCS）' },
+      { key: 'associationStatusLabel', label: '异常关联' }
+    ]
+  }]
+}
+function approvalItemCurrentStageCode(row = {}) {
+  const detail = record(activeApprovalDetail.value)
+  const interactionValues = record(activeApprovalInteraction.value?.values)
+  const selected = record(activeApprovalSelected.value)
+  return firstText(
+    row.requestStageCode,
+    row.request_stage_code,
+    row.currentStageCode,
+    row.current_stage_code,
+    detail.requestStageCode,
+    detail.request_stage_code,
+    detail.currentStageCode,
+    detail.current_stage_code,
+    interactionValues.requestStageCode,
+    interactionValues.request_stage_code,
+    interactionValues.currentStageCode,
+    interactionValues.current_stage_code,
+    selected.requestStageCode,
+    selected.request_stage_code,
+    selected.currentStageCode,
+    selected.current_stage_code
+  ).toLowerCase()
+}
+function approvalItemEditability(row = {}) {
+  const explicitEditable = booleanLike(row.editable ?? row.isEditable ?? row.is_editable ?? row.canEdit ?? row.can_edit)
+  const explicitReason = firstText(row.editBlockedReason, row.edit_blocked_reason)
+  if (explicitEditable === true) return { editable: true, reason: '' }
+  if (explicitEditable === false && explicitReason) return { editable: false, reason: explicitReason }
+  if (managerRoleKey.value !== 'design_manager') return { editable: false, reason: explicitReason || '当前角色不允许修改设计订单明细' }
+
+  const stageCode = approvalItemCurrentStageCode(row)
+  if (['place_order', 'follow_up'].includes(stageCode)) {
+    return { editable: false, reason: '当前阶段请先联系供应商沟通修改' }
+  }
+  if (['shipping_logistics', 'receiving_inspection', 'finish_inbound', 'reconcile_launch', 'reconcile_closure', 'cancelled'].includes(stageCode)) {
+    return { editable: false, reason: '发货后禁止修改' }
+  }
+  if (['upload_import', 'approval_confirm', 'split_group', 'supplier_decision'].includes(stageCode)) {
+    return { editable: true, reason: '' }
+  }
+
+  const statusLabel = firstText(row.statusLabel, row.status_label)
+  const orderedQuantityRaw = row.orderedQuantity ?? row.ordered_quantity
+  const hasOrderedQuantity = firstText(orderedQuantityRaw) !== ''
+  const orderedQuantity = hasOrderedQuantity ? Number(orderedQuantityRaw) : null
+  if (statusLabel === zh('\\u5f85\\u4e0b\\u5355') || (orderedQuantity !== null && Number.isFinite(orderedQuantity) && orderedQuantity <= 0) || !stageCode) {
+    return { editable: true, reason: '' }
+  }
+  return { editable: false, reason: explicitReason || '当前阶段不允许修改' }
+}
+function buildApprovalMaterialSections(widget = {}, detail = {}) {
+  const detailRows = approvalDetailMaterialItems(detail)
+  const widgetSections = approvalWidgetSections(widget)
+    .filter(isMaterialDetailSection)
+    .filter((section) => widgetRows(section).length)
+    .map((section) => ({
+      ...section,
+      rows: widgetRows(section).map((row) => mergeApprovalMaterialRow(detailRows, row))
+    }))
+  if (widgetSections.length) return widgetSections
+  if (!detailRows.length) return []
+  return [{
+    title: approvalLabels.material,
+    rows: detailRows,
+    columns: approvalMaterialFallbackColumns()
+  }]
+}
+function moldRepairRowKey(row = {}, rowIndex = 0, sectionIndex = 0) {
+  const exceptionId = firstText(row.exceptionId, row.exception_id)
+  const moldNo = firstText(row.moldNo, row.mold_no)
+  const materialNo = firstText(row.materialNo, row.material_no, row.partNo, row.part_no)
+  return `${sectionIndex}:${exceptionId || `${moldNo}:${materialNo}:${rowIndex}`}`
+}
+function moldRepairQuantityRecognition(row = {}) {
+  const value = row.quantityRecognition ?? row.quantity_recognition
+  return record(value)
+}
+function moldRepairQuantityStatus(row = {}) {
+  return firstText(
+    moldRepairQuantityRecognition(row).status,
+    moldRepairQuantityRecognition(row).recognitionStatus,
+    moldRepairQuantityRecognition(row).recognition_status
+  ).toLowerCase()
+}
+function moldRepairQuantityStatusLabel(row = {}) {
+  const status = moldRepairQuantityStatus(row)
+  return {
+    recognized: '已识别',
+    confirmed_manual: '人工确认',
+    confirmed: '人工确认',
+    needs_confirmation: '待人工确认'
+  }[status] || firstText(status, '待识别')
+}
+function moldRepairConfirmedQuantity(row = {}) {
+  const status = moldRepairQuantityStatus(row)
+  const value = Number(firstText(moldRepairQuantityRecognition(row).newQty, moldRepairQuantityRecognition(row).new_qty))
+  if (!['recognized', 'confirmed_manual', 'confirmed'].includes(status) || !Number.isInteger(value) || value <= 0) return null
+  return value
+}
+function moldRepairChangeTypeLabel(row = {}) {
+  const changeType = firstText(row.changeType, row.change_type).toLowerCase()
+  if (['删除', '去除', 'delete', 'remove'].includes(changeType)) return '去除'
+  if (['添加', '新增', 'add', 'create'].includes(changeType)) return '新增'
+  return ''
+}
+function moldRepairAssociationStatus(row = {}) {
+  return firstText(row.associationStatus, row.association_status).toLowerCase()
+}
+function moldRepairAssociationStatusLabel(row = {}) {
+  const status = moldRepairAssociationStatus(row)
+  return firstText(
+    row.associationStatusLabel,
+    row.association_status_label,
+    {
+      waiting_receiver: '等待委外关联',
+      unique_matched: '已唯一匹配',
+      confirmed: '已确认权威订单',
+      multiple_matched: '已匹配多个委外单（均发送）',
+      receiver_conflict: '多个订单待确认',
+      not_applicable: '无需下游关联'
+    }[status],
+    status,
+    '-'
+  )
+}
+function moldRepairAssociationOptions(row = {}) {
+  return normalizeList(row.associationOptions || row.association_options)
+}
+function moldRepairOrderId(option = {}) {
+  return firstText(option.orderId, option.order_id)
+}
+function moldRepairOrderLabel(option = {}) {
+  const orderId = moldRepairOrderId(option)
+  const orderNo = firstText(option.orderNo, option.order_no, orderId)
+  const receiverName = firstText(option.receiverName, option.receiver_name, '未知加工商')
+  return [orderNo, receiverName].filter(Boolean).join(' · ')
+}
+async function confirmMoldRepairQuantity(row = {}, rowIndex = 0, sectionIndex = 0) {
+  const key = moldRepairRowKey(row, rowIndex, sectionIndex)
+  if (moldRepairQuantitySubmitting[key]) return
+  const exceptionId = Number(firstText(row.exceptionId, row.exception_id))
+  const newQty = Number(moldRepairQuantityDrafts[key])
+  if (!Number.isFinite(exceptionId) || exceptionId <= 0) {
+    moldRepairQuantityErrors[key] = '异常编号缺失，请刷新后重试'
+    toast.showErrorToast(moldRepairQuantityErrors[key])
+    return
+  }
+  if (!Number.isInteger(newQty) || newQty <= 0) {
+    moldRepairQuantityErrors[key] = '请输入大于 0 的整数 PCS 数量'
+    toast.showErrorToast(moldRepairQuantityErrors[key])
+    return
+  }
+
+  moldRepairQuantitySubmitting[key] = true
+  moldRepairQuantityErrors[key] = ''
+  try {
+    const response = await designUploadApi.confirmMoldRepairQuantity(exceptionId, { newQty })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '新图数量确认失败')
+    moldRepairQuantityDrafts[key] = ''
+    toast.showSuccessToast('新图数量已确认')
+    await refreshActiveApprovalDetail()
+  } catch (error) {
+    moldRepairQuantityErrors[key] = error?.message || '新图数量确认失败'
+    toast.showErrorToast(moldRepairQuantityErrors[key])
+  } finally {
+    moldRepairQuantitySubmitting[key] = false
+  }
+}
+async function confirmMoldRepairOrderLink(row = {}, option = {}, rowIndex = 0, sectionIndex = 0) {
+  const key = moldRepairRowKey(row, rowIndex, sectionIndex)
+  if (moldRepairAssociationSubmitting[key]) return
+  const exceptionId = Number(firstText(row.exceptionId, row.exception_id))
+  const orderId = Number(moldRepairOrderId(option))
+  const orderLineKey = firstText(option.orderLineKey, option.order_line_key)
+  if (!Number.isFinite(exceptionId) || exceptionId <= 0 || !Number.isFinite(orderId) || orderId <= 0 || !orderLineKey) {
+    moldRepairAssociationErrors[key] = '关联数据不完整，请刷新后重试'
+    toast.showErrorToast(moldRepairAssociationErrors[key])
+    return
+  }
+
+  moldRepairAssociationSubmitting[key] = true
+  moldRepairAssociationErrors[key] = ''
+  try {
+    const response = await designUploadApi.confirmMoldRepairOrderLink({
+      orderType: 'entrust_outsource_order',
+      orderId,
+      orderLineKey,
+      exceptionId
+    })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '修改图纸异常关联确认失败')
+    toast.showSuccessToast('异常订单关联已确认')
+    await refreshActiveApprovalDetail()
+  } catch (error) {
+    moldRepairAssociationErrors[key] = error?.message || '修改图纸异常关联确认失败'
+    toast.showErrorToast(moldRepairAssociationErrors[key])
+  } finally {
+    moldRepairAssociationSubmitting[key] = false
+  }
 }
 function approvalDetailFromState(state = {}) {
   const transfer = record(state.design_order_transfer)
@@ -3288,6 +3739,131 @@ function tableCellValue(row = {}, key = '') {
   if (key === 'idleDecision') return idleDecisionDisplay(row)
   return undefined
 }
+function approvalItemEditable(row = {}) {
+  return approvalItemEditability(row).editable && Boolean(rowDetailId(row))
+}
+function approvalItemBlockedReason(row = {}) {
+  const editability = approvalItemEditability(row)
+  if (!rowDetailId(row) && editability.editable) return '物料明细缺少标识，无法修改'
+  return editability.reason
+}
+function approvalMaterialRowLabel(row = {}) {
+  const no = firstText(row.materialNo, row.material_no, row.code, row.itemCode, row.item_code)
+  const name = firstText(row.materialName, row.material_name, row.name, row.itemName, row.item_name)
+  const seq = firstText(row.seq, row.lineNo, row.line_no)
+  return [seq ? `#${seq}` : '', no, name].filter(Boolean).join(' / ') || '物料明细'
+}
+function isApprovalDrawingColumn(column = {}) {
+  const key = firstText(column.key, column.prop, column.field).toLowerCase()
+  const label = firstText(column.label, column.title, column.name)
+  return key.includes('drawing') || key.includes('draw_') || label.includes('图纸') || label.includes('预览')
+}
+function approvalDrawingAccessStatus(row = {}) {
+  return firstText(row.drawingAccessStatus, row.drawing_access_status).toLowerCase()
+}
+function approvalDrawingCanAccess(row = {}) {
+  if (approvalDrawingAccessStatus(row) === 'unavailable') return false
+  const status = firstText(row.drawingStatus, row.drawing_status).toLowerCase()
+  return !status || ['has_drawing', 'available', 'ready', 'true', '1', '有图'].includes(status)
+}
+function approvalDrawingStatusLabel(row = {}) {
+  if (!approvalDrawingCanAccess(row)) return '图纸不可用'
+  return orderDrawingStatusLabel(row)
+}
+function approvalDrawingStatusClass(row = {}) {
+  if (!approvalDrawingCanAccess(row)) return 'approval-drawing-status unavailable'
+  return approvalDrawingStatusLabel(row) === '无图' ? 'approval-drawing-status empty' : 'approval-drawing-status ready'
+}
+function approvalDrawingCanPreview(row = {}) {
+  return approvalDrawingCanAccess(row) && orderDrawingCanPreview(row)
+}
+function approvalDrawingCanDownload(row = {}) {
+  return approvalDrawingCanAccess(row) && orderDrawingCanDownload(row)
+}
+function openApprovalMaterialItem(row = {}) {
+  if (approvalItemEditable(row)) {
+    openApprovalItemEdit(row)
+    return
+  }
+  if (approvalDrawingCanPreview(row)) {
+    previewOrderDrawing(row)
+    return
+  }
+  const reason = approvalItemBlockedReason(row)
+  if (reason) toast.showToast(reason)
+}
+function openApprovalItemEdit(row = {}) {
+  const detailId = rowDetailId(row)
+  if (!detailId) {
+    toast.showErrorToast('物料明细缺少标识，无法修改')
+    return
+  }
+  if (!approvalItemEditable(row)) {
+    toast.showErrorToast(approvalItemBlockedReason(row) || '当前物料禁止修改')
+    return
+  }
+  activeApprovalEditItem.value = row
+  approvalItemEditForm.materialMark = firstText(row.materialMark, row.material_mark)
+  approvalItemEditForm.specification = firstText(row.specification, row.spec)
+  approvalItemEditForm.modifyReason = firstText(row.modifyReason, row.modify_reason)
+  approvalItemEditPopup.value?.open('bottom')
+}
+function resetApprovalItemEdit() {
+  activeApprovalEditItem.value = null
+  approvalItemEditForm.materialMark = ''
+  approvalItemEditForm.specification = ''
+  approvalItemEditForm.modifyReason = ''
+}
+function closeApprovalItemEdit() {
+  if (!approvalItemEditSubmitting.value) approvalItemEditPopup.value?.close()
+}
+function onApprovalItemEditPopupChange(event = {}) {
+  if (!event.show && !approvalItemEditSubmitting.value) resetApprovalItemEdit()
+}
+async function saveApprovalItemEdit() {
+  if (approvalItemEditSubmitting.value) return
+  const item = activeApprovalEditItem.value
+  const detailId = rowDetailId(item)
+  if (!item || !detailId) {
+    toast.showErrorToast('物料明细缺少标识，无法修改')
+    return
+  }
+  const materialMark = firstText(approvalItemEditForm.materialMark)
+  const specification = firstText(approvalItemEditForm.specification)
+  const modifyReason = firstText(approvalItemEditForm.modifyReason)
+  if (!modifyReason) {
+    toast.showErrorToast('请填写修改原因')
+    return
+  }
+  if (materialMark === firstText(item.materialMark, item.material_mark) && specification === firstText(item.specification, item.spec)) {
+    toast.showErrorToast('未检测到变更')
+    return
+  }
+
+  approvalItemEditSubmitting.value = true
+  try {
+    const sessionId = await ensureResidentSession()
+    if (!sessionId) throw new Error('缺少设计主管会话')
+    const response = await designManagerAiConversationApi.updateDesignOrderItem(sessionId, detailId, {
+      materialMark,
+      specification,
+      modifyReason
+    })
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '修改设计订单明细失败')
+    toast.showSuccessToast('修改成功')
+    approvalItemEditPopup.value?.close()
+    try {
+      await refreshActiveApprovalDetail()
+    } catch (refreshError) {
+      toast.showErrorToast(refreshError?.message || '修改已保存，但审批详情刷新失败')
+    }
+  } catch (error) {
+    toast.showErrorToast(error?.message || '修改设计订单明细失败')
+  } finally {
+    approvalItemEditSubmitting.value = false
+    resetApprovalItemEdit()
+  }
+}
 function isIdleDecisionColumn(column = {}) {
   const key = firstText(column.key, column.prop, column.field)
   const label = firstText(column.label, column.title, column.name)
@@ -3541,6 +4117,19 @@ async function refreshActiveApprovalDetail() {
   const parsed = extractApprovalDetailResponse(res, row)
   sessionState.value = parsed.state || sessionState.value
   activeApprovalSelected.value = row
+  const currentHasMaterial = buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value)
+    .some((section) => widgetRows(section).length)
+    || buildApprovalMoldRepairQuantitySections(activeApprovalWidget.value, activeApprovalDetail.value)
+      .some((section) => widgetRows(section).length)
+  const nextHasMaterial = buildApprovalMaterialSections(parsed.widget, parsed.detail)
+    .some((section) => widgetRows(section).length)
+    || buildApprovalMoldRepairQuantitySections(parsed.widget, parsed.detail)
+      .some((section) => widgetRows(section).length)
+  if (currentHasMaterial && !nextHasMaterial) {
+    activeApprovalDetail.value = { ...record(activeApprovalDetail.value), selected: row }
+    activeApprovalInteraction.value = parsed.interaction || activeApprovalInteraction.value
+    return
+  }
   activeApprovalDetail.value = { ...parsed.detail, selected: row }
   activeApprovalWidget.value = parsed.widget
   activeApprovalInteraction.value = parsed.interaction
@@ -5224,6 +5813,30 @@ onUnload(stopDesignImportSessionPolling)
 .approval-detail-grid text:last-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .approval-section { margin-top:20rpx; display:grid; gap:10rpx; }
 .section-title { color:#0f172a; font-size:25rpx; font-weight:900; }
+.approval-mold-repair-section { padding:14rpx; border:1rpx solid #fed7aa; border-radius:12rpx; background:#fffaf5; box-sizing:border-box; }
+.approval-mold-repair-section-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.approval-mold-repair-section-head > text:last-child { color:#9a3412; font-size:20rpx; font-weight:800; }
+.approval-mold-repair-section-list { display:grid; gap:12rpx; }
+.approval-mold-repair-item { padding:14rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff; display:grid; gap:14rpx; }
+.approval-mold-repair-item-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8rpx; }
+.approval-mold-repair-item-meta view { min-width:0; padding:10rpx; border-radius:8rpx; background:#fff7ed; display:grid; gap:4rpx; }
+.approval-mold-repair-item-meta text:first-child { color:#9a3412; font-size:19rpx; }
+.approval-mold-repair-item-meta text:last-child { color:#431407; font-size:21rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.approval-mold-repair-item-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
+.approval-mold-repair-action-block { min-width:0; padding:12rpx; border:1rpx solid #e2e8f0; border-radius:9rpx; background:#f8fafc; display:grid; align-content:start; gap:8rpx; }
+.approval-mold-repair-action-label { color:#475569; font-size:20rpx; font-weight:900; }
+.approval-mold-repair-confirmed { min-height:66rpx; display:grid; align-content:center; gap:3rpx; }
+.approval-mold-repair-confirmed text:first-child { color:#047857; font-size:24rpx; font-weight:900; }
+.approval-mold-repair-confirmed text:last-child,.approval-mold-repair-association-status { color:#64748b; font-size:19rpx; line-height:1.35; word-break:break-word; }
+.approval-mold-repair-quantity-editor { display:flex; align-items:center; gap:8rpx; }
+.approval-mold-repair-quantity-editor input { flex:1; min-width:0; height:58rpx; padding:0 10rpx; border:1rpx solid #cbd5e1; border-radius:8rpx; background:#fff; color:#0f172a; font-size:22rpx; box-sizing:border-box; }
+.approval-mold-repair-quantity-editor button { flex:0 0 auto; min-width:108rpx; height:58rpx; margin:0; padding:0 10rpx; border:0; border-radius:8rpx; background:#2563eb; color:#fff; font-size:19rpx; font-weight:900; }
+.approval-mold-repair-quantity-editor button[disabled] { opacity:.55; }
+.approval-mold-repair-association-options { display:grid; gap:8rpx; }
+.approval-mold-repair-association-options button { width:100%; min-height:52rpx; margin:0; padding:8rpx 10rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#1d4ed8; font-size:19rpx; line-height:1.3; font-weight:900; text-align:left; word-break:break-word; }
+.approval-mold-repair-association-options button[disabled] { opacity:.55; }
+.approval-mold-repair-error { color:#b91c1c; font-size:18rpx; line-height:1.35; word-break:break-word; }
+.approval-mold-repair-muted { color:#94a3b8; font-size:19rpx; }
 .approval-empty { padding:18rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; color:#64748b; font-size:22rpx; line-height:1.45; }
 .approval-record-list { display:grid; gap:12rpx; }
 .approval-record-card { position:relative; padding:14rpx 16rpx 14rpx 24rpx; border:1rpx solid #e2e8f0; border-radius:10rpx; background:#f8fafc; display:grid; gap:6rpx; }
@@ -5266,6 +5879,39 @@ onUnload(stopDesignImportSessionPolling)
 .approval-material-section-head text:first-child { color:#0f172a; font-size:25rpx; font-weight:900; }
 .approval-material-section-head text:last-child { color:#64748b; font-size:20rpx; }
 .approval-material-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
+.approval-material-row-wrap { border-bottom:1rpx solid #e2e8f0; }
+.approval-material-row-wrap:last-child { border-bottom:0; }
+.approval-material-row { background:#fff; }
+.approval-material-row:active { background:#f8fbff; }
+.approval-material-row-footer { min-height:62rpx; padding:10rpx 12rpx; border-top:1rpx solid #eef2f7; background:#f8fbff; display:flex; align-items:center; gap:8rpx; box-sizing:border-box; }
+.approval-material-row-hint { flex:1; min-width:0; display:grid; gap:3rpx; }
+.approval-material-row-hint text:first-child { color:#334155; font-size:20rpx; line-height:1.35; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-material-row-hint text:last-child { color:#b45309; font-size:18rpx; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-material-action { flex:0 0 auto; min-width:74rpx; height:44rpx; min-height:44rpx; margin:0; padding:0 12rpx; border-radius:8rpx; font-size:19rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.approval-material-action.edit { border:1rpx solid #2563eb; background:#2563eb; color:#fff; }
+.approval-material-action.preview { border:1rpx solid #bfdbfe; background:#eff6ff; color:#2563eb; }
+.approval-material-action.download { border:1rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
+.approval-drawing-cell { width:100%; min-width:0; display:flex; align-items:center; gap:8rpx; flex-wrap:wrap; }
+.approval-drawing-status { color:#64748b; font-size:19rpx; line-height:1.3; }
+.approval-drawing-status.ready { color:#047857; font-weight:900; }
+.approval-drawing-status.unavailable { color:#b91c1c; }
+.approval-drawing-action { flex:0 0 auto; min-height:40rpx; height:40rpx; margin:0; padding:0 10rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:18rpx; font-weight:900; }
+.approval-item-edit-popup { height:72vh; padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom)); border-radius:24rpx 24rpx 0 0; background:#fff; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; }
+.approval-item-edit-body { flex:1; min-height:0; padding-top:18rpx; }
+.approval-item-edit-context { padding:14rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
+.approval-item-edit-context view { min-width:0; display:grid; gap:4rpx; }
+.approval-item-edit-context text:first-child { color:#64748b; font-size:20rpx; }
+.approval-item-edit-context text:last-child { color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.approval-item-edit-field { margin-top:14rpx; display:grid; gap:7rpx; }
+.approval-item-edit-field > text { color:#334155; font-size:22rpx; font-weight:900; }
+.approval-item-edit-field .required-label::after { content:' *'; color:#dc2626; }
+.approval-item-edit-field input,.approval-item-edit-field textarea { width:100%; min-height:64rpx; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#f8fafc; color:#0f172a; font-size:23rpx; line-height:1.45; box-sizing:border-box; }
+.approval-item-edit-field textarea { min-height:128rpx; padding-top:12rpx; padding-bottom:12rpx; }
+.approval-item-edit-actions { flex:0 0 auto; padding-top:16rpx; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
+.approval-item-edit-actions button { height:70rpx; min-height:70rpx; margin:0; border-radius:12rpx; font-size:25rpx; font-weight:900; }
+.approval-item-edit-cancel { border:1rpx solid #dbe4ef; background:#f8fafc; color:#334155; }
+.approval-item-edit-save { border:0; background:#2563eb; color:#fff; }
+.approval-item-edit-actions button[disabled] { opacity:.55; }
 .idle-decision-dialog { width:640rpx; max-width:92vw; max-height:78vh; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 80rpx rgba(15,23,42,.22); display:flex; flex-direction:column; overflow:hidden; }
 .idle-decision-head { flex:0 0 auto; padding:20rpx 20rpx 16rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
 .idle-decision-head view { min-width:0; display:grid; gap:6rpx; }

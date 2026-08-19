@@ -182,6 +182,15 @@ export const designUploadApi = {
     }
   },
 
+  async confirmMoldRepairOrderLink(data = {}) {
+    try {
+      const response = await http.post('/design/upload/mold-repair/order-link/confirm', data, { timeout: TIMEOUT })
+      return normalizeResponse(response, '修改图纸异常关联确认成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '修改图纸异常关联确认失败', { data: {} })
+    }
+  },
+
   async confirmImport(data = {}) {
     try {
       const response = await http.post('/design/upload/confirm-import', data, { timeout: TIMEOUT })
