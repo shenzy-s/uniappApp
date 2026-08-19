@@ -1988,8 +1988,91 @@ watch(dxfPreviewVisible, (visible) => {
   dxfPreviewUrl.value = ''
   dxfPreviewFileName.value = ''
 })
-function previewDrawingImage(filePath) {
-  uni.previewImage({ current: filePath, urls: [filePath], fail: () => toast.showToast('图纸预览失败') })
+function previewDrawingImage(filePath, options = {}) {
+  const { fallbackOpen = false } = options
+  uni.previewImage({
+    current: filePath,
+    urls: [filePath],
+    fail: () => {
+      if (fallbackOpen && typeof uni.openDocument === 'function') {
+        uni.openDocument({ filePath, showMenu: true, fail: () => toast.showToast('当前设备可能不支持预览该图纸') })
+        return
+      }
+      toast.showToast('图纸预览失败')
+    }
+  })
+}
+async function previewDrawingFile(url, options = {}) {
+  const { isImageByUrl = () => false, fileName = '' } = options
+  uni.showLoading({ title: '加载图纸', mask: true })
+  try {
+    // #ifdef H5
+    const blob = await fetchDrawingBlob(url)
+    let isImage = drawingContentTypeIsImage(blob.type)
+    if (isImage === null) isImage = await sniffBlobImage(blob)
+    if (!isImage && isImageByUrl()) isImage = true
+    uni.hideLoading()
+    if (isImage) {
+      const objectUrl = URL.createObjectURL(blob)
+      uni.previewImage({
+        current: objectUrl,
+        urls: [objectUrl],
+        fail: () => {
+          // H5 个别场景不支持 blob 预览时，退回新窗口查看
+          window.open(objectUrl, '_blank')
+        }
+      })
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+      return
+    }
+    const dxfText = await blob.text()
+    if (!isDxfText(dxfText)) {
+      // 不是图片也不是 DXF（如未知二进制），不要再触发浏览器下载
+      toast.showToast('无法预览该图纸，请点击下载查看')
+      return
+    }
+    dxfPreviewFileName.value = fileName
+    dxfPreviewUrl.value = URL.createObjectURL(new Blob([dxfText], { type: 'application/dxf' }))
+    dxfPreviewVisible.value = true
+    return
+    // #endif
+
+    // #ifndef H5
+    const res = await downloadOrderDrawingFile(url)
+    if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
+    const filePath = res.tempFilePath || res.filePath
+    if (!filePath) throw new Error('图纸下载失败')
+    uni.hideLoading()
+    const typeIsImage = drawingResponseIsImage(res)
+    const resolvedIsImage = typeIsImage === null ? isImageByUrl() || null : typeIsImage
+    if (resolvedIsImage === null) {
+      // 无法判断类型时先按图片预览，失败再退回文档打开
+      previewDrawingImage(filePath, { fallbackOpen: true })
+      return
+    }
+    if (resolvedIsImage) {
+      previewDrawingImage(filePath)
+      return
+    }
+    if (drawingResponseIsDxf(res)) {
+      // DXF/DWG 图纸小程序端无法渲染，给出明确提示而不是 openDocument 报错
+      toast.showToast('该图纸为 CAD 文件，小程序端暂不支持预览，请下载后用 CAD 软件查看')
+      return
+    }
+    if (typeof uni.openDocument !== 'function') {
+      toast.showToast('当前设备暂不支持打开该图纸')
+      return
+    }
+    uni.openDocument({
+      filePath,
+      showMenu: true,
+      fail: () => toast.showToast('当前设备可能不支持预览该图纸')
+    })
+    // #endif
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸预览失败')
+  }
 }
 async function previewOrderDrawing(item = {}) {
   const url = orderDrawingUrl(item, 'preview')

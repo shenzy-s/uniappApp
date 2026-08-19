@@ -79,6 +79,28 @@ test('standalone upload page guards processing state and clears polling', () => 
   assert.match(uploadPage, /currentCard\.drawingProcessing/)
 })
 
+test('mobile confirm-import payload matches the strict Web request contract', () => {
+  const submitImport = uploadPage.match(/async function submitImport\([\s\S]*?\n}\n\nfunction resolveDesignApprovalProcessCode/)?.[0]
+  assert.ok(submitImport)
+  assert.match(submitImport, /allowDuplicate = false/)
+  assert.match(submitImport, /allowDuplicate,/)
+  assert.doesNotMatch(submitImport, /totalQuantity:/)
+  assert.doesNotMatch(submitImport, /approverOverrides/)
+  assert.match(uploadPage, /const success = await submitImport\(\{ allowDuplicate: allowDuplicateImport\.value \}\)/)
+  assert.match(uploadPage, /allowDuplicateImport\.value = true/)
+})
+
+test('completed drawing uploads restore importability and clear the processing notice', () => {
+  assert.match(
+    uploadPage,
+    /const completed = normalizeCard\([\s\S]*?drawingProcessingStatus: 'completed',[\s\S]*?drawingProcessingMessage: '',[\s\S]*?parseCanImport: true,[\s\S]*?statusText: '',/
+  )
+  assert.match(
+    uploadPage,
+    /if \(parsedCard\.drawingProcessing\) \{\s*applyCard\(parsedCard\)\s*startDrawingStatusPolling\(parsedCard\.sessionId\)/
+  )
+})
+
 test('mobile upload exposes the same staged drawing progress as Web', () => {
   assert.match(uploadPage, /const DRAWING_PHASE_PERCENT = \{/)
   assert.match(uploadPage, /const DRAWING_PROGRESS_STEPS = \[/)

@@ -878,6 +878,7 @@ const approvalLaunchConfig = ref(null)
 const approvalOverrideForm = reactive({})
 const approvalPickerFilters = reactive({})
 const openPickerNodeCode = ref('')
+const allowDuplicateImport = ref(false)
 const drawingStatusTimers = new Map()
 const drawingStatusRequests = new Set()
 const drawingStatusGenerations = new Map()
@@ -1541,6 +1542,9 @@ async function refreshDrawingStatus(sessionId, generation = drawingStatusGenerat
       ...result,
       drawingProcessing: false,
       drawingProcessingStatus: 'completed',
+      drawingProcessingMessage: '',
+      parseCanImport: true,
+      statusText: '',
       progressPercent: 100,
     })
     stopDrawingStatusPolling(id)
@@ -1641,6 +1645,7 @@ function applyRepairCard(source, fileName) {
 
 function clearResult() {
   stopAllDrawingStatusPolling()
+  allowDuplicateImport.value = false
   Object.assign(currentCard, createEmptyCard())
   Object.assign(repairCard, createEmptyRepairCard())
   previewRows.value = []
@@ -1931,7 +1936,7 @@ async function uploadSelectedFile(file) {
         return
       }
       if (parsedCard.drawingProcessing) {
-        applyCard({ ...parsedCard, statusText: parsedCard.drawingProcessingMessage || '图纸匹配与归档处理中' })
+        applyCard(parsedCard)
         startDrawingStatusPolling(parsedCard.sessionId)
         toast.showSuccessToast('文件已解析，正在后台处理图纸')
         return
@@ -1953,6 +1958,7 @@ async function uploadSelectedFile(file) {
 
 async function confirmImport() {
   if (!canConfirmImport.value || submitting.value) return
+  allowDuplicateImport.value = false
   if (currentCard.drawingProcessing) {
     toast.showToast(currentCard.drawingProcessingMessage || '图纸处理完成后才能导入')
     return
@@ -1963,6 +1969,7 @@ async function confirmImport() {
       '确认导入'
     )
     if (!confirmed) return
+    allowDuplicateImport.value = true
   }
   const checkedCard = await validateCurrentCard(currentCard)
   applyCard(checkedCard)
@@ -2015,22 +2022,16 @@ async function submitApprovalPicker() {
     toast.showErrorToast(`请选择“${launchNodeName(missingNode)}”的审批人员`)
     return
   }
-  const approverOverrides = selectableApprovalNodes.value
-    .map((node) => ({
-      nodeCode: launchNodeCode(node),
-      userIds: [Number(approvalOverrideForm[launchNodeCode(node)])].filter(Boolean),
-    }))
-    .filter((item) => item.userIds.length)
   approvalSubmitting.value = true
   try {
-    await submitImport(approverOverrides)
-    closeApprovalPicker()
+    const success = await submitImport({ allowDuplicate: allowDuplicateImport.value })
+    if (success) closeApprovalPicker()
   } finally {
     approvalSubmitting.value = false
   }
 }
 
-async function submitImport(approverOverrides = []) {
+async function submitImport({ allowDuplicate = false } = {}) {
   submitting.value = true
   try {
     const response = await designUploadApi.confirmImport({
@@ -2043,8 +2044,7 @@ async function submitImport(approverOverrides = []) {
       expectedDate: currentCard.expectedDate || '',
       purchaseReason: currentCard.purchaseReason || '',
       remark: currentCard.remark || '',
-      totalQuantity: currentCard.totalQuantity,
-      approverOverrides,
+      allowDuplicate,
       previewRows: currentCard.previewRows,
     })
     if (response.code !== API_CODE_SUCCESS) {
@@ -2055,6 +2055,7 @@ async function submitImport(approverOverrides = []) {
     currentCard.requestNo = data.draftNo ?? data.draft_no ?? data.requestNo ?? data.request_no ?? ''
     currentCard.statusText = data.message || '已确认导入'
     toast.showSuccessToast(currentCard.statusText)
+    return true
   } finally {
     submitting.value = false
   }
