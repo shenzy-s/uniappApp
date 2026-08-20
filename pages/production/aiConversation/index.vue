@@ -2002,6 +2002,53 @@
               </view>
             </view>
           </view>
+          <view v-else-if="activePreplanSection.variant === 'preplan'" class="preplan-dialog-section">
+            <view v-for="group in activePreplanReasonGroups" :key="group.reason" class="preplan-skip-group">
+              <view class="preplan-skip-summary" @click="toggleSkippedGroup(group.reason)">
+                <text>{{ group.reason }}</text>
+                <view>
+                  <text>{{ group.rows.length }} 个工单</text>
+                  <uni-icons :type="openedSkippedGroups.includes(group.reason) ? 'up' : 'down'" size="15" color="#64748b" />
+                </view>
+              </view>
+              <view v-if="openedSkippedGroups.includes(group.reason)" class="preplan-skip-list">
+                <view v-for="(row, index) in group.rows" :key="`preplan-${group.reason}-${index}`" class="preplan-detail-card">
+                  <view class="preplan-detail-summary" @click="toggleSkippedGroup(costSheetPreplanDialogRowKey(group.reason, row, index))">
+                    <text>{{ costSheetPreplanDialogOrderLabel(row) }}</text>
+                    <view>
+                      <text>{{ costSheetPreplanDialogPartLabel(row) }}</text>
+                      <uni-icons :type="openedSkippedGroups.includes(costSheetPreplanDialogRowKey(group.reason, row, index)) ? 'up' : 'down'" size="15" color="#64748b" />
+                    </view>
+                  </view>
+                  <view v-if="openedSkippedGroups.includes(costSheetPreplanDialogRowKey(group.reason, row, index))" class="preplan-detail-body">
+                    <text class="preplan-detail-title">{{ costSheetPreplanDialogPrimaryLabel(row) }}</text>
+                    <text v-if="costSheetPreplanDialogStatus(row)" class="preplan-detail-subtitle">{{ costSheetPreplanDialogStatus(row) }}</text>
+                    <text v-if="costSheetPreplanDialogSharedText(row)" class="preplan-detail-subtitle">{{ costSheetPreplanDialogSharedText(row) }}</text>
+                    <view class="preplan-detail-meta">
+                      <text v-if="costSheetPreplanDialogPreplanNo(row)">预排产编号：{{ costSheetPreplanDialogPreplanNo(row) }}</text>
+                      <text>零件号：{{ costSheetPreplanDialogPartLabel(row) }}</text>
+                    </view>
+                    <view class="preplan-operation-fold">
+                      <view class="preplan-operation-fold-summary" @click="toggleSkippedGroup(costSheetPreplanDialogOperationKey(group.reason, row, index))">
+                        <text>工序明细</text>
+                        <view>
+                          <text>{{ costSheetPreplanOperations(row).length }} 道</text>
+                          <uni-icons :type="openedSkippedGroups.includes(costSheetPreplanDialogOperationKey(group.reason, row, index)) ? 'up' : 'down'" size="15" color="#64748b" />
+                        </view>
+                      </view>
+                      <view v-if="openedSkippedGroups.includes(costSheetPreplanDialogOperationKey(group.reason, row, index)) && costSheetPreplanOperations(row).length" class="preplan-operation-list">
+                        <view v-for="(operation, opIndex) in costSheetPreplanOperations(row)" :key="`preplan-operation-${index}-${opIndex}`" class="preplan-operation-row">
+                          <text>工序：{{ costSheetOperationText(operation) }}</text>
+                          <text>设备：{{ costSheetOperationDeviceText(operation) }}</text>
+                        </view>
+                      </view>
+                      <view v-else-if="openedSkippedGroups.includes(costSheetPreplanDialogOperationKey(group.reason, row, index))" class="preplan-operation-empty">暂无工序明细</view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
           <view v-else class="preplan-dialog-section">
             <view v-for="(row, index) in activePreplanRows" :key="`preplan-dialog-${index}`" class="preplan-detail-card">
               <text class="preplan-detail-title">{{ costSheetPreplanRowTitle(row) }}</text>
@@ -2771,6 +2818,7 @@ const selectedPickerRows = computed(() => {
 })
 const activePreplanRows = computed(() => normalizeList(activePreplanSection.value?.rows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
+const activePreplanReasonGroups = computed(() => costSheetPreplanGroupRowsByReason(activePreplanRows.value))
 const canSubmitPreplanDue = computed(() => {
   if (preplanDueSubmitting.value) return false
   const rows = activePreplanRows.value
@@ -10306,9 +10354,21 @@ function costSheetFormalRows(result = {}) {
   if (rows.length) return rows
   return normalizeList(formalResult.generatedOrderNos || formalResult.generated_order_nos).map((orderNo) => ({ orderNo }))
 }
+function costSheetPreplanSessionCount(result = {}) {
+  const summary = costSheetPreplanSummary(result)
+  return costSheetOptionalCount(
+    summary,
+    'preplanSessionCount',
+    'preplan_session_count',
+    'sessionCount',
+    'session_count',
+    'generatedSessionCount',
+    'generated_session_count'
+  ) ?? costSheetPreplanSessionRows(result).length
+}
 function costSheetPreplanStats(result = {}) {
   const summary = costSheetPreplanSummary(result)
-  const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
+  const generated = costSheetPreplanDetailRows(result)
   const formalRows = costSheetFormalRows(result)
   const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count')
   const approvalRows = costSheetApprovalRows(result)
@@ -10321,6 +10381,7 @@ function costSheetPreplanStats(result = {}) {
   return [
     { label: '预排方式', value: preplanGranularity },
     { label: '求解器', value: solverLabel },
+    { label: '预排会话', value: costSheetPreplanSessionCount(result) },
     { label: '文件', value: fileCount },
     { label: '文件失败', value: failedFileCount },
     { label: '识别', value: costSheetCount(summary, 'totalRows', 'total_rows') },
@@ -10401,8 +10462,38 @@ function costSheetPreplanSessionRows(result = {}) {
     sequence: index + 1
   }))
 }
-function costSheetApprovalRows(result = {}) {
+function costSheetPreplanDetailRows(result = {}) {
+  const formalResult = record(result.formalResult || result.formal_result) || {}
+  const topLevel = normalizeList(result.preplanDetails || result.preplan_details)
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
+  const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
+    ? normalizeList(result.retainedPreplans || result.retained_preplans)
+    : normalizeList(formalResult.retainedDetails || formalResult.retained_details)
+  const primary = topLevel.length ? topLevel : generated
+  return costSheetMergePreplanRows(primary, retained)
+}
+function costSheetMergePreplanRows(...groups) {
+  const rows = new Map()
+  let fallbackIndex = 0
+  groups.forEach((group) => {
+    normalizeList(group).forEach((row) => {
+      const preplanNo = firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no)
+      const preplanId = firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id)
+      const partId = firstText(row.partId, row.part_id)
+      const key = preplanNo
+        ? `preplan:${preplanNo}`
+        : preplanId
+          ? `preplan-id:${preplanId}`
+          : partId
+            ? `part:${partId}`
+            : `row:${fallbackIndex++}`
+      rows.set(key, { ...(rows.get(key) || {}), ...row })
+    })
+  })
+  return Array.from(rows.values())
+}
+function costSheetApprovalRows(result = {}) {
+  const generated = costSheetPreplanDetailRows(result)
   const formalResult = record(result.formalResult || result.formal_result) || {}
   const retained = normalizeList(result.retainedPreplans || result.retained_preplans).length
     ? normalizeList(result.retainedPreplans || result.retained_preplans)
@@ -10414,8 +10505,9 @@ function costSheetApprovalRows(result = {}) {
 }
 function costSheetPreplanSections(result = {}) {
   const summary = costSheetPreplanSummary(result)
-  const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
+  const generated = costSheetPreplanDetailRows(result)
   const sessions = costSheetPreplanSessionRows(result)
+  const sessionCount = costSheetPreplanSessionCount(result)
   const fileRows = costSheetPreplanFileRows(result)
   const formalRows = costSheetFormalRows(result)
   const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count') ?? formalRows.length
@@ -10423,9 +10515,10 @@ function costSheetPreplanSections(result = {}) {
   const skipped = normalizeList(result.skippedDetails || result.skipped_details)
   const suggested = approvals.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0).length
   const approvalItemCount = approvals.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0) || approvals.length
+  const generatedCount = costSheetOptionalCount(summary, 'generatedPreplanCount', 'generated_preplan_count') ?? generated.length
   const sections = [
-    { title: '预排产明细', rows: generated, count: generated.length, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
-    { title: '预排会话', rows: sessions, count: sessions.length, actionText: '打开弹窗', emptyText: '暂无预排会话', variant: 'session' },
+    { title: '预排产明细', rows: generated, count: generated.length || generatedCount, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
+    { title: '完整预排结果', rows: sessions, count: sessionCount, actionText: '读取权威会话', emptyText: '暂无完整预排结果', variant: 'session' },
     { title: '批次文件处理结果', rows: fileRows, count: fileRows.length, actionText: '打开弹窗', emptyText: '暂无批次文件处理结果', variant: 'file' },
     { title: '正式排产', rows: formalRows, count: formalCount, actionText: '打开弹窗', emptyText: '暂无正式排产明细', variant: 'formal' },
     { title: '批次审批与正式排程', rows: approvals, count: approvalItemCount, actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗', extra: suggested ? `${approvals.length} 个关联工单` : '', emptyText: '暂无可审批转正式排产的工单', variant: 'approval' },
@@ -10790,6 +10883,48 @@ function costSheetPreplanGroupSkippedRows(rows = []) {
   })
   return Array.from(map.values()).sort((left, right) => right.rows.length - left.rows.length)
 }
+function costSheetPreplanReasonCategory(row = {}) {
+  const reason = firstText(
+    row.reasonCategory,
+    row.reason_category,
+    row.formalBlockReason,
+    row.formal_block_reason,
+    row.blockReason,
+    row.block_reason,
+    row.reason,
+    row.message,
+    row.status,
+    '未说明原因'
+  )
+  const normalized = reason.replace(/\s+/g, '')
+  const materialStatus = firstText(row.materialStatus, row.material_status).toLowerCase()
+  if (materialStatus.includes('shortage') || materialStatus.includes('not_ready') || /物料.*(未齐套|非齐套|缺口|不足)|缺料/.test(normalized)) {
+    return { key: 'material_shortage', label: '物料未齐套' }
+  }
+  if (/等待委外.*交期|委外交期.*(待确认|未确认)/.test(normalized)) {
+    return { key: 'outsource_due_pending', label: '等待委外交期确认' }
+  }
+  if (/NC.*(缺少|未上传|不存在)|缺少.*NC/.test(normalized)) {
+    return { key: 'nc_missing', label: '缺少 NC 数据' }
+  }
+  if (/工艺.*(缺少|未配置|不存在)|缺少.*工艺/.test(normalized)) {
+    return { key: 'process_missing', label: '缺少工艺路线' }
+  }
+  if (/已转正式|转正式.*(成功|完成)|正式工单/.test(normalized)) {
+    return { key: 'formalized', label: '已转正式工单' }
+  }
+  return { key: `reason:${reason}`, label: reason }
+}
+function costSheetPreplanGroupRowsByReason(rows = []) {
+  const map = new Map()
+  normalizeList(rows).forEach((row) => {
+    const category = costSheetPreplanReasonCategory(row)
+    const group = map.get(category.key) || { key: category.key, reason: category.label, rows: [] }
+    group.rows.push(row)
+    map.set(category.key, group)
+  })
+  return Array.from(map.values()).sort((left, right) => right.rows.length - left.rows.length)
+}
 function costSheetPreplanOperations(row = {}) {
   return normalizeList(row.operationItems || row.operation_items || row.operations || row.operationDetails || row.operation_details || row.operationList || row.operation_list || row.processes || row.process_list || row.routeOperations || row.route_operations)
 }
@@ -10881,6 +11016,68 @@ function costSheetPreplanRowTitle(row = {}) {
   ]
     .filter(Boolean)
     .join(' / ') || displayValue(firstText(row.title, row.name), '-')
+}
+function costSheetPreplanDialogOrderLabel(row = {}) {
+  const workOrderNo = firstText(row.workOrderNo, row.work_order_no, row.convertedWorkOrderNo, row.converted_work_order_no, row.orderNo, row.order_no)
+  const preplanNo = firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no)
+  if (workOrderNo) return `正式工单 ${workOrderNo}`
+  if (preplanNo) return `预排产工单 ${preplanNo}`
+  return costSheetPreplanRowTitle(row)
+}
+function costSheetPreplanDialogPartLabel(row = {}) {
+  return firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.itemNo, row.item_no, row.itemCode, row.item_code, '-')
+}
+function costSheetPreplanDialogPreplanNo(row = {}) {
+  return firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no)
+}
+function costSheetPreplanDialogPrimaryLabel(row = {}) {
+  return [
+    firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code),
+    costSheetPreplanDialogPartLabel(row),
+    firstText(row.partName, row.part_name, row.itemName, row.item_name),
+    costSheetPreplanDialogPreplanNo(row)
+  ].filter((item) => item && item !== '-').join(' / ') || costSheetPreplanDialogOrderLabel(row)
+}
+function costSheetPreplanDialogStatus(row = {}) {
+  const raw = firstText(
+    row.reason,
+    row.formalBlockReason,
+    row.formal_block_reason,
+    row.blockReason,
+    row.block_reason,
+    row.message,
+    row.status
+  )
+  if (!raw) return ''
+  const text = /等待委外.*转正式排产/.test(raw)
+    ? '等待委外交期确认后随整批预排产转正式排产'
+    : raw
+  return firstText(row.workOrderNo, row.work_order_no, row.convertedWorkOrderNo, row.converted_work_order_no)
+    ? `转正式结果：${text}`
+    : `暂不能转正式工单：${text}`
+}
+function costSheetPreplanDialogSharedText(row = {}) {
+  const members = normalizeList(row.sharedMembers || row.shared_members)
+  const count = Math.max(numberValue(firstText(row.sharedMemberCount, row.shared_member_count), 0), members.length)
+  if (!count) return ''
+  const codes = members
+    .map((item) => firstText(item.partNo, item.part_no, item.partCode, item.part_code))
+    .filter(Boolean)
+  const suffix = codes.length ? `（${codes.slice(0, 6).join('、')}${codes.length > 6 ? '...' : ''}）` : ''
+  return `拼料成员：已随共料主板纳入 ${count} 个${suffix}`
+}
+function costSheetPreplanDialogRowKey(groupReason = '', row = {}, index = 0) {
+  return [
+    'preplan-row',
+    groupReason,
+    firstText(row.preplanNo, row.preplan_no, row.preplanOrderNo, row.preplan_order_no),
+    firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id),
+    firstText(row.partNo, row.part_no, row.partId, row.part_id),
+    index
+  ].filter((item) => item !== '').join(':')
+}
+function costSheetPreplanDialogOperationKey(groupReason = '', row = {}, index = 0) {
+  return `operation:${costSheetPreplanDialogRowKey(groupReason, row, index)}`
 }
 function costSheetPreplanPartLabel(row = {}) {
   const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.itemNo, row.item_no, row.itemCode, row.item_code)
@@ -11480,9 +11677,21 @@ onUnload(() => {
 .preplan-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 26rpx 24rpx; box-sizing:border-box; background:#fff; }
 .preplan-dialog-empty { padding:40rpx 24rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#f8fafc; color:#64748b; font-size:24rpx; text-align:center; }
 .preplan-detail-card { padding:18rpx; margin-bottom:14rpx; border-radius:14rpx; background:#f1f5f9; box-sizing:border-box; }
+.preplan-detail-summary { min-height:58rpx; padding:0 14rpx; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.preplan-detail-summary > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-detail-summary > view { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.preplan-detail-summary > view text { max-width:150rpx; color:#64748b; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-detail-body { margin-top:10rpx; padding:14rpx; border-radius:12rpx; background:#eef3f8; box-sizing:border-box; }
 .preplan-detail-title { display:block; color:#0f172a; font-size:24rpx; line-height:1.35; font-weight:900; word-break:break-word; }
 .preplan-detail-subtitle { display:block; margin-top:8rpx; color:#334155; font-size:21rpx; line-height:1.35; word-break:break-word; }
 .preplan-detail-part { display:block; margin-top:10rpx; color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:800; word-break:break-word; }
+.preplan-detail-meta { margin-top:12rpx; display:flex; flex-wrap:wrap; gap:8rpx 18rpx; }
+.preplan-detail-meta text { color:#0f172a; font-size:21rpx; font-weight:800; line-height:1.35; }
+.preplan-operation-fold { margin-top:14rpx; border:1rpx solid #d6e4f3; border-radius:10rpx; background:#fff; overflow:hidden; }
+.preplan-operation-fold-summary { min-height:58rpx; padding:0 14rpx; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.preplan-operation-fold-summary > text { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-operation-fold-summary > view { display:flex; align-items:center; gap:8rpx; }
+.preplan-operation-fold-summary > view text { color:#64748b; font-size:21rpx; }
 .preplan-operation-list { margin-top:14rpx; padding-left:12rpx; border-left:2rpx solid #d6e4f3; display:grid; gap:8rpx; }
 .preplan-operation-row { min-height:56rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; align-items:center; box-sizing:border-box; }
 .preplan-operation-row + .preplan-operation-row { margin-top:8rpx; }

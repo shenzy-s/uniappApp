@@ -221,6 +221,15 @@
               "softinputMode": "adjustResize"
             }
           }
+        },
+        {
+          "path": "teamLeaderAiConversation/index",
+          "style": {
+            "navigationBarTitleText": "班组长AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
         }
       ]
     },
