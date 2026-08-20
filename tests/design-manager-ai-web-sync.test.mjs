@@ -127,6 +127,11 @@ test("mold manager mobile attached order costing uses the authoritative ERP work
   assert.match(attachedCostingPopupSource, /updatePopupMetrics/, "the mp-weixin costing sheet should get a runtime pixel height");
   assert.match(attachedCostingPopupSource, /\.costing-scroll \{ position:absolute;[\s\S]*bottom:106rpx/, "the costing scroll region should be pinned between header and footer");
   assert.match(attachedCostingPopupSource, /returnReasonError/, "empty return reason should show a complete inline error");
+  assert.match(attachedCostingPopupSource, /<view v-if="confirmDialog\.visible" class="costing-confirm-layer"/, "costing confirmations should render inside the active costing layer");
+  assert.match(attachedCostingPopupSource, /\.costing-confirm-layer \{[^}]*z-index:4/, "costing confirmations must sit above the costing sheet");
+  assert.match(attachedCostingPopupSource, /requestCostingConfirm/, "costing actions should use the in-sheet confirmation helper");
+  assert.doesNotMatch(sourceSlice(attachedCostingPopupSource, "async function confirmTask()", "async function returnTask()"), /uni\.showModal/, "confirm costing should not open a native modal behind the sheet");
+  assert.doesNotMatch(sourceSlice(attachedCostingPopupSource, "async function returnTask()", "defineExpose"), /uni\.showModal/, "return costing should not open a native modal behind the sheet");
 });
 
 test("mold manager mobile attached order drawing download saves images and rejects CAD source files", () => {

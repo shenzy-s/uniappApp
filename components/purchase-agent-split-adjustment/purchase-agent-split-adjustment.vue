@@ -269,16 +269,26 @@
                 <view class="field">
                   <text class="field-label required">调整原因</text>
                   <view class="mobile-select">
-                    <view class="picker-box" role="button" @tap.stop="openAssignmentReasonSheet(row)">
+                    <view class="picker-box" role="button" @tap.stop="toggleSelector('assignment-reason', row.detail.requestDetailId)">
                       <text>{{ assignmentFor(row.detail.requestDetailId).remark || '选择原因或直接输入' }}</text>
-                      <uni-icons type="down" size="15" color="#64748b" />
+                      <uni-icons :type="selectorOpen('assignment-reason', row.detail.requestDetailId) ? 'up' : 'down'" size="15" color="#64748b" />
+                    </view>
+                    <view v-if="selectorOpen('assignment-reason', row.detail.requestDetailId)" class="mobile-option-list">
+                      <view
+                        v-for="option in adjustmentReasonOptions"
+                        :key="option.value"
+                        :class="['mobile-option', { active: reasonOptionActive(row, option) }]"
+                        @tap.stop="selectAssignmentReason(row, option)"
+                      >
+                        {{ option.label }}
+                      </view>
                     </view>
                   </view>
                   <input
                     :value="assignmentFor(row.detail.requestDetailId).remark || ''"
                     maxlength="500"
                     placeholder="也可直接输入原因"
-                    @tap.stop
+                    @tap.stop="closeSelector"
                     @input="updateAssignment(row, { remark: $event.detail.value, reasonType: reasonTypeFromRemark($event.detail.value) })"
                   />
                 </view>
@@ -851,18 +861,9 @@ function selectAssignmentReason(row, option) {
   closeSelector()
 }
 
-function openAssignmentReasonSheet(row) {
-  if (busy.value || !assignmentFor(row.detail.requestDetailId)) return
-  closeSelector()
-  const itemList = adjustmentReasonOptions.map((option) => option.label)
-  uni.showActionSheet({
-    itemList,
-    success: (result) => {
-      const option = adjustmentReasonOptions[Number(result.tapIndex)]
-      selectAssignmentReason(row, option)
-    },
-    fail: () => {}
-  })
+function reasonOptionActive(row, option) {
+  const assignment = assignmentFor(row.detail.requestDetailId)
+  return Boolean(assignment && option && (assignment.reasonType === option.value || assignment.remark === option.label))
 }
 
 function selectTarget(row, target) {
@@ -918,6 +919,19 @@ function selectGroupSite(groupKey, option) {
 
 function temporaryGroupPayload(draft) {
   return { clientGroupKey: draft.clientGroupKey, displayName: draft.displayName, bizType: draft.bizType, categoryId: draft.categoryId, categoryName: draft.categoryName || null, applicableDetailIds: [...draft.applicableDetailIds], supplierIds: [...draft.supplierIds], receiveMode: draft.receiveMode || 'company_warehouse', receiveSiteId: draft.receiveSiteId, remark: draft.remark || null }
+}
+
+function assignmentPayload(item = {}) {
+  return {
+    requestDetailId: Number(item.requestDetailId),
+    sourceGroupId: item.sourceGroupId ? Number(item.sourceGroupId) : null,
+    sourceGroupKey: text(item.sourceGroupKey) || null,
+    targetType: text(item.targetType),
+    ...(item.targetGroupId ? { targetGroupId: Number(item.targetGroupId) } : {}),
+    targetGroupKey: text(item.targetGroupKey),
+    quantity: formatQuantity(item.quantity),
+    remark: text(item.remark) || null
+  }
 }
 
 function validatePlan() {
@@ -1052,7 +1066,7 @@ async function saveAdjustmentPlan() {
     reasonType: inferPlanReasonType() || 'other',
     reason: assignments.value.map((item) => text(item.remark)).filter(Boolean).join('；').slice(0, 500),
     temporaryGroups: drafts.value.filter((draft) => referencedTemporaryKeys.has(draft.clientGroupKey)).map(temporaryGroupPayload),
-    assignments: assignments.value.map((item) => ({ ...item, reasonType: item.reasonType || reasonTypeFromRemark(item.remark) || 'other', quantity: formatQuantity(item.quantity), remark: text(item.remark) || null })),
+    assignments: assignments.value.map(assignmentPayload),
     receiveSiteAssignments: context.value.sourceStage === 'pre_confirm' ? requiredGroups.value.map((group) => ({ targetGroupKey: group.groupKey, receiveSiteId: receiveSiteByGroup[group.groupKey] })) : [],
     sourceType: 'agent',
     taskId: text(props.taskId) || `erp:request:${context.value.requestId || props.requestId}`
@@ -1100,7 +1114,9 @@ async function saveAdjustmentPlan() {
     emit('saved', { preview, result })
     emit('close')
   } catch (saveError) {
-    error.value = saveError?.message || '确认执行已保存分组失败'
+    const message = saveError?.message || '确认执行已保存分组失败'
+    error.value = message
+    toast.showErrorToast(message)
   } finally {
     savingPlan.value = false
   }

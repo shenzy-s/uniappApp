@@ -132,6 +132,16 @@
         <button v-if="canEdit" class="primary" :disabled="busy || !detail.canConfirm" @click="confirmTask">确认核算完成</button>
       </view>
     </view>
+    <view v-if="confirmDialog.visible" class="costing-confirm-layer" @click.stop>
+      <view class="costing-confirm-card" @click.stop>
+        <text class="costing-confirm-title">{{ confirmDialog.title }}</text>
+        <text class="costing-confirm-content">{{ confirmDialog.content }}</text>
+        <view class="costing-confirm-actions">
+          <button class="costing-confirm-cancel" @click="settleCostingConfirm(false)">{{ confirmDialog.cancelText }}</button>
+          <button :class="confirmDialog.danger ? 'costing-confirm-danger' : 'costing-confirm-primary'" @click="settleCostingConfirm(true)">{{ confirmDialog.confirmText }}</button>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -166,6 +176,16 @@ const popupHeight = ref('90vh')
 const manualScrollTop = ref(0)
 const touchStartY = ref(0)
 const scrollStartTop = ref(0)
+const defaultConfirmDialog = () => ({
+  visible: false,
+  title: '',
+  content: '',
+  confirmText: '确定',
+  cancelText: '取消',
+  danger: false,
+  resolve: null
+})
+const confirmDialog = ref(defaultConfirmDialog())
 
 const task = computed(() => detail.value.task || {})
 const order = computed(() => detail.value.order || {})
@@ -283,6 +303,27 @@ function setDetail(value = {}) {
   syncPriceInputs()
 }
 
+function requestCostingConfirm(options = {}) {
+  return new Promise((resolve) => {
+    confirmDialog.value = {
+      ...defaultConfirmDialog(),
+      visible: true,
+      title: display(options.title, '确认操作'),
+      content: display(options.content, '确认继续？'),
+      confirmText: display(options.confirmText, '确定'),
+      cancelText: display(options.cancelText, '取消'),
+      danger: Boolean(options.danger),
+      resolve
+    }
+  })
+}
+
+function settleCostingConfirm(confirmed) {
+  const resolve = confirmDialog.value.resolve
+  confirmDialog.value = defaultConfirmDialog()
+  if (typeof resolve === 'function') resolve(Boolean(confirmed))
+}
+
 function updatePopupMetrics() {
   try {
     const info = typeof uni.getSystemInfoSync === 'function' ? uni.getSystemInfoSync() : null
@@ -336,6 +377,7 @@ async function open(id, options = {}) {
 }
 
 function close() {
+  if (confirmDialog.value.visible) settleCostingConfirm(false)
   visible.value = false
 }
 
@@ -768,13 +810,10 @@ async function saveDetailPrice(row = {}) {
 async function confirmTask() {
   const id = taskId()
   if (!id || !detail.value.canConfirm || busy.value) return
-  const confirmed = await new Promise((resolve) => {
-    uni.showModal({
-      title: '确认核价',
-      content: '确认将本次解析结果写入 ERP 内部核算总价和单价，并完成核价任务吗？',
-      success: (res) => resolve(Boolean(res.confirm)),
-      fail: () => resolve(false)
-    })
+  const confirmed = await requestCostingConfirm({
+    title: '确认核价',
+    content: '确认将本次解析结果写入 ERP 内部核算总价和单价，并完成核价任务吗？',
+    confirmText: '确定'
   })
   if (!confirmed) return
   busy.value = true
@@ -804,13 +843,11 @@ async function returnTask() {
     return
   }
   returnReasonError.value = ''
-  const confirmed = await new Promise((resolve) => {
-    uni.showModal({
-      title: '退回核价任务',
-      content: '确认退回核价任务并让订单重新进入设计审批吗？',
-      success: (res) => resolve(Boolean(res.confirm)),
-      fail: () => resolve(false)
-    })
+  const confirmed = await requestCostingConfirm({
+    title: '退回核价任务',
+    content: '确认退回核价任务并让订单重新进入设计审批吗？',
+    confirmText: '确定',
+    danger: true
   })
   if (!confirmed) return
   busy.value = true
@@ -835,6 +872,16 @@ defineExpose({ open, close, load })
 .costing-layer { position:fixed; z-index:1000; top:0; right:0; bottom:0; left:0; display:flex; align-items:flex-end; justify-content:center; }
 .costing-mask { position:absolute; z-index:0; top:0; right:0; bottom:0; left:0; background:rgba(15,23,42,.45); }
 .costing-popup { position:relative; z-index:1; width:100vw; height:90vh; max-height:90vh; border-radius:22rpx 22rpx 0 0; background:#fff; overflow:hidden; box-sizing:border-box; }
+.costing-confirm-layer { position:absolute; z-index:4; top:0; right:0; bottom:0; left:0; display:flex; align-items:center; justify-content:center; padding:42rpx; background:rgba(15,23,42,.52); box-sizing:border-box; }
+.costing-confirm-card { width:100%; max-width:600rpx; overflow:hidden; border-radius:10rpx; background:#fff; box-shadow:0 24rpx 80rpx rgba(15,23,42,.28); }
+.costing-confirm-title { display:block; padding:34rpx 32rpx 18rpx; color:#111827; font-size:32rpx; font-weight:500; line-height:1.35; text-align:center; }
+.costing-confirm-content { display:block; padding:0 48rpx 34rpx; color:#8a8f99; font-size:26rpx; line-height:1.45; text-align:center; }
+.costing-confirm-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-top:1rpx solid #e5e7eb; }
+.costing-confirm-actions button { height:88rpx; min-height:88rpx; margin:0; padding:0; border:0; border-radius:0; background:#fff; font-size:28rpx; font-weight:400; line-height:88rpx; }
+.costing-confirm-actions button + button { border-left:1rpx solid #e5e7eb; }
+.costing-confirm-cancel { color:#111827; }
+.costing-confirm-primary { color:#2563eb; }
+.costing-confirm-danger { color:#dc2626; }
 .popup-head { position:absolute; z-index:2; top:0; right:0; left:0; height:116rpx; padding:22rpx 24rpx 16rpx; border-bottom:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
 .popup-kicker,.popup-subtitle { display:block; color:#64748b; font-size:21rpx; line-height:1.4; }
 .popup-title { display:block; margin-top:4rpx; color:#0f172a; font-size:31rpx; line-height:1.25; font-weight:900; }
