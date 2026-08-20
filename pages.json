@@ -818,6 +818,20 @@
       ]
     },
     {
+      "root": "pages/material",
+      "pages": [
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "物料人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
       "root": "pages/quality",
       "pages": [
         {

@@ -224,6 +224,7 @@ function getRouteKey(route = {}) {
   if (isAiConversation && query.includes('outsource_manager')) return 'ai:purchaseUser'
   if (isAiConversation && query.includes('general_manager')) return 'ai:generalManager'
   if (isAiConversation && query.includes('warehouse_user')) return 'ai:warehouseUser'
+  if (isAiConversation && query.includes('material_user')) return 'ai:materialUser'
   if (isAiConversation && query.includes('production_planner')) return 'ai:productionPlanner'
   if (isAiConversation && query.includes('supplier')) return 'ai:supplier'
   if (isAiConversation && query.includes('processor')) return 'ai:processor'
@@ -2705,6 +2706,7 @@ export default {
       ['finance_user', '/pages/finance/aiConversation/index'],
       ['general_manager', '/pages/generalManager/aiConversation/index'],
       ['warehouse_user', '/pages/warehouse/aiConversation/index'],
+      ['material_user', '/pages/material/aiConversation/index'],
       ['production_planner', '/pages/production/aiConversation/index'],
       ['supplier', '/pages/supplier/residentAiConversation/index'],
       ['processor', '/pages/processor/aiConversation/index'],
