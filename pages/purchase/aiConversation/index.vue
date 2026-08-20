@@ -4612,6 +4612,13 @@ function closePurchaseTodoDetail() {
   purchaseTodoDetailTab.value = 'overview'
 }
 
+async function handoffPurchaseTodoDetail() {
+  closePurchaseTodoDetail()
+  // uni-popup keeps the closing layer mounted for 300ms. Wait for it to leave
+  // before opening the action sheet so two default z-index layers cannot overlap.
+  await new Promise((resolve) => setTimeout(resolve, 320))
+}
+
 function handleOutsourcePendingRows(rows = []) {
   outsourcePendingRows.value = normalizeList(rows)
 }
@@ -4816,6 +4823,7 @@ async function handlePurchaseTodoDetailAction(action = {}) {
   }
   if (outsourceActionTypes[action.value]) {
     const inquiryId = firstText(card.inquiryId, card.pendingRow?.inquiryId, card.pendingRow?.inquiry_id)
+    await handoffPurchaseTodoDetail()
     const opened = await buyerQuoteTodoPanel.value?.openAction?.(outsourceActionTypes[action.value], {
       routeQuery: {
         inquiryId,
@@ -4830,6 +4838,7 @@ async function handlePurchaseTodoDetailAction(action = {}) {
       toast.showErrorToast('未找到对应的待定标记录，请刷新后重试。')
       return
     }
+    await handoffPurchaseTodoDetail()
     awardTodoPanel.value?.openRow?.(card.awardRow)
     return
   }
@@ -12845,9 +12854,10 @@ onUnload(stopTodoAutoRefresh)
   color: #0f172a;
   font-size: 27rpx;
   font-weight: 900;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .purchase-todo-business-no {
   margin-top: 7rpx;
