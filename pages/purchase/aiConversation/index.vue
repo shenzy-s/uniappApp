@@ -398,6 +398,7 @@
                             v-else-if="isQuoteWorkbenchRow(purchaseOrder)"
                             :candidates="todoQuoteCandidates(purchaseOrder)"
                             :detail-count="workbenchDetailRows(purchaseOrder).length"
+                            :approval-required="todoNeedsPriceApprovalSubmission(purchaseOrder)"
                             @compare="openPriceApprovalPopup(purchaseOrder, $event)"
                           />
                           <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
@@ -558,7 +559,8 @@
                         v-else-if="isQuoteWorkbenchRow(row)"
                         :candidates="todoQuoteCandidates(row)"
                         :detail-count="workbenchDetailRows(row).length"
-                        @compare="openPriceApprovalPopup(row, $event)"
+                        :approval-required="todoNeedsPriceApprovalSubmission(row)"
+                        @compare="openPriceApprovalPopup(row, $event, row)"
                       />
                       <view v-else-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
                         <view
@@ -1596,6 +1598,7 @@ const actionBusyKey = ref('')
 const manualDispatchTargetOrderId = ref('')
 const manualDispatchOpenRequest = ref(0)
 const priceApprovalTarget = ref(null)
+const priceApprovalOwner = ref(null)
 const priceApprovalPreview = ref(null)
 const priceApprovalPreviewLoading = ref(false)
 const priceApprovalPreviewError = ref('')
@@ -1736,9 +1739,23 @@ const priceApprovalApproverDisplay = computed(() => {
   if (!selected) return '请选择审批人'
   return priceApprovalApproverLabels.value[priceApprovalApprovers.value.indexOf(selected)] || '请选择审批人'
 })
+const priceApprovalSubmissionGroupId = computed(() => priceApprovalGroupIdForSubmission(
+  firstText(
+    todoGroupId(priceApprovalTarget.value || {}),
+    priceApprovalPreview.value?.groupId,
+    priceApprovalPreview.value?.group_id
+  )
+))
+const priceApprovalSubmissionPurchaseOrderId = computed(() => priceApprovalExecutionItemKey(
+  priceApprovalTarget.value || {},
+  priceApprovalOwner.value || {},
+  priceApprovalPreview.value || {}
+))
 const priceApprovalCanSubmit = computed(() => Boolean(
   !priceApprovalSubmitting.value &&
   !priceApprovalPreviewLoading.value &&
+  priceApprovalSubmissionGroupId.value &&
+  priceApprovalSubmissionPurchaseOrderId.value &&
   priceApprovalApproverId.value &&
   priceApprovalOrder.value &&
   priceApprovalPreviewCanSubmit(priceApprovalPreview.value) &&
@@ -2188,28 +2205,255 @@ function todoRequestNo(todo = {}) {
   )
 }
 
+function firstPurchaseOrderId(...values) {
+  for (const value of values) {
+    const text = firstText(value)
+    if (!text) continue
+    if (/^(price-approval|order-compare|supplier|dispatch):/i.test(text)) continue
+    if (/^[1-9]\d*$/.test(text)) return text
+    const match = text.match(/^(?:erp[-_:]?purchase[-_:]?order|purchase[-_:]?order|erp|order)[:_-]([1-9]\d*)$/i)
+    if (match) return text
+  }
+  return ''
+}
+
 function todoPurchaseOrderId(todo = {}) {
-  const { payload, order, orderPayload } = todoSource(todo)
-  return firstText(
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  const splitGroupKey = todoGroupId(todo)
+  const purchaseOrder = record(
+    todo.purchaseOrder ||
+      todo.purchase_order ||
+      payload.purchaseOrder ||
+      payload.purchase_order ||
+      order.purchaseOrder ||
+      order.purchase_order ||
+      erpPayload.purchaseOrder ||
+      erpPayload.purchase_order
+  )
+  const sourceOrder = record(
+    todo.sourceOrder ||
+      todo.source_order ||
+      payload.sourceOrder ||
+      payload.source_order ||
+      order.sourceOrder ||
+      order.source_order ||
+      erpPayload.sourceOrder ||
+      erpPayload.source_order
+  )
+  return firstPurchaseOrderId(
     todo.purchaseOrderId,
     todo.purchase_order_id,
+    todo.externalOrderId,
+    todo.external_order_id,
+    todo.externalPurchaseOrderId,
+    todo.external_purchase_order_id,
+    splitGroupKey ? `group:${splitGroupKey}` : '',
+    todo.sourceOrderId,
+    todo.source_order_id,
+    todo.sourcePurchaseOrderId,
+    todo.source_purchase_order_id,
+    todo.erpOrderId,
+    todo.erp_order_id,
+    todo.erpPurchaseOrderId,
+    todo.erp_purchase_order_id,
     payload.purchaseOrderId,
     payload.purchase_order_id,
+    payload.externalOrderId,
+    payload.external_order_id,
+    payload.externalPurchaseOrderId,
+    payload.external_purchase_order_id,
+    payload.sourceOrderId,
+    payload.source_order_id,
+    payload.sourcePurchaseOrderId,
+    payload.source_purchase_order_id,
+    payload.erpOrderId,
+    payload.erp_order_id,
+    payload.erpPurchaseOrderId,
+    payload.erp_purchase_order_id,
     payload.orderId,
     payload.order_id,
     order.id,
+    order.externalOrderId,
+    order.external_order_id,
+    order.externalPurchaseOrderId,
+    order.external_purchase_order_id,
+    order.sourceOrderId,
+    order.source_order_id,
+    order.sourcePurchaseOrderId,
+    order.source_purchase_order_id,
+    order.erpOrderId,
+    order.erp_order_id,
+    order.erpPurchaseOrderId,
+    order.erp_purchase_order_id,
     order.purchaseOrderId,
     order.purchase_order_id,
     orderPayload.purchaseOrderId,
     orderPayload.purchase_order_id,
-    todo.itemKey,
-    todo.item_key,
-    payload.itemKey,
-    payload.item_key,
-    order.itemKey,
-    order.item_key,
-    todo.kind === 'buyer_quote_notification' ? todo.id : ''
+    orderPayload.externalOrderId,
+    orderPayload.external_order_id,
+    orderPayload.externalPurchaseOrderId,
+    orderPayload.external_purchase_order_id,
+    orderPayload.sourceOrderId,
+    orderPayload.source_order_id,
+    orderPayload.sourcePurchaseOrderId,
+    orderPayload.source_purchase_order_id,
+    orderPayload.erpOrderId,
+    orderPayload.erp_order_id,
+    orderPayload.erpPurchaseOrderId,
+    orderPayload.erp_purchase_order_id,
+    erpPayload.purchaseOrderId,
+    erpPayload.purchase_order_id,
+    erpPayload.externalOrderId,
+    erpPayload.external_order_id,
+    erpPayload.externalPurchaseOrderId,
+    erpPayload.external_purchase_order_id,
+    erpPayload.sourceOrderId,
+    erpPayload.source_order_id,
+    erpPayload.sourcePurchaseOrderId,
+    erpPayload.source_purchase_order_id,
+    erpPayload.erpOrderId,
+    erpPayload.erp_order_id,
+    erpPayload.erpPurchaseOrderId,
+    erpPayload.erp_purchase_order_id,
+    erpPayload.orderId,
+    erpPayload.order_id,
+    purchaseOrder.id,
+    purchaseOrder.purchaseOrderId,
+    purchaseOrder.purchase_order_id,
+    purchaseOrder.orderId,
+    purchaseOrder.order_id,
+    sourceOrder.id,
+    sourceOrder.purchaseOrderId,
+    sourceOrder.purchase_order_id,
+    sourceOrder.orderId,
+    sourceOrder.order_id
   )
+}
+
+function priceApprovalGroupExecutionKey(todo = {}, owner = {}, preview = {}) {
+  const groupId = firstText(
+    todoGroupId(todo),
+    todoGroupId(owner),
+    preview.groupId,
+    preview.group_id,
+    preview.splitGroupId,
+    preview.split_group_id
+  )
+  if (!groupId) return ''
+  return /^group:/i.test(groupId) ? groupId : `group:${groupId}`
+}
+
+function priceApprovalExplicitOrderKey(source = {}) {
+  const item = record(source)
+  const { payload, order, orderPayload, erpPayload } = todoSource(item)
+  const purchaseOrder = record(
+    item.purchaseOrder ||
+      item.purchase_order ||
+      payload.purchaseOrder ||
+      payload.purchase_order ||
+      order.purchaseOrder ||
+      order.purchase_order ||
+      erpPayload.purchaseOrder ||
+      erpPayload.purchase_order
+  )
+  const sourceOrder = record(
+    item.sourceOrder ||
+      item.source_order ||
+      payload.sourceOrder ||
+      payload.source_order ||
+      order.sourceOrder ||
+      order.source_order ||
+      erpPayload.sourceOrder ||
+      erpPayload.source_order
+  )
+  return firstPurchaseOrderId(
+    item.requestKey,
+    item.request_key,
+    payload.requestKey,
+    payload.request_key,
+    order.requestKey,
+    order.request_key,
+    orderPayload.requestKey,
+    orderPayload.request_key,
+    erpPayload.requestKey,
+    erpPayload.request_key,
+    purchaseOrder.requestKey,
+    purchaseOrder.request_key,
+    sourceOrder.requestKey,
+    sourceOrder.request_key,
+    item.purchaseOrderId,
+    item.purchase_order_id,
+    item.externalOrderId,
+    item.external_order_id,
+    item.externalPurchaseOrderId,
+    item.external_purchase_order_id,
+    payload.purchaseOrderId,
+    payload.purchase_order_id,
+    payload.externalOrderId,
+    payload.external_order_id,
+    payload.externalPurchaseOrderId,
+    payload.external_purchase_order_id,
+    order.purchaseOrderId,
+    order.purchase_order_id,
+    order.externalOrderId,
+    order.external_order_id,
+    order.externalPurchaseOrderId,
+    order.external_purchase_order_id,
+    orderPayload.purchaseOrderId,
+    orderPayload.purchase_order_id,
+    orderPayload.externalOrderId,
+    orderPayload.external_order_id,
+    orderPayload.externalPurchaseOrderId,
+    orderPayload.external_purchase_order_id,
+    erpPayload.purchaseOrderId,
+    erpPayload.purchase_order_id,
+    erpPayload.externalOrderId,
+    erpPayload.external_order_id,
+    erpPayload.externalPurchaseOrderId,
+    erpPayload.external_purchase_order_id,
+    purchaseOrder.purchaseOrderId,
+    purchaseOrder.purchase_order_id,
+    purchaseOrder.externalOrderId,
+    purchaseOrder.external_order_id,
+    sourceOrder.purchaseOrderId,
+    sourceOrder.purchase_order_id,
+    sourceOrder.externalOrderId,
+    sourceOrder.external_order_id
+  )
+}
+
+function priceApprovalExecutionItemKey(todo = {}, owner = {}, preview = {}) {
+  const groupKey = priceApprovalGroupExecutionKey(todo, owner, preview)
+  if (groupKey) return groupKey
+  return firstPurchaseOrderId(
+    priceApprovalExplicitOrderKey(owner),
+    priceApprovalExplicitOrderKey(todo),
+    preview.purchaseOrderId,
+    preview.purchase_order_id,
+    preview.requestKey,
+    preview.request_key,
+    preview.externalOrderId,
+    preview.external_order_id,
+    preview.erpPurchaseOrderId,
+    preview.erp_purchase_order_id
+  )
+}
+
+function priceApprovalGroupIdForSubmission(value) {
+  const groupId = firstText(value)
+  if (!groupId) return ''
+  return numericIdFromItemKey(groupId, 'group') || groupId
+}
+
+function priceApprovalPurchaseOrderIdForSubmission() {
+  const groupId = priceApprovalSubmissionGroupId.value
+  const orderId = firstText(
+    priceApprovalOrder.value?.id,
+    priceApprovalOrder.value?.purchaseOrderId,
+    priceApprovalOrder.value?.purchase_order_id
+  )
+  if (orderId && groupId && orderId === groupId) return `group:${groupId}`
+  return firstText(orderId, priceApprovalSubmissionPurchaseOrderId.value)
 }
 
 function todoRequestId(todo = {}) {
@@ -4583,6 +4827,14 @@ function normalizedWorkbenchStateValues(todo = {}) {
   return workbenchStateValues(todo).map((value) => firstText(value).toLowerCase())
 }
 
+function workbenchActionValues(todo = {}) {
+  return workbenchSourceRecords(todo).flatMap((item) => (
+    Array.isArray(item.actions)
+      ? item.actions.map((value) => firstText(value).toLowerCase()).filter(Boolean)
+      : []
+  ))
+}
+
 function isQuoteWorkbenchRow(todo = {}) {
   if (isPurchaseOrderWorkbenchRow(todo)) return false
   const documentNo = workbenchExecutionDocumentNo(todo)
@@ -4597,7 +4849,13 @@ function todoQuoteReadyForConfirmation(todo = {}) {
 
 function todoNeedsPriceApprovalSubmission(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
-  return states.includes('price_approval_required') || states.includes('需提交价格审批')
+  const actions = workbenchActionValues(todo)
+  return states.includes('price_approval_required') ||
+    states.includes('price_approval') ||
+    states.includes('待提交价格审批') ||
+    states.includes('价格待审批') ||
+    states.includes('需提交价格审批') ||
+    actions.includes('submit_price_approval')
 }
 
 function todoAwaitingPriceApproval(todo = {}) {
@@ -4636,7 +4894,7 @@ function todoActions(todo = {}) {
     return actions
   }
   if (todoNeedsPriceApprovalSubmission(todo)) {
-    actions.push({ value: 'price_approval', label: '填写审批价' })
+    actions.push({ value: 'price_approval', label: '提交审批' })
   } else if (todoQuoteReadyForConfirmation(todo)) {
     actions.push({ value: 'submit_quotes', label: '比价' })
   }
@@ -5377,6 +5635,7 @@ function buildPublishInquiryPayload(todo = {}, groups = todoPublishGroups(todo),
     replyTimeoutMinutes: numberValue(payload.replyTimeoutMinutes || payload.reply_timeout_minutes),
     splitMode: extra.splitMode || undefined,
     expectedSplitModeVersion: extra.expectedSplitModeVersion ?? undefined,
+    expectedAdjustmentId: extra.expectedAdjustmentId ?? undefined,
     receiveSiteId: extra.receiveSiteId ?? undefined,
     autoRoute: extra.autoRoute ?? undefined
   })
@@ -5384,7 +5643,9 @@ function buildPublishInquiryPayload(todo = {}, groups = todoPublishGroups(todo),
 
 function buildPriceApprovalPayload(todo = {}) {
   return cleanRecord({
-    groupId: todoGroupId(todo) || firstText(priceApprovalPreview.value?.groupId, priceApprovalPreview.value?.group_id) || undefined,
+    groupId: priceApprovalSubmissionGroupId.value || priceApprovalGroupIdForSubmission(
+      firstText(todoGroupId(todo), priceApprovalPreview.value?.groupId, priceApprovalPreview.value?.group_id)
+    ) || undefined,
     approverId: numberValue(priceApprovalApproverId.value),
     remark: priceApprovalReason.value.trim() || `移动端${roleLabelText.value} AI 对话提交价格审批`
   })
@@ -5490,8 +5751,9 @@ async function loadPriceApprovalApprovers() {
   }
 }
 
-async function openPriceApprovalPopup(todo, requestedCandidate = null) {
+async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = null) {
   priceApprovalTarget.value = todo
+  priceApprovalOwner.value = owner || todo
   priceApprovalPreview.value = null
   priceApprovalPreviewLoading.value = true
   priceApprovalPreviewError.value = ''
@@ -5506,7 +5768,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null) {
   let previewLoaded = false
   try {
     const groupId = todoGroupId(todo)
-    const purchaseOrderId = todoPurchaseOrderId(todo)
+    let purchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {})
     const [previewRes, orderRes] = await Promise.all([
       groupId
         ? purchaseAiWorkbenchApi.getQuoteApprovalPreview(groupId)
@@ -5523,6 +5785,17 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null) {
     if (groupId) {
       if (previewRes.code === API_CODE_SUCCESS && previewRes.data) {
         priceApprovalPreview.value = record(previewRes.data)
+        const previewPurchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {}, priceApprovalPreview.value)
+        if (!priceApprovalOrder.value && previewPurchaseOrderId) {
+          purchaseOrderId = previewPurchaseOrderId
+          const previewOrderRes = await purchaseAiWorkbenchApi.getPurchaseOrder(previewPurchaseOrderId)
+          if (previewOrderRes.code === API_CODE_SUCCESS && previewOrderRes.data) {
+            priceApprovalOrder.value = record(previewOrderRes.data)
+            priceApprovalOrderError.value = ''
+          } else {
+            priceApprovalOrderError.value = previewOrderRes.message || 'ERP 采购单图纸明细读取失败。'
+          }
+        }
         const candidates = quoteCandidatesFromApprovalPreview(priceApprovalPreview.value)
         const preferred = requestedCandidate || preferredQuoteCandidate(candidates)
         priceApprovalSelectedQuoteKey.value = preferred?.key || ''
@@ -5557,6 +5830,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null) {
 
 function closePriceApprovalPopup() {
   priceApprovalPopup.value?.close()
+  priceApprovalOwner.value = null
 }
 
 function publishGroupKey(group = {}, index = 0) {
@@ -5793,6 +6067,7 @@ async function refreshSplitAdjustmentState(requestId) {
 }
 
 async function handleSplitAdjustmentSaved(result = {}) {
+  splitAdjustmentTarget.value = null
   const preview = record(result.preview || result)
   const resultData = record(result.result)
   const adjustmentId = firstText(
@@ -5805,8 +6080,14 @@ async function handleSplitAdjustmentSaved(result = {}) {
     splitAdjustmentId.value = adjustmentId
     splitAdjustmentStatus.value = firstText(resultData.status, resultData.state, 'previewed')
   }
-  await refreshPublishSplitDetail()
-  await refreshSplitAdjustmentState(todoRequestId(publishInquiryTarget.value))
+  try {
+    await refreshPublishSplitDetail()
+    await refreshSplitAdjustmentState(todoRequestId(publishInquiryTarget.value))
+  } finally {
+    if (publishInquiryTarget.value) {
+      setTimeout(() => publishInquiryPopup.value?.open?.(), 50)
+    }
+  }
 }
 
 function handleInlineSelectSite({ groupIndex, site } = {}) {
@@ -5994,7 +6275,12 @@ async function claimPublishInquiryRequest() {
 
 async function submitPriceApprovalConfirm() {
   const todo = priceApprovalTarget.value
-  const purchaseOrderId = todoPurchaseOrderId(todo)
+  const groupId = priceApprovalSubmissionGroupId.value
+  const purchaseOrderId = priceApprovalPurchaseOrderIdForSubmission()
+  if (!groupId) {
+    toast.showErrorToast('缺少拆单组 ID，无法提交价格审批。')
+    return
+  }
   if (!purchaseOrderId) {
     toast.showErrorToast('缺少采购单 ID，无法提交价格审批。')
     return

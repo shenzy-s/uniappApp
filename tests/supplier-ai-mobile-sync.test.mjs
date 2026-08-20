@@ -155,9 +155,10 @@ test("mobile supplier AI exposes shipped-order preview qr and export actions", (
   assert.doesNotMatch(supplierDeliveryWorkbookSource, /AGENT_WEB_URL/, "supplier delivery QR links must not point at the Agent frontend port");
 });
 test("mobile supplier AI drawer renders the same project tree levels as the web sidebar", () => {
-  assert.doesNotMatch(pageSource, /getProjectSidebarTree\(\{ state: 'active' \}\)/, "supplier AI drawer should not call the missing supplier sidebar-tree endpoint");
-  assert.match(pageSource, /listSupplierOrderCenter\(\{[\s\S]*?shipmentStatus:\s*'all'[\s\S]*?includeDetails:\s*false[\s\S]*?\}\)/, "supplier AI drawer should build its project tree from the available supplier order center source");
-  assert.match(pageSource, /function buildProjectTreeRowsFromSupplierOrders\(orders = \[\]\)[\s\S]*?projectMap[\s\S]*?mold\.orders\.push/, "supplier AI drawer should aggregate supplier orders into project/mold/order tree rows");
+  assert.match(supplierApiSource, /getProjectSidebarTree\(params = \{\}\)[\s\S]*?\/api\/supplier\/sidebar-tree/, "supplier AI drawer should use the same supplier project tree endpoint as web");
+  assert.match(pageSource, /supplierResidentAiConversationApi\.getProjectSidebarTree\(\{ state: 'active' \}\)/, "supplier AI drawer should load the web-parity supplier sidebar tree first");
+  assert.match(pageSource, /listSupplierOrderCenter\(\{[\s\S]*?shipmentStatus:\s*'all'[\s\S]*?includeDetails:\s*false[\s\S]*?\}\)/, "supplier AI drawer should keep order-center aggregation only as a fallback");
+  assert.match(pageSource, /function buildProjectTreeRowsFromSupplierOrders\(orders = \[\]\)[\s\S]*?projectMap[\s\S]*?mold\.orders\.push/, "supplier AI drawer should still be able to aggregate supplier orders if the tree endpoint is unavailable");
   assert.match(pageSource, /v-for="mold in projectSidebarMolds\(project\)"/, "supplier AI drawer should render mold nodes below projects");
   assert.match(pageSource, /v-for="order in projectSidebarOrders\(mold\)"/, "supplier AI drawer should render order nodes below molds");
   assert.match(pageSource, /function projectSidebarMolds\(project = \{\}\)[\s\S]*?project\.molds/, "supplier AI drawer should read backend mold children");

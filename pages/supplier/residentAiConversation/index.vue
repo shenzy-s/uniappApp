@@ -418,17 +418,23 @@
                     <view v-if="orderDetailLoading[orderKey(order)]" class="detail-state">正在加载订单明细...</view>
                     <view v-else-if="orderDetailErrors[orderKey(order)]" class="detail-state error">{{ orderDetailErrors[orderKey(order)] }}</view>
                     <scroll-view v-else-if="orderDetailsFor(order).length" scroll-x class="order-detail-scroll">
-                      <view class="order-detail-table">
-                        <view class="order-detail-row order-detail-head">
-                          <text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>订购数量</text>
+                      <view class="order-detail-table" :style="orderDetailTableStyle(order)">
+                        <view class="order-detail-row order-detail-head" :style="orderDetailRowStyle(order)">
+                          <text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>已入库数量</text><text>单位</text><text v-if="orderPricingModeIsQuoteAndOrder(order)">报价</text><text>{{ orderPricingModeIsQuoteAndOrder(order) ? '接单价' : '单价' }}</text><text>订购数量</text><text>小计</text><text>图纸</text>
                         </view>
-                        <view v-for="(detail, index) in orderDetailsFor(order)" :key="detailKey(detail, index)" class="order-detail-row">
+                        <view v-for="(detail, index) in orderDetailsFor(order)" :key="detailKey(detail, index)" class="order-detail-row" :style="orderDetailRowStyle(order)">
                           <text>{{ index + 1 }}</text>
                           <text>{{ detailMaterialNo(detail) }}</text>
                           <text>{{ detailMaterialName(detail) }}</text>
                           <text>{{ detailSpecification(detail) }}</text>
                           <text>{{ detailMaterial(detail) }}</text>
+                          <text>{{ detailReceivedQuantity(detail) }}</text>
+                          <text>{{ detailUnit(detail) }}</text>
+                          <text v-if="orderPricingModeIsQuoteAndOrder(order)">{{ detailSupplierQuotedUnitPrice(detail) }}</text>
+                          <text>{{ detailUnitPrice(detail) }}</text>
                           <text>{{ detailQuantity(detail) }}</text>
+                          <text>{{ detailSubtotal(detail) }}</text>
+                          <text>{{ detailDrawingStatus(detail) }}</text>
                         </view>
                       </view>
                     </scroll-view>
@@ -659,10 +665,10 @@
                 <view><text>料单明细</text><text>共 {{ processOrderDetails.length }} 条</text></view>
               </view>
               <scroll-view class="process-table-scroll" scroll-x :show-scrollbar="false">
-                <view class="process-table">
-                  <view class="process-table-row process-table-head"><text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>数量</text></view>
-                  <view v-for="(detail, index) in processOrderDetails" :key="detailKey(detail, index)" class="process-table-row">
-                    <text>{{ index + 1 }}</text><text>{{ detailMaterialNo(detail) }}</text><text>{{ detailMaterialName(detail) }}</text><text>{{ detailSpecification(detail) }}</text><text>{{ detailMaterial(detail) }}</text><text>{{ detailQuantity(detail) }}</text>
+                <view class="process-table" :style="processTableStyle">
+                  <view class="process-table-row process-table-head" :style="processTableRowStyle"><text>序号</text><text>物料号</text><text>物料名称</text><text>规格/型号</text><text>材质</text><text>已入库数量</text><text>单位</text><text v-if="processShowQuoteAndOrderPrices">报价</text><text>{{ processShowQuoteAndOrderPrices ? '接单价' : '单价' }}</text><text>数量</text><text>小计</text><text>图纸</text></view>
+                  <view v-for="(detail, index) in processOrderDetails" :key="detailKey(detail, index)" class="process-table-row" :style="processTableRowStyle">
+                    <text>{{ index + 1 }}</text><text>{{ detailMaterialNo(detail) }}</text><text>{{ detailMaterialName(detail) }}</text><text>{{ detailSpecification(detail) }}</text><text>{{ detailMaterial(detail) }}</text><text>{{ detailReceivedQuantity(detail) }}</text><text>{{ detailUnit(detail) }}</text><text v-if="processShowQuoteAndOrderPrices">{{ detailSupplierQuotedUnitPrice(detail) }}</text><text>{{ detailUnitPrice(detail) }}</text><text>{{ detailQuantity(detail) }}</text><text>{{ detailSubtotal(detail) }}</text><text>{{ detailDrawingStatus(detail) }}</text>
                   </view>
                 </view>
               </scroll-view>
@@ -685,6 +691,10 @@
                   <uni-icons type="right" size="15" color="#64748b" />
                 </view>
               </picker>
+              <view class="process-form-item process-address">
+                <text>本次收货地址</text>
+                <input v-model="processForm.receiverAddress" placeholder="请确认本次收货地址" />
+              </view>
 
               <view class="process-form-grid">
                 <view class="process-form-item"><text>物流单号 / 车牌</text><input v-model="processForm.logisticsNo" placeholder="可选" /></view>
@@ -1379,7 +1389,7 @@ const processOrder = ref({})
 const processAvailableDetails = ref([])
 const processDestinations = ref([])
 const processSelectedDestinationKey = ref('')
-const processForm = ref({ logisticsNo: '', expectedArrivalTime: '', remark: '' })
+const processForm = ref({ logisticsNo: '', expectedArrivalTime: '', remark: '', receiverAddress: '' })
 const scrollIntoView = ref('')
 const drawerPopup = ref(null)
 const acceptanceSheet = ref(null)
@@ -1409,6 +1419,8 @@ const suggestedPrompts = [
   '查询我的进行中订单',
   '查看最近的催单消息'
 ]
+
+const DEFAULT_RECEIVE_ADDRESS = '青岛城阳区政府'
 const supplierPromptGroups = [
   {
     title: '订单回复',
@@ -1579,6 +1591,9 @@ const quoteTotalAmount = computed(() => Number(
   quoteLineRows.value.reduce((sum, line) => sum + quoteLineAmount(line), 0).toFixed(2)
 ))
 const processOrderDetails = computed(() => supplierOrderDetails(processOrder.value))
+const processShowQuoteAndOrderPrices = computed(() => orderPricingModeIsQuoteAndOrder(processOrder.value))
+const processTableStyle = computed(() => orderDetailTableStyle(processOrder.value))
+const processTableRowStyle = computed(() => orderDetailRowStyle(processOrder.value))
 const processSelectedDestination = computed(() => processDestinations.value.find((item) => item.key === processSelectedDestinationKey.value) || null)
 const processDestinationLabels = computed(() => processDestinations.value.map(processDestinationText))
 const processDestinationIndex = computed(() => Math.max(processDestinations.value.findIndex((item) => item.key === processSelectedDestinationKey.value), 0))
@@ -1679,6 +1694,50 @@ function processDestinationText(item = {}) {
   return [mode, name, address].filter(Boolean).join(' · ')
 }
 
+function processOrderReceiveAddress(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  return firstText(
+    order.receiveAddress,
+    order.receive_address,
+    order.receiveAddressSnapshot,
+    order.receive_address_snapshot,
+    order.receiverAddress,
+    order.receiver_address,
+    payload.receiveAddress,
+    payload.receive_address,
+    payload.receiveAddressSnapshot,
+    payload.receive_address_snapshot,
+    payload.receiverAddress,
+    payload.receiver_address,
+    nestedOrder.receiveAddress,
+    nestedOrder.receive_address,
+    nestedOrder.receiveAddressSnapshot,
+    nestedOrder.receive_address_snapshot,
+    nestedOrder.receiverAddress,
+    nestedOrder.receiver_address,
+    nestedPayload.receiveAddress,
+    nestedPayload.receive_address,
+    nestedPayload.receiveAddressSnapshot,
+    nestedPayload.receive_address_snapshot,
+    nestedPayload.receiverAddress,
+    nestedPayload.receiver_address
+  )
+}
+
+function syncProcessReceiverAddress() {
+  processForm.value = {
+    ...processForm.value,
+    receiverAddress: firstText(
+      processSelectedDestination.value?.receiverAddress,
+      processAvailableDetails.value[0]?.receiverAddress,
+      processOrderReceiveAddress(processOrder.value),
+      DEFAULT_RECEIVE_ADDRESS
+    )
+  }
+}
+
 function normalizeProcessDetail(item = {}, current = {}) {
   const remainingQuantity = toNumber(item.remainingQuantity ?? item.remaining_quantity)
   const quantity = toNumber(item.quantity)
@@ -1694,6 +1753,7 @@ function normalizeProcessDetail(item = {}, current = {}) {
     sourceDirectDeliveryId: item.sourceDirectDeliveryId ?? item.source_direct_delivery_id,
     receiveMode: item.receiveMode ?? item.receive_mode,
     receiveSiteId: item.receiveSiteId ?? item.receive_site_id,
+    receiverAddress: item.receiverAddress ?? item.receiver_address,
     quantity,
     deliveredQuantity: toNumber(item.deliveredQuantity ?? item.delivered_quantity),
     returnedQuantity: toNumber(item.returnedQuantity ?? item.returned_quantity),
@@ -4244,6 +4304,72 @@ function detailQuantity(detail = {}) {
   return firstText(detail.quantity, detail.orderQuantity, detail.order_quantity, detail.purchaseQuantity, detail.purchase_quantity, '0')
 }
 
+function detailReceivedQuantity(detail = {}) {
+  return firstText(detail.receivedQuantity, detail.received_quantity, detail.inboundQuantity, detail.inbound_quantity, '0')
+}
+
+function detailUnit(detail = {}) {
+  return firstText(detail.unit, detail.unitName, detail.unit_name, '-')
+}
+
+function detailUnitPrice(detail = {}) {
+  return supplierOrderMoneyText(detail.unitPrice ?? detail.unit_price ?? detail.price)
+}
+
+function detailSupplierQuotedUnitPrice(detail = {}) {
+  return supplierOrderMoneyText(detail.supplierQuotedUnitPrice ?? detail.supplier_quoted_unit_price)
+}
+
+function detailSubtotal(detail = {}) {
+  return supplierOrderMoneyText(detail.amountWithTax ?? detail.amount_with_tax ?? detail.totalAmount ?? detail.total_amount ?? detail.subtotal)
+}
+
+function detailDrawingStatus(detail = {}) {
+  return firstText(
+    detail.drawingStatusLabel,
+    detail.drawing_status_label,
+    detail.drawingStatus === 'has_drawing' || detail.drawing_status === 'has_drawing' ? '有图' : '',
+    '无图'
+  )
+}
+
+function orderPricingModeIsQuoteAndOrder(order = {}) {
+  const payload = getObject(order.payload)
+  const nestedOrder = getObject(order.order)
+  const nestedPayload = getObject(nestedOrder.payload)
+  return firstText(
+    order.pricingDisplayMode,
+    order.pricing_display_mode,
+    payload.pricingDisplayMode,
+    payload.pricing_display_mode,
+    nestedOrder.pricingDisplayMode,
+    nestedOrder.pricing_display_mode,
+    nestedPayload.pricingDisplayMode,
+    nestedPayload.pricing_display_mode
+  ) === 'quote_and_order_price'
+}
+
+function orderDetailTableStyle(order = {}) {
+  return {
+    width: orderPricingModeIsQuoteAndOrder(order) ? '1780rpx' : '1650rpx'
+  }
+}
+
+function orderDetailRowStyle(order = {}) {
+  return {
+    gridTemplateColumns: orderPricingModeIsQuoteAndOrder(order)
+      ? '80rpx 170rpx 210rpx 250rpx 160rpx 130rpx 100rpx 130rpx 130rpx 150rpx 140rpx 130rpx'
+      : '80rpx 170rpx 210rpx 250rpx 160rpx 130rpx 100rpx 130rpx 150rpx 140rpx 130rpx'
+  }
+}
+
+function supplierOrderMoneyText(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return firstText(value, '-')
+  return `CNY ${displayQuantity(number)}`
+}
+
 function normalizeSupplierOrderView(order = {}) {
   const payload = getObject(order.payload)
   const nestedOrder = getObject(order.order)
@@ -4543,6 +4669,13 @@ async function loadProjectSidebarTree() {
   projectLoading.value = true
   projectError.value = ''
   try {
+    const treeResponse = await supplierResidentAiConversationApi.getProjectSidebarTree({ state: 'active' })
+    if (success(treeResponse)) {
+      const treeRows = normalizeProjectTreeRows(treeResponse.data?.projects || treeResponse.raw?.projects || treeResponse)
+      projectRows.value = treeRows
+      return
+    }
+
     const response = await supplierResidentAiConversationApi.listSupplierOrderCenter({
       q: '',
       shipmentStatus: 'all',
@@ -5122,7 +5255,7 @@ function resetOrderProcess() {
   processAvailableDetails.value = []
   processDestinations.value = []
   processSelectedDestinationKey.value = ''
-  processForm.value = { logisticsNo: '', expectedArrivalTime: '', remark: '' }
+  processForm.value = { logisticsNo: '', expectedArrivalTime: '', remark: '', receiverAddress: '' }
   orderProcessReadonly.value = false
 }
 
@@ -5160,6 +5293,7 @@ async function loadProcessAvailableDetails() {
       return itemOrderId === erpOrderId || itemOrderNo === targetOrderNo
     })
     processAvailableDetails.value = rows.map((item) => normalizeProcessDetail(item, currentMap.get(String(item.orderDetailId ?? item.order_detail_id ?? item.id))))
+    syncProcessReceiverAddress()
   } catch (error) {
     processAvailableDetails.value = []
     uni.showToast({ title: error?.message || '加载可发物料失败', icon: 'none' })
@@ -5444,7 +5578,7 @@ async function openShipmentRegistration(order) {
     }
     const [orderResponse, destinationResponse] = await Promise.all([
       supplierApi.getPurchaseOrder(erpOrderId),
-      supplierApi.listAvailableDeliveryDestinations({ limit: 500 })
+      supplierApi.listAvailableDeliveryDestinations({ orderId: erpOrderId, limit: 500 })
     ])
     if (!success(orderResponse)) {
       uni.showToast({ title: orderResponse?.message || '加载订单详情失败', icon: 'none' })
@@ -5455,6 +5589,7 @@ async function openShipmentRegistration(order) {
       ? normalizeList(destinationResponse).map(normalizeProcessDestination).filter((item) => item.key)
       : []
     processSelectedDestinationKey.value = processDestinations.value[0]?.key || ''
+    syncProcessReceiverAddress()
     if (!success(destinationResponse)) {
       uni.showToast({ title: destinationResponse?.message || '加载收货点失败', icon: 'none' })
     }
@@ -5476,6 +5611,7 @@ async function changeProcessDestination(event) {
   const index = Number(event?.detail?.value ?? 0)
   processSelectedDestinationKey.value = processDestinations.value[index]?.key || ''
   processAvailableDetails.value = []
+  syncProcessReceiverAddress()
   await loadProcessAvailableDetails()
 }
 
@@ -5529,7 +5665,7 @@ async function submitOrderShipment() {
     receiveSiteType: destination.receiveSiteType,
     receiverPartnerId: destination.receiverPartnerId,
     receiverPartnerName: destination.receiverPartnerName,
-    receiverAddress: destination.receiverAddress,
+    receiverAddress: trimText(processForm.value.receiverAddress) || destination.receiverAddress,
     detailList: selected.map((item) => ({
       purchaseOrderId: item.orderId || supplierOrderErpId(processOrder.value),
       purchaseOrderDetailId: item.id,
@@ -5673,9 +5809,10 @@ async function submitAiAcceptance(payload = {}) {
   try {
     const res = await supplierApi.acceptPurchaseOrder(activeSupplierOrderId.value, {
       promisedDeliveryDate: payload.promisedDeliveryDate,
+      receiveAddress: payload.receiveAddress,
       expectedVersion: activeSupplierOrderView.value.statusVersion,
       idempotencyKey: `uniapp-ai-order-accept:${activeSupplierOrderId.value}:${Date.now()}`,
-      remark: ''
+      remark: trimText(payload.remark)
     })
     if (!success(res)) {
       uni.showToast({ title: res?.message || '接单失败', icon: 'none' })
@@ -6259,8 +6396,8 @@ onShow(() => {
 .detail-state { padding:28rpx 16rpx; color:#64748b; font-size:22rpx; text-align:center; }
 .detail-state.error { color:#dc2626; background:#fff1f2; }
 .order-detail-scroll { width:100%; }
-.order-detail-table { width:1120rpx; }
-.order-detail-row { min-height:62rpx; display:grid; grid-template-columns:80rpx 170rpx 210rpx 250rpx 180rpx 180rpx; border-bottom:1rpx solid #dbe4ef; }
+.order-detail-table { min-width:1120rpx; }
+.order-detail-row { min-height:62rpx; display:grid; border-bottom:1rpx solid #dbe4ef; }
 .order-detail-row:last-child { border-bottom:0; }
 .order-detail-row text { padding:14rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .order-detail-row text:last-child { border-right:0; }
@@ -6374,8 +6511,8 @@ onShow(() => {
 .process-section-head > view:first-child text:first-child { color:#0f172a; font-size:26rpx; font-weight:900; }
 .process-section-head > view:first-child text:last-child { margin-top:3rpx; color:#64748b; font-size:20rpx; }
 .process-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; box-sizing:border-box; }
-.process-table { width:1160rpx; }
-.process-table-row { min-height:60rpx; display:grid; grid-template-columns:80rpx 170rpx 200rpx 270rpx 180rpx 160rpx; border-bottom:1rpx solid #dbe4ef; }
+.process-table { min-width:1160rpx; }
+.process-table-row { min-height:60rpx; display:grid; border-bottom:1rpx solid #dbe4ef; }
 .process-table-row:last-child { border-bottom:0; }
 .process-table-row text { min-width:0; padding:13rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
 .process-table-row text:last-child { border-right:0; }
@@ -6396,6 +6533,7 @@ onShow(() => {
 .process-form-item { min-width:0; }
 .process-form-item > text { display:block; margin-bottom:7rpx; color:#475569; font-size:20rpx; font-weight:800; }
 .process-form-item input { width:100%; height:70rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:11rpx; background:#fff; color:#0f172a; font-size:23rpx; box-sizing:border-box; }
+.process-address { margin-top:14rpx; }
 .process-remark { margin-top:12rpx; }
 .process-detail-list { margin-top:18rpx; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10rpx; }
 .process-detail-item { min-width:0; padding:15rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }

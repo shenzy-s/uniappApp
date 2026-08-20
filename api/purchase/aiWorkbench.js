@@ -691,12 +691,13 @@ export const purchaseAiWorkbenchApi = {
   async publishInquiry(requestId, payload = {}) {
     try {
       const splitMode = payload.splitMode || undefined
+      const readyAdjustmentId = payload.expectedAdjustmentId ?? undefined
       const confirmPayload = {
         requestId: Number(requestId),
         splitMode,
         expectedSplitModeVersion: payload.expectedSplitModeVersion ?? undefined,
-        expectedAdjustmentId: payload.expectedAdjustmentId ?? undefined,
-        assignments: splitMode === 'no_split' ? [] : buyerSplitConfirmAssignments(payload.groups),
+        expectedAdjustmentId: readyAdjustmentId,
+        assignments: splitMode === 'no_split' || readyAdjustmentId ? [] : buyerSplitConfirmAssignments(payload.groups),
         receiveSiteId: splitMode === 'no_split' ? Number(payload.receiveSiteId) : undefined,
         autoRoute: payload.autoRoute !== false
       }
@@ -744,6 +745,7 @@ export const purchaseAiWorkbenchApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}`,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -769,6 +771,7 @@ export const purchaseAiWorkbenchApi = {
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/price-approval`,
         method: 'POST',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(data)

@@ -301,12 +301,12 @@
 
       <view class="adjustment-actions">
         <view class="action-summary">
-          <strong>保存后确认执行分组</strong>
-          <text>先生成 ERP 预览，确认后进入后续询价或采购决策流程。</text>
+          <strong>保存后返回拆单处理</strong>
+          <text>这里仅保存分组方案；确认、下单和派单将在外层拆单处理继续执行。</text>
         </view>
         <button class="cancel-btn" :disabled="busy" @click="$emit('close')">取消</button>
         <button class="save-plan-btn" :disabled="busy || context.canAdjust === false" @click="saveAdjustmentPlan">
-          {{ savingPlan ? '处理中...' : '保存并确认' }}
+          {{ savingPlan ? '保存中...' : '保存拆单分组' }}
         </button>
       </view>
     </view>
@@ -813,11 +813,6 @@ function inferPlanReasonType() {
   return types.size === 1 ? [...types][0] : 'other'
 }
 
-function createIdempotencyKey() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
-  return `split-adjust-${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
 function normalizeAdjustmentPreview(value = {}) {
   const source = value && typeof value === 'object' ? value : {}
   return {
@@ -830,29 +825,6 @@ function normalizeAdjustmentPreview(value = {}) {
     approvalReasons: normalizeList(source.approvalReasons ?? source.approval_reasons),
     nextStep: text(source.nextStep ?? source.next_step)
   }
-}
-
-function splitModeConfirmationPayload() {
-  const splitMode = text(props.splitMode)
-  if (!splitMode) return {}
-  const expectedSplitModeVersion = Number(props.expectedSplitModeVersion)
-  if (splitMode !== 'auto_split' || !Number.isInteger(expectedSplitModeVersion) || expectedSplitModeVersion < 0) {
-    throw new Error('钢料拆单处理方式已变化，请关闭后重新选择拆单。')
-  }
-  return { splitMode, expectedSplitModeVersion }
-}
-
-function confirmModal({ title, content, confirmText = '确认' } = {}) {
-  return new Promise((resolve) => {
-    uni.showModal({
-      title: title || '确认操作',
-      content: content || '确认继续？',
-      confirmText,
-      cancelText: '返回核对',
-      success: (result) => resolve(Boolean(result.confirm)),
-      fail: () => resolve(false)
-    })
-  })
 }
 
 function selectAssignmentReason(row, option) {
@@ -1081,40 +1053,10 @@ async function saveAdjustmentPlan() {
     if (!preview.previewToken && !(context.value.sourceStage === 'pre_confirm' && !preview.approvalRequired)) {
       throw new Error('ERP 未返回有效的预览凭证。')
     }
-    const confirmed = await confirmModal({
-      title: preview.approvalRequired ? '提交审批' : '确认执行',
-      content: preview.approvalRequired
-        ? '确认提交主管审批？审批通过时系统会再次校验分组、价格和订单状态。'
-        : '确认执行已保存分组？确认后将进入后续询价或采购决策流程。',
-      confirmText: preview.approvalRequired ? '提交' : '确认'
-    })
-    if (!confirmed) return
-
-    let result
-    if (context.value.sourceStage === 'pre_confirm' && !preview.approvalRequired) {
-      const confirmResponse = await purchaseAiWorkbenchApi.publishInquiry(context.value.requestId || props.requestId, {
-        groups: [],
-        expectedAdjustmentId: preview.adjustmentId,
-        ...splitModeConfirmationPayload(),
-        autoRoute: true
-      })
-      if (confirmResponse.code !== API_CODE_SUCCESS) throw new Error(confirmResponse.message)
-      result = confirmResponse.data
-      toast.showSuccessToast('已确认执行保存分组')
-    } else {
-      const submitResponse = await purchaseAiWorkbenchApi.submitSplitAdjustment(preview.adjustmentId, {
-        previewToken: preview.previewToken,
-        sourceVersion: preview.sourceVersion,
-        sourceSnapshotHash: preview.sourceSnapshotHash
-      }, createIdempotencyKey())
-      if (submitResponse.code !== API_CODE_SUCCESS) throw new Error(submitResponse.message)
-      result = submitResponse.data
-      toast.showSuccessToast(preview.approvalRequired ? '已提交主管审批' : '临时调组已提交系统处理')
-    }
-    emit('saved', { preview, result })
-    emit('close')
+    toast.showSuccessToast('拆单分组已保存')
+    emit('saved', { preview })
   } catch (saveError) {
-    const message = saveError?.message || '确认执行已保存分组失败'
+    const message = saveError?.message || '保存拆单分组失败'
     error.value = message
     toast.showErrorToast(message)
   } finally {
