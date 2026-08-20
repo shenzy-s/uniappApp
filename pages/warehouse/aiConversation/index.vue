@@ -39,61 +39,6 @@
             </button>
           </view>
 
-          <view class="quality-dispatch-panel">
-            <view class="panel-head">
-              <view>
-                <text class="panel-title">品质分发待办</text>
-                <text class="panel-subtitle">{{ qualityDispatchLoading ? '正在读取' : qualityDispatchRows.length > 0 ? `${qualityDispatchRows.length} 条待处理 · 点击任务查看详情` : '暂无品质分发待办' }}</text>
-              </view>
-              <button class="small-btn" :disabled="qualityDispatchLoading" @click="loadQualityDispatchTodos">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
-            </view>
-            <view v-if="qualityDispatchError" class="state-card error">{{ qualityDispatchError }}</view>
-            <view v-else-if="qualityDispatchRows.length" class="quality-dispatch-list">
-              <view v-for="item in qualityDispatchRows" :key="qualityDispatchKey(item)" class="quality-dispatch-card">
-                <view class="quality-dispatch-summary" hover-class="quality-dispatch-summary-hover" @click="toggleQualityDispatchItem(item)">
-                  <view class="quality-dispatch-summary-fields">
-                    <view>
-                      <text>模号/零件</text>
-                      <text>{{ qualityDispatchMoldPart(item) }}</text>
-                    </view>
-                    <view>
-                      <text>上报方</text>
-                      <text>{{ qualityDispatchReporter(item) }}</text>
-                    </view>
-                  </view>
-                  <uni-icons :type="qualityDispatchItemExpanded(item) ? 'top' : 'bottom'" size="17" color="#64748b" />
-                </view>
-                <view v-if="qualityDispatchItemExpanded(item)" class="quality-dispatch-detail">
-                  <view class="quality-dispatch-card-head">
-                    <view>
-                      <text class="quality-dispatch-title">{{ qualityDispatchTitle(item) }}</text>
-                      <text class="quality-dispatch-stage">{{ qualityDispatchStageLabel(item) }}</text>
-                    </view>
-                    <text class="quality-dispatch-status">跟进中</text>
-                  </view>
-                  <text class="quality-dispatch-content">{{ qualityDispatchContent(item) }}</text>
-                  <view class="quality-dispatch-meta">
-                    <view v-for="meta in qualityDispatchDetailMeta(item)" :key="meta.label">
-                      <text>{{ meta.label }}</text>
-                      <text>{{ meta.value }}</text>
-                    </view>
-                  </view>
-                  <view class="quality-dispatch-timeline">
-                    <view v-for="step in qualityDispatchTimeline(item)" :key="step.key" :class="step.className">
-                      <text>{{ step.label }}</text>
-                      <text>{{ step.note || ' ' }}</text>
-                    </view>
-                  </view>
-                  <button class="quality-dispatch-action" @click="openQualityDispatchTodo(item)">进入处理</button>
-                </view>
-              </view>
-            </view>
-            <view v-else class="state-card">暂无品质分发待办</view>
-          </view>
-
           <view class="summary-card">
             <view>
               <text>待处理</text>
@@ -972,10 +917,6 @@ const reconcileSubmittingState = ref({})
 const reconcileSubmitting = computed(() => reconcileTaskSubmittingAction(activeReconcileTask.value))
 const reconcileDownloadBusy = ref(false)
 const reconcileRejectReason = ref('')
-const qualityDispatchRows = ref([])
-const qualityDispatchLoading = ref(false)
-const qualityDispatchError = ref('')
-const expandedQualityDispatchItems = ref({})
 const workflowSubmitting = ref(false)
 const warehouseMasterRows = ref([])
 const warehouseMasterError = ref('')
@@ -1039,8 +980,8 @@ const pageTitle = computed(() => {
   if (currentMode.value === 'orderCenter') return '订单中心'
   return '仓库人员工作台'
 })
-const busy = computed(() => loading.value || sending.value || roleQueueLoading.value || qualityDispatchLoading.value || orderTraceLoading.value || workflowSubmitting.value)
-const todoLoading = computed(() => roleQueueLoading.value || qualityDispatchLoading.value)
+const busy = computed(() => loading.value || sending.value || roleQueueLoading.value || orderTraceLoading.value || workflowSubmitting.value)
+const todoLoading = computed(() => roleQueueLoading.value)
 const isAwaitingAiReply = computed(() => sending.value && messages.value[messages.value.length - 1]?.role === 'user')
 const roleQueueItems = computed(() => dedupeRoleQueueTasks(roleQueueRows(roleQueueSummary.value).map(normalizeWarehouseRoleTask)))
 const activeRoleQueueTasks = computed(() => roleQueueItems.value.filter((item) => (
@@ -2091,51 +2032,8 @@ async function rejectActiveReconcile() {
   closeReconcileReject()
   toast.showSuccessToast('对账单已整单退回，待办已刷新')
 }
-async function loadQualityDispatchTodos() {
-  qualityDispatchLoading.value = true
-  qualityDispatchError.value = ''
-  try {
-    const res = await warehouseAiConversationApi.listPendingQualityDispatch(50)
-    if (res.code !== API_CODE_SUCCESS) {
-      qualityDispatchRows.value = []
-      qualityDispatchError.value = res.message || '品质分发待办读取失败'
-      return
-    }
-    qualityDispatchRows.value = responseRows(res.data)
-  } catch (error) {
-    qualityDispatchRows.value = []
-    qualityDispatchError.value = error?.message || '品质分发待办读取失败'
-  } finally {
-    qualityDispatchLoading.value = false
-  }
-}
 async function loadTodoPage() {
-  await Promise.all([loadQualityDispatchTodos(), loadRoleQueue()])
-}
-async function openQualityDispatchTodo(item) {
-  const keyword = firstText(
-    item.repairNo,
-    item.repair_no,
-    item.requestNo,
-    item.request_no,
-    item.projectNo,
-    item.project_no,
-    item.moldNo,
-    item.mold_no,
-    item.exceptionId,
-    item.exception_id
-  )
-  if (keyword) {
-    currentMode.value = 'orderCenter'
-    orderTraceQueryDraft.value = keyword
-    orderTraceQuery.value = keyword
-    closeSessionDrawer()
-    await refreshOrderCenter()
-    return
-  }
-  currentMode.value = 'chat'
-  inputText.value = `${qualityDispatchTitle(item)}：${qualityDispatchContent(item)}。请协助跟进品质分发待办。`
-  closeSessionDrawer()
+  await loadRoleQueue()
 }
 
 async function openOrderCenter() {
@@ -2288,84 +2186,6 @@ function taskKey(task) { return firstText(task?.id, task?.source_biz_id, task?.t
 function taskPayload(task = {}) {
   const payload = getRecord(task?.payload) || {}
   return Object.keys(getRecord(payload.warehouse) || {}).length ? getRecord(payload.warehouse) : payload
-}
-function qualityDispatchKey(item = {}) {
-  return firstText(item.repairOrderId, item.repair_order_id, item.repairNo, item.repair_no, item.exceptionId, item.exception_id, JSON.stringify(item).slice(0, 80))
-}
-function qualityDispatchTitle(item = {}) {
-  return displayValue(firstText(item.repairNo, item.repair_no, item.requestNo, item.request_no, item.exceptionNo, item.exception_no), '品质分发单')
-}
-function qualityDispatchMoldPart(item = {}) {
-  return displayValue([firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / '))
-}
-function qualityDispatchReporter(item = {}) {
-  return displayValue([firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / '))
-}
-function qualityDispatchItemExpanded(item = {}) {
-  return Boolean(expandedQualityDispatchItems.value[qualityDispatchKey(item)])
-}
-function toggleQualityDispatchItem(item = {}) {
-  const key = qualityDispatchKey(item)
-  expandedQualityDispatchItems.value = {
-    ...expandedQualityDispatchItems.value,
-    [key]: !expandedQualityDispatchItems.value[key]
-  }
-}
-function qualityDispatchStage(item = {}) {
-  return firstText(item.stage, item.currentNode, item.current_node, item.status)
-}
-function qualityDispatchStageLabel(item = {}) {
-  const stage = qualityDispatchStage(item)
-  const map = {
-    pending_quality_dispatch: '待品质分发',
-    pending_solution: '待填解决方法',
-    pending_reporter_confirm: '待上报方确认',
-    pending_quality_archive: '待品质归档',
-    closed: '已关闭',
-    archived: '已归档'
-  }
-  return map[stage] || statusLabel(stage) || '品质处理'
-}
-function qualityDispatchContent(item = {}) {
-  return displayValue(firstText(
-    item.abnormalDesc,
-    item.abnormal_desc,
-    item.abnormalReason,
-    item.abnormal_reason,
-    item.description,
-    item.remark
-  ), '品质分发待处理')
-}
-function qualityDispatchMeta(item = {}) {
-  const rows = [
-    { label: '项目号', value: firstText(item.projectNo, item.project_no, item.projectCode, item.project_code) },
-    { label: '模号/零件', value: [firstText(item.moldNo, item.mold_no), firstText(item.partNo, item.part_no, item.partName, item.part_name)].filter(Boolean).join(' / ') },
-    { label: '上报方', value: [firstText(item.reporterDeptName, item.reporter_dept_name, item.reporterDept), firstText(item.reporterUserName, item.reporter_user_name, item.reporterName)].filter(Boolean).join(' / ') },
-    { label: '异常编号', value: firstText(item.exceptionId, item.exception_id, item.exceptionNo, item.exception_no) },
-    { label: '严重程度', value: firstText(item.severityLabel, item.severity_label, item.severity) },
-    { label: '来源模块', value: firstText(item.sourceModule, item.source_module, item.sourceType, item.source_type) }
-  ]
-  return rows.filter((entry) => firstText(entry.value)).map((entry) => ({ ...entry, value: displayValue(entry.value) }))
-}
-function qualityDispatchDetailMeta(item = {}) {
-  return qualityDispatchMeta(item).filter((entry) => !['模号/零件', '上报方'].includes(entry.label))
-}
-function qualityDispatchTimeline(item = {}) {
-  const stage = qualityDispatchStage(item) || 'pending_quality_dispatch'
-  const steps = [
-    { key: 'pending_quality_dispatch', label: '待品质分发' },
-    { key: 'pending_solution', label: '待填解决方法' },
-    { key: 'pending_reporter_confirm', label: '待上报方确认' },
-    { key: 'pending_quality_archive', label: '待品质归档' }
-  ]
-  const stageIndex = steps.findIndex((step) => step.key === stage)
-  const activeIndex = stageIndex >= 0 ? stageIndex : 0
-  const timeText = formatTime(firstText(item.updatedAt, item.updated_at, item.createdAt, item.created_at))
-  return steps.map((step, index) => ({
-    ...step,
-    className: index < activeIndex ? 'done' : index === activeIndex ? 'active' : '',
-    note: index === activeIndex && timeText !== '-' ? `到达 ${timeText}` : ''
-  }))
 }
 function isOutsourceMaterialSupplyTask(task = {}) {
   const payload = taskPayload(task)
@@ -3232,39 +3052,10 @@ onShow(() => {
 .page-title-row,.order-panel-head,.task-card-head,.erp-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-width: 0; }
 .view-title { display: block; font-size: 38rpx; line-height: 1.25; font-weight: 900; }
 .small-btn,.query-btn,.icon-refresh { height: 58rpx; min-height: 58rpx; margin: 0; padding: 0 18rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; display: flex; align-items: center; justify-content: center; gap: 8rpx; color: #334155; font-size: 22rpx; font-weight: 800; }
-.quality-dispatch-panel { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 16rpx; background: #fff; overflow: hidden; box-shadow: 0 10rpx 28rpx rgba(15,23,42,.05); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 20rpx; border-bottom: 1rpx solid #e2e8f0; }
 .panel-head > view { min-width: 0; }
 .panel-title { display: block; color: #0f172a; font-size: 29rpx; line-height: 1.3; font-weight: 900; }
 .panel-subtitle { display: block; margin-top: 4rpx; color: #64748b; font-size: 21rpx; }
-.quality-dispatch-list { display: grid; gap: 16rpx; padding: 18rpx; background: #f8fafc; }
-.quality-dispatch-card { width: 100%; margin: 0; border: 1rpx solid #cbd5e1; border-left: 5rpx solid #0f172a; border-radius: 12rpx; background: #fff; overflow: hidden; box-sizing: border-box; }
-.quality-dispatch-summary { min-height: 94rpx; padding: 14rpx 16rpx; display: flex; align-items: center; gap: 12rpx; cursor: pointer; box-sizing: border-box; }
-.quality-dispatch-summary-hover { background: #f8fafc; }
-.quality-dispatch-summary-fields { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .9fr); gap: 12rpx; }
-.quality-dispatch-summary-fields > view { min-width: 0; }
-.quality-dispatch-summary-fields text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-summary-fields text:first-child { color: #64748b; font-size: 19rpx; }
-.quality-dispatch-summary-fields text:last-child { margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 900; }
-.quality-dispatch-detail { padding: 18rpx; border-top: 1rpx solid #e2e8f0; display: grid; gap: 14rpx; }
-.quality-dispatch-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; min-width: 0; }
-.quality-dispatch-card-head > view { flex: 1; min-width: 0; display: grid; gap: 8rpx; }
-.quality-dispatch-title { color: #0f172a; font-size: 26rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
-.quality-dispatch-stage,.quality-dispatch-status { width: auto; max-width: 100%; padding: 5rpx 12rpx; border-radius: 999rpx; background: #e2e8f0; color: #334155; font-size: 20rpx; line-height: 1.3; font-weight: 900; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-status { flex: 0 0 auto; background: #eff6ff; color: #1d4ed8; }
-.quality-dispatch-content { color: #334155; font-size: 22rpx; line-height: 1.5; word-break: break-word; }
-.quality-dispatch-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
-.quality-dispatch-meta view { min-width: 0; padding: 10rpx 12rpx; border-radius: 10rpx; background: #f8fafc; }
-.quality-dispatch-meta text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-meta text:first-child { color: #64748b; font-size: 19rpx; }
-.quality-dispatch-meta text:last-child { margin-top: 3rpx; color: #0f172a; font-size: 21rpx; font-weight: 900; }
-.quality-dispatch-timeline { display: grid; grid-template-columns: 1fr; gap: 8rpx; }
-.quality-dispatch-timeline view { min-width: 0; padding: 8rpx 10rpx; border-left: 4rpx solid #cbd5e1; background: #f8fafc; }
-.quality-dispatch-timeline view.done { border-left-color: #0f172a; }
-.quality-dispatch-timeline view.active { border-left-color: #2563eb; background: #eff6ff; }
-.quality-dispatch-timeline text { display: block; color: #64748b; font-size: 19rpx; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quality-dispatch-timeline text:first-child { color: #0f172a; font-weight: 900; }
-.quality-dispatch-action { width: 100%; height: 62rpx; min-height: 62rpx; margin: 0; border: 0; border-radius: 10rpx; background: #2563eb; color: #fff; font-size: 22rpx; font-weight: 900; display: flex; align-items: center; justify-content: center; }
 .summary-card,.order-stats { margin-top: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; display: grid; grid-template-columns: repeat(3, 1fr); }
 .summary-card view,.order-stats view { min-width: 0; padding: 22rpx; border-right: 1rpx solid #e2e8f0; }
 .summary-card view:last-child,.order-stats view:last-child { border-right: 0; }

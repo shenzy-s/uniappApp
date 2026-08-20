@@ -129,19 +129,12 @@ test('仓库对账确认不再误识别为原料入库', () => {
   assert.match(page, /\/pages\/workflow\/todo\/index/)
 })
 
-test('仓库品质分发待办与设计人员页面一致默认折叠', () => {
+test('仓库待办不再常驻展示品质分发工作台', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
-  const qualityTemplate = page.slice(
-    page.indexOf('<view class="quality-dispatch-panel">'),
-    page.indexOf('<view class="summary-card">')
-  )
 
-  assert.match(page, /const expandedQualityDispatchItems = ref\(\{\}\)/)
-  assert.match(qualityTemplate, /@click="toggleQualityDispatchItem\(item\)"/)
-  assert.match(qualityTemplate, /v-if="qualityDispatchItemExpanded\(item\)" class="quality-dispatch-detail"/)
-  assert.match(qualityTemplate, /\{\{ qualityDispatchMoldPart\(item\) \}\}/)
-  assert.match(qualityTemplate, /\{\{ qualityDispatchReporter\(item\) \}\}/)
-  assert.match(qualityTemplate, /qualityDispatchDetailMeta\(item\)/)
-  assert.match(qualityTemplate, /class="quality-dispatch-action"[^>]*>进入处理<\/button>/)
-  assert.doesNotMatch(qualityTemplate, /<button v-for="item in qualityDispatchRows"[^>]*class="quality-dispatch-card"/)
+  assert.doesNotMatch(page, /品质分发待办/)
+  assert.doesNotMatch(page, /qualityDispatchRows/)
+  assert.doesNotMatch(page, /loadQualityDispatchTodos/)
+  assert.match(page, /<agent-notification-bell role-resident="warehouse_user" \/>/)
+  assert.match(page, /async function loadTodoPage\(\) \{\s*await loadRoleQueue\(\)\s*\}/)
 })

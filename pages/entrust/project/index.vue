@@ -268,7 +268,11 @@
               <view v-if="isOperationOutsource" class="operation-flow-tip">
                 单工序委外由系统按匹配顺序逐家发送下单请求，不进入询价报价流程。
               </view>
-              <view v-else-if="noPriceSuppliers.length" class="detail-action-row">
+              <view v-if="isOperationOutsource && dispatchSupplierName" class="operation-dispatch-tip">
+                当前已发送给「{{ dispatchSupplierName }}」待接单
+                <text v-if="dispatchProgressLabel">（{{ dispatchProgressLabel }}）</text>
+              </view>
+              <view v-if="!isOperationOutsource && noPriceSuppliers.length" class="detail-action-row">
                 <button class="batch-inquiry-btn" @click="openBatchInquiry">
                   <uni-icons type="paperplane-filled" size="17" color="#ea580c" />
                   <text>批量询价（{{ noPriceSuppliers.length }}个无价格加工方）</text>
@@ -280,7 +284,7 @@
                     <text class="supplier-title">{{ displayText(item.supplierName) }}</text>
                     <text class="supplier-subtitle">{{ displayText(item.contactName) }} · {{ displayText(item.contactPhone) }}</text>
                   </view>
-                  <view :class="inquiryStatusClass(item.inquiryStatus)"><text>{{ inquiryStatusText(item.inquiryStatus) }}</text></view>
+                  <view :class="supplierStatusClass(item)"><text>{{ supplierStatusText(item) }}</text></view>
                 </view>
                 <view class="supplier-info">
                   <text>覆盖率 {{ coverageText(item.coverageRate) }}</text>
@@ -367,6 +371,14 @@ const matchSuppliers = computed(() => {
 })
 const noPriceSuppliers = computed(() => matchSuppliers.value.filter((item) => !item.hasPrice))
 const isOperationOutsource = computed(() => String(detail.value?.outsourceType || detail.value?.outsource_type || '').toLowerCase() === 'operation')
+const dispatchSupplierName = computed(() => displayText(
+  matchResult.value?.dispatch_supplier_name ?? matchResult.value?.dispatchSupplierName,
+  ''
+))
+const dispatchProgressLabel = computed(() => displayText(
+  matchResult.value?.dispatch_progress_label ?? matchResult.value?.dispatchProgressLabel,
+  ''
+))
 const inquiryCandidates = computed(() => matchSuppliers.value.filter(canSelectSupplier))
 const allCandidatesSelected = computed(() => inquiryCandidates.value.length > 0 && inquiryCandidates.value.every((item) => selectedSupplierIds.value.includes(item.id)))
 
@@ -441,6 +453,10 @@ function normalizeSupplier(row = {}, group = '') {
     contactName: row.contact_name,
     contactPhone: row.contact_phone,
     inquiryStatus: row.inquiry_status,
+    isCurrentDispatch: Boolean(row.is_current_dispatch ?? row.isCurrentDispatch),
+    dispatchStatus: row.dispatch_status ?? row.dispatchStatus,
+    dispatchStatusLabel: row.dispatch_status_label ?? row.dispatchStatusLabel,
+    dispatchDeclineReason: row.dispatch_decline_reason ?? row.dispatchDeclineReason,
     hasPrice: Boolean(row.has_price),
     referencePrice: row.base_price ?? row.reference_price,
     coverageRate: row.coverage_ratio ?? row.coverage_rate,
@@ -648,9 +664,11 @@ function statusText(row = {}) {
 }
 function statusClass(row = {}) {
   const label = statusText(row)
+  if (label.startsWith('已发送待接单')) return 'status-pill warning'
   if (label === '待决策') return 'status-pill warning'
-  if (label === '待询价') return 'status-pill muted'
-  if (label === '待报价' || label === '待接单') return 'status-pill warning'
+  if (['待匹配加工商', '待报价', '待接单', '待发送下单请求'].includes(label)) return 'status-pill warning'
+  if (['待询价', '自动询价中'].includes(label)) return 'status-pill muted'
+  if (['待采购填报价与区间', '待选加工商发询价', '待采购填成交价', '全部拒单，待人工处理'].includes(label)) return 'status-pill danger'
   if (label === '待下单') return 'status-pill primary'
   if (row.flowPhase === 'order') return 'status-pill success'
   if (row.status === 'completed' || row.status === 'confirmed') return 'status-pill success'
@@ -658,8 +676,23 @@ function statusClass(row = {}) {
   return 'status-pill primary'
 }
 function drawingStatusText(value) { return ({ splitting: '拆图中', done: '已就绪', partial: '部分就绪', error: '拆图失败' })[value] || '未拆图' }
-function inquiryStatusText(value) { return !value ? '未询价' : ({ sent: '已询价待回复', draft_quoted: '已询价待回复', quoted: '已报价', declined: '已拒绝' })[value] || value }
-function inquiryStatusClass(value) { return value === 'quoted' ? 'status-pill success' : value === 'declined' ? 'status-pill danger' : value ? 'status-pill warning' : 'status-pill muted' }
+function inquiryStatusText(value) { return !value ? '未询价' : ({ awaiting_buyer_quote: '待采购填价后发送', sent: '已询价待回复', draft_quoted: '已询价待回复', quoted: '已报价', declined: '已拒绝' })[value] || value }
+function inquiryStatusClass(value) { return value === 'quoted' ? 'status-pill success' : ['declined', 'awaiting_buyer_quote'].includes(value) ? 'status-pill danger' : value ? 'status-pill warning' : 'status-pill muted' }
+function dispatchStatusText(item = {}) {
+  if (item.isCurrentDispatch) return '当前待接单'
+  if (item.dispatchStatusLabel) return item.dispatchStatusLabel
+  return ({ pending_accept: '当前待接单', declined: '已拒单', timeout: '超时未响应', accepted: '已接单', passed: '已过号' })[item.dispatchStatus] || '未发送'
+}
+function dispatchStatusClass(item = {}) {
+  if (item.isCurrentDispatch || item.dispatchStatus === 'pending_accept') return 'status-pill warning'
+  if (item.dispatchStatus === 'accepted') return 'status-pill success'
+  if (item.dispatchStatus === 'declined') return 'status-pill danger'
+  if (['timeout', 'passed'].includes(item.dispatchStatus)) return 'status-pill muted'
+  if (item.dispatchStatus === 'queued') return 'status-pill primary'
+  return 'status-pill muted'
+}
+function supplierStatusText(item = {}) { return isOperationOutsource.value ? dispatchStatusText(item) : inquiryStatusText(item.inquiryStatus) }
+function supplierStatusClass(item = {}) { return isOperationOutsource.value ? dispatchStatusClass(item) : inquiryStatusClass(item.inquiryStatus) }
 function processListText(list = []) { return Array.isArray(list) && list.length ? list.map((item) => item.name || item).join('、') : '暂无匹配工艺' }
 function coverageText(value) { const num = Number(value); return Number.isFinite(num) ? `${Math.round(num * 100)}%` : '-' }
 function moneyText(value) { const num = Number(value); return Number.isFinite(num) ? `¥${num.toFixed(2)}` : '-' }
@@ -772,6 +805,7 @@ onShow(() => {
 .batch-inquiry-btn { min-height:66rpx; margin:0; padding:0 20rpx; border-radius:14rpx; border:2rpx solid #fed7aa; background:#fff7ed; color:#ea580c; display:flex; align-items:center; justify-content:center; font-size:24rpx; font-weight:900; }
 .batch-inquiry-btn text { margin-left:8rpx; }
 .operation-flow-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #bfdbfe; background:#eff6ff; color:#1d4ed8; font-size:23rpx; line-height:1.55; }
+.operation-dispatch-tip { margin:0 0 16rpx; padding:18rpx; border-radius:14rpx; border:2rpx solid #bbf7d0; background:#f0fdf4; color:#16a34a; font-size:23rpx; font-weight:800; line-height:1.55; }
 .supplier-select-head { margin:28rpx 0 14rpx; display:flex; align-items:flex-end; justify-content:space-between; }
 .supplier-select-label { margin-bottom:4rpx; }
 .select-tip { color:#64748b; font-size:22rpx; }

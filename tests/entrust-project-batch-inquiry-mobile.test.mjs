@@ -8,7 +8,7 @@ test('移动端仅零件和模具委外提供采购填价询价入口', () => {
   const page = read('pages/entrust/project/index.vue')
 
   assert.match(page, /v-if="isOperationOutsource"/)
-  assert.match(page, /v-else-if="noPriceSuppliers\.length"/)
+  assert.match(page, /v-if="!isOperationOutsource && noPriceSuppliers\.length"/)
   assert.match(page, /单工序委外由系统按匹配顺序逐家发送/)
   assert.match(page, /\['part', 'mold'\]\.includes/)
   assert.match(page, /entrustInquiryApi\.projectBuyerQuote/)
@@ -42,4 +42,22 @@ test('移动端项目状态优先采用 Web 端使用的流程状态字段', () 
   assert.match(page, /if \(row\.flowStatusLabel\) return row\.flowStatusLabel/)
   assert.match(page, /statusText\(item\)/)
   assert.match(page, /statusText\(detail\)/)
+  assert.match(page, /label\.startsWith\('已发送待接单'\)/)
+  assert.match(page, /全部拒单，待人工处理/)
+})
+
+test('移动端工序委外展示当前派单加工商并使用派单状态', () => {
+  const page = read('pages/entrust/project/index.vue')
+
+  assert.match(page, /当前已发送给「\{\{ dispatchSupplierName \}\}」待接单/)
+  assert.match(page, /dispatch_supplier_name \?\? matchResult\.value\?\.dispatchSupplierName/)
+  assert.match(page, /dispatch_progress_label \?\? matchResult\.value\?\.dispatchProgressLabel/)
+  assert.match(page, /isCurrentDispatch: Boolean\(row\.is_current_dispatch \?\? row\.isCurrentDispatch\)/)
+  assert.match(page, /dispatchStatus: row\.dispatch_status \?\? row\.dispatchStatus/)
+  assert.match(page, /dispatchStatusLabel: row\.dispatch_status_label \?\? row\.dispatchStatusLabel/)
+  assert.match(page, /supplierStatusText\(item\)/)
+  assert.match(page, /isOperationOutsource\.value \? dispatchStatusText\(item\) : inquiryStatusText/)
+  for (const label of ['当前待接单', '已拒单', '超时未响应', '已接单', '已过号', '未发送']) {
+    assert.match(page, new RegExp(label))
+  }
 })
