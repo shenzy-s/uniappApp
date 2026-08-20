@@ -15,7 +15,7 @@ test('design upload mobile previews hardware drawings like the web page', () => 
   assert.doesNotMatch(pageSource, /\/design\/upload\/standard-drawing-preview/, 'the retired standard drawing preview endpoint must not be called')
   assert.match(pageSource, /drawingStatus !== 'has_drawing'\) return false/, 'preview should require a row that claims a drawing')
   assert.match(pageSource, /accessStatus === 'unavailable'\) return false/, 'preview should skip rows whose drawing file is unreachable')
-  assert.match(pageSource, /uni\.downloadFile\([\s\S]*Authorization:\s*`Bearer \$\{token\}`/, 'drawing downloads should carry the current login token')
+  assert.match(pageSource, /downloadDrawingFileCompat\([\s\S]*Authorization:\s*`Bearer \$\{token\}`/, 'drawing downloads should carry the current login token')
   assert.match(pageSource, /uni\.previewImage\(\{[\s\S]*current:\s*filePath[\s\S]*urls:\s*\[filePath\]/, 'downloaded image drawings should open in the native image preview')
 })
 

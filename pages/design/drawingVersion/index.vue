@@ -72,7 +72,9 @@
               <text class="card-subtitle">{{ displayText(item.moldCode) }}</text>
             </view>
             <view class="badge-column">
-              <text class="version-pill">V{{ displayText(item.currentVersion, '1') }}</text>
+              <text class="version-pill">
+                V{{ displayText(item.currentVersion, '1') }}{{ (item.currentStatus || item.current_status) === 'revoked' ? '（已撤销）' : '' }}
+              </text>
               <text :class="historyTagClass(item.historyStatus)">{{ historyStatusLabel(item.historyStatus) }}</text>
             </view>
           </view>
@@ -178,7 +180,9 @@
         <view class="popup-head">
           <view>
             <text class="popup-title">{{ detailTitle }}</text>
-            <text class="popup-subtitle">当前版本 V{{ displayText(detail.currentVersion, '1') }}</text>
+            <text class="popup-subtitle">
+              当前版本 V{{ displayText(detail.currentVersion, '1') }}{{ (detail.currentStatus || detail.current_status) === 'revoked' ? '（已撤销）' : '' }}
+            </text>
           </view>
           <button class="popup-close" @click="closeDetail">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -208,8 +212,8 @@
               <view class="detail-card-head">
                 <view class="badge-row">
                   <text :class="row.isLatest ? 'version-pill' : 'version-pill is-old'">V{{ row.versionNo }}</text>
-                  <text :class="row.status === 'revoked' ? 'state-tag is-muted' : 'state-tag is-ok'">
-                    {{ versionStatusLabel(row.status) }}
+                  <text :class="versionStatusClass(row.versionStatus || row.status)">
+                    {{ versionStatusLabel(row.versionStatus || row.status) }}
                   </text>
                   <text :class="historyTagClass(row.historyStatus)">{{ historyStatusLabel(row.historyStatus) }}</text>
                 </view>
@@ -352,11 +356,12 @@
 import { computed, reactive, ref, nextTick, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
-import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import {
   designDrawingVersionApi,
   drawingVersionDownloadPath,
@@ -491,6 +496,7 @@ function createEmptyDetail() {
     moldCode: '',
     partCode: '',
     currentVersion: '',
+    currentStatus: '',
     versions: [],
     changes: [],
     relatedOrders: [],
@@ -502,10 +508,10 @@ const queryForm = reactive(createEmptyFilter())
 const filterDraft = reactive(createEmptyFilter())
 const detail = reactive(createEmptyDetail())
 
-// Mirrors the web client: only available versions are actionable, and related
-// orders / notifications are filtered down to those effective versions.
+// Formal historical versions remain previewable and comparable even after a
+// newer version replaces them or the current version is revoked.
 const availableVersions = computed(() =>
-  (detail.versions || []).filter((row) => row.status === 'available')
+  (detail.versions || []).filter((row) => ['available', 'historical', 'revoked'].includes(trimText(row.status)))
 )
 const visibleChanges = computed(() =>
   (detail.changes || []).filter((row) => row.status !== 'revoked')
@@ -614,9 +620,17 @@ function changeTagClass(status) {
 
 function versionStatusLabel(status) {
   const key = trimText(status)
-  if (key === 'available') return '有效'
+  if (key === 'current' || key === 'available') return '当前'
+  if (key === 'history' || key === 'historical') return '历史'
   if (key === 'revoked') return '已撤销'
   return key || '-'
+}
+
+function versionStatusClass(status) {
+  const key = trimText(status)
+  if (key === 'revoked') return 'state-tag is-muted'
+  if (key === 'current' || key === 'available') return 'state-tag is-ok'
+  return 'state-tag is-info'
 }
 
 function versionTransition(item = {}) {
@@ -745,6 +759,7 @@ async function openDetail(row = {}) {
     moldCode: row.moldCode || '',
     partCode: row.partCode || '',
     currentVersion: row.currentVersion || '',
+    currentStatus: row.currentStatus || row.current_status || '',
   })
   activeTab.value = 'versions'
   detailLoading.value = true
@@ -760,6 +775,7 @@ async function openDetail(row = {}) {
       moldCode: payload.moldCode || detail.moldCode,
       partCode: payload.partCode || detail.partCode,
       currentVersion: payload.currentVersion ?? detail.currentVersion,
+      currentStatus: payload.currentStatus ?? payload.current_status ?? detail.currentStatus,
       versions: Array.isArray(payload.versions) ? payload.versions : [],
       changes: Array.isArray(payload.changes) ? payload.changes : [],
       relatedOrders: Array.isArray(payload.relatedOrders) ? payload.relatedOrders : [],
@@ -775,21 +791,13 @@ function closeDetail() {
 }
 
 function buildApiUrl(path) {
-  if (String(path || '').startsWith('http')) return path
-  const base = String(BASE_URL || '').replace(/\/$/, '')
-  const target = String(path || '').startsWith('/') ? path : `/${path}`
-  return `${base}${target}`
+  return resolveDrawingFileUrl(path)
 }
 
 function downloadWithAuth(path) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url: buildApiUrl(path),
-      header: trimText(token) ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject,
-    })
+  return downloadDrawingFileCompat(buildApiUrl(path), {
+    header: trimText(token) ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 

@@ -14,7 +14,7 @@ for (const [name, source] of [
 ]) {
   test(`${name}在 H5 使用 DXF 查看器并在移动端区分 CAD 文件`, () => {
     assert.match(source, /<!-- #ifdef H5 -->[\s\S]*?<DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" \/>[\s\S]*?<!-- #endif -->/)
-    assert.match(source, /import \{ fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage \} from '\.\.\/utils\/drawingPreview'/)
+    assert.match(source, /import \{[^}]*fetchDrawingBlob,[^}]*drawingContentTypeIsImage,[^}]*drawingResponseIsDxf,[^}]*drawingResponseIsImage,[^}]*isDxfText,[^}]*sniffBlobImage[^}]*\} from '\.\.\/utils\/drawingPreview'/)
     assert.match(source, /const blob = await fetchDrawingBlob\(url\)[\s\S]*?const dxfText = await blob\.text\(\)[\s\S]*?isDxfText\(dxfText\)[\s\S]*?URL\.createObjectURL\(new Blob\(\[dxfText\], \{ type: 'application\/dxf' \}\)\)/)
     assert.match(source, /drawingResponseIsDxf\(response\)[\s\S]*?当前设备暂不支持预览/)
     assert.match(source, /if \(drawingResponseIsDxf\(response\)\)[\s\S]*?if \(resolvedIsImage === true \|\| resolvedIsImage === null\)/)

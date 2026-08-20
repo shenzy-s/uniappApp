@@ -61,7 +61,8 @@
                     <text class="drawing-anomaly-title">{{ drawingAnomalyTitle(item) }}</text>
                     <text v-if="drawingAnomalyOrderNo(item)" class="drawing-anomaly-order">{{ drawingAnomalyOrderNo(item) }}</text>
                   </view>
-                  <text class="drawing-anomaly-status">待核对</text>
+                  <button v-if="drawingAnomalyCanOpen(item)" class="small-btn primary" @click="openDrawingAnomalyTodo(item)">查看处理</button>
+                  <text v-else class="drawing-anomaly-status">待核对</text>
                 </view>
                 <text class="drawing-anomaly-content">{{ drawingAnomalyContent(item) }}</text>
                 <view class="drawing-anomaly-meta">
@@ -79,9 +80,6 @@
                       <button class="small-btn" @click.stop="downloadDrawingAnomalyAttachment(attachment)">下载</button>
                     </view>
                   </view>
-                </view>
-                <view class="drawing-anomaly-actions">
-                  <button class="small-btn primary" @click="openDrawingAnomalyTodo(item)">查看处理</button>
                 </view>
               </view>
             </view>
@@ -469,6 +467,8 @@
 
           <view v-if="loading && !messages.length" class="state-card">加载设计主管 AI 对话中...</view>
 
+          <DesignUploadProgressCard v-if="currentMode === 'chat'" :progress="designUploadProgress" />
+
           <view
             v-for="(message, index) in messages"
             :id="`msg-${index}`"
@@ -484,10 +484,10 @@
               </view>
               <view :class="message.role === 'user' ? 'bubble user-bubble' : 'bubble ai-bubble'">
                 <text v-if="message.content" class="message-text">{{ message.content }}</text>
-                <view v-if="message.widgets.length" class="widget-list">
-                  <view v-for="(widget, widgetIndex) in message.widgets" :key="`widget-${index}-${widgetIndex}`" class="widget-card">
+                <view v-if="visibleMessageWidgets(message).length" class="widget-list">
+                  <view v-for="(widget, widgetIndex) in visibleMessageWidgets(message)" :key="`widget-${index}-${widgetIndex}`" :class="widgetIsDeduplicated(widget) ? 'widget-card is-deduplicated' : 'widget-card'">
                     <text>{{ displayValue(firstText(widget.title, widget.label), 'AI 结果') }}</text>
-                    <text>{{ displayValue(firstText(widget.description, widget.summary), '') }}</text>
+                    <text>{{ widgetIsDeduplicated(widget) ? widgetDeduplicatedMessage(widget) : displayValue(firstText(widget.description, widget.summary), '') }}</text>
                     <view v-for="(section, sectionIndex) in widgetSections(widget)" :key="`section-${index}-${widgetIndex}-${sectionIndex}`" class="widget-section">
                       <view class="widget-section-head">
                         <text>{{ widgetSectionTitle(section) }}</text>
@@ -1225,7 +1225,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { designManagerAiConversationApi, setManagerAiRoleContext } from '../api/design/managerAiConversation'
 import { designUploadApi } from '../api/design/upload'
 import { designDensityApi } from '../api/design/density'
@@ -1233,9 +1233,21 @@ import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
-import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import DesignUploadProgressCard from '../components/DesignUploadProgressCard.vue'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
-import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import {
+  DESIGN_UPLOAD_COMPLETION_DISPLAY_MS,
+  clearPendingDesignUploadProgress,
+  designUploadProgressFinished,
+  designUploadProgressFromElapsed,
+  hasMoldRepairResultAfter,
+  isMoldRepairResultWidget,
+  moldRepairResultWidgetKey,
+  readPendingDesignUploadProgress,
+  writePendingDesignUploadProgress
+} from '../utils/designUploadProgress'
 import {
   applyDrawingCorrectionByMessage,
   collectDrawingCorrectionMessages,
@@ -1244,7 +1256,7 @@ import {
   syncDrawingMatchFlags
 } from '../utils/drawingCorrection'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
-import { notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
+import { agentNotificationActions, notificationPayload, parseDrawingAttachments } from '../utils/drawingAnomaly'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
   drawingFileNameFromDisposition,
@@ -1301,6 +1313,11 @@ const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
 let designImportSessionPollingGeneration = 0
+const designUploadProgress = ref(null)
+const designUploadResultHoldAfterSeq = ref(null)
+let designUploadProgressSessionId = ''
+let designUploadProgressTimer = null
+let designUploadProgressClearTimer = null
 const scrollIntoView = ref('')
 const sessionDrawer = ref(null)
 const approvalPopup = ref(null)
@@ -1791,14 +1808,8 @@ function normalizeDrawingAnomalyTodos(rows = []) {
   normalizeList(rows).forEach((item, index) => {
     if (!isDrawingAnomalyNotification(item)) return
     const key = drawingAnomalyOrderNo(item) || firstText(item.id, item.notificationId, item.notification_id, `drawing:${index}`)
-    const current = byOrder.get(key)
-    if (!current) {
-      byOrder.set(key, item)
-      return
-    }
-    const currentTime = new Date(firstText(current.createdAt, current.created_at, drawingAnomalyPayload(current).createdAt, drawingAnomalyPayload(current).created_at)).getTime()
-    const itemTime = new Date(firstText(item.createdAt, item.created_at, drawingAnomalyPayload(item).createdAt, drawingAnomalyPayload(item).created_at)).getTime()
-    if (!Number.isNaN(itemTime) && (Number.isNaN(currentTime) || itemTime >= currentTime)) byOrder.set(key, item)
+    if (item.__notificationSource === 'erp' && byOrder.has(key)) return
+    byOrder.set(key, item)
   })
   return Array.from(byOrder.values()).sort((left, right) => {
     const lt = new Date(firstText(left.createdAt, left.created_at, drawingAnomalyPayload(left).createdAt, drawingAnomalyPayload(left).created_at)).getTime()
@@ -1839,7 +1850,11 @@ function drawingAnomalyAttachments(item = {}) {
   )
 }
 function drawingAttachmentKey(attachment = {}) { return `${firstText(attachment.url)}:${firstText(attachment.name)}` }
-function drawingAnomalyPrompt(item = {}) { return notificationPrompt(item) }
+function drawingAnomalyAction(item = {}) {
+  if (item.__notificationSource !== 'erp') return null
+  return agentNotificationActions(item)[0] || null
+}
+function drawingAnomalyCanOpen(item = {}) { return Boolean(drawingAnomalyAction(item)) }
 function drawingAnomalySearchKeyword(item = {}) {
   const payload = drawingAnomalyPayload(item)
   return firstText(
@@ -2153,13 +2168,8 @@ function orderDrawingIsImage(item = {}, url = '') {
 function orderDrawingFileName(item = {}) { return firstText(orderDrawingInfo(item)?.fileName, item.materialName, item.material_name, item.materialNo, item.material_no, 'drawing') }
 function downloadOrderDrawingFile(url) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject
-    })
+  return downloadDrawingFileCompat(url, {
+    header: token ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 function openDrawingPreviewDialog(options = {}) {
@@ -2443,6 +2453,101 @@ function extractSessionState(res = {}) {
     events: stateEvents.length ? stateEvents : rootEvents
   }
 }
+
+function stopDesignUploadProgressTimer() {
+  if (designUploadProgressTimer) clearInterval(designUploadProgressTimer)
+  designUploadProgressTimer = null
+}
+
+function scheduleDesignUploadProgressClear(targetSessionId, displayMs = DESIGN_UPLOAD_COMPLETION_DISPLAY_MS) {
+  if (designUploadProgressClearTimer) clearTimeout(designUploadProgressClearTimer)
+  designUploadProgressClearTimer = setTimeout(() => {
+    if (designUploadProgressSessionId !== String(targetSessionId)) return
+    clearPendingDesignUploadProgress(targetSessionId)
+    designUploadProgress.value = null
+    designUploadProgressClearTimer = null
+    nextTick(() => nextTick(() => {
+      if (designUploadProgressSessionId === String(targetSessionId)) designUploadResultHoldAfterSeq.value = null
+    }))
+  }, displayMs)
+}
+
+function resumeDesignUploadProgressTimer() {
+  stopDesignUploadProgressTimer()
+  const targetSessionId = designUploadProgressSessionId
+  const current = readPendingDesignUploadProgress(targetSessionId)
+  if (!targetSessionId || !current || current.state !== 'running') return
+  designUploadProgressTimer = setInterval(() => {
+    const stored = readPendingDesignUploadProgress(targetSessionId)
+    if (!stored || stored.state !== 'running') {
+      stopDesignUploadProgressTimer()
+      return
+    }
+    designUploadProgress.value = {
+      ...designUploadProgressFromElapsed(stored.fileName, stored.startedAt),
+      startedAfterEventSeq: stored.startedAfterEventSeq
+    }
+  }, 250)
+}
+
+function switchDesignUploadProgressSession(targetSessionId = '') {
+  const target = String(targetSessionId || '')
+  if (target === designUploadProgressSessionId) return
+  stopDesignUploadProgressTimer()
+  if (designUploadProgressClearTimer) clearTimeout(designUploadProgressClearTimer)
+  designUploadProgressClearTimer = null
+  designUploadProgressSessionId = target
+  if (!target) {
+    designUploadProgress.value = null
+    designUploadResultHoldAfterSeq.value = null
+    return
+  }
+  const pending = readPendingDesignUploadProgress(target)
+  designUploadProgress.value = pending
+  designUploadResultHoldAfterSeq.value = pending?.startedAfterEventSeq ?? null
+  if (pending?.state === 'running') resumeDesignUploadProgressTimer()
+  if (pending && pending.state !== 'running') scheduleDesignUploadProgressClear(target, pending.state === 'completed' ? DESIGN_UPLOAD_COMPLETION_DISPLAY_MS : 650)
+}
+
+function beginDesignUploadProgress(targetSessionId, fileName) {
+  const target = String(targetSessionId || '')
+  if (!target) return
+  switchDesignUploadProgressSession(target)
+  if (designUploadProgressClearTimer) clearTimeout(designUploadProgressClearTimer)
+  const progress = {
+    ...designUploadProgressFromElapsed(fileName, Date.now()),
+    startedAfterEventSeq: designUploadLatestEventSeq(sessionState.value)
+  }
+  designUploadProgress.value = progress
+  designUploadResultHoldAfterSeq.value = progress.startedAfterEventSeq
+  writePendingDesignUploadProgress(target, progress)
+  resumeDesignUploadProgressTimer()
+}
+
+function finishDesignUploadProgress(targetSessionId, state = 'completed', error = '') {
+  if (designUploadProgressSessionId !== String(targetSessionId)) return
+  const current = designUploadProgress.value || readPendingDesignUploadProgress(targetSessionId)
+  if (!current) return
+  stopDesignUploadProgressTimer()
+  const finished = designUploadProgressFinished(current, state, error)
+  designUploadProgress.value = finished
+  writePendingDesignUploadProgress(targetSessionId, finished)
+  if (state !== 'completed') designUploadResultHoldAfterSeq.value = null
+  scheduleDesignUploadProgressClear(targetSessionId, state === 'completed' ? DESIGN_UPLOAD_COMPLETION_DISPLAY_MS : 650)
+}
+
+function observeDesignUploadProgress(state = {}) {
+  const current = designUploadProgress.value
+  if (!current || current.state !== 'running') return
+  const afterSequence = Number(current.startedAfterEventSeq)
+  const hasBoundary = Number.isFinite(afterSequence) && afterSequence > 0
+  const events = normalizeList(state.events || state.eventLog || state.event_log)
+  const resultEvent = hasMoldRepairResultAfter(events, afterSequence) || designUploadResultEventAfter(state, afterSequence)
+  const status = firstText(state.status, state.sessionStatus, state.session_status).toLowerCase()
+  const statusFinished = !hasBoundary && ['procurement_design_mold_repair_reported', 'procurement_design_import_parsed'].includes(status)
+  if (resultEvent || statusFinished) finishDesignUploadProgress(designUploadProgressSessionId, 'completed')
+}
+
 function applySession(res) {
   const state = extractSessionState(res)
   sessionState.value = state
@@ -2451,6 +2556,9 @@ function applySession(res) {
   syncSubmittedDesignImportKeysFromState(state)
   syncSubmittedDesignImportKeysFromMessages(nextMessages)
   messages.value = nextMessages
+  sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
+  switchDesignUploadProgressSession(sessionId.value)
+  observeDesignUploadProgress(state)
   scrollToBottom()
 }
 function scrollToBottom() {
@@ -3283,26 +3391,43 @@ function loadTodoPage() {
 }
 async function openDrawingAnomalyTodo(item) {
   try {
-    const prompt = drawingAnomalyPrompt(item)
-    if (prompt) {
+    const action = drawingAnomalyAction(item)
+    if (!action) return
+    const actionType = firstText(action.actionType, action.action_type)
+    const prompt = firstText(action.prompt, record(action.payload).prompt)
+    if (actionType === 'chat.suggested_question.send' || actionType === 'conversation.focus') {
       currentMode.value = 'chat'
-      inputText.value = prompt
+      inputText.value = prompt || firstText(action.title)
       selectedFile.value = null
       closeSessionDrawer()
       await markDrawingAnomalyRead(item)
       return
     }
-    const keyword = drawingAnomalySearchKeyword(item)
+    const actionRouteQuery = record(action.routeQuery || action.route_query)
+    const actionPayload = record(action.payload)
+    const keyword = firstText(
+      actionRouteQuery.orderNo,
+      actionRouteQuery.order_no,
+      actionRouteQuery.projectNo,
+      actionRouteQuery.project_no,
+      actionPayload.orderNo,
+      actionPayload.order_no,
+      actionPayload.projectNo,
+      actionPayload.project_no,
+      drawingAnomalySearchKeyword(item)
+    )
     if (keyword) {
       currentMode.value = 'orderCenter'
       orderQueryDraft.value = keyword
       orderQuery.value = keyword
       closeSessionDrawer()
       await loadDesignOrders()
-    } else {
+    } else if (prompt) {
       currentMode.value = 'chat'
-      inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请协助核对图纸型号异常并回复加工方。`
+      inputText.value = prompt
       closeSessionDrawer()
+    } else {
+      toast.showErrorToast('当前移动端暂不支持该处理动作')
     }
     await markDrawingAnomalyRead(item)
   } catch (error) {
@@ -3521,7 +3646,7 @@ function removeDensity(row) {
     }
   })
 }
-function startNewChat() { stopDesignImportSessionPolling(); closeSessionDrawer(); currentMode.value = 'chat'; sessionId.value = ''; messages.value = []; inputText.value = ''; selectedFile.value = null; sessionState.value = {} }
+function startNewChat() { stopDesignImportSessionPolling(); switchDesignUploadProgressSession(''); closeSessionDrawer(); currentMode.value = 'chat'; sessionId.value = ''; messages.value = []; inputText.value = ''; selectedFile.value = null; sessionState.value = {} }
 function quickFill(text) { inputText.value = text }
 function sendSuggestedPrompt(prompt) {
   inputText.value = prompt
@@ -3554,6 +3679,7 @@ async function sendMessage() {
   try {
     const id = await ensureCurrentSession(content.slice(0, 30) || userText.slice(0, 30) || '设计主管对话')
     if (!id) return
+    if (isMoldRepairUpload) beginDesignUploadProgress(id, file.name)
     if (file) {
       uploadingFile = true
       const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, buildDesignUploadOptions(file.name))
@@ -3572,7 +3698,11 @@ async function sendMessage() {
       if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
     }
     const refreshed = await refreshCurrentSessionMessages(assistantCountBefore)
-    if (file && !isMoldRepairUpload) startDesignImportSessionPolling(id)
+    if (file) {
+      startDesignImportSessionPolling(id, isMoldRepairUpload
+        ? { startedAfterEventSeq: designUploadProgress.value?.startedAfterEventSeq }
+        : {})
+    }
     if (!refreshed && file) {
       const fallback = isMoldRepairUpload
         ? '修改图纸已上传，差异结果仍在生成，请稍后重新进入当前会话查看。'
@@ -3581,6 +3711,7 @@ async function sendMessage() {
     }
     upsertLocalSession({ sessionId: id, title: content.slice(0, 30) || userText.slice(0, 30) || '设计主管对话', updatedAt: new Date().toISOString() })
   } catch (error) {
+    if (isMoldRepairUpload) finishDesignUploadProgress(sessionId.value, 'failed', error?.message || '修改图纸上传失败')
     if (uploadingFile) showUploadErrorDialog(error)
     else toast.showErrorToast(error?.message || '发送失败')
   } finally {
@@ -3590,11 +3721,11 @@ async function sendMessage() {
   }
 }
 function updateOptimisticDesignImportStatus(uploadSessionId, status = {}) {
-  const processing = Boolean(status.drawingProcessing ?? status.drawing_processing)
+  const processing = designUploadRematchIsProcessing(status)
   const message = firstText(status.drawingProcessingMessage, status.drawing_processing_message, '图纸匹配与归档处理中')
   messages.value = messages.value.map((messageItem) => {
     if (!messageItem.interaction || extractDesignUploadSessionId(messageItem.interaction) !== String(uploadSessionId)) return messageItem
-    messageItem.interaction.__preview = { ...record(messageItem.interaction.__preview), ...status, drawingProcessing: processing, drawingProcessingMessage: message }
+    messageItem.interaction.__preview = { ...record(messageItem.interaction.__preview), ...status, drawingProcessing: processing, drawingProcessingStatus: processing ? 'processing' : firstText(status.drawingProcessingStatus, status.drawing_processing_status, 'completed'), drawingProcessingMessage: message }
     return messageItem
   })
 }
@@ -3612,13 +3743,17 @@ function designImportSessionIsProcessing(state = {}) {
     || firstText(current.importStatus, current.import_status, current.status).toLowerCase() === 'drawing_processing'
 }
 function stopDesignImportSessionPolling() { designImportSessionPollingGeneration += 1 }
-function startDesignImportSessionPolling(targetSessionId = sessionId.value) {
+function startDesignImportSessionPolling(targetSessionId = sessionId.value, options = {}) {
   const target = firstText(targetSessionId)
   if (!target) return
   const generation = ++designImportSessionPollingGeneration
+  const configuredEventSeq = Number(options.startedAfterEventSeq)
+  const pendingEventSeq = designUploadProgressSessionId === target ? Number(designUploadProgress.value?.startedAfterEventSeq) : NaN
+  const startedAfterEventSeq = Number.isFinite(configuredEventSeq) ? configuredEventSeq : pendingEventSeq
   void waitForDesignAgentSessionUploadCompletion(designManagerAiConversationApi, target, {
     interval: 2000,
     maxAttempts: 300,
+    ...(Number.isFinite(startedAfterEventSeq) ? { startedAfterEventSeq } : {}),
     extractState: extractSessionState,
     isCurrent: () => generation === designImportSessionPollingGeneration && currentMode.value === 'chat' && sessionId.value === target,
     onState: (state, response) => {
@@ -3626,11 +3761,38 @@ function startDesignImportSessionPolling(targetSessionId = sessionId.value) {
     }
   }).then((result) => {
     if (result.completed && generation === designImportSessionPollingGeneration) loadLocalSessions()
+    if (result.timedOut && generation === designImportSessionPollingGeneration) {
+      finishDesignUploadProgress(target, 'failed', '图纸处理超时，请稍后重新进入会话查看。')
+    }
   }).catch(() => {})
 }
 function messageWidgetList(message = {}) {
   const direct = normalizeList(message.widgets)
   return direct.length ? direct : normalizeList(message.messageWidgets || message.message_widgets || message.dataWidgets || message.data_widgets)
+}
+function messageResultSequence(message = {}) {
+  const value = Number(message.seq ?? message.eventSeq ?? message.event_seq ?? message.sequence)
+  return Number.isFinite(value) ? value : 0
+}
+function widgetIsDeduplicated(widget = {}) {
+  const data = record(widget.data || widget.payload || widget.result)
+  const value = widget.deduplicated ?? widget.deduplicated_flag ?? data.deduplicated ?? data.deduplicated_flag
+  return value === true || ['true', '1', 'yes'].includes(firstText(value).toLowerCase())
+}
+function widgetDeduplicatedMessage(widget = {}) {
+  const data = record(widget.data || widget.payload || widget.result)
+  return firstText(widget.deduplicatedMessage, widget.deduplicated_message, data.deduplicatedMessage, data.deduplicated_message, widget.message, widget.content, '本次修改图纸已复用原异常/审批批次')
+}
+function visibleMessageWidgets(message = {}) {
+  return messageWidgetList(message).filter((widget) => {
+    if (!isMoldRepairResultWidget(widget)) return true
+    const holdAfter = Number(designUploadResultHoldAfterSeq.value)
+    if (Number.isFinite(holdAfter) && messageResultSequence(message) > holdAfter) return false
+    const key = moldRepairResultWidgetKey(widget)
+    if (!key) return true
+    const firstMessage = messages.value.find((item) => messageWidgetList(item).some((candidate) => isMoldRepairResultWidget(candidate) && moldRepairResultWidgetKey(candidate) === key))
+    return firstMessage === message
+  })
 }
 function stateHasWidgetType(state = {}, widgetType = '') {
   const expected = firstText(widgetType)
@@ -3708,6 +3870,7 @@ async function chooseDesignFile(uploadSheetType = designSheetType.value) {
   selectedFile.value = file
 }
 function widgetSections(widget) {
+  if (widgetIsDeduplicated(widget)) return []
   const sections = normalizeList(widget.sections)
   if (sections.length) return sections
   const rows = normalizeList(widget.rows || widget.items || widget.data)
@@ -4695,10 +4858,7 @@ function designImportDrawingResourceId(row = {}) {
 function buildDesignImportFileUrl(path) {
   const text = firstText(path)
   if (!text || text.startsWith('\\\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(text)) return text
-  const base = String(BASE_URL || '').replace(/\/$/, '')
-  const normalized = text.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${base}${normalized.startsWith('/') ? normalized : `/${normalized}`}`
+  return resolveDrawingFileUrl(text)
 }
 function designImportDrawingRequestPath(row = {}) {
   const raw = designImportRawRow(row)
@@ -5109,9 +5269,24 @@ async function rematchDesignImportNoDrawing(interaction) {
   if (!uploadSessionId || designImportRematching.value) return
   designImportRematching.value = true
   try {
+    const startedAfterEventSeq = designUploadLatestEventSeq(sessionState.value)
     const response = await designManagerAiConversationApi.rematchDesignUploadNoDrawing(uploadSessionId)
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '无图明细重新匹配失败')
-    updateOptimisticDesignImportResult(uploadSessionId, response.data || response || {})
+    const result = response.data || response || {}
+    if (designUploadRematchIsProcessing(result)) {
+      updateOptimisticDesignImportStatus(uploadSessionId, {
+        ...result,
+        drawingProcessing: true,
+        drawingProcessingStatus: 'processing',
+        drawingProcessingMessage: '图纸处理已重新启动，请稍候。'
+      })
+      const sessionRes = await designManagerAiConversationApi.getSession(sessionId.value)
+      if (sessionRes.code === API_CODE_SUCCESS) applySession(sessionRes)
+      startDesignImportSessionPolling(sessionId.value, { startedAfterEventSeq })
+      toast.showToast('图纸处理已重新启动，请稍候')
+      return
+    }
+    updateOptimisticDesignImportResult(uploadSessionId, result)
     const sessionRes = await designManagerAiConversationApi.getSession(sessionId.value)
     if (sessionRes.code === API_CODE_SUCCESS) applySession(sessionRes)
     toast.showSuccessToast('无图明细重新匹配完成')
@@ -5380,6 +5555,7 @@ async function openHistorySession(item) {
   stopDesignImportSessionPolling()
   currentMode.value = 'chat'
   sessionId.value = item.sessionId
+  switchDesignUploadProgressSession(item.sessionId)
   closeSessionDrawer()
   loading.value = true
   try {
@@ -5420,6 +5596,7 @@ onShow(() => {
   if (currentMode.value === 'todo') loadTodoPage()
   if (currentMode.value === 'orderCenter') loadDesignOrders()
   if (currentMode.value === 'chat' && sessionId.value) {
+    resumeDesignUploadProgressTimer()
     designManagerAiConversationApi.getSession(sessionId.value).then((res) => {
       if (res.code !== API_CODE_SUCCESS) return
       applySession(res)
@@ -5427,8 +5604,14 @@ onShow(() => {
     })
   }
 })
-onHide(stopDesignImportSessionPolling)
-onUnload(stopDesignImportSessionPolling)
+onHide(() => {
+  stopDesignImportSessionPolling()
+  stopDesignUploadProgressTimer()
+})
+onUnload(() => {
+  stopDesignImportSessionPolling()
+  stopDesignUploadProgressTimer()
+})
 </script>
 
 <style scoped>
@@ -5484,10 +5667,10 @@ onUnload(stopDesignImportSessionPolling)
 .drawing-anomaly-attachments-title { color:#64748b; font-size:20rpx; font-weight:900; }
 .drawing-anomaly-attachment { min-width:0; display:flex; align-items:center; gap:10rpx; }
 .drawing-anomaly-attachment-name { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.drawing-anomaly-attachment-actions,.drawing-anomaly-actions { display:flex; justify-content:flex-end; gap:8rpx; }
-.drawing-anomaly-attachment-actions .small-btn,.drawing-anomaly-actions .small-btn { width:auto; min-width:76rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
-.drawing-anomaly-actions { padding-top:2rpx; }
-.drawing-anomaly-actions .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.drawing-anomaly-attachment-actions { display:flex; justify-content:flex-end; gap:8rpx; }
+.drawing-anomaly-attachment-actions .small-btn,.drawing-anomaly-card-head .small-btn { width:auto; min-width:76rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
+.drawing-anomaly-card-head .small-btn { flex:0 0 auto; }
+.drawing-anomaly-card-head .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
 .approval-history-list { margin:18rpx 22rpx; display:grid; gap:12rpx; }
 .approval-history-item { padding:16rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:grid; gap:8rpx; }
 .approval-history-item-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; color:#64748b; font-size:20rpx; }

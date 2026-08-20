@@ -1,4 +1,5 @@
-import { STORAGE_KEY_TOKEN } from '../constants/app'
+import { drawingAuthHeader, resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
+import { inferServiceForUrl, markServiceNetworkFailure, resolveServiceUrl } from '../../../utils/serviceEndpoint'
 
 // 图纸预览公共辅助
 // ERP 图纸接口 /entrust/drawing/preview-file/{id} 的行为（见后端 drawing_service.build_preview_file_payload）：
@@ -16,14 +17,49 @@ function firstTextOf(...values) {
 }
 
 export function fetchDrawingBlob(url) {
-  const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  const resolvedUrl = resolveDrawingFileUrl(url)
+  const service = inferServiceForUrl(resolvedUrl)
+  const header = drawingAuthHeader()
+  const request = (requestUrl, allowFailover) => fetch(requestUrl, {
+    headers: header,
     credentials: 'include'
+  }).catch((error) => {
+    const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
+    if (!allowFailover || !nextBaseUrl) throw error
+    return request(resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl)), false)
   }).then((response) => {
     if (!response.ok) throw new Error(`图纸加载失败 (${response.status || '-'})`)
     return response.blob()
   })
+  return request(resolvedUrl, true)
+}
+
+export function downloadDrawingFile(url, options = {}) {
+  const resolvedUrl = resolveDrawingFileUrl(url)
+  const service = inferServiceForUrl(resolvedUrl)
+  const request = (requestUrl, allowFailover) => new Promise((resolve, reject) => {
+    uni.downloadFile({
+      ...options,
+      url: requestUrl,
+      success: (response) => {
+        const statusCode = Number(response.statusCode || 0)
+        if (statusCode >= 200 && statusCode < 300) {
+          resolve(response)
+          return
+        }
+        reject(new Error(`图纸下载失败 (${response.statusCode || '-'})`))
+      },
+      fail: (error) => {
+        const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
+        if (allowFailover && nextBaseUrl) {
+          request(resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl)), false).then(resolve, reject)
+          return
+        }
+        reject(error)
+      },
+    })
+  })
+  return request(resolvedUrl, true)
 }
 
 export function drawingContentTypeIsImage(contentType) {

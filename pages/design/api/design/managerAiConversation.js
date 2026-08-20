@@ -1,8 +1,9 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
-import { http } from '../request'
+import { STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { http, request } from '../request'
 import { designOrderApi } from './order'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
 import { uploadMultipartFile } from './uploadFileCompat'
+import { markServiceNetworkFailure, resolveServiceUrl } from '../../utils/serviceEndpoint'
 
 const ROLE_CONTEXT = {
   key: 'design_manager',
@@ -125,8 +126,7 @@ function fileNameFromPath(filePath) {
 }
 
 function caigouUrl(path) {
-  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
-  return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveServiceUrl('agent', path)
 }
 
 function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
@@ -144,29 +144,7 @@ function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) 
     header['x-erp-authorization'] = authorization
   }
 
-  return new Promise((resolve, reject) => {
-    uni.request({
-      url: caigouUrl(url),
-      method,
-      data,
-      header,
-      timeout,
-      success: (res) => {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve(res.data)
-          return
-        }
-        const message = responseErrorMessage(
-          res.data,
-          `CAI_GOU 请求失败 (${res.statusCode})`
-        )
-        reject(new Error(message))
-      },
-      fail: (error) => {
-        reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
-      }
-    })
-  })
+  return request({ url, method, data, header, timeout, service: 'agent' })
 }
 
 async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', formData = {}, timeout = 120000 }) {
@@ -185,8 +163,9 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
 
   const prepared = await prepareNamedWechatUpload(filePath, fileName)
   try {
+    const uploadUrl = caigouUrl(url)
     const nativeUpload = uploadMultipartFile({
-      url: caigouUrl(url),
+      url: uploadUrl,
       filePath: prepared.filePath,
       fileName,
       name,
@@ -194,10 +173,17 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
       header,
       timeout,
     })
-    if (nativeUpload) return await nativeUpload
+    if (nativeUpload) {
+      try {
+        return await nativeUpload
+      } catch (error) {
+        if (!error?.statusCode) markServiceNetworkFailure('agent', uploadUrl)
+        throw error
+      }
+    }
     return await new Promise((resolve, reject) => {
       const uploadOptions = {
-        url: caigouUrl(url),
+        url: uploadUrl,
         formData,
         header,
         timeout,
@@ -219,6 +205,7 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
         reject(new Error(String(message)))
         },
         fail: (error) => {
+          markServiceNetworkFailure('agent', uploadUrl)
           reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
         }
       }

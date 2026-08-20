@@ -12,6 +12,8 @@ const sessionHelper = read('pages/design/utils/designUploadSession.js')
 const uploadPage = read('pages/design/upload/index.vue')
 const designerPage = read('pages/design/aiConversation/index.vue')
 const managerPage = read('pages/design/managerAiConversation/index.vue')
+const progressHelper = read('pages/design/utils/designUploadProgress.js')
+const progressCard = read('pages/design/components/DesignUploadProgressCard.vue')
 const designerApi = read('api/design/aiConversation.js')
 const managerApi = read('api/design/managerAiConversation.js')
 const approvalHelper = read('pages/design/utils/designApproval.js')
@@ -62,9 +64,39 @@ test('AI conversations keep refreshing while Agent drawing processing is active'
     assert.match(page, /interval: 2000/)
     assert.match(page, /maxAttempts: 300/)
     assert.match(page, /function stopDesignImportSessionPolling\(\)/)
-    assert.match(page, /onHide\(stopDesignImportSessionPolling\)/)
-    assert.match(page, /onUnload\(stopDesignImportSessionPolling\)/)
+    assert.match(page, /onHide\(\(\) => \{\s*stopDesignImportSessionPolling\(\)/)
+    assert.match(page, /onUnload\(\(\) => \{\s*stopDesignImportSessionPolling\(\)/)
   }
+})
+
+test('无图重新匹配兼容排队返回并恢复三处轮询', () => {
+  assert.match(sessionHelper, /export function designUploadRematchQueued\(/)
+  assert.match(sessionHelper, /object\.rematchQueued \?\? object\.rematch_queued/)
+  assert.match(sessionHelper, /export function designUploadRematchIsProcessing\(/)
+  assert.match(uploadPage, /designUploadRematchIsProcessing\(data\)[\s\S]*?startDrawingStatusPolling\(currentCard\.sessionId\)/)
+  for (const page of [designerPage, managerPage]) {
+    assert.match(page, /designUploadRematchIsProcessing\(result\)[\s\S]*?drawingProcessingStatus: 'processing'/)
+    assert.match(page, /startDesignImportSessionPolling\(sessionId\.value, \{ startedAfterEventSeq \}\)/)
+  }
+})
+
+test('设计员和设计主管 AI 共用 Web 四阶段进度、事件边界和结果去重契约', () => {
+  for (const page of [designerPage, managerPage]) {
+    assert.match(page, /DesignUploadProgressCard/)
+    assert.match(page, /beginDesignUploadProgress\(.*file\.name\)/)
+    assert.match(page, /startedAfterEventSeq: designUploadLatestEventSeq\(sessionState\.value\)/)
+    assert.match(page, /finishDesignUploadProgress\(sessionId\.value, 'failed'/)
+    assert.match(page, /designUploadResultHoldAfterSeq/)
+    assert.match(page, /widgetIsDeduplicated\(widget\)/)
+    assert.match(page, /moldRepairResultWidgetKey\(widget\)/)
+  }
+  for (const step of ['正在上传修改图纸', '正在识别变更图框', '正在拆分并匹配正式零件图', '正在生成候选图及审批']) {
+    assert.match(progressHelper, new RegExp(step))
+  }
+  assert.match(progressHelper, /eventSequence/)
+  assert.match(progressHelper, /DESIGN_UPLOAD_COMPLETION_DISPLAY_MS = 480/)
+  assert.match(progressCard, /progress\.state === 'completed'/)
+  assert.match(progressCard, /progress\.state === 'failed'/)
 })
 
 test('standalone upload page guards processing state and clears polling', () => {
@@ -98,6 +130,10 @@ test('completed drawing uploads restore importability and clear the processing n
   assert.match(
     uploadPage,
     /if \(parsedCard\.drawingProcessing\) \{\s*applyCard\(parsedCard\)\s*startDrawingStatusPolling\(parsedCard\.sessionId\)/
+  )
+  assert.match(
+    uploadPage,
+    /applyCard\(\{[\s\S]*?drawingRematching: false,[\s\S]*?drawingProcessing: false,[\s\S]*?drawingProcessingMessage: '',[\s\S]*?canImport: Boolean\(data\.canImport \?\? data\.can_import\)/
   )
 })
 

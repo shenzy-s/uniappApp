@@ -203,6 +203,63 @@ export function designUploadStatusIsProcessing(source, fallback = false) {
   return DRAWING_PROCESSING_STATES.has(designUploadDrawingStatus(source).toLowerCase())
 }
 
+function booleanLike(value) {
+  if (value === true) return true
+  if (value === false || value === null || value === undefined) return false
+  return ['true', '1', 'yes', 'y'].includes(String(value).trim().toLowerCase())
+}
+
+export function designUploadRematchQueued(source) {
+  return payloadObjects(source).some((object) =>
+    booleanLike(object.rematchQueued ?? object.rematch_queued)
+  )
+}
+
+export function designUploadRematchIsProcessing(source) {
+  return designUploadRematchQueued(source) || designUploadStatusIsProcessing(source)
+}
+
+function eventSequence(event = {}) {
+  const value = event.seq ?? event.eventSeq ?? event.event_seq ?? event.sequence
+  const sequence = Number(value)
+  return Number.isFinite(sequence) ? sequence : 0
+}
+
+export function designUploadLatestEventSeq(state = {}) {
+  const events = Array.isArray(state?.events)
+    ? state.events
+    : Array.isArray(state?.eventLog)
+      ? state.eventLog
+      : Array.isArray(state?.event_log)
+        ? state.event_log
+        : []
+  return events.reduce((latest, event) => Math.max(latest, eventSequence(event)), 0)
+}
+
+function eventType(event = {}) {
+  return firstText(event.type, event.eventType, event.event_type, event.name).toLowerCase()
+}
+
+function eventContainsDesignResult(event = {}) {
+  if (!isRecord(event)) return false
+  if (eventType(event).includes('procurement.design_mold_repair.report')) return true
+  if (eventType(event).includes('design_import') && /(parsed|imported|result|report|complete|completed)/.test(eventType(event))) return true
+  return payloadObjects(event).some((object) =>
+    firstText(object.type, object.widgetType, object.widget_type).toLowerCase() === 'procurement.design_mold_repair.report'
+  )
+}
+
+export function designUploadResultEventAfter(state = {}, afterSequence = 0) {
+  const events = Array.isArray(state?.events)
+    ? state.events
+    : Array.isArray(state?.eventLog)
+      ? state.eventLog
+      : Array.isArray(state?.event_log)
+        ? state.event_log
+        : []
+  return events.some((event) => eventSequence(event) > Number(afterSequence || 0) && eventContainsDesignResult(event))
+}
+
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -229,6 +286,8 @@ export async function waitForDesignAgentSessionUploadCompletion(api, conversatio
   const interval = Math.max(Number(options.interval) || 2000, 250)
   const maxAttempts = Math.max(Number(options.maxAttempts) || 300, 1)
   const isCurrent = typeof options.isCurrent === 'function' ? options.isCurrent : () => true
+  const startedAfterEventSeq = Number(options.startedAfterEventSeq)
+  const hasEventBoundary = Number.isFinite(startedAfterEventSeq)
   let latestState = {}
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (!isCurrent()) return { completed: false, cancelled: true, timedOut: false, state: latestState }
@@ -251,6 +310,7 @@ export async function waitForDesignAgentSessionUploadCompletion(api, conversatio
     if (!isRecord(current) || !Object.keys(current).length) continue
     const status = firstText(current.importStatus, current.import_status, current.status).toLowerCase()
     if (!designUploadDrawingProcessing(current) && status !== 'drawing_processing') {
+      if (hasEventBoundary && !designUploadResultEventAfter(latestState, startedAfterEventSeq)) continue
       return { completed: true, cancelled: false, timedOut: false, state: latestState }
     }
   }

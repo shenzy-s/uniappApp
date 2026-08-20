@@ -92,7 +92,7 @@ test('设计分包持有与主包一致的接口副本，且被主包忽略', ()
 })
 
 test('预览下载复用带 token 的下载再打开的移动端方案', () => {
-  assert.match(page, /uni\.downloadFile\(\{[\s\S]*?Authorization: `Bearer \$\{token\}`/)
+  assert.match(page, /downloadDrawingFileCompat\([\s\S]*?Authorization: `Bearer \$\{token\}`/)
   assert.match(page, /uni\.previewImage/)
   assert.match(page, /uni\.openDocument/)
 })

@@ -52,18 +52,81 @@ export function notificationId(notification = {}) {
   return textValue(notification.id, textValue(notification.notificationId, notification.notification_id))
 }
 
-export function notificationPrompt(notification = {}) {
+function actionValue(action = {}, camelKey, snakeKey) {
+  return action?.[camelKey] ?? action?.[snakeKey]
+}
+
+function stringRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, item]) => item !== null && item !== undefined && typeof item !== 'object')
+      .map(([key, item]) => [key, String(item)])
+  )
+}
+
+export function agentNotificationActions(notification = {}) {
   const payload = notificationPayload(notification)
-  const actions = [
-    ...(Array.isArray(notification.uiActions) ? notification.uiActions : []),
-    ...(Array.isArray(notification.ui_actions) ? notification.ui_actions : []),
-    ...(Array.isArray(payload.uiActions) ? payload.uiActions : []),
-    ...(Array.isArray(payload.ui_actions) ? payload.ui_actions : [])
-  ]
-  const action = actions.find((item) => {
-    const type = textValue(item?.actionType, textValue(item?.action_type))
-    return type === 'chat.suggested_question.send' && textValue(item?.prompt)
-  })
+  const rawActions = Array.isArray(payload.uiActions)
+    ? payload.uiActions
+    : Array.isArray(payload.ui_actions)
+      ? payload.ui_actions
+      : []
+
+  if (rawActions.length > 0) {
+    return rawActions
+      .map((action) => {
+        if (!action || typeof action !== 'object' || Array.isArray(action)) return null
+        const actionType = actionValue(action, 'actionType', 'action_type')
+        const routePath = actionValue(action, 'routePath', 'route_path')
+        if (typeof actionType !== 'string' || typeof action.title !== 'string') return null
+        if (actionType === 'erp.page.open' && typeof routePath !== 'string') return null
+        return {
+          ...action,
+          actionType,
+          routePath: typeof routePath === 'string' ? routePath : '',
+          routeQuery: actionValue(action, 'routeQuery', 'route_query'),
+          title: action.title
+        }
+      })
+      .filter(Boolean)
+  }
+
+  const orderNo = textValue(payload.orderNo, textValue(payload.order_no, textValue(payload.projectNo, payload.project_no)))
+  const orderId = payload.orderId ?? payload.order_id
+  if (orderNo || (orderId !== null && orderId !== undefined && String(orderId).trim())) {
+    const routeQuery = {
+      ...(stringRecord(payload.routeQuery ?? payload.route_query) ?? { from: 'agent', autoOpen: '1' })
+    }
+    if (orderNo) routeQuery.orderNo = orderNo
+    if (orderId !== null && orderId !== undefined && String(orderId).trim()) routeQuery.order_id = String(orderId)
+    return [{
+      id: `notify-${notificationId(notification)}`,
+      title: orderNo ? `查看 ${orderNo}` : '查看工单',
+      description: textValue(notification.title),
+      actionType: 'erp.page.open',
+      routePath: textValue(payload.routePath, textValue(payload.route_path, '/outsource/order')),
+      routeQuery,
+      prompt: orderNo ? `${orderNo} 进度怎么样` : '',
+      riskLevel: 'low'
+    }]
+  }
+
+  const projectNo = textValue(payload.projectNo, textValue(payload.project_no, textValue(payload.projectId, payload.project_id)))
+  return [{
+    id: `notify-${notificationId(notification)}`,
+    title: '查看报价',
+    description: textValue(notification.title),
+    actionType: 'chat.suggested_question.send',
+    prompt: projectNo ? `${projectNo} 查看报价` : '查看报价',
+    riskLevel: 'low'
+  }]
+}
+
+export function notificationPrompt(notification = {}) {
+  const action = agentNotificationActions(notification).find((item) => (
+    item.actionType === 'chat.suggested_question.send' && textValue(item.prompt)
+  ))
   return textValue(action?.prompt)
 }
 

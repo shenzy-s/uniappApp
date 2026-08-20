@@ -162,7 +162,7 @@ import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import { designStandardHardwareApi } from '../api/design/standardHardware'
-import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
 // #ifdef H5
 import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 // #endif
@@ -374,13 +374,8 @@ function confirmRemove(item = {}) {
 
 function downloadWithAuth(url) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url,
-      header: hasText(token) ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject,
-    })
+  return downloadDrawingFileCompat(url, {
+    header: hasText(token) ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 

@@ -822,15 +822,17 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { designUploadApi } from '../api/design/upload'
-import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import {
   designUploadDrawingProcessing,
   designUploadDrawingStatus,
   designUploadHasDrawingStatus,
+  designUploadRematchIsProcessing,
   designUploadStatusIsProcessing
 } from '../utils/designUploadSession'
 import {
@@ -2523,7 +2525,29 @@ async function rematchNoDrawing() {
     const response = await designUploadApi.rematchNoDrawing(currentCard.sessionId)
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '无图明细重新匹配失败')
     const data = response.data || response || {}
-    applyCard({ ...currentCard, ...data, drawingRematching: false })
+    if (designUploadRematchIsProcessing(data)) {
+      applyCard({
+        ...currentCard,
+        ...data,
+        drawingRematching: false,
+        drawingProcessing: true,
+        drawingProcessingStatus: 'processing',
+        drawingProcessingMessage: '图纸处理已重新启动，请稍候。',
+        canImport: false,
+      }, { reprice: false })
+      startDrawingStatusPolling(currentCard.sessionId)
+      toast.showToast('图纸处理已重新启动，请稍候')
+      return
+    }
+    applyCard({
+      ...currentCard,
+      ...data,
+      drawingRematching: false,
+      drawingProcessing: false,
+      drawingProcessingStatus: data.drawingProcessingStatus || data.drawing_processing_status || 'completed',
+      drawingProcessingMessage: '',
+      canImport: Boolean(data.canImport ?? data.can_import)
+    })
     toast.showSuccessToast('无图明细重新匹配完成')
   } catch (error) {
     currentCard.drawingRematching = false
@@ -2995,10 +3019,7 @@ function drawingPreviewUrl(item = {}) {
 function absoluteDrawingUrl(item = {}) {
   const rawUrl = drawingPreviewUrl(item)
   if (!rawUrl || rawUrl.startsWith('\\\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(rawUrl)) return rawUrl
-  const baseUrl = String(BASE_URL || '').replace(/\/$/, '')
-  const path = rawUrl.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveDrawingFileUrl(rawUrl)
 }
 
 // Same gate as the web preview table: the row must claim a drawing, the file
@@ -3023,13 +3044,8 @@ function isImageDrawing(item = {}, url = '') {
 
 function downloadDrawing(url) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject
-    })
+  return downloadDrawingFileCompat(url, {
+    header: token ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 

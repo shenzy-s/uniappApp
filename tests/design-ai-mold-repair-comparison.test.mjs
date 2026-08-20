@@ -61,7 +61,7 @@ test('design AI renders authenticated old and new drawing comparison images', ()
   assertIncludes(pageSource, "identical: '截图内容一致'")
   assertOrdered(
     pageSource,
-    ['uni.downloadFile({', 'Authorization: `Bearer ${token}`'],
+    ['downloadDrawingFileCompat', 'Authorization: `Bearer ${token}`'],
     'comparison screenshots should reuse the authenticated drawing downloader'
   )
   assertOrdered(
