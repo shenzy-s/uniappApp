@@ -503,6 +503,43 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async inspectCostSheet(sessionId, filePath, options = {}) {
+    try {
+      const data = await caigouUploadFile({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/inspect`,
+        filePath,
+        fileName: options.fileName || '',
+        name: 'files',
+        timeout: 600000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '核算清单上传失败')
+    }
+  },
+
+  async launchCostSheetPreplan(sessionId, uploadId, options = {}) {
+    if (!sessionId || !uploadId) return { code: -1, message: '会话或核算清单上传记录不存在', data: {} }
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/staged/${encodeURIComponent(uploadId)}/preplan`,
+        method: 'POST',
+        data: {
+          partOutsourceKeys: Array.isArray(options.partOutsourceKeys) ? options.partOutsourceKeys : [],
+          part_outsource_keys: Array.isArray(options.partOutsourceKeys) ? options.partOutsourceKeys : [],
+          plannedDueTime: options.plannedDueTime || options.planned_due_time || '',
+          planned_due_time: options.plannedDueTime || options.planned_due_time || '',
+          preplanGranularity: options.preplanGranularity || options.preplan_granularity || 'face',
+          preplan_granularity: options.preplanGranularity || options.preplan_granularity || 'face'
+        },
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '启动核算清单自动预排产失败')
+    }
+  },
+
   async getMoldZipImportTask(sessionId, taskId) {
     if (!sessionId || !taskId) return { code: -1, message: '会话或任务不存在', data: {} }
     try {

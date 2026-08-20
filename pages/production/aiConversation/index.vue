@@ -301,12 +301,28 @@
                       <text>{{ message.costSheetPreview.fileName }}</text>
                       <text>核算清单预览</text>
                     </view>
-                    <button class="cost-sheet-open-btn" @click="openCostSheetPreview(message.costSheetPreview)">打开大表</button>
+                    <button class="cost-sheet-open-btn" @click="openCostSheetPreview(message.costSheetPreview)">预览查看</button>
                   </view>
-                  <view class="cost-sheet-preview-summary" @click="openCostSheetPreview(message.costSheetPreview)">
-                    <text>核算清单预览</text>
-                    <text>{{ costSheetPreviewSummary(message.costSheetPreview) }}</text>
-                    <uni-icons type="down" size="15" color="#64748b" />
+                  <view v-if="costSheetPreviewStats(message.costSheetPreview).length" class="cost-sheet-preview-stat-row">
+                    <text v-for="item in costSheetPreviewStats(message.costSheetPreview).slice(0, 3)" :key="item.label">{{ item.label }} {{ item.value }}</text>
+                  </view>
+                  <scroll-view v-if="costSheetCardColumns(message.costSheetPreview).length && costSheetCardRows(message.costSheetPreview).length" scroll-x class="cost-sheet-card-table-scroll">
+                    <view class="cost-sheet-card-table" :style="{ minWidth: `${Math.max(costSheetCardColumns(message.costSheetPreview).length * 150, 620)}rpx` }">
+                      <view class="cost-sheet-card-table-row head">
+                        <text v-for="column in costSheetCardColumns(message.costSheetPreview)" :key="column.key">{{ column.label }}</text>
+                      </view>
+                      <view v-for="(row, rowIndex) in costSheetCardRows(message.costSheetPreview)" :key="`cost-sheet-row-${rowIndex}`" class="cost-sheet-card-table-row">
+                        <text v-for="(column, columnIndex) in costSheetCardColumns(message.costSheetPreview)" :key="column.key">{{ costSheetCellText(costSheetRowCell(row, column, columnIndex)) }}</text>
+                      </view>
+                    </view>
+                  </scroll-view>
+                  <view v-else class="cost-sheet-preview-empty">暂未识别到可预览明细</view>
+                  <text class="cost-sheet-preview-foot">{{ costSheetPreviewFootText(message.costSheetPreview) }}</text>
+                  <view class="cost-sheet-card-actions">
+                    <button @click="openCostSheetPreview(message.costSheetPreview)">提前零件委外</button>
+                    <button class="primary" :disabled="costSheetLaunching || !costSheetCanLaunchPreplan(message.costSheetPreview)" @click="launchCostSheetAutoPreplan(message.costSheetPreview)">
+                      {{ costSheetLaunching ? '启动中' : '自动预排产' }}
+                    </button>
                   </view>
                 </view>
                 <view v-if="message.costSheetPreplanProgress" class="cost-sheet-progress-card">
@@ -1697,34 +1713,141 @@
       <view class="cost-sheet-preview-dialog">
         <view class="preview-dialog-head">
           <view>
-            <text>只读预览</text>
+            <text>核算清单预览与处理</text>
             <text>{{ activeCostSheetPreview.fileName || '核算清单' }}</text>
           </view>
           <button @click="closeCostSheetPreview">
             <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
           </button>
         </view>
-        <view v-if="costSheetPreviewStats(activeCostSheetPreview).length" class="preview-dialog-stats">
-          <text v-for="item in costSheetPreviewStats(activeCostSheetPreview)" :key="item.label">{{ item.label }} {{ item.value }}</text>
+        <view class="preview-dialog-tip">
+          <text>选择整件委外零件</text>
+          <text>按项目号和模具号展开查看；勾选零件并设置委外交期后，系统将立即发送委外数据并通知仓储小铃铛。</text>
         </view>
-        <scroll-view class="preview-dialog-body" scroll-x scroll-y :show-scrollbar="true">
-          <view class="preview-sheet" :style="{ minWidth: `${Math.max(activePreviewColumns.length * 160, 900)}rpx` }">
+        <scroll-view class="preview-dialog-body" scroll-y :show-scrollbar="true">
+          <view v-if="activeInspectionItems.length" class="cost-sheet-inspection-panel">
+            <view class="cost-sheet-inspection-head">
+              <view>
+                <text>项目零件</text>
+                <text>共 {{ activeInspectionItems.length }} 个零件 · 已选 {{ costSheetSelectedPartKeys.length }} 个 · 当前第 {{ costSheetPreviewPage }} 页</text>
+              </view>
+              <text>每页 {{ COST_SHEET_PREVIEW_PAGE_SIZE }} 个零件</text>
+            </view>
+            <view class="cost-sheet-inspection-tree">
+              <view v-for="group in activeInspectionGroups" :key="group.key" class="cost-sheet-inspection-group">
+                <view class="cost-sheet-inspection-group-head" @click="toggleCostSheetInspectionGroup(group.key)">
+                  <uni-icons :type="costSheetInspectionGroupCollapsed(group.key) ? 'right' : 'bottom'" size="15" color="#4b6f91" />
+                  <text>项目号</text>
+                  <text>{{ group.projectNo || '-' }}</text>
+                  <view>
+                    <text>{{ group.molds.length }} 个模具</text>
+                    <text>{{ group.items.length }} 个零件（本页）</text>
+                  </view>
+                </view>
+                <block v-if="!costSheetInspectionGroupCollapsed(group.key)">
+                  <view v-for="mold in group.molds" :key="mold.key" class="cost-sheet-inspection-mold">
+                    <view class="cost-sheet-inspection-mold-head" @click="toggleCostSheetInspectionMold(mold.key)">
+                      <uni-icons :type="costSheetInspectionMoldCollapsed(mold.key) ? 'right' : 'bottom'" size="15" color="#4b6f91" />
+                      <text>模具号</text>
+                      <text>{{ mold.moldNo || '-' }}</text>
+                      <view>
+                        <text>{{ mold.items.length }} 个零件</text>
+                        <text>已选 {{ costSheetSelectedCountForItems(mold.items) }}</text>
+                      </view>
+                    </view>
+                    <scroll-view v-if="!costSheetInspectionMoldCollapsed(mold.key)" class="cost-sheet-inspection-table-scroll" scroll-x :show-scrollbar="true">
+                      <view class="cost-sheet-inspection-table">
+                        <view class="cost-sheet-inspection-row head">
+                          <text>选择</text>
+                          <text>序号</text>
+                          <text>零件编号</text>
+                          <text>零件名称</text>
+                          <text>材料</text>
+                          <text>规格</text>
+                          <text>数量</text>
+                          <text>重量</text>
+                          <text>工艺路线</text>
+                          <text>工序数</text>
+                          <text>核算工时</text>
+                        </view>
+                        <block v-for="item in mold.items" :key="item.key">
+                          <view class="cost-sheet-inspection-row">
+                            <view class="cost-sheet-check-cell" @click="toggleCostSheetPart(item)">
+                              <view :class="costSheetPartSelected(item) ? 'cost-sheet-check active' : 'cost-sheet-check'"></view>
+                            </view>
+                            <text>{{ item.sequence || '-' }}</text>
+                            <text>{{ item.partNo || '-' }}</text>
+                            <text>{{ item.partName || '-' }}</text>
+                            <text>{{ item.material || '-' }}</text>
+                            <text>{{ item.specification || '-' }}</text>
+                            <text>{{ item.quantity || '-' }}</text>
+                            <text>{{ item.weight || '-' }}</text>
+                            <text>{{ item.processRoute || '-' }}</text>
+                            <button @click="toggleCostSheetPartOperations(item)">{{ item.operationCount || '-' }}</button>
+                            <text>{{ item.accountingHours || '0 h' }}</text>
+                          </view>
+                          <view v-if="expandedCostSheetPartKey === item.key" class="cost-sheet-operation-detail">
+                            <view class="cost-sheet-operation-title">{{ item.partNo || item.partName || '零件' }} 工序明细</view>
+                          <view class="cost-sheet-operation-row head">
+                            <text>工序序号</text>
+                            <text>工序中文名称</text>
+                            <text>英文编码</text>
+                            <text>核算工时</text>
+                            <text>参考金额</text>
+                          </view>
+                          <view v-for="(operation, opIndex) in item.operations" :key="`${item.key}-op-${opIndex}`" class="cost-sheet-operation-row">
+                            <text>{{ operation.sequence || opIndex + 1 }}</text>
+                            <text>{{ operation.name || '-' }}</text>
+                            <text>{{ operation.code || '-' }}</text>
+                            <text>{{ operation.hours || '0 h' }}</text>
+                            <text>{{ operation.referencePrice || '-' }}</text>
+                          </view>
+                          <view v-if="!item.operations.length" class="cost-sheet-operation-empty">暂无工序明细</view>
+                        </view>
+                        </block>
+                      </view>
+                    </scroll-view>
+                  </view>
+                </block>
+              </view>
+            </view>
+          </view>
+          <view v-else class="preview-sheet" :style="{ minWidth: `${Math.max(activePreviewColumns.length * 160, 900)}rpx` }">
             <view class="preview-sheet-head">
               <text>{{ activePreviewSheet.name || '报价单' }}</text>
               <text>{{ costSheetPreviewFootText(activeCostSheetPreview, true) }}</text>
             </view>
-            <view class="preview-table">
-              <view class="preview-row preview-head">
-                <text v-for="column in activePreviewColumns" :key="column.key">{{ column.label }}</text>
+            <scroll-view class="preview-table-scroll" scroll-x :show-scrollbar="true">
+              <view class="preview-table">
+                <view class="preview-row preview-head">
+                  <text v-for="column in activePreviewColumns" :key="column.key">{{ column.label }}</text>
+                </view>
+                <view v-for="(row, rowIndex) in activePreviewRows" :key="`preview-row-${rowIndex}`" class="preview-row">
+                  <text v-for="(column, columnIndex) in activePreviewColumns" :key="`${rowIndex}-${column.key}`">{{ costSheetCellText(costSheetRowCell(row, column, columnIndex)) }}</text>
+                </view>
               </view>
-              <view v-for="(row, rowIndex) in activePreviewRows" :key="`preview-row-${rowIndex}`" class="preview-row">
-                <text v-for="(column, columnIndex) in activePreviewColumns" :key="`${rowIndex}-${column.key}`">{{ costSheetCellText(costSheetRowCell(row, column, columnIndex)) }}</text>
-              </view>
-            </view>
+            </scroll-view>
           </view>
         </scroll-view>
         <view class="preview-dialog-foot">
-          <text>{{ costSheetPreviewFootText(activeCostSheetPreview) }}</text>
+          <view class="preview-dialog-pages">
+            <button :disabled="costSheetPreviewPage <= 1" @click="changeCostSheetPreviewPage(-1)">上一页</button>
+            <text>第 {{ costSheetPreviewPage }} / {{ activeInspectionPageTotal }} 页</text>
+            <button :disabled="costSheetPreviewPage >= activeInspectionPageTotal" @click="changeCostSheetPreviewPage(1)">下一页</button>
+          </view>
+          <view class="preview-dialog-actions">
+            <view class="preview-dialog-due">
+              <text>委外交期</text>
+              <picker mode="date" :value="costSheetDueDate" @change="changeCostSheetDueDate">
+                <view>{{ costSheetDueDate || '选择日期' }}</view>
+              </picker>
+              <picker mode="time" :value="costSheetDueTime" @change="changeCostSheetDueTime">
+                <view>{{ costSheetDueTime || '选择时间' }}</view>
+              </picker>
+            </view>
+            <button :disabled="!activeInspectionPageItems.length" @click="selectCurrentCostSheetPage">选中当前页</button>
+            <button class="primary" :disabled="!costSheetSelectedPartKeys.length || costSheetLaunching" @click="launchSelectedCostSheetOutsource">委外</button>
+          </view>
         </view>
       </view>
     </uni-popup>
@@ -2066,7 +2189,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS, STORAGE_KEY_USER_INFO } from '../constants/app'
 import { productionPlannerAiConversationApi } from '../api/production/plannerAiConversation'
 import { orderSchedulingApi } from '../api/scheduling/orderScheduling'
@@ -2237,10 +2360,17 @@ const selectedPickerItem = ref(null)
 const selectedPickerItems = ref([])
 const costSheetPreviewDialog = ref(null)
 const activeCostSheetPreview = ref({})
+const COST_SHEET_PREVIEW_PAGE_SIZE = 20
+const costSheetPreviewPage = ref(1)
+const costSheetSelectedPartKeys = ref([])
+const collapsedCostSheetProjectKeys = ref([])
+const collapsedCostSheetMoldKeys = ref([])
+const expandedCostSheetPartKey = ref('')
 const costSheetDueDialog = ref(null)
 const costSheetDueDate = ref(todayDateText())
 const costSheetDueTime = ref(currentTimeText())
 const costSheetPreplanGranularity = ref('face')
+const costSheetLaunching = ref(false)
 const costSheetPreplanGranularityOptions = [
   { label: '按面别（默认）', value: 'face' },
   { label: '按工序', value: 'operation' }
@@ -2260,6 +2390,7 @@ const activeAwardAction = ref({})
 const awardSubmitting = ref(false)
 const awardForm = ref({ note: '' })
 let costSheetDueResolver = null
+const costSheetProgressTimers = new Map()
 const ganttLoading = ref(false)
 const ganttBarsLoading = ref(false)
 const ganttPlanRows = ref([])
@@ -2650,6 +2781,42 @@ const canSubmitPreplanDue = computed(() => {
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
 const activePreviewRows = computed(() => normalizeList(activePreviewSheet.value?.rows))
+const activeInspectionItems = computed(() => normalizeList(activeCostSheetPreview.value?.inspectionItems).map(normalizeCostSheetInspectionItem))
+const activeInspectionPageTotal = computed(() => Math.max(Math.ceil(activeInspectionItems.value.length / COST_SHEET_PREVIEW_PAGE_SIZE), 1))
+const activeInspectionPageItems = computed(() => {
+  const page = Math.min(Math.max(numberValue(costSheetPreviewPage.value, 1), 1), activeInspectionPageTotal.value)
+  const start = (page - 1) * COST_SHEET_PREVIEW_PAGE_SIZE
+  return activeInspectionItems.value.slice(start, start + COST_SHEET_PREVIEW_PAGE_SIZE)
+})
+const activeInspectionGroups = computed(() => {
+  const groupMap = new Map()
+  activeInspectionPageItems.value.forEach((item) => {
+    const projectKey = item.projectNo || '-'
+    if (!groupMap.has(projectKey)) {
+      groupMap.set(projectKey, {
+        key: projectKey,
+        projectNo: item.projectNo,
+        items: [],
+        moldMap: new Map()
+      })
+    }
+    const group = groupMap.get(projectKey)
+    const moldKey = `${projectKey}::${item.moldNo || '-'}`
+    if (!group.moldMap.has(moldKey)) {
+      group.moldMap.set(moldKey, {
+        key: moldKey,
+        moldNo: item.moldNo,
+        items: []
+      })
+    }
+    group.items.push(item)
+    group.moldMap.get(moldKey).items.push(item)
+  })
+  return Array.from(groupMap.values()).map((group) => ({
+    ...group,
+    molds: Array.from(group.moldMap.values())
+  }))
+})
 const awardValues = computed(() => buildAwardValues(activeAwardAction.value))
 const machineScheduleRows = computed(() => normalizeList(machineRows.value).map(record).filter(Boolean).map((machine, machineIndex) => {
   const tasks = normalizeList(machine.tasks || machine.items || machine.assignments).map(record).filter(Boolean).map((task, taskIndex) => {
@@ -3426,8 +3593,6 @@ async function uploadFileAsNewChat(file, content = '') {
   const currentRule = uploadFileRule(currentUploadType)
   const fileName = uploadFileName(file)
   const fileLabel = currentRule.label
-  const costSheetPreplanOptions = currentUploadType === 'costSheet' ? await requestCostSheetPreplanOptions() : null
-  if (currentUploadType === 'costSheet' && !costSheetPreplanOptions) return
   const userText = `${fileLabel}：${fileName}${content ? `\n${content}` : ''}`
   const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   activeUploadViewToken.value = uploadViewToken
@@ -3466,10 +3631,8 @@ async function uploadFileAsNewChat(file, content = '') {
     }
     let uploadRes = currentUploadType === 'moldZip'
       ? await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
-      : await productionPlannerAiConversationApi.previewCostSheet(uploadSessionId, filePath, {
-          fileName,
-          plannedDueTime: costSheetPreplanOptions.plannedDueTime,
-          preplanGranularity: costSheetPreplanOptions.preplanGranularity
+      : await productionPlannerAiConversationApi.inspectCostSheet(uploadSessionId, filePath, {
+          fileName
         })
     if (uploadRes.code !== API_CODE_SUCCESS) {
       if (currentUploadType === 'moldZip') {
@@ -3522,6 +3685,142 @@ function uploadTaskId(response = {}) {
 }
 function uploadTaskStatus(task = {}) {
   return firstText(task.status, task.state, task.taskStatus, task.task_status).toLowerCase()
+}
+function uploadTaskNumeric(task = {}, ...keys) {
+  for (const key of keys) {
+    const value = task?.[key]
+    if (value === undefined || value === null || value === '') continue
+    const number = typeof value === 'string' ? parseFloat(value.replace('%', '')) : Number(value)
+    if (Number.isFinite(number)) return number
+  }
+  return NaN
+}
+const COST_SHEET_PREPLAN_PROGRESS_STEPS = [
+  '上传完成',
+  '正在进行预排产',
+  '正在生成委外建议',
+  '正在检测物料齐套和 NC 程序齐套',
+  '正在生成委外审批清单'
+]
+function costSheetProgressStepIndex(value, fallback = 0) {
+  return Math.max(0, Math.min(COST_SHEET_PREPLAN_PROGRESS_STEPS.length - 1, Math.floor(numberValue(value, fallback))))
+}
+function costSheetElapsedProgressPatch(startedAt = Date.now(), options = {}) {
+  const elapsedSeconds = Math.max(0, Date.now() - numberValue(startedAt, Date.now())) / 1000
+  const stepIndex = costSheetProgressStepIndex(Math.floor(elapsedSeconds / 1.4))
+  const rawPercent = Math.max(8, Math.min(92, 8 + elapsedSeconds * 13))
+  const percent = options.directory ? Math.max(8, Math.min(90, Math.round(rawPercent * 0.92 * 10) / 10)) : Math.round(rawPercent * 10) / 10
+  const statusText = COST_SHEET_PREPLAN_PROGRESS_STEPS[stepIndex]
+  return {
+    percent,
+    status: statusText,
+    statusText,
+    currentStageText: statusText,
+    stepIndex
+  }
+}
+function mergeCostSheetPreplanProgress(current = {}, incoming = {}) {
+  const currentStep = costSheetProgressStepIndex(current.stepIndex)
+  const incomingStep = costSheetProgressStepIndex(incoming.stepIndex, currentStep)
+  const currentPercent = Math.max(4, Math.min(100, numberValue(current.percent, 8)))
+  const incomingPercent = Math.max(4, Math.min(100, numberValue(incoming.percent, currentPercent)))
+  const advancesStage = incomingStep > currentStep
+  const advancesWithinStage = incomingStep === currentStep && incomingPercent >= currentPercent
+  const acceptsIncomingText = advancesStage || advancesWithinStage
+  const currentText = firstText(current.statusText, current.currentStageText, current.status, COST_SHEET_PREPLAN_PROGRESS_STEPS[currentStep])
+  const incomingText = firstText(incoming.statusText, incoming.currentStageText, incoming.status, COST_SHEET_PREPLAN_PROGRESS_STEPS[incomingStep])
+  const statusText = acceptsIncomingText ? incomingText : currentText
+  return {
+    stepIndex: Math.max(currentStep, incomingStep),
+    percent: Math.max(currentPercent, incomingPercent),
+    status: statusText,
+    statusText,
+    currentStageText: statusText
+  }
+}
+function costSheetTaskProgressPercent(task = {}, fallback = 8) {
+  const direct = uploadTaskNumeric(
+    task,
+    'percent',
+    'progressPercent',
+    'progress_percent',
+    'progressRate',
+    'progress_rate',
+    'percentage',
+    'rate',
+    'progress'
+  )
+  if (Number.isFinite(direct)) {
+    const percent = direct > 0 && direct <= 1 ? direct * 100 : direct
+    return Math.max(4, Math.min(100, Math.round(percent * 10) / 10))
+  }
+  const processed = uploadTaskNumeric(task, 'processedStep', 'processed_step', 'currentStep', 'current_step', 'processedCount', 'processed_count', 'processed')
+  const total = uploadTaskNumeric(task, 'totalStep', 'total_step', 'stepCount', 'step_count', 'totalCount', 'total_count', 'total')
+  if (Number.isFinite(processed) && Number.isFinite(total) && total > 0) {
+    return Math.max(4, Math.min(96, Math.round((processed / total) * 1000) / 10))
+  }
+  return Math.max(4, Math.min(96, fallback))
+}
+function costSheetTaskProgressPatch(task = {}, attempt = 0) {
+  const status = firstText(task.currentStage, task.current_stage, task.status, task.state, 'processing').toLowerCase()
+  const fallbackPercent = Math.min(90, 12 + attempt * 2)
+  const statusText = firstText(
+    task.statusText,
+    task.status_text,
+    task.currentStageText,
+    task.current_stage_text,
+    task.message,
+    task.stepName,
+    task.step_name,
+    COST_SHEET_PREPLAN_STAGE_LABELS[status],
+    '正在进行预排产'
+  )
+  return {
+    taskId: firstText(task.taskId, task.task_id, task.id),
+    percent: costSheetTaskProgressPercent(task, fallbackPercent),
+    status,
+    statusText,
+    currentStageText: statusText,
+    stepIndex: Math.min(4, Math.floor(attempt / 8))
+  }
+}
+function costSheetDirectoryProgressPatch(task = {}, attempt = 0) {
+  const base = costSheetTaskProgressPatch(task, attempt)
+  const statusText = costSheetDirectoryProgressStatusText(task, base)
+  return {
+    ...base,
+    fileName: '目录核算清单',
+    percent: Math.max(8, Math.min(96, Math.round(numberValue(base.percent, 8) * 0.75 * 10) / 10)),
+    status: firstText(base.status, 'processing'),
+    statusText,
+    currentStageText: statusText,
+    stepIndex: Math.max(0, numberValue(base.stepIndex, 0) - 1)
+  }
+}
+function costSheetDirectoryProgressStatusText(task = {}, base = {}) {
+  const directoryStage = firstText(
+    task.directoryStage,
+    task.directory_stage,
+    task.directoryStatus,
+    task.directory_status,
+    task.costSheetDirectoryStage,
+    task.cost_sheet_directory_stage
+  ).toLowerCase()
+  const directoryText = firstText(
+    task.directoryStatusText,
+    task.directory_status_text,
+    task.directoryStageText,
+    task.directory_stage_text,
+    task.costSheetDirectoryStatusText,
+    task.cost_sheet_directory_status_text
+  )
+  if (directoryText) return directoryText
+  const stage = directoryStage || firstText(base.status, task.currentStage, task.current_stage, task.status, task.state).toLowerCase()
+  if (stage === 'pending' || stage === 'queued') return '等待处理'
+  if (stage === 'completed' || stage === 'success') return '预排产完成'
+  if (stage === 'failed' || stage === 'error') return '预排产失败'
+  if (stage === 'partial_failed' || stage === 'partial_success') return '部分完成'
+  return firstText(COST_SHEET_PREPLAN_STAGE_LABELS[stage], base.statusText, base.currentStageText, '正在进行预排产')
 }
 function readableErrorText(value, fallback = '') {
   if (value === undefined || value === null || value === '') return fallback
@@ -3668,18 +3967,60 @@ async function persistAssistantMessage(content, options = {}) {
 }
 function removeLocalMessage(messageId) {
   if (!messageId) return
+  clearCostSheetProgressTimer(messageId)
   messages.value = messages.value.filter((message) => firstText(message.id, message.messageId) !== messageId)
+}
+function removeCostSheetProgressByTask(taskId = '') {
+  const key = firstText(taskId)
+  if (!key) return
+  messages.value = messages.value.filter((message) => {
+    const progress = record(message.costSheetPreplanProgress)
+    const shouldRemove = progress && firstText(progress.taskId, progress.task_id) === key
+    if (shouldRemove) clearCostSheetProgressTimer(firstText(message.id, message.messageId))
+    return !shouldRemove
+  })
 }
 function updateCostSheetProgressMessage(messageId, patch = {}) {
   if (!messageId) return
   messages.value = messages.value.map((message) => {
     if (firstText(message.id, message.messageId) !== messageId) return message
     const existing = record(message.costSheetPreplanProgress) || {}
+    const merged = mergeCostSheetPreplanProgress(existing, patch)
     return normalizeMessage({
       ...message,
-      widgets: [{ type: 'production_cost_sheet_preplan_progress', data: { ...existing, ...patch } }]
+      widgets: [{ type: 'production_cost_sheet_preplan_progress', data: { ...existing, ...patch, ...merged } }]
     })
   })
+}
+function startCostSheetProgressTimer(messageId, options = {}) {
+  if (!messageId || costSheetProgressTimers.has(messageId)) return
+  const startedAt = numberValue(options.startedAt, Date.now())
+  const timer = setInterval(() => {
+    updateCostSheetProgressMessage(messageId, costSheetElapsedProgressPatch(startedAt, options))
+  }, 300)
+  costSheetProgressTimers.set(messageId, timer)
+}
+function clearCostSheetProgressTimer(messageId) {
+  if (!messageId) return
+  const timer = costSheetProgressTimers.get(messageId)
+  if (timer) {
+    clearInterval(timer)
+    costSheetProgressTimers.delete(messageId)
+  }
+}
+function completeCostSheetProgressMessage(messageId, statusText = '处理完成') {
+  if (!messageId) return
+  clearCostSheetProgressTimer(messageId)
+  updateCostSheetProgressMessage(messageId, {
+    percent: 100,
+    status: statusText,
+    statusText,
+    currentStageText: statusText,
+    stepIndex: COST_SHEET_PREPLAN_PROGRESS_STEPS.length - 1
+  })
+}
+function clearAllCostSheetProgressTimers() {
+  Array.from(costSheetProgressTimers.keys()).forEach(clearCostSheetProgressTimer)
 }
 function updateMoldZipProgressMessage(messageId, patch = {}) {
   if (!messageId) return
@@ -3789,22 +4130,38 @@ async function persistMessageToSession(targetSessionId, message) {
 }
 function appendCostSheetPreviewMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
+  const messageRecord = record(data.message)
+  if (messageRecord) {
+    messages.value = [...messages.value, normalizeMessage(messageRecord)].filter(messageHasDisplayContent)
+    return true
+  }
   const preview = record(data.preview) || record(response.preview)
-  if (!preview) return
-  appendAssistantMessage(firstText(data.assistantMessage, data.message, '核算清单已上传，已生成预览并启动自动预排产。'), {
+  if (!preview) return false
+  appendAssistantMessage(firstText(data.assistantMessage, '核算清单已成功上传。请预览查看并处理。'), {
     widgets: [{ type: 'production_cost_sheet_preview', data: normalizeCostSheetPreview(preview, fileName) }]
   })
+  return true
 }
 function buildCostSheetResultMessage(response = {}, fileName = '核算清单') {
   const data = uploadData(response)
   const messageRecord = record(data.message)
-  if (messageRecord) return normalizeMessage(messageRecord)
   const result = record(data.result) || record(uploadTask(response).result)
+  const assistantMessage = firstText(
+    data.assistantMessage,
+    messageRecord?.content,
+    `已完成核算清单《${fileName}》自动预排产。`
+  )
+  if (messageRecord) {
+    return normalizeMessage({
+      ...messageRecord,
+      content: firstText(messageRecord.content, assistantMessage, `已完成核算清单《${fileName}》自动预排产。`)
+    })
+  }
   if (!result) return null
   return normalizeMessage({
     id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     role: 'assistant',
-    content: firstText(data.assistantMessage, `核算清单 ${fileName} 自动预排产已完成。`),
+    content: assistantMessage,
     widgets: [{ type: 'production_cost_sheet_preplan_result', data: result }]
   })
 }
@@ -3819,18 +4176,31 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
   if (!uploadSessionId) return false
   if (!taskId) {
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-      appendCostSheetPreviewMessage(uploadRes, fileName)
+      return appendCostSheetPreviewMessage(uploadRes, fileName)
     }
     return Boolean(record(uploadData(uploadRes).preview))
   }
-  const progressMessageId = isCurrentUploadSession(uploadSessionId, uploadViewToken)
-    ? appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
-        widgets: [{
-          type: 'production_cost_sheet_preplan_progress',
-          data: { fileName, percent: 8, status: '解析核算清单', stepIndex: 0, startedAt: Date.now() }
-        }]
-      })
-    : ''
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    removeCostSheetProgressByTask(taskId)
+  }
+  const progressMessageIds = []
+  const progressStartedAt = Date.now()
+  if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+    progressMessageIds.push(appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
+      widgets: [{
+        type: 'production_cost_sheet_preplan_progress',
+        data: { taskId, fileName, percent: 8, status: '上传完成', statusText: '上传完成', currentStageText: '上传完成', stepIndex: 0, startedAt: progressStartedAt }
+      }]
+    }))
+    progressMessageIds.push(appendAssistantMessage('目录核算清单已上传，自动预排产处理中。', {
+      widgets: [{
+        type: 'production_cost_sheet_preplan_progress',
+        data: { taskId, fileName: '目录核算清单', percent: 8, status: '上传完成', statusText: '上传完成', currentStageText: '上传完成', stepIndex: 0, startedAt: progressStartedAt }
+      }]
+    }))
+    startCostSheetProgressTimer(progressMessageIds[0], { startedAt: progressStartedAt })
+    startCostSheetProgressTimer(progressMessageIds[1], { startedAt: progressStartedAt, directory: true })
+  }
   for (let attempt = 0; attempt < 45; attempt += 1) {
     if (attempt > 0) await wait(1200)
     const res = await productionPlannerAiConversationApi.getCostSheetPreplanTask(uploadSessionId, taskId)
@@ -3838,22 +4208,30 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
     const task = uploadTask(res)
     const status = uploadTaskStatus(task)
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-      updateCostSheetProgressMessage(progressMessageId, {
-        percent: Math.min(96, 12 + attempt * 3),
-        status: firstText(task.currentStage, task.current_stage, status, '自动预排产处理中'),
-        stepIndex: Math.min(4, Math.floor(attempt / 8))
-      })
+      updateCostSheetProgressMessage(progressMessageIds[0], costSheetTaskProgressPatch(task, attempt))
+      updateCostSheetProgressMessage(progressMessageIds[1], costSheetDirectoryProgressPatch(task, attempt))
     }
-    if (isUploadTaskFailed(status)) throw new Error(uploadTaskError(task) || '核算清单自动预排产失败')
+    if (isUploadTaskFailed(status)) {
+      if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+        progressMessageIds.forEach((messageId) => completeCostSheetProgressMessage(messageId, '预排产失败'))
+      }
+      throw new Error(uploadTaskError(task) || '核算清单自动预排产失败')
+    }
     if (isUploadTaskDone(status)) {
       if (!isCurrentUploadSession(uploadSessionId, uploadViewToken)) return true
-      removeLocalMessage(progressMessageId)
+      progressMessageIds.forEach((messageId) => completeCostSheetProgressMessage(messageId, '处理完成'))
+      const visibleElapsed = Date.now() - progressStartedAt
+      await wait(Math.max(700, 2600 - visibleElapsed))
+      progressMessageIds.forEach(removeLocalMessage)
       if (appendCostSheetResultMessage(res, fileName)) return true
       return await refreshCurrentSessionMessages(0, { attempts: 8, delay: 800 })
     }
   }
   if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-    updateCostSheetProgressMessage(progressMessageId, { percent: 96, status: '后台仍在处理中', stepIndex: 4 })
+    progressMessageIds.forEach((messageId) => {
+      clearCostSheetProgressTimer(messageId)
+      updateCostSheetProgressMessage(messageId, { percent: 96, status: 'processing', statusText: '后台仍在处理中', currentStageText: '后台仍在处理中', stepIndex: 4 })
+    })
   }
   return true
 }
@@ -9477,17 +9855,29 @@ function costSheetDueConfirmationResultDataFromWidget(widget) {
 function costSheetPreplanProgressDataFromWidget(widget) {
   const source = record(widget)
   if (!source || firstText(source.type) !== 'production_cost_sheet_preplan_progress') return null
-  return record(source.data) || source
+  const data = record(source.data) || source
+  const status = firstText(data.status, data.statusText, data.status_text, data.currentStage, data.current_stage).toLowerCase()
+  return {
+    ...data,
+    statusText: firstText(data.statusText, data.status_text, COST_SHEET_PREPLAN_STAGE_LABELS[status]),
+    currentStageText: firstText(data.currentStageText, data.current_stage_text, COST_SHEET_PREPLAN_STAGE_LABELS[status])
+  }
 }
 function normalizeCostSheetPreview(response = {}, fallbackFileName = '核算清单') {
   const source = record(response.data) || record(response.preview) || record(response.workbook) || response
   const fileInfo = record(source.file) || {}
+  const workflow = record(source.workflow) || {}
   const sheetsValue = normalizeList(source.sheets || source.sheetList || source.sheet_list || source.worksheets)
   const fallbackRows = normalizeList(source.rows || source.previewRows || source.preview_rows || source.dataRows || source.data_rows || source.records || source.tableRows || source.table_rows)
   const fallbackSheet = !sheetsValue.length && fallbackRows.length ? [source] : []
   const sheets = (sheetsValue.length ? sheetsValue : fallbackSheet).map(normalizeCostSheetSheet)
   return {
+    id: firstText(source.id, source.previewId, source.preview_id, workflow.uploadId, workflow.upload_id, source.uploadId, source.upload_id, fileInfo.id),
+    uploadId: firstText(workflow.uploadId, workflow.upload_id, source.uploadId, source.upload_id, source.fileId, source.file_id, fileInfo.uploadId, fileInfo.upload_id, fileInfo.id),
     fileName: firstText(source.fileName, source.file_name, source.originalFilename, source.original_filename, source.name, source.title, fileInfo.fileName, fileInfo.file_name, fileInfo.originalFilename, fileInfo.original_filename, fallbackFileName),
+    workflowStatus: firstText(workflow.status, workflow.workflowStatus, workflow.workflow_status, source.workflowStatus, source.workflow_status),
+    fileCount: numberValue(workflow.fileCount ?? workflow.file_count ?? source.fileCount ?? source.file_count, 0),
+    inspectionItems: normalizeList(workflow.inspectionItems || workflow.inspection_items || source.inspectionItems || source.inspection_items),
     summary: record(source.summary) || record(source.totals) || record(sheets[0]?.summary) || {},
     sheets
   }
@@ -9558,12 +9948,242 @@ function normalizeCostSheetRows(rows = [], columns = []) {
     return [source]
   })
 }
+function normalizeCostSheetInspectionItem(item = {}, index = 0) {
+  const source = record(item) || {}
+  const part = record(source.part) || {}
+  const mold = record(source.mold) || {}
+  const project = record(source.project) || {}
+  const operations = normalizeCostSheetInspectionOperations(source).map((operation, opIndex) => {
+    const raw = record(operation) || {}
+    return {
+      sequence: firstText(raw.sequence, raw.seq, raw.no, raw.index, raw.orderNo, raw.order_no, opIndex + 1),
+      name: firstText(raw.operationNameZh, raw.operation_name_zh, raw.operationNameCn, raw.operation_name_cn, raw.nameZh, raw.name_zh, raw.name, raw.operationName, raw.operation_name, raw.processName, raw.process_name, raw.cnName, raw.cn_name, raw.label),
+      code: firstText(raw.code, raw.operationCode, raw.operation_code, raw.processCode, raw.process_code, raw.enCode, raw.en_code),
+      hours: formatCostSheetHour(firstText(raw.accountingHours, raw.accounting_hours, raw.standardHours, raw.standard_hours, raw.workHours, raw.work_hours, raw.hours, raw.duration)),
+      referencePrice: formatCostSheetMoney(firstText(raw.referencePrice, raw.reference_price, raw.referenceAmount, raw.reference_amount, raw.price, raw.amount))
+    }
+  })
+  const projectNo = firstText(source.projectNo, source.project_no, source.projectCode, source.project_code, project.projectNo, project.project_no, project.code, project.name)
+  const moldNo = firstText(source.moldNo, source.mold_no, source.mouldNo, source.mould_no, source.moldCode, source.mold_code, mold.moldNo, mold.mold_no, mold.code, mold.name)
+  const partNo = firstText(source.partNo, source.part_no, source.partCode, source.part_code, source.itemNo, source.item_no, source.code, part.partNo, part.part_no, part.code)
+  const partName = firstText(source.partName, source.part_name, source.itemName, source.item_name, source.name, part.partName, part.part_name, part.name)
+  const sequence = firstText(source.sequence, source.seq, source.rowNo, source.row_no, source.index, index + 1)
+  const key = firstText(source.partOutsourceKey, source.part_outsource_key, source.outsourceKey, source.outsource_key, source.key, source.id, `${projectNo}::${moldNo}::${partNo}::${sequence}`)
+  const operationCount = numberValue(firstText(source.operationCount, source.operation_count, source.processCount, source.process_count), operations.length)
+  return {
+    ...source,
+    key,
+    outsourceKey: key,
+    projectNo,
+    moldNo,
+    partNo,
+    partName,
+    sequence,
+    material: firstText(source.material, source.materialName, source.material_name, part.material),
+    specification: firstText(source.specification, source.spec, source.size, source.model, part.specification, part.spec),
+    quantity: firstText(source.quantity, source.qty, source.count, part.quantity, part.qty),
+    weight: formatCostSheetWeight(firstText(source.weight, source.weightKg, source.weight_kg, source.totalWeight, source.total_weight, part.weight)),
+    processRoute: firstText(source.processRoute, source.process_route, source.route, source.routeText, source.route_text, source.processPath, source.process_path),
+    operationCount,
+    accountingHours: formatCostSheetHour(firstText(source.accountingHours, source.accounting_hours, source.totalHours, source.total_hours, source.workHours, source.work_hours)),
+    operations
+  }
+}
+function normalizeCostSheetInspectionOperations(source = {}) {
+  const explicit = normalizeList(
+    source.operations
+      || source.operationDetails
+      || source.operation_details
+      || source.operationList
+      || source.operation_list
+      || source.processOperations
+      || source.process_operations
+      || source.processDetails
+      || source.process_details
+      || source.procedureDetails
+      || source.procedure_details
+  )
+  if (explicit.length) return explicit
+  const nestedPart = record(source.part) || {}
+  const nested = normalizeList(
+    nestedPart.operations
+      || nestedPart.operationDetails
+      || nestedPart.operation_details
+      || nestedPart.operationList
+      || nestedPart.operation_list
+      || nestedPart.processOperations
+      || nestedPart.process_operations
+  )
+  return nested
+}
+function formatCostSheetWeight(value) {
+  const text = firstText(value)
+  if (!text) return ''
+  return /kg$/i.test(text) ? text : `${text} kg`
+}
+function formatCostSheetHour(value) {
+  const text = firstText(value)
+  if (!text && text !== 0) return ''
+  return /h$/i.test(String(text)) ? String(text) : `${text} h`
+}
+function formatCostSheetMoney(value) {
+  const text = firstText(value)
+  if (!text && text !== 0) return ''
+  return text
+}
 function openCostSheetPreview(preview = {}) {
   activeCostSheetPreview.value = preview
+  costSheetPreviewPage.value = 1
+  costSheetSelectedPartKeys.value = []
+  collapsedCostSheetProjectKeys.value = []
+  collapsedCostSheetMoldKeys.value = []
+  expandedCostSheetPartKey.value = ''
+  costSheetDueDate.value = costSheetDueDate.value || todayDateText()
+  costSheetDueTime.value = costSheetDueTime.value || currentTimeText()
   costSheetPreviewDialog.value?.open?.()
 }
 function closeCostSheetPreview() {
   costSheetPreviewDialog.value?.close?.()
+}
+function costSheetPartKey(item = {}) {
+  return firstText(item.outsourceKey, item.partOutsourceKey, item.part_outsource_key, item.key, item.id)
+}
+function costSheetPartSelected(item = {}) {
+  const key = costSheetPartKey(item)
+  return Boolean(key && costSheetSelectedPartKeys.value.includes(key))
+}
+function toggleCostSheetPart(item = {}) {
+  const key = costSheetPartKey(item)
+  if (!key) return
+  const selected = new Set(costSheetSelectedPartKeys.value)
+  if (selected.has(key)) selected.delete(key)
+  else selected.add(key)
+  costSheetSelectedPartKeys.value = Array.from(selected)
+}
+function toggleCostSheetPartOperations(item = {}) {
+  const key = costSheetPartKey(item)
+  expandedCostSheetPartKey.value = expandedCostSheetPartKey.value === key ? '' : key
+}
+function costSheetSelectedCountForItems(items = []) {
+  return normalizeList(items).filter((item) => costSheetPartSelected(item)).length
+}
+function costSheetInspectionGroupCollapsed(key) {
+  return collapsedCostSheetProjectKeys.value.includes(firstText(key))
+}
+function costSheetInspectionMoldCollapsed(key) {
+  return collapsedCostSheetMoldKeys.value.includes(firstText(key))
+}
+function toggleCostSheetCollapsedKey(listRef, key) {
+  const value = firstText(key)
+  if (!value) return
+  const next = new Set(listRef.value)
+  if (next.has(value)) next.delete(value)
+  else next.add(value)
+  listRef.value = Array.from(next)
+}
+function toggleCostSheetInspectionGroup(key) {
+  toggleCostSheetCollapsedKey(collapsedCostSheetProjectKeys, key)
+  expandedCostSheetPartKey.value = ''
+}
+function toggleCostSheetInspectionMold(key) {
+  toggleCostSheetCollapsedKey(collapsedCostSheetMoldKeys, key)
+  expandedCostSheetPartKey.value = ''
+}
+function changeCostSheetPreviewPage(delta = 0) {
+  const next = Math.min(Math.max(costSheetPreviewPage.value + delta, 1), activeInspectionPageTotal.value)
+  costSheetPreviewPage.value = next
+  collapsedCostSheetProjectKeys.value = []
+  collapsedCostSheetMoldKeys.value = []
+  expandedCostSheetPartKey.value = ''
+}
+function selectCurrentCostSheetPage() {
+  const selected = new Set(costSheetSelectedPartKeys.value)
+  activeInspectionPageItems.value.forEach((item) => {
+    const key = costSheetPartKey(item)
+    if (key) selected.add(key)
+  })
+  costSheetSelectedPartKeys.value = Array.from(selected)
+}
+async function launchSelectedCostSheetOutsource() {
+  const uploadId = firstText(activeCostSheetPreview.value.uploadId, activeCostSheetPreview.value.upload_id, activeCostSheetPreview.value.id)
+  if (!uploadId) {
+    toast.error('当前核算清单缺少上传标识，请重新上传')
+    return
+  }
+  if (!sessionId.value) {
+    toast.error('当前会话不存在，请重新进入会话')
+    return
+  }
+  if (!costSheetSelectedPartKeys.value.length) {
+    toast.error('请先选择需要委外的零件')
+    return
+  }
+  if (!canConfirmCostSheetDue.value) {
+    toast.error('请先填写委外交期')
+    return
+  }
+  if (costSheetLaunching.value) return
+  costSheetLaunching.value = true
+  const fileName = firstText(activeCostSheetPreview.value.fileName, activeCostSheetPreview.value.file_name, '核算清单')
+  try {
+    const res = await productionPlannerAiConversationApi.launchCostSheetPreplan(sessionId.value, uploadId, {
+      partOutsourceKeys: costSheetSelectedPartKeys.value,
+      plannedDueTime: costSheetPlannedDueTimeText(),
+      preplanGranularity: costSheetPreplanGranularity.value || 'face'
+    })
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '提交委外预排产失败')
+    closeCostSheetPreview()
+    await finishCostSheetUpload(res, fileName, sessionId.value)
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '提交委外预排产失败')
+  } finally {
+    costSheetLaunching.value = false
+  }
+}
+function costSheetVisibleColumns(columns = []) {
+  return normalizeList(columns).filter((column) => {
+    const label = `${firstText(column.label)} ${firstText(column.key)}`.trim()
+    return label && !label.includes('异常')
+  })
+}
+function costSheetCardSheet(preview = {}) {
+  return normalizeList(preview.sheets)[0] || {}
+}
+function costSheetCardColumns(preview = {}) {
+  return costSheetVisibleColumns(costSheetCardSheet(preview).columns).slice(0, 5)
+}
+function costSheetCardRows(preview = {}) {
+  return normalizeList(costSheetCardSheet(preview).rows).slice(0, 5)
+}
+function costSheetCanLaunchPreplan(preview = {}) {
+  return Boolean(firstText(preview.uploadId, preview.upload_id, preview.id))
+}
+async function launchCostSheetAutoPreplan(preview = {}) {
+  const uploadId = firstText(preview.uploadId, preview.upload_id, preview.id)
+  if (!uploadId) {
+    toast.error('当前核算清单缺少上传标识，请重新上传')
+    return
+  }
+  if (!sessionId.value) {
+    toast.error('当前会话不存在，请重新进入会话')
+    return
+  }
+  if (costSheetLaunching.value) return
+  const options = await requestCostSheetPreplanOptions()
+  if (!options) return
+  costSheetLaunching.value = true
+  const fileName = firstText(preview.fileName, preview.file_name, '核算清单')
+  try {
+    const res = await productionPlannerAiConversationApi.launchCostSheetPreplan(sessionId.value, uploadId, options)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '启动核算清单自动预排产失败')
+    await finishCostSheetUpload(res, fileName, sessionId.value)
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '启动核算清单自动预排产失败')
+  } finally {
+    costSheetLaunching.value = false
+  }
 }
 function costSheetPreviewSummary(preview = {}) {
   const sheets = normalizeList(preview.sheets)
@@ -9621,11 +10241,37 @@ function costSheetCellRawValue(value) {
   if (!source) return value
   return source.value ?? source.text ?? source.display ?? source.rawValue ?? source.raw_value ?? source.label ?? source.name ?? source.content ?? value
 }
+const COST_SHEET_PREPLAN_STAGE_LABELS = {
+  auto_preplanning: '正在进行预排产',
+  auto_preplan: '正在进行预排产',
+  preplanning: '正在进行预排产',
+  processing: '正在进行预排产',
+  running: '正在进行预排产',
+  pending: '等待开始',
+  queued: '等待开始',
+  completed: '预排产完成',
+  success: '预排产完成',
+  failed: '预排产失败',
+  error: '预排产失败',
+  partial_failed: '部分完成',
+  partial_success: '部分完成'
+}
 function costSheetProgressPercent(progress = {}) {
   return Math.max(4, Math.min(100, numberValue(progress.percent || progress.progress || progress.rate, 8)))
 }
 function costSheetProgressStatus(progress = {}) {
-  return firstText(progress.status, progress.message, progress.stepName, progress.step_name, '正在进行预排产')
+  const status = firstText(progress.status, progress.currentStage, progress.current_stage).toLowerCase()
+  return firstText(
+    progress.statusText,
+    progress.status_text,
+    progress.currentStageText,
+    progress.current_stage_text,
+    COST_SHEET_PREPLAN_STAGE_LABELS[status],
+    progress.message,
+    progress.stepName,
+    progress.step_name,
+    '正在进行预排产'
+  )
 }
 function costSheetPreplanSummary(result = {}) {
   return record(result.summary) || {}
@@ -9666,16 +10312,94 @@ function costSheetPreplanStats(result = {}) {
   const formalRows = costSheetFormalRows(result)
   const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count')
   const approvalRows = costSheetApprovalRows(result)
-  const suggestedApprovalRows = approvalRows.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0)
+  const fileRows = costSheetPreplanFileRows(result)
+  const summaryFileCount = costSheetOptionalCount(summary, 'fileCount', 'file_count', 'totalFiles', 'total_files')
+  const fileCount = Math.max(summaryFileCount ?? 0, fileRows.length)
+  const failedFileCount = costSheetOptionalCount(summary, 'failedFileCount', 'failed_file_count', 'fileFailedCount', 'file_failed_count') ?? costSheetFailedFileRows(result).length
+  const preplanGranularity = firstText(result.preplanGranularity, result.preplan_granularity, summary.preplanGranularity, summary.preplan_granularity) === 'operation' ? '按工序' : '按面别'
+  const solverLabel = costSheetPreplanSolverLabel(result, summary)
   return [
+    { label: '预排方式', value: preplanGranularity },
+    { label: '求解器', value: solverLabel },
+    { label: '文件', value: fileCount },
+    { label: '文件失败', value: failedFileCount },
     { label: '识别', value: costSheetCount(summary, 'totalRows', 'total_rows') },
     { label: '命中', value: costSheetCount(summary, 'matchedPartCount', 'matched_part_count') },
-    { label: '预排产', value: costSheetCount(summary, 'generatedPreplanCount', 'generated_preplan_count') || generated.length },
-    { label: '正式排产', value: formalCount ?? formalRows.length },
-    { label: '待确认', value: costSheetCount(summary, 'outsourceApprovalCount', 'outsource_approval_count') || approvalRows.length },
-    { label: '委外建议', value: suggestedApprovalRows.length },
+    { label: '预排产生成', value: costSheetCount(summary, 'generatedPreplanCount', 'generated_preplan_count') || generated.length },
+    { label: '正式工单', value: formalCount ?? formalRows.length },
+    { label: '委外工序', value: costSheetCount(summary, 'outsourceApprovalCount', 'outsource_approval_count') || approvalRows.length },
     { label: '跳过', value: costSheetCount(summary, 'skippedCount', 'skipped_count') || normalizeList(result.skippedDetails || result.skipped_details).length }
+  ].filter((item) => item.value !== '-' && item.value !== '')
+}
+function costSheetPreplanSolverLabel(result = {}, summary = {}) {
+  const solverExecution = record(summary.solverExecution || summary.solver_execution || result.solverExecution || result.solver_execution) || {}
+  const explicitLabel = firstText(
+    result.solverLabel,
+    result.solver_label,
+    result.actualSolverLabel,
+    result.actual_solver_label,
+    summary.solverLabel,
+    summary.solver_label,
+    summary.actualSolverLabel,
+    summary.actual_solver_label,
+    solverExecution.label,
+    solverExecution.actualLabel,
+    solverExecution.actual_label
+  )
+  if (explicitLabel) return explicitLabel.replace(/求解器$/, '')
+  const solverMode = firstText(
+    result.actualSolverMode,
+    result.actual_solver_mode,
+    result.solverMode,
+    result.solver_mode,
+    result.actualSolver,
+    result.actual_solver,
+    result.solver,
+    summary.actualSolverMode,
+    summary.actual_solver_mode,
+    summary.solverMode,
+    summary.solver_mode,
+    summary.actualSolver,
+    summary.actual_solver,
+    summary.solver,
+    solverExecution.actualMode,
+    solverExecution.actual_mode,
+    solverExecution.mode
+  ).toLowerCase()
+  if (solverMode === 'enhanced' || solverMode.includes('enhanced') || solverMode.includes('增强')) return '增强'
+  if (solverMode === 'basic' || solverMode === 'fallback' || solverMode.includes('base') || solverMode.includes('基础')) return '基础'
+  return solverMode ? displayValue(solverMode, '-') : '增强'
+}
+function costSheetPreplanFileRows(result = {}) {
+  const rows = [
+    ...normalizeList(result.files || result.fileList || result.file_list),
+    ...normalizeList(result.fileResults || result.file_results),
+    ...normalizeList(result.processedFiles || result.processed_files)
+  ].filter(Boolean)
+  if (rows.length) return rows
+  const fileName = firstText(result.fileName, result.file_name, result.name)
+  return fileName ? [{ fileName, status: firstText(result.status, result.state) }] : []
+}
+function costSheetFailedFileRows(result = {}) {
+  const rows = [
+    ...normalizeList(result.failedFiles || result.failed_files),
+    ...normalizeList(result.fileErrors || result.file_errors)
   ]
+  if (rows.length) return rows
+  return costSheetPreplanFileRows(result).filter((row) => {
+    const status = firstText(row.status, row.state, row.result, row.stage).toLowerCase()
+    return /fail|error|失败|异常/.test(status)
+  })
+}
+function costSheetPreplanSessionRows(result = {}) {
+  const rows = normalizeList(result.preplanSessions || result.preplan_sessions || result.sessions)
+  if (rows.length) return rows
+  return normalizeList(result.preplanSessionIds || result.preplan_session_ids || result.sessionCodes || result.session_codes).map((session, index) => ({
+    session,
+    sessionCode: session,
+    name: session,
+    sequence: index + 1
+  }))
 }
 function costSheetApprovalRows(result = {}) {
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
@@ -9691,18 +10415,23 @@ function costSheetApprovalRows(result = {}) {
 function costSheetPreplanSections(result = {}) {
   const summary = costSheetPreplanSummary(result)
   const generated = normalizeList(result.generatedPreplans || result.generated_preplans)
+  const sessions = costSheetPreplanSessionRows(result)
+  const fileRows = costSheetPreplanFileRows(result)
   const formalRows = costSheetFormalRows(result)
   const formalCount = costSheetOptionalCount(summary, 'formalScheduleCount', 'formal_schedule_count') ?? formalRows.length
   const approvals = costSheetApprovalRows(result)
   const skipped = normalizeList(result.skippedDetails || result.skipped_details)
   const suggested = approvals.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0).length
   const approvalItemCount = approvals.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0) || approvals.length
-  return [
+  const sections = [
     { title: '预排产明细', rows: generated, count: generated.length, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
+    { title: '预排会话', rows: sessions, count: sessions.length, actionText: '打开弹窗', emptyText: '暂无预排会话', variant: 'session' },
+    { title: '批次文件处理结果', rows: fileRows, count: fileRows.length, actionText: '打开弹窗', emptyText: '暂无批次文件处理结果', variant: 'file' },
     { title: '正式排产', rows: formalRows, count: formalCount, actionText: '打开弹窗', emptyText: '暂无正式排产明细', variant: 'formal' },
-    { title: '委外交期确认', rows: approvals, count: approvalItemCount, actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗', extra: suggested ? `${approvals.length} 个关联工单` : '', emptyText: '暂无委外交期确认明细', variant: 'approval' },
+    { title: '批次审批与正式排程', rows: approvals, count: approvalItemCount, actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗', extra: suggested ? `${approvals.length} 个关联工单` : '', emptyText: '暂无可审批转正式排产的工单', variant: 'approval' },
     { title: '跳过原因', rows: skipped, count: skipped.length, actionText: '打开弹窗', emptyText: '暂无跳过原因', variant: 'skipped' }
   ]
+  return sections.filter((section) => section.variant !== 'file' || fileRows.length > 1)
 }
 function openPreplanDialog(section = {}) {
   activePreplanSection.value = {
@@ -10142,14 +10871,23 @@ function costSheetOperationSuggested(row = {}, operation = {}) {
   })
 }
 function costSheetPreplanRowTitle(row = {}) {
-  return [firstText(row.moldNo, row.mold_no), firstText(row.partNo, row.part_no), firstText(row.partName, row.part_name), firstText(row.preplanNo, row.preplan_no, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no)]
+  return [
+    firstText(row.fileName, row.file_name, row.filename),
+    firstText(row.sessionCode, row.session_code, row.session),
+    firstText(row.moldNo, row.mold_no),
+    firstText(row.partNo, row.part_no),
+    firstText(row.partName, row.part_name),
+    firstText(row.preplanNo, row.preplan_no, row.orderNo, row.order_no, row.workOrderNo, row.work_order_no)
+  ]
     .filter(Boolean)
     .join(' / ') || displayValue(firstText(row.title, row.name), '-')
 }
 function costSheetPreplanPartLabel(row = {}) {
   const partNo = firstText(row.partNo, row.part_no, row.partCode, row.part_code, row.itemNo, row.item_no, row.itemCode, row.item_code)
   if (partNo) return `零件号：${partNo}`
-  return displayValue(firstText(row.description, row.summary, row.note), '暂无明细')
+  const status = firstText(row.statusLabel, row.status_label, row.status, row.state)
+  if (status) return `状态：${status}`
+  return displayValue(firstText(row.description, row.summary, row.note, row.message, row.error), '暂无明细')
 }
 function costSheetPreplanRowDesc(row = {}, variant = '') {
   if (variant === 'skipped') return displayValue(firstText(row.reason, row.skipReason, row.skip_reason, row.message), '暂无原因')
@@ -10215,6 +10953,9 @@ onShow(() => {
   setPageNavigationTitle()
   if (initialized.value && currentMode.value === 'todo') loadRoleQueue()
   if (initialized.value && currentMode.value === 'orderCenter') loadProductionOrders()
+})
+onUnload(() => {
+  clearAllCostSheetProgressTimers()
 })
 </script>
 
@@ -10579,6 +11320,21 @@ onShow(() => {
 .cost-sheet-preview-summary { min-height:58rpx; margin-top:14rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; display:flex; align-items:center; gap:10rpx; box-sizing:border-box; }
 .cost-sheet-preview-summary text:first-child { flex:0 0 auto; color:#0f172a; font-size:21rpx; font-weight:900; }
 .cost-sheet-preview-summary text:nth-child(2) { flex:1; min-width:0; color:#64748b; font-size:20rpx; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-preview-stat-row { margin-top:12rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
+.cost-sheet-preview-stat-row text { padding:5rpx 10rpx; border:1rpx solid #dbeafe; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:19rpx; line-height:1.3; font-weight:800; }
+.cost-sheet-card-table-scroll { width:100%; margin-top:12rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; box-sizing:border-box; overflow:hidden; }
+.cost-sheet-card-table { display:grid; min-width:620rpx; }
+.cost-sheet-card-table-row { min-height:54rpx; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(120rpx, 1fr); border-top:1rpx solid #e2e8f0; }
+.cost-sheet-card-table-row:first-child { border-top:0; }
+.cost-sheet-card-table-row.head { background:#f8fafc; }
+.cost-sheet-card-table-row text { min-width:0; padding:0 12rpx; color:#0f172a; font-size:20rpx; line-height:54rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.cost-sheet-card-table-row.head text { color:#64748b; font-weight:900; }
+.cost-sheet-preview-empty { margin-top:12rpx; padding:18rpx 12rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; line-height:1.4; text-align:center; }
+.cost-sheet-preview-foot { display:block; margin-top:8rpx; color:#64748b; font-size:19rpx; line-height:1.35; }
+.cost-sheet-card-actions { margin-top:14rpx; padding-top:14rpx; border-top:1rpx solid #dbe4ef; display:flex; justify-content:flex-end; gap:12rpx; }
+.cost-sheet-card-actions button { width:auto; height:54rpx; min-height:54rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; color:#0f172a; font-size:20rpx; line-height:54rpx; font-weight:900; }
+.cost-sheet-card-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.cost-sheet-card-actions button[disabled] { opacity:.55; }
 .cost-sheet-stat-grid { margin-top:16rpx; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8rpx; }
 .cost-sheet-stat-grid view { min-width:0; padding:10rpx 8rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; box-sizing:border-box; }
 .cost-sheet-stat-grid text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -10626,20 +11382,67 @@ onShow(() => {
 .preview-dialog-head text:first-child { color:#15803d; font-size:21rpx; font-weight:900; }
 .preview-dialog-head text:last-child { color:#0f172a; font-size:32rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preview-dialog-head button { width:58rpx; height:58rpx; min-height:58rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.preview-dialog-tip { flex:0 0 auto; padding:18rpx 28rpx; border-bottom:1rpx solid #dbe4ef; background:#f8fbff; display:flex; align-items:center; gap:14rpx; box-sizing:border-box; }
+.preview-dialog-tip text:first-child { flex:0 0 auto; color:#0f2d52; font-size:21rpx; font-weight:900; }
+.preview-dialog-tip text:last-child { min-width:0; color:#31506f; font-size:19rpx; line-height:1.45; }
 .preview-dialog-stats { flex:0 0 auto; padding:16rpx 28rpx; border-bottom:1rpx solid #e2e8f0; display:flex; flex-wrap:wrap; gap:12rpx; }
 .preview-dialog-stats text { padding:8rpx 16rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#f8fafc; color:#334155; font-size:21rpx; font-weight:800; }
-.preview-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 28rpx; box-sizing:border-box; }
+.preview-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 28rpx; box-sizing:border-box; background:#f8fbff; }
+.cost-sheet-inspection-panel { min-height:100%; border:1rpx solid #d6e5f3; border-radius:16rpx; background:#fff; overflow:hidden; box-sizing:border-box; }
+.cost-sheet-inspection-head { min-height:82rpx; padding:18rpx 24rpx; border-bottom:1rpx solid #dbe8f5; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
+.cost-sheet-inspection-head > view { min-width:0; display:grid; gap:5rpx; }
+.cost-sheet-inspection-head > view text:first-child { color:#0f2d52; font-size:24rpx; font-weight:900; }
+.cost-sheet-inspection-head > view text:last-child { color:#64748b; font-size:19rpx; }
+.cost-sheet-inspection-head > text { flex:0 0 auto; height:48rpx; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:999rpx; background:#fff; color:#1d4ed8; font-size:19rpx; line-height:46rpx; font-weight:800; }
+.cost-sheet-inspection-tree { padding:0 18rpx 18rpx; }
+.cost-sheet-inspection-group { margin-top:16rpx; border:1rpx solid #cfe0f1; border-radius:14rpx; background:#f8fbff; overflow:hidden; }
+.cost-sheet-inspection-group-head,.cost-sheet-inspection-mold-head { min-height:66rpx; padding:0 18rpx; display:flex; align-items:center; gap:12rpx; box-sizing:border-box; }
+.cost-sheet-inspection-group-head { background:#eaf4ff; }
+.cost-sheet-inspection-mold-head { border-top:1rpx solid #dbe8f5; background:#f8fbff; }
+.cost-sheet-inspection-group-head:active,.cost-sheet-inspection-mold-head:active { background:#dbeafe; }
+.cost-sheet-inspection-group-head > text:nth-child(2),.cost-sheet-inspection-mold-head > text:nth-child(2) { flex:0 0 auto; color:#45627f; font-size:20rpx; font-weight:900; }
+.cost-sheet-inspection-group-head > text:nth-child(3),.cost-sheet-inspection-mold-head > text:nth-child(3) { flex:1; min-width:0; color:#0f2d52; font-size:23rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cost-sheet-inspection-group-head > view,.cost-sheet-inspection-mold-head > view { flex:0 0 auto; display:flex; align-items:center; gap:18rpx; color:#4b6f91; }
+.cost-sheet-inspection-group-head > view text,.cost-sheet-inspection-mold-head > view text { color:#4b6f91; font-size:19rpx; }
+.cost-sheet-inspection-table-scroll { width:100%; background:#fff; }
+.cost-sheet-inspection-table { min-width:1720rpx; }
+.cost-sheet-inspection-row { min-height:64rpx; display:grid; grid-template-columns:78rpx 86rpx 190rpx 220rpx 140rpx 160rpx 110rpx 150rpx 250rpx 120rpx 150rpx; border-top:1rpx solid #e2e8f0; }
+.cost-sheet-inspection-row.head { min-height:58rpx; background:#f1f7fd; border-top:0; }
+.cost-sheet-inspection-row > text,.cost-sheet-inspection-row > button,.cost-sheet-check-cell { min-width:0; padding:0 14rpx; border-right:1rpx solid #e2e8f0; color:#0f2d52; font-size:20rpx; line-height:64rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.cost-sheet-inspection-row.head > text { color:#345371; font-size:19rpx; font-weight:900; line-height:58rpx; }
+.cost-sheet-inspection-row > button { width:auto; height:42rpx; min-height:42rpx; margin:11rpx auto 0; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:9rpx; background:#eff6ff; color:#1d4ed8; line-height:40rpx; font-weight:900; }
+.cost-sheet-check-cell { display:flex; align-items:center; justify-content:center; padding:0; }
+.cost-sheet-check { width:28rpx; height:28rpx; border:2rpx solid #94a3b8; border-radius:5rpx; background:#fff; box-sizing:border-box; }
+.cost-sheet-check.active { border-color:#2563eb; background:#2563eb; box-shadow:inset 0 0 0 6rpx #fff; }
+.cost-sheet-operation-detail { margin:18rpx 18rpx 18rpx 210rpx; border:1rpx solid #cfe0f1; border-radius:12rpx; background:#eef6ff; overflow:hidden; }
+.cost-sheet-operation-title { height:56rpx; padding:0 18rpx; color:#0f2d52; font-size:22rpx; font-weight:900; line-height:56rpx; }
+.cost-sheet-operation-row { min-height:54rpx; display:grid; grid-template-columns:150rpx 1fr 1fr 170rpx 170rpx; border-top:1rpx solid #d6e5f3; background:#fff; }
+.cost-sheet-operation-row.head { background:#f1f7fd; }
+.cost-sheet-operation-row text { min-width:0; padding:0 18rpx; border-right:1rpx solid #d6e5f3; color:#0f2d52; font-size:20rpx; line-height:54rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.cost-sheet-operation-row.head text { color:#345371; font-weight:900; }
+.cost-sheet-operation-empty { padding:26rpx 18rpx; border-top:1rpx solid #d6e5f3; background:#fff; color:#64748b; font-size:20rpx; text-align:center; }
 .preview-sheet { display:grid; gap:12rpx; }
 .preview-sheet-head { min-height:54rpx; display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
 .preview-sheet-head text:first-child { flex:0 0 auto; color:#0f172a; font-size:25rpx; font-weight:900; }
 .preview-sheet-head text:last-child { flex:1; min-width:0; color:#64748b; font-size:21rpx; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preview-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-sizing:border-box; overflow:hidden; }
 .preview-table { border:1rpx solid #dbe4ef; border-radius:12rpx; overflow:hidden; background:#fff; }
 .preview-row { min-height:56rpx; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(150rpx, 1fr); border-bottom:1rpx solid #e2e8f0; }
 .preview-row text { min-width:0; padding:12rpx; border-right:1rpx solid #e2e8f0; color:#334155; font-size:20rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preview-head { background:#f8fafc; }
 .preview-head text { color:#64748b; font-weight:900; }
-.preview-dialog-foot { flex:0 0 auto; padding:12rpx 28rpx; border-top:1rpx solid #e2e8f0; }
+.preview-dialog-foot { flex:0 0 auto; padding:14rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #e2e8f0; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
 .preview-dialog-foot text { color:#64748b; font-size:20rpx; }
+.preview-dialog-pages,.preview-dialog-actions,.preview-dialog-due { display:flex; align-items:center; gap:12rpx; }
+.preview-dialog-pages button,.preview-dialog-actions button { width:auto; height:52rpx; min-height:52rpx; margin:0; padding:0 18rpx; border:1rpx solid #d6e0eb; border-radius:9rpx; background:#fff; color:#334155; font-size:20rpx; line-height:50rpx; font-weight:900; }
+.preview-dialog-pages button[disabled],.preview-dialog-actions button[disabled] { opacity:.5; }
+.preview-dialog-pages text { min-width:116rpx; color:#475569; font-weight:800; text-align:center; }
+.preview-dialog-actions { margin-left:auto; }
+.preview-dialog-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.preview-dialog-due { min-width:0; }
+.preview-dialog-due > text { flex:0 0 auto; color:#334155; font-weight:900; }
+.preview-dialog-due picker { min-width:0; }
+.preview-dialog-due picker view { min-width:130rpx; height:52rpx; padding:0 16rpx; border:1rpx solid #d6e0eb; border-radius:9rpx; background:#fff; color:#0f172a; font-size:20rpx; line-height:50rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cost-sheet-due-dialog { width:calc(100vw - 64rpx); max-width:760rpx; border-radius:18rpx; background:#fff; box-shadow:0 30rpx 90rpx rgba(15,23,42,.28); overflow:hidden; }
 .cost-sheet-due-head { padding:24rpx 28rpx 18rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; box-sizing:border-box; }
 .cost-sheet-due-head > view { flex:1; min-width:0; display:grid; gap:6rpx; }
@@ -11374,9 +12177,23 @@ button::after { border:0; }
   .cost-sheet-preview-dialog { width:calc(100vw - 36rpx); height:78vh; max-height:78vh; border-radius:16rpx; }
   .preview-dialog-head { padding:20rpx 22rpx; }
   .preview-dialog-head text:last-child { font-size:28rpx; }
+  .preview-dialog-tip { padding:14rpx 22rpx; align-items:flex-start; display:grid; gap:6rpx; }
+  .preview-dialog-tip text:last-child { font-size:18rpx; }
   .preview-dialog-stats { padding:14rpx 22rpx; gap:8rpx; }
   .preview-dialog-stats text { font-size:19rpx; padding:7rpx 12rpx; }
   .preview-dialog-body { padding:14rpx 22rpx; }
+  .cost-sheet-inspection-head { padding:14rpx 16rpx; align-items:flex-start; display:grid; gap:10rpx; }
+  .cost-sheet-inspection-head > text { justify-self:start; }
+  .cost-sheet-inspection-tree { padding:0 12rpx 12rpx; }
+  .cost-sheet-inspection-group-head,.cost-sheet-inspection-mold-head { min-height:60rpx; padding:0 12rpx; gap:8rpx; }
+  .cost-sheet-inspection-group-head > view,.cost-sheet-inspection-mold-head > view { display:none; }
+  .cost-sheet-inspection-table { min-width:1600rpx; }
+  .cost-sheet-operation-detail { margin:12rpx; }
+  .preview-dialog-foot { align-items:stretch; display:grid; gap:12rpx; padding:12rpx 22rpx calc(16rpx + env(safe-area-inset-bottom)); }
+  .preview-dialog-pages,.preview-dialog-actions { width:100%; justify-content:space-between; }
+  .preview-dialog-actions { flex-wrap:wrap; margin-left:0; }
+  .preview-dialog-due { width:100%; display:grid; grid-template-columns:auto 1fr 1fr; }
+  .preview-dialog-due picker view { min-width:0; }
   .preview-sheet-head { min-height:48rpx; align-items:flex-start; display:grid; gap:4rpx; }
   .preview-sheet-head text:first-child { font-size:23rpx; }
   .preview-sheet-head text:last-child { text-align:left; white-space:normal; font-size:19rpx; }
