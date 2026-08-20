@@ -372,7 +372,88 @@
             </view>
           </view>
 
-          <view class="panel compact-panel">
+          <view class="panel purchase-todo-lite-panel">
+            <view class="panel-head no-border purchase-todo-lite-head">
+              <view class="panel-head-main">
+                <view class="panel-icon">
+                  <uni-icons type="list" size="18" color="#2563eb" />
+                </view>
+                <view>
+                  <text class="panel-title">{{ purchaseTodoCards.length }} 个采购待办</text>
+                  <text class="panel-subtitle">我处理 {{ purchaseTodoMineCount }} 项 · 异常 {{ purchaseTodoExceptionCount }} 项</text>
+                </view>
+              </view>
+              <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
+                <uni-icons type="refreshempty" size="15" color="#334155" />
+              </button>
+            </view>
+
+            <view class="purchase-todo-search">
+              <uni-icons type="search" size="17" color="#64748b" />
+              <input
+                v-model="purchaseTodoQuery"
+                confirm-type="search"
+                placeholder="搜索项目、零件、申请、订单或供应商"
+              />
+              <button v-if="purchaseTodoQuery" @click="purchaseTodoQuery = ''">
+                <uni-icons type="clear" size="16" color="#94a3b8" />
+              </button>
+            </view>
+
+            <scroll-view scroll-x class="purchase-todo-filter-scroll" :show-scrollbar="false">
+              <view class="purchase-todo-filters">
+                <button
+                  v-for="filter in purchaseTodoResponsibilityFilters"
+                  :key="filter.value"
+                  :class="{ active: purchaseTodoResponsibility === filter.value }"
+                  @click="purchaseTodoResponsibility = filter.value"
+                >
+                  {{ filter.label }} {{ filter.count }}
+                </button>
+              </view>
+            </scroll-view>
+            <view class="purchase-todo-domain-filters">
+              <button
+                v-for="filter in purchaseTodoDomainFilters"
+                :key="filter.value"
+                :class="{ active: purchaseTodoDomain === filter.value }"
+                @click="purchaseTodoDomain = filter.value"
+              >
+                {{ filter.label }} {{ filter.count }}
+              </button>
+            </view>
+
+            <view v-if="todoError" class="state-card error">{{ todoError }}</view>
+            <view v-else-if="todoLoading && !purchaseTodoCards.length" class="state-card">正在同步采购工作台...</view>
+            <view v-else-if="filteredPurchaseTodoCards.length" class="purchase-todo-card-list">
+              <button
+                v-for="card in filteredPurchaseTodoCards"
+                :key="card.key"
+                :class="['purchase-todo-lite-card', `domain-${card.domain}`, `tone-${card.tone}`]"
+                @click="openPurchaseTodoDetail(card)"
+              >
+                <view class="purchase-todo-card-topline">
+                  <text class="purchase-todo-type-chip">{{ card.domainLabel }}·{{ card.typeLabel }}</text>
+                  <text :class="['purchase-todo-status-chip', `tone-${card.tone}`]">{{ card.statusLabel }}·{{ card.responsibilityLabel }}</text>
+                </view>
+                <text class="purchase-todo-card-title">{{ card.title }}</text>
+                <view class="purchase-todo-business-no">
+                  <text>{{ card.compactBusinessNo || '业务单号同步中' }}</text>
+                  <uni-icons type="right" size="15" color="#94a3b8" />
+                </view>
+                <view v-if="card.metrics.length" class="purchase-todo-metrics">
+                  <text v-for="metric in card.metrics" :key="metric.label">{{ metric.label }} {{ metric.value }}</text>
+                </view>
+                <view class="purchase-todo-next-action">
+                  <text>下一步</text>
+                  <text>{{ card.nextActionLabel }}</text>
+                </view>
+              </button>
+            </view>
+            <view v-else class="state-card dashed">没有符合当前筛选条件的采购待办。</view>
+          </view>
+
+          <view v-if="false" class="panel compact-panel">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -777,15 +858,136 @@
           <outsource-buyer-quote-todo-panel
             v-if="isOutsourceOnlyBuyer"
             ref="buyerQuoteTodoPanel"
+            collector
             :enabled="outsourceOperationsEnabled && !procurementContextError"
-            @completed="loadTodoPage"
+            @completed="handleOutsourceTodoCompleted"
+            @rows-change="handleOutsourcePendingRows"
           />
+
+          <uni-popup ref="purchaseTodoDetailPopup" type="bottom" background-color="transparent">
+            <view v-if="activePurchaseTodoCard" class="purchase-todo-detail-sheet">
+              <view class="purchase-todo-detail-head">
+                <view>
+                  <text>{{ activePurchaseTodoCard.title }}</text>
+                  <text>{{ activePurchaseTodoCard.domainLabel }}·{{ activePurchaseTodoCard.typeLabel }} · {{ activePurchaseTodoCard.statusLabel }}·{{ activePurchaseTodoCard.responsibilityLabel }}</text>
+                </view>
+                <button @click="closePurchaseTodoDetail">
+                  <uni-icons type="closeempty" size="22" color="#64748b" />
+                </button>
+              </view>
+
+              <view class="purchase-todo-detail-identity">
+                <view>
+                  <text>业务单号</text>
+                  <text>{{ activePurchaseTodoCard.businessNo || '同步中' }}</text>
+                </view>
+                <button v-if="activePurchaseTodoCard.businessNo" @click="copyPurchaseTodoBusinessNo">
+                  <uni-icons type="copy" size="15" color="#2563eb" />
+                  <text>复制</text>
+                </button>
+              </view>
+
+              <view class="purchase-todo-detail-tabs">
+                <button :class="{ active: purchaseTodoDetailTab === 'overview' }" @click="purchaseTodoDetailTab = 'overview'">概览</button>
+                <button :class="{ active: purchaseTodoDetailTab === 'details' }" @click="purchaseTodoDetailTab = 'details'">明细 {{ activePurchaseTodoDetailRows.length }}</button>
+                <button :class="{ active: purchaseTodoDetailTab === 'flow' }" @click="purchaseTodoDetailTab = 'flow'">流程</button>
+              </view>
+
+              <scroll-view scroll-y class="purchase-todo-detail-scroll">
+                <view v-if="purchaseTodoDetailTab === 'overview'" class="purchase-todo-overview">
+                  <view class="purchase-todo-current-task">
+                    <text>当前任务</text>
+                    <text>{{ activePurchaseTodoCard.nextActionLabel }}</text>
+                    <text>{{ purchaseTodoResponsibilityHint(activePurchaseTodoCard) }}</text>
+                  </view>
+                  <view class="purchase-todo-overview-grid">
+                    <view v-for="entry in activePurchaseTodoOverview" :key="entry.label">
+                      <text>{{ entry.label }}</text>
+                      <text>{{ entry.value }}</text>
+                    </view>
+                  </view>
+                </view>
+
+                <view v-else-if="purchaseTodoDetailTab === 'details'" class="purchase-todo-detail-rows">
+                  <view v-if="!activePurchaseTodoDetailRows.length" class="state-card dashed">当前记录暂未同步逐项明细。</view>
+                  <view v-for="(detail, index) in activePurchaseTodoDetailRows" :key="detail.key || index" class="purchase-todo-detail-row-card">
+                    <view class="purchase-todo-detail-row-head">
+                      <text>{{ detail.title }}</text>
+                      <text>{{ detail.quantity }}</text>
+                    </view>
+                    <text>{{ detail.subtitle }}</text>
+                    <view v-if="detail.metrics.length" class="purchase-todo-detail-row-metrics">
+                      <text v-for="metric in detail.metrics" :key="metric.label">{{ metric.label }} {{ metric.value }}</text>
+                    </view>
+                    <view v-if="todoDetailDrawingInfo(detail.raw)" class="purchase-todo-detail-drawing">
+                      <text>{{ todoDetailDrawingLabel(detail.raw) }}</text>
+                      <button v-if="todoDetailDrawingCanPreview(detail.raw)" @click="previewTodoDetailDrawing(detail.raw, activePurchaseTodoRaw)">预览</button>
+                      <button v-if="todoDetailDrawingCanDownload(detail.raw)" @click="downloadTodoDetailDrawing(detail.raw, activePurchaseTodoRaw)">下载</button>
+                    </view>
+                  </view>
+                </view>
+
+                <view v-else class="purchase-todo-flow-list">
+                  <view v-for="step in activePurchaseTodoFlowSteps" :key="step.key" :class="['purchase-todo-flow-step', step.state]">
+                    <text class="purchase-todo-flow-dot"></text>
+                    <view>
+                      <text>{{ step.label }}</text>
+                      <text>{{ step.description }}</text>
+                    </view>
+                  </view>
+                </view>
+
+                <purchase-agent-split-workbench
+                  v-if="activePurchaseTodoRaw && todoSplitExpanded(activePurchaseTodoRaw)"
+                  :can-claim="publishInquiryCanClaim"
+                  :can-process="publishInquiryCanProcess"
+                  :claiming="publishInquiryClaiming"
+                  :detail-count="publishInquiryDetailCount"
+                  :expanded-groups="expandedPublishGroups"
+                  :flow-label="publishInquiryFlowLabel"
+                  :groups="publishInquiryGroups"
+                  :hint="publishInquiryPopupHint"
+                  :quote-ttl-hours="publishInquiryQuoteTtlHours"
+                  :receive-sites="receiveSiteOptions"
+                  :refreshing="publishInquiryRefreshing"
+                  :pending-claim="publishInquiryPendingClaim"
+                  :status-label="publishInquiryStatusLabel"
+                  :submitting="publishInquirySubmitting"
+                  :title="publishInquiryPopupTitle"
+                  @claim="claimPublishInquiryRequest"
+                  @close="closePublishInquiryPopup"
+                  @download="downloadTodoDetailDrawing"
+                  @maintain="openSplitAdjustment(activePurchaseTodoRaw)"
+                  @preview="previewTodoDetailDrawing"
+                  @refresh="refreshPublishSplitDetail"
+                  @select-site="handleInlineSelectSite"
+                  @submit="submitPublishInquiry"
+                  @toggle-group="handleInlineToggleGroup"
+                />
+              </scroll-view>
+
+              <view class="purchase-todo-detail-footer">
+                <button v-if="!activePurchaseTodoActions.length" class="secondary" @click="closePurchaseTodoDetail">关闭</button>
+                <button
+                  v-for="action in activePurchaseTodoActions"
+                  :key="action.value"
+                  :class="action.primary ? 'primary' : 'secondary'"
+                  :disabled="actionBusyKey === purchaseTodoActionBusyKey(action)"
+                  @click="handlePurchaseTodoDetailAction(action)"
+                >
+                  {{ actionBusyKey === purchaseTodoActionBusyKey(action) ? '处理中...' : action.label }}
+                </button>
+              </view>
+            </view>
+          </uni-popup>
 
           <outsource-award-todo-panel
             v-if="isOutsourceOnlyBuyer"
             ref="awardTodoPanel"
+            collector
             :enabled="outsourceOperationsEnabled && !procurementContextError"
-            @completed="loadTodoPage"
+            @completed="handleOutsourceAwardCompleted"
+            @rows-change="handleOutsourceAwardRows"
           />
         </view>
 
@@ -1634,6 +1836,14 @@ import {
   supplierExceptionDecisionLabel,
   supplierExceptionSettlementMode
 } from '../../../utils/supplierException'
+import {
+  createPurchaseTodoCard,
+  filterPurchaseTodoCards,
+  mergePurchaseTodoCards,
+  outsourceFlowPresentation,
+  purchaseResponsibilityPresentation,
+  sortPurchaseTodoCards
+} from '../../../utils/purchaseTodoDisplay'
 
 const roleKey = ref('purchase_user')
 const drawingPreviewDialog = ref(null)
@@ -1810,6 +2020,14 @@ const erpTodoRows = ref([])
 const todoLoading = ref(false)
 const awardTodoPanel = ref(null)
 const buyerQuoteTodoPanel = ref(null)
+const purchaseTodoDetailPopup = ref(null)
+const purchaseTodoQuery = ref('')
+const purchaseTodoDomain = ref('all')
+const purchaseTodoResponsibility = ref('all')
+const purchaseTodoDetailTab = ref('overview')
+const activePurchaseTodoCard = ref(null)
+const outsourcePendingRows = ref([])
+const outsourceAwardRows = ref([])
 const todoError = ref('')
 const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
@@ -1928,6 +2146,34 @@ const supplierExceptionDraftCalculatedAmount = computed(() => {
 })
 const supplierExceptionCanUseAi = computed(() => !['purchase_user', 'purchase_manager'].includes(roleKey.value))
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
+const purchaseTodoCards = computed(() => buildUnifiedPurchaseTodoCards(
+  erpTodoRows.value,
+  outsourcePendingRows.value,
+  outsourceAwardRows.value
+))
+const filteredPurchaseTodoCards = computed(() => sortPurchaseTodoCards(filterPurchaseTodoCards(purchaseTodoCards.value, {
+  query: purchaseTodoQuery.value,
+  domain: purchaseTodoDomain.value,
+  responsibility: purchaseTodoResponsibility.value
+})))
+const purchaseTodoMineCount = computed(() => purchaseTodoCards.value.filter((card) => card.responsibilityKey === 'mine').length)
+const purchaseTodoExceptionCount = computed(() => purchaseTodoCards.value.filter((card) => card.responsibilityKey === 'exception').length)
+const purchaseTodoResponsibilityFilters = computed(() => [
+  { value: 'all', label: '全部', count: purchaseTodoCards.value.length },
+  { value: 'mine', label: '我处理', count: purchaseTodoMineCount.value },
+  { value: 'waiting', label: '等待他人', count: purchaseTodoCards.value.filter((card) => card.responsibilityKey === 'waiting').length },
+  { value: 'exception', label: '异常', count: purchaseTodoExceptionCount.value }
+])
+const purchaseTodoDomainFilters = computed(() => [
+  { value: 'all', label: '全部类型', count: purchaseTodoCards.value.length },
+  { value: 'purchase', label: '常规采购', count: purchaseTodoCards.value.filter((card) => card.domain === 'purchase').length },
+  { value: 'outsource', label: '委外采购', count: purchaseTodoCards.value.filter((card) => card.domain === 'outsource').length }
+])
+const activePurchaseTodoRaw = computed(() => activePurchaseTodoCard.value?.raw || null)
+const activePurchaseTodoDetailRows = computed(() => purchaseTodoDetailRows(activePurchaseTodoCard.value))
+const activePurchaseTodoOverview = computed(() => purchaseTodoOverviewEntries(activePurchaseTodoCard.value))
+const activePurchaseTodoFlowSteps = computed(() => purchaseTodoFlowSteps(activePurchaseTodoCard.value))
+const activePurchaseTodoActions = computed(() => purchaseTodoDetailActions(activePurchaseTodoCard.value))
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
 const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
@@ -3948,6 +4194,648 @@ function openOrToggleWorkbenchRow(row = {}) {
   if (workbenchPurchaseOrderRows(row).length) {
     toggleWorkbenchRow(row)
   }
+}
+
+function purchaseTodoFlowFromRow(row = {}) {
+  for (const source of workbenchSourceRecords(row)) {
+    const flow = record(source.outsourceFlow || source.outsource_flow)
+    if (recordHasValues(flow)) return flow
+  }
+  return {}
+}
+
+function purchaseTodoFlowValue(flow = {}, camelKey, snakeKey = '') {
+  return flow[camelKey] ?? (snakeKey ? flow[snakeKey] : undefined)
+}
+
+function purchaseTodoFlowPrimary(flow = {}) {
+  const value = purchaseTodoFlowValue(flow, 'flowPrimary', 'flow_primary')
+  if (value === true || ['true', '1', 'yes'].includes(firstText(value).toLowerCase())) return true
+  if (value === false || ['false', '0', 'no'].includes(firstText(value).toLowerCase())) return false
+  return null
+}
+
+function purchaseTodoOutsourceStatus(row = {}, flow = purchaseTodoFlowFromRow(row)) {
+  const direct = firstText(
+    purchaseTodoFlowValue(flow, 'flowStatus', 'flow_status'),
+    firstRecordText(workbenchSourceRecords(row), ['flowStatus', 'flow_status'])
+  ).toLowerCase()
+  if (direct) return direct
+  const states = workbenchStateValues(row).map((value) => firstText(value).toLowerCase())
+  return states.find((value) => [
+    'pending_buyer_quote',
+    'pending_inquiry_send',
+    'pending_supplier_quote',
+    'pending_final_price',
+    'pending_order_approval',
+    'pending_processor_accept',
+    'pending_match'
+  ].includes(value)) || ''
+}
+
+function purchaseTodoIsOutsource(row = {}, flow = purchaseTodoFlowFromRow(row)) {
+  if (recordHasValues(flow)) return true
+  const values = workbenchSourceRecords(row).flatMap((item) => [
+    item.originType,
+    item.origin_type,
+    item.bizType,
+    item.biz_type,
+    item.outsourceType,
+    item.outsource_type,
+    item.status,
+    item.priceStatus,
+    item.price_status
+  ]).map((value) => firstText(value).toLowerCase())
+  return values.some((value) => /outsource|委外|pending_match/.test(value))
+}
+
+function purchaseTodoOutsourceTypeLabel(value) {
+  const normalized = firstText(value).toLowerCase()
+  return {
+    operation: '工序委外',
+    part: '零件委外',
+    mold: '模具委外',
+    process: '工序委外'
+  }[normalized] || '委外'
+}
+
+function purchaseTodoNormalTypeLabel(row = {}) {
+  const label = firstText(workbenchRowType(row))
+  if (!label || /^[a-z][a-z0-9_-]*$/i.test(label)) return '其他采购'
+  return label
+}
+
+function purchaseTodoSafeStatusLabel(value) {
+  const label = firstText(value)
+  return !label || /^[a-z][a-z0-9_-]*$/i.test(label) ? '状态同步中' : label
+}
+
+function purchaseTodoMoney(value) {
+  if (value === null || value === undefined || value === '') return ''
+  const amount = Number(value)
+  return Number.isFinite(amount) ? `¥${amount.toFixed(2)}` : ''
+}
+
+function purchaseTodoShortDate(value) {
+  const source = firstText(value)
+  if (!source) return ''
+  const datePart = source.replace('T', ' ').split(' ')[0]
+  return /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart.slice(5) : source.slice(0, 10)
+}
+
+function purchaseTodoPartRows(row = {}, flow = purchaseTodoFlowFromRow(row)) {
+  const flowParts = normalizeList(purchaseTodoFlowValue(flow, 'parts'))
+  return flowParts.length ? flowParts : workbenchDetailRows(row)
+}
+
+function purchaseTodoPartName(part = {}) {
+  return firstText(
+    part.partName,
+    part.part_name,
+    part.itemName,
+    part.item_name,
+    part.materialName,
+    part.material_name,
+    part.name,
+    part.partNo,
+    part.part_no
+  )
+}
+
+function purchaseTodoItemSummary(row = {}, flow = purchaseTodoFlowFromRow(row)) {
+  const parts = purchaseTodoPartRows(row, flow)
+  const names = uniqueTexts(parts.map(purchaseTodoPartName))
+  if (!names.length) return ''
+  const count = Math.max(parts.length, workbenchDetailCount(row), 1)
+  return count > 1 ? `${names[0]}等${count}项` : names[0]
+}
+
+function purchaseTodoRowSearchText(row = {}, flow = purchaseTodoFlowFromRow(row)) {
+  const keys = [
+    'projectNo', 'project_no', 'moldNo', 'mold_no', 'moldCode', 'mold_code',
+    'requestNo', 'request_no', 'purchaseRequestNo', 'purchase_request_no',
+    'orderNo', 'order_no', 'purchaseOrderNo', 'purchase_order_no',
+    'inquiryTitle', 'inquiry_title', 'supplierName', 'supplier_name',
+    'processorName', 'processor_name', 'partnerName', 'partner_name',
+    'partNo', 'part_no', 'partName', 'part_name', 'itemName', 'item_name',
+    'materialCode', 'material_code', 'materialName', 'material_name'
+  ]
+  const values = workbenchSourceRecords(row).flatMap((source) => keys.map((key) => source[key]))
+  purchaseTodoPartRows(row, flow).forEach((detail) => {
+    const source = record(detail)
+    keys.forEach((key) => values.push(source[key]))
+  })
+  values.push(
+    purchaseTodoFlowValue(flow, 'projectNo', 'project_no'),
+    purchaseTodoFlowValue(flow, 'inquiryTitle', 'inquiry_title'),
+    purchaseTodoFlowValue(flow, 'awardedOrderNo', 'awarded_order_no'),
+    purchaseTodoFlowValue(flow, 'awardedSupplierName', 'awarded_supplier_name')
+  )
+  return uniqueTexts(values.map((value) => firstText(value))).join(' ')
+}
+
+function purchaseTodoNormalNextAction(statusLabel = '') {
+  if (/待领单/.test(statusLabel)) return '领取采购申请后核对拆单分组'
+  if (/待拆单/.test(statusLabel)) return '确认拆单分组、收货点和候选供应商'
+  if (/待询价/.test(statusLabel)) return '确认供应商并发布询价'
+  if (/报价已齐|待确认报价/.test(statusLabel)) return '核对报价并进行比价决策'
+  if (/价格|审批/.test(statusLabel)) return '核对价格并跟进审批'
+  if (/已询价|待报价/.test(statusLabel)) return '等待供应商报价并跟进未报价对象'
+  if (/待下单/.test(statusLabel)) return '确认供应商、价格和交期后生成订单'
+  if (/待接单/.test(statusLabel)) return '等待供应商确认接单'
+  if (/转单|人工|异常|拒单/.test(statusLabel)) return '查看异常原因并进行人工处理'
+  if (/跟单/.test(statusLabel)) return '跟进发货、到货和入库进度'
+  return '打开查看当前采购进度'
+}
+
+function purchaseTodoNormalMetrics(row = {}, status = workbenchStatusFromRow(row)) {
+  const records = workbenchSourceRecords(row)
+  const detailCount = workbenchDetailCount(row)
+  const deadline = firstRecordText(records, ['deadlineLabel', 'deadline', 'quoteDeadline', 'quote_deadline', 'deliveryDate', 'delivery_date'])
+  const supplier = firstRecordText(records, ['supplierName', 'supplier_name', 'processorName', 'processor_name'])
+  const metrics = [{ label: '明细', value: `${detailCount}项` }]
+  if (deadline) metrics.push({ label: /询价|报价/.test(status.label) ? '截止' : '交期', value: purchaseTodoShortDate(deadline) })
+  if (supplier) metrics.push({ label: '供应商', value: supplier })
+  if (metrics.length < 3) metrics.push({ label: '进度', value: workbenchRowProgress(row) })
+  return metrics
+}
+
+function purchaseTodoOutsourceMetrics(row = {}, flow = {}, statusCode = '') {
+  const parts = purchaseTodoPartRows(row, flow)
+  const deliveryDate = purchaseTodoFlowValue(flow, 'deliveryDate', 'delivery_date')
+  const referenceAmount = purchaseTodoFlowValue(flow, 'referenceTotalAmount', 'reference_total_amount')
+  const ourQuoteAmount = purchaseTodoFlowValue(flow, 'ourQuoteAmount', 'our_quote_amount')
+  const minAmount = purchaseTodoFlowValue(flow, 'autoAcceptMinAmount', 'auto_accept_min_amount')
+  const maxAmount = purchaseTodoFlowValue(flow, 'autoAcceptMaxAmount', 'auto_accept_max_amount')
+  const finalAmount = purchaseTodoFlowValue(flow, 'finalDealAmount', 'final_deal_amount')
+  const awardedAmount = purchaseTodoFlowValue(flow, 'awardedAmount', 'awarded_amount')
+  const invitationCount = Number(purchaseTodoFlowValue(flow, 'invitationCount', 'invitation_count')) || 0
+  const quotedCount = Number(purchaseTodoFlowValue(flow, 'quotedCount', 'quoted_count')) || 0
+  const metrics = [{ label: '零件', value: `${Math.max(parts.length, workbenchDetailCount(row), 1)}项` }]
+  if (deliveryDate) metrics.push({ label: '交期', value: purchaseTodoShortDate(deliveryDate) })
+  if (statusCode === 'pending_supplier_quote') {
+    metrics.push({ label: '报价', value: invitationCount ? `${quotedCount}/${invitationCount}家` : `${quotedCount}家已报价` })
+  } else if (statusCode === 'pending_inquiry_send' && ourQuoteAmount !== null && ourQuoteAmount !== undefined) {
+    metrics.push({ label: '我方报价', value: purchaseTodoMoney(ourQuoteAmount) })
+  } else if (statusCode === 'pending_final_price' && finalAmount !== null && finalAmount !== undefined) {
+    metrics.push({ label: '成交价', value: purchaseTodoMoney(finalAmount) })
+  } else if (['pending_order_approval', 'pending_processor_accept'].includes(statusCode)) {
+    metrics.push({ label: statusCode === 'pending_order_approval' ? '成交价' : '中标价', value: purchaseTodoMoney(finalAmount ?? awardedAmount) || '待同步' })
+  } else if (referenceAmount !== null && referenceAmount !== undefined) {
+    metrics.push({ label: '核算价', value: purchaseTodoMoney(referenceAmount) })
+  }
+  if (metrics.length < 3 && minAmount !== null && minAmount !== undefined && maxAmount !== null && maxAmount !== undefined) {
+    metrics.push({ label: '接单区间', value: `${purchaseTodoMoney(minAmount)}~${purchaseTodoMoney(maxAmount)}` })
+  }
+  return metrics
+}
+
+function purchaseTodoCardFromWorkbenchRow(row = {}, index = 0) {
+  const flow = purchaseTodoFlowFromRow(row)
+  const outsource = purchaseTodoIsOutsource(row, flow)
+  const projectLabel = workbenchProjectLabel(row)
+  const businessNo = workbenchRowTitle(row)
+  const itemSummary = purchaseTodoItemSummary(row, flow)
+  if (outsource) {
+    const statusCode = purchaseTodoOutsourceStatus(row, flow) || 'pending_match'
+    const presentation = outsourceFlowPresentation(statusCode)
+    const inquiryId = firstText(
+      purchaseTodoFlowValue(flow, 'inquiryId', 'inquiry_id'),
+      firstRecordText(workbenchSourceRecords(row), ['inquiryId', 'inquiry_id'])
+    )
+    const outsourceType = firstText(
+      purchaseTodoFlowValue(flow, 'outsourceType', 'outsource_type'),
+      firstRecordText(workbenchSourceRecords(row), ['outsourceType', 'outsource_type'])
+    )
+    const flowPrimary = purchaseTodoFlowPrimary(flow) !== false
+    return createPurchaseTodoCard({
+      key: `workbench:${todoKey(row, index)}`,
+      identityKey: `outsource-workbench:${todoKey(row, index)}`,
+      domain: 'outsource',
+      domainLabel: '委外采购',
+      typeLabel: purchaseTodoOutsourceTypeLabel(outsourceType),
+      projectLabel,
+      itemSummary,
+      businessNo,
+      statusCode,
+      ...presentation,
+      primaryAction: flowPrimary ? presentation.primaryAction : '',
+      nextActionLabel: flowPrimary
+        ? presentation.nextActionLabel
+        : `本项目报价在委外单 #${firstText(purchaseTodoFlowValue(flow, 'flowPrimaryOrderId', 'flow_primary_order_id'), '主记录')} 中统一处理`,
+      metrics: purchaseTodoOutsourceMetrics(row, flow, statusCode),
+      supplierName: firstText(purchaseTodoFlowValue(flow, 'awardedSupplierName', 'awarded_supplier_name')),
+      searchText: purchaseTodoRowSearchText(row, flow),
+      inquiryId,
+      flow,
+      raw: row
+    })
+  }
+  const status = workbenchStatusFromRow(row)
+  const statusLabel = purchaseTodoSafeStatusLabel(status.label)
+  const responsibility = purchaseResponsibilityPresentation(statusLabel, status.tone)
+  return createPurchaseTodoCard({
+    key: `workbench:${todoKey(row, index)}`,
+    identityKey: `purchase:${purchaseWorkbenchRowIdentity(row, index)}`,
+    domain: 'purchase',
+    domainLabel: '常规采购',
+    typeLabel: purchaseTodoNormalTypeLabel(row),
+    projectLabel,
+    itemSummary,
+    businessNo,
+    statusCode: firstRecordText(workbenchSourceRecords(row), ['status']),
+    statusLabel,
+    ...responsibility,
+    nextActionLabel: purchaseTodoNormalNextAction(statusLabel),
+    metrics: purchaseTodoNormalMetrics(row, status),
+    searchText: purchaseTodoRowSearchText(row, flow),
+    raw: row
+  })
+}
+
+function purchaseTodoCardFromOutsourcePending(row = {}, index = 0) {
+  const modeStatus = {
+    buyer_quote: 'pending_buyer_quote',
+    inquiry_send: 'pending_inquiry_send',
+    final_price: 'pending_final_price'
+  }
+  const statusCode = modeStatus[firstText(row.mode)] || 'pending_buyer_quote'
+  const presentation = outsourceFlowPresentation(statusCode)
+  const inquiryId = firstText(row.inquiryId, row.inquiry_id)
+  const projectLabel = firstText(row.projectNo, row.project_no, '未识别项目')
+  const metrics = []
+  if (row.deliveryDate) metrics.push({ label: '交期', value: purchaseTodoShortDate(row.deliveryDate) })
+  if (statusCode === 'pending_final_price') {
+    metrics.push({ label: '超区间报价', value: `${Number(row.overRangeCount) || 0}份` })
+    if (row.lowestOverQuoteAmount !== null && row.lowestOverQuoteAmount !== undefined) metrics.push({ label: '最低报价', value: purchaseTodoMoney(row.lowestOverQuoteAmount) })
+  } else if (row.referenceTotalAmount !== null && row.referenceTotalAmount !== undefined) {
+    metrics.push({ label: '核算价', value: purchaseTodoMoney(row.referenceTotalAmount) })
+  }
+  return createPurchaseTodoCard({
+    key: `outsource-pending:${inquiryId || index}`,
+    identityKey: inquiryId ? `outsource-inquiry:${inquiryId}` : `outsource-pending:${projectLabel}:${index}`,
+    domain: 'outsource',
+    domainLabel: '委外采购',
+    typeLabel: purchaseTodoOutsourceTypeLabel(row.outsourceType || row.outsource_type),
+    projectLabel,
+    itemSummary: '',
+    businessNo: firstText(row.title, inquiryId ? `询价单 #${inquiryId}` : ''),
+    statusCode,
+    ...presentation,
+    metrics,
+    inquiryId,
+    projectId: row.projectId ?? row.project_id,
+    pendingRow: row,
+    searchText: [row.projectName, row.project_name, row.title].map((value) => firstText(value)).join(' ')
+  })
+}
+
+function purchaseTodoCardFromOutsourceAward(row = {}, index = 0) {
+  const inquiryId = firstText(row.inquiryId, row.inquiry_id)
+  const projectLabel = firstText(row.projectNo, row.project_no, '未识别项目')
+  const scopeItems = normalizeList(row.scopeItems || row.scope_items)
+  const suppliers = normalizeList(row.suppliers)
+  const prices = suppliers.map((supplier) => Number(supplier.unitPrice ?? supplier.unit_price)).filter(Number.isFinite).sort((left, right) => left - right)
+  const firstPart = scopeItems[0]
+  const itemSummary = firstPart
+    ? `${purchaseTodoPartName(firstPart) || firstText(firstPart.partNo, firstPart.part_no)}${scopeItems.length > 1 ? `等${scopeItems.length}项` : ''}`
+    : ''
+  const metrics = [
+    { label: '已报价', value: `${Number(row.quotedSupplierCount) || suppliers.length}家` },
+    ...(prices.length ? [{ label: '最低报价', value: purchaseTodoMoney(prices[0]) }] : []),
+    ...(scopeItems.length ? [{ label: '零件', value: `${scopeItems.length}项` }] : [])
+  ]
+  return createPurchaseTodoCard({
+    key: `outsource-award:${inquiryId || index}`,
+    identityKey: inquiryId ? `outsource-inquiry:${inquiryId}` : `outsource-award:${projectLabel}:${index}`,
+    domain: 'outsource',
+    domainLabel: '委外采购',
+    typeLabel: '定标下单',
+    projectLabel,
+    itemSummary,
+    businessNo: firstText(row.inquiryTitle, row.inquiry_title, inquiryId ? `询价单 #${inquiryId}` : ''),
+    statusCode: 'pending_award',
+    statusLabel: '待定标',
+    responsibilityLabel: '我处理',
+    responsibilityKey: 'mine',
+    tone: 'action',
+    nextActionLabel: '选择加工商并提交定标下单审批',
+    primaryAction: 'outsource_award',
+    metrics,
+    inquiryId,
+    awardRow: row,
+    searchText: [row.projectName, row.project_name, row.moldNos, row.mold_nos].map((value) => firstText(value)).join(' ')
+  })
+}
+
+function buildUnifiedPurchaseTodoCards(rows = [], pendingRows = [], awardRows = []) {
+  const workbenchCards = normalizeList(rows)
+    .filter((row) => workbenchVisibleGroupCount(row) > 0)
+    .map(purchaseTodoCardFromWorkbenchRow)
+  const pendingCards = normalizeList(pendingRows).map(purchaseTodoCardFromOutsourcePending)
+  const awardCards = normalizeList(awardRows).map(purchaseTodoCardFromOutsourceAward)
+  awardCards.forEach((awardCard) => {
+    const sameInquiry = workbenchCards.filter((card) => card.domain === 'outsource' && card.inquiryId && card.inquiryId === awardCard.inquiryId)
+    const sameProject = sameInquiry.length ? sameInquiry : workbenchCards.filter((card) => (
+      card.domain === 'outsource' && card.projectLabel === awardCard.projectLabel && !card.inquiryId
+    ))
+    if (!sameProject.length) return
+    const primaryCard = sameProject.find((card) => purchaseTodoFlowPrimary(card.flow) === true) || sameProject[0]
+    awardCard.identityKey = primaryCard.identityKey
+    sameProject.forEach((card) => {
+      card.statusCode = awardCard.statusCode
+      card.statusLabel = awardCard.statusLabel
+      card.responsibilityLabel = awardCard.responsibilityLabel
+      card.responsibilityKey = awardCard.responsibilityKey
+      card.tone = awardCard.tone
+      card.inquiryId = awardCard.inquiryId
+      card.awardRow = awardCard.awardRow
+      if (card !== primaryCard) {
+        card.nextActionLabel = `本项目定标在 ${primaryCard.businessNo || '项目主记录'} 中统一处理`
+        card.primaryAction = ''
+      }
+    })
+  })
+  pendingCards.forEach((pendingCard) => {
+    const sameInquiry = workbenchCards.filter((card) => card.domain === 'outsource' && card.inquiryId && card.inquiryId === pendingCard.inquiryId)
+    const sameProject = sameInquiry.length ? sameInquiry : workbenchCards.filter((card) => (
+      card.domain === 'outsource' && card.projectLabel === pendingCard.projectLabel && !card.inquiryId
+    ))
+    if (!sameProject.length) return
+    const primaryCard = sameProject.find((card) => purchaseTodoFlowPrimary(card.flow) === true) || sameProject[0]
+    pendingCard.identityKey = primaryCard.identityKey
+    sameProject.forEach((card) => {
+      card.statusCode = pendingCard.statusCode
+      card.statusLabel = pendingCard.statusLabel
+      card.responsibilityLabel = pendingCard.responsibilityLabel
+      card.responsibilityKey = pendingCard.responsibilityKey
+      card.tone = pendingCard.tone
+      card.inquiryId = pendingCard.inquiryId
+      card.pendingRow = pendingCard.pendingRow
+      if (card !== primaryCard) {
+        card.nextActionLabel = `本项目报价在 ${primaryCard.businessNo || '项目主记录'} 中统一处理`
+        card.primaryAction = ''
+      }
+    })
+  })
+  const workbenchByIdentity = new Map(workbenchCards.map((card) => [card.identityKey, card]))
+  return mergePurchaseTodoCards([...awardCards, ...pendingCards, ...workbenchCards]).map((card) => {
+    const workbenchCard = workbenchByIdentity.get(card.identityKey)
+    if (!workbenchCard) return card
+    return {
+      ...card,
+      raw: workbenchCard.raw,
+      flow: workbenchCard.flow,
+      title: workbenchCard.title,
+      itemSummary: workbenchCard.itemSummary,
+      businessNo: workbenchCard.businessNo,
+      compactBusinessNo: workbenchCard.compactBusinessNo,
+      metrics: card.metrics.length ? card.metrics : workbenchCard.metrics,
+      searchText: `${card.searchText} ${workbenchCard.searchText}`.trim()
+    }
+  })
+}
+
+function openPurchaseTodoDetail(card) {
+  activePurchaseTodoCard.value = card
+  purchaseTodoDetailTab.value = 'overview'
+  purchaseTodoDetailPopup.value?.open?.('bottom')
+  if (card?.raw && isPurchaseOrderWorkbenchRow(card.raw)) {
+    void loadAuthoritativeDrawingOrder(card.raw)
+  }
+}
+
+function closePurchaseTodoDetail() {
+  purchaseTodoDetailPopup.value?.close?.()
+  if (publishInquiryTarget.value) closePublishInquiryPopup()
+  activePurchaseTodoCard.value = null
+  purchaseTodoDetailTab.value = 'overview'
+}
+
+function handleOutsourcePendingRows(rows = []) {
+  outsourcePendingRows.value = normalizeList(rows)
+}
+
+function handleOutsourceAwardRows(rows = []) {
+  outsourceAwardRows.value = normalizeList(rows)
+}
+
+async function handleOutsourceTodoCompleted(event = {}) {
+  closePurchaseTodoDetail()
+  await loadTodoPage({ preserveExpansion: true })
+  return event
+}
+
+async function handleOutsourceAwardCompleted(event = {}) {
+  closePurchaseTodoDetail()
+  await loadTodoPage({ preserveExpansion: true })
+  return event
+}
+
+function copyPurchaseTodoBusinessNo() {
+  const value = firstText(activePurchaseTodoCard.value?.businessNo)
+  if (!value) return
+  uni.setClipboardData({
+    data: value,
+    success: () => toast.showSuccessToast('业务单号已复制')
+  })
+}
+
+function purchaseTodoResponsibilityHint(card = {}) {
+  if (card.responsibilityKey === 'mine') return '需要采购人员处理，完成后流程将进入下一阶段。'
+  if (card.responsibilityKey === 'exception') return '当前流程存在异常，需要采购人员人工介入。'
+  if (card.responsibilityLabel === '审批中') return '当前由审批人员处理，采购可查看进度。'
+  if (card.domain === 'outsource') return '当前等待加工商或系统处理，可查看流程进度。'
+  return '当前等待供应商或系统处理，可在详情中查看进度。'
+}
+
+function purchaseTodoOverviewEntries(card = {}) {
+  if (!card) return []
+  const entries = [
+    { label: '项目/模具', value: card.projectLabel },
+    { label: '业务类型', value: `${card.domainLabel}·${card.typeLabel}` },
+    { label: '当前状态', value: `${card.statusLabel}·${card.responsibilityLabel}` }
+  ]
+  card.metrics.forEach((metric) => entries.push(metric))
+  const flow = record(card.flow)
+  const processor = firstText(
+    purchaseTodoFlowValue(flow, 'awardedSupplierName', 'awarded_supplier_name'),
+    card.processorName,
+    card.supplierName
+  )
+  const inquiryTitle = firstText(purchaseTodoFlowValue(flow, 'inquiryTitle', 'inquiry_title'))
+  const deliveryDate = purchaseTodoFlowValue(flow, 'deliveryDate', 'delivery_date')
+  const referenceAmount = purchaseTodoFlowValue(flow, 'referenceTotalAmount', 'reference_total_amount')
+  const ourQuoteAmount = purchaseTodoFlowValue(flow, 'ourQuoteAmount', 'our_quote_amount')
+  const minAmount = purchaseTodoFlowValue(flow, 'autoAcceptMinAmount', 'auto_accept_min_amount')
+  const maxAmount = purchaseTodoFlowValue(flow, 'autoAcceptMaxAmount', 'auto_accept_max_amount')
+  const awardedAmount = purchaseTodoFlowValue(flow, 'awardedAmount', 'awarded_amount')
+  const finalAmount = purchaseTodoFlowValue(flow, 'finalDealAmount', 'final_deal_amount')
+  if (deliveryDate) entries.push({ label: '交期', value: purchaseTodoShortDate(deliveryDate) })
+  if (referenceAmount !== null && referenceAmount !== undefined) entries.push({ label: '核算价', value: purchaseTodoMoney(referenceAmount) })
+  if (ourQuoteAmount !== null && ourQuoteAmount !== undefined) entries.push({ label: '我方报价', value: purchaseTodoMoney(ourQuoteAmount) })
+  if (minAmount !== null && minAmount !== undefined && maxAmount !== null && maxAmount !== undefined) {
+    entries.push({ label: '直接接单区间', value: `${purchaseTodoMoney(minAmount)} ~ ${purchaseTodoMoney(maxAmount)}` })
+  }
+  if (awardedAmount !== null && awardedAmount !== undefined) entries.push({ label: '加工商报价', value: purchaseTodoMoney(awardedAmount) })
+  if (finalAmount !== null && finalAmount !== undefined) entries.push({ label: '成交价', value: purchaseTodoMoney(finalAmount) })
+  if (processor) entries.push({ label: card.domain === 'outsource' ? '加工商' : '供应商', value: processor })
+  if (inquiryTitle && inquiryTitle !== card.businessNo) entries.push({ label: '询价单', value: inquiryTitle })
+  const seen = new Set()
+  return entries.filter((entry) => {
+    if (!firstText(entry.value) || seen.has(entry.label)) return false
+    seen.add(entry.label)
+    return true
+  })
+}
+
+function purchaseTodoDetailRows(card = {}) {
+  if (!card) return []
+  const flow = record(card.flow)
+  const sourceRows = card.awardRow
+    ? normalizeList(card.awardRow.scopeItems || card.awardRow.scope_items)
+    : card.domain === 'outsource'
+    ? purchaseTodoPartRows(card.raw || card.pendingRow || {}, flow)
+    : workbenchDetailRows(card.raw || {})
+  return sourceRows.map((rawDetail, index) => {
+    const detail = record(rawDetail)
+    const partNo = firstText(detail.partNo, detail.part_no, detail.materialCode, detail.material_code)
+    const name = purchaseTodoPartName(detail) || `明细 ${index + 1}`
+    const moldNo = firstText(detail.moldCode, detail.mold_code, detail.moldNo, detail.mold_no)
+    const processName = firstText(detail.processName, detail.process_name, detail.processes, detail.process)
+    const specification = firstText(
+      detail.spec,
+      detail.specification,
+      [detail.lengthVal ?? detail.length_val, detail.widthVal ?? detail.width_val, detail.thicknessVal ?? detail.thickness_val]
+        .filter((value) => value !== undefined && value !== null && value !== '')
+        .join('×')
+    )
+    const quantity = firstText(detail.quantity, detail.qty, detail.orderQuantity, detail.order_quantity, detail.quantityLabel, detail.quantity_label)
+    const metrics = []
+    const reference = detail.referenceTotalAmount ?? detail.reference_total_amount
+    if (reference !== null && reference !== undefined) metrics.push({ label: '核算价', value: purchaseTodoMoney(reference) })
+    const status = firstText(detail.statusLabel, detail.status_label, detail.warehouseStatusLabel, detail.warehouse_status_label)
+    if (status) metrics.push({ label: '状态', value: status })
+    const receiveSite = firstText(detail.receiveSiteName, detail.receive_site_name)
+    if (receiveSite) metrics.push({ label: '收货点', value: receiveSite })
+    return {
+      key: firstText(detail.id, detail.requestDetailId, detail.request_detail_id, partNo, index),
+      title: [partNo, name !== partNo ? name : ''].filter(Boolean).join(' · ') || name,
+      subtitle: [moldNo ? `模具 ${moldNo}` : '', processName ? `工序 ${processName}` : '', specification ? `规格 ${specification}` : ''].filter(Boolean).join(' · ') || '详细信息同步中',
+      quantity: quantity ? `数量 ${quantity}${firstText(detail.unit)}` : '',
+      metrics,
+      raw: detail
+    }
+  })
+}
+
+function purchaseTodoFlowSteps(card = {}) {
+  if (!card) return []
+  if (card.domain === 'outsource') {
+    const decisionStage = card.statusCode === 'pending_award'
+      ? ['pending_award', '定标下单', '选择加工商并提交下单审批']
+      : ['pending_final_price', '确认成交价', '超区间时由采购填写成交价']
+    const stages = [
+      ['pending_buyer_quote', '填写采购报价', '填写我方报价与直接接单区间'],
+      ['pending_inquiry_send', '发送加工商询价', '选择加工商并发出询价'],
+      ['pending_supplier_quote', '加工商报价', '等待加工商提交报价'],
+      decisionStage,
+      ['pending_order_approval', '下单审批', '成交价提交审批'],
+      ['pending_processor_accept', '加工商接单', '审批通过后等待加工商接单']
+    ]
+    let currentIndex = stages.findIndex(([key]) => key === card.statusCode)
+    if (card.statusCode === 'pending_match') currentIndex = -1
+    return stages.map(([key, label, description], index) => ({
+      key,
+      label,
+      description,
+      state: currentIndex < 0 ? 'pending' : index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'pending'
+    }))
+  }
+  const stages = [
+    ['split', '拆单处理', '确认物料分组、收货点和候选供应商'],
+    ['inquiry', '询价报价', '发布询价并等待供应商报价'],
+    ['order', '采购下单', '确认价格、供应商和交期'],
+    ['accept', '供应商接单', '等待供应商确认采购订单'],
+    ['followup', '交付跟单', '跟进发货、到货和入库']
+  ]
+  const label = card.statusLabel
+  const currentIndex = /拆单|领单/.test(label) ? 0
+    : /询价|报价|价格|审批/.test(label) ? 1
+      : /下单/.test(label) ? 2
+        : /接单/.test(label) ? 3
+          : 4
+  return stages.map(([key, stageLabel, description], index) => ({
+    key,
+    label: stageLabel,
+    description,
+    state: index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'pending'
+  }))
+}
+
+function purchaseTodoDetailActions(card = {}) {
+  if (!card) return []
+  if (card.domain === 'outsource') {
+    const labels = {
+      outsource_buyer_quote: '填写报价',
+      outsource_inquiry_send: '选择加工商并发送',
+      outsource_final_price: '填写成交价',
+      outsource_award: '定标下单'
+    }
+    const actions = card.primaryAction ? [{ value: card.primaryAction, label: labels[card.primaryAction] || '处理', primary: true }] : []
+    actions.unshift({ value: 'view_order', label: '查看委外订单', primary: false })
+    return actions.slice(0, 2)
+  }
+  return todoActions(card.raw || {})
+    .filter((action) => action.value !== 'detail')
+    .slice(0, 2)
+    .map((action, index, list) => ({ ...action, primary: index === list.length - 1 }))
+}
+
+function purchaseTodoActionBusyKey(action = {}) {
+  if (!activePurchaseTodoRaw.value) return firstText(action.value)
+  return todoActionKey(activePurchaseTodoRaw.value, action.value)
+}
+
+async function handlePurchaseTodoDetailAction(action = {}) {
+  const card = activePurchaseTodoCard.value
+  if (!card) return
+  if (action.value === 'view_order') {
+    const project = card.projectLabel === '未识别项目' ? '' : card.projectLabel
+    closePurchaseTodoDetail()
+    currentMode.value = 'orderCenter'
+    traceQueryDraft.value = project
+    await nextTick()
+    await applyTraceQuery()
+    return
+  }
+  const outsourceActionTypes = {
+    outsource_buyer_quote: 'outsource.buyer_quote.open',
+    outsource_inquiry_send: 'outsource.buyer_quote.send',
+    outsource_final_price: 'outsource.final_price.open'
+  }
+  if (outsourceActionTypes[action.value]) {
+    const inquiryId = firstText(card.inquiryId, card.pendingRow?.inquiryId, card.pendingRow?.inquiry_id)
+    const opened = await buyerQuoteTodoPanel.value?.openAction?.(outsourceActionTypes[action.value], {
+      routeQuery: {
+        inquiryId,
+        projectNo: card.projectLabel === '未识别项目' ? '' : card.projectLabel
+      }
+    })
+    if (!opened) toast.showErrorToast('未找到对应的委外操作记录，请刷新后重试。')
+    return
+  }
+  if (action.value === 'outsource_award') {
+    if (!card.awardRow) {
+      toast.showErrorToast('未找到对应的待定标记录，请刷新后重试。')
+      return
+    }
+    awardTodoPanel.value?.openRow?.(card.awardRow)
+    return
+  }
+  if (!card.raw) return
+  await handleTodoAction(card.raw, action.value)
+  if (!['split', 'publish_inquiry'].includes(action.value)) closePurchaseTodoDetail()
 }
 
 function groupPurchaseWorkbenchRows(rows = []) {
@@ -6753,6 +7641,7 @@ async function loadTodoPage(options = {}) {
       loadSupplierExceptionTodos(),
       loadQualityDispatchTodos(),
       loadDrawingAnomalyTodos(),
+      buyerQuoteTodoPanel.value?.reload?.() || Promise.resolve(),
       awardTodoPanel.value?.load?.() || Promise.resolve(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
@@ -11806,6 +12695,440 @@ onUnload(stopTodoAutoRefresh)
 .popup-actions .primary-wide-btn {
   margin-top: 0;
 }
+.purchase-todo-lite-panel {
+  overflow: hidden;
+}
+.purchase-todo-lite-head {
+  padding-bottom: 12rpx;
+}
+.purchase-todo-search {
+  margin: 0 18rpx 14rpx;
+  min-height: 68rpx;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 14rpx;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.purchase-todo-search input {
+  flex: 1;
+  min-width: 0;
+  height: 66rpx;
+  color: #0f172a;
+  font-size: 23rpx;
+}
+.purchase-todo-search button,
+.purchase-todo-detail-head button,
+.purchase-todo-detail-identity button {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 1;
+}
+.purchase-todo-search button::after,
+.purchase-todo-detail-head button::after,
+.purchase-todo-detail-identity button::after,
+.purchase-todo-lite-card::after,
+.purchase-todo-filters button::after,
+.purchase-todo-domain-filters button::after,
+.purchase-todo-detail-tabs button::after,
+.purchase-todo-detail-footer button::after {
+  border: 0;
+}
+.purchase-todo-filter-scroll {
+  width: 100%;
+  white-space: nowrap;
+}
+.purchase-todo-filters {
+  padding: 0 18rpx 12rpx;
+  display: inline-flex;
+  gap: 10rpx;
+}
+.purchase-todo-filters button,
+.purchase-todo-domain-filters button {
+  width: auto;
+  height: 56rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #475569;
+  font-size: 21rpx;
+  line-height: 54rpx;
+}
+.purchase-todo-filters button.active,
+.purchase-todo-domain-filters button.active {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 800;
+}
+.purchase-todo-domain-filters {
+  padding: 0 18rpx 16rpx;
+  display: flex;
+  gap: 10rpx;
+}
+.purchase-todo-domain-filters button {
+  flex: 1;
+  padding: 0 8rpx;
+  border-radius: 10rpx;
+}
+.purchase-todo-card-list {
+  padding: 0 18rpx 18rpx;
+  display: grid;
+  gap: 14rpx;
+}
+.purchase-todo-lite-card {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  padding: 18rpx;
+  border: 1rpx solid #dbe4ef;
+  border-left: 6rpx solid #3b82f6;
+  border-radius: 14rpx;
+  background: #fff;
+  box-shadow: 0 5rpx 16rpx rgba(15, 23, 42, .05);
+  text-align: left;
+  line-height: 1.35;
+}
+.purchase-todo-lite-card.domain-outsource {
+  border-left-color: #8b5cf6;
+}
+.purchase-todo-lite-card.tone-urgent,
+.purchase-todo-lite-card.tone-exception {
+  border-left-color: #ef4444;
+}
+.purchase-todo-card-topline,
+.purchase-todo-business-no,
+.purchase-todo-next-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.purchase-todo-type-chip,
+.purchase-todo-status-chip {
+  padding: 6rpx 11rpx;
+  border-radius: 999rpx;
+  font-size: 19rpx;
+  font-weight: 800;
+}
+.purchase-todo-type-chip {
+  background: #f1f5f9;
+  color: #475569;
+}
+.domain-outsource .purchase-todo-type-chip {
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+.purchase-todo-status-chip {
+  max-width: 52%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.purchase-todo-status-chip.tone-action { background: #fff7ed; color: #c2410c; }
+.purchase-todo-status-chip.tone-urgent,
+.purchase-todo-status-chip.tone-exception { background: #fff1f2; color: #be123c; }
+.purchase-todo-status-chip.tone-progress { background: #ecfdf5; color: #047857; }
+.purchase-todo-card-title {
+  display: block;
+  margin-top: 16rpx;
+  color: #0f172a;
+  font-size: 27rpx;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purchase-todo-business-no {
+  margin-top: 7rpx;
+  color: #64748b;
+  font-size: 21rpx;
+}
+.purchase-todo-business-no text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purchase-todo-metrics {
+  margin-top: 15rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx 18rpx;
+  color: #475569;
+  font-size: 20rpx;
+}
+.purchase-todo-next-action {
+  margin-top: 15rpx;
+  padding-top: 13rpx;
+  border-top: 1rpx solid #eef2f7;
+  justify-content: flex-start;
+  color: #334155;
+  font-size: 21rpx;
+}
+.purchase-todo-next-action text:first-child {
+  flex-shrink: 0;
+  color: #2563eb;
+  font-weight: 900;
+}
+.purchase-todo-detail-sheet {
+  height: 90vh;
+  border-radius: 26rpx 26rpx 0 0;
+  background: #f8fafc;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.purchase-todo-detail-head {
+  padding: 22rpx 24rpx 16rpx;
+  border-bottom: 1rpx solid #e2e8f0;
+  background: #fff;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20rpx;
+}
+.purchase-todo-detail-head > view {
+  min-width: 0;
+  display: grid;
+  gap: 6rpx;
+}
+.purchase-todo-detail-head > view text:first-child {
+  color: #0f172a;
+  font-size: 29rpx;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.purchase-todo-detail-head > view text:last-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.purchase-todo-detail-head button {
+  padding: 8rpx;
+}
+.purchase-todo-detail-identity {
+  padding: 14rpx 24rpx;
+  border-bottom: 1rpx solid #eef2f7;
+  background: #fff;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16rpx;
+}
+.purchase-todo-detail-identity > view {
+  min-width: 0;
+  display: grid;
+  gap: 4rpx;
+}
+.purchase-todo-detail-identity > view text:first-child {
+  color: #94a3b8;
+  font-size: 18rpx;
+}
+.purchase-todo-detail-identity > view text:last-child {
+  color: #334155;
+  font-size: 21rpx;
+  word-break: break-all;
+}
+.purchase-todo-detail-identity button {
+  flex-shrink: 0;
+  padding: 8rpx 10rpx;
+  color: #2563eb;
+  font-size: 20rpx;
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+}
+.purchase-todo-detail-tabs {
+  padding: 12rpx 24rpx 0;
+  background: #fff;
+  display: flex;
+  gap: 8rpx;
+}
+.purchase-todo-detail-tabs button {
+  flex: 1;
+  height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 4rpx solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 22rpx;
+  line-height: 56rpx;
+}
+.purchase-todo-detail-tabs button.active {
+  border-bottom-color: #2563eb;
+  color: #1d4ed8;
+  font-weight: 900;
+}
+.purchase-todo-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  height: 0;
+}
+.purchase-todo-overview,
+.purchase-todo-detail-rows,
+.purchase-todo-flow-list {
+  padding: 20rpx 22rpx 34rpx;
+}
+.purchase-todo-current-task {
+  padding: 18rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 14rpx;
+  background: #eff6ff;
+  display: grid;
+  gap: 7rpx;
+}
+.purchase-todo-current-task text:first-child {
+  color: #2563eb;
+  font-size: 19rpx;
+  font-weight: 900;
+}
+.purchase-todo-current-task text:nth-child(2) {
+  color: #0f172a;
+  font-size: 25rpx;
+  font-weight: 900;
+}
+.purchase-todo-current-task text:last-child {
+  color: #475569;
+  font-size: 20rpx;
+  line-height: 1.55;
+}
+.purchase-todo-overview-grid {
+  margin-top: 16rpx;
+  padding: 4rpx 18rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 14rpx;
+  background: #fff;
+}
+.purchase-todo-overview-grid > view {
+  padding: 15rpx 0;
+  border-bottom: 1rpx solid #eef2f7;
+  display: flex;
+  justify-content: space-between;
+  gap: 22rpx;
+  font-size: 21rpx;
+}
+.purchase-todo-overview-grid > view:last-child { border-bottom: 0; }
+.purchase-todo-overview-grid > view text:first-child { color: #64748b; }
+.purchase-todo-overview-grid > view text:last-child { color: #0f172a; font-weight: 700; text-align: right; }
+.purchase-todo-detail-rows {
+  display: grid;
+  gap: 12rpx;
+}
+.purchase-todo-detail-row-card {
+  padding: 16rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 13rpx;
+  background: #fff;
+  display: grid;
+  gap: 8rpx;
+}
+.purchase-todo-detail-row-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.purchase-todo-detail-row-head text:first-child { color: #0f172a; font-size: 23rpx; font-weight: 900; }
+.purchase-todo-detail-row-head text:last-child,
+.purchase-todo-detail-row-card > text { color: #64748b; font-size: 19rpx; }
+.purchase-todo-detail-row-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx 16rpx;
+  color: #475569;
+  font-size: 19rpx;
+}
+.purchase-todo-detail-drawing {
+  padding-top: 10rpx;
+  border-top: 1rpx solid #eef2f7;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+.purchase-todo-detail-drawing > text {
+  flex: 1;
+  color: #475569;
+  font-size: 19rpx;
+}
+.purchase-todo-detail-drawing button {
+  width: auto;
+  height: 46rpx;
+  margin: 0;
+  padding: 0 14rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 9rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 19rpx;
+  line-height: 44rpx;
+}
+.purchase-todo-detail-drawing button::after { border: 0; }
+.purchase-todo-flow-list {
+  display: grid;
+}
+.purchase-todo-flow-step {
+  position: relative;
+  min-height: 82rpx;
+  padding-left: 42rpx;
+}
+.purchase-todo-flow-step::before {
+  content: '';
+  position: absolute;
+  left: 12rpx;
+  top: 22rpx;
+  bottom: -10rpx;
+  width: 2rpx;
+  background: #cbd5e1;
+}
+.purchase-todo-flow-step:last-child::before { display: none; }
+.purchase-todo-flow-dot {
+  position: absolute;
+  left: 4rpx;
+  top: 5rpx;
+  width: 18rpx;
+  height: 18rpx;
+  border: 4rpx solid #cbd5e1;
+  border-radius: 50%;
+  background: #fff;
+}
+.purchase-todo-flow-step.done .purchase-todo-flow-dot { border-color: #10b981; background: #10b981; }
+.purchase-todo-flow-step.current .purchase-todo-flow-dot { border-color: #2563eb; background: #dbeafe; }
+.purchase-todo-flow-step > view { display: grid; gap: 5rpx; }
+.purchase-todo-flow-step > view text:first-child { color: #334155; font-size: 22rpx; font-weight: 900; }
+.purchase-todo-flow-step > view text:last-child { color: #64748b; font-size: 19rpx; }
+.purchase-todo-flow-step.pending > view { opacity: .62; }
+.purchase-todo-detail-footer {
+  padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
+  border-top: 1rpx solid #e2e8f0;
+  background: #fff;
+  display: flex;
+  gap: 12rpx;
+}
+.purchase-todo-detail-footer button {
+  flex: 1;
+  height: 68rpx;
+  margin: 0;
+  padding: 0 14rpx;
+  border-radius: 12rpx;
+  font-size: 22rpx;
+  font-weight: 900;
+  line-height: 66rpx;
+}
+.purchase-todo-detail-footer button.secondary { border: 1rpx solid #cbd5e1; background: #fff; color: #334155; }
+.purchase-todo-detail-footer button.primary { border: 1rpx solid #2563eb; background: #2563eb; color: #fff; }
 .bottom-anchor {
   height: 1rpx;
 }
