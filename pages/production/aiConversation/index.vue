@@ -1906,7 +1906,7 @@
       <view class="preplan-dialog">
         <view class="preplan-dialog-head">
           <view>
-            <text class="preplan-dialog-kicker">排产工具</text>
+            <text class="preplan-dialog-kicker">{{ activePreplanSection.variant === 'session' ? '与预排产工作台共用同一结果' : '排产工具' }}</text>
             <text class="preplan-dialog-title">{{ activePreplanSection.title || '预排产明细' }}</text>
           </view>
           <button class="preplan-dialog-close" @click="closePreplanDialog">
@@ -1984,6 +1984,64 @@
               >
                 {{ preplanDueSubmitting ? preplanDueSubmitText : '确认交期' }}
               </button>
+            </view>
+          </view>
+          <view v-else-if="activePreplanSection.variant === 'session'" class="preplan-dialog-section preplan-session-section">
+            <view class="preplan-session-toolbar">
+              <view>
+                <text>预排会话</text>
+                <picker mode="selector" :range="activePreplanSessionOptions" :value="selectedPreplanSessionIndex" @change="changePreplanSession">
+                  <view class="preplan-session-picker">
+                    <text>{{ selectedPreplanSessionId || '请选择预排会话' }}</text>
+                    <uni-icons type="down" size="14" color="#64748b" />
+                  </view>
+                </picker>
+              </view>
+              <button :disabled="!selectedPreplanSessionId" @click="openSelectedPreplanWorkbench">打开预排产工作台</button>
+            </view>
+            <view v-if="preplanSessionLoading" class="preplan-dialog-empty">正在读取预排会话...</view>
+            <view v-else-if="preplanSessionError" class="preplan-dialog-empty">{{ preplanSessionError }}</view>
+            <view v-else-if="preplanSessionResult" class="preplan-session-result">
+              <view class="preplan-session-stat-grid">
+                <view v-for="stat in preplanSessionStats(preplanSessionResult)" :key="stat.label">
+                  <text>{{ stat.value }}</text>
+                  <text>{{ stat.label }}</text>
+                </view>
+              </view>
+              <scroll-view scroll-x class="preplan-session-table-scroll" :show-scrollbar="true">
+                <view class="preplan-session-table">
+                  <view class="preplan-session-tr preplan-session-th">
+                    <text>序号</text>
+                    <text>工序</text>
+                    <text>面别</text>
+                    <text>设备</text>
+                    <text>开始</text>
+                    <text>结束</text>
+                    <text>类型</text>
+                    <text>未排原因</text>
+                  </view>
+                  <view v-for="(task, index) in preplanSessionTasks(preplanSessionResult)" :key="preplanSessionTaskKey(task, index)" class="preplan-session-tr">
+                    <text>{{ displayValue(firstText(task.sequence, task.seq, index + 1)) }}</text>
+                    <text>{{ displayValue(firstText(task.operation, task.operation_name, task.process_type, task.processName, task.process_name)) }}</text>
+                    <text>{{ displayValue(firstText(task.face_name, task.faceName, task.face), '-') }}</text>
+                    <text>{{ displayValue(firstText(task.resource_id, task.resourceId, task.resource, task.device, task.deviceName, task.device_name, task.is_outsourced ? '委外' : ''), '-') }}</text>
+                    <text>{{ displayValue(firstText(task.startdate, task.startDate, task.start_time, task.startTime), '-') }}</text>
+                    <text>{{ displayValue(firstText(task.enddate, task.endDate, task.end_time, task.endTime), '-') }}</text>
+                    <text>{{ preplanSessionTaskType(task) }}</text>
+                    <text>{{ displayValue(firstText(task.unscheduled_reason, task.unscheduledReason, task.reason, task.message), '-') }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+              <view v-if="!preplanSessionTasks(preplanSessionResult).length" class="preplan-dialog-empty">该会话暂无工序任务</view>
+              <view class="preplan-session-suggestions">
+                <text>委外建议</text>
+                <view v-if="preplanSessionSuggestions(preplanSessionResult).length">
+                  <text v-for="(suggestion, index) in preplanSessionSuggestions(preplanSessionResult)" :key="`session-suggestion-${index}`">
+                    {{ displayValue(firstText(suggestion.operation_name, suggestion.operationName, suggestion.target_name, suggestion.targetName), '-') }}：{{ displayValue(firstText(suggestion.reason, suggestion.outsourceReason, suggestion.outsource_reason), '-') }}
+                  </text>
+                </view>
+                <view v-else><text>暂无委外建议</text></view>
+              </view>
             </view>
           </view>
           <view v-else-if="activePreplanSection.variant === 'skipped'" class="preplan-dialog-section">
@@ -2246,6 +2304,7 @@ import { schedulingDashboardApi } from '../api/scheduling/dashboard'
 import { routeAdjustmentApi } from '../api/scheduling/routeAdjustment'
 import { capacityReserveApi } from '../api/scheduling/capacityReserve'
 import { urgentOrderApi } from '../api/scheduling/urgentOrder'
+import { schedulingPreplanApi } from '../../../api/scheduling/preplan'
 import { exceptionApi } from '../api/quality/exception'
 import { equipmentApi } from '../api/system/equipment'
 import { authGuard } from '../router/guard'
@@ -2425,6 +2484,11 @@ const costSheetPreplanGranularityOptions = [
 const canConfirmCostSheetDue = computed(() => Boolean(costSheetDueDate.value && costSheetDueTime.value))
 const preplanDialog = ref(null)
 const activePreplanSection = ref({})
+const selectedPreplanSessionId = ref('')
+const preplanSessionResult = ref(null)
+const preplanSessionLoading = ref(false)
+const preplanSessionError = ref('')
+const preplanSessionRequestToken = ref(0)
 const preplanDueOpen = ref(false)
 const preplanDefaultDueDate = ref('')
 const preplanDueDateMap = ref({})
@@ -2819,6 +2883,8 @@ const selectedPickerRows = computed(() => {
 const activePreplanRows = computed(() => normalizeList(activePreplanSection.value?.rows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
 const activePreplanReasonGroups = computed(() => costSheetPreplanGroupRowsByReason(activePreplanRows.value))
+const activePreplanSessionOptions = computed(() => activePreplanRows.value.map(costSheetPreplanSessionRowId).filter(Boolean))
+const selectedPreplanSessionIndex = computed(() => Math.max(activePreplanSessionOptions.value.indexOf(selectedPreplanSessionId.value), 0))
 const canSubmitPreplanDue = computed(() => {
   if (preplanDueSubmitting.value) return false
   const rows = activePreplanRows.value
@@ -10462,6 +10528,77 @@ function costSheetPreplanSessionRows(result = {}) {
     sequence: index + 1
   }))
 }
+function costSheetPreplanSessionRowId(row = {}) {
+  return firstText(row.sessionId, row.session_id, row.sessionCode, row.session_code, row.session, row.id, row.name)
+}
+async function loadPreplanSessionResult(sessionId = '') {
+  const targetSessionId = firstText(sessionId)
+  if (!targetSessionId) return
+  const token = preplanSessionRequestToken.value + 1
+  preplanSessionRequestToken.value = token
+  preplanSessionLoading.value = true
+  preplanSessionError.value = ''
+  preplanSessionResult.value = null
+  try {
+    const response = await schedulingPreplanApi.result(targetSessionId)
+    if (preplanSessionRequestToken.value !== token) return
+    if (response.code !== API_CODE_SUCCESS && response.code !== 200) {
+      throw new Error(response.msg || '完整预排结果加载失败')
+    }
+    preplanSessionResult.value = response.data || null
+    if (!preplanSessionResult.value) preplanSessionError.value = '没有读取到该预排会话，请确认排产服务已登录且会话仍然存在。'
+  } catch (error) {
+    if (preplanSessionRequestToken.value !== token) return
+    preplanSessionError.value = error?.message || '完整预排结果加载失败'
+  } finally {
+    if (preplanSessionRequestToken.value === token) preplanSessionLoading.value = false
+  }
+}
+function changePreplanSession(event = {}) {
+  const index = numberValue(event?.detail?.value, 0)
+  const sessionIdValue = activePreplanSessionOptions.value[index] || ''
+  selectedPreplanSessionId.value = sessionIdValue
+  if (sessionIdValue) loadPreplanSessionResult(sessionIdValue)
+}
+function openSelectedPreplanWorkbench() {
+  if (!selectedPreplanSessionId.value) return
+  uni.navigateTo({
+    url: `/pages/scheduling/planning/preplan/index?preplan_session=${encodeURIComponent(selectedPreplanSessionId.value)}`
+  })
+}
+function preplanSessionSession(result = {}) {
+  return record(result.session) || {}
+}
+function preplanSessionSummary(result = {}) {
+  const session = preplanSessionSession(result)
+  return record(session.summary) || {}
+}
+function preplanSessionTasks(result = {}) {
+  return normalizeList(result.tasks || result.taskList || result.task_list)
+}
+function preplanSessionSuggestions(result = {}) {
+  return normalizeList(result.outsource_suggestions || result.outsourceSuggestions || result.suggestions)
+}
+function preplanSessionStats(result = {}) {
+  const session = preplanSessionSession(result)
+  const summary = preplanSessionSummary(result)
+  const solverExecution = record(summary.solver_execution || summary.solverExecution) || {}
+  const actualMode = firstText(solverExecution.actual_mode, solverExecution.actualMode, session.solver_mode, session.solverMode, 'unknown')
+  return [
+    { label: '工序任务', value: preplanSessionTasks(result).length },
+    { label: '委外建议', value: preplanSessionSuggestions(result).length },
+    { label: '实际求解', value: actualMode === 'enhanced' ? '增强' : actualMode },
+    { label: '预排方式', value: firstText(session.preplan_granularity, session.preplanGranularity) === 'operation' ? '按工序' : '按面别' }
+  ]
+}
+function preplanSessionTaskKey(task = {}, index = 0) {
+  return firstText(task.task_id, task.taskId, task.operation_key, task.operationKey, task.id, `${selectedPreplanSessionId.value}-${index}`)
+}
+function preplanSessionTaskType(task = {}) {
+  if (task.is_outsourced) return '必定委外'
+  if (task.suggest_outsource || task.suggestOutsource) return '建议委外'
+  return '内制'
+}
 function costSheetPreplanDetailRows(result = {}) {
   const formalResult = record(result.formalResult || result.formal_result) || {}
   const topLevel = normalizeList(result.preplanDetails || result.preplan_details)
@@ -10535,6 +10672,9 @@ function openPreplanDialog(section = {}) {
   preplanDefaultDueDate.value = ''
   preplanDueDateMap.value = {}
   preplanDueTask.value = null
+  selectedPreplanSessionId.value = ''
+  preplanSessionResult.value = null
+  preplanSessionError.value = ''
   if (section.variant === 'approval') {
     const nextDueMap = {}
     normalizeList(section.rows).forEach((row) => {
@@ -10544,6 +10684,10 @@ function openPreplanDialog(section = {}) {
       if (dueDate) nextDueMap[key] = dueDate
     })
     preplanDueDateMap.value = nextDueMap
+  }
+  if (section.variant === 'session') {
+    selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
+    if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
   openedSkippedGroups.value = []
   preplanDialog.value?.open?.()
@@ -10558,6 +10702,7 @@ function preplanDialogToolbarText(section = {}) {
     const outsourceItemCount = rows.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0)
     return `${outsourceItemCount || rows.length} 个委外工序，${rows.length} 个关联工单`
   }
+  if (section.variant === 'session') return `${numberValue(section.count, 0)} 个会话`
   return `${numberValue(section.count, 0)} 条明细`
 }
 function costSheetPreplanRowKey(row = {}) {
@@ -11676,6 +11821,30 @@ onUnload(() => {
 .preplan-dialog-actions button { height:44rpx; min-height:44rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:20rpx; font-weight:800; line-height:44rpx; }
 .preplan-dialog-body { flex:1; min-height:0; height:100%; padding:18rpx 26rpx 24rpx; box-sizing:border-box; background:#fff; }
 .preplan-dialog-empty { padding:40rpx 24rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#f8fafc; color:#64748b; font-size:24rpx; text-align:center; }
+.preplan-session-section { display:grid; gap:16rpx; }
+.preplan-session-toolbar { padding:16rpx; border-radius:14rpx; background:#f8fafc; display:flex; align-items:flex-end; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
+.preplan-session-toolbar > view { flex:1; min-width:0; display:grid; gap:8rpx; }
+.preplan-session-toolbar > view > text { color:#334155; font-size:21rpx; font-weight:900; }
+.preplan-session-picker { height:58rpx; padding:0 16rpx; border:1rpx solid #d6e0eb; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:12rpx; box-sizing:border-box; }
+.preplan-session-picker text { min-width:0; color:#0f172a; font-size:22rpx; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-session-toolbar button { flex:0 0 auto; height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #bfdbfe; border-radius:10rpx; background:#eff6ff; color:#1d4ed8; font-size:21rpx; line-height:58rpx; font-weight:900; }
+.preplan-session-toolbar button[disabled] { opacity:.55; }
+.preplan-session-result { display:grid; gap:16rpx; }
+.preplan-session-stat-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12rpx; }
+.preplan-session-stat-grid view { min-height:78rpx; padding:12rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; display:grid; align-content:center; gap:4rpx; box-sizing:border-box; }
+.preplan-session-stat-grid text:first-child { color:#0f172a; font-size:26rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-session-stat-grid text:last-child { color:#64748b; font-size:20rpx; }
+.preplan-session-table-scroll { width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; box-sizing:border-box; }
+.preplan-session-table { min-width:1380rpx; }
+.preplan-session-tr { display:grid; grid-template-columns:80rpx 180rpx 120rpx 170rpx 260rpx 260rpx 150rpx 160rpx; border-bottom:1rpx solid #e2e8f0; }
+.preplan-session-tr:last-child { border-bottom:0; }
+.preplan-session-tr text { min-height:64rpx; padding:0 14rpx; color:#0f172a; font-size:22rpx; line-height:64rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.preplan-session-th { background:#f1f5f9; }
+.preplan-session-th text { color:#334155; font-size:21rpx; font-weight:900; }
+.preplan-session-suggestions { padding:16rpx; border-radius:12rpx; background:#fff; display:grid; gap:12rpx; }
+.preplan-session-suggestions > text { color:#0f172a; font-size:24rpx; font-weight:900; }
+.preplan-session-suggestions view { display:grid; gap:10rpx; }
+.preplan-session-suggestions view text { color:#334155; font-size:22rpx; line-height:1.45; }
 .preplan-detail-card { padding:18rpx; margin-bottom:14rpx; border-radius:14rpx; background:#f1f5f9; box-sizing:border-box; }
 .preplan-detail-summary { min-height:58rpx; padding:0 14rpx; border-radius:10rpx; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
 .preplan-detail-summary > text { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -12410,10 +12579,34 @@ button::after { border:0; }
   .cost-sheet-section-head { align-items:flex-start; padding:14rpx 16rpx; }
   .cost-sheet-section-head > view { display:grid; justify-items:end; gap:4rpx; }
   .bubble-wrap { max-width:88%; }
-  .preplan-dialog { width:calc(100vw - 56rpx); height:70vh; max-height:70vh; border-radius:18rpx; }
+  .preplan-dialog { width:calc(100vw - 56rpx); height:78vh; max-height:78vh; border-radius:18rpx; }
   .preplan-dialog-toolbar { min-height:72rpx; padding:0 22rpx; }
   .preplan-dialog-actions { gap:8rpx; }
   .preplan-dialog-actions button { padding:0 12rpx; font-size:19rpx; }
+  .preplan-session-section,.preplan-session-result { width:100%; min-width:0; overflow:hidden; }
+  .preplan-session-toolbar { width:100%; min-width:0; align-items:stretch; flex-direction:column; gap:12rpx; padding:14rpx; overflow:hidden; }
+  .preplan-session-toolbar button { width:100%; height:56rpx; min-height:56rpx; padding:0 12rpx; line-height:56rpx; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .preplan-session-stat-grid { width:100%; min-width:0; display:flex; flex-wrap:wrap; gap:10rpx; }
+  .preplan-session-stat-grid view { flex:0 0 calc(50% - 5rpx); width:calc(50% - 5rpx); min-width:0; min-height:72rpx; padding:10rpx 12rpx; }
+  .preplan-session-stat-grid text:first-child { font-size:24rpx; }
+  .preplan-session-table-scroll { max-width:100%; border:0; background:transparent; }
+  .preplan-session-table { min-width:0; display:grid; gap:10rpx; }
+  .preplan-session-tr.preplan-session-th { display:none; }
+  .preplan-session-tr { position:relative; padding:18rpx 14rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; box-shadow:0 4rpx 12rpx rgba(15,23,42,.04); }
+  .preplan-session-tr text { min-height:auto; padding:0; color:#0f172a; font-size:21rpx; line-height:1.35; white-space:normal; word-break:break-word; }
+  .preplan-session-tr text::before { display:block; margin-bottom:3rpx; color:#64748b; font-size:18rpx; font-weight:700; line-height:1.2; }
+  .preplan-session-tr text:first-child { position:absolute; top:14rpx; right:14rpx; padding:3rpx 10rpx; border-radius:999rpx; background:#eff6ff; color:#1d4ed8; font-size:18rpx; font-weight:900; line-height:1.3; }
+  .preplan-session-tr text:first-child::before { content:'#'; display:inline; margin:0 2rpx 0 0; color:#1d4ed8; font-size:18rpx; }
+  .preplan-session-tr text:nth-child(2) { grid-column:1 / -1; padding-right:72rpx; font-size:24rpx; font-weight:900; }
+  .preplan-session-tr text:nth-child(2)::before { content:'工序'; }
+  .preplan-session-tr text:nth-child(3)::before { content:'面别'; }
+  .preplan-session-tr text:nth-child(4)::before { content:'设备'; }
+  .preplan-session-tr text:nth-child(5),.preplan-session-tr text:nth-child(6),.preplan-session-tr text:nth-child(8) { grid-column:1 / -1; padding-top:10rpx; border-top:1rpx dashed #dbe4ef; }
+  .preplan-session-tr text:nth-child(5)::before { content:'开始'; }
+  .preplan-session-tr text:nth-child(6)::before { content:'结束'; }
+  .preplan-session-tr text:nth-child(7)::before { content:'类型'; }
+  .preplan-session-tr text:nth-child(8)::before { content:'未排原因'; }
+  .preplan-session-suggestions { padding:14rpx; }
   .preplan-due-panel input { width:100%; min-width:0; }
   .preplan-due-panel picker { width:100%; min-width:0; }
   .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
