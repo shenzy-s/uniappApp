@@ -583,6 +583,18 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async approveCostSheetOutsourceAndSchedule(payload = {}) {
+    try {
+      const data = await http.post('/production/preplanOrder/cost-sheet/outsource-approval/approve/async', payload)
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || '确认审批并批量排程任务已提交'
+      })
+    } catch (error) {
+      return failure(error, '提交确认审批并批量排程失败')
+    }
+  },
+
   async getCostSheetOutsourceApprovalTask(taskId) {
     try {
       const data = await http.get(`/production/preplanOrder/cost-sheet/outsource-approval/task/${encodeURIComponent(taskId)}`)
@@ -591,7 +603,7 @@ export const productionPlannerAiConversationApi = {
         message: data?.msg || data?.message || 'success'
       })
     } catch (error) {
-      return failure(error, '查询委外交期确认进度失败')
+      return failure(error, '查询确认审批并批量排程进度失败')
     }
   },
 

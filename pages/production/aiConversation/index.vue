@@ -11169,8 +11169,8 @@ function preplanDueTaskText(task = {}) {
   const stage = firstText(task.currentStage, task.current_stage, task.status)
   const stageText = {
     pending: '等待确认...',
-    running: '确认交期中...',
-    confirming_due: '确认交期中...',
+    running: '审批排程中...',
+    confirming_due: '审批排程中...',
     approving: '转正式中...',
     converting: '转正式中...',
     syncing: '同步工单中...',
@@ -11178,7 +11178,7 @@ function preplanDueTaskText(task = {}) {
     completed: '确认完成',
     partial_failed: '部分完成',
     failed: '确认失败'
-  }[stage] || '确认交期中...'
+  }[stage] || '审批排程中...'
   const total = numberValue(firstText(task.totalPreplanCount, task.total_preplan_count), 0)
   const processed = numberValue(firstText(task.processedPreplanCount, task.processed_preplan_count), 0)
   return total ? `${stageText} ${Math.min(processed, total)}/${total}` : stageText
@@ -11189,15 +11189,15 @@ function preplanDueTaskStageText(task = {}) {
     submitting: '正在提交后台任务',
     pending: '等待后台审批任务启动',
     running: '后台审批处理中',
-    confirming_due: '正在批量确认委外交期',
+    confirming_due: '正在执行审批排程',
     approving: '正在写入审批并转正式排产',
     converting: '正在生成正式工单',
     syncing: '正在同步正式工单',
     scheduling: '正在执行 APS 排程',
-    completed: '委外交期确认完成',
-    partial_failed: '委外交期部分完成',
-    failed: '委外交期确认失败'
-  }[stage] || '委外交期确认处理中'
+    completed: '审批排程完成',
+    partial_failed: '审批排程部分完成',
+    failed: '审批排程失败'
+  }[stage] || '审批排程处理中'
 }
 function preplanDueTaskNumber(task = {}, camelKey, snakeKey) {
   return numberValue(firstText(task?.[camelKey], task?.[snakeKey]), 0)
@@ -11320,6 +11320,8 @@ function savePreplanScheduleTrigger() {
 function preplanDueApprovalCompleteMessage(response = {}) {
   const convertResult = record(response.convertResult || response.convert_result) || {}
   const formalResult = record(response.formalResult || response.formal_result) || record(convertResult.formalResult || convertResult.formal_result) || {}
+  const backendMessage = firstText(response.message, response.msg, convertResult.message, convertResult.msg)
+  if (backendMessage) return backendMessage
   const confirmedDetails = normalizeList(response.confirmedDetails || response.confirmed_details)
   const deferredDetails = normalizeList(response.deferredOutsourceDetails || response.deferred_outsource_details)
   const missingDetails = normalizeList(response.missingDetails || response.missing_details)
@@ -11349,7 +11351,7 @@ function preplanDueApprovalCompleteMessage(response = {}) {
   const dueDates = normalizeList(response.outsourceDueDates || response.outsource_due_dates).map((item) => firstText(item)).filter(Boolean)
   const reasonSummary = Array.from(new Set(deferredDetails.map((item) => firstText(item.reason)).filter(Boolean))).slice(0, 2).join('、')
   return [
-    `委外交期确认完成：本批预排产 ${batchTotal} 个，已确认委外工序 ${confirmedCount} 个`,
+    `确认审批并批量排程完成：本批预排产 ${batchTotal} 个，已确认委外工序 ${confirmedCount} 个`,
     dueDates.length === 1 ? `交期 ${dueDates[0]}` : dueDates.length > 1 ? `设置 ${dueDates.length} 个交期` : '',
     generatedWorkOrderCount !== generatedWorkOrderNoCount || mergedWorkOrderRecordCount > 0
       ? `生成正式工单记录 ${generatedWorkOrderCount} 条（${generatedWorkOrderNoCount} 张工单${mergedWorkOrderRecordCount > 0 ? `，其中 ${mergedWorkOrderRecordCount} 条为共料合并记录` : ''}）`
@@ -11375,20 +11377,20 @@ async function waitPreplanDueTask(taskId) {
     const status = uploadTaskStatus(task)
     preplanDueSubmitText.value = preplanDueTaskText(task)
     if (isUploadTaskFailed(status)) {
-      throw new Error(uploadTaskError(task) || '委外交期确认失败')
+      throw new Error(uploadTaskError(task) || '确认审批并批量排程失败')
     }
     if (isUploadTaskDone(status)) {
       return task
     }
   }
-  throw new Error('委外交期确认仍在后台处理中，请稍后刷新会话查看结果')
+  throw new Error('确认审批并批量排程仍在后台处理中，请稍后刷新会话查看结果')
 }
 async function appendPreplanDueResultMessage(task = {}) {
   const result = record(task.result) || record(task.data?.result) || record(task.data) || record(task) || {}
   const message = preplanDueApprovalCompleteMessage(result)
   if (!message) return false
   await persistAssistantMessage(message, {
-    id: `cost-sheet-due-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
+    id: `cost-sheet-approval-${firstText(task.taskId, task.task_id, result.taskId, result.task_id, result.id, Date.now())}`
   })
   return true
 }
@@ -11397,7 +11399,7 @@ async function submitPreplanDueConfirmation() {
   const rows = preplanConfirmableDueRows(activePreplanRows.value)
   const ids = rows.map(costSheetPreplanOrderId).filter(Number.isFinite)
   if (!ids.length) {
-    uni.showToast({ title: '没有可确认交期的委外工序', icon: 'none' })
+    uni.showToast({ title: '没有可审批排程的委外工序', icon: 'none' })
     return
   }
   if (!preplanDefaultDueDate.value) {
@@ -11438,17 +11440,17 @@ async function submitPreplanDueConfirmation() {
       planned_due_time: defaultDueTime,
       formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
       formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
-      comment: '移动端排产人员确认委外交期'
+      comment: '移动端排产人员确认审批并批量排程'
     }
-    const res = await productionPlannerAiConversationApi.confirmCostSheetOutsourceDue(payload)
-    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认交期失败')
+    const res = await productionPlannerAiConversationApi.approveCostSheetOutsourceAndSchedule(payload)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认审批并批量排程失败')
     preplanDueTask.value = uploadTask(res)
     const taskId = uploadTaskId(res)
     const task = await waitPreplanDueTask(taskId)
     preplanDueTask.value = task
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
-    uni.showToast({ title: status === 'partial_failed' ? '交期部分确认完成' : '交期确认完成', icon: status === 'partial_failed' ? 'none' : 'success' })
+    uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
     const assistantCountBeforeRefresh = messages.value.filter((message) => message.role === 'assistant').length
     await appendPreplanDueResultMessage(task)
     await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
@@ -11457,9 +11459,9 @@ async function submitPreplanDueConfirmation() {
       ...(record(preplanDueTask.value) || {}),
       status: 'failed',
       currentStage: 'failed',
-      errorSummary: error?.message || '确认交期失败'
+      errorSummary: error?.message || '确认审批并批量排程失败'
     }
-    toast.error(error?.message || '确认交期失败')
+    toast.error(error?.message || '确认审批并批量排程失败')
   } finally {
     preplanDueSubmitting.value = false
     preplanDueSubmitText.value = '确认审批并批量排程'

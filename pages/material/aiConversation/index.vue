@@ -1,10 +1,11 @@
 ﻿<template>
   <view class="page">
-    <workbench-reminder />
     <view class="chat-head">
       <button class="icon-btn menu-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
       <view class="chat-title-wrap"><text class="chat-title">物料人员AI对话</text><text class="chat-subtitle">物料待办 / 历史会话 / 新建对话</text></view>
-      <button class="icon-btn" :disabled="loading" @click="loadTodo"><uni-icons type="refreshempty" size="20" color="#334155" /></button>
+      <view class="head-actions">
+        <agent-notification-bell role-resident="material_user" />
+      </view>
     </view>
     <view class="mode-tabs">
       <button :class="['mode-tab', { active: mode === 'todo' }]" @click="mode = 'todo'"><uni-icons type="checkbox" size="16" color="#334155" /><text>待办事项</text></button>
@@ -96,8 +97,31 @@ const itemId = item => Number(itemField(item, 'id', 'task_id'))
 const isClaimedByOther = item => Boolean(itemField(item, 'selectionUserId', 'selection_user_id') && !itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'))
 const isHandoffItemSelected = item => selectedHandoffItemIds.value.includes(itemId(item)) || Boolean(itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'))
 const allHandoffItemsSelected = task => {
-  const items = taskItems(task)
+  const items = taskItems(task).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(item => isHandoffItemSelected(item))
+}
+function setLocalHandoffSelection(ids = [], selected = false) {
+  const idSet = new Set(ids.map(Number).filter(Boolean))
+  if (!idSet.size) return
+  todoRows.value = todoRows.value.map(task => {
+    if (!isMaterialHandoffTask(task)) return task
+    const payload = taskPayload(task)
+    const items = Array.isArray(payload.items) ? payload.items : []
+    let changed = false
+    const nextItems = items.map(item => {
+      const id = itemId(item)
+      if (!idSet.has(id)) return item
+      changed = true
+      return {
+        ...item,
+        selectionOwnedByCurrentUser: selected,
+        selection_owned_by_current_user: selected,
+        selectionUserId: selected ? itemField(item, 'selectionUserId', 'selection_user_id') : null,
+        selection_user_id: selected ? itemField(item, 'selectionUserId', 'selection_user_id') : null
+      }
+    })
+    return changed ? { ...task, payload: { ...payload, items: nextItems } } : task
+  })
 }
 const taskHistoryItems = task => (Array.isArray(taskPayload(task).history) ? taskPayload(task).history : []).filter(item => itemId(item) > 0)
 const historyRows = computed(() => todoRows.value.flatMap(taskHistoryItems))
@@ -298,9 +322,9 @@ async function toggleHandoffItem(item) {
   if (!id || isClaimedByOther(item) || selectionBusy.value || submitting.value) return
   const selected = !isHandoffItemSelected(item)
   selectionBusy.value = true
-  const response = await materialAiConversationApi.selectHandoffTasks([id], selected)
-  selectionBusy.value = false
+  const response = await materialAiConversationApi.selectHandoffTasks([id], selected).finally(() => { selectionBusy.value = false })
   if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
+  setLocalHandoffSelection([id], selected)
   selectedHandoffItemIds.value = selected
     ? [...new Set([...selectedHandoffItemIds.value, id])]
     : selectedHandoffItemIds.value.filter(itemId => itemId !== id)
@@ -312,9 +336,9 @@ async function toggleAllHandoffItems(task) {
   const ids = items.map(itemId).filter(Boolean)
   if (!ids.length) return uni.showToast({ title: '当前没有可选择的物料待办', icon: 'none' })
   selectionBusy.value = true
-  const response = await materialAiConversationApi.selectHandoffTasks(ids, selecting)
-  selectionBusy.value = false
+  const response = await materialAiConversationApi.selectHandoffTasks(ids, selecting).finally(() => { selectionBusy.value = false })
   if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
+  setLocalHandoffSelection(ids, selecting)
   selectedHandoffItemIds.value = selecting ? [...new Set([...selectedHandoffItemIds.value, ...ids])] : selectedHandoffItemIds.value.filter(id => !ids.includes(id))
 }
 async function confirmSelectedHandoff() {
@@ -344,6 +368,7 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .page { width: 100vw; height: 100vh; min-height: 0; background: #f4f7fb; overflow: hidden; color: #0f172a; box-sizing: border-box; }
 .chat-head { position: fixed; left: 0; right: 0; top: 44px; z-index: 80; min-height: 108rpx; padding: 18rpx 24rpx; background: #fff; border-bottom: 1rpx solid #dbe4ef; display: flex; align-items: center; gap: 14rpx; box-sizing: border-box; }
 .chat-title-wrap { flex: 1; min-width: 0; }.chat-title { display: block; font-size: 31rpx; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.chat-subtitle { display: block; margin-top: 4rpx; font-size: 22rpx; color: #64748b; }
+.head-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 12rpx; }
 .icon-btn { width: 60rpx; height: 60rpx; min-height: 60rpx; margin: 0; padding: 0; border: 0; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: center; }.menu-btn { background: transparent; }
 .mode-tabs { position: fixed; left: 0; right: 0; top: calc(44px + 108rpx); z-index: 79; height: 112rpx; padding: 24rpx 20rpx 14rpx; background: #eef3f9; border-bottom: 1rpx solid #dbe4ef; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; box-sizing: border-box; }.mode-tab { min-width: 0; height: 70rpx; min-height: 70rpx; margin: 0; padding: 0 8rpx; border: 0; border-radius: 14rpx; background: transparent; display: flex; align-items: center; justify-content: center; gap: 8rpx; }.mode-tab text { color: #334155; font-size: 24rpx; font-weight: 800; }.mode-tab.active { background: #dde7f3; }.mode-tab-placeholder { min-width: 0; }
 .content-scroll { position: fixed; left: 0; right: 0; top: calc(44px + 220rpx); bottom: 0; z-index: 1; height: auto; min-height: 0; margin-top: 0; box-sizing: border-box; overflow: hidden; scrollbar-width: none; -ms-overflow-style: none; }.content-inner { width: 100%; min-height: 100%; padding: 20rpx; box-sizing: border-box; overflow-x: hidden; }
