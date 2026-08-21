@@ -7,6 +7,7 @@ const pageSource = readFileSync(new URL("../pages/supplier/residentAiConversatio
 const acceptanceSheetSource = readFileSync(new URL("../components/supplier-order-acceptance-sheet/supplier-order-acceptance-sheet.vue", import.meta.url), "utf8");
 const supplierApiSource = readFileSync(new URL("../api/supplier/residentAiConversation.js", import.meta.url), "utf8");
 const supplierPortalApiSource = readFileSync(new URL("../pages/supplier/api/supplier/supplier.js", import.meta.url), "utf8");
+const supplierQuoteApiSource = readFileSync(new URL("../pages/supplier/api/supplier/quote.js", import.meta.url), "utf8");
 const supplierDeliveryWorkbookSource = readFileSync(new URL("../pages/supplier/utils/supplierDeliveryWorkbook.js", import.meta.url), "utf8");
 const chainUtilitySource = readFileSync(new URL("../utils/reconcileDocumentChain.js", import.meta.url), "utf8");
 const disputeUtilitySource = readFileSync(new URL("../utils/reconcileDispute.js", import.meta.url), "utf8");
@@ -157,6 +158,17 @@ test("mobile supplier AI exposes shipped-order preview qr and export actions", (
   assert.doesNotMatch(supplierDeliveryWorkbookSource, /new URL\(rawUrl|url\.searchParams/, "mini-program QR generation should not depend on browser URL APIs");
   assert.match(supplierDeliveryWorkbookSource, /export function supplierDeliveryExportBatches\(order = \{\}\)[\s\S]*?for \(const chain of chains\)[\s\S]*?deliveryBatches[\s\S]*?if \(batches\.length\)/, "delivery workbook export should use the current order's authoritative ERP delivery batches");
   assert.doesNotMatch(supplierDeliveryWorkbookSource, /AGENT_WEB_URL/, "supplier delivery QR links must not point at the Agent frontend port");
+});
+
+test("mobile supplier AI syncs pending quote and acceptance detail downloads", () => {
+  assert.match(pageSource, /class="supplier-quote-actions"[\s\S]*?下载明细[\s\S]*?downloadActiveQuoteDetail[\s\S]*?提交报价/, "pending quote sheet should expose detail download without replacing submit");
+  assert.match(pageSource, /async function downloadActiveQuoteDetail\(\)[\s\S]*?supplierQuoteApi\.downloadTaskDetail\(taskId\)[\s\S]*?下载报价明细失败/, "pending quote download should call the quote-task export API");
+  assert.match(supplierQuoteApiSource, /downloadTaskDetail\(taskId\)[\s\S]*?\/supplier\/quote-task\/\$\{encodeURIComponent\(id\)\}\/export[\s\S]*?供应商报价明细_/, "supplier quote API should expose the ERP quote-task detail export");
+  assert.match(pageSource, /:downloading="orderDetailDownloading"[\s\S]*?@download="downloadActiveSupplierOrderDetail"/, "supplier order detail sheet should route downloads back to the page");
+  assert.match(acceptanceSheetSource, /defineEmits\(\['accept', 'reject', 'ship', 'download'\]\)/, "acceptance sheet should expose a download event");
+  assert.match(acceptanceSheetSource, /readonly-actions[\s\S]*?下载明细[\s\S]*?登记发货/, "readonly order details should keep shipment and add download");
+  assert.match(acceptanceSheetSource, /v-else class="sheet-actions"[\s\S]*?下载明细[\s\S]*?拒绝[\s\S]*?确认接单/, "pending acceptance details should keep accept/reject and add download");
+  assert.match(pageSource, /async function downloadActiveSupplierOrderDetail\(order = activeSupplierOrderView\.value\)[\s\S]*?resolveSupplierShipmentOrder\(targetOrder\)[\s\S]*?supplierApi\.downloadPurchaseOrder\(orderId\)[\s\S]*?下载订单明细失败/, "pending acceptance download should resolve the ERP purchase order and use the purchase-order export");
 });
 test("mobile supplier AI drawer renders the same project tree levels as the web sidebar", () => {
   assert.match(supplierApiSource, /getProjectSidebarTree\(params = \{\}\)[\s\S]*?\/api\/supplier\/sidebar-tree/, "supplier AI drawer should use the same supplier project tree endpoint as web");

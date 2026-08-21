@@ -912,6 +912,9 @@
           </view>
 
           <view class="supplier-quote-actions">
+            <button :disabled="quoteDownloading || quoteLoading || !activeQuoteTask?.id" @click="downloadActiveQuoteDetail">
+              {{ quoteDownloading ? '下载中...' : '下载明细' }}
+            </button>
             <button :disabled="quoteSubmitting" @click="closeSupplierQuote">取消</button>
             <button :disabled="quoteSubmitting || !quoteLineRows.length" @click="submitSupplierQuote">
               {{ quoteSubmitting ? '正在提交...' : '提交报价' }}
@@ -927,9 +930,11 @@
       :details="activeSupplierOrderDetails"
       :submitting="acceptanceSubmitting"
       :readonly="activeSupplierOrderReadonly"
+      :downloading="orderDetailDownloading"
       @accept="submitAiAcceptance"
       @reject="openAiRejectDialog"
       @ship="openAiShipmentRegistration"
+      @download="downloadActiveSupplierOrderDetail"
     />
 
     <uni-popup ref="aiRejectPopup" type="bottom" background-color="#ffffff">
@@ -1486,6 +1491,8 @@ const acceptanceSheet = ref(null)
 const quotePopup = ref(null)
 const quoteLoading = ref(false)
 const quoteSubmitting = ref(false)
+const quoteDownloading = ref(false)
+const orderDetailDownloading = ref(false)
 const activeQuoteTask = ref({})
 const activeQuoteTodo = ref({})
 const quoteDeliveryDate = ref('')
@@ -3282,6 +3289,20 @@ async function openSupplierQuoteTask(task) {
 function closeSupplierQuote() {
   if (quoteSubmitting.value) return
   quotePopup.value?.close?.()
+}
+
+async function downloadActiveQuoteDetail() {
+  const taskId = activeQuoteTask.value?.id
+  if (!taskId || quoteDownloading.value) return
+  quoteDownloading.value = true
+  try {
+    const file = await supplierQuoteApi.downloadTaskDetail(taskId)
+    openExportedSupplierOrderFile(file, { orderNo: quoteTaskSourceNo.value || `报价任务${taskId}` })
+  } catch (error) {
+    uni.showToast({ title: error?.message || '下载报价明细失败', icon: 'none' })
+  } finally {
+    quoteDownloading.value = false
+  }
 }
 
 function onQuoteDeliveryDateChange(event) {
@@ -5943,6 +5964,26 @@ function openActiveAcceptance() {
   if (activeSupplierOrderId.value) acceptanceSheet.value?.open?.()
 }
 
+async function downloadActiveSupplierOrderDetail(order = activeSupplierOrderView.value) {
+  if (orderDetailDownloading.value) return
+  orderDetailDownloading.value = true
+  try {
+    let targetOrder = getObject(order)
+    let orderId = supplierOrderErpId(targetOrder)
+    if (!orderId) {
+      targetOrder = await resolveSupplierShipmentOrder(targetOrder)
+      orderId = supplierOrderErpId(targetOrder)
+    }
+    if (!orderId) throw new Error('未找到可下载的采购订单明细')
+    const file = await supplierApi.downloadPurchaseOrder(orderId)
+    openExportedSupplierOrderFile(file, targetOrder)
+  } catch (error) {
+    uni.showToast({ title: error?.message || '下载订单明细失败', icon: 'none' })
+  } finally {
+    orderDetailDownloading.value = false
+  }
+}
+
 const aiRejectReasonLabel = computed(() => {
   return aiRejectReasonOptions.value.find((item) => item.code === aiRejectReasonCode.value)?.label || ''
 })
@@ -6831,9 +6872,10 @@ onShow(() => {
 .supplier-quote-total { flex:0 0 auto; margin:12rpx 24rpx 0; padding:14rpx 16rpx; border-radius:11rpx; background:#f1f5f9; display:flex; align-items:center; justify-content:space-between; }
 .supplier-quote-total text:first-child { color:#475569; font-size:23rpx; font-weight:800; }
 .supplier-quote-total text:last-child { color:#dc2626; font-size:28rpx; font-weight:900; }
-.supplier-quote-actions { flex:0 0 auto; padding:16rpx 24rpx 0; display:grid; grid-template-columns:1fr 1.4fr; gap:12rpx; }
+.supplier-quote-actions { flex:0 0 auto; padding:16rpx 24rpx 0; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.2fr); gap:12rpx; }
 .supplier-quote-actions button { height:72rpx; min-height:72rpx; margin:0; border-radius:12rpx; font-size:25rpx; font-weight:900; }
-.supplier-quote-actions button:first-child { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
+.supplier-quote-actions button:first-child,
+.supplier-quote-actions button:nth-child(2) { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
 .supplier-quote-actions button:last-child { border:0; background:#2563eb; color:#fff; }
 .supplier-quote-actions button[disabled] { opacity:.55; }
 .ai-reject-panel { width:100vw; max-width:100vw; padding-bottom:env(safe-area-inset-bottom); background:#fff; box-sizing:border-box; }
