@@ -391,7 +391,7 @@
                     <template v-if="supplierOrderIsShipped(order)">
                       <button class="preview-button" :disabled="orderPreviewLoading" @click.stop="openOrderPreview(order)">
                         <uni-icons type="eye" size="16" color="#334155" />
-                        <text>预览</text>
+                        <text>预览发货单</text>
                       </button>
                       <button class="qr-button" :disabled="deliveryQrLoading" @click.stop="openOrderDeliveryQr(order)">
                         <uni-icons type="scan" size="16" color="#334155" />
@@ -726,6 +726,90 @@
           <button :disabled="orderProcessSubmitting || orderProcessLoading" @click="submitOrderShipment">
             <uni-icons type="paperplane" size="17" color="#ffffff" />
             <text>{{ orderProcessSubmitting ? '正在登记...' : '登记发货' }}</text>
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="deliveryPreviewPopup" type="center" background-color="transparent">
+      <view class="delivery-preview-dialog">
+        <view class="delivery-preview-head">
+          <view>
+            <text>发货单预览</text>
+            <text>预览、导出和打印均来自当前 ERP 发货单。</text>
+          </view>
+          <button class="icon-btn" @click="closeDeliveryPreview">
+            <uni-icons type="closeempty" size="23" color="#334155" />
+          </button>
+        </view>
+
+        <scroll-view class="delivery-preview-scroll" scroll-y :show-scrollbar="false">
+          <view v-if="deliveryPreviewLoading" class="delivery-preview-state">正在读取 ERP 发货单...</view>
+          <view v-else-if="deliveryPreviewError" class="delivery-preview-state error">{{ deliveryPreviewError }}</view>
+          <template v-else>
+            <view class="delivery-print-sheet">
+              <view class="delivery-print-heading">
+                <view>
+                  <text>供应商发货单</text>
+                  <text>{{ deliveryPreviewNo }}</text>
+                </view>
+                <view v-if="deliveryPreviewQrImage" class="delivery-print-qr">
+                  <image :src="deliveryPreviewQrImage" mode="aspectFit" />
+                  <text>扫码查看发货单</text>
+                </view>
+              </view>
+
+              <view class="delivery-preview-summary">
+                <view><text>发货单号</text><text>{{ deliveryPreviewNo }}</text></view>
+                <view><text>采购订单号</text><text>{{ deliveryPreviewOrderNo }}</text></view>
+                <view><text>供应商</text><text>{{ deliveryPreviewSupplierName }}</text></view>
+                <view><text>发货状态</text><text>{{ deliveryPreviewStatusLabel }}</text></view>
+                <view><text>物流单号</text><text>{{ deliveryPreviewLogisticsNo }}</text></view>
+                <view><text>发货时间</text><text>{{ deliveryPreviewDeliveryTime }}</text></view>
+                <view><text>预计到货</text><text>{{ deliveryPreviewExpectedArrivalTime }}</text></view>
+                <view><text>发货总数</text><text>{{ deliveryPreviewTotalQuantity }}</text></view>
+                <view class="wide"><text>送货去向</text><text>{{ deliveryPreviewDestination }}</text></view>
+                <view class="wide"><text>发货备注</text><text>{{ deliveryPreviewRemark }}</text></view>
+              </view>
+
+              <scroll-view class="delivery-preview-table-scroll" scroll-x :show-scrollbar="false">
+                <view class="delivery-preview-table">
+                  <view class="delivery-preview-row delivery-preview-row-head">
+                    <text>序号</text><text>模具号</text><text>物料号</text><text>物料名称</text><text>零件号</text><text>规格/型号</text><text>材质</text><text>单位</text><text>本次发货</text><text>已收货</text><text>已退回</text><text>待收货</text>
+                  </view>
+                  <view v-for="(detail, index) in deliveryPreviewRows" :key="deliveryPreviewDetailKey(detail, index)" class="delivery-preview-row">
+                    <text>{{ index + 1 }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'moldNo', 'mold_no') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'materialNo', 'material_no') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'materialName', 'material_name') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'partNo', 'part_no') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'specification', 'spec', 'model') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'materialMark', 'material_mark') }}</text>
+                    <text>{{ deliveryPreviewDetailValue(detail, 'unit') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'deliveryQty', 'delivery_qty', 'quantity') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'receivedQty', 'received_qty') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'returnQty', 'return_qty') }}</text>
+                    <text>{{ deliveryPreviewQuantity(detail, 'pendingArrivalQty', 'pending_arrival_qty') }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+              <view v-if="!deliveryPreviewQrImage" class="delivery-preview-qr-note">
+                当前未配置可供手机访问的扫码地址，打印件暂不展示二维码。
+              </view>
+            </view>
+          </template>
+        </scroll-view>
+
+        <view class="delivery-preview-footer">
+          <text>{{ deliveryPreviewFooterText }}</text>
+          <button class="secondary" @click="closeDeliveryPreview">关闭</button>
+          <button class="secondary" :disabled="deliveryPreviewLoading" @click="exportDeliveryPreviewExcel">
+            <uni-icons type="download" size="15" color="#334155" />
+            <text>导出 Excel</text>
+          </button>
+          <button class="primary" :disabled="deliveryPreviewLoading || !deliveryPreviewRows.length" @click="printDeliveryPreview">
+            <uni-icons type="paperplane" size="15" color="#ffffff" />
+            <text>打印发货单</text>
           </button>
         </view>
       </view>
@@ -1379,6 +1463,12 @@ const orderProcessSubmitting = ref(false)
 const orderProcessReadonly = ref(false)
 const orderPreviewLoading = ref(false)
 const orderExporting = ref(false)
+const deliveryPreviewPopup = ref(null)
+const deliveryPreviewLoading = ref(false)
+const deliveryPreviewError = ref('')
+const deliveryPreviewDetail = ref({})
+const deliveryPreviewSourceOrder = ref({})
+const deliveryPreviewQrImage = ref('')
 const deliveryQrPopup = ref(null)
 const deliveryQrLoading = ref(false)
 const deliveryQrDetail = ref({})
@@ -1601,6 +1691,29 @@ const processDestinationLabel = computed(() => processSelectedDestination.value 
 const processSelectedCount = computed(() => processAvailableDetails.value.filter((item) => item.selected && Number(item.deliveryQty) > 0).length)
 const deliveryQrTitle = computed(() => firstText(orderNo(deliveryQrDetail.value), deliveryQrDetail.value.purchaseOrderNo, deliveryQrDetail.value.purchase_order_no, '已发货订单'))
 const deliveryQrDeliveryNo = computed(() => firstText(deliveryQrDetail.value.deliveryNo, deliveryQrDetail.value.delivery_no, '-'))
+const deliveryPreviewRows = computed(() => deliveryPreviewDetailRows(deliveryPreviewDetail.value))
+const deliveryPreviewNo = computed(() => deliveryPreviewValue(deliveryPreviewDetail.value, 'deliveryNo', 'delivery_no', 'shipmentNo', 'shipment_no', 'id'))
+const deliveryPreviewOrderNo = computed(() => firstText(
+  deliveryPreviewRawValue(deliveryPreviewDetail.value, 'purchaseOrderNo', 'purchase_order_no', 'orderNo', 'order_no'),
+  orderNo(deliveryPreviewSourceOrder.value),
+  '-'
+))
+const deliveryPreviewSupplierName = computed(() => firstText(
+  deliveryPreviewRawValue(deliveryPreviewDetail.value, 'partnerName', 'partner_name', 'supplierName', 'supplier_name'),
+  supplierOrderSupplierName(deliveryPreviewSourceOrder.value),
+  '-'
+))
+const deliveryPreviewStatusLabel = computed(() => deliveryPreviewStatus(deliveryPreviewDetail.value))
+const deliveryPreviewLogisticsNo = computed(() => deliveryPreviewValue(deliveryPreviewDetail.value, 'logisticsNo', 'logistics_no', 'trackingNo', 'tracking_no'))
+const deliveryPreviewDeliveryTime = computed(() => deliveryPreviewDateTime(deliveryPreviewDetail.value, 'deliveryTime', 'delivery_time', 'shippedAt', 'shipped_at'))
+const deliveryPreviewExpectedArrivalTime = computed(() => deliveryPreviewDateTime(deliveryPreviewDetail.value, 'expectedArrivalTime', 'expected_arrival_time', 'expectedArrivalAt', 'expected_arrival_at'))
+const deliveryPreviewTotalQuantity = computed(() => displayQuantity(
+  toNumber(deliveryPreviewDetail.value.deliveryQty ?? deliveryPreviewDetail.value.delivery_qty) ||
+  deliveryPreviewRows.value.reduce((sum, detail) => sum + toNumber(detail.deliveryQty ?? detail.delivery_qty ?? detail.quantity), 0)
+))
+const deliveryPreviewDestination = computed(() => deliveryPreviewDestinationText(deliveryPreviewDetail.value))
+const deliveryPreviewRemark = computed(() => deliveryPreviewValue(deliveryPreviewDetail.value, 'remark', 'deliveryRemark', 'delivery_remark'))
+const deliveryPreviewFooterText = computed(() => deliveryPreviewError.value || `共 ${deliveryPreviewRows.value.length} 条发货明细`)
 const processBuyerName = computed(() => firstText(
   processOrder.value.buyerName,
   processOrder.value.buyer_name,
@@ -5346,20 +5459,29 @@ async function loadSupplierPurchaseOrderForAction(order = {}) {
 
 async function openOrderPreview(order = {}) {
   if (orderPreviewLoading.value) return
-  resetOrderProcess()
-  orderProcessReadonly.value = true
-  processOrder.value = getObject(order)
+  closeDeliveryPreview(false)
+  deliveryPreviewSourceOrder.value = getObject(order)
+  deliveryPreviewDetail.value = {}
+  deliveryPreviewError.value = ''
+  deliveryPreviewQrImage.value = ''
   orderPreviewLoading.value = true
-  orderProcessLoading.value = true
+  deliveryPreviewLoading.value = true
   await nextTick()
-  orderProcessPopup.value?.open?.('center')
+  deliveryPreviewPopup.value?.open?.('center')
   try {
-    const result = await loadSupplierPurchaseOrderForAction(order)
-    processOrder.value = result.order
+    const detail = await loadLatestOrderDeliveryDetail(order)
+    if (!Object.keys(getObject(detail)).length) throw new Error('未找到当前订单的 ERP 发货单')
+    deliveryPreviewDetail.value = getObject(detail)
+    const url = supplierDeliveryQrContent(detail, {
+      ...getObject(order),
+      purchaseOrderId: supplierOrderErpId(order)
+    })
+    deliveryPreviewQrImage.value = await buildDeliveryQrImage(url)
   } catch (error) {
-    uni.showToast({ title: error?.message || '订单预览加载失败', icon: 'none' })
+    deliveryPreviewError.value = error?.message || '发货单预览加载失败'
+    uni.showToast({ title: deliveryPreviewError.value, icon: 'none' })
   } finally {
-    orderProcessLoading.value = false
+    deliveryPreviewLoading.value = false
     orderPreviewLoading.value = false
   }
 }
@@ -5411,6 +5533,67 @@ function deliveryQrRawUrl(delivery = {}) {
   const token = firstText(delivery.qrToken, delivery.qr_token, delivery.token)
   if (!token) return ''
   return `/scan/supplier-delivery?token=${encodeURIComponent(token)}&version=${deliveryQrVersion(delivery)}`
+}
+
+function deliveryPreviewRawValue(source = {}, ...keys) {
+  return firstText(...keys.map((key) => getObject(source)[key]))
+}
+
+function deliveryPreviewValue(source = {}, ...keys) {
+  return deliveryPreviewRawValue(source, ...keys) || '-'
+}
+
+function deliveryPreviewDateTime(source = {}, ...keys) {
+  const value = firstText(...keys.map((key) => getObject(source)[key]))
+  return value ? formatDateTimeText(value) : '-'
+}
+
+function deliveryPreviewStatus(delivery = {}) {
+  const status = firstText(delivery.status, delivery.statusCode, delivery.status_code).toLowerCase()
+  const arrivalStatus = firstText(delivery.arrivalStatus, delivery.arrival_status).toLowerCase()
+  if (status === 'cancelled' || arrivalStatus === 'cancelled') return '已取消'
+  if (arrivalStatus === 'arrival_rejected') return '已拒收'
+  if (status === 'received' || arrivalStatus === 'arrival_confirmed') return '已收货'
+  if (status === 'partial_received' || arrivalStatus === 'partial_arrival_confirmed') return '部分收货'
+  return firstText(delivery.statusLabel, delivery.status_label, delivery.deliveryStatusLabel, delivery.delivery_status_label, '已发货')
+}
+
+function deliveryPreviewDestinationText(delivery = {}) {
+  const destination = firstText(delivery.receiveSiteName, delivery.receive_site_name, delivery.receiverPartnerName, delivery.receiver_partner_name)
+  const address = firstText(delivery.receiverAddress, delivery.receiver_address)
+  return [destination, address].filter(Boolean).join(' · ') || '-'
+}
+
+function deliveryPreviewDetailRows(delivery = {}) {
+  return [
+    ...getArray(delivery.detailList),
+    ...getArray(delivery.detail_list),
+    ...getArray(delivery.details),
+    ...getArray(delivery.rows),
+    ...getArray(delivery.items)
+  ].map(getObject).filter((item) => Object.keys(item).length)
+}
+
+function deliveryPreviewDetailKey(detail = {}, index = 0) {
+  return firstText(
+    detail.id,
+    detail.deliveryDetailId,
+    detail.delivery_detail_id,
+    detail.purchaseOrderDetailId,
+    detail.purchase_order_detail_id,
+    detail.materialNo,
+    detail.material_no,
+    `delivery-detail:${index}`
+  )
+}
+
+function deliveryPreviewDetailValue(detail = {}, ...keys) {
+  return firstText(...keys.map((key) => getObject(detail)[key])) || '-'
+}
+
+function deliveryPreviewQuantity(detail = {}, ...keys) {
+  const value = firstText(...keys.map((key) => getObject(detail)[key]))
+  return value ? displayQuantity(value) : '0'
 }
 
 function qrFileSystemCall(fileSystem, method, options) {
@@ -5496,6 +5679,21 @@ function closeDeliveryQr() {
   releaseDeliveryQrImage(deliveryQrImage.value)
   deliveryQrImage.value = ''
   deliveryQrPopup.value?.close?.()
+}
+
+function closeDeliveryPreview(closePopup = true) {
+  releaseDeliveryQrImage(deliveryPreviewQrImage.value)
+  deliveryPreviewQrImage.value = ''
+  deliveryPreviewError.value = ''
+  if (closePopup) deliveryPreviewPopup.value?.close?.()
+}
+
+async function exportDeliveryPreviewExcel() {
+  await exportOrderExcel(deliveryPreviewSourceOrder.value)
+}
+
+function printDeliveryPreview() {
+  uni.showToast({ title: '请前往 Web 端进行打印', icon: 'none' })
 }
 
 async function openOrderDeliveryQr(order = {}) {
@@ -6385,8 +6583,8 @@ onShow(() => {
 .status-pill { flex:0 0 auto; align-self:flex-start; padding:5rpx 12rpx; border-radius:999rpx; background:#eff6ff; border:1rpx solid #bfdbfe; color:#2563eb; font-size:20rpx; font-weight:900; }
 .supplier-order-actions { padding:0 16rpx 16rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12rpx; }
 .supplier-order-actions button { height:64rpx; min-height:64rpx; margin:0; padding:0 16rpx; border-radius:10rpx; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:900; }
-.supplier-order-actions.shipped-actions { grid-template-columns:repeat(3, minmax(0, 1fr)); }
-.supplier-order-actions.shipped-actions button { padding:0 10rpx; font-size:22rpx; }
+.supplier-order-actions.shipped-actions { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+.supplier-order-actions.shipped-actions button { padding:0 6rpx; gap:5rpx; font-size:19rpx; white-space:nowrap; }
 .shipment-button { border:1rpx solid #2f6f5f; background:#2f6f5f; color:#fff; }
 .exception-button { border:1rpx solid #fca5a5; background:#fff; color:#dc2626; }
 .preview-button,.qr-button,.export-button { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
@@ -6551,6 +6749,43 @@ onShow(() => {
 .order-process-footer { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; }
 .order-process-footer button { width:100%; height:74rpx; min-height:74rpx; margin:0; border:0; border-radius:12rpx; background:#2f6f5f; color:#fff; display:flex; align-items:center; justify-content:center; gap:9rpx; font-size:26rpx; font-weight:900; }
 .order-process-footer button[disabled] { background:#94b0a9; color:#fff; opacity:1; }
+.delivery-preview-dialog { width:min(1420rpx, calc(100vw - 40rpx)); height:min(1220rpx, calc(100vh - 80rpx)); border-radius:22rpx; background:#f8fafc; box-shadow:0 30rpx 80rpx rgba(15,23,42,.25); overflow:hidden; display:flex; flex-direction:column; }
+.delivery-preview-head { flex:0 0 auto; padding:24rpx 30rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:flex-start; justify-content:space-between; gap:20rpx; }
+.delivery-preview-head > view { min-width:0; display:grid; gap:5rpx; }
+.delivery-preview-head text:first-child { color:#0f172a; font-size:31rpx; line-height:1.3; font-weight:900; }
+.delivery-preview-head text:last-child { color:#64748b; font-size:22rpx; }
+.delivery-preview-scroll { flex:1 1 0; min-height:0; height:0; }
+.delivery-preview-state { margin:22rpx; padding:44rpx 20rpx; border:1rpx dashed #cbd5e1; border-radius:14rpx; background:#fff; color:#64748b; font-size:23rpx; text-align:center; }
+.delivery-preview-state.error { border-color:#fecaca; background:#fff1f2; color:#dc2626; }
+.delivery-print-sheet { margin:22rpx; padding:22rpx; border:1rpx solid #d5e0ec; border-radius:16rpx; background:#fff; box-sizing:border-box; }
+.delivery-print-heading { padding-bottom:18rpx; border-bottom:4rpx solid #2f6f5f; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
+.delivery-print-heading > view:first-child { min-width:0; display:grid; gap:6rpx; }
+.delivery-print-heading > view:first-child text:first-child { color:#2f6f5f; font-size:36rpx; font-weight:900; }
+.delivery-print-heading > view:first-child text:last-child { color:#334155; font-size:25rpx; font-weight:900; word-break:break-all; }
+.delivery-print-qr { flex:0 0 150rpx; width:150rpx; display:grid; justify-items:center; gap:6rpx; }
+.delivery-print-qr image { width:128rpx; height:128rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; }
+.delivery-print-qr text { color:#64748b; font-size:18rpx; text-align:center; }
+.delivery-preview-summary { margin-top:18rpx; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1rpx solid #dbe4ef; border-left:1rpx solid #dbe4ef; }
+.delivery-preview-summary view { min-width:0; padding:13rpx 14rpx; border-right:1rpx solid #dbe4ef; border-bottom:1rpx solid #dbe4ef; box-sizing:border-box; }
+.delivery-preview-summary view.wide { grid-column:span 2; }
+.delivery-preview-summary text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-preview-summary text:first-child { color:#64748b; font-size:20rpx; }
+.delivery-preview-summary text:last-child { margin-top:5rpx; color:#0f172a; font-size:23rpx; font-weight:900; }
+.delivery-preview-table-scroll { width:100%; margin-top:20rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; box-sizing:border-box; }
+.delivery-preview-table { min-width:1500rpx; }
+.delivery-preview-row { min-height:60rpx; display:grid; grid-template-columns:80rpx 170rpx 180rpx 170rpx 160rpx 190rpx 130rpx 80rpx 130rpx 130rpx 130rpx 130rpx; border-bottom:1rpx solid #dbe4ef; }
+.delivery-preview-row:last-child { border-bottom:0; }
+.delivery-preview-row text { min-width:0; padding:13rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.delivery-preview-row text:last-child { border-right:0; }
+.delivery-preview-row-head { background:#eef3f8; }
+.delivery-preview-row-head text { color:#475569; font-weight:900; }
+.delivery-preview-qr-note { margin-top:12rpx; color:#64748b; font-size:21rpx; }
+.delivery-preview-footer { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:center; justify-content:flex-end; gap:12rpx; }
+.delivery-preview-footer > text { flex:1; min-width:0; color:#dc2626; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.delivery-preview-footer button { flex:0 0 auto; min-width:126rpx; height:64rpx; min-height:64rpx; margin:0; padding:0 18rpx; border-radius:11rpx; display:flex; align-items:center; justify-content:center; gap:7rpx; font-size:23rpx; font-weight:900; }
+.delivery-preview-footer button.secondary { border:1rpx solid #dbe4ef; background:#fff; color:#334155; }
+.delivery-preview-footer button.primary { border:0; background:#2f6f5f; color:#fff; }
+.delivery-preview-footer button[disabled] { opacity:.55; }
 .delivery-qr-dialog { width:min(650rpx, calc(100vw - 52rpx)); border-radius:20rpx; background:#fff; box-shadow:0 28rpx 70rpx rgba(15,23,42,.25); overflow:hidden; }
 .delivery-qr-head { padding:20rpx 22rpx; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
 .delivery-qr-head > view { min-width:0; display:grid; gap:4rpx; }
@@ -6692,6 +6927,15 @@ onShow(() => {
   .process-detail-item { align-items:flex-start; }
   .process-qty { flex-basis:126rpx; }
   .process-qty input { width:126rpx; }
+  .delivery-preview-dialog { width:calc(100vw - 32rpx); height:82vh; max-height:calc(100vh - 180rpx); border-radius:18rpx; }
+  .delivery-preview-head { padding:20rpx 22rpx; }
+  .delivery-print-sheet { margin:16rpx; padding:18rpx; }
+  .delivery-print-heading { display:block; }
+  .delivery-print-qr { margin-top:14rpx; }
+  .delivery-preview-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .delivery-preview-footer { flex-wrap:wrap; justify-content:flex-start; }
+  .delivery-preview-footer > text { flex:1 0 100%; }
+  .delivery-preview-footer button { flex:1 1 0; min-width:0; padding:0 10rpx; font-size:21rpx; }
   .order-status-dialog { width:calc(100vw - 44rpx); }
   .order-status-form { grid-template-columns:1fr; }
   .order-status-submit { width:100%; }

@@ -77,6 +77,17 @@ import { computed, ref } from 'vue'
 const popup = ref(null)
 const selectedWidget = ref({})
 const expandedRows = ref({})
+const AMOUNT_TREE_FALLBACK_COLUMNS = [
+  { key: 'node', label: '层级对象' },
+  { key: 'supplierName', label: '供应商' },
+  { key: 'supplierStatus', label: '接单状态' },
+  { key: 'quantity', label: '数量' },
+  { key: 'amount', label: '金额' },
+  { key: 'amountSource', label: '金额来源' },
+  { key: 'reconciliationStatus', label: '对账状态' },
+  { key: 'reconciliationProgress', label: '对账进度' },
+  { key: 'reconcileStatementNo', label: '对账单号' }
+]
 
 function record(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
@@ -112,13 +123,13 @@ function normalizeColumn(column = {}, index = 0) {
 }
 
 function inferColumns(rows = []) {
+  const rowKeys = new Set(rows.flatMap((row) => Object.keys(record(row))))
+  const prioritizedColumns = AMOUNT_TREE_FALLBACK_COLUMNS.filter((column) => rowKeys.has(column.key))
+  if (prioritizedColumns.length) return prioritizedColumns
   const firstRow = record(rows[0])
   const keys = Object.keys(firstRow).filter((key) => !['children', 'rowKind', 'row_kind'].includes(key)).slice(0, 6)
   if (keys.length) return keys.map((key, index) => normalizeColumn({ key, label: index === 0 ? '层级对象' : key }, index))
-  return [
-    { key: 'node', label: '层级对象' },
-    { key: 'amount', label: '金额' }
-  ]
+  return AMOUNT_TREE_FALLBACK_COLUMNS.filter((column) => ['node', 'amount'].includes(column.key))
 }
 
 function amountTreeRowKind(row = {}) {

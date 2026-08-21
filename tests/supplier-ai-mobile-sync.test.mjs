@@ -131,8 +131,12 @@ test("mobile supplier AI shipment registration resolves ERP orders before openin
 });
 
 test("mobile supplier AI exposes shipped-order preview qr and export actions", () => {
-  assert.match(pageSource, /supplierOrderIsShipped\(order\)[\s\S]*?预览[\s\S]*?二维码[\s\S]*?导出 Excel/, "shipped supplier order cards should expose the web actions on mobile");
-  assert.match(pageSource, /async function openOrderPreview\(order = \{\}\)[\s\S]*?orderProcessReadonly\.value = true[\s\S]*?loadSupplierPurchaseOrderForAction\(order\)/, "preview should open the readonly order detail flow");
+  assert.match(pageSource, /supplierOrderIsShipped\(order\)[\s\S]*?预览发货单[\s\S]*?二维码[\s\S]*?导出 Excel/, "shipped supplier order cards should expose the web delivery actions on mobile");
+  assert.match(pageSource, /ref="deliveryPreviewPopup"[\s\S]*?发货单预览[\s\S]*?供应商发货单[\s\S]*?采购订单号[\s\S]*?发货总数/, "preview should render the web-style delivery document sheet");
+  assert.match(pageSource, /明细列|序号[\s\S]*?模具号[\s\S]*?物料号[\s\S]*?物料名称[\s\S]*?零件号[\s\S]*?规格\/型号[\s\S]*?本次发货[\s\S]*?待收货/, "delivery preview should expose the web delivery detail columns");
+  assert.match(pageSource, /async function openOrderPreview\(order = \{\}\)[\s\S]*?deliveryPreviewPopup\.value\?\.open\?\.?\('center'\)[\s\S]*?loadLatestOrderDeliveryDetail\(order\)/, "preview should load the ERP delivery document instead of the readonly order detail flow");
+  assert.match(pageSource, /function printDeliveryPreview\(\)[\s\S]*?请前往 Web 端进行打印/, "mobile print action should direct users to the web side");
+  assert.doesNotMatch(pageSource, /window\.print|contentWindow\.print|frameWindow\.print/, "mobile delivery preview must not invoke browser printing");
   assert.match(pageSource, /ref="deliveryQrPopup"[\s\S]*?deliveryQrImage[\s\S]*?发货单号/, "QR action should render the QR image and delivery number");
   assert.doesNotMatch(pageSource, /复制链接|打开详情页/, "QR popup should not expose link-copy or in-app detail actions");
   assert.doesNotMatch(pageSource, /scanDeliveryQrCode|scanSupplierDeliveryCode|扫一扫/, "mobile supplier order center should not expose camera scan entry");

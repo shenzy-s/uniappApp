@@ -821,10 +821,6 @@
                   <uni-icons type="gear" size="15" color="#475569" />
                   <text>库存查询</text>
                 </button>
-                <button v-if="!isOutsourceOnlyBuyer" class="quick-action-btn" @click="sendSuggestedPrompt('查询 M250238 项目总金额')">
-                  <uni-icons type="search" size="15" color="#475569" />
-                  <text>费用查询</text>
-                </button>
               </view>
               <textarea
                 v-model="inputText"
@@ -1473,35 +1469,30 @@ const defaultBuyerReceiveSites = [
 ]
 const basePurchasePromptGroups = [
   {
-    title: '项目对话',
+    title: '项目全流程查询',
     prompts: [
-      '问一下青岛韩跃 M250238-P4 这单接不接',
-      '订单 PO20260716007 货发了吗？',
-      '订单 PO20260716007 的物流单号是多少？'
-    ]
-  },
-  {
-    title: '通用对话',
-    prompts: [
-      '我要拆单',
-      '说明一下待接单和催单中的区别'
+      '查询 M250238 项目总览'
     ]
   },
   {
     title: '采购状态查询',
     prompts: [
-      '查一下 M250238-P4 的钢料采购状态',
-      '查看 M250238-P4 的采购订单到货进度',
-      '青岛韩跃当前有哪些未完成订单？',
-      '查看我负责的待接单采购订单',
-      '哪些钢料订单交期临近？'
+      '查 M250238-P4 采购状态',
+      '查看我负责的采购订单'
     ]
   },
   {
     title: '金额与费用查询',
     prompts: [
-      '查询 M250238 项目总金额',
-      '查询 PO20260814001 采购订单金额'
+      '查询 M250238 项目总金额'
+    ]
+  },
+  {
+    title: '零件状态查询',
+    prompts: [
+      '查 M250238-P4 U2-13 当前状态',
+      '查 M250238-P4 U2-13 供应商及交期',
+      'M250238-P4 U2-13 会不会延期？'
     ]
   },
   {
@@ -1509,8 +1500,7 @@ const basePurchasePromptGroups = [
     prompts: [
       '查看仓库列表',
       '查 M250238-P4 在哪些仓库，有多少库存',
-      '查看物料库 M250238-P4 的零件明细',
-      '查看半成品库 M250238-P4 的库存明细'
+      '查看物料库 M250238-P4 的零件明细'
     ]
   }
 ]
@@ -4857,9 +4847,70 @@ function isQuoteWorkbenchRow(todo = {}) {
   return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
 }
 
-function todoQuoteReadyForConfirmation(todo = {}) {
+function todoHasQuotedCandidate(todo = {}) {
+  return todoQuoteCandidates(todo).some((candidate) => candidate.hasQuote)
+}
+
+function todoHasQuoteReplySummary(todo = {}) {
+  const records = workbenchSourceRecords(todo)
+  if (firstPositiveNumber(records, [
+    'quotedCount',
+    'quoted_count',
+    'replyCount',
+    'reply_count',
+    'submittedQuoteCount',
+    'submitted_quote_count',
+    'supplierQuotedCount',
+    'supplier_quoted_count'
+  ])) {
+    return true
+  }
+  if (firstRecordText(records, [
+    'replySummary',
+    'reply_summary',
+    'quoteReplySummary',
+    'quote_reply_summary',
+    'supplierReplySummary',
+    'supplier_reply_summary',
+    'quoteSummary',
+    'quote_summary'
+  ])) {
+    return true
+  }
+  return recordArrayByKeys(records, [
+    'quoteReplies',
+    'quote_replies',
+    'replySummaries',
+    'reply_summaries',
+    'quoteSummaryRows',
+    'quote_summary_rows'
+  ]).length > 0
+}
+
+function todoInQuoteCompareStage(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
-  return states.some((value) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(value) || value.includes('已报价'))
+  return states.some((value) => (
+    value === 'quote' ||
+    value === 'inquiry' ||
+    [
+      'quote_collecting',
+      'awaiting_backend_order',
+      'quote_expired',
+      'quote_replied',
+      'quote_submitted',
+      'quoted',
+      'submitted_to_erp',
+      'quote_submitted_to_erp'
+    ].includes(value) ||
+    value.includes('待报价') ||
+    value.includes('已报价') ||
+    value.includes('询价') ||
+    value.includes('报价')
+  ))
+}
+
+function todoQuoteReadyForConfirmation(todo = {}) {
+  return todoInQuoteCompareStage(todo) && (todoHasQuotedCandidate(todo) || todoHasQuoteReplySummary(todo))
 }
 
 function todoNeedsPriceApprovalSubmission(todo = {}) {

@@ -261,7 +261,6 @@
                 <button class="quick-action-btn" @click="sendSuggestedPrompt('采购状态查询')"><uni-icons type="search" size="15" color="#475569" /><text>采购状态查询</text></button>
                 <button class="quick-action-btn" @click="sendSuggestedPrompt('异常上报')"><uni-icons type="compose" size="15" color="#475569" /><text>异常上报</text></button>
                 <button class="quick-action-btn" @click="sendSuggestedPrompt('库存查询')"><uni-icons type="gear" size="15" color="#475569" /><text>库存查询</text></button>
-                <button class="quick-action-btn" @click="sendSuggestedPrompt('查询 M250238 项目总金额')"><uni-icons type="search" size="15" color="#475569" /><text>费用查询</text></button>
               </view>
               <textarea v-model="inputText" class="home-input" auto-height maxlength="-1" confirm-type="send" placeholder="可查询采购订单、审批风险、采购异常或库存..." placeholder-class="home-input-placeholder" @confirm="sendMessage" />
               <button class="round-send-btn" :disabled="!canSend" @click="sendMessage"><uni-icons type="up" size="22" color="#fff" /></button>
@@ -635,35 +634,30 @@ const modeItems = [
 ]
 const purchaseManagerPromptGroups = [
   {
-    title: '项目对话',
+    title: '项目全流程查询',
     prompts: [
-      '问一下青岛韩跃 M250238-P4 这单接不接',
-      '订单 PO20260716007 货发了吗？',
-      '订单 PO20260716007 的物流单号是多少？'
-    ]
-  },
-  {
-    title: '通用对话',
-    prompts: [
-      '我要拆单',
-      '说明一下待接单和催单中的区别'
+      '查询 M250238 项目总览'
     ]
   },
   {
     title: '采购状态查询',
     prompts: [
-      '查一下 M250238-P4 的钢料采购状态',
-      '查看 M250238-P4 的采购订单到货进度',
-      '青岛韩跃当前有哪些未完成订单？',
-      '查看我负责的待接单采购订单',
-      '哪些钢料订单交期临近？'
+      '查 M250238-P4 采购状态',
+      '查看我负责的采购订单'
     ]
   },
   {
     title: '金额与费用查询',
     prompts: [
-      '查询 M250238 项目总金额',
-      '查询 PO20260814001 采购订单金额'
+      '查询 M250238 项目总金额'
+    ]
+  },
+  {
+    title: '零件状态查询',
+    prompts: [
+      '查 M250238-P4 U2-13 当前状态',
+      '查 M250238-P4 U2-13 供应商及交期',
+      'M250238-P4 U2-13 会不会延期？'
     ]
   },
   {
@@ -671,8 +665,7 @@ const purchaseManagerPromptGroups = [
     prompts: [
       '查看仓库列表',
       '查 M250238-P4 在哪些仓库，有多少库存',
-      '查看物料库 M250238-P4 的零件明细',
-      '查看半成品库 M250238-P4 的库存明细'
+      '查看物料库 M250238-P4 的零件明细'
     ]
   }
 ]
