@@ -595,6 +595,30 @@ export const productionPlannerAiConversationApi = {
     }
   },
 
+  async getMaterialHandoffReminderConfig() {
+    try {
+      const data = await http.get('/production/preplanOrder/material-handoff/reminder-config')
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || 'success'
+      })
+    } catch (error) {
+      return failure(error, '读取备料提醒时间失败')
+    }
+  },
+
+  async updateMaterialHandoffReminderConfig(reminderTime) {
+    try {
+      const data = await http.put('/production/preplanOrder/material-handoff/reminder-config', { reminderTime })
+      return success(data?.data || data, {
+        code: data?.code ?? 200,
+        message: data?.msg || data?.message || '备料提醒时间已保存'
+      })
+    } catch (error) {
+      return failure(error, '保存备料提醒时间失败')
+    }
+  },
+
   async submitSchedulingAction(sessionId, payload = {}) {
     try {
       const data = await caigouRequest({

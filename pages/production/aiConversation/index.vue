@@ -1917,6 +1917,7 @@
           <text>{{ preplanDialogToolbarText(activePreplanSection) }}</text>
           <view v-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-actions">
             <button @click="preplanDueOpen = !preplanDueOpen">委外交期</button>
+            <button @click="showPreplanOperationSelectTip">添加委外</button>
           </view>
           <text v-else-if="activePreplanSection.extra">{{ activePreplanSection.extra }}</text>
         </view>
@@ -1947,43 +1948,54 @@
                 <text>失败 {{ preplanDueTaskNumber(preplanDueTask, 'failedCount', 'failed_count') }}</text>
               </view>
             </view>
-            <view v-for="(row, index) in activePreplanRows" :key="`approval-${index}`" class="preplan-approval-card">
-              <view class="preplan-approval-head">
-                <text>{{ costSheetPreplanRowTitle(row) }}</text>
-                <text>{{ costSheetApprovalStatusText(row) }}</text>
-              </view>
-              <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
-              <label class="preplan-reason-field">
-                <text>本工单委外交期</text>
-                <picker mode="date" :value="preplanDueDateForRow(row) || preplanDefaultDueDate" @change="changePreplanDueDate(row, $event)">
-                  <view :class="effectivePreplanDueDate(row) ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
-                    {{ effectivePreplanDueDate(row) || '年 / 月 / 日' }}
+            <view class="preplan-approval-group-list">
+              <view v-for="group in activeApprovalGroups" :key="group.key" class="preplan-approval-group">
+                <view class="preplan-approval-group-head" @click="toggleSkippedGroup(group.key)">
+                  <view>
+                    <text>模具号：{{ group.moldNo }}</text>
+                    <text>{{ group.rows.length }} 个预排产工单，{{ group.itemCount }} 项委外工序</text>
                   </view>
-                </picker>
-              </label>
-              <text class="preplan-due-status">{{ preplanDueDateForRow(row) ? '已单独设置交期' : (preplanDefaultDueDate ? '使用默认交期' : '待填写交期') }}</text>
-              <label class="preplan-reason-field">
-                <text>委外原因</text>
-                <input :value="costSheetApprovalReason(row)" disabled />
-              </label>
-              <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
-                <button
-                  v-for="(operation, opIndex) in costSheetPreplanOperations(row)"
-                  :key="`approval-op-${index}-${opIndex}`"
-                  :class="costSheetOperationSuggested(row, operation) ? 'preplan-operation-choice active' : 'preplan-operation-choice'"
-                >
-                  {{ costSheetOperationText(operation) }}
-                </button>
+                  <view>
+                    <text v-if="group.dueDate">交期：{{ group.dueDate }}</text>
+                    <uni-icons :type="openedSkippedGroups.includes(group.key) ? 'up' : 'down'" size="15" color="#2563eb" />
+                  </view>
+                </view>
+                <view v-if="openedSkippedGroups.includes(group.key)" class="preplan-approval-order-list">
+                  <view v-for="(row, index) in group.rows" :key="`approval-${group.key}-${index}`" class="preplan-approval-card">
+                    <view class="preplan-approval-head">
+                      <view>
+                        <text>{{ costSheetApprovalOrderTitle(row) }}</text>
+                        <text>{{ costSheetApprovalScopeSummary(row) }}</text>
+                      </view>
+                      <view>
+                        <text>委外 {{ costSheetSelectedOutsourceItems(row).length }} 项</text>
+                      </view>
+                    </view>
+                    <view class="preplan-approval-detail">
+                      <text class="preplan-approval-process">{{ costSheetApprovalProcessText(row) }}</text>
+                      <label class="preplan-reason-field">
+                        <text>委外原因</text>
+                        <view class="preplan-reason-value">{{ costSheetApprovalReason(row) }}</view>
+                      </label>
+                      <view v-if="costSheetPreplanOperations(row).length" class="preplan-operation-choice-list">
+                        <button
+                          v-for="(operation, opIndex) in costSheetPreplanOperations(row)"
+                          :key="`approval-op-${group.key}-${index}-${opIndex}`"
+                          :class="costSheetOperationSelected(row, operation, opIndex) ? 'preplan-operation-choice active' : 'preplan-operation-choice'"
+                          @click.stop="togglePreplanOperationSelection(row, operation, opIndex)"
+                        >
+                          {{ costSheetOperationText(operation) }}
+                        </button>
+                      </view>
+                      <view v-else class="preplan-operation-empty">暂无可选择工序</view>
+                      <view class="preplan-approval-actions">
+                        <button @click.stop="togglePreplanWholeOutsource(row)">{{ costSheetApprovalWholeSelected(row) ? '取消委外' : '设为整体委外' }}</button>
+                        <button @click.stop="clearPreplanOperationSelection(row)">删除建议</button>
+                      </view>
+                    </view>
+                  </view>
+                </view>
               </view>
-            </view>
-            <view class="preplan-approval-footer">
-              <button
-                :class="canSubmitPreplanDue || preplanDueSubmitting ? 'preplan-due-submit active' : 'preplan-due-submit'"
-                :disabled="!canSubmitPreplanDue || preplanDueSubmitting"
-                @click="submitPreplanDueConfirmation"
-              >
-                {{ preplanDueSubmitting ? preplanDueSubmitText : '确认交期' }}
-              </button>
             </view>
           </view>
           <view v-else-if="activePreplanSection.variant === 'session'" class="preplan-dialog-section preplan-session-section">
@@ -2121,6 +2133,86 @@
             </view>
           </view>
         </scroll-view>
+        <view v-if="activePreplanRows.length && activePreplanSection.variant === 'approval'" class="preplan-approval-footer">
+          <button class="preplan-footer-action" :disabled="preplanDueSubmitting" @click="openPreplanMaterialReminderEditor">
+            备料提醒：{{ preplanMaterialReminderTime || '18:00' }}
+          </button>
+          <button class="preplan-footer-action" :disabled="preplanDueSubmitting" @click="openPreplanScheduleTriggerEditor">
+            排产时间：{{ preplanScheduleTriggerText() }}
+          </button>
+          <button
+            :class="canSubmitPreplanDue || preplanDueSubmitting ? 'preplan-due-submit active' : 'preplan-due-submit'"
+            :disabled="!canSubmitPreplanDue || preplanDueSubmitting"
+            @click="submitPreplanDueConfirmation"
+          >
+            {{ preplanDueSubmitting ? preplanDueSubmitText : '确认审批并批量排程' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="preplanMaterialReminderDialog" type="center" background-color="transparent">
+      <view class="preplan-mini-dialog">
+        <view class="preplan-mini-head">
+          <view>
+            <text>物料班次提醒</text>
+            <text>设置每日提前备料时间</text>
+          </view>
+          <button @click="closePreplanMaterialReminderEditor">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <view class="preplan-mini-body">
+          <label class="preplan-mini-field">
+            <text>白班内提醒时间</text>
+            <picker mode="time" :value="preplanMaterialReminderDraft" start="08:00" end="19:59" @change="changePreplanMaterialReminderDraft">
+              <view class="preplan-date-picker">{{ preplanMaterialReminderDraft || '18:00' }}</view>
+            </picker>
+            <text>确认审批并批量排程后立即通知当前所在班次物料；以后每天到达该时间，一次通知当晚夜班和次日白班所需物料。</text>
+          </label>
+        </view>
+        <view class="preplan-mini-footer">
+          <button @click="closePreplanMaterialReminderEditor">取消</button>
+          <button class="active" :disabled="preplanMaterialReminderSaving || !preplanMaterialReminderDraft" @click="savePreplanMaterialReminderTime">
+            {{ preplanMaterialReminderSaving ? '保存中...' : '确认时间' }}
+          </button>
+        </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="preplanScheduleTriggerDialog" type="center" background-color="transparent">
+      <view class="preplan-mini-dialog">
+        <view class="preplan-mini-head">
+          <view>
+            <text>预约排产时间</text>
+            <text>留空则立即执行</text>
+          </view>
+          <button @click="closePreplanScheduleTriggerEditor">
+            <image class="dialog-close-icon" src="/static/close.png" mode="aspectFit" />
+          </button>
+        </view>
+        <view class="preplan-mini-body">
+          <label class="preplan-mini-field">
+            <text>排产日期</text>
+            <picker mode="date" :value="preplanScheduleTriggerDraftDate" @change="changePreplanScheduleTriggerDraftDate">
+              <view :class="preplanScheduleTriggerDraftDate ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                {{ preplanScheduleTriggerDraftDate || '年 / 月 / 日' }}
+              </view>
+            </picker>
+          </label>
+          <label class="preplan-mini-field">
+            <text>排产时间</text>
+            <picker mode="time" :value="preplanScheduleTriggerDraftTime" @change="changePreplanScheduleTriggerDraftTime">
+              <view :class="preplanScheduleTriggerDraftTime ? 'preplan-date-picker' : 'preplan-date-picker placeholder'">
+                {{ preplanScheduleTriggerDraftTime || '--:--' }}
+              </view>
+            </picker>
+          </label>
+        </view>
+        <view class="preplan-mini-footer">
+          <button @click="clearPreplanScheduleTrigger">立即执行</button>
+          <button class="active" @click="savePreplanScheduleTrigger">确认时间</button>
+        </view>
       </view>
     </uni-popup>
 
@@ -2483,6 +2575,8 @@ const costSheetPreplanGranularityOptions = [
 ]
 const canConfirmCostSheetDue = computed(() => Boolean(costSheetDueDate.value && costSheetDueTime.value))
 const preplanDialog = ref(null)
+const preplanMaterialReminderDialog = ref(null)
+const preplanScheduleTriggerDialog = ref(null)
 const activePreplanSection = ref({})
 const selectedPreplanSessionId = ref('')
 const preplanSessionResult = ref(null)
@@ -2492,9 +2586,17 @@ const preplanSessionRequestToken = ref(0)
 const preplanDueOpen = ref(false)
 const preplanDefaultDueDate = ref('')
 const preplanDueDateMap = ref({})
+const preplanOperationSelectionMap = ref({})
 const preplanDueSubmitting = ref(false)
-const preplanDueSubmitText = ref('确认交期')
+const preplanDueSubmitText = ref('确认审批并批量排程')
 const preplanDueTask = ref(null)
+const preplanMaterialReminderTime = ref('18:00')
+const preplanMaterialReminderDraft = ref('18:00')
+const preplanMaterialReminderSaving = ref(false)
+const preplanScheduleTriggerDate = ref('')
+const preplanScheduleTriggerTime = ref('')
+const preplanScheduleTriggerDraftDate = ref('')
+const preplanScheduleTriggerDraftTime = ref('')
 const openedSkippedGroups = ref([])
 const awardDialog = ref(null)
 const activeAwardAction = ref({})
@@ -2883,6 +2985,7 @@ const selectedPickerRows = computed(() => {
 const activePreplanRows = computed(() => normalizeList(activePreplanSection.value?.rows))
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
 const activePreplanReasonGroups = computed(() => costSheetPreplanGroupRowsByReason(activePreplanRows.value))
+const activeApprovalGroups = computed(() => costSheetApprovalGroups(activePreplanRows.value))
 const activePreplanSessionOptions = computed(() => activePreplanRows.value.map(costSheetPreplanSessionRowId).filter(Boolean))
 const selectedPreplanSessionIndex = computed(() => Math.max(activePreplanSessionOptions.value.indexOf(selectedPreplanSessionId.value), 0))
 const canSubmitPreplanDue = computed(() => {
@@ -10671,11 +10774,15 @@ function openPreplanDialog(section = {}) {
   preplanDueOpen.value = section.variant === 'approval'
   preplanDefaultDueDate.value = ''
   preplanDueDateMap.value = {}
+  preplanOperationSelectionMap.value = {}
   preplanDueTask.value = null
+  preplanScheduleTriggerDate.value = ''
+  preplanScheduleTriggerTime.value = ''
   selectedPreplanSessionId.value = ''
   preplanSessionResult.value = null
   preplanSessionError.value = ''
   if (section.variant === 'approval') {
+    loadPreplanMaterialReminderTime()
     const nextDueMap = {}
     normalizeList(section.rows).forEach((row) => {
       const key = costSheetPreplanRowKey(row)
@@ -10684,12 +10791,15 @@ function openPreplanDialog(section = {}) {
       if (dueDate) nextDueMap[key] = dueDate
     })
     preplanDueDateMap.value = nextDueMap
+    preplanOperationSelectionMap.value = buildPreplanOperationSelectionMap(normalizeList(section.rows))
   }
   if (section.variant === 'session') {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
     if (selectedPreplanSessionId.value) loadPreplanSessionResult(selectedPreplanSessionId.value)
   }
-  openedSkippedGroups.value = []
+  openedSkippedGroups.value = section.variant === 'approval'
+    ? costSheetApprovalGroups(normalizeList(section.rows)).slice(0, 1).map((group) => group.key)
+    : []
   preplanDialog.value?.open?.()
 }
 function closePreplanDialog() {
@@ -10707,6 +10817,118 @@ function preplanDialogToolbarText(section = {}) {
 }
 function costSheetPreplanRowKey(row = {}) {
   return firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id, row.preplanNo, row.preplan_no)
+}
+function costSheetApprovalGroupKey(row = {}) {
+  const projectNo = firstText(row.projectNo, row.project_no, row.projectCode, row.project_code)
+  const moldNo = firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no)
+  return [projectNo, moldNo].filter(Boolean).join('::') || moldNo || projectNo || '未关联模具'
+}
+function costSheetApprovalGroupMoldNo(row = {}) {
+  return firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no, '未关联模具')
+}
+function costSheetApprovalGroups(rows = []) {
+  const groups = new Map()
+  normalizeList(rows).forEach((row) => {
+    const key = costSheetApprovalGroupKey(row)
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key: `approval-group-${key}`,
+        rawKey: key,
+        moldNo: costSheetApprovalGroupMoldNo(row),
+        rows: [],
+        itemCount: 0,
+        dueDate: ''
+      })
+    }
+    const group = groups.get(key)
+    group.rows.push(row)
+    group.itemCount += costSheetSelectedOutsourceItems(row).length
+    if (!group.dueDate) group.dueDate = costSheetApprovalDueDate(row)
+  })
+  return Array.from(groups.values())
+}
+function costSheetApprovalRowToggleKey(groupKey = '', row = {}, index = 0) {
+  return `${groupKey}::${costSheetPreplanRowKey(row) || index}`
+}
+function costSheetApprovalOrderTitle(row = {}) {
+  return costSheetPreplanRowTitle(row)
+}
+function costSheetApprovalPartText(row = {}) {
+  const project = firstText(row.projectNo, row.project_no, row.projectCode, row.project_code)
+  const part = firstText(row.partNo, row.part_no, row.partName, row.part_name, row.partCode, row.part_code)
+  const mold = costSheetApprovalGroupMoldNo(row)
+  return [project, part].filter(Boolean).join(' / ') || mold
+}
+function costSheetApprovalScopeSummary(row = {}) {
+  const selectedItems = costSheetSelectedOutsourceItems(row)
+  const operations = costSheetPreplanOperations(row)
+  if (!selectedItems.length) return '转内部正式排产'
+  if (operations.length && selectedItems.length >= operations.length) return '整体委外'
+  const names = selectedItems
+    .map((item) => {
+      const code = firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code)
+      const name = firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation, item.processName, item.process_name, item.name, item.process)
+      return [code, name].filter(Boolean).join(' / ')
+    })
+    .filter(Boolean)
+  return names.length ? `部分工序委外：${names.join('；')}` : `委外 ${selectedItems.length} 项`
+}
+function costSheetIsSyntheticApprovalReason(reason = '') {
+  const text = String(reason || '').trim()
+  if (!text || text === '-') return true
+  return [
+    '整体委外',
+    '部分工序委外',
+    '转内部正式排产',
+    '已识别委外工序',
+    '等待委外交期确认',
+    '随整批预排产转正式排产',
+    '暂不能转正式工单',
+    '暂不能转正式排产',
+    '生管审批选择了委外',
+    '生管审批选择委外',
+    '生管审批选择工序委外',
+    '生产审批选择委外',
+    '生产审批选择工序委外'
+  ].some((keyword) => text.includes(keyword))
+}
+function costSheetSplitApprovalReasons(reason = '') {
+  return String(reason || '')
+    .split(/[；;。]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+function costSheetApprovalReasonCandidates(row = {}) {
+  const collectItemReason = (item = {}) => firstText(
+    item.reason,
+    item.outsourceReason,
+    item.outsource_reason,
+    item.blockReason,
+    item.block_reason,
+    item.formalBlockReason,
+    item.formal_block_reason,
+    item.message,
+    item.remark,
+    item.note
+  )
+  return [
+    firstText(
+      row.outsourceReason,
+      row.outsource_reason,
+      row.formalBlockReason,
+      row.formal_block_reason,
+      row.blockReason,
+      row.block_reason,
+      row.skipReason,
+      row.skip_reason,
+      row.reason,
+      row.message,
+      row.remark,
+      row.note
+    ),
+    ...costSheetOutsourceItems(row).map(collectItemReason),
+    ...costSheetSelectedOutsourceItems(row).map(collectItemReason)
+  ]
 }
 function costSheetPreplanOrderId(row = {}) {
   return numberValue(firstText(row.preplanOrderId, row.preplan_order_id, row.preplanId, row.preplan_id, row.orderId, row.order_id, row.id), NaN)
@@ -10764,6 +10986,9 @@ function setPreplanDueDate(row = {}, value = '') {
 function changePreplanDueDate(row = {}, event) {
   setPreplanDueDate(row, datePickerValue(event))
 }
+function showPreplanOperationSelectTip() {
+  uni.showToast({ title: '请展开工单后选择委外工序', icon: 'none' })
+}
 function preplanDueTimeText(value) {
   const date = normalizeDateText(value)
   return date ? `${date}T00:00:00` : ''
@@ -10771,7 +10996,7 @@ function preplanDueTimeText(value) {
 function preplanConfirmableDueRows(rows = []) {
   return normalizeList(rows).filter((row) => {
     const preplanOrderId = costSheetPreplanOrderId(row)
-    return Number.isFinite(preplanOrderId) && costSheetOutsourceItems(row).length > 0
+    return Number.isFinite(preplanOrderId) && costSheetSelectedOutsourceItems(row).length > 0
   })
 }
 function buildPreplanDueItems(rows = []) {
@@ -10783,7 +11008,7 @@ function buildPreplanDueItems(rows = []) {
     const plannedDueTime = preplanDueTimeText(dueDate)
     const plannedDueDate = normalizeDateText(dueDate)
     const reason = costSheetApprovalReason(row)
-    return costSheetOutsourceItems(row).map((item) => ({
+    return costSheetSelectedOutsourceItems(row).map((item) => ({
       ...item,
       preplanOrderId,
       preplan_order_id: preplanOrderId,
@@ -10871,6 +11096,87 @@ function preplanDueReadCount(...values) {
     if (Number.isFinite(parsed)) return parsed
   }
   return 0
+}
+function preplanScheduleTriggerPayload() {
+  if (!preplanScheduleTriggerDate.value || !preplanScheduleTriggerTime.value) return ''
+  return `${preplanScheduleTriggerDate.value}T${preplanScheduleTriggerTime.value}:00`
+}
+function preplanScheduleTriggerText() {
+  return preplanScheduleTriggerPayload()
+    ? `${preplanScheduleTriggerDate.value} ${preplanScheduleTriggerTime.value}`
+    : '立即执行'
+}
+function openPreplanMaterialReminderEditor() {
+  preplanMaterialReminderDraft.value = preplanMaterialReminderTime.value || '18:00'
+  preplanMaterialReminderDialog.value?.open?.()
+}
+function closePreplanMaterialReminderEditor() {
+  preplanMaterialReminderDialog.value?.close?.()
+}
+function changePreplanMaterialReminderDraft(event) {
+  preplanMaterialReminderDraft.value = firstText(event?.detail?.value, event?.target?.value, event, preplanMaterialReminderDraft.value, '18:00')
+}
+async function loadPreplanMaterialReminderTime() {
+  const res = await productionPlannerAiConversationApi.getMaterialHandoffReminderConfig()
+  if (res.code !== API_CODE_SUCCESS && res.code !== 200) return
+  const value = firstText(record(res.data)?.reminderTime, record(res.data)?.reminder_time, '18:00')
+  preplanMaterialReminderTime.value = value
+  preplanMaterialReminderDraft.value = value
+}
+async function savePreplanMaterialReminderTime() {
+  const reminderTime = firstText(preplanMaterialReminderDraft.value)
+  if (!reminderTime) {
+    uni.showToast({ title: '请选择备料提醒时间', icon: 'none' })
+    return
+  }
+  preplanMaterialReminderSaving.value = true
+  try {
+    const res = await productionPlannerAiConversationApi.updateMaterialHandoffReminderConfig(reminderTime)
+    if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '保存失败')
+    const value = firstText(record(res.data)?.reminderTime, record(res.data)?.reminder_time, reminderTime)
+    preplanMaterialReminderTime.value = value
+    preplanMaterialReminderDraft.value = value
+    closePreplanMaterialReminderEditor()
+  } catch (error) {
+    toast.error(error?.message || '保存备料提醒时间失败')
+  } finally {
+    preplanMaterialReminderSaving.value = false
+  }
+}
+function openPreplanScheduleTriggerEditor() {
+  preplanScheduleTriggerDraftDate.value = preplanScheduleTriggerDate.value
+  preplanScheduleTriggerDraftTime.value = preplanScheduleTriggerTime.value
+  preplanScheduleTriggerDialog.value?.open?.()
+}
+function closePreplanScheduleTriggerEditor() {
+  preplanScheduleTriggerDialog.value?.close?.()
+}
+function changePreplanScheduleTriggerDraftDate(event) {
+  preplanScheduleTriggerDraftDate.value = datePickerValue(event)
+}
+function changePreplanScheduleTriggerDraftTime(event) {
+  preplanScheduleTriggerDraftTime.value = firstText(event?.detail?.value, event?.target?.value, event)
+}
+function clearPreplanScheduleTrigger() {
+  preplanScheduleTriggerDate.value = ''
+  preplanScheduleTriggerTime.value = ''
+  preplanScheduleTriggerDraftDate.value = ''
+  preplanScheduleTriggerDraftTime.value = ''
+  closePreplanScheduleTriggerEditor()
+}
+function savePreplanScheduleTrigger() {
+  if (!preplanScheduleTriggerDraftDate.value || !preplanScheduleTriggerDraftTime.value) {
+    uni.showToast({ title: '请选择完整排产日期和时间', icon: 'none' })
+    return
+  }
+  const value = `${preplanScheduleTriggerDraftDate.value}T${preplanScheduleTriggerDraftTime.value}:00`
+  if (new Date(value).getTime() <= Date.now()) {
+    uni.showToast({ title: '预约排产时间必须晚于当前时间', icon: 'none' })
+    return
+  }
+  preplanScheduleTriggerDate.value = preplanScheduleTriggerDraftDate.value
+  preplanScheduleTriggerTime.value = preplanScheduleTriggerDraftTime.value
+  closePreplanScheduleTriggerEditor()
 }
 function preplanDueApprovalCompleteMessage(response = {}) {
   const convertResult = record(response.convertResult || response.convert_result) || {}
@@ -10965,6 +11271,12 @@ async function submitPreplanDueConfirmation() {
     uni.showToast({ title: '缺少委外工序明细，无法确认', icon: 'none' })
     return
   }
+  const formalScheduleTriggerAt = preplanScheduleTriggerPayload()
+  if (formalScheduleTriggerAt && new Date(formalScheduleTriggerAt).getTime() <= Date.now()) {
+    uni.showToast({ title: '预约排产时间必须晚于当前时间', icon: 'none' })
+    openPreplanScheduleTriggerEditor()
+    return
+  }
   preplanDueSubmitting.value = true
   preplanDueTask.value = {
     status: 'pending',
@@ -10976,7 +11288,7 @@ async function submitPreplanDueConfirmation() {
     scheduledCount: 0,
     failedCount: 0
   }
-  preplanDueSubmitText.value = '确认交期中...'
+  preplanDueSubmitText.value = '批量排程中...'
   try {
     const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
     const payload = {
@@ -10985,6 +11297,8 @@ async function submitPreplanDueConfirmation() {
       outsource_items: dueItems,
       plannedDueTime: defaultDueTime,
       planned_due_time: defaultDueTime,
+      formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
+      formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
       comment: '移动端排产人员确认委外交期'
     }
     const res = await productionPlannerAiConversationApi.confirmCostSheetOutsourceDue(payload)
@@ -11009,7 +11323,7 @@ async function submitPreplanDueConfirmation() {
     toast.error(error?.message || '确认交期失败')
   } finally {
     preplanDueSubmitting.value = false
-    preplanDueSubmitText.value = '确认交期'
+    preplanDueSubmitText.value = '确认审批并批量排程'
   }
 }
 function toggleSkippedGroup(reason) {
@@ -11076,6 +11390,119 @@ function costSheetPreplanOperations(row = {}) {
 function costSheetOutsourceItems(row = {}) {
   return normalizeList(row.outsourceItems || row.outsource_items || row.outsourceOperations || row.outsource_operations || row.suggestions || row.suggestionItems)
 }
+function costSheetOperationKey(operation = {}, index = 0) {
+  return firstText(
+    operation.operationKey,
+    operation.operation_key,
+    operation.operationId,
+    operation.operation_id,
+    operation.operationNo,
+    operation.operation_no,
+    operation.targetCode,
+    operation.target_code,
+    operation.processCode,
+    operation.process_code,
+    costSheetOperationText(operation),
+    `operation-${index}`
+  )
+}
+function costSheetMatchingOutsourceItem(row = {}, operation = {}) {
+  const operationCode = normalizeMatchText(firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code))
+  const operationName = normalizeMatchText(firstText(operation.operationName, operation.operation_name, operation.operation))
+  const operationText = normalizeMatchText(costSheetOperationText(operation))
+  return costSheetOutsourceItems(row).find((item) => {
+    const suggestionCode = normalizeMatchText(firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code))
+    const suggestionName = normalizeMatchText(firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation))
+    const suggestionText = normalizeMatchText(costSheetOutsourceItemText(item))
+    return Boolean(
+      (operationCode && suggestionCode && operationCode === suggestionCode) ||
+      (operationName && suggestionName && operationName === suggestionName) ||
+      (operationText && suggestionText && suggestionText.includes(operationText)) ||
+      (operationCode && suggestionText && suggestionText.includes(operationCode))
+    )
+  })
+}
+function buildPreplanOperationSelectionMap(rows = []) {
+  const selection = {}
+  normalizeList(rows).forEach((row) => {
+    const rowKey = costSheetPreplanRowKey(row)
+    if (!rowKey) return
+    const operations = costSheetPreplanOperations(row)
+    if (!operations.length) return
+    selection[rowKey] = operations
+      .map((operation, index) => costSheetOperationSuggested(row, operation) ? costSheetOperationKey(operation, index) : '')
+      .filter(Boolean)
+  })
+  return selection
+}
+function costSheetSelectedOperationKeys(row = {}) {
+  const rowKey = costSheetPreplanRowKey(row)
+  if (!rowKey) return []
+  if (Object.prototype.hasOwnProperty.call(preplanOperationSelectionMap.value, rowKey)) {
+    return normalizeList(preplanOperationSelectionMap.value[rowKey]).map((item) => String(item))
+  }
+  return buildPreplanOperationSelectionMap([row])[rowKey] || []
+}
+function costSheetOperationSelected(row = {}, operation = {}, index = 0) {
+  return costSheetSelectedOperationKeys(row).includes(costSheetOperationKey(operation, index))
+}
+function costSheetOperationToOutsourceItem(row = {}, operation = {}, index = 0) {
+  const matched = costSheetMatchingOutsourceItem(row, operation)
+  if (matched) return matched
+  const operationName = firstText(operation.operationName, operation.operation_name, operation.operation, operation.processName, operation.process_name, operation.name, operation.process)
+  const operationNo = firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code, operation.processCode, operation.process_code)
+  return {
+    ...operation,
+    operationName,
+    operation_name: operationName,
+    operationNo,
+    operation_no: operationNo,
+    targetName: operationName,
+    target_name: operationName,
+    reason: '生管审批选择工序委外',
+    outsourceReason: '生管审批选择工序委外',
+    outsource_reason: '生管审批选择工序委外',
+    sequence: firstText(operation.sequence, operation.seq, index + 1)
+  }
+}
+function costSheetSelectedOutsourceItems(row = {}) {
+  const operations = costSheetPreplanOperations(row)
+  if (!operations.length) return costSheetOutsourceItems(row)
+  const selectedKeys = new Set(costSheetSelectedOperationKeys(row))
+  return operations
+    .map((operation, index) => selectedKeys.has(costSheetOperationKey(operation, index)) ? costSheetOperationToOutsourceItem(row, operation, index) : null)
+    .filter(Boolean)
+}
+function setPreplanOperationSelection(row = {}, keys = []) {
+  const rowKey = costSheetPreplanRowKey(row)
+  if (!rowKey) return
+  preplanOperationSelectionMap.value = {
+    ...preplanOperationSelectionMap.value,
+    [rowKey]: Array.from(new Set(normalizeList(keys).map((item) => String(item)).filter(Boolean)))
+  }
+}
+function togglePreplanOperationSelection(row = {}, operation = {}, index = 0) {
+  const key = costSheetOperationKey(operation, index)
+  const keys = costSheetSelectedOperationKeys(row)
+  setPreplanOperationSelection(row, keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key])
+}
+function selectAllPreplanOperations(row = {}) {
+  setPreplanOperationSelection(row, costSheetPreplanOperations(row).map(costSheetOperationKey).filter(Boolean))
+}
+function clearPreplanOperationSelection(row = {}) {
+  setPreplanOperationSelection(row, [])
+}
+function costSheetApprovalWholeSelected(row = {}) {
+  const operations = costSheetPreplanOperations(row)
+  return operations.length > 0 && costSheetSelectedOutsourceItems(row).length >= operations.length
+}
+function togglePreplanWholeOutsource(row = {}) {
+  if (costSheetApprovalWholeSelected(row)) {
+    clearPreplanOperationSelection(row)
+    return
+  }
+  selectAllPreplanOperations(row)
+}
 function costSheetIsOutsourceApprovalDone(row = {}) {
   const status = firstText(row.approvalStatus, row.approval_status, row.status, row.preplanStatus, row.preplan_status).toLowerCase()
   return ['approved', 'done', 'completed', 'converted', '已审批', '已完成', '已转正式'].some((keyword) => status.includes(keyword)) ||
@@ -11083,7 +11510,7 @@ function costSheetIsOutsourceApprovalDone(row = {}) {
 }
 function costSheetApprovalStatusText(row = {}) {
   if (costSheetIsOutsourceApprovalDone(row)) return '已审批'
-  const selected = costSheetOutsourceItems(row).length
+  const selected = costSheetSelectedOutsourceItems(row).length
   return selected > 0 ? `委外 ${selected} 项` : '不委外'
 }
 function costSheetOutsourceItemText(item = {}) {
@@ -11092,14 +11519,25 @@ function costSheetOutsourceItemText(item = {}) {
   return [target, reason].filter(Boolean).join('：') || '-'
 }
 function costSheetApprovalProcessText(row = {}) {
-  const items = costSheetOutsourceItems(row)
-  if (items.length) return items.map(costSheetOutsourceItemText).join('；')
-  const firstOperation = costSheetPreplanOperations(row)[0]
-  return firstOperation ? costSheetOperationText(firstOperation) : '未识别默认委外，确认后转内部正式排产'
+  return costSheetApprovalScopeSummary(row)
 }
 function costSheetApprovalReason(row = {}) {
-  const firstItem = costSheetOutsourceItems(row)[0] || {}
-  return firstText(row.reason, row.outsourceReason, row.outsource_reason, firstItem.reason, firstItem.outsourceReason, firstItem.outsource_reason, '生管审批选择了委外')
+  if (costSheetApprovalWholeSelected(row)) return '生管审批选择委外'
+  if (costSheetSelectedOutsourceItems(row).length > 0) {
+    const selectedOperationReasons = costSheetPreplanOperations(row)
+      .filter((operation, index) => costSheetOperationSelected(row, operation, index))
+      .flatMap((operation) => costSheetSplitApprovalReasons(firstText(operation.reason, operation.outsourceReason, operation.outsource_reason)))
+      .filter((item) => !costSheetIsSyntheticApprovalReason(item))
+    const uniqueOperationReasons = Array.from(new Set(selectedOperationReasons))
+    if (uniqueOperationReasons.length) return uniqueOperationReasons.join('；')
+    return '生管审批选择工序委外'
+  }
+  const reasons = costSheetApprovalReasonCandidates(row)
+    .flatMap((item) => costSheetSplitApprovalReasons(firstText(item)))
+    .filter((item) => !costSheetIsSyntheticApprovalReason(item))
+  const uniqueReasons = Array.from(new Set(reasons))
+  if (uniqueReasons.length) return uniqueReasons.join('；')
+  return '转内部正式排产'
 }
 function costSheetOperationText(operation = {}) {
   const code = firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code)
@@ -11135,20 +11573,7 @@ function normalizeMatchText(value) {
   return String(value || '').replace(/\s+/g, '').toLowerCase()
 }
 function costSheetOperationSuggested(row = {}, operation = {}) {
-  const operationCode = normalizeMatchText(firstText(operation.operationNo, operation.operation_no, operation.targetCode, operation.target_code))
-  const operationName = normalizeMatchText(firstText(operation.operationName, operation.operation_name, operation.operation))
-  const operationText = normalizeMatchText(costSheetOperationText(operation))
-  return costSheetOutsourceItems(row).some((item) => {
-    const suggestionCode = normalizeMatchText(firstText(item.operationNo, item.operation_no, item.targetCode, item.target_code))
-    const suggestionName = normalizeMatchText(firstText(item.operationName, item.operation_name, item.targetName, item.target_name, item.operation))
-    const suggestionText = normalizeMatchText(costSheetOutsourceItemText(item))
-    return Boolean(
-      (operationCode && suggestionCode && operationCode === suggestionCode) ||
-      (operationName && suggestionName && operationName === suggestionName) ||
-      (operationText && suggestionText && suggestionText.includes(operationText)) ||
-      (operationCode && suggestionText && suggestionText.includes(operationCode))
-    )
-  })
+  return Boolean(costSheetMatchingOutsourceItem(row, operation))
 }
 function costSheetPreplanRowTitle(row = {}) {
   return [
@@ -11890,15 +12315,31 @@ onUnload(() => {
 .preplan-add-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
 .preplan-add-panel button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
+.preplan-approval-group-list { display:grid; gap:12rpx; }
+.preplan-approval-group { border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; overflow:hidden; }
+.preplan-approval-group-head { min-height:66rpx; padding:12rpx 14rpx; border-bottom:1rpx solid #e2e8f0; background:#eaf2ff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
+.preplan-approval-group-head > view:first-child { min-width:0; display:grid; gap:4rpx; }
+.preplan-approval-group-head > view:first-child text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preplan-approval-group-head > view:first-child text:last-child { color:#64748b; font-size:19rpx; line-height:1.3; }
+.preplan-approval-group-head > view:last-child { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.preplan-approval-group-head > view:last-child text { color:#64748b; font-size:19rpx; font-weight:800; }
+.preplan-approval-order-list { padding:10rpx; display:grid; gap:10rpx; }
 .preplan-approval-card { position:relative; padding:16rpx; margin-bottom:10rpx; border-radius:12rpx; background:#eef3f8; box-sizing:border-box; }
 .preplan-approval-card + .preplan-approval-card { margin-top:10rpx; }
 .preplan-approval-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .preplan-approval-head text:first-child { flex:1; min-width:0; color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.35; word-break:break-word; }
 .preplan-approval-head text:last-child { flex:0 0 auto; color:#1d4ed8; font-size:20rpx; font-weight:900; }
+.preplan-approval-head > view:first-child { flex:1; min-width:0; display:grid; gap:4rpx; }
+.preplan-approval-head > view:first-child text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; line-height:1.35; word-break:break-word; }
+.preplan-approval-head > view:first-child text:last-child { color:#64748b; font-size:19rpx; line-height:1.35; white-space:normal; word-break:break-word; }
+.preplan-approval-head > view:last-child { flex:0 0 auto; display:flex; align-items:center; gap:8rpx; }
+.preplan-approval-head > view:last-child text { color:#1d4ed8; font-size:20rpx; font-weight:900; white-space:nowrap; }
+.preplan-approval-detail { margin-top:12rpx; padding-top:12rpx; border-top:1rpx dashed #cbd5e1; }
 .preplan-approval-process { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.35; word-break:break-word; }
 .preplan-reason-field { margin-top:12rpx; display:grid; gap:8rpx; }
 .preplan-reason-field text { color:#64748b; font-size:20rpx; font-weight:800; }
 .preplan-reason-field input { height:46rpx; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; box-sizing:border-box; }
+.preplan-reason-value { min-height:46rpx; padding:10rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:21rpx; line-height:1.35; word-break:break-word; box-sizing:border-box; }
 .preplan-reason-field picker { width:100%; }
 .preplan-due-status { display:block; margin-top:6rpx; color:#64748b; font-size:19rpx; line-height:1.3; }
 .preplan-operation-choice-list { margin-top:10rpx; display:flex; flex-wrap:wrap; gap:8rpx; }
@@ -11906,10 +12347,24 @@ onUnload(() => {
 .preplan-operation-choice.active { border-color:#bfdbfe; background:#eff6ff; color:#2563eb; }
 .preplan-approval-actions { margin-top:12rpx; display:flex; gap:10rpx; }
 .preplan-approval-actions button { height:40rpx; min-height:40rpx; margin:0; padding:0 14rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#fff; color:#334155; font-size:20rpx; line-height:40rpx; }
-.preplan-approval-footer { position:sticky; right:0; bottom:0; padding:14rpx 0 0; display:flex; justify-content:flex-end; background:linear-gradient(180deg, rgba(255,255,255,0), #fff 30%); }
+.preplan-approval-footer { flex:0 0 auto; min-height:72rpx; padding:12rpx 26rpx; border-top:1rpx solid #e2e8f0; display:flex; justify-content:flex-end; align-items:center; gap:10rpx; background:#fff; box-shadow:0 -12rpx 28rpx rgba(15,23,42,.08); box-sizing:border-box; }
+.preplan-footer-action { height:48rpx; min-height:48rpx; margin:0; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:20rpx; font-weight:800; line-height:48rpx; }
 .preplan-due-submit { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:0; border-radius:10rpx; background:#cbd5e1; color:#fff; font-size:22rpx; font-weight:900; line-height:48rpx; opacity:1; }
 .preplan-due-submit.active { background:#2563eb; box-shadow:0 8rpx 18rpx rgba(37,99,235,.22); }
 .preplan-due-submit[disabled] { opacity:1; }
+.preplan-mini-dialog { width:calc(100vw - 80rpx); max-width:640rpx; border-radius:18rpx; background:#fff; overflow:hidden; box-shadow:0 28rpx 80rpx rgba(15,23,42,.28); }
+.preplan-mini-head { padding:22rpx 24rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:20rpx; }
+.preplan-mini-head view { display:grid; gap:6rpx; }
+.preplan-mini-head text:first-child { color:#0f172a; font-size:30rpx; font-weight:900; line-height:1.25; }
+.preplan-mini-head text:last-child { color:#64748b; font-size:22rpx; line-height:1.3; }
+.preplan-mini-head button { width:58rpx; height:58rpx; min-height:58rpx; margin:0; padding:0; border:1rpx solid #dbe4ef; border-radius:50%; background:#f8fafc; display:flex; align-items:center; justify-content:center; }
+.preplan-mini-body { padding:22rpx 24rpx; display:grid; gap:16rpx; }
+.preplan-mini-field { display:grid; gap:10rpx; }
+.preplan-mini-field text:first-child { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-mini-field text:last-child { color:#64748b; font-size:20rpx; line-height:1.45; }
+.preplan-mini-footer { padding:16rpx 24rpx; border-top:1rpx solid #e2e8f0; display:flex; justify-content:flex-end; gap:12rpx; }
+.preplan-mini-footer button { height:48rpx; min-height:48rpx; margin:0; padding:0 22rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:22rpx; font-weight:900; line-height:48rpx; }
+.preplan-mini-footer button.active { border-color:#2563eb; background:#2563eb; color:#fff; }
 .preplan-skip-group { margin-bottom:12rpx; }
 .preplan-skip-group + .preplan-skip-group { margin-top:12rpx; }
 .preplan-skip-summary { min-height:56rpx; padding:0 14rpx; border-radius:10rpx; background:#eef3f8; display:flex; align-items:center; justify-content:space-between; gap:16rpx; box-sizing:border-box; }
@@ -12573,6 +13028,10 @@ button::after { border:0; }
   .preview-dialog-due { width:100%; display:grid; grid-template-columns:auto 1fr 1fr; }
   .preview-dialog-due picker view { min-width:0; }
   .preview-sheet-head { min-height:48rpx; align-items:flex-start; display:grid; gap:4rpx; }
+  .preplan-approval-footer { min-height:auto; padding:10rpx 22rpx calc(12rpx + env(safe-area-inset-bottom)); flex-wrap:wrap; justify-content:flex-end; }
+  .preplan-footer-action { flex:1 1 calc(50% - 6rpx); min-width:0; padding:0 10rpx; font-size:19rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .preplan-due-submit { flex:1 1 100%; min-width:0; }
+  .preplan-mini-dialog { width:calc(100vw - 56rpx); max-width:none; }
   .preview-sheet-head text:first-child { font-size:23rpx; }
   .preview-sheet-head text:last-child { text-align:left; white-space:normal; font-size:19rpx; }
   .preview-row { grid-auto-columns:minmax(140rpx, 1fr); }
