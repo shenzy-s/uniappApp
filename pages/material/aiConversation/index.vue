@@ -15,18 +15,102 @@
     <scroll-view :class="['content-scroll', { 'chat-content': mode === 'chat' && !messages.length && !sending, 'is-static': mode === 'chat' && !messages.length && !sending }]" :scroll-y="mode !== 'chat' || messages.length > 0 || sending" :scroll-into-view="scrollIntoView" :show-scrollbar="false">
       <view class="content-inner">
       <view v-if="mode === 'todo'" class="agent-task-panel">
-        <view class="panel-head"><view><text class="panel-title">物料人员待办</text><text class="panel-subtitle">{{ loading && todoRows.length ? '正在刷新，当前列表已保留' : `${todoCount} 项需要跟进` }}</text></view><button class="small-btn" :disabled="loading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#2563eb" /><text>{{ loading ? '刷新中' : '刷新' }}</text></button></view>
+        <view class="panel-head"><view><text class="panel-title">当前待办任务</text><text class="panel-subtitle">{{ loading && todoRows.length ? '正在刷新，当前列表已保留' : `${todoCount} 项需要处理` }}</text></view><button class="small-btn" :disabled="loading" @click="loadTodo"><uni-icons type="refreshempty" size="15" color="#2563eb" /><text>{{ loading ? '刷新中' : '刷新' }}</text></button></view>
         <view v-if="todoError && !todoRows.length" class="error">{{ todoError }}</view><view v-else-if="loading && !todoRows.length" class="empty">正在加载待办...</view><view v-else-if="!todoRows.length" class="empty">暂无物料待办</view>
         <view v-else class="task-list">
           <view class="todo-group-head" @click="currentTodoOpen = !currentTodoOpen">
             <view class="todo-group-copy"><text class="todo-group-title">物料待处理</text><text class="todo-group-subtitle">{{ todoCount }} 项物料任务，展开后处理</text></view>
             <view class="todo-group-toggle"><text>{{ currentTodoOpen ? '收起' : '展开' }}</text><uni-icons :type="currentTodoOpen ? 'top' : 'bottom'" size="15" color="#475569" /></view>
           </view>
-          <view v-if="currentTodoOpen" class="todo-task-list"><view v-for="(task, index) in todoRows" :key="taskKey(task, index)" class="task-card"><view class="task-card-head"><view><view class="tag-row"><text class="tag orange">待处理</text><template v-if="isMaterialHandoffTask(task)"><text class="tag blue">备料 {{ taskCategoryCount(task, 'preparation') }}</text><text class="tag blue">机台物料切换 {{ taskCategoryCount(task, 'machine_transfer') }}</text><text class="tag blue">半成品库物料流转 {{ taskCategoryCount(task, 'semi_finished_transfer') }}</text><text class="tag red">当前白班 {{ taskNoticeCount(task, 'day_shift_current') }}</text><text class="tag orange">夜班提前 {{ taskNoticeCount(task, 'night_shift') }}</text><text class="tag blue">次日白班 {{ taskNoticeCount(task, 'next_day_shift') }}</text></template><template v-else><text class="tag blue">待确认 {{ taskItems(task).length }}</text></template></view><text class="task-title">{{ taskDisplayTitle(task) }}</text></view><text class="task-time">{{ formatTaskUpdatedAt(task.updatedAt || task.updated_at || task.createdAt || task.created_at) }}</text></view><text class="task-summary">{{ taskDisplaySummary(task) }}</text><view class="task-material-list"><view class="task-material-heading"><text>{{ isMaterialHandoffTask(task) ? '接待办类别处理' : '待确认明细' }}</text><text>{{ isMaterialHandoffTask(task) ? '备料明细' : '入库明细' }}</text></view><view v-if="!taskMaterialRows(task).length" class="task-material-empty">当前没有待确认的领料任务</view><template v-else><view v-if="isMaterialHandoffTask(task) && taskItems(task).length" class="task-selection-toolbar"><text>{{ `可选 ${taskItems(task).length} 个模具` }}</text><button class="task-action secondary" :disabled="selectionBusy || submitting" @click.stop="toggleAllHandoffItems(task)">{{ allHandoffItemsSelected(task) ? '取消全选' : '全选' }}</button></view><view v-for="(item, itemIndex) in taskMaterialRows(task)" :key="`${taskKey(task, index)}-${itemIndex}`" class="task-material-row"><checkbox v-if="isMaterialHandoffTask(task)" class="task-checkbox" :checked="isHandoffItemSelected(item)" :disabled="selectionBusy || submitting || isClaimedByOther(item)" @click.stop="toggleHandoffItem(item)" /><view v-else class="task-checkbox-placeholder"></view><view class="task-material-main"><view class="task-material-title-row"><text class="task-material-title">{{ item.category }} · {{ item.label }}</text><text class="task-material-state inline">{{ item.state }}</text></view><view class="task-material-table"><view><text>领料分类</text><text>{{ item.receiveCategory }}</text></view><view><text>模具号</text><text>{{ item.mold }}</text></view><view><text>交期</text><text>{{ item.due }}</text></view><view><text>APS加工时间</text><text>{{ item.schedule }}</text></view><view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="item.materialRows && item.materialRows.length ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view></view></view></view><view v-if="isMaterialHandoffTask(task)" class="task-action-footer"><text>{{ `已选择 ${selectedHandoffItemIds.length} 个模具` }}</text><view class="task-action-buttons"><button class="task-action primary" :disabled="!selectedHandoffItemIds.length || submitting" @click.stop="confirmSelectedHandoff">{{ submitting ? '处理中' : '已处理' }}</button></view></view></template></view></view></view>
+          <view v-if="currentTodoOpen" class="todo-task-list">
+            <view v-for="(task, index) in todoRows" :key="taskKey(task, index)" class="task-card">
+              <view class="task-card-head">
+                <view>
+                  <view class="tag-row">
+                    <text class="tag orange">待处理</text>
+                    <template v-if="isMaterialHandoffTask(task)">
+                      <text class="tag blue">备料 {{ taskCategoryCount(task, 'preparation') }}</text>
+                      <text class="tag blue">机台物料切换 {{ taskCategoryCount(task, 'machine_transfer') }}</text>
+                      <text class="tag blue">半成品库物料流转 {{ taskCategoryCount(task, 'semi_finished_transfer') }}</text>
+                      <text class="tag blue">成品入库 {{ taskFinishedInboundCount(task) }}</text>
+                      <text class="tag red">当前白班 {{ taskNoticeCount(task, 'day_shift_current') }}</text>
+                      <text class="tag orange">夜班提前 {{ taskNoticeCount(task, 'night_shift') }}</text>
+                      <text class="tag blue">次日白班 {{ taskNoticeCount(task, 'next_day_shift') }}</text>
+                    </template>
+                    <template v-else><text class="tag blue">待确认 {{ taskItems(task).length }}</text></template>
+                  </view>
+                  <text class="task-title">{{ taskDisplayTitle(task) }}</text>
+                </view>
+                <text class="task-time">{{ formatTaskUpdatedAt(task.updatedAt || task.updated_at || task.createdAt || task.created_at) }}</text>
+              </view>
+              <text class="task-summary">{{ taskDisplaySummary(task) }}</text>
+              <view class="task-material-list">
+                <view class="task-material-heading">
+                  <text>{{ isMaterialHandoffTask(task) ? '按待办类别处理' : '待确认明细' }}</text>
+                  <text>{{ isMaterialHandoffTask(task) ? '分为备料、机台物料切换、半成品库物料流转和成品入库' : '入库明细' }}</text>
+                </view>
+                <template v-if="isMaterialHandoffTask(task)">
+                  <view class="handoff-category-list">
+                    <view v-for="category in handoffCategoryRows(task)" :key="category.key" class="handoff-category-block">
+                      <view class="handoff-category-row" @click.stop="toggleHandoffCategory(task, category.key)">
+                        <view>
+                          <text class="handoff-category-title">{{ category.label }}</text>
+                          <text class="handoff-category-summary">{{ category.summary }}</text>
+                        </view>
+                        <uni-icons :type="handoffCategoryExpanded(task, category.key) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                      </view>
+                      <view v-if="handoffCategoryExpanded(task, category.key)" class="handoff-category-detail">
+                        <view v-if="!handoffCategoryItems(task, category.key).length" class="task-material-empty">当前暂无{{ category.label }}待办</view>
+                        <view v-for="(item, itemIndex) in handoffCategoryItems(task, category.key)" :key="`${taskKey(task, index)}-${category.key}-${item.id || itemIndex}`" class="task-material-row">
+                          <checkbox v-if="item.id" :checked="isHandoffItemSelected(item)" :disabled="isClaimedByOther(item) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(item)" />
+                          <view v-else class="task-checkbox-placeholder"></view>
+                          <view class="task-material-main">
+                            <view class="task-material-title-row"><text class="task-material-title">{{ item.category }} · {{ item.label }}</text><text class="task-material-state inline">{{ item.state }}</text></view>
+                            <view class="task-material-table">
+                              <view><text>领料分类</text><text>{{ item.receiveCategory }}</text></view>
+                              <view><text>模具号</text><text>{{ item.mold }}</text></view>
+                              <view><text>交期</text><text>{{ item.due }}</text></view>
+                              <view><text>APS加工时间</text><text>{{ item.schedule }}</text></view>
+                              <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="item.materialRows && item.materialRows.length ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
+                            </view>
+                          </view>
+                        </view>
+                      </view>
+                    </view>
+                  </view>
+                  <view class="task-action-footer">
+                    <text>{{ `已选择 ${selectedHandoffItemIds.length} 项待办` }}</text>
+                    <view class="task-action-buttons">
+                      <button class="task-action secondary" :disabled="selectionBusy || submitting" @click.stop="toggleAllHandoffItems(task)">{{ allHandoffItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                      <button class="task-action primary" :disabled="!selectedHandoffItemIds.length || submitting" @click.stop="confirmSelectedHandoff">{{ submitting ? '处理中' : '已处理' }}</button>
+                    </view>
+                  </view>
+                </template>
+                <template v-else>
+                  <view v-if="!taskMaterialRows(task).length" class="task-material-empty">当前没有待确认的领料任务</view>
+                  <template v-else>
+                    <view v-for="(item, itemIndex) in taskMaterialRows(task)" :key="`${taskKey(task, index)}-${itemIndex}`" class="task-material-row">
+                      <view class="task-checkbox-placeholder"></view>
+                      <view class="task-material-main">
+                        <view class="task-material-title-row"><text class="task-material-title">{{ item.category }} · {{ item.label }}</text><text class="task-material-state inline">{{ item.state }}</text></view>
+                        <view class="task-material-table">
+                          <view><text>领料分类</text><text>{{ item.receiveCategory }}</text></view>
+                          <view><text>模具号</text><text>{{ item.mold }}</text></view>
+                          <view><text>交期</text><text>{{ item.due }}</text></view>
+                          <view><text>APS加工时间</text><text>{{ item.schedule }}</text></view>
+                          <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="item.materialRows && item.materialRows.length ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
+                        </view>
+                      </view>
+                    </view>
+                  </template>
+                </template>
+              </view>
+            </view>
+          </view>
         </view>
         <view v-if="historyRows.length" class="history-panel history-timeline-panel">
           <view class="history-tag-row"><text class="tag orange">待处理</text><text class="tag blue">处理记录 {{ historyRows.length }}</text></view>
-          <view class="history-panel-head"><view><text class="history-title">历史记录</text><text class="history-subtitle">按处理时间回看已完成的物料待办</text></view><text class="history-count">共 {{ historyRows.length }} 条</text></view>
+          <view class="history-panel-head"><view><text class="history-title">历史记录</text><text class="history-subtitle">按日期查看物料人员执行过的待办事项</text></view><text class="history-count">共 {{ historyRows.length }} 条</text></view>
           <view class="history-timeline">
             <view v-for="(group, groupIndex) in historyGroups" :key="group.date" class="history-day">
               <view class="history-day-marker" @click="toggleHistoryGroup(group.date, groupIndex)"><view><text>{{ group.date }}</text><text>{{ group.rows.length }} 条处理记录</text></view><uni-icons :type="historyGroupExpanded(group.date, groupIndex) ? 'top' : 'bottom'" size="15" color="#0f172a" /></view>
@@ -74,7 +158,7 @@ import { authGuard } from '../../../router/guard'
 import { materialAiConversationApi } from '../api/aiConversation'
 import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
 
-const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
+const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
 const pageTitle = computed(() => mode.value === 'todo' ? '物料人员待办事项' : '物料人员工作台')
 const promptGroups = [
   { title: '项目全流程查询', items: ['查询 M250238 项目总览'] },
@@ -190,6 +274,67 @@ const taskCategoryCount = (task, category) => taskItems(task).filter(item => {
   if (category === 'semi_finished_transfer') return sourceType === 'outsource_temp_to_semi'
   return false
 }).length
+const taskFinishedInboundItems = task => Array.isArray(taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) ? (taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) : []
+const taskFinishedInboundCount = task => taskFinishedInboundItems(task).length
+const taskMoldCount = rows => new Set(rows.map(item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || `task-${itemId(item)}`)).size
+const taskPreparationWindowCount = task => {
+  const rows = taskItems(task).filter(item => {
+    const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
+    return !['machine_transfer', 'outsource_temp_to_semi', 'outsource_supplier_dispatch'].includes(sourceType)
+  })
+  const windows = new Set(rows.map(item => [
+    itemField(item, 'noticeBucket', 'notice_bucket') || 'preparation',
+    itemField(item, 'noticeWindowStart', 'notice_window_start') || itemField(item, 'scheduleStart', 'schedule_start') || 'start',
+    itemField(item, 'noticeWindowEnd', 'notice_window_end') || itemField(item, 'scheduleEnd', 'schedule_end') || 'end'
+  ].join('::')))
+  return windows.size
+}
+const handoffCategoryRows = task => {
+  const preparationRows = taskItems(task).filter(item => {
+    const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
+    return !['machine_transfer', 'outsource_temp_to_semi', 'outsource_supplier_dispatch'].includes(sourceType)
+  })
+  const finishedRows = taskFinishedInboundItems(task)
+  const finishedProjects = new Set(finishedRows.map(item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || `item-${itemId(item)}`))
+  return [
+    { key: 'preparation', label: '备料', summary: `${taskPreparationWindowCount(task)} 个班次，${taskMoldCount(preparationRows)} 个模具` },
+    { key: 'machine_transfer', label: '机台物料切换', summary: `${taskCategoryCount(task, 'machine_transfer')} 项待办` },
+    { key: 'semi_finished_transfer', label: '半成品库物料流转', summary: `${taskCategoryCount(task, 'semi_finished_transfer')} 项待办` },
+    { key: 'finished_inbound', label: '成品入库', summary: `${finishedRows.length} 项待办，${finishedProjects.size} 个项目` }
+  ]
+}
+const handoffTaskExpandKey = task => String(task.id || task.task_id || task.sourceBizId || task.source_biz_id || taskType(task) || 'material-handoff')
+const handoffCategoryExpandKey = (task, categoryKey) => `${handoffTaskExpandKey(task)}::${categoryKey}`
+const handoffCategoryExpanded = (task, categoryKey) => Boolean(expandedHandoffCategories.value[handoffCategoryExpandKey(task, categoryKey)])
+function toggleHandoffCategory(task, categoryKey) {
+  const key = handoffCategoryExpandKey(task, categoryKey)
+  expandedHandoffCategories.value = {
+    ...expandedHandoffCategories.value,
+    [key]: !expandedHandoffCategories.value[key]
+  }
+}
+const handoffCategoryItems = (task, categoryKey) => {
+  if (categoryKey === 'finished_inbound') {
+    return taskFinishedInboundItems(task).map(item => ({
+      category: itemField(item, 'inboundTypeLabel', 'inbound_type_label') || '成品入库',
+      label: [itemField(item, 'partNo', 'part_no'), itemField(item, 'partName', 'part_name'), itemField(item, 'materialName', 'material_name')].filter(Boolean).join(' · ') || `待确认记录 ${itemId(item) || '-'}`,
+      state: itemField(item, 'statusLabel', 'status_label') || item.status || '待确认',
+      receiveCategory: itemField(item, 'inboundTypeLabel', 'inbound_type_label') || '成品入库',
+      mold: [itemField(item, 'moldCode', 'mold_code'), itemField(item, 'moldName', 'mold_name')].filter(Boolean).join(' · ') || '-',
+      due: '-',
+      schedule: '-',
+      materialSummary: itemField(item, 'materialName', 'material_name') || materialSummaryText(item),
+      materialRows: materialLines(item)
+    }))
+  }
+  const categoryMap = {
+    preparation: '备料',
+    machine_transfer: '机台物料切换',
+    semi_finished_transfer: '半成品库物料流转'
+  }
+  const categoryName = categoryMap[categoryKey]
+  return taskMaterialRows(task).filter(item => item.category === categoryName)
+}
 const taskNoticeCount = (task, bucket) => taskItems(task).filter(item => itemField(item, 'noticeBucket', 'notice_bucket') === bucket).length
 const formatTaskTime = value => {
   const text = String(value || '').replace('T', ' ')
@@ -461,6 +606,15 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .task-selection-toolbar { min-height: 64rpx; padding: 12rpx 16rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; }
 .task-selection-toolbar > text { color: #1d4ed8; font-size: 20rpx; }
 .task-selection-toolbar .task-action.secondary { height: 46rpx; min-height: 46rpx; border-radius: 8rpx; background: #f8fbff; }
+.handoff-category-list { padding: 12rpx 14rpx; display: grid; gap: 10rpx; background: #fff; }
+.handoff-category-block { border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #f8fbff; overflow: hidden; }
+.handoff-category-row { min-height: 76rpx; padding: 14rpx 16rpx; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
+.handoff-category-row > view { flex: 1; min-width: 0; }
+.handoff-category-title { display: block; color: #0f172a; font-size: 25rpx; line-height: 1.25; font-weight: 900; }
+.handoff-category-summary { display: block; margin-top: 5rpx; color: #64748b; font-size: 20rpx; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handoff-category-detail { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.handoff-category-detail .task-material-row { border-bottom: 1rpx solid #edf2f7; }
+.handoff-category-detail .task-material-row:last-child { border-bottom: 0; }
 .task-material-empty { min-height: 120rpx; padding: 42rpx 16rpx; color: #334155; font-size: 22rpx; line-height: 1.4; text-align: center; box-sizing: border-box; }
 .task-material-row { min-height: 116rpx; margin: 0; padding: 16rpx; display: grid; grid-template-columns: 46rpx minmax(0, 1fr) auto; align-items: flex-start; gap: 10rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; box-shadow: none; }
 .task-material-row:last-of-type { border-bottom: 0; }
