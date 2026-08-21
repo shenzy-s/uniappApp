@@ -261,6 +261,7 @@
                 <button class="quick-action-btn" @click="sendSuggestedPrompt('采购状态查询')"><uni-icons type="search" size="15" color="#475569" /><text>采购状态查询</text></button>
                 <button class="quick-action-btn" @click="sendSuggestedPrompt('异常上报')"><uni-icons type="compose" size="15" color="#475569" /><text>异常上报</text></button>
                 <button class="quick-action-btn" @click="sendSuggestedPrompt('库存查询')"><uni-icons type="gear" size="15" color="#475569" /><text>库存查询</text></button>
+                <button class="quick-action-btn" @click="sendSuggestedPrompt('查询 M250238 项目总金额')"><uni-icons type="search" size="15" color="#475569" /><text>费用查询</text></button>
               </view>
               <textarea v-model="inputText" class="home-input" auto-height maxlength="-1" confirm-type="send" placeholder="可查询采购订单、审批风险、采购异常或库存..." placeholder-class="home-input-placeholder" @confirm="sendMessage" />
               <button class="round-send-btn" :disabled="!canSend" @click="sendMessage"><uni-icons type="up" size="22" color="#fff" /></button>
@@ -273,6 +274,8 @@
     </scroll-view>
 
     <view v-if="currentMode === PAGE_MODE.CHAT && (messages.length || activeReconcileConversation)" class="input-bar"><view class="textbox"><textarea v-model="inputText" class="message-input" auto-height :adjust-position="true" maxlength="-1" confirm-type="send" placeholder="输入采购主管相关问题..." @confirm="sendMessage" /></view><button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button></view>
+
+    <procurement-amount-tree-popup ref="amountTreePopup" />
 
     <ai-conversation-drawer ref="sessionDrawer" title="采购主管AI页面" :active-mode="currentMode" :items="modeItems" :sessions="localSessions" :loading="historyLoading" :error="historyError" @change="changeMode" @select-session="openHistorySession" @delete-session="deleteHistorySession">
       <template #business-tree>
@@ -589,6 +592,7 @@ import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
 import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import {
   reconcileConversationNavigationApi,
@@ -653,6 +657,13 @@ const purchaseManagerPromptGroups = [
       '青岛韩跃当前有哪些未完成订单？',
       '查看我负责的待接单采购订单',
       '哪些钢料订单交期临近？'
+    ]
+  },
+  {
+    title: '金额与费用查询',
+    prompts: [
+      '查询 M250238 项目总金额',
+      '查询 PO20260814001 采购订单金额'
     ]
   },
   {
@@ -767,6 +778,7 @@ const reconcileChainPopup = ref(null)
 const reconcileWorkflowRejectPopup = ref(null)
 const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
+const amountTreePopup = ref(null)
 const selectedApproval = ref(null)
 const approvalDetail = ref({})
 const approvalInteraction = ref({})
@@ -1269,18 +1281,23 @@ function selectedOrderAction(row = {}) { return matchingApproval(row) ? '可进�
 function orderTraceGroupExpanded(key) { return expandedOrderGroups.value[key] !== false }
 function toggleOrderTraceGroup(key) { expandedOrderGroups.value = { ...expandedOrderGroups.value, [key]: !orderTraceGroupExpanded(key) } }
 function selectOrder(row, index) { selectedOrderKey.value = orderKey(row, index) }
-function normalizeMessage(raw = {}) { const role = firstText(raw.role, raw.type, 'assistant'); return { role: role.includes('user') ? 'user' : 'assistant', content: firstText(raw.content, raw.text, raw.message), createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()), widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets) } }
+function normalizeMessage(raw = {}) { const role = firstText(raw.role, raw.type, 'assistant'); const meta = record(raw.metadata || raw.meta); return { role: role.includes('user') ? 'user' : 'assistant', content: firstText(raw.content, raw.text, raw.message), createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()), widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets) } }
 function messageKey(message, index) { return `${message.createdAt || index}-${index}` }
 function widgetKey(widget = {}, index = 0) { return `${firstText(widget.id, widget.key, widget.type, widget.title, 'widget')}-${index}` }
 function widgetTitle(widget = {}) { return firstText(widget.title, widget.name, widget.type, '结果明细') }
 function widgetSubtitle(widget = {}) { return firstText(widget.subtitle, widget.summary, widget.description) }
-function widgetBadges(widget = {}) { const data = record(widget.data); return normalizeList(widget.badges || widget.tags || data.badges || data.tags).map((item) => firstText(item.label, item.value, item)).filter(Boolean).slice(0, 6) }
+function widgetBadges(widget = {}) { if (isProcurementAmountTreeWidget(widget)) return ['实时数据']; const data = record(widget.data); return normalizeList(widget.badges || widget.tags || data.badges || data.tags).map((item) => firstText(item.label, item.value, item)).filter(Boolean).slice(0, 6) }
 function widgetStats(widget = {}) {
   const data = record(widget.data)
   return normalizeList(widget.stats || data.stats).map((item) => ({ label: firstText(item.label, item.name), value: firstText(item.value, item.count, item.text) })).filter((item) => item.label && item.value).slice(0, 6)
 }
-function widgetActionLabel(widget = {}) { return firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
+function isProcurementAmountTreeWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree' }
+function widgetActionLabel(widget = {}) { return isProcurementAmountTreeWidget(widget) ? '查看明细' : firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
 function handleWidgetAction(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) {
+    amountTreePopup.value?.open(widget)
+    return
+  }
   const action = firstText(widget.action?.mode, widget.action?.type, widget.action, widget.type).toLowerCase()
   if (/order|trace|purchase/.test(action)) currentMode.value = PAGE_MODE.ORDER
 }

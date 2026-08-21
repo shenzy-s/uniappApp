@@ -821,6 +821,10 @@
                   <uni-icons type="gear" size="15" color="#475569" />
                   <text>库存查询</text>
                 </button>
+                <button v-if="!isOutsourceOnlyBuyer" class="quick-action-btn" @click="sendSuggestedPrompt('查询 M250238 项目总金额')">
+                  <uni-icons type="search" size="15" color="#475569" />
+                  <text>费用查询</text>
+                </button>
               </view>
               <textarea
                 v-model="inputText"
@@ -938,6 +942,8 @@
         <uni-icons type="up" size="22" color="#fff" />
       </button>
     </view>
+
+    <procurement-amount-tree-popup ref="amountTreePopup" />
 
     <uni-popup ref="sessionDrawer" type="left">
       <view class="session-drawer">
@@ -1391,6 +1397,7 @@ import {
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
@@ -1491,6 +1498,13 @@ const basePurchasePromptGroups = [
     ]
   },
   {
+    title: '金额与费用查询',
+    prompts: [
+      '查询 M250238 项目总金额',
+      '查询 PO20260814001 采购订单金额'
+    ]
+  },
+  {
     title: '库存查询',
     prompts: [
       '查看仓库列表',
@@ -1559,6 +1573,7 @@ const exceptionPopup = ref(null)
 const priceApprovalPopup = ref(null)
 const publishInquiryPopup = ref(null)
 const approvalPopup = ref(null)
+const amountTreePopup = ref(null)
 
 const statusQuery = ref('')
 const statusShipmentIndex = ref(0)
@@ -7588,6 +7603,7 @@ function widgetSubtitle(widget = {}) {
 }
 
 function widgetBadges(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) return ['实时数据']
   const data = record(widget.data)
   return uniqueTexts([
     ...normalizeList(widget.badges),
@@ -7633,7 +7649,12 @@ function widgetActionValue(widget = {}) {
   return aliases[value] || ''
 }
 
+function isProcurementAmountTreeWidget(widget = {}) {
+  return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree'
+}
+
 function widgetActionLabel(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) return '查看明细'
   const action = widgetActionValue(widget)
   if (action === 'publish_inquiry') return '发布询价'
   if (action === 'remind_quote') return '提醒报价'
@@ -7655,6 +7676,10 @@ function widgetTodoTarget(widget = {}) {
 }
 
 function handleWidgetAction(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) {
+    amountTreePopup.value?.open(widget)
+    return
+  }
   const target = widgetTodoTarget(widget)
   const action = widgetActionValue(widget)
   if (target && action && todoActions(target).some((item) => item.value === action)) {

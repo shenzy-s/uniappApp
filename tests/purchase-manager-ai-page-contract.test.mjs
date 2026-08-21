@@ -40,6 +40,17 @@ test('一级模式和侧边栏只使用待办事项、订单中心、新对话',
   assert.doesNotMatch(page, /label: '审批待办'|label: '主管总览'/)
 })
 
+test('采购主管新对话同步网页端金额与费用查询入口', () => {
+  const page = read('pages/purchase/managerAiConversation/index.vue')
+
+  assert.match(page, /金额与费用查询/)
+  assert.match(page, /查询 M250238 项目总金额/)
+  assert.match(page, /查询 PO20260814001 采购订单金额/)
+  assert.match(page, /费用查询/)
+  assert.match(page, /procurement\.amount\.tree/)
+  assert.match(page, /ProcurementAmountTreePopup/)
+})
+
 test('采购主管待办使用网页端一致的审批、角色任务和对账接口', () => {
   const page = read('pages/purchase/managerAiConversation/index.vue')
   const api = read('api/purchase/managerAiConversation.js')
