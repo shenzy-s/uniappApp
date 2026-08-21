@@ -1917,7 +1917,7 @@
           <text>{{ preplanDialogToolbarText(activePreplanSection) }}</text>
           <view v-if="activePreplanSection.variant === 'approval'" class="preplan-dialog-actions">
             <button @click="preplanDueOpen = !preplanDueOpen">委外交期</button>
-            <button @click="showPreplanOperationSelectTip">添加委外</button>
+            <button @click="togglePreplanAddPanel">添加委外</button>
           </view>
           <text v-else-if="activePreplanSection.extra">{{ activePreplanSection.extra }}</text>
         </view>
@@ -1946,6 +1946,47 @@
                 <text>转正式 {{ preplanDueTaskNumber(preplanDueTask, 'convertedCount', 'converted_count') }}</text>
                 <text>排产 {{ preplanDueTaskNumber(preplanDueTask, 'scheduledCount', 'scheduled_count') }}</text>
                 <text>失败 {{ preplanDueTaskNumber(preplanDueTask, 'failedCount', 'failed_count') }}</text>
+              </view>
+            </view>
+            <view v-if="preplanAddOpen" class="preplan-add-selector">
+              <view class="preplan-add-type-row">
+                <text>委外类型</text>
+                <view class="preplan-add-type-tabs">
+                  <button :class="preplanAddScope === 'part' ? 'active' : ''" @click="changePreplanAddScope('part')">零件委外</button>
+                  <button :class="preplanAddScope === 'operation' ? 'active' : ''" @click="changePreplanAddScope('operation')">工序委外</button>
+                </view>
+              </view>
+              <view class="preplan-add-picker-grid">
+                <view class="preplan-add-column">
+                  <text class="preplan-add-column-title">选择工单</text>
+                  <scroll-view class="preplan-add-list" scroll-y>
+                    <button
+                      v-for="(row, index) in preplanAddRows"
+                      :key="`preplan-add-row-${index}`"
+                      :class="costSheetPreplanRowKey(row) === preplanAddSelectedRowKey ? 'active' : ''"
+                      @click="selectPreplanAddRow(row)"
+                    >
+                      {{ costSheetApprovalOrderTitle(row) }}
+                    </button>
+                  </scroll-view>
+                </view>
+                <view class="preplan-add-column">
+                  <text class="preplan-add-column-title">选择工序</text>
+                  <scroll-view class="preplan-add-list" scroll-y>
+                    <button
+                      v-for="(operation, opIndex) in preplanAddOperations"
+                      :key="`preplan-add-operation-${opIndex}`"
+                      :class="preplanAddScope === 'operation' && preplanAddOperationSelected(operation, opIndex) ? 'active' : ''"
+                      @click="togglePreplanAddOperation(operation, opIndex)"
+                    >
+                      {{ costSheetOperationText(operation) }}
+                    </button>
+                  </scroll-view>
+                </view>
+              </view>
+              <view class="preplan-add-selector-actions">
+                <button @click="cancelPreplanAddOutsource">取消</button>
+                <button class="primary" :disabled="!preplanAddConfirmable" @click="confirmPreplanAddOutsource">确认添加</button>
               </view>
             </view>
             <view class="preplan-approval-group-list">
@@ -2587,6 +2628,10 @@ const preplanDueOpen = ref(false)
 const preplanDefaultDueDate = ref('')
 const preplanDueDateMap = ref({})
 const preplanOperationSelectionMap = ref({})
+const preplanAddOpen = ref(false)
+const preplanAddScope = ref('operation')
+const preplanAddSelectedRowKey = ref('')
+const preplanAddSelectedOperationKeys = ref([])
 const preplanDueSubmitting = ref(false)
 const preplanDueSubmitText = ref('确认审批并批量排程')
 const preplanDueTask = ref(null)
@@ -2986,6 +3031,16 @@ const activePreplanRows = computed(() => normalizeList(activePreplanSection.valu
 const activeSkippedGroups = computed(() => costSheetPreplanGroupSkippedRows(activePreplanRows.value))
 const activePreplanReasonGroups = computed(() => costSheetPreplanGroupRowsByReason(activePreplanRows.value))
 const activeApprovalGroups = computed(() => costSheetApprovalGroups(activePreplanRows.value))
+const preplanAddRows = computed(() => activePreplanRows.value.filter((row) => costSheetPreplanOperations(row).length > 0))
+const preplanAddSelectedRow = computed(() => {
+  const rows = preplanAddRows.value
+  return rows.find((row) => costSheetPreplanRowKey(row) === preplanAddSelectedRowKey.value) || rows[0] || {}
+})
+const preplanAddOperations = computed(() => costSheetPreplanOperations(preplanAddSelectedRow.value))
+const preplanAddConfirmable = computed(() => {
+  if (!costSheetPreplanRowKey(preplanAddSelectedRow.value)) return false
+  return preplanAddScope.value === 'part' || preplanAddSelectedOperationKeys.value.length > 0
+})
 const activePreplanSessionOptions = computed(() => activePreplanRows.value.map(costSheetPreplanSessionRowId).filter(Boolean))
 const selectedPreplanSessionIndex = computed(() => Math.max(activePreplanSessionOptions.value.indexOf(selectedPreplanSessionId.value), 0))
 const canSubmitPreplanDue = computed(() => {
@@ -10775,6 +10830,10 @@ function openPreplanDialog(section = {}) {
   preplanDefaultDueDate.value = ''
   preplanDueDateMap.value = {}
   preplanOperationSelectionMap.value = {}
+  preplanAddOpen.value = false
+  preplanAddScope.value = 'operation'
+  preplanAddSelectedRowKey.value = ''
+  preplanAddSelectedOperationKeys.value = []
   preplanDueTask.value = null
   preplanScheduleTriggerDate.value = ''
   preplanScheduleTriggerTime.value = ''
@@ -10986,8 +11045,88 @@ function setPreplanDueDate(row = {}, value = '') {
 function changePreplanDueDate(row = {}, event) {
   setPreplanDueDate(row, datePickerValue(event))
 }
-function showPreplanOperationSelectTip() {
-  uni.showToast({ title: '请展开工单后选择委外工序', icon: 'none' })
+function preplanAddOperationKeys(row = {}) {
+  return costSheetPreplanOperations(row)
+    .map((operation, index) => costSheetOperationKey(operation, index))
+    .filter(Boolean)
+}
+function ensurePreplanAddSelection() {
+  const rows = preplanAddRows.value
+  if (!rows.length) {
+    preplanAddSelectedRowKey.value = ''
+    preplanAddSelectedOperationKeys.value = []
+    return false
+  }
+  if (!rows.some((row) => costSheetPreplanRowKey(row) === preplanAddSelectedRowKey.value)) {
+    preplanAddSelectedRowKey.value = costSheetPreplanRowKey(rows[0])
+  }
+  const validKeys = new Set(preplanAddOperationKeys(preplanAddSelectedRow.value))
+  preplanAddSelectedOperationKeys.value = preplanAddSelectedOperationKeys.value.filter((key) => validKeys.has(key))
+  if (preplanAddScope.value === 'operation' && !preplanAddSelectedOperationKeys.value.length) {
+    preplanAddSelectedOperationKeys.value = Array.from(validKeys)
+  }
+  return true
+}
+function togglePreplanAddPanel() {
+  if (preplanAddOpen.value) {
+    preplanAddOpen.value = false
+    return
+  }
+  if (!ensurePreplanAddSelection()) {
+    uni.showToast({ title: '暂无可添加委外的工单', icon: 'none' })
+    return
+  }
+  preplanAddOpen.value = true
+}
+function changePreplanAddScope(scope = 'operation') {
+  preplanAddScope.value = scope === 'part' ? 'part' : 'operation'
+  ensurePreplanAddSelection()
+}
+function selectPreplanAddRow(row = {}) {
+  preplanAddSelectedRowKey.value = costSheetPreplanRowKey(row)
+  preplanAddSelectedOperationKeys.value = preplanAddOperationKeys(row)
+}
+function preplanAddOperationSelected(operation = {}, index = 0) {
+  return preplanAddSelectedOperationKeys.value.includes(costSheetOperationKey(operation, index))
+}
+function togglePreplanAddOperation(operation = {}, index = 0) {
+  if (preplanAddScope.value === 'part') return
+  const key = costSheetOperationKey(operation, index)
+  preplanAddSelectedOperationKeys.value = preplanAddSelectedOperationKeys.value.includes(key)
+    ? preplanAddSelectedOperationKeys.value.filter((item) => item !== key)
+    : [...preplanAddSelectedOperationKeys.value, key]
+}
+function cancelPreplanAddOutsource() {
+  preplanAddOpen.value = false
+}
+function openApprovalGroupForRow(row = {}) {
+  const rowKey = costSheetPreplanRowKey(row)
+  const group = activeApprovalGroups.value.find((item) => item.rows.some((entry) => costSheetPreplanRowKey(entry) === rowKey))
+  if (group && !openedSkippedGroups.value.includes(group.key)) {
+    openedSkippedGroups.value = [...openedSkippedGroups.value, group.key]
+  }
+}
+function confirmPreplanAddOutsource() {
+  const row = preplanAddSelectedRow.value
+  const rowKey = costSheetPreplanRowKey(row)
+  if (!rowKey) {
+    uni.showToast({ title: '请选择工单', icon: 'none' })
+    return
+  }
+  const operationKeys = preplanAddScope.value === 'part'
+    ? preplanAddOperationKeys(row)
+    : preplanAddSelectedOperationKeys.value
+  if (!operationKeys.length) {
+    uni.showToast({ title: '请选择委外工序', icon: 'none' })
+    return
+  }
+  const currentKeys = costSheetSelectedOperationKeys(row)
+  const mergedKeys = Array.from(new Set([...currentKeys, ...operationKeys]))
+  const addedCount = mergedKeys.length - currentKeys.length
+  setPreplanOperationSelection(row, mergedKeys)
+  openApprovalGroupForRow(row)
+  preplanAddOpen.value = false
+  uni.showToast({ title: addedCount > 0 ? `已添加 ${addedCount} 个委外工序` : '所选工序已在委外列表中', icon: 'none' })
 }
 function preplanDueTimeText(value) {
   const date = normalizeDateText(value)
@@ -12315,6 +12454,23 @@ onUnload(() => {
 .preplan-add-panel text { color:#64748b; font-size:21rpx; font-weight:800; }
 .preplan-add-panel button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; line-height:44rpx; }
 .preplan-add-panel button.active { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
+.preplan-add-selector { margin-bottom:14rpx; padding:14rpx; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; display:grid; gap:14rpx; box-sizing:border-box; }
+.preplan-add-type-row { display:flex; align-items:center; gap:12rpx; }
+.preplan-add-type-row > text { flex:0 0 auto; color:#64748b; font-size:20rpx; font-weight:900; }
+.preplan-add-type-tabs { display:flex; align-items:center; gap:8rpx; }
+.preplan-add-type-tabs button { height:42rpx; min-height:42rpx; margin:0; padding:0 16rpx; border:1rpx solid #cbd5e1; border-radius:999rpx; background:#fff; color:#334155; font-size:20rpx; font-weight:800; line-height:42rpx; }
+.preplan-add-type-tabs button.active { border-color:#2563eb; background:#eff6ff; color:#1d4ed8; }
+.preplan-add-picker-grid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:14rpx; }
+.preplan-add-column { min-width:0; display:grid; gap:8rpx; }
+.preplan-add-column-title { color:#0f172a; font-size:22rpx; font-weight:900; }
+.preplan-add-list { height:220rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; box-sizing:border-box; overflow:hidden; }
+.preplan-add-list button { width:100%; min-height:52rpx; margin:0; padding:0 14rpx; border:0; border-radius:0; background:#fff; color:#0f172a; font-size:20rpx; font-weight:800; line-height:52rpx; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
+.preplan-add-list button + button { border-top:1rpx solid #edf2f7; }
+.preplan-add-list button.active { background:#eff6ff; color:#1d4ed8; box-shadow:inset 0 0 0 1rpx #60a5fa; }
+.preplan-add-selector-actions { display:flex; justify-content:flex-end; align-items:center; gap:10rpx; }
+.preplan-add-selector-actions button { height:44rpx; min-height:44rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#334155; font-size:20rpx; font-weight:800; line-height:44rpx; }
+.preplan-add-selector-actions button.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.preplan-add-selector-actions button[disabled] { opacity:.45; }
 .preplan-approval-group-list { display:grid; gap:12rpx; }
 .preplan-approval-group { border:1rpx solid #dbe4ef; border-radius:14rpx; background:#f8fafc; overflow:hidden; }
 .preplan-approval-group-head { min-height:66rpx; padding:12rpx 14rpx; border-bottom:1rpx solid #e2e8f0; background:#eaf2ff; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
@@ -13070,6 +13226,12 @@ button::after { border:0; }
   .preplan-due-panel picker { width:100%; min-width:0; }
   .preplan-due-progress-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .preplan-add-panel { align-items:flex-start; flex-wrap:wrap; }
+  .preplan-add-selector { padding:12rpx; gap:12rpx; }
+  .preplan-add-type-row { align-items:flex-start; flex-direction:column; }
+  .preplan-add-picker-grid { grid-template-columns:1fr; gap:12rpx; }
+  .preplan-add-list { height:190rpx; }
+  .preplan-add-selector-actions { justify-content:stretch; }
+  .preplan-add-selector-actions button { flex:1; }
   .preplan-approval-card { padding:14rpx; }
   .preplan-approval-head { gap:10rpx; }
   .preplan-operation-choice-list { gap:7rpx; }
