@@ -986,4 +986,7 @@ button::after { border:0; }
 .shipment-logistics { display:block; margin-top:10rpx; }
 .shipment-line { margin-top:9rpx; padding-top:9rpx; border-top:2rpx solid #f1f5f9; display:flex; justify-content:space-between; gap:12rpx; color:#475569; font-size:21rpx; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

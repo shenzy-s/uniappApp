@@ -1050,4 +1050,7 @@ onShow(() => {
 .stat-row-head text:last-child { flex:none; color:#2563eb; font-size:21rpx; font-weight:800; }
 .stat-row-desc { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.45; word-break:break-all; }
 .page-bottom-space { height:34rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

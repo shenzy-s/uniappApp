@@ -3190,4 +3190,7 @@ onShow(() => {
   border-color: #dbe5f1;
   border-radius: 8rpx;
 }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

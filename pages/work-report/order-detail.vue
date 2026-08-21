@@ -1447,4 +1447,7 @@ button::after {
 .selector-item > * + *,.picker-option > * + *,.option-card > * + *,.line-item > * + *,.detail-line > * + *,.notice-card > * + *,.chain-node > * + *,.chain-ledger > * + *,.flow-card > * + * { margin-left:12rpx; }
 .tag-row,.material-meta,.message-meta,.notice-meta { gap:0; }
 .tag-row > *,.material-meta > *,.message-meta > *,.notice-meta > * { margin-right:10rpx; margin-bottom:10rpx; }
-/* #endif */</style>
+/* #endif */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
+</style>

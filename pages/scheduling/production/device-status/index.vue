@@ -629,4 +629,7 @@ onShow(() => {
 .history-row view text:last-child { margin-top:4rpx; color:#94a3b8; font-size:20rpx; }
 .history-row > text { color:#2563eb; font-size:30rpx; font-weight:900; }
 .page-bottom-space { height:34rpx; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

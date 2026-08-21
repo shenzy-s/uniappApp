@@ -13,10 +13,6 @@
 .quick-chip,.quick-filter { margin-right:12rpx !important; }
 .list-head > view { flex:1; min-width:0; margin-right:16rpx !important; }
 
-[class$="-list"] { gap:0 !important; }
-[class$="-list"] > [class$="-card"] { margin-bottom:20rpx !important; }
-[class$="-head"] { gap:0 !important; }
-
 .status-badge,.type-badge,.avatar-badge,.resource-badge,.process-badge,.order-badge,.material-badge,.warehouse-badge,.supplier-badge,.quality-badge,.price-badge,.rule-badge,.batch-badge,.record-badge,.ledger-badge,.exception-badge {
 	margin-right:12rpx !important;
 }
@@ -168,4 +164,58 @@
 }
 
 .exception-card { margin-bottom:16rpx !important; }
-.page-bottom-space { height:180rpx !important; }
+
+/* Native App WebView: feedback copy must be allowed to wrap instead of being clipped. */
+.state-card,
+.task-empty-card,
+.detail-empty,
+.dialog-empty,
+.dialog-error,
+.approval-empty,
+.approval-error,
+[class*="-tip"],
+[class*="-hint"],
+[class*="-notice"],
+[class*="-state"],
+[class*="-error"],
+[class*="-empty"],
+[class*="-description"],
+[class*="-remark"] {
+	min-width:0 !important;
+	max-width:100%;
+	white-space:normal !important;
+	overflow:visible !important;
+	text-overflow:clip !important;
+	word-break:break-word;
+	overflow-wrap:anywhere;
+}
+
+.state-card text,
+.task-empty-card text,
+.detail-empty text,
+.dialog-empty text,
+.dialog-error text,
+.approval-empty text,
+.approval-error text,
+[class*="-tip"] text,
+[class*="-hint"] text,
+[class*="-notice"] text,
+[class*="-state"] text,
+[class*="-error"] text,
+[class*="-empty"] text,
+[class*="-description"] text,
+[class*="-remark"] text {
+	min-width:0 !important;
+	max-width:100%;
+	white-space:normal !important;
+	overflow:visible !important;
+	text-overflow:clip !important;
+	word-break:break-word;
+	overflow-wrap:anywhere;
+}
+
+button > text {
+	min-width:0;
+	max-width:100%;
+	word-break:break-word;
+}

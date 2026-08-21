@@ -657,4 +657,7 @@ button::after { border:0; }
 .timeline-row text:first-child { width:18rpx; height:18rpx; margin-top:7rpx; border-radius:50%; background:#2563eb; flex-shrink:0; }
 .timeline-row.warning text:first-child { background:#f59e0b; }
 .timeline-row.success text:first-child { background:#16a34a; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

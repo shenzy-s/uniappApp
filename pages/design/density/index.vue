@@ -341,7 +341,7 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#f4f7fb; }
 .page-paging { height:100%; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.density-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
@@ -400,4 +400,7 @@ button::after { border:0; }
 .query-toolbar,.card-actions,.form-actions { gap:0; }
 .query-toolbar > * + *,.card-actions > * + *,.form-actions > * + * { margin-left:14rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

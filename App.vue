@@ -2,12 +2,14 @@
 import { checkForAppUpdateOnLaunch } from './utils/appUpdate'
 import { syncPushClientId } from './utils/pushClient'
 import { useWorkbenchReminderStore } from './store/workbenchReminder'
+import { installPlatformNoticeGuard } from './utils/platformNotice'
 
 export default {
 	onLaunch() {
 		console.log('App Launch')
 		// 仅在 App 端启动时检查版本更新，避免打扰页面内业务流。
 		// #ifdef APP-PLUS
+		installPlatformNoticeGuard()
 		checkForAppUpdateOnLaunch()
 		syncPushClientId().catch(() => {})
 		// #endif

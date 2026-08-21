@@ -456,4 +456,7 @@ button::after { border:0; }
 .status-chip.warning { background:#fffbeb; color:#b45309; }
 .status-chip.danger { background:#fff1f2; color:#e11d48; }
 .operation-sub { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1.35; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

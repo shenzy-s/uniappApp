@@ -1,5 +1,6 @@
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../../constants/app'
 import { http } from '../request'
+import { markServiceNetworkFailure, resolveServiceUrl } from '../../utils/serviceEndpoint'
 
 const UPLOAD_TIMEOUT = 600000
 
@@ -49,10 +50,8 @@ async function executeRequest(executor, fallback, defaults = {}) {
 }
 
 function absoluteUrl(path) {
-  if (/^(https?:|blob:|data:)/i.test(path)) return path
-  const base = String(BASE_URL || '').replace(/\/$/, '')
   const normalized = String(path || '').replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${base}${normalized.startsWith('/') ? normalized : `/${normalized}`}`
+  return resolveServiceUrl('erp', normalized)
 }
 
 function parseUploadPayload(data) {
@@ -114,9 +113,8 @@ export const designStandardHardwareApi = {
     )
   },
 
-  // The backend requires the PRT, DWG and DXF files of one R-BZ package in a
-  // single multipart request, so all three are sent through uni.uploadFile's
-  // `files` array rather than one call per file.
+  // The backend requires the PRT and DWG files of one R-BZ package in a
+  // single multipart request and generates the DXF preview on the server.
   uploadFolder(folderName, files = []) {
     return new Promise((resolve) => {
       const packageFiles = (Array.isArray(files) ? files : [])
@@ -124,12 +122,13 @@ export const designStandardHardwareApi = {
         .filter((file) => file.uri)
 
       if (!packageFiles.length) {
-        resolve({ code: 500, message: '请选择 PRT、DWG、DXF 三个文件', data: {} })
+        resolve({ code: 500, message: '请选择 PRT、DWG 两个文件', data: {} })
         return
       }
 
+      const uploadUrl = absoluteUrl('/design/standard-hardware/upload')
       uni.uploadFile({
-        url: absoluteUrl('/design/standard-hardware/upload'),
+        url: uploadUrl,
         files: packageFiles,
         formData: { folderName: normalizeText(folderName) },
         header: uploadHeader(),
@@ -148,6 +147,7 @@ export const designStandardHardwareApi = {
           })
         },
         fail: (error) => {
+          markServiceNetworkFailure('erp', uploadUrl)
           resolve({
             code: 500,
             message: messageText(error?.errMsg, '厂内标准件上传失败'),

@@ -8,6 +8,7 @@ import {
   openWorkOrderFromScanText,
   parseWorkOrderScanResult,
 } from './scanWorkOrder'
+import { showPlatformNotice } from './platformNotice'
 
 export function canScanBusinessCode(userInfo = {}) {
   return canScanSupplierDeliveryCode(userInfo) || canScanWorkOrderCode(userInfo)
@@ -17,11 +18,11 @@ export function scanBusinessCode(userInfo = {}) {
   const canScanDelivery = canScanSupplierDeliveryCode(userInfo)
   const canScanWorkOrder = canScanWorkOrderCode(userInfo)
   if (!canScanDelivery && !canScanWorkOrder) {
-    uni.showToast({ title: '当前账号无扫码权限', icon: 'none' })
+    showPlatformNotice('当前账号无扫码权限', { icon: 'none' })
     return false
   }
   if (typeof uni.scanCode !== 'function') {
-    uni.showToast({ title: '当前环境不支持摄像头扫码，请使用手机 App/小程序扫码', icon: 'none' })
+    showPlatformNotice('当前环境不支持摄像头扫码，请使用手机 App/小程序扫码', { icon: 'none' })
     return false
   }
 
@@ -37,11 +38,11 @@ export function scanBusinessCode(userInfo = {}) {
         openWorkOrderFromScanText(rawValue)
         return
       }
-      uni.showToast({ title: '未识别到可处理的业务二维码', icon: 'none' })
+      showPlatformNotice('未识别到可处理的业务二维码', { icon: 'none' })
     },
     fail: (error) => {
       if (String(error?.errMsg || '').includes('cancel')) return
-      uni.showToast({ title: '扫码失败，请重试', icon: 'none' })
+      showPlatformNotice('扫码失败，请重试', { icon: 'none' })
     },
   })
   return true

@@ -1,5 +1,7 @@
 import { ref } from 'vue'
 
+import { showPlatformNotice } from '../utils/platformNotice'
+
 function normalizeToastTitle(title, fallback = '') {
   const text = title == null ? '' : String(title).trim()
   if (/(expecting\s+value|unexpected\s+end\s+of\s+json|json\s+parse)/i.test(text)) {
@@ -12,11 +14,7 @@ export function useToast() {
   function showToast(title, icon = 'none', duration = 2000) {
     const safeTitle = normalizeToastTitle(title)
     if (!safeTitle) return
-    uni.showToast({
-      title: safeTitle,
-      icon,
-      duration
-    })
+    showPlatformNotice(safeTitle, { icon, duration })
   }
 
   function showSuccessToast(title, duration = 2000) {

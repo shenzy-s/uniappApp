@@ -29,7 +29,7 @@ function erpApiUrl(path) {
   return String(path).startsWith('http') ? path : `${base}${String(path).startsWith('/') ? path : `/${path}`}`
 }
 
-function procurementAuthHeader() {
+function procurementAuthHeader(activeRoleKey = '') {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
@@ -41,16 +41,19 @@ function procurementAuthHeader() {
     header['x-erp-token'] = `Bearer ${token}`
     header['x-erp-authorization'] = `Bearer ${token}`
   }
+  if (hasText(activeRoleKey)) {
+    header['x-agent-role-resident'] = String(activeRoleKey).trim().toLowerCase()
+  }
   return header
 }
 
-function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT, activeRoleKey = '', header = null }) {
   return new Promise((resolve, reject) => {
     uni.request({
       url: caigouUrl(url),
       method,
       data,
-      header: procurementAuthHeader(),
+      header: { ...procurementAuthHeader(activeRoleKey), ...(header || {}) },
       timeout,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -673,6 +676,7 @@ export const purchaseAiWorkbenchApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}`,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -687,6 +691,7 @@ export const purchaseAiWorkbenchApi = {
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups`,
         method: 'PUT',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -700,6 +705,7 @@ export const purchaseAiWorkbenchApi = {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups/${encodeURIComponent(clientGroupKey)}`,
         method: 'DELETE',
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -714,11 +720,41 @@ export const purchaseAiWorkbenchApi = {
         url: '/api/procurement/split-adjustments/preview',
         method: 'POST',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
     } catch (error) {
       return failure(error, '保存 ERP 拆单分组方案失败')
+    }
+  },
+
+  async submitSplitAdjustment(adjustmentId, payload = {}, idempotencyKey = '') {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/${encodeURIComponent(adjustmentId)}/submit`,
+        method: 'POST',
+        data: payload,
+        header: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : null,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '确认执行 ERP 已保存分组失败')
+    }
+  },
+
+  async listSplitAdjustments(requestId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments?requestId=${encodeURIComponent(requestId)}`,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '读取 ERP 拆单调整记录失败')
     }
   },
 
@@ -736,12 +772,40 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async previewSplitMode(payload = {}) {
+    try {
+      const response = await http.post('/purchase/workbench/split/mode-preview', {
+        requestId: Number(payload.requestId),
+        splitMode: payload.splitMode || 'auto_split'
+      }, {
+        timeout: 120000
+      })
+      if (response?.code !== undefined && Number(response.code) !== API_CODE_SUCCESS) {
+        throw new Error(response?.msg || response?.message || '钢料处理方式预览失败')
+      }
+      return success(unwrapDataEnvelope(response), {
+        message: response?.msg || response?.message || 'success'
+      })
+    } catch (error) {
+      return failure(error, '钢料处理方式预览失败')
+    }
+  },
+
   async publishInquiry(requestId, payload = {}) {
     try {
-      const response = await http.post('/purchase/workbench/split/confirm', {
+      const splitMode = payload.splitMode || undefined
+      const readyAdjustmentId = payload.expectedAdjustmentId ?? undefined
+      const confirmPayload = {
         requestId: Number(requestId),
-        assignments: buyerSplitConfirmAssignments(payload.groups),
-        autoRoute: true
+        splitMode,
+        expectedSplitModeVersion: payload.expectedSplitModeVersion ?? undefined,
+        expectedAdjustmentId: readyAdjustmentId,
+        assignments: splitMode === 'no_split' || readyAdjustmentId ? [] : buyerSplitConfirmAssignments(payload.groups),
+        receiveSiteId: splitMode === 'no_split' ? Number(payload.receiveSiteId) : undefined,
+        autoRoute: payload.autoRoute !== false
+      }
+      const response = await http.post('/purchase/workbench/split/confirm', {
+        ...confirmPayload
       }, {
         timeout: 120000
       })
@@ -784,6 +848,7 @@ export const purchaseAiWorkbenchApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}`,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -809,6 +874,7 @@ export const purchaseAiWorkbenchApi = {
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/price-approval`,
         method: 'POST',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(data)

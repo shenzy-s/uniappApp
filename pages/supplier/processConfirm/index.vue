@@ -364,4 +364,7 @@ button::after { border: 0; }
 .detail-item text:last-child { color: #334155; font-size: 25rpx; line-height: 1.5; overflow-wrap: anywhere; }
 .remark-input { box-sizing: border-box; width: 100%; height: 180rpx; padding: 18rpx; border: 1rpx solid #dbe3ef; border-radius: 8rpx; background: #f8fafc; font-size: 26rpx; line-height: 1.5; }
 .page-bottom-space { height: calc(36rpx + env(safe-area-inset-bottom)); }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

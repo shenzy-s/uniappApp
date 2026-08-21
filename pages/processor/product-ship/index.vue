@@ -543,4 +543,7 @@ button::after { border:none; }
 .form-grid > *:nth-child(n + 3) { margin-top:14rpx; }
 .form-grid > *.wide { margin-left:0 !important; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

@@ -108,19 +108,19 @@
           </view>
 
           <view class="info-grid">
-            <view class="info-item">
+            <view class="info-item info-item-long">
               <text class="info-label">路由地址</text>
               <text class="info-value">{{ displayText(item.path) }}</text>
             </view>
-            <view class="info-item">
+            <view class="info-item info-item-long">
               <text class="info-label">路由名称</text>
               <text class="info-value">{{ displayText(item.routeName) }}</text>
             </view>
-            <view class="info-item">
+            <view class="info-item info-item-long">
               <text class="info-label">组件路径</text>
               <text class="info-value">{{ displayText(item.component) }}</text>
             </view>
-            <view class="info-item">
+            <view class="info-item info-item-long">
               <text class="info-label">权限字符</text>
               <text class="info-value">{{ displayText(item.perms) }}</text>
             </view>
@@ -750,8 +750,8 @@ button::after { border:0; }
 .type-menu { background:#eff6ff; color:#2563eb; }
 .type-button { background:#fff7ed; color:#f97316; }
 .menu-title-line { display:flex; align-items:center; gap:12rpx; min-width:0; }
-.menu-title { flex:1; min-width:0; font-size:30rpx; line-height:1.35; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.menu-path { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.menu-title { flex:1; min-width:0; font-size:30rpx; line-height:1.35; font-weight:900; color:#0f172a; word-break:break-all; white-space:normal; }
+.menu-path { display:block; margin-top:6rpx; color:#64748b; font-size:22rpx; line-height:1.4; word-break:break-all; white-space:normal; }
 .status-pill { flex-shrink:0; max-width:120rpx; min-height:42rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid transparent; box-sizing:border-box; font-size:21rpx; font-weight:900; }
 .status-success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
 .status-warning { background:#fff7ed; border-color:#fed7aa; color:#f97316; }
@@ -763,7 +763,9 @@ button::after { border:0; }
 .metric-label { display:block; margin-top:8rpx; font-size:21rpx; color:#64748b; }
 .info-grid,.detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:18rpx; padding-top:16rpx; border-top:2rpx solid #eef2f7; }
 .info-label { display:block; font-size:22rpx; font-weight:800; color:#64748b; }
-.info-value { display:block; margin-top:8rpx; font-size:24rpx; line-height:1.35; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.info-item-long { grid-column:1 / -1; }
+.info-item { min-width:0; }
+.info-value { display:block; margin-top:8rpx; font-size:24rpx; line-height:1.45; color:#334155; word-break:break-all; overflow:visible; white-space:normal; }
 .card-foot { align-items:center; justify-content:space-between; gap:14rpx; margin-top:18rpx; }
 .card-actions { align-items:center; gap:8rpx; flex-wrap:wrap; justify-content:flex-end; }
 .foot-text { flex:1; min-width:0; color:#94a3b8; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -793,4 +795,7 @@ button::after { border:0; }
 .detail-item text:first-child { display:block; color:#64748b; font-size:22rpx; font-weight:800; }
 .detail-item text:last-child { display:block; margin-top:8rpx; color:#0f172a; font-size:24rpx; line-height:1.4; word-break:break-all; }
 .page-bottom-space { height:120rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

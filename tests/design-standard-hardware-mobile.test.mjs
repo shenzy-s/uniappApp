@@ -22,16 +22,17 @@ test('删除通过查询串传参以兼容各端 DELETE 实现', () => {
   assert.match(api, /const query = `relativePath=\$\{encodeURIComponent\(normalizeText\(relativePath\)\)\}`/)
 })
 
-test('上传把 PRT/DWG/DXF 放进同一个 multipart 请求', () => {
+test('上传把 PRT/DWG 放进同一个 multipart 请求并由后端生成 DXF', () => {
   assert.match(api, /uni\.uploadFile\(\{[\s\S]*?files: packageFiles/)
   assert.match(api, /name: 'files'/)
   assert.match(api, /formData: \{ folderName: normalizeText\(folderName\) \}/)
 })
 
 test('页面本地校验与后端打包规则一致', () => {
-  assert.match(page, /const PACKAGE_EXTENSIONS = \['prt', 'dwg', 'dxf'\]/)
-  assert.match(page, /请一次选择 PRT、DWG、DXF 三个文件/)
-  assert.match(page, /PRT、DWG、DXF 三个文件必须使用相同文件名/)
+  assert.match(page, /const PACKAGE_EXTENSIONS = \['prt', 'dwg'\]/)
+  assert.match(page, /请一次选择 PRT、DWG 两个文件/)
+  assert.match(page, /PRT、DWG 两个文件必须使用相同文件名/)
+  assert.doesNotMatch(page, /PACKAGE_EXTENSIONS = \['prt', 'dwg', 'dxf'\]/)
   assert.match(page, /文件名必须以 R-BZ- 开头/)
 })
 
@@ -91,7 +92,7 @@ test('设计分包持有与主包一致的接口副本，且被主包忽略', ()
 })
 
 test('预览下载复用带 token 的下载再打开的移动端方案', () => {
-  assert.match(page, /uni\.downloadFile\(\{[\s\S]*?Authorization: `Bearer \$\{token\}`/)
+  assert.match(page, /downloadDrawingFileCompat\([\s\S]*?Authorization: `Bearer \$\{token\}`/)
   assert.match(page, /uni\.previewImage/)
   assert.match(page, /uni\.openDocument/)
 })

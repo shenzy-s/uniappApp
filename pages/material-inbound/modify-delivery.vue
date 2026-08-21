@@ -281,8 +281,8 @@ onLoad(async () => {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f4f7fb; }
-.page-scroll { height: calc(100vh - var(--window-top)); }
+.page { min-height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); background: #f4f7fb; }
+.page-scroll { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; padding-bottom:env(safe-area-inset-bottom); box-sizing:border-box; }
 .hero-card, .form-card, .detail-card, .state-card { margin: 20rpx 24rpx 0; padding: 24rpx; background: #fff; border: 2rpx solid #dbe5f1; border-radius: 20rpx; box-sizing: border-box; }
 .hero-title, .section-title, .popup-title { display: block; color: #0f172a; font-size: 32rpx; font-weight: 800; }
 .hero-desc, .section-tip, .popup-subtitle, .detail-sub, .option-sub { display: block; margin-top: 8rpx; color: #64748b; font-size: 23rpx; line-height: 1.45; }

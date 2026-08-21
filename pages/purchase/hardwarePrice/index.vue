@@ -875,4 +875,7 @@ button::after { border:0; }
 .query-toolbar,.card-actions,.filter-actions,.form-actions,.field-row { gap:0; }
 .query-toolbar > * + *,.card-actions > * + *,.filter-actions > * + *,.form-actions > * + *,.field-row > * + * { margin-left:14rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

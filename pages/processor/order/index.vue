@@ -464,4 +464,7 @@ button::after { border:none; }
 .status-tabs > *:not(:nth-child(6n + 1)) { margin-left:8rpx; }
 .order-highlight > *:not(:nth-child(2n + 1)) { margin-left:12rpx; }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

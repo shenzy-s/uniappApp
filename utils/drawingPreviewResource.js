@@ -1,5 +1,6 @@
-import { API_CODE_SUCCESS, BASE_URL, CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN, TIMEOUT } from '../constants/app'
 import { isDxfText } from './dxfCanvas'
+import { inferServiceForUrl, markServiceNetworkFailure, markServiceSuccess, resolveServiceUrl } from './serviceEndpoint'
 
 const ERP_DRAWING_FILE_PATH_PREFIXES = ['/design/upload/', '/entrust/drawing/', '/supplier/', '/profile/']
 const AGENT_ERP_PROXY_PREFIX = '/api/procurement-agent/erp/'
@@ -53,21 +54,16 @@ export function resolveDrawingFileUrl(value = '') {
   const rawPath = pathWithSearchAndHash(raw)
   const normalizedPath = stripDrawingPathGatewayPrefix(rawPath)
   if (isErpDrawingFilePath(normalizedPath)) {
-    const base = String(BASE_URL || '').replace(/\/$/, '')
-    return `${base}${normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`}`
+    return resolveServiceUrl('erp', normalizedPath)
   }
   if (isAgentDrawingFileProxyUrl(raw)) {
-    if (isHttpUrl) return raw
-    const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
-    return `${base}${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`
+    return resolveServiceUrl('agent', isHttpUrl ? raw : rawPath)
   }
   if (isHttpUrl) return raw
   if (/^\/api\/(?:procurement|agent|sessions)(?:\/|$)/i.test(normalizedPath)) {
-    const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
-    return `${base}${normalizedPath}`
+    return resolveServiceUrl('agent', normalizedPath)
   }
-  const base = String(BASE_URL || '').replace(/\/$/, '')
-  return `${base}${normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`}`
+  return resolveServiceUrl('erp', normalizedPath)
 }
 
 export function drawingResponseHeader(response = {}, headerName = '') {
@@ -145,10 +141,21 @@ export async function fetchDrawingPreviewResource(url, { label = '图纸加载�
   const resolvedUrl = resolveDrawingFileUrl(url)
   if (!resolvedUrl) throw new Error('当前图纸缺少可预览地址')
   const header = drawingAuthHeader()
+  const service = inferServiceForUrl(resolvedUrl)
   // #ifdef H5
   if (typeof fetch === 'function') {
-    const response = await fetch(resolvedUrl, { headers: header, cache: 'no-store' })
+    let requestUrl = resolvedUrl
+    let response
+    try {
+      response = await fetch(requestUrl, { headers: header, cache: 'no-store' })
+    } catch (error) {
+      const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
+      if (!nextBaseUrl) throw error
+      requestUrl = resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl))
+      response = await fetch(requestUrl, { headers: header, cache: 'no-store' })
+    }
     if (!response.ok) throw new Error(await fetchResponseMessage(response, label))
+    markServiceSuccess(service, requestUrl)
     const contentType = response.headers.get('content-type') || ''
     const buffer = await response.arrayBuffer()
     await assertDrawingPayload(buffer, contentType, label)
@@ -157,22 +164,23 @@ export async function fetchDrawingPreviewResource(url, { label = '图纸加载�
       buffer,
       header: responseHeadersObject(response.headers),
       contentType,
-      url: resolvedUrl,
+      url: requestUrl,
       sourceUrl: url,
     }
   }
   // #endif
-  return new Promise((resolve, reject) => {
+  const requestOnce = (requestUrl, allowFailover) => new Promise((resolve, reject) => {
     uni.request({
-      url: resolvedUrl,
+      url: requestUrl,
       method: 'GET',
       header,
       responseType: 'arraybuffer',
       success: async (response) => {
         try {
-          if (Number(response.statusCode || 0) !== API_CODE_SUCCESS) {
+          if (Number(response.statusCode || 0) < 200 || Number(response.statusCode || 0) >= 300) {
             throw new Error(`${label} (${response.statusCode || '-'})`)
           }
+          markServiceSuccess(service, requestUrl)
           const contentType = drawingResponseHeader(response, 'content-type')
           await assertDrawingPayload(response.data, contentType, label)
           resolve({
@@ -180,16 +188,24 @@ export async function fetchDrawingPreviewResource(url, { label = '图纸加载�
             buffer: response.data,
             header: response.header || {},
             contentType,
-            url: resolvedUrl,
+            url: requestUrl,
             sourceUrl: url,
           })
         } catch (error) {
           reject(error)
         }
       },
-      fail: reject,
+      fail: (error) => {
+        const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
+        if (allowFailover && nextBaseUrl) {
+          requestOnce(resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl)), false).then(resolve, reject)
+          return
+        }
+        reject(error)
+      },
     })
   })
+  return requestOnce(resolvedUrl, true)
 }
 
 function bufferToUint8Array(buffer) {
@@ -234,6 +250,12 @@ function imageMimeTypeFromBytes(bytes = new Uint8Array()) {
     bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
   ) return 'image/webp'
   return ''
+}
+
+function resourceStartsWithPdf(resource = {}) {
+  const bytes = resourceBytes(resource)
+  return bytes.length >= 5 &&
+    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
 }
 
 export function drawingResourceMimeType(resource = {}, fallback = '') {
@@ -290,6 +312,7 @@ export function drawingResourceObjectUrl(resource = {}, contentType = '') {
 function drawingPreviewExtension(contentType = '', fileName = '') {
   const normalizedType = String(contentType || '').split(';')[0].trim().toLowerCase()
   const byMimeType = {
+    'application/pdf': '.pdf',
     'image/png': '.png',
     'image/jpeg': '.jpg',
     'image/gif': '.gif',
@@ -298,7 +321,7 @@ function drawingPreviewExtension(contentType = '', fileName = '') {
     'image/svg+xml': '.svg',
   }[normalizedType]
   if (byMimeType) return byMimeType
-  const matched = String(fileName || '').match(/\.(png|jpe?g|gif|bmp|webp|svg)(?:[?#].*)?$/i)
+  const matched = String(fileName || '').match(/\.(pdf|png|jpe?g|gif|bmp|webp|svg)(?:[?#].*)?$/i)
   return matched ? `.${matched[1].toLowerCase().replace('jpeg', 'jpg')}` : '.png'
 }
 
@@ -359,16 +382,17 @@ function appDownloadDrawingPreviewUrl(resource = {}) {
   if (!/^https?:\/\//i.test(url) || typeof uni.downloadFile !== 'function') {
     return Promise.resolve({ imageUrl: '', releaseUrl: '' })
   }
-  return new Promise((resolve, reject) => {
+  const service = inferServiceForUrl(url)
+  const request = (requestUrl, allowFailover) => new Promise((resolve, reject) => {
     uni.downloadFile({
-      url,
+      url: requestUrl,
       header: drawingAuthHeader(),
       timeout: TIMEOUT,
       success: (response) => {
         const statusCode = Number(response.statusCode || 0)
         if (statusCode >= 200 && statusCode < 300 && response.tempFilePath) {
           console.info('[drawing-preview] app download preview ready:', {
-            url,
+            url: requestUrl,
             tempFilePath: response.tempFilePath,
             statusCode
           })
@@ -377,9 +401,17 @@ function appDownloadDrawingPreviewUrl(resource = {}) {
         }
         reject(new Error(`App 图纸临时文件下载失败 (${response.statusCode || '-'})`))
       },
-      fail: (error) => reject(new Error(error?.errMsg || 'App 图纸临时文件下载失败'))
+      fail: (error) => {
+        const nextBaseUrl = markServiceNetworkFailure(service, requestUrl)
+        if (allowFailover && nextBaseUrl) {
+          request(resolveDrawingFileUrl(resolveServiceUrl(service, requestUrl)), false).then(resolve, reject)
+          return
+        }
+        reject(new Error(error?.errMsg || 'App 图纸临时文件下载失败'))
+      }
     })
   })
+  return request(url, true)
 }
 
 export async function drawingResourcePreviewUrl(resource = {}, contentType = '', fileName = '') {
@@ -449,6 +481,12 @@ export function isImageDrawingResource(resource = {}) {
   const prefix = resourceTextPrefix(resource)
   if (prefix.startsWith('<svg') || (prefix.startsWith('<?xml') && prefix.includes('<svg'))) return true
   return [url, fileName].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(String(value || '')))
+}
+
+export function isPdfDrawingResource(resource = {}, values = []) {
+  const normalizedType = String(drawingResourceMimeType(resource, resource.contentType) || '').toLowerCase()
+  if (normalizedType.includes('application/pdf') || resourceStartsWithPdf(resource)) return true
+  return values.some((value) => /\.pdf(?:[?#].*)?$/i.test(String(value || '')))
 }
 
 export async function isDxfDrawingResource(resource = {}, values = []) {

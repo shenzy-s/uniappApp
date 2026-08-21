@@ -258,4 +258,7 @@ onLoad(() => {
 .candidate-row { padding: 18rpx 0; border-bottom: 1rpx solid #f1f5f9; }.candidate-name { display: block; font-size: 25rpx; font-weight: 600; }.candidate-price { color: #d97706; font-weight: 700; }
 .material-row { padding: 18rpx 0; border-bottom: 1rpx solid #f1f5f9; }.material-name, .material-meta { display: block; }.material-name { font-weight: 600; }.material-row view { display: flex; justify-content: space-between; margin-top: 12rpx; color: #475569; font-size: 23rpx; }
 .inline-empty, .loading-card { padding: 34rpx 0; text-align: center; color: #94a3b8; font-size: 24rpx; }.bottom-space { height: 40rpx; }
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

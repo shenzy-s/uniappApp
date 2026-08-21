@@ -25,7 +25,7 @@ export function useToast() {
 
   function showErrorToast(title, duration = 2000) {
     const safeTitle = normalizeToastTitle(title, '操作失败，请重试')
-    showToast(safeTitle, 'error', duration)
+    showToast(safeTitle, 'none', duration)
   }
 
   function showLoadingToast(title = '加载中...', mask = true) {

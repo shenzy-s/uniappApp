@@ -2,6 +2,9 @@
   <view class="page">
     <workbench-reminder />
     <view class="chat-head">
+      <button class="icon-btn back-btn" @click="goBack">
+        <uni-icons type="left" size="22" color="#334155" />
+      </button>
       <button class="icon-btn menu-btn" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
@@ -453,7 +456,7 @@
           v-model="inputText"
           class="message-input"
           auto-height
-          :adjust-position="false"
+          :adjust-position="true"
           maxlength="-1"
           :show-confirm-bar="false"
           confirm-type="send"
@@ -1404,6 +1407,15 @@ function messageHasDisplayContent(message = {}) {
 function openSessionDrawer() {
   loadLocalSessions()
   sessionDrawer.value?.open('left')
+}
+
+function goBack() {
+  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+  if (pages.length > 1) {
+    uni.navigateBack({ delta: 1 })
+    return
+  }
+  uni.reLaunch({ url: '/pages/index/index' })
 }
 
 function closeSessionDrawer() {
@@ -2365,7 +2377,7 @@ onUnload(stopPolling)
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); min-height:0; background:#eef2f7; display:flex; flex-direction:column; overflow:hidden; }
+.page { height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; background:#eef2f7; display:flex; flex-direction:column; overflow:hidden; }
 .chat-head { flex:0 0 auto; gap:12rpx; padding:20rpx 24rpx; background:#fff; border-bottom:1rpx solid #dbe4ef; display:flex; align-items:center; justify-content:flex-start; }
 .chat-title-wrap { flex:1; min-width:0; }
 .chat-title { display:block; font-size:31rpx; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -2678,7 +2690,7 @@ onUnload(stopPolling)
 .send-btn { flex:0 0 auto; width:132rpx; height:40px; min-height:40px; margin:0; padding:0; border:0; border-radius:16rpx; background:#2563eb; color:#fff; font-size:27rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
 .send-btn[disabled] { background:#e5e7eb; color:#94a3b8; opacity:1; }
 .head-actions { display:flex; align-items:center; gap:10rpx; }
-.session-drawer { width:560rpx; max-width:82vw; height:100vh; padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
+.session-drawer { width:560rpx; max-width:82vw; height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); padding:24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom)); background:#f8fafc; box-sizing:border-box; display:flex; flex-direction:column; }
 .drawer-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding-bottom:18rpx; border-bottom:1rpx solid #e2e8f0; }
 .drawer-title { font-size:30rpx; font-weight:900; color:#0f172a; }
 .drawer-nav { flex:0 0 auto; padding:18rpx 0; border-bottom:1rpx solid #e2e8f0; }
@@ -2701,4 +2713,35 @@ onUnload(stopPolling)
 .drawer-foot text { margin-left:12rpx; font-size:25rpx; font-weight:800; }
 .order-center input { height:66rpx; margin-bottom:12rpx; padding:0 16rpx; border:2rpx solid #dbe4ef; border-radius:12rpx; background:#f8fafc; font-size:23rpx; }
 button::after { border:0; }
+.back-btn {
+  position: fixed;
+  left: 16rpx;
+  top: 16rpx;
+  z-index: 1000;
+  width: 58rpx;
+  height: 58rpx;
+  min-width: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.back-btn::after {
+  border: 0;
+}
+.back-btn :deep(uni-icons) {
+  display: block;
+  line-height: 1;
+}
 </style>

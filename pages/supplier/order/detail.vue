@@ -53,17 +53,36 @@
 
             <view class="summary-grid">
               <view class="summary-item">
-                <text class="summary-value">{{ formatDateText(detailForm.expectedDate) }}</text>
-                <text class="summary-label">预计到货</text>
+                <text class="summary-value">{{ buyerName }}</text>
+                <text class="summary-label">采购方</text>
               </view>
               <view class="summary-item">
-                <text class="summary-value">{{ formatMoney(detailForm.totalAmount, false) }}</text>
-                <text class="summary-label">订单金额</text>
+                <text class="summary-value">{{ sourceRequestNo }}</text>
+                <text class="summary-label">来源申请</text>
+              </view>
+              <view class="summary-item">
+                <text class="summary-value">{{ replyDeadlineText }}</text>
+                <text class="summary-label">回复截止</text>
+              </view>
+              <view class="summary-item">
+                <text class="summary-value">{{ orderDeliveryDateText }}</text>
+                <text class="summary-label">订单交期</text>
               </view>
               <view class="summary-item">
                 <text class="summary-value">{{ detailList.length }}</text>
-                <text class="summary-label">明细</text>
+                <text class="summary-label">明细数</text>
               </view>
+              <view class="summary-item">
+                <text class="summary-value">{{ totalAmountText }}</text>
+                <text class="summary-label">合计</text>
+              </view>
+            </view>
+
+            <view class="pricing-strip">
+              <text>报价口径</text>
+              <text>{{ taxIncludedText }}</text>
+              <text>税率 {{ taxRateText }}</text>
+              <text>{{ currencyText }}</text>
             </view>
 
             <view v-if="showOrderActions" class="action-row">
@@ -125,9 +144,52 @@
               <text class="basic-detail-value">{{ displayText(item.specification) }}</text>
             </view>
             <view class="basic-detail-item">
+              <text class="basic-detail-label">模号</text>
+              <text class="basic-detail-value">{{ displayText(item.moldNo) }}</text>
+            </view>
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">材质</text>
+              <text class="basic-detail-value">{{ displayText(item.material) }}</text>
+            </view>
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">单位</text>
+              <text class="basic-detail-value">{{ displayText(item.unit) }}</text>
+            </view>
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">已入库数量</text>
+              <text class="basic-detail-value">{{ formatNumberText(item.receivedQuantity, 3) }}</text>
+            </view>
+            <view v-if="showQuoteAndOrderPrices" class="basic-detail-item">
+              <text class="basic-detail-label">报价</text>
+              <text class="basic-detail-value price">{{ moneyText(item.supplierQuotedUnitPrice) }}</text>
+            </view>
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">{{ showQuoteAndOrderPrices ? '接单价' : '单价' }}</text>
+              <text class="basic-detail-value price">{{ moneyText(item.unitPrice) }}</text>
+            </view>
+            <view class="basic-detail-item">
               <text class="basic-detail-label">数量</text>
               <text class="basic-detail-value">{{ formatNumberText(item.quantity, 3) }}</text>
             </view>
+            <view class="basic-detail-item">
+              <text class="basic-detail-label">小计</text>
+              <text class="basic-detail-value price">{{ moneyText(item.subtotal) }}</text>
+            </view>
+          </view>
+          <view v-if="!showFulfillmentDetails" class="drawing-actions">
+            <text :class="item.drawingStatus === 'has_drawing' ? 'drawing-tag success' : 'drawing-tag'">
+              {{ item.drawingStatusLabel || (item.drawingStatus === 'has_drawing' ? '有图' : '无图') }}
+            </text>
+            <button
+              v-if="item.drawingPreviewUrl && item.drawingAccessStatus !== 'unavailable'"
+              class="link-btn"
+              @click.stop="previewDrawing(item)"
+            >预览</button>
+            <button
+              v-if="item.drawingDownloadUrl && item.drawingAccessStatus !== 'unavailable'"
+              class="link-btn"
+              @click.stop="downloadDrawing(item)"
+            >下载</button>
           </view>
 
           <template v-else>
@@ -169,6 +231,26 @@
                 <text class="info-value">{{ displayText(item.specification) }}</text>
               </view>
               <view class="info-item">
+                <text class="info-label">材质</text>
+                <text class="info-value">{{ displayText(item.material) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">单位</text>
+                <text class="info-value">{{ displayText(item.unit) }}</text>
+              </view>
+              <view v-if="showQuoteAndOrderPrices" class="info-item">
+                <text class="info-label">报价</text>
+                <text class="info-value price">{{ moneyText(item.supplierQuotedUnitPrice) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">{{ showQuoteAndOrderPrices ? '接单价' : '单价' }}</text>
+                <text class="info-value price">{{ moneyText(item.unitPrice) }}</text>
+              </view>
+              <view class="info-item">
+                <text class="info-label">小计</text>
+                <text class="info-value price">{{ moneyText(item.subtotal) }}</text>
+              </view>
+              <view class="info-item">
                 <text class="info-label">已退回</text>
                 <text class="info-value">{{ formatNumberText(item.supplierReturnQuantity, 3) }}</text>
               </view>
@@ -191,8 +273,25 @@
             </view>
 
             <view class="detail-footer">
-              <text class="entry-text">更新进度</text>
-              <uni-icons type="right" size="18" color="#2f7df6" />
+              <view class="drawing-actions footer-drawing">
+                <text :class="item.drawingStatus === 'has_drawing' ? 'drawing-tag success' : 'drawing-tag'">
+                  {{ item.drawingStatusLabel || (item.drawingStatus === 'has_drawing' ? '有图' : '无图') }}
+                </text>
+                <button
+                  v-if="item.drawingPreviewUrl && item.drawingAccessStatus !== 'unavailable'"
+                  class="link-btn"
+                  @click.stop="previewDrawing(item)"
+                >预览</button>
+                <button
+                  v-if="item.drawingDownloadUrl && item.drawingAccessStatus !== 'unavailable'"
+                  class="link-btn"
+                  @click.stop="downloadDrawing(item)"
+                >下载</button>
+              </view>
+              <view class="entry-action">
+                <text class="entry-text">更新进度</text>
+                <uni-icons type="right" size="18" color="#2f7df6" />
+              </view>
             </view>
           </template>
         </view>
@@ -258,7 +357,6 @@ import { normalizeSupplierPurchaseOrderId, supplierApi } from '../api/supplier/s
 import {
   displayText,
   formatDateText,
-  formatMoney,
   formatNumberText,
   formatPercent,
   trimText,
@@ -282,6 +380,68 @@ const submittingReject = ref(false)
 const showOrderActions = computed(() => Number(detailForm.value?.supplierConfirmStatus) === 0)
 const showFulfillmentDetails = computed(() => Number(detailForm.value?.supplierConfirmStatus) === 1)
 const showEmptyDetails = computed(() => loaded.value && !loading.value && detailList.value.length === 0)
+const showQuoteAndOrderPrices = computed(() => priceDisplayMode(detailForm.value) === 'quote_and_order_price')
+const buyerName = computed(() => firstText(
+  detailForm.value.buyerCompanyName,
+  detailForm.value.buyer_company_name,
+  detailForm.value.purchaseCompanyName,
+  detailForm.value.purchase_company_name,
+  getObject(detailForm.value.payload).buyerCompanyName,
+  getObject(detailForm.value.payload).buyer_company_name,
+  '青岛瑞利杰金属有限公司'
+))
+const sourceRequestNo = computed(() => displayText(firstText(
+  detailForm.value.requestNo,
+  detailForm.value.request_no,
+  detailForm.value.sourceRequestNo,
+  detailForm.value.source_request_no,
+  detailForm.value.purchaseRequestNo,
+  detailForm.value.purchase_request_no
+)))
+const replyDeadlineText = computed(() => formatDateText(firstText(
+  detailForm.value.replyDeadline,
+  detailForm.value.reply_deadline,
+  detailForm.value.acceptReplyDeadline,
+  detailForm.value.accept_reply_deadline,
+  detailForm.value.deadlineAt,
+  detailForm.value.deadline_at
+), true))
+const orderDeliveryDateText = computed(() => formatDateText(firstText(
+  detailForm.value.requiredDeliveryDate,
+  detailForm.value.required_delivery_date,
+  detailForm.value.expectedDeliveryDate,
+  detailForm.value.expected_delivery_date,
+  detailForm.value.expectedDate,
+  detailForm.value.expected_date,
+  detailForm.value.deliveryDate,
+  detailForm.value.delivery_date
+), true))
+const taxIncludedText = computed(() => {
+  const value = detailForm.value.taxIncluded ?? detailForm.value.tax_included
+  if (value === false || value === 0 || value === 'false') return '未税'
+  return '含税'
+})
+const taxRateText = computed(() => {
+  const value = detailForm.value.taxRate ?? detailForm.value.tax_rate
+  if (value === undefined || value === null || value === '') return '-'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return String(value)
+  return `${Number((number > 1 ? number : number * 100).toFixed(4)).toString()}%`
+})
+const currencyText = computed(() => firstText(
+  detailForm.value.currencyName,
+  detailForm.value.currency_name,
+  detailForm.value.currency,
+  'CNY / 人民币'
+))
+const totalAmountText = computed(() => moneyText(
+  detailForm.value.totalAmountWithTax ??
+  detailForm.value.total_amount_with_tax ??
+  detailForm.value.amountWithTax ??
+  detailForm.value.amount_with_tax ??
+  detailForm.value.totalAmount ??
+  detailForm.value.total_amount
+))
 
 const easyInputStyles = {
   backgroundColor: '#f8fafc',
@@ -339,11 +499,17 @@ function statusRemark(row = {}) {
 function normalizeDetail(item = {}) {
   return {
     ...item,
+    id: item.id ?? item.orderDetailId ?? item.order_detail_id,
     moldNo: item.moldNo ?? item.mold_no,
     partNo: item.materialNo ?? item.material_no ?? item.partNo ?? item.part_no,
     materialName: item.materialName ?? item.material_name,
-    specification: item.specification,
+    specification: item.specification ?? item.spec ?? item.model,
+    material: item.material ?? item.materialGrade ?? item.material_grade ?? item.grade,
+    unit: item.unit ?? item.unitName ?? item.unit_name,
     quantity: item.quantity ?? 0,
+    unitPrice: item.unitPrice ?? item.unit_price ?? item.price,
+    supplierQuotedUnitPrice: item.supplierQuotedUnitPrice ?? item.supplier_quoted_unit_price,
+    subtotal: item.amountWithTax ?? item.amount_with_tax ?? item.totalAmount ?? item.total_amount ?? item.subtotal,
     receivedQuantity: item.receivedQuantity ?? item.received_quantity ?? item.inboundQuantity ?? item.inbound_quantity ?? 0,
     supplierDeliveryQuantity: item.supplierDeliveryQuantity ?? item.supplier_delivery_quantity ?? 0,
     supplierReturnQuantity: item.supplierReturnQuantity ?? item.supplier_return_quantity ?? 0,
@@ -353,7 +519,39 @@ function normalizeDetail(item = {}) {
     latestExpectedDate: item.latestExpectedDate ?? item.latest_expected_date ?? '',
     delayReason: item.delayReason ?? item.delay_reason ?? '',
     delayFlag: item.delayFlag ?? item.delay_flag ?? 0,
+    drawingId: item.drawingId,
+    drawingStatus: item.drawingStatus,
+    drawingStatusLabel: item.drawingStatusLabel,
+    drawingSource: item.drawingSource,
+    drawingAccessStatus: item.drawingAccessStatus,
+    drawingPreviewUrl: item.drawingPreviewUrl,
+    drawingDownloadUrl: item.drawingDownloadUrl,
+    drawingFileName: item.drawingFileName,
   }
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    const text = trimText(value)
+    if (text) return text
+  }
+  return ''
+}
+
+function getObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+}
+
+function priceDisplayMode(source = {}) {
+  const value = source.pricingDisplayMode ?? source.pricing_display_mode
+  return value === 'quote_and_order_price' ? value : 'order_price_only'
+}
+
+function moneyText(value) {
+  if (value === undefined || value === null || value === '') return '-'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return displayText(value)
+  return `CNY ${formatNumberText(number, 2)}`
 }
 
 function progressBadgeText(item) {
@@ -432,6 +630,7 @@ async function submitAccept(payload = {}) {
     const response = await supplierApi.acceptPurchaseOrder(orderId.value, {
       promisedDeliveryDate: payload.promisedDeliveryDate,
       remark: trimText(payload.remark),
+      receiveAddress: trimText(payload.receiveAddress),
       expectedVersion: detailForm.value.statusVersion ?? detailForm.value.status_version ?? 0,
       idempotencyKey: `uniapp-order-accept:${orderId.value}:${Date.now()}`,
     })
@@ -515,6 +714,44 @@ function handleCreateDelivery() {
 function handleDetailClick(item) {
   if (!showFulfillmentDetails.value) return
   goItemDetail(item)
+}
+
+function previewDrawing(item = {}) {
+  const url = trimText(item.drawingPreviewUrl)
+  if (!url || item.drawingAccessStatus === 'unavailable') {
+    toast.showToast(item.drawingStatus === 'has_drawing' ? '图纸已登记，但文件暂不可访问' : '当前明细没有可预览的图纸')
+    return
+  }
+  if (typeof window !== 'undefined') {
+    window.open(url, '_blank')
+    return
+  }
+  toast.showToast('请在网页端预览图纸')
+}
+
+function downloadDrawing(item = {}) {
+  const url = trimText(item.drawingDownloadUrl)
+  if (!url || item.drawingAccessStatus === 'unavailable') {
+    toast.showToast('缺少可下载的图纸')
+    return
+  }
+  if (typeof window !== 'undefined') {
+    window.open(url, '_blank')
+    return
+  }
+  if (typeof uni.downloadFile === 'function') {
+    uni.downloadFile({
+      url,
+      success: (res) => {
+        if (res.tempFilePath && typeof uni.openDocument === 'function') {
+          uni.openDocument({ filePath: res.tempFilePath, showMenu: true })
+        }
+      },
+      fail: () => toast.showToast('图纸下载失败')
+    })
+    return
+  }
+  toast.showToast('请在网页端下载图纸')
 }
 
 async function initPage(id) {
@@ -702,6 +939,25 @@ onShow(() => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10rpx;
 }
+.pricing-strip {
+  margin-top: 14rpx;
+  padding: 12rpx 14rpx;
+  border: 2rpx solid #dbe5f1;
+  border-radius: 14rpx;
+  background: #f8fafc;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10rpx;
+}
+.pricing-strip text {
+  color: #475569;
+  font-size: 21rpx;
+  font-weight: 800;
+}
+.pricing-strip text:first-child {
+  color: #64748b;
+}
 .summary-item,
 .metric-item,
 .info-item {
@@ -791,6 +1047,11 @@ onShow(() => {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
+.basic-detail-value.price,
+.info-value.price {
+  color: #047857;
+  font-weight: 900;
+}
 .detail-title {
   font-size: 29rpx;
   word-break: break-all;
@@ -852,6 +1113,55 @@ onShow(() => {
   margin-top: 16rpx;
   padding-top: 14rpx;
   border-top: 2rpx solid #edf2f7;
+  gap: 12rpx;
+}
+.drawing-actions {
+  margin-top: 14rpx;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10rpx;
+}
+.footer-drawing {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+.drawing-tag {
+  min-height: 42rpx;
+  padding: 0 12rpx;
+  border: 2rpx solid #dbe5f1;
+  border-radius: 999rpx;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 21rpx;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+}
+.drawing-tag.success {
+  border-color: #bbf7d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+.link-btn {
+  min-width: 88rpx;
+  min-height: 44rpx;
+  margin: 0;
+  padding: 0 14rpx;
+  border: 2rpx solid #bfdbfe;
+  border-radius: 10rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 22rpx;
+  font-weight: 800;
+  line-height: 44rpx;
+}
+.entry-action {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
 }
 .entry-text {
   font-size: 24rpx;
@@ -1083,4 +1393,7 @@ button::after {
   margin-left: 16rpx;
 }
 /* #endif */
+
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>

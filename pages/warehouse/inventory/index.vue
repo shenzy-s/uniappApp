@@ -47,7 +47,7 @@ onLoad(enterInventory)
 
 <style scoped>
 .page {
-  min-height: calc(100vh - var(--window-top));
+  min-height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
   padding: 32rpx 24rpx;
   box-sizing: border-box;
   background: #f4f7fb;

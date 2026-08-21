@@ -3,6 +3,9 @@
     <workbench-reminder />
 
     <view class="chat-head">
+      <button class="icon-btn back-btn" @click="goBack">
+        <uni-icons type="left" size="22" color="#334155" />
+      </button>
       <button class="icon-btn" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
@@ -460,8 +463,8 @@
                   <uni-icons type="list" size="18" color="#2563eb" />
                 </view>
                 <view>
-                  <text class="panel-title">{{ workbenchRequestCount }} 个采购待办</text>
-                  <text class="panel-subtitle">共 {{ workbenchMaterialGroupCount }} 个物料组</text>
+                  <text class="panel-title">{{ workbenchPanelTitle }}</text>
+                  <text class="panel-subtitle">{{ workbenchPanelSubtitle }}</text>
                 </view>
               </view>
               <button class="icon-refresh" :disabled="todoLoading" @click="loadTodoPage">
@@ -469,9 +472,26 @@
               </button>
             </view>
 
+            <view class="workbench-search">
+              <uni-icons type="search" size="17" color="#2563eb" />
+              <input
+                v-model="workbenchMoldNoSearchDraft"
+                confirm-type="search"
+                placeholder="输入模具号，搜索全部采购待办"
+                @confirm="applyWorkbenchMoldNoSearch()"
+              />
+              <button
+                v-if="workbenchMoldNoSearchDraft"
+                class="workbench-search-clear"
+                @click="clearWorkbenchMoldNoSearch"
+              >
+                <uni-icons type="closeempty" size="16" color="#64748b" />
+              </button>
+            </view>
+
             <view v-if="todoError" class="state-card error">{{ todoError }}</view>
             <view v-else-if="todoLoading && !erpTodoRows.length" class="state-card">
-              正在同步采购工作台...
+              {{ hasWorkbenchMoldNoSearch ? `正在搜索模具号 ${workbenchMoldNoSearch}，请稍候。` : '正在同步采购工作台...' }}
             </view>
             <view v-else-if="workbenchGroups.length" class="workbench-tree">
               <view
@@ -639,6 +659,7 @@
                             v-else-if="isQuoteWorkbenchRow(purchaseOrder)"
                             :candidates="todoQuoteCandidates(purchaseOrder)"
                             :detail-count="workbenchDetailRows(purchaseOrder).length"
+                            :approval-required="todoNeedsPriceApprovalSubmission(purchaseOrder)"
                             @compare="openPriceApprovalPopup(purchaseOrder, $event)"
                           />
                           <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
@@ -684,12 +705,25 @@
                           :flow-label="publishInquiryFlowLabel"
                           :groups="publishInquiryGroups"
                           :hint="publishInquiryPopupHint"
+                          :is-steel="publishInquiryIsSteel"
+                          :no-split-receive-site-id="steelNoSplitReceiveSiteId"
                           :quote-ttl-hours="publishInquiryQuoteTtlHours"
                           :receive-sites="receiveSiteOptions"
                           :refreshing="publishInquiryRefreshing"
+                          :show-drawing-column="!publishInquiryIsSteel"
+                          :steel-error="steelSplitModePreviewError"
+                          :steel-loading="steelSplitModePreviewLoading"
+                          :steel-mode="steelSplitMode"
+                          :steel-mode-locked="publishInquirySteelModeLocked"
+                          :steel-preview="steelSplitModePreview"
+                          :split-adjustment-id="splitAdjustmentId"
+                          :split-adjustment-status="splitAdjustmentStatus"
+                          :saved-adjustment-ready="savedAdjustmentReady"
+                          :adjustment-blocks-system-confirm="splitAdjustmentBlocksSystemConfirm"
                           :pending-claim="publishInquiryPendingClaim"
                           :status-label="publishInquiryStatusLabel"
                           :submitting="publishInquirySubmitting"
+                          :confirm-label="publishInquiryConfirmLabel"
                           :title="publishInquiryPopupTitle"
                           @claim="claimPublishInquiryRequest"
                           @close="closePublishInquiryPopup"
@@ -697,7 +731,9 @@
                           @maintain="openSplitAdjustment(purchaseOrder)"
                           @preview="previewTodoDetailDrawing"
                           @refresh="refreshPublishSplitDetail"
+                          @select-no-split-site="selectSteelNoSplitReceiveSite"
                           @select-site="handleInlineSelectSite"
+                          @select-steel-mode="selectSteelSplitMode"
                           @submit="submitPublishInquiry"
                           @toggle-group="handleInlineToggleGroup"
                         />
@@ -784,7 +820,8 @@
                         v-else-if="isQuoteWorkbenchRow(row)"
                         :candidates="todoQuoteCandidates(row)"
                         :detail-count="workbenchDetailRows(row).length"
-                        @compare="openPriceApprovalPopup(row, $event)"
+                        :approval-required="todoNeedsPriceApprovalSubmission(row)"
+                        @compare="openPriceApprovalPopup(row, $event, row)"
                       />
                       <view v-else-if="todoDetailGroups(row).length" class="purchase-todo-detail-groups">
                         <view
@@ -829,12 +866,25 @@
                       :flow-label="publishInquiryFlowLabel"
                       :groups="publishInquiryGroups"
                       :hint="publishInquiryPopupHint"
+                      :is-steel="publishInquiryIsSteel"
+                      :no-split-receive-site-id="steelNoSplitReceiveSiteId"
                       :quote-ttl-hours="publishInquiryQuoteTtlHours"
                       :receive-sites="receiveSiteOptions"
                       :refreshing="publishInquiryRefreshing"
-                      :pending-claim="publishInquiryPendingClaim"
+                      :show-drawing-column="!publishInquiryIsSteel"
+                      :steel-error="steelSplitModePreviewError"
+                      :steel-loading="steelSplitModePreviewLoading"
+                      :steel-mode="steelSplitMode"
+                          :steel-mode-locked="publishInquirySteelModeLocked"
+                          :steel-preview="steelSplitModePreview"
+                          :split-adjustment-id="splitAdjustmentId"
+                          :split-adjustment-status="splitAdjustmentStatus"
+                          :saved-adjustment-ready="savedAdjustmentReady"
+                          :adjustment-blocks-system-confirm="splitAdjustmentBlocksSystemConfirm"
+                          :pending-claim="publishInquiryPendingClaim"
                       :status-label="publishInquiryStatusLabel"
                       :submitting="publishInquirySubmitting"
+                      :confirm-label="publishInquiryConfirmLabel"
                       :title="publishInquiryPopupTitle"
                       @claim="claimPublishInquiryRequest"
                       @close="closePublishInquiryPopup"
@@ -842,7 +892,9 @@
                       @maintain="openSplitAdjustment(row)"
                       @preview="previewTodoDetailDrawing"
                       @refresh="refreshPublishSplitDetail"
+                      @select-no-split-site="selectSteelNoSplitReceiveSite"
                       @select-site="handleInlineSelectSite"
+                      @select-steel-mode="selectSteelSplitMode"
                       @submit="submitPublishInquiry"
                       @toggle-group="handleInlineToggleGroup"
                     />
@@ -851,7 +903,7 @@
               </view>
             </view>
             <view v-else class="state-card dashed">
-              当前还没有可展示的采购待办。
+              {{ hasWorkbenchMoldNoSearch ? `未找到模具号包含“${workbenchMoldNoSearch}”的采购待办。` : '当前还没有可展示的采购待办。' }}
             </view>
           </view>
 
@@ -1276,6 +1328,8 @@
       </button>
     </view>
 
+    <procurement-amount-tree-popup ref="amountTreePopup" />
+
     <uni-popup ref="sessionDrawer" type="left">
       <view class="session-drawer">
         <view class="drawer-head">
@@ -1589,130 +1643,49 @@
 
     <uni-popup ref="publishInquiryPopup" type="bottom">
       <view class="form-popup split-workbench-popup">
-        <view class="popup-head split-workbench-head">
-          <view class="split-workbench-title">
-            <text>{{ publishInquiryPopupTitle }}</text>
-            <text v-if="publishInquiryIsSplitHandling" class="split-status-badge">{{ publishInquiryStatusLabel }}</text>
-          </view>
-          <view class="split-head-actions">
-            <button :disabled="publishInquiryRefreshing" @click="refreshPublishSplitDetail">
-              <uni-icons type="refreshempty" size="18" color="#475569" />
-            </button>
-            <button @click="closePublishInquiryPopup">
-              <uni-icons type="closeempty" size="22" color="#64748b" />
-            </button>
-          </view>
-        </view>
-
         <scroll-view scroll-y class="split-workbench-scroll">
-          <text class="split-workbench-hint">{{ publishInquiryPopupHint }}</text>
-
-          <view class="split-summary-grid">
-            <view><text>明细</text><text>{{ publishInquiryDetailCount }} 条</text></view>
-            <view><text>固定分组</text><text>{{ publishInquiryGroups.length }} 个</text></view>
-            <view><text>询价时效</text><text>{{ publishInquiryQuoteTtlHours }} 小时</text></view>
-            <view><text>后续流向</text><text>{{ publishInquiryFlowLabel }}</text></view>
-          </view>
-
-          <view v-if="publishInquiryGroups.length" class="split-workbench-groups">
-            <view
-              v-for="(group, index) in publishInquiryGroups"
-              :key="publishGroupKey(group, index)"
-              class="split-workbench-group"
-            >
-              <view class="split-group-head-row">
-                <button class="split-group-toggle" @click="togglePublishGroup(group, index)">
-                  <uni-icons :type="publishGroupExpanded(group, index) ? 'bottom' : 'right'" size="16" color="#475569" />
-                  <view class="split-group-summary">
-                    <text class="split-group-name">{{ publishGroupLabel(group, index) }}</text>
-                    <text
-                      v-if="publishGroupPriceStatus(group)"
-                      :class="`split-group-price-status ${publishGroupPriceStatus(group).key}`"
-                    >
-                      {{ publishGroupPriceStatus(group).label }}
-                    </text>
-                    <text class="split-group-detail-count">· {{ publishGroupDetailText(group) }}</text>
-                  </view>
-                </button>
-                <view class="split-receive-sites">
-                  <button
-                    v-for="site in receiveSiteOptions"
-                    :key="site.receiveSiteId"
-                    :class="publishReceiveSiteClass(group, site)"
-                    :disabled="!publishInquiryCanProcess"
-                    @click="selectPublishReceiveSite(index, site)"
-                  >
-                    {{ site.optionLabel }}
-                  </button>
-                </view>
-              </view>
-
-              <scroll-view v-if="publishGroupExpanded(group, index)" scroll-x class="split-detail-table-scroll">
-                <view class="split-detail-table">
-                  <view class="split-detail-table-row split-detail-table-head">
-                    <text>序号</text><text>名称</text><text>规格</text><text>数量</text><text>图纸</text><text>备注</text>
-                  </view>
-                  <view
-                    v-for="(detail, detailIndex) in todoGroupDetails(group)"
-                    :key="todoDetailKey(detail, detailIndex)"
-                    class="split-detail-table-row"
-                  >
-                    <text>{{ todoDetailIndexLabel(detail, detailIndex) }}</text>
-                    <text class="split-detail-name">{{ todoDetailName(detail) }}</text>
-                    <text>{{ todoDetailSpecification(detail) }}</text>
-                    <text>{{ todoDetailQuantity(detail) }}</text>
-                    <view class="split-drawing-cell">
-                      <text :class="todoDetailDrawingClass(detail)">{{ todoDetailDrawingLabel(detail) }}</text>
-                      <button v-if="todoDetailDrawingCanPreview(detail)" @click.stop="previewTodoDetailDrawing(detail)">
-                        <uni-icons type="eye" size="14" color="#2563eb" />
-                      </button>
-                      <button v-if="todoDetailDrawingCanDownload(detail)" @click.stop="downloadTodoDetailDrawing(detail)">
-                        <uni-icons type="download" size="14" color="#2563eb" />
-                      </button>
-                    </view>
-                    <text>{{ todoDetailRemark(detail) }}</text>
-                  </view>
-                  <view v-if="!todoGroupDetails(group).length" class="split-detail-empty">当前分组暂无明细。</view>
-                </view>
-              </scroll-view>
-            </view>
-          </view>
-          <view v-else-if="publishInquiryRefreshing" class="state-card dashed">正在同步拆单明细...</view>
-          <view v-else class="state-card dashed">{{ publishInquiryPendingClaim ? '当前任务没有可查看的拆单分组。' : '当前任务没有可处理的拆单分组。' }}</view>
-          <view class="split-scroll-bottom-space" />
+          <purchase-agent-split-workbench
+            :can-claim="publishInquiryCanClaim"
+            :can-process="publishInquiryCanProcess"
+            :claiming="publishInquiryClaiming"
+            :detail-count="publishInquiryDetailCount"
+            :expanded-groups="expandedPublishGroups"
+            :flow-label="publishInquiryFlowLabel"
+            :groups="publishInquiryGroups"
+            :hint="publishInquiryPopupHint"
+            :is-steel="publishInquiryIsSteel"
+            :no-split-receive-site-id="steelNoSplitReceiveSiteId"
+            :quote-ttl-hours="publishInquiryQuoteTtlHours"
+            :receive-sites="receiveSiteOptions"
+            :refreshing="publishInquiryRefreshing"
+            :show-drawing-column="!publishInquiryIsSteel"
+            :steel-error="steelSplitModePreviewError"
+            :steel-loading="steelSplitModePreviewLoading"
+            :steel-mode="steelSplitMode"
+            :steel-mode-locked="publishInquirySteelModeLocked"
+            :steel-preview="steelSplitModePreview"
+            :split-adjustment-id="splitAdjustmentId"
+            :split-adjustment-status="splitAdjustmentStatus"
+            :saved-adjustment-ready="savedAdjustmentReady"
+            :adjustment-blocks-system-confirm="splitAdjustmentBlocksSystemConfirm"
+            :pending-claim="publishInquiryPendingClaim"
+            :status-label="publishInquiryStatusLabel"
+            :submitting="publishInquirySubmitting"
+            :confirm-label="publishInquiryConfirmLabel"
+            :title="publishInquiryPopupTitle"
+            @claim="claimPublishInquiryRequest"
+            @close="closePublishInquiryPopup"
+            @download="downloadTodoDetailDrawing"
+            @maintain="openSplitAdjustment(publishInquiryTarget)"
+            @preview="previewTodoDetailDrawing"
+            @refresh="refreshPublishSplitDetail"
+            @select-no-split-site="selectSteelNoSplitReceiveSite"
+            @select-site="handleInlineSelectSite"
+            @select-steel-mode="selectSteelSplitMode"
+            @submit="submitPublishInquiry"
+            @toggle-group="handleInlineToggleGroup"
+          />
         </scroll-view>
-
-        <view class="split-workbench-footer">
-          <button
-            v-if="publishInquiryPendingClaim && publishInquiryCanClaim"
-            class="primary-wide-btn"
-            :disabled="publishInquiryClaiming"
-            @click="claimPublishInquiryRequest"
-          >
-            <uni-icons type="paperplane" size="17" color="#ffffff" />
-            <text>{{ publishInquiryClaiming ? '领取中...' : '领取处理' }}</text>
-          </button>
-          <text v-else-if="publishInquiryPendingClaim" class="split-readonly-message">当前账号仅可只读查看，等待符合责任域的采购人员领取。</text>
-          <button
-            v-else-if="publishInquiryCanProcess"
-            class="split-maintain-btn"
-            :disabled="publishInquirySubmitting || publishInquiryRefreshing"
-            @click="openSplitAdjustment(publishInquiryTarget)"
-          >
-            <uni-icons type="list" size="17" color="#ffffff" />
-            <text>维护临时分组</text>
-          </button>
-          <button
-            v-if="!publishInquiryPendingClaim && publishInquiryCanProcess"
-            class="primary-wide-btn"
-            :disabled="publishInquirySubmitting || publishInquiryRefreshing || !publishInquiryGroups.length"
-            @click="submitPublishInquiry"
-          >
-            <uni-icons type="paperplane" size="17" color="#ffffff" />
-            <text>{{ publishInquirySubmitting ? publishInquirySubmittingLabel : publishInquiryConfirmLabel }}</text>
-          </button>
-          <text v-if="!publishInquiryPendingClaim && !publishInquiryCanProcess" class="split-readonly-message">采购处理权限仅向 ERP 记录的领取人开放。</text>
-        </view>
       </view>
     </uni-popup>
 
@@ -1720,6 +1693,8 @@
       v-if="splitAdjustmentTarget"
       :request-id="splitAdjustmentTarget.requestId"
       :task-id="splitAdjustmentTarget.taskId"
+      :split-mode="splitAdjustmentTarget.splitMode"
+      :expected-split-mode-version="splitAdjustmentTarget.expectedSplitModeVersion"
       @close="closeSplitAdjustment"
       @saved="handleSplitAdjustmentSaved"
     />
@@ -1789,7 +1764,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
@@ -1819,11 +1794,13 @@ import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInt
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
   drawingResourceMimeType,
   drawingResourcePreviewUrl,
+  isPdfDrawingResource,
   drawingResourceText,
   fetchDrawingPreviewResource,
   isDxfDrawingResource,
@@ -1907,28 +1884,30 @@ const defaultBuyerReceiveSites = [
 ]
 const basePurchasePromptGroups = [
   {
-    title: '项目对话',
+    title: '项目全流程查询',
     prompts: [
-      '问一下青岛韩跃 M250238-P4 这单接不接',
-      '订单 PO20260716007 货发了吗？',
-      '订单 PO20260716007 的物流单号是多少？'
-    ]
-  },
-  {
-    title: '通用对话',
-    prompts: [
-      '我要拆单',
-      '说明一下待接单和催单中的区别'
+      '查询 M250238 项目总览'
     ]
   },
   {
     title: '采购状态查询',
     prompts: [
-      '查一下 M250238-P4 的钢料采购状态',
-      '查看 M250238-P4 的采购订单到货进度',
-      '青岛韩跃当前有哪些未完成订单？',
-      '查看我负责的待接单采购订单',
-      '哪些钢料订单交期临近？'
+      '查 M250238-P4 采购状态',
+      '查看我负责的采购订单'
+    ]
+  },
+  {
+    title: '金额与费用查询',
+    prompts: [
+      '查询 M250238 项目总金额'
+    ]
+  },
+  {
+    title: '零件状态查询',
+    prompts: [
+      '查 M250238-P4 U2-13 当前状态',
+      '查 M250238-P4 U2-13 供应商及交期',
+      'M250238-P4 U2-13 会不会延期？'
     ]
   },
   {
@@ -1936,8 +1915,7 @@ const basePurchasePromptGroups = [
     prompts: [
       '查看仓库列表',
       '查 M250238-P4 在哪些仓库，有多少库存',
-      '查看物料库 M250238-P4 的零件明细',
-      '查看半成品库 M250238-P4 的库存明细'
+      '查看物料库 M250238-P4 的零件明细'
     ]
   }
 ]
@@ -1973,12 +1951,13 @@ const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
 })
 const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
 const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 30000
-const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 10000
+const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 5000
 const toast = useToast()
 
 const currentMode = ref('todo')
 let workbenchRefreshTimer = null
 let workbenchRefreshInFlight = false
+let workbenchSearchTimer = null
 const splitWorkbenchDetailCache = new Map()
 const sessionId = ref('')
 const residentSessionId = ref('')
@@ -2004,6 +1983,7 @@ const supplierExceptionConfirmPopup = ref(null)
 const supplierExceptionConfirmTitle = ref('')
 const supplierExceptionConfirmContent = ref('')
 let supplierExceptionConfirmResolver = null
+const amountTreePopup = ref(null)
 
 const statusQuery = ref('')
 const statusShipmentIndex = ref(0)
@@ -2029,6 +2009,8 @@ const activePurchaseTodoCard = ref(null)
 const outsourcePendingRows = ref([])
 const outsourceAwardRows = ref([])
 const todoError = ref('')
+const workbenchMoldNoSearchDraft = ref('')
+const workbenchMoldNoSearch = ref('')
 const supplierExceptionRows = ref([])
 const supplierExceptionArchivedRows = ref([])
 const supplierExceptionLoading = ref(false)
@@ -2070,6 +2052,7 @@ const actionBusyKey = ref('')
 const manualDispatchTargetOrderId = ref('')
 const manualDispatchOpenRequest = ref(0)
 const priceApprovalTarget = ref(null)
+const priceApprovalOwner = ref(null)
 const priceApprovalPreview = ref(null)
 const priceApprovalPreviewLoading = ref(false)
 const priceApprovalPreviewError = ref('')
@@ -2085,13 +2068,21 @@ const priceApprovalApproversError = ref('')
 const priceApprovalApproverId = ref('')
 const publishInquiryTarget = ref(null)
 const publishInquiryGroups = ref([])
+const publishSplitDetail = ref({})
 const expandedPublishGroups = ref({})
 const receiveSiteOptions = ref([])
 const receiveSiteLoading = ref(false)
 const publishInquirySubmitting = ref(false)
 const publishInquiryRefreshing = ref(false)
 const publishInquiryClaiming = ref(false)
+const steelSplitMode = ref('auto_split')
+const steelSplitModePreview = ref({})
+const steelSplitModePreviewLoading = ref(false)
+const steelSplitModePreviewError = ref('')
+const steelNoSplitReceiveSiteId = ref('')
 const splitAdjustmentTarget = ref(null)
+const splitAdjustmentId = ref('')
+const splitAdjustmentStatus = ref('')
 const approvalStateData = ref({})
 const approvalLoading = ref(false)
 const approvalError = ref('')
@@ -2177,6 +2168,17 @@ const activePurchaseTodoActions = computed(() => purchaseTodoDetailActions(activ
 const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
 const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
+const hasWorkbenchMoldNoSearch = computed(() => Boolean(workbenchMoldNoSearch.value))
+const workbenchPanelTitle = computed(() => (
+  hasWorkbenchMoldNoSearch.value
+    ? `搜索到 ${workbenchRequestCount.value} 个采购待办`
+    : `当前显示 ${workbenchRequestCount.value} 个采购待办`
+))
+const workbenchPanelSubtitle = computed(() => (
+  hasWorkbenchMoldNoSearch.value
+    ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${workbenchRequestCount.value} 个 · ${workbenchMaterialGroupCount.value} 个物料组`
+    : `共 ${workbenchRequestCount.value} 个采购待办 · 当前 ${workbenchMaterialGroupCount.value} 个物料组`
+))
 const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
   group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
 )))
@@ -2232,9 +2234,23 @@ const priceApprovalApproverDisplay = computed(() => {
   if (!selected) return '请选择审批人'
   return priceApprovalApproverLabels.value[priceApprovalApprovers.value.indexOf(selected)] || '请选择审批人'
 })
+const priceApprovalSubmissionGroupId = computed(() => priceApprovalGroupIdForSubmission(
+  firstText(
+    todoGroupId(priceApprovalTarget.value || {}),
+    priceApprovalPreview.value?.groupId,
+    priceApprovalPreview.value?.group_id
+  )
+))
+const priceApprovalSubmissionPurchaseOrderId = computed(() => priceApprovalExecutionItemKey(
+  priceApprovalTarget.value || {},
+  priceApprovalOwner.value || {},
+  priceApprovalPreview.value || {}
+))
 const priceApprovalCanSubmit = computed(() => Boolean(
   !priceApprovalSubmitting.value &&
   !priceApprovalPreviewLoading.value &&
+  priceApprovalSubmissionGroupId.value &&
+  priceApprovalSubmissionPurchaseOrderId.value &&
   priceApprovalApproverId.value &&
   priceApprovalOrder.value &&
   priceApprovalPreviewCanSubmit(priceApprovalPreview.value) &&
@@ -2248,9 +2264,19 @@ const publishInquiryCanProcess = computed(() => {
   const status = todoClaimStatus(publishInquiryTarget.value)
   return status === 'not_required' || todoCanProcess(publishInquiryTarget.value)
 })
+const publishInquiryIsSteel = computed(() => isSteelPurchaseTodo(
+  publishInquiryTarget.value,
+  publishSplitDetail.value,
+  publishInquiryGroups.value
+))
+const publishInquirySteelModeLocked = computed(() => Boolean(splitDetailSteelMode(publishSplitDetail.value)))
+const publishInquirySteelPreviewFeasible = computed(() => {
+  if (!publishInquiryIsSteel.value) return true
+  return firstBoolean([steelSplitModePreview.value], ['feasible', 'isFeasible', 'is_feasible'], false)
+})
 const publishInquiryPopupTitle = computed(() => publishInquiryPendingClaim.value
   ? '领取处理'
-  : publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
+  : publishInquiryIsSteel.value ? '钢料采购处理方式' : publishInquiryIsSplitHandling.value ? '拆单处理' : '发布询价')
 const publishInquiryStatusLabel = computed(() => publishInquiryPendingClaim.value ? '待领单' : '待拆单')
 const publishInquiryPopupHint = computed(() => {
   if (publishInquiryPendingClaim.value) {
@@ -2260,11 +2286,23 @@ const publishInquiryPopupHint = computed(() => {
     const buyerName = todoClaimedBuyerName(publishInquiryTarget.value)
     return `该申请已由${buyerName ? `「${buyerName}」` : '其他采购员'}领取，当前账号仅可只读监督。`
   }
+  if (publishInquiryIsSteel.value) {
+    return steelSplitMode.value === 'no_split'
+      ? '整张钢料申请只生成一个采购组，系统价完整时由 ERP 自动下单。'
+      : '沿用当前规则分组，每组选择独立收货点后由 ERP 自动路由。'
+  }
   return publishInquiryIsSplitHandling.value
     ? '选择每个固定分组的收货地区后提交，系统会自动进入询价或已有价直采派单。'
     : '确认拆单分组与收货点后发布询价。'
 })
-const publishInquiryConfirmLabel = computed(() => publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价')
+const publishInquiryConfirmLabel = computed(() => {
+  if (publishInquiryIsSteel.value) {
+    return steelSplitMode.value === 'no_split' ? '确认不拆单，ERP 自动下单' : '确认拆单，ERP 自动下单'
+  }
+  return publishInquiryIsSplitHandling.value ? '确认拆单，自动询价/派单' : '确认发布询价'
+})
+const splitAdjustmentBlocksSystemConfirm = computed(() => ['draft', 'pending_approval', 'executing', 'failed'].includes(firstText(splitAdjustmentStatus.value).toLowerCase()))
+const savedAdjustmentReady = computed(() => ['previewed', 'approved'].includes(firstText(splitAdjustmentStatus.value).toLowerCase()) && Boolean(splitAdjustmentId.value))
 const publishInquirySubmittingLabel = computed(() => publishInquiryIsSplitHandling.value ? '提交中...' : '发布中...')
 const publishInquiryDetailCount = computed(() => {
   const taskCount = todoTaskDetails(publishInquiryTarget.value || {}).length
@@ -3135,28 +3173,255 @@ function todoRequestNo(todo = {}) {
   )
 }
 
+function firstPurchaseOrderId(...values) {
+  for (const value of values) {
+    const text = firstText(value)
+    if (!text) continue
+    if (/^(price-approval|order-compare|supplier|dispatch):/i.test(text)) continue
+    if (/^[1-9]\d*$/.test(text)) return text
+    const match = text.match(/^(?:erp[-_:]?purchase[-_:]?order|purchase[-_:]?order|erp|order)[:_-]([1-9]\d*)$/i)
+    if (match) return text
+  }
+  return ''
+}
+
 function todoPurchaseOrderId(todo = {}) {
-  const { payload, order, orderPayload } = todoSource(todo)
-  return firstText(
+  const { payload, order, orderPayload, erpPayload } = todoSource(todo)
+  const splitGroupKey = todoGroupId(todo)
+  const purchaseOrder = record(
+    todo.purchaseOrder ||
+      todo.purchase_order ||
+      payload.purchaseOrder ||
+      payload.purchase_order ||
+      order.purchaseOrder ||
+      order.purchase_order ||
+      erpPayload.purchaseOrder ||
+      erpPayload.purchase_order
+  )
+  const sourceOrder = record(
+    todo.sourceOrder ||
+      todo.source_order ||
+      payload.sourceOrder ||
+      payload.source_order ||
+      order.sourceOrder ||
+      order.source_order ||
+      erpPayload.sourceOrder ||
+      erpPayload.source_order
+  )
+  return firstPurchaseOrderId(
     todo.purchaseOrderId,
     todo.purchase_order_id,
+    todo.externalOrderId,
+    todo.external_order_id,
+    todo.externalPurchaseOrderId,
+    todo.external_purchase_order_id,
+    splitGroupKey ? `group:${splitGroupKey}` : '',
+    todo.sourceOrderId,
+    todo.source_order_id,
+    todo.sourcePurchaseOrderId,
+    todo.source_purchase_order_id,
+    todo.erpOrderId,
+    todo.erp_order_id,
+    todo.erpPurchaseOrderId,
+    todo.erp_purchase_order_id,
     payload.purchaseOrderId,
     payload.purchase_order_id,
+    payload.externalOrderId,
+    payload.external_order_id,
+    payload.externalPurchaseOrderId,
+    payload.external_purchase_order_id,
+    payload.sourceOrderId,
+    payload.source_order_id,
+    payload.sourcePurchaseOrderId,
+    payload.source_purchase_order_id,
+    payload.erpOrderId,
+    payload.erp_order_id,
+    payload.erpPurchaseOrderId,
+    payload.erp_purchase_order_id,
     payload.orderId,
     payload.order_id,
     order.id,
+    order.externalOrderId,
+    order.external_order_id,
+    order.externalPurchaseOrderId,
+    order.external_purchase_order_id,
+    order.sourceOrderId,
+    order.source_order_id,
+    order.sourcePurchaseOrderId,
+    order.source_purchase_order_id,
+    order.erpOrderId,
+    order.erp_order_id,
+    order.erpPurchaseOrderId,
+    order.erp_purchase_order_id,
     order.purchaseOrderId,
     order.purchase_order_id,
     orderPayload.purchaseOrderId,
     orderPayload.purchase_order_id,
-    todo.itemKey,
-    todo.item_key,
-    payload.itemKey,
-    payload.item_key,
-    order.itemKey,
-    order.item_key,
-    todo.kind === 'buyer_quote_notification' ? todo.id : ''
+    orderPayload.externalOrderId,
+    orderPayload.external_order_id,
+    orderPayload.externalPurchaseOrderId,
+    orderPayload.external_purchase_order_id,
+    orderPayload.sourceOrderId,
+    orderPayload.source_order_id,
+    orderPayload.sourcePurchaseOrderId,
+    orderPayload.source_purchase_order_id,
+    orderPayload.erpOrderId,
+    orderPayload.erp_order_id,
+    orderPayload.erpPurchaseOrderId,
+    orderPayload.erp_purchase_order_id,
+    erpPayload.purchaseOrderId,
+    erpPayload.purchase_order_id,
+    erpPayload.externalOrderId,
+    erpPayload.external_order_id,
+    erpPayload.externalPurchaseOrderId,
+    erpPayload.external_purchase_order_id,
+    erpPayload.sourceOrderId,
+    erpPayload.source_order_id,
+    erpPayload.sourcePurchaseOrderId,
+    erpPayload.source_purchase_order_id,
+    erpPayload.erpOrderId,
+    erpPayload.erp_order_id,
+    erpPayload.erpPurchaseOrderId,
+    erpPayload.erp_purchase_order_id,
+    erpPayload.orderId,
+    erpPayload.order_id,
+    purchaseOrder.id,
+    purchaseOrder.purchaseOrderId,
+    purchaseOrder.purchase_order_id,
+    purchaseOrder.orderId,
+    purchaseOrder.order_id,
+    sourceOrder.id,
+    sourceOrder.purchaseOrderId,
+    sourceOrder.purchase_order_id,
+    sourceOrder.orderId,
+    sourceOrder.order_id
   )
+}
+
+function priceApprovalGroupExecutionKey(todo = {}, owner = {}, preview = {}) {
+  const groupId = firstText(
+    todoGroupId(todo),
+    todoGroupId(owner),
+    preview.groupId,
+    preview.group_id,
+    preview.splitGroupId,
+    preview.split_group_id
+  )
+  if (!groupId) return ''
+  return /^group:/i.test(groupId) ? groupId : `group:${groupId}`
+}
+
+function priceApprovalExplicitOrderKey(source = {}) {
+  const item = record(source)
+  const { payload, order, orderPayload, erpPayload } = todoSource(item)
+  const purchaseOrder = record(
+    item.purchaseOrder ||
+      item.purchase_order ||
+      payload.purchaseOrder ||
+      payload.purchase_order ||
+      order.purchaseOrder ||
+      order.purchase_order ||
+      erpPayload.purchaseOrder ||
+      erpPayload.purchase_order
+  )
+  const sourceOrder = record(
+    item.sourceOrder ||
+      item.source_order ||
+      payload.sourceOrder ||
+      payload.source_order ||
+      order.sourceOrder ||
+      order.source_order ||
+      erpPayload.sourceOrder ||
+      erpPayload.source_order
+  )
+  return firstPurchaseOrderId(
+    item.requestKey,
+    item.request_key,
+    payload.requestKey,
+    payload.request_key,
+    order.requestKey,
+    order.request_key,
+    orderPayload.requestKey,
+    orderPayload.request_key,
+    erpPayload.requestKey,
+    erpPayload.request_key,
+    purchaseOrder.requestKey,
+    purchaseOrder.request_key,
+    sourceOrder.requestKey,
+    sourceOrder.request_key,
+    item.purchaseOrderId,
+    item.purchase_order_id,
+    item.externalOrderId,
+    item.external_order_id,
+    item.externalPurchaseOrderId,
+    item.external_purchase_order_id,
+    payload.purchaseOrderId,
+    payload.purchase_order_id,
+    payload.externalOrderId,
+    payload.external_order_id,
+    payload.externalPurchaseOrderId,
+    payload.external_purchase_order_id,
+    order.purchaseOrderId,
+    order.purchase_order_id,
+    order.externalOrderId,
+    order.external_order_id,
+    order.externalPurchaseOrderId,
+    order.external_purchase_order_id,
+    orderPayload.purchaseOrderId,
+    orderPayload.purchase_order_id,
+    orderPayload.externalOrderId,
+    orderPayload.external_order_id,
+    orderPayload.externalPurchaseOrderId,
+    orderPayload.external_purchase_order_id,
+    erpPayload.purchaseOrderId,
+    erpPayload.purchase_order_id,
+    erpPayload.externalOrderId,
+    erpPayload.external_order_id,
+    erpPayload.externalPurchaseOrderId,
+    erpPayload.external_purchase_order_id,
+    purchaseOrder.purchaseOrderId,
+    purchaseOrder.purchase_order_id,
+    purchaseOrder.externalOrderId,
+    purchaseOrder.external_order_id,
+    sourceOrder.purchaseOrderId,
+    sourceOrder.purchase_order_id,
+    sourceOrder.externalOrderId,
+    sourceOrder.external_order_id
+  )
+}
+
+function priceApprovalExecutionItemKey(todo = {}, owner = {}, preview = {}) {
+  const groupKey = priceApprovalGroupExecutionKey(todo, owner, preview)
+  if (groupKey) return groupKey
+  return firstPurchaseOrderId(
+    priceApprovalExplicitOrderKey(owner),
+    priceApprovalExplicitOrderKey(todo),
+    preview.purchaseOrderId,
+    preview.purchase_order_id,
+    preview.requestKey,
+    preview.request_key,
+    preview.externalOrderId,
+    preview.external_order_id,
+    preview.erpPurchaseOrderId,
+    preview.erp_purchase_order_id
+  )
+}
+
+function priceApprovalGroupIdForSubmission(value) {
+  const groupId = firstText(value)
+  if (!groupId) return ''
+  return numericIdFromItemKey(groupId, 'group') || groupId
+}
+
+function priceApprovalPurchaseOrderIdForSubmission() {
+  const groupId = priceApprovalSubmissionGroupId.value
+  const orderId = firstText(
+    priceApprovalOrder.value?.id,
+    priceApprovalOrder.value?.purchaseOrderId,
+    priceApprovalOrder.value?.purchase_order_id
+  )
+  if (orderId && groupId && orderId === groupId) return `group:${groupId}`
+  return firstText(orderId, priceApprovalSubmissionPurchaseOrderId.value)
 }
 
 function todoRequestId(todo = {}) {
@@ -3757,6 +4022,60 @@ function workbenchRowType(row = {}) {
   if (/hardware|standard|五金|标准件|零件/i.test(raw)) return '五金'
   if (/steel|plate|sheet|钢料|板料/i.test(raw)) return '钢料'
   return displayValue(raw || workbenchMaterialLabel(row, workbenchDetailRows(row)), '采购')
+}
+
+function normalizeSteelSplitMode(value) {
+  return firstText(value).toLowerCase() === 'no_split' ? 'no_split' : 'auto_split'
+}
+
+function splitDetailSteelMode(detail = {}) {
+  return firstText(detail.splitMode, detail.split_mode)
+}
+
+function splitDetailModeVersion(detail = {}) {
+  return numericValue(detail.splitModeVersion ?? detail.split_mode_version) ?? 0
+}
+
+function isSteelPurchaseTodo(todo = {}, splitDetail = {}, groups = []) {
+  const groupRows = normalizeList(groups)
+  const detailRows = [
+    ...todoTaskDetails(todo || {}),
+    ...workbenchDetailRows(todo || {}),
+    ...groupRows.flatMap((group) => todoGroupDetails(group))
+  ]
+  const records = [
+    ...workbenchSourceRecords(todo || {}),
+    record(splitDetail),
+    ...groupRows.map(record),
+    ...detailRows.map(record)
+  ].filter(recordHasValues)
+  const exactCategory = firstRecordText(records, [
+    'materialCategory',
+    'material_category',
+    'procurementCategory',
+    'procurement_category',
+    'bizType',
+    'biz_type',
+    'categoryType',
+    'category_type'
+  ]).toLowerCase()
+  if (['steel', 'steel_plate', 'steel_material', 'raw_steel', 'steel_raw'].includes(exactCategory)) return true
+  const text = records.flatMap((item) => [
+    item.materialTypeLabel,
+    item.material_type_label,
+    item.materialType,
+    item.material_type,
+    item.categoryName,
+    item.category_name,
+    item.groupName,
+    item.group_name,
+    item.ruleLabel,
+    item.rule_label,
+    item.name,
+    item.materialName,
+    item.material_name
+  ]).map((value) => firstText(value)).join(' ')
+  return /钢料|钢板|板料|steel|steel_plate/i.test(text)
 }
 
 function workbenchStateValues(row = {}) {
@@ -5370,6 +5689,100 @@ async function loadPublishSplitDetail(todo = {}, options = {}) {
   return { detail, groups, pendingDetails }
 }
 
+function publishRequestIdForSteelPreview(todo = publishInquiryTarget.value) {
+  return firstText(
+    todoRequestId(todo || {}),
+    publishSplitDetail.value.requestId,
+    publishSplitDetail.value.request_id
+  )
+}
+
+function publishGroupReceiveSiteSnapshotMap() {
+  const sites = new Map()
+  publishInquiryGroups.value.forEach((group, index) => {
+    const key = publishGroupKey(group, index)
+    if (!key) return
+    sites.set(key, {
+      receiveSiteId: group.receiveSiteId,
+      receiveSiteName: group.receiveSiteName,
+      receiveSiteType: group.receiveSiteType,
+      receiveAddressSnapshot: group.receiveAddressSnapshot
+    })
+  })
+  return sites
+}
+
+function steelPreviewSourceGroups(preview = steelSplitModePreview.value) {
+  return normalizeList(preview.groups || preview.splitGroups || preview.split_groups)
+}
+
+function applySteelAutoSplitPreviewGroups(preview = steelSplitModePreview.value) {
+  const previewGroups = steelPreviewSourceGroups(preview)
+  if (!previewGroups.length || steelSplitMode.value !== 'auto_split') return false
+  const { groups } = splitGroupsFromSplitWorkbenchDetail({
+    ...record(publishSplitDetail.value),
+    groups: previewGroups,
+    splitGroups: previewGroups
+  })
+  const siteMap = publishGroupReceiveSiteSnapshotMap()
+  publishInquiryGroups.value = (groups.length ? groups : previewGroups).map((group, index) => {
+    const normalized = normalizePublishGroup(group, publishInquiryTarget.value, index)
+    const previous = siteMap.get(publishGroupKey(normalized, index))
+    if (!previous || firstText(normalized.receiveSiteId, normalized.receiveSiteName)) return normalized
+    return { ...normalized, ...previous }
+  })
+  resetExpandedPublishGroups()
+  return true
+}
+
+async function loadSteelSplitModePreview(mode = steelSplitMode.value) {
+  if (!publishInquiryIsSteel.value) return
+  const requestId = publishRequestIdForSteelPreview()
+  if (!requestId) {
+    steelSplitModePreview.value = {}
+    steelSplitModePreviewError.value = '缺少采购申请 ID，无法读取 ERP 钢料处理预览。'
+    return
+  }
+  steelSplitModePreviewLoading.value = true
+  steelSplitModePreviewError.value = ''
+  try {
+    const res = await purchaseAiWorkbenchApi.previewSplitMode({
+      requestId,
+      splitMode: normalizeSteelSplitMode(mode)
+    })
+    if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '钢料处理方式预览失败')
+    steelSplitModePreview.value = record(res.data)
+    applySteelAutoSplitPreviewGroups(steelSplitModePreview.value)
+  } catch (error) {
+    steelSplitModePreview.value = {}
+    steelSplitModePreviewError.value = error?.message || '钢料处理方式预览失败'
+  } finally {
+    steelSplitModePreviewLoading.value = false
+  }
+}
+
+async function selectSteelSplitMode(mode) {
+  if (!publishInquiryCanProcess.value || publishInquirySteelModeLocked.value) return
+  const nextMode = normalizeSteelSplitMode(mode)
+  steelSplitMode.value = nextMode
+  if (nextMode === 'auto_split') steelNoSplitReceiveSiteId.value = ''
+  await loadSteelSplitModePreview(nextMode)
+}
+
+function selectSteelNoSplitReceiveSite(site = {}) {
+  if (!publishInquiryCanProcess.value) return
+  steelNoSplitReceiveSiteId.value = firstText(site.receiveSiteId, site.receive_site_id, site.id)
+}
+
+function resetSteelSplitModeState() {
+  publishSplitDetail.value = {}
+  steelSplitMode.value = 'auto_split'
+  steelSplitModePreview.value = {}
+  steelSplitModePreviewError.value = ''
+  steelSplitModePreviewLoading.value = false
+  steelNoSplitReceiveSiteId.value = ''
+}
+
 function todoWithRemoteSplitDetail(todo = {}, detail = {}, groups = [], pendingDetails = []) {
   const payload = payloadOf(todo)
   const erpPayload = record(payload.erpPayload || payload.erp_payload)
@@ -5403,6 +5816,13 @@ async function syncPublishSplitDetailFromErp(todo = {}, options = {}) {
   const { detail, groups, pendingDetails } = await loadPublishSplitDetail(todo, {
     force: Boolean(options.force)
   })
+  publishSplitDetail.value = record(detail)
+  if (publishInquiryIsSteel.value) {
+    const lockedMode = normalizeSteelSplitMode(splitDetailSteelMode(detail))
+    steelSplitMode.value = lockedMode
+    if (lockedMode === 'no_split') steelNoSplitReceiveSiteId.value = firstText(detail.receiveSiteId, detail.receive_site_id, steelNoSplitReceiveSiteId.value)
+    await loadSteelSplitModePreview(lockedMode)
+  }
   if (!groups.length) return false
   const target = todoWithRemoteSplitDetail(
     publishInquiryTarget.value || todo,
@@ -5412,6 +5832,9 @@ async function syncPublishSplitDetailFromErp(todo = {}, options = {}) {
   )
   publishInquiryTarget.value = target
   publishInquiryGroups.value = groups.map((group, index) => normalizePublishGroup(group, target, index))
+  if (publishInquiryIsSteel.value && steelSplitMode.value === 'auto_split') {
+    applySteelAutoSplitPreviewGroups(steelSplitModePreview.value)
+  }
   return true
 }
 
@@ -5626,6 +6049,152 @@ function todoDetailDrawingIsImage(detail = {}, url = '', response = {}) {
   return [url, info?.fileName, info?.previewUrl, info?.downloadUrl].some((value) => /\.(png|jpe?g|gif|bmp|webp)(?:[?#].*)?$/i.test(firstText(value)))
 }
 
+function imageExtensionFromBytes(bytes) {
+  if (!bytes?.length) return ''
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'gif'
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return 'bmp'
+  const header = String.fromCharCode(...Array.from(bytes.slice(0, 12)))
+  return header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP' ? 'webp' : ''
+}
+
+function readTodoDrawingFileImageExtension(filePath = '') {
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  if (!fs?.readFile || !filePath) return Promise.resolve('')
+  return new Promise((resolve) => {
+    fs.readFile({
+      filePath,
+      success: (result) => {
+        const buffer = result.data
+        const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array([])
+        resolve(imageExtensionFromBytes(bytes))
+      },
+      fail: () => resolve('')
+    })
+  })
+}
+
+function drawingFileTypeFromName(fileName = '') {
+  const extension = firstText(fileName).split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i)?.[1] || ''
+  return extension.toLowerCase() === 'jpeg' ? 'jpg' : extension.toLowerCase()
+}
+
+function isDrawingAlbumAuthError(error = {}) {
+  const message = firstText(error?.errMsg, error?.message, error)
+  return /auth|authorize|scope\.writePhotosAlbum|deny|denied/i.test(message)
+}
+
+function saveTodoDrawingImageToAlbum(filePath) {
+  if (typeof uni.saveImageToPhotosAlbum !== 'function') {
+    throw new Error('当前设备不支持保存图片到相册')
+  }
+  return new Promise((resolve, reject) => {
+    uni.saveImageToPhotosAlbum({
+      filePath,
+      success: resolve,
+      fail: reject
+    })
+  })
+}
+
+function copyTodoDrawingImageWithExtension(filePath = '', extension = '') {
+  const ext = firstText(extension).toLowerCase()
+  if (!filePath || !ext || new RegExp(`\\.${ext}(?:[?#].*)?$`, 'i').test(filePath)) return Promise.resolve(filePath)
+  const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
+  const userDataPath = globalThis.wx?.env?.USER_DATA_PATH
+  if (!fs?.copyFile || !userDataPath) return Promise.resolve(filePath)
+  return new Promise((resolve) => {
+    const target = `${userDataPath}/purchase-drawing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+    fs.copyFile({
+      srcPath: filePath,
+      destPath: target,
+      success: () => resolve(target),
+      fail: () => resolve(filePath)
+    })
+  })
+}
+
+function openTodoDrawingAlbumSettings() {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '需要相册权限',
+      content: '请开启保存到相册权限后，再重新下载图纸。',
+      confirmText: '去设置',
+      success: (result) => {
+        if (!result.confirm || typeof uni.openSetting !== 'function') {
+          resolve(false)
+          return
+        }
+        uni.openSetting({ complete: resolve })
+      },
+      fail: () => resolve(false)
+    })
+  })
+}
+
+function saveTodoDrawingLocalFile(filePath) {
+  if (typeof uni.saveFile !== 'function') {
+    toast.showToast('图纸已下载，当前手机不支持直接保存，请到电脑后台下载原文件', 'none', 3500)
+    return Promise.resolve('')
+  }
+  return new Promise((resolve) => {
+    uni.saveFile({
+      tempFilePath: filePath,
+      success: (result) => {
+        toast.showToast('已保存到小程序本地文件，手机文件管理可能不可见，请到电脑后台下载原文件', 'none', 3500)
+        resolve(result.savedFilePath || '')
+      },
+      fail: () => {
+        toast.showToast('当前手机不支持直接保存该图纸，请到电脑后台下载原文件', 'none', 3500)
+        resolve('')
+      }
+    })
+  })
+}
+
+function openTodoDrawingDocument(filePath, fileName = '') {
+  if (typeof uni.openDocument !== 'function') {
+    return saveTodoDrawingLocalFile(filePath)
+  }
+  return new Promise((resolve) => {
+    uni.openDocument({
+      filePath,
+      fileType: drawingFileTypeFromName(fileName),
+      showMenu: true,
+      success: () => {
+        toast.showToast('图纸已打开，可通过右上角菜单保存或转发', 'none', 3000)
+        resolve()
+      },
+      fail: async () => {
+        await saveTodoDrawingLocalFile(filePath)
+        resolve()
+      }
+    })
+  })
+}
+
+async function handleDownloadedTodoDrawingFile(detail = {}, url = '', response = {}, filePath = '', fileName = '') {
+  const imageExtension = todoDetailDrawingIsImage(detail, url, response)
+    ? drawingFileTypeFromName(fileName) || 'png'
+    : await readTodoDrawingFileImageExtension(filePath)
+  if (imageExtension) {
+    try {
+      const imagePath = await copyTodoDrawingImageWithExtension(filePath, imageExtension)
+      await saveTodoDrawingImageToAlbum(imagePath)
+      toast.showSuccessToast('图纸已保存到相册')
+    } catch (error) {
+      if (isDrawingAlbumAuthError(error)) {
+        await openTodoDrawingAlbumSettings()
+        return
+      }
+      await saveTodoDrawingLocalFile(filePath)
+    }
+    return
+  }
+  await openTodoDrawingDocument(filePath, fileName)
+}
+
 function authoritativeTodoDrawingInfo(detail = {}) {
   const source = record(detail)
   const status = firstText(source.drawingStatus, source.drawing_status).toLowerCase()
@@ -5738,6 +6307,19 @@ async function previewTodoDetailDrawing(detail = {}, owner = null) {
       fileName,
       size: resource.buffer?.byteLength || resource.data?.byteLength || 0
     })
+    if (isPdfDrawingResource(resource, [url, fileName, info.previewUrl, info.downloadUrl])) {
+      const previewResource = await drawingResourcePreviewUrl(resource, contentType || 'application/pdf', fileName)
+      const documentUrl = previewResource.imageUrl
+      if (!documentUrl) throw new Error('PDF 图纸预览加载失败')
+      drawingPreviewDialog.value?.open({
+        mode: 'pdf',
+        title: todoDetailName(drawingDetail) || info.fileName || '采购图纸',
+        fileName,
+        documentUrl,
+        releaseUrl: previewResource.releaseUrl
+      })
+      return
+    }
     if (
       isImageDrawingResource({ ...resource, contentType, url, fileName }) ||
       todoDetailDrawingIsImage(detail, url, res) ||
@@ -5799,15 +6381,7 @@ async function downloadTodoDetailDrawing(detail = {}, owner = null) {
       toast.showSuccessToast('图纸已开始下载')
       return
     }
-    if (typeof uni.saveFile === 'function') {
-      uni.saveFile({
-        tempFilePath: filePath,
-        success: () => toast.showSuccessToast('图纸已保存'),
-        fail: () => typeof uni.openDocument === 'function' && uni.openDocument({ filePath, showMenu: true })
-      })
-      return
-    }
-    if (typeof uni.openDocument === 'function') uni.openDocument({ filePath, showMenu: true })
+    await handleDownloadedTodoDrawingFile(drawingDetail, url, res, filePath, fileName)
   } catch (error) {
     uni.hideLoading()
     toast.showErrorToast(error?.message || '图纸下载失败')
@@ -5872,6 +6446,14 @@ function normalizedWorkbenchStateValues(todo = {}) {
   return workbenchStateValues(todo).map((value) => firstText(value).toLowerCase())
 }
 
+function workbenchActionValues(todo = {}) {
+  return workbenchSourceRecords(todo).flatMap((item) => (
+    Array.isArray(item.actions)
+      ? item.actions.map((value) => firstText(value).toLowerCase()).filter(Boolean)
+      : []
+  ))
+}
+
 function isQuoteWorkbenchRow(todo = {}) {
   if (isPurchaseOrderWorkbenchRow(todo)) return false
   const documentNo = workbenchExecutionDocumentNo(todo)
@@ -5879,14 +6461,81 @@ function isQuoteWorkbenchRow(todo = {}) {
   return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
 }
 
-function todoQuoteReadyForConfirmation(todo = {}) {
+function todoHasQuotedCandidate(todo = {}) {
+  return todoQuoteCandidates(todo).some((candidate) => candidate.hasQuote)
+}
+
+function todoHasQuoteReplySummary(todo = {}) {
+  const records = workbenchSourceRecords(todo)
+  if (firstPositiveNumber(records, [
+    'quotedCount',
+    'quoted_count',
+    'replyCount',
+    'reply_count',
+    'submittedQuoteCount',
+    'submitted_quote_count',
+    'supplierQuotedCount',
+    'supplier_quoted_count'
+  ])) {
+    return true
+  }
+  if (firstRecordText(records, [
+    'replySummary',
+    'reply_summary',
+    'quoteReplySummary',
+    'quote_reply_summary',
+    'supplierReplySummary',
+    'supplier_reply_summary',
+    'quoteSummary',
+    'quote_summary'
+  ])) {
+    return true
+  }
+  return recordArrayByKeys(records, [
+    'quoteReplies',
+    'quote_replies',
+    'replySummaries',
+    'reply_summaries',
+    'quoteSummaryRows',
+    'quote_summary_rows'
+  ]).length > 0
+}
+
+function todoInQuoteCompareStage(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
-  return states.some((value) => ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(value) || value.includes('已报价'))
+  return states.some((value) => (
+    value === 'quote' ||
+    value === 'inquiry' ||
+    [
+      'quote_collecting',
+      'awaiting_backend_order',
+      'quote_expired',
+      'quote_replied',
+      'quote_submitted',
+      'quoted',
+      'submitted_to_erp',
+      'quote_submitted_to_erp'
+    ].includes(value) ||
+    value.includes('待报价') ||
+    value.includes('已报价') ||
+    value.includes('询价') ||
+    value.includes('报价')
+  ))
+}
+
+function todoQuoteReadyForConfirmation(todo = {}) {
+  return todoInQuoteCompareStage(todo) && (todoHasQuotedCandidate(todo) || todoHasQuoteReplySummary(todo))
 }
 
 function todoNeedsPriceApprovalSubmission(todo = {}) {
   const states = normalizedWorkbenchStateValues(todo)
-  return states.includes('price_approval_required') || states.includes('需提交价格审批')
+  const actions = workbenchActionValues(todo)
+  return states.includes('price_approval_required') ||
+    states.includes('price_approval') ||
+    states.includes('待提交价格审批') ||
+    states.includes('价格待审批') ||
+    states.includes('需提交价格审批') ||
+    actions.includes('submit_price_approval')
 }
 
 function todoAwaitingPriceApproval(todo = {}) {
@@ -5925,7 +6574,7 @@ function todoActions(todo = {}) {
     return actions
   }
   if (todoNeedsPriceApprovalSubmission(todo)) {
-    actions.push({ value: 'price_approval', label: '填写审批价' })
+    actions.push({ value: 'price_approval', label: '提交审批' })
   } else if (todoQuoteReadyForConfirmation(todo)) {
     actions.push({ value: 'submit_quotes', label: '比价' })
   }
@@ -6658,18 +7307,25 @@ function todoPriceApprovalLines(todo = {}, selectedCandidate = null) {
   }).filter(Boolean)
 }
 
-function buildPublishInquiryPayload(todo = {}, groups = todoPublishGroups(todo)) {
+function buildPublishInquiryPayload(todo = {}, groups = todoPublishGroups(todo), extra = {}) {
   const { payload } = todoSource(todo)
   return cleanRecord({
     groups: groups.map((group, index) => normalizePublishGroup(group, todo, index)),
     quoteTtlHours: numberValue(payload.quoteTtlHours || payload.quote_ttl_hours),
-    replyTimeoutMinutes: numberValue(payload.replyTimeoutMinutes || payload.reply_timeout_minutes)
+    replyTimeoutMinutes: numberValue(payload.replyTimeoutMinutes || payload.reply_timeout_minutes),
+    splitMode: extra.splitMode || undefined,
+    expectedSplitModeVersion: extra.expectedSplitModeVersion ?? undefined,
+    expectedAdjustmentId: extra.expectedAdjustmentId ?? undefined,
+    receiveSiteId: extra.receiveSiteId ?? undefined,
+    autoRoute: extra.autoRoute ?? undefined
   })
 }
 
 function buildPriceApprovalPayload(todo = {}) {
   return cleanRecord({
-    groupId: todoGroupId(todo) || firstText(priceApprovalPreview.value?.groupId, priceApprovalPreview.value?.group_id) || undefined,
+    groupId: priceApprovalSubmissionGroupId.value || priceApprovalGroupIdForSubmission(
+      firstText(todoGroupId(todo), priceApprovalPreview.value?.groupId, priceApprovalPreview.value?.group_id)
+    ) || undefined,
     approverId: numberValue(priceApprovalApproverId.value),
     remark: priceApprovalReason.value.trim() || `移动端${roleLabelText.value} AI 对话提交价格审批`
   })
@@ -6775,8 +7431,9 @@ async function loadPriceApprovalApprovers() {
   }
 }
 
-async function openPriceApprovalPopup(todo, requestedCandidate = null) {
+async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = null) {
   priceApprovalTarget.value = todo
+  priceApprovalOwner.value = owner || todo
   priceApprovalPreview.value = null
   priceApprovalPreviewLoading.value = true
   priceApprovalPreviewError.value = ''
@@ -6791,7 +7448,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null) {
   let previewLoaded = false
   try {
     const groupId = todoGroupId(todo)
-    const purchaseOrderId = todoPurchaseOrderId(todo)
+    let purchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {})
     const [previewRes, orderRes] = await Promise.all([
       groupId
         ? purchaseAiWorkbenchApi.getQuoteApprovalPreview(groupId)
@@ -6808,6 +7465,17 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null) {
     if (groupId) {
       if (previewRes.code === API_CODE_SUCCESS && previewRes.data) {
         priceApprovalPreview.value = record(previewRes.data)
+        const previewPurchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {}, priceApprovalPreview.value)
+        if (!priceApprovalOrder.value && previewPurchaseOrderId) {
+          purchaseOrderId = previewPurchaseOrderId
+          const previewOrderRes = await purchaseAiWorkbenchApi.getPurchaseOrder(previewPurchaseOrderId)
+          if (previewOrderRes.code === API_CODE_SUCCESS && previewOrderRes.data) {
+            priceApprovalOrder.value = record(previewOrderRes.data)
+            priceApprovalOrderError.value = ''
+          } else {
+            priceApprovalOrderError.value = previewOrderRes.message || 'ERP 采购单图纸明细读取失败。'
+          }
+        }
         const candidates = quoteCandidatesFromApprovalPreview(priceApprovalPreview.value)
         const preferred = requestedCandidate || preferredQuoteCandidate(candidates)
         priceApprovalSelectedQuoteKey.value = preferred?.key || ''
@@ -6842,6 +7510,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null) {
 
 function closePriceApprovalPopup() {
   priceApprovalPopup.value?.close()
+  priceApprovalOwner.value = null
 }
 
 function publishGroupKey(group = {}, index = 0) {
@@ -6986,6 +7655,9 @@ async function openPublishInquiryPopup(todo) {
     closePublishInquiryPopup()
     return
   }
+  resetSteelSplitModeState()
+  splitAdjustmentId.value = ''
+  splitAdjustmentStatus.value = ''
   publishInquiryTarget.value = todo
   const key = todoKey(todo)
   expandedTodoDetails.value = { ...expandedTodoDetails.value, [key]: false }
@@ -7002,6 +7674,10 @@ async function openPublishInquiryPopup(todo) {
       await syncPublishSplitDetailFromErp(todo, { preferRemote: true, force: true })
       resetExpandedPublishGroups()
     }
+    await refreshSplitAdjustmentState(todoRequestId(todo))
+    if (publishInquiryIsSteel.value && !steelSplitModePreviewLoading.value && !steelSplitModePreview.value?.groups?.length) {
+      await loadSteelSplitModePreview(steelSplitMode.value)
+    }
     if (canProcess) applyDefaultPublishReceiveSites()
   } catch (error) {
     toast.showErrorToast(error?.message || '同步拆单详情失败')
@@ -7015,6 +7691,9 @@ function closePublishInquiryPopup() {
   splitAdjustmentTarget.value = null
   publishInquiryTarget.value = null
   publishInquiryGroups.value = []
+  splitAdjustmentId.value = ''
+  splitAdjustmentStatus.value = ''
+  resetSteelSplitModeState()
   expandedPublishGroups.value = {}
 }
 
@@ -7028,18 +7707,67 @@ function openSplitAdjustment(todo = {}) {
     toast.showErrorToast('缺少采购申请 ID，无法维护临时分组。')
     return
   }
-  splitAdjustmentTarget.value = {
-    requestId,
-    taskId: todoBuyerTaskId(todo)
-  }
+  // Do not stack the full-screen adjustment editor on top of uni-popup.
+  // Its transition mask can remain above nested native pickers and consume taps.
+  publishInquiryPopup.value?.close?.()
+  setTimeout(() => {
+    splitAdjustmentTarget.value = {
+      requestId,
+      taskId: todoBuyerTaskId(todo),
+      splitMode: publishInquiryIsSteel.value ? steelSplitMode.value : '',
+      expectedSplitModeVersion: publishInquiryIsSteel.value ? splitDetailModeVersion(publishSplitDetail.value) : null
+    }
+  }, 320)
 }
 
 function closeSplitAdjustment() {
   splitAdjustmentTarget.value = null
+  if (publishInquiryTarget.value) {
+    setTimeout(() => publishInquiryPopup.value?.open?.(), 50)
+  }
 }
 
-async function handleSplitAdjustmentSaved() {
-  await refreshPublishSplitDetail()
+async function refreshSplitAdjustmentState(requestId) {
+  if (!requestId) {
+    splitAdjustmentId.value = ''
+    splitAdjustmentStatus.value = ''
+    return
+  }
+  try {
+    const response = await purchaseAiWorkbenchApi.listSplitAdjustments(requestId)
+    if (response.code !== API_CODE_SUCCESS) throw new Error(response.message)
+    const rows = normalizeList(response.data?.items || response.data?.rows || response.data)
+    const latest = rows[0] || {}
+    splitAdjustmentId.value = firstText(latest.adjustmentId, latest.adjustment_id, latest.id)
+    splitAdjustmentStatus.value = firstText(latest.status, latest.state)
+  } catch {
+    splitAdjustmentId.value = ''
+    splitAdjustmentStatus.value = ''
+  }
+}
+
+async function handleSplitAdjustmentSaved(result = {}) {
+  splitAdjustmentTarget.value = null
+  const preview = record(result.preview || result)
+  const resultData = record(result.result)
+  const adjustmentId = firstText(
+    preview.adjustmentId,
+    preview.adjustment_id,
+    resultData.adjustmentId,
+    resultData.adjustment_id
+  )
+  if (adjustmentId) {
+    splitAdjustmentId.value = adjustmentId
+    splitAdjustmentStatus.value = firstText(resultData.status, resultData.state, 'previewed')
+  }
+  try {
+    await refreshPublishSplitDetail()
+    await refreshSplitAdjustmentState(todoRequestId(publishInquiryTarget.value))
+  } finally {
+    if (publishInquiryTarget.value) {
+      setTimeout(() => publishInquiryPopup.value?.open?.(), 50)
+    }
+  }
 }
 
 function handleInlineSelectSite({ groupIndex, site } = {}) {
@@ -7104,6 +7832,10 @@ async function refreshPublishSplitDetail() {
     synced = erpSynced || synced
     resetExpandedPublishGroups()
     applyDefaultPublishReceiveSites()
+    if (publishInquiryIsSteel.value) {
+      await loadSteelSplitModePreview(steelSplitMode.value)
+    }
+    await refreshSplitAdjustmentState(todoRequestId(publishInquiryTarget.value))
     toast.showSuccessToast(synced ? '拆单已刷新' : '未同步到新的拆单分组')
   } catch (error) {
     toast.showErrorToast(error?.message || '刷新拆单分组失败')
@@ -7121,25 +7853,54 @@ async function submitPublishInquiry() {
   const requestId = todoRequestId(todo)
   const taskId = todoBuyerTaskId(todo)
   const splitHandling = isPendingSplitTodo(todo)
+  const readyAdjustmentId = savedAdjustmentReady.value ? splitAdjustmentId.value : ''
   if (!taskId && !requestId) {
     toast.showErrorToast(splitHandling ? '缺少采购任务或拆单申请 ID，无法处理拆单。' : '缺少拆单申请 ID，无法发布询价。')
     return
   }
-  const missingSite = publishInquiryGroups.value.some((group) => todoGroupDetails(group).length > 0 && !firstText(group.receiveSiteId, group.receive_site_id, group.receiveSiteName, group.receive_site_name))
-  if (missingSite) {
-    toast.showErrorToast('请先为所有拆单分组选择收货点。')
-    return
+  if (publishInquiryIsSteel.value && !readyAdjustmentId) {
+    if (steelSplitModePreviewLoading.value) {
+      toast.showErrorToast('正在读取 ERP 钢料处理预览，请稍后再提交。')
+      return
+    }
+    if (!publishInquirySteelPreviewFeasible.value) {
+      toast.showErrorToast('当前钢料处理方式 ERP 预览不可提交，请先处理阻塞原因。')
+      return
+    }
+  }
+  if (readyAdjustmentId) {
+    // ERP 将按 expectedAdjustmentId 内保存的 after_snapshot 确认分组，不再提交当前页面分组。
+  } else if (publishInquiryIsSteel.value && steelSplitMode.value === 'no_split') {
+    if (!firstText(steelNoSplitReceiveSiteId.value)) {
+      toast.showErrorToast('请先选择整单收货点。')
+      return
+    }
+  } else {
+    const missingSite = publishInquiryGroups.value.some((group) => todoGroupDetails(group).length > 0 && !firstText(group.receiveSiteId, group.receive_site_id, group.receiveSiteName, group.receive_site_name))
+    if (missingSite) {
+      toast.showErrorToast('请先为所有拆单分组选择收货点。')
+      return
+    }
   }
   publishInquirySubmitting.value = true
   try {
-    const payload = buildPublishInquiryPayload(todo, publishInquiryGroups.value)
+    const payload = buildPublishInquiryPayload(todo, readyAdjustmentId ? [] : publishInquiryGroups.value, publishInquiryIsSteel.value ? {
+      splitMode: steelSplitMode.value,
+      expectedSplitModeVersion: splitDetailModeVersion(publishSplitDetail.value),
+      receiveSiteId: steelSplitMode.value === 'no_split' ? steelNoSplitReceiveSiteId.value : undefined,
+      expectedAdjustmentId: readyAdjustmentId || undefined,
+      autoRoute: true
+    } : {
+      expectedAdjustmentId: readyAdjustmentId || undefined,
+      autoRoute: true
+    })
     const res = taskId
       ? await purchaseAiWorkbenchApi.publishBuyerTaskInquiry(taskId, payload)
       : await purchaseAiWorkbenchApi.publishInquiry(requestId, payload)
     const failureMessage = splitHandling ? '拆单提交失败' : '发布询价失败'
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || failureMessage)
     closePublishInquiryPopup()
-    toast.showSuccessToast(splitHandling ? '拆单已提交' : '询价已发布')
+    toast.showSuccessToast(readyAdjustmentId ? '已确认执行保存分组' : splitHandling ? '拆单已提交' : '询价已发布')
     await loadTodoPage()
   } catch (error) {
     toast.showErrorToast(error?.message || (splitHandling ? '拆单提交失败' : '发布询价失败'))
@@ -7194,7 +7955,12 @@ async function claimPublishInquiryRequest() {
 
 async function submitPriceApprovalConfirm() {
   const todo = priceApprovalTarget.value
-  const purchaseOrderId = todoPurchaseOrderId(todo)
+  const groupId = priceApprovalSubmissionGroupId.value
+  const purchaseOrderId = priceApprovalPurchaseOrderIdForSubmission()
+  if (!groupId) {
+    toast.showErrorToast('缺少拆单组 ID，无法提交价格审批。')
+    return
+  }
   if (!purchaseOrderId) {
     toast.showErrorToast('缺少采购单 ID，无法提交价格审批。')
     return
@@ -8106,9 +8872,42 @@ async function loadLegacyProcurementTodos() {
   return normalizeList(res.data)
 }
 
+function stopWorkbenchMoldNoSearchTimer() {
+  if (workbenchSearchTimer !== null) {
+    clearTimeout(workbenchSearchTimer)
+    workbenchSearchTimer = null
+  }
+}
+
+async function applyWorkbenchMoldNoSearch(value = workbenchMoldNoSearchDraft.value) {
+  stopWorkbenchMoldNoSearchTimer()
+  const moldNo = firstText(value).trim()
+  if (moldNo === workbenchMoldNoSearch.value) return
+  workbenchMoldNoSearch.value = moldNo
+  workbenchMoldNoSearchDraft.value = moldNo
+  expandedWorkbenchGroups.value = {}
+  expandedWorkbenchRows.value = {}
+  if (!initialized.value || currentMode.value !== 'todo') return
+  await loadTodoPage()
+}
+
+function clearWorkbenchMoldNoSearch() {
+  workbenchMoldNoSearchDraft.value = ''
+  void applyWorkbenchMoldNoSearch('')
+}
+
+watch(workbenchMoldNoSearchDraft, (value) => {
+  stopWorkbenchMoldNoSearchTimer()
+  workbenchSearchTimer = setTimeout(() => {
+    void applyWorkbenchMoldNoSearch(value)
+  }, 300)
+})
+
 async function loadPurchaseWorkbenchRows() {
+  const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS }
+  if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
   const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
-    PURCHASE_WORKBENCH_LIST_PARAMS,
+    params,
     { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
   )
   if (res.code !== API_CODE_SUCCESS) {
@@ -8828,6 +9627,7 @@ function widgetSubtitle(widget = {}) {
 }
 
 function widgetBadges(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) return ['实时数据']
   const data = record(widget.data)
   return uniqueTexts([
     ...normalizeList(widget.badges),
@@ -8873,7 +9673,12 @@ function widgetActionValue(widget = {}) {
   return aliases[value] || ''
 }
 
+function isProcurementAmountTreeWidget(widget = {}) {
+  return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree'
+}
+
 function widgetActionLabel(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) return '查看明细'
   const action = widgetActionValue(widget)
   if (action === 'publish_inquiry') return '发布询价'
   if (action === 'remind_quote') return '提醒报价'
@@ -8895,6 +9700,10 @@ function widgetTodoTarget(widget = {}) {
 }
 
 function handleWidgetAction(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) {
+    amountTreePopup.value?.open(widget)
+    return
+  }
   const target = widgetTodoTarget(widget)
   const action = widgetActionValue(widget)
   if (target && action && todoActions(target).some((item) => item.value === action)) {
@@ -9058,6 +9867,15 @@ function openSessionDrawer() {
   loadLocalSessions()
   loadProjectTree()
   sessionDrawer.value?.open('left')
+}
+
+function goBack() {
+  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+  if (pages.length > 1) {
+    uni.navigateBack({ delta: 1 })
+    return
+  }
+  uni.reLaunch({ url: '/pages/index/index' })
 }
 
 function closeSessionDrawer() {
@@ -9275,14 +10093,19 @@ onShow(async () => {
 
 onHide(() => {
   stopTodoAutoRefresh()
+  stopWorkbenchMoldNoSearchTimer()
   initialized.value = false
 })
-onUnload(stopTodoAutoRefresh)
+onUnload(() => {
+  stopTodoAutoRefresh()
+  stopWorkbenchMoldNoSearchTimer()
+})
 </script>
 
 <style scoped>
 .page {
-  height: 100vh;
+  height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
+  min-height: 0;
   background: #f3f6fb;
   color: #0f172a;
   display: flex;
@@ -10456,6 +11279,42 @@ onUnload(stopTodoAutoRefresh)
   padding: 0 22rpx 22rpx;
   display: grid;
   gap: 14rpx;
+}
+.workbench-search {
+  min-height: 66rpx;
+  margin: 0 22rpx 16rpx;
+  padding: 0 10rpx 0 18rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 12rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  box-sizing: border-box;
+}
+.workbench-search input {
+  flex: 1;
+  min-width: 0;
+  height: 66rpx;
+  color: #0f172a;
+  font-size: 24rpx;
+}
+.workbench-search-clear {
+  flex: none;
+  width: 54rpx;
+  height: 54rpx;
+  min-height: 54rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.workbench-search-clear::after {
+  border: 0;
 }
 .workbench-group {
   border: 1rpx solid #d6e1ee;
@@ -11772,8 +12631,8 @@ onUnload(stopTodoAutoRefresh)
 .session-drawer {
   width: 560rpx;
   max-width: 82vw;
-  height: 100vh;
-  padding: 24rpx 20rpx;
+  height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
+  padding: 24rpx 20rpx calc(24rpx + env(safe-area-inset-bottom));
   background: #f8fafc;
   box-sizing: border-box;
   display: flex;
@@ -13141,5 +14000,36 @@ onUnload(stopTodoAutoRefresh)
 .purchase-todo-detail-footer button.primary { border: 1rpx solid #2563eb; background: #2563eb; color: #fff; }
 .bottom-anchor {
   height: 1rpx;
+}
+.back-btn {
+  position: fixed;
+  left: 16rpx;
+  top: 16rpx;
+  z-index: 1000;
+  width: 58rpx;
+  height: 58rpx;
+  min-width: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.back-btn::after {
+  border: 0;
+}
+.back-btn :deep(uni-icons) {
+  display: block;
+  line-height: 1;
 }
 </style>

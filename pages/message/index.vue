@@ -667,4 +667,7 @@ onShow(() => {
 .detail-section { margin-top:16rpx; padding:18rpx; border-radius:16rpx; background:#fff; border:2rpx solid #e2e8f0; }
 .detail-section-title { display:block; color:#0f172a; font-size:28rpx; font-weight:900; }
 .detail-content { display:block; margin-top:12rpx; color:#475569; font-size:25rpx; line-height:1.65; word-break:break-all; }
+/* Keep z-paging inside the usable viewport on native and mini-program shells. */
+.page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
+.page-paging { height:100%; min-height:0; }
 </style>
