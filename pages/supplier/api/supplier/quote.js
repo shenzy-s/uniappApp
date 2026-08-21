@@ -194,7 +194,7 @@ export const supplierQuoteApi = {
   downloadTaskDetail(taskId) {
     const id = normalizeText(taskId)
     if (!id) throw new Error('缺少报价任务标识，无法下载明细')
-    return downloadFile(`/supplier/quote-task/${encodeURIComponent(id)}/export`, {
+    return downloadFile(`/supplier/quote-task/${encodeURIComponent(id)}/export?_t=${Date.now()}`, {
       method: 'GET',
       fileName: `供应商报价明细_${id}_${Date.now()}.xlsx`
     })

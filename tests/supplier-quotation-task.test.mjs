@@ -15,7 +15,7 @@ const supplierConversation = readFileSync(resolve(root, 'pages/supplier/resident
 test('供应商报价管理读取 ERP 权威报价任务并保留旧委外邀请兼容', () => {
   assert.match(api, /\/supplier\/quote-task\/list/)
   assert.match(api, /\/supplier\/quote-task\/\$\{encodeURIComponent\(taskId\)\}\/submit/)
-  assert.match(api, /downloadTaskDetail\(taskId\)[\s\S]*?\/supplier\/quote-task\/\$\{encodeURIComponent\(id\)\}\/export/)
+  assert.match(api, /downloadTaskDetail\(taskId\)[\s\S]*?\/supplier\/quote-task\/\$\{encodeURIComponent\(id\)\}\/export\?_t=\$\{Date\.now\(\)\}/)
   assert.match(page, /Promise\.all\(\[\s*supplierQuoteApi\.listAllTasks/)
   assert.match(api, /Math\.min\(Math\.max\(Number\(query\.pageSize\) \|\| 10, 1\), 100\)/)
   assert.match(api, /async listAllTasks\(query = \{\}\)/)

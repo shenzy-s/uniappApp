@@ -163,11 +163,12 @@ test("mobile supplier AI exposes shipped-order preview qr and export actions", (
 test("mobile supplier AI syncs pending quote and acceptance detail downloads", () => {
   assert.match(pageSource, /class="supplier-quote-actions"[\s\S]*?下载明细[\s\S]*?downloadActiveQuoteDetail[\s\S]*?提交报价/, "pending quote sheet should expose detail download without replacing submit");
   assert.match(pageSource, /async function downloadActiveQuoteDetail\(\)[\s\S]*?supplierQuoteApi\.downloadTaskDetail\(taskId\)[\s\S]*?下载报价明细失败/, "pending quote download should call the quote-task export API");
-  assert.match(supplierQuoteApiSource, /downloadTaskDetail\(taskId\)[\s\S]*?\/supplier\/quote-task\/\$\{encodeURIComponent\(id\)\}\/export[\s\S]*?供应商报价明细_/, "supplier quote API should expose the ERP quote-task detail export");
+  assert.match(supplierQuoteApiSource, /downloadTaskDetail\(taskId\)[\s\S]*?\/supplier\/quote-task\/\$\{encodeURIComponent\(id\)\}\/export\?_t=\$\{Date\.now\(\)\}[\s\S]*?供应商报价明细_/, "supplier quote API should expose the non-cached ERP quote-task detail export");
   assert.match(pageSource, /:downloading="orderDetailDownloading"[\s\S]*?@download="downloadActiveSupplierOrderDetail"/, "supplier order detail sheet should route downloads back to the page");
   assert.match(acceptanceSheetSource, /defineEmits\(\['accept', 'reject', 'ship', 'download'\]\)/, "acceptance sheet should expose a download event");
   assert.match(acceptanceSheetSource, /readonly-actions[\s\S]*?下载明细[\s\S]*?登记发货/, "readonly order details should keep shipment and add download");
   assert.match(acceptanceSheetSource, /v-else class="sheet-actions"[\s\S]*?下载明细[\s\S]*?拒绝[\s\S]*?确认接单/, "pending acceptance details should keep accept/reject and add download");
+  assert.match(supplierPortalApiSource, /downloadPurchaseOrder\(id\)[\s\S]*?supplierPurchaseOrderPath\(orderId, '\/export'\)\}\?_t=\$\{Date\.now\(\)\}/, "supplier purchase order detail export should be cache-busted");
   assert.match(pageSource, /async function downloadActiveSupplierOrderDetail\(order = activeSupplierOrderView\.value\)[\s\S]*?resolveSupplierShipmentOrder\(targetOrder\)[\s\S]*?supplierApi\.downloadPurchaseOrder\(orderId\)[\s\S]*?下载订单明细失败/, "pending acceptance download should resolve the ERP purchase order and use the purchase-order export");
 });
 test("mobile supplier AI drawer renders the same project tree levels as the web sidebar", () => {
