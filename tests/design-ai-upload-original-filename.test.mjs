@@ -35,3 +35,26 @@ test("design AI upload APIs use the resolved original filename for WeChat and mu
   }
   assert.match(wechatUploadSource, /prepareNamedWechatUpload[\s\S]*?copyFile[\s\S]*?destPath:\s*namedFilePath/);
 });
+
+test("design manager AI upload surfaces Agent business failures from HTTP 200 responses", () => {
+  for (const source of [managerApiSource, rootManagerApiSource]) {
+    assert.match(
+      source,
+      /function designUploadBusinessFailure\(payload\)[\s\S]*?parse_failed[\s\S]*?item\.success === false[\s\S]*?item\.ok === false/,
+      "manager upload should recognize Agent parse failures even when HTTP status is 200"
+    );
+    assert.match(
+      source,
+      /function designUploadBusinessMessage\(payload, fallback\)[\s\S]*?item\.assistant_message[\s\S]*?item\.errorMessage[\s\S]*?responseErrorMessage\(item, ''\)/,
+      "manager upload should show the backend assistant error instead of a generic success"
+    );
+    assert.match(
+      source,
+      /if \(designUploadBusinessFailure\(data\)\)[\s\S]*?throw new Error\(designUploadBusinessMessage\(data, '设计上传解析失败'\)\)/,
+      "parseDesignUpload should reject a business failure before returning code 200"
+    );
+    assert.match(source, /fileNameFromPath\(filePath\)/, "upload should preserve a filename when only a path is available");
+    assert.match(source, /header\.Authorization = authorization/, "upload should forward the standard bearer header");
+    assert.match(source, /'x-client-surface': 'uniapp'/, "upload should identify the mobile client surface");
+  }
+});

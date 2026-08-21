@@ -1,8 +1,9 @@
-import { CAIGOU_API_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
-import { http } from '../request'
+import { STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { http, request } from '../request'
 import { designOrderApi } from './order'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
 import { uploadMultipartFile } from './uploadFileCompat'
+import { markServiceNetworkFailure, resolveServiceUrl } from '../../utils/serviceEndpoint'
 
 const ROLE_CONTEXT = {
   key: 'design_manager',
@@ -18,6 +19,8 @@ const ROLE_CONTEXTS = Object.freeze({
     title: '模具主管常驻会话'
   }
 })
+
+const DESIGN_UPLOAD_TIMEOUT = 300000
 
 let activeRoleContext = ROLE_CONTEXT
 
@@ -76,63 +79,98 @@ function responseErrorMessage(payload, fallback) {
   )
 }
 
+function responseCandidates(payload) {
+  if (!payload || typeof payload !== 'object') return []
+  return [payload, payload.data, payload.result, payload.payload]
+    .filter((item) => item && typeof item === 'object')
+}
+
+function designUploadResponseDecision(payload) {
+  return firstNonEmptyText(
+    ...responseCandidates(payload).flatMap((item) => [item.decision, item.decision_code, item.decisionCode])
+  ).toLowerCase()
+}
+
+function designUploadResponseStatus(payload) {
+  return firstNonEmptyText(
+    ...responseCandidates(payload).flatMap((item) => [item.status, item.state, item.resultStatus, item.result_status])
+  ).toLowerCase()
+}
+
+function designUploadBusinessFailure(payload) {
+  if (!payload || typeof payload !== 'object') return true
+  const candidates = responseCandidates(payload)
+  const decision = designUploadResponseDecision(payload)
+  const status = designUploadResponseStatus(payload)
+  if (/(parse_failed|missing_token|unauthorized|forbidden|denied|failed|failure|error|rejected)/i.test(decision)) return true
+  if (/(^|[._-])(failed|failure|error|rejected|unauthorized|forbidden)([._-]|$)/i.test(status)) return true
+  return candidates.some((item) => {
+    if (item.success === false || item.ok === false) return true
+    const code = Number(item.code)
+    return Number.isFinite(code) && code >= 400
+  })
+}
+
+function designUploadBusinessMessage(payload, fallback) {
+  const candidates = responseCandidates(payload)
+  return firstNonEmptyText(
+    ...candidates.flatMap((item) => [
+      item.assistant_message,
+      item.assistantMessage,
+      item.error,
+      item.error_message,
+      item.errorMessage,
+      responseErrorMessage(item, '')
+    ]),
+    fallback
+  )
+}
+
+function fileNameFromPath(filePath) {
+  return String(filePath || '').replace(/\\/g, '/').split('/').pop() || ''
+}
+
 function caigouUrl(path) {
-  const base = String(CAIGOU_API_URL || '').replace(/\/$/, '')
-  return path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveServiceUrl('agent', path)
 }
 
 function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
-    header['x-procurement-token'] = `Bearer ${token}`
-    header['x-erp-token'] = `Bearer ${token}`
-    header['x-erp-authorization'] = `Bearer ${token}`
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
   }
 
-  return new Promise((resolve, reject) => {
-    uni.request({
-      url: caigouUrl(url),
-      method,
-      data,
-      header,
-      timeout,
-      success: (res) => {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve(res.data)
-          return
-        }
-        const message = responseErrorMessage(
-          res.data,
-          `CAI_GOU 请求失败 (${res.statusCode})`
-        )
-        reject(new Error(message))
-      },
-      fail: (error) => {
-        reject(new Error(error.errMsg || 'CAI_GOU 网络请求失败'))
-      }
-    })
-  })
+  return request({ url, method, data, header, timeout, service: 'agent' })
 }
 
 async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', formData = {}, timeout = 120000 }) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
-    Accept: 'application/json'
+    Accept: 'application/json',
+    'x-client-surface': 'uniapp'
   }
   if (hasText(token)) {
-    header['x-procurement-token'] = `Bearer ${token}`
-    header['x-erp-token'] = `Bearer ${token}`
-    header['x-erp-authorization'] = `Bearer ${token}`
+    const authorization = `Bearer ${token}`
+    header.Authorization = authorization
+    header['x-procurement-token'] = authorization
+    header['x-erp-token'] = authorization
+    header['x-erp-authorization'] = authorization
   }
 
   const prepared = await prepareNamedWechatUpload(filePath, fileName)
   try {
+    const uploadUrl = caigouUrl(url)
     const nativeUpload = uploadMultipartFile({
-      url: caigouUrl(url),
+      url: uploadUrl,
       filePath: prepared.filePath,
       fileName,
       name,
@@ -140,10 +178,17 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
       header,
       timeout,
     })
-    if (nativeUpload) return await nativeUpload
+    if (nativeUpload) {
+      try {
+        return await nativeUpload
+      } catch (error) {
+        if (!error?.statusCode) markServiceNetworkFailure('agent', uploadUrl)
+        throw error
+      }
+    }
     return await new Promise((resolve, reject) => {
       const uploadOptions = {
-        url: caigouUrl(url),
+        url: uploadUrl,
         formData,
         header,
         timeout,
@@ -165,6 +210,7 @@ async function caigouUploadFile({ url, filePath, fileName = '', name = 'file', f
         reject(new Error(String(message)))
         },
         fail: (error) => {
+          markServiceNetworkFailure('agent', uploadUrl)
           reject(new Error(error.errMsg || 'CAI_GOU 文件上传失败'))
         }
       }
@@ -549,7 +595,8 @@ export const designManagerAiConversationApi = {
         normalized.originalFilename,
         normalized.original_filename,
         normalized.fileName,
-        normalized.file_name
+        normalized.file_name,
+        fileNameFromPath(filePath)
       )
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-upload/parse`,
@@ -561,8 +608,11 @@ export const designManagerAiConversationApi = {
           designOrderSubType: normalized.designOrderSubType,
           originalFilename
         },
-        timeout: 120000
+        timeout: DESIGN_UPLOAD_TIMEOUT
       })
+      if (designUploadBusinessFailure(data)) {
+        throw new Error(designUploadBusinessMessage(data, '设计上传解析失败'))
+      }
       return success(data)
     } catch (error) {
       return failure(error, '设计上传失败')
@@ -677,6 +727,20 @@ export const designManagerAiConversationApi = {
       return success(data, { state: normalizeState(data) })
     } catch (error) {
       return failure(error, '设计主管审批提交失败', { state: {} })
+    }
+  },
+
+  async updateDesignOrderItem(sessionId, detailId, payload = {}) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/procurement/design-order/item/${encodeURIComponent(detailId)}`,
+        method: 'PUT',
+        data: payload,
+        timeout: 120000
+      })
+      return success(data)
+    } catch (error) {
+      return failure(error, '修改设计订单明细失败')
     }
   },
 

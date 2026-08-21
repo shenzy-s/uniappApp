@@ -91,13 +91,44 @@
             <view v-if="currentCard.duplicateUpload" class="notice-box warning">
               <text>检测到重复上传：{{ displayText(currentCard.duplicateRequestNo, '已有设计上传单') }}</text>
             </view>
-            <view v-if="currentCard.drawingProcessing" class="notice-box info drawing-processing-notice">
-              <text>{{ currentCard.drawingProcessingMessage || '图纸匹配与归档处理中，完成前不能配置审批流。' }}</text>
-              <text v-if="currentCard.progressPercent !== null && currentCard.progressPercent !== undefined">{{ currentCard.progressPercent }}%</text>
+            <view v-if="showDrawingProgress" class="drawing-progress-panel">
+              <view class="drawing-progress-head">
+                <view class="drawing-progress-copy">
+                  <text class="drawing-progress-title">{{ drawingProgressStepTitle }}</text>
+                  <text class="drawing-progress-description">{{ drawingProgressDescription }}</text>
+                </view>
+                <text class="drawing-progress-percent">{{ drawingProgressPercent }}%</text>
+              </view>
+              <view class="drawing-progress-track">
+                <view class="drawing-progress-fill" :style="{ width: `${drawingProgressPercent}%` }" />
+              </view>
+              <scroll-view class="drawing-progress-steps-scroll" scroll-x :show-scrollbar="false">
+                <view class="drawing-progress-steps" role="list">
+                  <view
+                    v-for="(step, index) in DRAWING_PROGRESS_STEPS"
+                    :key="step.key"
+                    class="drawing-progress-step"
+                    :class="`is-${drawingProgressStepState(index)}`"
+                    :style="{ flexGrow: step.end - step.start }"
+                    role="listitem"
+                  >
+                    <view class="drawing-progress-step-dot">
+                      <text>{{ index + 1 }}</text>
+                    </view>
+                    <text class="drawing-progress-step-label">{{ step.label }}</text>
+                  </view>
+                </view>
+              </scroll-view>
             </view>
             <view v-if="noticeList.length" class="notice-list">
               <view v-for="(item, index) in noticeList" :key="`${item.type}-${index}`" :class="item.type === 'error' ? 'notice-box danger' : 'notice-box warning'">
                 <text>{{ item.text }}</text>
+              </view>
+            </view>
+            <view v-if="drawingCorrectionWarnings.length" class="drawing-correction-list">
+              <view v-for="message in drawingCorrectionWarnings" :key="message" class="drawing-correction-item">
+                <text>{{ message }}</text>
+                <button class="drawing-correction-button" @click="handleDrawingCorrection(message)">按图纸修正</button>
               </view>
             </view>
 
@@ -791,12 +822,24 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { designUploadApi } from '../api/design/upload'
-import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
-import { designUploadDrawingProcessing, designUploadDrawingStatus, designUploadHasDrawingStatus } from '../utils/designUploadSession'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
+import {
+  designUploadDrawingProcessing,
+  designUploadDrawingStatus,
+  designUploadHasDrawingStatus,
+  designUploadRematchIsProcessing,
+  designUploadStatusIsProcessing
+} from '../utils/designUploadSession'
+import {
+  applyDrawingCorrectionByMessage,
+  collectDrawingCorrectionMessages,
+  isDrawingCorrectionMessage
+} from '../utils/drawingCorrection'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -837,6 +880,7 @@ const approvalLaunchConfig = ref(null)
 const approvalOverrideForm = reactive({})
 const approvalPickerFilters = reactive({})
 const openPickerNodeCode = ref('')
+const allowDuplicateImport = ref(false)
 const drawingStatusTimers = new Map()
 const drawingStatusRequests = new Set()
 const drawingStatusGenerations = new Map()
@@ -914,6 +958,26 @@ const hardwareExtraProcessingFees = [
   { name: '攻牙', unitPrice: 2, remark: '' },
 ]
 
+const DRAWING_PHASE_PERCENT = {
+  queued: 15,
+  claimed: 20,
+  matching: 20,
+  pricing: 35,
+  'drawing-analysis': 60,
+  archive: 75,
+  completed: 100,
+}
+
+const DRAWING_PROGRESS_STEPS = [
+  { key: 'upload', label: '上传文件', start: 0, end: 10, description: '正在上传文件并检查基本信息' },
+  { key: 'parse', label: '解析采购单', start: 10, end: 20, description: '正在识别料号、名称、规格和数量' },
+  { key: 'drawing-match', label: '匹配现有图纸', start: 20, end: 35, description: '正在查询标准图纸库及项目现有图纸' },
+  { key: 'drawing-split', label: '自动拆图', start: 35, end: 60, description: '未找到现成子图时，正在从模具总图拆分零件图' },
+  { key: 'drawing-analysis', label: '分析核对图纸', start: 60, end: 75, description: '正在识别材质、尺寸、数量及加工内容并核对差异' },
+  { key: 'pricing', label: '核算价格', start: 75, end: 90, description: '正在匹配 ERP 有效审批价并计算金额' },
+  { key: 'result', label: '生成结果', start: 90, end: 100, description: '正在整理图纸、差异提示和核价结果' },
+]
+
 const hasUploadResult = computed(() => {
   if (sheetType.value === 'mold_repair') return Boolean(repairCard.fileName || repairCard.totalExceptions)
   return Boolean(currentCard.sessionId || currentCard.fileName)
@@ -927,6 +991,35 @@ const canConfirmImport = computed(() => Boolean(currentCard.sessionId && current
   && (currentCard.designOrderType !== 'repair_other' || trimText(currentCard.purchaseReason))))
 const showFloatingActions = computed(() => hasUploadResult.value && sheetType.value !== 'mold_repair')
 const currentSheetType = computed(() => sheetTypeOptions.find((item) => item.value === sheetType.value) || sheetTypeOptions[0])
+const showDrawingProgress = computed(() => Boolean(currentCard.drawingProcessing))
+const drawingProgressPercent = computed(() => {
+  if (!currentCard.drawingProcessing) return 100
+  const reported = Number(currentCard.progressPercent) || 0
+  const phase = String(currentCard.processingPhase || '').trim().toLowerCase()
+  const phaseFloor = DRAWING_PHASE_PERCENT[phase] || 0
+  const message = String(currentCard.drawingProcessingMessage || '')
+  let messageFloor = 8
+  if (/自动复核/.test(message)) messageFloor = 92
+  else if (/最终结果/.test(message)) messageFloor = 90
+  else if (/耗时较长|仍在处理/.test(message)) messageFloor = Math.max(reported, 40)
+  return Math.min(99, Math.max(reported, phaseFloor, messageFloor))
+})
+const activeDrawingProgressStepIndex = computed(() => {
+  const index = DRAWING_PROGRESS_STEPS.findIndex((step) => drawingProgressPercent.value < step.end)
+  return index < 0 ? DRAWING_PROGRESS_STEPS.length - 1 : index
+})
+const activeDrawingProgressStep = computed(() => DRAWING_PROGRESS_STEPS[activeDrawingProgressStepIndex.value])
+const drawingProgressStepTitle = computed(() => `步骤 ${activeDrawingProgressStepIndex.value + 1}/${DRAWING_PROGRESS_STEPS.length} · ${activeDrawingProgressStep.value.label}`)
+const drawingProgressDescription = computed(() => {
+  const backendMessage = String(currentCard.drawingProcessingMessage || '').trim()
+  if (/自动复核|耗时较长|仍在处理|最终结果/.test(backendMessage)) return backendMessage
+  return activeDrawingProgressStep.value.description
+})
+function drawingProgressStepState(index) {
+  if (index < activeDrawingProgressStepIndex.value) return 'completed'
+  if (index === activeDrawingProgressStepIndex.value) return 'active'
+  return 'pending'
+}
 const sheetTypeLabel = computed(() => currentSheetType.value?.text || '设计')
 const orderTypeIndex = computed(() => Math.max(orderTypeOptions.findIndex((item) => item.value === currentCard.designOrderType), 0))
 const urgencyIndex = computed(() => Math.max(urgencyOptions.findIndex((item) => item.value === currentCard.urgencyLevel), 0))
@@ -974,10 +1067,21 @@ const resultStatusClass = computed(() => {
 })
 const noticeList = computed(() => {
   const source = sheetType.value === 'mold_repair' ? repairCard : currentCard
+  const drawingMessages = drawingCorrectionWarnings.value
   return [
     ...source.errors.map((text) => ({ type: 'error', text })),
-    ...source.warnings.map((text) => ({ type: 'warning', text })),
+    ...source.warnings
+      .filter((text) => !drawingMessages.includes(text))
+      .map((text) => ({ type: 'warning', text })),
   ].filter((item) => trimText(item.text))
+})
+const drawingCorrectionWarnings = computed(() => {
+  if (sheetType.value === 'mold_repair') return []
+  const messages = uniqueMessages([
+    ...currentCard.warnings,
+    ...collectDrawingCorrectionMessages(currentCard.previewRows)
+  ])
+  return messages.filter((message) => isDrawingCorrectionMessage(message, currentCard.previewRows, currentCard.sheetType || sheetType.value))
 })
 const noDrawingRows = computed(() => sheetType.value === 'hardware'
   ? previewRows.value.filter((item) => !rowHasDrawing(item))
@@ -1255,7 +1359,10 @@ function normalizeCard(rawSource = {}) {
     sheetType: normalizedSheetType,
     moldCode: source.moldCode ?? source.mold_code ?? '',
     moldCodeMatched: Boolean(source.moldCodeMatched ?? source.mold_code_matched),
-    warnings: normalizeList(source.warnings),
+    warnings: uniqueMessages([
+      ...normalizeList(source.warnings),
+      ...collectDrawingCorrectionMessages(importableRows)
+    ]),
     errors: normalizeList(source.errors),
     validationWarnings: normalizeList(source.validationWarnings || source.validation_warnings),
     validationErrors: normalizeList(source.validationErrors || source.validation_errors),
@@ -1267,7 +1374,7 @@ function normalizeCard(rawSource = {}) {
     drawingProcessing: designUploadDrawingProcessing(source),
     drawingProcessingStatus: source.drawingProcessingStatus ?? source.drawing_processing_status ?? (drawingProcessing ? 'processing' : 'completed'),
     drawingProcessingMessage: source.drawingProcessingMessage ?? source.drawing_processing_message ?? '',
-    processingPhase: source.processingPhase ?? source.processing_phase ?? '',
+    processingPhase: source.processingPhase ?? source.processing_phase ?? source.phase ?? '',
     progressPercent: source.progressPercent ?? source.progress_percent ?? null,
     drawingRematching: Boolean(source.drawingRematching ?? source.drawing_rematching),
     totalQuantity: importableRows.reduce((sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')), 0),
@@ -1346,13 +1453,6 @@ function stopAllDrawingStatusPolling() {
   drawingStatusRequests.clear()
 }
 
-function clearDrawingStatusTimer(sessionId) {
-  const id = Number(sessionId)
-  const timer = drawingStatusTimers.get(id)
-  if (timer) clearTimeout(timer)
-  drawingStatusTimers.delete(id)
-}
-
 function startDrawingStatusPolling(sessionId) {
   const id = Number(sessionId)
   if (!id) return
@@ -1386,22 +1486,75 @@ async function refreshDrawingStatus(sessionId, generation = drawingStatusGenerat
       applyCard(next, { reprice: false })
       return
     }
-    clearDrawingStatusTimer(id)
     if (String(next.drawingProcessingStatus || '').toLowerCase() === 'failed') {
+      stopDrawingStatusPolling(id)
       applyCard({ ...next, canImport: false, statusText: next.drawingProcessingMessage || '图纸处理失败' })
       return
     }
-    applyCard({ ...next, drawingProcessing: true, drawingProcessingMessage: '正在生成最终结果，请稍候...' }, { reprice: false })
+    applyCard({
+      ...next,
+      drawingProcessing: true,
+      drawingProcessingStatus: 'processing',
+      drawingProcessingMessage: '正在生成最终结果，请稍候...',
+      progressPercent: Math.max(Number(next.progressPercent) || 0, 90),
+      canImport: false,
+    }, { reprice: false })
     const resultResponse = await designUploadApi.getSessionResult(id)
     if (resultResponse.code !== API_CODE_SUCCESS) throw new Error(resultResponse.message || '设计上传结果读取失败')
     if (drawingStatusGenerations.get(id) !== generation) return
     const result = resultResponse.data || resultResponse || {}
-    const completed = normalizeCard({ ...next, ...result, drawingProcessing: false, drawingProcessingStatus: 'completed' })
+    const resultStatus = designUploadDrawingStatus(result).toLowerCase()
+    if (designUploadStatusIsProcessing(result)) {
+      const processingResult = normalizeCard({ ...next, ...result })
+      applyCard({
+        ...processingResult,
+        drawingProcessing: true,
+        drawingProcessingStatus: resultStatus || 'processing',
+        drawingProcessingMessage:
+          result.drawingProcessingMessage
+          || result.drawing_processing_message
+          || '图纸匹配与归档处理中，请稍候。',
+        progressPercent: Math.min(
+          99,
+          Math.max(
+            Number(next.progressPercent) || 0,
+            Number(result.progressPercent ?? result.progress_percent) || 0,
+            90,
+          ),
+        ),
+        canImport: false,
+      }, { reprice: false })
+      return
+    }
+    if (['failed', 'error', 'drawing_failed'].includes(resultStatus)) {
+      stopDrawingStatusPolling(id)
+      applyCard({
+        ...next,
+        ...result,
+        drawingProcessing: false,
+        drawingProcessingStatus: 'failed',
+        drawingProcessingMessage: result.drawingProcessingMessage || result.drawing_processing_message || '图纸处理失败',
+        canImport: false,
+        statusText: result.drawingProcessingMessage || result.drawing_processing_message || '图纸处理失败',
+      })
+      return
+    }
+    const completed = normalizeCard({
+      ...next,
+      ...result,
+      drawingProcessing: false,
+      drawingProcessingStatus: 'completed',
+      drawingProcessingMessage: '',
+      parseCanImport: true,
+      statusText: '',
+      progressPercent: 100,
+    })
+    stopDrawingStatusPolling(id)
     const checked = await validateCurrentCard(completed)
     applyCard(checked)
   } catch (error) {
     if (drawingStatusGenerations.get(id) !== generation) return
-    clearDrawingStatusTimer(id)
+    stopDrawingStatusPolling(id)
     applyCard({
       ...currentCard,
       drawingProcessing: false,
@@ -1494,6 +1647,7 @@ function applyRepairCard(source, fileName) {
 
 function clearResult() {
   stopAllDrawingStatusPolling()
+  allowDuplicateImport.value = false
   Object.assign(currentCard, createEmptyCard())
   Object.assign(repairCard, createEmptyRepairCard())
   previewRows.value = []
@@ -1784,7 +1938,7 @@ async function uploadSelectedFile(file) {
         return
       }
       if (parsedCard.drawingProcessing) {
-        applyCard({ ...parsedCard, statusText: parsedCard.drawingProcessingMessage || '图纸匹配与归档处理中' })
+        applyCard(parsedCard)
         startDrawingStatusPolling(parsedCard.sessionId)
         toast.showSuccessToast('文件已解析，正在后台处理图纸')
         return
@@ -1806,6 +1960,7 @@ async function uploadSelectedFile(file) {
 
 async function confirmImport() {
   if (!canConfirmImport.value || submitting.value) return
+  allowDuplicateImport.value = false
   if (currentCard.drawingProcessing) {
     toast.showToast(currentCard.drawingProcessingMessage || '图纸处理完成后才能导入')
     return
@@ -1816,6 +1971,7 @@ async function confirmImport() {
       '确认导入'
     )
     if (!confirmed) return
+    allowDuplicateImport.value = true
   }
   const checkedCard = await validateCurrentCard(currentCard)
   applyCard(checkedCard)
@@ -1868,22 +2024,16 @@ async function submitApprovalPicker() {
     toast.showErrorToast(`请选择“${launchNodeName(missingNode)}”的审批人员`)
     return
   }
-  const approverOverrides = selectableApprovalNodes.value
-    .map((node) => ({
-      nodeCode: launchNodeCode(node),
-      userIds: [Number(approvalOverrideForm[launchNodeCode(node)])].filter(Boolean),
-    }))
-    .filter((item) => item.userIds.length)
   approvalSubmitting.value = true
   try {
-    await submitImport(approverOverrides)
-    closeApprovalPicker()
+    const success = await submitImport({ allowDuplicate: allowDuplicateImport.value })
+    if (success) closeApprovalPicker()
   } finally {
     approvalSubmitting.value = false
   }
 }
 
-async function submitImport(approverOverrides = []) {
+async function submitImport({ allowDuplicate = false } = {}) {
   submitting.value = true
   try {
     const response = await designUploadApi.confirmImport({
@@ -1896,8 +2046,7 @@ async function submitImport(approverOverrides = []) {
       expectedDate: currentCard.expectedDate || '',
       purchaseReason: currentCard.purchaseReason || '',
       remark: currentCard.remark || '',
-      totalQuantity: currentCard.totalQuantity,
-      approverOverrides,
+      allowDuplicate,
       previewRows: currentCard.previewRows,
     })
     if (response.code !== API_CODE_SUCCESS) {
@@ -1908,6 +2057,7 @@ async function submitImport(approverOverrides = []) {
     currentCard.requestNo = data.draftNo ?? data.draft_no ?? data.requestNo ?? data.request_no ?? ''
     currentCard.statusText = data.message || '已确认导入'
     toast.showSuccessToast(currentCard.statusText)
+    return true
   } finally {
     submitting.value = false
   }
@@ -2375,12 +2525,55 @@ async function rematchNoDrawing() {
     const response = await designUploadApi.rematchNoDrawing(currentCard.sessionId)
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '无图明细重新匹配失败')
     const data = response.data || response || {}
-    applyCard({ ...currentCard, ...data, drawingRematching: false })
+    if (designUploadRematchIsProcessing(data)) {
+      applyCard({
+        ...currentCard,
+        ...data,
+        drawingRematching: false,
+        drawingProcessing: true,
+        drawingProcessingStatus: 'processing',
+        drawingProcessingMessage: '图纸处理已重新启动，请稍候。',
+        canImport: false,
+      }, { reprice: false })
+      startDrawingStatusPolling(currentCard.sessionId)
+      toast.showToast('图纸处理已重新启动，请稍候')
+      return
+    }
+    applyCard({
+      ...currentCard,
+      ...data,
+      drawingRematching: false,
+      drawingProcessing: false,
+      drawingProcessingStatus: data.drawingProcessingStatus || data.drawing_processing_status || 'completed',
+      drawingProcessingMessage: '',
+      canImport: Boolean(data.canImport ?? data.can_import)
+    })
     toast.showSuccessToast('无图明细重新匹配完成')
   } catch (error) {
     currentCard.drawingRematching = false
     toast.showErrorToast(error?.message || '无图明细重新匹配失败')
   }
+}
+
+function handleDrawingCorrection(message) {
+  const result = applyDrawingCorrectionByMessage(currentCard.previewRows, message, {
+    sheetType: currentCard.sheetType || sheetType.value
+  })
+  if (!result.corrected) {
+    toast.showToast('该提示没有可自动回填的图纸值，请按提示人工核对')
+    return
+  }
+  if (result.quantityChanged) {
+    currentCard.totalQuantity = currentCard.previewRows.reduce(
+      (sum, row) => sum + numberValue(rowValue(row, 'qty', 'quantity')),
+      0
+    )
+  }
+  if (currentCard.sheetType === 'steel') {
+    recalculateSteelRow(result.row)
+  }
+  currentCard.warnings = currentCard.warnings.filter((item) => item !== message)
+  toast.showSuccessToast('已按图纸修正对应行')
 }
 
 function rowSubtitle(item = {}) {
@@ -2826,10 +3019,7 @@ function drawingPreviewUrl(item = {}) {
 function absoluteDrawingUrl(item = {}) {
   const rawUrl = drawingPreviewUrl(item)
   if (!rawUrl || rawUrl.startsWith('\\\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(rawUrl)) return rawUrl
-  const baseUrl = String(BASE_URL || '').replace(/\/$/, '')
-  const path = rawUrl.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveDrawingFileUrl(rawUrl)
 }
 
 // Same gate as the web preview table: the row must claim a drawing, the file
@@ -2854,13 +3044,8 @@ function isImageDrawing(item = {}, url = '') {
 
 function downloadDrawing(url) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject
-    })
+  return downloadDrawingFileCompat(url, {
+    header: token ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 
@@ -3059,6 +3244,28 @@ onLoad(initPage)
 .notice-box.info { background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .notice-box.danger { background:#fef2f2; color:#b91c1c; }
 .notice-box.success { background:#ecfdf5; color:#15803d; }
+.drawing-progress-panel { margin-top:14rpx; padding:18rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#f8fbff; overflow:hidden; }
+.drawing-progress-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.drawing-progress-copy { flex:1; min-width:0; }
+.drawing-progress-title { display:block; color:#1e3a8a; font-size:25rpx; line-height:1.35; font-weight:900; }
+.drawing-progress-description { display:block; margin-top:6rpx; color:#64748b; font-size:21rpx; line-height:1.45; word-break:break-word; }
+.drawing-progress-percent { flex:0 0 auto; color:#2563eb; font-size:30rpx; line-height:1.2; font-weight:900; }
+.drawing-progress-track { height:16rpx; margin-top:16rpx; border-radius:999rpx; background:#dbeafe; overflow:hidden; }
+.drawing-progress-fill { height:100%; min-width:8rpx; border-radius:inherit; background:#2563eb; transition:width .35s ease; }
+.drawing-progress-steps-scroll { width:100%; margin-top:24rpx; white-space:nowrap; }
+.drawing-progress-steps { display:flex; min-width:900rpx; padding:0 6rpx 8rpx; box-sizing:border-box; }
+.drawing-progress-step { position:relative; flex-basis:0; min-width:0; padding:16rpx 6rpx 0; border-top:4rpx solid #dbe3ee; color:#94a3b8; text-align:center; }
+.drawing-progress-step-dot { position:absolute; top:-12rpx; left:50%; width:20rpx; height:20rpx; border:2rpx solid #dbe3ee; border-radius:50%; background:#fff; display:flex; align-items:center; justify-content:center; transform:translateX(-50%); box-sizing:border-box; }
+.drawing-progress-step-dot text { font-size:14rpx; line-height:1; font-weight:900; }
+.drawing-progress-step-label { display:block; color:inherit; font-size:19rpx; line-height:1.3; white-space:normal; word-break:break-all; }
+.drawing-progress-step.is-completed { border-top-color:#67c23a; color:#529b2e; }
+.drawing-progress-step.is-completed .drawing-progress-step-dot { border-color:#67c23a; background:#67c23a; color:#fff; }
+.drawing-progress-step.is-active { border-top-color:#409eff; color:#2563eb; }
+.drawing-progress-step.is-active .drawing-progress-step-dot { border-color:#409eff; background:#ecf5ff; color:#2563eb; }
+.drawing-correction-list { margin-top:14rpx; display:grid; gap:10rpx; }
+.drawing-correction-item { display:flex; align-items:center; gap:12rpx; padding:14rpx; border:1rpx solid #fcd34d; border-radius:12rpx; background:#fffbeb; color:#92400e; font-size:22rpx; line-height:1.45; }
+.drawing-correction-item > text { flex:1; min-width:0; word-break:break-word; }
+.drawing-correction-button { flex:0 0 auto; min-width:150rpx; height:54rpx; min-height:54rpx; margin:0; padding:0 14rpx; border:1rpx solid #f59e0b; border-radius:10rpx; background:#fff; color:#b45309; font-size:21rpx; font-weight:900; }
 button::after { border:0; }
 .ghost-btn,.primary-btn { margin:0; padding:0; border:0; height:68rpx; border-radius:14rpx; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }
 .ghost-btn { background:#fff; border:2rpx solid #dbe5f1; color:#334155; }

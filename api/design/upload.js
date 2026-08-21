@@ -1,7 +1,8 @@
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN, TIMEOUT } from '../../constants/app'
 import { http } from '../request'
 import { prepareNamedWechatUpload } from '../../utils/wechatUploadFile'
 import { uploadMultipartFile } from '../../utils/uploadFileCompat'
+import { markServiceNetworkFailure, resolveServiceUrl } from '../../utils/serviceEndpoint'
 
 function normalizeText(value) {
   return value == null ? '' : String(value).trim()
@@ -30,7 +31,7 @@ function responseMessage(response, fallback, code) {
 }
 
 function buildUrl(path) {
-  return path.startsWith('http') ? path : `${BASE_URL}${path}`
+  return resolveServiceUrl('erp', path)
 }
 
 function getUploadHeader() {
@@ -76,8 +77,9 @@ async function uploadFile({ url, filePath, fileName = '', formData = {}, timeout
   // 不带扩展名），会导致后端按文件名校验失败；先复制为原文件名再上传。
   const prepared = await prepareNamedWechatUpload(filePath, fileName)
   try {
+    const uploadUrl = buildUrl(url)
     const nativeUpload = uploadMultipartFile({
-      url: buildUrl(url),
+      url: uploadUrl,
       filePath: prepared.filePath,
       fileName,
       name: 'file',
@@ -85,10 +87,17 @@ async function uploadFile({ url, filePath, fileName = '', formData = {}, timeout
       header: getUploadHeader(),
       timeout,
     })
-    if (nativeUpload) return await nativeUpload
+    if (nativeUpload) {
+      try {
+        return await nativeUpload
+      } catch (error) {
+        if (!error?.statusCode) markServiceNetworkFailure('erp', uploadUrl)
+        throw error
+      }
+    }
     return await new Promise((resolve, reject) => {
       const options = {
-        url: buildUrl(url),
+        url: uploadUrl,
         filePath: prepared.filePath,
         name: 'file',
         formData,
@@ -104,6 +113,7 @@ async function uploadFile({ url, filePath, fileName = '', formData = {}, timeout
           reject(new Error(payload?.msg || payload?.message || `上传失败 (${statusCode})`))
         },
         fail: (error) => {
+          markServiceNetworkFailure('erp', uploadUrl)
           reject(new Error(error?.errMsg || '文件上传失败'))
         },
       }
@@ -179,6 +189,15 @@ export const designUploadApi = {
       return normalizeResponse(response, '新图数量确认成功', { data: {} })
     } catch (error) {
       return normalizeError(error, '新图数量确认失败', { data: {} })
+    }
+  },
+
+  async confirmMoldRepairOrderLink(data = {}) {
+    try {
+      const response = await http.post('/design/upload/mold-repair/order-link/confirm', data, { timeout: TIMEOUT })
+      return normalizeResponse(response, '修改图纸异常关联确认成功', { data: {} })
+    } catch (error) {
+      return normalizeError(error, '修改图纸异常关联确认失败', { data: {} })
     }
   },
 

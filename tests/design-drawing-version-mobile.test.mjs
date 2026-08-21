@@ -56,8 +56,10 @@ test('详情四个分页与网页端 tab 一致', () => {
   }
 })
 
-test('详情沿用网页端的可见性过滤规则', () => {
-  assert.match(page, /availableVersions = computed\([\s\S]*?status === 'available'/)
+test('详情同步网页端的正式版本状态与可见性过滤规则', () => {
+  assert.match(page, /availableVersions = computed\([\s\S]*?\['available', 'historical', 'revoked'\]\.includes\(trimText\(row\.status\)\)/)
+  assert.match(page, /versionStatusLabel\(row\.versionStatus \|\| row\.status\)/)
+  assert.match(page, /currentStatus/)
   assert.match(page, /visibleChanges = computed\([\s\S]*?status !== 'revoked'/)
   assert.match(
     page,
@@ -85,10 +87,17 @@ test('生效时间筛选补全整日的 ISO 边界', () => {
 })
 
 test('预览下载走带 token 的下载再打开', () => {
-  assert.match(page, /uni\.downloadFile\(\{[\s\S]*?Authorization: `Bearer \$\{token\}`/)
+  assert.match(page, /downloadDrawingFileCompat\([\s\S]*?Authorization: `Bearer \$\{token\}`/)
   assert.match(page, /uni\.openDocument/)
   assert.match(page, /persistDownloadedFile/)
   assert.match(page, /notifyPersistedDownload/)
+})
+
+test('版本状态文案覆盖当前、历史和撤销三类正式版本', () => {
+  assert.match(page, /if \(key === 'current' \|\| key === 'available'\) return '当前'/)
+  assert.match(page, /if \(key === 'history' \|\| key === 'historical'\) return '历史'/)
+  assert.match(page, /if \(key === 'revoked'\) return '已撤销'/)
+  assert.match(page, /\(detail\.currentStatus \|\| detail\.current_status\) === 'revoked'/)
 })
 
 test('页面已注册进设计分包、首页菜单与接口出口', () => {

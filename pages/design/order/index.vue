@@ -444,12 +444,13 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { designOrderApi } from '../api/design/order'
 import { designBusinessTypeLabel, designCodeLabel, designStatusLabel } from '../utils/designApproval'
-import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 
@@ -755,10 +756,7 @@ function drawingRawUrl(item = {}, preferred = 'preview') {
 function drawingUrl(item = {}, preferred = 'preview') {
   const rawUrl = drawingRawUrl(item, preferred)
   if (!rawUrl || rawUrl.startsWith('\\\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(rawUrl)) return rawUrl
-  const baseUrl = String(BASE_URL || '').replace(/\/$/, '')
-  const path = rawUrl.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveDrawingFileUrl(rawUrl)
 }
 
 function drawingStatusValue(item = {}) {
@@ -809,13 +807,8 @@ function drawingIsImage(item = {}, url = '') {
 
 function downloadDrawingFile(url) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject,
-    })
+  return downloadDrawingFileCompat(url, {
+    header: token ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 

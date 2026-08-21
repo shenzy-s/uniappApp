@@ -129,7 +129,8 @@
                     <text class="drawing-anomaly-title">{{ drawingAnomalyTitle(item) }}</text>
                     <text v-if="drawingAnomalyOrderNo(item)" class="drawing-anomaly-order">{{ drawingAnomalyOrderNo(item) }}</text>
                   </view>
-                  <text class="drawing-anomaly-status">待核对</text>
+                  <button v-if="drawingAnomalyCanOpen(item)" class="small-btn primary" @click="openDrawingAnomalyTodo(item)">查看处理</button>
+                  <text v-else class="drawing-anomaly-status">待核对</text>
                 </view>
                 <text class="drawing-anomaly-content">{{ drawingAnomalyContent(item) }}</text>
                 <view class="drawing-anomaly-meta">
@@ -147,9 +148,6 @@
                       <button class="small-btn" @click.stop="downloadDrawingAnomalyAttachment(attachment)">下载</button>
                     </view>
                   </view>
-                </view>
-                <view class="drawing-anomaly-actions">
-                  <button class="small-btn primary" @click="openDrawingAnomalyTodo(item)">查看处理</button>
                 </view>
               </view>
             </view>
@@ -391,6 +389,8 @@
 
           <view v-if="loading && !messages.length" class="state-card">加载会话中...</view>
 
+          <DesignUploadProgressCard v-if="currentMode === 'chat'" :progress="designUploadProgress" />
+
           <view v-for="(message, index) in messages" :id="`msg-${index}`" :key="messageKey(message, index)" :class="['message-row', message.role === 'user' ? 'is-user' : 'is-assistant']">
             <view class="avatar"><text>{{ message.role === 'user' ? '我' : 'AI' }}</text></view>
             <view :class="['bubble-wrap', messageHasWideContent(message) ? 'has-wide-content' : '']">
@@ -402,7 +402,7 @@
                 <text class="message-content">{{ message.content }}</text>
               </view>
               <view v-if="visibleMessageWidgets(message).length" class="widget-stack">
-                <view v-for="(widget, widgetIndex) in visibleMessageWidgets(message)" :key="widget.id || `widget-${widgetIndex}`" class="ai-result-card">
+                <view v-for="(widget, widgetIndex) in visibleMessageWidgets(message)" :key="widget.id || `widget-${widgetIndex}`" :class="widgetIsDeduplicated(widget) ? 'ai-result-card is-deduplicated' : 'ai-result-card'">
                   <view class="ai-result-head">
                     <view>
                       <text class="ai-result-title">{{ widgetTitle(widget) }}</text>
@@ -505,6 +505,12 @@
                     <view><text>{{ designImportTotalQuantity(message.interaction) }}</text><text>合计数量</text></view>
                     <view><text>{{ designImportStatusLabel(message.interaction) }}</text><text>当前状态</text></view>
                   </view>
+                  <view v-if="designImportDrawingCorrectionWarnings(message.interaction).length" class="design-import-correction-list">
+                    <view v-for="warning in designImportDrawingCorrectionWarnings(message.interaction)" :key="warning" class="design-import-correction-item">
+                      <text>{{ warning }}</text>
+                      <button @click.stop="handleDesignImportDrawingCorrection(message.interaction, warning)">按图纸修正</button>
+                    </view>
+                  </view>
                   <view v-if="designImportTechRequirements(message.interaction).requirements.length || designImportTechRequirements(message.interaction).toleranceRows.length" class="design-tech-panel">
                     <view class="design-tech-head">
                       <text>全局技术要求</text>
@@ -524,12 +530,67 @@
                       </view>
                     </scroll-view>
                   </view>
+                  <view v-if="designImportSheetType(message.interaction) === 'steel' && designImportPreviewRows(message.interaction).length" class="design-import-steel-editor">
+                    <view class="design-import-steel-editor-head">
+                      <view>
+                        <text>钢料明细修正</text>
+                        <text>修改尺寸或数量后自动重新核价</text>
+                      </view>
+                      <text>{{ designImportPreviewRows(message.interaction).length }} 行</text>
+                    </view>
+                    <view v-for="(row, rowIndex) in designImportPreviewRows(message.interaction)" :key="`steel-editor-${rowIndex}`" class="design-import-steel-row">
+                      <view class="design-import-steel-row-head">
+                        <view>
+                          <text>第 {{ designImportRowNumber(row, rowIndex) }} 行 · {{ displayValue(designImportRowValue(row, 'item_name', 'itemName', 'material_name', 'materialName'), `明细 ${rowIndex + 1}`) }}</text>
+                          <text>{{ displayValue(designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo'), '') }} {{ displayValue(designImportRowValue(row, 'spec_raw', 'specRaw', 'specification'), '') }}</text>
+                        </view>
+                        <button v-if="designImportCanPreviewDrawing(designImportPreviewRow(row))" @click.stop="previewDesignImportDrawing(designImportPreviewRow(row), { key: 'drawing_flag' })">查看图纸</button>
+                      </view>
+                      <view class="design-import-steel-control-grid">
+                        <view class="design-import-steel-field">
+                          <text>请购数量</text>
+                          <input :value="designImportRowValue(row, 'qty', 'quantity', 'num')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'qty', $event, message.interaction)" />
+                        </view>
+                        <view class="design-import-steel-field">
+                          <text>材料类型</text>
+                          <picker :range="DESIGN_IMPORT_STEEL_SHAPES" :value="designImportSteelShapeIndex(row)" @change="handleDesignImportSteelShapeChange(row, $event)">
+                            <view class="design-import-steel-picker"><text>{{ designImportSteelShape(row) }}</text><uni-icons type="down" size="15" color="#2563eb" /></view>
+                          </picker>
+                        </view>
+                        <view class="design-import-steel-field">
+                          <text>热处理</text>
+                          <input :value="designImportRowValue(row, 'heat_treatment', 'heatTreatment')" placeholder="可自定义热处理" @blur="handleDesignImportSteelTextChange(row, 'heat_treatment', $event)" />
+                        </view>
+                        <view class="design-import-steel-field">
+                          <text>时效处理</text>
+                          <picker :range="DESIGN_IMPORT_AGING_TREATMENTS" :value="designImportSteelAgingIndex(row)" @change="handleDesignImportSteelAgingChange(row, $event)">
+                            <view class="design-import-steel-picker"><text>{{ displayValue(designImportRowValue(row, 'post_treatment', 'postTreatment'), '否') }}</text><uni-icons type="down" size="15" color="#2563eb" /></view>
+                          </picker>
+                        </view>
+                      </view>
+                      <view class="design-import-steel-dimension-grid">
+                        <view v-if="designImportSteelIsRound(row)" class="design-import-steel-field"><text>外径</text><input :value="designImportRowValue(row, 'outer_diameter', 'outerDiameter')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'outer_diameter', $event, message.interaction)" /></view>
+                        <view v-if="designImportSteelShape(row) === '圆环料'" class="design-import-steel-field"><text>内径</text><input :value="designImportRowValue(row, 'inner_diameter', 'innerDiameter')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'inner_diameter', $event, message.interaction)" /></view>
+                        <view v-if="designImportSteelShape(row) === '方料'" class="design-import-steel-field"><text>长度</text><input :value="designImportRowValue(row, 'length')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'length', $event, message.interaction)" /></view>
+                        <view v-if="designImportSteelShape(row) === '方料'" class="design-import-steel-field"><text>宽度</text><input :value="designImportRowValue(row, 'width')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'width', $event, message.interaction)" /></view>
+                        <view class="design-import-steel-field"><text>厚度</text><input :value="designImportRowValue(row, 'height')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'height', $event, message.interaction)" /></view>
+                        <view class="design-import-steel-field"><text>密度</text><input :value="designImportRowValue(row, 'density')" type="digit" @blur="handleDesignImportSteelNumberChange(row, 'density', $event, message.interaction)" /></view>
+                      </view>
+                      <view class="design-import-steel-control-grid secondary">
+                        <view class="design-import-steel-field">
+                          <text>品牌</text>
+                          <input :value="designImportRowValue(row, 'brand')" placeholder="可自定义品牌" @blur="handleDesignImportSteelTextChange(row, 'brand', $event)" />
+                        </view>
+                        <view class="design-import-steel-summary"><text>单件毛重 {{ designImportSteelNumberText(row, 'unit_weight') }} KG</text><text>总重量 {{ designImportSteelNumberText(row, 'weight') }} KG</text><text v-if="designImportRowValue(row, 'calculation_process', 'calculationProcess')">{{ designImportRowValue(row, 'calculation_process', 'calculationProcess') }}</text></view>
+                      </view>
+                    </view>
+                  </view>
                   <scroll-view v-if="designImportPreviewRows(message.interaction).length" class="design-upload-preview-table-scroll" scroll-x>
                     <view class="widget-table" :style="designImportTableStyle(message.interaction)">
                       <view class="widget-row widget-head" :style="designImportRowStyle(message.interaction)">
                         <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key">{{ column.label }}</text>
                       </view>
-                      <view v-for="(row, rowIndex) in designImportPreviewRows(message.interaction).map(designImportPreviewRow)" :key="`design-preview-${rowIndex}`" class="widget-row" :style="designImportRowStyle(message.interaction)">
+                      <view v-for="(row, rowIndex) in designImportPreviewRows(message.interaction).map((item) => designImportPreviewRow(item, message.interaction))" :key="`design-preview-${rowIndex}`" class="widget-row" :style="designImportRowStyle(message.interaction)">
                         <text v-for="column in designImportPreviewColumns(message.interaction)" :key="column.key" :class="designImportCellClass(row, column)" @click.stop="previewDesignImportDrawing(row, column)">{{ cellText(row[column.key]) }}</text>
                       </view>
                     </view>
@@ -830,18 +891,39 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { designAiConversationApi } from '../api/design/aiConversation'
+import { designUploadApi } from '../api/design/upload'
 import { designDensityApi } from '../api/design/density'
 import { agentNotificationApi } from '../api/common/agentNotification'
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
-import { fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import DesignUploadProgressCard from '../components/DesignUploadProgressCard.vue'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
-import { designUploadDrawingProcessing, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import { designUploadDrawingProcessing, designUploadLatestEventSeq, designUploadRematchIsProcessing, designUploadResultEventAfter, extractDesignUploadSessionId, waitForDesignAgentSessionUploadCompletion, waitForDesignUploadCompletion } from '../utils/designUploadSession'
+import {
+  DESIGN_UPLOAD_COMPLETION_DISPLAY_MS,
+  clearPendingDesignUploadProgress,
+  designUploadProgressFinished,
+  designUploadProgressFromElapsed,
+  hasMoldRepairResultAfter,
+  isMoldRepairResultWidget,
+  moldRepairResultWidgetKey,
+  readPendingDesignUploadProgress,
+  writePendingDesignUploadProgress
+} from '../utils/designUploadProgress'
+import {
+  applyDrawingCorrectionByMessage,
+  collectDrawingCorrectionMessages,
+  isDrawingCorrectionMessage,
+  materialShape,
+  syncDrawingMatchFlags
+} from '../utils/drawingCorrection'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
-import { notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
+import { agentNotificationActions, notificationPayload, parseDrawingAttachments } from '../utils/drawingAnomaly'
 import {
   designApprovalFixedUserText,
   designApprovalNodeCanSelectUser,
@@ -876,6 +958,11 @@ const loading = ref(false)
 const sending = ref(false)
 const initialized = ref(false)
 let designImportSessionPollingGeneration = 0
+const designUploadProgress = ref(null)
+const designUploadResultHoldAfterSeq = ref(null)
+let designUploadProgressSessionId = ''
+let designUploadProgressTimer = null
+let designUploadProgressClearTimer = null
 const scrollIntoView = ref('')
 const sessionDrawer = ref(null)
 const designOrderDialog = ref(null)
@@ -950,6 +1037,20 @@ const designImportPurchaseReasonOptions = [
   { label: '制程改善', value: 'process_improvement' },
   { label: '其他异常', value: 'other_abnormal' }
 ]
+const DESIGN_IMPORT_STEEL_SHAPES = ['方料', '圆料', '圆环料']
+const DESIGN_IMPORT_HEAT_TREATMENTS = ['未选择', '普通', '真空', '深冷']
+const DESIGN_IMPORT_AGING_TREATMENTS = ['是', '否']
+const DESIGN_IMPORT_STEEL_BRANDS = ['未选择', '国产', '进口']
+const DESIGN_IMPORT_STEEL_PRICE_FIELDS = [
+  'unit_price', 'unitPrice', 'material_unit_price', 'materialUnitPrice',
+  'material_amount', 'materialAmount', 'total_price', 'totalPrice',
+  'final_price_source', 'finalPriceSource', 'steel_surcharge_amount', 'steelSurchargeAmount',
+  'steel_base_unit_price', 'steelBaseUnitPrice', 'steel_surcharge_piece_fee', 'steelSurchargePieceFee',
+  'steel_surcharge_rule_ids', 'steelSurchargeRuleIds',
+  'steel_aging_price_id', 'steelAgingPriceId', 'steel_aging_unit_price', 'steelAgingUnitPrice',
+  'steel_aging_partner_id', 'steelAgingPartnerId', 'steel_aging_partner_name', 'steelAgingPartnerName'
+]
+const designImportSteelRepriceTokens = new WeakMap()
 const densityRows = ref([])
 const densityLoading = ref(false)
 const densitySaving = ref(false)
@@ -1212,7 +1313,8 @@ function normalizeDrawingAnomalyTodos(rows) {
     const payload = drawingNotificationPayload(notification)
     const orderNo = firstText(payload.orderNo, payload.order_no, notification.orderNo, notification.order_no)
     const mapKey = orderNo || firstText(notification.id, notification.notificationId, notification.notification_id, Math.random())
-    if (!byOrder.has(mapKey)) byOrder.set(mapKey, notification)
+    if (notification.__notificationSource === 'erp' && byOrder.has(mapKey)) return
+    byOrder.set(mapKey, notification)
   })
   return Array.from(byOrder.values()).sort((left, right) => {
     const lt = Date.parse(firstText(left.createdAt, left.created_at, drawingNotificationPayload(left).createdAt, drawingNotificationPayload(left).created_at).replace(/-/g, '/')) || 0
@@ -1254,7 +1356,11 @@ function drawingAnomalyAttachments(item = {}) {
   )
 }
 function drawingAttachmentKey(attachment = {}) { return `${firstText(attachment.url)}:${firstText(attachment.name)}` }
-function drawingAnomalyPrompt(item = {}) { return notificationPrompt(item) }
+function drawingAnomalyAction(item = {}) {
+  if (item.__notificationSource !== 'erp') return null
+  return agentNotificationActions(item)[0] || null
+}
+function drawingAnomalyCanOpen(item = {}) { return Boolean(drawingAnomalyAction(item)) }
 function taskPayload(task) { const payload = record(task?.payload); return Object.keys(record(payload.design)).length ? record(payload.design) : payload }
 function taskKey(task) { return firstText(task?.id, task?.task_id, task?.source_biz_id, task?.title, Math.random()) }
 function taskStageText(task) { const s = firstText(task?.status); return s === 'in_progress' ? '处理中' : s === 'waiting_external' ? '外部等待' : s === 'done' ? '已完成' : '待处理' }
@@ -1462,10 +1568,7 @@ function orderDrawingUrl(item = {}, preferred = 'preview') {
   const info = orderDrawingInfo(item)
   const raw = preferred === 'download' ? firstText(info?.downloadUrl, info?.previewUrl) : firstText(info?.previewUrl, info?.downloadUrl)
   if (!raw || raw.startsWith('\\\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(raw)) return raw
-  const base = String(BASE_URL || '').replace(/\/$/, '')
-  const path = raw.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveDrawingFileUrl(raw)
 }
 function orderDrawingCanPreview(item = {}) { return Boolean(orderDrawingUrl(item, 'preview')) }
 function orderDrawingCanDownload(item = {}) { return Boolean(orderDrawingUrl(item, 'download')) }
@@ -1476,13 +1579,8 @@ function orderDrawingIsImage(item = {}, url = '') {
 function orderDrawingFileName(item = {}) { return firstText(orderDrawingInfo(item)?.fileName, item.materialName, item.material_name, item.materialNo, item.material_no, 'drawing') }
 function downloadOrderDrawingFile(url) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject
-    })
+  return downloadDrawingFileCompat(url, {
+    header: token ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 // H5 端 DXF 图纸预览：ERP 预览接口对 CAD 图纸返回 DXF 文本，浏览器无法直接显示，
@@ -1735,16 +1833,29 @@ async function downloadDrawingAnomalyAttachment(attachment = {}) {
 }
 async function openDrawingAnomalyTodo(item = {}) {
   try {
-    const prompt = drawingAnomalyPrompt(item)
-    if (prompt) {
+    const action = drawingAnomalyAction(item)
+    if (!action) return
+    const actionType = firstText(action.actionType, action.action_type)
+    const prompt = firstText(action.prompt, record(action.payload).prompt)
+    if (actionType === 'chat.suggested_question.send' || actionType === 'conversation.focus') {
       currentMode.value = 'chat'
-      inputText.value = prompt
+      inputText.value = prompt || firstText(action.title)
       selectedFile.value = null
       closeSessionDrawer()
       await markDrawingAnomalyRead(item)
       return
     }
+    const actionRouteQuery = record(action.routeQuery || action.route_query)
+    const actionPayload = record(action.payload)
     const keyword = firstText(
+      actionRouteQuery.orderNo,
+      actionRouteQuery.order_no,
+      actionRouteQuery.projectNo,
+      actionRouteQuery.project_no,
+      actionPayload.orderNo,
+      actionPayload.order_no,
+      actionPayload.projectNo,
+      actionPayload.project_no,
       drawingNotificationPayload(item).orderNo,
       drawingNotificationPayload(item).order_no,
       drawingNotificationPayload(item).projectNo,
@@ -1758,10 +1869,12 @@ async function openDrawingAnomalyTodo(item = {}) {
       orderQuery.value = keyword
       closeSessionDrawer()
       await loadDesignOrders()
-    } else {
+    } else if (prompt) {
       currentMode.value = 'chat'
-      inputText.value = `${drawingAnomalyTitle(item)}：${drawingAnomalyContent(item)}。请协助核对图纸型号异常并回复加工方。`
+      inputText.value = prompt
       closeSessionDrawer()
+    } else {
+      toast.showErrorToast('当前移动端暂不支持该处理动作')
     }
     await markDrawingAnomalyRead(item)
   } catch (error) {
@@ -1929,6 +2042,101 @@ function extractState(response = {}) {
     events: stateEvents.length ? stateEvents : rootEvents
   }
 }
+
+function stopDesignUploadProgressTimer() {
+  if (designUploadProgressTimer) clearInterval(designUploadProgressTimer)
+  designUploadProgressTimer = null
+}
+
+function scheduleDesignUploadProgressClear(targetSessionId, displayMs = DESIGN_UPLOAD_COMPLETION_DISPLAY_MS) {
+  if (designUploadProgressClearTimer) clearTimeout(designUploadProgressClearTimer)
+  designUploadProgressClearTimer = setTimeout(() => {
+    if (designUploadProgressSessionId !== String(targetSessionId)) return
+    clearPendingDesignUploadProgress(targetSessionId)
+    designUploadProgress.value = null
+    designUploadProgressClearTimer = null
+    nextTick(() => nextTick(() => {
+      if (designUploadProgressSessionId === String(targetSessionId)) designUploadResultHoldAfterSeq.value = null
+    }))
+  }, displayMs)
+}
+
+function resumeDesignUploadProgressTimer() {
+  stopDesignUploadProgressTimer()
+  const targetSessionId = designUploadProgressSessionId
+  const current = readPendingDesignUploadProgress(targetSessionId)
+  if (!targetSessionId || !current || current.state !== 'running') return
+  designUploadProgressTimer = setInterval(() => {
+    const stored = readPendingDesignUploadProgress(targetSessionId)
+    if (!stored || stored.state !== 'running') {
+      stopDesignUploadProgressTimer()
+      return
+    }
+    designUploadProgress.value = {
+      ...designUploadProgressFromElapsed(stored.fileName, stored.startedAt),
+      startedAfterEventSeq: stored.startedAfterEventSeq
+    }
+  }, 250)
+}
+
+function switchDesignUploadProgressSession(targetSessionId = '') {
+  const target = String(targetSessionId || '')
+  if (target === designUploadProgressSessionId) return
+  stopDesignUploadProgressTimer()
+  if (designUploadProgressClearTimer) clearTimeout(designUploadProgressClearTimer)
+  designUploadProgressClearTimer = null
+  designUploadProgressSessionId = target
+  if (!target) {
+    designUploadProgress.value = null
+    designUploadResultHoldAfterSeq.value = null
+    return
+  }
+  const pending = readPendingDesignUploadProgress(target)
+  designUploadProgress.value = pending
+  designUploadResultHoldAfterSeq.value = pending?.startedAfterEventSeq ?? null
+  if (pending?.state === 'running') resumeDesignUploadProgressTimer()
+  if (pending && pending.state !== 'running') scheduleDesignUploadProgressClear(target, pending.state === 'completed' ? DESIGN_UPLOAD_COMPLETION_DISPLAY_MS : 650)
+}
+
+function beginDesignUploadProgress(targetSessionId, fileName) {
+  const target = String(targetSessionId || '')
+  if (!target) return
+  switchDesignUploadProgressSession(target)
+  if (designUploadProgressClearTimer) clearTimeout(designUploadProgressClearTimer)
+  const progress = {
+    ...designUploadProgressFromElapsed(fileName, Date.now()),
+    startedAfterEventSeq: designUploadLatestEventSeq(sessionState.value)
+  }
+  designUploadProgress.value = progress
+  designUploadResultHoldAfterSeq.value = progress.startedAfterEventSeq
+  writePendingDesignUploadProgress(target, progress)
+  resumeDesignUploadProgressTimer()
+}
+
+function finishDesignUploadProgress(targetSessionId, state = 'completed', error = '') {
+  if (designUploadProgressSessionId !== String(targetSessionId)) return
+  const current = designUploadProgress.value || readPendingDesignUploadProgress(targetSessionId)
+  if (!current) return
+  stopDesignUploadProgressTimer()
+  const finished = designUploadProgressFinished(current, state, error)
+  designUploadProgress.value = finished
+  writePendingDesignUploadProgress(targetSessionId, finished)
+  if (state !== 'completed') designUploadResultHoldAfterSeq.value = null
+  scheduleDesignUploadProgressClear(targetSessionId, state === 'completed' ? DESIGN_UPLOAD_COMPLETION_DISPLAY_MS : 650)
+}
+
+function observeDesignUploadProgress(state = {}) {
+  const current = designUploadProgress.value
+  if (!current || current.state !== 'running') return
+  const afterSequence = Number(current.startedAfterEventSeq)
+  const hasBoundary = Number.isFinite(afterSequence) && afterSequence > 0
+  const events = normalizeList(state.events || state.eventLog || state.event_log)
+  const resultEvent = hasMoldRepairResultAfter(events, afterSequence) || designUploadResultEventAfter(state, afterSequence)
+  const status = firstText(state.status, state.sessionStatus, state.session_status).toLowerCase()
+  const statusFinished = !hasBoundary && ['procurement_design_mold_repair_reported', 'procurement_design_import_parsed'].includes(status)
+  if (resultEvent || statusFinished) finishDesignUploadProgress(designUploadProgressSessionId, 'completed')
+}
+
 function applySessionState(state = {}) {
   sessionState.value = state
   const stateMessages = normalizeList(state.messages)
@@ -1939,6 +2147,8 @@ function applySessionState(state = {}) {
   messages.value = nextMessages
   ensureMoldRepairComparisonImages(nextMessages)
   sessionId.value = firstText(state.id, state.sessionId, state.session_id, sessionId.value)
+  switchDesignUploadProgressSession(sessionId.value)
+  observeDesignUploadProgress(state)
   saveLocalSession({ sessionId: sessionId.value, title: firstText(state.title, messages.value[0]?.content, '设计人员对话'), updatedAt: firstText(state.updatedAt, state.updated_at, new Date().toISOString()) })
   scrollToBottom()
 }
@@ -1978,6 +2188,7 @@ async function sendMessage() {
   scrollToBottom()
   try {
     await ensureSession(content.slice(0, 30) || userText.slice(0, 30) || '设计人员对话')
+    if (isMoldRepairUpload) beginDesignUploadProgress(sessionId.value, file.name)
     if (file) {
       uploadingFile = true
       const uploadRes = await designAiConversationApi.parseDesignUpload(sessionId.value, file.path || file.tempFilePath, {
@@ -2001,7 +2212,11 @@ async function sendMessage() {
     const refreshed = await refreshCurrentSessionMessages(assistantCountBefore, {
       expectedWidgetType: isMoldRepairUpload ? MOLD_REPAIR_REPORT_WIDGET : ''
     })
-    if (file && !isMoldRepairUpload) startDesignImportSessionPolling(sessionId.value)
+    if (file) {
+      startDesignImportSessionPolling(sessionId.value, isMoldRepairUpload
+        ? { startedAfterEventSeq: designUploadProgress.value?.startedAfterEventSeq }
+        : {})
+    }
     if (!refreshed && file) {
       const fallback = isMoldRepairUpload
         ? '修改图纸已上传，差异结果仍在生成，请稍后重新进入当前会话查看。'
@@ -2010,6 +2225,7 @@ async function sendMessage() {
     }
     syncSidebarSummaries()
   } catch (error) {
+    if (isMoldRepairUpload) finishDesignUploadProgress(sessionId.value, 'failed', error?.message || '修改图纸上传失败')
     if (uploadingFile) showUploadErrorDialog(error)
     else toast.error(error?.message || '发送失败')
   } finally {
@@ -2023,10 +2239,10 @@ async function sendMessage() {
 
 function updateOptimisticDesignImportStatus(uploadSessionId, status = {}) {
   const statusText = firstText(status.drawingProcessingMessage, status.drawing_processing_message, '图纸匹配与归档处理中')
-  const processing = Boolean(status.drawingProcessing ?? status.drawing_processing)
+  const processing = designUploadRematchIsProcessing(status)
   messages.value = messages.value.map((message) => {
     if (!message.interaction || extractDesignUploadSessionId(message.interaction) !== String(uploadSessionId)) return message
-    message.interaction.__preview = { ...record(message.interaction.__preview), ...status, drawingProcessing: processing, drawingProcessingMessage: statusText }
+    message.interaction.__preview = { ...record(message.interaction.__preview), ...status, drawingProcessing: processing, drawingProcessingStatus: processing ? 'processing' : firstText(status.drawingProcessingStatus, status.drawing_processing_status, 'completed'), drawingProcessingMessage: statusText }
     return message
   })
 }
@@ -2045,13 +2261,17 @@ function designImportSessionIsProcessing(state = {}) {
     || firstText(current.importStatus, current.import_status, current.status).toLowerCase() === 'drawing_processing'
 }
 function stopDesignImportSessionPolling() { designImportSessionPollingGeneration += 1 }
-function startDesignImportSessionPolling(targetSessionId = sessionId.value) {
+function startDesignImportSessionPolling(targetSessionId = sessionId.value, options = {}) {
   const target = firstText(targetSessionId)
   if (!target) return
   const generation = ++designImportSessionPollingGeneration
+  const configuredEventSeq = Number(options.startedAfterEventSeq)
+  const pendingEventSeq = designUploadProgressSessionId === target ? Number(designUploadProgress.value?.startedAfterEventSeq) : NaN
+  const startedAfterEventSeq = Number.isFinite(configuredEventSeq) ? configuredEventSeq : pendingEventSeq
   void waitForDesignAgentSessionUploadCompletion(designAiConversationApi, target, {
     interval: 2000,
     maxAttempts: 300,
+    ...(Number.isFinite(startedAfterEventSeq) ? { startedAfterEventSeq } : {}),
     extractState,
     isCurrent: () => generation === designImportSessionPollingGeneration && currentMode.value === 'chat' && sessionId.value === target,
     onState: (state) => {
@@ -2059,6 +2279,9 @@ function startDesignImportSessionPolling(targetSessionId = sessionId.value) {
     }
   }).then((result) => {
     if (result.completed && generation === designImportSessionPollingGeneration) syncSidebarSummaries()
+    if (result.timedOut && generation === designImportSessionPollingGeneration) {
+      finishDesignUploadProgress(target, 'failed', '图纸处理超时，请稍后重新进入会话查看。')
+    }
   }).catch(() => {})
 }
 async function refreshCurrentSessionMessages(minAssistantCount = 0, options = {}) {
@@ -2286,14 +2509,14 @@ async function chooseDesignFile(uploadSheetType = designSheetType.value) {
 
 async function openTodo() { stopDesignImportSessionPolling(); currentMode.value = 'todo'; closeSessionDrawer(); await loadTodoData() }
 async function openOrderCenter() { stopDesignImportSessionPolling(); currentMode.value = 'orderCenter'; closeSessionDrawer(); await loadDesignOrders() }
-function startNewChat() { stopDesignImportSessionPolling(); currentMode.value = 'chat'; sessionId.value = ''; sessionState.value = {}; messages.value = []; inputText.value = ''; selectedFile.value = null; closeSessionDrawer() }
+function startNewChat() { stopDesignImportSessionPolling(); switchDesignUploadProgressSession(''); currentMode.value = 'chat'; sessionId.value = ''; sessionState.value = {}; messages.value = []; inputText.value = ''; selectedFile.value = null; closeSessionDrawer() }
 function sendSuggestedPrompt(prompt) {
   inputText.value = prompt
   selectedFile.value = null
 }
 async function openHistorySession(item) {
   stopDesignImportSessionPolling()
-  currentMode.value = 'chat'; sessionId.value = item.sessionId; closeSessionDrawer(); loading.value = true
+  currentMode.value = 'chat'; sessionId.value = item.sessionId; switchDesignUploadProgressSession(item.sessionId); closeSessionDrawer(); loading.value = true
   try {
     const res = await designAiConversationApi.getSession(item.sessionId)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '加载会话失败')
@@ -2355,15 +2578,38 @@ function stateHasWidgetType(state = {}, widgetType = '') {
   })
 }
 function isMoldRepairComparisonWidget(widget = {}) { return firstText(widget.type) === MOLD_REPAIR_COMPARISON_WIDGET }
-function visibleMessageWidgets(message = {}) { return messageWidgetList(message).filter((widget) => !isMoldRepairComparisonWidget(widget)) }
+function messageResultSequence(message = {}) {
+  const value = Number(message.seq ?? message.eventSeq ?? message.event_seq ?? message.sequence)
+  return Number.isFinite(value) ? value : 0
+}
+function widgetIsDeduplicated(widget = {}) {
+  const data = record(widget.data || widget.payload || widget.result)
+  const value = widget.deduplicated ?? widget.deduplicated_flag ?? data.deduplicated ?? data.deduplicated_flag
+  return value === true || ['true', '1', 'yes'].includes(firstText(value).toLowerCase())
+}
+function visibleMessageWidgets(message = {}) {
+  const candidates = messageWidgetList(message).filter((widget) => !isMoldRepairComparisonWidget(widget))
+  return candidates.filter((widget) => {
+    if (!isMoldRepairResultWidget(widget)) return true
+    const holdAfter = Number(designUploadResultHoldAfterSeq.value)
+    if (Number.isFinite(holdAfter) && messageResultSequence(message) > holdAfter) return false
+    const key = moldRepairResultWidgetKey(widget)
+    if (!key) return true
+    const firstMessage = messages.value.find((item) => messageWidgetList(item).some((candidate) => isMoldRepairResultWidget(candidate) && moldRepairResultWidgetKey(candidate) === key))
+    return firstMessage === message
+  })
+}
 function moldRepairComparisonWidgets(message = {}) { return messageWidgetList(message).filter(isMoldRepairComparisonWidget) }
 function messageHasWideContent(message = {}) { return messageWidgetList(message).length > 0 || Boolean(message.interaction) }
 function widgetTitle(widget) { return displayValue(firstText(widget.title, widget.name, widget.label), '查询结果') }
 function widgetSubtitle(widget) { return firstText(widget.subtitle, widget.description, widget.summary) }
 function widgetBadge(widget) { return firstText(widget.badge, normalizeList(widget.badges)[0], widget.status, widget.mode) }
-function widgetMessage(widget) { return firstText(widget.message, widget.content, widget.note) }
-function widgetStats(widget) { return normalizeList(widget.stats).map((item) => record(item)) }
-function widgetSections(widget) { const sections = normalizeList(widget.sections); if (sections.length) return sections; const rows = normalizeList(widget.rows || widget.items || widget.data); return rows.length ? [{ title: firstText(widget.tableTitle, '明细'), rows, columns: widget.columns }] : [] }
+function widgetMessage(widget) {
+  if (widgetIsDeduplicated(widget)) return firstText(widget.deduplicatedMessage, widget.deduplicated_message, widget.message, widget.content, widget.note, '本次修改图纸已复用原异常/审批批次')
+  return firstText(widget.message, widget.content, widget.note)
+}
+function widgetStats(widget) { return widgetIsDeduplicated(widget) ? [] : normalizeList(widget.stats).map((item) => record(item)) }
+function widgetSections(widget) { if (widgetIsDeduplicated(widget)) return []; const sections = normalizeList(widget.sections); if (sections.length) return sections; const rows = normalizeList(widget.rows || widget.items || widget.data); return rows.length ? [{ title: firstText(widget.tableTitle, '明细'), rows, columns: widget.columns }] : [] }
 function widgetSectionTitle(section) { return displayValue(firstText(section.title, section.label, section.name), '明细') }
 function widgetRows(section) { return normalizeList(section.rows || section.items || section.data) }
 function widgetColumns(section) { const cols = normalizeList(section.columns).map((c) => ({ key: firstText(c.key, c.dataIndex, c.field, c.name), label: firstText(c.label, c.title, c.name) })).filter((c) => c.key); if (cols.length) return cols; return Object.keys(widgetRows(section)[0] || {}).slice(0, 4).map((key) => ({ key, label: key })) }
@@ -2820,6 +3066,194 @@ function designImportNoDrawingRows(interaction) {
     return !['有图', 'has_drawing', 'available', 'true', '1'].includes(flag) && !['has_drawing', 'available'].includes(status)
   })
 }
+function designImportDrawingCorrectionWarnings(interaction) {
+  const rows = designImportPreviewRows(interaction)
+  const values = designImportValues(interaction)
+  const messages = Array.from(new Set([
+    ...normalizeList(values.warnings),
+    ...collectDrawingCorrectionMessages(rows)
+  ]))
+  return messages.filter((message) => isDrawingCorrectionMessage(message, rows, designImportSheetType(interaction)))
+}
+function designImportRowNumber(row = {}, index = 0) {
+  return firstText(designImportRowValue(row, 'rowIndex', 'row_index'), index + 1)
+}
+function handleDesignImportDrawingCorrection(interaction, message) {
+  const rows = designImportPreviewRows(interaction)
+  const result = applyDrawingCorrectionByMessage(rows, message, {
+    sheetType: designImportSheetType(interaction)
+  })
+  if (!result.corrected) {
+    toast.showToast('该提示没有可自动回填的图纸值，请按提示人工核对')
+    return
+  }
+  const values = designImportValues(interaction)
+  if (result.quantityChanged) updateDesignImportTotalQuantity(interaction)
+  if (designImportSheetType(interaction) === 'steel') designImportRecalculateSteelRow(result.row)
+  if (Array.isArray(values.warnings)) values.warnings = values.warnings.filter((item) => item !== message)
+  toast.showSuccessToast('已按图纸修正对应行')
+}
+function updateDesignImportTotalQuantity(interaction) {
+  const values = designImportValues(interaction)
+  const total = designImportPreviewRows(interaction).reduce((sum, row) => sum + numberValue(designImportRowValue(row, 'qty', 'quantity'), 0), 0)
+  const text = Number.isInteger(total) ? String(total) : total.toFixed(3).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1')
+  values.totalQuantity = text
+  values.total_quantity = text
+}
+function designImportSteelShape(row = {}) {
+  return materialShape(row, 'steel') || '方料'
+}
+function designImportSteelIsRound(row = {}) {
+  return ['圆料', '圆环料'].includes(designImportSteelShape(row))
+}
+function designImportSteelShapeIndex(row = {}) {
+  const index = DESIGN_IMPORT_STEEL_SHAPES.indexOf(designImportSteelShape(row))
+  return index >= 0 ? index : 0
+}
+function designImportSteelHeatTreatmentIndex(row = {}) {
+  const value = firstText(designImportRowValue(row, 'heat_treatment', 'heatTreatment'))
+  const index = DESIGN_IMPORT_HEAT_TREATMENTS.indexOf(value)
+  return index >= 0 ? index : 0
+}
+function designImportSteelAgingIndex(row = {}) {
+  const value = firstText(designImportRowValue(row, 'post_treatment', 'postTreatment'), '否')
+  const index = DESIGN_IMPORT_AGING_TREATMENTS.indexOf(value)
+  return index >= 0 ? index : 1
+}
+function designImportSteelBrandIndex(row = {}) {
+  const value = firstText(designImportRowValue(row, 'brand'))
+  const index = DESIGN_IMPORT_STEEL_BRANDS.indexOf(value)
+  return index >= 0 ? index : 0
+}
+function designImportSteelSetAlias(row, snakeKey, camelKey, value) {
+  const targets = [row, row?.displayValues, row?.display_values, row?.values].filter((item, index, list) => item && typeof item === 'object' && !Array.isArray(item) && list.indexOf(item) === index)
+  targets.forEach((target) => {
+    target[snakeKey] = value
+    target[camelKey] = value
+  })
+}
+function designImportSteelClearAlias(row, snakeKey, camelKey) {
+  designImportSteelSetAlias(row, snakeKey, camelKey, null)
+}
+function designImportSteelNumberText(row = {}, field) {
+  const value = numberValue(designImportRowValue(row, field, field === 'unit_weight' ? 'unitWeight' : field), NaN)
+  if (!Number.isFinite(value)) return '-'
+  return value.toFixed(4).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '')
+}
+function handleDesignImportSteelNumberChange(row, field, event = {}, interaction = null) {
+  const value = numberValue(event?.detail?.value, 0)
+  const camelKey = {
+    qty: 'quantity',
+    outer_diameter: 'outerDiameter',
+    inner_diameter: 'innerDiameter',
+    unit_weight: 'unitWeight'
+  }[field] || field
+  designImportSteelSetAlias(row, field, camelKey, Math.max(0, value))
+  if (field === 'qty' && interaction) updateDesignImportTotalQuantity(interaction)
+  designImportRecalculateSteelRow(row)
+}
+function handleDesignImportSteelShapeChange(row, event = {}) {
+  const value = DESIGN_IMPORT_STEEL_SHAPES[Number(event?.detail?.value || 0)] || '方料'
+  designImportSteelSetAlias(row, 'material_shape', 'materialShape', value)
+  designImportSteelSetAlias(row, 'material_type', 'materialType', value)
+  if (value === '方料') {
+    designImportSteelClearAlias(row, 'outer_diameter', 'outerDiameter')
+    designImportSteelClearAlias(row, 'inner_diameter', 'innerDiameter')
+  } else {
+    designImportSteelClearAlias(row, 'length', 'length')
+    designImportSteelClearAlias(row, 'width', 'width')
+    if (value === '圆料') designImportSteelClearAlias(row, 'inner_diameter', 'innerDiameter')
+  }
+  designImportRecalculateSteelRow(row)
+}
+function handleDesignImportSteelHeatTreatmentChange(row, event = {}) {
+  const value = DESIGN_IMPORT_HEAT_TREATMENTS[Number(event?.detail?.value || 0)] || ''
+  designImportSteelSetAlias(row, 'heat_treatment', 'heatTreatment', value)
+}
+function handleDesignImportSteelAgingChange(row, event = {}) {
+  const value = DESIGN_IMPORT_AGING_TREATMENTS[Number(event?.detail?.value || 1)] || '否'
+  designImportSteelSetAlias(row, 'post_treatment', 'postTreatment', value)
+  designImportRequestSteelReprice(row)
+}
+function handleDesignImportSteelBrandChange(row, event = {}) {
+  const value = DESIGN_IMPORT_STEEL_BRANDS[Number(event?.detail?.value || 0)] || ''
+  designImportSteelSetAlias(row, 'brand', 'brand', value)
+}
+function handleDesignImportSteelTextChange(row, field, event = {}) {
+  const value = firstText(event?.detail?.value)
+  const camelKey = field === 'heat_treatment' ? 'heatTreatment' : field
+  designImportSteelSetAlias(row, field, camelKey, value)
+}
+function designImportSteelDimensionText(value) {
+  const number = numberValue(value, 0)
+  return number.toFixed(4).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '') || '0'
+}
+function designImportRecalculateSteelPricing(row) {
+  const unitPrice = numberValue(designImportRowValue(row, 'material_unit_price', 'materialUnitPrice', 'unit_price', 'unitPrice'), NaN)
+  const unitWeight = numberValue(designImportRowValue(row, 'unit_weight', 'unitWeight'), NaN)
+  const quantity = numberValue(designImportRowValue(row, 'qty', 'quantity'), 0)
+  const amount = Number.isFinite(unitPrice) && Number.isFinite(unitWeight) ? Number((unitPrice * unitWeight * quantity).toFixed(2)) : null
+  designImportSteelSetAlias(row, 'material_amount', 'materialAmount', amount)
+  designImportSteelSetAlias(row, 'total_price', 'totalPrice', amount)
+}
+function designImportClearSteelPricing(row) {
+  DESIGN_IMPORT_STEEL_PRICE_FIELDS.forEach((key) => { row[key] = null })
+}
+function designImportRecalculateSteelRow(row) {
+  const shape = designImportSteelShape(row)
+  const height = numberValue(designImportRowValue(row, 'height'), 0)
+  const density = numberValue(designImportRowValue(row, 'density'), 0)
+  let volume = 0
+  if (shape === '方料') {
+    volume = numberValue(designImportRowValue(row, 'length'), 0) * numberValue(designImportRowValue(row, 'width'), 0) * height
+    designImportSteelSetAlias(row, 'spec_raw', 'specRaw', `${designImportSteelDimensionText(designImportRowValue(row, 'length'))}L*${designImportSteelDimensionText(designImportRowValue(row, 'width'))}W*${designImportSteelDimensionText(height)}T`)
+  } else if (shape === '圆料') {
+    const outer = numberValue(designImportRowValue(row, 'outer_diameter', 'outerDiameter'), 0)
+    volume = Math.PI * Math.pow(outer / 2, 2) * height
+    designImportSteelSetAlias(row, 'spec_raw', 'specRaw', `Φ${designImportSteelDimensionText(outer)}*${designImportSteelDimensionText(height)}`)
+  } else {
+    const outer = numberValue(designImportRowValue(row, 'outer_diameter', 'outerDiameter'), 0)
+    const inner = numberValue(designImportRowValue(row, 'inner_diameter', 'innerDiameter'), 0)
+    volume = Math.PI * (Math.pow(outer / 2, 2) - Math.pow(inner / 2, 2)) * height
+    designImportSteelSetAlias(row, 'spec_raw', 'specRaw', `Φ${designImportSteelDimensionText(outer)}*${designImportSteelDimensionText(inner)}*${designImportSteelDimensionText(height)}`)
+  }
+  const unitWeight = Math.max(0, volume * density / 1_000_000)
+  designImportSteelSetAlias(row, 'unit_weight', 'unitWeight', Number(unitWeight.toFixed(4)))
+  row.weight = Number((unitWeight * numberValue(designImportRowValue(row, 'qty', 'quantity'), 0)).toFixed(4))
+  syncDrawingMatchFlags(row, 'steel')
+  designImportRecalculateSteelPricing(row)
+  designImportRequestSteelReprice(row)
+}
+function designImportRequestSteelReprice(row) {
+  if (!row) return
+  designImportClearSteelPricing(row)
+  const aging = firstText(designImportRowValue(row, 'post_treatment', 'postTreatment'), '否')
+  if (!DESIGN_IMPORT_AGING_TREATMENTS.includes(aging)) designImportSteelSetAlias(row, 'post_treatment', 'postTreatment', '否')
+  row.calculation_process = '正在按ERP价格重新核算...'
+  row.calculationProcess = row.calculation_process
+  const token = (designImportSteelRepriceTokens.get(row) || 0) + 1
+  designImportSteelRepriceTokens.set(row, token)
+  row._steel_price_loading = true
+  void designUploadApi.reprice({
+    sheetType: 'steel',
+    previewRows: [{ ...row, _steel_price_loading: undefined }]
+  }).then((response) => {
+    if (designImportSteelRepriceTokens.get(row) !== token) return
+    if (response.code !== API_CODE_SUCCESS) {
+      row.calculation_process = '核价失败，请重新选择时效处理或修改尺寸后重试'
+      row.calculationProcess = row.calculation_process
+      toast.showErrorToast(response.message || '钢料核价失败，请稍后重试')
+      return
+    }
+    const data = response.data && typeof response.data === 'object' ? response.data : {}
+    const pricedRow = (data.previewRows || data.preview_rows || [])[0]
+    if (pricedRow) Object.assign(row, pricedRow)
+    const warnings = normalizeList(data.warnings)
+    if (warnings.length) toast.showToast(warnings.join('；'))
+  }).finally(() => {
+    if (designImportSteelRepriceTokens.get(row) === token) row._steel_price_loading = false
+  })
+}
 function buildDesignImportPreviewMap(state = {}) {
   const map = new Map()
   const add = (source) => {
@@ -2933,16 +3367,40 @@ const DESIGN_IMPORT_STEEL_COLUMNS = [
   { key: 'item_name', label: '名称' },
   { key: 'material_mark', label: '材质' },
   { key: 'spec_raw', label: '规格' },
+  { key: 'brand', label: '品牌' },
+  { key: 'outer_diameter', label: '外直径(∅)' },
+  { key: 'inner_diameter', label: '内直径(∅)' },
+  { key: 'length', label: '长(L)' },
+  { key: 'width', label: '宽(W)' },
+  { key: 'height', label: '厚(T)' },
+  { key: 'unit', label: '单位' },
   { key: 'qty', label: '数量' },
   { key: 'material_type', label: '材料类型' },
   { key: 'milling_surface', label: '铣面' },
   { key: 'grinding', label: '研磨' },
   { key: 'chamfer_c', label: '倒角C' },
-  { key: 'angle_degree', label: '度数' },
-  { key: 'deep_cooling', label: '深冷' },
-  { key: 'brand', label: '品牌' },
+  { key: 'heat_treatment', label: '热处理' },
+  { key: 'hardness', label: '硬度' },
+  { key: 'density', label: '密度' },
+  { key: 'unit_weight', label: '单件毛重' },
+  { key: 'weight', label: '重量' },
   { key: 'post_treatment', label: '时效处理' },
-  { key: 'weight', label: '重量(kg)' }
+  { key: 'angle_degree', label: '角度' },
+  { key: 'deep_cooling', label: '深冷' },
+  { key: 'unit_price', label: '材料单价' },
+  { key: 'material_amount', label: '材料金额' },
+  { key: 'process_unit_price', label: '工艺单价' },
+  { key: 'process_amount', label: '工艺金额' },
+  { key: 'total_price', label: '总金额' },
+  { key: 'calculation_process', label: '计算过程' },
+  { key: 'processing_technology', label: '加工工艺' },
+  { key: 'tolerance_tier', label: '公差档位' },
+  { key: 'length_allowed_range', label: '长度允许范围' },
+  { key: 'width_allowed_range', label: '宽度允许范围' },
+  { key: 'thickness_allowed_range', label: '厚度允许范围' },
+  { key: 'diagonal_tolerance', label: '对角公差' },
+  { key: 'remark', label: '备注' },
+  { key: 'scrap_match_summary', label: '闲置料匹配' }
 ]
 const DESIGN_IMPORT_INTERNAL_COLUMNS = [
   'rowIndex', 'row_index', 'id', 'drawing_id', 'drawingId', 'drawing_pdf', 'drawingPdf',
@@ -2960,7 +3418,14 @@ function normalizeDesignImportSheetType(value) {
   if (['mold_repair', '修改图纸'].includes(text)) return 'mold_repair'
   return text ? 'hardware' : ''
 }
-function designImportRowSource(row = {}) { return record(row.displayValues || row.display_values || row.values || row) }
+function designImportRowSource(row = {}) {
+  return {
+    ...record(row.displayValues),
+    ...record(row.display_values),
+    ...record(row.values),
+    ...record(row)
+  }
+}
 function designImportRowValue(row = {}, ...keys) {
   const source = designImportRowSource(row)
   for (const key of keys) {
@@ -2996,10 +3461,7 @@ function designImportDrawingResourceId(row = {}) {
 function buildDesignImportFileUrl(path) {
   const text = firstText(path)
   if (!text || text.startsWith('\\\\')) return ''
-  if (/^(https?:|blob:|data:)/i.test(text)) return text
-  const base = String(BASE_URL || '').replace(/\/$/, '')
-  const normalized = text.replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${base}${normalized.startsWith('/') ? normalized : `/${normalized}`}`
+  return resolveDrawingFileUrl(text)
 }
 function designImportDrawingRequestPath(row = {}) {
   const raw = designImportRawRow(row)
@@ -3036,13 +3498,8 @@ function designImportCanPreviewDrawing(row = {}) {
 }
 function downloadDesignImportDrawing(url) {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
-  return new Promise((resolve, reject) => {
-    uni.downloadFile({
-      url,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success: resolve,
-      fail: reject
-    })
+  return downloadDrawingFileCompat(url, {
+    header: token ? { Authorization: `Bearer ${token}` } : {},
   })
 }
 async function previewDesignImportDrawing(row = {}, column = {}) {
@@ -3100,34 +3557,92 @@ function designImportPreviewColumnsForRow(row = {}) {
 function designImportPreviewColumns(interaction) { return designImportFixedColumns(interaction) }
 function designImportTableStyle(interaction) { const count = Math.max(designImportPreviewColumns(interaction).length, 1); return `min-width:${Math.max(count * 150, 620)}rpx;` }
 function designImportRowStyle(interaction) { return `grid-template-columns: repeat(${Math.max(designImportPreviewColumns(interaction).length, 1)}, minmax(130rpx, 1fr));` }
-function designImportPreviewRow(row = {}) {
+const DESIGN_IMPORT_DEFAULT_TOLERANCE_ROWS = [
+  { seq: 1, spec: '500(含)以下', length_tol: '+0.3~+0.6', thick_tol: '+0.3~+0.5', diag_tol: '0~0.5' },
+  { seq: 2, spec: '500-800(含)', length_tol: '+0.3~+0.8', thick_tol: '+0.6~+0.9', diag_tol: '0~0.5' },
+  { seq: 3, spec: '800以上', length_tol: '+0.3~+1.0', thick_tol: '+0.7~+1.0', diag_tol: '0~0.5' }
+]
+function designImportAllowedRange(nominal, tolerance) {
+  const value = Number(nominal)
+  const range = String(tolerance || '').match(/[+-]?\d+(?:\.\d+)?/g)?.slice(0, 2).map(Number)
+  if (!Number.isFinite(value) || value <= 0 || !range || range.length < 2 || range.some((item) => !Number.isFinite(item))) return '-'
+  const format = (item) => item.toFixed(4).replace(/\.?0+$/, '')
+  return `${format(value + range[0])}～${format(value + range[1])}`
+}
+function designImportSteelTolerance(row = {}, interaction = null) {
+  const empty = { tier: '-', lengthRange: '-', widthRange: '-', thicknessRange: '-', diagonalTolerance: '-' }
+  const shape = materialShape(row, 'steel') || firstText(designImportRowValue(row, 'material_type', 'materialType'))
+  if (shape !== '方料') return empty
+  const length = Number(designImportRowValue(row, 'length'))
+  const width = Number(designImportRowValue(row, 'width'))
+  const height = Number(designImportRowValue(row, 'height', 'thickness'))
+  if (![length, width].every((item) => Number.isFinite(item) && item > 0)) return empty
+  const toleranceRows = normalizeList(interaction ? designImportTechRequirements(interaction).toleranceRows : [])
+  const rules = toleranceRows.length ? toleranceRows : DESIGN_IMPORT_DEFAULT_TOLERANCE_ROWS
+  const sequence = Math.max(length, width) <= 500 ? 1 : Math.max(length, width) <= 800 ? 2 : 3
+  const rule = rules.find((item) => Number(item.seq) === sequence) || rules[sequence - 1]
+  if (!rule) return empty
+  const lengthTolerance = firstText(rule.length_tol, rule.lengthTol)
+  const thicknessTolerance = firstText(rule.thick_tol, rule.thickTol)
+  return {
+    tier: firstText(rule.spec, '-'),
+    lengthRange: designImportAllowedRange(length, lengthTolerance),
+    widthRange: designImportAllowedRange(width, lengthTolerance),
+    thicknessRange: designImportAllowedRange(height, thicknessTolerance),
+    diagonalTolerance: firstText(rule.diag_tol, rule.diagTol, '-')
+  }
+}
+function designImportPreviewRow(row = {}, interaction = null) {
+  const tolerance = designImportSteelTolerance(row, interaction)
   const materialType = designImportRowValue(row, 'material_type', 'materialType', 'type')
   return {
     __raw: row,
     item_name: designImportRowValue(row, 'item_name', 'itemName', 'material_name', 'materialName', 'name', 'part_name', 'partName'),
     item_code_full: designImportRowValue(row, 'item_code_full', 'itemCodeFull', 'material_no', 'materialNo', 'part_no', 'partNo', 'item_code', 'itemCode'),
     spec_raw: designImportRowValue(row, 'spec_raw', 'specRaw', 'specification', 'spec'),
-    qty: designImportRowValue(row, 'qty', 'quantity', 'num'),
+    material_mark: designImportRowValue(row, 'material_mark', 'materialMark', 'material'),
     brand: designImportRowValue(row, 'brand'),
+    outer_diameter: designImportRowValue(row, 'outer_diameter', 'outerDiameter'),
+    inner_diameter: designImportRowValue(row, 'inner_diameter', 'innerDiameter'),
+    length: designImportRowValue(row, 'length'),
+    width: designImportRowValue(row, 'width'),
+    height: designImportRowValue(row, 'height', 'thickness'),
+    unit: designImportRowValue(row, 'unit'),
+    qty: designImportRowValue(row, 'qty', 'quantity', 'num'),
     material_type: materialType,
     attached_order_material_shape: designImportAttachedOrderShape(row),
+    milling_surface: designImportRowValue(row, 'milling_surface', 'millingSurface'),
+    grinding: designImportRowValue(row, 'grinding'),
+    chamfer_c: designImportRowValue(row, 'chamfer_c', 'chamferC'),
+    heat_treatment: designImportRowValue(row, 'heat_treatment', 'heatTreatment'),
+    hardness: designImportRowValue(row, 'hardness', 'hrc', 'HRC'),
+    density: designImportRowValue(row, 'density'),
+    unit_weight: designImportRowValue(row, 'unit_weight', 'unitWeight'),
+    weight: designImportRowValue(row, 'weight'),
+    post_treatment: designImportRowValue(row, 'post_treatment', 'postTreatment'),
+    angle_degree: designImportRowValue(row, 'angle_degree', 'angleDegree'),
+    deep_cooling: designImportRowValue(row, 'deep_cooling', 'deepCooling'),
+    unit_price: designImportRowValue(row, 'unit_price', 'unitPrice', 'material_unit_price', 'materialUnitPrice'),
+    material_amount: designImportRowValue(row, 'material_amount', 'materialAmount'),
+    process_unit_price: designImportRowValue(row, 'process_unit_price', 'processUnitPrice'),
+    process_amount: designImportRowValue(row, 'process_amount', 'processAmount'),
+    total_price: designImportRowValue(row, 'total_price', 'totalPrice'),
+    calculation_process: designImportRowValue(row, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess', '计算过程'),
+    processing_technology: designImportRowValue(row, 'processing_technology', 'processingTechnology'),
+    tolerance_tier: firstText(designImportRowValue(row, 'tolerance_tier', 'toleranceTier'), tolerance.tier),
+    length_allowed_range: firstText(designImportRowValue(row, 'length_allowed_range', 'lengthAllowedRange'), tolerance.lengthRange),
+    width_allowed_range: firstText(designImportRowValue(row, 'width_allowed_range', 'widthAllowedRange'), tolerance.widthRange),
+    thickness_allowed_range: firstText(designImportRowValue(row, 'thickness_allowed_range', 'thicknessAllowedRange'), tolerance.thicknessRange),
+    diagonal_tolerance: firstText(designImportRowValue(row, 'diagonal_tolerance', 'diagonalTolerance'), tolerance.diagonalTolerance),
     drawing_flag: designImportDrawingText(row),
     accounting_price: designImportRowValue(row, 'attached_order_total_price', 'attachedOrderTotalPrice', 'accounting_unit_price', 'accountingUnitPrice', 'unit_price', 'unitPrice', '核算价格'),
-    calculation_process: designImportRowValue(row, 'calculation_process', 'calculationProcess', 'accounting_process', 'accountingProcess', '计算过程'),
+    scrap_match_summary: designImportRowValue(row, 'scrap_match_summary', 'scrapMatchSummary', 'idleScrapResultLabel', 'idle_scrap_result_label'),
     remark: designImportRowValue(row, 'remark', 'note'),
     supplier_id: designImportRowValue(row, 'supplier_id', 'supplierId'),
     supplier_name: designImportRowValue(row, 'supplier_name', 'supplierName'),
     supplier_source: designImportRowValue(row, 'supplier_source', 'supplierSource'),
     final_price_source: designImportRowValue(row, 'final_price_source', 'finalPriceSource'),
-    attached_square_price_coverage: designImportRowValue(row, 'attachedSquarePriceCoverage', 'attached_square_price_coverage'),
-    material_mark: designImportRowValue(row, 'material_mark', 'materialMark', 'material'),
-    milling_surface: designImportRowValue(row, 'milling_surface', 'millingSurface'),
-    grinding: designImportRowValue(row, 'grinding'),
-    chamfer_c: designImportRowValue(row, 'chamfer_c', 'chamferC'),
-    angle_degree: designImportRowValue(row, 'angle_degree', 'angleDegree'),
-    deep_cooling: designImportRowValue(row, 'deep_cooling', 'deepCooling'),
-    post_treatment: designImportRowValue(row, 'post_treatment', 'postTreatment'),
-    weight: designImportRowValue(row, 'weight')
+    attached_square_price_coverage: designImportRowValue(row, 'attachedSquarePriceCoverage', 'attached_square_price_coverage')
   }
 }
 function designImportCellClass(row = {}, column = {}) {
@@ -3176,14 +3691,21 @@ function designImportTechRequirements(interaction) {
     findFirstDeep(values, ['techRequirements', 'tech_requirements', 'technicalRequirements', 'technical_requirements'])
   ]
   const raw = candidates.find((item) => item !== undefined && item !== null && item !== '')
-  const source = typeof raw === 'string' ? { requirements: raw.split(/\r?\n|；|;/).filter(Boolean) } : record(raw)
+  const source = typeof raw === 'string' ? { requirements: raw.split(/\r?\n|；|;/).filter(Boolean) } : Array.isArray(raw) ? { requirements: raw } : record(raw)
   const requirements = normalizeList(source.requirements || source.items || source.lines)
     .map((item) => firstText(item.text, item.content, item.label, item))
     .filter(Boolean)
-  const toleranceRows = normalizeList(source.toleranceRows || source.tolerance_rows || source.rows || source.tableRows || source.table_rows)
+  const toleranceRows = normalizeList(source.toleranceRows || source.tolerance_rows || source.tolerance_table || source.tableRows || source.table_rows)
+  const resolvedToleranceRows = toleranceRows.length
+    ? toleranceRows
+    : normalizeList(values.toleranceRows || values.tolerance_rows || values.tolerance_table || findArrayDeep(values, ['toleranceRows', 'tolerance_rows', 'tolerance_table']))
+  designImportPreviewRows(interaction).forEach((row) => normalizeList(row.techRequirements || row.tech_requirements || row.technicalRequirements || row.technical_requirements).forEach((item) => {
+    const text = typeof item === 'string' ? item : firstText(item?.text, item?.content, item?.requirement, item?.name)
+    if (text && !requirements.includes(text)) requirements.push(text)
+  }))
   return {
     requirements,
-    toleranceRows: toleranceRows.length ? toleranceRows : normalizeList(values.toleranceRows || values.tolerance_rows)
+    toleranceRows: resolvedToleranceRows
   }
 }
 function designImportToleranceColumns(interaction) { return designImportPreviewColumnsForRow(designImportTechRequirements(interaction).toleranceRows[0] || {}) }
@@ -3378,9 +3900,23 @@ async function rematchDesignImportNoDrawing(interaction) {
   if (!uploadSessionId || designImportRematching.value) return
   designImportRematching.value = true
   try {
+    const startedAfterEventSeq = designUploadLatestEventSeq(sessionState.value)
     const response = await designAiConversationApi.rematchDesignUploadNoDrawing(uploadSessionId)
     if (response.code !== API_CODE_SUCCESS) throw new Error(response.message || '无图明细重新匹配失败')
     const result = response.data || response || {}
+    if (designUploadRematchIsProcessing(result)) {
+      updateOptimisticDesignImportStatus(uploadSessionId, {
+        ...result,
+        drawingProcessing: true,
+        drawingProcessingStatus: 'processing',
+        drawingProcessingMessage: '图纸处理已重新启动，请稍候。'
+      })
+      const sessionRes = await designAiConversationApi.getSession(sessionId.value)
+      if (sessionRes.code === API_CODE_SUCCESS) applySessionState(extractSessionState(sessionRes))
+      startDesignImportSessionPolling(sessionId.value, { startedAfterEventSeq })
+      toast.showToast('图纸处理已重新启动，请稍候')
+      return
+    }
     updateOptimisticDesignImportResult(uploadSessionId, result)
     const sessionRes = await designAiConversationApi.getSession(sessionId.value)
     if (sessionRes.code === API_CODE_SUCCESS) applySessionState(extractSessionState(sessionRes))
@@ -3555,13 +4091,20 @@ onShow(() => {
   if (!initialized.value) return
   if (currentMode.value === 'todo') loadTodoData()
   if (currentMode.value === 'chat' && sessionId.value) {
+    resumeDesignUploadProgressTimer()
     refreshCurrentSessionMessages().then(() => {
       if (designImportSessionIsProcessing(sessionState.value)) startDesignImportSessionPolling(sessionId.value)
     })
   }
 })
-onHide(stopDesignImportSessionPolling)
-onUnload(stopDesignImportSessionPolling)
+onHide(() => {
+  stopDesignImportSessionPolling()
+  stopDesignUploadProgressTimer()
+})
+onUnload(() => {
+  stopDesignImportSessionPolling()
+  stopDesignUploadProgressTimer()
+})
 </script>
 
 <style scoped>
@@ -3640,10 +4183,10 @@ onUnload(stopDesignImportSessionPolling)
 .drawing-anomaly-attachments-title { color:#64748b; font-size:20rpx; font-weight:900; }
 .drawing-anomaly-attachment { min-width:0; display:flex; align-items:center; gap:10rpx; }
 .drawing-anomaly-attachment-name { flex:1; min-width:0; color:#334155; font-size:21rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.drawing-anomaly-attachment-actions,.drawing-anomaly-actions { display:flex; justify-content:flex-end; gap:8rpx; }
-.drawing-anomaly-attachment-actions .small-btn,.drawing-anomaly-actions .small-btn { width:auto; min-width:76rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
-.drawing-anomaly-actions { padding-top:2rpx; }
-.drawing-anomaly-actions .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
+.drawing-anomaly-attachment-actions { display:flex; justify-content:flex-end; gap:8rpx; }
+.drawing-anomaly-attachment-actions .small-btn,.drawing-anomaly-card-head .small-btn { width:auto; min-width:76rpx; height:48rpx; min-height:48rpx; margin:0; padding:0 12rpx; border:1rpx solid #bfdbfe; border-radius:8rpx; background:#eff6ff; color:#2563eb; font-size:20rpx; }
+.drawing-anomaly-card-head .small-btn { flex:0 0 auto; }
+.drawing-anomaly-card-head .small-btn.primary { border-color:#2563eb; background:#2563eb; color:#fff; }
 .task-empty-card { margin:18rpx 22rpx; padding:22rpx; border:1rpx dashed #cbd5e1; border-radius:12rpx; background:#f8fafc; display:flex; align-items:flex-start; gap:14rpx; }
 .task-empty-card > view { min-width:0; display:grid; gap:6rpx; }
 .task-empty-card text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
@@ -3831,6 +4374,30 @@ onUnload(stopDesignImportSessionPolling)
 .design-upload-preview-stats text:last-child { margin-top:3rpx; color:#64748b; font-size:18rpx; }
 .design-upload-preview-table-scroll { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
 .design-upload-preview-empty { display:block; padding:16rpx; border:1rpx dashed #cbd5e1; border-radius:10rpx; background:#fff; color:#64748b; font-size:21rpx; }
+.design-import-correction-list { margin-bottom:12rpx; display:grid; gap:10rpx; }
+.design-import-correction-item { display:flex; align-items:center; gap:12rpx; padding:12rpx; border:1rpx solid #fcd34d; border-radius:10rpx; background:#fffbeb; color:#92400e; font-size:20rpx; line-height:1.4; }
+.design-import-correction-item > text { flex:1; min-width:0; word-break:break-word; }
+.design-import-correction-item button { flex:0 0 auto; height:50rpx; min-height:50rpx; margin:0; padding:0 13rpx; border:1rpx solid #f59e0b; border-radius:8rpx; background:#fff; color:#b45309; font-size:20rpx; font-weight:900; }
+.design-import-steel-editor { margin:12rpx 0; border:1rpx solid #bfdbfe; border-radius:12rpx; background:#eff6ff; overflow:hidden; }
+.design-import-steel-editor-head { min-height:64rpx; padding:10rpx 14rpx; display:flex; align-items:center; justify-content:space-between; gap:12rpx; border-bottom:1rpx solid #bfdbfe; }
+.design-import-steel-editor-head view { flex:1; min-width:0; display:grid; gap:4rpx; }
+.design-import-steel-editor-head text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.design-import-steel-editor-head text:last-child { color:#64748b; font-size:19rpx; }
+.design-import-steel-row { padding:14rpx; background:#fff; }
+.design-import-steel-row + .design-import-steel-row { border-top:1rpx solid #dbe4ef; }
+.design-import-steel-row-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10rpx; }
+.design-import-steel-row-head view { flex:1; min-width:0; display:grid; gap:4rpx; }
+.design-import-steel-row-head text:first-child { color:#0f172a; font-size:22rpx; line-height:1.35; font-weight:900; word-break:break-word; }
+.design-import-steel-row-head text:last-child { color:#64748b; font-size:19rpx; line-height:1.35; word-break:break-word; }
+.design-import-steel-row-head button { flex:0 0 auto; height:46rpx; min-height:46rpx; margin:0; padding:0 12rpx; border:1rpx solid #93c5fd; border-radius:8rpx; background:#eff6ff; color:#1d4ed8; font-size:19rpx; }
+.design-import-steel-control-grid,.design-import-steel-dimension-grid { margin-top:12rpx; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10rpx; }
+.design-import-steel-control-grid.secondary { grid-template-columns:minmax(0, 1fr); }
+.design-import-steel-field { min-width:0; }
+.design-import-steel-field > text { display:block; margin-bottom:6rpx; color:#475569; font-size:19rpx; font-weight:800; }
+.design-import-steel-field > input,.design-import-steel-picker { width:100%; height:54rpx; min-height:54rpx; padding:0 12rpx; border:1rpx solid #cbd5e1; border-radius:8rpx; background:#f8fafc; color:#0f172a; font-size:21rpx; box-sizing:border-box; }
+.design-import-steel-picker { display:flex; align-items:center; justify-content:space-between; gap:8rpx; }
+.design-import-steel-picker text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.design-import-steel-summary { min-width:0; padding:10rpx 12rpx; border:1rpx solid #dbe4ef; border-radius:8rpx; background:#f8fafc; display:grid; gap:4rpx; color:#475569; font-size:19rpx; line-height:1.35; word-break:break-word; }
 .design-import-rematch { margin-top:12rpx; padding:12rpx; border:1rpx solid #fed7aa; border-radius:10rpx; background:#fff7ed; color:#9a3412; display:flex; align-items:center; justify-content:space-between; gap:10rpx; font-size:20rpx; }
 .design-import-rematch button { flex:0 0 auto; height:48rpx; min-height:48rpx; margin:0; padding:0 14rpx; border:1rpx solid #fdba74; border-radius:8rpx; background:#fff; color:#c2410c; font-size:20rpx; }
 .design-import-rematch button[disabled] { opacity:.55; }

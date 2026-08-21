@@ -1,5 +1,6 @@
-import { API_CODE_SUCCESS, BASE_URL, STORAGE_KEY_TOKEN } from '../../constants/app'
+import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../../constants/app'
 import { http } from '../request'
+import { markServiceNetworkFailure, resolveServiceUrl } from '../../utils/serviceEndpoint'
 
 const UPLOAD_TIMEOUT = 600000
 
@@ -49,10 +50,8 @@ async function executeRequest(executor, fallback, defaults = {}) {
 }
 
 function absoluteUrl(path) {
-  if (/^(https?:|blob:|data:)/i.test(path)) return path
-  const base = String(BASE_URL || '').replace(/\/$/, '')
   const normalized = String(path || '').replace(/^\/(?:dev-api|prod-api)(?=\/)/, '')
-  return `${base}${normalized.startsWith('/') ? normalized : `/${normalized}`}`
+  return resolveServiceUrl('erp', normalized)
 }
 
 function parseUploadPayload(data) {
@@ -127,8 +126,9 @@ export const designStandardHardwareApi = {
         return
       }
 
+      const uploadUrl = absoluteUrl('/design/standard-hardware/upload')
       uni.uploadFile({
-        url: absoluteUrl('/design/standard-hardware/upload'),
+        url: uploadUrl,
         files: packageFiles,
         formData: { folderName: normalizeText(folderName) },
         header: uploadHeader(),
@@ -147,6 +147,7 @@ export const designStandardHardwareApi = {
           })
         },
         fail: (error) => {
+          markServiceNetworkFailure('erp', uploadUrl)
           resolve({
             code: 500,
             message: messageText(error?.errMsg, '厂内标准件上传失败'),

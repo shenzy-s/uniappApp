@@ -4,7 +4,7 @@ export const ACTIVE_ENV = 'test'
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.99',
+    host: '192.168.3.21',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080,
@@ -20,6 +20,14 @@ const ENV_CONFIG = Object.freeze({
       caigouApi: 8818,
       erpWeb: 8815,
       agentWeb: 8817
+    }),
+    fallback: Object.freeze({
+      protocol: 'http',
+      host: '192.168.3.21',
+      ports: Object.freeze({
+        erpApi: 9099,
+        caigouApi: 19080
+      })
     })
   })
 })
@@ -30,29 +38,24 @@ if (!activeConfig) {
   throw new Error(`Unknown app environment: ${ACTIVE_ENV}`)
 }
 
-function resolveRuntimeHost() {
-  // H5 development is served from either localhost or the LAN address.
-  // Use the page host so desktop and phone requests reach the same machine.
-  if (typeof window !== 'undefined' && window.location?.hostname) {
-    const pageHost = window.location.hostname
-    if (pageHost === 'localhost' || pageHost === '127.0.0.1' || pageHost === '::1') {
-      return '127.0.0.1'
-    }
-    if (/^(10|192\.168|172\.(1[6-9]|2\d|3[0-1]))\./.test(pageHost)) {
-      return pageHost
-    }
+function createServiceUrl(port, config = activeConfig) {
+  return port ? `${config.protocol}://${config.host}:${port}` : ''
+}
+
+function createServiceEndpoints(config) {
+  const configs = [config, config.fallback].filter(Boolean)
+  return {
+    erp: configs.map((item) => createServiceUrl(item.ports.erpApi, item)).filter(Boolean),
+    agent: configs.map((item) => createServiceUrl(item.ports.caigouApi, item)).filter(Boolean)
   }
-  return activeConfig.host
 }
 
-function createServiceUrl(port) {
-  return port ? `${activeConfig.protocol}://${resolveRuntimeHost()}:${port}` : ''
-}
-
-// Backend services. All platforms use the same explicitly selected environment.
-export const BASE_URL = createServiceUrl(activeConfig.ports.erpApi)
+// Backend services. The first address is primary; the optional second address
+// is used only after a network failure and is selected independently per service.
+export const SERVICE_ENDPOINTS = Object.freeze(createServiceEndpoints(activeConfig))
+export const BASE_URL = SERVICE_ENDPOINTS.erp[0] || ''
 export const SCHEDULING_API_URL = BASE_URL
-export const CAIGOU_API_URL = createServiceUrl(activeConfig.ports.caigouApi)
+export const CAIGOU_API_URL = SERVICE_ENDPOINTS.agent[0] || ''
 
 // Web frontends are separate from backend services and are used by scan pages and AI links.
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)
