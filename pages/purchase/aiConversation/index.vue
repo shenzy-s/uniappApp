@@ -421,7 +421,7 @@
                             :candidates="todoQuoteCandidates(purchaseOrder)"
                             :detail-count="workbenchDetailRows(purchaseOrder).length"
                             :approval-required="todoNeedsPriceApprovalSubmission(purchaseOrder)"
-                            @compare="openPriceApprovalPopup(purchaseOrder, $event)"
+                            @compare="openPriceApprovalPopup(purchaseOrder, $event, row)"
                           />
                           <view v-else-if="todoDetailGroups(purchaseOrder).length" class="purchase-todo-detail-groups">
                             <view
@@ -984,6 +984,7 @@
     </view>
 
     <procurement-amount-tree-popup ref="amountTreePopup" />
+    <part-status-timeline-popup ref="partStatusPopup" />
 
     <uni-popup ref="sessionDrawer" type="left">
       <view class="session-drawer">
@@ -1453,6 +1454,7 @@ import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInt
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
+import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
 import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
@@ -1625,6 +1627,7 @@ const priceApprovalPopup = ref(null)
 const publishInquiryPopup = ref(null)
 const approvalPopup = ref(null)
 const amountTreePopup = ref(null)
+const partStatusPopup = ref(null)
 
 const statusQuery = ref('')
 const statusShipmentIndex = ref(0)
@@ -2505,21 +2508,90 @@ function priceApprovalExecutionItemKey(todo = {}, owner = {}, preview = {}) {
   )
 }
 
+function priceApprovalTargetCandidates(todo = {}, owner = {}) {
+  const rows = []
+  const seen = new Set()
+  const pushRow = (row = {}) => {
+    const item = record(row)
+    if (!recordHasValues(item)) return
+    const key = firstText(todoKey(item, rows.length), workbenchExecutionDocumentNo(item), `row:${rows.length}`)
+    if (!seen.has(key)) {
+      seen.add(key)
+      rows.push(item)
+    }
+    workbenchExecutionRows(item).forEach(pushRow)
+  }
+  pushRow(todo)
+  if (owner && owner !== todo) pushRow(owner)
+  return rows
+}
+
+function priceApprovalTargetScore(row = {}, owner = {}) {
+  if (!todoNeedsPriceApprovalSubmission(row) && !workbenchActionValues(row).includes('submit_price_approval')) return -1
+  const documentNo = workbenchExecutionDocumentNo(row)
+  const hasGroupId = Boolean(todoGroupId(row) || todoGroupId(owner))
+  const hasExecutionKey = Boolean(priceApprovalExecutionItemKey(row, owner))
+  if (!hasGroupId && !hasExecutionKey) return -1
+  let score = 0
+  if (hasGroupId) score += 20
+  if (hasExecutionKey) score += 10
+  if (/^PG/i.test(documentNo)) score += 8
+  if (/^PO/i.test(documentNo)) score += 6
+  if (/^PR/i.test(documentNo)) score -= 8
+  if (workbenchExecutionRows(row).length) score -= 4
+  return score
+}
+
+function resolvePriceApprovalTarget(todo = {}, owner = {}) {
+  const candidates = priceApprovalTargetCandidates(todo, owner)
+    .map((row) => ({ row, score: priceApprovalTargetScore(row, owner) }))
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score)
+  const target = candidates[0]?.row
+  if (!recordHasValues(target)) return null
+  return {
+    target,
+    owner: recordHasValues(owner) ? owner : todo
+  }
+}
+
 function priceApprovalGroupIdForSubmission(value) {
   const groupId = firstText(value)
   if (!groupId) return ''
   return numericIdFromItemKey(groupId, 'group') || groupId
 }
 
+function isProcurementExecutionItemKey(value, kinds = ['group', 'order', 'request']) {
+  const text = firstText(value)
+  if (!text) return false
+  return new RegExp(`^(?:${kinds.join('|')}):[1-9]\\d*$`, 'i').test(text)
+}
+
 function priceApprovalPurchaseOrderIdForSubmission() {
+  const order = record(priceApprovalOrder.value)
+  const orderPayload = payloadOf(order)
+  const authoritativeKey = [
+    order.id,
+    order.requestKey,
+    order.request_key,
+    order.itemKey,
+    order.item_key,
+    orderPayload.itemKey,
+    orderPayload.item_key,
+    orderPayload.requestKey,
+    orderPayload.request_key
+  ].map((value) => firstText(value)).find((value) => isProcurementExecutionItemKey(value, ['group', 'order']))
+  if (authoritativeKey) return authoritativeKey
+  const executionKey = firstText(priceApprovalSubmissionPurchaseOrderId.value)
+  if (isProcurementExecutionItemKey(executionKey, ['group', 'order'])) return executionKey
   const groupId = priceApprovalSubmissionGroupId.value
   const orderId = firstText(
-    priceApprovalOrder.value?.id,
-    priceApprovalOrder.value?.purchaseOrderId,
-    priceApprovalOrder.value?.purchase_order_id
+    order.purchaseOrderId,
+    order.purchase_order_id
   )
   if (orderId && groupId && orderId === groupId) return `group:${groupId}`
-  return firstText(orderId, priceApprovalSubmissionPurchaseOrderId.value)
+  if (groupId) return `group:${groupId}`
+  return firstText(orderId, executionKey)
 }
 
 function todoRequestId(todo = {}) {
@@ -5883,6 +5955,20 @@ function buildPriceApprovalPayload(todo = {}) {
   })
 }
 
+function showPriceApprovalSubmitError(error) {
+  const message = firstText(error?.message, '提交价格审批失败')
+  if (message.length > 16 || message.includes('ERP')) {
+    uni.showModal({
+      title: '价格审批提交失败',
+      content: message,
+      showCancel: false,
+      confirmText: '知道了'
+    })
+    return
+  }
+  toast.showErrorToast(message)
+}
+
 async function handleTodoAction(todo, action) {
   if (action === 'detail') {
     if (todoSplitExpanded(todo)) closePublishInquiryPopup()
@@ -5988,8 +6074,15 @@ async function loadPriceApprovalApprovers() {
 }
 
 async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = null) {
-  priceApprovalTarget.value = todo
-  priceApprovalOwner.value = owner || todo
+  const resolved = resolvePriceApprovalTarget(todo, owner || {})
+  if (!resolved?.target) {
+    toast.showErrorToast('请展开到价格待审批订单后再提交审批')
+    return
+  }
+  const approvalTodo = resolved.target
+  const approvalOwner = resolved.owner || owner || todo
+  priceApprovalTarget.value = approvalTodo
+  priceApprovalOwner.value = approvalOwner
   priceApprovalPreview.value = null
   priceApprovalPreviewLoading.value = true
   priceApprovalPreviewError.value = ''
@@ -6003,8 +6096,11 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
   priceApprovalPopup.value?.open('bottom')
   let previewLoaded = false
   try {
-    const groupId = todoGroupId(todo)
-    let purchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {})
+    const groupId = priceApprovalGroupIdForSubmission(firstText(
+      todoGroupId(approvalTodo),
+      todoGroupId(approvalOwner)
+    ))
+    let purchaseOrderId = priceApprovalExecutionItemKey(approvalTodo, approvalOwner)
     const [previewRes, orderRes] = await Promise.all([
       groupId
         ? purchaseAiWorkbenchApi.getQuoteApprovalPreview(groupId)
@@ -6021,7 +6117,7 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
     if (groupId) {
       if (previewRes.code === API_CODE_SUCCESS && previewRes.data) {
         priceApprovalPreview.value = record(previewRes.data)
-        const previewPurchaseOrderId = priceApprovalExecutionItemKey(todo, owner || {}, priceApprovalPreview.value)
+        const previewPurchaseOrderId = priceApprovalExecutionItemKey(approvalTodo, approvalOwner, priceApprovalPreview.value)
         if (!priceApprovalOrder.value && previewPurchaseOrderId) {
           purchaseOrderId = previewPurchaseOrderId
           const previewOrderRes = await purchaseAiWorkbenchApi.getPurchaseOrder(previewPurchaseOrderId)
@@ -6049,12 +6145,12 @@ async function openPriceApprovalPopup(todo, requestedCandidate = null, owner = n
       priceApprovalPreviewError.value = previewRes.message
     }
     if (!previewLoaded) {
-      const candidates = todoQuoteCandidates(todo)
+      const candidates = todoQuoteCandidates(approvalTodo)
       const preferred = requestedCandidate || preferredQuoteCandidate(candidates)
       priceApprovalSelectedQuoteKey.value = preferred?.key || ''
-      priceApprovalFormLines.value = buildLowestPriceApprovalFormLines(todo, candidates)
+      priceApprovalFormLines.value = buildLowestPriceApprovalFormLines(approvalTodo, candidates)
       if (!priceApprovalFormLines.value.length) {
-        priceApprovalFormLines.value = buildPriceApprovalFormLines(todo, preferred || {})
+        priceApprovalFormLines.value = buildPriceApprovalFormLines(approvalTodo, preferred || {})
       }
       priceApprovalFormLines.value = mergePriceApprovalLinesWithOrder(priceApprovalFormLines.value, priceApprovalOrder.value)
     }
@@ -6554,7 +6650,7 @@ async function submitPriceApprovalConfirm() {
     toast.showSuccessToast('价格审批已提交')
     await loadTodoPage()
   } catch (error) {
-    toast.showErrorToast(error?.message || '提交价格审批失败')
+    showPriceApprovalSubmitError(error)
   } finally {
     priceApprovalSubmitting.value = false
   }
@@ -8240,8 +8336,13 @@ function isProcurementAmountTreeWidget(widget = {}) {
   return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree'
 }
 
+function isPartStatusTimelineWidget(widget = {}) {
+  return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 's14.mold_full_chain.part_status'
+}
+
 function widgetActionLabel(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) return '查看明细'
+  if (isPartStatusTimelineWidget(widget)) return '查看流程'
   const action = widgetActionValue(widget)
   if (action === 'publish_inquiry') return '发布询价'
   if (action === 'remind_quote') return '提醒报价'
@@ -8265,6 +8366,10 @@ function widgetTodoTarget(widget = {}) {
 function handleWidgetAction(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) {
     amountTreePopup.value?.open(widget)
+    return
+  }
+  if (isPartStatusTimelineWidget(widget)) {
+    partStatusPopup.value?.open(widget)
     return
   }
   const target = widgetTodoTarget(widget)

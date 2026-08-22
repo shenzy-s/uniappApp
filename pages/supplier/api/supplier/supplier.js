@@ -367,6 +367,21 @@ export const supplierApi = {
     )
   },
 
+  reportSupplierOrderException(orderSupplierId, data = {}) {
+    if (!hasText(orderSupplierId)) {
+      return Promise.resolve(failureResponse('缺少供应商订单绑定，无法提交异常上报'))
+    }
+    return executeRequest(
+      () => caigouRequest({
+        url: `/api/procurement/supplier-orders/${encodeURIComponent(orderSupplierId)}/exceptions`,
+        method: 'POST',
+        data,
+        timeout: 120000
+      }),
+      '采购异常上报失败'
+    )
+  },
+
   cancelDelivery(id) {
     return executeRequest(
       () => http.put(`/supplier/delivery/${id}/cancel`),

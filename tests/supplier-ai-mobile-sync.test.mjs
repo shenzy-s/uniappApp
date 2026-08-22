@@ -131,6 +131,18 @@ test("mobile supplier AI shipment registration resolves ERP orders before openin
   assert.doesNotMatch(pageSource, /缺少订单标识，无法登记发货/, "shipment registration should not fail immediately when the order card only has a PO number");
 });
 
+test("mobile supplier AI reports supplier order exceptions through the web endpoint", () => {
+  assert.match(pageSource, /<text>异常上报<\/text>/, "supplier order cards should expose exception report, not only consultation text");
+  assert.match(pageSource, /@click\.stop="openSupplierOrderExceptionReport\(order\)"/, "order card exception action should open the report form directly");
+  assert.match(pageSource, /ref="supplierOrderExceptionPopup"[\s\S]*?确认采购异常上报[\s\S]*?提交异常上报/, "mobile should render the web-style supplier order exception form");
+  assert.match(pageSource, /async function openSupplierOrderExceptionReport\(order\)[\s\S]*?resolveSupplierExceptionOrder\(order\)[\s\S]*?supplierOrderExceptionPopup\.value\?\.open/, "opening the form should resolve authoritative order detail before rendering");
+  assert.match(pageSource, /function shouldOpenSupplierOrderExceptionReport\(content = ''\)[\s\S]*?发货异常[\s\S]*?异常咨询/, "typed exception requests should be intercepted locally");
+  assert.match(pageSource, /if \(shouldOpenSupplierOrderExceptionReport\(content\)\)[\s\S]*?openSupplierOrderExceptionReportFromContent\(content\)[\s\S]*?return/, "typed exception requests must not be sent to the AI messages endpoint");
+  assert.match(pageSource, /async function submitSupplierOrderExceptionReport\(\)[\s\S]*?supplierApi\.reportSupplierOrderException\(actionTargetId, supplierOrderExceptionPayload\(\)\)/, "submission should call the web supplier-order exception endpoint");
+  assert.match(supplierPortalApiSource, /reportSupplierOrderException\(orderSupplierId, data = \{\}\)[\s\S]*?\/api\/procurement\/supplier-orders\/\$\{encodeURIComponent\(orderSupplierId\)\}\/exceptions[\s\S]*?method:\s*'POST'/, "supplier portal API should expose the web exception endpoint");
+  assert.doesNotMatch(pageSource, /createSupplierExceptionSession\([\s\S]*?反馈订单/, "exception report must not create a chat session and prefill a message");
+});
+
 test("mobile supplier AI exposes shipped-order preview qr and export actions", () => {
   assert.match(pageSource, /supplierOrderIsShipped\(order\)[\s\S]*?预览发货单[\s\S]*?二维码[\s\S]*?导出 Excel/, "shipped supplier order cards should expose the web delivery actions on mobile");
   assert.match(pageSource, /ref="deliveryPreviewPopup"[\s\S]*?发货单预览[\s\S]*?供应商发货单[\s\S]*?采购订单号[\s\S]*?发货总数/, "preview should render the web-style delivery document sheet");

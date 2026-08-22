@@ -21,60 +21,6 @@
             <text class="view-title">采购主管待办事项</text>
           </view>
 
-          <view class="panel compact-panel">
-            <view class="panel-head">
-              <view class="panel-head-main">
-                <view class="panel-icon"><uni-icons type="list" size="19" color="#2563eb" /></view>
-                <view class="panel-heading-copy"><text class="panel-title">采购待办工作台</text><text class="panel-subtitle">当前显示 {{ workbenchRequestCount }} 个采购待办 · 当前 {{ workbenchMaterialGroupCount }} 个订单组</text></view>
-              </view>
-              <button class="panel-refresh" :disabled="workbenchLoading" @click="loadPurchaseWorkbenchRows"><uni-icons type="refreshempty" size="15" color="#334155" /></button>
-            </view>
-            <view v-if="workbenchError" class="state-card error"><text>{{ workbenchError }}</text><button @click="loadPurchaseWorkbenchRows">重试</button></view>
-            <view v-else-if="workbenchLoading && !purchaseWorkbenchGroups.length" class="state-card">正在同步采购工作台...</view>
-            <view v-else-if="!purchaseWorkbenchGroups.length" class="web-empty-state">
-              <uni-icons type="list" size="19" color="#475569" />
-              <view><text>暂无采购待办</text><text>当前没有需要采购主管跟进的采购订单。</text></view>
-            </view>
-            <view v-else class="workbench-tree">
-              <view v-for="group in purchaseWorkbenchGroups" :key="group.key" class="workbench-group">
-                <button class="workbench-group-head" @click="toggleWorkbenchGroup(group)">
-                  <uni-icons :type="workbenchGroupExpanded(group) ? 'bottom' : 'right'" size="15" color="#334155" />
-                  <text class="workbench-group-title">{{ group.label }}</text>
-                  <text class="workbench-group-progress">{{ workbenchGroupProgress(group) }}</text>
-                  <text :class="['status-pill', `tone-${workbenchTone(group.tone)}`]">{{ group.status }}</text>
-                </button>
-                <view v-if="workbenchGroupExpanded(group)" class="workbench-rows">
-                  <view v-for="row in group.rows" :key="row.key" class="workbench-row-card">
-                    <button class="workbench-row" @click="openOrToggleWorkbenchRow(row)">
-                      <uni-icons :type="workbenchRowExpanded(row) ? 'bottom' : 'right'" size="15" color="#64748b" />
-                      <text class="workbench-row-title">{{ workbenchDocumentNumberLabel(row.workbenchDisplayTitle || row.requestNo) }}</text>
-                      <text class="workbench-row-progress">{{ workbenchRowMeta(row) }}</text>
-                      <text class="workbench-row-type">{{ row.workbenchTypeLabel }}</text>
-                      <text :class="['status-pill', `tone-${workbenchTone(row.tone)}`]">{{ row.status }}</text>
-                    </button>
-                    <view v-if="workbenchRowExpanded(row)" class="workbench-execution-list">
-                      <view v-for="(execution, executionIndex) in row.executionRows" :key="execution.key || orderKey(execution, executionIndex)" class="workbench-execution-card">
-                        <button class="workbench-execution-row" @click="openWorkbenchOrder(row, execution)">
-                          <text>{{ workbenchExecutionLabel(execution, executionIndex) }}</text>
-                          <text>{{ workbenchExecutionMeta(execution) }}</text>
-                          <text>{{ workbenchExecutionProgress(execution) }}</text>
-                          <text :class="['status-pill', `tone-${workbenchTone(execution.tone)}`]">{{ execution.status }}</text>
-                        </button>
-                        <view v-if="managerWorkbenchActions(execution).length" class="workbench-execution-actions">
-                          <button
-                            v-for="action in managerWorkbenchActions(execution)"
-                            :key="action.value"
-                            @click.stop="handleManagerWorkbenchAction(execution, action.value)"
-                          >{{ action.label }}</button>
-                        </view>
-                      </view>
-                    </view>
-                  </view>
-                </view>
-              </view>
-            </view>
-          </view>
-
           <view class="panel web-todo-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">审批工具</text><text class="panel-subtitle">{{ approvalRows.length ? `${approvalRows.length} 项待处理审批` : '采购主管审批暂无待处理审批' }}</text></view>
@@ -329,6 +275,7 @@
     <view v-if="currentMode === PAGE_MODE.CHAT && (messages.length || activeReconcileConversation)" class="input-bar"><view class="textbox"><textarea v-model="inputText" class="message-input" auto-height :adjust-position="true" maxlength="-1" confirm-type="send" placeholder="输入采购主管相关问题..." @confirm="sendMessage" /></view><button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button></view>
 
     <procurement-amount-tree-popup ref="amountTreePopup" />
+    <part-status-timeline-popup ref="partStatusPopup" />
 
     <ai-conversation-drawer ref="sessionDrawer" title="采购主管AI页面" :active-mode="currentMode" :items="modeItems" :sessions="localSessions" :loading="historyLoading" :error="historyError" @change="changeMode" @select-session="openHistorySession" @delete-session="deleteHistorySession">
       <template #business-tree>
@@ -646,6 +593,7 @@ import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
+import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import {
   reconcileConversationNavigationApi,
@@ -832,6 +780,7 @@ const reconcileWorkflowRejectPopup = ref(null)
 const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
 const amountTreePopup = ref(null)
+const partStatusPopup = ref(null)
 const selectedApproval = ref(null)
 const approvalDetail = ref({})
 const approvalInteraction = ref({})
@@ -1372,12 +1321,12 @@ function managerWorkbenchSourceRecords(row = {}) {
   if (children.length) return children.flatMap((item) => managerWorkbenchSourceRecords(item))
   const payload = orderPayload(row)
   const order = record(payload.order)
-  const orderPayload = record(order.payload || payload.orderPayload || payload.order_payload)
+  const nestedOrderPayload = record(order.payload || payload.orderPayload || payload.order_payload)
   const erpPayload = record(payload.erpPayload || payload.erp_payload || order.erpPayload || order.erp_payload)
   const erpProgress = record(payload.erpProgress || payload.erp_progress || order.erpProgress || order.erp_progress || erpPayload.erpProgress || erpPayload.erp_progress)
   const erpItem = record(payload.erpExecutionItem || payload.erp_execution_item || order.erpExecutionItem || order.erp_execution_item || erpPayload.erpExecutionItem || erpPayload.erp_execution_item)
   const erpDetail = record(payload.erpExecutionDetail || payload.erp_execution_detail || order.erpExecutionDetail || order.erp_execution_detail || erpPayload.erpExecutionDetail || erpPayload.erp_execution_detail)
-  return [row, payload, order, orderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(erpPayload.group)]
+  return [row, payload, order, nestedOrderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(erpPayload.group)]
     .filter(managerRecordHasValues)
 }
 function managerWorkbenchStateValues(row = {}) {
@@ -1776,10 +1725,15 @@ function widgetStats(widget = {}) {
   return normalizeList(widget.stats || data.stats).map((item) => ({ label: firstText(item.label, item.name), value: firstText(item.value, item.count, item.text) })).filter((item) => item.label && item.value).slice(0, 6)
 }
 function isProcurementAmountTreeWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree' }
-function widgetActionLabel(widget = {}) { return isProcurementAmountTreeWidget(widget) ? '查看明细' : firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
+function isPartStatusTimelineWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 's14.mold_full_chain.part_status' }
+function widgetActionLabel(widget = {}) { if (isProcurementAmountTreeWidget(widget)) return '查看明细'; if (isPartStatusTimelineWidget(widget)) return '查看流程'; return firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
 function handleWidgetAction(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) {
     amountTreePopup.value?.open(widget)
+    return
+  }
+  if (isPartStatusTimelineWidget(widget)) {
+    partStatusPopup.value?.open(widget)
     return
   }
   const action = firstText(widget.action?.mode, widget.action?.type, widget.action, widget.type).toLowerCase()
@@ -3402,7 +3356,7 @@ async function loadPurchaseWorkbenchRows() {
   }
 }
 async function refreshTodoPage() {
-  await Promise.all([loadPurchaseWorkbenchRows(), loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+  await Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
 }
 async function loadOrders() {
   orderLoading.value = true

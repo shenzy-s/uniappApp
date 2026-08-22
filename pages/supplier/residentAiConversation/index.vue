@@ -407,9 +407,9 @@
                         <uni-icons type="paperplane" size="16" color="#ffffff" />
                         <text>发货登记</text>
                       </button>
-                      <button class="exception-button" :disabled="exceptionOpening" @click.stop="openExceptionConsultation(order)">
+                      <button class="exception-button" :disabled="exceptionOpening" @click.stop="openSupplierOrderExceptionReport(order)">
                         <uni-icons type="info" size="16" color="#dc2626" />
-                        <text>异常咨询</text>
+                        <text>异常上报</text>
                       </button>
                     </template>
                   </view>
@@ -557,7 +557,7 @@
           :adjust-position="true"
           :show-confirm-bar="false"
           maxlength="1000"
-          placeholder="可处理采购订单沟通、发货说明或异常咨询..."
+          placeholder="可处理采购订单沟通、发货说明或异常上报..."
           placeholder-class="message-input-placeholder"
           @input="handleInput"
           @confirm="sendMessage"
@@ -921,6 +921,103 @@
             </button>
           </view>
         </template>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="supplierOrderExceptionPopup" type="bottom" background-color="#ffffff">
+      <view class="supplier-order-exception-sheet">
+        <view class="supplier-order-exception-head">
+          <view>
+            <text class="supplier-order-exception-title">确认采购异常上报</text>
+            <text class="supplier-order-exception-subtitle">已根据当前供应商订单预填异常信息。提交后将通知采购方处理。</text>
+          </view>
+          <button class="icon-btn" :disabled="exceptionSubmitting" @click="closeSupplierOrderExceptionReport">
+            <uni-icons type="closeempty" size="22" color="#64748b" />
+          </button>
+        </view>
+
+        <scroll-view scroll-y class="supplier-order-exception-body">
+          <view class="exception-form-grid">
+            <view class="exception-form-field">
+              <text>异常类型</text>
+              <picker :range="exceptionTypeOptions" range-key="label" :value="exceptionTypeIndex" @change="onExceptionTypeChange">
+                <view class="exception-picker">{{ exceptionTypeOptions[exceptionTypeIndex]?.label || '采购交期异常' }}</view>
+              </picker>
+            </view>
+            <view class="exception-form-field">
+              <text>严重程度</text>
+              <picker :range="exceptionLevelOptions" range-key="label" :value="exceptionLevelIndex" @change="onExceptionLevelChange">
+                <view class="exception-picker">{{ exceptionLevelOptions[exceptionLevelIndex]?.label || '普通' }}</view>
+              </picker>
+            </view>
+            <view class="exception-form-field">
+              <text>采购单号</text>
+              <input v-model="supplierOrderExceptionForm.purchaseOrderNo" />
+            </view>
+            <view class="exception-form-field">
+              <text>申请单号</text>
+              <input v-model="supplierOrderExceptionForm.requestNo" />
+            </view>
+            <view class="exception-form-field">
+              <text>项目号</text>
+              <input v-model="supplierOrderExceptionForm.projectNo" />
+            </view>
+            <view class="exception-form-field">
+              <text>模具号</text>
+              <input v-model="supplierOrderExceptionForm.moldNo" />
+            </view>
+          </view>
+
+          <view class="exception-form-field exception-form-wide">
+            <text>零件号/物料号（可多选）</text>
+            <view v-if="supplierOrderExceptionMaterialOptions.length" class="exception-material-options">
+              <label
+                v-for="option in supplierOrderExceptionMaterialOptions"
+                :key="option.value"
+                :class="supplierOrderExceptionSelectedParts.includes(option.value) ? 'exception-material-option selected' : 'exception-material-option'"
+                @click="toggleSupplierOrderExceptionPart(option)"
+              >
+                <checkbox :checked="supplierOrderExceptionSelectedParts.includes(option.value)" color="#2563eb" />
+                <text>{{ option.label }}</text>
+              </label>
+            </view>
+            <input v-else v-model="supplierOrderExceptionForm.partNo" placeholder="请输入零件号/物料号" />
+          </view>
+
+          <view class="exception-form-grid">
+            <view class="exception-form-field">
+              <text>影响范围</text>
+              <input v-model="supplierOrderExceptionForm.affectedResource" />
+            </view>
+            <view class="exception-form-field">
+              <text>影响数量</text>
+              <input v-model="supplierOrderExceptionForm.affectedQty" type="number" />
+            </view>
+            <view class="exception-form-field">
+              <text>单位</text>
+              <input v-model="supplierOrderExceptionForm.unit" />
+            </view>
+            <view class="exception-form-field">
+              <text>责任来源</text>
+              <input v-model="supplierOrderExceptionForm.ownerDept" />
+            </view>
+          </view>
+
+          <view class="exception-form-field exception-form-wide">
+            <text>异常描述</text>
+            <textarea v-model="supplierOrderExceptionForm.description" maxlength="500" />
+          </view>
+
+          <view v-if="supplierOrderExceptionError" class="exception-submit-message error">{{ supplierOrderExceptionError }}</view>
+          <view v-if="supplierOrderExceptionSuccess" class="exception-submit-message success">{{ supplierOrderExceptionSuccess }}</view>
+        </scroll-view>
+
+        <view class="supplier-order-exception-actions">
+          <button class="secondary" :disabled="exceptionSubmitting" @click="closeSupplierOrderExceptionReport">关闭</button>
+          <button v-if="!supplierOrderExceptionSuccess" class="primary" :disabled="exceptionSubmitting" @click="submitSupplierOrderExceptionReport">
+            {{ exceptionSubmitting ? '提交中...' : '提交异常上报' }}
+          </button>
+        </view>
       </view>
     </uni-popup>
 
@@ -1375,6 +1472,19 @@ import {
 } from '../../../utils/reconcileDocumentChain'
 
 const API_CODE_SUCCESS = 200
+const exceptionTypeOptions = [
+  { label: '采购交期异常', value: 'purchase_delay' },
+  { label: '供应商报价异常', value: 'purchase_quote_issue' },
+  { label: '采购质量异常', value: 'purchase_quality_issue' },
+  { label: '供应商响应异常', value: 'supplier_response_issue' },
+  { label: '物料短缺', value: 'material_short' },
+  { label: '其他采购异常', value: 'purchase_issue' }
+]
+const exceptionLevelOptions = [
+  { label: '普通', value: 'normal' },
+  { label: '紧急', value: 'urgent' },
+  { label: '严重', value: 'critical' }
+]
 const currentMode = ref('todo')
 const initialized = ref(false)
 const busy = ref(false)
@@ -1455,6 +1565,16 @@ const orderDetailCache = ref({})
 const orderDetailLoading = ref({})
 const orderDetailErrors = ref({})
 const exceptionOpening = ref(false)
+const exceptionSubmitting = ref(false)
+const supplierOrderExceptionPopup = ref(null)
+const supplierOrderExceptionOrder = ref({})
+const supplierOrderExceptionForm = ref(defaultSupplierOrderExceptionForm())
+const supplierOrderExceptionMaterialOptions = ref([])
+const supplierOrderExceptionSelectedParts = ref([])
+const supplierOrderExceptionError = ref('')
+const supplierOrderExceptionSuccess = ref('')
+const exceptionTypeIndex = ref(0)
+const exceptionLevelIndex = ref(0)
 const orderStatusQueryPopup = ref(null)
 const statusQueryDraft = ref('')
 const statusShipmentStatus = ref('all')
@@ -5047,6 +5167,40 @@ function shouldOpenActiveOrderDetail(content = '') {
   return asksOrderDetail && (!targetOrderNo || targetOrderNo === '-' || text.includes(targetOrderNo))
 }
 
+function shouldOpenSupplierOrderExceptionReport(content = '') {
+  const text = trimText(content)
+  if (!text) return false
+  return /(异常上报|发货异常|交付异常|反馈.*异常|异常咨询)/.test(text)
+}
+
+function supplierOrderNoFromText(content = '') {
+  const matched = trimText(content).match(/PO\d{6,}/i)
+  return matched ? matched[0].toUpperCase() : ''
+}
+
+function findSupplierOrderByNo(orderNoText = '') {
+  const target = trimText(orderNoText).toUpperCase()
+  if (!target) return null
+  const activeNo = orderNo(activeSupplierOrderView.value)
+  if (activeNo && activeNo.toUpperCase() === target) return activeSupplierOrderView.value
+  return orderRows.value.find((order) => orderNo(order).toUpperCase() === target)
+    || projectRows.value.flatMap((project) => projectSidebarMolds(project).flatMap((mold) => projectSidebarOrders(mold))).find((order) => projectSidebarOrderTitle(order).toUpperCase() === target)
+    || null
+}
+
+async function openSupplierOrderExceptionReportFromContent(content = '') {
+  const targetOrderNo = supplierOrderNoFromText(content)
+  const targetOrder = findSupplierOrderByNo(targetOrderNo) || (activeSupplierOrderId.value ? activeSupplierOrderView.value : null)
+  if (!targetOrder) {
+    uni.showToast({ title: '请先从订单卡片进入对应采购订单，再发起异常上报', icon: 'none' })
+    return true
+  }
+  inputText.value = ''
+  currentMode.value = 'chat'
+  await openSupplierOrderExceptionReport(targetOrder)
+  return true
+}
+
 async function handleNotificationOpen(notification, complete) {
   const result = await openAiNotification(notification, { roleKey: 'supplier' })
   if (!result.handled) {
@@ -5110,6 +5264,10 @@ async function sendMessage() {
     inputText.value = ''
     currentMode.value = 'chat'
     await openActiveAcceptance()
+    return
+  }
+  if (shouldOpenSupplierOrderExceptionReport(content)) {
+    await openSupplierOrderExceptionReportFromContent(content)
     return
   }
   const assistantCountBefore = messages.value.filter((message) => !isUserMessage(message)).length
@@ -5915,39 +6073,301 @@ async function submitOrderShipment() {
   }
 }
 
-async function openExceptionConsultation(order) {
-  const targetOrderId = supplierOrderId(order)
+function defaultSupplierOrderExceptionForm() {
+  return {
+    actionTargetId: '',
+    orderSupplierId: '',
+    purchaseOrderId: '',
+    purchaseOrderNo: '',
+    requestNo: '',
+    projectNo: '',
+    moldNo: '',
+    partNo: '',
+    affectedResource: '',
+    affectedQty: '',
+    unit: '件',
+    ownerDept: '',
+    type: 'purchase_delay',
+    level: 'normal',
+    supplierCode: '',
+    supplierName: '',
+    deliveryDate: '',
+    requestedDeliveryDate: '',
+    description: ''
+  }
+}
+
+function supplierOrderExceptionTargetId(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  return firstText(
+    order.actionTargetId,
+    order.action_target_id,
+    order.orderSupplierId,
+    order.order_supplier_id,
+    payload.actionTargetId,
+    payload.action_target_id,
+    payload.orderSupplierId,
+    payload.order_supplier_id,
+    nestedPayload.actionTargetId,
+    nestedPayload.action_target_id,
+    nestedPayload.orderSupplierId,
+    nestedPayload.order_supplier_id,
+    supplierOrderId(order)
+  )
+}
+
+function supplierOrderFirstDetail(order = {}) {
+  return supplierOrderDetails(order)[0] || {}
+}
+
+function supplierOrderRequestNo(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  const detail = supplierOrderFirstDetail(order)
+  return firstText(
+    order.requestNo,
+    order.request_no,
+    payload.requestNo,
+    payload.request_no,
+    nestedPayload.requestNo,
+    nestedPayload.request_no,
+    erpItem.requestNo,
+    erpItem.request_no,
+    detail.requestNo,
+    detail.request_no
+  )
+}
+
+function supplierOrderDeliveryDate(order = {}) {
+  const payload = supplierOrderPayload(order)
+  const nestedPayload = supplierOrderNestedPayload(order)
+  const erpItem = supplierOrderErpItem(order)
+  return firstText(
+    order.requiredDeliveryDate,
+    order.required_delivery_date,
+    order.deliveryDate,
+    order.delivery_date,
+    payload.requiredDeliveryDate,
+    payload.required_delivery_date,
+    payload.deliveryDate,
+    payload.delivery_date,
+    nestedPayload.requiredDeliveryDate,
+    nestedPayload.required_delivery_date,
+    erpItem.requiredDeliveryDate,
+    erpItem.required_delivery_date,
+    erpItem.deliveryDate,
+    erpItem.delivery_date
+  )
+}
+
+function supplierOrderExceptionMaterialOption(detail = {}) {
+  const materialNo = firstText(detailMaterialNo(detail), detail.partNo, detail.part_no)
+  if (!materialNo || materialNo === '-') return null
+  const materialName = firstText(detailMaterialName(detail), detail.partName, detail.part_name)
+  const quantity = firstText(detailQuantity(detail), detail.quantity, detail.orderQuantity, detail.order_quantity)
+  return {
+    label: [materialNo, materialName].filter((item) => item && item !== '-').join(' / ') || materialNo,
+    value: materialNo,
+    quantity,
+    affectedResource: materialName && materialName !== '-' ? materialName : materialNo,
+    unit: firstText(detailUnit(detail), detail.unit)
+  }
+}
+
+function supplierOrderExceptionMaterialRows(order = {}) {
+  const seen = new Set()
+  return supplierOrderDetails(order).flatMap((detail) => {
+    const option = supplierOrderExceptionMaterialOption(detail)
+    if (!option) return []
+    const key = option.value.toUpperCase()
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [option]
+  })
+}
+
+function buildSupplierOrderExceptionForm(order = {}) {
+  const detail = supplierOrderFirstDetail(order)
+  const materialOption = supplierOrderExceptionMaterialOption(detail)
+  const supplierName = supplierOrderSupplierName(order)
+  const purchaseOrderNo = orderNo(order)
+  const deliveryDate = supplierOrderDeliveryDate(order)
+  const moldNo = supplierOrderGroupTitle(order)
+  const projectNo = supplierOrderProjectNo(order, moldNo)
+  const actionTargetId = supplierOrderExceptionTargetId(order)
+  return {
+    ...defaultSupplierOrderExceptionForm(),
+    actionTargetId,
+    orderSupplierId: actionTargetId,
+    purchaseOrderId: supplierOrderErpId(order),
+    purchaseOrderNo,
+    requestNo: supplierOrderRequestNo(order),
+    projectNo: projectNo === '未标明项目' ? '' : projectNo,
+    moldNo: moldNo === '-' ? '' : moldNo,
+    partNo: materialOption?.value || '',
+    affectedResource: materialOption?.affectedResource || '',
+    affectedQty: materialOption?.quantity || '',
+    unit: materialOption?.unit || '件',
+    ownerDept: supplierName,
+    supplierName,
+    supplierCode: firstText(order.supplierCode, order.supplier_code, supplierOrderPayload(order).supplierCode, supplierOrderPayload(order).supplier_code),
+    deliveryDate,
+    requestedDeliveryDate: deliveryDate,
+    description: `供应商「${supplierName || '当前供应商'}」反馈采购单 ${purchaseOrderNo} 存在交付异常，请采购协同处理。`
+  }
+}
+
+async function resolveSupplierExceptionOrder(order = {}) {
+  const original = getObject(order)
+  let resolved = original
+  try {
+    resolved = await resolveSupplierShipmentOrder(original)
+  } catch (error) {
+    console.warn('[supplier-ai] resolve exception order ignored:', error)
+  }
+  const erpOrderId = supplierOrderErpId(resolved)
+  if (!erpOrderId || supplierOrderDetails(resolved).length) return { ...resolved, ...preserveSupplierOrderBinding(original, resolved) }
+  const detailRes = await supplierApi.getPurchaseOrder(erpOrderId)
+  if (!success(detailRes)) return { ...resolved, ...preserveSupplierOrderBinding(original, resolved) }
+  return {
+    ...resolved,
+    ...getObject(detailRes.data),
+    ...preserveSupplierOrderBinding(original, resolved)
+  }
+}
+
+function preserveSupplierOrderBinding(original = {}, resolved = {}) {
+  const actionTargetId = supplierOrderExceptionTargetId(original) || supplierOrderExceptionTargetId(resolved)
+  return {
+    actionTargetId,
+    orderSupplierId: actionTargetId || firstText(resolved.orderSupplierId, resolved.order_supplier_id),
+    supplierOrderId: actionTargetId || firstText(resolved.supplierOrderId, resolved.supplier_order_id)
+  }
+}
+
+async function openSupplierOrderExceptionReport(order) {
+  const targetOrderId = supplierOrderExceptionTargetId(order)
   if (!targetOrderId || exceptionOpening.value) {
-    if (!targetOrderId) uni.showToast({ title: '缺少订单标识，无法发起异常咨询', icon: 'none' })
+    if (!targetOrderId) uni.showToast({ title: '缺少供应商订单绑定，无法发起异常上报', icon: 'none' })
     return
   }
   exceptionOpening.value = true
-  uni.showLoading({ title: '创建异常咨询', mask: true })
+  supplierOrderExceptionError.value = ''
+  supplierOrderExceptionSuccess.value = ''
+  uni.showLoading({ title: '加载异常上报', mask: true })
   try {
-    const res = await supplierResidentAiConversationApi.createSupplierExceptionSession(
-      targetOrderId,
-      `异常咨询：${orderNo(order)}`
-    )
-    if (!success(res)) {
-      uni.showToast({ title: res?.message || '异常咨询创建失败', icon: 'none' })
-      return
-    }
-    const openedSessionId = sessionIdFrom(res)
-    if (!openedSessionId) {
-      uni.showToast({ title: '异常咨询创建失败：未返回会话ID', icon: 'none' })
-      return
-    }
-    const state = normalizeSessionState(res)
-    sessionId.value = openedSessionId
-    activeHistoryId.value = openedSessionId
-    messages.value = getArray(state.messages || res.data?.messages).map(normalizeMessage).filter(messageHasDisplayContent)
-    inputText.value = `反馈订单 ${orderNo(order)} 的发货异常`
-    currentMode.value = 'chat'
-    await loadHistory()
-    scrollToBottom()
+    const resolvedOrder = await resolveSupplierExceptionOrder(order)
+    supplierOrderExceptionOrder.value = resolvedOrder
+    supplierOrderExceptionMaterialOptions.value = supplierOrderExceptionMaterialRows(resolvedOrder)
+    supplierOrderExceptionForm.value = buildSupplierOrderExceptionForm(resolvedOrder)
+    supplierOrderExceptionSelectedParts.value = supplierOrderExceptionForm.value.partNo ? [supplierOrderExceptionForm.value.partNo] : []
+    exceptionTypeIndex.value = Math.max(exceptionTypeOptions.findIndex((item) => item.value === supplierOrderExceptionForm.value.type), 0)
+    exceptionLevelIndex.value = Math.max(exceptionLevelOptions.findIndex((item) => item.value === supplierOrderExceptionForm.value.level), 0)
+    supplierOrderExceptionPopup.value?.open?.()
+  } catch (error) {
+    uni.showToast({ title: error?.message || '异常上报表单加载失败', icon: 'none' })
   } finally {
     uni.hideLoading()
     exceptionOpening.value = false
+  }
+}
+
+function closeSupplierOrderExceptionReport() {
+  supplierOrderExceptionPopup.value?.close?.()
+}
+
+function onExceptionTypeChange(event) {
+  const index = Number(event.detail?.value || 0)
+  exceptionTypeIndex.value = index
+  supplierOrderExceptionForm.value = {
+    ...supplierOrderExceptionForm.value,
+    type: exceptionTypeOptions[index]?.value || 'purchase_delay'
+  }
+}
+
+function onExceptionLevelChange(event) {
+  const index = Number(event.detail?.value || 0)
+  exceptionLevelIndex.value = index
+  supplierOrderExceptionForm.value = {
+    ...supplierOrderExceptionForm.value,
+    level: exceptionLevelOptions[index]?.value || 'normal'
+  }
+}
+
+function toggleSupplierOrderExceptionPart(option = {}) {
+  const value = firstText(option.value)
+  if (!value) return
+  const current = supplierOrderExceptionSelectedParts.value
+  const next = current.includes(value) ? current.filter((item) => item !== value) : [...current, value]
+  supplierOrderExceptionSelectedParts.value = next
+  const selected = supplierOrderExceptionMaterialOptions.value.filter((item) => next.includes(item.value))
+  const quantities = selected.map((item) => Number(item.quantity)).filter((item) => Number.isFinite(item))
+  supplierOrderExceptionForm.value = {
+    ...supplierOrderExceptionForm.value,
+    partNo: next.join(', '),
+    affectedResource: selected.map((item) => item.affectedResource || item.label).filter(Boolean).join(', '),
+    affectedQty: quantities.length ? String(quantities.reduce((sum, value) => sum + value, 0)) : '',
+    unit: firstText(selected[0]?.unit, supplierOrderExceptionForm.value.unit, '件')
+  }
+}
+
+function supplierOrderExceptionPayload() {
+  const values = supplierOrderExceptionForm.value
+  const description = firstText(values.description)
+  return {
+    exceptionType: firstText(values.type, 'purchase_delay'),
+    type: firstText(values.type, 'purchase_delay'),
+    level: firstText(values.level, 'normal'),
+    severity: firstText(values.level, 'normal'),
+    partName: firstText(values.partNo),
+    affectedMaterial: firstText(values.affectedResource, values.partNo),
+    affectedMaterialNo: firstText(values.partNo),
+    affectedQty: firstText(values.affectedQty),
+    unit: firstText(values.unit, '件'),
+    reason: description,
+    remark: description,
+    requestedDeliveryDate: firstText(values.requestedDeliveryDate, values.deliveryDate),
+    deliveryDate: firstText(values.deliveryDate),
+    orderNo: firstText(values.purchaseOrderNo),
+    requestNo: firstText(values.requestNo),
+    supplierCode: firstText(values.supplierCode),
+    supplierName: firstText(values.supplierName),
+    projectNo: firstText(values.projectNo),
+    moldNo: firstText(values.moldNo),
+    ownerDept: firstText(values.ownerDept, values.supplierName),
+    sourceType: 'supplier_order',
+    purchaseOrderId: firstText(values.purchaseOrderId)
+  }
+}
+
+async function submitSupplierOrderExceptionReport() {
+  if (exceptionSubmitting.value) return
+  const actionTargetId = firstText(supplierOrderExceptionForm.value.actionTargetId, supplierOrderExceptionForm.value.orderSupplierId)
+  const description = firstText(supplierOrderExceptionForm.value.description)
+  if (!actionTargetId) {
+    supplierOrderExceptionError.value = '缺少供应商订单绑定，无法提交这条异常。请从订单卡片重新发起。'
+    return
+  }
+  if (!description) {
+    supplierOrderExceptionError.value = '异常描述不能为空，请补充后再提交。'
+    return
+  }
+  exceptionSubmitting.value = true
+  supplierOrderExceptionError.value = ''
+  supplierOrderExceptionSuccess.value = ''
+  try {
+    const response = await supplierApi.reportSupplierOrderException(actionTargetId, supplierOrderExceptionPayload())
+    if (!success(response)) throw new Error(response?.message || '采购异常上报失败')
+    const result = getObject(response.exception || response.data?.exception || response.data || response)
+    const exceptionId = firstText(result.exceptionId, result.exception_id, result.id)
+    supplierOrderExceptionSuccess.value = `异常上报已提交。${exceptionId ? `异常单号：${exceptionId}。` : ''}采购方已收到通知，请在待办事项查看处理进度。`
+    await Promise.allSettled([loadSupplierExceptions(), loadSupplierOrders()])
+  } catch (error) {
+    supplierOrderExceptionError.value = error?.message || '采购异常上报失败。'
+  } finally {
+    exceptionSubmitting.value = false
   }
 }
 
@@ -6628,6 +7048,31 @@ onShow(() => {
 .supplier-order-actions.shipped-actions button { padding:0 6rpx; gap:5rpx; font-size:19rpx; white-space:nowrap; }
 .shipment-button { border:1rpx solid #2f6f5f; background:#2f6f5f; color:#fff; }
 .exception-button { border:1rpx solid #fca5a5; background:#fff; color:#dc2626; }
+.supplier-order-exception-sheet { height:88vh; max-height:88vh; border-radius:24rpx 24rpx 0 0; background:#f8fafc; display:flex; flex-direction:column; overflow:hidden; }
+.supplier-order-exception-head { flex:0 0 auto; padding:22rpx 24rpx; border-bottom:1rpx solid #dbe4ef; background:#fff; display:flex; align-items:flex-start; justify-content:space-between; gap:18rpx; }
+.supplier-order-exception-head>view { min-width:0; display:grid; gap:5rpx; }
+.supplier-order-exception-title { color:#0f172a; font-size:30rpx; font-weight:900; }
+.supplier-order-exception-subtitle { color:#64748b; font-size:21rpx; line-height:1.45; }
+.supplier-order-exception-body { flex:1 1 0; min-height:0; height:0; padding:20rpx 24rpx; box-sizing:border-box; }
+.exception-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
+.exception-form-field { min-width:0; display:grid; gap:8rpx; margin-bottom:14rpx; }
+.exception-form-field>text { color:#334155; font-size:21rpx; font-weight:900; }
+.exception-form-field input,.exception-form-field textarea,.exception-picker { width:100%; min-height:64rpx; padding:0 14rpx; border:1rpx solid #cbd5e1; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; box-sizing:border-box; }
+.exception-picker { display:flex; align-items:center; }
+.exception-form-field textarea { height:142rpx; min-height:142rpx; padding:14rpx; line-height:1.45; }
+.exception-form-wide { margin-top:2rpx; }
+.exception-material-options { display:grid; gap:10rpx; }
+.exception-material-option { min-width:0; padding:12rpx 14rpx; border:1rpx solid #dbe4ef; border-radius:11rpx; background:#fff; display:flex; align-items:center; gap:10rpx; }
+.exception-material-option.selected { border-color:#93c5fd; background:#eff6ff; }
+.exception-material-option text { min-width:0; color:#0f172a; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.exception-submit-message { margin:4rpx 0 14rpx; padding:13rpx 15rpx; border-radius:11rpx; font-size:22rpx; line-height:1.45; }
+.exception-submit-message.error { border:1rpx solid #fecaca; background:#fff1f2; color:#dc2626; }
+.exception-submit-message.success { border:1rpx solid #bbf7d0; background:#f0fdf4; color:#15803d; }
+.supplier-order-exception-actions { flex:0 0 auto; padding:16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom)); border-top:1rpx solid #dbe4ef; background:#fff; display:flex; gap:12rpx; }
+.supplier-order-exception-actions button { flex:1; height:72rpx; min-height:72rpx; margin:0; border-radius:12rpx; font-size:24rpx; font-weight:900; }
+.supplier-order-exception-actions .secondary { border:1rpx solid #cbd5e1; background:#fff; color:#475569; }
+.supplier-order-exception-actions .primary { border:0; background:#2f6f5f; color:#fff; }
+.supplier-order-exception-actions button[disabled] { opacity:.55; }
 .preview-button,.qr-button,.export-button { border:1rpx solid #cfdbe8; background:#fff; color:#0f172a; }
 .qr-button { border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }
 .export-button { border-color:#bbf7d0; background:#f0fdf4; color:#15803d; }

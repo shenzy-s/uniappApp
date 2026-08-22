@@ -767,14 +767,17 @@ export const purchaseAiWorkbenchApi = {
 
   async submitPriceApproval(purchaseOrderId, payload = {}) {
     try {
-      const data = await caigouRequest({
-        url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/price-approval`,
+      const groupId = payload.groupId ?? payload.group_id
+      const data = await erpRequest({
+        url: erpApiUrl(`/purchase/decision/${encodeURIComponent(groupId)}/hardware-quote`),
         method: 'POST',
-        data: payload,
-        activeRoleKey: 'purchase_user',
+        data: {
+          approverId: payload.approverId ?? payload.approver_id,
+          remark: payload.remark
+        },
         timeout: 120000
       })
-      return success(data)
+      return success(unwrapDataEnvelope(data))
     } catch (error) {
       return failure(error, '提交价格审批失败')
     }

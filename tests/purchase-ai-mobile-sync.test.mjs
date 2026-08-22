@@ -7,6 +7,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const purchasePage = read('pages/purchase/aiConversation/index.vue')
 const managerPage = read('pages/purchase/managerAiConversation/index.vue')
 const amountTreePopup = read('components/ai/ProcurementAmountTreePopup.vue')
+const partStatusPopup = read('components/ai/PartStatusTimelinePopup.vue')
 
 test('采购类移动端新对话提示词与 Web 采购端保持一致', () => {
   for (const source of [purchasePage, managerPage]) {
@@ -55,6 +56,26 @@ test('采购类移动端支持 Web procurement amount tree 富消息', () => {
     assert.match(source, /handleWidgetAction\(widget = \{\}\)[\s\S]*?amountTreePopup\.value\?\.open\(widget\)/)
   }
   assert.match(managerPage, /raw\.widgets \|\| raw\.uiWidgets \|\| raw\.ui_widgets \|\| meta\.widgets/)
+})
+
+test('采购类移动端支持 Web 零件状态流程富消息', () => {
+  for (const source of [purchasePage, managerPage]) {
+    assert.match(source, /PartStatusTimelinePopup/)
+    assert.match(source, /ref="partStatusPopup"/)
+    assert.match(source, /isPartStatusTimelineWidget\(widget = \{\}\)[\s\S]*?s14\.mold_full_chain\.part_status/)
+    assert.match(source, /widgetActionLabel\(widget = \{\}\)[\s\S]*?查看流程/)
+    assert.match(source, /handleWidgetAction\(widget = \{\}\)[\s\S]*?partStatusPopup\.value\?\.open\(widget\)/)
+  }
+  assert.match(partStatusPopup, /supplierName/)
+  assert.match(partStatusPopup, /requiredDeliveryDate/)
+  assert.match(partStatusPopup, /supplierPromisedDeliveryDate/)
+  assert.match(partStatusPopup, /currentExpectedDate/)
+  assert.match(partStatusPopup, /delayFlag/)
+  assert.match(partStatusPopup, /delayReason/)
+  assert.match(partStatusPopup, /delayFlag === '是'/)
+  assert.match(partStatusPopup, /已延期/)
+  assert.match(partStatusPopup, /preferredExpandedKeys/)
+  assert.match(partStatusPopup, /!\['-', '—', 'null', 'undefined'\]\.includes/)
 })
 
 test('金额树弹窗默认展开项目和模具并支持 children 层级', () => {
