@@ -246,6 +246,16 @@
                   <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
                   <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
                 </view>
+                <view v-if="uploadType === 'costSheet'" class="sheet-toggle cost-sheet-business-toggle">
+                  <button
+                    v-for="option in COST_SHEET_MOLD_BUSINESS_TYPES"
+                    :key="option.value"
+                    :class="costSheetMoldBusinessType === option.value ? 'active' : ''"
+                    @click="changeCostSheetMoldBusinessType(option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </view>
                 <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
                 <button class="round-send" :disabled="!canSend" @click="sendMessage">
                   <uni-icons type="arrow-up" size="19" color="#ffffff" />
@@ -332,7 +342,7 @@
                     </view>
                     <view>
                       <text>{{ costSheetPreplanFileName(message.costSheetPreplanProgress) }}</text>
-                      <text>核算清单自动预排产处理中</text>
+                      <text>{{ costSheetProgressSubtitle(message.costSheetPreplanProgress) }}</text>
                     </view>
                   </view>
                   <view class="cost-sheet-progress-track">
@@ -340,7 +350,7 @@
                   </view>
                   <view class="cost-sheet-progress-meta">
                     <text>{{ costSheetProgressStatus(message.costSheetPreplanProgress) }}</text>
-                    <text>{{ costSheetProgressPercent(message.costSheetPreplanProgress) }}%</text>
+                    <text>{{ costSheetProgressMeta(message.costSheetPreplanProgress) }}</text>
                   </view>
                 </view>
                 <view v-if="message.costSheetPreplanResult" class="cost-sheet-preplan-card">
@@ -480,6 +490,16 @@
           <view class="sheet-toggle">
             <button :class="uploadType === 'moldZip' ? 'active' : ''" @click="changeUploadType('moldZip')">模具 ZIP</button>
             <button :class="uploadType === 'costSheet' ? 'active' : ''" @click="changeUploadType('costSheet')">核算清单</button>
+          </view>
+          <view v-if="uploadType === 'costSheet'" class="sheet-toggle cost-sheet-business-toggle">
+            <button
+              v-for="option in COST_SHEET_MOLD_BUSINESS_TYPES"
+              :key="option.value"
+              :class="costSheetMoldBusinessType === option.value ? 'active' : ''"
+              @click="changeCostSheetMoldBusinessType(option.value)"
+            >
+              {{ option.label }}
+            </button>
           </view>
           <button class="attach-btn" @click="chooseFile"><uni-icons type="paperclip" size="19" color="#334155" /></button>
           <button class="round-send" :disabled="!canSend" @click="sendMessage">
@@ -2495,6 +2515,11 @@ const orderQueryDraft = ref('')
 const orderQuery = ref('')
 const selectedFile = ref(null)
 const uploadType = ref('moldZip')
+const costSheetMoldBusinessType = ref('')
+const COST_SHEET_MOLD_BUSINESS_TYPES = [
+  { value: 'new_mold', label: '新模' },
+  { value: 'repair_modify', label: '修模改模' }
+]
 const UPLOAD_FILE_RULES = {
   moldZip: { label: '模具 ZIP', extensions: ['zip'] },
   costSheet: { label: '核算清单', extensions: ['xls', 'xlsx'] }
@@ -3823,9 +3848,21 @@ function validateUploadFile(file, type = uploadType.value) {
 }
 function changeUploadType(type) {
   uploadType.value = type
+  if (type !== 'costSheet') {
+    costSheetMoldBusinessType.value = ''
+  }
   if (selectedFile.value && !isAllowedUploadFile(selectedFile.value, type)) {
     selectedFile.value = null
   }
+}
+function changeCostSheetMoldBusinessType(type) {
+  costSheetMoldBusinessType.value = type
+}
+function validateCostSheetMoldBusinessType(type = uploadType.value) {
+  if (type !== 'costSheet') return true
+  if (costSheetMoldBusinessType.value) return true
+  toast.error('请先选择新模或修模改模')
+  return false
 }
 function changeCostSheetDueDate(event) {
   costSheetDueDate.value = event?.detail?.value || ''
@@ -3879,6 +3916,7 @@ async function uploadFileAsNewChat(file, content = '') {
   }
   const currentUploadType = uploadType.value
   if (!validateUploadFile(file, currentUploadType)) return
+  if (!validateCostSheetMoldBusinessType(currentUploadType)) return
   const currentRule = uploadFileRule(currentUploadType)
   const fileName = uploadFileName(file)
   const fileLabel = currentRule.label
@@ -3894,6 +3932,8 @@ async function uploadFileAsNewChat(file, content = '') {
   sending.value = true
   scrollToBottom()
   let uploadSessionId = ''
+  let costSheetPreviewProgressMessageId = ''
+  let costSheetPreviewProgressStartedAt = 0
   try {
     uploadSessionId = await createUploadSession(fileName.slice(0, 30) || fileLabel)
     await persistMessageToSession(uploadSessionId, normalizeMessage({
@@ -3904,6 +3944,11 @@ async function uploadFileAsNewChat(file, content = '') {
     }))
     if (activeUploadViewToken.value === uploadViewToken) {
       sessionId.value = uploadSessionId
+    }
+    if (currentUploadType === 'costSheet' && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      const progress = appendCostSheetPreviewProgressMessage(fileName)
+      costSheetPreviewProgressMessageId = progress.messageId
+      costSheetPreviewProgressStartedAt = progress.startedAt
     }
     if (currentUploadType === 'moldZip') {
       const moldNo = moldNoFromZipFileName(fileName)
@@ -3921,7 +3966,8 @@ async function uploadFileAsNewChat(file, content = '') {
     let uploadRes = currentUploadType === 'moldZip'
       ? await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
       : await productionPlannerAiConversationApi.inspectCostSheet(uploadSessionId, filePath, {
-          fileName
+          fileName,
+          moldBusinessType: costSheetMoldBusinessType.value
         })
     if (uploadRes.code !== API_CODE_SUCCESS) {
       if (currentUploadType === 'moldZip') {
@@ -3933,6 +3979,14 @@ async function uploadFileAsNewChat(file, content = '') {
       const error = new Error(uploadRes.message || `${fileLabel}上传失败`)
       error.payload = uploadRes.data
       throw error
+    }
+    if (costSheetPreviewProgressMessageId && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      const remaining = COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS - (Date.now() - costSheetPreviewProgressStartedAt)
+      if (remaining > 0) await wait(remaining)
+      completeCostSheetProgressMessage(costSheetPreviewProgressMessageId, '提前委外卡片生成完成')
+      await wait(250)
+      removeLocalMessage(costSheetPreviewProgressMessageId)
+      costSheetPreviewProgressMessageId = ''
     }
     const uploadHandled = currentUploadType === 'moldZip'
       ? await finishMoldZipUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
@@ -3949,10 +4003,21 @@ async function uploadFileAsNewChat(file, content = '') {
       if (currentUploadType === 'moldZip') {
         await appendMoldZipUploadFailureMessage(error, fileName, uploadSessionId)
       } else {
+        if (costSheetPreviewProgressMessageId) {
+          const remaining = COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS - (Date.now() - costSheetPreviewProgressStartedAt)
+          if (remaining > 0) await wait(remaining)
+          completeCostSheetProgressMessage(costSheetPreviewProgressMessageId, '提前委外卡片生成失败')
+          await wait(250)
+          removeLocalMessage(costSheetPreviewProgressMessageId)
+          costSheetPreviewProgressMessageId = ''
+        }
         toast.error(error?.message || '上传失败')
       }
     }
   } finally {
+    if (costSheetPreviewProgressMessageId && isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      removeLocalMessage(costSheetPreviewProgressMessageId)
+    }
     activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
     if (!activeUploadCount.value) sending.value = false
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
@@ -3991,40 +4056,55 @@ const COST_SHEET_PREPLAN_PROGRESS_STEPS = [
   '正在检测物料齐套和 NC 程序齐套',
   '正在生成委外审批清单'
 ]
+const COST_SHEET_PREVIEW_PROGRESS_STEPS = [
+  '正在读取数据清单',
+  '正在解析零件数据',
+  '正在识别工序与委外项目',
+  '正在整理提前委外选项',
+  '正在生成提前委外卡片'
+]
+const COST_SHEET_PREVIEW_PROGRESS_MIN_VISIBLE_MS = 3200
 function costSheetProgressStepIndex(value, fallback = 0) {
   return Math.max(0, Math.min(COST_SHEET_PREPLAN_PROGRESS_STEPS.length - 1, Math.floor(numberValue(value, fallback))))
 }
 function costSheetElapsedProgressPatch(startedAt = Date.now(), options = {}) {
+  const steps = Array.isArray(options.steps) && options.steps.length ? options.steps : COST_SHEET_PREPLAN_PROGRESS_STEPS
   const elapsedSeconds = Math.max(0, Date.now() - numberValue(startedAt, Date.now())) / 1000
-  const stepIndex = costSheetProgressStepIndex(Math.floor(elapsedSeconds / 1.4))
+  const stepIndex = Math.max(0, Math.min(steps.length - 1, Math.floor(elapsedSeconds / 1.4)))
   const rawPercent = Math.max(8, Math.min(92, 8 + elapsedSeconds * 13))
   const percent = options.directory ? Math.max(8, Math.min(90, Math.round(rawPercent * 0.92 * 10) / 10)) : Math.round(rawPercent * 10) / 10
-  const statusText = COST_SHEET_PREPLAN_PROGRESS_STEPS[stepIndex]
+  const statusText = steps[stepIndex]
   return {
     percent,
     status: statusText,
     statusText,
     currentStageText: statusText,
-    stepIndex
+    stepIndex,
+    steps
   }
 }
 function mergeCostSheetPreplanProgress(current = {}, incoming = {}) {
-  const currentStep = costSheetProgressStepIndex(current.stepIndex)
-  const incomingStep = costSheetProgressStepIndex(incoming.stepIndex, currentStep)
+  const steps = Array.isArray(incoming.steps) && incoming.steps.length
+    ? incoming.steps
+    : (Array.isArray(current.steps) && current.steps.length ? current.steps : COST_SHEET_PREPLAN_PROGRESS_STEPS)
+  const currentStep = Math.max(0, Math.min(steps.length - 1, Math.floor(numberValue(current.stepIndex, 0))))
+  const incomingStep = Math.max(0, Math.min(steps.length - 1, Math.floor(numberValue(incoming.stepIndex, currentStep))))
   const currentPercent = Math.max(4, Math.min(100, numberValue(current.percent, 8)))
   const incomingPercent = Math.max(4, Math.min(100, numberValue(incoming.percent, currentPercent)))
   const advancesStage = incomingStep > currentStep
   const advancesWithinStage = incomingStep === currentStep && incomingPercent >= currentPercent
   const acceptsIncomingText = advancesStage || advancesWithinStage
-  const currentText = firstText(current.statusText, current.currentStageText, current.status, COST_SHEET_PREPLAN_PROGRESS_STEPS[currentStep])
-  const incomingText = firstText(incoming.statusText, incoming.currentStageText, incoming.status, COST_SHEET_PREPLAN_PROGRESS_STEPS[incomingStep])
+  const currentText = firstText(current.statusText, current.currentStageText, current.status, steps[currentStep])
+  const incomingText = firstText(incoming.statusText, incoming.currentStageText, incoming.status, steps[incomingStep])
   const statusText = acceptsIncomingText ? incomingText : currentText
   return {
     stepIndex: Math.max(currentStep, incomingStep),
     percent: Math.max(currentPercent, incomingPercent),
     status: statusText,
     statusText,
-    currentStageText: statusText
+    currentStageText: statusText,
+    steps,
+    subtitle: firstText(incoming.subtitle, current.subtitle)
   }
 }
 function costSheetTaskProgressPercent(task = {}, fallback = 8) {
@@ -4225,6 +4305,27 @@ function appendAssistantMessage(content, options = {}) {
   messages.value = [...messages.value, message]
   scrollToBottom()
   return message.id
+}
+function appendCostSheetPreviewProgressMessage(fileName = '核算清单') {
+  const startedAt = Date.now()
+  const messageId = appendAssistantMessage('核算清单已上传，正在生成提前委外卡片。', {
+    widgets: [{
+      type: 'production_cost_sheet_preplan_progress',
+      data: {
+        fileName,
+        startedAt,
+        percent: 8,
+        status: COST_SHEET_PREVIEW_PROGRESS_STEPS[0],
+        statusText: COST_SHEET_PREVIEW_PROGRESS_STEPS[0],
+        currentStageText: COST_SHEET_PREVIEW_PROGRESS_STEPS[0],
+        stepIndex: 0,
+        steps: COST_SHEET_PREVIEW_PROGRESS_STEPS,
+        subtitle: '正在生成提前委外卡片'
+      }
+    }]
+  })
+  startCostSheetProgressTimer(messageId, { startedAt, steps: COST_SHEET_PREVIEW_PROGRESS_STEPS })
+  return { messageId, startedAt }
 }
 async function persistAssistantMessage(content, options = {}) {
   const id = options.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -4810,6 +4911,7 @@ async function normalizeChosenUploadFile(res = {}) {
 async function chooseFile() {
   let loadingShown = false
   try {
+    if (!validateCostSheetMoldBusinessType(uploadType.value)) return
     const res = await chooseFileCompat()
     uni.showLoading({ title: '正在处理文件...', mask: true })
     loadingShown = true
@@ -10548,6 +10650,16 @@ const COST_SHEET_PREPLAN_STAGE_LABELS = {
 function costSheetProgressPercent(progress = {}) {
   return Math.max(4, Math.min(100, numberValue(progress.percent || progress.progress || progress.rate, 8)))
 }
+function costSheetProgressSubtitle(progress = {}) {
+  return firstText(progress.subtitle, progress.subTitle, progress.sub_title, '核算清单自动预排产处理中')
+}
+function costSheetProgressMeta(progress = {}) {
+  const percent = costSheetProgressPercent(progress)
+  const steps = Array.isArray(progress.steps) && progress.steps.length ? progress.steps : []
+  if (!steps.length) return `${percent}%`
+  const stepIndex = Math.max(0, Math.min(steps.length - 1, Math.floor(numberValue(progress.stepIndex, 0))))
+  return `${stepIndex + 1}/${steps.length} · ${percent}%`
+}
 function costSheetProgressStatus(progress = {}) {
   const status = firstText(progress.status, progress.currentStage, progress.current_stage).toLowerCase()
   return firstText(
@@ -12069,6 +12181,8 @@ onUnload(() => {
 .sheet-toggle { flex:0 0 auto; min-width:0; height:58rpx; padding:5rpx; border:1rpx solid #dbe4ef; border-radius:999rpx; background:#eef3f9; display:flex; gap:4rpx; box-sizing:border-box; }
 .sheet-toggle button { width:auto; height:46rpx; min-height:46rpx; margin:0; padding:0 18rpx; border:0; border-radius:999rpx; background:transparent; color:#64748b; font-size:21rpx; font-weight:900; line-height:1; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
 .sheet-toggle button.active { background:#fff; color:#1d4ed8; box-shadow:0 5rpx 12rpx rgba(15,23,42,.08); }
+.cost-sheet-business-toggle { background:#f8fafc; }
+.cost-sheet-business-toggle button { padding:0 14rpx; font-size:20rpx; }
 .attach-btn,.round-send { flex:0 0 auto; width:60rpx; height:60rpx; min-height:60rpx; margin:0; padding:0; border:0; border-radius:50%; display:flex; align-items:center; justify-content:center; }
 .attach-btn { margin-left:auto; background:#eff6ff; }
 .round-send { background:#111827; }

@@ -488,6 +488,7 @@ export const productionPlannerAiConversationApi = {
     try {
       const plannedDueTime = firstText(options.plannedDueTime, options.planned_due_time)
       const preplanGranularity = firstText(options.preplanGranularity, options.preplan_granularity, 'face')
+      const moldBusinessType = firstText(options.moldBusinessType, options.mold_business_type)
       const formData = {
         fileName: options.fileName || '',
         sheetScope: options.sheetScope || 'first',
@@ -495,6 +496,7 @@ export const productionPlannerAiConversationApi = {
         preplanGranularity
       }
       if (plannedDueTime) formData.plannedDueTime = plannedDueTime
+      if (moldBusinessType) formData.moldBusinessType = moldBusinessType
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/preview`,
         filePath,
@@ -510,11 +512,15 @@ export const productionPlannerAiConversationApi = {
 
   async inspectCostSheet(sessionId, filePath, options = {}) {
     try {
+      const moldBusinessType = firstText(options.moldBusinessType, options.mold_business_type)
+      const formData = {}
+      if (moldBusinessType) formData.moldBusinessType = moldBusinessType
       const data = await caigouUploadFile({
         url: `/api/sessions/${encodeURIComponent(sessionId)}/production/cost-sheet/inspect`,
         filePath,
         fileName: options.fileName || '',
         name: 'files',
+        formData,
         timeout: 600000
       })
       return success(data)
