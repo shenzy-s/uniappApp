@@ -6,6 +6,18 @@ const page = readFileSync(new URL('../pages/reconcile/statement/index.vue', impo
 const api = readFileSync(new URL('../pages/reconcile/api/reconcile/statement.js', import.meta.url), 'utf8')
 
 test('mobile statement list and summaries use the current settlement semantics', () => {
+  const cardStart = page.indexOf('<view class="statement-cards">')
+  const cardEnd = page.indexOf('<scroll-view scroll-x class="statement-table-scroll"', cardStart)
+  const card = page.slice(cardStart, cardEnd)
+  assert.notEqual(cardStart, -1)
+  assert.notEqual(cardEnd, -1)
+  assert.match(card, /statementBusinessAdjustmentText\(item\)/)
+  assert.match(card, /statementSettlementResultText\(item\)/)
+  assert.match(card, /displayText\(item\.detailExceptionCount, '0'\)/)
+  assert.match(card, /displayText\(item\.disputeCount, '0'\)/)
+  assert.doesNotMatch(card, /currencyMoney\(item\.adjustmentAmount, item\)/)
+  assert.doesNotMatch(card, /currencyMoney\(item\.invoiceAmount, item\)/)
+  assert.doesNotMatch(card, /displayText\(item\.exceptionCount, '0'\)/)
   for (const label of ['结算基数', '本次结算', '明细异常', '异议记录']) {
     assert.ok(page.includes(label), `missing current statement label: ${label}`)
   }
