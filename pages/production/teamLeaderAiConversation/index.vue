@@ -67,10 +67,22 @@
         </view>
 
         <view v-else-if="mode === 'orderCenter'" class="order-page">
+          <view class="order-search-card">
+            <view class="order-search-box">
+              <uni-icons type="search" size="18" color="#2563eb" />
+              <input
+                v-model="orderSearchText"
+                class="order-search-input"
+                confirm-type="search"
+                placeholder="查询设计单、模号、采购申请、订单、零件、供应商"
+                @confirm="submitOrderSearch"
+              />
+            </view>
+            <button class="query-btn" @click="submitOrderSearch">查询</button>
+          </view>
           <view class="order-unavailable">
-            <text class="order-unavailable-title">班组长订单中心</text>
-            <text class="order-unavailable-copy">可在新对话中查询工单、设备状态、报工异常和当前班组任务。</text>
-            <button class="query-btn" @click="sendPrompt('查看当前班组待处理工单')">查询当前班组任务</button>
+            <text class="order-unavailable-title">当前角色暂未接入流程追踪</text>
+            <text class="order-unavailable-copy">可通过待办事项处理任务，或新建对话查询具体业务单据。</text>
           </view>
         </view>
 
@@ -140,6 +152,7 @@ const queueLoading = ref(false)
 const queueError = ref('')
 const sending = ref(false)
 const inputText = ref('')
+const orderSearchText = ref('')
 const sessionId = ref('')
 const messages = ref([])
 const sessions = ref([])
@@ -239,6 +252,14 @@ function openTodo() {
 function openOrderCenter() {
   mode.value = 'orderCenter'
   closeSessionDrawer()
+}
+function submitOrderSearch() {
+  const keyword = String(orderSearchText.value || '').trim()
+  if (!keyword) {
+    uni.showToast({ title: '请输入查询内容', icon: 'none' })
+    return
+  }
+  sendPrompt(keyword)
 }
 function startNewChat() {
   mode.value = 'chat'
@@ -362,8 +383,11 @@ onShow(() => {
 .task-meta view { min-width: 0; padding: 12rpx; border-radius: 10rpx; background: #f8fafc; border: 1rpx solid #e2e8f0; }
 .task-meta text:first-child { display: block; color: #64748b; font-size: 20rpx; }
 .task-meta text:last-child { display: block; margin-top: 4rpx; color: #0f172a; font-size: 22rpx; font-weight: 800; overflow-wrap: anywhere; }
-.order-page { padding-top: 28rpx; }
-.order-unavailable { padding: 40rpx 28rpx; display: flex; flex-direction: column; align-items: flex-start; gap: 18rpx; }
+.order-page { padding-top: 28rpx; display: grid; gap: 18rpx; }
+.order-search-card { padding: 16rpx; border: 1rpx solid #d7e2ef; border-radius: 16rpx; background: #fff; display: flex; align-items: center; gap: 14rpx; box-shadow: 0 8rpx 20rpx rgba(15, 23, 42, .04); }
+.order-search-box { min-width: 0; flex: 1; height: 64rpx; padding: 0 18rpx; border: 1rpx solid #d7e2ef; border-radius: 12rpx; background: #f8fafc; display: flex; align-items: center; gap: 12rpx; box-sizing: border-box; }
+.order-search-input { min-width: 0; flex: 1; height: 60rpx; color: #0f172a; font-size: 24rpx; line-height: 60rpx; }
+.order-unavailable { padding: 32rpx 28rpx; display: flex; flex-direction: column; align-items: flex-start; gap: 14rpx; }
 .order-unavailable-title { font-size: 32rpx; font-weight: 900; }
 .order-unavailable-copy { color: #64748b; font-size: 24rpx; line-height: 1.5; }
 .chat-panel { min-height: calc(100vh - 212rpx); display: flex; flex-direction: column; }
