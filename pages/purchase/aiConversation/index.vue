@@ -329,7 +329,7 @@
                           </button>
                         </view>
                         <view v-if="todoDetailExpanded(purchaseOrder)" class="purchase-todo-detail-panel">
-                          <view v-if="isAcceptanceQueueWorkbenchRow(purchaseOrder)" class="purchase-acceptance-queue">
+                          <view v-if="shouldShowAcceptanceQueue(purchaseOrder)" class="purchase-acceptance-queue">
                             <view class="purchase-acceptance-head">
                               <view class="purchase-acceptance-title">
                                 <uni-icons type="list" size="17" color="#334155" />
@@ -355,11 +355,33 @@
                                   <text>{{ candidate.amountLabel }}</text>
                                   <text>{{ candidate.deliveryLabel }}</text>
                                 </view>
+                                <view v-if="acceptanceQueueCandidateCanFollowup(purchaseOrder, candidate)" class="purchase-acceptance-actions">
+                                  <button
+                                    :disabled="isTodoActionBusy(purchaseOrder, 'followup')"
+                                    @click.stop="handleTodoAction(purchaseOrder, 'followup')"
+                                  >
+                                    <uni-icons type="paperplane" size="13" color="#1d4ed8" />
+                                    <text>{{ isTodoActionBusy(purchaseOrder, 'followup') ? '处理中' : '跟单' }}</text>
+                                  </button>
+                                  <button
+                                    class="danger"
+                                    :disabled="isTodoActionBusy(purchaseOrder, 'exception')"
+                                    @click.stop="handleTodoAction(purchaseOrder, 'exception')"
+                                  >
+                                    <uni-icons type="info" size="13" color="#dc2626" />
+                                    <text>{{ isTodoActionBusy(purchaseOrder, 'exception') ? '处理中' : '异常上报' }}</text>
+                                  </button>
+                                </view>
+                                <text v-else class="purchase-acceptance-placeholder">-</text>
                               </view>
                             </view>
                             <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
                           </view>
-                          <view v-else-if="isPurchaseOrderWorkbenchRow(purchaseOrder) && workbenchDetailRows(purchaseOrder).length" class="purchase-order-fulfillment-table">
+                          <view v-else-if="purchaseOrderAuthoritativeLoading(purchaseOrder)" class="purchase-order-detail-loading">
+                            <uni-icons type="refreshempty" size="17" color="#2563eb" />
+                            <text>正在读取最新采购明细...</text>
+                          </view>
+                          <view v-else-if="purchaseOrderAuthoritativeReady(purchaseOrder) && isPurchaseOrderWorkbenchRow(purchaseOrder) && workbenchDetailRows(purchaseOrder).length" class="purchase-order-fulfillment-table">
                             <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
                               <text class="purchase-order-material-column">物料</text>
                               <text class="purchase-order-quantity-column">总数</text>
@@ -490,7 +512,7 @@
                       </button>
                     </view>
                     <view v-if="todoDetailExpanded(row)" class="purchase-todo-detail-panel">
-                      <view v-if="isAcceptanceQueueWorkbenchRow(row)" class="purchase-acceptance-queue">
+                      <view v-if="shouldShowAcceptanceQueue(row)" class="purchase-acceptance-queue">
                         <view class="purchase-acceptance-head">
                           <view class="purchase-acceptance-title">
                             <uni-icons type="list" size="17" color="#334155" />
@@ -516,11 +538,33 @@
                               <text>{{ candidate.amountLabel }}</text>
                               <text>{{ candidate.deliveryLabel }}</text>
                             </view>
+                            <view v-if="acceptanceQueueCandidateCanFollowup(row, candidate)" class="purchase-acceptance-actions">
+                              <button
+                                :disabled="isTodoActionBusy(row, 'followup')"
+                                @click.stop="handleTodoAction(row, 'followup')"
+                              >
+                                <uni-icons type="paperplane" size="13" color="#1d4ed8" />
+                                <text>{{ isTodoActionBusy(row, 'followup') ? '处理中' : '跟单' }}</text>
+                              </button>
+                              <button
+                                class="danger"
+                                :disabled="isTodoActionBusy(row, 'exception')"
+                                @click.stop="handleTodoAction(row, 'exception')"
+                              >
+                                <uni-icons type="info" size="13" color="#dc2626" />
+                                <text>{{ isTodoActionBusy(row, 'exception') ? '处理中' : '异常上报' }}</text>
+                              </button>
+                            </view>
+                            <text v-else class="purchase-acceptance-placeholder">-</text>
                           </view>
                         </view>
                         <view v-else class="purchase-todo-detail-empty">当前采购订单暂无供应商接单记录，请刷新订单中心后重试。</view>
                       </view>
-                      <view v-else-if="isPurchaseOrderWorkbenchRow(row) && workbenchDetailRows(row).length" class="purchase-order-fulfillment-table">
+                      <view v-else-if="purchaseOrderAuthoritativeLoading(row)" class="purchase-order-detail-loading">
+                        <uni-icons type="refreshempty" size="17" color="#2563eb" />
+                        <text>正在读取最新采购明细...</text>
+                      </view>
+                      <view v-else-if="purchaseOrderAuthoritativeReady(row) && isPurchaseOrderWorkbenchRow(row) && workbenchDetailRows(row).length" class="purchase-order-fulfillment-table">
                         <view class="purchase-order-fulfillment-row purchase-order-fulfillment-head">
                           <text class="purchase-order-material-column">物料</text>
                           <text class="purchase-order-quantity-column">总数</text>
@@ -1113,9 +1157,24 @@
             <text>模具号</text>
             <input v-model="exceptionForm.moldNo" placeholder="可选" />
           </label>
-          <label>
-            <text>零件号</text>
-            <input v-model="exceptionForm.partNo" placeholder="可选" />
+          <label class="form-wide exception-detail-field">
+            <text>零件号/物料号（可多选）</text>
+            <view v-if="exceptionDetailOptions(exceptionForm).length" class="exception-detail-options">
+              <button
+                v-for="option in exceptionDetailOptions(exceptionForm)"
+                :key="option.value"
+                :class="['exception-detail-option', { selected: exceptionDetailSelected(exceptionForm, option.value) }]"
+                @click.stop="toggleExceptionDetail(option.value)"
+              >
+                <uni-icons
+                  :type="exceptionDetailSelected(exceptionForm, option.value) ? 'checkbox-filled' : 'circle'"
+                  size="15"
+                  :color="exceptionDetailSelected(exceptionForm, option.value) ? '#2563eb' : '#94a3b8'"
+                />
+                <text>{{ option.label }}</text>
+              </button>
+            </view>
+            <input v-else v-model="exceptionForm.partNo" placeholder="可选" />
           </label>
           <label>
             <text>影响范围</text>
@@ -1532,8 +1591,10 @@ const OUTSOURCE_TODO_ACTIONS = {
 }
 const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   pageNum: 1,
-  pageSize: 100
+  pageSize: 100,
+  todoOnly: true
 })
+const PURCHASE_WORKBENCH_MAX_PAGE_COUNT = 10
 const PURCHASE_WORKBENCH_PAGE_ROUTE = 'pages/purchase/aiConversation/index'
 const PURCHASE_WORKBENCH_REQUEST_TIMEOUT = 30000
 const PURCHASE_WORKBENCH_REFRESH_INTERVAL = 5000
@@ -1675,9 +1736,12 @@ const supplierExceptionVisibleRows = computed(() => (
     : supplierExceptionRows.value
 ))
 const workbenchGroups = computed(() => groupPurchaseWorkbenchRows(erpTodoRows.value))
-const workbenchTodoCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
+const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
+  group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
+)))
+const workbenchTodoCount = computed(() => workbenchExecutionItems.value.length)
 const workbenchMaterialGroupCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
-const workbenchRequestCount = computed(() => workbenchGroups.value.reduce((sum, group) => sum + group.rows.length, 0))
+const workbenchRequestCount = computed(() => workbenchExecutionItems.value.length)
 const hasWorkbenchMoldNoSearch = computed(() => Boolean(workbenchMoldNoSearch.value))
 const workbenchPanelTitle = computed(() => (
   hasWorkbenchMoldNoSearch.value
@@ -1689,9 +1753,6 @@ const workbenchPanelSubtitle = computed(() => (
     ? `模具号：${workbenchMoldNoSearch.value} · 当前加载 ${workbenchRequestCount.value} 个 · ${workbenchMaterialGroupCount.value} 个物料组`
     : `共 ${workbenchRequestCount.value} 个采购待办 · 当前 ${workbenchMaterialGroupCount.value} 个物料组`
 ))
-const workbenchExecutionItems = computed(() => workbenchGroups.value.flatMap((group) => (
-  group.rows.flatMap((row) => workbenchPurchaseOrderRows(row).length ? workbenchPurchaseOrderRows(row) : [row])
-)))
 const workbenchActionTodoCount = computed(() => workbenchExecutionItems.value.filter((row) => (
   !['done', 'muted'].includes(workbenchRowTone(row))
 )).length)
@@ -2872,6 +2933,25 @@ function cachedAuthoritativePurchaseOrder(row = {}) {
   return cached && typeof cached.then !== 'function' ? record(cached) : null
 }
 
+function purchaseOrderAuthoritativeState(row = {}) {
+  void drawingOrderDetailVersion.value
+  if (!isPurchaseOrderWorkbenchRow(row)) return 'ready'
+  const purchaseOrderId = todoPurchaseOrderId(row)
+  if (!purchaseOrderId) return 'ready'
+  if (!drawingOrderDetailCache.has(purchaseOrderId)) return 'idle'
+  const cached = drawingOrderDetailCache.get(purchaseOrderId)
+  return cached && typeof cached.then === 'function' ? 'loading' : 'ready'
+}
+
+function purchaseOrderAuthoritativeLoading(row = {}) {
+  const state = purchaseOrderAuthoritativeState(row)
+  return state === 'loading' || (state === 'idle' && todoDetailExpanded(row))
+}
+
+function purchaseOrderAuthoritativeReady(row = {}) {
+  return purchaseOrderAuthoritativeState(row) === 'ready'
+}
+
 function workbenchMaterialLabel(source = {}, details = []) {
   const text = firstRecordText([source, ...details], [
     'bizType',
@@ -3004,7 +3084,57 @@ function extractMoldLabel(value) {
   return match ? match[0] : ''
 }
 
+function normalizedProcurementDocumentNo(value) {
+  const text = firstText(value)
+  if (!text || /^\d+$/.test(text)) return ''
+  if (/^(purchase-approval|auto-route|erp-decision-group|erp-purchase-order|debug):/i.test(text)) return ''
+  return text
+}
+
+function procurementDocumentLabel(values = [], fallback = '') {
+  const labels = values.map(normalizedProcurementDocumentNo).filter(Boolean)
+  return labels.find((value) => /^PO/i.test(value)) ||
+    labels.find((value) => /^PG/i.test(value)) ||
+    labels.find((value) => /^PR/i.test(value)) ||
+    labels.find((value) => /^(OUT-BATCH|OUT-|OO-|ENT-BATCH|ENT-)/i.test(value)) ||
+    fallback
+}
+
+function procurementDocumentNumberLabel(value) {
+  const text = firstText(value, '未识别单号')
+  if (/^PG(?=[-_]?\d)/i.test(text)) return `拆单组号：${text}`
+  if (/^PR(?=[-_]?\d)/i.test(text)) return `采购申请号：${text}`
+  if (/^PO(?=[-_]?\d)/i.test(text)) return `采购订单号：${text}`
+  return text
+}
+
+function workbenchOrderDisplayLabel(order = {}) {
+  const payload = payloadOf(order)
+  return procurementDocumentLabel([
+    order.orderNo,
+    order.order_no,
+    payload.orderNo,
+    payload.order_no,
+    payload.externalOrderNo,
+    payload.external_order_no,
+    payload.purchaseOrderNo,
+    payload.purchase_order_no,
+    order.requestNo,
+    order.request_no,
+    payload.requestNo,
+    payload.request_no
+  ], '当前订单')
+}
+
+function workbenchDesignOrderLabel(row = {}) {
+  const label = firstText(todoRequestNo(row))
+  if (label) return label
+  const orderLabel = workbenchOrderDisplayLabel(row)
+  return /^PR/i.test(orderLabel) ? orderLabel : '未关联设计订单'
+}
+
 function workbenchProjectLabel(row = {}) {
+  if (row.workbenchProjectLabel) return row.workbenchProjectLabel
   const records = workbenchSourceRecords(row)
   const direct = firstRecordText(records, [
     'moldNo',
@@ -3027,6 +3157,7 @@ function workbenchProjectLabel(row = {}) {
 }
 
 function workbenchRowTitle(row = {}) {
+  if (row.workbenchDisplayTitle) return row.workbenchDisplayTitle
   const records = workbenchSourceRecords(row)
   return displayValue(firstRecordText(records, [
     'requestNo',
@@ -3050,6 +3181,7 @@ function workbenchRowTitle(row = {}) {
 }
 
 function workbenchRowType(row = {}) {
+  if (row.workbenchTypeLabel) return row.workbenchTypeLabel
   const records = workbenchSourceRecords(row)
   const raw = firstRecordText(records, [
     'materialTypeLabel', 'material_type_label', 'materialType', 'material_type',
@@ -3424,7 +3556,7 @@ function workbenchPurchaseOrderRows(row = {}) {
 }
 
 function workbenchPurchaseOrderLabel(row = {}, index = 0) {
-  return displayValue(firstText(
+  const label = displayValue(firstText(
     row.purchaseOrderNoDisplay,
     todoPurchaseOrderNo(row),
     firstRecordText(workbenchSourceRecords(row), [
@@ -3436,6 +3568,7 @@ function workbenchPurchaseOrderLabel(row = {}, index = 0) {
       'purchase_order_no'
     ])
   ), `采购订单 ${index + 1}`)
+  return procurementDocumentNumberLabel(label)
 }
 
 function workbenchExecutionDocumentNo(row = {}) {
@@ -3473,8 +3606,18 @@ function isPurchaseOrderAcceptingRow(row = {}) {
   return isAcceptanceQueueWorkbenchRow(row)
 }
 
+function shouldShowAcceptanceQueue(row = {}) {
+  return isAcceptanceQueueWorkbenchRow(row) || isPurchaseOrderFollowupRow(row)
+}
+
+function acceptanceQueueCandidateCanFollowup(row = {}, candidate = {}) {
+  return Boolean(record(candidate).accepted) && isPurchaseOrderFollowupRow(row)
+}
+
 function isPurchaseOrderFollowupRow(row = {}) {
-  if (!isPurchaseOrderWorkbenchRow(row) || workbenchRowTone(row) !== 'done') return false
+  const documentNo = workbenchExecutionDocumentNo(row)
+  if (!/^PO\d+/i.test(documentNo)) return false
+  if (!isPurchaseOrderWorkbenchRow(row) || !purchaseOrderAuthoritativeReady(row) || workbenchRowTone(row) !== 'done') return false
   const details = workbenchDetailRows(row)
   if (details.length && details.every((detail) => purchaseWorkbenchDetailInboundComplete(detail))) {
     return false
@@ -3492,11 +3635,38 @@ function isPurchaseOrderFollowupRow(row = {}) {
   const assignmentStatuses = records
     .flatMap((item) => normalizeList(item.assignments))
     .map((item) => firstText(record(item).status).toLowerCase())
+  const blockedStates = [
+    ...stages,
+    ...statuses,
+    ...priceStatuses,
+    ...assignmentStatuses
+  ]
+  if (blockedStates.some((value) => [
+    'price_approval_required',
+    'price_approval',
+    'price_approval_pending',
+    'pending_price_approval',
+    'quote_pending',
+    'quote_collecting',
+    'published',
+    'awaiting_quote',
+    'inquiry_sent',
+    'requires_quote',
+    'awaiting_supplier_acceptance',
+    'supplier_acceptance_published',
+    'accept_pending',
+    'pending_acceptance',
+    'pending_supplier_acceptance',
+    'awaiting_acceptance',
+    'waiting_supplier_acceptance',
+    'order_pending_acceptance'
+  ].includes(value) || /待报价|已询价|询价中|报价|待审批|价格审批|待接单|待供应商/.test(value))) {
+    return false
+  }
   return (
-    stages.some((value) => ['purchase', 'followup'].includes(value)) ||
-    priceStatuses.includes('priced') ||
+    stages.includes('followup') ||
     [...statuses, ...assignmentStatuses].some((value) =>
-      ['accepted', 'order_accepted', 'supplier_order_accepted', 'followup', 'followup_active', 'supplier_order_followup_active', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', '已接单', '跟单中'].includes(value)
+      ['accepted', 'order_accepted', 'supplier_order_accepted', 'followup', 'followup_active', 'supplier_order_followup_active', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', '已接单', '跟单中', '发货中', '已发货'].includes(value)
     )
   )
 }
@@ -4935,10 +5105,6 @@ function todoActions(todo = {}) {
     actions.push({ value: 'detail', label: isQuoteWorkbenchRow(todo) ? '报价详情' : '明细' })
   }
   if (isPurchaseOrderWorkbenchRow(todo)) {
-    if (isPurchaseOrderFollowupRow(todo)) {
-      actions.push({ value: 'followup', label: '跟单' })
-      actions.push({ value: 'exception', label: '异常上报' })
-    }
     return actions
   }
   if (isPendingSplitTodo(todo)) {
@@ -5723,7 +5889,11 @@ async function handleTodoAction(todo, action) {
     toggleTodoDetails(todo)
     return
   }
-  if (action === 'followup' || action === 'exception') {
+  if (action === 'exception') {
+    openExceptionPopup(todo)
+    return
+  }
+  if (action === 'followup') {
     const key = todoActionKey(todo, action)
     actionBusyKey.value = key
     try {
@@ -6937,18 +7107,31 @@ watch(workbenchMoldNoSearchDraft, (value) => {
 })
 
 async function loadPurchaseWorkbenchRows() {
-  const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS }
-  if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
-  const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
-    params,
-    { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
-  )
-  if (res.code !== API_CODE_SUCCESS) {
-    const error = new Error(res.message || '采购订单读取失败')
-    error.statusCode = Number(res.statusCode || res.code) || 500
-    throw error
+  const orders = []
+  const seen = new Set()
+  for (let pageNum = 1; pageNum <= PURCHASE_WORKBENCH_MAX_PAGE_COUNT; pageNum += 1) {
+    const params = { ...PURCHASE_WORKBENCH_LIST_PARAMS, pageNum }
+    if (workbenchMoldNoSearch.value) params.moldNo = workbenchMoldNoSearch.value
+    const res = await purchaseAiWorkbenchApi.listPurchaseOrders(
+      params,
+      { timeout: PURCHASE_WORKBENCH_REQUEST_TIMEOUT }
+    )
+    if (res.code !== API_CODE_SUCCESS) {
+      const error = new Error(res.message || '采购订单读取失败')
+      error.statusCode = Number(res.statusCode || res.code) || 500
+      throw error
+    }
+    const pageRows = normalizeList(res.data)
+    pageRows.forEach((order, index) => {
+      const row = record(order)
+      const key = purchaseWorkbenchRawOrderKey(row, orders.length + index)
+      if (!key || seen.has(key)) return
+      seen.add(key)
+      orders.push(row)
+    })
+    if (pageRows.length < PURCHASE_WORKBENCH_LIST_PARAMS.pageSize) break
   }
-  return buildPurchaseWorkbenchRows(normalizeList(res.data))
+  return buildPurchaseWorkbenchRows(orders)
 }
 
 function workbenchRequestErrorMessage(error, fallback = '采购待办读取失败') {
@@ -6975,28 +7158,29 @@ function buildPurchaseWorkbenchRows(orders = []) {
     })
     .filter((row) => workbenchGroupCount(row) > 0 || workbenchDetailCount(row) > 0 || workbenchRowTitle(row))
 
-  const summaries = new Map()
+  const designNodes = new Map()
   executionRows.forEach((row, index) => {
-    const key = purchaseWorkbenchRowIdentity(row, index)
-    const current = summaries.get(key)
-    if (current) {
-      current.executionRows.push(row)
-      return
+    const projectLabel = workbenchProjectLabel(row)
+    const designOrderLabel = workbenchDesignOrderLabel(row)
+    const designKey = `${projectLabel}:${designOrderLabel}`
+    const designNode = designNodes.get(designKey) || {
+      id: `purchase-design-order:${designKey}`,
+      kind: 'purchase_design_order',
+      workbenchProjectLabel: projectLabel,
+      workbenchDisplayTitle: designOrderLabel,
+      purchaseOrderNoDisplay: designOrderLabel,
+      executionRows: []
     }
-    summaries.set(key, {
-      ...row,
-      id: `purchase-summary:${key}`,
-      kind: 'purchase_request_summary',
-      executionRows: [row]
-    })
+    designNode.executionRows = buildPurchaseOrderTreeRows([
+      ...designNode.executionRows.flatMap((item) => normalizeList(item.executionRows).length ? item.executionRows : [item]),
+      row
+    ], designNode.id)
+    designNodes.set(designKey, designNode)
   })
-  return Array.from(summaries.values()).map((summary) => ({
-    ...summary,
-    executionRows: buildPurchaseOrderRows(summary.executionRows, summary.id)
-  }))
+  return Array.from(designNodes.values())
 }
 
-function buildPurchaseOrderRows(rows = [], requestKey = '') {
+function buildPurchaseOrderTreeRows(rows = [], requestKey = '') {
   const summaries = new Map()
   rows.forEach((row, index) => {
     const orderNo = workbenchPurchaseOrderIdentity(row, index)
@@ -7010,11 +7194,32 @@ function buildPurchaseOrderRows(rows = [], requestKey = '') {
       ...row,
       id: `purchase-order-summary:${key}`,
       kind: 'purchase_order_summary',
+      workbenchProjectLabel: workbenchProjectLabel(row),
+      workbenchDisplayTitle: orderNo,
       purchaseOrderNoDisplay: orderNo,
       executionRows: [row]
     })
   })
   return Array.from(summaries.values())
+}
+
+function purchaseWorkbenchRawOrderKey(order = {}, index = 0) {
+  const payload = payloadOf(order)
+  return firstText(
+    order.id,
+    order.itemKey,
+    order.item_key,
+    payload.id,
+    payload.itemKey,
+    payload.item_key,
+    order.externalOrderId,
+    order.external_order_id,
+    order.orderNo,
+    order.order_no,
+    order.requestNo,
+    order.request_no,
+    `${index}`
+  )
 }
 
 function normalizeScopedOutsourceTrace(raw = {}, index = 0) {
@@ -7493,7 +7698,20 @@ function closeInventoryPopup() {
   inventoryPopup.value?.close()
 }
 
-function openExceptionPopup() {
+function openExceptionPopup(source = null) {
+  if (source) {
+    const prefill = exceptionFormPrefillFromWorkbench(source)
+    const detailOptions = exceptionDetailOptions(prefill)
+    const nextForm = detailOptions.length && !exceptionSelectedDetailIds(prefill).length
+      ? selectExceptionDetails(prefill, [detailOptions[0].value])
+      : prefill
+    exceptionTypeIndex.value = optionIndex(exceptionTypeOptions, prefill.type, exceptionTypeIndex.value)
+    exceptionLevelIndex.value = optionIndex(exceptionLevelOptions, prefill.level, exceptionLevelIndex.value)
+    exceptionForm.value = {
+      ...defaultExceptionForm(),
+      ...nextForm
+    }
+  }
   exceptionPopup.value?.open('center')
 }
 
@@ -7548,7 +7766,14 @@ function onExceptionLevelChange(event) {
 }
 
 async function submitExceptionReport() {
-  const payload = buildExceptionPayload(exceptionForm.value)
+  const normalizedForm = selectExceptionDetails(exceptionForm.value, exceptionSelectedDetailIds(exceptionForm.value))
+  const bindingError = procurementExceptionBindingError(normalizedForm)
+  if (bindingError) {
+    toast.showErrorToast(bindingError)
+    return
+  }
+  exceptionForm.value = normalizedForm
+  const payload = buildExceptionPayload(normalizedForm)
   if (!payload.type || !payload.description) {
     toast.showErrorToast('异常类型和异常描述不能为空。')
     return
@@ -7578,23 +7803,332 @@ function defaultExceptionForm() {
     affectedResource: '',
     affectedQty: '',
     unit: '件',
+    exceptionDetailOptions: [],
+    purchaseOrderDetailIds: [],
     description: ''
   }
 }
 
+function positiveErpId(value) {
+  const number = Number(value)
+  return Number.isInteger(number) && number > 0
+}
+
+function canonicalPositiveId(value) {
+  const text = firstText(value)
+  return positiveErpId(text) ? text : ''
+}
+
+function exceptionDetailOptions(values = {}) {
+  const seen = new Set()
+  return normalizeList(values.exceptionDetailOptions).map((item) => record(item)).flatMap((item) => {
+    const value = canonicalPositiveId(item.value || item.purchaseOrderDetailId || item.purchase_order_detail_id)
+    if (!value || seen.has(value)) return []
+    seen.add(value)
+    return [{
+      ...item,
+      value,
+      purchaseOrderDetailId: value,
+      relatedDocLineId: canonicalPositiveId(item.relatedDocLineId || item.related_doc_line_id) || value,
+      label: firstText(item.label, item.partNo, item.part_no, `订单明细 ${value}`),
+      partNo: firstText(item.partNo, item.part_no),
+      affectedResource: firstText(item.affectedResource, item.affected_resource, item.label),
+      affectedQty: firstText(item.affectedQty, item.affected_qty),
+      unit: firstText(item.unit, '件')
+    }]
+  })
+}
+
+function exceptionSelectedDetailIds(values = {}) {
+  const raw = Array.isArray(values.purchaseOrderDetailIds)
+    ? values.purchaseOrderDetailIds
+    : [values.purchaseOrderDetailId]
+  const options = new Set(exceptionDetailOptions(values).map((item) => item.value))
+  const seen = new Set()
+  return raw.map(canonicalPositiveId).filter((value) => {
+    if (!value || !options.has(value) || seen.has(value)) return false
+    seen.add(value)
+    return true
+  })
+}
+
+function exceptionSelectedDetails(values = {}) {
+  const selected = new Set(exceptionSelectedDetailIds(values))
+  return exceptionDetailOptions(values).filter((item) => selected.has(item.value))
+}
+
+function exceptionDetailSelected(values = {}, value = '') {
+  return exceptionSelectedDetailIds(values).includes(canonicalPositiveId(value))
+}
+
+function selectExceptionDetails(values = {}, detailIds = []) {
+  const options = exceptionDetailOptions(values)
+  const selectedIds = Array.from(new Set(detailIds.map(canonicalPositiveId))).filter((value) =>
+    options.some((item) => item.value === value)
+  )
+  if (!selectedIds.length) {
+    return {
+      ...values,
+      purchaseOrderDetailIds: [],
+      purchaseOrderDetailId: '',
+      relatedDocLineId: ''
+    }
+  }
+  const selected = options.filter((item) => selectedIds.includes(item.value))
+  const primary = selected[0]
+  const quantities = selected.map((item) => Number(item.affectedQty)).filter(Number.isFinite)
+  const partNos = selected.map((item) => firstText(item.partNo)).filter(Boolean)
+  const resources = selected.map((item) => firstText(item.affectedResource, item.partNo, item.label)).filter(Boolean)
+  return {
+    ...values,
+    purchaseOrderDetailIds: selectedIds,
+    purchaseOrderDetailId: primary.purchaseOrderDetailId,
+    relatedDocLineId: primary.relatedDocLineId,
+    requestNo: firstText(primary.requestNo, values.requestNo),
+    projectNo: firstText(primary.projectNo, values.projectNo),
+    moldNo: firstText(primary.moldNo, values.moldNo),
+    partNo: partNos.join(', '),
+    affectedResource: resources.join(', '),
+    affectedQty: quantities.length ? String(quantities.reduce((sum, value) => sum + value, 0)) : '',
+    unit: firstText(primary.unit, values.unit, '件')
+  }
+}
+
+function toggleExceptionDetail(value = '') {
+  const normalized = canonicalPositiveId(value)
+  if (!normalized) return
+  const selected = exceptionSelectedDetailIds(exceptionForm.value)
+  const next = selected.includes(normalized)
+    ? selected.filter((item) => item !== normalized)
+    : [...selected, normalized]
+  exceptionForm.value = selectExceptionDetails(exceptionForm.value, next)
+}
+
+function procurementExceptionBindingError(values = {}) {
+  const purchaseOrderId = canonicalPositiveId(
+    values.purchaseOrderId ||
+      values.purchase_order_id ||
+      values.relatedDocId ||
+      values.related_doc_id ||
+      values.orderId ||
+      values.order_id
+  )
+  const supplierId = canonicalPositiveId(
+    values.supplierId ||
+      values.supplier_id ||
+      values.erpPartnerId ||
+      values.erp_partner_id ||
+      values.externalSupplierId ||
+      values.external_supplier_id ||
+      values.partnerId ||
+      values.partner_id ||
+      values.vendorId ||
+      values.vendor_id
+  )
+  if (!purchaseOrderId) {
+    return '缺少 ERP 采购订单ID，不能提交无订单归属的采购异常。请刷新待办后重试。'
+  }
+  if (!supplierId) {
+    return '缺少 ERP 供应商ID，不能提交无责任方归属的采购异常。请刷新待办后重试。'
+  }
+  const options = exceptionDetailOptions(values)
+  if (values.exceptionDetailSelectionRequired === true && !options.length) {
+    return 'ERP 采购订单明细缺少有效主键，不能建立异常明细归属。请刷新待办后重试。'
+  }
+  if (options.length && !exceptionSelectedDetailIds(values).length) {
+    return '请选择本次异常对应的零件号/物料明细。'
+  }
+  return ''
+}
+
+function exceptionFormPrefillFromWorkbench(row = {}) {
+  const records = workbenchSourceRecords(row)
+  const purchaseOrderNo = isPurchaseOrderWorkbenchRow(row) ? workbenchExecutionDocumentNo(row) : todoPurchaseOrderNo(row)
+  const requestNo = todoRequestNo(row)
+  const supplierName = purchaseWorkbenchActionSupplierName(row)
+  const supplierId = firstRecordText(records, [
+    'supplierId',
+    'supplier_id',
+    'erpPartnerId',
+    'erp_partner_id',
+    'externalSupplierId',
+    'external_supplier_id',
+    'partnerId',
+    'partner_id',
+    'vendorId',
+    'vendor_id'
+  ])
+  const supplierCode = firstRecordText(records, ['supplierCode', 'supplier_code', 'partnerCode', 'partner_code'])
+  const purchaseOrderId = firstRecordText(records, [
+    'purchaseOrderId',
+    'purchase_order_id',
+    'erpOrderId',
+    'erp_order_id',
+    'erpPurchaseOrderId',
+    'erp_purchase_order_id',
+    'orderId',
+    'order_id',
+    'relatedDocId',
+    'related_doc_id',
+    'id'
+  ])
+  const projectNo = firstRecordText(records, [
+    'projectNo',
+    'project_no',
+    'projectCode',
+    'project_code'
+  ])
+  const moldNo = firstText(
+    extractMoldLabel(workbenchProjectLabel(row)),
+    firstRecordText(records, ['moldNo', 'mold_no', 'moldCode', 'mold_code'])
+  )
+  const partNo = firstRecordText([
+    ...workbenchDetailRows(row),
+    ...records
+  ], [
+    'partNo',
+    'part_no',
+    'partCode',
+    'part_code',
+    'boardPartCode',
+    'board_part_code',
+    'materialNo',
+    'material_no'
+  ])
+  const detailOptions = exceptionDetailOptionsFromWorkbench(row)
+  const detail = detailOptions.length === 1 ? detailOptions[0] : {}
+  const idempotencyKey = [
+    'purchase_workbench_exception',
+    purchaseOrderId || purchaseOrderNo,
+    supplierId || supplierCode || 'supplier',
+    todoKey(row, 0),
+    Date.now()
+  ].join(':')
+  return {
+    sourceType: 'purchase',
+    sourceModule: '采购工作台',
+    relatedDocType: 'purchase_order',
+    purchaseOrderNo,
+    relatedDocNo: purchaseOrderNo,
+    purchaseOrderId,
+    relatedDocId: purchaseOrderId,
+    supplierId,
+    counterpartyType: supplierId ? 'supplier' : undefined,
+    counterpartyId: supplierId,
+    supplierCode,
+    supplierName,
+    requestNo,
+    projectNo: firstText(detail.projectNo, projectNo),
+    moldNo: firstText(detail.moldNo, moldNo),
+    partNo: detail.partNo || partNo,
+    affectedResource: firstText(detail.affectedResource, supplierName, workbenchExecutionMeta(row), workbenchRowTitle(row)),
+    affectedQty: detail.affectedQty,
+    unit: firstText(detail.unit, '件'),
+    purchaseOrderDetailId: detail.purchaseOrderDetailId,
+    relatedDocLineId: detail.purchaseOrderDetailId,
+    exceptionDetailOptions: detailOptions,
+    exceptionDetailSelectionRequired: workbenchDetailRows(row).length > 0,
+    type: 'purchase_delay',
+    level: 'normal',
+    ownerDept: supplierName || '采购',
+    sourceEventId: idempotencyKey,
+    idempotencyKey,
+    description: `采购订单 ${purchaseOrderNo || '当前订单'} 的供应商「${supplierName || '当前供应商'}」存在交付异常，请采购协同处理。`
+  }
+}
+
+function exceptionDetailOptionsFromWorkbench(row = {}) {
+  const seen = new Set()
+  return workbenchDetailRows(row).map((detail, index) => {
+    const purchaseOrderDetailId = firstText(
+      detail.purchaseOrderDetailId,
+      detail.purchase_order_detail_id,
+      detail.orderDetailId,
+      detail.order_detail_id,
+      detail.id
+    )
+    if (!purchaseOrderDetailId || seen.has(purchaseOrderDetailId)) return null
+    seen.add(purchaseOrderDetailId)
+    const partNo = firstText(
+      detail.partNo,
+      detail.part_no,
+      detail.partCode,
+      detail.part_code,
+      detail.boardPartCode,
+      detail.board_part_code,
+      detail.materialNo,
+      detail.material_no
+    )
+    const itemName = firstText(detail.itemName, detail.item_name, detail.materialName, detail.material_name, detail.partName, detail.part_name)
+    return cleanRecord({
+      value: purchaseOrderDetailId,
+      label: [partNo, itemName && itemName !== partNo ? itemName : ''].filter(Boolean).join(' / ') || `订单明细 ${index + 1}`,
+      purchaseOrderDetailId,
+      relatedDocLineId: purchaseOrderDetailId,
+      requestNo: firstText(detail.requestNo, detail.request_no),
+      projectNo: firstText(detail.projectNo, detail.project_no),
+      moldNo: firstText(detail.moldNo, detail.mold_no),
+      partNo,
+      affectedResource: itemName || partNo,
+      affectedQty: firstText(detail.orderQuantity, detail.order_quantity, detail.quantity, detail.qty),
+      unit: firstText(detail.unit, '件')
+    })
+  }).filter(Boolean)
+}
+
 function buildExceptionPayload(values = {}) {
+  const selectedDetails = exceptionSelectedDetails(values)
+  const selectedDetailIds = exceptionSelectedDetailIds(values)
+  const primaryDetail = selectedDetails[0] || {}
   const relatedDocNo = firstText(values.purchaseOrderNo, values.relatedDocNo)
   const requestNo = firstText(values.requestNo, values.request_no)
   const moldNo = firstText(values.moldNo, values.mold_no)
-  const partNo = firstText(values.partNo, values.part_no)
+  const partNo = firstText(primaryDetail.partNo, values.partNo, values.part_no)
+  const purchaseOrderId = canonicalPositiveId(values.purchaseOrderId || values.purchase_order_id || values.relatedDocId || values.related_doc_id)
+  const supplierId = canonicalPositiveId(
+    values.supplierId ||
+      values.supplier_id ||
+      values.erpPartnerId ||
+      values.erp_partner_id ||
+      values.externalSupplierId ||
+      values.external_supplier_id ||
+      values.partnerId ||
+      values.partner_id ||
+      values.vendorId ||
+      values.vendor_id
+  )
+  const purchaseOrderDetailId = canonicalPositiveId(
+    primaryDetail.purchaseOrderDetailId ||
+      values.purchaseOrderDetailId ||
+      values.purchase_order_detail_id ||
+      values.orderDetailId ||
+      values.order_detail_id
+  )
+  const relatedDocLineId = canonicalPositiveId(
+    primaryDetail.relatedDocLineId ||
+      values.relatedDocLineId ||
+      values.related_doc_line_id ||
+      purchaseOrderDetailId
+  )
   return cleanRecord({
-    sourceType: 'purchase',
-    sourceModule: '采购执行',
-    type: selectedExceptionType.value.value,
-    level: selectedExceptionLevel.value.value,
+    sourceType: firstText(values.sourceType, 'purchase'),
+    sourceModule: firstText(values.sourceModule, '采购执行'),
+    type: firstText(values.type, selectedExceptionType.value.value),
+    level: firstText(values.level, selectedExceptionLevel.value.value),
     handleType: 'manual_followup',
-    relatedDocType: relatedDocNo ? 'purchase_order' : 'manual_record',
+    relatedDocType: firstText(values.relatedDocType, relatedDocNo ? 'purchase_order' : 'manual_record'),
+    purchaseOrderNo: relatedDocNo,
+    purchaseOrderId,
+    relatedDocId: purchaseOrderId,
+    supplierId,
+    counterpartyType: supplierId ? 'supplier' : undefined,
+    counterpartyId: supplierId,
+    supplierCode: firstText(values.supplierCode, values.supplier_code),
+    supplierName: firstText(values.supplierName, values.supplier_name),
     relatedDocNo,
+    relatedDocLineId,
+    purchaseOrderDetailIds: selectedDetailIds,
+    purchaseOrderDetailId,
     requestNo,
     projectNo: firstText(values.projectNo),
     moldNo,
@@ -7605,7 +8139,9 @@ function buildExceptionPayload(values = {}) {
     affectedQty: numberValue(values.affectedQty),
     unit: firstText(values.unit, '件'),
     affectedResource: firstText(values.affectedResource),
-    ownerDept: '采购',
+    ownerDept: firstText(values.ownerDept, '采购'),
+    sourceEventId: firstText(values.sourceEventId, values.source_event_id),
+    idempotencyKey: firstText(values.idempotencyKey, values.idempotency_key),
     description: firstText(values.description),
     needRepair: 0,
     needRemold: 0,
@@ -8044,6 +8580,11 @@ function messageKey(message, index) {
 
 function optionLabel(options, value) {
   return options.find((option) => option.value === value)?.label || firstText(value)
+}
+
+function optionIndex(options = [], value = '', fallback = 0) {
+  const index = (options || []).findIndex((option) => option.value === value)
+  return index >= 0 ? index : fallback
 }
 
 function numberValue(value) {
@@ -8888,11 +9429,11 @@ onUnload(() => {
   display: grid;
 }
 .purchase-acceptance-row {
-  min-height: 92rpx;
+  min-height: 104rpx;
   padding: 12rpx 14rpx;
   border-top: 1rpx solid #f1f5f9;
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.86fr) minmax(88rpx, 0.72fr);
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.9fr) minmax(80rpx, 0.72fr) auto;
   align-items: center;
   gap: 10rpx;
   box-sizing: border-box;
@@ -8902,12 +9443,14 @@ onUnload(() => {
 }
 .purchase-acceptance-supplier,
 .purchase-acceptance-state,
-.purchase-acceptance-amount {
+.purchase-acceptance-amount,
+.purchase-acceptance-actions {
   min-width: 0;
 }
 .purchase-acceptance-supplier text,
 .purchase-acceptance-state text,
-.purchase-acceptance-amount text {
+.purchase-acceptance-amount text,
+.purchase-acceptance-placeholder {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8947,11 +9490,67 @@ onUnload(() => {
   font-size: 23rpx;
   font-weight: 900;
 }
+.purchase-acceptance-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8rpx;
+}
+.purchase-acceptance-actions button {
+  min-width: 82rpx;
+  height: 44rpx;
+  margin: 0;
+  padding: 0 10rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5rpx;
+  font-size: 19rpx;
+  font-weight: 800;
+  line-height: 1;
+  box-sizing: border-box;
+}
+.purchase-acceptance-actions button.danger {
+  border-color: #fecaca;
+  background: #fffafa;
+  color: #dc2626;
+}
+.purchase-acceptance-actions button[disabled] {
+  opacity: 0.55;
+}
+.purchase-acceptance-actions button::after {
+  border: 0;
+}
+.purchase-acceptance-placeholder {
+  max-width: 44rpx;
+  color: #94a3b8;
+  font-size: 20rpx;
+  text-align: right;
+}
 .purchase-order-fulfillment-table {
   overflow: hidden;
   border: 1rpx solid #e2e8f0;
   border-radius: 10rpx;
   background: #fff;
+}
+.purchase-order-detail-loading {
+  min-height: 92rpx;
+  padding: 18rpx 20rpx;
+  border: 1rpx dashed #cbd5e1;
+  border-radius: 12rpx;
+  background: #f8fbff;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  font-size: 23rpx;
+  box-sizing: border-box;
 }
 .purchase-order-fulfillment-row {
   min-height: 66rpx;
@@ -10590,6 +11189,51 @@ onUnload(() => {
   color: #0f172a;
   font-size: 24rpx;
   font-weight: 500;
+}
+.exception-detail-field {
+  min-width: 0;
+}
+.exception-detail-options {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  padding: 10rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 10rpx;
+  background: #f8fafc;
+}
+.exception-detail-option {
+  min-width: 0;
+  max-width: 100%;
+  height: 52rpx;
+  margin: 0;
+  padding: 0 14rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #334155;
+  font-size: 20rpx;
+  font-weight: 800;
+  line-height: 50rpx;
+}
+.exception-detail-option text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exception-detail-option.selected {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.exception-detail-option::after {
+  border: 0;
 }
 .form-error-text {
   color: #dc2626;
