@@ -198,12 +198,17 @@ export function normalizeOutsourceApprovalDetail(payload) {
     const item = entrustRecord(row)
     return {
       moldCode: entrustText(read(item, 'moldCode', 'mold_code')),
-      partNo: entrustText(read(item, 'partNo', 'part_no')),
-      partName: entrustText(read(item, 'partName', 'part_name')),
-      material: entrustText(item.material),
-      qty: entrustNumber(item.qty),
-      spec: entrustText(item.spec),
-      processes: entrustText(item.processes),
+      partNo: entrustText(read(item, 'partNo', 'part_no', read(item, 'materialNo', 'material_no'))),
+      partName: entrustText(read(item, 'partName', 'part_name', read(item, 'materialName', 'material_name'))),
+      material: entrustText(item.material ?? item.materialMark ?? item.material_mark),
+      qty: entrustNumber(item.qty ?? item.quantity ?? item.orderQty ?? item.order_qty),
+      spec: entrustText(item.spec ?? item.specification ?? item.specRaw ?? item.spec_raw),
+      processes: entrustList(item.processes).length
+        ? entrustList(item.processes).map((process) => {
+            const detail = entrustRecord(process)
+            return entrustText(detail.name ?? detail.processName ?? detail.process_name ?? detail.label ?? process)
+          }).filter(Boolean).join('、')
+        : entrustText(item.processes ?? item.processNames ?? item.process_names),
       schedulingReferenceAmount: entrustNumber(read(item, 'schedulingReferenceAmount', 'scheduling_reference_amount')),
       buyerQuoteAmount: entrustNumber(read(item, 'buyerQuoteAmount', 'buyer_quote_amount')),
       quoteUnitPrice: entrustNumber(read(item, 'quoteUnitPrice', 'quote_unit_price')),
@@ -219,4 +224,3 @@ export function normalizeOutsourceApprovalDetail(payload) {
     meta: entrustRecord(source.meta),
   }
 }
-
