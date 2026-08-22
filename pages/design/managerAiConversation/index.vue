@@ -2204,8 +2204,24 @@ function previewDrawingImage(filePath, options = {}) {
     }
   })
 }
+function promptDesignImportDrawingDownload(onDownload) {
+  if (typeof onDownload !== 'function') {
+    toast.showToast('预览图不可用，请下载原图查看')
+    return
+  }
+  uni.showModal({
+    title: '当前图纸无法预览',
+    content: '预览图不可用，请下载原图查看。',
+    confirmText: '下载原图',
+    cancelText: '取消',
+    success: (result) => {
+      if (result?.confirm) onDownload()
+    },
+    fail: () => toast.showToast('预览图不可用，请下载原图查看')
+  })
+}
 async function previewDrawingFile(url, options = {}) {
-  const { isImageByUrl = () => false, fileName = '' } = options
+  const { isImageByUrl = () => false, fileName = '', allowCadPreview = true, onDownload = null } = options
   uni.showLoading({ title: '加载图纸', mask: true })
   try {
     // #ifdef H5
@@ -2225,6 +2241,10 @@ async function previewDrawingFile(url, options = {}) {
         }
       })
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+      return
+    }
+    if (!allowCadPreview) {
+      promptDesignImportDrawingDownload(onDownload)
       return
     }
     const dxfText = await blob.text()
@@ -2247,6 +2267,10 @@ async function previewDrawingFile(url, options = {}) {
     uni.hideLoading()
     const typeIsImage = drawingResponseIsImage(res)
     const resolvedIsImage = typeIsImage === null ? isImageByUrl() || null : typeIsImage
+    if (!allowCadPreview && resolvedIsImage !== true) {
+      promptDesignImportDrawingDownload(onDownload)
+      return
+    }
     if (resolvedIsImage === null) {
       // 无法判断类型时先按图片预览，失败再退回文档打开
       previewDrawingImage(filePath, { fallbackOpen: true })
@@ -4872,6 +4896,29 @@ function designImportDrawingRequestPath(row = {}) {
   if (drawingId) return `/entrust/drawing/preview-file/${encodeURIComponent(drawingId)}`
   return ''
 }
+function designImportDrawingDownloadPath(row = {}) {
+  const raw = designImportRawRow(row)
+  const downloadUrl = designImportRowValue(raw, 'drawing_download_url', 'drawingDownloadUrl', 'download_url', 'downloadUrl')
+  if (downloadUrl) return downloadUrl
+  const resourceId = designImportDrawingResourceId(raw)
+  if (resourceId) return `/purchase/drawing/resource/${encodeURIComponent(resourceId)}/download`
+  const drawingId = designImportRowValue(raw, 'drawing_id', 'drawingId')
+  if (drawingId) return `/entrust/drawing/download/${encodeURIComponent(drawingId)}`
+  return ''
+}
+function designImportDrawingFileName(row = {}) {
+  const raw = designImportRawRow(row)
+  const reference = designImportDrawingReference(raw)
+  const data = record(reference.data)
+  return firstText(
+    designImportRowValue(raw, 'drawing_file_name', 'drawingFileName'),
+    data.fileName,
+    data.file_name,
+    reference.fileName,
+    reference.file_name,
+    `drawing-${designImportDrawingResourceId(raw) || Date.now()}`
+  )
+}
 function designImportDrawingText(row = {}) {
   const flag = firstText(designImportRowValue(row, 'drawing_flag', 'drawingFlag'))
   const hasDrawing = flag.includes('有图') || Boolean(firstText(
@@ -4909,6 +4956,50 @@ function designImportCellClass(row = {}, column = {}) {
   if (column.key !== 'drawing_flag' || !firstText(row.drawing_flag).includes('有图')) return ''
   return designImportCanPreviewDrawing(row) ? 'has-drawing is-clickable' : 'has-drawing'
 }
+async function downloadDesignImportOriginalDrawing(row = {}) {
+  const requestPath = designImportDrawingDownloadPath(row)
+  const url = buildDesignImportFileUrl(requestPath)
+  if (!url) {
+    toast.showToast('当前图纸缺少可下载地址')
+    return
+  }
+  const fileName = designImportDrawingFileName(row)
+  uni.showLoading({ title: '下载原图', mask: true })
+  try {
+    // #ifdef H5
+    const blob = await fetchDrawingBlob(url)
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+    uni.hideLoading()
+    toast.showSuccessToast('原图开始下载')
+    return
+    // #endif
+
+    // #ifndef H5
+    const res = await downloadOrderDrawingFile(url)
+    if (Number(res.statusCode || 0) !== API_CODE_SUCCESS) throw new Error(`图纸下载失败 (${res.statusCode || '-'})`)
+    const filePath = res.tempFilePath || res.filePath
+    if (!filePath) throw new Error('图纸下载失败')
+    const saved = await persistDownloadedFile({ tempFilePath: filePath, fileName })
+    uni.hideLoading()
+    await notifyPersistedDownload(saved, fileName)
+    try {
+      await openPersistedDownload(saved)
+    } catch (openError) {
+      toast.showToast('图纸已保存，请使用对应软件打开')
+    }
+    // #endif
+  } catch (error) {
+    uni.hideLoading()
+    toast.showErrorToast(error?.message || '图纸下载失败')
+  }
+}
 async function previewDesignImportDrawing(row = {}, column = {}) {
   if (column.key !== 'drawing_flag' || !firstText(row.drawing_flag).includes('有图')) return
   const requestPath = designImportDrawingRequestPath(row)
@@ -4917,9 +5008,12 @@ async function previewDesignImportDrawing(row = {}, column = {}) {
     toast.showToast('当前图纸缺少可预览地址')
     return
   }
+  const downloadPath = designImportDrawingDownloadPath(row)
   await previewDrawingFile(url, {
     isImageByUrl: () => designImportDrawingIsImage(row, requestPath),
-    fileName: designImportRowValue(row, 'drawing_file_name', 'drawingFileName')
+    fileName: designImportDrawingFileName(row),
+    allowCadPreview: false,
+    onDownload: downloadPath ? () => downloadDesignImportOriginalDrawing(row) : null,
   })
 }
 function designImportAttachedOrderShape(row = {}) {

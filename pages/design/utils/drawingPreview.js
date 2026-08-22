@@ -71,12 +71,31 @@ export function drawingContentTypeIsImage(contentType) {
   return false
 }
 
+export function drawingContentTypeIsPdf(contentType) {
+  const text = firstTextOf(contentType).toLowerCase()
+  if (!text) return null
+  if (text.includes('application/pdf') || text.includes('application/x-pdf')) return true
+  if (/octet-stream|binary|unknown/.test(text)) return null
+  return false
+}
+
 function drawingContentTypeText(res = {}) {
   return firstTextOf(res.header?.['content-type'], res.header?.['Content-Type'], res.header?.['content_type'], res.contentType, res.content_type)
 }
 
 export function drawingResponseIsImage(res = {}) {
   return drawingContentTypeIsImage(drawingContentTypeText(res))
+}
+
+export function drawingFileIsPdf(value = '') {
+  return /\.pdf(?:[?#].*)?$/i.test(firstTextOf(value))
+}
+
+export function drawingResponseIsPdf(res = {}) {
+  const contentType = drawingContentTypeIsPdf(drawingContentTypeText(res))
+  if (contentType !== null) return contentType
+  return [res.tempFilePath, res.filePath, res.fileName, res.filename, res.url]
+    .some((value) => drawingFileIsPdf(value))
 }
 
 export function drawingResponseIsDxf(res = {}) {
@@ -110,6 +129,23 @@ export function sniffBlobImage(blob) {
     reader.onload = () => resolve(isImageFileSignature(new Uint8Array(reader.result)))
     reader.onerror = () => resolve(false)
     reader.readAsArrayBuffer(blob.slice(0, 16))
+  })
+}
+
+export function sniffBlobPdf(blob) {
+  return new Promise((resolve) => {
+    if (!blob || typeof blob.slice !== 'function' || typeof FileReader === 'undefined') {
+      resolve(false)
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const bytes = new Uint8Array(reader.result || [])
+      const signature = String.fromCharCode(...bytes.slice(0, 5))
+      resolve(signature === '%PDF-')
+    }
+    reader.onerror = () => resolve(false)
+    reader.readAsArrayBuffer(blob.slice(0, 5))
   })
 }
 

@@ -6,9 +6,15 @@
           <text class="drawing-preview-kicker">图纸预览</text>
           <text class="drawing-preview-title">{{ state.title || '采购图纸' }}</text>
         </view>
-        <button class="drawing-preview-close" aria-label="关闭图纸预览" @click="close">
-          <uni-icons type="closeempty" size="22" color="#475569" />
-        </button>
+        <view class="drawing-preview-head-actions">
+          <button v-if="state.downloadUrl" class="drawing-preview-download" aria-label="下载原图" @click="downloadOriginal">
+            <uni-icons type="download" size="20" color="#2563eb" />
+            <text>下载原图</text>
+          </button>
+          <button class="drawing-preview-close" aria-label="关闭图纸预览" @click="close">
+            <uni-icons type="closeempty" size="22" color="#475569" />
+          </button>
+        </view>
       </view>
       <view class="drawing-preview-meta">
         <text v-if="state.fileName">{{ state.fileName }}</text>
@@ -40,13 +46,18 @@
           />
         </view>
       </scroll-view>
+      <!-- #ifdef H5 -->
+      <view v-else-if="state.mode === 'pdf' && state.pdfUrl" class="drawing-preview-pdf-wrap">
+        <iframe class="drawing-preview-pdf" :src="state.pdfUrl" :title="state.fileName || 'PDF 图纸预览'"></iframe>
+      </view>
+      <!-- #endif -->
       <view v-else class="drawing-preview-state notice">移动端暂不支持该图纸格式，请在后台查看预览。</view>
     </view>
   </uni-popup>
 </template>
 
 <script setup>
-import { computed, getCurrentInstance, nextTick, reactive, ref } from 'vue'
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import { parseDxfDrawing } from '../../utils/dxfCanvas'
 import { releaseDrawingPreviewUrl } from '../../utils/drawingPreviewResource'
 
@@ -62,6 +73,8 @@ const state = reactive({
   mode: '',
   imageUrl: '',
   dxfText: '',
+  pdfUrl: '',
+  downloadUrl: '',
   notice: '',
   releaseUrl: '',
   imageLoading: false,
@@ -72,6 +85,7 @@ const canvasStyle = computed(() => `width:${canvasWidth}px;height:${canvasHeight
 const previewModeLabel = computed(() => {
   if (state.mode === 'image') return '图片'
   if (state.mode === 'dxf') return 'CAD'
+  if (state.mode === 'pdf') return 'PDF'
   return '文件'
 })
 
@@ -81,6 +95,8 @@ function open(options = {}) {
   state.mode = options.mode || ''
   state.imageUrl = options.imageUrl || ''
   state.dxfText = options.dxfText || ''
+  state.pdfUrl = options.pdfUrl || ''
+  state.downloadUrl = options.downloadUrl || (options.mode === 'pdf' ? options.pdfUrl : '')
   state.notice = options.notice || options.error || ''
   state.releaseUrl = options.releaseUrl || ''
   state.imageLoading = state.mode === 'image' && Boolean(state.imageUrl)
@@ -105,6 +121,8 @@ function handlePopupChange(event = {}) {
   state.mode = ''
   state.imageUrl = ''
   state.dxfText = ''
+  state.pdfUrl = ''
+  state.downloadUrl = ''
   state.notice = ''
   state.releaseUrl = ''
   state.imageLoading = false
@@ -134,6 +152,18 @@ function handleImageError(event = {}) {
 function previewImage() {
   if (!state.imageUrl) return
   uni.previewImage({ current: state.imageUrl, urls: [state.imageUrl] })
+}
+
+function downloadOriginal() {
+  const href = state.downloadUrl
+  if (!href || typeof document === 'undefined' || !document.body) return
+  const link = document.createElement('a')
+  link.href = href
+  const baseName = state.fileName || 'drawing'
+  link.download = state.mode === 'pdf' && !/\.pdf$/i.test(baseName) ? `${baseName}.pdf` : baseName
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
 }
 
 function fitTransform(bounds) {
@@ -222,13 +252,20 @@ function drawDxf() {
   ctx.draw()
 }
 
+onBeforeUnmount(() => {
+  releaseDrawingPreviewUrl(state.releaseUrl)
+})
+
 defineExpose({ open, close })
 </script>
 
 <style scoped>
 .drawing-preview-dialog { width: min(92vw, 1320rpx); max-height: 88vh; overflow: hidden; border-radius: 12rpx; background: #fff; display: flex; flex-direction: column; }
 .drawing-preview-head { flex: none; min-height: 94rpx; padding: 18rpx 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; gap: 18rpx; box-sizing: border-box; }
-.drawing-preview-head > view { min-width: 0; display: grid; gap: 4rpx; }
+.drawing-preview-head > view:first-child { min-width: 0; display: grid; gap: 4rpx; }
+.drawing-preview-head-actions { flex: none; display: flex; align-items: center; gap: 8rpx; }
+.drawing-preview-download { min-height: 60rpx; margin: 0; padding: 0 14rpx; border: 1rpx solid #bfdbfe; border-radius: 10rpx; background: #eff6ff; color: #2563eb; display: flex; align-items: center; gap: 6rpx; font-size: 21rpx; }
+.drawing-preview-download::after { border: 0; }
 .drawing-preview-kicker { color: #15803d; font-size: 20rpx; font-weight: 900; }
 .drawing-preview-title { color: #0f172a; font-size: 29rpx; line-height: 1.25; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawing-preview-close { width: 60rpx; height: 60rpx; min-height: 60rpx; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #f1f5f9; display: flex; align-items: center; justify-content: center; }
@@ -246,4 +283,6 @@ defineExpose({ open, close })
 .drawing-preview-cad-scroll { width: 100%; height: min(68vh, 780px); background: #050505; }
 .drawing-preview-canvas-wrap { background: #050505; }
 .drawing-preview-canvas { display: block; background: #050505; }
+.drawing-preview-pdf-wrap { width: 100%; height: min(76vh, 860px); background: #f8fafc; }
+.drawing-preview-pdf { display: block; width: 100%; height: 100%; border: 0; background: #ffffff; }
 </style>

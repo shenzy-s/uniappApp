@@ -449,7 +449,7 @@ import { useToast } from '../hooks/useToast'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { designOrderApi } from '../api/design/order'
 import { designBusinessTypeLabel, designCodeLabel, designStatusLabel } from '../utils/designApproval'
-import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage } from '../utils/drawingPreview'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingContentTypeIsPdf, drawingFileIsPdf, drawingResponseIsDxf, drawingResponseIsImage, isDxfText, sniffBlobImage, sniffBlobPdf } from '../utils/drawingPreview'
 import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
@@ -834,6 +834,9 @@ async function previewDrawing(item = {}) {
     let isImage = drawingContentTypeIsImage(blob.type)
     if (isImage === null) isImage = await sniffBlobImage(blob)
     if (!isImage && drawingIsImage(item, url)) isImage = true
+    let isPdf = drawingContentTypeIsPdf(blob.type)
+    if (isPdf === null) isPdf = await sniffBlobPdf(blob)
+    if (!isPdf && (drawingFileIsPdf(fileName) || drawingFileIsPdf(url))) isPdf = true
     uni.hideLoading()
     if (isImage) {
       const objectUrl = URL.createObjectURL(blob)
@@ -842,6 +845,17 @@ async function previewDrawing(item = {}) {
         title: trimText(item.materialName) || '采购图纸',
         fileName,
         imageUrl: objectUrl,
+        releaseUrl: objectUrl,
+      })
+      return
+    }
+    if (isPdf) {
+      const objectUrl = URL.createObjectURL(blob)
+      openDrawingPreviewDialog({
+        mode: 'pdf',
+        title: trimText(item.materialName) || '采购图纸',
+        fileName,
+        pdfUrl: objectUrl,
         releaseUrl: objectUrl,
       })
       return
