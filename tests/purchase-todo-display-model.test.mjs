@@ -98,6 +98,7 @@ test('采购待办页面使用轻列表、统一筛选和详情弹层', () => {
   const page = read('pages/purchase/aiConversation/index.vue')
   const panel = read('components/purchase/OutsourceBuyerQuoteTodoPanel.vue')
   assert.match(page, /purchase-todo-lite-panel/)
+  assert.match(page, /\.purchase-todo-lite-card\s*\{[^}]*display:\s*block;/s)
   assert.match(page, /filteredPurchaseTodoCards/)
   assert.match(page, /purchaseTodoResponsibilityFilters/)
   assert.match(page, /purchaseTodoDomainFilters/)

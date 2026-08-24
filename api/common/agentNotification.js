@@ -35,7 +35,7 @@ export const agentNotificationApi = {
         since_id: 0,
         limit: safeLimit,
         role_resident: roleResident
-      })}`, null, { service: 'agent' })
+      })}`, null,)
       if (Number.isFinite(Number(payload?.code)) && Number(payload.code) !== API_CODE_SUCCESS) {
         throw new Error(payload?.msg || payload?.message || '读取 AI 通知失败')
       }

@@ -3369,7 +3369,7 @@ onShow(() => {
 .warehouse-group .warehouse-toggle { border-color: #bfdbfe; }
 .warehouse-group .warehouse-toggle > text { color: #1d4ed8; }
 .compact-task-list { padding: 14rpx; border-top: 1rpx solid #e2e8f0; background: #f8fafc; display: grid; gap: 12rpx; }
-.compact-task-card { width: 100%; min-height: 330rpx; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-shadow: 0 5rpx 16rpx rgba(15,23,42,.04); text-align: left; box-sizing: border-box; }
+.compact-task-card { display: block; width: 100%; min-height: 330rpx; margin: 0; padding: 18rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-shadow: 0 5rpx 16rpx rgba(15,23,42,.04); text-align: left; box-sizing: border-box; }
 .compact-task-card:active { border-color: #93c5fd; background: #f8fbff; }
 .compact-task-card.outsource-card { border-left: 5rpx solid #14b8a6; }
 .compact-task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10rpx; }

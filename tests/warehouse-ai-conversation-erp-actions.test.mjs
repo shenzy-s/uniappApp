@@ -27,6 +27,7 @@ test('仓库待办按业务折叠，精简卡片点击后在弹层展示明细�
   assert.match(compactTemplate, /仓库待处理/)
   assert.match(compactTemplate, /warehouseCompactMeta\(task\)/)
   assert.match(compactTemplate, /openWarehouseTaskDetail\(task\)/)
+  assert.match(page, /\.compact-task-card \{[^}]*display: block;/)
   assert.doesNotMatch(compactTemplate, /detail-table|ERP 操作/)
   assert.match(dialogTemplate, /warehouseTaskDetails\(activeWarehouseTask\)/)
   assert.match(dialogTemplate, /submitWarehouseTask\(activeWarehouseTask\)/)
