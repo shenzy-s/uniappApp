@@ -165,37 +165,52 @@
                 <view class="material-mold-summary"><text>共 {{ group.rows.length }} 项物料</text><uni-icons :type="materialMoldExpanded(group.key) ? 'up' : 'down'" size="15" color="#2f6fed" /></view>
               </view>
               <view v-if="materialMoldExpanded(group.key)" class="material-mold-detail">
-                <scroll-view class="material-table-scroll" scroll-x>
-                  <view class="material-table">
-                    <view class="material-table-row material-table-head">
-                      <view class="material-table-cell checkbox-cell"><checkbox :checked="isMaterialMoldSelected(group)" :disabled="!materialMoldSelectableRows(group).length" @click.stop="toggleMaterialMoldSelection(group)" /></view>
-                      <view class="material-table-cell">序号</view>
-                      <view class="material-table-cell">零件</view>
-                      <view class="material-table-cell">物料</view>
-                      <view class="material-table-cell">规格</view>
-                      <view class="material-table-cell">数量</view>
-                      <view class="material-table-cell">单位</view>
-                      <view class="material-table-cell">加工时间</view>
+                <view v-if="!activeMaterialDetailReadonly" class="material-card-toolbar">
+                  <checkbox :checked="isMaterialMoldSelected(group)" :disabled="activeMaterialDetailReadonly || !materialMoldSelectableRows(group).length" @click.stop="toggleMaterialMoldSelection(group)" />
+                  <text>选择本模具物料</text>
+                </view>
+                <view class="material-line-card-list">
+                  <view
+                    v-for="(row, rowIndex) in group.rows"
+                    :key="row.selectionKey"
+                    :class="['material-line-card', { selected: isMaterialLineSelected(row.selectionKey), disabled: row.disabled }]"
+                    @click="!activeMaterialDetailReadonly && !row.disabled && toggleMaterialLineSelection(row.selectionKey)"
+                  >
+                    <view class="material-line-card-head">
+                      <checkbox v-if="!activeMaterialDetailReadonly" :checked="isMaterialLineSelected(row.selectionKey)" :disabled="row.disabled" @click.stop="toggleMaterialLineSelection(row.selectionKey)" />
+                      <view class="material-line-title">
+                        <text>{{ materialLinePart(row.line, rowIndex) }}</text>
+                        <text>序号 {{ rowIndex + 1 }}</text>
+                      </view>
+                      <text class="material-line-qty">{{ materialLineQuantity(row.line) }}</text>
                     </view>
-                    <view v-for="(row, rowIndex) in group.rows" :key="row.selectionKey" class="material-table-row">
-                      <view class="material-table-cell checkbox-cell"><checkbox :checked="isMaterialLineSelected(row.selectionKey)" :disabled="row.disabled" @click.stop="toggleMaterialLineSelection(row.selectionKey)" /></view>
-                      <view class="material-table-cell">{{ rowIndex + 1 }}</view>
-                      <view class="material-table-cell strong-cell">{{ materialLinePart(row.line, rowIndex) }}</view>
-                      <view class="material-table-cell">{{ materialLineMaterial(row.line) }}</view>
-                      <view class="material-table-cell">{{ materialLineSpec(row.line) }}</view>
-                      <view class="material-table-cell">{{ materialLineQuantityValue(row.line) }}</view>
-                      <view class="material-table-cell">{{ materialLineUnit(row.line) }}</view>
-                      <view class="material-table-cell">{{ materialDetailProcessTime(row) }}</view>
+                    <view class="material-line-fields">
+                      <view class="material-line-field full">
+                        <text>物料</text>
+                        <strong>{{ materialLineMaterial(row.line) }}</strong>
+                      </view>
+                      <view class="material-line-field">
+                        <text>规格</text>
+                        <strong>{{ materialLineSpec(row.line) }}</strong>
+                      </view>
+                      <view class="material-line-field">
+                        <text>单位</text>
+                        <strong>{{ materialLineUnit(row.line) }}</strong>
+                      </view>
+                      <view class="material-line-field full">
+                        <text>加工时间</text>
+                        <strong>{{ materialDetailProcessTime(row) }}</strong>
+                      </view>
                     </view>
                   </view>
-                </scroll-view>
+                </view>
               </view>
             </view>
           </view>
         </scroll-view>
         <view class="material-detail-footer">
-          <text>已选择 {{ selectedMaterialDetailKeys.length }}/{{ activeMaterialLineCount }} 项 · 交期：{{ activeMaterialDueTime }}</text>
-          <button class="task-action primary" :disabled="!selectedMaterialDetailKeys.length" @click="confirmMaterialDetail">确认</button>
+          <text>{{ materialDetailFooterText }}</text>
+          <button :class="['task-action', 'primary', 'material-detail-confirm', { readonly: activeMaterialDetailReadonly }]" :disabled="!activeMaterialDetailReadonly && !selectedMaterialDetailKeys.length" @click="activeMaterialDetailReadonly ? closeMaterialDetail() : confirmMaterialDetail()">{{ activeMaterialDetailReadonly ? '关闭' : '确认' }}</button>
         </view>
       </view>
     </uni-popup>
@@ -331,6 +346,8 @@ function openHistoryMaterialDetail(item = {}) {
     ...item,
     mold: historyMold(item),
     receiveCategory: itemField(item, 'noticeBucketLabel', 'notice_bucket_label') || item.receiveCategory || '班次备料',
+    materialDetailSource: 'uploaded_cost_sheet',
+    materialDetailReadonly: true,
     materialRows: rows
   }
   resetMaterialDetailState()
@@ -483,6 +500,8 @@ const activeMaterialRows = computed(() => {
   return sourceRows.length ? sourceRows : (Array.isArray(activeMaterialDetail.value?.materialRows) ? activeMaterialDetail.value.materialRows : [])
 })
 const activeMaterialLineCount = computed(() => activeMaterialRows.value.length)
+const activeMaterialDetailReadonly = computed(() => Boolean(activeMaterialDetail.value?.materialDetailReadonly))
+const activeMaterialDetailFromCostSheet = computed(() => activeMaterialDetail.value?.materialDetailSource === 'uploaded_cost_sheet')
 const materialMoldCode = (item, row) => firstValue(row?.moldCode, row?.mold_code, row?.moldNo, row?.mold_no, itemField(item, 'moldCode', 'mold_code'), itemField(item, 'moldNo', 'mold_no'), itemField(item, 'moldName', 'mold_name'), activeMaterialDetail.value?.mold)
 const materialLineSelectionKey = (item, row, index) => String(row?.id ?? row?.materialId ?? row?.material_id ?? row?.lineId ?? row?.line_id ?? `${itemId(item) || activeMaterialDetail.value?.id || 'material'}-${index}`)
 const activeMaterialMoldGroups = computed(() => {
@@ -517,6 +536,7 @@ const activeMaterialMoldGroups = computed(() => {
   return [...groups.values()]
 })
 const activeMaterialDetailEyebrow = computed(() => {
+  if (activeMaterialDetailFromCostSheet.value) return '模具物料明细'
   const item = activeMaterialDetail.value || {}
   return activeMaterialItems.value.length > 1
     ? (itemField(item, 'noticeBucketLabel', 'notice_bucket_label') || item.receiveCategory || '班次备料')
@@ -525,6 +545,7 @@ const activeMaterialDetailEyebrow = computed(() => {
 const activeMaterialDetailTitle = computed(() => activeMaterialMoldGroups.value.length > 1 ? `${activeMaterialMoldGroups.value.length} 个模具` : (activeMaterialMoldGroups.value[0]?.moldCode || activeMaterialDetail.value?.mold || '-'))
 const activeMaterialDetailSubtitle = computed(() => {
   if (!activeMaterialLineCount.value) return '暂无物料明细'
+  if (activeMaterialDetailFromCostSheet.value) return `共 ${activeMaterialLineCount.value} 项物料，以下数据来自排产 Agent 上传的核算清单。`
   return activeMaterialMoldGroups.value.length > 1 || activeMaterialItems.value.length > 1
     ? `同一班次共 ${activeMaterialLineCount.value} 项物料，请按模具号展开查看并勾选确认。`
     : `共 ${activeMaterialLineCount.value} 项物料，以下数据来自排产 Agent 返回的物料清单。`
@@ -533,6 +554,12 @@ const activeMaterialDueTime = computed(() => {
   const item = activeMaterialDetail.value || {}
   const due = firstValue(item.due, item.dueTime, item.due_time, ...activeMaterialItems.value.map(row => itemField(row, 'dueTime', 'due_time')))
   return formatTaskTime(due)
+})
+const materialDetailFooterText = computed(() => {
+  const dueText = `交期：${activeMaterialDueTime.value}`
+  return activeMaterialDetailReadonly.value
+    ? `共 ${activeMaterialLineCount.value} 项 · ${dueText}`
+    : `已选择 ${selectedMaterialDetailKeys.value.length}/${activeMaterialLineCount.value} 项 · ${dueText}`
 })
 const materialLineCode = row => firstValue(row?.materialCode, row?.material_code, row?.materialNo, row?.material_no, row?.materialNumber, row?.material_number, row?.code, row?.itemCode, row?.item_code)
 const materialLineNameText = row => firstValue(row?.materialName, row?.material_name, row?.material, row?.name, row?.itemName, row?.item_name)
@@ -584,11 +611,13 @@ function toggleMaterialMold(key) {
     : [...expandedMaterialMoldKeys.value, key]
 }
 function toggleMaterialLineSelection(key) {
+  if (activeMaterialDetailReadonly.value) return
   selectedMaterialDetailKeys.value = isMaterialLineSelected(key)
     ? selectedMaterialDetailKeys.value.filter(item => item !== key)
     : [...selectedMaterialDetailKeys.value, key]
 }
 function toggleMaterialMoldSelection(group) {
+  if (activeMaterialDetailReadonly.value) return
   const keys = materialMoldSelectableRows(group).map(row => row.selectionKey)
   if (!keys.length) return
   const current = new Set(selectedMaterialDetailKeys.value)
@@ -904,7 +933,26 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .material-mold-identity text { color: #64748b; font-size: 20rpx; font-weight: 800; }
 .material-mold-identity strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
 .material-mold-summary { flex: 0 0 auto; display: flex; align-items: center; gap: 10rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }
-.material-mold-detail { margin-top: 14rpx; border: 1rpx solid #dbeafe; background: #f8fbff; }
+.material-mold-detail { margin-top: 14rpx; padding: 14rpx; border: 1rpx solid #dbeafe; border-radius: 14rpx; background: #f8fbff; box-sizing: border-box; }
+.material-card-toolbar { min-height: 58rpx; margin-bottom: 12rpx; padding: 0 14rpx; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; display: flex; align-items: center; gap: 10rpx; color: #334155; font-size: 21rpx; font-weight: 800; }
+.material-card-toolbar checkbox { transform: scale(.82); }
+.material-line-card-list { display: flex; flex-direction: column; gap: 12rpx; }
+.material-line-card { padding: 14rpx; border: 1rpx solid #dbe4ef; border-radius: 12rpx; background: #fff; box-sizing: border-box; }
+.material-line-card.selected { border-color: #60a5fa; background: #eff6ff; }
+.material-line-card.disabled { opacity: .58; }
+.material-line-card-head { display: flex; align-items: flex-start; gap: 10rpx; }
+.material-line-card-head checkbox { flex: 0 0 auto; transform: scale(.82); margin-top: -2rpx; }
+.material-line-title { flex: 1; min-width: 0; }
+.material-line-title text { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.material-line-title text:first-child { color: #0f172a; font-size: 23rpx; line-height: 1.35; font-weight: 900; }
+.material-line-title text:last-child { margin-top: 4rpx; color: #64748b; font-size: 19rpx; font-weight: 800; }
+.material-line-qty { flex: 0 0 auto; max-width: 120rpx; padding: 6rpx 10rpx; border-radius: 999rpx; background: #eef6ff; color: #2563eb; font-size: 19rpx; line-height: 1.2; font-weight: 900; text-align: center; word-break: break-word; }
+.material-line-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8rpx; }
+.material-line-field { min-width: 0; padding: 10rpx 12rpx; border: 1rpx solid #edf2f7; border-radius: 9rpx; background: #f8fafc; box-sizing: border-box; }
+.material-line-field.full { grid-column: 1 / -1; }
+.material-line-field text,.material-line-field strong { display: block; min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
+.material-line-field text { color: #64748b; font-size: 18rpx; font-weight: 800; }
+.material-line-field strong { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 900; }
 .material-table-scroll { width: 100%; }
 .material-table { min-width: 980rpx; border-radius: 10rpx; overflow: hidden; }
 .material-table-row { display: grid; grid-template-columns: 70rpx 72rpx 1.4fr 1.4fr 1.45fr 100rpx 100rpx 220rpx; min-height: 76rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; }
@@ -917,6 +965,7 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .material-detail-footer { flex: 0 0 auto; padding: 16rpx 22rpx 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .material-detail-footer text { flex: 1; min-width: 0; color: #475569; font-size: 21rpx; line-height: 1.35; word-break: break-word; }
 .material-detail-footer button { min-width: 130rpx; }
+.material-detail-confirm.readonly { background: #3f7f6a; border-color: #3f7f6a; box-shadow: none; }
 .history-panel { margin: 18rpx 0 0; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; }
 .history-tag-row { padding: 16rpx 20rpx 0; display: flex; flex-wrap: wrap; gap: 8rpx; }
 .history-panel-head { padding: 18rpx 20rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; border-bottom: 1rpx solid #e2e8f0; }
