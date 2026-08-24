@@ -236,10 +236,10 @@
                 </button>
               </view>
               <textarea v-model="inputText" class="home-input" auto-height :focus="composerFocused" placeholder="可直接上传模具 ZIP 或核算清单，导入/预览结果会在会话卡片里显示，也可以输入排产侧问题..." />
-              <view v-if="selectedFile" class="file-chip">
+              <view v-if="selectedUploadFileLabel" class="file-chip">
                 <uni-icons type="paperclip" size="16" color="#64748b" />
-                <text>{{ selectedFile.name }}</text>
-                <button @click="selectedFile = null"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
+                <text>{{ selectedUploadFileLabel }}</text>
+                <button @click="clearSelectedUploadFiles"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
               </view>
               <view class="composer-footer">
                 <view class="sheet-toggle">
@@ -481,10 +481,10 @@
           </button>
         </view>
         <textarea v-model="inputText" class="message-input" auto-height :focus="composerFocused" placeholder="输入排产人员相关问题..." @focus="onComposerFocus" @blur="onComposerBlur" />
-        <view v-if="selectedFile" class="file-chip">
+        <view v-if="selectedUploadFileLabel" class="file-chip">
           <uni-icons type="paperclip" size="16" color="#64748b" />
-          <text>{{ selectedFile.name }}</text>
-          <button @click="selectedFile = null"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
+          <text>{{ selectedUploadFileLabel }}</text>
+          <button @click="clearSelectedUploadFiles"><uni-icons type="closeempty" size="16" color="#64748b" /></button>
         </view>
         <view class="composer-footer">
           <view class="sheet-toggle">
@@ -2514,8 +2514,11 @@ const orderError = ref('')
 const orderQueryDraft = ref('')
 const orderQuery = ref('')
 const selectedFile = ref(null)
+const selectedFiles = ref([])
 const uploadType = ref('moldZip')
 const costSheetMoldBusinessType = ref('')
+const MOLD_ZIP_MAX_SELECT_COUNT = 20
+const MOLD_ZIP_UPLOAD_CONCURRENCY = 3
 const COST_SHEET_MOLD_BUSINESS_TYPES = [
   { value: 'new_mold', label: '新模' },
   { value: 'repair_modify', label: '修模改模' }
@@ -2830,8 +2833,14 @@ const plannerToolGroups = [
   }
 ]
 
+const selectedUploadFileLabel = computed(() => {
+  const files = selectedFiles.value.length ? selectedFiles.value : (selectedFile.value ? [selectedFile.value] : [])
+  if (!files.length) return ''
+  const firstName = uploadFileName(files[0])
+  return files.length > 1 ? `${firstName} 等 ${files.length} 个文件` : firstName
+})
 const canSend = computed(() => {
-  const hasFile = Boolean(selectedFile.value)
+  const hasFile = Boolean(selectedFile.value || selectedFiles.value.length)
   return Boolean(inputText.value.trim() || hasFile) && (!sending.value || (hasFile && uploadSubmitting.value))
 })
 const contentScrollable = computed(() => currentMode.value !== 'chat' || messages.value.length > 0 || loading.value || composerInputFocused.value)
@@ -3795,10 +3804,11 @@ async function createUploadSession(title = '排产人员对话') {
 }
 async function sendMessage() {
   const content = inputText.value.trim()
-  const file = selectedFile.value
-  if ((!content && !file) || (!file && sending.value) || (file && sending.value && !uploadSubmitting.value)) return
-  if (file) {
-    await uploadFileAsNewChat(file, content)
+  const files = selectedFiles.value.length ? [...selectedFiles.value] : (selectedFile.value ? [selectedFile.value] : [])
+  const hasFile = files.length > 0
+  if ((!content && !hasFile) || (!hasFile && sending.value) || (hasFile && sending.value && !uploadSubmitting.value)) return
+  if (hasFile) {
+    await uploadFilesAsNewChats(files, content)
     return
   }
   const schedulingView = schedulingViewIntentFromText(content)
@@ -3825,6 +3835,126 @@ async function sendMessage() {
     scrollToBottom()
   }
 }
+async function uploadFilesAsNewChats(files = [], content = '') {
+  const uploadFiles = files.filter(Boolean)
+  if (!uploadFiles.length) return
+  if (uploadType.value === 'moldZip' && uploadFiles.length > 1) {
+    await uploadMoldZipFilesAsSingleChat(uploadFiles, content)
+    return
+  }
+  clearSelectedUploadFiles()
+  for (let index = 0; index < uploadFiles.length; index += 1) {
+    await uploadFileAsNewChat(uploadFiles[index], index === 0 ? content : '')
+  }
+}
+async function uploadMoldZipFilesAsSingleChat(files = [], content = '') {
+  const uploadFiles = files.filter(Boolean)
+  if (!uploadFiles.length || (sending.value && !uploadSubmitting.value)) return
+  const currentUploadType = 'moldZip'
+  const currentRule = uploadFileRule(currentUploadType)
+  for (const file of uploadFiles) {
+    if (!uploadFilePath(file)) {
+      toast.error('文件路径无效，请重新选择文件')
+      return
+    }
+    if (!validateUploadFile(file, currentUploadType)) return
+  }
+  const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const firstFileName = uploadFileName(uploadFiles[0])
+  const title = uploadFiles.length > 1 ? `上传模具 ZIP：${uploadFiles.length} 套` : firstFileName.slice(0, 30)
+  activeUploadViewToken.value = uploadViewToken
+  inputText.value = ''
+  clearSelectedUploadFiles()
+  currentMode.value = 'chat'
+  sessionId.value = ''
+  messages.value = []
+  activeUploadCount.value += 1
+  sending.value = true
+  scrollToBottom()
+  let uploadSessionId = ''
+  try {
+    uploadSessionId = await createUploadSession(title || currentRule.label)
+    if (activeUploadViewToken.value === uploadViewToken) {
+      sessionId.value = uploadSessionId
+    }
+    const uploadItems = uploadFiles.map((file, index) => {
+      const fileName = uploadFileName(file)
+      return {
+        file,
+        fileName,
+        filePath: uploadFilePath(file),
+        userMessage: normalizeMessage({
+          id: `local-user-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+          role: 'user',
+          content: `${currentRule.label}：${fileName}${index === 0 && content ? `\n${content}` : ''}`,
+          createdAt: new Date().toISOString()
+        })
+      }
+    })
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      messages.value = [...messages.value, ...uploadItems.map((item) => item.userMessage)].filter(messageHasDisplayContent)
+      scrollToBottom()
+    }
+    for (const item of uploadItems) {
+      await persistMessageToSession(uploadSessionId, item.userMessage)
+    }
+    let nextUploadIndex = 0
+    const runUploadWorker = async () => {
+      while (nextUploadIndex < uploadItems.length) {
+        const item = uploadItems[nextUploadIndex]
+        nextUploadIndex += 1
+        const { filePath, fileName } = item
+        try {
+          const moldNo = moldNoFromZipFileName(fileName)
+          if (moldNo) {
+            const checkRes = await productionPlannerAiConversationApi.checkMoldZipImport(uploadSessionId, moldNo)
+            const checkData = record(checkRes.data) || {}
+            if (checkRes.code !== API_CODE_SUCCESS || checkData.allowed === false) {
+              const error = new Error(moldZipCheckErrorMessage(checkRes, moldNo))
+              error.payload = checkData
+              error.moldZipCheckFailed = true
+              throw error
+            }
+          }
+          let uploadRes = await productionPlannerAiConversationApi.importMoldZip(uploadSessionId, filePath)
+          if (uploadRes.code !== API_CODE_SUCCESS) {
+            const recoveredRes = await recoverMoldZipUploadResult(uploadSessionId, fileName).catch(() => null)
+            if (recoveredRes) uploadRes = recoveredRes
+          }
+          if (uploadRes.code !== API_CODE_SUCCESS) {
+            const error = new Error(uploadRes.message || `${currentRule.label}上传失败`)
+            error.payload = uploadRes.data
+            throw error
+          }
+          const uploadHandled = await finishMoldZipUpload(uploadRes, fileName, uploadSessionId, uploadViewToken)
+          const uploadState = extractState(uploadRes)
+          if (isCurrentUploadSession(uploadSessionId, uploadViewToken) && !uploadHandled && normalizeList(uploadState.messages).length) {
+            applySessionState(uploadState)
+          }
+        } catch (error) {
+          if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+            await appendMoldZipUploadFailureMessage(error, fileName, uploadSessionId)
+          }
+        }
+      }
+    }
+    await Promise.all(
+      Array.from(
+        { length: Math.min(MOLD_ZIP_UPLOAD_CONCURRENCY, uploadItems.length) },
+        () => runUploadWorker()
+      )
+    )
+    syncSidebarSummaries()
+  } catch (error) {
+    toast.error(error?.message || '模具 ZIP 批量导入失败')
+  } finally {
+    activeUploadCount.value = Math.max(0, activeUploadCount.value - 1)
+    if (!activeUploadCount.value) sending.value = false
+    if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
+      scrollToBottom()
+    }
+  }
+}
 function uploadFileRule(type = uploadType.value) {
   return UPLOAD_FILE_RULES[type] || UPLOAD_FILE_RULES.moldZip
 }
@@ -3849,13 +3979,18 @@ function validateUploadFile(file, type = uploadType.value) {
   toast.error(`${rule.label}仅支持 ${rule.extensions.map((ext) => `.${ext}`).join('、')} 文件`)
   return false
 }
+function clearSelectedUploadFiles() {
+  selectedFile.value = null
+  selectedFiles.value = []
+}
 function changeUploadType(type) {
   uploadType.value = type
   if (type !== 'costSheet') {
     costSheetMoldBusinessType.value = ''
   }
-  if (selectedFile.value && !isAllowedUploadFile(selectedFile.value, type)) {
-    selectedFile.value = null
+  const files = selectedFiles.value.length ? selectedFiles.value : (selectedFile.value ? [selectedFile.value] : [])
+  if (files.some((file) => !isAllowedUploadFile(file, type))) {
+    clearSelectedUploadFiles()
   }
 }
 function changeCostSheetMoldBusinessType(type) {
@@ -3927,7 +4062,7 @@ async function uploadFileAsNewChat(file, content = '') {
   const uploadViewToken = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   activeUploadViewToken.value = uploadViewToken
   inputText.value = ''
-  selectedFile.value = null
+  clearSelectedUploadFiles()
   currentMode.value = 'chat'
   sessionId.value = ''
   messages.value = [normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() })]
@@ -4699,17 +4834,22 @@ function chooseFileErrorMessage(error) {
   if (!message || /cancel|取消/i.test(message)) return ''
   return message
 }
+function uploadFileSelectCount(type = uploadType.value) {
+  return type === 'moldZip' ? MOLD_ZIP_MAX_SELECT_COUNT : 1
+}
 function chooseFileCompat() {
   return new Promise((resolve, reject) => {
+    const allowMultiple = uploadType.value === 'moldZip'
     if (isAndroidApp()) {
-      chooseAndroidFile().then(resolve).catch(reject)
+      chooseAndroidFile(allowMultiple).then(resolve).catch(reject)
       return
     }
     const rule = uploadFileRule()
     const options = {
-      count: 1,
+      count: uploadFileSelectCount(),
       type: 'file',
       extension: rule.extensions,
+      multiple: allowMultiple,
       success: resolve,
       fail: reject
     }
@@ -4724,7 +4864,7 @@ function chooseFileCompat() {
     reject(new Error('当前端不支持选择文件'))
   })
 }
-function chooseAndroidFile() {
+function chooseAndroidFile(allowMultiple = false) {
   return new Promise((resolve, reject) => {
     try {
       const main = plus.android.runtimeMainActivity()
@@ -4733,6 +4873,9 @@ function chooseAndroidFile() {
       intent.addCategory(Intent.CATEGORY_OPENABLE)
       intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       intent.setType('*/*')
+      if (allowMultiple) {
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE || 'android.intent.extra.ALLOW_MULTIPLE', true)
+      }
       const requestCode = 8139
       const previousHandler = main.onActivityResult
       let settled = false
@@ -4753,6 +4896,33 @@ function chooseAndroidFile() {
             return
           }
           plus.android.importClass(data)
+          const clipData = allowMultiple && typeof data.getClipData === 'function' ? data.getClipData() : null
+          if (clipData && typeof clipData.getItemCount === 'function' && clipData.getItemCount() > 0) {
+            plus.android.importClass(clipData)
+            const tasks = []
+            const count = Math.min(clipData.getItemCount(), uploadFileSelectCount())
+            for (let index = 0; index < count; index += 1) {
+              const item = clipData.getItemAt(index)
+              plus.android.importClass(item)
+              const itemUri = item.getUri()
+              if (itemUri) tasks.push(resolveAndroidFileUri(itemUri))
+            }
+            if (!tasks.length) {
+              finish(reject, new Error('未获取到文件路径'))
+              return
+            }
+            Promise.all(tasks)
+              .then((results) => {
+                const tempFiles = []
+                results.forEach((result) => {
+                  const resultFiles = result.tempFiles || []
+                  resultFiles.forEach((file) => tempFiles.push(file))
+                })
+                finish(resolve, { tempFiles })
+              })
+              .catch((error) => finish(reject, error))
+            return
+          }
           const uri = data.getData()
           if (!uri) {
             finish(reject, new Error('未获取到文件路径'))
@@ -4882,6 +5052,21 @@ async function normalizeChosenUploadFile(res = {}) {
     type: file.type
   }
 }
+function chosenUploadRawFiles(res = {}) {
+  const tempFiles = Array.isArray(res.tempFiles) ? res.tempFiles : []
+  if (tempFiles.length) return tempFiles
+  const tempFilePaths = Array.isArray(res.tempFilePaths) ? res.tempFilePaths : []
+  return tempFilePaths.map((path) => ({ path }))
+}
+async function normalizeChosenUploadFiles(res = {}) {
+  const rawFiles = chosenUploadRawFiles(res)
+  const files = []
+  for (const rawFile of rawFiles) {
+    const file = await normalizeChosenUploadFile({ tempFiles: [rawFile] })
+    if (file) files.push(file)
+  }
+  return files
+}
 async function chooseFile() {
   let loadingShown = false
   try {
@@ -4889,14 +5074,15 @@ async function chooseFile() {
     const res = await chooseFileCompat()
     uni.showLoading({ title: '正在处理文件...', mask: true })
     loadingShown = true
-    const file = await normalizeChosenUploadFile(res)
-    if (!file) return
-    if (!validateUploadFile(file, uploadType.value)) return
+    const normalizedFiles = await normalizeChosenUploadFiles(res)
+    const files = uploadType.value === 'moldZip' ? normalizedFiles : normalizedFiles.slice(0, 1)
+    if (!files.length) return
+    if (!files.every((file) => validateUploadFile(file, uploadType.value))) return
     if (loadingShown) {
       uni.hideLoading()
       loadingShown = false
     }
-    await uploadFileAsNewChat(file, inputText.value.trim())
+    await uploadFilesAsNewChats(files, inputText.value.trim())
   } catch (error) {
     if (loadingShown) {
       uni.hideLoading()
