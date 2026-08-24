@@ -276,6 +276,7 @@
 
     <procurement-amount-tree-popup ref="amountTreePopup" />
     <part-status-timeline-popup ref="partStatusPopup" />
+    <procurement-s10-status-popup ref="s10StatusPopup" />
 
     <ai-conversation-drawer ref="sessionDrawer" title="采购主管AI页面" :active-mode="currentMode" :items="modeItems" :sessions="localSessions" :loading="historyLoading" :error="historyError" @change="changeMode" @select-session="openHistorySession" @delete-session="deleteHistorySession">
       <template #business-tree>
@@ -594,6 +595,7 @@ import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vu
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
+import ProcurementS10StatusPopup from '../../../components/ai/ProcurementS10StatusPopup.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import {
   reconcileConversationNavigationApi,
@@ -781,6 +783,7 @@ const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
 const amountTreePopup = ref(null)
 const partStatusPopup = ref(null)
+const s10StatusPopup = ref(null)
 const selectedApproval = ref(null)
 const approvalDetail = ref({})
 const approvalInteraction = ref({})
@@ -1726,7 +1729,8 @@ function widgetStats(widget = {}) {
 }
 function isProcurementAmountTreeWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree' }
 function isPartStatusTimelineWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 's14.mold_full_chain.part_status' }
-function widgetActionLabel(widget = {}) { if (isProcurementAmountTreeWidget(widget)) return '查看明细'; if (isPartStatusTimelineWidget(widget)) return '查看流程'; return firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
+function isProcurementS10StatusWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.s10.status' }
+function widgetActionLabel(widget = {}) { if (isProcurementAmountTreeWidget(widget) || isProcurementS10StatusWidget(widget)) return '查看明细'; if (isPartStatusTimelineWidget(widget)) return '查看流程'; return firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
 function handleWidgetAction(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) {
     amountTreePopup.value?.open(widget)
@@ -1734,6 +1738,10 @@ function handleWidgetAction(widget = {}) {
   }
   if (isPartStatusTimelineWidget(widget)) {
     partStatusPopup.value?.open(widget)
+    return
+  }
+  if (isProcurementS10StatusWidget(widget)) {
+    s10StatusPopup.value?.open(widget)
     return
   }
   const action = firstText(widget.action?.mode, widget.action?.type, widget.action, widget.type).toLowerCase()

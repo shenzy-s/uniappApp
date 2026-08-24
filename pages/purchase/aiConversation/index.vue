@@ -985,6 +985,7 @@
 
     <procurement-amount-tree-popup ref="amountTreePopup" />
     <part-status-timeline-popup ref="partStatusPopup" />
+    <procurement-s10-status-popup ref="s10StatusPopup" />
 
     <uni-popup ref="sessionDrawer" type="left">
       <view class="session-drawer">
@@ -1455,6 +1456,7 @@ import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAward
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
+import ProcurementS10StatusPopup from '../../../components/ai/ProcurementS10StatusPopup.vue'
 import {
   drawingFileNameFromDisposition,
   drawingAuthHeader,
@@ -1628,6 +1630,7 @@ const publishInquiryPopup = ref(null)
 const approvalPopup = ref(null)
 const amountTreePopup = ref(null)
 const partStatusPopup = ref(null)
+const s10StatusPopup = ref(null)
 
 const statusQuery = ref('')
 const statusShipmentIndex = ref(0)
@@ -8340,8 +8343,13 @@ function isPartStatusTimelineWidget(widget = {}) {
   return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 's14.mold_full_chain.part_status'
 }
 
+function isProcurementS10StatusWidget(widget = {}) {
+  return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.s10.status'
+}
+
 function widgetActionLabel(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) return '查看明细'
+  if (isProcurementS10StatusWidget(widget)) return '查看明细'
   if (isPartStatusTimelineWidget(widget)) return '查看流程'
   const action = widgetActionValue(widget)
   if (action === 'publish_inquiry') return '发布询价'
@@ -8370,6 +8378,10 @@ function handleWidgetAction(widget = {}) {
   }
   if (isPartStatusTimelineWidget(widget)) {
     partStatusPopup.value?.open(widget)
+    return
+  }
+  if (isProcurementS10StatusWidget(widget)) {
+    s10StatusPopup.value?.open(widget)
     return
   }
   const target = widgetTodoTarget(widget)
