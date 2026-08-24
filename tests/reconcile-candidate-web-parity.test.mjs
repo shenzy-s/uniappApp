@@ -6,6 +6,20 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const utilitySource = read('pages/reconcile/utils/reconcileCandidate.js')
 const utility = await import(`data:text/javascript;base64,${Buffer.from(utilitySource).toString('base64')}`)
 
+test('standalone reconciliation candidate merge keeps the web preferred-row adjustment', () => {
+  const page = read('pages/reconcile/statement/index.vue')
+  const mergeStart = page.indexOf('function mergeCandidateRows(rows = [])')
+  const mergeEnd = page.indexOf('function candidateAmountTitle', mergeStart)
+  const mergeBlock = page.slice(mergeStart, mergeEnd)
+
+  assert.notEqual(mergeStart, -1)
+  assert.notEqual(mergeEnd, -1)
+  assert.match(mergeBlock, /const preferred = normalRows\[0\] \|\| sourceRows\[0\] \|\| \{\}/)
+  assert.match(mergeBlock, /const merged = \{[\s\S]*?\.\.\.preferred,/)
+  assert.doesNotMatch(mergeBlock, /adjustmentAmount: sourceRows\.reduce/)
+  assert.doesNotMatch(mergeBlock, /adjustmentLabel: \[\.\.\.new Set\(sourceRows/)
+})
+
 test('手机端候选流水按业务动作和方向计算退货负数', () => {
   assert.equal(utility.reconcileCandidateSignedValue({ businessAction: 'supplier_return', amountWithTax: 125.5 }, 'amountWithTax'), -125.5)
   assert.equal(utility.reconcileCandidateSignedValue({ direction: 'out', quantity: -2 }, 'quantity'), -2)
@@ -23,8 +37,9 @@ test('独立对账页隔离月结筛选字段并限制选择数量', () => {
   assert.match(page, /moldId: isMoldBatch \? candidateFilters\.moldId : undefined/)
   assert.match(page, /filterMoldId: isMoldBatch \? undefined : candidateFilters\.moldId/)
   assert.match(page, /assemblyId: isMoldBatch && includeAssembly \? candidateFilters\.assemblyId : undefined/)
-  assert.match(page, /assemblyStatus: includeAssembly \? candidateFilters\.assemblyStatus : undefined/)
+  assert.match(page, /assemblyStatus: showCandidateAssemblyStatus\.value \? candidateFilters\.assemblyStatus : undefined/)
   assert.match(page, /const showCandidateAssemblyFields = computed\(\(\) => generateForm\.bizType !== 'material'\)/)
+  assert.match(page, /const showCandidateAssemblyStatus = computed\(\(\) => generateForm\.bizType === 'part_outsource'\)/)
   assert.match(page, /showCandidateAssemblyFields\.value \? \[\{ text: '模具批次', value: 'mold_batch' \}\] : \[\]/)
   assert.match(page, /if \(generateForm\.bizType === 'material'\) generateForm\.scopeType = 'partner_month'/)
   assert.match(page, /查询未对账明细/)

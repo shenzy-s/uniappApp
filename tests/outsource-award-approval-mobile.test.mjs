@@ -21,8 +21,18 @@ test('委外采购人员使用 purchase_user 和 ERP procurementScopes', () => {
   assert.match(page, /isOutsourceOnlyBuyer/)
   assert.match(page, /roleKey\.value = 'purchase_user'/)
   assert.doesNotMatch(page, /roleKey\.value = 'outsource_manager'/)
-  assert.match(guard, /uni\.reLaunch\(\{ url: '\/pages\/login\/login' \}\)/)
-  assert.match(guard, /uni\.reLaunch\(\{ url: '\/pages\/index\/index' \}\)/)
+  assert.match(guard, /reLaunchOnce\('\/pages\/login\/login'\)/)
+  assert.match(guard, /reLaunchOnce\('\/pages\/index\/index'\)/)
+})
+
+test('委外采购价格动作在采购人员页面内打开对应待办表单', () => {
+  const page = read('pages/purchase/aiConversation/index.vue')
+  const panel = read('components/purchase/OutsourceBuyerQuoteTodoPanel.vue')
+  assert.match(page, /ref="buyerQuoteTodoPanel"/)
+  for (const actionType of ['outsource.buyer_quote.open', 'outsource.buyer_quote.submit', 'outsource.buyer_quote.send', 'outsource.final_price.open', 'outsource.final_price.submit']) {
+    assert.match(page, new RegExp(actionType.replaceAll('.', '\\.')))
+  }
+  assert.match(panel, /defineExpose\(\{ reload: loadAll, openAction \}\)/)
 })
 
 test('委外流程追踪和业务动作已迁入采购人员页面', () => {

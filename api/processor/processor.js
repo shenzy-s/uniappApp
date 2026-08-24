@@ -70,6 +70,14 @@ export const processorApi = {
     )
   },
 
+  getInvitation(invitationId) {
+    return executeRequest(
+      () => http.get(`/entrust/inquiry/invitation/${encodeURIComponent(invitationId)}`),
+      'load processor invitation failed',
+      { data: null }
+    )
+  },
+
   saveDraftQuote(invitationId, data) {
     return executeRequest(
       () => http.post(`/entrust/inquiry/invitation/${invitationId}/save-draft`, data),

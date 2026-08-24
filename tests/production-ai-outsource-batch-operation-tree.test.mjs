@@ -4,6 +4,13 @@ import { test } from 'node:test'
 
 const page = readFileSync(new URL('../pages/production/aiConversation/index.vue', import.meta.url), 'utf8')
 
+test('production AI batch outsource keeps due date to whole hour', () => {
+  assert.match(page, /计划交期小时/)
+  assert.match(page, /outsourceBatchDueHourOptions/)
+  assert.match(page, /due_date: `\$\{outsourceBatchDueDate\.value\} \$\{outsourceBatchDueHour\.value\}:00:00`/)
+  assert.match(page, /计划交期不能早于当前小时/)
+})
+
 test('production AI batch outsource renders operation rows with face and process in one leaf', () => {
   assert.match(page, /function outsourceBatchOperationTitle\(row = \{\}\)/)
   assert.match(page, /function outsourceBatchOperationDisplayTitle\(operationType = '', operationName = ''\)/)

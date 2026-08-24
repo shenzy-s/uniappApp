@@ -30,6 +30,12 @@ test("general manager mobile syncs web project tree and query entry", () => {
   assert.match(pageSource, /sendSuggestion\('查 M250238 整体进度'\)/, "bottom tool should trigger full-chain query");
 });
 
+test("general manager mobile keeps the shared fixed back button", () => {
+  assert.match(pageSource, /class="icon-btn back-btn" @click="goBack"/, "header should render the shared AI back button");
+  assert.match(pageSource, /function goBack\(\)[\s\S]*?uni\.navigateBack\(\{ delta: 1 \}\)[\s\S]*?uni\.reLaunch\(\{ url: '\/pages\/index\/index' \}\)/, "back button should return or fall back home");
+  assert.match(pageSource, /\.back-btn\s*\{[\s\S]*?position:\s*fixed/, "back button should stay fixed in the upper-left corner");
+});
+
 test("general manager mobile role queue requests the full web todo list", () => {
   assert.match(apiSource, /getRoleQueueSummary\(options\s*=\s*\{\}\)/, "role queue API should accept options");
   assert.match(apiSource, /itemLimit\s*\|\|\s*options\.limit\s*\|\|\s*200/, "role queue should default to the backend maximum item limit");

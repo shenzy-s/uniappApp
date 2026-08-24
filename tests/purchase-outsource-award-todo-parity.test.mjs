@@ -18,6 +18,7 @@ test('手机端采购人员待办展示与 Web 同源的委外定标工具', () 
   assert.match(component, /点击单据选择加工商并下单/)
   assert.match(component, /entrustInquiryApi\.pendingAwardList/)
   assert.match(inquiryApi, /\/entrust\/inquiry\/pending-award-list/)
+  assert.ok(page.indexOf('<outsource-buyer-quote-todo-panel') < page.indexOf('<outsource-award-todo-panel'))
 })
 
 test('手机端待定标卡片支持加工商比价、延期审核和正式定标审批', () => {

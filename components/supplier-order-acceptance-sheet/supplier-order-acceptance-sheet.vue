@@ -70,28 +70,34 @@
             </view>
             <view v-if="!normalizedDetails.length" class="detail-empty">暂无订单明细</view>
             <scroll-view v-else scroll-x class="readonly-table-scroll">
-              <view class="readonly-table">
-                <view class="readonly-table-row readonly-table-head">
+              <view class="readonly-table" :style="readonlyTableStyle">
+                <view class="readonly-table-row readonly-table-head" :style="readonlyTableRowStyle">
                   <text>序号</text>
                   <text>物料号</text>
                   <text>物料名称</text>
                   <text>规格/型号</text>
                   <text>材质</text>
+                  <text>已入库数量</text>
                   <text>单位</text>
-                  <text>单价</text>
+                  <text v-if="showQuoteAndOrderPrices">报价</text>
+                  <text>{{ showQuoteAndOrderPrices ? '接单价' : '单价' }}</text>
                   <text>数量</text>
                   <text>小计</text>
+                  <text>图纸</text>
                 </view>
-                <view v-for="(item, index) in normalizedDetails" :key="item.key" class="readonly-table-row">
+                <view v-for="(item, index) in normalizedDetails" :key="item.key" class="readonly-table-row" :style="readonlyTableRowStyle">
                   <text>{{ index + 1 }}</text>
                   <text>{{ displayValue(item.materialNo) }}</text>
                   <text>{{ displayValue(item.materialName) }}</text>
                   <text>{{ displayValue(item.specification) }}</text>
                   <text>{{ displayValue(item.material) }}</text>
+                  <text>{{ item.receivedQuantity }}</text>
                   <text>{{ displayValue(item.unit) }}</text>
+                  <text v-if="showQuoteAndOrderPrices">{{ displayValue(item.supplierQuotedUnitPrice) }}</text>
                   <text>{{ displayValue(item.unitPrice) }}</text>
                   <text>{{ item.quantity }}</text>
                   <text>{{ displayValue(item.subtotal) }}</text>
+                  <text>{{ item.drawingStatusLabel }}</text>
                 </view>
               </view>
             </scroll-view>
@@ -137,11 +143,51 @@
                 <text>{{ item.specification }}</text>
               </view>
               <view>
+                <text>模号</text>
+                <text>{{ item.moldNo }}</text>
+              </view>
+              <view>
+                <text>材质</text>
+                <text>{{ item.material }}</text>
+              </view>
+              <view>
+                <text>单位</text>
+                <text>{{ item.unit }}</text>
+              </view>
+              <view>
+                <text>已入库数量</text>
+                <text>{{ item.receivedQuantity }}</text>
+              </view>
+              <view v-if="showQuoteAndOrderPrices">
+                <text>报价</text>
+                <text>{{ item.supplierQuotedUnitPrice }}</text>
+              </view>
+              <view>
+                <text>{{ showQuoteAndOrderPrices ? '接单价' : '单价' }}</text>
+                <text>{{ item.unitPrice }}</text>
+              </view>
+              <view>
                 <text>数量</text>
                 <text>{{ item.quantity }}</text>
               </view>
+              <view>
+                <text>小计</text>
+                <text>{{ item.subtotal }}</text>
+              </view>
+              <view>
+                <text>图纸</text>
+                <text>{{ item.drawingStatusLabel }}</text>
+              </view>
             </view>
           </view>
+        </view>
+        <view class="form-row">
+          <text class="field-label">接单备注</text>
+          <input v-model="remark" class="field-input" placeholder="可选" />
+        </view>
+        <view class="form-row">
+          <text class="field-label">收货地址</text>
+          <input v-model="receiveAddress" class="field-input" placeholder="请确认收货地址" />
         </view>
         </template>
         <view class="body-bottom-space" />
@@ -192,9 +238,12 @@ const props = defineProps({
 const emit = defineEmits(['accept', 'reject', 'ship'])
 
 const DEFAULT_BUYER_COMPANY_NAME = '青岛瑞利杰金属有限公司'
+const DEFAULT_RECEIVE_ADDRESS = '青岛城阳区政府'
 
 const popup = ref(null)
 const promisedDeliveryDate = ref('')
+const remark = ref('')
+const receiveAddress = ref('')
 
 const orderNumber = computed(() => firstText(
   props.order.orderNo,
@@ -294,17 +343,36 @@ const totalQuantityText = computed(() => {
   return formatQuantity(total)
 })
 
+const showQuoteAndOrderPrices = computed(() => priceDisplayMode(props.order) === 'quote_and_order_price')
+const readonlyTableStyle = computed(() => ({
+  width: showQuoteAndOrderPrices.value ? '1760rpx' : '1630rpx'
+}))
+const readonlyTableRowStyle = computed(() => ({
+  gridTemplateColumns: showQuoteAndOrderPrices.value
+    ? '80rpx 170rpx 190rpx 260rpx 120rpx 130rpx 100rpx 130rpx 130rpx 110rpx 140rpx 160rpx'
+    : '80rpx 170rpx 190rpx 260rpx 120rpx 130rpx 100rpx 130rpx 110rpx 140rpx 160rpx'
+}))
+
 const normalizedDetails = computed(() => props.details.map((item, index) => ({
   key: firstText(item.id, item.purchaseOrderDetailId, item.purchase_order_detail_id, `${index}`),
   materialName: firstText(item.materialName, item.material_name, item.partName, item.part_name, '未命名物料'),
   materialNo: firstText(item.materialNo, item.material_no, item.partNo, item.part_no),
+  moldNo: firstText(item.moldNo, item.mold_no, '-'),
   specification: firstText(item.specification, item.spec, item.model, '-'),
   material: firstText(item.material, item.materialGrade, item.material_grade, item.grade, '-'),
   unit: firstText(item.unit, item.unitName, item.unit_name, '-'),
   unitPrice: moneyText(item.unitPrice ?? item.unit_price ?? item.price),
+  supplierQuotedUnitPrice: moneyText(item.supplierQuotedUnitPrice ?? item.supplier_quoted_unit_price),
   quantityRaw: item.quantity ?? item.purchaseQuantity ?? item.purchase_quantity,
   quantity: formatQuantity(item.quantity ?? item.purchaseQuantity ?? item.purchase_quantity),
-  subtotal: moneyText(item.amountWithTax ?? item.amount_with_tax ?? item.totalAmount ?? item.total_amount ?? item.subtotal)
+  receivedQuantity: formatQuantity(item.receivedQuantity ?? item.received_quantity ?? item.inboundQuantity ?? item.inbound_quantity),
+  subtotal: moneyText(item.amountWithTax ?? item.amount_with_tax ?? item.totalAmount ?? item.total_amount ?? item.subtotal),
+  drawingStatusLabel: firstText(
+    item.drawingStatusLabel,
+    item.drawing_status_label,
+    item.drawingStatus === 'has_drawing' || item.drawing_status === 'has_drawing' ? '有图' : '',
+    '无图'
+  )
 })))
 
 function firstText(...values) {
@@ -361,6 +429,44 @@ function displayValue(value) {
   return firstText(value, '-')
 }
 
+function priceDisplayMode(source = {}) {
+  const value = source.pricingDisplayMode ?? source.pricing_display_mode
+  return value === 'quote_and_order_price' ? value : 'order_price_only'
+}
+
+function orderReceiveAddress(order = {}) {
+  const payload = recordValue(order.payload)
+  const nestedOrder = recordValue(order.order)
+  const nestedPayload = recordValue(nestedOrder.payload)
+  return firstText(
+    order.receiveAddress,
+    order.receive_address,
+    order.receiveAddressSnapshot,
+    order.receive_address_snapshot,
+    order.receiverAddress,
+    order.receiver_address,
+    payload.receiveAddress,
+    payload.receive_address,
+    payload.receiveAddressSnapshot,
+    payload.receive_address_snapshot,
+    payload.receiverAddress,
+    payload.receiver_address,
+    nestedOrder.receiveAddress,
+    nestedOrder.receive_address,
+    nestedOrder.receiveAddressSnapshot,
+    nestedOrder.receive_address_snapshot,
+    nestedOrder.receiverAddress,
+    nestedOrder.receiver_address,
+    nestedPayload.receiveAddress,
+    nestedPayload.receive_address,
+    nestedPayload.receiveAddressSnapshot,
+    nestedPayload.receive_address_snapshot,
+    nestedPayload.receiverAddress,
+    nestedPayload.receiver_address,
+    DEFAULT_RECEIVE_ADDRESS
+  )
+}
+
 function open() {
   promisedDeliveryDate.value = formatDate(firstText(
     props.order.promisedDeliveryDate,
@@ -369,6 +475,8 @@ function open() {
     props.order.supplier_promised_delivery_date,
     requiredDate.value
   ))
+  remark.value = ''
+  receiveAddress.value = orderReceiveAddress(props.order)
   popup.value?.open?.('bottom')
 }
 
@@ -392,7 +500,9 @@ function submitAccept() {
     return
   }
   emit('accept', {
-    promisedDeliveryDate: promisedDeliveryDate.value
+    promisedDeliveryDate: promisedDeliveryDate.value,
+    remark: remark.value,
+    receiveAddress: receiveAddress.value
   })
 }
 
@@ -412,6 +522,7 @@ defineExpose({ open, close })
 .readonly-row { display:grid; grid-template-columns:160rpx minmax(0, 1fr); align-items:center; gap:12rpx; }
 .readonly-row .field-label { margin:0; }
 .field-value { min-width:0; padding:16rpx 18rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f1f5f9; color:#334155; font-size:25rpx; overflow-wrap:anywhere; }
+.field-input { height:72rpx; min-height:72rpx; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; color:#0f172a; font-size:25rpx; box-sizing:border-box; }
 .readonly-summary { margin:22rpx 24rpx 0; padding:22rpx; border:1rpx solid #b8c9c5; border-radius:14rpx; background:#f8fbfa; }
 .readonly-summary-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16rpx; }
 .readonly-summary-head > view:first-child { flex:1; min-width:0; display:grid; gap:6rpx; }
@@ -436,8 +547,8 @@ defineExpose({ open, close })
 .readonly-amounts text { color:#475569; font-size:20rpx; font-weight:800; }
 .readonly-amounts text:last-child { margin-left:auto; color:#0f172a; font-size:23rpx; font-weight:900; }
 .readonly-table-scroll { margin-top:14rpx; width:100%; border:1rpx solid #dbe4ef; border-radius:12rpx; box-sizing:border-box; }
-.readonly-table { width:1420rpx; background:#fff; }
-.readonly-table-row { min-height:62rpx; display:grid; grid-template-columns:80rpx 170rpx 190rpx 280rpx 130rpx 100rpx 130rpx 110rpx 160rpx; border-bottom:1rpx solid #dbe4ef; }
+.readonly-table { background:#fff; }
+.readonly-table-row { min-height:62rpx; display:grid; border-bottom:1rpx solid #dbe4ef; }
 .readonly-table-row:last-child { border-bottom:0; }
 .readonly-table-row text { min-width:0; padding:14rpx 12rpx; border-right:1rpx solid #dbe4ef; color:#334155; font-size:21rpx; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
 .readonly-table-row text:last-child { border-right:0; }

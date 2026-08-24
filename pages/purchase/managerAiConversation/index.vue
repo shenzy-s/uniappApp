@@ -3,6 +3,7 @@
     <workbench-reminder />
 
     <view class="chat-head">
+      <button class="icon-btn back-btn" @click="goBack"><uni-icons type="left" size="22" color="#334155" /></button>
       <button class="icon-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
       <view class="chat-title-wrap">
         <text class="chat-title">{{ pageTitle }}</text>
@@ -19,6 +20,18 @@
           <view class="page-title-row">
             <text class="view-title">采购主管待办事项</text>
           </view>
+
+          <purchase-manager-exception-workbench
+            :items="managerExceptionRows"
+            :archived-items="managerExceptionArchivedRows"
+            :launch-orders="managerExceptionLaunchOrders"
+            :loading="managerExceptionLoading"
+            :error="managerExceptionError"
+            :warning="managerExceptionWarning"
+            :submitting-key="managerExceptionSubmittingKey"
+            @refresh="loadManagerExceptionTodos()"
+            @submit="submitManagerExceptionApproval"
+          />
 
           <view class="panel web-todo-panel">
             <view class="panel-head">
@@ -273,6 +286,8 @@
 
     <view v-if="currentMode === PAGE_MODE.CHAT && (messages.length || activeReconcileConversation)" class="input-bar"><view class="textbox"><textarea v-model="inputText" class="message-input" auto-height :adjust-position="true" maxlength="-1" confirm-type="send" placeholder="输入采购主管相关问题..." @confirm="sendMessage" /></view><button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button></view>
 
+    <procurement-amount-tree-popup ref="amountTreePopup" />
+
     <ai-conversation-drawer ref="sessionDrawer" title="采购主管AI页面" :active-mode="currentMode" :items="modeItems" :sessions="localSessions" :loading="historyLoading" :error="historyError" @change="changeMode" @select-session="openHistorySession" @delete-session="deleteHistorySession">
       <template #business-tree>
         <procurement-project-tree
@@ -465,7 +480,7 @@
             <view :class="['reconcile-chain-summary', { 'reconcile-chain-summary--disputed': reconcilePreviewRowDispute(reconcileChainRow || {}) }]">
               <view><text>物料/零件</text><text>{{ reconcileChainSubject }}</text></view>
               <view><text>模具/组装</text><text>{{ reconcileChainMoldAssembly }}</text></view>
-              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '含税金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
+              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '当前最终金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount"><text>异议后金额</text><text>{{ formatReconcileAmount(reconcilePreviewRowDispute(reconcileChainRow || {}).proposedAmount, reconcilePreviewCurrency(reconcileChainRow || {})) }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})"><text>异议状态</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).statusLabel }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.reason"><text>异议说明</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).reason }}</text></view>
@@ -508,7 +523,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>采购明细</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
+    <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><view v-if="outsourceApprovalPricing" class="outsource-pricing-wrap"><text class="detail-section-title">委外价格审批依据（内部可见）</text><OutsourcePricingDetail :data="outsourceApprovalPricing" /></view><view v-else-if="isOutsourceApprovalRow(selectedApproval || {}) && outsourceApprovalPricingError" class="state-card error">{{ outsourceApprovalPricingError }}</view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>采购明细</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
 
     <uni-popup ref="approvalMaterialPopup" type="bottom">
       <view class="material-detail-popup">
@@ -517,26 +532,32 @@
           <button @click="approvalMaterialPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
         </view>
         <scroll-view scroll-y class="material-detail-scroll">
-          <view v-if="!approvalMaterialCount" class="state-card empty">当前审批单暂未返回采购明细。</view>
-          <view v-for="(section, sectionIndex) in approvalMaterialSections" v-else :key="`material-section-${sectionIndex}`" class="material-section">
-            <view class="material-section-head"><text>{{ materialSectionTitle(section) }}</text><text>{{ materialSectionRows(section).length }} 条</text></view>
-            <view v-for="(row, rowIndex) in materialSectionRows(section)" :key="materialRowKey(row, rowIndex)" class="material-row-card">
-              <view class="material-row-head">
-                <view><text class="material-row-name">{{ materialValue(row, 'materialName', 'material_name', 'itemName', 'item_name') || `物料 ${rowIndex + 1}` }}</text><text class="material-row-code">{{ materialValue(row, 'materialNo', 'material_no', 'itemCodeFull', 'item_code_full') || '-' }}</text></view>
-                <text class="material-seq">{{ materialValue(row, 'seq', 'rowIndex', 'row_index') || rowIndex + 1 }}</text>
-              </view>
-              <view class="material-meta-grid">
-                <view v-if="materialMoldNo(row)"><text>模具号</text><text>{{ materialMoldNo(row) }}</text></view>
-                <view><text>材质</text><text>{{ materialValue(row, 'materialMark', 'material_mark', 'material') || '-' }}</text></view>
-                <view><text>规格</text><text>{{ materialValue(row, 'specification', 'spec', 'specRaw', 'spec_raw') || '-' }}</text></view>
-                <view><text>数量</text><text>{{ materialValue(row, 'quantity', 'qty') || '-' }}</text></view>
-                <view><text>供应商</text><text>{{ materialValue(row, 'supplierName', 'supplier_name', 'supplier') || '-' }}</text></view>
-                <view v-if="materialQuoteUnitPrice(row)"><text>报价单价</text><text class="material-price">{{ materialQuoteUnitPrice(row) }}</text></view>
-                <view v-if="materialQuoteTotalPrice(row)"><text>报价总计</text><text class="material-price">{{ materialQuoteTotalPrice(row) }}</text></view>
-              </view>
-              <view v-if="materialValue(row, 'statusLabel', 'status_label', 'status')" class="material-status"><text>状态</text><text>{{ materialValue(row, 'statusLabel', 'status_label', 'status') }}</text></view>
-            </view>
+          <view v-if="outsourceApprovalPricing" class="outsource-pricing-wrap">
+            <text class="detail-section-title">委外价格审批依据（内部可见）</text>
+            <OutsourcePricingDetail :data="outsourceApprovalPricing" />
           </view>
+          <view v-else-if="outsourceApprovalPricingError" class="state-card error">{{ outsourceApprovalPricingError }}</view>
+          <view v-if="!approvalMaterialCount" class="state-card empty">当前审批单暂未返回采购明细。</view>
+          <template v-else>
+            <view class="purchase-summary-grid">
+              <view v-for="entry in approvalPurchaseSummaryEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view>
+            </view>
+            <view v-for="(section, sectionIndex) in approvalMaterialSections" :key="`material-section-${sectionIndex}`" class="material-section">
+              <view class="material-section-head"><text>采购明细</text><text>共 {{ materialSectionRows(section).length }} 条</text></view>
+              <view v-for="(row, rowIndex) in materialSectionRows(section)" :key="materialRowKey(row, rowIndex)" class="material-row-card">
+                <view class="material-row-head">
+                  <view><text class="material-row-name">{{ materialRowName(row, rowIndex) }}</text><text class="material-row-code">{{ materialRowCode(row) }}</text></view>
+                  <text class="material-seq">{{ materialRowSequence(row, rowIndex) }}</text>
+                </view>
+                <view class="material-meta-grid">
+                  <view v-for="column in materialDetailColumns(section)" :key="materialColumnKey(column)" :class="{ 'material-meta-wide': materialColumnWide(column) }">
+                    <text>{{ materialColumnLabel(column) }}</text>
+                    <text>{{ materialCellDisplay(row, column) }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </template>
         </scroll-view>
       </view>
     </uni-popup>
@@ -549,6 +570,7 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
+import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import {
   isProcurementProjectSessionSummary,
   procurementProjectTreeApi
@@ -587,7 +609,9 @@ import { useProcurementProjectTree } from '../hooks/useProcurementProjectTree'
 import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
+import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import PurchaseManagerExceptionWorkbench from '../../../components/purchase-manager-exception-workbench/purchase-manager-exception-workbench.vue'
 import {
   reconcileConversationNavigationApi,
   reconcileStatementReferenceKey
@@ -607,6 +631,7 @@ import {
 } from '../utils/reconcileCandidate'
 import {
   latestReconcileDispute,
+  reconcileDetailCurrentAmount,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
   reconcileWholeStatementRequestedFinalAmount
@@ -620,6 +645,8 @@ import {
   reconcileDocumentChainNodeTitle
 } from '../utils/reconcileDocumentChain'
 import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
+import { entrustInquiryApi } from '@/api/entrust/inquiry'
+import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [
@@ -629,28 +656,30 @@ const modeItems = [
 ]
 const purchaseManagerPromptGroups = [
   {
-    title: '项目对话',
+    title: '项目全流程查询',
     prompts: [
-      '问一下青岛韩跃 M250238-P4 这单接不接',
-      '订单 PO20260716007 货发了吗？',
-      '订单 PO20260716007 的物流单号是多少？'
-    ]
-  },
-  {
-    title: '通用对话',
-    prompts: [
-      '我要拆单',
-      '说明一下待接单和催单中的区别'
+      '查询 M250238 项目总览'
     ]
   },
   {
     title: '采购状态查询',
     prompts: [
-      '查一下 M250238-P4 的钢料采购状态',
-      '查看 M250238-P4 的采购订单到货进度',
-      '青岛韩跃当前有哪些未完成订单？',
-      '查看我负责的待接单采购订单',
-      '哪些钢料订单交期临近？'
+      '查 M250238-P4 采购状态',
+      '查看我负责的采购订单'
+    ]
+  },
+  {
+    title: '金额与费用查询',
+    prompts: [
+      '查询 M250238 项目总金额'
+    ]
+  },
+  {
+    title: '零件状态查询',
+    prompts: [
+      '查 M250238-P4 U2-13 当前状态',
+      '查 M250238-P4 U2-13 供应商及交期',
+      'M250238-P4 U2-13 会不会延期？'
     ]
   },
   {
@@ -658,12 +687,12 @@ const purchaseManagerPromptGroups = [
     prompts: [
       '查看仓库列表',
       '查 M250238-P4 在哪些仓库，有多少库存',
-      '查看物料库 M250238-P4 的零件明细',
-      '查看半成品库 M250238-P4 的库存明细'
+      '查看物料库 M250238-P4 的零件明细'
     ]
   }
 ]
 const REFRESH_INTERVAL = 60 * 1000
+const MANAGER_EXCEPTION_REFRESH_INTERVAL = 12 * 1000
 const toast = useToast()
 const {
   projectTree,
@@ -699,6 +728,18 @@ const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
 const approvalErrorCode = ref('')
+const managerExceptionRows = ref([])
+const managerExceptionArchivedRows = ref([])
+const managerExceptionLaunchOrders = ref([])
+const managerExceptionLoading = ref(false)
+const managerExceptionError = ref('')
+const managerExceptionWarning = ref('')
+const managerExceptionSubmittingKey = ref('')
+let managerExceptionRefreshing = false
+let managerExceptionPollTimer = null
+let managerExceptionAuthorized = false
+let managerExceptionPageVisible = false
+let managerExceptionConfirming = false
 const roleTaskRows = ref([])
 const roleTaskLoading = ref(false)
 const roleTaskError = ref('')
@@ -765,8 +806,11 @@ const reconcileChainPopup = ref(null)
 const reconcileWorkflowRejectPopup = ref(null)
 const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
+const amountTreePopup = ref(null)
 const selectedApproval = ref(null)
 const approvalDetail = ref({})
+const outsourceApprovalPricing = ref(null)
+const outsourceApprovalPricingError = ref('')
 const approvalInteraction = ref({})
 const approvalComment = ref('')
 const detailLoading = ref(false)
@@ -921,7 +965,9 @@ const reconcileChainMoldAssembly = computed(() => [
   firstText(reconcileChainRow.value?.assemblyNo, reconcileChainRow.value?.assembly_no)
 ].filter(Boolean).join(' / ') || '-')
 const reconcileChainAmount = computed(() => formatReconcileAmount(
-  reconcileChainRow.value?.amountWithTax ?? reconcileChainRow.value?.amount_with_tax ?? 0,
+  reconcilePreviewRowDispute(reconcileChainRow.value || {})?.hasAmount
+    ? reconcilePreviewRowDispute(reconcileChainRow.value || {}).originalAmount
+    : reconcilePreviewRowAmount(reconcileChainRow.value || {}),
   reconcilePreviewCurrency(reconcileChainRow.value || {})
 ))
 const reconcileChainFlowLabel = computed(() => reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → '))
@@ -1142,6 +1188,7 @@ const approvalMaterialSubtitle = computed(() => {
   )
   return [orderNo, moldNo ? `模具 ${moldNo}` : ''].filter(Boolean).join(' · ')
 })
+const approvalPurchaseSummaryEntries = computed(() => purchaseContextSummaryEntries())
 const approvalNodes = computed(() => normalizeList(approvalDetail.value.nodes || approvalDetail.value.workflow?.nodes))
 const approvalRecords = computed(() => normalizeList(approvalDetail.value.records || approvalDetail.value.workflow?.records))
 const commentRequired = computed(() => Boolean(approvalInteraction.value.commentRequired || approvalInteraction.value.comment_required))
@@ -1165,6 +1212,7 @@ const approvalActionDisabled = computed(() => (
   detailLoading.value ||
   actionLoading.value ||
   detailStale.value ||
+  (isOutsourceApprovalRow(selectedApproval.value || {}) && (!outsourceApprovalPricing.value || outsourceApprovalPricingError.value)) ||
   (approvalVersionRequired.value && !approvalVersion.value) ||
   !canOpenApproval(selectedApproval.value || {})
 ))
@@ -1266,18 +1314,23 @@ function selectedOrderAction(row = {}) { return matchingApproval(row) ? '可进�
 function orderTraceGroupExpanded(key) { return expandedOrderGroups.value[key] !== false }
 function toggleOrderTraceGroup(key) { expandedOrderGroups.value = { ...expandedOrderGroups.value, [key]: !orderTraceGroupExpanded(key) } }
 function selectOrder(row, index) { selectedOrderKey.value = orderKey(row, index) }
-function normalizeMessage(raw = {}) { const role = firstText(raw.role, raw.type, 'assistant'); return { role: role.includes('user') ? 'user' : 'assistant', content: firstText(raw.content, raw.text, raw.message), createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()), widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets) } }
+function normalizeMessage(raw = {}) { const role = firstText(raw.role, raw.type, 'assistant'); const meta = record(raw.metadata || raw.meta); return { role: role.includes('user') ? 'user' : 'assistant', content: firstText(raw.content, raw.text, raw.message), createdAt: firstText(raw.createdAt, raw.created_at, raw.time, raw.timestamp, new Date().toISOString()), widgets: normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || meta.widgets) } }
 function messageKey(message, index) { return `${message.createdAt || index}-${index}` }
 function widgetKey(widget = {}, index = 0) { return `${firstText(widget.id, widget.key, widget.type, widget.title, 'widget')}-${index}` }
 function widgetTitle(widget = {}) { return firstText(widget.title, widget.name, widget.type, '结果明细') }
 function widgetSubtitle(widget = {}) { return firstText(widget.subtitle, widget.summary, widget.description) }
-function widgetBadges(widget = {}) { const data = record(widget.data); return normalizeList(widget.badges || widget.tags || data.badges || data.tags).map((item) => firstText(item.label, item.value, item)).filter(Boolean).slice(0, 6) }
+function widgetBadges(widget = {}) { if (isProcurementAmountTreeWidget(widget)) return ['实时数据']; const data = record(widget.data); return normalizeList(widget.badges || widget.tags || data.badges || data.tags).map((item) => firstText(item.label, item.value, item)).filter(Boolean).slice(0, 6) }
 function widgetStats(widget = {}) {
   const data = record(widget.data)
   return normalizeList(widget.stats || data.stats).map((item) => ({ label: firstText(item.label, item.name), value: firstText(item.value, item.count, item.text) })).filter((item) => item.label && item.value).slice(0, 6)
 }
-function widgetActionLabel(widget = {}) { return firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
+function isProcurementAmountTreeWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree' }
+function widgetActionLabel(widget = {}) { return isProcurementAmountTreeWidget(widget) ? '查看明细' : firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
 function handleWidgetAction(widget = {}) {
+  if (isProcurementAmountTreeWidget(widget)) {
+    amountTreePopup.value?.open(widget)
+    return
+  }
   const action = firstText(widget.action?.mode, widget.action?.type, widget.action, widget.type).toLowerCase()
   if (/order|trace|purchase/.test(action)) currentMode.value = PAGE_MODE.ORDER
 }
@@ -1294,10 +1347,13 @@ function approvalRecordTitle(item = {}) { return firstText(item.nodeName, item.n
 function approvalRecordMeta(item = {}) { const parts = []; const approver = firstText(item.approverName, item.approver_name, item.actionUserName, item.action_user_name); const time = firstText(item.actionTime, item.action_time, item.updatedAt, item.updated_at, item.createdAt, item.created_at); if (approver) parts.push(`处理人：${approver}`); if (time) parts.push(`时间：${formatDate(time)}`); return parts.join(' · ') || '暂无处理信息' }
 function approvalRecordComment(item = {}) { return firstText(item.comment, item.opinion, item.remark) }
 const APPROVAL_BUSINESS_TYPE_LABELS = Object.freeze({
-  design_order: '设计订单',
+  design_order: '设计采购申请',
+  purchase_request: '采购申请',
   outsource_order: '委外订单',
   outsource_order_approval: '委外订单'
 })
+const APPROVAL_URGENCY_LABELS = Object.freeze({ normal: '普通', urgent: '加急', very_urgent: '特急' })
+const APPROVAL_SUMMARY_STATUS_LABELS = Object.freeze({ ...WORKFLOW_STATUS_LABELS, pending: '审批中' })
 const APPROVAL_PROCESS_LABELS = Object.freeze({ design_new_model_approval: '设计新模审批', design_modify_model_approval: '设计改模审批', outsource_order_approval: '委外订单审批' })
 function approvalDetailValue(detail = {}, ...keys) {
   const request = record(detail.request)
@@ -1342,16 +1398,108 @@ function isPurchaseMaterialSection(section = {}) {
   if (/审批流程|流程节点|审批历史/.test(title)) return false
   return materialSectionRows(section).some((row) => firstText(row.materialNo, row.material_no, row.materialName, row.material_name, row.itemCodeFull, row.item_code_full))
 }
-function materialValue(row = {}, ...keys) { return firstText(...keys.map((key) => row[key])) }
-function formatApprovalPrice(value) {
-  if (value === undefined || value === null || String(value).trim() === '') return ''
-  const amount = Number(value)
-  return Number.isFinite(amount) ? `¥${amount.toFixed(2)}` : firstText(value)
+function objectValue(source = {}, ...keys) {
+  for (const key of keys) {
+    const value = source[key]
+    if (value !== undefined && value !== null && String(value).trim() !== '') return value
+  }
+  return undefined
 }
-function materialMoldNo(row = {}) { return materialValue(row, 'moldCode', 'mold_code', 'moldNo', 'mold_no') }
-function materialQuoteUnitPrice(row = {}) { return formatApprovalPrice(materialValue(row, 'quoteUnitPrice', 'quote_unit_price', 'quotedUnitPrice', 'quoted_unit_price')) }
-function materialQuoteTotalPrice(row = {}) { return formatApprovalPrice(materialValue(row, 'quoteTotalPrice', 'quote_total_price', 'quotedTotalPrice', 'quoted_total_price')) }
+function materialValue(row = {}, ...keys) { return firstText(...keys.map((key) => row[key])) }
+function snakeCaseKey(key = '') { return String(key).replace(/([A-Z])/g, '_$1').toLowerCase() }
+function materialSectionColumns(section = {}) {
+  const columns = normalizeList(section.columns)
+  if (columns.length) return columns
+  return [
+    { key: 'seq', label: '序号' },
+    { key: 'materialNo', label: '编码' },
+    { key: 'materialName', label: '名称' },
+    { key: 'materialMark', label: '材质' },
+    { key: 'specification', label: '规格' },
+    { key: 'quantity', label: '数量' },
+    { key: 'accountingUnitPrice', label: '内部核算单价' },
+    { key: 'accountingAmount', label: '核算金额' },
+    { key: 'calculationProcess', label: '计算过程' },
+    { key: 'totalAmount', label: '总价' },
+    { key: 'remark', label: '备注' }
+  ]
+}
+function materialColumnKey(column = {}) { return firstText(column.key, column.prop, column.field, column.name) }
+function materialColumnLabel(column = {}) { return firstText(column.label, column.title, materialColumnKey(column), '字段') }
+function materialDetailColumns(section = {}) {
+  const hidden = new Set(['seq', 'materialNo', 'materialName', 'statusLabel', 'supplierName'])
+  return materialSectionColumns(section).filter((column) => !hidden.has(materialColumnKey(column)))
+}
+function materialCellRawValue(row = {}, column = {}) {
+  const key = materialColumnKey(column)
+  return objectValue(row, key, snakeCaseKey(key))
+}
+function materialCellDisplay(row = {}, column = {}) {
+  const value = materialCellRawValue(row, column)
+  if (value === undefined) return '-'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+function materialColumnWide(column = {}) {
+  return /calculation|process|remark|description/i.test(materialColumnKey(column)) || /计算过程|备注|说明/.test(materialColumnLabel(column))
+}
+function materialRowName(row = {}, index = 0) { return materialValue(row, 'materialName', 'material_name', 'itemName', 'item_name') || `物料 ${index + 1}` }
+function materialRowCode(row = {}) { return materialValue(row, 'materialNo', 'material_no', 'itemCodeFull', 'item_code_full') || '-' }
+function materialRowSequence(row = {}, index = 0) { return firstText(row.seq, row.rowIndex, row.row_index, index + 1) }
 function materialRowKey(row = {}, index = 0) { return `${firstText(row.id, row.detailId, row.detail_id, row.materialNo, row.material_no, 'material')}-${index}` }
+function approvalContextValue(...keys) {
+  const widget = record(approvalDetail.value.detailWidget || approvalDetail.value.detail_widget)
+  const detail = record(approvalDetail.value)
+  const request = record(detail.request)
+  const task = record(detail.task)
+  const roots = [
+    record(approvalInteraction.value.values),
+    record(widget.data),
+    record(request.businessData || request.business_data),
+    record(task.businessData || task.business_data),
+    record(detail.businessData || detail.business_data),
+    record(detail.payload),
+    request,
+    task,
+    detail,
+    record(selectedApproval.value)
+  ]
+  for (const root of roots) {
+    const value = objectValue(root, ...keys)
+    if (value !== undefined) return value
+  }
+  return undefined
+}
+function summaryDisplay(value, fallback = '-') {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback
+  return String(value)
+}
+function purchaseContextSummaryEntries() {
+  const rows = approvalMaterialSections.value.flatMap((section) => materialSectionRows(section))
+  const totalQuantity = rows.reduce((total, row) => {
+    const value = Number(objectValue(row, 'quantity', 'qty'))
+    return total + (Number.isFinite(value) ? value : 0)
+  }, 0)
+  const pendingNode = approvalNodes.value.find((node) => workflowRawStatus(node) === 'pending')
+  const businessType = summaryDisplay(approvalContextValue('businessType', 'business_type'), '')
+  const urgency = summaryDisplay(approvalContextValue('urgencyLevel', 'urgency_level', 'urgentLevel', 'urgent_level'), 'normal').toLowerCase()
+  const status = summaryDisplay(approvalContextValue('status', 'taskStatus', 'task_status'), '').toLowerCase()
+  const entries = [
+    ['requestNo', '申请单号', approvalContextValue('requestNo', 'request_no', 'businessNo', 'business_no') ?? (selectedApproval.value ? approvalNo(selectedApproval.value) : undefined)],
+    ['title', '申请标题', approvalContextValue('requestTitle', 'request_title', 'title', 'summary') ?? approvalTitle(selectedApproval.value || {})],
+    ['applicant', '申请人', approvalContextValue('applicantName', 'applicant_name', 'submitterName', 'submitter_name', 'createdByName', 'created_by_name')],
+    ['department', '申请部门', approvalContextValue('departmentName', 'department_name', 'deptName', 'dept_name', 'department')],
+    ['estimatedAmount', '预估金额', approvalContextValue('estimatedAmount', 'estimated_amount', 'estimateAmount', 'estimate_amount', 'totalAmount', 'total_amount')],
+    ['expectedDate', '期望到货日期', approvalContextValue('expectedDate', 'expected_date', 'expectArrivalDate', 'expect_arrival_date')],
+    ['businessType', '业务类型', APPROVAL_BUSINESS_TYPE_LABELS[businessType] || businessType],
+    ['urgency', '加急状态', APPROVAL_URGENCY_LABELS[urgency] || urgency],
+    ['totalQuantity', '总数量', approvalContextValue('totalQuantity', 'total_quantity') ?? (totalQuantity || rows.length)],
+    ['currentNode', '当前节点', pendingNode ? workflowNodeTitle(pendingNode) : approvalContextValue('nodeName', 'node_name', 'currentNodeName', 'current_node_name')],
+    ['status', '审批状态', APPROVAL_SUMMARY_STATUS_LABELS[status] || status],
+    ['remark', '备注', approvalContextValue('remark', 'comment', 'opinion')]
+  ]
+  return entries.map(([key, label, value]) => ({ key, label, value: summaryDisplay(value) }))
+}
 function openPurchaseDetails() { approvalMaterialPopup.value?.open('bottom') }
 
 function extractApprovalState(response) { const data = record(response?.data); const nested = record(data.data); return record(response?.state?.approvalState || response?.state?.approval_state || data.approvalState || data.approval_state || nested.approvalState || nested.approval_state) }
@@ -2175,7 +2323,8 @@ function reconcilePreviewRowTitle(row = {}) {
   )
 }
 function reconcilePreviewRowAmount(row = {}) {
-  return Number(row.amountWithTax ?? row.amount_with_tax) || 0
+  return reconcileDetailCurrentAmount(normalizedReconcilePreview.value, row)
+    ?? (Number(row.amountWithTax ?? row.amount_with_tax) || 0)
 }
 function reconcilePreviewRowDispute(row = {}) {
   return reconcileDisputeLineComparison(normalizedReconcilePreview.value, row)
@@ -2764,8 +2913,116 @@ async function generateReconcileSelection() {
   }
 }
 
+async function loadManagerExceptionTodos(options = {}) {
+  const silent = options.silent === true
+  if (managerExceptionRefreshing || (silent && managerExceptionSubmittingKey.value && options.force !== true)) return false
+  managerExceptionRefreshing = true
+  if (!silent) managerExceptionLoading.value = true
+  try {
+    const [todoResult, optionResult] = await Promise.allSettled([
+      purchaseAiWorkbenchApi.listProductionExceptionTodos(),
+      purchaseAiWorkbenchApi.listProductionExceptionLaunchOptions()
+    ])
+
+    if (todoResult.status === 'fulfilled' && todoResult.value?.code === API_CODE_SUCCESS) {
+      managerExceptionRows.value = normalizeList(todoResult.value.data?.items)
+      managerExceptionArchivedRows.value = normalizeList(todoResult.value.data?.archivedItems)
+      managerExceptionError.value = ''
+    } else if (!silent) {
+      managerExceptionError.value = todoResult.status === 'rejected'
+        ? (todoResult.reason?.message || '供应商异常待办读取失败，请重试。')
+        : (todoResult.value?.message || '供应商异常待办读取失败，请重试。')
+    }
+
+    if (optionResult.status === 'fulfilled' && optionResult.value?.code === API_CODE_SUCCESS) {
+      managerExceptionLaunchOrders.value = normalizeList(optionResult.value.data?.orders)
+      managerExceptionWarning.value = ''
+    } else {
+      managerExceptionWarning.value = '可调整的供应商/采购单读取失败，当前审批仅可保留原业务绑定。'
+    }
+    return todoResult.status === 'fulfilled' && todoResult.value?.code === API_CODE_SUCCESS
+  } finally {
+    if (!silent) managerExceptionLoading.value = false
+    managerExceptionRefreshing = false
+  }
+}
+
+function managerExceptionConfirmation(card = {}, payload = {}) {
+  const exceptionNo = card.exceptionNo || card.exceptionId || '当前异常'
+  if (payload.approvalDecision === 'reject') {
+    return `确认驳回异常单 ${exceptionNo}？驳回后将返回采购处理阶段。`
+  }
+  const amount = payload.approvedAmount === undefined
+    ? '沿用采购确认金额'
+    : `${card.currency || 'CNY'} ${Number(payload.approvedAmount).toFixed(2)}`
+  return `确认批准异常单 ${exceptionNo}？核准金额：${amount}`
+}
+
+function showManagerExceptionConfirm(content) {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '确认提交异常审批',
+      content,
+      confirmText: '确认提交',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+}
+
+async function submitManagerExceptionApproval({ key, card, payload }) {
+  if (managerExceptionSubmittingKey.value || managerExceptionConfirming) return
+  managerExceptionConfirming = true
+  const confirmed = await showManagerExceptionConfirm(managerExceptionConfirmation(card, payload))
+  managerExceptionConfirming = false
+  if (!confirmed) return
+  managerExceptionSubmittingKey.value = key
+  try {
+    const result = await purchaseAiWorkbenchApi.submitProductionExceptionApproval(payload)
+    if (result.code !== API_CODE_SUCCESS) {
+      const error = new Error(result.message || '供应商异常审批失败')
+      error.statusCode = result.statusCode || result.code
+      throw error
+    }
+    toast.showSuccessToast(payload.approvalDecision === 'reject' ? '异常扣款方案已驳回' : '异常扣款方案已批准')
+    await Promise.all([loadManagerExceptionTodos(), loadRoleTasks()])
+  } catch (error) {
+    const message = error?.message || '供应商异常审批失败，请稍后重试。'
+    if (/版本|状态已变化|没有待处理的内部审批|已处理|expectedVersion/i.test(message)) {
+      toast.showErrorToast('该异常状态已变化，正在刷新最新数据。')
+      await loadManagerExceptionTodos({ silent: true, force: true })
+    } else {
+      toast.showErrorToast(message)
+      if (Number(error?.statusCode) === 403 || /403|无权限|权限|禁止/.test(message)) {
+        await loadManagerExceptionTodos({ silent: true, force: true })
+      }
+    }
+  } finally {
+    managerExceptionSubmittingKey.value = ''
+  }
+}
+
+function stopManagerExceptionPolling() {
+  if (managerExceptionPollTimer) clearInterval(managerExceptionPollTimer)
+  managerExceptionPollTimer = null
+}
+
+function startManagerExceptionPolling() {
+  stopManagerExceptionPolling()
+  if (!managerExceptionPageVisible || !managerExceptionAuthorized || currentMode.value !== PAGE_MODE.TODO) return
+  managerExceptionPollTimer = setInterval(() => {
+    void loadManagerExceptionTodos({ silent: true })
+  }, MANAGER_EXCEPTION_REFRESH_INTERVAL)
+}
+
 async function refreshTodoPage() {
-  await Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+  await Promise.all([
+    loadManagerExceptionTodos(),
+    loadApprovalInbox(),
+    loadRoleTasks(),
+    refreshReconcilePanel()
+  ])
 }
 async function loadOrders() { orderLoading.value = true; orderError.value = ''; try { const result = await purchaseManagerAiConversationApi.listOrders({ keyword: orderQuery.value || undefined }); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '订单中心加载失败'); orderAllRows.value = normalizeList(result.data); return true } catch (error) { orderError.value = error?.message || '订单中心加载失败，请重试。'; return false } finally { orderLoading.value = false } }
 function applyOrderQuery() { orderQuery.value = orderQueryDraft.value.trim(); loadOrders() }
@@ -2779,6 +3036,8 @@ async function openApprovalDetail(row) {
   const requestId = firstText(row.requestId, row.request_id, row.businessId, row.business_id, row.businessKey, row.business_key)
   selectedApproval.value = row
   approvalDetail.value = {}
+  outsourceApprovalPricing.value = null
+  outsourceApprovalPricingError.value = ''
   approvalInteraction.value = {}
   approvalComment.value = ''
   approvalIdempotencyKeys.value = {}
@@ -2819,6 +3078,7 @@ async function openApprovalDetail(row) {
       interaction: approvalInteraction.value
     })
     selectedApproval.value = { ...row, actions: detailActions, status: 'pending' }
+    await loadOutsourceApprovalPricing(row)
     if (approvalVersionRequired.value && !approvalVersion.value) {
       actionError.value = 'ERP 重采审批详情缺少当前版本号，已禁止提交。'
     }
@@ -2829,7 +3089,27 @@ async function openApprovalDetail(row) {
     detailLoading.value = false
   }
 }
-function closeApprovalDetail() { approvalPopup.value?.close() }
+function isOutsourceApprovalRow(row = {}) {
+  const businessType = firstText(row.businessType, row.business_type).toLowerCase()
+  const processCode = firstText(row.processCode, row.process_code).toLowerCase()
+  return businessType === 'outsource_order' || businessType === 'outsource_order_approval' || processCode === 'outsource_order_approval'
+}
+async function loadOutsourceApprovalPricing(row = {}) {
+  if (!isOutsourceApprovalRow(row)) return
+  const requestId = Number(firstText(row.requestId, row.request_id))
+  const orderId = Number(firstText(row.orderId, row.order_id, row.businessId, row.business_id, row.businessKey, row.business_key))
+  if (!requestId && !orderId) { outsourceApprovalPricingError.value = '审批数据缺少委外业务 ID'; return }
+  let response = requestId ? await entrustInquiryApi.outsourceApprovalDetailByRequest(requestId) : null
+  if ((!response || response.code !== API_CODE_SUCCESS) && orderId) response = await entrustInquiryApi.orderApprovalDetail(orderId)
+  if (response.code !== API_CODE_SUCCESS) { outsourceApprovalPricingError.value = response.message || '委外价格明细加载失败'; return }
+  outsourceApprovalPricing.value = response.data || null
+}
+function closeApprovalDetail() {
+  approvalPopup.value?.close()
+  approvalMaterialPopup.value?.close()
+  outsourceApprovalPricing.value = null
+  outsourceApprovalPricingError.value = ''
+}
 async function submitApproval(action) {
   if (!selectedApproval.value || actionLoading.value || detailStale.value || !hasApprovalAction(action)) return
   const comment = approvalComment.value.trim()
@@ -2911,7 +3191,19 @@ async function submitApproval(action) {
   }
 }
 function openApprovalFromOrder(row) { const approval = matchingApproval(row); if (approval) { currentMode.value = PAGE_MODE.TODO; openApprovalDetail(approval) } }
-function changeMode(mode) { if (!Object.values(PAGE_MODE).includes(mode)) return; currentMode.value = mode; if (mode === PAGE_MODE.TODO) refreshTodoPage(); if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders(); if (mode === PAGE_MODE.CHAT) startNewChat() }
+function changeMode(mode) {
+  if (!Object.values(PAGE_MODE).includes(mode)) return
+  currentMode.value = mode
+  if (mode === PAGE_MODE.TODO) {
+    void loadManagerExceptionTodos({ silent: true })
+    startManagerExceptionPolling()
+    void Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+  } else {
+    stopManagerExceptionPolling()
+  }
+  if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders()
+  if (mode === PAGE_MODE.CHAT) startNewChat()
+}
 function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; clearReconcileConversationDetail() }
 function sendSuggestedPrompt(prompt) {
   currentMode.value = PAGE_MODE.CHAT
@@ -2921,6 +3213,14 @@ async function sendMessage() { const content = inputText.value.trim(); if (!cont
 function retrySendMessage() { const content = lastFailedContent.value; if (!content || sending.value) return; const last = messages.value[messages.value.length - 1]; if (last?.role === 'user' && last.content === content) messages.value.pop(); inputText.value = content; sendMessage() }
 
 function openSessionDrawer() { loadLocalSessions(); loadProjectTree(); sessionDrawer.value?.open() }
+function goBack() {
+  const pages = getCurrentPages?.() || []
+  if (pages.length > 1) {
+    uni.navigateBack({ delta: 1 })
+    return
+  }
+  uni.reLaunch({ url: '/pages/index/index' })
+}
 function normalizeSession(session = {}) { const normalized = normalizeManagerSession(session); return { ...normalized, updatedAtLabel: formatDate(normalized.updatedAt) } }
 async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).filter((item) => !isProcurementProjectSessionSummary(item)).map(normalizeSession).filter(isPurchaseManagerSession).filter((item) => !isReconcileConversationSession(item)).sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || ''))) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
 async function openReconcileStatementSession(payload = {}) {
@@ -2999,6 +3299,7 @@ function initialize() {
         ['purchase_manager']
       )
       if (!authorized) return false
+      managerExceptionAuthorized = true
       await Promise.all([refreshTodoPage(), loadLocalSessions()])
       return true
     })()
@@ -3008,8 +3309,14 @@ function initialize() {
 
 onLoad(() => { initialize() })
 onShow(async () => {
+  managerExceptionPageVisible = true
+  const wasAuthorized = managerExceptionAuthorized
   const authorized = await initialize()
   if (!authorized) return
+  if (currentMode.value === PAGE_MODE.TODO) {
+    if (wasAuthorized) void loadManagerExceptionTodos({ silent: true })
+    startManagerExceptionPolling()
+  }
   if (lastTodoRefreshAt.value && Date.now() - lastTodoRefreshAt.value > REFRESH_INTERVAL) {
     refreshTodoPage()
   }
@@ -3017,17 +3324,25 @@ onShow(async () => {
     void loadActiveReconcileConversation(true, { background: Boolean(reconcileConversationDetail.value) })
   }
 })
-onHide(() => pauseReconcileConversationPolling())
-onUnload(() => pauseReconcileConversationPolling())
+onHide(() => {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
+})
+onUnload(() => {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
+})
 </script>
 
 <style scoped>
-.page{height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));min-height:0;background:#f3f6fb;color:#0f172a;display:flex;flex-direction:column;overflow:hidden}.icon-btn,.icon-refresh,.popup-head button{margin:0;padding:0;border:0;background:transparent}.chat-head{display:flex;align-items:center;gap:14rpx;padding:22rpx 24rpx 16rpx;background:#fff;border-top:1rpx solid #f1f5f9}.icon-btn{width:58rpx;height:58rpx;border-radius:50%;background:#f1f5f9}.chat-title-wrap{display:grid;gap:4rpx;flex:1}.chat-title{font-size:32rpx;font-weight:900}.chat-subtitle,.view-subtitle,.panel-subtitle{display:block;font-size:22rpx;color:#64748b}.content-scroll{flex:1;min-height:0}.content-inner{padding:22rpx 22rpx calc(132rpx + env(safe-area-inset-bottom))}.page-title-row,.panel-head,.card-top,.card-foot,.popup-head{display:flex;align-items:center;justify-content:space-between;gap:14rpx}.page-title-row{margin-bottom:18rpx}.view-title{display:block;font-size:32rpx;font-weight:900}.icon-refresh{width:58rpx;height:58rpx;border-radius:50%;background:#eef2f7}.panel{display:grid;gap:16rpx;margin-bottom:18rpx;padding:20rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff}.panel-title{display:block;font-size:28rpx;font-weight:900}.count-pill,.status-pill{padding:6rpx 12rpx;border-radius:999rpx;background:#fef3c7;color:#92400e;font-size:20rpx;white-space:nowrap}.count-pill.ai,.status-pill.ai{background:#dcfce7;color:#166534}.status-pill.order{background:#dbeafe;color:#1d4ed8}.state-card{padding:26rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;color:#64748b;font-size:25rpx}.state-card.error{display:flex;align-items:center;justify-content:space-between;gap:12rpx;border-color:#fecaca;background:#fff1f2;color:#dc2626}.state-card.error button{width:auto;margin:0;padding:8rpx 18rpx;border:0;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:22rpx}.state-card.empty{text-align:center}.card-list{display:grid;gap:14rpx}.business-card{width:100%;margin:0;padding:20rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;text-align:left;display:grid;gap:12rpx}.business-card.disabled{opacity:.7}.business-no{font-size:27rpx;font-weight:900}.card-title{font-size:25rpx;font-weight:800}.card-summary,.card-foot{color:#64748b;font-size:22rpx}.meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx 14rpx;color:#475569;font-size:21rpx}.order-search{display:flex;align-items:center;gap:12rpx;margin-bottom:16rpx;padding:12rpx 14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.order-search input{flex:1;font-size:24rpx}.order-search button,.link-action{width:auto;margin:0;padding:8rpx 18rpx;border:0;border-radius:10rpx;background:#dbeafe;color:#1d4ed8;font-size:22rpx}.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12rpx;margin-bottom:16rpx}.summary-grid view{display:grid;gap:6rpx;padding:18rpx 10rpx;border-radius:14rpx;background:#fff;text-align:center}.summary-grid text:first-child{font-size:31rpx;font-weight:900;color:#2563eb}.summary-grid text:last-child{font-size:21rpx;color:#64748b}.link-action{justify-self:start}.welcome-card{display:grid;gap:10rpx;margin-bottom:18rpx;padding:24rpx;border-radius:16rpx;background:#eaf2ff}.welcome-card text:first-child{font-size:30rpx;font-weight:900}.welcome-card text:last-child{font-size:23rpx;color:#475569;line-height:1.6}.composer-card{position:relative;min-height:190rpx;padding:24rpx 86rpx 24rpx 24rpx;border-radius:18rpx;background:#fff;border:1rpx solid #dbe4ef}.quick-action-row{display:flex;flex-wrap:wrap;gap:10rpx}.quick-action-row button{width:auto;height:54rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#f8fbff;color:#2563eb;font-size:22rpx}.home-input{width:100%;min-height:68rpx;margin-top:16rpx;padding:0;border:0;font-size:27rpx}.round-send-btn{position:absolute;right:22rpx;bottom:22rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#111827}.message-row{display:flex;align-items:flex-start;margin-bottom:24rpx}.message-row.is-user{flex-direction:row-reverse}.avatar{width:56rpx;height:56rpx;border-radius:50%;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.message-main{max-width:84%;min-width:0;margin-left:12rpx}.is-user .message-main{margin:0 12rpx 0 0}.message-meta{display:flex;gap:8rpx;margin-bottom:6rpx;color:#64748b;font-size:20rpx}.bubble{padding:18rpx 20rpx;border-radius:14rpx;font-size:26rpx;line-height:1.55}.ai-bubble{background:#fff}.user-bubble{background:#2563eb;color:#fff}.widget-card{display:grid;gap:8rpx;margin-top:12rpx;padding:14rpx;border-radius:10rpx;background:#f8fafc;color:#0f172a}.input-bar{display:flex;gap:14rpx;padding:18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#f8fafc}.textbox{flex:1;min-height:40px;padding:10rpx 16rpx;border-radius:14rpx;background:#fff}.message-input{width:100%;min-height:24px;padding:0;border:0;font-size:26rpx}.send-btn{width:132rpx;height:40px;margin:0;border:0;border-radius:14rpx;background:#2563eb;color:#fff;font-size:26rpx;font-weight:900}.send-btn[disabled],.round-send-btn[disabled]{background:#e5e7eb}.detail-popup{height:78vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f8fafc;box-sizing:border-box;display:flex;flex-direction:column}.popup-head{padding-bottom:18rpx;border-bottom:1rpx solid #dbe4ef}.popup-head view{display:grid;gap:4rpx}.popup-head text:first-child{font-size:30rpx;font-weight:900}.popup-head text:last-child{font-size:22rpx;color:#64748b}.popup-head button{width:52rpx;height:52rpx}.detail-scroll{flex:1;min-height:0;padding:18rpx 0}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.detail-grid view{display:grid;gap:6rpx;padding:14rpx;border:1rpx solid #e2e8f0;border-radius:12rpx;background:#fff}.detail-grid text:first-child{font-size:20rpx;color:#64748b}.detail-grid text:last-child{font-size:23rpx;font-weight:800;word-break:break-all}.detail-rows{display:grid;gap:10rpx;margin-top:18rpx}.detail-section-title{font-size:26rpx;font-weight:900}.detail-row{padding:14rpx;border-radius:10rpx;background:#fff;font-size:22rpx;color:#334155}.approval-comment{width:100%;min-height:110rpx;margin-top:18rpx;padding:16rpx;box-sizing:border-box;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;font-size:24rpx}.approval-actions{display:flex;gap:14rpx;padding-top:16rpx}.approval-actions button{flex:1;height:76rpx;margin:0;border:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.reject-btn{background:#fee2e2;color:#b91c1c}.approve-btn{background:#2563eb;color:#fff}.approval-actions button[disabled]{opacity:.5}
+.page{height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));min-height:0;background:#f3f6fb;color:#0f172a;display:flex;flex-direction:column;overflow:hidden}.icon-btn,.icon-refresh,.popup-head button{margin:0;padding:0;border:0;background:transparent}.chat-head{display:flex;align-items:center;gap:14rpx;padding:22rpx 24rpx 16rpx;background:#fff;border-top:1rpx solid #f1f5f9}.icon-btn{width:58rpx;height:58rpx;border-radius:50%;background:#f1f5f9}.chat-title-wrap{display:grid;gap:4rpx;flex:1}.chat-title{font-size:32rpx;font-weight:900}.chat-subtitle,.view-subtitle,.panel-subtitle{display:block;font-size:22rpx;color:#64748b}.content-scroll{flex:1;min-height:0}.content-inner{padding:22rpx 22rpx calc(132rpx + env(safe-area-inset-bottom))}.page-title-row,.panel-head,.card-top,.card-foot,.popup-head{display:flex;align-items:center;justify-content:space-between;gap:14rpx}.page-title-row{margin-bottom:18rpx}.view-title{display:block;font-size:32rpx;font-weight:900}.icon-refresh{width:58rpx;height:58rpx;border-radius:50%;background:#eef2f7}.panel{display:grid;gap:16rpx;margin-bottom:18rpx;padding:20rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff}.panel-title{display:block;font-size:28rpx;font-weight:900}.count-pill,.status-pill{padding:6rpx 12rpx;border-radius:999rpx;background:#fef3c7;color:#92400e;font-size:20rpx;white-space:nowrap}.count-pill.ai,.status-pill.ai{background:#dcfce7;color:#166534}.status-pill.order{background:#dbeafe;color:#1d4ed8}.state-card{padding:26rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;color:#64748b;font-size:25rpx}.state-card.error{display:flex;align-items:center;justify-content:space-between;gap:12rpx;border-color:#fecaca;background:#fff1f2;color:#dc2626}.state-card.error button{width:auto;margin:0;padding:8rpx 18rpx;border:0;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:22rpx}.state-card.empty{text-align:center}.card-list{display:grid;gap:14rpx}.business-card{width:100%;margin:0;padding:20rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;text-align:left;display:grid;gap:12rpx}.business-card.disabled{opacity:.7}.business-no{font-size:27rpx;font-weight:900}.card-title{font-size:25rpx;font-weight:800}.card-summary,.card-foot{color:#64748b;font-size:22rpx}.meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx 14rpx;color:#475569;font-size:21rpx}.order-search{display:flex;align-items:center;gap:12rpx;margin-bottom:16rpx;padding:12rpx 14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.order-search input{flex:1;font-size:24rpx}.order-search button,.link-action{width:auto;margin:0;padding:8rpx 18rpx;border:0;border-radius:10rpx;background:#dbeafe;color:#1d4ed8;font-size:22rpx}.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12rpx;margin-bottom:16rpx}.summary-grid view{display:grid;gap:6rpx;padding:18rpx 10rpx;border-radius:14rpx;background:#fff;text-align:center}.summary-grid text:first-child{font-size:31rpx;font-weight:900;color:#2563eb}.summary-grid text:last-child{font-size:21rpx;color:#64748b}.link-action{justify-self:start}.welcome-card{display:grid;gap:10rpx;margin-bottom:18rpx;padding:24rpx;border-radius:16rpx;background:#eaf2ff}.welcome-card text:first-child{font-size:30rpx;font-weight:900}.welcome-card text:last-child{font-size:23rpx;color:#475569;line-height:1.6}.composer-card{position:relative;min-height:190rpx;padding:24rpx 86rpx 24rpx 24rpx;border-radius:18rpx;background:#fff;border:1rpx solid #dbe4ef}.quick-action-row{display:flex;flex-wrap:wrap;gap:10rpx}.quick-action-row button{width:auto;height:54rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#f8fbff;color:#2563eb;font-size:22rpx}.home-input{width:100%;min-height:68rpx;margin-top:16rpx;padding:0;border:0;font-size:27rpx}.round-send-btn{position:absolute;right:22rpx;bottom:22rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#111827}.message-row{display:flex;align-items:flex-start;margin-bottom:24rpx}.message-row.is-user{flex-direction:row-reverse}.avatar{width:56rpx;height:56rpx;border-radius:50%;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.message-main{max-width:84%;min-width:0;margin-left:12rpx}.is-user .message-main{margin:0 12rpx 0 0}.message-meta{display:flex;gap:8rpx;margin-bottom:6rpx;color:#64748b;font-size:20rpx}.bubble{padding:18rpx 20rpx;border-radius:14rpx;font-size:26rpx;line-height:1.55}.ai-bubble{background:#fff}.user-bubble{background:#2563eb;color:#fff}.widget-card{display:grid;gap:8rpx;margin-top:12rpx;padding:14rpx;border-radius:10rpx;background:#f8fafc;color:#0f172a}.input-bar{display:flex;gap:14rpx;padding:18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#f8fafc}.textbox{flex:1;min-height:40px;padding:10rpx 16rpx;border-radius:14rpx;background:#fff}.message-input{width:100%;min-height:24px;padding:0;border:0;font-size:26rpx}.send-btn{width:132rpx;height:40px;margin:0;border:0;border-radius:14rpx;background:#2563eb;color:#fff;font-size:26rpx;font-weight:900}.send-btn[disabled],.round-send-btn[disabled]{background:#e5e7eb}.detail-popup{height:78vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f8fafc;box-sizing:border-box;display:flex;flex-direction:column}.popup-head{padding-bottom:18rpx;border-bottom:1rpx solid #dbe4ef}.popup-head>view{min-width:0;flex:1;display:grid;gap:4rpx}.popup-head text:first-child{font-size:30rpx;font-weight:900}.popup-head text:last-child{font-size:22rpx;color:#64748b}.popup-head button{flex:0 0 56rpx;width:56rpx;min-width:56rpx;height:56rpx;min-height:56rpx;line-height:1;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:visible}.popup-head button::after{border:0}.detail-scroll{flex:1;min-height:0;padding:18rpx 0}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.detail-grid view{display:grid;gap:6rpx;padding:14rpx;border:1rpx solid #e2e8f0;border-radius:12rpx;background:#fff}.detail-grid text:first-child{font-size:20rpx;color:#64748b}.detail-grid text:last-child{font-size:23rpx;font-weight:800;word-break:break-all}.detail-rows{display:grid;gap:10rpx;margin-top:18rpx}.detail-section-title{font-size:26rpx;font-weight:900}.detail-row{padding:14rpx;border-radius:10rpx;background:#fff;font-size:22rpx;color:#334155}.approval-comment{width:100%;min-height:110rpx;margin-top:18rpx;padding:16rpx;box-sizing:border-box;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;font-size:24rpx}.approval-actions{display:flex;gap:14rpx;padding-top:16rpx}.approval-actions button{flex:1;height:76rpx;margin:0;border:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.reject-btn{background:#fee2e2;color:#b91c1c}.approve-btn{background:#2563eb;color:#fff}.approval-actions button[disabled]{opacity:.5}
 .compact-panel{overflow:hidden;padding:0}.compact-panel .state-card{margin:18rpx 22rpx}.no-border{border-bottom:0}.panel-head-main{display:flex;align-items:center;gap:14rpx}.panel-icon{width:58rpx;height:58rpx;border-radius:12rpx;background:#eff6ff;display:flex;align-items:center;justify-content:center}.workbench-tree{padding:0 22rpx 22rpx;display:grid;gap:14rpx}.workbench-group{overflow:hidden;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff}.workbench-group-head,.workbench-row{width:100%;min-height:82rpx;margin:0;padding:14rpx 16rpx;border:0;background:#fff;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12rpx;text-align:left;box-sizing:border-box}.workbench-group-head{border-bottom:1rpx solid #edf2f7}.workbench-group-title,.workbench-row-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:27rpx;font-weight:900}.workbench-row-title{font-size:26rpx}.workbench-group-progress,.workbench-row-progress{color:#475569;font-size:21rpx;white-space:nowrap}.workbench-rows{padding:12rpx 12rpx 14rpx 28rpx;display:grid;gap:10rpx;background:#fbfdff}.workbench-row-card{display:grid;gap:8rpx}.workbench-row{min-height:76rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;grid-template-columns:auto minmax(0,1fr) auto auto auto}.workbench-row-type{padding:4rpx 10rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#475569;font-size:19rpx;font-weight:800;white-space:nowrap}.workbench-execution-list{padding:0 0 0 20rpx;display:grid;gap:8rpx}.workbench-execution-card{padding:10rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.workbench-execution-row{width:100%;min-height:62rpx;margin:0;padding:8rpx;border:0;background:transparent;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.workbench-execution-row>text:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#334155;font-size:22rpx;font-weight:900}.workbench-execution-row>text:nth-child(2){grid-column:1;color:#64748b;font-size:20rpx;white-space:nowrap}.workbench-execution-row>text:nth-child(3){grid-column:2;grid-row:1/span 2;color:#64748b;font-size:20rpx;white-space:nowrap}.workbench-execution-row>text:nth-child(4){grid-column:3;grid-row:1/span 2}.status-pill.tone-pending{background:#fff7ed;color:#c2410c}.status-pill.tone-tracking{background:#eff6ff;color:#1d4ed8}.status-pill.tone-success{background:#f0fdf4;color:#15803d}.status-pill.tone-danger{background:#fff1f2;color:#b91c1c}
 .order-group-tabs{width:100%;margin-bottom:12rpx;white-space:nowrap}.order-group-row{display:inline-flex;gap:10rpx}.order-group-chip{width:auto;margin:0;padding:10rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#fff;color:#475569;font-size:22rpx}.order-group-chip.active{border-color:#93c5fd;background:#dbeafe;color:#1d4ed8}.date-filter-row{display:flex;align-items:center;gap:10rpx;margin-bottom:16rpx}.date-filter{padding:12rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#475569;font-size:21rpx}.date-filter-row button{width:auto;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:#eef2f7;color:#475569;font-size:21rpx}.order-detail{display:grid;gap:8rpx;padding:14rpx;border-radius:10rpx;background:#f8fafc;color:#475569;font-size:21rpx}.order-detail>text>text{font-weight:800;color:#334155}
 .approval-card{position:relative;overflow:hidden;padding:0;gap:0;border-color:#d8e2ef;border-left:6rpx solid #2563eb;border-radius:18rpx;background:#fff;box-shadow:0 8rpx 24rpx rgba(15,23,42,.07);text-align:left}.approval-card::after{border:0}.approval-card:active{transform:translateY(1rpx);box-shadow:0 4rpx 14rpx rgba(15,23,42,.08)}.approval-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16rpx;padding:18rpx 20rpx 12rpx}.approval-no-wrap{display:grid;min-width:0;gap:3rpx}.approval-card-eyebrow{font-size:18rpx;font-weight:800;letter-spacing:1rpx;color:#2563eb}.approval-card .business-no{overflow:hidden;font-size:27rpx;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.approval-card .status-pill{margin-top:2rpx;padding:7rpx 13rpx;background:#fff3d6;color:#b45309;font-weight:800}.approval-title-block{display:flex;align-items:center;gap:13rpx;padding:4rpx 20rpx 18rpx}.approval-title-block>view:last-child{display:grid;min-width:0;gap:4rpx}.approval-mark{flex:0 0 54rpx;width:54rpx;height:54rpx;border-radius:15rpx;background:linear-gradient(145deg,#dbeafe,#eff6ff);color:#2563eb;font-size:24rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.approval-card .card-title{overflow:hidden;font-size:27rpx;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.approval-subtitle{font-size:20rpx;color:#64748b}.approval-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx;margin:0 20rpx 18rpx}.approval-meta-grid>view{display:grid;gap:4rpx;padding:11rpx 13rpx;border-radius:11rpx;background:#f7f9fc}.approval-meta-grid>view:last-child{grid-column:1/-1}.approval-meta-grid text:first-child{font-size:18rpx;color:#94a3b8}.approval-meta-grid text:last-child{overflow:hidden;font-size:22rpx;font-weight:700;color:#334155;text-overflow:ellipsis;white-space:nowrap}.approval-card-foot{padding:13rpx 20rpx;border-top:1rpx solid #e8eef6;background:#f8fbff;color:#2563eb;font-size:22rpx;font-weight:800}.approval-arrow{width:38rpx;height:38rpx;border-radius:50%;background:#e8f1ff;display:flex;align-items:center;justify-content:center}.workflow-detail-row{display:grid;gap:9rpx}.workflow-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.workflow-detail-head>text:first-child{font-size:24rpx;font-weight:800;color:#0f172a}.flow-status{padding:4rpx 10rpx;border-radius:999rpx;font-size:19rpx;white-space:nowrap}.flow-status.done{background:#dcfce7;color:#166534}.flow-status.pending{background:#fef3c7;color:#92400e}.flow-status.waiting{background:#e2e8f0;color:#475569}.flow-status.rejected{background:#fee2e2;color:#b91c1c}.workflow-detail-meta{font-size:21rpx;color:#64748b}.workflow-comment{padding-top:8rpx;border-top:1rpx solid #f1f5f9;font-size:22rpx;color:#334155;line-height:1.5}
 .approval-card{grid-template-columns:minmax(0,1fr);justify-content:stretch;align-items:stretch}
-.material-detail-entry{width:100%;margin:18rpx 0 0;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:14rpx;background:#eff6ff;text-align:left;display:flex;align-items:center;gap:14rpx}.material-detail-entry::after{border:0}.material-entry-icon{flex:0 0 58rpx;width:58rpx;height:58rpx;border-radius:14rpx;background:#dbeafe;display:flex;align-items:center;justify-content:center}.material-entry-copy{flex:1;min-width:0;display:grid;gap:5rpx}.material-entry-copy text:first-child{font-size:26rpx;font-weight:900;color:#1e3a8a}.material-entry-copy text:last-child{font-size:21rpx;color:#64748b}.material-detail-popup{height:76vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.material-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.material-section{display:grid;gap:14rpx}.material-section+.material-section{margin-top:22rpx}.material-section-head{display:flex;align-items:center;justify-content:space-between;padding:0 2rpx}.material-section-head text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.material-section-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.material-row-card{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 5rpx 16rpx rgba(15,23,42,.04)}.material-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx;padding-bottom:14rpx;border-bottom:1rpx solid #eef2f7}.material-row-head>view{min-width:0;display:grid;gap:4rpx}.material-row-name{font-size:26rpx;font-weight:900;color:#0f172a;word-break:break-all}.material-row-code{font-size:21rpx;color:#64748b;word-break:break-all}.material-seq{flex:0 0 auto;min-width:42rpx;padding:5rpx 9rpx;border-radius:9rpx;background:#eff6ff;color:#2563eb;font-size:20rpx;font-weight:800;text-align:center}.material-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14rpx 18rpx;padding-top:14rpx}.material-meta-grid>view{min-width:0;display:grid;gap:4rpx}.material-meta-grid text:first-child,.material-status text:first-child{font-size:19rpx;color:#94a3b8}.material-meta-grid text:last-child{font-size:23rpx;font-weight:700;color:#334155;word-break:break-all}.material-meta-grid .material-price{color:#dc2626;font-weight:900}.material-status{display:flex;align-items:center;justify-content:space-between;gap:14rpx;margin-top:14rpx;padding-top:12rpx;border-top:1rpx solid #f1f5f9}.material-status text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#fef3c7;color:#92400e;font-size:20rpx}
+.material-detail-entry{width:100%;margin:18rpx 0 0;padding:18rpx;border:1rpx solid #bfdbfe;border-radius:14rpx;background:#eff6ff;text-align:left;display:flex;align-items:center;gap:14rpx}.material-detail-entry::after{border:0}.material-entry-icon{flex:0 0 58rpx;width:58rpx;height:58rpx;border-radius:14rpx;background:#dbeafe;display:flex;align-items:center;justify-content:center}.material-entry-copy{flex:1;min-width:0;display:grid;gap:5rpx}.material-entry-copy text:first-child{font-size:26rpx;font-weight:900;color:#1e3a8a}.material-entry-copy text:last-child{font-size:21rpx;color:#64748b}.material-detail-popup{height:88vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f4f7fb;box-sizing:border-box;display:flex;flex-direction:column}.material-detail-scroll{flex:1;min-height:0;padding:18rpx 0}.purchase-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rpx;margin-bottom:22rpx;overflow:hidden;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#dbe4ef}.purchase-summary-grid>view{min-width:0;padding:13rpx 14rpx;background:#fff;display:grid;gap:5rpx}.purchase-summary-grid text:first-child{font-size:18rpx;color:#64748b}.purchase-summary-grid text:last-child{font-size:21rpx;font-weight:800;color:#1e293b;line-height:1.4;word-break:break-all}.material-section{display:grid;gap:14rpx}.material-section+.material-section{margin-top:22rpx}.material-section-head{display:flex;align-items:center;justify-content:space-between;padding:0 2rpx}.material-section-head text:first-child{font-size:27rpx;font-weight:900;color:#0f172a}.material-section-head text:last-child{padding:5rpx 11rpx;border-radius:999rpx;background:#dbeafe;color:#1d4ed8;font-size:20rpx}.material-row-card{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 5rpx 16rpx rgba(15,23,42,.04)}.material-row-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14rpx;padding-bottom:14rpx;border-bottom:1rpx solid #eef2f7}.material-row-head>view{min-width:0;display:grid;gap:4rpx}.material-row-name{font-size:26rpx;font-weight:900;color:#0f172a;word-break:break-all}.material-row-code{font-size:21rpx;color:#64748b;word-break:break-all}.material-seq{flex:0 0 auto;min-width:42rpx;padding:5rpx 9rpx;border-radius:9rpx;background:#eff6ff;color:#2563eb;font-size:20rpx;font-weight:800;text-align:center}.material-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14rpx 18rpx;padding-top:14rpx}.material-meta-grid>view{min-width:0;display:grid;gap:4rpx}.material-meta-grid>.material-meta-wide{grid-column:1/-1;padding-top:11rpx;border-top:1rpx solid #f1f5f9}.material-meta-grid text:first-child{font-size:19rpx;color:#94a3b8}.material-meta-grid text:last-child{font-size:22rpx;font-weight:700;color:#334155;line-height:1.5;word-break:break-all;white-space:normal}
 .query-btn{width:86rpx;padding:0;border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}.trace-filters{display:grid;gap:10rpx;margin-bottom:18rpx}.filter-row{display:flex;flex-wrap:wrap;gap:10rpx}.filter-chip{width:auto;height:54rpx;min-height:54rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#fff;color:#475569;font-size:22rpx}.filter-chip.active{border-color:#2f6f5f;background:#e8f5ef;color:#24594d}.trace-panel{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff;box-shadow:0 10rpx 26rpx rgba(15,23,42,.04)}.trace-title-row{padding:20rpx 22rpx;display:flex;align-items:center;justify-content:space-between;gap:14rpx}.trace-stats{padding:0 22rpx 18rpx;display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-stats view{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-stats text:first-child{color:#64748b;font-size:21rpx}.trace-stats text:last-child{font-size:26rpx;font-weight:900}.trace-body{display:grid;gap:14rpx;padding:0 22rpx 22rpx}.trace-left{max-height:560rpx;min-height:240rpx}.trace-group{display:grid;gap:8rpx;margin-bottom:10rpx}.trace-group-head,.trace-order{width:100%;margin:0;padding:14rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:flex;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.trace-group-head text:nth-child(2){flex:1;font-size:27rpx;font-weight:900}.trace-group-head text:last-child,.trace-party-head text:last-child{color:#2563eb;font-size:21rpx;background:#eaf2ff;border-radius:999rpx;padding:4rpx 12rpx}.trace-orders{display:grid;gap:10rpx;padding-left:24rpx}.trace-party{display:grid;gap:8rpx}.trace-party-head{display:flex;justify-content:space-between;align-items:center;color:#334155;font-size:22rpx;font-weight:900}.trace-order{background:#fff;justify-content:space-between}.trace-order.active{border-color:#93c5fd;background:#eff6ff}.trace-order view{min-width:0;display:grid;gap:3rpx}.trace-order view text:first-child{font-size:24rpx;font-weight:900}.trace-order view text:last-child,.trace-order>text{color:#64748b;font-size:20rpx}.trace-detail{padding:18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:grid;gap:10rpx}.trace-detail-label{color:#64748b;font-size:21rpx}.trace-detail-title{font-size:30rpx;font-weight:900}.trace-detail-status{color:#64748b;font-size:22rpx}.trace-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10rpx}.trace-detail-grid view{padding:12rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#f8fafc;display:grid;gap:4rpx}.trace-detail-grid text:first-child{color:#64748b;font-size:20rpx}.trace-detail-grid text:last-child{font-size:23rpx;font-weight:900}.recent-title{margin-top:8rpx;font-size:24rpx;font-weight:900}.recent-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8rpx;color:#64748b;font-size:20rpx}.new-chat-home{display:grid;gap:18rpx}.quick-action-row{margin-bottom:14rpx}.quick-action-btn{width:auto;height:50rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbeafe;border-radius:999rpx;background:#f8fbff;display:flex;align-items:center;gap:8rpx;color:#2563eb;font-size:22rpx;font-weight:900}.home-input-placeholder{color:#64748b;font-size:28rpx}.round-send-btn{display:flex;align-items:center;justify-content:center}.chat-page{padding-bottom:calc(104rpx + env(safe-area-inset-bottom))}.is-user .message-main{display:flex;flex-direction:column;align-items:flex-end}.me-badge{width:52rpx;height:52rpx;border-radius:50%;background:#2563eb;color:#fff!important;display:flex;align-items:center;justify-content:center;font-size:22rpx!important;font-weight:900}.message-widgets{display:grid;gap:12rpx;margin-top:14rpx}.widget-title{display:block;font-size:25rpx;font-weight:900}.widget-subtitle{display:block;color:#64748b;font-size:21rpx}.widget-badges{display:flex;flex-wrap:wrap;gap:8rpx}.widget-badges text{padding:4rpx 10rpx;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:19rpx;font-weight:800}.widget-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx}.widget-stats view{padding:10rpx;border-radius:8rpx;background:#fff;display:grid;gap:4rpx}.widget-stats text:first-child{color:#64748b;font-size:19rpx}.widget-stats text:last-child{color:#0f172a;font-size:22rpx;font-weight:900;word-break:break-all}.widget-action-btn{justify-self:start;min-height:52rpx;margin:0;padding:0 18rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx;font-weight:900}.bottom-anchor{height:1rpx}
 .web-todo-panel,.reconcile-launch-panel,.archive-panel{padding:22rpx;border-color:#d6e1ee;border-radius:17rpx;box-shadow:0 5rpx 18rpx rgba(15,23,42,.025)}.panel-heading-copy{min-width:0;display:grid;gap:5rpx}.panel-refresh{flex:0 0 58rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;display:flex;align-items:center;justify-content:center}.small-outline-btn{width:auto;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#fff;color:#334155;font-size:21rpx;display:flex;align-items:center;justify-content:center;gap:8rpx}.web-empty-state{min-height:92rpx;padding:17rpx 20rpx;border:1rpx dashed #cbd5e1;border-radius:13rpx;background:#f8fafc;display:flex;align-items:center;gap:18rpx}.web-empty-state>view{display:grid;gap:4rpx}.web-empty-state text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.web-empty-state text:last-child{font-size:21rpx;color:#64748b;line-height:1.45}.role-task-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10rpx}.role-task-stats>view{padding:12rpx;border-radius:11rpx;background:#f8fafc;text-align:center;display:grid;gap:4rpx}.role-task-stats text:first-child{font-size:19rpx;color:#64748b}.role-task-stats text:last-child{font-size:26rpx;font-weight:900;color:#1d4ed8}.role-task-card{border-left:5rpx solid #3b82f6}.auto-rule-panel{padding:14rpx;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.auto-rule-list{display:grid;gap:10rpx}.auto-rule-card{padding:13rpx;border:1rpx solid #e2e8f0;border-radius:11rpx;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.auto-rule-card>view{min-width:0;display:grid;gap:3rpx}.auto-rule-card text:first-child{font-size:23rpx;font-weight:900}.auto-rule-card text:last-child{font-size:19rpx;color:#64748b}.auto-rule-card button,.reconcile-option-card button,.reconcile-preview-card button,.archive-card-actions button{width:auto;min-height:52rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:10rpx;background:#eff6ff;color:#1d4ed8;font-size:21rpx}.reconcile-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.reconcile-filter-grid picker:last-child{grid-column:1/-1}.reconcile-filter{min-height:78rpx;padding:12rpx 15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:grid;gap:4rpx;box-sizing:border-box}.reconcile-filter text:first-child{font-size:19rpx;color:#64748b}.reconcile-filter text:last-child{overflow:hidden;font-size:23rpx;font-weight:800;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-filter-actions{display:flex;align-items:center;justify-content:flex-end;gap:10rpx}.reconcile-filter-actions>text{margin-right:auto;font-size:21rpx;color:#64748b}.reconcile-option-list{display:grid;gap:10rpx}.reconcile-option-card{padding:15rpx;border:1rpx solid #dbe4ef;border-radius:12rpx;background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12rpx}.reconcile-option-card>view{min-width:0;display:grid;gap:5rpx}.reconcile-option-card text:first-child{font-size:23rpx;font-weight:900}.reconcile-option-card text:last-child{font-size:20rpx;color:#64748b}.reconcile-preview-card{padding:16rpx;border:1rpx solid #93c5fd;border-radius:13rpx;background:#eff6ff;display:grid;gap:14rpx}.reconcile-preview-card>view:first-child{display:grid;gap:5rpx}.reconcile-preview-card>view:first-child text:first-child{font-size:24rpx;font-weight:900}.reconcile-preview-card>view:first-child text:last-child{font-size:20rpx;color:#475569}.reconcile-preview-card>view:last-child{display:flex;justify-content:flex-end;gap:10rpx}.reconcile-preview-card>view:last-child button:last-child{border-color:#2563eb;background:#2563eb;color:#fff}.archive-search-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10rpx}.archive-search-row>view{min-height:62rpx;padding:0 13rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#fff;display:flex;align-items:center;gap:8rpx}.archive-search-row input{min-width:0;flex:1;font-size:22rpx}.archive-card{border-left:5rpx solid #3f7d6d}.archive-card-actions{display:flex;justify-content:flex-end;gap:10rpx}.archive-card-actions button:last-child{border-color:#3f7d6d;background:#3f7d6d;color:#fff}
 .role-task-groups{display:grid;gap:13rpx}.role-task-collapsible{overflow:hidden;border:1rpx solid #dbe4ef;border-radius:13rpx;background:#f8fafc}.role-task-collapsible-head{width:100%;min-height:92rpx;margin:0;padding:15rpx 17rpx;border:0;background:#f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:12rpx;text-align:left}.role-task-collapsible-head>view{min-width:0;display:flex;align-items:center;gap:13rpx}.role-task-collapsible-head>view>view{min-width:0;display:grid;gap:4rpx}.role-task-collapsible-head text:first-child{font-size:24rpx;font-weight:900;color:#0f172a}.role-task-collapsible-head text:last-child{font-size:20rpx;color:#64748b}.reconcile-workflow-task-list{padding:13rpx;display:grid;gap:13rpx}.reconcile-workflow-task-card{padding:16rpx;border:1rpx solid #dbe4ef;border-left:5rpx solid #3b82f6;border-radius:12rpx;background:#fff;display:grid;gap:13rpx}.reconcile-workflow-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12rpx}.reconcile-workflow-task-head>view:first-child{min-width:0;flex:1;display:grid;gap:4rpx}.reconcile-workflow-task-head>view:first-child text:first-child{font-size:20rpx;color:#475569;line-height:1.4}.reconcile-workflow-task-head>view:first-child text:last-child{font-size:25rpx;font-weight:900;color:#0f172a;line-height:1.4;word-break:break-word}.reconcile-workflow-task-head>view:last-child{flex:0 0 auto;max-width:46%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7rpx}.reconcile-workflow-preview-btn{width:auto;min-height:50rpx;margin:0;padding:0 13rpx;border:1rpx solid #bfdbfe;border-radius:9rpx;background:#eff6ff;color:#1d4ed8;font-size:20rpx;display:flex;align-items:center;gap:6rpx}.reconcile-workflow-task-summary{font-size:20rpx;color:#64748b;line-height:1.45}.reconcile-workflow-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9rpx}.reconcile-workflow-meta>view{min-width:0;padding:10rpx;border:1rpx solid #e2e8f0;border-radius:9rpx;background:#f8fafc;display:grid;gap:3rpx}.reconcile-workflow-meta text:first-child{font-size:18rpx;color:#64748b}.reconcile-workflow-meta text:last-child{overflow:hidden;font-size:20rpx;font-weight:900;color:#0f172a;text-overflow:ellipsis;white-space:nowrap}.reconcile-workflow-actions{display:grid;grid-template-columns:1fr 1fr;gap:10rpx}.reconcile-workflow-actions button{min-height:62rpx;margin:0;border:1rpx solid #3f7d6d;border-radius:10rpx;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900}.reconcile-workflow-actions button:last-child{border-color:#ef4444;background:#fff;color:#dc2626}.reconcile-workflow-actions button[disabled]{opacity:.45}.reconcile-workflow-reject-dialog{width:620rpx;max-width:calc(100vw - 48rpx);padding:24rpx;border-radius:18rpx;background:#fff;display:grid;gap:18rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:first-child{display:grid;gap:5rpx}.reconcile-workflow-reject-dialog>view:first-child text:first-child{font-size:28rpx;font-weight:900;color:#0f172a}.reconcile-workflow-reject-dialog>view:first-child text:last-child{font-size:20rpx;color:#64748b}.reconcile-workflow-reject-dialog textarea{width:100%;min-height:150rpx;padding:15rpx;border:1rpx solid #dbe4ef;border-radius:11rpx;background:#f8fafc;font-size:22rpx;box-sizing:border-box}.reconcile-workflow-reject-dialog>view:last-child{display:grid;grid-template-columns:1fr 1fr;gap:11rpx}.reconcile-workflow-reject-dialog>view:last-child button{min-height:64rpx;margin:0;border:1rpx solid #cbd5e1;border-radius:10rpx;background:#fff;color:#475569;font-size:22rpx;font-weight:900}.reconcile-workflow-reject-dialog>view:last-child button:last-child{border-color:#dc2626;background:#dc2626;color:#fff}.reconcile-workflow-reject-dialog button[disabled]{opacity:.45}
@@ -3043,4 +3358,52 @@ onUnload(() => pauseReconcileConversationPolling())
 .new-chat-home{gap:22rpx;max-width:960rpx;margin:28rpx auto 0}.new-chat-greeting{display:grid;gap:20rpx}.new-chat-title{display:block;color:#0f172a;font-size:42rpx;line-height:1.25;font-weight:900;text-align:center;word-break:break-word}.new-chat-disclaimer{display:block;margin-top:-12rpx;color:#94a3b8;font-size:20rpx;text-align:center}.prompt-panel{display:grid;gap:18rpx}.prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:flex-start;gap:16rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.prompt-group:last-child{padding-bottom:0;border-bottom:0}.prompt-group-title{color:#475569;font-size:22rpx;line-height:58rpx;font-weight:800}.prompt-group-title::before{content:'';display:inline-block;width:8rpx;height:8rpx;margin-right:10rpx;border-radius:50%;background:#3b82f6;vertical-align:middle}.prompt-chip-row{min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10rpx}.prompt-chip{width:auto;min-width:0;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:22rpx;line-height:1.3;text-align:center;white-space:normal;word-break:break-word;display:flex;align-items:center;justify-content:center}.prompt-chip:active{border-color:#bfdbfe;background:#eff6ff}.new-chat-home .composer-card{min-height:232rpx;padding:22rpx 86rpx 22rpx 24rpx;box-shadow:0 14rpx 30rpx rgba(15,23,42,.06)}
 .reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
 .reconcile-dispute-review-note{padding:12rpx;border:2rpx solid #f59e0b;border-radius:10rpx;background:#fffbeb;display:grid;gap:5rpx}.reconcile-dispute-review-note text:first-child{color:#92400e;font-size:21rpx;font-weight:900}.reconcile-dispute-review-note text:nth-child(2){color:#b91c1c;font-size:22rpx;font-weight:900}.reconcile-dispute-review-note text:last-child{color:#78350f;font-size:19rpx;line-height:1.45}
+.outsource-pricing-wrap{margin-bottom:18rpx;padding:16rpx;border:1rpx solid #fed7aa;border-radius:14rpx;background:#fff7ed;display:grid;gap:14rpx}
+.chat-head > .icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+}
+.chat-head > .icon-btn::after {
+  border: 0;
+}
+.chat-head > .icon-btn :deep(uni-icons),
+.chat-head > .icon-btn :deep(.uni-icons) {
+  display: block;
+  line-height: 1;
+}
+.back-btn {
+  position: fixed;
+  left: 16rpx;
+  top: 16rpx;
+  z-index: 1000;
+  width: 58rpx;
+  height: 58rpx;
+  min-width: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.back-btn::after {
+  border: 0;
+}
+.back-btn :deep(uni-icons) {
+  display: block;
+  line-height: 1;
+}
 </style>

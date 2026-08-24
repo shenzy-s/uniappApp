@@ -3,6 +3,9 @@
     <workbench-reminder />
 
     <view class="chat-head">
+      <button class="icon-btn back-btn" @click="goBack">
+        <uni-icons type="left" size="22" color="#334155" />
+      </button>
       <button class="icon-btn menu-btn" @click="openSessionDrawer">
         <uni-icons type="bars" size="22" color="#334155" />
       </button>
@@ -42,7 +45,7 @@
             <text class="view-title">{{ managerLabel }}待办事项</text>
           </view>
 
-          <view class="drawing-anomaly-panel">
+          <view v-if="managerRoleKey !== 'mold_manager'" class="drawing-anomaly-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">图纸型号异常待办</text>
@@ -115,7 +118,7 @@
                   v-for="row in approvalToolRows"
                   :key="approvalKey(row)"
                   class="approval-chip"
-                  @click="openApprovalDetail(row)"
+                  @click="openRoleQueueTask(row)"
                 >
                   <text>{{ approvalRequestNo(row) }}</text>
                   <text>{{ approvalTitle(row) }}</text>
@@ -162,7 +165,7 @@
             </view>
           </view>
 
-          <view v-if="qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length" class="quality-dispatch-panel">
+          <view v-if="managerRoleKey !== 'mold_manager' && (qualityDispatchLoading || qualityDispatchError || qualityDispatchRows.length)" class="quality-dispatch-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">品质分发待办</text>
@@ -217,41 +220,11 @@
             <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
           </view>
 
-          <view v-if="erpTodoError || erpTodoRows.length" class="erp-panel">
-            <view class="panel-head">
-              <view>
-                <text class="panel-title">ERP 业务待办</text>
-                <text class="panel-subtitle">{{ erpTodoLoading ? '正在读取' : `${displayErpTodoRows.length} 项需要处理` }}</text>
-              </view>
-              <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
-                <uni-icons type="list" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
-            </view>
-            <view v-if="erpTodoError && !displayErpTodoRows.length" class="state-card error">{{ erpTodoError }}</view>
-            <view v-else-if="erpTodoLoading && !displayErpTodoRows.length" class="state-card">正在读取 ERP 业务待办...</view>
-            <view v-else-if="displayErpTodoRows.length" class="erp-list">
-              <button
-                v-for="todo in displayErpTodoRows"
-                :key="approvalKey(todo)"
-                class="erp-card"
-                @click="openApprovalDetail(todo)"
-              >
-                <view class="erp-card-main">
-                  <text>{{ approvalRequestNo(todo) }}</text>
-                  <text>设计审批: {{ approvalRequestNo(todo) }}</text>
-                </view>
-                <text>{{ approvalTitle(todo) }}</text>
-              </button>
-            </view>
-            <view v-else class="state-card">暂无 ERP 业务待办。</view>
-          </view>
-
-          <view v-if="roleQueueError || visibleRoleTasks.length" class="task-panel">
+          <view v-if="managerRoleKey === 'mold_manager' || roleQueueError || visibleRoleTasks.length" class="task-panel">
             <view class="panel-head">
               <view>
                 <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">没有需要处理的任务卡</text>
+                <text class="panel-subtitle">{{ visibleRoleTasks.length ? `${visibleRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
               </view>
               <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
                 <uni-icons type="refreshempty" size="15" color="#334155" />
@@ -268,11 +241,12 @@
               </view>
             </view>
             <view v-else class="task-list">
-              <button v-for="task in visibleRoleTasks" :key="taskKey(task)" class="task-card" @click="openApprovalDetail(task)">
+              <button v-for="task in visibleRoleTasks" :key="taskKey(task)" class="task-card" @click="openRoleQueueTask(task)">
                 <view>
                   <text>{{ displayValue(firstText(task.title, task.name, approvalRequestNo(task)), '设计主管任务') }}</text>
                   <text>{{ displayValue(firstText(task.summary, task.description, approvalTitle(task)), '待处理') }}</text>
                 </view>
+                <text v-if="isAttachedOrderCostingTask(task)" class="task-action-label">进入核价</text>
                 <uni-icons type="right" size="15" color="#94a3b8" />
               </button>
             </view>
@@ -999,6 +973,15 @@
               </view>
             </view>
           </view>
+          <view v-if="approvalExpectedDateRequired" class="approval-section">
+            <text class="section-title">{{ approvalExpectedDateLabel }}</text>
+            <picker mode="date" :value="approvalExpectedDate" @change="onApprovalExpectedDateChange">
+              <view :class="['approval-date-picker', { placeholder: !approvalExpectedDate }]">
+                <text>{{ approvalExpectedDate || '请选择最终要求到货日期' }}</text>
+                <uni-icons type="calendar" size="18" color="#64748b" />
+              </view>
+            </picker>
+          </view>
           <view class="approval-section">
             <text class="section-title">{{ approvalLabels.commentTitle }}</text>
             <textarea v-model="approvalComment" class="approval-comment" auto-height maxlength="300" :placeholder="approvalLabels.commentPlaceholder" />
@@ -1214,6 +1197,7 @@
       </view>
     </uni-popup>
     <QualityDispatchActionPopup ref="qualityDispatchActionPopup" @updated="loadQualityDispatchTodos" />
+    <AttachedOrderCostingPopup ref="attachedOrderCostingPopup" @updated="handleAttachedOrderCostingUpdated" />
 
     <!-- #ifdef H5 -->
     <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
@@ -1225,7 +1209,11 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
+import {
+  API_CODE_SUCCESS,
+  STORAGE_KEY_TOKEN,
+  STORAGE_KEY_USER_INFO
+} from '../constants/app'
 import { designManagerAiConversationApi, setManagerAiRoleContext } from '../api/design/managerAiConversation'
 import { designUploadApi } from '../api/design/upload'
 import { designDensityApi } from '../api/design/density'
@@ -1233,6 +1221,7 @@ import { agentNotificationApi } from '../api/common/agentNotification'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import QualityDispatchActionPopup from '../components/QualityDispatchActionPopup.vue'
+import AttachedOrderCostingPopup from '../components/AttachedOrderCostingPopup.vue'
 import DesignUploadProgressCard from '../components/DesignUploadProgressCard.vue'
 import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
 import { chooseErrorMessage, chooseFileCompat, normalizeChosenFile } from '../utils/androidFilePicker'
@@ -1256,7 +1245,7 @@ import {
   syncDrawingMatchFlags
 } from '../utils/drawingCorrection'
 import { notifyPersistedDownload, openPersistedDownload, persistDownloadedFile } from '../utils/downloadFileCompat'
-import { agentNotificationActions, notificationPayload, parseDrawingAttachments } from '../utils/drawingAnomaly'
+import { agentNotificationActions, notificationPayload, notificationPrompt, parseDrawingAttachments } from '../utils/drawingAnomaly'
 import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
   drawingFileNameFromDisposition,
@@ -1289,6 +1278,15 @@ import DxfDrawingPreview from '../../../components/DxfDrawingPreview.vue'
 const toast = useToast()
 const managerRoleKey = ref('design_manager')
 const managerLabel = computed(() => managerRoleKey.value === 'mold_manager' ? '模具主管' : '设计主管')
+
+function roleKeyFromUserInfo(userInfo = {}) {
+  const directRoles = [userInfo.roleKey, userInfo.role_key, userInfo.activeRoleKey, userInfo.active_role_key, userInfo.role]
+  const roles = Array.isArray(userInfo.roles) ? userInfo.roles : []
+  return [...directRoles, ...roles]
+    .map((role) => typeof role === 'string' ? role : role?.roleKey || role?.role_key || role?.key || role?.name)
+    .map((role) => String(role || '').trim().toLowerCase().replace(/-/g, '_'))
+    .find((role) => role === 'mold_manager' || role === 'design_manager') || ''
+}
 const currentMode = ref('todo')
 const sessionId = ref('')
 const residentSessionId = ref('')
@@ -1339,6 +1337,7 @@ const qualityDispatchLoading = ref(false)
 const qualityDispatchError = ref('')
 const expandedQualityDispatchItems = ref({})
 const qualityDispatchActionPopup = ref(null)
+const attachedOrderCostingPopup = ref(null)
 let todoLoadPromise = null
 const roleQueueItems = ref([])
 const roleQueuePendingCount = ref(0)
@@ -1359,6 +1358,7 @@ const activeApprovalSelected = ref(null)
 const activeApprovalWidget = ref(null)
 const activeApprovalInteraction = ref(null)
 const approvalComment = ref('')
+const approvalExpectedDate = ref('')
 const approvalMaterialTitle = ref('物料明细')
 const activeApprovalEditItem = ref(null)
 const approvalItemEditSubmitting = ref(false)
@@ -1485,7 +1485,6 @@ const designManagerPromptGroups = [
 
 const todoBusy = computed(() => drawingAnomalyLoading.value || qualityDispatchLoading.value || erpTodoLoading.value || roleQueueLoading.value || approvalLoading.value)
 const canSend = computed(() => (inputText.value.trim().length > 0 || !!selectedFile.value) && !sending.value && !approvalActionLoading.value)
-const displayErpTodoRows = computed(() => erpTodoRows.value)
 const approvalToolRows = computed(() => mergeApprovalRows(approvalRows.value))
 const approvalTotalText = computed(() => Math.max(approvalToolRows.value.length, Number(approvalTotal.value) || 0))
 const approvalMaterialSections = computed(() => buildApprovalMaterialSections(activeApprovalWidget.value, activeApprovalDetail.value))
@@ -1509,6 +1508,12 @@ const approvalWorkflowRows = computed(() => normalizeWorkflowRows(activeApproval
 const approvalRecordRows = computed(() => normalizeApprovalRecords(activeApprovalDetail.value))
 const approvalSummary = computed(() => buildApprovalSummary(activeApprovalDetail.value, activeApprovalWidget.value, approvalWorkflowRows.value, activeApprovalSelected.value))
 const approvalMaterialSubtitle = computed(() => displayValue(firstText(activeApprovalWidget.value?.subtitle, activeApprovalWidget.value?.title, approvalSummary.value.headline), '设计上传提交明细'))
+const approvalExpectedDateField = computed(() => normalizeList(activeApprovalInteraction.value?.schema).find((field) => {
+  const item = record(field)
+  return firstText(item.name, item.prop) === 'expectedDate' && item.type === 'date'
+}) || null)
+const approvalExpectedDateRequired = computed(() => approvalExpectedDateField.value?.required === true)
+const approvalExpectedDateLabel = computed(() => firstText(approvalExpectedDateField.value?.label, '最终要求到货日期'))
 const approvalItemEditSubtitle = computed(() => {
   const item = activeApprovalEditItem.value || {}
   const no = firstText(item.materialNo, item.material_no)
@@ -1516,7 +1521,10 @@ const approvalItemEditSubtitle = computed(() => {
   return [no, name].filter(Boolean).join(' / ') || '设计订单物料明细'
 })
 const idleDecisionSummary = computed(() => firstText(idleDecisionDisplay(activeIdleRow.value), `有${activeIdleCandidates.value.length}条闲置料可匹配，请确认是否使用闲置料后再下单`))
-const visibleRoleTasks = computed(() => roleQueueItems.value.filter((task) => !isApprovalLikeTask(task)))
+const visibleRoleTasks = computed(() => {
+  const baseTasks = roleQueueItems.value.filter((task) => !isApprovalLikeTask(task))
+  return mergeAttachedOrderCostingTasks(baseTasks, erpTodoRows.value, approvalRows.value)
+})
 const activeApprovalConfig = computed(() => record(approvalConfigs.value[designApprovalErpType(activeDesignApprovalType.value)]))
 const approvalNodes = computed(() => normalizeApprovalNodes(activeApprovalConfig.value))
 const approvalRejectSupported = computed(() => {
@@ -1587,6 +1595,9 @@ const groupedLocalSessions = computed(() => {
 function modeClass(mode) { return currentMode.value === mode ? 'mode-tab active' : 'mode-tab' }
 function drawerModeClass(mode) { return currentMode.value === mode ? 'drawer-link active' : 'drawer-link' }
 function firstText(...values) { for (const value of values) if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim(); return '' }
+function designUploadOriginalFilename(file = {}) {
+  return firstText(file.name, file.fileName, file.originalFilename, file.original_filename)
+}
 function numericText(value) {
   const text = firstText(value)
   return /^\d+$/.test(text) ? text : ''
@@ -1935,14 +1946,17 @@ function normalizeApprovalRows(rows = []) {
     })
 }
 function mergeApprovalRows(rows = []) { return normalizeApprovalRows(rows) }
+function activeApprovalStateKey() {
+  return managerRoleKey.value === 'mold_manager' ? 'mold_manager_approval' : 'design_order_transfer'
+}
 function extractApprovalRows(response = {}) {
   const state = nonEmptyRecord(response.state) || nonEmptyRecord(response.data?.state) || nonEmptyRecord(response.data?.session?.state) || nonEmptyRecord(response.sessionState) || nonEmptyRecord(response.data) || record(response)
-  const designTransfer = record(state.design_order_transfer)
-  if (designTransfer) {
-    const rows = normalizeApprovalRows(normalizeList(designTransfer.rows))
+  const activeApprovalState = nonEmptyRecord(state[activeApprovalStateKey()])
+  if (activeApprovalState) {
+    const rows = normalizeApprovalRows(normalizeList(activeApprovalState.rows))
     return {
       rows,
-      total: Number(designTransfer.total || rows.length) || rows.length
+      total: Number(activeApprovalState.total || rows.length) || rows.length
     }
   }
   const candidates = [
@@ -1961,6 +1975,7 @@ function extractApprovalRows(response = {}) {
     response.approvalState,
     response.data?.approvalState,
     response.data?.data?.approvalState,
+    state.mold_manager_approval,
     response.state,
     response.data,
     response
@@ -1973,11 +1988,116 @@ function extractApprovalRows(response = {}) {
   return { rows, total: rows.length }
 }
 function isApprovalLikeTask(task = {}) {
+  if (isAttachedOrderCostingTask(task)) return false
   const text = [task.type, task.taskType, task.task_type, task.title, task.name, task.summary, payloadOf(task).type, payloadOf(task).taskType, payloadOf(task).businessType, payloadOf(task).title].map((item) => firstText(item)).join(' ')
   if (/审批|approval|design_manager/i.test(text)) return true
   const requestNo = approvalRequestNo(task)
   const approvalNos = new Set([...approvalRows.value, ...erpTodoRows.value].map(approvalRequestNo).filter(Boolean))
   return Boolean(requestNo && approvalNos.has(requestNo))
+}
+function isAttachedOrderCostingTask(task = {}) {
+  const payload = payloadOf(task)
+  const values = [
+    task.kind,
+    task.type,
+    task.taskType,
+    task.task_type,
+    task.businessType,
+    task.business_type,
+    payload.kind,
+    payload.type,
+    payload.taskType,
+    payload.task_type,
+    payload.businessType,
+    payload.business_type
+  ].map((item) => firstText(item).toLowerCase()).filter(Boolean)
+  if (values.includes('attached_order_costing_todo') || values.includes('purchase_attached_order_costing')) return true
+  const titleText = [
+    task.title,
+    task.name,
+    task.summary,
+    task.description,
+    payload.title,
+    payload.name,
+    payload.summary,
+    payload.description
+  ].map((item) => firstText(item)).join(' ')
+  return titleText.includes('附图方料人工核价')
+}
+function attachedOrderCostingTaskIdentity(task = {}) {
+  const payload = payloadOf(task)
+  return firstText(
+    task.todoId,
+    task.todo_id,
+    payload.todoId,
+    payload.todo_id,
+    task.id,
+    payload.id,
+    task.taskId,
+    task.task_id,
+    payload.taskId,
+    payload.task_id,
+    task.businessId,
+    task.business_id,
+    payload.businessId,
+    payload.business_id,
+    approvalRequestNo(task)
+  )
+}
+function mergeAttachedOrderCostingTasks(baseTasks = [], ...candidateGroups) {
+  const merged = normalizeList(baseTasks)
+  const seen = new Set(
+    merged
+      .filter(isAttachedOrderCostingTask)
+      .map(attachedOrderCostingTaskIdentity)
+      .filter(Boolean)
+  )
+  candidateGroups.flatMap(normalizeList).forEach((task) => {
+    if (!isAttachedOrderCostingTask(task)) return
+    const key = attachedOrderCostingTaskIdentity(task)
+    if (key && seen.has(key)) return
+    if (key) seen.add(key)
+    merged.push(task)
+  })
+  return merged
+}
+function attachedOrderCostingTodoId(task = {}) {
+  const payload = payloadOf(task)
+  return firstText(
+    task.todoId,
+    task.todo_id,
+    payload.todoId,
+    payload.todo_id
+  )
+}
+function attachedOrderCostingTaskId(task = {}) {
+  const payload = payloadOf(task)
+  return firstText(
+    task.taskId,
+    task.task_id,
+    payload.taskId,
+    payload.task_id,
+    task.businessId,
+    task.business_id,
+    payload.businessId,
+    payload.business_id
+  )
+}
+async function openRoleQueueTask(task = {}) {
+  if (isAttachedOrderCostingTask(task)) {
+    const todoId = attachedOrderCostingTodoId(task)
+    const taskId = attachedOrderCostingTaskId(task)
+    if (!todoId && !taskId) {
+      toast.showErrorToast('缺少核价待办 ID，请刷新后重试')
+      return
+    }
+    attachedOrderCostingPopup.value?.open(todoId, { taskId })
+    return
+  }
+  await openApprovalDetail(task)
+}
+async function handleAttachedOrderCostingUpdated() {
+  await loadTodoPage()
 }
 function designOrderId(row) { return firstText(row.requestId, row.request_id, row.id, row.requestNo, row.request_no) }
 function designOrderNo(row) {
@@ -2443,7 +2563,18 @@ function normalizeMessage(raw = {}, designImportPreviewMap = new Map()) {
   const meta = record(raw.metadata || raw.meta || raw.state || raw.data || raw.payload)
   const widgets = normalizeList(raw.widgets || raw.uiWidgets || raw.ui_widgets || raw.messageWidgets || raw.message_widgets || meta.widgets)
   const interaction = normalizeInteraction(raw.interaction || raw.interactionRequest || raw.interaction_request || meta.interaction || meta.interactionRequest || meta.interaction_request || raw)
-  const content = firstText(raw.content, raw.text, raw.message, raw.displayContent)
+  const content = firstText(
+    raw.content,
+    raw.text,
+    raw.displayContent,
+    raw.display_content,
+    raw.assistant_message,
+    raw.assistantMessage,
+    meta.assistant_message,
+    meta.assistantMessage,
+    meta.message,
+    raw.message
+  )
   if (interaction) {
     interaction.__messageContent = content
     const previewKey = designImportInteractionKey(interaction)
@@ -3288,11 +3419,12 @@ async function loadErpRoleTodos() {
   erpTodoLoading.value = true
   erpTodoError.value = ''
   try {
-    const res = await designManagerAiConversationApi.listProcurementRoleTodos('design_manager')
+    const activeRoleKey = managerRoleKey.value || 'design_manager'
+    const res = await designManagerAiConversationApi.listProcurementRoleTodos(activeRoleKey)
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'ERP 业务待办读取失败')
     erpTodoRows.value = normalizeApprovalRows(normalizeList(res.data)).filter((todo) => {
       const roleKey = firstText(todo.role_key, todo.roleKey, payloadOf(todo).role_key, payloadOf(todo).roleKey)
-      return (!roleKey || roleKey === 'design_manager') && todo.todoVisible !== false
+      return (!roleKey || roleKey === activeRoleKey) && todo.todoVisible !== false
     })
   } catch (error) {
     erpTodoRows.value = []
@@ -3358,16 +3490,20 @@ async function loadDrawingAnomalyTodos() {
     await ensureResidentSession({ force: true })
     const roleRows = normalizeList(residentSessionState.value?.role_notifications || residentSessionState.value?.roleNotifications)
       .map((item) => ({ ...item, __notificationSource: 'role' }))
-    const [managerRes, designUserRes] = await Promise.all([
-      agentNotificationApi.listUnread({ roleResident: 'design_manager', limit: 50 }),
-      agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
-    ])
+    const activeRoleKey = managerRoleKey.value || 'design_manager'
+    const notificationResults = activeRoleKey === 'mold_manager'
+      ? await Promise.all([
+          agentNotificationApi.listUnread({ roleResident: 'mold_manager', limit: 50 })
+        ])
+      : await Promise.all([
+          agentNotificationApi.listUnread({ roleResident: 'design_manager', limit: 50 }),
+          agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
+        ])
     const notificationRows = [
-      ...(managerRes.code === API_CODE_SUCCESS ? normalizeList(managerRes.data).map((item) => ({ ...item, __notificationSource: 'erp' })) : []),
-      ...(designUserRes.code === API_CODE_SUCCESS ? normalizeList(designUserRes.data).map((item) => ({ ...item, __notificationSource: 'erp' })) : [])
+      ...notificationResults.flatMap((result) => result.code === API_CODE_SUCCESS ? normalizeList(result.data).map((item) => ({ ...item, __notificationSource: 'erp' })) : [])
     ].filter((item) => !item?.readAt && !item?.read_at)
-    if (managerRes.code !== API_CODE_SUCCESS && designUserRes.code !== API_CODE_SUCCESS && !roleRows.length) {
-      throw new Error(managerRes.message || designUserRes.message || '图纸型号异常待办读取失败')
+    if (notificationResults.every((result) => result.code !== API_CODE_SUCCESS) && !roleRows.length) {
+      throw new Error(notificationResults[0]?.message || '图纸型号异常待办读取失败')
     }
     drawingAnomalyRows.value = normalizeDrawingAnomalyTodos([...roleRows, ...notificationRows])
   } catch (error) {
@@ -3405,8 +3541,13 @@ function loadTodoPage() {
   if (todoLoadPromise) return todoLoadPromise
 
   todoLoadPromise = (async () => {
-    await Promise.all([loadQualityDispatchTodos(), loadErpRoleTodos(), loadApprovalInbox()])
-    await loadDrawingAnomalyTodos()
+    const isMoldManager = managerRoleKey.value === 'mold_manager'
+    await Promise.all([
+      loadErpRoleTodos(),
+      loadApprovalInbox(),
+      ...(isMoldManager ? [] : [loadQualityDispatchTodos()])
+    ])
+    if (!isMoldManager) await loadDrawingAnomalyTodos()
     await loadRoleQueue()
   })()
   return todoLoadPromise.finally(() => {
@@ -3691,13 +3832,13 @@ async function sendMessage() {
   if ((!content && !file) || sending.value) return
   const uploadLabel = selectedFileChipText.value
   const userText = file ? `${uploadLabel}：${file.name || '设计文件'}${content ? `\n${content}` : ''}` : content
-  const assistantCountBefore = messages.value.filter((message) => message.role === 'assistant').length
   sending.value = true
   inputText.value = ''
   selectedFile.value = null
   currentMode.value = 'chat'
   if (!sessionId.value) messages.value = []
   messages.value.push(normalizeMessage({ role: 'user', content: userText, createdAt: new Date().toISOString() }))
+  const assistantCountBefore = messages.value.filter((message) => message.role === 'assistant').length
   let uploadingFile = false
   scrollToBottom()
   try {
@@ -3706,7 +3847,10 @@ async function sendMessage() {
     if (isMoldRepairUpload) beginDesignUploadProgress(id, file.name)
     if (file) {
       uploadingFile = true
-      const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, buildDesignUploadOptions(file.name))
+      const uploadRes = await designManagerAiConversationApi.parseDesignUpload(id, file.path || file.tempFilePath, {
+        ...buildDesignUploadOptions(file.name),
+        originalFilename: designUploadOriginalFilename(file)
+      })
       if (uploadRes.code !== API_CODE_SUCCESS) throw new Error(uploadRes.message || '设计上传失败')
       uploadingFile = false
       const uploadSessionId = extractDesignUploadSessionId(uploadRes)
@@ -3721,7 +3865,7 @@ async function sendMessage() {
       const res = await designManagerAiConversationApi.sendMessage(id, content)
       if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || 'AI 回复失败')
     }
-    const refreshed = await refreshCurrentSessionMessages(assistantCountBefore)
+    const refreshed = await refreshCurrentSessionMessages(id, assistantCountBefore)
     if (file) {
       startDesignImportSessionPolling(id, isMoldRepairUpload
         ? { startedAfterEventSeq: designUploadProgress.value?.startedAfterEventSeq }
@@ -3731,7 +3875,7 @@ async function sendMessage() {
       const fallback = isMoldRepairUpload
         ? '修改图纸已上传，差异结果仍在生成，请稍后重新进入当前会话查看。'
         : '料单已上传，正在解析结果；请在会话卡片中核对后继续确认。'
-      messages.value.push(normalizeMessage({ role: 'assistant', content: fallback, createdAt: new Date().toISOString() }))
+      messages.value = [...messages.value, normalizeMessage({ role: 'assistant', content: fallback, createdAt: new Date().toISOString() })]
     }
     upsertLocalSession({ sessionId: id, title: content.slice(0, 30) || userText.slice(0, 30) || '设计主管对话', updatedAt: new Date().toISOString() })
   } catch (error) {
@@ -3823,14 +3967,20 @@ function stateHasWidgetType(state = {}, widgetType = '') {
   if (!expected) return true
   return normalizeList(state.messages).some((message) => messageWidgetList(message).some((widget) => firstText(widget.type) === expected))
 }
-async function refreshCurrentSessionMessages(minAssistantCount = 0, options = {}) {
-  if (!sessionId.value) return false
+async function refreshCurrentSessionMessages(targetSessionId = sessionId.value, minAssistantCount = 0, options = {}) {
+  if (typeof targetSessionId === 'number') {
+    options = record(minAssistantCount)
+    minAssistantCount = targetSessionId
+    targetSessionId = sessionId.value
+  }
+  const target = firstText(targetSessionId)
+  if (!target) return false
   const expectedWidgetType = firstText(options.expectedWidgetType)
   const maxAttempts = expectedWidgetType ? 8 : 5
   let hasNewAssistantMessage = false
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (attempt > 0) await wait(expectedWidgetType ? 900 : 700)
-    const res = await designManagerAiConversationApi.getSession(sessionId.value)
+    const res = await designManagerAiConversationApi.getSession(target)
     if (res.code !== API_CODE_SUCCESS) continue
     const state = extractSessionState(res)
     if (!normalizeList(state.messages).length) continue
@@ -4282,6 +4432,7 @@ function approvalDetailPayload(row = {}) {
   const identity = approvalIdentity(row)
   const taskId = approvalTaskIdFromSource(row)
   const sourceMode = approvalSourceModeFromSource(row)
+  const businessType = firstText(row.businessType, row.business_type)
   return {
     ...payloadOf(row),
     ...record(row),
@@ -4290,10 +4441,20 @@ function approvalDetailPayload(row = {}) {
     taskId,
     instanceId: approvalInstanceIdFromSource(row),
     sourceMode: firstText(sourceMode, taskId ? 'workflow' : ''),
-    businessType: firstText(row.businessType, row.business_type, row.type, 'design_order'),
+    ...(businessType ? { businessType } : {}),
     processCode: firstText(approvalProcessCodeFromSource(row), row.processCode, row.process_code)
   }
 }
+
+function syncApprovalFormValues(interaction = null) {
+  const values = record(interaction?.values)
+  approvalExpectedDate.value = firstText(values.expectedDate, values.expected_date).slice(0, 10)
+}
+
+function onApprovalExpectedDateChange(event = {}) {
+  approvalExpectedDate.value = firstText(event.detail?.value).slice(0, 10)
+}
+
 async function refreshActiveApprovalDetail() {
   const row = await resolveCurrentApprovalRow(activeApprovalSelected.value || activeApprovalDetail.value, true)
   if (!row) return
@@ -4320,6 +4481,7 @@ async function refreshActiveApprovalDetail() {
   activeApprovalDetail.value = { ...parsed.detail, selected: row }
   activeApprovalWidget.value = parsed.widget
   activeApprovalInteraction.value = parsed.interaction
+  syncApprovalFormValues(parsed.interaction)
 }
 async function refreshIdleDecisionContext(row = {}) {
   const orderKey = firstText(row.__orderKey, activeIdleOrderKey.value)
@@ -5527,8 +5689,37 @@ function extractApprovalDetailResponse(res = {}, fallback = {}) {
   const detail = record(payload.detail || payload.approvalDetail || payload.approval_detail || data.detail || data.approvalDetail || data.approval_detail || (isDirectErpDetail ? payload : null) || transferDetail || payload || data)
   return { detail: Object.keys(detail).length ? detail : fallback, widget, interaction, state }
 }
+function approvalActionResult(res = {}) {
+  const data = record(res.data)
+  const payload = nonEmptyRecord(data.data) || data
+  const approvalState = record(payload.approvalState || payload.approval_state || data.approvalState || data.approval_state)
+  const decision = firstText(payload.decision, data.decision)
+  const status = firstText(approvalState.status).toLowerCase()
+  return {
+    submitted: decision.endsWith('.submitted') || status.includes('submitted'),
+    message: firstText(
+      payload.assistant_message,
+      payload.assistantMessage,
+      data.assistant_message,
+      data.assistantMessage,
+      payload.message,
+      data.message
+    ),
+    state: res.state || data.state || payload.state || null
+  }
+}
 async function openApprovalDetail(row) {
   const resolvedRow = await resolveCurrentApprovalRow(row, !approvalTaskIdFromSource(row))
+  if (isAttachedOrderCostingTask(resolvedRow)) {
+    const todoId = attachedOrderCostingTodoId(resolvedRow) || attachedOrderCostingTodoId(row)
+    const taskId = attachedOrderCostingTaskId(resolvedRow) || attachedOrderCostingTaskId(row)
+    if (!todoId && !taskId) {
+      toast.showErrorToast('缺少核价待办 ID，请刷新后重试')
+      return
+    }
+    attachedOrderCostingPopup.value?.open(todoId, { taskId })
+    return
+  }
   const identity = approvalIdentity(resolvedRow)
   const taskId = approvalTaskIdFromSource(resolvedRow)
   if (!taskId && !identity.requestId) {
@@ -5540,11 +5731,12 @@ async function openApprovalDetail(row) {
   activeApprovalWidget.value = null
   activeApprovalInteraction.value = null
   approvalComment.value = ''
+  approvalExpectedDate.value = ''
   approvalDetailLoading.value = true
   approvalPopup.value?.open('bottom')
   try {
     const id = await ensureResidentSession()
-    if (!id) throw new Error('缺少设计主管会话')
+    if (!id) throw new Error(`缺少${managerLabel.value}会话`)
     const res = await designManagerAiConversationApi.openApprovalDetail(id, approvalDetailPayload(resolvedRow))
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || approvalLabels.detailOpenFailed)
     const parsed = extractApprovalDetailResponse(res, resolvedRow)
@@ -5555,6 +5747,7 @@ async function openApprovalDetail(row) {
     activeApprovalDetail.value = { ...detail, selected: activeApprovalSelected.value }
     activeApprovalWidget.value = detailMatches || taskId ? parsed.widget : null
     activeApprovalInteraction.value = detailMatches || taskId ? parsed.interaction : null
+    syncApprovalFormValues(activeApprovalInteraction.value)
   } catch (error) {
     toast.showErrorToast(error?.message || approvalLabels.detailOpenFailed)
   } finally {
@@ -5563,6 +5756,10 @@ async function openApprovalDetail(row) {
 }
 async function submitApproval(action) {
   if (!activeApprovalDetail.value) return
+  if (action === 'approve' && approvalExpectedDateRequired.value && !approvalExpectedDate.value) {
+    toast.showErrorToast('请选择最终要求到货日期后再通过审批')
+    return
+  }
   if (action === 'reject' && !approvalComment.value.trim()) {
     toast.showErrorToast('驳回时请填写审批意见')
     return
@@ -5575,16 +5772,16 @@ async function submitApproval(action) {
     const values = record(activeApprovalInteraction.value?.values)
     const valuesMatch = sameApprovalIdentity(values, resolvedRow)
     const identity = approvalIdentity(resolvedRow)
-    const requestId = firstText(identity.requestId, detailMatches ? approvalIdentity(detail).requestId : '', valuesMatch ? approvalIdentity(values).requestId : '')
+    const requestId = firstText(valuesMatch ? approvalIdentity(values).requestId : '', identity.requestId, detailMatches ? approvalIdentity(detail).requestId : '')
     const taskId = firstText(
+      valuesMatch ? firstText(values.taskId, values.task_id) : '',
       approvalTaskIdFromSource(resolvedRow),
-      detailMatches ? approvalTaskIdFromSource(detail) : '',
-      valuesMatch ? firstText(values.taskId, values.task_id) : ''
+      detailMatches ? approvalTaskIdFromSource(detail) : ''
     )
     const sourceMode = firstText(
+      valuesMatch ? firstText(values.sourceMode, values.source_mode) : '',
       approvalSourceModeFromSource(resolvedRow),
       detailMatches ? approvalSourceModeFromSource(detail) : '',
-      valuesMatch ? firstText(values.sourceMode, values.source_mode) : '',
       taskId ? 'workflow' : 'design_order_direct'
     )
     if (sourceMode === 'workflow' && !taskId) throw new Error('未找到当前审批任务 ID，请刷新待办后重试')
@@ -5594,25 +5791,63 @@ async function submitApproval(action) {
       detailMatches ? approvalBusinessVersionFromSource(detail) : '',
       approvalBusinessVersionFromSource(resolvedRow)
     )
+    const businessType = firstText(
+      values.businessType,
+      values.business_type,
+      resolvedRow.businessType,
+      resolvedRow.business_type,
+      detail.businessType,
+      detail.business_type
+    )
+    const processCode = firstText(
+      values.processCode,
+      values.process_code,
+      approvalProcessCodeFromSource(resolvedRow),
+      detailMatches ? approvalProcessCodeFromSource(detail) : ''
+    )
+    const instanceId = firstText(
+      values.instanceId,
+      values.instance_id,
+      approvalInstanceIdFromSource(resolvedRow),
+      detailMatches ? approvalInstanceIdFromSource(detail) : ''
+    )
+    const idempotencyKey = firstText(
+      values.idempotencyKey,
+      values.idempotency_key,
+      approvalIdempotencyKeyFromSource(resolvedRow),
+      detailMatches ? approvalIdempotencyKeyFromSource(detail) : '',
+      `${managerRoleKey.value}-approval-${taskId || requestId}-${action}-${Date.now()}`
+    )
     const id = await ensureResidentSession()
     if (!id) throw new Error('缺少设计主管会话')
     const res = await designManagerAiConversationApi.submitApprovalAction(id, {
       ...values,
       action,
-      comment: approvalComment.value || (action === 'reject' ? '设计主管驳回' : '设计主管通过'),
+      comment: approvalComment.value || (action === 'reject' ? `${managerLabel.value}驳回` : '同意'),
+      ...(action === 'approve' && approvalExpectedDateRequired.value ? { expectedDate: approvalExpectedDate.value } : {}),
       requestNo: firstText(identity.requestNo, approvalRequestNo(resolvedRow)),
       requestId,
       ...(taskId ? { taskId } : {}),
       version: firstText(approvalVersionFromSource(resolvedRow), detailMatches ? approvalVersionFromSource(detail) : ''),
-      idempotencyKey: firstText(approvalIdempotencyKeyFromSource(resolvedRow), detailMatches ? approvalIdempotencyKeyFromSource(detail) : ''),
       sourceMode,
-      instanceId: firstText(approvalInstanceIdFromSource(resolvedRow), detailMatches ? approvalInstanceIdFromSource(detail) : ''),
-      processCode: firstText(approvalProcessCodeFromSource(resolvedRow), detailMatches ? approvalProcessCodeFromSource(detail) : ''),
-      businessType: firstText(resolvedRow.businessType, resolvedRow.business_type, detail.businessType, detail.business_type, 'design_order'),
+      ...(instanceId ? { instanceId } : {}),
+      ...(processCode ? { processCode } : {}),
+      ...(businessType ? { businessType } : {}),
       ...(businessVersion ? { approvalVersion: businessVersion } : {}),
-      idempotencyKey: `design-manager-approval-${taskId || requestId}-${action}-${Date.now()}`
+      idempotencyKey
     })
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批提交失败')
+    const actionResult = approvalActionResult(res)
+    if (!actionResult.submitted) {
+      throw new Error(actionResult.message || '审批未提交成功，请刷新审批详情后重试')
+    }
+    if (actionResult.state) {
+      sessionState.value = actionResult.state
+      const inbox = extractApprovalRows({ data: res.data, state: actionResult.state, sessionState: actionResult.state })
+      approvalRows.value = inbox.rows
+      approvalTotal.value = inbox.total
+    }
+    toast.showSuccessToast(action === 'reject' ? '已驳回，待办已刷新' : '已通过，待办已刷新')
     approvalPopup.value?.close()
     await Promise.all([loadErpRoleTodos(), loadApprovalInbox(), loadRoleQueue()])
   } catch (error) {
@@ -5622,6 +5857,14 @@ async function submitApproval(action) {
   }
 }
 function openSessionDrawer() { loadLocalSessions(); sessionDrawer.value?.open('left') }
+function goBack() {
+  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+  if (pages.length > 1) {
+    uni.navigateBack({ delta: 1 })
+    return
+  }
+  uni.reLaunch({ url: '/pages/index/index' })
+}
 function closeSessionDrawer() { sessionDrawer.value?.close() }
 async function loadLocalSessions() {
   historyLoading.value = true
@@ -5673,8 +5916,15 @@ async function deleteHistorySession(item) {
 function messageKey(message, index) { return firstText(message.id, message.messageId, `${message.role}-${message.createdAt}-${index}`) }
 
 onLoad(async (options = {}) => {
-  const activeRole = setManagerAiRoleContext(options.roleResident || options.roleKey || 'design_manager')
+  const urlRole = options.roleResident || options.roleResidentKey || options.roleKey || options.aiRole
+  const profileRole = roleKeyFromUserInfo(uni.getStorageSync(STORAGE_KEY_USER_INFO) || {})
+  const cachedRole = uni.getStorageSync('manager_ai_role_resident')
+  const requestedRole = urlRole || profileRole || cachedRole || 'design_manager'
+  const activeRole = setManagerAiRoleContext(requestedRole)
   managerRoleKey.value = activeRole.key
+  uni.setNavigationBarTitle({
+    title: `${activeRole.label}AI对话`
+  })
   const isMoldManager = activeRole.key === 'mold_manager'
   const ok = await authGuard(
     isMoldManager ? ['ai:procurementConversation:moldManager'] : ['ai:procurementConversation:designManager'],
@@ -5687,7 +5937,10 @@ onLoad(async (options = {}) => {
 })
 onShow(() => {
   if (!initialized.value) return
-  if (currentMode.value === 'todo') loadTodoPage()
+  if (currentMode.value === 'todo') {
+    loadTodoPage()
+    return
+  }
   if (currentMode.value === 'orderCenter') loadDesignOrders()
   if (currentMode.value === 'chat' && sessionId.value) {
     resumeDesignUploadProgressTimer()
@@ -5727,8 +5980,8 @@ onUnload(() => {
 .view-title { display:block; font-size:38rpx; line-height:1.25; font-weight:900; }
 .todo-title-row .view-title { font-size:46rpx; text-align:center; }
 .small-btn,.query-btn,.icon-refresh { height:58rpx; min-height:58rpx; margin:0; padding:0 18rpx; border:1rpx solid #dbe4ef; border-radius:12rpx; background:#fff; display:flex; align-items:center; justify-content:center; gap:8rpx; color:#334155; font-size:22rpx; font-weight:800; }
-.drawing-anomaly-panel,.quality-dispatch-panel,.erp-panel,.task-panel,.approval-panel,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
-.drawing-anomaly-panel,.quality-dispatch-panel,.erp-panel,.task-panel,.approval-panel { margin-bottom:20rpx; }
+.drawing-anomaly-panel,.approval-history-panel,.quality-dispatch-panel,.task-panel,.approval-panel,.order-panel,.composer-card { width:100%; max-width:100%; min-width:0; border:1rpx solid #dbe4ef; border-radius:14rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.05); box-sizing:border-box; overflow:hidden; }
+.drawing-anomaly-panel,.approval-history-panel,.quality-dispatch-panel,.task-panel,.approval-panel { margin-bottom:20rpx; }
 .approval-panel { border-color:#9fc4ff; }
 .approval-panel-primary { margin:0 auto 20rpx; border-color:#9fc4ff; box-shadow:0 20rpx 52rpx rgba(37,99,235,.12); }
 .panel-head,.approval-head,.order-summary,.order-panel-head { min-height:88rpx; padding:18rpx 22rpx; border-bottom:1rpx solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; box-sizing:border-box; }
@@ -5742,6 +5995,7 @@ onUnload(() => {
 .erp-card-main,.task-card view { min-width:0; display:grid; gap:6rpx; }
 .erp-card-main text:first-child,.task-card view text:first-child { color:#0f172a; font-size:27rpx; line-height:1.25; font-weight:900; word-break:break-word; }
 .erp-card-main text:last-child,.task-card view text:last-child { color:#64748b; font-size:22rpx; line-height:1.25; word-break:break-word; }
+.task-action-label { flex:none; padding:6rpx 12rpx; border-radius:999rpx; background:#ecfdf5; color:#047857; font-size:20rpx; line-height:1.2; font-weight:900; }
 .erp-card > text { flex:0 0 auto; max-width:44%; color:#334155; font-size:22rpx; line-height:1.35; text-align:right; word-break:break-word; }
 .drawing-anomaly-list { padding:18rpx 22rpx; display:grid; gap:16rpx; }
 .drawing-anomaly-card { width:100%; margin:0; padding:18rpx; border:1rpx solid #cbd5e1; border-left:5rpx solid #0f172a; border-radius:12rpx; background:#fff; display:grid; gap:14rpx; text-align:left; box-sizing:border-box; }
@@ -6143,6 +6397,8 @@ onUnload(() => {
 .approval-node-comment { margin-top:10rpx; padding:10rpx 12rpx; border-radius:10rpx; background:#f8fafc; display:flex; gap:8rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
 .approval-node-comment text:first-child { color:#94a3b8; }
 .approval-comment { min-height:120rpx; padding:16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#f8fafc; color:#0f172a; font-size:24rpx; line-height:1.45; box-sizing:border-box; }
+.approval-date-picker { height:68rpx; padding:0 16rpx; border:1rpx solid #dbe4ef; border-radius:10rpx; background:#fff; color:#0f172a; font-size:23rpx; display:flex; align-items:center; justify-content:space-between; box-sizing:border-box; }
+.approval-date-picker.placeholder { color:#94a3b8; }
 .approval-actions { flex:0 0 auto; padding-top:16rpx; display:grid; grid-template-columns:1fr 1fr; gap:12rpx; }
 .reject-btn,.approve-btn { height:72rpx; margin:0; border:0; border-radius:12rpx; color:#fff; font-size:27rpx; font-weight:900; }
 .reject-btn { background:#ef4444; }
@@ -6257,4 +6513,35 @@ onUnload(() => {
 .design-import-footer button:first-child { background:#f1f5f9; color:#334155; }
 .design-import-footer button:last-child { background:#2563eb; color:#fff; }
 .design-import-footer button[disabled] { background:#cbd5e1; color:#f8fafc; }
+.back-btn {
+  position: fixed;
+  left: 16rpx;
+  top: 16rpx;
+  z-index: 1000;
+  width: 58rpx;
+  height: 58rpx;
+  min-width: 58rpx;
+  min-height: 58rpx;
+  margin: 0;
+  padding: 0;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  overflow: visible;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.back-btn::after {
+  border: 0;
+}
+.back-btn :deep(uni-icons) {
+  display: block;
+  line-height: 1;
+}
 </style>

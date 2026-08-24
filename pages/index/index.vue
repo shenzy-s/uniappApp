@@ -122,6 +122,12 @@ import DashboardWorkbench from '../../components/dashboard-workbench/dashboard-w
 import { userApi } from '../../api/system/user'
 import { menuApi } from '../../api/system/menu'
 import { navigationCatalogItems } from '../../api/system/menuNavigationProjection'
+import {
+  REPAIR_ENTRY_TYPE,
+  appendRepairRouteQuery,
+  resolveRepairEntryType,
+  resolveRepairMobilePath,
+} from '../../utils/repairNavigation'
 import { messageApi } from '../../api/system/message'
 import { workflowApplicationApi } from '../../api/workflow/application'
 import { workflowTodoApi } from '../../api/workflow/todo'
@@ -211,6 +217,7 @@ function getRouteKey(route = {}) {
   const isAiConversation = component === 'ai/procurementConversation'
     || path.includes('procurement-conversation')
     || path.includes('role-conversation')
+  if (isAiConversation && /(?:roleResident|roleResidentKey|roleKey|aiRole)[\"'=\s:]+mold_manager/i.test(query)) return 'ai:moldManager'
   if (isAiConversation && query.includes('design_user')) return 'ai:designUser'
   if (isAiConversation && query.includes('design_manager')) return 'ai:designManager'
   if (isAiConversation && query.includes('purchase_user')) return 'ai:purchaseUser'
@@ -741,6 +748,7 @@ export default {
             path: '/pages/exception/repair-order/index',
             permissions: ['system:repair:list'],
             routeKeys: ['abnormal/repair|system/repair|repair|Repair|整修单管理|整修单'],
+            hideFromHome: true,
           },
           {
             name: '设变申请',
@@ -784,6 +792,17 @@ export default {
             path: '/pages/exception/center/index',
             permissions: ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser'],
             routeKeys: ['production/exceptionCenter|exception-center|ProductionExceptionCenter|异常中心'],
+          },
+          {
+            name: '品质异常处理',
+            icon: '品',
+            iconBg: '#ecfdf5',
+            iconColor: '#059669',
+            path: '/pages/exception/quality-repair/index',
+            permissions: ['system:repair:list', 'production:exception:list', 'ai:procurementConversation:qualityUser'],
+            routeKeys: ['quality:dispatch'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
           },
         ],
       },
@@ -1467,6 +1486,17 @@ export default {
             path: '/pages/design/managerAiConversation/index',
             permissions: ['ai:procurementConversation:designManager'],
             routeKeys: ['ai:designManager'],
+          },
+          {
+            name: '模具主管AI对话',
+            icon: '模',
+            iconBg: '#f0fdf4',
+            iconColor: '#16a34a',
+            path: '/pages/design/moldManagerAiConversation/index',
+            permissions: [],
+            accessRoles: ['mold_manager'],
+            routeKeys: ['ai:moldManager'],
+            alwaysShowInHome: true,
           },
           {
             name: '采购人员AI对话',
@@ -2689,7 +2719,7 @@ export default {
     const aiRolePageMap = new Map([
       ['design_user', '/pages/design/aiConversation/index'],
       ['design_manager', '/pages/design/managerAiConversation/index'],
-      ['mold_manager', '/pages/design/managerAiConversation/index?roleResident=mold_manager'],
+      ['mold_manager', '/pages/design/moldManagerAiConversation/index'],
       ['purchase_user', '/pages/purchase/aiConversation/index'],
       ['purchase_manager', '/pages/purchase/managerAiConversation/index'],
       ['outsource_manager', '/pages/purchase/aiConversation/index'],
@@ -2730,7 +2760,7 @@ export default {
         return ''
       }
       const roleResident = normalizeText(
-        query.match(/roleResident["'=\s:]+([a-zA-Z0-9_-]+)/)?.[1]
+        query.match(/(?:roleResident|roleResidentKey|roleKey|aiRole)["'=\s:]+([a-zA-Z0-9_-]+)/i)?.[1]
         || path.match(/(?:procurement|role)-conversation\/([^/?#]+)/)?.[1]?.replace(/-/g, '_')
       )
       return aiRolePageMap.get(roleResident) || '/pages/purchase/aiConversation/index'
@@ -2777,6 +2807,15 @@ export default {
     function resolveAppPath(route = {}, mappedItem = null) {
       const aiPath = resolveAiConversationPath(route)
       if (aiPath) return ensureRegisteredPath(aiPath)
+      const repairCandidates = getRoutePathCandidates(route)
+      const repairQuery = route.query ?? route.meta?.query ?? {}
+      const hasRepairMarker = repairCandidates.some((candidate) => normalizeRoutePath(candidate) === 'abnormal/repair')
+        || [repairQuery.flowType, repairQuery.flow_type, repairQuery.businessType, repairQuery.business_type]
+          .some((value) => [REPAIR_ENTRY_TYPE.QUALITY, REPAIR_ENTRY_TYPE.STANDARD].includes(normalizeText(value)))
+      if (hasRepairMarker) {
+        const target = resolveRepairMobilePath({ path: route.path || route.component, query: repairQuery })
+        return ensureRegisteredPath(target.url)
+      }
       if (mappedItem?.path) return ensureRoleScopedReconcilePath(mappedItem.path)
 
       const candidates = getRoutePathCandidates(route)
@@ -2895,6 +2934,12 @@ export default {
     }
 
     function resolveMappedItem(route = {}) {
+      const repairCandidates = getRoutePathCandidates(route)
+      const hasRepairPath = repairCandidates.some((candidate) => normalizeRoutePath(candidate) === 'abnormal/repair')
+      if (hasRepairPath && resolveRepairEntryType({ path: route.path || route.component, query: route.query ?? route.meta?.query ?? {} }) === REPAIR_ENTRY_TYPE.QUALITY) {
+        const qualityItem = menuItemByRouteKey.value.get('quality:dispatch')
+        if (qualityItem) return qualityItem
+      }
       const matchedKey = getRouteKeyCandidates(route).find((key) => menuItemByRouteKey.value.has(key))
       if (matchedKey) return menuItemByRouteKey.value.get(matchedKey)
       return null
@@ -3125,14 +3170,7 @@ export default {
     }
 
     function appendCatalogQuery(path, query = {}) {
-      const text = normalizeText(path)
-      if (!text || !query || typeof query !== 'object' || Array.isArray(query)) return text
-      const queryText = Object.entries(query)
-        .filter(([, value]) => value !== undefined && value !== null && normalizeText(value) !== '')
-        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
-        .join('&')
-      if (!queryText) return text
-      return `${text}${text.includes('?') ? '&' : '?'}${queryText}`
+      return appendRepairRouteQuery(path, query)
     }
 
     function catalogUnavailableBadge(node = {}) {
@@ -3386,6 +3424,7 @@ export default {
     }
 
     function canDisplayMenuItem(item = {}) {
+      if (item.hideFromHome) return false
       if (item.catalogDriven) {
         return !item.hidden
       }
@@ -3851,7 +3890,25 @@ export default {
         toast.warning(item.badgeText || '该功能建设中')
         return
       }
-      navigateFromDrawer(item.path)
+      const itemRoleSource = normalizeText(JSON.stringify(item))
+      const isMoldManagerConversation = itemRoleSource.includes('mold_manager')
+        || itemRoleSource.includes('模具主管')
+        || normalizeText(item.name).includes('模具主管')
+        || normalizeText(item.sourceRoutePath).includes('mold_manager')
+        || normalizeText(item.path).includes('roleResident=mold_manager')
+      const path = isMoldManagerConversation
+        && !normalizeText(item.path).includes('/pages/design/moldManagerAiConversation/index')
+        ? '/pages/design/moldManagerAiConversation/index'
+        : item.path
+      if (normalizeText(path).includes('/pages/design/moldManagerAiConversation/index')) {
+        uni.setStorageSync('manager_ai_role_resident', 'mold_manager')
+      } else if (normalizeText(path).includes('/pages/design/managerAiConversation/index')) {
+        uni.setStorageSync(
+          'manager_ai_role_resident',
+          'design_manager'
+        )
+      }
+      navigateFromDrawer(path)
     }
 
     function isMenuGroupExpanded(groupKey) {

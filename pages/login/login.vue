@@ -124,8 +124,9 @@ import { onShow } from "@dcloudio/uni-app";
 import { userApi } from "../../api/system/user";
 import { useUserStore } from "../../store/user";
 import { useToast } from "../../hooks/useToast";
-import { STORAGE_KEY_TOKEN } from "../../constants/app";
+import { STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from "../../constants/app";
 import { consumePendingScanWorkOrderUrl } from "../../utils/scanWorkOrder";
+import { resolveLoginLandingPage, syncAiLandingRoleState } from "../../utils/aiLandingPage";
 
 const REMEMBER_LOGIN_KEY = "remember_login_credentials";
 
@@ -255,6 +256,15 @@ export default {
             getCaptcha();
         };
 
+        const reLaunchToLandingPage = (priorityUrl = "") => {
+            const targetUrl = resolveLoginLandingPage(
+                userStore.userInfo.value || uni.getStorageSync(STORAGE_KEY_USER_INFO) || {},
+                priorityUrl,
+            );
+            syncAiLandingRoleState(targetUrl);
+            uni.reLaunch({ url: targetUrl });
+        };
+
         const redirectIfLoggedIn = async () => {
             if (redirectCheckInFlight) {
                 return redirectCheckInFlight;
@@ -274,9 +284,7 @@ export default {
                     return false;
                 }
 
-                uni.reLaunch({
-                    url: consumePendingScanWorkOrderUrl() || "/pages/index/index",
-                });
+                reLaunchToLandingPage(consumePendingScanWorkOrderUrl());
                 return true;
             })();
 
@@ -329,9 +337,7 @@ export default {
                     }
 
                     toast.showSuccessToast("登录成功");
-                    uni.reLaunch({
-                        url: consumePendingScanWorkOrderUrl() || "/pages/index/index",
-                    });
+                    reLaunchToLandingPage(consumePendingScanWorkOrderUrl());
                 } else {
                     toast.showErrorToast(res.msg || "登录失败");
                     if (captchaEnabled.value) {

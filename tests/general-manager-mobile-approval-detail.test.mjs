@@ -49,6 +49,8 @@ test('总经理 ERP 审批详情消费通用流程与明细契约', () => {
   assert.match(page, /v-for="\(section, sectionIndex\) in erpApprovalDetailSections"/)
   assert.match(page, /v-if="canRejectErpApproval"/)
   assert.match(page, /v-if="canApproveErpApproval"/)
+  assert.match(page, /placeholder="请输入审批意见（选填）"/)
+  assert.doesNotMatch(page, /驳回时请填写审批意见/)
   assert.match(page, /function erpApprovalDecision/)
   assert.match(page, /function isErpApprovalSubmitted/)
   assert.match(page, /decision\.endsWith\('\.submitted'\)/)
@@ -77,8 +79,16 @@ test('总经理价格审批详情与 Web 共用专用待办契约并展示完整
   assert.match(page, />接单价格</)
   assert.match(page, />订单交期</)
   assert.match(page, /v-for="\(row, index\) in priceApprovalDetailRows"/)
+  assert.doesNotMatch(page, /placeholder="请输入审批价格"/)
+  assert.doesNotMatch(page, /@input="updatePriceApprovalDecision\(row, index, 'approvedUnitPrice', \$event\)"/)
+  assert.match(page, /const orderUnitPrice = row\.orderUnitPrice \?\? row\.order_unit_price \?\? ''/)
+  assert.match(page, /approvedUnitPrice: orderUnitPrice/)
+  assert.match(page, /if \(key === 'orderUnitPrice'\) next\.approvedUnitPrice = value/)
+  assert.match(page, /approvedUnitPrice: line\.orderUnitPrice/)
+  assert.match(page, /orderUnitPrice,\s+approvedUnitPrice: orderUnitPrice,/)
   assert.match(page, /lines: action === 'approve' \? lines : \[\]/)
-  assert.match(page, /请完整填写每条明细的审批价格、接单供应商和接单价格/)
+  assert.match(page, /请完整填写每条明细的接单供应商和接单价格/)
+  assert.doesNotMatch(page, /请完整填写每条明细的审批价格、接单供应商和接单价格/)
 })
 
 test('总经理审批详情保留重采版本并合并展示契约', () => {
@@ -124,4 +134,8 @@ test('总经理委外下单审批不会被强制路由成价格审批', () => {
   assert.match(page, /const selectedIdentity = buildPriceApprovalDetailPayload\(selectedPriceApproval\.value\)/)
   assert.match(page, /businessType: firstText\(detail\.businessType, selectedIdentity\.businessType\)/)
   assert.doesNotMatch(page, /profile: 'general_manager_price'/)
+  for (const field of ['schedulingReferenceAmount', 'buyerQuoteAmount', 'quoteTotalPrice', 'finalDealAmount']) {
+    assert.match(page, new RegExp(field))
+  }
+  assert.match(page, /outsourceApprovalPricingReady/)
 })

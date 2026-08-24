@@ -4,7 +4,7 @@ export const ACTIVE_ENV = 'test'
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.21',
+    host: '192.168.3.56',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080
@@ -18,14 +18,6 @@ const ENV_CONFIG = Object.freeze({
       caigouApi: 8818,
       erpWeb: 8815,
       agentWeb: 8817
-    }),
-    fallback: Object.freeze({
-      protocol: 'http',
-      host: '192.168.3.21',
-      ports: Object.freeze({
-        erpApi: 9099,
-        caigouApi: 19080
-      })
     })
   })
 })
@@ -36,24 +28,14 @@ if (!activeConfig) {
   throw new Error(`Unknown app environment: ${ACTIVE_ENV}`)
 }
 
-function createServiceUrl(port, config = activeConfig) {
-  return port ? `${config.protocol}://${config.host}:${port}` : ''
+function createServiceUrl(port) {
+  return port ? `${activeConfig.protocol}://${activeConfig.host}:${port}` : ''
 }
 
-function createServiceEndpoints(config) {
-  const configs = [config, config.fallback].filter(Boolean)
-  return {
-    erp: configs.map((item) => createServiceUrl(item.ports.erpApi, item)).filter(Boolean),
-    agent: configs.map((item) => createServiceUrl(item.ports.caigouApi, item)).filter(Boolean)
-  }
-}
-
-// Backend services. The first address is primary; the optional second address
-// is used only after a network failure and is selected independently per service.
-export const SERVICE_ENDPOINTS = Object.freeze(createServiceEndpoints(activeConfig))
-export const BASE_URL = SERVICE_ENDPOINTS.erp[0] || ''
+// Backend services. All platforms use the same explicitly selected environment.
+export const BASE_URL = createServiceUrl(activeConfig.ports.erpApi)
 export const SCHEDULING_API_URL = BASE_URL
-export const CAIGOU_API_URL = SERVICE_ENDPOINTS.agent[0] || ''
+export const CAIGOU_API_URL = createServiceUrl(activeConfig.ports.caigouApi)
 
 // Web frontends are separate from backend services and currently exist in production only.
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)

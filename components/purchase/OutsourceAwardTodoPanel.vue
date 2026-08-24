@@ -1,5 +1,6 @@
 <template>
-  <view class="award-panel">
+  <view :class="['award-panel', { collector }]">
+    <template v-if="!collector">
     <view class="award-panel-head">
       <view class="award-panel-title">
         <view class="award-icon">
@@ -36,6 +37,8 @@
       <text>{{ loading ? '正在读取 ERP 待定标询价...' : '暂无待定标任务' }}</text>
       <text>已有报价且尚未下单的询价会显示在这里。</text>
     </view>
+
+    </template>
 
     <uni-popup ref="detailPopup" type="bottom" :is-mask-click="!submitting">
       <view v-if="activeRow" class="award-dialog">
@@ -171,10 +174,14 @@ const props = defineProps({
   enabled: {
     type: Boolean,
     default: false
+  },
+  collector: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['completed'])
+const emit = defineEmits(['completed', 'rows-change'])
 const rows = ref([])
 const loading = ref(false)
 const error = ref('')
@@ -331,7 +338,10 @@ function selectCandidate(node = {}, event = {}) {
 
 async function load() {
   if (!props.enabled || loading.value) {
-    if (!props.enabled) rows.value = []
+    if (!props.enabled) {
+      rows.value = []
+      emit('rows-change', [])
+    }
     return rows.value
   }
   loading.value = true
@@ -342,10 +352,12 @@ async function load() {
       throw new Error(responseMessage(response, '加载待定标询价失败'))
     }
     rows.value = normalizeOutsourceAwardRows(response)
+    emit('rows-change', rows.value)
     return rows.value
   } catch (loadError) {
     error.value = loadError?.message || '加载待定标询价失败'
     rows.value = []
+    emit('rows-change', [])
     return []
   } finally {
     loading.value = false
@@ -480,7 +492,7 @@ async function submitAward() {
 }
 
 onMounted(load)
-defineExpose({ load })
+defineExpose({ load, openRow })
 </script>
 
 <style scoped>
@@ -491,6 +503,14 @@ defineExpose({ load })
   border-radius: 18rpx;
   background: linear-gradient(180deg, #f4f8ff 0%, #ffffff 100%);
   box-shadow: 0 10rpx 28rpx rgba(37, 99, 235, 0.08);
+}
+.award-panel.collector {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .award-panel-head,

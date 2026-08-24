@@ -125,6 +125,19 @@
           </view>
         </view>
 
+        <view v-if="currentException" class="panel quality-panel">
+          <view class="panel-head">
+            <view>
+              <text class="panel-title">品质异常处理</text>
+              <text class="panel-subtitle">{{ currentQualityRepairId ? `当前节点：${qualityNodeLabel(currentException.currentNode || currentException.current_node || currentException.subStatus || currentException.sub_status)}` : '该异常尚未关联品质处理单' }}</text>
+            </view>
+            <text class="pill primary">{{ currentQualityRepairId ? '已关联' : '待生成' }}</text>
+          </view>
+          <button v-if="currentQualityRepairId" class="primary-btn" @click="openQualityRepair(currentException, currentQualityRepairId)">进入品质异常处理</button>
+          <button v-else-if="canHandleException" class="primary-btn" :disabled="qualitySaving" @click="ensureQualityDispatch(currentException)">{{ qualitySaving ? '正在生成…' : '生成品质异常处理单' }}</button>
+          <text v-else class="quality-readonly-tip">当前账号可查看异常，但没有补生成品质处理单权限。</text>
+        </view>
+
         <view class="panel source-panel">
           <view class="panel-head">
             <view>
@@ -200,17 +213,20 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { onLoad, onReady } from '@dcloudio/uni-app'
+import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { exceptionApi } from '../api/quality/exception'
-import { authGuard } from '../router/guard'
+import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
 const ACCESS_PERMISSIONS = ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser']
 
 const toast = useToast()
 const paging = ref(null)
 const loading = ref(false)
+const qualitySaving = ref(false)
+const ready = ref(false)
 const timelineRows = ref([])
 const exceptions = ref([])
 
@@ -257,7 +273,9 @@ const sourceDefinitions = [
   { key: 'manual', title: '人工跟进', desc: '沟通、扣费、延期统计' },
 ]
 
-const currentException = computed(() => partState.exceptionHits?.[0] || null)
+const currentException = computed(() => partState.exceptionHits?.[0] || exceptions.value?.[0] || null)
+const currentQualityRepairId = computed(() => currentException.value?.repairOrderId ?? currentException.value?.repair_order_id ?? '')
+const canHandleException = computed(() => hasAnyPermission(['production:exception:handle']))
 const currentOwnerDept = computed(() => currentException.value?.ownerDept || '')
 const currentSourceLabel = computed(() => currentException.value?.sourceTypeLabel || currentException.value?.sourceType || '待识别')
 const currentExceptionDoc = computed(() => {
@@ -325,7 +343,12 @@ onLoad((query = {}) => {
 })
 
 onReady(() => {
+  ready.value = true
   refresh()
+})
+
+onShow(() => {
+  if (ready.value && !loading.value) refresh()
 })
 
 function refresh() {
@@ -338,6 +361,52 @@ function searchState() {
     return
   }
   refresh()
+}
+
+function qualityNodeLabel(value) {
+  return {
+    pending_quality_dispatch: '待品质分发',
+    pending_solution: '待填写解决方法',
+    pending_parallel_processing: '并行处理中',
+    pending_supplier_collaboration: '供应商协同中',
+    pending_reporter_confirm: '待上报方确认',
+    pending_quality_archive: '待品质归档',
+    archive: '已归档',
+    archived: '已归档',
+    closed: '已关闭',
+  }[value] || value || '待刷新'
+}
+
+function openQualityRepair(item = {}, linkedRepairId = currentQualityRepairId.value) {
+  if (!linkedRepairId) return toast.showErrorToast('该异常尚未关联品质处理单')
+  const target = resolveRepairMobilePath({
+    flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    repairId: linkedRepairId,
+    repairNo: item.repairNo ?? item.repair_no,
+    exceptionId: item.id || queryForm.exceptionId,
+    autoOpen: 1,
+    from: 'exception-center',
+  })
+  uni.navigateTo({ url: target.url })
+}
+
+async function ensureQualityDispatch(item = {}) {
+  const id = Number(item.id || queryForm.exceptionId || 0)
+  if (!id || qualitySaving.value) return
+  qualitySaving.value = true
+  try {
+    const response = await exceptionApi.ensureQualityDispatch(id)
+    const result = response?.data || response?.result || response || {}
+    const linkedRepairId = result.repairOrderId ?? result.repair_order_id
+    toast.showToast(result.created ? '品质异常处理单已生成' : '品质异常处理单已关联')
+    await queryWorkbench(1)
+    if (linkedRepairId) openQualityRepair(item, linkedRepairId)
+    else toast.showErrorToast('接口未返回品质处理单 ID，请刷新后重试')
+  } catch (error) {
+    toast.showErrorToast(error?.message || '生成品质异常处理单失败')
+  } finally {
+    qualitySaving.value = false
+  }
 }
 
 async function queryWorkbench(pageNo = 1) {
@@ -465,6 +534,7 @@ function formatTime(value) {
 .field-row text { width:112rpx; color:#334155; font-size:25rpx; font-weight:800; }
 .field-input { flex:1; height:72rpx; padding:0 18rpx; border:1rpx solid #dbe5f1; border-radius:16rpx; background:#fff; box-sizing:border-box; font-size:25rpx; }
 .primary-btn { width:100%; height:76rpx; margin-top:18rpx; border-radius:16rpx; background:#2f7df6; color:#fff; font-size:27rpx; font-weight:900; display:flex; align-items:center; justify-content:center; }
+.quality-readonly-tip { display:block; margin-top:16rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; color:#64748b; font-size:22rpx; line-height:1.45; }
 .status-list { margin-top:18rpx; }
 .status-row { padding:18rpx; border:1rpx solid #dbe5f1; border-radius:16rpx; background:#fff; }
 .status-row + .status-row { margin-top:12rpx; }

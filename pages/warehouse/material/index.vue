@@ -7,6 +7,7 @@
       class="page-paging"
       bg-color="#f4f7fb"
       :fixed="false"
+      :use-page-scroll="true"
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
@@ -16,8 +17,7 @@
       loading-more-default-text="上拉加载更多"
       @query="queryRows"
     >
-      <template #top>
-        <view class="top-panel">
+      <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
               <text class="page-title">物料管理</text>
@@ -51,7 +51,7 @@
             </button>
           </view>
 
-          <view class="list-head">
+          <view :class="activeTab === 'stock' ? 'list-head has-tools' : 'list-head'">
             <view>
               <text class="section-title">{{ activeTab === 'stock' ? '物料库存' : '物料流水' }}</text>
               <text class="section-tip">{{ listTipText }}</text>
@@ -66,8 +66,7 @@
               </button>
             </view>
           </view>
-        </view>
-      </template>
+      </view>
 
       <view v-if="showEmpty" class="state-card empty-card">
         <uni-icons type="folder-add" size="32" color="#94a3b8" />
@@ -1795,8 +1794,8 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { height: calc(100vh - var(--window-top)); background:#f4f7fb; }
-.page-paging { height:100%; }
+.page { min-height:calc(100vh - var(--window-top)); height:auto; background:#f4f7fb; }
+.page-paging { min-height:calc(100vh - var(--window-top)); height:auto; }
 .top-panel { padding:20rpx 24rpx 10rpx; }
 .summary-card,.material-card,.state-card { background:#fff; border:2rpx solid #dbe5f1; border-radius:20rpx; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
 .summary-card { padding:24rpx; display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
@@ -1818,8 +1817,9 @@ button::after { border:0; }
 .filter-btn,.popup-close,.ghost-btn,.primary-btn,.primary-soft-btn,.warning-btn,.danger-btn,.add-fab,.more-btn,.select-all-btn,.group-head,.select-dot,.action-card,.batch-btn,.confirm-cancel-btn,.confirm-danger-btn { margin:0; padding:0; border:0; }
 .filter-btn { width:148rpx; height:76rpx; border-radius:18rpx; background:#fff; border:2rpx solid #dbe5f1; display:flex; align-items:center; justify-content:center; gap:8rpx; font-size:24rpx; font-weight:800; color:#334155; }
 .filter-btn.active { background:#eff6ff; border-color:#93c5fd; color:#2f7df6; }
-.list-head { margin-top:18rpx; padding:0 2rpx; align-items:center; justify-content:space-between; }
-.list-tools { flex-shrink:0; align-items:center; gap:10rpx; }
+.list-head { position:relative; width:100%; box-sizing:border-box; margin-top:18rpx; padding:0 2rpx; align-items:center; justify-content:flex-start; }
+.list-head > view:first-child { flex:1; min-width:0; }
+.list-tools { flex-shrink:0; margin-left:auto; align-items:center; gap:10rpx; }
 .more-btn { width:68rpx; height:68rpx; border-radius:18rpx; background:#eff6ff; border:2rpx solid #bfdbfe; display:flex; align-items:center; justify-content:center; }
 .select-all-btn { min-width:132rpx; height:68rpx; padding:0 18rpx; border-radius:18rpx; background:#fff; border:2rpx solid #bfdbfe; color:#2563eb; display:flex; align-items:center; justify-content:center; gap:6rpx; font-size:24rpx; font-weight:900; box-sizing:border-box; }
 .section-title { display:block; font-size:32rpx; line-height:1.3; font-weight:900; color:#0f172a; }
@@ -1917,6 +1917,9 @@ button::after { border:0; }
 .remark-detail { margin-top:12rpx; padding:14rpx; border-radius:14rpx; background:#f8fafc; }
 .page-bottom-space { height:120rpx; }
 /* #ifdef APP-PLUS */
+.list-head.has-tools { min-height:68rpx; }
+.list-head.has-tools > view:first-child { padding-right:220rpx; }
+.list-head.has-tools .list-tools { position:absolute; top:0; right:2rpx; margin-left:0; }
 .query-toolbar,.list-tools,.filter-actions,.form-actions,.card-actions,.overview-card,.flow-head,.batch-bar,.confirm-actions { gap:0; }
 .query-toolbar > * + *,.list-tools > * + *,.filter-actions > * + *,.form-actions > * + *,.card-actions > * + *,.overview-card > * + *,.flow-head > * + *,.batch-bar > * + *,.confirm-actions > * + * { margin-left:12rpx; }
 /* #endif */

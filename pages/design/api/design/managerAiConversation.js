@@ -45,6 +45,11 @@ function firstNonEmptyText(...values) {
   return ''
 }
 
+function numericIdText(value) {
+  const text = firstNonEmptyText(value)
+  return /^\d+$/.test(text) ? text : ''
+}
+
 function errorDetailMessage(detail) {
   if (Array.isArray(detail)) {
     return detail
@@ -245,9 +250,11 @@ function normalizeState(response = {}) {
   const approvalState = response.approvalState || response.data?.approvalState || response.data?.data?.approvalState
   if (!approvalState || typeof approvalState !== 'object') return state
   const profile = String(approvalState.profile || '').trim()
-  const key = profile === 'design_manager_approval' || profile === 'design_manager'
-    ? 'design_order_transfer'
-    : 'procurement_approval'
+  const key = profile === 'mold_manager_approval' || profile === 'mold_manager'
+    ? 'mold_manager_approval'
+    : profile === 'design_manager_approval' || profile === 'design_manager'
+      ? 'design_order_transfer'
+      : 'procurement_approval'
   return {
     ...state,
     [key]: approvalState
@@ -264,6 +271,65 @@ function normalizeList(response = {}) {
   if (Array.isArray(response?.items)) return response.items
   if (Array.isArray(response?.tasks)) return response.tasks
   return []
+}
+
+const ATTACHED_ORDER_COSTING_BUSINESS_TYPE = 'purchase_attached_order_costing'
+
+function normalizeRoleKey(roleKey = '') {
+  return String(roleKey || currentRoleContext().key || '').trim().toLowerCase().replace(/-/g, '_')
+}
+
+function normalizeAttachedOrderCostingTodoRows(response = {}) {
+  return normalizeList(response).map((row = {}) => {
+    const payload = row && typeof row.payload === 'object' && !Array.isArray(row.payload) ? row.payload : {}
+    const taskId = firstNonEmptyText(
+      row.taskId,
+      row.task_id,
+      row.businessId,
+      row.business_id,
+      payload.taskId,
+      payload.task_id,
+      payload.businessId,
+      payload.business_id
+    )
+    const todoId = firstNonEmptyText(
+      row.todoId,
+      row.todo_id,
+      payload.todoId,
+      payload.todo_id,
+      numericIdText(row.id),
+      numericIdText(payload.id)
+    )
+    return {
+      ...payload,
+      ...row,
+      id: todoId || row.id,
+      todoId,
+      todo_id: todoId,
+      taskId,
+      task_id: taskId,
+      businessId: taskId,
+      business_id: taskId,
+      businessType: ATTACHED_ORDER_COSTING_BUSINESS_TYPE,
+      business_type: ATTACHED_ORDER_COSTING_BUSINESS_TYPE,
+      type: 'attached_order_costing_todo',
+      taskType: 'attached_order_costing_todo',
+      task_type: 'attached_order_costing_todo',
+      title: firstNonEmptyText(row.title, row.businessTitle, row.business_title, payload.title, payload.businessTitle, payload.business_title, 'Attached order costing'),
+      summary: firstNonEmptyText(row.summary, row.description, row.businessNo, row.business_no, payload.summary, payload.description, payload.businessNo, payload.business_no, 'Pending costing'),
+      payload: {
+        ...payload,
+        businessType: ATTACHED_ORDER_COSTING_BUSINESS_TYPE,
+        business_type: ATTACHED_ORDER_COSTING_BUSINESS_TYPE,
+        todoId,
+        todo_id: todoId,
+        taskId,
+        task_id: taskId,
+        businessId: taskId,
+        business_id: taskId
+      }
+    }
+  })
 }
 
 function buildQuery(params = {}) {
@@ -389,7 +455,7 @@ export const designManagerAiConversationApi = {
     const role = currentRoleContext()
     try {
       const data = await caigouRequest({
-        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}`
+        url: `/api/sessions/role-queue/${encodeURIComponent(role.key)}${buildQuery({ itemLimit: 100, forceRefresh: true })}`
       })
       return success(data)
     } catch (error) {
@@ -445,9 +511,23 @@ export const designManagerAiConversationApi = {
 
   async listProcurementRoleTodos(roleKey = ROLE_CONTEXT.key) {
     try {
-      // 当前管理端已不再提供 /api/procurement/role-todos；
-      // 设计主管待办由审批工具和 role-queue 承接，这里保留空结果兼容旧 UI。
-      return success([])
+      if (normalizeRoleKey(roleKey) !== 'mold_manager') return success([])
+      const query = {
+        businessType: ATTACHED_ORDER_COSTING_BUSINESS_TYPE,
+        pageNum: 1,
+        pageSize: 50
+      }
+      let data
+      try {
+        data = await http.get('/workflow/roleTodo', {
+          roleKey: 'mold_manager',
+          ...query
+        })
+      } catch (roleTodoError) {
+        data = await http.get('/workflow/myTodo', query)
+      }
+      const rows = normalizeAttachedOrderCostingTodoRows(data)
+      return success(rows)
     } catch (error) {
       return failure(error, '加载 ERP 业务待办失败', { data: [] })
     }

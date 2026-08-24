@@ -30,7 +30,7 @@ function erpApiUrl(path) {
   return String(path).startsWith('http') ? path : `${base}${String(path).startsWith('/') ? path : `/${path}`}`
 }
 
-function procurementAuthHeader() {
+function procurementAuthHeader(activeRoleKey = '') {
   const token = uni.getStorageSync(STORAGE_KEY_TOKEN)
   const header = {
     Accept: 'application/json',
@@ -42,16 +42,19 @@ function procurementAuthHeader() {
     header['x-erp-token'] = `Bearer ${token}`
     header['x-erp-authorization'] = `Bearer ${token}`
   }
+  if (hasText(activeRoleKey)) {
+    header['x-agent-role-resident'] = String(activeRoleKey).trim().toLowerCase()
+  }
   return header
 }
 
-function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT }) {
+function caigouRequest({ url, method = 'GET', data = null, timeout = TIMEOUT, activeRoleKey = '', header = null }) {
   return new Promise((resolve, reject) => {
     uni.request({
       url: caigouUrl(url),
       method,
       data,
-      header: procurementAuthHeader(),
+      header: { ...procurementAuthHeader(activeRoleKey), ...(header || {}) },
       timeout,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -112,8 +115,34 @@ function failure(error, fallback, defaults = {}) {
   return {
     code: 500,
     message: error?.message || fallback,
+    ...(Number(error?.statusCode) ? { statusCode: Number(error.statusCode) } : {}),
     ...defaults
   }
+}
+
+function assertErpSuccess(response = {}, fallback = '请求失败') {
+  const source = record(response)
+  const code = Number(source.code)
+  if (
+    source.success === false ||
+    (source.code !== undefined && code !== 0 && code !== API_CODE_SUCCESS)
+  ) {
+    const error = new Error(source.message || source.msg || fallback)
+    if (Number.isFinite(code)) error.statusCode = code
+    throw error
+  }
+}
+
+async function submitProductionExceptionAction(url, payload = {}, fallback = '异常处理提交失败') {
+  const data = await http.post(url, payload, {
+    timeout: 120000,
+    header: {
+      ...procurementAuthHeader(),
+      ...(payload.idempotencyKey ? { 'Idempotency-Key': payload.idempotencyKey } : {}),
+    },
+  })
+  assertErpSuccess(data, fallback)
+  return success(data?.data || data)
 }
 
 function normalizeState(response = {}) {
@@ -122,6 +151,26 @@ function normalizeState(response = {}) {
 
 function normalizeList(response = {}) {
   return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+}
+
+function recordRows(value) {
+  return Array.isArray(value)
+    ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+    : []
+}
+
+function normalizeProductionExceptionTodoView(response = {}) {
+  assertErpSuccess(response, '供应商异常待办读取失败')
+  if (Array.isArray(response)) return { items: recordRows(response), archivedItems: [] }
+  const payload = response?.data !== undefined ? response.data : response
+  if (Array.isArray(payload)) return { items: recordRows(payload), archivedItems: [] }
+  const source = record(payload)
+  return {
+    items: recordRows(source.items || source.rows || response?.items || response?.rows),
+    archivedItems: recordRows(
+      source.archivedItems || source.archived_items || response?.archivedItems || response?.archived_items
+    )
+  }
 }
 
 function record(value) {
@@ -402,10 +451,7 @@ export const purchaseAiWorkbenchApi = {
   async listProductionExceptionTodos() {
     try {
       const data = await http.get('/api/agent/procurement/actions/production-exception-todos')
-      return success({
-        items: normalizeList(data?.data?.items || data?.items || data?.rows || data),
-        archivedItems: normalizeList(data?.data?.archivedItems || data?.data?.archived_items || data?.archivedItems || data?.archived_items)
-      })
+      return success(normalizeProductionExceptionTodoView(data))
     } catch (error) {
       return failure(error, '供应商异常待办读取失败', { data: { items: [], archivedItems: [] } })
     }
@@ -418,6 +464,66 @@ export const purchaseAiWorkbenchApi = {
       return success(normalizeList(data?.data?.rows || data?.rows || data?.data || data))
     } catch (error) {
       return failure(error, '品质分发待办读取失败', { data: [] })
+    }
+  },
+
+  async listProductionExceptionLaunchOptions() {
+    try {
+      const data = await http.get('/api/agent/procurement/actions/production-exception-negotiation/launch-options')
+      assertErpSuccess(data, '跟单供应商读取失败')
+      return success({
+        orders: recordRows(data?.data?.orders || data?.orders)
+      })
+    } catch (error) {
+      return failure(error, '跟单供应商读取失败', { data: { orders: [] } })
+    }
+  },
+
+  async submitProductionExceptionApproval(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation/approval-decision',
+        payload,
+        '供应商异常审批失败'
+      )
+    } catch (error) {
+      return failure(error, '供应商异常审批失败')
+    }
+  },
+
+  async startProductionExceptionNegotiation(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation',
+        payload,
+        '确认并发起协商失败'
+      )
+    } catch (error) {
+      return failure(error, '确认并发起协商失败')
+    }
+  },
+
+  async confirmProductionExceptionNegotiation(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation/buyer-confirm',
+        payload,
+        '确认供应商异常方案失败'
+      )
+    } catch (error) {
+      return failure(error, '确认供应商异常方案失败')
+    }
+  },
+
+  async archiveProductionExceptionNegotiation(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation/archive',
+        payload,
+        '归档供应商异常失败'
+      )
+    } catch (error) {
+      return failure(error, '归档供应商异常失败')
     }
   },
 
@@ -571,6 +677,7 @@ export const purchaseAiWorkbenchApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}`,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -585,6 +692,7 @@ export const purchaseAiWorkbenchApi = {
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups`,
         method: 'PUT',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -598,6 +706,7 @@ export const purchaseAiWorkbenchApi = {
       const data = await caigouRequest({
         url: `/api/procurement/split-adjustments/context/${encodeURIComponent(requestId)}/temporary-groups/${encodeURIComponent(clientGroupKey)}`,
         method: 'DELETE',
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -612,11 +721,41 @@ export const purchaseAiWorkbenchApi = {
         url: '/api/procurement/split-adjustments/preview',
         method: 'POST',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
     } catch (error) {
       return failure(error, '保存 ERP 拆单分组方案失败')
+    }
+  },
+
+  async submitSplitAdjustment(adjustmentId, payload = {}, idempotencyKey = '') {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments/${encodeURIComponent(adjustmentId)}/submit`,
+        method: 'POST',
+        data: payload,
+        header: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : null,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '确认执行 ERP 已保存分组失败')
+    }
+  },
+
+  async listSplitAdjustments(requestId) {
+    try {
+      const data = await caigouRequest({
+        url: `/api/procurement/split-adjustments?requestId=${encodeURIComponent(requestId)}`,
+        activeRoleKey: 'purchase_user',
+        timeout: 120000
+      })
+      return success(unwrapDataEnvelope(data))
+    } catch (error) {
+      return failure(error, '读取 ERP 拆单调整记录失败')
     }
   },
 
@@ -634,12 +773,40 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async previewSplitMode(payload = {}) {
+    try {
+      const response = await http.post('/purchase/workbench/split/mode-preview', {
+        requestId: Number(payload.requestId),
+        splitMode: payload.splitMode || 'auto_split'
+      }, {
+        timeout: 120000
+      })
+      if (response?.code !== undefined && Number(response.code) !== API_CODE_SUCCESS) {
+        throw new Error(response?.msg || response?.message || '钢料处理方式预览失败')
+      }
+      return success(unwrapDataEnvelope(response), {
+        message: response?.msg || response?.message || 'success'
+      })
+    } catch (error) {
+      return failure(error, '钢料处理方式预览失败')
+    }
+  },
+
   async publishInquiry(requestId, payload = {}) {
     try {
-      const response = await http.post('/purchase/workbench/split/confirm', {
+      const splitMode = payload.splitMode || undefined
+      const readyAdjustmentId = payload.expectedAdjustmentId ?? undefined
+      const confirmPayload = {
         requestId: Number(requestId),
-        assignments: buyerSplitConfirmAssignments(payload.groups),
-        autoRoute: true
+        splitMode,
+        expectedSplitModeVersion: payload.expectedSplitModeVersion ?? undefined,
+        expectedAdjustmentId: readyAdjustmentId,
+        assignments: splitMode === 'no_split' || readyAdjustmentId ? [] : buyerSplitConfirmAssignments(payload.groups),
+        receiveSiteId: splitMode === 'no_split' ? Number(payload.receiveSiteId) : undefined,
+        autoRoute: payload.autoRoute !== false
+      }
+      const response = await http.post('/purchase/workbench/split/confirm', {
+        ...confirmPayload
       }, {
         timeout: 120000
       })
@@ -682,6 +849,7 @@ export const purchaseAiWorkbenchApi = {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}`,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(unwrapDataEnvelope(data))
@@ -707,6 +875,7 @@ export const purchaseAiWorkbenchApi = {
         url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/price-approval`,
         method: 'POST',
         data: payload,
+        activeRoleKey: 'purchase_user',
         timeout: 120000
       })
       return success(data)
