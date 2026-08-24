@@ -78,6 +78,23 @@ test('mobile supplier inbound exposes and submits the Web weight fields', () => 
   assert.match(draftStore, /actualWeight: item\.actualWeight \?\? null/)
 })
 
+test('mobile supplier inbound uses the server tolerance contract instead of a fixed epsilon', () => {
+  const page = read('pages/material-inbound/index.vue')
+  const draftStore = read('pages/material-inbound/store/materialInboundDraft.js')
+  assert.match(page, /weightToleranceMinusPercent/)
+  assert.match(page, /weightTolerancePlusPercent/)
+  assert.match(page, /weightToleranceMinusKg/)
+  assert.match(page, /weightTolerancePlusKg/)
+  assert.match(page, /difference < -tolerance\.minusKg \|\| difference > tolerance\.plusKg/)
+  assert.match(page, /允许范围/)
+  assert.match(page, /预计超差（保存以服务端为准）/)
+  assert.match(page, /如服务端判定超差，将自动进入异常与品质分发/)
+  assert.match(page, /weightMismatch: null/)
+  assert.doesNotMatch(page, /0\.0005/)
+  assert.match(draftStore, /weightToleranceMinusPercent/)
+  assert.match(draftStore, /weightTolerancePlusKg/)
+})
+
 test('加工商入库使用委外待入库接口并提交完整来源字段', () => {
   const api = read('api/warehouse/materialIO.js')
   const page = read('pages/material-inbound/index.vue')

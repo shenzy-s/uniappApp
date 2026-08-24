@@ -12,6 +12,7 @@ const request = read('api/request.js')
 const drawingResource = read('utils/drawingPreviewResource.js')
 const drawingPreview = read('pages/design/utils/drawingPreview.js')
 const designerApi = read('api/design/aiConversation.js')
+const subpackageDesignerApi = read('pages/design/api/design/aiConversation.js')
 const managerApi = read('api/design/managerAiConversation.js')
 const uploadApi = read('api/design/upload.js')
 const standardHardwareApi = read('api/design/standardHardware.js')
@@ -39,7 +40,7 @@ test('network failures can switch GETs once but business responses and writes ar
 })
 
 test('design Agent and ERP uploads use the current endpoint without automatic write replay', () => {
-  for (const source of [designerApi, managerApi]) {
+  for (const source of [designerApi, subpackageDesignerApi, managerApi]) {
     assert.match(source, /resolveServiceUrl\('agent', path\)/)
     assert.match(source, /request\(\{ url, method, data, header, timeout, service: 'agent' \}\)/)
     assert.match(source, /markServiceNetworkFailure\('agent', uploadUrl\)/)
@@ -51,14 +52,14 @@ test('design Agent and ERP uploads use the current endpoint without automatic wr
   assert.match(standardHardwareApi, /markServiceNetworkFailure\('erp', uploadUrl\)/)
 })
 
-test('Agent notification requests stay on the Agent service', () => {
+test('Agent notification data stays on the ERP service', () => {
   for (const source of [rootAgentNotification, subpackageAgentNotification]) {
-    assert.match(source, /http\.get\([\s\S]*?service: 'agent'/)
-    assert.match(source, /http\.post\([\s\S]*?service: 'agent'/)
-    assert.match(source, /http\.post\('\/api\/ai\/agent-notification\/read-all'[\s\S]*?service: 'agent'/)
+    assert.equal((source.match(/service: 'erp'/g) || []).length, 3)
+    assert.doesNotMatch(source, /service: 'agent'/)
+    assert.match(source, /agent-notification\/read-all\$\{queryString\(\{[\s\S]*?role_resident: roleResident[\s\S]*?\}\)\}`[\s\S]*?null, \{ service: 'erp' \}/)
   }
-  for (const source of [designerApi, read('pages/design/api/design/aiConversation.js')]) {
-    assert.match(source, /const config = \{[\s\S]*?service: 'agent'/)
+  for (const source of [designerApi, subpackageDesignerApi]) {
+    assert.match(source, /async function agentNotificationRequest\([\s\S]*?const config = \{[^\n]*service: 'erp' \}/)
   }
 })
 

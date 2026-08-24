@@ -133,4 +133,8 @@ test('主管页面、组件与两份运行时 API 保持静态契约', () => {
   assert.ok(page.indexOf('<purchase-manager-exception-workbench') < page.indexOf('审批工具'))
   assert.doesNotMatch(component, /production-exception-negotiation\/(buyer-confirm|archive|supplier-reply)/)
   assert.doesNotMatch(component, /确认并发起协商|确认并归档|提交处理方案/)
+  assert.match(component, /尺寸\/重量证据/)
+  assert.match(component, /以服务端判定为准/)
+  assert.match(component, /sourceEvidenceRows/)
+  assert.doesNotMatch(component, /\b(?:window|document|localStorage)\b/)
 })

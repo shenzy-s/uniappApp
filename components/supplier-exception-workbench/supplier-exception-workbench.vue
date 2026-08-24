@@ -60,6 +60,22 @@
               <view v-if="card.replacementDeliveryNo" class="wide"><text>补发单号</text><text>{{ card.replacementDeliveryNo }}</text></view>
             </view>
 
+            <view v-if="hasSourceEvidence(card)" class="exception-evidence">
+              <view class="exception-evidence-heading"><text>尺寸/重量证据</text><text>服务端判定</text></view>
+              <view v-for="(evidence, evidenceIndex) in sourceEvidenceRows(card)" :key="`${card.id}:evidence:${evidence.key || evidenceIndex}`" class="exception-evidence-row">
+                <text class="exception-evidence-title">{{ evidence.label }}</text>
+                <view class="exception-evidence-values">
+                  <text v-if="evidence.specification">规格：{{ evidence.specification }}</text>
+                  <text v-if="evidence.dimension">尺寸：{{ evidence.dimension }}</text>
+                  <text v-if="evidence.expectedWeight !== undefined">理论/原重量：{{ evidenceValue(evidence.expectedWeight, ' KG') }}</text>
+                  <text v-if="evidence.actualWeight !== undefined">实收/入库重量：{{ evidenceValue(evidence.actualWeight, ' KG') }}</text>
+                  <text v-if="evidence.weightDifference !== undefined">重量差异：{{ evidenceValue(evidence.weightDifference, ' KG', true) }}</text>
+                  <text v-if="evidence.tolerance">公差：{{ evidence.tolerance }}</text>
+                  <text v-if="evidence.decision">判定：{{ evidence.decision }}</text>
+                </view>
+              </view>
+            </view>
+
             <template v-if="card.actionable">
               <view class="exception-form-heading">
                 <text>处理方案</text>
@@ -182,6 +198,8 @@ import {
   normalizeSupplierExceptionCards,
   supplierExceptionDecisionLabel,
   supplierExceptionDecisionOptions,
+  supplierExceptionEvidenceRows,
+  supplierExceptionEvidenceValue,
   supplierExceptionSettlementMode,
   validateSupplierExceptionReply
 } from '../../utils/supplierException'
@@ -363,6 +381,18 @@ function quantityText(value, unit = '') {
 function lineDisplayLabel(line = {}, index = 0) {
   return line.label || [line.materialNo, line.partNo].filter(Boolean).join(' / ') || `明细 ${index + 1}`
 }
+
+function sourceEvidenceRows(card = {}) {
+  return supplierExceptionEvidenceRows(card)
+}
+
+function evidenceValue(value, suffix = '', signed = false) {
+  return supplierExceptionEvidenceValue(value, suffix, signed)
+}
+
+function hasSourceEvidence(card = {}) {
+  return sourceEvidenceRows(card).length > 0
+}
 </script>
 
 <style scoped>
@@ -448,6 +478,13 @@ function lineDisplayLabel(line = {}, index = 0) {
 .exception-result-lines>view { grid-column:2; display:flex; justify-content:space-between; gap:10rpx; color:#172033; font-weight:700; }
 .exception-result-card>text { color:#39745f; }
 .exception-pending-note { border:1rpx solid #dbe4ef; background:#f8fafc; color:#64748b; }
+.exception-evidence { margin-top:14rpx; padding:14rpx; border:1rpx solid #c7dced; border-radius:10rpx; background:#f7fbff; display:grid; gap:10rpx; }
+.exception-evidence-heading { display:flex; align-items:center; justify-content:space-between; gap:10rpx; color:#1e4e78; font-size:21rpx; font-weight:900; }
+.exception-evidence-heading text:last-child { color:#64748b; font-size:18rpx; font-weight:600; }
+.exception-evidence-row { min-width:0; padding:10rpx; border:1rpx solid #dbe8f3; border-radius:8rpx; background:#fff; display:grid; gap:5rpx; }
+.exception-evidence-title { color:#334155; font-size:20rpx; font-weight:800; overflow-wrap:anywhere; }
+.exception-evidence-values { display:flex; flex-wrap:wrap; gap:4rpx 12rpx; }
+.exception-evidence-values text { color:#475569; font-size:19rpx; line-height:1.45; overflow-wrap:anywhere; word-break:break-word; }
 button[disabled] { opacity:.55; }
 
 </style>
