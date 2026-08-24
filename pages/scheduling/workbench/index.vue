@@ -85,52 +85,97 @@
         <text>加载中...</text>
       </view>
 
-      <view v-if="!listLoading" class="order-table-card">
-        <scroll-view scroll-x class="order-table-scroll" :show-scrollbar="true">
-          <view class="order-table">
-            <view class="table-row table-head-row">
-              <text class="table-cell no">序号</text>
-              <text class="table-cell work-order">工单编号</text>
-              <text class="table-cell project">项目编号</text>
-              <text class="table-cell mold">模具编号</text>
-              <text class="table-cell part">零件编号</text>
-              <text class="table-cell process">工序</text>
-              <text class="table-cell face">面别明细</text>
-              <text class="table-cell device">设备</text>
-              <text class="table-cell worker">对应人员</text>
-              <text class="table-cell time">计划开始</text>
-              <text class="table-cell time">计划结束</text>
-              <text class="table-cell time">实际开始时间</text>
-              <text class="table-cell time">实际结束时间</text>
-              <text class="table-cell unit">单位</text>
-              <text class="table-cell outsourced">是否委外</text>
-              <text class="table-cell status">状态</text>
-              <text class="table-cell qty">计划数</text>
-              <text class="table-cell action">操作</text>
-            </view>
-            <view v-for="item in orderList" :key="item.key" class="table-row" @tap="openDetail(item.raw)">
-              <text class="table-cell no">{{ item.seq }}</text>
-              <view class="table-cell work-order work-order-cell">
-                <text class="link-text">{{ item.title }}</text>
-                <text v-if="item.referenceMeta" class="reference-meta">{{ item.referenceMeta }}</text>
-                <text v-if="item.isOverdue" class="overdue-tag">逾期</text>
+      <view v-if="!listLoading" class="mold-report-list">
+        <view v-for="group in orderMoldGroups" :key="group.key" class="mold-report-card">
+          <view class="mold-report-head" @tap="toggleMoldGroup(group.key)">
+            <view class="mold-report-identity">
+              <view class="mold-report-title">
+                <uni-icons :type="isMoldGroupExpanded(group.key) ? 'bottom' : 'right'" size="16" color="#334155" />
+                <text>模具号：{{ group.moldCode }}</text>
               </view>
-              <text class="table-cell project">{{ item.project }}</text>
-              <text class="table-cell mold">{{ item.mold }}</text>
-              <text class="table-cell part">{{ item.part }}</text>
-              <text class="table-cell process">{{ item.processLabel }}</text>
-              <text class="table-cell face">{{ item.faceDetail }}</text>
-              <text class="table-cell device">{{ item.resource }}</text>
-              <text class="table-cell worker">{{ item.worker }}</text>
-              <text class="table-cell time">{{ item.planStart }}</text>
-              <text class="table-cell time">{{ item.planEnd }}</text>
-              <text class="table-cell time">{{ item.actualStart }}</text>
-              <text class="table-cell time">{{ item.actualEnd }}</text>
-              <text class="table-cell unit">{{ item.unit }}</text>
-              <text class="table-cell outsourced">{{ item.outsourcedText }}</text>
-              <view class="table-cell status"><text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text></view>
-              <text class="table-cell qty">{{ item.quantity }}</text>
-              <view class="table-cell action action-buttons">
+              <view v-if="group.projectCode" class="mold-project-tag">项目 {{ group.projectCode }}</view>
+            </view>
+            <view class="mold-report-summary">
+              <text>{{ group.workOrderCount }} 个工单</text>
+              <text>{{ group.partCount }} 个零件</text>
+              <text>{{ group.operationCount }} 道工序</text>
+            </view>
+          </view>
+
+          <view v-if="isMoldGroupExpanded(group.key)" class="mold-order-list">
+            <view v-for="item in group.rows" :key="item.key" class="mold-order-item" @tap="openDetail(item.raw)">
+              <view class="mold-order-top">
+                <view class="mold-order-index">{{ item.seq }}</view>
+                <view class="mold-order-title-wrap">
+                  <view class="mold-order-title-line">
+                    <text class="link-text">{{ item.title }}</text>
+                    <text v-if="item.isOverdue" class="overdue-tag">逾期</text>
+                  </view>
+                  <text v-if="item.referenceMeta" class="reference-meta">{{ item.referenceMeta }}</text>
+                </view>
+                <text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text>
+              </view>
+
+              <view class="mold-order-fields">
+                <view class="mold-order-field">
+                  <text>项目编号</text>
+                  <text>{{ item.project }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>模具编号</text>
+                  <text>{{ item.mold }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>零件编号</text>
+                  <text>{{ item.part }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>工序</text>
+                  <text>{{ item.processLabel }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>面别明细</text>
+                  <text>{{ item.faceDetail }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>设备</text>
+                  <text>{{ item.resource }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>对应人员</text>
+                  <text>{{ item.worker }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>计划开始</text>
+                  <text>{{ item.planStart }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>计划结束</text>
+                  <text>{{ item.planEnd }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>实际开始</text>
+                  <text>{{ item.actualStart }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>实际结束</text>
+                  <text>{{ item.actualEnd }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>委外交期</text>
+                  <text>{{ item.outsourceDue }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>是否委外</text>
+                  <text>{{ item.outsourcedText }}</text>
+                </view>
+                <view class="mold-order-field">
+                  <text>计划数</text>
+                  <text>{{ item.quantity }} {{ item.unit }}</text>
+                </view>
+              </view>
+
+              <view class="mold-order-actions">
                 <button class="table-action-btn info" hover-class="none" @tap.stop.prevent="openDetail(item.raw)">详情</button>
                 <button
                   v-for="action in item.actions"
@@ -146,7 +191,7 @@
               </view>
             </view>
           </view>
-        </scroll-view>
+        </view>
       </view>
       <view class="list-bottom-space"></view>
     </z-paging>
@@ -314,7 +359,7 @@
 </template>
 
 <script>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { schedulingWorkbenchApi } from '../api/scheduling/workbench'
@@ -602,6 +647,7 @@ export default {
     const totalCount = ref(0)
     const timeRange = ref('today')
     const orderFilter = ref('all')
+    const expandedMoldGroupKeys = ref([])
     const showAllProcess = ref(false)
     const detailRecord = ref(null)
     const actionLoading = ref({})
@@ -656,6 +702,8 @@ export default {
     const visibleProcessCards = computed(() => (
       showAllProcess.value ? processCards.value : processCards.value.slice(0, 10)
     ))
+
+    const orderMoldGroups = computed(() => groupOrdersByMold(orderList.value))
 
     const detailRows = computed(() => {
       const row = detailRecord.value || {}
@@ -895,12 +943,81 @@ export default {
         planEnd: formatTime(pick(row, ['enddate', 'endTime', 'end_time', 'plan_end', 'planned_end'], '')),
         actualStart: formatTime(pick(row, ['actual_start', 'actualStart'], '')),
         actualEnd: formatTime(pick(row, ['actual_end', 'actualEnd'], '')),
+        outsourceDue: formatTime(pick(row, [
+          'outsource_required_receive_date',
+          'outsourceRequiredReceiveDate',
+          'required_receive_date',
+          'requiredReceiveDate',
+          'plan_delivery_date',
+          'planDeliveryDate',
+        ], '')),
         planTime: `${formatTime(pick(row, ['startdate', 'plan_start', 'planned_start'], ''))} ~ ${formatTime(pick(row, ['enddate', 'plan_end', 'planned_end'], ''))}`,
         actualTime: `${formatTime(pick(row, ['actual_start'], ''))} ~ ${formatTime(pick(row, ['actual_end'], ''))}`,
         statusText: statusText(row),
         statusClass: statusClass(row),
         actions,
       }
+    }
+
+    function safeDisplayText(value, fallback = '-') {
+      const text = formatText(value, '').trim()
+      return text && text !== '-' ? text : fallback
+    }
+
+    function getOrderField(item = {}, normalizedKey = '', rawKeys = [], fallback = '-') {
+      const normalizedValue = normalizedKey ? safeDisplayText(item?.[normalizedKey], '') : ''
+      if (normalizedValue) return normalizedValue
+      return safeDisplayText(pick(item.raw || item, rawKeys, ''), fallback)
+    }
+
+    function groupOrdersByMold(rows = []) {
+      const groupMap = new Map()
+      rows.forEach((item) => {
+        const raw = item.raw || item
+        const moldCode = getOrderField(item, 'mold', ['mold_code', 'mold_no'], '未设置模具号')
+        const projectCode = getOrderField(item, 'project', ['project_code', 'project_no'], '')
+        const partCode = getOrderField(item, 'part', ['part_code', 'item', 'item_code'], '')
+        const workOrderCode = getOrderField(item, 'title', ['gongdan_id', 'order_no', 'reference'], '')
+        const key = `mold:${moldCode}`
+        if (!groupMap.has(key)) {
+          groupMap.set(key, {
+            key,
+            moldCode,
+            projectCodes: new Set(),
+            workOrderCodes: new Set(),
+            partCodes: new Set(),
+            rows: [],
+          })
+        }
+        const group = groupMap.get(key)
+        if (projectCode) group.projectCodes.add(projectCode)
+        if (workOrderCode) group.workOrderCodes.add(workOrderCode)
+        if (partCode) group.partCodes.add(partCode)
+        group.rows.push({ ...item, raw })
+      })
+
+      return Array.from(groupMap.values()).map((group) => ({
+        key: group.key,
+        moldCode: group.moldCode,
+        projectCode: Array.from(group.projectCodes).sort().join('、'),
+        workOrderCount: group.workOrderCodes.size || group.rows.length,
+        partCount: group.partCodes.size || group.rows.length,
+        operationCount: group.rows.length,
+        rows: group.rows,
+      }))
+    }
+
+    function isMoldGroupExpanded(key) {
+      return expandedMoldGroupKeys.value.includes(key)
+    }
+
+    function toggleMoldGroup(key) {
+      if (!key) return
+      if (isMoldGroupExpanded(key)) {
+        expandedMoldGroupKeys.value = expandedMoldGroupKeys.value.filter((item) => item !== key)
+        return
+      }
+      expandedMoldGroupKeys.value = [...expandedMoldGroupKeys.value, key]
     }
 
     function getOrderActionReference(record = {}, fallback = '') {
@@ -1342,6 +1459,16 @@ export default {
       reload()
     }
 
+    watch(orderMoldGroups, (groups) => {
+      if (!groups.length) {
+        expandedMoldGroupKeys.value = []
+        return
+      }
+      const availableKeys = new Set(groups.map((group) => group.key))
+      const retainedKeys = expandedMoldGroupKeys.value.filter((key) => availableKeys.has(key))
+      expandedMoldGroupKeys.value = retainedKeys.length ? retainedKeys : [groups[0].key]
+    }, { immediate: true })
+
     onMounted(start)
 
     onShow(start)
@@ -1357,6 +1484,7 @@ export default {
       outsourcePopupRef,
       outsourceBatchPopupRef,
       orderList,
+      orderMoldGroups,
       totalCount,
       timeRange,
       rangeOptions,
@@ -1411,6 +1539,8 @@ export default {
       changeTimeRange,
       changeOrderFilter,
       toggleProcessCards,
+      toggleMoldGroup,
+      isMoldGroupExpanded,
       openDetail,
       closeDetail,
       handlePagingScroll,
@@ -2094,6 +2224,176 @@ export default {
   border-top-color: #2563eb;
   border-radius: 50%;
   animation: loading-spin 0.8s linear infinite;
+}
+
+.mold-report-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+  margin: 16rpx 24rpx;
+}
+
+.mold-report-card {
+  overflow: hidden;
+  border: 1rpx solid #d9e4f2;
+  border-radius: 16rpx;
+  background: #fff;
+  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.04);
+}
+
+.mold-report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14rpx;
+  padding: 20rpx 22rpx;
+  border-bottom: 1rpx solid #e5eaf2;
+  background: #f8fafc;
+}
+
+.mold-report-identity {
+  min-width: 0;
+  flex: 1;
+}
+
+.mold-report-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8rpx;
+  color: #0f172a;
+  font-size: 26rpx;
+  font-weight: 900;
+}
+
+.mold-report-title text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mold-project-tag {
+  display: inline-flex;
+  max-width: 100%;
+  margin-top: 10rpx;
+  padding: 4rpx 12rpx;
+  border: 1rpx solid #93c5fd;
+  border-radius: 8rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 21rpx;
+  font-weight: 800;
+}
+
+.mold-report-summary {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 5rpx;
+  color: #64748b;
+  font-size: 21rpx;
+}
+
+.mold-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  padding: 16rpx;
+}
+
+.mold-order-item {
+  padding: 18rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 14rpx;
+  background: #fff;
+}
+
+.mold-order-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+}
+
+.mold-order-index {
+  display: flex;
+  width: 44rpx;
+  height: 44rpx;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 12rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+
+.mold-order-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.mold-order-title-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.mold-order-title-line .link-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mold-order-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10rpx;
+  margin-top: 16rpx;
+}
+
+.mold-order-field {
+  min-width: 0;
+  padding: 12rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #f8fafc;
+}
+
+.mold-order-field text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mold-order-field text:first-child {
+  color: #64748b;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+
+.mold-order-field text:last-child {
+  margin-top: 6rpx;
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 800;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.mold-order-actions {
+  display: flex;
+  gap: 10rpx;
+  flex-wrap: wrap;
+  margin-top: 16rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid #edf2f7;
 }
 
 @keyframes loading-spin {

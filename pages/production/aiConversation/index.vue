@@ -3089,8 +3089,11 @@ const canSubmitPreplanDue = computed(() => {
   if (preplanDueSubmitting.value) return false
   const rows = activePreplanRows.value
   if (!rows.length) return false
-  if (!preplanDefaultDueDate.value) return false
-  return preplanConfirmableDueRows(rows).length > 0
+  const actionableRows = preplanActionableDueRows(rows)
+  if (!actionableRows.length) return false
+  const needsDueDate = actionableRows.some((row) => costSheetSelectedOutsourceItems(row).length > 0)
+  const hasMoldDueOverrides = Object.keys(preplanMoldDueOverridesPayload(actionableRows)).length > 0
+  return !needsDueDate || Boolean(preplanDefaultDueDate.value) || hasMoldDueOverrides
 })
 const activePreviewSheet = computed(() => normalizeList(activeCostSheetPreview.value?.sheets)[0] || {})
 const activePreviewColumns = computed(() => normalizeList(activePreviewSheet.value?.columns))
@@ -10916,7 +10919,17 @@ function costSheetPreplanSections(result = {}) {
     { title: '完整预排结果', rows: sessions, count: sessionCount, actionText: '读取权威会话', emptyText: '暂无完整预排结果', variant: 'session' },
     { title: '批次文件处理结果', rows: fileRows, count: fileRows.length, actionText: '打开弹窗', emptyText: '暂无批次文件处理结果', variant: 'file' },
     { title: '正式排产', rows: formalRows, count: formalCount, actionText: '打开弹窗', emptyText: '暂无正式排产明细', variant: 'formal' },
-    { title: '批次审批与正式排程', rows: approvals, count: approvalItemCount, actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗', extra: suggested ? `${approvals.length} 个关联工单` : '', emptyText: '暂无可审批转正式排产的工单', variant: 'approval' },
+    {
+      title: '批次审批与正式排程',
+      rows: approvals,
+      count: approvalItemCount,
+      actionText: suggested ? `${approvals.length} 个关联工单` : '打开弹窗',
+      extra: suggested ? `${approvals.length} 个关联工单` : '',
+      emptyText: '暂无可审批转正式排产的工单',
+      variant: 'approval',
+      batchId: firstText(result.batchId, result.batch_id),
+      generatedPreplanCount: generatedCount
+    },
     { title: '跳过原因', rows: skipped, count: skipped.length, actionText: '打开弹窗', emptyText: '暂无跳过原因', variant: 'skipped' }
   ]
   return sections.filter((section) => section.variant !== 'file' || fileRows.length > 1)
@@ -11307,37 +11320,184 @@ function preplanConfirmableDueRows(rows = []) {
     return Number.isFinite(preplanOrderId) && costSheetSelectedOutsourceItems(row).length > 0
   })
 }
+function preplanActionableDueRows(rows = []) {
+  return normalizeList(rows).filter((row) => {
+    const preplanOrderId = costSheetPreplanOrderId(row)
+    return Number.isFinite(preplanOrderId) && !costSheetPreplanApprovalDone(row)
+  })
+}
+function preplanMoldDueOverridesPayload(rows = []) {
+  const entries = normalizeList(rows)
+    .map((row) => {
+      const moldNo = firstText(row.moldNo, row.mold_no, row.moldCode, row.mold_code, row.mouldNo, row.mould_no)
+      const dueDate = preplanDueDateForRow(row)
+      return moldNo && dueDate ? [moldNo, preplanDueTimeText(dueDate)] : null
+    })
+    .filter(Boolean)
+  return Object.fromEntries(entries)
+}
 function buildPreplanDueItems(rows = []) {
   return normalizeList(rows).flatMap((row) => {
-    const dueDate = effectivePreplanDueDate(row)
-    if (!dueDate) return []
     const preplanOrderId = costSheetPreplanOrderId(row)
     if (!Number.isFinite(preplanOrderId)) return []
+    const reason = costSheetApprovalReason(row)
+    const selectedItems = costSheetSelectedOutsourceItems(row)
+    if (!selectedItems.length) {
+      return [{
+        preplanOrderId,
+        preplan_order_id: preplanOrderId,
+        targetType: 'none',
+        target_type: 'none',
+        removeOutsource: true,
+        remove_outsource: true,
+        reason,
+        outsourceReason: reason,
+        outsource_reason: reason
+      }]
+    }
+    const dueDate = effectivePreplanDueDate(row)
     const plannedDueTime = preplanDueTimeText(dueDate)
     const plannedDueDate = normalizeDateText(dueDate)
-    const reason = costSheetApprovalReason(row)
-    return costSheetSelectedOutsourceItems(row).map((item) => ({
+    return selectedItems.map((item) => ({
       ...item,
       preplanOrderId,
       preplan_order_id: preplanOrderId,
       reason,
       outsourceReason: reason,
       outsource_reason: reason,
-      plannedDueTime,
-      planned_due_time: plannedDueTime,
-      plannedDueDate,
-      planned_due_date: plannedDueDate,
-      requiredReceiveDate: plannedDueDate,
-      required_receive_date: plannedDueDate,
-      dueDate: plannedDueDate,
-      due_date: plannedDueDate
+      ...(plannedDueTime ? {
+        plannedDueTime,
+        planned_due_time: plannedDueTime,
+        plannedDueDate,
+        planned_due_date: plannedDueDate,
+        requiredReceiveDate: plannedDueDate,
+        required_receive_date: plannedDueDate,
+        dueDate: plannedDueDate,
+        due_date: plannedDueDate
+      } : {})
     }))
-  }).filter((item) => item.plannedDueTime)
+  })
+}
+const PREPLAN_DUE_TASK_STAGE_RANK = {
+  submitting: 0,
+  pending: 1,
+  scheduled: 1,
+  running: 2,
+  confirming_due: 3,
+  approving: 4,
+  converting: 5,
+  syncing: 6,
+  scheduling: 7,
+  completed: 8,
+  partial_failed: 8,
+  failed: 8
+}
+const PREPLAN_DUE_TASK_STAGE_MIN_PERCENT = {
+  submitting: 4,
+  pending: 8,
+  scheduled: 8,
+  running: 12,
+  confirming_due: 16,
+  approving: 32,
+  converting: 48,
+  syncing: 72,
+  scheduling: 80,
+  completed: 100,
+  partial_failed: 100,
+  failed: 100
+}
+const PREPLAN_DUE_TASK_TERMINAL_STATUSES = new Set(['completed', 'partial_failed', 'failed'])
+const PREPLAN_DUE_TASK_COUNT_KEYS = [
+  ['totalPreplanCount', 'total_preplan_count'],
+  ['processedPreplanCount', 'processed_preplan_count'],
+  ['approvedCount', 'approved_count'],
+  ['convertedCount', 'converted_count'],
+  ['scheduledCount', 'scheduled_count'],
+  ['partialScheduledCount', 'partial_scheduled_count'],
+  ['failedCount', 'failed_count']
+]
+function preplanDueTaskId(task = {}) {
+  return firstText(task.taskId, task.task_id, task.id)
+}
+function preplanDueTaskStatus(task = {}) {
+  return uploadTaskStatus(task)
+}
+function preplanDueTaskStage(task = {}) {
+  return firstText(task.currentStage, task.current_stage, task.status, task.state).toLowerCase()
+}
+function preplanDueTaskDirectPercent(task = {}) {
+  const value = numberValue(firstText(task.progressPercent, task.progress_percent, task.percent, task.progress), NaN)
+  if (!Number.isFinite(value)) return NaN
+  const normalized = value > 0 && value <= 1 ? value * 100 : value
+  return Math.max(0, Math.min(100, Math.round(normalized)))
+}
+function preplanDueTaskStageFloor(task = {}) {
+  return PREPLAN_DUE_TASK_STAGE_MIN_PERCENT[preplanDueTaskStage(task)] ?? 4
+}
+function preplanDueTaskHasRealProgress(task = {}) {
+  const count = Math.max(
+    preplanDueTaskNumber(task, 'processedPreplanCount', 'processed_preplan_count'),
+    preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
+    preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
+    preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'partialScheduledCount', 'partial_scheduled_count'),
+    preplanDueTaskNumber(task, 'failedCount', 'failed_count')
+  )
+  const direct = preplanDueTaskDirectPercent(task)
+  return count > 0 || (Number.isFinite(direct) && direct > 0 && preplanDueTaskStatus(task) !== 'failed')
+}
+function mergePreplanDueTask(current = {}, incoming = {}) {
+  const currentRecord = record(current) || {}
+  const incomingRecord = record(incoming) || {}
+  if (!Object.keys(currentRecord).length) return incomingRecord
+  if (!Object.keys(incomingRecord).length) return currentRecord
+  const currentId = preplanDueTaskId(currentRecord)
+  const incomingId = preplanDueTaskId(incomingRecord)
+  if (currentId && incomingId && currentId !== incomingId) return incomingRecord
+  const currentStatus = preplanDueTaskStatus(currentRecord)
+  const incomingStatus = preplanDueTaskStatus(incomingRecord)
+  if (PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(currentStatus) && !PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(incomingStatus)) {
+    return currentRecord
+  }
+  const currentStage = preplanDueTaskStage(currentRecord)
+  const incomingStage = preplanDueTaskStage(incomingRecord)
+  const selectedStage = (PREPLAN_DUE_TASK_STAGE_RANK[incomingStage] ?? -1) >= (PREPLAN_DUE_TASK_STAGE_RANK[currentStage] ?? -1)
+    ? incomingStage
+    : currentStage
+  const selectedStatus = PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(incomingStatus) || !PREPLAN_DUE_TASK_TERMINAL_STATUSES.has(currentStatus)
+    ? incomingStatus || currentStatus
+    : currentStatus
+  const merged = {
+    ...currentRecord,
+    ...incomingRecord,
+    status: selectedStatus,
+    currentStage: selectedStage,
+    current_stage: selectedStage
+  }
+  PREPLAN_DUE_TASK_COUNT_KEYS.forEach(([camelKey, snakeKey]) => {
+    const count = Math.max(
+      preplanDueTaskNumber(currentRecord, camelKey, snakeKey),
+      preplanDueTaskNumber(incomingRecord, camelKey, snakeKey)
+    )
+    merged[camelKey] = count
+    merged[snakeKey] = count
+  })
+  const progressPercent = Math.max(
+    Number.isFinite(preplanDueTaskDirectPercent(currentRecord)) ? preplanDueTaskDirectPercent(currentRecord) : 0,
+    Number.isFinite(preplanDueTaskDirectPercent(incomingRecord)) ? preplanDueTaskDirectPercent(incomingRecord) : 0,
+    preplanDueTaskPercent(currentRecord),
+    preplanDueTaskPercent(incomingRecord),
+    preplanDueTaskPercent(merged)
+  )
+  merged.progressPercent = progressPercent
+  merged.progress_percent = progressPercent
+  return merged
 }
 function preplanDueTaskText(task = {}) {
   const stage = firstText(task.currentStage, task.current_stage, task.status)
   const stageText = {
     pending: '等待确认...',
+    scheduled: '等待预约排程时间...',
     running: '审批排程中...',
     confirming_due: '审批排程中...',
     approving: '转正式中...',
@@ -11357,6 +11517,7 @@ function preplanDueTaskStageText(task = {}) {
   return {
     submitting: '正在提交后台任务',
     pending: '等待后台审批任务启动',
+    scheduled: '等待预约排程时间',
     running: '后台审批处理中',
     confirming_due: '正在执行审批排程',
     approving: '正在写入审批并转正式排产',
@@ -11372,7 +11533,7 @@ function preplanDueTaskNumber(task = {}, camelKey, snakeKey) {
   return numberValue(firstText(task?.[camelKey], task?.[snakeKey]), 0)
 }
 function preplanDueTaskTotal(task = {}) {
-  return preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count') || preplanConfirmableDueRows(activePreplanRows.value).length || 1
+  return preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count') || preplanActionableDueRows(activePreplanRows.value).length || 1
 }
 function preplanDueTaskProcessed(task = {}) {
   return Math.max(
@@ -11380,20 +11541,25 @@ function preplanDueTaskProcessed(task = {}) {
     preplanDueTaskNumber(task, 'approvedCount', 'approved_count'),
     preplanDueTaskNumber(task, 'convertedCount', 'converted_count'),
     preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count'),
+    preplanDueTaskNumber(task, 'partialScheduledCount', 'partial_scheduled_count'),
     preplanDueTaskNumber(task, 'failedCount', 'failed_count')
   )
 }
 function preplanDueTaskPercent(task = {}) {
-  const total = Math.max(preplanDueTaskTotal(task), 1)
   const status = uploadTaskStatus(task)
   if (status === 'completed') return 100
   if (status === 'partial_failed') return 100
   if (status === 'failed') return 100
-  const processed = preplanDueTaskProcessed(task)
+  const direct = preplanDueTaskDirectPercent(task)
+  const stageFloor = preplanDueTaskStageFloor(task)
+  if (Number.isFinite(direct)) return Math.max(stageFloor, Math.min(99, direct))
+  const total = Math.max(preplanDueTaskNumber(task, 'totalPreplanCount', 'total_preplan_count'), 1)
+  const approved = preplanDueTaskNumber(task, 'approvedCount', 'approved_count')
   const converted = preplanDueTaskNumber(task, 'convertedCount', 'converted_count')
   const scheduled = preplanDueTaskNumber(task, 'scheduledCount', 'scheduled_count')
-  const base = Math.max(processed, converted, scheduled)
-  return Math.max(4, Math.min(96, Math.round((base / total) * 100)))
+  const unitsDone = Math.min(approved, total) + Math.min(converted, total) + Math.min(scheduled, total)
+  const countPercent = Math.floor((unitsDone / (total * 3)) * 100)
+  return Math.min(99, Math.max(stageFloor, countPercent))
 }
 function preplanDueTaskBarPercent(task = {}) {
   return Math.max(preplanDueTaskPercent(task), preplanDueSubmitting.value ? 4 : 0)
@@ -11541,7 +11707,7 @@ async function waitPreplanDueTask(taskId) {
     if (attempt > 0) await wait(1200)
     const res = await productionPlannerAiConversationApi.getCostSheetOutsourceApprovalTask(taskId)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) continue
-    const task = uploadTask(res)
+    const task = mergePreplanDueTask(preplanDueTask.value, uploadTask(res))
     preplanDueTask.value = task
     const status = uploadTaskStatus(task)
     preplanDueSubmitText.value = preplanDueTaskText(task)
@@ -11565,20 +11731,22 @@ async function appendPreplanDueResultMessage(task = {}) {
 }
 async function submitPreplanDueConfirmation() {
   if (preplanDueSubmitting.value) return
-  const rows = preplanConfirmableDueRows(activePreplanRows.value)
+  const rows = preplanActionableDueRows(activePreplanRows.value)
   const ids = rows.map(costSheetPreplanOrderId).filter(Number.isFinite)
   if (!ids.length) {
-    uni.showToast({ title: '没有可审批排程的委外工序', icon: 'none' })
+    uni.showToast({ title: '没有可审批转正式的预排产工单', icon: 'none' })
     return
   }
-  if (!preplanDefaultDueDate.value) {
-    uni.showToast({ title: '请先设置默认委外交期', icon: 'none' })
-    preplanDueOpen.value = true
-    return
-  }
+  const needsDueDate = rows.some((row) => costSheetSelectedOutsourceItems(row).length > 0)
   const dueItems = buildPreplanDueItems(rows)
   if (!dueItems.length) {
-    uni.showToast({ title: '缺少委外工序明细，无法确认', icon: 'none' })
+    uni.showToast({ title: '缺少审批排程明细，无法确认', icon: 'none' })
+    return
+  }
+  const moldDueOverrides = preplanMoldDueOverridesPayload(rows)
+  if (needsDueDate && !preplanDefaultDueDate.value && !Object.keys(moldDueOverrides).length) {
+    uni.showToast({ title: '请先设置默认委外交期', icon: 'none' })
+    preplanDueOpen.value = true
     return
   }
   const formalScheduleTriggerAt = preplanScheduleTriggerPayload()
@@ -11588,35 +11756,51 @@ async function submitPreplanDueConfirmation() {
     return
   }
   preplanDueSubmitting.value = true
+  const waitsForSchedule = Boolean(formalScheduleTriggerAt)
   preplanDueTask.value = {
-    status: 'pending',
-    currentStage: 'submitting',
+    status: waitsForSchedule ? 'scheduled' : 'pending',
+    currentStage: waitsForSchedule ? 'scheduled' : 'submitting',
+    scheduledFor: formalScheduleTriggerAt || '',
+    scheduled_for: formalScheduleTriggerAt || '',
     totalPreplanCount: rows.length,
     processedPreplanCount: 0,
     approvedCount: 0,
     convertedCount: 0,
     scheduledCount: 0,
+    partialScheduledCount: 0,
     failedCount: 0
   }
   preplanDueSubmitText.value = '批量排程中...'
   try {
     const defaultDueTime = preplanDueTimeText(preplanDefaultDueDate.value)
+    const batchId = firstText(activePreplanSection.value?.batchId, activePreplanSection.value?.batch_id) || undefined
+    const generatedPreplanCount = numberValue(firstText(activePreplanSection.value?.generatedPreplanCount, activePreplanSection.value?.generated_preplan_count), rows.length)
     const payload = {
       ids: Array.from(new Set(ids)),
+      batchId,
+      batch_id: batchId,
+      generatedPreplanCount,
+      generated_preplan_count: generatedPreplanCount,
       outsourceItems: dueItems,
       outsource_items: dueItems,
       plannedDueTime: defaultDueTime,
       planned_due_time: defaultDueTime,
+      moldDueOverrides,
+      mold_due_overrides: moldDueOverrides,
       formalScheduleTriggerAt: formalScheduleTriggerAt || undefined,
       formal_schedule_trigger_at: formalScheduleTriggerAt || undefined,
       comment: '移动端排产人员确认审批并批量排程'
     }
     const res = await productionPlannerAiConversationApi.approveCostSheetOutsourceAndSchedule(payload)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '确认审批并批量排程失败')
-    preplanDueTask.value = uploadTask(res)
+    const responseTask = uploadTask(res)
+    if (isUploadTaskFailed(uploadTaskStatus(responseTask)) && !preplanDueTaskHasRealProgress(responseTask)) {
+      throw new Error(uploadTaskError(responseTask) || res.message || '确认审批并批量排程失败')
+    }
+    preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, responseTask)
     const taskId = uploadTaskId(res)
     const task = await waitPreplanDueTask(taskId)
-    preplanDueTask.value = task
+    preplanDueTask.value = mergePreplanDueTask(preplanDueTask.value, task)
     preplanDialog.value?.close?.()
     const status = uploadTaskStatus(task)
     uni.showToast({ title: status === 'partial_failed' ? '部分排程完成' : '审批排程完成', icon: status === 'partial_failed' ? 'none' : 'success' })
@@ -11624,12 +11808,15 @@ async function submitPreplanDueConfirmation() {
     await appendPreplanDueResultMessage(task)
     await refreshCurrentSessionMessages(assistantCountBeforeRefresh, { attempts: 4, delay: 500 })
   } catch (error) {
-    preplanDueTask.value = {
-      ...(record(preplanDueTask.value) || {}),
-      status: 'failed',
-      currentStage: 'failed',
-      errorSummary: error?.message || '确认审批并批量排程失败'
-    }
+    const currentTask = record(preplanDueTask.value) || {}
+    preplanDueTask.value = preplanDueTaskHasRealProgress(currentTask)
+      ? {
+          ...currentTask,
+          status: 'failed',
+          currentStage: 'failed',
+          errorSummary: error?.message || '确认审批并批量排程失败'
+        }
+      : null
     toast.error(error?.message || '确认审批并批量排程失败')
   } finally {
     preplanDueSubmitting.value = false
@@ -11817,6 +12004,20 @@ function costSheetIsOutsourceApprovalDone(row = {}) {
   const status = firstText(row.approvalStatus, row.approval_status, row.status, row.preplanStatus, row.preplan_status).toLowerCase()
   return ['approved', 'done', 'completed', 'converted', '已审批', '已完成', '已转正式'].some((keyword) => status.includes(keyword)) ||
     Boolean(row.convertedWorkOrderId || row.converted_work_order_id || firstText(row.convertedWorkOrderNo, row.converted_work_order_no, row.workOrderNo, row.work_order_no))
+}
+function costSheetPreplanApprovalDone(row = {}) {
+  const status = firstText(
+    row.approvalStatus,
+    row.approval_status,
+    row.outsourceApprovalStatus,
+    row.outsource_approval_status,
+    row.convertStatus,
+    row.convert_status,
+    row.formalStatus,
+    row.formal_status
+  ).toLowerCase()
+  return ['approved', 'done', 'completed', 'converted', 'formal', '已审批', '已完成', '已转正式'].some((keyword) => status.includes(keyword)) ||
+    Boolean(row.convertedWorkOrderId || row.converted_work_order_id || firstText(row.convertedWorkOrderNo, row.converted_work_order_no))
 }
 function costSheetApprovalStatusText(row = {}) {
   if (costSheetIsOutsourceApprovalDone(row)) return '已审批'
