@@ -4146,50 +4146,13 @@ function costSheetTaskProgressPatch(task = {}, attempt = 0) {
   )
   return {
     taskId: firstText(task.taskId, task.task_id, task.id),
+    progressKind: 'main',
     percent: costSheetTaskProgressPercent(task, fallbackPercent),
     status,
     statusText,
     currentStageText: statusText,
     stepIndex: Math.min(4, Math.floor(attempt / 8))
   }
-}
-function costSheetDirectoryProgressPatch(task = {}, attempt = 0) {
-  const base = costSheetTaskProgressPatch(task, attempt)
-  const statusText = costSheetDirectoryProgressStatusText(task, base)
-  return {
-    ...base,
-    fileName: '目录核算清单',
-    percent: Math.max(8, Math.min(96, Math.round(numberValue(base.percent, 8) * 0.75 * 10) / 10)),
-    status: firstText(base.status, 'processing'),
-    statusText,
-    currentStageText: statusText,
-    stepIndex: Math.max(0, numberValue(base.stepIndex, 0) - 1)
-  }
-}
-function costSheetDirectoryProgressStatusText(task = {}, base = {}) {
-  const directoryStage = firstText(
-    task.directoryStage,
-    task.directory_stage,
-    task.directoryStatus,
-    task.directory_status,
-    task.costSheetDirectoryStage,
-    task.cost_sheet_directory_stage
-  ).toLowerCase()
-  const directoryText = firstText(
-    task.directoryStatusText,
-    task.directory_status_text,
-    task.directoryStageText,
-    task.directory_stage_text,
-    task.costSheetDirectoryStatusText,
-    task.cost_sheet_directory_status_text
-  )
-  if (directoryText) return directoryText
-  const stage = directoryStage || firstText(base.status, task.currentStage, task.current_stage, task.status, task.state).toLowerCase()
-  if (stage === 'pending' || stage === 'queued') return '等待处理'
-  if (stage === 'completed' || stage === 'success') return '预排产完成'
-  if (stage === 'failed' || stage === 'error') return '预排产失败'
-  if (stage === 'partial_failed' || stage === 'partial_success') return '部分完成'
-  return firstText(COST_SHEET_PREPLAN_STAGE_LABELS[stage], base.statusText, base.currentStageText, '正在进行预排产')
 }
 function readableErrorText(value, fallback = '') {
   if (value === undefined || value === null || value === '') return fallback
@@ -4409,6 +4372,27 @@ function completeCostSheetProgressMessage(messageId, statusText = '处理完成'
     stepIndex: COST_SHEET_PREPLAN_PROGRESS_STEPS.length - 1
   })
 }
+function appendCostSheetPreplanProgressMessage(content, data = {}) {
+  return appendAssistantMessage(content, {
+    widgets: [{
+      type: 'production_cost_sheet_preplan_progress',
+      data
+    }]
+  })
+}
+function appendCostSheetMainPreplanProgressMessage(taskId, fileName, startedAt) {
+  return appendCostSheetPreplanProgressMessage('核算清单已上传，自动预排产处理中。', {
+    taskId,
+    fileName,
+    progressKind: 'main',
+    percent: 8,
+    status: '上传完成',
+    statusText: '上传完成',
+    currentStageText: '上传完成',
+    stepIndex: 0,
+    startedAt
+  })
+}
 function clearAllCostSheetProgressTimers() {
   Array.from(costSheetProgressTimers.keys()).forEach(clearCostSheetProgressTimer)
 }
@@ -4576,20 +4560,8 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
   const progressMessageIds = []
   const progressStartedAt = Date.now()
   if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
-    progressMessageIds.push(appendAssistantMessage('核算清单已上传，自动预排产处理中。', {
-      widgets: [{
-        type: 'production_cost_sheet_preplan_progress',
-        data: { taskId, fileName, percent: 8, status: '上传完成', statusText: '上传完成', currentStageText: '上传完成', stepIndex: 0, startedAt: progressStartedAt }
-      }]
-    }))
-    progressMessageIds.push(appendAssistantMessage('目录核算清单已上传，自动预排产处理中。', {
-      widgets: [{
-        type: 'production_cost_sheet_preplan_progress',
-        data: { taskId, fileName: '目录核算清单', percent: 8, status: '上传完成', statusText: '上传完成', currentStageText: '上传完成', stepIndex: 0, startedAt: progressStartedAt }
-      }]
-    }))
+    progressMessageIds.push(appendCostSheetMainPreplanProgressMessage(taskId, fileName, progressStartedAt))
     startCostSheetProgressTimer(progressMessageIds[0], { startedAt: progressStartedAt })
-    startCostSheetProgressTimer(progressMessageIds[1], { startedAt: progressStartedAt, directory: true })
   }
   for (let attempt = 0; attempt < 45; attempt += 1) {
     if (attempt > 0) await wait(1200)
@@ -4599,7 +4571,6 @@ async function finishCostSheetUpload(uploadRes, fileName, uploadSessionId = sess
     const status = uploadTaskStatus(task)
     if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
       updateCostSheetProgressMessage(progressMessageIds[0], costSheetTaskProgressPatch(task, attempt))
-      updateCostSheetProgressMessage(progressMessageIds[1], costSheetDirectoryProgressPatch(task, attempt))
     }
     if (isUploadTaskFailed(status)) {
       if (isCurrentUploadSession(uploadSessionId, uploadViewToken)) {
