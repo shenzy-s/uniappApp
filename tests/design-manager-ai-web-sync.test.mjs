@@ -20,10 +20,14 @@ function sourceSlice(source, startText, endText) {
 }
 
 test("design manager mobile todo syncs the web drawing anomaly panel", () => {
+  const drawingLoader = sourceSlice(
+    pageSource,
+    "async function loadDrawingAnomalyTodos()",
+    "async function markDrawingAnomalyRead"
+  );
   assert.match(pageSource, /图纸型号异常待办/, "mobile todo should render the web drawing anomaly panel");
-  assert.match(pageSource, /agentNotificationApi\.listUnread\(\{\s*roleResident:\s*'design_manager'/, "drawing anomalies should load design manager notifications");
-  assert.match(pageSource, /agentNotificationApi\.listUnread\(\{\s*roleResident:\s*'design_user'/, "drawing anomalies should also load legacy design user notifications");
   assert.match(pageSource, /role_notifications/, "drawing anomalies should merge resident-session role notifications used by web");
+  assert.doesNotMatch(drawingLoader, /agentNotificationApi\.listUnread/, "drawing anomalies should not depend on the legacy agent-notification endpoint");
   assert.match(pageSource, /if \(item\.__notificationSource === 'erp' && byOrder\.has\(key\)\) return/, "role-session notifications should win web-compatible order deduplication");
   assert.match(pageSource, /ensureResidentSession\(\{\s*force:\s*true\s*\}\)/, "drawing anomalies should refresh resident-session state after app show");
   assert.match(pageSource, /residentSessionState/, "drawing anomalies should not depend on approval sessionState");

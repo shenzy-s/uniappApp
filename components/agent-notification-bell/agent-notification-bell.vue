@@ -90,6 +90,12 @@ const notifications = computed(() => [
   ...erpNotifications.value.map((notification) => ({ ...notification, __notificationSource: 'erp' })),
   ...normalizedRoleNotifications.value
 ].sort((left, right) => notificationTimestamp(right) - notificationTimestamp(left)))
+const usesRoleNotificationSource = computed(() => (
+  normalizedRoleNotifications.value.length > 0 ||
+  typeof props.refreshRoleNotificationList === 'function' ||
+  typeof props.markRoleNotificationRead === 'function' ||
+  typeof props.clearRoleNotificationList === 'function'
+))
 const unreadCount = computed(() => notifications.value.length)
 const countLabel = computed(() => unreadCount.value > 99 ? '99+' : String(unreadCount.value))
 const ariaLabel = computed(() => unreadCount.value ? `AI 通知，${countLabel.value} 条未读` : 'AI 通知，暂无未读')
@@ -199,6 +205,11 @@ function formatTime(value) {
 
 async function loadNotifications() {
   if (loading.value || !props.roleResident) return
+  if (usesRoleNotificationSource.value) {
+    erpNotifications.value = []
+    errorMessage.value = ''
+    return
+  }
   loading.value = true
   errorMessage.value = ''
   try {
@@ -208,7 +219,8 @@ async function loadNotifications() {
       ? result.data.filter((item) => !item?.readAt && !item?.read_at)
       : []
   } catch (error) {
-    errorMessage.value = error?.message || '读取 AI 通知失败'
+    erpNotifications.value = []
+    errorMessage.value = ''
   } finally {
     loading.value = false
   }

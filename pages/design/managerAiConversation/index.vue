@@ -3466,22 +3466,7 @@ async function loadDrawingAnomalyTodos() {
     await ensureResidentSession({ force: true })
     const roleRows = normalizeList(residentSessionState.value?.role_notifications || residentSessionState.value?.roleNotifications)
       .map((item) => ({ ...item, __notificationSource: 'role' }))
-    const activeRoleKey = managerRoleKey.value || 'design_manager'
-    const notificationResults = activeRoleKey === 'mold_manager'
-      ? await Promise.all([
-          agentNotificationApi.listUnread({ roleResident: 'mold_manager', limit: 50 })
-        ])
-      : await Promise.all([
-          agentNotificationApi.listUnread({ roleResident: 'design_manager', limit: 50 }),
-          agentNotificationApi.listUnread({ roleResident: 'design_user', limit: 50 })
-        ])
-    const notificationRows = [
-      ...notificationResults.flatMap((result) => result.code === API_CODE_SUCCESS ? normalizeList(result.data).map((item) => ({ ...item, __notificationSource: 'erp' })) : [])
-    ].filter((item) => !item?.readAt && !item?.read_at)
-    if (notificationResults.every((result) => result.code !== API_CODE_SUCCESS) && !roleRows.length) {
-      throw new Error(notificationResults[0]?.message || '图纸型号异常待办读取失败')
-    }
-    drawingAnomalyRows.value = normalizeDrawingAnomalyTodos([...roleRows, ...notificationRows])
+    drawingAnomalyRows.value = normalizeDrawingAnomalyTodos(roleRows)
   } catch (error) {
     drawingAnomalyRows.value = []
     drawingAnomalyError.value = error?.message || '图纸型号异常待办读取失败'
