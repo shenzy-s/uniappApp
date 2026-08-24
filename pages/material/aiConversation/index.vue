@@ -29,7 +29,7 @@
                   <view class="tag-row">
                     <text class="tag orange">待处理</text>
                     <template v-if="isMaterialHandoffTask(task)">
-                      <text class="tag blue">备料 {{ taskCategoryCount(task, 'preparation') }}</text>
+                      <text class="tag blue">备料 {{ taskPreparationCount(task) }}</text>
                       <text class="tag blue">机台物料切换 {{ taskCategoryCount(task, 'machine_transfer') }}</text>
                       <text class="tag blue">半成品库物料流转 {{ taskCategoryCount(task, 'semi_finished_transfer') }}</text>
                       <text class="tag blue">成品入库 {{ taskFinishedInboundCount(task) }}</text>
@@ -61,7 +61,7 @@
                       </view>
                       <view v-if="handoffCategoryExpanded(task, category.key)" class="handoff-category-detail">
                         <view v-if="!handoffCategoryItems(task, category.key).length" class="task-material-empty">当前暂无{{ category.label }}待办</view>
-                        <view v-for="(item, itemIndex) in handoffCategoryItems(task, category.key)" :key="`${taskKey(task, index)}-${category.key}-${item.id || itemIndex}`" class="task-material-row">
+                        <view v-for="(item, itemIndex) in handoffCategoryItems(task, category.key)" :key="`${taskKey(task, index)}-${category.key}-${item.key || item.id || itemIndex}`" class="task-material-row">
                           <checkbox v-if="item.id" :checked="isHandoffItemSelected(item)" :disabled="isClaimedByOther(item) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(item)" />
                           <view v-else class="task-checkbox-placeholder"></view>
                           <view class="task-material-main">
@@ -71,7 +71,7 @@
                               <view><text>模具号</text><text>{{ item.mold }}</text></view>
                               <view><text>交期</text><text>{{ item.due }}</text></view>
                               <view><text>APS加工时间</text><text>{{ item.schedule }}</text></view>
-                              <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="item.materialRows && item.materialRows.length ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
+                              <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="hasMaterialDetailRows(item) ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
                             </view>
                           </view>
                         </view>
@@ -98,7 +98,7 @@
                           <view><text>模具号</text><text>{{ item.mold }}</text></view>
                           <view><text>交期</text><text>{{ item.due }}</text></view>
                           <view><text>APS加工时间</text><text>{{ item.schedule }}</text></view>
-                          <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="item.materialRows && item.materialRows.length ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
+                          <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="hasMaterialDetailRows(item) ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
                         </view>
                       </view>
                     </view>
@@ -146,7 +146,59 @@
       </view>
     </scroll-view>
     <view v-if="mode === 'chat'" class="composer"><textarea v-model="inputText" class="input" auto-height :adjust-position="false" maxlength="-1" confirm-type="send" placeholder="输入物料人员相关问题..." @confirm="sendMessage" /><button class="send" :disabled="sending || !inputText.trim()" @click="sendMessage">{{ sending ? '发送中' : '发送' }}</button></view>
-    <uni-popup ref="materialDetailPopup" type="center" background-color="#ffffff"><view class="material-detail-dialog"><view class="material-detail-head"><view><text class="material-detail-eyebrow">模具物料明细</text><text class="material-detail-title">{{ activeMaterialDetail?.mold || '-' }}</text><text class="material-detail-subtitle">{{ activeMaterialRows.length ? `共 ${activeMaterialRows.length} 项物料` : '暂无物料明细' }}</text></view><button class="dialog-close-btn" @click="closeMaterialDetail"><uni-icons type="closeempty" size="18" color="#64748b" /></button></view><scroll-view class="material-detail-body" scroll-y><view v-if="!activeMaterialRows.length" class="material-detail-empty">当前记录未返回物料明细。</view><view v-for="(row, rowIndex) in activeMaterialRows" :key="`material-detail-${rowIndex}`" class="material-detail-row"><view class="material-detail-row-head"><text>{{ materialLinePart(row, rowIndex) }}</text><text>{{ materialLineQuantity(row) }}</text></view><view class="material-detail-row-fields"><view><text>零件</text><text>{{ materialLinePart(row, rowIndex) }}</text></view><view><text>物料</text><text>{{ materialLineMaterial(row) }}</text></view><view><text>规格</text><text>{{ materialLineSpec(row) }}</text></view><view><text>数量</text><text>{{ materialLineQuantityValue(row) }}</text></view><view><text>单位</text><text>{{ materialLineUnit(row) }}</text></view><view><text>加工时间</text><text>{{ materialLineProcessTime(row) }}</text></view></view></view></scroll-view><view class="material-detail-footer"><button class="task-action primary" @click="closeMaterialDetail">关闭</button></view></view></uni-popup>
+    <uni-popup ref="materialDetailPopup" type="center" background-color="#ffffff">
+      <view class="material-detail-dialog">
+        <view class="material-detail-head">
+          <view>
+            <text class="material-detail-eyebrow">{{ activeMaterialDetailEyebrow }}</text>
+            <text class="material-detail-title">{{ activeMaterialDetailTitle }}</text>
+            <text class="material-detail-subtitle">{{ activeMaterialDetailSubtitle }}</text>
+          </view>
+          <button class="dialog-close-btn" @click="closeMaterialDetail"><uni-icons type="closeempty" size="18" color="#64748b" /></button>
+        </view>
+        <scroll-view class="material-detail-body" scroll-y>
+          <view v-if="!activeMaterialRows.length" class="material-detail-empty">当前记录未返回物料明细。</view>
+          <view v-else class="material-mold-groups">
+            <view v-for="group in activeMaterialMoldGroups" :key="group.key" class="material-mold-group">
+              <view class="material-mold-parent" @click="toggleMaterialMold(group.key)">
+                <view class="material-mold-identity"><text>模具号</text><strong>{{ group.moldCode }}</strong></view>
+                <view class="material-mold-summary"><text>共 {{ group.rows.length }} 项物料</text><uni-icons :type="materialMoldExpanded(group.key) ? 'up' : 'down'" size="15" color="#2f6fed" /></view>
+              </view>
+              <view v-if="materialMoldExpanded(group.key)" class="material-mold-detail">
+                <scroll-view class="material-table-scroll" scroll-x>
+                  <view class="material-table">
+                    <view class="material-table-row material-table-head">
+                      <view class="material-table-cell checkbox-cell"><checkbox :checked="isMaterialMoldSelected(group)" :disabled="!materialMoldSelectableRows(group).length" @click.stop="toggleMaterialMoldSelection(group)" /></view>
+                      <view class="material-table-cell">序号</view>
+                      <view class="material-table-cell">零件</view>
+                      <view class="material-table-cell">物料</view>
+                      <view class="material-table-cell">规格</view>
+                      <view class="material-table-cell">数量</view>
+                      <view class="material-table-cell">单位</view>
+                      <view class="material-table-cell">加工时间</view>
+                    </view>
+                    <view v-for="(row, rowIndex) in group.rows" :key="row.selectionKey" class="material-table-row">
+                      <view class="material-table-cell checkbox-cell"><checkbox :checked="isMaterialLineSelected(row.selectionKey)" :disabled="row.disabled" @click.stop="toggleMaterialLineSelection(row.selectionKey)" /></view>
+                      <view class="material-table-cell">{{ rowIndex + 1 }}</view>
+                      <view class="material-table-cell strong-cell">{{ materialLinePart(row.line, rowIndex) }}</view>
+                      <view class="material-table-cell">{{ materialLineMaterial(row.line) }}</view>
+                      <view class="material-table-cell">{{ materialLineSpec(row.line) }}</view>
+                      <view class="material-table-cell">{{ materialLineQuantityValue(row.line) }}</view>
+                      <view class="material-table-cell">{{ materialLineUnit(row.line) }}</view>
+                      <view class="material-table-cell">{{ materialDetailProcessTime(row) }}</view>
+                    </view>
+                  </view>
+                </scroll-view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="material-detail-footer">
+          <text>已选择 {{ selectedMaterialDetailKeys.length }}/{{ activeMaterialLineCount }} 项 · 交期：{{ activeMaterialDueTime }}</text>
+          <button class="task-action primary" :disabled="!selectedMaterialDetailKeys.length" @click="confirmMaterialDetail">确认</button>
+        </view>
+      </view>
+    </uni-popup>
     <uni-popup ref="sessionDrawer" type="left" background-color="#ffffff"><view class="session-drawer"><view class="drawer-head"><text class="drawer-title">物料人员</text><button class="icon-btn" @click="closeSessionDrawer"><uni-icons type="closeempty" size="19" color="#64748b" /></button></view><view class="drawer-nav"><button :class="['drawer-link', { active: mode === 'todo' }]" @click="mode = 'todo'; closeSessionDrawer()"><uni-icons type="checkbox" size="17" color="#334155" /><text>待办事项</text></button><button :class="['drawer-link', { active: mode === 'orderCenter' }]" @click="openOrderCenter"><uni-icons type="list" size="17" color="#334155" /><text>订单中心</text></button><button :class="['drawer-link', { active: mode === 'chat' && !sessionId }]" @click="startNewChat"><uni-icons type="plusempty" size="17" color="#334155" /><text>新对话</text></button></view><view class="drawer-section"><view class="drawer-section-title"><uni-icons type="chatbubble" size="17" color="#64748b" /><text>历史记录</text></view><view v-if="!sessions.length" class="session-empty">暂无历史会话</view><view v-for="session in sessions" :key="session.sessionId" class="session-item" @click="openSession(session)"><view class="session-item-main"><text class="session-title">{{ session.title || '物料人员对话' }}</text><text class="session-time">{{ session.updatedAt || '' }}</text></view><button class="session-delete" @click.stop="deleteSession(session)"><uni-icons type="trash" size="16" color="#dc2626" /></button></view></view></view></uni-popup>
   </view>
 </template>
@@ -159,6 +211,8 @@ import { materialAiConversationApi } from '../api/aiConversation'
 import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolveSessionId } from '../../../utils/aiConversationContract'
 
 const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
+const expandedMaterialMoldKeys = ref([])
+const selectedMaterialDetailKeys = ref([])
 const pageTitle = computed(() => mode.value === 'todo' ? '物料人员待办事项' : '物料人员工作台')
 const promptGroups = [
   { title: '项目全流程查询', items: ['查询 M250238 项目总览'] },
@@ -178,10 +232,24 @@ const taskDisplaySummary = task => isMaterialHandoffTask(task) ? '物料人员�
 const taskItems = task => (Array.isArray(taskPayload(task).items) ? taskPayload(task).items : []).filter(item => Number(item?.id ?? item?.task_id) > 0)
 const itemField = (item, camel, snake, fallback = '') => item?.[camel] ?? item?.[snake] ?? fallback
 const itemId = item => Number(itemField(item, 'id', 'task_id'))
-const isClaimedByOther = item => Boolean(itemField(item, 'selectionUserId', 'selection_user_id') && !itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'))
-const isHandoffItemSelected = item => selectedHandoffItemIds.value.includes(itemId(item)) || Boolean(itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'))
+const isHandledHandoffItem = item => {
+  const status = String(itemField(item, 'status', 'status', '') || '').toLowerCase()
+  const deleted = Number(itemField(item, 'isDeleted', 'is_deleted', 0)) === 1 || Number(itemField(item, 'materialIsDeleted', 'material_is_deleted', 0)) === 1
+  const handledAt = itemField(item, 'materialHandledAt', 'material_handled_at') || itemField(item, 'handledAt', 'handled_at') || itemField(item, 'deletedAt', 'deleted_at')
+  return deleted || Boolean(handledAt) || ['completed', 'done', 'handled', 'processed', 'finished', 'closed', '已处理', '已完成'].includes(status)
+}
+const pendingTaskItems = task => taskItems(task).filter(item => !isHandledHandoffItem(item))
+const groupedSourceItems = item => Array.isArray(item?.sourceItems) ? item.sourceItems : [item]
+const handoffItemIds = item => (Array.isArray(item?.ids) ? item.ids : groupedSourceItems(item).map(itemId)).map(Number).filter(Boolean)
+const isRawItemClaimedByOther = item => Boolean(itemField(item, 'selectionUserId', 'selection_user_id') && !itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'))
+const isClaimedByOther = item => groupedSourceItems(item).some(isRawItemClaimedByOther)
+const isRawHandoffItemSelected = item => selectedHandoffItemIds.value.includes(itemId(item)) || Boolean(itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'))
+const isHandoffItemSelected = item => {
+  const sourceItems = groupedSourceItems(item)
+  return sourceItems.length > 1 ? sourceItems.every(isRawHandoffItemSelected) : isRawHandoffItemSelected(item)
+}
 const allHandoffItemsSelected = task => {
-  const items = taskItems(task).filter(item => !isClaimedByOther(item))
+  const items = pendingTaskItems(task).filter(item => !isClaimedByOther(item))
   return Boolean(items.length) && items.every(item => isHandoffItemSelected(item))
 }
 function setLocalHandoffSelection(ids = [], selected = false) {
@@ -248,7 +316,10 @@ const historyAction = item => {
 }
 const historyResult = item => item.status === 'completed' || item.status === 'done' ? '已完成' : '已交仓储确认'
 const historyResultClass = item => item.status === 'completed' || item.status === 'done' ? 'history-result-done' : 'history-result-confirmed'
-const historyMaterialRows = item => materialLines(item)
+const historyMaterialRows = item => {
+  const sourceRows = groupedSourceItems(item).flatMap(source => materialLines(source))
+  return sourceRows.length ? sourceRows : materialLines(item)
+}
 const historyMaterialSummary = item => {
   const count = historyMaterialRows(item).length
   return count ? `共 ${count} 项，点击查看` : '暂无物料明细'
@@ -257,43 +328,86 @@ function openHistoryMaterialDetail(item = {}) {
   const rows = historyMaterialRows(item)
   if (!rows.length) return uni.showToast({ title: '当前历史记录暂无物料明细', icon: 'none' })
   activeMaterialDetail.value = {
+    ...item,
     mold: historyMold(item),
+    receiveCategory: itemField(item, 'noticeBucketLabel', 'notice_bucket_label') || item.receiveCategory || '班次备料',
     materialRows: rows
   }
+  resetMaterialDetailState()
   materialDetailPopup.value?.open()
 }
 const taskMaterialCount = task => {
-  const items = taskItems(task)
+  const items = pendingTaskItems(task)
   const count = items.reduce((total, item) => total + (Array.isArray(item?.materials || item?.material_lines) ? (item.materials || item.material_lines).length : 0), 0)
-  return count || items.length || taskPayload(task).total || taskPayload(task).total_count || 0
+  return count || items.length || (isMaterialHandoffTask(task) ? 0 : taskPayload(task).total || taskPayload(task).total_count || 0)
 }
-const taskCategoryCount = (task, category) => taskItems(task).filter(item => {
+const PREPARATION_EXCLUDED_TYPES = ['machine_transfer', 'outsource_temp_to_semi', 'outsource_supplier_dispatch']
+const isPreparationItem = item => {
   const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
-  if (category === 'preparation') return !['machine_transfer', 'outsource_temp_to_semi', 'outsource_supplier_dispatch'].includes(sourceType)
-  if (category === 'machine_transfer') return sourceType === 'machine_transfer'
-  if (category === 'semi_finished_transfer') return sourceType === 'outsource_temp_to_semi'
-  return false
-}).length
+  return !PREPARATION_EXCLUDED_TYPES.includes(sourceType)
+}
+const minTextValue = values => values.filter(Boolean).sort()[0] || ''
+const maxTextValue = values => values.filter(Boolean).sort().pop() || ''
+const preparationWindowKey = item => [
+  itemField(item, 'noticeBucket', 'notice_bucket') || 'preparation',
+  itemField(item, 'noticeWindowStart', 'notice_window_start') || itemField(item, 'scheduleStart', 'schedule_start') || 'start',
+  itemField(item, 'noticeWindowEnd', 'notice_window_end') || itemField(item, 'scheduleEnd', 'schedule_end') || 'end'
+].join('::')
+const groupPreparationRows = task => {
+  const groups = new Map()
+  pendingTaskItems(task).filter(isPreparationItem).forEach(item => {
+    const key = preparationWindowKey(item)
+    groups.set(key, [...(groups.get(key) || []), item])
+  })
+  return [...groups.entries()].map(([key, items]) => {
+    const materialRows = items.flatMap(materialLines)
+    const moldNames = [...new Set(items.map(item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no')).filter(Boolean))]
+    const label = itemField(items[0], 'noticeBucketLabel', 'notice_bucket_label') || '班次领料'
+    const scheduleStart = minTextValue(items.map(item => itemField(item, 'noticeWindowStart', 'notice_window_start') || itemField(item, 'scheduleStart', 'schedule_start')))
+    const scheduleEnd = maxTextValue(items.map(item => itemField(item, 'noticeWindowEnd', 'notice_window_end') || itemField(item, 'scheduleEnd', 'schedule_end')))
+    return {
+      key,
+      id: itemId(items[0]),
+      ids: items.map(itemId).filter(Boolean),
+      sourceItems: items,
+      category: '备料',
+      label,
+      receiveCategory: label,
+      mold: moldNames.join('、') || '-',
+      due: formatTaskTime(minTextValue(items.map(item => itemField(item, 'dueTime', 'due_time')))),
+      schedule: scheduleStart && scheduleEnd ? `${formatTaskTime(scheduleStart)} ~ ${formatTaskTime(scheduleEnd)}` : '-',
+      materialRows,
+      materialSummary: materialRows.length ? `共 ${materialRows.length} 项，点击查看` : '暂无物料明细',
+      state: `${moldNames.length || items.length} 个模具`,
+      priority: Math.min(...items.map(item => Number(itemField(item, 'priorityRank', 'priority_rank') || item.priority || 99)))
+    }
+  }).sort((left, right) => {
+    const leftItem = left.sourceItems[0] || {}
+    const rightItem = right.sourceItems[0] || {}
+    const order = ['day_shift_current', 'night_shift', 'next_day_shift']
+    const leftOrder = order.indexOf(itemField(leftItem, 'noticeBucket', 'notice_bucket'))
+    const rightOrder = order.indexOf(itemField(rightItem, 'noticeBucket', 'notice_bucket'))
+    return (leftOrder < 0 ? 99 : leftOrder) - (rightOrder < 0 ? 99 : rightOrder) || String(left.schedule).localeCompare(String(right.schedule))
+  })
+}
+const taskCategoryCount = (task, category) => {
+  if (category === 'preparation') return taskPreparationCount(task)
+  return pendingTaskItems(task).filter(item => {
+    const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
+    if (category === 'machine_transfer') return sourceType === 'machine_transfer'
+    if (category === 'semi_finished_transfer') return sourceType === 'outsource_temp_to_semi'
+    return false
+  }).length
+}
+const taskPreparationCount = task => groupPreparationRows(task).length
 const taskFinishedInboundItems = task => Array.isArray(taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) ? (taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) : []
 const taskFinishedInboundCount = task => taskFinishedInboundItems(task).length
 const taskMoldCount = rows => new Set(rows.map(item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || `task-${itemId(item)}`)).size
 const taskPreparationWindowCount = task => {
-  const rows = taskItems(task).filter(item => {
-    const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
-    return !['machine_transfer', 'outsource_temp_to_semi', 'outsource_supplier_dispatch'].includes(sourceType)
-  })
-  const windows = new Set(rows.map(item => [
-    itemField(item, 'noticeBucket', 'notice_bucket') || 'preparation',
-    itemField(item, 'noticeWindowStart', 'notice_window_start') || itemField(item, 'scheduleStart', 'schedule_start') || 'start',
-    itemField(item, 'noticeWindowEnd', 'notice_window_end') || itemField(item, 'scheduleEnd', 'schedule_end') || 'end'
-  ].join('::')))
-  return windows.size
+  return groupPreparationRows(task).length
 }
 const handoffCategoryRows = task => {
-  const preparationRows = taskItems(task).filter(item => {
-    const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
-    return !['machine_transfer', 'outsource_temp_to_semi', 'outsource_supplier_dispatch'].includes(sourceType)
-  })
+  const preparationRows = pendingTaskItems(task).filter(isPreparationItem)
   const finishedRows = taskFinishedInboundItems(task)
   const finishedProjects = new Set(finishedRows.map(item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || `item-${itemId(item)}`))
   return [
@@ -314,6 +428,7 @@ function toggleHandoffCategory(task, categoryKey) {
   }
 }
 const handoffCategoryItems = (task, categoryKey) => {
+  if (categoryKey === 'preparation') return groupPreparationRows(task)
   if (categoryKey === 'finished_inbound') {
     return taskFinishedInboundItems(task).map(item => ({
       category: itemField(item, 'inboundTypeLabel', 'inbound_type_label') || '成品入库',
@@ -335,7 +450,13 @@ const handoffCategoryItems = (task, categoryKey) => {
   const categoryName = categoryMap[categoryKey]
   return taskMaterialRows(task).filter(item => item.category === categoryName)
 }
-const taskNoticeCount = (task, bucket) => taskItems(task).filter(item => itemField(item, 'noticeBucket', 'notice_bucket') === bucket).length
+const taskNoticeCount = (task, bucket) => {
+  const windows = pendingTaskItems(task)
+    .filter(isPreparationItem)
+    .filter(item => itemField(item, 'noticeBucket', 'notice_bucket') === bucket)
+    .map(preparationWindowKey)
+  return new Set(windows).size
+}
 const formatTaskTime = value => {
   const text = String(value || '').replace('T', ' ')
   return text ? text.slice(0, 16).replaceAll('-', '/') : '-'
@@ -351,8 +472,68 @@ const materialSummaryText = item => {
   const count = materialLines(item).length
   return count ? `共 ${count} 项，点击查看` : '暂无物料明细'
 }
-const activeMaterialRows = computed(() => Array.isArray(activeMaterialDetail.value?.materialRows) ? activeMaterialDetail.value.materialRows : [])
 const firstValue = (...values) => values.find(value => value !== undefined && value !== null && String(value) !== '') ?? '-'
+const activeMaterialItems = computed(() => {
+  const item = activeMaterialDetail.value
+  if (!item) return []
+  return groupedSourceItems(item).filter(Boolean)
+})
+const activeMaterialRows = computed(() => {
+  const sourceRows = activeMaterialItems.value.flatMap(item => materialLines(item))
+  return sourceRows.length ? sourceRows : (Array.isArray(activeMaterialDetail.value?.materialRows) ? activeMaterialDetail.value.materialRows : [])
+})
+const activeMaterialLineCount = computed(() => activeMaterialRows.value.length)
+const materialMoldCode = (item, row) => firstValue(row?.moldCode, row?.mold_code, row?.moldNo, row?.mold_no, itemField(item, 'moldCode', 'mold_code'), itemField(item, 'moldNo', 'mold_no'), itemField(item, 'moldName', 'mold_name'), activeMaterialDetail.value?.mold)
+const materialLineSelectionKey = (item, row, index) => String(row?.id ?? row?.materialId ?? row?.material_id ?? row?.lineId ?? row?.line_id ?? `${itemId(item) || activeMaterialDetail.value?.id || 'material'}-${index}`)
+const activeMaterialMoldGroups = computed(() => {
+  const groups = new Map()
+  const sourceItems = activeMaterialItems.value.length ? activeMaterialItems.value : [activeMaterialDetail.value].filter(Boolean)
+  sourceItems.forEach((sourceItem, itemIndex) => {
+    materialLines(sourceItem).forEach((line, lineIndex) => {
+      const moldCode = materialMoldCode(sourceItem, line)
+      const key = moldCode === '-' ? `mold-${itemIndex}` : moldCode
+      if (!groups.has(key)) groups.set(key, { key, moldCode, rows: [] })
+      groups.get(key).rows.push({
+        line,
+        sourceItem,
+        selectionKey: materialLineSelectionKey(sourceItem, line, `${itemIndex}-${lineIndex}`),
+        disabled: isRawItemClaimedByOther(sourceItem)
+      })
+    })
+  })
+  if (!groups.size) {
+    activeMaterialRows.value.forEach((line, lineIndex) => {
+      const moldCode = materialMoldCode(activeMaterialDetail.value || {}, line)
+      const key = moldCode === '-' ? 'material-detail' : moldCode
+      if (!groups.has(key)) groups.set(key, { key, moldCode, rows: [] })
+      groups.get(key).rows.push({
+        line,
+        sourceItem: activeMaterialDetail.value || {},
+        selectionKey: materialLineSelectionKey(activeMaterialDetail.value || {}, line, lineIndex),
+        disabled: false
+      })
+    })
+  }
+  return [...groups.values()]
+})
+const activeMaterialDetailEyebrow = computed(() => {
+  const item = activeMaterialDetail.value || {}
+  return activeMaterialItems.value.length > 1
+    ? (itemField(item, 'noticeBucketLabel', 'notice_bucket_label') || item.receiveCategory || '班次备料')
+    : '模具物料明细'
+})
+const activeMaterialDetailTitle = computed(() => activeMaterialMoldGroups.value.length > 1 ? `${activeMaterialMoldGroups.value.length} 个模具` : (activeMaterialMoldGroups.value[0]?.moldCode || activeMaterialDetail.value?.mold || '-'))
+const activeMaterialDetailSubtitle = computed(() => {
+  if (!activeMaterialLineCount.value) return '暂无物料明细'
+  return activeMaterialMoldGroups.value.length > 1 || activeMaterialItems.value.length > 1
+    ? `同一班次共 ${activeMaterialLineCount.value} 项物料，请按模具号展开查看并勾选确认。`
+    : `共 ${activeMaterialLineCount.value} 项物料，以下数据来自排产 Agent 返回的物料清单。`
+})
+const activeMaterialDueTime = computed(() => {
+  const item = activeMaterialDetail.value || {}
+  const due = firstValue(item.due, item.dueTime, item.due_time, ...activeMaterialItems.value.map(row => itemField(row, 'dueTime', 'due_time')))
+  return formatTaskTime(due)
+})
 const materialLineCode = row => firstValue(row?.materialCode, row?.material_code, row?.materialNo, row?.material_no, row?.materialNumber, row?.material_number, row?.code, row?.itemCode, row?.item_code)
 const materialLineNameText = row => firstValue(row?.materialName, row?.material_name, row?.material, row?.name, row?.itemName, row?.item_name)
 const materialLineMaterial = row => {
@@ -361,7 +542,14 @@ const materialLineMaterial = row => {
   if (name !== '-' && code !== '-') return `${name}（${code}）`
   return name !== '-' ? name : code
 }
-const materialLinePart = (row, index) => firstValue(row?.partName, row?.part_name, row?.partNo, row?.part_no, row?.partCode, row?.part_code, row?.componentName, row?.component_name, `物料 ${index + 1}`)
+const materialLinePart = (row, index) => {
+  const name = firstValue(row?.partName, row?.part_name, row?.partNameCn, row?.part_name_cn, row?.part, row?.componentName, row?.component_name)
+  const code = firstValue(row?.partNo, row?.part_no, row?.partCode, row?.part_code, row?.componentCode, row?.component_code)
+  if (name !== '-' && code !== '-' && !String(name).includes(String(code))) return `${name}（${code}）`
+  if (name !== '-') return name
+  if (code !== '-') return code
+  return `物料 ${index + 1}`
+}
 const materialLineSpec = row => firstValue(row?.specification, row?.specificationModel, row?.specification_model, row?.spec, row?.materialSpec, row?.material_spec, row?.model, row?.size)
 const materialLineUnit = row => firstValue(row?.unit, row?.unitName, row?.unit_name, row?.uom)
 const materialLineQuantityValue = row => firstValue(row?.requiredQuantity, row?.required_quantity, row?.quantity, row?.qty, row?.demandQuantity, row?.demand_quantity)
@@ -375,13 +563,58 @@ const materialLineProcessTime = row => {
   if (start !== '-' && end !== '-') return `${formatTaskTime(start)} ~ ${formatTaskTime(end)}`
   return firstValue(row?.processTime, row?.process_time, row?.scheduleTime, row?.schedule_time)
 }
+const materialDetailProcessTime = row => {
+  const line = row?.line || row || {}
+  const sourceItem = row?.sourceItem || {}
+  const start = firstValue(line.processStartTime, line.process_start_time, line.scheduleStart, line.schedule_start, line.startTime, line.start_time, itemField(sourceItem, 'scheduleStart', 'schedule_start'))
+  const end = firstValue(line.processEndTime, line.process_end_time, line.scheduleEnd, line.schedule_end, line.endTime, line.end_time, itemField(sourceItem, 'scheduleEnd', 'schedule_end'))
+  if (start !== '-' && end !== '-') return `${formatTaskTime(start)} ~ ${formatTaskTime(end)}`
+  return materialLineProcessTime(line)
+}
+const materialMoldSelectableRows = group => (group?.rows || []).filter(row => !row.disabled)
+const materialMoldExpanded = key => expandedMaterialMoldKeys.value.includes(key)
+const isMaterialLineSelected = key => selectedMaterialDetailKeys.value.includes(key)
+const isMaterialMoldSelected = group => {
+  const rows = materialMoldSelectableRows(group)
+  return Boolean(rows.length) && rows.every(row => isMaterialLineSelected(row.selectionKey))
+}
+function toggleMaterialMold(key) {
+  expandedMaterialMoldKeys.value = materialMoldExpanded(key)
+    ? expandedMaterialMoldKeys.value.filter(item => item !== key)
+    : [...expandedMaterialMoldKeys.value, key]
+}
+function toggleMaterialLineSelection(key) {
+  selectedMaterialDetailKeys.value = isMaterialLineSelected(key)
+    ? selectedMaterialDetailKeys.value.filter(item => item !== key)
+    : [...selectedMaterialDetailKeys.value, key]
+}
+function toggleMaterialMoldSelection(group) {
+  const keys = materialMoldSelectableRows(group).map(row => row.selectionKey)
+  if (!keys.length) return
+  const current = new Set(selectedMaterialDetailKeys.value)
+  const checked = keys.every(key => current.has(key))
+  keys.forEach(key => checked ? current.delete(key) : current.add(key))
+  selectedMaterialDetailKeys.value = [...current]
+}
+function resetMaterialDetailState() {
+  selectedMaterialDetailKeys.value = []
+  expandedMaterialMoldKeys.value = activeMaterialMoldGroups.value[0]?.key ? [activeMaterialMoldGroups.value[0].key] : []
+}
+function hasMaterialDetailRows(item = {}) {
+  const sourceRows = groupedSourceItems(item).flatMap(source => materialLines(source))
+  return Boolean(sourceRows.length || (Array.isArray(item.materialRows) && item.materialRows.length))
+}
 function openMaterialDetail(item = {}) {
-  if (!item.materialRows?.length) return uni.showToast({ title: '当前记录暂无物料明细', icon: 'none' })
+  if (!hasMaterialDetailRows(item)) return uni.showToast({ title: '当前记录暂无物料明细', icon: 'none' })
   activeMaterialDetail.value = item
+  resetMaterialDetailState()
   materialDetailPopup.value?.open()
 }
 function closeMaterialDetail() {
   materialDetailPopup.value?.close()
+}
+function confirmMaterialDetail() {
+  closeMaterialDetail()
 }
 const taskMaterialRows = task => {
   if (isFinishedInboundTask(task)) {
@@ -398,7 +631,7 @@ const taskMaterialRows = task => {
       materialRows: materialLines(item)
     }))
   }
-  return taskItems(task).map(item => {
+  return pendingTaskItems(task).map(item => {
     const label = itemField(item, 'noticeBucketLabel', 'notice_bucket_label') || itemField(item, 'materialName', 'material_name') || itemField(item, 'recordType', 'record_type') || '物料准备'
     const mold = itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'workOrderNo', 'work_order_no') || '当前生产任务'
     const priority = itemField(item, 'priorityRank', 'priority_rank') || item.priority || '-'
@@ -440,16 +673,30 @@ async function loadTodo(forceRefresh = true, silent = false) {
     if (!todoRows.value.length) todoCount.value = 0
     return
   }
-  const responseData = materialAiConversationApi.normalizeState(response)
-  todoCount.value = Number.isFinite(Number(responseData.pendingCount)) ? Number(responseData.pendingCount) : materialAiConversationApi.normalizeList(response).length
-  todoRows.value = materialAiConversationApi.normalizeList(response)
+  const rows = materialAiConversationApi.normalizeList(response)
     .map(normalizeRoleTask)
     .filter(task => ['pending', 'in_progress', 'waiting_external', ''].includes(task.status || 'pending'))
+    .filter(task => !isMaterialHandoffTask(task) || pendingTaskItems(task).length || taskFinishedInboundItems(task).length)
+  todoRows.value = rows
+  todoCount.value = rows.length
   selectedHandoffItemIds.value = todoRows.value.flatMap(task => (
     isMaterialHandoffTask(task)
-      ? taskItems(task).filter(item => itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user')).map(itemId)
+      ? pendingTaskItems(task).filter(item => itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user')).map(itemId)
       : []
   ))
+}
+function removeLocalHandoffItems(ids = []) {
+  const idSet = new Set(ids.map(Number).filter(Boolean))
+  if (!idSet.size) return
+  todoRows.value = todoRows.value.map(task => {
+    if (!isMaterialHandoffTask(task)) return task
+    const payload = taskPayload(task)
+    const items = Array.isArray(payload.items) ? payload.items.filter(item => !idSet.has(itemId(item))) : []
+    const finishedInboundItems = Array.isArray(payload.finishedInboundItems) ? payload.finishedInboundItems.filter(item => !idSet.has(itemId(item))) : payload.finishedInboundItems
+    const finished_inbound_items = Array.isArray(payload.finished_inbound_items) ? payload.finished_inbound_items.filter(item => !idSet.has(itemId(item))) : payload.finished_inbound_items
+    return { ...task, payload: { ...payload, items, finishedInboundItems, finished_inbound_items } }
+  }).filter(task => !isMaterialHandoffTask(task) || pendingTaskItems(task).length || taskFinishedInboundItems(task).length)
+  todoCount.value = todoRows.value.length
 }
 function stopTodoSync() {
   if (!todoSyncTimer.value) return
@@ -463,20 +710,20 @@ function startTodoSync() {
   }, 5000)
 }
 async function toggleHandoffItem(item) {
-  const id = itemId(item)
-  if (!id || isClaimedByOther(item) || selectionBusy.value || submitting.value) return
+  const ids = handoffItemIds(item)
+  if (!ids.length || isClaimedByOther(item) || selectionBusy.value || submitting.value) return
   const selected = !isHandoffItemSelected(item)
   selectionBusy.value = true
-  const response = await materialAiConversationApi.selectHandoffTasks([id], selected).finally(() => { selectionBusy.value = false })
+  const response = await materialAiConversationApi.selectHandoffTasks(ids, selected).finally(() => { selectionBusy.value = false })
   if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
-  setLocalHandoffSelection([id], selected)
+  setLocalHandoffSelection(ids, selected)
   selectedHandoffItemIds.value = selected
-    ? [...new Set([...selectedHandoffItemIds.value, id])]
-    : selectedHandoffItemIds.value.filter(itemId => itemId !== id)
+    ? [...new Set([...selectedHandoffItemIds.value, ...ids])]
+    : selectedHandoffItemIds.value.filter(itemId => !ids.includes(itemId))
 }
 async function toggleAllHandoffItems(task) {
   if (selectionBusy.value || submitting.value) return
-  const items = taskItems(task).filter(item => !isClaimedByOther(item))
+  const items = pendingTaskItems(task).filter(item => !isClaimedByOther(item))
   const selecting = !allHandoffItemsSelected(task)
   const ids = items.map(itemId).filter(Boolean)
   if (!ids.length) return uni.showToast({ title: '当前没有可选择的物料待办', icon: 'none' })
@@ -488,13 +735,16 @@ async function toggleAllHandoffItems(task) {
 }
 async function confirmSelectedHandoff() {
   if (!selectedHandoffItemIds.value.length || submitting.value) return
+  const handledIds = [...selectedHandoffItemIds.value]
   submitting.value = true
-  const response = await materialAiConversationApi.confirmHandoffTasks('material', selectedHandoffItemIds.value)
+  const response = await materialAiConversationApi.confirmHandoffTasks('material', handledIds)
   submitting.value = false
   if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
   selectedHandoffItemIds.value = []
+  removeLocalHandoffItems(handledIds)
   uni.showToast({ title: '物料待办已处理', icon: 'success' })
   await loadTodo(true)
+  removeLocalHandoffItems(handledIds)
 }
 async function loadSessions() { const response = await materialAiConversationApi.listSidebarSummaries(); if (response.code === 200) sessions.value = (Array.isArray(response.data) ? response.data : response.data?.items || []).map(normalizeSessionSummary).filter(item => item.sessionId) }
 async function openSession(session) { closeSessionDrawer(); mode.value = 'chat'; loading.value = true; const response = await materialAiConversationApi.getSession(session.sessionId); loading.value = false; if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' }); sessionId.value = resolveSessionId(response) || session.sessionId; const state = materialAiConversationApi.normalizeState(response); messages.value = (state.messages || state.history || []).map(normalizeAiMessage) }
@@ -637,32 +887,35 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .task-action-footer { min-height: 76rpx; margin: 0; padding: 12rpx 16rpx; border-top: 1rpx solid #e7edf5; background: #f8fbff; }
 .task-action.primary { height: 52rpx; min-height: 52rpx; min-width: 118rpx; border-radius: 9rpx; background: #7da2f8; border-color: #7da2f8; box-shadow: none; }
 .task-action.primary:not([disabled]) { background: #2563eb; border-color: #2563eb; box-shadow: 0 8rpx 18rpx rgba(37,99,235,.18); }
-.material-detail-dialog { width: 680rpx; max-width: 92vw; max-height: 82vh; border-radius: 18rpx; background: #fff; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 26rpx 70rpx rgba(15,23,42,.22); }
+.material-detail-dialog { width: 960rpx; max-width: 92vw; max-height: 82vh; border-radius: 18rpx; background: #fff; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 26rpx 70rpx rgba(15,23,42,.22); }
 .material-detail-head { flex: 0 0 auto; padding: 22rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .material-detail-head > view { flex: 1; min-width: 0; }
 .material-detail-eyebrow,.material-detail-title,.material-detail-subtitle { display: block; min-width: 0; }
 .material-detail-eyebrow { color: #64748b; font-size: 20rpx; font-weight: 800; }
-.material-detail-title { margin-top: 6rpx; color: #0f172a; font-size: 30rpx; line-height: 1.25; font-weight: 900; word-break: break-word; }
+.material-detail-title { margin-top: 6rpx; color: #0f172a; font-size: 32rpx; line-height: 1.25; font-weight: 900; word-break: break-word; }
 .material-detail-subtitle { margin-top: 7rpx; color: #475569; font-size: 21rpx; line-height: 1.35; }
 .dialog-close-btn { flex: 0 0 auto; width: 58rpx; height: 58rpx; min-height: 58rpx; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #f1f5f9; display: flex; align-items: center; justify-content: center; }
-.material-detail-body { flex: 1 1 auto; min-height: 220rpx; max-height: 58vh; background: #f8fafc; }
+.material-detail-body { flex: 1 1 auto; min-height: 260rpx; max-height: 58vh; padding: 20rpx 22rpx; box-sizing: border-box; background: #fff; }
 .material-detail-empty { padding: 48rpx 22rpx; color: #64748b; font-size: 22rpx; text-align: center; }
-.material-detail-row { margin: 16rpx; padding: 16rpx; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; box-shadow: 0 6rpx 16rpx rgba(15,23,42,.04); }
-.material-detail-row-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
-.material-detail-row-head text:first-child { flex: 1; min-width: 0; color: #0f172a; font-size: 24rpx; line-height: 1.35; font-weight: 900; word-break: break-word; }
-.material-detail-row-head text:last-child { flex: 0 0 auto; padding: 5rpx 10rpx; border-radius: 999rpx; background: #eff6ff; color: #2563eb; font-size: 19rpx; font-weight: 900; }
-.material-detail-row-fields { margin-top: 12rpx; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9rpx; }
-.material-detail-row-fields view { min-width: 0; padding: 10rpx 11rpx; border: 1rpx solid #edf2f7; border-radius: 10rpx; background: #f8fafc; }
-.material-detail-row-fields text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.material-detail-row-fields text:first-child { color: #64748b; font-size: 18rpx; }
-.material-detail-row-fields text:last-child { margin-top: 4rpx; color: #172033; font-size: 20rpx; line-height: 1.35; font-weight: 800; }
-.material-detail-row-fields view:nth-child(3) { grid-column: 1 / -1; }
-.material-detail-row-fields view:nth-child(3) text:last-child { white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
-.material-detail-row-fields view:nth-child(2),
-.material-detail-row-fields view:nth-child(6) { grid-column: 1 / -1; }
-.material-detail-row-fields view:nth-child(2) text:last-child,
-.material-detail-row-fields view:nth-child(6) text:last-child { white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
-.material-detail-footer { flex: 0 0 auto; padding: 16rpx 22rpx 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; display: flex; justify-content: flex-end; }
+.material-mold-groups { display: flex; flex-direction: column; gap: 18rpx; }
+.material-mold-group { border-radius: 14rpx; overflow: hidden; }
+.material-mold-parent { min-height: 76rpx; padding: 0 22rpx; border: 1rpx solid #bfdbfe; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; box-sizing: border-box; }
+.material-mold-identity { min-width: 0; display: flex; align-items: center; gap: 14rpx; }
+.material-mold-identity text { color: #64748b; font-size: 20rpx; font-weight: 800; }
+.material-mold-identity strong { color: #0f172a; font-size: 25rpx; font-weight: 900; word-break: break-word; }
+.material-mold-summary { flex: 0 0 auto; display: flex; align-items: center; gap: 10rpx; color: #64748b; font-size: 20rpx; font-weight: 800; }
+.material-mold-detail { margin-top: 14rpx; border: 1rpx solid #dbeafe; background: #f8fbff; }
+.material-table-scroll { width: 100%; }
+.material-table { min-width: 980rpx; border-radius: 10rpx; overflow: hidden; }
+.material-table-row { display: grid; grid-template-columns: 70rpx 72rpx 1.4fr 1.4fr 1.45fr 100rpx 100rpx 220rpx; min-height: 76rpx; border-bottom: 1rpx solid #dbe4ef; background: #fff; }
+.material-table-row:last-child { border-bottom: 0; }
+.material-table-head { min-height: 62rpx; background: #f1f5f9; color: #334155; font-weight: 900; }
+.material-table-cell { min-width: 0; padding: 16rpx 14rpx; border-right: 1rpx solid #dbe4ef; color: #172033; font-size: 21rpx; line-height: 1.35; word-break: break-word; box-sizing: border-box; display: flex; align-items: center; }
+.material-table-cell:last-child { border-right: 0; }
+.checkbox-cell { justify-content: center; padding: 0; }
+.strong-cell { font-weight: 800; }
+.material-detail-footer { flex: 0 0 auto; padding: 16rpx 22rpx 20rpx; border-top: 1rpx solid #e2e8f0; background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.material-detail-footer text { flex: 1; min-width: 0; color: #475569; font-size: 21rpx; line-height: 1.35; word-break: break-word; }
 .material-detail-footer button { min-width: 130rpx; }
 .history-panel { margin: 18rpx 0 0; border: 1rpx solid #dbe4ef; border-radius: 14rpx; background: #fff; overflow: hidden; }
 .history-tag-row { padding: 16rpx 20rpx 0; display: flex; flex-wrap: wrap; gap: 8rpx; }

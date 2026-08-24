@@ -62,7 +62,40 @@
           <view class="list-header">
             <view>
               <view class="section-title">工单进度报表</view>
-              <view class="section-sub">共 {{ totalCount }} 条结果</view>
+              <view class="section-sub">默认显示当前正式工单，共 {{ totalCount }} 条结果</view>
+            </view>
+          </view>
+
+          <view class="order-report-tools">
+            <view class="order-search-box">
+              <uni-icons type="search" size="18" color="#94a3b8" />
+              <input
+                v-model="orderSearchText"
+                class="order-search-input"
+                confirm-type="search"
+                placeholder="搜索项目号、模具号、零件号"
+                placeholder-class="search-placeholder"
+                @confirm="searchDashboardOrders"
+              />
+              <uni-icons
+                v-if="orderSearchText"
+                type="clear"
+                size="18"
+                color="#94a3b8"
+                @tap="clearOrderSearch"
+              />
+            </view>
+            <view class="search-action" @tap="searchDashboardOrders">搜索</view>
+          </view>
+
+          <view class="mold-business-tabs">
+            <view
+              v-for="item in moldBusinessOptions"
+              :key="item.value"
+              :class="['mold-business-tab', { active: orderMoldBusinessType === item.value }]"
+              @tap="changeOrderMoldBusinessType(item.value)"
+            >
+              {{ item.label }}
             </view>
           </view>
 
@@ -647,6 +680,8 @@ export default {
     const totalCount = ref(0)
     const timeRange = ref('today')
     const orderFilter = ref('all')
+    const orderSearchText = ref('')
+    const orderMoldBusinessType = ref('new_mold')
     const expandedMoldGroupKeys = ref([])
     const showAllProcess = ref(false)
     const detailRecord = ref(null)
@@ -679,6 +714,10 @@ export default {
     ]
 
     const orderTabs = ORDER_TABS
+    const moldBusinessOptions = [
+      { label: '新模', value: 'new_mold' },
+      { label: '修模改模', value: 'repair_modify' },
+    ]
 
     const processCards = computed(() => {
       const source = overview.value?.process_cards
@@ -1129,6 +1168,8 @@ export default {
         const res = await schedulingWorkbenchApi.orders({
           filter: orderFilter.value,
           period_type: timeRange.value,
+          mold_business_type: orderMoldBusinessType.value,
+          search: orderSearchText.value.trim(),
           page: pageNo,
           page_size: pageSizeValue || pageSize,
         })
@@ -1181,6 +1222,8 @@ export default {
         const res = await schedulingWorkbenchApi.orders({
           filter: orderFilter.value,
           period_type: timeRange.value,
+          mold_business_type: orderMoldBusinessType.value,
+          search: orderSearchText.value.trim(),
           page: 1,
           page_size: pageSize,
         })
@@ -1205,6 +1248,22 @@ export default {
     function changeOrderFilter(value) {
       if (orderFilter.value === value) return
       orderFilter.value = value
+      reload()
+    }
+
+    function searchDashboardOrders() {
+      reload()
+    }
+
+    function clearOrderSearch() {
+      if (!orderSearchText.value) return
+      orderSearchText.value = ''
+      reload()
+    }
+
+    function changeOrderMoldBusinessType(value) {
+      if (orderMoldBusinessType.value === value) return
+      orderMoldBusinessType.value = value
       reload()
     }
 
@@ -1490,6 +1549,9 @@ export default {
       rangeOptions,
       orderFilter,
       orderTabs,
+      orderSearchText,
+      orderMoldBusinessType,
+      moldBusinessOptions,
       showAllProcess,
       listLoading,
       visibleProcessCards,
@@ -1538,6 +1600,9 @@ export default {
       batchNodeTypeLabel,
       changeTimeRange,
       changeOrderFilter,
+      searchDashboardOrders,
+      clearOrderSearch,
+      changeOrderMoldBusinessType,
       toggleProcessCards,
       toggleMoldGroup,
       isMoldGroupExpanded,
@@ -1710,6 +1775,76 @@ export default {
 .section-sub {
   margin-top: 8rpx;
   font-size: 24rpx;
+}
+
+.order-report-tools {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 18rpx;
+}
+
+.order-search-box {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 68rpx;
+  padding: 0 20rpx;
+  border: 1rpx solid #d8e3f2;
+  border-radius: 999rpx;
+  background: #fff;
+}
+
+.order-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 68rpx;
+  padding: 0 12rpx;
+  color: #0f172a;
+  font-size: 24rpx;
+}
+
+.search-placeholder {
+  color: #94a3b8;
+}
+
+.search-action {
+  flex-shrink: 0;
+  height: 68rpx;
+  padding: 0 24rpx;
+  border-radius: 999rpx;
+  background: #2563eb;
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 800;
+  line-height: 68rpx;
+}
+
+.mold-business-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+  margin-top: 14rpx;
+  padding: 8rpx;
+  border-radius: 18rpx;
+  background: #e8eef7;
+}
+
+.mold-business-tab {
+  height: 58rpx;
+  border-radius: 14rpx;
+  color: #334155;
+  font-size: 24rpx;
+  font-weight: 800;
+  line-height: 58rpx;
+  text-align: center;
+}
+
+.mold-business-tab.active {
+  background: #fff;
+  color: #2563eb;
+  box-shadow: 0 6rpx 16rpx rgba(37, 99, 235, 0.12);
 }
 
 .mini-action {
