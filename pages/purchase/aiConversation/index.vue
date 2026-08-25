@@ -3215,8 +3215,9 @@ function purchaseOrderAuthoritativeState(row = {}) {
 
 function purchaseOrderAuthoritativeLoading(row = {}) {
   if (workbenchDetailRows(row).length) return false
-  const state = purchaseOrderAuthoritativeState(row)
-  return state === 'loading' || (state === 'idle' && todoDetailExpanded(row))
+  // 展开本身不代表已经发起了权威详情请求。没有有效 order key 时，
+  // idle 状态不能渲染成永久 loading，否则 PO 会一直卡在“正在读取”。
+  return purchaseOrderAuthoritativeState(row) === 'loading'
 }
 
 function purchaseOrderAuthoritativeReady(row = {}) {
@@ -4816,7 +4817,8 @@ function resolveRequestBuyerTaskOwner(todo = {}) {
       seen.add(key)
       return {
         item,
-        score: requestBuyerTaskOwnerScore(item, explicitCandidates.includes(candidate))
+        score: requestBuyerTaskOwnerScore(item, explicitCandidates.includes(candidate)) +
+          (requestBuyerTaskMatches(source, item) ? 500 : 0)
       }
     })
     .filter((entry) => entry && entry.score >= 0)
@@ -4837,9 +4839,12 @@ function todoRequestBuyerTaskRecords(todo = {}) {
   const requestRoots = [ownerRecord, ownerPayload]
     .map(record)
     .filter(recordHasValues)
+  const requestOwnerDirectRecords = requestBuyerTaskDirectRecords(owner)
+    .filter((candidate) => isRequestBuyerTaskOwner(candidate))
   const taskKeys = ['buyerTask', 'buyer_task', 'procurementTask', 'procurement_task', 'task', 'taskProjection', 'task_projection']
   const requestRecords = [
-    ...requestRoots.flatMap((root) => taskKeys.map((key) => record(root[key])).filter(recordHasValues)),
+    ...[...requestRoots, ...requestOwnerDirectRecords]
+      .flatMap((root) => taskKeys.map((key) => record(root[key])).filter(recordHasValues)),
     ...requestRoots
   ]
   return [
@@ -4851,11 +4856,24 @@ function normalizedBuyerTask(todo = {}) {
   const source = record(todo)
   if (!recordHasValues(source)) return {}
   const taskRecords = todoRequestBuyerTaskRecords(source)
-  const claimStatus = firstRecordText(taskRecords, ['claimStatus', 'claim_status']).toLowerCase() || 'not_required'
-  const claimVersion = firstNumber(taskRecords, ['claimVersion', 'claim_version']) || 0
-  const canClaim = firstNullableBoolean(taskRecords, ['canClaim', 'can_claim'])
-  const canProcess = firstNullableBoolean(taskRecords, ['canProcess', 'can_process'])
-  const buyerName = firstRecordText(taskRecords, ['buyerName', 'buyer_name'])
+  const requestOwner = resolveRequestBuyerTaskOwner(source)
+  const ownerRecords = [record(requestOwner), payloadOf(requestOwner)]
+    .filter(recordHasValues)
+  // Web pendingSplitTaskFromOrder reads the exact request order first and
+  // payload second. Nested buyerTask is only a fallback; child PG/PO rows are
+  // never allowed to override request-level claim permissions.
+  const claimStatus = firstRecordText(ownerRecords, ['claimStatus', 'claim_status']).toLowerCase()
+    || firstRecordText(taskRecords, ['claimStatus', 'claim_status']).toLowerCase()
+    || 'not_required'
+  const claimVersion = firstNumber(ownerRecords, ['claimVersion', 'claim_version'])
+    ?? firstNumber(taskRecords, ['claimVersion', 'claim_version'])
+    ?? 0
+  const canClaim = firstNullableBoolean(ownerRecords, ['canClaim', 'can_claim'])
+    ?? firstNullableBoolean(taskRecords, ['canClaim', 'can_claim'])
+  const canProcess = firstNullableBoolean(ownerRecords, ['canProcess', 'can_process'])
+    ?? firstNullableBoolean(taskRecords, ['canProcess', 'can_process'])
+  const buyerName = firstRecordText(ownerRecords, ['buyerName', 'buyer_name'])
+    || firstRecordText(taskRecords, ['buyerName', 'buyer_name'])
   const requestId = firstText(
     todoRequestId(source),
     firstRecordText(taskRecords, ['requestId', 'request_id', 'externalRequestId', 'external_request_id', 'externalOrderId', 'external_order_id'])
@@ -4866,7 +4884,6 @@ function normalizedBuyerTask(todo = {}) {
   )
   const details = todoTaskDetails(source)
   const splitGroups = todoPublishGroups(source)
-  const requestOwner = resolveRequestBuyerTaskOwner(source)
   return {
     ...source,
     requestId: source.requestId ?? source.request_id ?? requestId,
