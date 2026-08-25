@@ -2458,6 +2458,88 @@ export default {
   background: #fff;
 }
 
+.mold-order-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 14rpx;
+}
+
+.mold-order-index {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 10rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+
+.mold-order-title-wrap {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 4rpx;
+}
+
+.mold-order-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.mold-order-title-line .link-text {
+  min-width: 0;
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mold-order-side {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+.mold-order-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10rpx;
+}
+
+.mold-order-field {
+  min-width: 0;
+  padding: 12rpx 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #f8fbff;
+  display: grid;
+  gap: 6rpx;
+}
+
+.mold-order-field text:first-child {
+  color: #64748b;
+  font-size: 20rpx;
+  line-height: 1.2;
+}
+
+.mold-order-field text:last-child {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 900;
+  line-height: 1.25;
+  word-break: break-all;
+}
+
 .mold-order-actions {
   display: flex;
   gap: 10rpx;
@@ -2465,6 +2547,14 @@ export default {
   margin-top: 16rpx;
   padding-top: 14rpx;
   border-top: 1rpx solid #edf2f7;
+}
+
+.mold-order-actions .table-action-btn {
+  height: 46rpx;
+  min-height: 46rpx;
+  padding: 0 14rpx;
+  border-radius: 10rpx;
+  line-height: 44rpx;
 }
 
 @keyframes loading-spin {
