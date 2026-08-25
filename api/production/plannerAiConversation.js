@@ -591,7 +591,7 @@ export const productionPlannerAiConversationApi = {
 
   async approveCostSheetOutsourceAndSchedule(payload = {}) {
     try {
-      const data = await http.post('/production/preplanOrder/cost-sheet/outsource-approval/approve/async', payload)
+      const data = await http.post('/production/preplanOrder/cost-sheet/outsource-due/confirm/async', payload)
       return success(data?.data || data, {
         code: data?.code ?? 200,
         message: data?.msg || data?.message || '确认审批并批量排程任务已提交'
