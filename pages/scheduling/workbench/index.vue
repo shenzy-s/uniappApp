@@ -8,6 +8,7 @@
       :fixed="true"
       :refresher-enabled="true"
       :safe-area-inset-bottom="true"
+      :auto-scroll-to-top-when-reload="false"
       :hide-empty-view="listLoading"
       empty-view-text="暂无排产工单"
       empty-view-reload-text="请调整筛选条件后重试"
@@ -136,8 +137,8 @@
           </view>
 
           <view v-if="isMoldGroupExpanded(group.key)" class="mold-order-list">
-            <view v-for="item in group.rows" :key="item.key" class="mold-order-item" @tap="openDetail(item.raw)">
-              <view class="mold-order-top">
+            <view v-for="item in group.rows" :key="item.key" class="mold-order-item">
+              <view class="mold-order-top" @tap.stop.prevent="openDetail(item.raw)">
                 <view class="mold-order-index">{{ item.seq }}</view>
                 <view class="mold-order-title-wrap">
                   <view class="mold-order-title-line">
@@ -146,7 +147,9 @@
                   </view>
                   <text v-if="item.referenceMeta" class="reference-meta">{{ item.referenceMeta }}</text>
                 </view>
-                <text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text>
+                <view class="mold-order-side">
+                  <text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text>
+                </view>
               </view>
 
               <view class="mold-order-fields">
@@ -720,6 +723,7 @@ export default {
     const outsourceBatchProcessOptions = ref([])
     const listLoading = ref(false)
     const pagingScrollTop = ref(0)
+    const shouldAutoExpandMoldGroups = ref(true)
     const pageSize = 10
     let initialized = false
 
@@ -1206,7 +1210,8 @@ export default {
       }
     }
 
-    function reload() {
+    function reload({ autoExpandMoldGroups = true } = {}) {
+      shouldAutoExpandMoldGroups.value = autoExpandMoldGroups
       nextTick(() => pagingRef.value?.reload())
     }
 
@@ -1231,7 +1236,9 @@ export default {
       })
     }
 
-    async function refreshCurrentList() {
+    async function refreshCurrentList({ preserveScroll = true } = {}) {
+      const scrollTop = preserveScroll ? pagingScrollTop.value : 0
+      const loadedPageSize = Math.max(pageSize, orderList.value.length || 0)
       listLoading.value = true
       try {
         await loadOverview()
@@ -1241,7 +1248,7 @@ export default {
           mold_business_type: orderMoldBusinessType.value,
           search: orderSearchText.value.trim(),
           page: 1,
-          page_size: pageSize,
+          page_size: loadedPageSize,
         })
         if (res.code !== API_CODE_SUCCESS) {
           toast.showErrorToast(res.msg || '加载排产工单失败')
@@ -1250,6 +1257,7 @@ export default {
         const rows = normalizeRows(res.data).map(normalizeOrder)
         totalCount.value = Number(res.data?.total || rows.length || 0)
         orderList.value = rows
+        if (preserveScroll) restorePagingScroll(scrollTop)
       } finally {
         listLoading.value = false
       }
@@ -1509,7 +1517,7 @@ export default {
         toast.showSuccessToast(successText)
         applyOrderActionResult(row, 'outsource', data)
         cancelOutsource(true)
-        await loadOverview()
+        await refreshCurrentList()
       } finally {
         outsourceSaving.value = false
         actionLoading.value = { ...actionLoading.value, [row.reference]: '' }
@@ -1532,7 +1540,7 @@ export default {
         }
         toast.showSuccessToast(res.data?.message || `${ACTION_LABELS[action]}成功`)
         applyOrderActionResult(record, action, res.data || {})
-        await loadOverview()
+        await refreshCurrentList()
       } finally {
         actionLoading.value = { ...actionLoading.value, [reference]: '' }
       }
@@ -1552,7 +1560,12 @@ export default {
       }
       const availableKeys = new Set(groups.map((group) => group.key))
       const retainedKeys = expandedMoldGroupKeys.value.filter((key) => availableKeys.has(key))
-      expandedMoldGroupKeys.value = retainedKeys.length ? retainedKeys : [groups[0].key]
+      if (retainedKeys.length || !shouldAutoExpandMoldGroups.value) {
+        expandedMoldGroupKeys.value = retainedKeys
+      } else {
+        expandedMoldGroupKeys.value = [groups[0].key]
+      }
+      shouldAutoExpandMoldGroups.value = false
     }, { immediate: true })
 
     onMounted(start)
@@ -2478,18 +2491,20 @@ export default {
 
 .mold-order-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 12rpx;
+  margin-bottom: 14rpx;
 }
 
 .mold-order-index {
-  display: flex;
-  width: 44rpx;
-  height: 44rpx;
+  display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-  border-radius: 12rpx;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 10rpx;
   background: #eff6ff;
   color: #2563eb;
   font-size: 22rpx;
@@ -2499,57 +2514,60 @@ export default {
 .mold-order-title-wrap {
   min-width: 0;
   flex: 1;
+  display: grid;
+  gap: 4rpx;
 }
 
 .mold-order-title-line {
   display: flex;
-  min-width: 0;
   align-items: center;
   gap: 8rpx;
+  min-width: 0;
+  flex-wrap: nowrap;
 }
 
 .mold-order-title-line .link-text {
   min-width: 0;
   overflow: hidden;
+  flex: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mold-order-side {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
 }
 
 .mold-order-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10rpx;
-  margin-top: 16rpx;
 }
 
 .mold-order-field {
   min-width: 0;
-  padding: 12rpx;
-  border: 1rpx solid #e2e8f0;
-  border-radius: 10rpx;
-  background: #f8fafc;
-}
-
-.mold-order-field text {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 12rpx 14rpx;
+  border: 1rpx solid #dbe4ef;
+  border-radius: 12rpx;
+  background: #f8fbff;
+  display: grid;
+  gap: 6rpx;
 }
 
 .mold-order-field text:first-child {
   color: #64748b;
   font-size: 20rpx;
-  font-weight: 700;
+  line-height: 1.2;
 }
 
 .mold-order-field text:last-child {
-  margin-top: 6rpx;
+  min-width: 0;
   color: #0f172a;
-  font-size: 23rpx;
-  font-weight: 800;
-  white-space: normal;
+  font-size: 24rpx;
+  font-weight: 900;
+  line-height: 1.25;
   word-break: break-all;
 }
 
@@ -2560,6 +2578,14 @@ export default {
   margin-top: 16rpx;
   padding-top: 14rpx;
   border-top: 1rpx solid #edf2f7;
+}
+
+.mold-order-actions .table-action-btn {
+  height: 46rpx;
+  min-height: 46rpx;
+  padding: 0 14rpx;
+  border-radius: 10rpx;
+  line-height: 44rpx;
 }
 
 @keyframes loading-spin {

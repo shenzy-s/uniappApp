@@ -32,6 +32,7 @@
                       <text class="tag blue">备料 {{ taskPreparationCount(task) }}</text>
                       <text class="tag blue">机台物料切换 {{ taskCategoryCount(task, 'machine_transfer') }}</text>
                       <text class="tag blue">半成品库物料流转 {{ taskCategoryCount(task, 'semi_finished_transfer') }}</text>
+                      <text class="tag blue">半成品仓库转入临时库 {{ taskCategoryCount(task, 'semi_finished_to_temp') }}</text>
                       <text class="tag blue">成品入库 {{ taskFinishedInboundCount(task) }}</text>
                       <text class="tag red">当前白班 {{ taskNoticeCount(task, 'day_shift_current') }}</text>
                       <text class="tag orange">夜班提前 {{ taskNoticeCount(task, 'night_shift') }}</text>
@@ -47,7 +48,7 @@
               <view class="task-material-list">
                 <view class="task-material-heading">
                   <text>{{ isMaterialHandoffTask(task) ? '按待办类别处理' : '待确认明细' }}</text>
-                  <text>{{ isMaterialHandoffTask(task) ? '分为备料、机台物料切换、半成品库物料流转和成品入库' : '入库明细' }}</text>
+                  <text>{{ isMaterialHandoffTask(task) ? '分为备料、机台物料切换、半成品库物料流转、半成品仓库转入临时库和成品入库' : '入库明细' }}</text>
                 </view>
                 <template v-if="isMaterialHandoffTask(task)">
                   <view class="handoff-category-list">
@@ -61,20 +62,67 @@
                       </view>
                       <view v-if="handoffCategoryExpanded(task, category.key)" class="handoff-category-detail">
                         <view v-if="!handoffCategoryItems(task, category.key).length" class="task-material-empty">当前暂无{{ category.label }}待办</view>
-                        <view v-for="(item, itemIndex) in handoffCategoryItems(task, category.key)" :key="`${taskKey(task, index)}-${category.key}-${item.key || item.id || itemIndex}`" class="task-material-row">
-                          <checkbox v-if="item.id" :checked="isHandoffItemSelected(item)" :disabled="isClaimedByOther(item) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(item)" />
-                          <view v-else class="task-checkbox-placeholder"></view>
-                          <view class="task-material-main">
-                            <view class="task-material-title-row"><text class="task-material-title">{{ item.category }} · {{ item.label }}</text><text class="task-material-state inline">{{ item.state }}</text></view>
-                            <view class="task-material-table">
-                              <view><text>领料分类</text><text>{{ item.receiveCategory }}</text></view>
-                              <view><text>模具号</text><text>{{ item.mold }}</text></view>
-                              <view><text>交期</text><text>{{ item.due }}</text></view>
-                              <view><text>APS加工时间</text><text>{{ item.schedule }}</text></view>
-                              <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="hasMaterialDetailRows(item) ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
+                        <template v-if="category.key === 'preparation'">
+                          <view class="handoff-selection-bar">
+                            <text>已选择 {{ selectedPreparationCount(task) }} / {{ preparationItems(task).length }} 项</text>
+                            <button class="task-action secondary" :disabled="selectionBusy || submitting || !preparationItems(task).length" @click.stop="togglePreparationItems(task)">{{ allPreparationItemsSelected(task) ? '取消全选' : '全选' }}</button>
+                          </view>
+                          <view class="preparation-project-list">
+                            <view v-for="(project, projectIndex) in preparationProjectGroups(task)" :key="project.key" class="preparation-project-group">
+                              <view class="preparation-group-head">
+                                <checkbox :checked="isPreparationGroupSelected(project)" :disabled="selectionBusy || submitting || !project.items.length" color="#2563eb" @click.stop="togglePreparationGroup(project)" />
+                                <view class="preparation-group-toggle" @click.stop="togglePreparationProject(task, project.key, projectIndex)">
+                                  <view><text class="preparation-group-label">项目号</text><text class="preparation-group-value">{{ project.projectNo }}</text></view>
+                                  <text>{{ project.molds.length }} 个模具，{{ project.items.length }} 项待办</text>
+                                  <uni-icons :type="preparationProjectExpanded(task, project.key, projectIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                </view>
+                              </view>
+                              <view v-if="preparationProjectExpanded(task, project.key, projectIndex)" class="preparation-mold-list">
+                                <view v-for="(mold, moldIndex) in project.molds" :key="mold.key" class="preparation-mold-group">
+                                  <view class="preparation-group-head mold-head">
+                                    <checkbox :checked="isPreparationGroupSelected(mold)" :disabled="selectionBusy || submitting || !mold.items.length" color="#2563eb" @click.stop="togglePreparationGroup(mold)" />
+                                    <view class="preparation-group-toggle" @click.stop="togglePreparationMold(task, mold.key, moldIndex)">
+                                      <view><text class="preparation-group-label">模具号</text><text class="preparation-group-value">{{ mold.moldNo }}</text></view>
+                                      <text>{{ mold.items.length }} 项待办</text>
+                                      <uni-icons :type="preparationMoldExpanded(task, mold.key, moldIndex) ? 'top' : 'bottom'" size="15" color="#2563eb" />
+                                    </view>
+                                  </view>
+                                  <view v-if="preparationMoldExpanded(task, mold.key, moldIndex)" class="preparation-item-list">
+                                    <view v-for="(rawItem, rawIndex) in mold.items" :key="`${mold.key}-${itemId(rawItem)}-${rawIndex}`" class="task-material-row">
+                                      <checkbox :checked="isHandoffItemSelected(rawItem)" :disabled="isClaimedByOther(rawItem) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(rawItem)" />
+                                      <view class="task-material-main">
+                                        <view class="task-material-title-row"><text class="task-material-title">{{ preparationItemView(rawItem).label }}</text><text class="task-material-state inline">{{ preparationItemView(rawItem).state }}</text></view>
+                                        <view class="task-material-table">
+                                          <view><text>班次名称类型</text><text>{{ preparationItemView(rawItem).receiveCategory }}</text></view>
+                                          <view><text>模具数量</text><text>1 个模具</text></view>
+                                          <view><text>交期</text><text>{{ preparationItemView(rawItem).due }}</text></view>
+                                          <view><text>APS加工时间</text><text>{{ preparationItemView(rawItem).schedule }}</text></view>
+                                          <view class="task-material-link-row" @click.stop="openMaterialDetail(preparationItemView(rawItem))"><text>物料明细</text><text :class="hasMaterialDetailRows(preparationItemView(rawItem)) ? 'task-material-link' : ''">{{ preparationItemView(rawItem).materialSummary }}</text></view>
+                                        </view>
+                                      </view>
+                                    </view>
+                                  </view>
+                                </view>
+                              </view>
                             </view>
                           </view>
-                        </view>
+                        </template>
+                        <template v-else>
+                          <view v-for="(item, itemIndex) in handoffCategoryItems(task, category.key)" :key="`${taskKey(task, index)}-${category.key}-${item.key || item.id || itemIndex}`" class="task-material-row">
+                            <checkbox v-if="item.id" :checked="isHandoffItemSelected(item)" :disabled="isClaimedByOther(item) || selectionBusy || submitting" class="task-checkbox" color="#2563eb" @click.stop="toggleHandoffItem(item)" />
+                            <view v-else class="task-checkbox-placeholder"></view>
+                            <view class="task-material-main">
+                              <view class="task-material-title-row"><text class="task-material-title">{{ item.category }} · {{ item.label }}</text><text class="task-material-state inline">{{ item.state }}</text></view>
+                              <view class="task-material-table">
+                                <view><text>领料分类</text><text>{{ item.receiveCategory }}</text></view>
+                                <view><text>模具号</text><text>{{ item.mold }}</text></view>
+                                <view><text>交期</text><text>{{ item.due }}</text></view>
+                                <view><text>APS加工时间</text><text>{{ item.schedule }}</text></view>
+                                <view class="task-material-link-row" @click.stop="openMaterialDetail(item)"><text>物料明细</text><text :class="hasMaterialDetailRows(item) ? 'task-material-link' : ''">{{ item.materialSummary }}</text></view>
+                              </view>
+                            </view>
+                          </view>
+                        </template>
                       </view>
                     </view>
                   </view>
@@ -227,6 +275,8 @@ import { normalizeAiMessage, normalizeRoleTask, normalizeSessionSummary, resolve
 
 const mode = ref('todo'); const loading = ref(false); const sending = ref(false); const submitting = ref(false); const selectionBusy = ref(false); const selectedHandoffItemIds = ref([]); const inputText = ref(''); const sessionId = ref(''); const messages = ref([]); const sessions = ref([]); const todoRows = ref([]); const todoCount = ref(0); const todoError = ref(''); const currentTodoOpen = ref(true); const expandedHistoryDates = ref({}); const expandedHandoffCategories = ref({}); const scrollIntoView = ref(''); const sessionDrawer = ref(null); const materialDetailPopup = ref(null); const activeMaterialDetail = ref(null); const orderQueryDraft = ref(''); const todoSyncTimer = ref(null)
 const expandedMaterialMoldKeys = ref([])
+const expandedPreparationProjects = ref({})
+const expandedPreparationMolds = ref({})
 const selectedMaterialDetailKeys = ref([])
 const pageTitle = computed(() => mode.value === 'todo' ? '物料人员待办事项' : '物料人员工作台')
 const promptGroups = [
@@ -243,7 +293,7 @@ const isMaterialHandoffTask = task => taskType(task) === 'production_material_ha
 const taskTitle = task => task.title || task.payload?.title || (isFinishedInboundTask(task) ? '成品库物料流转' : '物料待办')
 const taskSummary = task => task.summary || task.description || task.payload?.summary || task.payload?.subtitle || (isFinishedInboundTask(task) ? '请确认成品库物料流转' : '请打开对话查看详情')
 const taskDisplayTitle = task => isMaterialHandoffTask(task) ? '物料人员待办' : taskTitle(task)
-const taskDisplaySummary = task => isMaterialHandoffTask(task) ? '物料人员共享同一待办；中间工序委外转为委外中后，确认临时库到半成品库的周转。' : taskSummary(task)
+const taskDisplaySummary = task => isMaterialHandoffTask(task) ? '物料人员共享同一待办；按类别完成备料、机台切换、半成品仓库与临时库之间的周转。' : taskSummary(task)
 const taskItems = task => (Array.isArray(taskPayload(task).items) ? taskPayload(task).items : []).filter(item => Number(item?.id ?? item?.task_id) > 0)
 const itemField = (item, camel, snake, fallback = '') => item?.[camel] ?? item?.[snake] ?? fallback
 const itemId = item => Number(itemField(item, 'id', 'task_id'))
@@ -326,10 +376,15 @@ const historyAction = item => {
   const type = itemField(item, 'recordType', 'record_type') || itemField(item, 'sourceRecordType', 'source_record_type')
   if (type === 'machine_transfer') return '完成机台物料切换'
   if (type === 'outsource_temp_to_semi') return '完成临时库转半成品库'
+  if (type === 'outsource_semi_to_temp') return '完成半成品仓库转临时库'
   if (type === 'outsource_supplier_dispatch') return '确认委外发货备料'
   return '确认班次领料'
 }
-const historyResult = item => item.status === 'completed' || item.status === 'done' ? '已完成' : '已交仓储确认'
+const historyResult = item => {
+  const type = itemField(item, 'recordType', 'record_type') || itemField(item, 'sourceRecordType', 'source_record_type')
+  if (type === 'outsource_semi_to_temp') return '已转入临时库'
+  return item.status === 'completed' || item.status === 'done' ? '已完成' : '已交仓储确认'
+}
 const historyResultClass = item => item.status === 'completed' || item.status === 'done' ? 'history-result-done' : 'history-result-confirmed'
 const historyMaterialRows = item => {
   const sourceRows = groupedSourceItems(item).flatMap(source => materialLines(source))
@@ -358,7 +413,7 @@ const taskMaterialCount = task => {
   const count = items.reduce((total, item) => total + (Array.isArray(item?.materials || item?.material_lines) ? (item.materials || item.material_lines).length : 0), 0)
   return count || items.length || (isMaterialHandoffTask(task) ? 0 : taskPayload(task).total || taskPayload(task).total_count || 0)
 }
-const PREPARATION_EXCLUDED_TYPES = ['machine_transfer', 'outsource_temp_to_semi', 'outsource_supplier_dispatch']
+const PREPARATION_EXCLUDED_TYPES = ['machine_transfer', 'outsource_temp_to_semi', 'outsource_semi_to_temp', 'outsource_supplier_dispatch']
 const isPreparationItem = item => {
   const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
   return !PREPARATION_EXCLUDED_TYPES.includes(sourceType)
@@ -413,24 +468,70 @@ const taskCategoryCount = (task, category) => {
     const sourceType = itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')
     if (category === 'machine_transfer') return sourceType === 'machine_transfer'
     if (category === 'semi_finished_transfer') return sourceType === 'outsource_temp_to_semi'
+    if (category === 'semi_finished_to_temp') return sourceType === 'outsource_semi_to_temp'
     return false
   }).length
 }
-const taskPreparationCount = task => groupPreparationRows(task).length
+const taskPreparationCount = task => preparationItems(task).length
 const taskFinishedInboundItems = task => Array.isArray(taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) ? (taskPayload(task).finishedInboundItems || taskPayload(task).finished_inbound_items) : []
 const taskFinishedInboundCount = task => taskFinishedInboundItems(task).length
 const taskMoldCount = rows => new Set(rows.map(item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || `task-${itemId(item)}`)).size
 const taskPreparationWindowCount = task => {
   return groupPreparationRows(task).length
 }
+const preparationItems = task => pendingTaskItems(task).filter(isPreparationItem)
+const preparationProjectValue = item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || '未归属项目'
+const preparationMoldValue = item => itemField(item, 'moldCode', 'mold_code') || itemField(item, 'moldName', 'mold_name') || itemField(item, 'moldNo', 'mold_no') || '未归属模具'
+const preparationProjectGroups = task => {
+  const projects = new Map()
+  preparationItems(task).forEach(item => {
+    const projectNo = preparationProjectValue(item)
+    const projectKey = `${handoffTaskExpandKey(task)}::preparation::project::${projectNo}`
+    if (!projects.has(projectKey)) projects.set(projectKey, { key: projectKey, projectNo, items: [], molds: new Map() })
+    const project = projects.get(projectKey)
+    project.items.push(item)
+    const moldNo = preparationMoldValue(item)
+    const moldKey = `${projectKey}::mold::${moldNo}`
+    if (!project.molds.has(moldKey)) project.molds.set(moldKey, { key: moldKey, moldNo, items: [] })
+    project.molds.get(moldKey).items.push(item)
+  })
+  return [...projects.values()].map(project => ({ ...project, molds: [...project.molds.values()] }))
+}
+const preparationGroupItems = group => group?.items || []
+const selectedPreparationCount = task => preparationItems(task).filter(isHandoffItemSelected).length
+const allPreparationItemsSelected = task => {
+  const items = preparationItems(task).filter(item => !isClaimedByOther(item))
+  return Boolean(items.length) && items.every(isHandoffItemSelected)
+}
+const preparationGroupSelectedItems = group => preparationGroupItems(group).filter(item => !isClaimedByOther(item))
+const isPreparationGroupSelected = group => {
+  const items = preparationGroupSelectedItems(group)
+  return Boolean(items.length) && items.every(isHandoffItemSelected)
+}
+const preparationExpandKey = (task, key) => `${handoffTaskExpandKey(task)}::${key}`
+const preparationProjectExpanded = (task, key, index) => expandedPreparationProjects.value[preparationExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationProjects.value[preparationExpandKey(task, key)])
+const preparationMoldExpanded = (task, key, index) => expandedPreparationMolds.value[preparationExpandKey(task, key)] == null ? index === 0 : Boolean(expandedPreparationMolds.value[preparationExpandKey(task, key)])
+function togglePreparationProject(task, key, index) {
+  const expandKey = preparationExpandKey(task, key)
+  const current = preparationProjectExpanded(task, key, index)
+  expandedPreparationProjects.value = { ...expandedPreparationProjects.value, [expandKey]: !current }
+}
+function togglePreparationMold(task, key, index) {
+  const expandKey = preparationExpandKey(task, key)
+  const current = preparationMoldExpanded(task, key, index)
+  expandedPreparationMolds.value = { ...expandedPreparationMolds.value, [expandKey]: !current }
+}
 const handoffCategoryRows = task => {
   const preparationRows = pendingTaskItems(task).filter(isPreparationItem)
   const finishedRows = taskFinishedInboundItems(task)
   const finishedProjects = new Set(finishedRows.map(item => itemField(item, 'projectNo', 'project_no') || itemField(item, 'projectCode', 'project_code') || itemField(item, 'projectName', 'project_name') || `item-${itemId(item)}`))
+  const preparationProjects = preparationProjectGroups(task)
+  const preparationMolds = new Set(preparationRows.map(preparationMoldValue))
   return [
-    { key: 'preparation', label: '备料', summary: `${taskPreparationWindowCount(task)} 个班次，${taskMoldCount(preparationRows)} 个模具` },
+    { key: 'preparation', label: '备料', summary: `${preparationProjects.length} 个项目，${preparationMolds.size} 个模具，${preparationRows.length} 项待办` },
     { key: 'machine_transfer', label: '机台物料切换', summary: `${taskCategoryCount(task, 'machine_transfer')} 项待办` },
     { key: 'semi_finished_transfer', label: '半成品库物料流转', summary: `${taskCategoryCount(task, 'semi_finished_transfer')} 项待办` },
+    { key: 'semi_finished_to_temp', label: '半成品仓库转入临时库', summary: `${taskCategoryCount(task, 'semi_finished_to_temp')} 项待办` },
     { key: 'finished_inbound', label: '成品入库', summary: `${finishedRows.length} 项待办，${finishedProjects.size} 个项目` }
   ]
 }
@@ -445,7 +546,7 @@ function toggleHandoffCategory(task, categoryKey) {
   }
 }
 const handoffCategoryItems = (task, categoryKey) => {
-  if (categoryKey === 'preparation') return groupPreparationRows(task)
+  if (categoryKey === 'preparation') return preparationItems(task)
   if (categoryKey === 'finished_inbound') {
     return taskFinishedInboundItems(task).map(item => ({
       category: itemField(item, 'inboundTypeLabel', 'inbound_type_label') || '成品入库',
@@ -462,7 +563,8 @@ const handoffCategoryItems = (task, categoryKey) => {
   const categoryMap = {
     preparation: '备料',
     machine_transfer: '机台物料切换',
-    semi_finished_transfer: '半成品库物料流转'
+    semi_finished_transfer: '半成品库物料流转',
+    semi_finished_to_temp: '半成品仓库转入临时库'
   }
   const categoryName = categoryMap[categoryKey]
   return taskMaterialRows(task).filter(item => item.category === categoryName)
@@ -629,6 +731,26 @@ function resetMaterialDetailState() {
   selectedMaterialDetailKeys.value = []
   expandedMaterialMoldKeys.value = activeMaterialMoldGroups.value[0]?.key ? [activeMaterialMoldGroups.value[0].key] : []
 }
+const preparationItemView = item => {
+  const label = itemField(item, 'noticeBucketLabel', 'notice_bucket_label') || itemField(item, 'materialName', 'material_name') || itemField(item, 'recordType', 'record_type') || '班次领料'
+  const due = formatTaskTime(itemField(item, 'dueTime', 'due_time'))
+  const start = itemField(item, 'noticeWindowStart', 'notice_window_start') || itemField(item, 'scheduleStart', 'schedule_start')
+  const end = itemField(item, 'noticeWindowEnd', 'notice_window_end') || itemField(item, 'scheduleEnd', 'schedule_end')
+  const rows = materialLines(item)
+  return {
+    ...item,
+    id: itemId(item),
+    category: '备料',
+    label,
+    state: `物料 ${rows.length} 项`,
+    receiveCategory: label,
+    mold: preparationMoldValue(item),
+    due,
+    schedule: start && end ? `${formatTaskTime(start)} ~ ${formatTaskTime(end)}` : '-',
+    materialSummary: rows.length ? `共 ${rows.length} 项，点击查看` : '暂无物料明细',
+    materialRows: rows
+  }
+}
 function hasMaterialDetailRows(item = {}) {
   const sourceRows = groupedSourceItems(item).flatMap(source => materialLines(source))
   return Boolean(sourceRows.length || (Array.isArray(item.materialRows) && item.materialRows.length))
@@ -672,7 +794,7 @@ const taskMaterialRows = task => {
       selectionUserId: itemField(item, 'selectionUserId', 'selection_user_id'),
       selectionUserName: itemField(item, 'selectionUserName', 'selection_user_name'),
       selectionOwnedByCurrentUser: itemField(item, 'selectionOwnedByCurrentUser', 'selection_owned_by_current_user'),
-      category: (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'machine_transfer' ? '机台物料切换' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_temp_to_semi' ? '半成品库物料流转' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_supplier_dispatch' ? '委外发货' : '备料',
+      category: (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'machine_transfer' ? '机台物料切换' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_temp_to_semi' ? '半成品库物料流转' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_semi_to_temp' ? '半成品仓库转入临时库' : (itemField(item, 'sourceRecordType', 'source_record_type') || itemField(item, 'recordType', 'record_type')) === 'outsource_supplier_dispatch' ? '委外发货' : '备料',
       label,
       mold,
       priority,
@@ -705,7 +827,6 @@ async function loadTodo(forceRefresh = true, silent = false) {
   const rows = materialAiConversationApi.normalizeList(response)
     .map(normalizeRoleTask)
     .filter(task => ['pending', 'in_progress', 'waiting_external', ''].includes(task.status || 'pending'))
-    .filter(task => !isMaterialHandoffTask(task) || pendingTaskItems(task).length || taskFinishedInboundItems(task).length)
   todoRows.value = rows
   todoCount.value = rows.length
   selectedHandoffItemIds.value = todoRows.value.flatMap(task => (
@@ -724,7 +845,7 @@ function removeLocalHandoffItems(ids = []) {
     const finishedInboundItems = Array.isArray(payload.finishedInboundItems) ? payload.finishedInboundItems.filter(item => !idSet.has(itemId(item))) : payload.finishedInboundItems
     const finished_inbound_items = Array.isArray(payload.finished_inbound_items) ? payload.finished_inbound_items.filter(item => !idSet.has(itemId(item))) : payload.finished_inbound_items
     return { ...task, payload: { ...payload, items, finishedInboundItems, finished_inbound_items } }
-  }).filter(task => !isMaterialHandoffTask(task) || pendingTaskItems(task).length || taskFinishedInboundItems(task).length)
+  })
   todoCount.value = todoRows.value.length
 }
 function stopTodoSync() {
@@ -749,6 +870,26 @@ async function toggleHandoffItem(item) {
   selectedHandoffItemIds.value = selected
     ? [...new Set([...selectedHandoffItemIds.value, ...ids])]
     : selectedHandoffItemIds.value.filter(itemId => !ids.includes(itemId))
+}
+async function updateHandoffItemSelection(items, selecting) {
+  if (selectionBusy.value || submitting.value) return
+  const ids = [...new Set(items.flatMap(handoffItemIds))].filter(Boolean)
+  if (!ids.length) return uni.showToast({ title: '当前没有可选择的物料待办', icon: 'none' })
+  selectionBusy.value = true
+  const response = await materialAiConversationApi.selectHandoffTasks(ids, selecting).finally(() => { selectionBusy.value = false })
+  if (response.code !== 200) return uni.showToast({ title: response.message, icon: 'none' })
+  setLocalHandoffSelection(ids, selecting)
+  selectedHandoffItemIds.value = selecting
+    ? [...new Set([...selectedHandoffItemIds.value, ...ids])]
+    : selectedHandoffItemIds.value.filter(id => !ids.includes(id))
+}
+async function togglePreparationItems(task) {
+  const items = preparationItems(task).filter(item => !isClaimedByOther(item))
+  await updateHandoffItemSelection(items, !allPreparationItemsSelected(task))
+}
+async function togglePreparationGroup(group) {
+  const items = preparationGroupSelectedItems(group)
+  await updateHandoffItemSelection(items, !isPreparationGroupSelected(group))
 }
 async function toggleAllHandoffItems(task) {
   if (selectionBusy.value || submitting.value) return
@@ -894,6 +1035,22 @@ onLoad(async () => { if (!(await authGuard(['ai:procurementConversation:material
 .handoff-category-detail { border-top: 1rpx solid #dbe4ef; background: #fff; }
 .handoff-category-detail .task-material-row { border-bottom: 1rpx solid #edf2f7; }
 .handoff-category-detail .task-material-row:last-child { border-bottom: 0; }
+.handoff-selection-bar { min-height: 62rpx; padding: 0 16rpx; border-bottom: 1rpx solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; color: #2563eb; font-size: 20rpx; font-weight: 800; box-sizing: border-box; }
+.handoff-selection-bar .task-action { min-width: 92rpx; height: 48rpx; min-height: 48rpx; padding: 0 12rpx; font-size: 19rpx; }
+.preparation-project-list { padding: 10rpx 12rpx 14rpx; display: grid; gap: 10rpx; background: #f8fbff; }
+.preparation-project-group { overflow: hidden; border: 1rpx solid #bfdbfe; border-radius: 12rpx; background: #eff6ff; }
+.preparation-mold-list { padding: 8rpx; display: grid; gap: 8rpx; background: #f1f5f9; }
+.preparation-mold-group { overflow: hidden; border: 1rpx solid #dbe4ef; border-radius: 10rpx; background: #fff; }
+.preparation-group-head { min-height: 66rpx; padding: 8rpx 12rpx; display: flex; align-items: center; gap: 8rpx; box-sizing: border-box; }
+.preparation-group-head checkbox { flex: 0 0 auto; transform: scale(.78); }
+.preparation-group-head.mold-head { min-height: 58rpx; background: #f8fafc; }
+.preparation-group-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8rpx; color: #64748b; font-size: 19rpx; }
+.preparation-group-toggle > view { flex: 1; min-width: 0; }
+.preparation-group-toggle > text { flex: 0 0 auto; white-space: nowrap; }
+.preparation-group-label { display: inline; margin-right: 8rpx; color: #64748b; font-size: 18rpx; }
+.preparation-group-value { color: #172033; font-size: 22rpx; line-height: 1.3; font-weight: 900; word-break: break-word; }
+.preparation-item-list { border-top: 1rpx solid #dbe4ef; background: #fff; }
+.preparation-item-list .task-material-row { min-height: 108rpx; }
 .task-material-empty { min-height: 120rpx; padding: 42rpx 16rpx; color: #334155; font-size: 22rpx; line-height: 1.4; text-align: center; box-sizing: border-box; }
 .task-material-row { min-height: 116rpx; margin: 0; padding: 16rpx; display: grid; grid-template-columns: 46rpx minmax(0, 1fr) auto; align-items: flex-start; gap: 10rpx; border: 0; border-bottom: 1rpx solid #edf2f7; border-radius: 0; background: #fff; box-shadow: none; }
 .task-material-row:last-of-type { border-bottom: 0; }
