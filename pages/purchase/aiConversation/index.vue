@@ -1045,18 +1045,21 @@
         </view>
 
         <view v-else-if="currentMode === 'orderCenter'" class="order-page">
+          <outsource-order-center v-if="isOutsourceOnlyBuyer" :role-key="roleKey" />
+
+          <template v-else>
           <view class="order-search">
             <uni-icons type="search" size="17" color="#2563eb" />
             <input
               v-model="traceQueryDraft"
               confirm-type="search"
-              :placeholder="isOutsourceOnlyBuyer ? '查询项目号、模号、项目名称或委外工单' : '查询设计单、模号、采购申请、订单、零件、供应商'"
+              placeholder="查询设计单、模号、采购申请、订单、零件、供应商"
               @confirm="applyTraceQuery"
             />
             <button class="query-btn" :disabled="traceLoading" @click="applyTraceQuery">查询</button>
           </view>
 
-          <view v-if="!isOutsourceOnlyBuyer" class="trace-filters">
+          <view class="trace-filters">
             <view class="filter-row">
               <button
                 v-for="option in traceViewOptions"
@@ -1082,7 +1085,7 @@
           <view class="trace-panel">
             <view class="trace-title-row">
               <view>
-                <text class="panel-title">{{ isOutsourceOnlyBuyer ? '委外流程追踪' : '订单流程追踪' }}</text>
+                <text class="panel-title">订单流程追踪</text>
                 <text class="panel-subtitle">{{ traceSummaryText }}</text>
               </view>
               <button class="icon-refresh" :disabled="traceLoading" @click="loadTraces">
@@ -1180,6 +1183,7 @@
               </view>
             </view>
           </view>
+          </template>
         </view>
 
         <view v-else class="chat-page">
@@ -1814,6 +1818,7 @@ import {
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
+import OutsourceOrderCenter from '../../../components/purchase/OutsourceOrderCenter.vue'
 import OutsourceBuyerQuoteSheet from '../../../components/entrust/OutsourceBuyerQuoteSheet.vue'
 import OutsourceFinalPriceSheet from '../../../components/entrust/OutsourceFinalPriceSheet.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
@@ -9431,7 +9436,7 @@ function openOrderCenter() {
   currentMode.value = 'orderCenter'
   sessionId.value = ''
   messages.value = []
-  if (!traceRows.value.length) loadTraces()
+  if (!isOutsourceOnlyBuyer.value && !traceRows.value.length) loadTraces()
 }
 
 function startNewChat() {

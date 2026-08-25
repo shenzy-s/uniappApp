@@ -2499,6 +2499,15 @@ function openWarehouseTaskDetail(task = {}) {
 function closeWarehouseTaskDetail() {
   warehouseTaskPopup.value?.close?.()
 }
+function sourceLabel(task = {}, payload = {}) {
+  if (isOutsourceMaterialSupplyTask(task)) {
+    return firstText(payload.sourceLabel, payload.source_label, '委外发货')
+  }
+  if (warehouseTaskActionKind(task) === 'processorInbound') {
+    return firstText(payload.sourceLabel, payload.source_label, '加工商入库')
+  }
+  return firstText(payload.sourceLabel, payload.source_label, '供应商入库')
+}
 function inboundTypeLabel(task, payload) {
   if (isWarehouseReconcileTask(task)) return '对账审批'
   if (isOutsourceMaterialSupplyTask(task)) return firstText(payload.outsourceTypeLabel, payload.outsource_type_label, isOperationPrepTask(task) ? '工序委外备料' : '委外发货')

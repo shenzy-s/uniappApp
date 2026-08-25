@@ -24,6 +24,12 @@ test("warehouse AI todo cards show the web task fields", () => {
   assert.match(pageSource, /row\.sourceLabel/, "warehouse todo detail source should be visible");
 });
 
+test("warehouse task detail defines its source label formatter", () => {
+  assert.match(pageSource, /function sourceLabel\(task = \{\}, payload = \{\}\)/);
+  assert.match(pageSource, /warehouseTaskActionKind\(task\) === 'processorInbound'/);
+  assert.match(pageSource, /firstText\(payload\.sourceLabel, payload\.source_label, '供应商入库'\)/);
+});
+
 test("warehouse compact cards show the counterparty name and inbound type", () => {
   const compactMeta = pageSource.slice(
     pageSource.indexOf("function warehouseCompactMeta"),
