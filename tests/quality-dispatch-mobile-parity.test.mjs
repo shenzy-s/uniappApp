@@ -124,7 +124,9 @@ test('exception association, route, entries and action safety match the plan', (
   const pagesJson = read('pages.json')
   const homePage = read('pages/index/index.vue')
 
-  assert.match(exceptionApi, /http\.post\(`\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch`, \{\}\)/)
+  assert.match(exceptionApi, /http\.post\(`\/system\/repair\/quality\/from-exception\/\$\{encodeURIComponent\(exceptionId\)\}`, \{\}\)/)
+  assert.match(listPage, /canEnsureQualityDispatch[\s\S]*hasAnyRole\(QUALITY_ROLES\)/)
+  assert.match(centerPage, /canEnsureQualityDispatch[\s\S]*hasAnyRole\(\['quality_user'/)
   assert.match(listPage, /repairOrderId[\s\S]*品质处理/)
   assert.match(listPage, /ensureQualityDispatch\(item\)/)
   assert.match(centerPage, /进入品质异常处理/)
@@ -139,7 +141,7 @@ test('exception association, route, entries and action safety match the plan', (
   assert.match(detailPage, /isUnknownNode[\s\S]*只读模式/)
   assert.match(detailPage, /currentUserId\.value === Number\(order\.value\.reporterUserId/)
   assert.match(detailPage, /dispatchAssignees[\s\S]*some\(\(item\) => Number\(item\.userId\) === currentUserId\.value\)/)
-  assert.match(detailPage, /executionMode: hasInternal && hasExternal \? 'internal_then_supplier'/)
+  assert.match(detailPage, /executionMode: dispatchForm\.executionMode/)
   assert.match(detailPage, /purchaseOrderDetailIds/)
   assert.match(detailPage, /<uni-popup ref="actionPopup" type="bottom"/)
   assert.match(detailPage, /showActionForm[\s\S]*nextTick\(\)[\s\S]*actionPopup\.value\?\.open\('bottom'\)/)
@@ -175,6 +177,51 @@ test('exception association, route, entries and action safety match the plan', (
   assert.match(standardPage, /if \(isQualityDetail\.value\)[\s\S]*uni\.redirectTo/)
 })
 
+test('quality actions expose server execution modes and stage attachments on App and mini-program', () => {
+  const detailPage = read('pages/exception/quality-repair/index.vue')
+  const reportPage = read('pages/exception/index.vue')
+  const filePicker = read('utils/filePickerCompat.js')
+  const rootExceptionApi = read('api/quality/exception.js')
+  const packageExceptionApi = read('pages/exception/api/quality/exception.js')
+  const backendModels = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/entity/vo/repair_order_flow_vo.py')
+
+  for (const mode of ['internal_only', 'supplier_only', 'internal_then_supplier', 'supplier_then_internal', 'parallel']) {
+    assert.match(detailPage, new RegExp(`value: '${mode}'`))
+    assert.match(backendModels, new RegExp(`'${mode}'`))
+  }
+  assert.match(detailPage, /:range="compatibleExecutionModeOptions"/)
+  assert.match(detailPage, /executionMode: dispatchForm\.executionMode/)
+  assert.match(detailPage, /attachments: dispatchForm\.attachments/)
+  assert.match(detailPage, /attachments: solutionForm\.attachments/)
+  assert.match(detailPage, /attachments: confirmForm\.attachments/)
+  assert.match(detailPage, /flow\.availableActions\.includes\(action\)/)
+
+  for (const model of ['QualityDispatchModel', 'QualityDispatchSolutionModel', 'QualityDispatchConfirmModel']) {
+    assert.match(backendModels, new RegExp(`class ${model}[\\s\\S]*?attachments:`))
+  }
+  for (const page of [detailPage, reportPage]) {
+    assert.match(page, /from ['"](?:\.\.\/)+utils\/filePickerCompat['"]/)
+    assert.match(page, /chooseFilesCompat\(/)
+    assert.match(page, /normalizeChosenFiles\(/)
+  }
+  assert.match(filePicker, /ACTION_OPEN_DOCUMENT/)
+  assert.match(filePicker, /CATEGORY_OPENABLE/)
+  assert.match(filePicker, /getContentResolver\(\)/)
+  assert.match(filePicker, /openInputStream\(uri\)/)
+  assert.match(filePicker, /typeof currentUni\?\.chooseMessageFile === 'function'/)
+  assert.match(filePicker, /typeof currentUni\?\.chooseFile === 'function'/)
+  assert.match(filePicker, /typeof currentUni\?\.chooseImage === 'function'/)
+  assert.doesNotThrow(() => new Function(filePicker.replaceAll('export function', 'function')))
+  for (const api of [rootExceptionApi, packageExceptionApi]) {
+    assert.match(api, /uploadMultipartFile/)
+    assert.match(api, /nativeUpload\.then\(normalizeAttachmentUpload\)/)
+  }
+  assert.doesNotMatch(detailPage, /(?:window\.|document\.|localStorage\.)/)
+
+  assert.match(detailPage, /idempotencyKey = createUuid\(\)/)
+  assert.match(detailPage, /idempotencyKey: closureForm\.idempotencyKey/)
+})
+
 test('legacy design popup reuses the unified quality API', () => {
   const legacy = read('pages/design/api/common/qualityDispatch.js')
   assert.match(legacy, /import \{ qualityRepairApi \} from '\.\.\/\.\.\/\.\.\/exception\/api\/quality\/repair'/)
@@ -189,7 +236,7 @@ test('mobile, Web and backend share one quality-dispatch contract', () => {
   const mobilePage = read('pages/exception/quality-repair/index.vue')
   const webApi = readWorkspace('management-system/ruoyi-fastapi-frontend/src/api/system/repair.js')
   const webRepairPage = readWorkspace('management-system/ruoyi-fastapi-frontend/src/views/abnormal/repair/index.vue')
-  const webReportApi = readWorkspace('management-system/ruoyi-fastapi-frontend/src/api/production/exception.js')
+  const webReportApi = readWorkspace('management-system/ruoyi-fastapi-backend/agent/frontend/src/modules/quality/dispatch/qualityDispatchApi.ts')
   const backendModels = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/entity/vo/repair_order_flow_vo.py')
   const backendService = readWorkspace('management-system/ruoyi-fastapi-backend/module_admin/service/repair_order_service.py')
 
@@ -197,8 +244,8 @@ test('mobile, Web and backend share one quality-dispatch contract', () => {
     assert.match(mobileApi, new RegExp(`quality/${suffix}`))
     assert.match(webApi, new RegExp(`quality/${suffix}`))
   }
-  assert.match(webReportApi, /\/production\/exception\/' \+ id \+ '\/quality-dispatch'/)
-  assert.match(read('pages/exception/api/quality/exception.js'), /\/production\/exception\/\$\{encodeURIComponent\(exceptionId\)\}\/quality-dispatch/)
+  assert.match(webReportApi, /\/system\/repair\/quality\/from-exception\/\$\{encodeURIComponent\(String\(exceptionId\)\)\}/)
+  assert.match(read('pages/exception/api/quality/exception.js'), /\/system\/repair\/quality\/from-exception\/\$\{encodeURIComponent\(exceptionId\)\}/)
 
   for (const field of ['executionMode', 'assignees', 'supplierCollaborations', 'dispatchDeptKey', 'responsibleUserId', 'purchaseOrderDetailIds']) {
     assert.match(mobilePage, new RegExp(field))

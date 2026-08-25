@@ -6,6 +6,20 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const utilitySource = read('pages/reconcile/utils/reconcileCandidate.js')
 const utility = await import(`data:text/javascript;base64,${Buffer.from(utilitySource).toString('base64')}`)
 
+test('standalone reconciliation candidate merge keeps the web preferred-row adjustment', () => {
+  const page = read('pages/reconcile/statement/index.vue')
+  const mergeStart = page.indexOf('function mergeCandidateRows(rows = [])')
+  const mergeEnd = page.indexOf('function candidateAmountTitle', mergeStart)
+  const mergeBlock = page.slice(mergeStart, mergeEnd)
+
+  assert.notEqual(mergeStart, -1)
+  assert.notEqual(mergeEnd, -1)
+  assert.match(mergeBlock, /const preferred = normalRows\[0\] \|\| sourceRows\[0\] \|\| \{\}/)
+  assert.match(mergeBlock, /const merged = \{[\s\S]*?\.\.\.preferred,/)
+  assert.doesNotMatch(mergeBlock, /adjustmentAmount: sourceRows\.reduce/)
+  assert.doesNotMatch(mergeBlock, /adjustmentLabel: \[\.\.\.new Set\(sourceRows/)
+})
+
 test('手机端候选流水按业务动作和方向计算退货负数', () => {
   assert.equal(utility.reconcileCandidateSignedValue({ businessAction: 'supplier_return', amountWithTax: 125.5 }, 'amountWithTax'), -125.5)
   assert.equal(utility.reconcileCandidateSignedValue({ direction: 'out', quantity: -2 }, 'quantity'), -2)

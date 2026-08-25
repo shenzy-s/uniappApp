@@ -7,9 +7,7 @@ const ENV_CONFIG = Object.freeze({
     host: '192.168.3.56',
     ports: Object.freeze({
       erpApi: 9099,
-      caigouApi: 19080,
-      erpWeb: 18080,
-      agentWeb: 19081
+      caigouApi: 19080
     })
   }),
   production: Object.freeze({
@@ -50,14 +48,13 @@ function createServiceEndpoints(config) {
   }
 }
 
-// Backend services. The first address is primary; the optional second address
-// is used only after a network failure and is selected independently per service.
+// ERP and Agent select their fallback independently after a network failure.
 export const SERVICE_ENDPOINTS = Object.freeze(createServiceEndpoints(activeConfig))
 export const BASE_URL = SERVICE_ENDPOINTS.erp[0] || ''
 export const SCHEDULING_API_URL = BASE_URL
 export const CAIGOU_API_URL = SERVICE_ENDPOINTS.agent[0] || ''
 
-// Web frontends are separate from backend services and are used by scan pages and AI links.
+// Web frontends are separate from backend services and currently exist in production only.
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)
 export const AGENT_WEB_URL = createServiceUrl(activeConfig.ports.agentWeb)
 

@@ -181,6 +181,10 @@
         <view class="sheet-head"><view><text>{{ formTitle }}</text><text>{{ formSubtitle }}</text></view><button @click="closeForm">×</button></view>
         <scroll-view class="sheet-body" scroll-y>
           <template v-if="activeForm === 'dispatch'">
+            <text class="field-label">执行方式 *</text>
+            <picker :range="compatibleExecutionModeOptions" range-key="label" :value="executionModeIndex" @change="selectExecutionMode">
+              <view class="picker-field">{{ executionModeLabel(dispatchForm.executionMode) }}</view>
+            </picker>
             <view class="toolbar">
               <button @click="addInternalNode">+ 内部人员</button>
               <button :disabled="hasExternal('supplier')" @click="addExternalNode('supplier')">+ 供应商</button>
@@ -206,6 +210,9 @@
             </view>
             <text class="field-label">分发说明</text>
             <textarea v-model="dispatchForm.comment" class="textarea" placeholder="选填" />
+            <text class="field-label">分发附件</text>
+            <view class="upload-list"><view v-for="(item, index) in dispatchForm.attachments" :key="`${item.url}-${index}`"><text>{{ item.name || item.fileName }}</text><button @click="removeActionAttachment('dispatch', index)">删除</button></view></view>
+            <button class="upload-btn" :disabled="uploading" @click="chooseActionAttachment('dispatch')">{{ uploading ? '上传中…' : '+ 上传附件' }}</button>
           </template>
 
           <template v-else-if="activeForm === 'solution'">
@@ -213,12 +220,18 @@
             <textarea v-model="solutionForm.solutionContent" class="textarea tall" placeholder="请输入解决方法" />
             <text class="field-label">补充说明</text>
             <textarea v-model="solutionForm.comment" class="textarea" placeholder="选填" />
+            <text class="field-label">方案附件</text>
+            <view class="upload-list"><view v-for="(item, index) in solutionForm.attachments" :key="`${item.url}-${index}`"><text>{{ item.name || item.fileName }}</text><button @click="removeActionAttachment('solution', index)">删除</button></view></view>
+            <button class="upload-btn" :disabled="uploading" @click="chooseActionAttachment('solution')">{{ uploading ? '上传中…' : '+ 上传附件' }}</button>
           </template>
 
           <template v-else-if="activeForm === 'confirm'">
             <view :class="['decision-banner', confirmForm.usable ? 'usable' : 'reject']">{{ confirmForm.usable ? '确认当前解决方案可用' : '退回当前解决方案' }}</view>
             <text class="field-label">确认意见</text>
             <textarea v-model="confirmForm.comment" class="textarea" placeholder="选填" />
+            <text class="field-label">确认附件</text>
+            <view class="upload-list"><view v-for="(item, index) in confirmForm.attachments" :key="`${item.url}-${index}`"><text>{{ item.name || item.fileName }}</text><button @click="removeActionAttachment('confirm', index)">删除</button></view></view>
+            <button class="upload-btn" :disabled="uploading" @click="chooseActionAttachment('confirm')">{{ uploading ? '上传中…' : '+ 上传附件' }}</button>
           </template>
 
           <template v-else-if="activeForm === 'archive' || activeForm === 'close'">
@@ -258,6 +271,12 @@ import {
 import { authGuard } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
+import {
+  chooseFilesCompat,
+  filePickerErrorMessage,
+  isFilePickerCancel,
+  normalizeChosenFiles
+} from '../../../utils/filePickerCompat'
 
 const KNOWN_NODES = ['pending_quality_dispatch', 'pending_solution', 'pending_parallel_processing', 'pending_supplier_collaboration', 'pending_reporter_confirm', 'pending_quality_archive', 'archive', 'archived', 'closed']
 const QUALITY_ROLES = ['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']
@@ -279,6 +298,13 @@ const statusFilterOptions = [
   { label: '草稿', value: 1 }, { label: '待审批', value: 2 },
   { label: '整改中', value: 3 }, { label: '待验收', value: 4 },
   { label: '已完成', value: 5 }, { label: '已关闭', value: 6 },
+]
+const executionModeOptions = [
+  { label: '仅内部处理', value: 'internal_only' },
+  { label: '仅外部协同', value: 'supplier_only' },
+  { label: '内部处理后外部协同', value: 'internal_then_supplier' },
+  { label: '外部协同后内部处理', value: 'supplier_then_internal' },
+  { label: '内部与外部并行', value: 'parallel' },
 ]
 
 const toast = useToast()
@@ -310,19 +336,28 @@ let nodeSeed = 0
 let qualityListRequestSeed = 0
 let pendingMetadataById = new Map()
 
-const dispatchForm = reactive({ nodes: [], comment: '' })
-const solutionForm = reactive({ solutionContent: '', comment: '' })
-const confirmForm = reactive({ usable: true, comment: '' })
+const dispatchForm = reactive({ nodes: [], executionMode: 'internal_only', comment: '', attachments: [] })
+const solutionForm = reactive({ solutionContent: '', comment: '', attachments: [] })
+const confirmForm = reactive({ usable: true, comment: '', attachments: [] })
 const closureForm = reactive({ handlingResult: '', comment: '', impactAmount: '', deductionRequired: 0, deductionAmount: '', attachments: [], idempotencyKey: '' })
 
 const order = computed(() => flow.repairOrder || {})
 const isUnknownNode = computed(() => !KNOWN_NODES.includes(String(order.value.currentNode || '')))
 const isTerminal = computed(() => ['archive', 'archived', 'closed'].includes(String(order.value.currentNode || '')))
 const allAttachments = computed(() => {
-  const rows = [...(context.attachments || []), ...(order.value.attachments || [])]
+  const actionAttachments = (flow.actions || []).reduce((rows, item) => rows.concat(item.attachments || []), [])
+  const rows = [...(context.attachments || []), ...(order.value.attachments || []), ...actionAttachments]
   const seen = new Set()
   return rows.filter((item) => item?.url && !seen.has(item.url) && seen.add(item.url))
 })
+const compatibleExecutionModeOptions = computed(() => {
+  const hasInternal = dispatchForm.nodes.some((item) => item.kind === 'internal')
+  const hasExternal = dispatchForm.nodes.some((item) => item.kind === 'external')
+  if (hasInternal && hasExternal) return executionModeOptions.filter((item) => ['internal_then_supplier', 'supplier_then_internal', 'parallel'].includes(item.value))
+  if (hasExternal) return executionModeOptions.filter((item) => item.value === 'supplier_only')
+  return executionModeOptions.filter((item) => item.value === 'internal_only')
+})
+const executionModeIndex = computed(() => Math.max(0, compatibleExecutionModeOptions.value.findIndex((item) => item.value === dispatchForm.executionMode)))
 const currentProfile = computed(() => uni.getStorageSync(STORAGE_KEY_USER_INFO) || {})
 const currentUserId = computed(() => Number(currentProfile.value.userId ?? currentProfile.value.user_id ?? currentProfile.value.id ?? 0))
 const currentRoleKeys = computed(() => {
@@ -593,19 +628,21 @@ function canAct(action) {
 }
 
 function newNode(kind, externalType = '') { nodeSeed += 1; return kind === 'internal' ? { id: `internal-${nodeSeed}`, kind, deptKey: 'purchase', responsibleUserId: undefined } : { id: `${externalType}-${nodeSeed}`, kind, externalType, purchaseOrderId: undefined, purchaseOrderDetailIds: [] } }
-function resetDispatch() { dispatchForm.nodes.splice(0, dispatchForm.nodes.length, newNode('internal')); dispatchForm.comment = ''; deptUsers[dispatchForm.nodes[0].id] = []; loadDeptUsers(dispatchForm.nodes[0]) }
+function resetDispatch() { dispatchForm.nodes.splice(0, dispatchForm.nodes.length, newNode('internal')); dispatchForm.executionMode = 'internal_only'; dispatchForm.comment = ''; dispatchForm.attachments = []; deptUsers[dispatchForm.nodes[0].id] = []; loadDeptUsers(dispatchForm.nodes[0]) }
 async function showActionForm(mode) { activeForm.value = mode; await nextTick(); actionPopup.value?.open('bottom') }
 function openDispatch() { if (!canAct('quality_dispatch')) return; resetDispatch(); showActionForm('dispatch') }
-function openSimpleForm(mode) { if (!canAct('quality_solution')) return; solutionForm.solutionContent = ''; solutionForm.comment = ''; showActionForm(mode) }
-function openConfirm(usable) { if (!canAct('quality_reporter_confirm')) return; confirmForm.usable = Boolean(usable); confirmForm.comment = ''; showActionForm('confirm') }
+function openSimpleForm(mode) { if (!canAct('quality_solution')) return; solutionForm.solutionContent = ''; solutionForm.comment = ''; solutionForm.attachments = []; showActionForm(mode) }
+function openConfirm(usable) { if (!canAct('quality_reporter_confirm')) return; confirmForm.usable = Boolean(usable); confirmForm.comment = ''; confirmForm.attachments = []; showActionForm('confirm') }
 function openClosure(mode) { const action = mode === 'archive' ? 'quality_archive' : 'quality_direct_close'; if (!canAct(action)) return; closureForm.handlingResult = text(order.value.handlingResult || order.value.solutionContent || context.solutionContent); closureForm.comment = ''; closureForm.impactAmount = order.value.impactAmount ?? ''; closureForm.deductionRequired = order.value.deductionRequired === 1 ? 1 : 0; closureForm.deductionAmount = order.value.deductionAmount ?? ''; closureForm.attachments = []; closureForm.idempotencyKey = createUuid(); showActionForm(mode) }
 function handleActionPopupChange(event) { if (!event?.show && !submitting.value && !uploading.value) activeForm.value = '' }
 function closeForm() { if (!submitting.value && !uploading.value) actionPopup.value?.close() }
-function addInternalNode() { const node = newNode('internal'); dispatchForm.nodes.push(node); deptUsers[node.id] = []; loadDeptUsers(node) }
+function syncExecutionMode() { if (!compatibleExecutionModeOptions.value.some((item) => item.value === dispatchForm.executionMode)) dispatchForm.executionMode = compatibleExecutionModeOptions.value[0]?.value || '' }
+function selectExecutionMode(event) { dispatchForm.executionMode = compatibleExecutionModeOptions.value[Number(event.detail.value)]?.value || dispatchForm.executionMode }
+function addInternalNode() { const node = newNode('internal'); dispatchForm.nodes.push(node); syncExecutionMode(); deptUsers[node.id] = []; loadDeptUsers(node) }
 function applyExternalDefaults(node, orders = context.supplierOrders) { const defaults = resolveQualityExternalDefaults(orders, node.externalType); node.purchaseOrderId = defaults.purchaseOrderId; node.purchaseOrderDetailIds = defaults.purchaseOrderDetailIds }
-function addExternalNode(type) { if (hasExternal(type)) return; const node = newNode('external', type); applyExternalDefaults(node); dispatchForm.nodes.push(node) }
+function addExternalNode(type) { if (hasExternal(type)) return; const node = newNode('external', type); applyExternalDefaults(node); dispatchForm.nodes.push(node); syncExecutionMode() }
 function hasExternal(type) { return dispatchForm.nodes.some((node) => node.kind === 'external' && node.externalType === type) }
-function removeNode(id) { const index = dispatchForm.nodes.findIndex((item) => item.id === id); if (index >= 0) dispatchForm.nodes.splice(index, 1); delete deptUsers[id]; delete userLoading[id] }
+function removeNode(id) { const index = dispatchForm.nodes.findIndex((item) => item.id === id); if (index >= 0) dispatchForm.nodes.splice(index, 1); syncExecutionMode(); delete deptUsers[id]; delete userLoading[id] }
 function selectDept(node, event) { const item = deptOptions[Number(event.detail.value)]; node.deptKey = item?.value || ''; node.responsibleUserId = undefined; loadDeptUsers(node) }
 async function loadDeptUsers(node) { if (!node.deptKey) return; userLoading[node.id] = true; try { const rows = await qualityRepairApi.listDeptUsers(node.deptKey, repairId.value); deptUsers[node.id] = rows.map((item) => ({ ...item, userId: Number(item.userId ?? item.user_id), displayName: text(item.nickName ?? item.nick_name ?? item.userName ?? item.user_name) || `用户${item.userId ?? item.user_id}` })) } catch (error) { deptUsers[node.id] = []; toast.showErrorToast(error?.message || '加载部门人员失败') } finally { userLoading[node.id] = false } }
 function selectUser(node, event) { const item = (deptUsers[node.id] || [])[Number(event.detail.value)]; node.responsibleUserId = item?.userId }
@@ -627,7 +664,9 @@ function buildDispatchPayload() {
   const hasInternal = assignees.length > 0
   const hasExternal = supplierCollaborations.length > 0
   if (!hasInternal && !hasExternal) throw new Error('请至少添加一个有效处理节点')
-  return { executionMode: hasInternal && hasExternal ? 'internal_then_supplier' : hasExternal ? 'supplier_only' : 'internal_only', comment: text(dispatchForm.comment) || undefined, assignees: hasInternal ? assignees : undefined, supplierCollaborations: hasExternal ? supplierCollaborations : undefined }
+  const compatibleModes = compatibleExecutionModeOptions.value.map((item) => item.value)
+  if (!compatibleModes.includes(dispatchForm.executionMode)) throw new Error('请选择与处理节点匹配的执行方式')
+  return { executionMode: dispatchForm.executionMode, comment: text(dispatchForm.comment) || undefined, attachments: dispatchForm.attachments, assignees: hasInternal ? assignees : undefined, supplierCollaborations: hasExternal ? supplierCollaborations : undefined }
 }
 
 function validateClosure() {
@@ -648,8 +687,8 @@ async function submitActiveForm() {
   let payload
   try {
     if (activeForm.value === 'dispatch') { action = () => qualityRepairApi.dispatch(repairId.value, buildDispatchPayload()) }
-    else if (activeForm.value === 'solution') { const solutionContent = text(solutionForm.solutionContent); if (!solutionContent) throw new Error('解决方法不能为空'); payload = { solutionContent, comment: text(solutionForm.comment) || undefined }; action = () => qualityRepairApi.submitSolution(repairId.value, payload) }
-    else if (activeForm.value === 'confirm') { payload = { usable: confirmForm.usable, comment: text(confirmForm.comment) || undefined }; action = () => qualityRepairApi.confirm(repairId.value, payload) }
+    else if (activeForm.value === 'solution') { const solutionContent = text(solutionForm.solutionContent); if (!solutionContent) throw new Error('解决方法不能为空'); payload = { solutionContent, comment: text(solutionForm.comment) || undefined, attachments: solutionForm.attachments }; action = () => qualityRepairApi.submitSolution(repairId.value, payload) }
+    else if (activeForm.value === 'confirm') { payload = { usable: confirmForm.usable, comment: text(confirmForm.comment) || undefined, attachments: confirmForm.attachments }; action = () => qualityRepairApi.confirm(repairId.value, payload) }
     else if (activeForm.value === 'archive') { payload = validateClosure(); action = () => qualityRepairApi.archive(repairId.value, payload) }
     else if (activeForm.value === 'close') { payload = validateClosure(); action = () => qualityRepairApi.close(repairId.value, payload) }
     if (!action) return
@@ -675,8 +714,31 @@ async function remindReporter() {
 }
 
 function createUuid() { if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID(); return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (token) => { const random = Math.floor(Math.random() * 16); return (token === 'x' ? random : (random & 0x3) | 0x8).toString(16) }) }
-function chooseFileCompat() { return new Promise((resolve, reject) => { const options = { count: Math.max(1, 5 - closureForm.attachments.length), type: 'file', success: resolve, fail: reject }; if (typeof uni.chooseFile === 'function') return uni.chooseFile(options); if (typeof uni.chooseMessageFile === 'function') return uni.chooseMessageFile(options); reject(new Error('当前设备不支持文件选择')) }) }
-async function chooseClosureAttachment() { if (closureForm.attachments.length >= 5) return toast.showErrorToast('最多上传 5 个附件'); uploading.value = true; try { const chosen = await chooseFileCompat(); const files = chosen?.tempFiles || (chosen?.tempFilePaths || []).map((path) => ({ path })); for (const file of files.slice(0, 5 - closureForm.attachments.length)) { const result = await exceptionApi.uploadAttachment(file.path, file.name || ''); closureForm.attachments.push({ name: file.name || result.fileName, fileName: result.fileName, url: result.fileName, previewUrl: result.url }) } } catch (error) { if (!/cancel/i.test(String(error?.errMsg || error?.message || ''))) toast.showErrorToast(error?.message || '附件上传失败') } finally { uploading.value = false } }
+function actionAttachments(mode) { return mode === 'dispatch' ? dispatchForm.attachments : mode === 'solution' ? solutionForm.attachments : mode === 'confirm' ? confirmForm.attachments : closureForm.attachments }
+async function chooseActionAttachment(mode) {
+  const attachments = actionAttachments(mode)
+  if (attachments.length >= 5) return toast.showErrorToast('最多上传 5 个附件')
+  uploading.value = true
+  try {
+    const chosen = await chooseFilesCompat({ count: 5 - attachments.length })
+    const files = normalizeChosenFiles(chosen).slice(0, 5 - attachments.length)
+    for (const file of files) {
+      const result = await exceptionApi.uploadAttachment(file.path, file.name)
+      attachments.push({
+        name: file.name || result.fileName,
+        fileName: result.fileName,
+        url: result.fileName,
+        previewUrl: result.url
+      })
+    }
+  } catch (error) {
+    if (!isFilePickerCancel(error)) toast.showErrorToast(filePickerErrorMessage(error))
+  } finally {
+    uploading.value = false
+  }
+}
+function chooseClosureAttachment() { return chooseActionAttachment('closure') }
+function removeActionAttachment(mode, index) { actionAttachments(mode).splice(index, 1) }
 function removeUpload(index) { closureForm.attachments.splice(index, 1) }
 
 function absoluteUrl(value) { const url = text(value); if (/^https?:\/\//i.test(url)) return url; return `${String(BASE_URL || '').replace(/\/$/, '')}/${url.replace(/^\//, '')}` }

@@ -73,7 +73,7 @@
               </view>
             </view>
 
-            <view v-else class="metric-grid">
+            <view v-else class="metric-grid repair-metric-grid">
               <view class="metric-item">
                 <text class="metric-value">{{ displayText(repairCard.factoryModel) }}</text>
                 <text class="metric-label">厂内型号</text>
@@ -85,6 +85,38 @@
               <view class="metric-item">
                 <text class="metric-value">{{ repairCard.summaryModify || 0 }}</text>
                 <text class="metric-label">修改</text>
+              </view>
+              <view class="metric-item">
+                <text class="metric-value">{{ repairCard.summaryAdd || 0 }}</text>
+                <text class="metric-label">新增</text>
+              </view>
+              <view class="metric-item">
+                <text class="metric-value">{{ repairCard.summaryDelete || 0 }}</text>
+                <text class="metric-label">删除</text>
+              </view>
+            </view>
+
+            <view v-if="sheetType === 'mold_repair'" class="notice-box info repair-approval-note">
+              <text>上传后仅登记异常；采购或委外订单实际使用该零件时再发起审批。</text>
+            </view>
+            <view v-if="sheetType === 'mold_repair'" class="repair-approval-summary">
+              <view class="repair-approval-head">
+                <text class="repair-approval-title">修图审批</text>
+                <text :class="repairApprovalStatusClass(repairCard.approvalStatus)">{{ repairApprovalStatusLabel(repairCard.approvalStatus) }}</text>
+              </view>
+              <text class="repair-approval-meta">{{ repairApprovalNextActionText(repairCard) }}</text>
+              <text v-if="repairCard.approvalBatchId" class="repair-approval-meta">当前批次：{{ repairCard.approvalBatchId }}</text>
+              <text v-if="repairCard.workflowInstanceId" class="repair-approval-meta">工作流实例：{{ repairCard.workflowInstanceId }}</text>
+              <view v-if="repairCard.approvalBatches.length" class="repair-approval-batches">
+                <view v-for="batch in repairCard.approvalBatches" :key="batch.batchId + '-' + batch.batchType" class="repair-approval-batch">
+                  <view class="repair-approval-batch-head">
+                    <text>{{ repairBatchTypeLabel(batch.batchType) }}</text>
+                    <text :class="repairApprovalStatusClass(batch.approvalStatus)">{{ repairApprovalStatusLabel(batch.approvalStatus) }}</text>
+                  </view>
+                  <text>{{ batch.itemCount }} 项</text>
+                  <text v-if="batch.inboundCount">已入库 {{ batch.inboundCount }} 项</text>
+                  <text v-if="batch.blockedReason">{{ batch.blockedReason }}</text>
+                </view>
               </view>
             </view>
 
@@ -325,6 +357,11 @@
                 <text :class="repairInboundClass(item)">{{ repairInboundLabel(item) }}</text>
                 <text class="repair-tag">{{ repairHandlingLabel(item) }}</text>
                 <text v-if="displayText(repairStageLabel(item), '')" class="repair-tag">{{ repairStageLabel(item) }}</text>
+              </view>
+
+              <view class="repair-status-detail">
+                <text>当前状态：{{ repairPartStatusLabel(item) || '未查询到当前状态' }}</text>
+                <text>状态说明：{{ repairPartStatusDescription(item) || '-' }}</text>
               </view>
 
               <text v-if="displayText(repairReceiverText(item), '')" class="repair-receiver">
@@ -816,6 +853,8 @@
     <!-- #ifdef H5 -->
     <DxfDrawingPreview v-model:visible="dxfPreviewVisible" :url="dxfPreviewUrl" :fileName="dxfPreviewFileName" />
     <!-- #endif -->
+
+    <drawing-preview-dialog ref="drawingPreviewDialog" />
   </view>
 </template>
 
@@ -826,8 +865,9 @@ import { API_CODE_SUCCESS, STORAGE_KEY_TOKEN } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { designUploadApi } from '../api/design/upload'
-import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, isDxfText } from '../utils/drawingPreview'
+import { downloadDrawingFile as downloadDrawingFileCompat, fetchDrawingBlob, drawingContentTypeIsImage, drawingContentTypeIsPdf, drawingFileIsPdf, drawingResponseIsImage, drawingResponseIsDxf, sniffBlobImage, sniffBlobPdf, isDxfText } from '../utils/drawingPreview'
 import { resolveDrawingFileUrl } from '../../../utils/drawingPreviewResource'
+import DrawingPreviewDialog from '../../../components/drawing-preview-dialog/drawing-preview-dialog.vue'
 import {
   designUploadDrawingProcessing,
   designUploadDrawingStatus,
@@ -1056,7 +1096,7 @@ const resultStatusText = computed(() => {
   if (sheetType.value === 'mold_repair') return repairCard.totalExceptions ? '已上报' : '已处理'
   if (currentCard.requestNo) return '已提交'
   if (currentCard.drawingProcessing) return '图纸处理中'
-  if (currentCard.drawingProcessingStatus === 'failed') return '图纸处理失败'
+  if (currentCard.drawingProcessingStatus === 'failed') return '图纸处理未完成'
   if (!currentCard.canImport) return '待修正'
   return '可提交'
 })
@@ -1164,6 +1204,12 @@ function createEmptyRepairCard() {
     warnings: [],
     errors: [],
     statusText: '',
+    approvalBatchId: null,
+    approvalGroupToken: '',
+    approvalStatus: 'draft',
+    workflowInstanceId: null,
+    canSubmitApproval: false,
+    approvalBatches: [],
   }
 }
 
@@ -1411,6 +1457,24 @@ function normalizeRepairExceptions(value) {
   })
 }
 
+function normalizeRepairApprovalBatches(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({
+      batchId: Number(item.batchId ?? item.batch_id ?? 0),
+      batchType: item.batchType ?? item.batch_type ?? 'normal',
+      groupToken: item.groupToken ?? item.group_token ?? '',
+      approvalStatus: item.approvalStatus ?? item.approval_status ?? 'draft',
+      itemCount: Number(item.itemCount ?? item.item_count ?? 0),
+      inboundCount: Number(item.inboundCount ?? item.inbound_count ?? 0),
+      isInbound: Boolean(item.isInbound ?? item.is_inbound),
+      canApprove: Boolean(item.canApprove ?? item.can_approve),
+      canSubmitApproval: Boolean(item.canSubmitApproval ?? item.can_submit_approval),
+      blockedReason: item.blockedReason ?? item.blocked_reason ?? '',
+    }))
+}
+
 function normalizeRepairCard(source = {}, fileName = '') {
   return {
     ...createEmptyRepairCard(),
@@ -1425,6 +1489,12 @@ function normalizeRepairCard(source = {}, fileName = '') {
     warnings: normalizeList(source.warnings),
     errors: normalizeList(source.errors),
     statusText: source.message ?? source.statusText ?? source.status_text ?? '已处理',
+    approvalBatchId: Number(source.approvalBatchId ?? source.approval_batch_id ?? 0) || null,
+    approvalGroupToken: source.approvalGroupToken ?? source.approval_group_token ?? '',
+    approvalStatus: source.approvalStatus ?? source.approval_status ?? 'draft',
+    workflowInstanceId: Number(source.workflowInstanceId ?? source.workflow_instance_id ?? 0) || null,
+    canSubmitApproval: Boolean(source.canSubmitApproval ?? source.can_submit_approval),
+    approvalBatches: normalizeRepairApprovalBatches(source.approvalBatches ?? source.approval_batches),
   }
 }
 
@@ -1488,7 +1558,7 @@ async function refreshDrawingStatus(sessionId, generation = drawingStatusGenerat
     }
     if (String(next.drawingProcessingStatus || '').toLowerCase() === 'failed') {
       stopDrawingStatusPolling(id)
-      applyCard({ ...next, canImport: false, statusText: next.drawingProcessingMessage || '图纸处理失败' })
+      applyCard({ ...next, canImport: false, statusText: next.drawingProcessingMessage || '图纸处理未完成' })
       return
     }
     applyCard({
@@ -1533,9 +1603,9 @@ async function refreshDrawingStatus(sessionId, generation = drawingStatusGenerat
         ...result,
         drawingProcessing: false,
         drawingProcessingStatus: 'failed',
-        drawingProcessingMessage: result.drawingProcessingMessage || result.drawing_processing_message || '图纸处理失败',
+        drawingProcessingMessage: result.drawingProcessingMessage || result.drawing_processing_message || '图纸处理未完成',
         canImport: false,
-        statusText: result.drawingProcessingMessage || result.drawing_processing_message || '图纸处理失败',
+        statusText: result.drawingProcessingMessage || result.drawing_processing_message || '图纸处理未完成',
       })
       return
     }
@@ -2446,6 +2516,49 @@ function repairStageLabel(item = {}) {
   return trimText(rowValue(partStatus, 'stageLabel', 'stage_label'))
 }
 
+function repairPartStatusLabel(item = {}) {
+  const partStatus = repairSection(item, 'partStatus', 'part_status')
+  return trimText(rowValue(partStatus, 'statusLabel', 'status_label'))
+}
+
+function repairPartStatusDescription(item = {}) {
+  const partStatus = repairSection(item, 'partStatus', 'part_status')
+  return trimText(rowValue(partStatus, 'description'))
+}
+
+function repairApprovalStatusLabel(value) {
+  return {
+    draft: '已登记，待订单触发',
+    pending: '审批中',
+    approved: '已通过',
+    rejected: '已驳回',
+    not_required: '无需审批',
+    superseded: '已被替代',
+  }[trimText(value)] || '已登记，待订单触发'
+}
+
+function repairApprovalStatusClass(value) {
+  const status = trimText(value)
+  if (status === 'approved') return 'repair-tag is-success'
+  if (status === 'rejected' || status === 'superseded') return 'repair-tag is-danger'
+  if (status === 'pending') return 'repair-tag is-primary'
+  return 'repair-tag is-warning'
+}
+
+function repairBatchTypeLabel(value) {
+  return trimText(value) === 'inbound_blocked' ? '已入库待驳回' : '未入库正常审批'
+}
+
+function repairApprovalNextActionText(card = {}) {
+  const status = trimText(card.approvalStatus)
+  if (status === 'approved') return '审批已通过，等待正式图纸发布'
+  if (status === 'pending') return '审批流程处理中'
+  if (status === 'rejected') return '审批已驳回，可按最新异常重新处理'
+  if (status === 'superseded') return '该审批批次已被新版本替代'
+  if (card.canSubmitApproval) return '已满足审批条件，等待提交审批'
+  return '采购或委外订单实际使用该零件后触发审批'
+}
+
 function needsQuantityConfirm(item = {}) {
   const recognition = repairSection(item, 'quantityRecognition', 'quantity_recognition')
   const status = trimText(rowValue(recognition, 'status'))
@@ -3054,6 +3167,7 @@ function downloadDrawing(url) {
 const dxfPreviewVisible = ref(false)
 const dxfPreviewUrl = ref('')
 const dxfPreviewFileName = ref('')
+const drawingPreviewDialog = ref(null)
 watch(dxfPreviewVisible, (visible) => {
   if (visible || !dxfPreviewUrl.value) return
   URL.revokeObjectURL(dxfPreviewUrl.value)
@@ -3074,6 +3188,9 @@ async function previewDrawing(item = {}) {
     let isImage = drawingContentTypeIsImage(blob.type)
     if (isImage === null) isImage = await sniffBlobImage(blob)
     if (!isImage && isImageDrawing(item, url)) isImage = true
+    let isPdf = drawingContentTypeIsPdf(blob.type)
+    if (isPdf === null) isPdf = await sniffBlobPdf(blob)
+    if (!isPdf && (drawingFileIsPdf(fileName) || drawingFileIsPdf(url))) isPdf = true
     uni.hideLoading()
     if (isImage) {
       const objectUrl = URL.createObjectURL(blob)
@@ -3086,6 +3203,17 @@ async function previewDrawing(item = {}) {
         }
       })
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60 * 1000)
+      return
+    }
+    if (isPdf) {
+      const objectUrl = URL.createObjectURL(blob)
+      drawingPreviewDialog.value?.open?.({
+        title: '设计上传图纸',
+        fileName,
+        mode: 'pdf',
+        pdfUrl: objectUrl,
+        releaseUrl: objectUrl,
+      })
       return
     }
     const dxfText = await blob.text()
@@ -3213,6 +3341,7 @@ onLoad(initPage)
 .status-danger { background:#fef2f2; border-color:#fecaca; color:#dc2626; }
 .status-primary { background:#eff6ff; border-color:#bfdbfe; color:#2563eb; }
 .metric-grid { display:grid; grid-template-columns:1fr .72fr .72fr; gap:12rpx; margin-top:18rpx; }
+.repair-metric-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .metric-item { min-width:0; padding:16rpx 12rpx; border-radius:14rpx; background:#f8fafc; border:2rpx solid #edf2f7; }
 .metric-item.primary { background:#eff6ff; border-color:#bfdbfe; }
 .metric-value { display:block; font-size:28rpx; line-height:1.2; font-weight:900; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -3244,6 +3373,13 @@ onLoad(initPage)
 .notice-box.info { background:#eff6ff; color:#1d4ed8; display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .notice-box.danger { background:#fef2f2; color:#b91c1c; }
 .notice-box.success { background:#ecfdf5; color:#15803d; }
+.repair-approval-summary { margin-top:14rpx; padding:16rpx; border:2rpx solid #dbeafe; border-radius:14rpx; background:#f8fbff; }
+.repair-approval-head,.repair-approval-batch-head { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.repair-approval-title { color:#1e3a8a; font-size:24rpx; font-weight:900; }
+.repair-approval-meta { display:block; margin-top:8rpx; color:#64748b; font-size:21rpx; line-height:1.45; }
+.repair-approval-batches { display:flex; flex-direction:column; gap:10rpx; margin-top:12rpx; }
+.repair-approval-batch { padding:12rpx; border-radius:10rpx; background:#fff; border:2rpx solid #e2e8f0; color:#475569; font-size:21rpx; line-height:1.45; }
+.repair-approval-batch > text { display:block; margin-top:6rpx; }
 .drawing-progress-panel { margin-top:14rpx; padding:18rpx; border:2rpx solid #bfdbfe; border-radius:14rpx; background:#f8fbff; overflow:hidden; }
 .drawing-progress-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
 .drawing-progress-copy { flex:1; min-width:0; }
@@ -3314,7 +3450,9 @@ button::after { border:0; }
 .repair-tag.is-success { background:#f0fdf4; color:#16a34a; }
 .repair-tag.is-danger { background:#fef2f2; color:#dc2626; }
 .repair-tag.is-warning { background:#fff7ed; color:#c2410c; }
+.repair-tag.is-primary { background:#eff6ff; color:#2563eb; }
 .repair-receiver { display:block; margin-top:12rpx; font-size:21rpx; line-height:1.45; color:#64748b; }
+.repair-status-detail { display:flex; flex-direction:column; gap:6rpx; margin-top:12rpx; padding:12rpx 14rpx; border-left:5rpx solid #93c5fd; background:#f8fafc; color:#475569; font-size:21rpx; line-height:1.45; }
 .steel-editor { margin-top:14rpx; padding-top:14rpx; border-top:2rpx solid #eef2f7; }
 .steel-control-grid,.steel-dimension-grid,.steel-weight-grid,.steel-process-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12rpx; }
 .steel-control-grid.secondary { margin-top:12rpx; }

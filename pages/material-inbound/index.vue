@@ -244,6 +244,10 @@
               <text class="info-label">重量差异</text>
               <text :class="weightDifferenceClass(item)">{{ weightDifferenceText(item) }}</text>
             </view>
+            <view class="weight-item">
+              <text class="info-label">允许范围</text>
+              <text class="weight-value tolerance">{{ weightToleranceText(item) }}</text>
+            </view>
           </view>
 
           <view class="detail-footer">
@@ -512,6 +516,7 @@
               <text :class="actualWeightDifferenceClass">{{ actualWeightDifferenceText }}</text>
             </view>
           </view>
+          <text class="weight-tolerance-tip">允许范围：{{ weightToleranceText(selectedDetail || {}) }}</text>
 
           <view class="field-block">
             <text :class="selectedDetail?.weight != null ? 'label required' : 'label'">入库实际重量(KG)</text>
@@ -751,14 +756,10 @@ const actualWeightDifference = computed(() => {
   return Number((actualWeight - weight).toFixed(3))
 })
 const actualWeightDifferenceText = computed(() => {
-  if (actualWeightDifference.value == null) return '-'
-  return Math.abs(actualWeightDifference.value) > 0.0005
-    ? `差异 ${numText(actualWeightDifference.value, 3)}`
-    : '一致'
+  return weightDifferenceText(selectedDetail.value || {}, actualWeightText.value)
 })
 const actualWeightDifferenceClass = computed(() => {
-  if (actualWeightDifference.value == null) return 'weight-result'
-  return Math.abs(actualWeightDifference.value) > 0.0005 ? 'weight-result mismatch' : 'weight-result match'
+  return weightDifferenceClass(selectedDetail.value || {}, actualWeightText.value)
 })
 
 function trim(value) {
@@ -1012,19 +1013,101 @@ function optionalNumText(value, precision = 2, fallback = '-') {
   return parsed == null ? fallback : numText(parsed, precision)
 }
 
-function weightDifferenceText(item = {}) {
-  const weight = optionalNumber(item.weight, 3)
-  const actualWeight = optionalNumber(item.actualWeight, 3)
-  if (weight == null || actualWeight == null) return '-'
-  const difference = Number((actualWeight - weight).toFixed(3))
-  return Math.abs(difference) > 0.0005 ? `差异 ${numText(difference, 3)}` : '一致'
+function firstDefined(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== '')
 }
 
-function weightDifferenceClass(item = {}) {
+function optionalBoolean(value) {
+  if (value === true || value === 1 || value === '1' || value === 'true') return true
+  if (value === false || value === 0 || value === '0' || value === 'false') return false
+  return undefined
+}
+
+function weightTolerance(item = {}) {
   const weight = optionalNumber(item.weight, 3)
-  const actualWeight = optionalNumber(item.actualWeight, 3)
-  if (weight == null || actualWeight == null) return 'weight-result'
-  return Math.abs(actualWeight - weight) > 0.0005 ? 'weight-result mismatch' : 'weight-result match'
+  const minusPercent = optionalNumber(firstDefined(
+    item.weightToleranceMinusPercent,
+    item.weight_tolerance_minus_percent,
+    item.weightToleranceMinusPercentSnapshot,
+    item.weight_tolerance_minus_percent_snapshot
+  ), 4)
+  const plusPercent = optionalNumber(firstDefined(
+    item.weightTolerancePlusPercent,
+    item.weight_tolerance_plus_percent,
+    item.weightTolerancePlusPercentSnapshot,
+    item.weight_tolerance_plus_percent_snapshot
+  ), 4)
+  let minusKg = optionalNumber(firstDefined(item.weightToleranceMinusKg, item.weight_tolerance_minus_kg), 3)
+  let plusKg = optionalNumber(firstDefined(item.weightTolerancePlusKg, item.weight_tolerance_plus_kg), 3)
+  if (weight != null && minusKg == null && minusPercent != null) {
+    minusKg = Number((weight * minusPercent / 100).toFixed(3))
+  }
+  if (weight != null && plusKg == null && plusPercent != null) {
+    plusKg = Number((weight * plusPercent / 100).toFixed(3))
+  }
+  return {
+    weight,
+    minusPercent,
+    plusPercent,
+    minusKg,
+    plusKg,
+    available: minusKg != null && plusKg != null
+  }
+}
+
+function weightComparison(item = {}, actualValue = item.actualWeight) {
+  const tolerance = weightTolerance(item)
+  const actualWeight = optionalNumber(actualValue, 3)
+  if (tolerance.weight == null || actualWeight == null) {
+    return { status: 'pending', difference: null, ...tolerance }
+  }
+  const difference = Number((actualWeight - tolerance.weight).toFixed(3))
+  const persistedActualWeight = optionalNumber(item.actualWeight, 3)
+  const serverMismatch = optionalBoolean(firstDefined(item.weightMismatch, item.weight_mismatch))
+  if (serverMismatch !== undefined && persistedActualWeight === actualWeight) {
+    return { status: serverMismatch ? 'mismatch' : 'match', difference, ...tolerance }
+  }
+  if (tolerance.available) {
+    const mismatch = difference < -tolerance.minusKg || difference > tolerance.plusKg
+    return { status: mismatch ? 'preview_mismatch' : 'preview_match', difference, ...tolerance }
+  }
+  if (difference === 0) return { status: 'preview_match', difference, ...tolerance }
+  return { status: 'unknown', difference, ...tolerance }
+}
+
+function signedWeight(value) {
+  const parsed = optionalNumber(value, 3)
+  if (parsed == null) return '-'
+  return `${parsed > 0 ? '+' : ''}${numText(parsed, 3)} KG`
+}
+
+function weightDifferenceText(item = {}, actualValue = item.actualWeight) {
+  const comparison = weightComparison(item, actualValue)
+  if (comparison.difference == null) return '-'
+  if (comparison.status === 'match') return `${signedWeight(comparison.difference)} · 服务端判定公差内`
+  if (comparison.status === 'mismatch') return `${signedWeight(comparison.difference)} · 服务端判定超出公差`
+  if (comparison.status === 'preview_match') return `${signedWeight(comparison.difference)} · 预计公差内（保存以服务端为准）`
+  if (comparison.status === 'preview_mismatch') return `${signedWeight(comparison.difference)} · 预计超差（保存以服务端为准）`
+  return `${signedWeight(comparison.difference)} · 待服务端判定`
+}
+
+function weightDifferenceClass(item = {}, actualValue = item.actualWeight) {
+  const status = weightComparison(item, actualValue).status
+  if (['mismatch', 'preview_mismatch'].includes(status)) return 'weight-result mismatch'
+  if (['match', 'preview_match'].includes(status)) return 'weight-result match'
+  return 'weight-result'
+}
+
+function weightToleranceText(item = {}) {
+  const tolerance = weightTolerance(item)
+  if (tolerance.weight == null) return '-'
+  if (!tolerance.available) return '保存时由服务端判定'
+  const minimum = Math.max(Number((tolerance.weight - tolerance.minusKg).toFixed(3)), 0)
+  const maximum = Number((tolerance.weight + tolerance.plusKg).toFixed(3))
+  const percentText = tolerance.minusPercent != null || tolerance.plusPercent != null
+    ? ` (-${numText(tolerance.minusPercent || 0, 4)}% / +${numText(tolerance.plusPercent || 0, 4)}%)`
+    : ''
+  return `${numText(minimum, 3)} ~ ${numText(maximum, 3)} KG${percentText}`
 }
 
 function normalizePurchaseOrder(item = {}) {
@@ -1056,6 +1139,22 @@ function normalizeInboundDetails(details = []) {
       const sourceWeight = optionalNumber(item.weight ?? item.totalWeight ?? item.total_weight, 3)
       const weight = sourceWeight ?? (unitWeight == null ? null : Number((unitWeight * orderQuantity).toFixed(3)))
       const actualWeight = optionalNumber(item.actualWeight ?? item.actual_weight, 3)
+      const weightToleranceMinusPercent = optionalNumber(firstDefined(
+        item.weightToleranceMinusPercent,
+        item.weight_tolerance_minus_percent,
+        item.weightToleranceMinusPercentSnapshot,
+        item.weight_tolerance_minus_percent_snapshot
+      ), 4)
+      const weightTolerancePlusPercent = optionalNumber(firstDefined(
+        item.weightTolerancePlusPercent,
+        item.weight_tolerance_plus_percent,
+        item.weightTolerancePlusPercentSnapshot,
+        item.weight_tolerance_plus_percent_snapshot
+      ), 4)
+      const weightToleranceMinusKg = optionalNumber(firstDefined(item.weightToleranceMinusKg, item.weight_tolerance_minus_kg), 3)
+        ?? (weight == null || weightToleranceMinusPercent == null ? null : Number((weight * weightToleranceMinusPercent / 100).toFixed(3)))
+      const weightTolerancePlusKg = optionalNumber(firstDefined(item.weightTolerancePlusKg, item.weight_tolerance_plus_kg), 3)
+        ?? (weight == null || weightTolerancePlusPercent == null ? null : Number((weight * weightTolerancePlusPercent / 100).toFixed(3)))
       // 供应商发货明细接口通常以 id 表示明细主键，和 Web 端保持同一来源映射。
       const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? item.id ?? null
       const supplierDeliveryId = item.supplierDeliveryId ?? item.supplier_delivery_id ?? item.deliveryId ?? item.delivery_id ?? inboundForm.deliveryId
@@ -1072,13 +1171,21 @@ function normalizeInboundDetails(details = []) {
         materialId: item.materialId ?? item.material_id,
         materialNo: item.materialNo || item.material_no || '',
         materialName: item.materialName || item.material_name || '',
+        materialMark: item.materialMark || item.material_mark || '',
         specification: item.specification || '',
         unit: item.unit || '',
+        length: optionalNumber(item.length, 3),
+        width: optionalNumber(item.width, 3),
+        height: optionalNumber(item.height, 3),
         unitWeight,
         weight,
         actualWeight,
         weightDifference: weight == null || actualWeight == null ? null : Number((actualWeight - weight).toFixed(3)),
-        weightMismatch: weight == null || actualWeight == null ? null : Math.abs(actualWeight - weight) > 0.0005,
+        weightToleranceMinusPercent,
+        weightTolerancePlusPercent,
+        weightToleranceMinusKg,
+        weightTolerancePlusKg,
+        weightMismatch: optionalBoolean(firstDefined(item.weightMismatch, item.weight_mismatch)),
         partnerId: item.partnerId ?? inboundForm.partnerId,
         supplierName: item.partnerName || item.supplierName || inboundForm.partnerName,
         orderQuantity: orderQuantity || item.deliveryQty || item.delivery_qty || 0,
@@ -1538,9 +1645,8 @@ function confirmQuantity() {
               weightDifference: detail.weight == null || actualWeight == null
                 ? null
                 : Number((actualWeight - Number(detail.weight)).toFixed(3)),
-              weightMismatch: detail.weight == null || actualWeight == null
-                ? null
-                : Math.abs(actualWeight - Number(detail.weight)) > 0.0005,
+              // The backend recalculates tolerances from the effective price rule on save.
+              weightMismatch: null,
               remark: trim(detailRemark.value)
             }
           : item
@@ -1665,6 +1771,9 @@ async function submitInbound() {
       materialMark: item.materialMark || null,
       specification: item.specification || null,
       unit: item.unit || null,
+      length: optionalNumber(item.length, 3),
+      width: optionalNumber(item.width, 3),
+      height: optionalNumber(item.height, 3),
       moldId: item.moldId,
       moldNo: item.moldNo || null,
       partId: item.partId,
@@ -1696,7 +1805,12 @@ async function submitInbound() {
       return
     }
 
-    toast.showSuccessToast(isProcessorMode.value ? '加工商入库已提交并进入待检' : isPurchaseOrderMode.value ? '采购订单入库已提交' : '供应商入库申请已提交')
+    const hasWeightMismatchPreview = isSupplierMode.value && inboundDetails.value.some((item) => weightComparison(item).status === 'preview_mismatch')
+    if (hasWeightMismatchPreview) {
+      toast.showToast('入库已提交；如服务端判定超差，将自动进入异常与品质分发')
+    } else {
+      toast.showSuccessToast(isProcessorMode.value ? '加工商入库已提交并进入待检' : isPurchaseOrderMode.value ? '采购订单入库已提交' : '供应商入库申请已提交')
+    }
     resetInbound()
   } finally {
     savingInbound.value = false
@@ -2002,7 +2116,7 @@ onLoad((options = {}) => {
 .weight-grid {
   margin-top: 12rpx;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10rpx;
 }
 .weight-item {
@@ -2026,6 +2140,10 @@ onLoad((options = {}) => {
 .weight-result {
   color: #94a3b8;
 }
+.weight-value.tolerance {
+  font-size: 21rpx;
+  line-height: 1.45;
+}
 .weight-result.mismatch {
   color: #ef4444;
 }
@@ -2041,6 +2159,14 @@ onLoad((options = {}) => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18rpx;
+}
+.weight-tolerance-tip {
+  display: block;
+  margin-top: 10rpx;
+  color: #64748b;
+  font-size: 21rpx;
+  line-height: 1.5;
+  word-break: break-all;
 }
 .info-item {
   min-height: 82rpx;
@@ -2512,9 +2638,13 @@ button::after {
   gap: 0;
 }
 
-.weight-grid > * + *,
+.weight-grid > *:nth-child(even),
 .weight-preview > * + * {
   margin-left: 10rpx;
+}
+
+.weight-grid > *:nth-child(n + 3) {
+  margin-top: 10rpx;
 }
 
 .info-grid > *:not(:nth-child(2n + 1)) {

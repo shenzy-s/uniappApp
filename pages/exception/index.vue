@@ -64,6 +64,11 @@
         </view>
       </template>
 
+      <view v-if="limitWarningText" class="limit-warning">
+        <uni-icons type="info" size="16" color="#b45309" />
+        <text>{{ limitWarningText }}</text>
+      </view>
+
       <view v-if="loaded && displayRows.length === 0" class="empty-card">
         <uni-icons type="info" size="32" color="#94a3b8" />
         <text class="empty-title">暂无异常数据</text>
@@ -73,7 +78,7 @@
       <view v-else class="list">
         <view class="list-title-row">
           <text class="list-title">异常列表</text>
-          <text class="list-count">共 {{ totalCount }} 条</text>
+          <text class="list-count">{{ listCountText }}</text>
         </view>
         <view
           v-for="item in displayRows"
@@ -152,7 +157,7 @@
             <view class="card-actions">
               <button class="mini-btn" @click="handleDetail(item)">详情</button>
               <button v-if="item.repairOrderId" class="mini-btn quality" @click="openQualityRepair(item)">品质处理</button>
-              <button v-else-if="canHandleException && !isExceptionArchived(item)" class="mini-btn quality" :disabled="qualityEnsuringId === String(item.id)" @click="ensureQualityDispatch(item)">{{ qualityEnsuringId === String(item.id) ? '生成中' : '生成品质单' }}</button>
+              <button v-else-if="canEnsureQualityDispatch && !isExceptionArchived(item)" class="mini-btn quality" :disabled="qualityEnsuringId === String(item.id)" @click="ensureQualityDispatch(item)">{{ qualityEnsuringId === String(item.id) ? '生成中' : '生成品质单' }}</button>
               <button v-if="canHandleException && item.status === 'open'" class="mini-btn warning" @click="openActionPopup(item, 'process')">处理</button>
               <button v-if="canHandleException && item.status === 'processing'" class="mini-btn success" @click="openActionPopup(item, 'close')">关闭</button>
             </view>
@@ -537,16 +542,23 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { exceptionApi } from './api/quality/exception'
+import { EXCEPTION_LIST_LIMIT, exceptionApi } from './api/quality/exception'
 import { equipmentApi } from './api/system/equipment'
-import { authGuard, hasAnyPermission } from './router/guard'
+import { authGuard, hasAnyPermission, hasAnyRole } from './router/guard'
 import { useToast } from './hooks/useToast'
 import { useUserStore } from './store/user'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../utils/repairNavigation'
+import {
+  chooseFilesCompat,
+  filePickerErrorMessage,
+  isFilePickerCancel,
+  normalizeChosenFiles
+} from '../../utils/filePickerCompat'
 
 const toast = useToast()
 const userStore = useUserStore()
 const EXCEPTION_HANDLE_PERMISSIONS = ['production:exception:handle']
+const QUALITY_ROLES = ['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']
 
 const paging = ref(null)
 const reportPopup = ref(null)
@@ -557,6 +569,8 @@ const rows = ref([])
 const allRows = ref([])
 const statRows = ref([])
 const totalCount = ref(0)
+const listMayBeTruncated = ref(false)
+const statsMayBeTruncated = ref(false)
 const loaded = ref(false)
 const initialized = ref(false)
 const reportSaving = ref(false)
@@ -698,7 +712,18 @@ const openCount = computed(() => statRows.value.filter((item) => item.status ===
 const processingCount = computed(() => statRows.value.filter((item) => item.status === 'processing').length)
 const closedCount = computed(() => statRows.value.filter((item) => item.status === 'closed').length)
 const displayRows = computed(() => (rows.value.length > 0 ? rows.value : allRows.value))
+const listCountText = computed(() => listMayBeTruncated.value ? `当前 ${displayRows.value.length} 条` : `共 ${totalCount.value} 条`)
+const limitWarningText = computed(() => {
+  if (listMayBeTruncated.value) {
+    return `当前筛选已显示最近 ${EXCEPTION_LIST_LIMIT} 条，接口未返回总数，可能还有更早记录；请增加筛选条件后查询。`
+  }
+  if (statsMayBeTruncated.value) {
+    return `顶部统计基于最近 ${EXCEPTION_LIST_LIMIT} 条记录，可能不是全部数据；请使用列表筛选核对。`
+  }
+  return ''
+})
 const canHandleException = computed(() => hasAnyPermission(EXCEPTION_HANDLE_PERMISSIONS))
+const canEnsureQualityDispatch = computed(() => hasAnyRole(QUALITY_ROLES))
 const activeFilterCount = computed(() => {
   return ['sourceType', 'type', 'level', 'moldNo', 'partNo'].reduce((count, key) => {
     return filter[key] ? count + 1 : count
@@ -1096,7 +1121,7 @@ function buildExceptionPayload() {
 async function queryExceptions(pageNo, pageSize) {
   try {
     const response = await exceptionApi.list({
-      limit: 200,
+      limit: EXCEPTION_LIST_LIMIT,
       activeOnly: 0,
       status: filter.status && filter.status !== 'all' ? filter.status : undefined,
       level: filter.level || undefined,
@@ -1106,13 +1131,19 @@ async function queryExceptions(pageNo, pageSize) {
       partNo: filter.partNo || undefined,
       resource: filter.resource || undefined
     })
-    const total = Number(response.total ?? response.count ?? (response.rows || response.data || []).length)
+    const rawList = response.rows || response.data || []
+    const rawTotal = response.total ?? response.count
+    const hasServerTotal = rawTotal !== undefined && rawTotal !== null && Number.isFinite(Number(rawTotal))
+    const total = hasServerTotal ? Number(rawTotal) : rawList.length
     totalCount.value = total
-    const list = (response.rows || response.data || []).map((item, index) => {
+    const list = rawList.map((item, index) => {
       const normalized = normalizeRow(item)
       if (total) normalized.displayNo = total - index
       return normalized
     })
+    listMayBeTruncated.value = hasServerTotal
+      ? total > list.length
+      : list.length >= EXCEPTION_LIST_LIMIT
     allRows.value = list
     rows.value = list
     loaded.value = true
@@ -1123,6 +1154,7 @@ async function queryExceptions(pageNo, pageSize) {
     }
   } catch (error) {
     loaded.value = true
+    listMayBeTruncated.value = false
     paging.value?.complete(false)
     toast.showErrorToast(error.message || '加载异常列表失败')
   }
@@ -1317,27 +1349,6 @@ function validateAttachmentFile(file) {
   return true
 }
 
-function chooseFileCompat(count) {
-  return new Promise((resolve, reject) => {
-    if (typeof uni.chooseFile === 'function') {
-      uni.chooseFile({
-        count,
-        extension: ATTACHMENT_ALLOWED_EXTENSIONS,
-        success: resolve,
-        fail: reject
-      })
-      return
-    }
-    uni.chooseMessageFile({
-      count,
-      type: 'file',
-      extension: ATTACHMENT_ALLOWED_EXTENSIONS,
-      success: resolve,
-      fail: reject
-    })
-  })
-}
-
 async function chooseAttachments() {
   if (attachmentUploading.value) return
   const remainCount = ATTACHMENT_MAX_COUNT - reportForm.attachmentList.length
@@ -1346,9 +1357,11 @@ async function chooseAttachments() {
     return
   }
   try {
-    const chooseResult = await chooseFileCompat(remainCount)
-    const rawFiles = chooseResult?.tempFiles || (chooseResult?.tempFilePaths || []).map((path) => ({ path }))
-    const files = rawFiles.map(normalizeChooseFile).filter((item) => item.path)
+    const chooseResult = await chooseFilesCompat({
+      count: remainCount,
+      extensions: ATTACHMENT_ALLOWED_EXTENSIONS
+    })
+    const files = normalizeChosenFiles(chooseResult).map(normalizeChooseFile).filter((item) => item.path)
     if (!files.length) return
     attachmentUploading.value = true
     let successCount = 0
@@ -1367,8 +1380,8 @@ async function chooseAttachments() {
     syncAttachmentValue()
     if (successCount) toast.showSuccessToast('附件上传成功')
   } catch (error) {
-    if (error?.errMsg && String(error.errMsg).includes('cancel')) return
-    toast.showErrorToast(error.message || '附件上传失败')
+    if (isFilePickerCancel(error)) return
+    toast.showErrorToast(filePickerErrorMessage(error))
   } finally {
     attachmentUploading.value = false
   }
@@ -2107,13 +2120,14 @@ function openQualityRepair(item = {}, repairOrderId = item.repairOrderId) {
 async function ensureQualityDispatch(item = {}) {
   const id = Number(item.id || 0)
   if (!id || qualityEnsuringId.value) return
+  if (!canEnsureQualityDispatch.value) return toast.showToast('仅品质人员可生成品质异常处理单')
   qualityEnsuringId.value = String(id)
   try {
     const response = await exceptionApi.ensureQualityDispatch(id)
     const result = response?.data || response?.result || response || {}
     const linkedRepairId = result.repairOrderId ?? result.repair_order_id
     toast.showToast(result.created ? '品质异常处理单已生成' : '品质异常处理单已关联')
-    await queryExceptions(1, 200)
+    await queryExceptions(1, EXCEPTION_LIST_LIMIT)
     if (linkedRepairId) openQualityRepair(item, linkedRepairId)
     else toast.showErrorToast('接口未返回品质处理单 ID，请刷新后重试')
   } catch (error) {
@@ -2125,10 +2139,14 @@ async function ensureQualityDispatch(item = {}) {
 
 async function loadStats() {
   try {
-    const response = await exceptionApi.list({ limit: 200, activeOnly: 0 })
+    const response = await exceptionApi.list({ limit: EXCEPTION_LIST_LIMIT, activeOnly: 0 })
     statRows.value = (response.rows || response.data || []).map((item) => normalizeRow(item))
+    statsMayBeTruncated.value = response.total != null || response.count != null
+      ? Number(response.total ?? response.count) > statRows.value.length
+      : statRows.value.length >= EXCEPTION_LIST_LIMIT
   } catch (error) {
     statRows.value = allRows.value
+    statsMayBeTruncated.value = listMayBeTruncated.value
   }
 }
 
@@ -2157,6 +2175,25 @@ onShow(() => {
 
 .exception-paging {
   height: 100%;
+}
+
+.limit-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  margin: 14rpx 24rpx 0;
+  padding: 16rpx 18rpx;
+  border: 1rpx solid #fbbf24;
+  border-radius: 8rpx;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+.limit-warning text {
+  flex: 1;
+  min-width: 0;
 }
 
 .top-panel {

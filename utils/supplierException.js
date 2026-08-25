@@ -47,6 +47,74 @@ function dateOnly(value) {
   return String(value ?? '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || ''
 }
 
+function booleanValue(value) {
+  if (typeof value === 'boolean') return value
+  if (value === 1 || value === '1') return true
+  if (value === 0 || value === '0') return false
+  const text = String(value ?? '').trim().toLowerCase()
+  if (['true', 'yes'].includes(text)) return true
+  if (['false', 'no'].includes(text)) return false
+  return undefined
+}
+
+function sourceEvidenceDecision(sources) {
+  const decision = firstText(
+    sources,
+    'serverDecision', 'server_decision',
+    'serverDetermination', 'server_determination',
+    'weightDecision', 'weight_decision',
+    'weightConclusion', 'weight_conclusion',
+    'weightJudgement', 'weight_judgement',
+    'weightJudgment', 'weight_judgment',
+    'weightResult', 'weight_result',
+    'toleranceResult', 'tolerance_result'
+  )
+  if (decision) return { serverDecision: decision, decisionLabel: decision }
+
+  const mismatchValue = firstValue(sources, 'weightMismatch', 'weight_mismatch')
+  if (mismatchValue !== undefined) {
+    const weightMismatch = booleanValue(mismatchValue)
+    return compact({
+      weightMismatch: weightMismatch ?? mismatchValue,
+      decisionLabel: weightMismatch === undefined ? String(mismatchValue) : (weightMismatch ? '超出公差' : '公差内')
+    })
+  }
+
+  const withinValue = firstValue(sources, 'withinTolerance', 'within_tolerance', 'tolerancePassed', 'tolerance_passed')
+  if (withinValue === undefined) return {}
+  const withinTolerance = booleanValue(withinValue)
+  return compact({
+    withinTolerance: withinTolerance ?? withinValue,
+    decisionLabel: withinTolerance === undefined ? String(withinValue) : (withinTolerance ? '公差内' : '超出公差')
+  })
+}
+
+export function normalizeSupplierExceptionSourceEvidence(value = {}, fallback = {}) {
+  const source = record(value)
+  const nested = record(source.sourceEvidence || source.source_evidence)
+  const dimensions = record(nested.dimensions || nested.dimension || source.dimensions || source.dimension)
+  const weight = record(nested.weight || nested.weightEvidence || nested.weight_evidence || source.weightEvidence || source.weight_evidence)
+  const tolerance = record(nested.tolerance || nested.weightTolerance || nested.weight_tolerance || source.weightTolerance || source.weight_tolerance)
+  const fallbackEvidence = record(fallback)
+  const sources = [nested, dimensions, weight, tolerance, source]
+  const evidence = compact({
+    specification: firstText(sources, 'specification', 'spec', 'model'),
+    length: firstValue(sources, 'length'),
+    width: firstValue(sources, 'width'),
+    height: firstValue(sources, 'height'),
+    expectedWeight: firstValue(sources, 'expectedWeight', 'expected_weight', 'theoreticalWeight', 'theoretical_weight', 'originalWeight', 'original_weight'),
+    actualWeight: firstValue(sources, 'actualWeight', 'actual_weight', 'receivedWeight', 'received_weight', 'inboundActualWeight', 'inbound_actual_weight'),
+    weightDifference: firstValue(sources, 'weightDifference', 'weight_difference'),
+    toleranceMinusKg: firstValue(sources, 'toleranceMinusKg', 'tolerance_minus_kg', 'weightToleranceMinusKg', 'weight_tolerance_minus_kg'),
+    tolerancePlusKg: firstValue(sources, 'tolerancePlusKg', 'tolerance_plus_kg', 'weightTolerancePlusKg', 'weight_tolerance_plus_kg'),
+    toleranceMinusPercent: firstValue(sources, 'toleranceMinusPercent', 'tolerance_minus_percent', 'weightToleranceMinusPercent', 'weight_tolerance_minus_percent', 'weightToleranceMinusPercentSnapshot', 'weight_tolerance_minus_percent_snapshot'),
+    tolerancePlusPercent: firstValue(sources, 'tolerancePlusPercent', 'tolerance_plus_percent', 'weightTolerancePlusPercent', 'weight_tolerance_plus_percent', 'weightTolerancePlusPercentSnapshot', 'weight_tolerance_plus_percent_snapshot'),
+    ...sourceEvidenceDecision(sources)
+  })
+  const merged = compact({ ...fallbackEvidence, ...evidence })
+  return Object.keys(merged).length ? merged : undefined
+}
+
 function sourcesFor(row = {}) {
   const source = record(row)
   const negotiation = record(source.latestNegotiation || source.latest_negotiation || source.negotiation)
@@ -68,10 +136,11 @@ function lineIdentity(line = {}, index = 0) {
   return `line:${firstText(sources, 'id') || index + 1}`
 }
 
-function canonicalLine(line = {}, index = 0) {
+function canonicalLine(line = {}, index = 0, fallbackEvidence = {}) {
   const sources = [record(line)]
   const purchaseOrderDetailId = firstValue(sources, 'purchaseOrderDetailId', 'purchase_order_detail_id', 'orderDetailId', 'order_detail_id', 'detailId', 'detail_id')
   const orderQuantity = firstValue(sources, 'orderQuantity', 'order_quantity', 'requestedQuantity', 'requested_quantity', 'currentQuantity', 'current_quantity', 'quantity')
+  const sourceEvidence = normalizeSupplierExceptionSourceEvidence(line, fallbackEvidence)
   return compact({
     lineKey: lineIdentity(line, index),
     purchaseOrderDetailId,
@@ -82,7 +151,22 @@ function canonicalLine(line = {}, index = 0) {
     partId: firstValue(sources, 'partId', 'part_id'),
     partNo: firstText(sources, 'partNo', 'part_no'),
     partName: firstText(sources, 'partName', 'part_name'),
-    specification: firstText(sources, 'specification', 'spec', 'model'),
+    specification: sourceEvidence?.specification,
+    length: sourceEvidence?.length,
+    width: sourceEvidence?.width,
+    height: sourceEvidence?.height,
+    expectedWeight: sourceEvidence?.expectedWeight,
+    actualWeight: sourceEvidence?.actualWeight,
+    weightDifference: sourceEvidence?.weightDifference,
+    toleranceMinusKg: sourceEvidence?.toleranceMinusKg,
+    tolerancePlusKg: sourceEvidence?.tolerancePlusKg,
+    toleranceMinusPercent: sourceEvidence?.toleranceMinusPercent,
+    tolerancePlusPercent: sourceEvidence?.tolerancePlusPercent,
+    weightMismatch: sourceEvidence?.weightMismatch,
+    withinTolerance: sourceEvidence?.withinTolerance,
+    serverDecision: sourceEvidence?.serverDecision,
+    decisionLabel: sourceEvidence?.decisionLabel,
+    sourceEvidence,
     unit: firstText(sources, 'unit', 'unitName', 'unit_name'),
     orderQuantity,
     requestedQuantity: firstValue(sources, 'requestedQuantity', 'requested_quantity', 'orderQuantity', 'order_quantity', 'quantity'),
@@ -109,7 +193,7 @@ function lineLabel(line = {}, index = 0) {
   return [material, part].filter(Boolean).join(' / ') || `订单明细 ${index + 1}`
 }
 
-function lineModels(sources, affectedQty) {
+function lineModels(sources, affectedQty, fallbackEvidence = {}) {
   const negotiationLines = firstRecordList(sources, 'lineItems', 'line_items')
   const orderLines = firstRecordList(sources, 'orderLineOptions', 'order_line_options', 'orderLines', 'order_lines')
   const source = sources[sources.length - 1] || {}
@@ -122,6 +206,7 @@ function lineModels(sources, affectedQty) {
     partId: firstValue([source], 'partId', 'part_id'),
     partNo: firstText([source], 'partNo', 'part_no'),
     partName: firstText([source], 'partName', 'part_name'),
+    sourceEvidence: normalizeSupplierExceptionSourceEvidence(source, fallbackEvidence),
     unit: firstText([source], 'unit', 'unitName', 'unit_name'),
     quantity: affectedQty
   })
@@ -131,7 +216,8 @@ function lineModels(sources, affectedQty) {
   }
   if (!optionRows.length && Object.keys(fallback).length) optionRows.push(fallback)
   const options = optionRows.map((line, index) => {
-    const value = canonicalLine(line, index)
+    const isExceptionLine = sameLine(line, fallback) || firstValue([line], 'isExceptionMainDetail', 'is_exception_main_detail') === true
+    const value = canonicalLine(line, index, isExceptionLine ? fallback.sourceEvidence : undefined)
     return { ...value, label: lineLabel(value, index) }
   })
   const initialSource = negotiationLines.length
@@ -140,7 +226,8 @@ function lineModels(sources, affectedQty) {
         ? orderLines.filter((line) => firstValue([line], 'isExceptionMainDetail', 'is_exception_main_detail') === true).slice(0, 1)
         : optionRows.slice(0, 1))
   const initialLines = initialSource.map((line, index) => {
-    const canonical = canonicalLine(line, index)
+    const isExceptionLine = sameLine(line, fallback) || firstValue([line], 'isExceptionMainDetail', 'is_exception_main_detail') === true
+    const canonical = canonicalLine(line, index, isExceptionLine ? fallback.sourceEvidence : undefined)
     const option = options.find((item) => sameLine(item, line)) || options[0] || {}
     return {
       ...option,
@@ -151,6 +238,81 @@ function lineModels(sources, affectedQty) {
     }
   })
   return { options, initialLines }
+}
+
+export function supplierExceptionEvidenceValue(value, suffix = '', signed = false) {
+  if (value === undefined || value === null || value === '') return '-'
+  const text = String(value).trim()
+  if (!text) return '-'
+  if (signed && Number.isFinite(Number(text)) && Number(text) > 0 && !text.startsWith('+')) return `+${text}${suffix}`
+  return `${text}${suffix}`
+}
+
+function evidenceDimensionText(evidence = {}) {
+  return [
+    ['长', evidence.length],
+    ['宽', evidence.width],
+    ['高', evidence.height]
+  ]
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([label, value]) => `${label} ${value}`)
+    .join(' × ')
+}
+
+function evidenceToleranceText(get) {
+  const minusKg = get('toleranceMinusKg')
+  const plusKg = get('tolerancePlusKg')
+  if (minusKg !== undefined || plusKg !== undefined) {
+    const minus = minusKg === undefined ? '未提供' : supplierExceptionEvidenceValue(minusKg, ' KG')
+    const plus = plusKg === undefined ? '未提供' : supplierExceptionEvidenceValue(plusKg, ' KG')
+    return `少重 ${minus} · 多重 ${plus}`
+  }
+  const minusPercent = get('toleranceMinusPercent')
+  const plusPercent = get('tolerancePlusPercent')
+  if (minusPercent === undefined && plusPercent === undefined) return ''
+  const minus = minusPercent === undefined ? '未提供' : supplierExceptionEvidenceValue(minusPercent, '%')
+  const plus = plusPercent === undefined ? '未提供' : supplierExceptionEvidenceValue(plusPercent, '%')
+  return `少重 ${minus} · 多重 ${plus}`
+}
+
+function evidenceDisplayRow(line, index, fallback = {}) {
+  const value = record(line?.sourceEvidence)
+  const fallbackValue = record(fallback)
+  const get = (key) => value[key] !== undefined && value[key] !== null && value[key] !== '' ? value[key] : fallbackValue[key]
+  return {
+    key: line?.lineKey || line?.orderDetailId || `card-${index}`,
+    label: line ? (line.label || lineLabel(line, index)) : '异常重量/尺寸',
+    specification: get('specification'),
+    dimension: evidenceDimensionText({ length: get('length'), width: get('width'), height: get('height') }),
+    expectedWeight: get('expectedWeight'),
+    actualWeight: get('actualWeight'),
+    weightDifference: get('weightDifference'),
+    tolerance: evidenceToleranceText(get),
+    decision: get('decisionLabel') || get('serverDecision')
+  }
+}
+
+function evidenceDisplayRowHasValue(row = {}) {
+  return Boolean(
+    row.specification || row.dimension || row.expectedWeight !== undefined ||
+    row.actualWeight !== undefined || row.weightDifference !== undefined ||
+    row.tolerance || row.decision
+  )
+}
+
+export function supplierExceptionEvidenceRows(card = {}) {
+  const lineItems = list(card.lineItems)
+  const initialLineItems = list(card.initialLineItems)
+  const lines = lineItems.length ? lineItems : (initialLineItems.length ? initialLineItems : list(card.lineOptions))
+  const bindingDetailId = String(card.binding?.orderDetailId ?? '').trim()
+  const rows = lines.map((line, index) => {
+    const lineDetailId = String(line.orderDetailId ?? line.purchaseOrderDetailId ?? '').trim()
+    const isMainLine = lines.length === 1 || line.isExceptionMainDetail === true || Boolean(bindingDetailId && lineDetailId === bindingDetailId)
+    return evidenceDisplayRow(line, index, isMainLine ? card.sourceEvidence : {})
+  }).filter(evidenceDisplayRowHasValue)
+  if (rows.length) return rows
+  const row = evidenceDisplayRow(null, 0, card.sourceEvidence)
+  return evidenceDisplayRowHasValue(row) ? [row] : []
 }
 
 export function supplierExceptionSettlementMode(decision) {
@@ -206,7 +368,11 @@ function cardFromRow(row = {}, index = 0) {
   const archived = isArchived(sources, status)
   const actions = allowedActions(sources)
   const affectedQty = firstValue(sources, 'affectedQty', 'affected_qty')
-  const lines = lineModels(sources, affectedQty)
+  const sourceEvidence = [...sources].reverse().reduce(
+    (fallback, item) => normalizeSupplierExceptionSourceEvidence(item, fallback),
+    undefined
+  )
+  const lines = lineModels(sources, affectedQty, sourceEvidence)
   const collaborationModeValue = firstText(sources, 'collaborationMode', 'collaboration_mode')
   const collaborationMode = ['supplier_choice', 'rectification', 'deduction'].includes(collaborationModeValue)
     ? collaborationModeValue
@@ -229,6 +395,7 @@ function cardFromRow(row = {}, index = 0) {
     supplierName: firstText(sources, 'supplierName', 'supplier_name', 'counterpartyName', 'counterparty_name') || '当前供应商',
     affectedQty: affectedQty ?? '-',
     unit: firstText(sources, 'unit', 'unitName', 'unit_name'),
+    sourceEvidence,
     reason: firstText(sources, 'reason', 'description', 'remark') || '异常信息待核对',
     question: firstText(sources, 'question') || `请确认${orderLabel} ${orderNo}${partNo ? ` ${partNo}` : ''}的处理方案、影响数量、预计交期及金额调整。`,
     status,

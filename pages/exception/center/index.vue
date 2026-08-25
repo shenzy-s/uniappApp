@@ -41,6 +41,11 @@
           </view>
         </view>
 
+        <view v-if="exceptionsMayBeTruncated" class="limit-warning">
+          <uni-icons type="info" size="16" color="#b45309" />
+          <text>已显示最近 {{ EXCEPTION_LIST_LIMIT }} 条异常，接口未返回总数，可能还有更早记录；请填写项目号、模具号或零件号缩小范围。</text>
+        </view>
+
         <view class="panel status-pack-panel">
           <view class="panel-head">
             <view>
@@ -134,8 +139,8 @@
             <text class="pill primary">{{ currentQualityRepairId ? '已关联' : '待生成' }}</text>
           </view>
           <button v-if="currentQualityRepairId" class="primary-btn" @click="openQualityRepair(currentException, currentQualityRepairId)">进入品质异常处理</button>
-          <button v-else-if="canHandleException" class="primary-btn" :disabled="qualitySaving" @click="ensureQualityDispatch(currentException)">{{ qualitySaving ? '正在生成…' : '生成品质异常处理单' }}</button>
-          <text v-else class="quality-readonly-tip">当前账号可查看异常，但没有补生成品质处理单权限。</text>
+          <button v-else-if="canEnsureQualityDispatch" class="primary-btn" :disabled="qualitySaving" @click="ensureQualityDispatch(currentException)">{{ qualitySaving ? '正在生成…' : '生成品质异常处理单' }}</button>
+          <text v-else class="quality-readonly-tip">仅品质人员可补生成品质异常处理单。</text>
         </view>
 
         <view class="panel source-panel">
@@ -215,8 +220,8 @@
 import { computed, reactive, ref } from 'vue'
 import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
-import { exceptionApi } from '../api/quality/exception'
-import { authGuard, hasAnyPermission } from '../router/guard'
+import { EXCEPTION_LIST_LIMIT, exceptionApi } from '../api/quality/exception'
+import { authGuard, hasAnyRole } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
@@ -229,6 +234,7 @@ const qualitySaving = ref(false)
 const ready = ref(false)
 const timelineRows = ref([])
 const exceptions = ref([])
+const exceptionsMayBeTruncated = ref(false)
 
 const queryForm = reactive({
   projectNo: '',
@@ -275,7 +281,7 @@ const sourceDefinitions = [
 
 const currentException = computed(() => partState.exceptionHits?.[0] || exceptions.value?.[0] || null)
 const currentQualityRepairId = computed(() => currentException.value?.repairOrderId ?? currentException.value?.repair_order_id ?? '')
-const canHandleException = computed(() => hasAnyPermission(['production:exception:handle']))
+const canEnsureQualityDispatch = computed(() => hasAnyRole(['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']))
 const currentOwnerDept = computed(() => currentException.value?.ownerDept || '')
 const currentSourceLabel = computed(() => currentException.value?.sourceTypeLabel || currentException.value?.sourceType || '待识别')
 const currentExceptionDoc = computed(() => {
@@ -393,6 +399,7 @@ function openQualityRepair(item = {}, linkedRepairId = currentQualityRepairId.va
 async function ensureQualityDispatch(item = {}) {
   const id = Number(item.id || queryForm.exceptionId || 0)
   if (!id || qualitySaving.value) return
+  if (!canEnsureQualityDispatch.value) return toast.showToast('仅品质人员可生成品质异常处理单')
   qualitySaving.value = true
   try {
     const response = await exceptionApi.ensureQualityDispatch(id)
@@ -418,6 +425,7 @@ async function queryWorkbench(pageNo = 1) {
       const detail = detailRes.data || detailRes || {}
       Object.assign(partState, detail.partState || {})
       exceptions.value = detail.exceptionHits || detail.partState?.exceptionHits || []
+      exceptionsMayBeTruncated.value = false
     } else if (queryForm.moldNo || queryForm.partNo) {
       const stateRes = await exceptionApi.getPartState({
         projectNo: queryForm.projectNo || undefined,
@@ -446,9 +454,13 @@ async function loadExceptions() {
     keyword: queryForm.projectNo || undefined,
     moldNo: queryForm.moldNo || undefined,
     partNo: queryForm.partNo || undefined,
-    limit: 200,
+    limit: EXCEPTION_LIST_LIMIT,
   })
   exceptions.value = response.rows || []
+  const rawTotal = response.total ?? response.count
+  exceptionsMayBeTruncated.value = rawTotal !== undefined && rawTotal !== null
+    ? Number(rawTotal) > exceptions.value.length
+    : exceptions.value.length >= EXCEPTION_LIST_LIMIT
 }
 
 function resetPartState() {
@@ -520,6 +532,8 @@ function formatTime(value) {
 .page-paging { height:100%; }
 .workspace { padding:20rpx 24rpx 0; }
 .panel { margin-bottom:20rpx; padding:22rpx; border:2rpx solid #dbe5f1; border-radius:20rpx; background:#fff; box-shadow:0 10rpx 28rpx rgba(15,23,42,.04); }
+.limit-warning { display:flex; align-items:flex-start; margin-bottom:20rpx; padding:16rpx 18rpx; border:1rpx solid #fbbf24; border-radius:8rpx; background:#fffbeb; color:#92400e; font-size:22rpx; line-height:1.5; }
+.limit-warning text { flex:1; min-width:0; margin-left:10rpx; }
 .panel-head { display:flex; align-items:flex-start; justify-content:space-between; }
 .panel-title { display:block; color:#0f172a; font-size:31rpx; line-height:1.35; font-weight:900; }
 .panel-subtitle { display:block; margin-top:6rpx; color:#64748b; font-size:23rpx; line-height:1.45; }

@@ -69,6 +69,9 @@
             <text class="receive-tag">{{ receiveModeText(item) }}</text>
             <text :class="stageClass(item)">{{ display(item.currentStageLabel, '未开始') }}</text>
             <text v-if="item.deliveryRiskLabel" :class="riskClass(item)">{{ item.deliveryRiskLabel }}</text>
+            <text :class="delayStatusClass(item)">{{ item.isDelayed ? '已延期' : '未延期' }}</text>
+            <text v-if="item.isProgressBlocked" class="risk-tag danger">待处理异常 {{ item.openExceptionCount }}</text>
+            <text v-else-if="item.hasExceptionHistory" :class="exceptionHistoryTagClass(item)">异常历史 {{ item.exceptionHistoryCount }}</text>
           </view>
 
           <view class="metric-grid">
@@ -89,6 +92,19 @@
           <view class="quantity-box">
             <text>本厂：发 {{ number(factoryDelivery(item)) }} / 到 {{ number(factoryArrival(item)) }} / 入 {{ number(factoryInbound(item)) }} / 退 {{ number(supplierReturn(item)) }}</text>
             <text>委外：发 {{ number(outsourceDelivery(item)) }} / 外协收 {{ number(outsourceProcessor(item)) }} / 公司确 {{ number(outsourceCompany(item)) }}</text>
+          </view>
+
+          <view :class="['exception-summary', exceptionPanelTone(item)]">
+            <view class="exception-summary-head">
+              <text>异常与进度影响</text>
+              <text>{{ item.exceptionContextAvailable ? exceptionHistoryStatusText(item) : '信息暂不可用' }}</text>
+            </view>
+            <view v-if="item.exceptionContextAvailable" class="exception-metric-grid">
+              <view><text>{{ item.openExceptionCount }}</text><text>待处理异常</text></view>
+              <view><text>{{ number(item.openExceptionQuantity) }}</text><text>影响数量</text></view>
+              <view><text>{{ item.isDelayed ? '是' : '否' }}</text><text>是否延期</text></view>
+            </view>
+            <text v-else class="exception-unavailable">未能取得异常契约数据，请进入详情重试</text>
           </view>
 
           <view class="card-foot">
@@ -160,6 +176,57 @@
             <view class="info-row"><text>接单反馈</text><text>{{ display(detail.supplierConfirmRemark) }}</text></view>
           </view>
 
+          <view :class="['section-card', 'exception-panel', exceptionPanelTone(detail)]">
+            <view class="section-row">
+              <text class="section-title inline">异常与进度影响</text>
+              <text :class="exceptionHistoryTagClass(detail)">{{ exceptionHistoryStatusText(detail) }}</text>
+            </view>
+            <view v-if="detail.exceptionContextAvailable" class="exception-detail-grid">
+              <view><text>{{ detail.openExceptionCount }}</text><text>待处理异常</text></view>
+              <view><text>{{ number(detail.openExceptionQuantity) }}</text><text>影响数量</text></view>
+              <view><text>{{ (detail.openExceptionDetailIds || []).length }}</text><text>涉及明细</text></view>
+              <view><text>{{ detail.isDelayed ? '是' : '否' }}</text><text>是否延期</text></view>
+            </view>
+            <text v-else class="exception-unavailable detail-unavailable">异常影响数据加载失败，下拉刷新或重新进入后重试</text>
+          </view>
+
+          <view class="section-card exception-history-section">
+            <view class="section-row">
+              <text class="section-title inline">异常历史</text>
+              <text class="section-count">{{ detail.exceptionHistoryCount || 0 }} 条</text>
+            </view>
+            <view v-if="!detail.exceptionContextAvailable" class="inline-empty">异常历史暂不可用</view>
+            <view v-else-if="!(detail.exceptionHistory || []).length" class="inline-empty">无异常记录</view>
+            <template v-else>
+              <view
+                v-for="history in detail.exceptionHistory"
+                :key="exceptionHistoryKey(history)"
+                :class="['exception-history-row', { actionable: canOpenExceptionHistory(history) }]"
+                @click.stop="openExceptionHistory(history)"
+              >
+                <view class="exception-history-head">
+                  <view class="exception-history-title-wrap">
+                    <text class="exception-history-title">{{ exceptionHistoryTitle(history) }}</text>
+                    <text class="exception-history-no">{{ display(history.exceptionNo, '异常记录') }}</text>
+                  </view>
+                  <text :class="exceptionHistoryStatusClass(history)">{{ display(history.statusLabel, history.isResolved ? '已处理' : '待处理') }}</text>
+                </view>
+                <view class="exception-history-meta">
+                  <text>{{ display(history.source, '业务异常') }}</text>
+                  <text v-if="history.partNo">零件 {{ history.partNo }}</text>
+                  <text>{{ dateTimeText(history.archivedAt || history.occurredAt) }}</text>
+                </view>
+                <text v-if="history.description" class="exception-history-description">{{ history.description }}</text>
+                <text v-if="history.handlingResult" class="exception-history-result">处理结果：{{ history.handlingResult }}</text>
+                <view v-if="canOpenExceptionHistory(history)" class="exception-history-link">
+                  <text>查看异常详情</text>
+                  <uni-icons type="right" size="15" color="#2563eb" />
+                </view>
+              </view>
+            </template>
+            <text v-if="detail.exceptionHistoryTruncated" class="history-truncated">仅展示最近的异常历史</text>
+          </view>
+
           <view class="section-card">
             <view class="section-row">
               <text class="section-title inline">订单明细</text>
@@ -173,7 +240,7 @@
                   <text class="material-subtitle">{{ display(item.materialNo) }} · {{ display(item.specification) }}</text>
                 </view>
                 <view :class="detailStatusClass(item)">
-                  <text>{{ Number(item.delayFlag || 0) === 1 ? '延期' : `${number(item.supplierProgressPercent)}%` }}</text>
+                  <text>{{ detailRowStatusText(item) }}</text>
                 </view>
               </view>
               <view class="material-grid">
@@ -205,6 +272,13 @@ import { API_CODE_SUCCESS } from '../constants/app'
 import { useToast } from '../hooks/useToast'
 import { authGuard } from '../router/guard'
 import { purchaseOrderApi } from '../api/purchase/order'
+import {
+  mergePurchaseOrderExceptionImpact,
+  mergePurchaseOrderExceptionRows,
+  purchaseOrderDetailHasOpenException,
+  purchaseOrderExceptionImpact,
+  purchaseOrderExceptionRouteId
+} from '../api/purchase/orderCenterAdapter'
 
 const ACCESS_PERMISSIONS = ['purchase:order:list']
 const PAGE_SIZE = 20
@@ -282,6 +356,11 @@ function money(value) {
 function dateText(value) {
   const text = trim(value).replace('T', ' ')
   return text ? text.slice(0, 10) : '-'
+}
+
+function dateTimeText(value) {
+  const text = trim(value).replace('T', ' ')
+  return text ? text.slice(0, 16) : '-'
 }
 
 function pick(source, ...keys) {
@@ -390,6 +469,7 @@ function normalizeOrder(source = {}) {
     latestExpectedDate: pick(source, 'latestExpectedDate', 'latest_expected_date'),
     totalAmount: pick(source, 'totalAmount', 'total_amount'),
     orderedQuantity,
+    ...purchaseOrderExceptionImpact(source),
   }
 }
 
@@ -418,6 +498,14 @@ function resetDetail(payload = {}) {
   detailRows.value = (payload.detailList || payload.detail_list || payload.details || payload.rows || []).map(normalizeDetail)
 }
 
+function exceptionContextRows(response = {}) {
+  const payload = response.data || response || {}
+  if (Array.isArray(payload.orders)) return payload.orders
+  if (Array.isArray(payload.rows)) return payload.rows
+  if (Array.isArray(payload.data?.orders)) return payload.data.orders
+  return []
+}
+
 function buildQuery(pageNo, pageSize) {
   const query = { pageNum: pageNo, pageSize }
   const keyword = trim(queryForm.keyword)
@@ -436,20 +524,35 @@ async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
     return
   }
   loading.value = true
-  const response = await purchaseOrderApi.list(buildQuery(pageNo, pageSize))
-  loading.value = false
-  loaded.value = true
-  if (response.code !== API_CODE_SUCCESS) {
-    completePagingError(response.message)
-    toast.showErrorToast(response.message)
-    return
+  try {
+    const query = buildQuery(pageNo, pageSize)
+    const [response, exceptionResponse] = await Promise.all([
+      purchaseOrderApi.list(query),
+      purchaseOrderApi.exceptionContextList(query)
+    ])
+    loaded.value = true
+    if (response.code !== API_CODE_SUCCESS) {
+      completePagingError(response.message)
+      toast.showErrorToast(response.message)
+      return
+    }
+    const sourceRows = Array.isArray(response.rows)
+      ? response.rows
+      : (Array.isArray(response.data) ? response.data : (response.data?.rows || []))
+    const impactRows = Number(exceptionResponse.code) === API_CODE_SUCCESS
+      ? exceptionContextRows(exceptionResponse)
+      : []
+    const list = mergePurchaseOrderExceptionRows(sourceRows, impactRows).map(normalizeOrder)
+    total.value = Number(response.total ?? response.data?.total ?? list.length) || 0
+    completePaging(list, total.value, pageSize)
+  } catch (error) {
+    loaded.value = true
+    const message = error?.message || '加载采购订单失败'
+    completePagingError(message)
+    toast.showErrorToast(message)
+  } finally {
+    loading.value = false
   }
-  const sourceRows = Array.isArray(response.rows)
-    ? response.rows
-    : (Array.isArray(response.data) ? response.data : (response.data?.rows || []))
-  const list = sourceRows.map(normalizeOrder)
-  total.value = Number(response.total ?? response.data?.total ?? list.length) || 0
-  completePaging(list, total.value, pageSize)
 }
 
 function completePaging(list, totalCount, pageSize) {
@@ -503,24 +606,38 @@ async function openDetail(row = {}) {
   resetDetail(row)
   detailLoading.value = true
   detailPopup.value?.open?.('bottom')
-  const response = await purchaseOrderApi.detail(id)
-  if (response.code !== API_CODE_SUCCESS) {
-    detailLoading.value = false
-    toast.showErrorToast(response.message)
-    return
-  }
-  const payload = response.data || response || {}
-  resetDetail(payload)
-  if (!detailRows.value.length) {
-    const detailResponse = await purchaseOrderApi.detailList(id)
-    if (detailResponse.code === API_CODE_SUCCESS) {
-      const list = Array.isArray(detailResponse.rows)
-        ? detailResponse.rows
-        : (Array.isArray(detailResponse.data) ? detailResponse.data : (detailResponse.data?.rows || []))
-      detailRows.value = list.map(normalizeDetail)
+  try {
+    const [response, exceptionResponse] = await Promise.all([
+      purchaseOrderApi.detail(id),
+      purchaseOrderApi.exceptionContextDetail(row)
+    ])
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message)
+      return
     }
+    const payload = response.data || response || {}
+    const impactRow = Number(exceptionResponse.code) === API_CODE_SUCCESS
+      ? exceptionContextRows(exceptionResponse)[0]
+      : null
+    const cachedImpact = { ...detail }
+    resetDetail({
+      ...mergePurchaseOrderExceptionImpact(payload, impactRow || cachedImpact),
+      exceptionContextAvailable: Boolean(impactRow || cachedImpact.exceptionContextAvailable)
+    })
+    if (!detailRows.value.length) {
+      const detailResponse = await purchaseOrderApi.detailList(id)
+      if (detailResponse.code === API_CODE_SUCCESS) {
+        const list = Array.isArray(detailResponse.rows)
+          ? detailResponse.rows
+          : (Array.isArray(detailResponse.data) ? detailResponse.data : (detailResponse.data?.rows || []))
+        detailRows.value = list.map(normalizeDetail)
+      }
+    }
+  } catch (error) {
+    toast.showErrorToast(error?.message || '加载采购订单详情失败')
+  } finally {
+    detailLoading.value = false
   }
-  detailLoading.value = false
 }
 
 function closeDetail() {
@@ -536,7 +653,69 @@ function detailKey(item) {
 }
 
 function detailStatusClass(item = {}) {
-  return Number(item.delayFlag || 0) === 1 ? 'item-status danger' : 'item-status primary'
+  return detailRowHasOpenException(item) || Number(item.delayFlag || 0) === 1
+    ? 'item-status danger'
+    : 'item-status primary'
+}
+
+function detailRowHasOpenException(item = {}) {
+  return Boolean(detail.isProgressBlocked) && purchaseOrderDetailHasOpenException(detail, item)
+}
+
+function detailRowStatusText(item = {}) {
+  if (detailRowHasOpenException(item)) return '异常影响'
+  return Number(item.delayFlag || 0) === 1 ? '延期' : `${number(item.supplierProgressPercent)}%`
+}
+
+function delayStatusClass(item = {}) {
+  return item.isDelayed ? 'risk-tag danger' : 'risk-tag success'
+}
+
+function exceptionHistoryTagClass(item = {}) {
+  if (item.isProgressBlocked) return 'risk-tag danger'
+  if (['archived', 'resolved'].includes(item.exceptionHistoryStatus)) return 'risk-tag success'
+  return 'risk-tag'
+}
+
+function exceptionHistoryStatusText(item = {}) {
+  if (trim(item.exceptionHistoryStatusLabel)) return item.exceptionHistoryStatusLabel
+  if (item.hasOpenException) return `当前有 ${number(item.openExceptionCount)} 条异常待处理`
+  if (item.exceptionHistoryStatus === 'archived') return `曾发生 ${number(item.exceptionHistoryCount)} 条异常，已归档`
+  if (item.exceptionHistoryStatus === 'resolved') return `曾发生 ${number(item.exceptionHistoryCount)} 条异常，已处理`
+  if (item.hasExceptionHistory) return `曾发生 ${number(item.exceptionHistoryCount)} 条异常`
+  return '无异常记录'
+}
+
+function exceptionPanelTone(item = {}) {
+  if (!item.exceptionContextAvailable) return 'exception-unavailable-tone'
+  if (item.isProgressBlocked) return 'exception-active-tone'
+  if (item.isDelayed) return 'exception-delay-tone'
+  if (['archived', 'resolved'].includes(item.exceptionHistoryStatus)) return 'exception-resolved-tone'
+  return 'exception-clear-tone'
+}
+
+function exceptionHistoryKey(item = {}) {
+  return `${item.recordSource || 'exception'}-${item.exceptionId || item.exceptionNo || item.occurredAt || 'history'}`
+}
+
+function exceptionHistoryTitle(item = {}) {
+  return display(item.exceptionTypeLabel || item.exceptionType, '其他异常')
+}
+
+function exceptionHistoryStatusClass(item = {}) {
+  if (item.isArchived || item.isResolved) return 'item-status success'
+  return 'item-status danger'
+}
+
+function canOpenExceptionHistory(item = {}) {
+  return Boolean(purchaseOrderExceptionRouteId(item))
+}
+
+function openExceptionHistory(item = {}) {
+  const exceptionId = purchaseOrderExceptionRouteId(item)
+  if (!exceptionId) return
+  closeDetail()
+  uni.navigateTo({ url: `/pages/exception/detail?id=${encodeURIComponent(exceptionId)}` })
 }
 
 function progressPercent(item = {}) {
@@ -589,6 +768,21 @@ onShow(() => {
 .metric-grid text:first-child, .overview-grid text:first-child { font-weight: 700; font-size: 25rpx; }
 .metric-grid text:last-child, .overview-grid text:last-child { margin-top: 5rpx; color: #94a3b8; font-size: 21rpx; }
 .quantity-box { margin-top: 18rpx; padding: 18rpx; display: flex; flex-direction: column; gap: 8rpx; color: #475569; font-size: 23rpx; line-height: 1.45; background: #f8fafc; border-radius: 10rpx; }
+.exception-summary { margin-top: 16rpx; padding: 18rpx; border-left: 6rpx solid #94a3b8; background: #f8fafc; }
+.exception-summary-head, .exception-history-head, .exception-history-link { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.exception-summary-head text:first-child { flex-shrink: 0; color: #334155; font-size: 24rpx; font-weight: 700; }
+.exception-summary-head text:last-child { min-width: 0; color: #64748b; font-size: 22rpx; line-height: 1.4; text-align: right; overflow-wrap: anywhere; }
+.exception-metric-grid, .exception-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10rpx; margin-top: 14rpx; }
+.exception-metric-grid view, .exception-detail-grid view { min-width: 0; text-align: center; }
+.exception-metric-grid text, .exception-detail-grid text { display: block; overflow-wrap: anywhere; }
+.exception-metric-grid text:first-child, .exception-detail-grid text:first-child { color: #0f172a; font-size: 25rpx; font-weight: 700; }
+.exception-metric-grid text:last-child, .exception-detail-grid text:last-child { margin-top: 4rpx; color: #64748b; font-size: 20rpx; }
+.exception-unavailable { display: block; margin-top: 14rpx; color: #64748b; font-size: 22rpx; line-height: 1.5; }
+.exception-active-tone { border-left-color: #dc2626; background: #fff7f7; }
+.exception-delay-tone { border-left-color: #d97706; background: #fffbeb; }
+.exception-resolved-tone { border-left-color: #16a34a; background: #f6fef9; }
+.exception-clear-tone { border-left-color: #2563eb; }
+.exception-unavailable-tone { border-left-color: #94a3b8; }
 .card-foot { display: flex; justify-content: flex-end; align-items: center; gap: 6rpx; margin-top: 18rpx; color: #2563eb; font-size: 23rpx; }
 .state-card { margin: 20rpx 24rpx; display: flex; flex-direction: column; align-items: center; color: #64748b; }
 .empty-title { margin-top: 12rpx; font-weight: 600; }
@@ -615,6 +809,24 @@ onShow(() => {
 .section-title { display: block; margin-bottom: 16rpx; font-size: 28rpx; font-weight: 700; }
 .section-title.inline { margin-bottom: 0; }
 .section-count { color: #64748b; font-size: 23rpx; }
+.exception-panel { border-left: 6rpx solid #94a3b8; }
+.exception-panel.exception-active-tone { border-left-color: #dc2626; }
+.exception-panel.exception-delay-tone { border-left-color: #d97706; }
+.exception-panel.exception-resolved-tone { border-left-color: #16a34a; }
+.exception-panel.exception-clear-tone { border-left-color: #2563eb; }
+.exception-detail-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 22rpx; }
+.detail-unavailable { margin-top: 22rpx; }
+.exception-history-section { padding-bottom: 10rpx; }
+.exception-history-row { padding: 22rpx 0; border-bottom: 1rpx solid #e2e8f0; }
+.exception-history-row.actionable:active { background: #f8fafc; }
+.exception-history-title-wrap { min-width: 0; display: flex; flex-direction: column; }
+.exception-history-title { color: #172033; font-size: 25rpx; font-weight: 700; overflow-wrap: anywhere; }
+.exception-history-no { margin-top: 5rpx; color: #64748b; font-size: 21rpx; overflow-wrap: anywhere; }
+.exception-history-meta { display: flex; flex-wrap: wrap; gap: 8rpx 16rpx; margin-top: 14rpx; color: #64748b; font-size: 21rpx; line-height: 1.4; }
+.exception-history-description, .exception-history-result { display: block; margin-top: 12rpx; color: #475569; font-size: 23rpx; line-height: 1.55; overflow-wrap: anywhere; }
+.exception-history-result { color: #166534; }
+.exception-history-link { justify-content: flex-end; margin-top: 14rpx; color: #2563eb; font-size: 22rpx; }
+.history-truncated { display: block; padding: 18rpx 0 8rpx; color: #64748b; font-size: 21rpx; text-align: center; }
 .info-row { display: flex; justify-content: space-between; gap: 24rpx; padding: 15rpx 0; border-bottom: 1rpx solid #f1f5f9; font-size: 24rpx; }
 .info-row text:first-child { color: #64748b; }
 .info-row text:last-child { text-align: right; }
