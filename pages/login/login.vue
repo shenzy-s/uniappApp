@@ -126,7 +126,11 @@ import { useUserStore } from "../../store/user";
 import { useToast } from "../../hooks/useToast";
 import { STORAGE_KEY_TOKEN, STORAGE_KEY_USER_INFO } from "../../constants/app";
 import { consumePendingScanWorkOrderUrl } from "../../utils/scanWorkOrder";
-import { resolveLoginLandingPage, syncAiLandingRoleState } from "../../utils/aiLandingPage";
+import {
+    resolveLoginLandingPage,
+    resolveStackedLoginLandingPage,
+    syncAiLandingRoleState,
+} from "../../utils/aiLandingPage";
 import { isPressCollectionUser, resolvePostLoginUrl } from "../../utils/roleHome";
 
 const REMEMBER_LOGIN_KEY = "remember_login_credentials";
