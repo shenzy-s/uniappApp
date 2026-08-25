@@ -9,9 +9,9 @@
         <text class="chat-title">班组长AI对话</text>
         <text class="chat-subtitle">待办事项 / 订单中心 / 新对话</text>
       </view>
-      <button class="icon-btn" :disabled="queueLoading" @click="loadRoleQueue">
-        <uni-icons type="refreshempty" size="20" color="#334155" />
-      </button>
+      <view class="head-actions">
+        <agent-notification-bell role-resident="production_leader" />
+      </view>
     </view>
 
     <view class="mode-tabs">
@@ -347,6 +347,7 @@ onShow(() => {
 <style scoped>
 .page { height: calc(100vh - 44px); min-height: 0; overflow: hidden; background: #f3f7fb; color: #0f172a; box-sizing: border-box; }
 .chat-head { position: fixed; left: 0; right: 0; top: 44px; z-index: 80; height: 102rpx; padding: 0 18rpx; display: flex; align-items: center; gap: 18rpx; background: #fff; border-bottom: 1rpx solid #dbe5f0; box-sizing: border-box; }
+.head-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8rpx; margin-left: auto; }
 .icon-btn { width: 64rpx; height: 64rpx; padding: 0; border: 0; border-radius: 14rpx; background: #eff6ff; display: flex; align-items: center; justify-content: center; }
 .icon-btn::after, .mode-tab::after, .small-btn::after, .query-btn::after, .send::after, .conversation-prompt-chip::after, .drawer-link::after, .session-delete::after { border: 0; }
 .menu-btn { background: transparent; }
