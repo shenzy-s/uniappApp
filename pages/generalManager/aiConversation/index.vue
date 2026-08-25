@@ -1123,6 +1123,15 @@ const priceApprovalTodoPending = computed(() => (
 const erpApprovalWorkflowRows = computed(() => approvalWorkflowRows(priceApprovalDetail.value))
 const erpApprovalDetailSections = computed(() => approvalBusinessDetailSections(priceApprovalDetail.value, priceApprovalDetailRows.value))
 const erpApprovalActions = computed(() => normalizedPriceApprovalDetail.value.actions)
+const outsourceApprovalPricingReady = computed(() => {
+  if (normalizedPriceApprovalDetail.value.businessType !== 'outsource_order') return true
+  return priceApprovalDetailRows.value.some((row) => [
+    row.schedulingReferenceAmount, row.scheduling_reference_amount,
+    row.buyerQuoteAmount, row.buyer_quote_amount,
+    row.quoteTotalPrice, row.quote_total_price,
+    row.finalDealAmount, row.final_deal_amount,
+  ].some((value) => value !== undefined && value !== null && value !== ''))
+})
 const canApproveErpApproval = computed(() => (
   isPriceApprovalTodoDetail.value
     ? priceApprovalTodoPending.value && normalizedPriceApprovalDetail.value.summary.canApprove !== false
@@ -1138,6 +1147,7 @@ const canSubmitPriceApproval = computed(() => {
   return !priceApprovalDetailLoading.value
     && !priceApprovalActionLoading.value
     && !priceApprovalDetailError.value
+    && outsourceApprovalPricingReady.value
     && isValidPriceApprovalTodoId(detail.todoId || detail.taskId || detail.requestId)
     && (canApproveErpApproval.value || canRejectErpApproval.value)
 })
@@ -2325,7 +2335,17 @@ function approvalDetailFields(section = {}, row = {}) {
       value: displayApprovalValue(approvalColumnValue(row, firstText(column.key)))
     }))
     .filter((field) => field.key && field.value !== '-')
-  if (fields.length) return fields.slice(0, 8)
+  if (fields.length) {
+    if (normalizedPriceApprovalDetail.value.businessType === 'outsource_order') {
+      const preferredKeys = new Set([
+        'moldCode', 'materialNo', 'quantity',
+        'schedulingReferenceAmount', 'buyerQuoteAmount', 'quoteTotalPrice', 'finalDealAmount'
+      ])
+      const preferred = fields.filter((field) => preferredKeys.has(field.key))
+      if (preferred.length) return preferred
+    }
+    return fields.slice(0, 8)
+  }
   return [
     { key: 'materialNo', label: '编码', value: firstText(row.materialNo, row.material_no, '-') },
     { key: 'materialMark', label: '材质', value: firstText(row.materialMark, row.material_mark, '-') },

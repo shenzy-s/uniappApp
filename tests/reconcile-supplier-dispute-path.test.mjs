@@ -46,6 +46,45 @@ test('pending supplier line dispute keeps the current amount and calculates the 
   assert.equal(comparison.pending, true)
 })
 
+test('line dispute before amount starts from the post-deduction current final for material and outsource rows', () => {
+  for (const bizType of ['material', 'part_outsource', 'process_outsource']) {
+    const context = {
+      statement: {
+        bizType,
+        amountWithTax: 1479.21,
+        adjustmentAmount: 17.98,
+        invoiceAmount: 1461.23
+      },
+      details: [{ id: 1, ledgerId: 11, purchaseType: bizType, amountWithTax: 1479.21, adjustmentAmount: 17.98 }],
+      disputes: [{
+        id: 9,
+        status: 'submitted',
+        reason: '扣款后金额仍需复核',
+        detailItems: [{
+          detailId: 1,
+          originalAmountWithTax: 1479.21,
+          requestedFinalAmount: 1402,
+          reason: '扣款后金额仍需复核'
+        }]
+      }],
+      adjustmentBreakdown: [{ kind: 'exception_deduction', amount: 17.98, ledgerId: 11 }]
+    }
+    const row = context.details[0]
+    const line = utility.reconcileDisputeLineComparison(context, row)
+    assert.equal(utility.reconcileDetailCurrentAmount(context, row), 1461.23, bizType)
+    assert.equal(line.sourceOriginalAmount, 1479.21, bizType)
+    assert.equal(line.originalAmount, 1461.23, bizType)
+    assert.equal(line.proposedAmount, 1402, bizType)
+    assert.equal(line.effectiveAmount, 1461.23, bizType)
+    assert.equal(line.differenceAmount, -59.23, bizType)
+
+    const statement = utility.reconcileDisputeStatementComparison(context)
+    assert.equal(statement.beforeAmount, 1461.23, bizType)
+    assert.equal(statement.proposedAmount, 1402, bizType)
+    assert.equal(statement.differenceAmount, -59.23, bizType)
+  }
+})
+
 test('accepted supplier line dispute exposes before, after and the effective amount', () => {
   const comparison = utility.reconcileDisputeStatementComparison(detailContext({
     status: 'accepted',
@@ -366,6 +405,7 @@ test('supplier submission reads continuation and sends revision scope attachment
 })
 
 test('all supplier dispute stages render the same before-after evidence and red warning', () => {
+  assert.match(purchasePage, /function reconcilePreviewRowAmount\(row = \{\}\) \{[\s\S]*?reconcileDetailCurrentAmount\(normalizedReconcilePreview\.value, row\)/)
   assert.match(supplierPage, /整单期望最终金额（选填）[\s\S]*?异议后对账金额[\s\S]*?提交值就是异议后的最终金额/)
   assert.match(supplierPage, /异议前对账金额[\s\S]*?当前生效金额[\s\S]*?处理结果/)
   assert.match(purchasePage, /reconcilePreviewDisputeComparison[\s\S]*?异议前[\s\S]*?当前生效/)

@@ -41,7 +41,7 @@ export const agentNotificationApi = {
         since_id: 0,
         limit: safeLimit,
         role_resident: roleResident
-      })}`, null, { service: 'agent' })
+      })}`, null, { service: 'erp' })
       if (Number.isFinite(Number(payload?.code)) && Number(payload.code) !== API_CODE_SUCCESS) {
         throw new Error(payload?.msg || payload?.message || '读取 AI 通知失败')
       }
@@ -54,7 +54,7 @@ export const agentNotificationApi = {
 
   async markRead(notificationId) {
     try {
-      const payload = await http.post(`/api/ai/agent-notification/${encodeURIComponent(notificationId)}/read`, null, { service: 'agent' })
+      const payload = await http.post(`/api/ai/agent-notification/${encodeURIComponent(notificationId)}/read`, null, { service: 'erp' })
       if (Number.isFinite(Number(payload?.code)) && Number(payload.code) !== API_CODE_SUCCESS) {
         throw new Error(payload?.msg || payload?.message || '通知标记已读失败')
       }
@@ -67,7 +67,9 @@ export const agentNotificationApi = {
 
   async markAllRead(roleResident) {
     try {
-      const payload = await http.post('/api/ai/agent-notification/read-all', { role_resident: roleResident }, { service: 'agent' })
+      const payload = await http.post(`/api/ai/agent-notification/read-all${queryString({
+        role_resident: roleResident
+      })}`, null, { service: 'erp' })
       if (Number.isFinite(Number(payload?.code)) && Number(payload.code) !== API_CODE_SUCCESS) {
         throw new Error(payload?.msg || payload?.message || '全部标记已读失败')
       }

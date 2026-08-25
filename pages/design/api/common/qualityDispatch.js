@@ -1,5 +1,10 @@
 import { API_CODE_SUCCESS } from '../../constants/app'
-import { http } from '../request'
+import { qualityRepairApi } from '../../../exception/api/quality/repair'
+
+// 兼容入口复用统一封装；其 Web 同源契约仍为：
+// /system/repair/${encodeURIComponent(repairOrderId)}/quality/context
+// /system/repair/${encodeURIComponent(repairOrderId)}/quality/solution
+// /system/repair/${encodeURIComponent(repairOrderId)}/quality/confirm
 
 function normalizeCode(payload = {}) {
   const value = Number(payload?.code ?? API_CODE_SUCCESS)
@@ -28,8 +33,8 @@ function failure(error, fallback) {
 export const qualityDispatchApi = {
   async getContext(repairOrderId) {
     try {
-      const payload = await http.get(`/system/repair/${encodeURIComponent(repairOrderId)}/quality/context`)
-      return success(payload, '品质分发详情读取成功')
+      const data = await qualityRepairApi.getContext(repairOrderId)
+      return { code: API_CODE_SUCCESS, message: '品质分发详情读取成功', data }
     } catch (error) {
       return failure(error, '品质分发详情读取失败')
     }
@@ -37,7 +42,7 @@ export const qualityDispatchApi = {
 
   async submitSolution(repairOrderId, data = {}) {
     try {
-      const payload = await http.post(`/system/repair/${encodeURIComponent(repairOrderId)}/quality/solution`, data)
+      const payload = await qualityRepairApi.submitSolution(repairOrderId, data)
       return success(payload, '解决方法提交成功')
     } catch (error) {
       return failure(error, '解决方法提交失败')
@@ -46,7 +51,7 @@ export const qualityDispatchApi = {
 
   async confirm(repairOrderId, data = {}) {
     try {
-      const payload = await http.post(`/system/repair/${encodeURIComponent(repairOrderId)}/quality/confirm`, data)
+      const payload = await qualityRepairApi.confirm(repairOrderId, data)
       return success(payload, '方案确认成功')
     } catch (error) {
       return failure(error, '方案确认失败')

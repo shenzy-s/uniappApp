@@ -25,7 +25,7 @@ test('mobile statement generation follows central workflow authority', () => {
   assert.doesNotMatch(page, /approverPreference|saveApproverPreference|approverOverrides/)
   assert.doesNotMatch(api, /\/reconcile\/statement\/approval-preference/)
   assert.match(page, /moldId: isMoldBatch \? Number\(candidateFilters\.moldId\) : null/)
-  assert.match(page, /assemblyId: isMoldBatch \? Number\(candidateFilters\.assemblyId\) : null/)
+  assert.match(page, /assemblyId: isMoldBatch && showCandidateAssemblyFields\.value \? Number\(candidateFilters\.assemblyId\) : null/)
   assert.doesNotMatch(page, /function buildGeneratePayload\(\)[\s\S]*?assemblyStatus:/)
   assert.match(page, /remark: generateForm\.remark \?\? null/)
   assert.match(page, /:disabled="previewLoading \|\| !selectedCandidateRows\.length"/)

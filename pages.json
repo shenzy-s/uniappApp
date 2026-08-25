@@ -803,6 +803,12 @@
           }
         },
         {
+          "path": "quality-repair/index",
+          "style": {
+            "navigationBarTitleText": "品质异常处理"
+          }
+        },
+        {
           "path": "design-change/index",
           "style": {
             "navigationBarTitleText": "设变申请"
@@ -954,6 +960,12 @@
           "path": "modify-delivery",
           "style": {
             "navigationBarTitleText": "修改发货单"
+          }
+        },
+        {
+          "path": "rejection-records",
+          "style": {
+            "navigationBarTitleText": "供应商拒收记录"
           }
         }
       ]

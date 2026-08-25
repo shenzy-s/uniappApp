@@ -43,6 +43,21 @@ function parsePayload(data) {
   }
 }
 
+function responseFilename(headers = {}, fallback = '') {
+  const disposition = headers?.get?.('content-disposition')
+    || headers?.['content-disposition']
+    || headers?.['Content-Disposition']
+    || ''
+  const encoded = String(disposition).match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded)
+    } catch (error) {}
+  }
+  const plain = String(disposition).match(/filename="?([^";]+)"?/i)?.[1]
+  return String(plain || fallback || '').trim()
+}
+
 function downloadFile(path, options = {}) {
   const url = path.startsWith('http') ? path : buildUrl(path)
   const method = String(options.method || 'POST').toUpperCase()
@@ -60,7 +75,11 @@ function downloadFile(path, options = {}) {
       xhr.onload = async () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           const tempFilePath = URL.createObjectURL(xhr.response)
-          resolve({ tempFilePath, fileName: options.fileName || `statement_export_${Date.now()}.xlsx`, isObjectUrl: true })
+          resolve({
+            tempFilePath,
+            fileName: responseFilename({ 'content-disposition': xhr.getResponseHeader('content-disposition') }, options.fileName) || `statement_export_${Date.now()}.xlsx`,
+            isObjectUrl: true,
+          })
           return
         }
         let message = `file export failed (${xhr.status || 'unknown'})`
@@ -87,7 +106,7 @@ function downloadFile(path, options = {}) {
       timeout: TIMEOUT,
       success: (res) => {
         if (Number(res.statusCode) >= 200 && Number(res.statusCode) < 300 && res.data) {
-          resolve({ data: res.data, fileName: options.fileName || `statement_export_${Date.now()}.xlsx` })
+          resolve({ data: res.data, fileName: responseFilename(res.header, options.fileName) || `statement_export_${Date.now()}.xlsx` })
           return
         }
         reject(new Error(`file export failed (${res.statusCode || 'unknown'})`))

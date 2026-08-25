@@ -4,7 +4,7 @@
       <view class="progress-title-wrap">
         <uni-icons :type="progress.state === 'completed' ? 'checkbox-filled' : progress.state === 'failed' ? 'close' : 'upload'" size="19" :color="progress.state === 'failed' ? '#b91c1c' : '#2563eb'" />
         <view class="progress-title-copy">
-          <text class="progress-title">{{ progress.state === 'completed' ? '图纸处理完成' : progress.state === 'failed' ? '图纸处理失败' : '图纸处理中' }}</text>
+          <text class="progress-title">{{ progress.state === 'completed' ? '图纸处理完成' : progress.state === 'failed' ? '图纸处理未完成' : '图纸处理中' }}</text>
           <text class="progress-file">{{ progress.fileName }}</text>
         </view>
       </view>

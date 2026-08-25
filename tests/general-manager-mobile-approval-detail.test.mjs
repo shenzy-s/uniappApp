@@ -134,4 +134,8 @@ test('总经理委外下单审批不会被强制路由成价格审批', () => {
   assert.match(page, /const selectedIdentity = buildPriceApprovalDetailPayload\(selectedPriceApproval\.value\)/)
   assert.match(page, /businessType: firstText\(detail\.businessType, selectedIdentity\.businessType\)/)
   assert.doesNotMatch(page, /profile: 'general_manager_price'/)
+  for (const field of ['schedulingReferenceAmount', 'buyerQuoteAmount', 'quoteTotalPrice', 'finalDealAmount']) {
+    assert.match(page, new RegExp(field))
+  }
+  assert.match(page, /outsourceApprovalPricingReady/)
 })

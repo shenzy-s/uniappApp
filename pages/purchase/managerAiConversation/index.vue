@@ -20,6 +20,18 @@
             <text class="view-title">采购主管待办事项</text>
           </view>
 
+          <purchase-manager-exception-workbench
+            :items="managerExceptionRows"
+            :archived-items="managerExceptionArchivedRows"
+            :launch-orders="managerExceptionLaunchOrders"
+            :loading="managerExceptionLoading"
+            :error="managerExceptionError"
+            :warning="managerExceptionWarning"
+            :submitting-key="managerExceptionSubmittingKey"
+            @refresh="loadManagerExceptionTodos()"
+            @submit="submitManagerExceptionApproval"
+          />
+
           <view class="panel web-todo-panel">
             <view class="panel-head">
               <view class="panel-heading-copy"><text class="panel-title">审批工具</text><text class="panel-subtitle">{{ approvalRows.length ? `${approvalRows.length} 项待处理审批` : '采购主管审批暂无待处理审批' }}</text></view>
@@ -469,7 +481,7 @@
             <view :class="['reconcile-chain-summary', { 'reconcile-chain-summary--disputed': reconcilePreviewRowDispute(reconcileChainRow || {}) }]">
               <view><text>物料/零件</text><text>{{ reconcileChainSubject }}</text></view>
               <view><text>模具/组装</text><text>{{ reconcileChainMoldAssembly }}</text></view>
-              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '含税金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
+              <view><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount ? '调整前金额' : '当前最终金额' }}</text><text>{{ reconcileChainAmount }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.hasAmount"><text>异议后金额</text><text>{{ formatReconcileAmount(reconcilePreviewRowDispute(reconcileChainRow || {}).proposedAmount, reconcilePreviewCurrency(reconcileChainRow || {})) }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})"><text>异议状态</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).statusLabel }}</text></view>
               <view v-if="reconcilePreviewRowDispute(reconcileChainRow || {})?.reason"><text>异议说明</text><text>{{ reconcilePreviewRowDispute(reconcileChainRow || {}).reason }}</text></view>
@@ -512,7 +524,7 @@
       </view>
     </uni-popup>
 
-    <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>采购明细</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
+    <uni-popup ref="approvalPopup" type="bottom"><view class="detail-popup"><view class="popup-head"><view><text>ERP审批详情</text><text>{{ selectedApproval ? approvalNo(selectedApproval) : '' }}</text></view><button @click="closeApprovalDetail"><uni-icons type="closeempty" size="22" color="#64748b" /></button></view><scroll-view scroll-y class="detail-scroll"><view v-if="detailLoading" class="state-card">正在从 ERP 读取审批详情...</view><view v-else><view v-if="actionError" class="state-card error">{{ actionError }}</view><view v-if="approvalDetailEntries.length" class="detail-grid"><view v-for="entry in approvalDetailEntries" :key="entry.key"><text>{{ entry.label }}</text><text>{{ entry.value }}</text></view></view><view v-if="outsourceApprovalPricing" class="outsource-pricing-wrap"><text class="detail-section-title">委外价格审批依据（内部可见）</text><OutsourcePricingDetail :data="outsourceApprovalPricing" /></view><view v-else-if="isOutsourceApprovalRow(selectedApproval || {}) && outsourceApprovalPricingError" class="state-card error">{{ outsourceApprovalPricingError }}</view><button class="material-detail-entry" @click="openPurchaseDetails"><view class="material-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view><view class="material-entry-copy"><text>采购明细</text><text>{{ approvalMaterialCount ? `共 ${approvalMaterialCount} 条，点击查看` : '点击查看采购物料' }}</text></view><uni-icons type="right" size="17" color="#94a3b8" /></button><view v-if="approvalNodes.length" class="detail-rows"><text class="detail-section-title">流程节点</text><view v-for="(node, index) in approvalNodes" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ workflowNodeTitle(node) }}</text><text :class="['flow-status', workflowStatusTone(node)]">{{ workflowStatusLabel(node) }}</text></view><text class="workflow-detail-meta">{{ workflowNodeMeta(node) }}</text></view></view><view v-if="approvalRecords.length" class="detail-rows"><text class="detail-section-title">审批历史</text><view v-for="(record, index) in approvalRecords" :key="index" class="detail-row workflow-detail-row"><view class="workflow-detail-head"><text>{{ approvalRecordTitle(record) }}</text><text :class="['flow-status', workflowStatusTone(record)]">{{ workflowStatusLabel(record) }}</text></view><text class="workflow-detail-meta">{{ approvalRecordMeta(record) }}</text><text v-if="approvalRecordComment(record)" class="workflow-comment">意见：{{ approvalRecordComment(record) }}</text></view></view><textarea v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" v-model="approvalComment" class="approval-comment" auto-height maxlength="500" :placeholder="commentRequired ? '审批意见（必填）' : '审批意见'" /></view></scroll-view><view v-if="hasApprovalAction('approve') || hasApprovalAction('reject')" class="approval-actions"><button v-if="hasApprovalAction('reject')" class="reject-btn" :disabled="approvalActionDisabled" @click="submitApproval('reject')">驳回</button><button v-if="hasApprovalAction('approve')" class="approve-btn" :disabled="approvalActionDisabled" @click="submitApproval('approve')">{{ actionLoading ? '提交中...' : '通过' }}</button></view><view v-else class="state-card empty">该任务当前没有可执行的 ERP 审批动作。</view></view></uni-popup>
 
     <uni-popup ref="approvalMaterialPopup" type="bottom">
       <view class="material-detail-popup">
@@ -521,6 +533,11 @@
           <button @click="approvalMaterialPopup?.close()"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
         </view>
         <scroll-view scroll-y class="material-detail-scroll">
+          <view v-if="outsourceApprovalPricing" class="outsource-pricing-wrap">
+            <text class="detail-section-title">委外价格审批依据（内部可见）</text>
+            <OutsourcePricingDetail :data="outsourceApprovalPricing" />
+          </view>
+          <view v-else-if="outsourceApprovalPricingError" class="state-card error">{{ outsourceApprovalPricingError }}</view>
           <view v-if="!approvalMaterialCount" class="state-card empty">当前审批单暂未返回采购明细。</view>
           <template v-else>
             <view class="purchase-summary-grid">
@@ -554,6 +571,7 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
 import { purchaseManagerAiConversationApi } from '../api/purchase/managerAiConversation'
+import { purchaseAiWorkbenchApi } from '../api/purchase/aiWorkbench'
 import {
   isProcurementProjectSessionSummary,
   procurementProjectTreeApi
@@ -596,6 +614,7 @@ import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmount
 import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
 import ProcurementS10StatusPopup from '../../../components/ai/ProcurementS10StatusPopup.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import PurchaseManagerExceptionWorkbench from '../../../components/purchase-manager-exception-workbench/purchase-manager-exception-workbench.vue'
 import {
   reconcileConversationNavigationApi,
   reconcileStatementReferenceKey
@@ -615,6 +634,7 @@ import {
 } from '../utils/reconcileCandidate'
 import {
   latestReconcileDispute,
+  reconcileDetailCurrentAmount,
   reconcileDisputeLineComparison,
   reconcileDisputeStatementComparison,
   reconcileWholeStatementRequestedFinalAmount
@@ -628,6 +648,8 @@ import {
   reconcileDocumentChainNodeTitle
 } from '../utils/reconcileDocumentChain'
 import { reconcileWorkflowErrorMessage } from '../utils/reconcileWorkflowApproval'
+import { entrustInquiryApi } from '@/api/entrust/inquiry'
+import OutsourcePricingDetail from '@/components/entrust/OutsourcePricingDetail.vue'
 
 const PAGE_MODE = Object.freeze({ TODO: 'todo', ORDER: 'order', CHAT: 'chat' })
 const modeItems = [
@@ -652,7 +674,10 @@ const purchaseManagerPromptGroups = [
   {
     title: '金额与费用查询',
     prompts: [
-      '查询 M250238 项目总金额'
+      '查询 M250238 项目总金额',
+      '查询 M250238-P4 采购费用',
+      '查询 M250238-P4 U2-13 成本价',
+      '查看 M250238-P4 U2-13 成本明细'
     ]
   },
   {
@@ -679,6 +704,7 @@ const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
   todoOnly: true
 })
 const PURCHASE_WORKBENCH_MAX_PAGE_COUNT = 10
+const MANAGER_EXCEPTION_REFRESH_INTERVAL = 12 * 1000
 const toast = useToast()
 const {
   projectTree,
@@ -714,6 +740,18 @@ const approvalRows = ref([])
 const approvalLoading = ref(false)
 const approvalError = ref('')
 const approvalErrorCode = ref('')
+const managerExceptionRows = ref([])
+const managerExceptionArchivedRows = ref([])
+const managerExceptionLaunchOrders = ref([])
+const managerExceptionLoading = ref(false)
+const managerExceptionError = ref('')
+const managerExceptionWarning = ref('')
+const managerExceptionSubmittingKey = ref('')
+let managerExceptionRefreshing = false
+let managerExceptionPollTimer = null
+let managerExceptionAuthorized = false
+let managerExceptionPageVisible = false
+let managerExceptionConfirming = false
 const roleTaskRows = ref([])
 const roleTaskLoading = ref(false)
 const roleTaskError = ref('')
@@ -785,6 +823,8 @@ const partStatusPopup = ref(null)
 const s10StatusPopup = ref(null)
 const selectedApproval = ref(null)
 const approvalDetail = ref({})
+const outsourceApprovalPricing = ref(null)
+const outsourceApprovalPricingError = ref('')
 const approvalInteraction = ref({})
 const approvalComment = ref('')
 const detailLoading = ref(false)
@@ -939,7 +979,9 @@ const reconcileChainMoldAssembly = computed(() => [
   firstText(reconcileChainRow.value?.assemblyNo, reconcileChainRow.value?.assembly_no)
 ].filter(Boolean).join(' / ') || '-')
 const reconcileChainAmount = computed(() => formatReconcileAmount(
-  reconcileChainRow.value?.amountWithTax ?? reconcileChainRow.value?.amount_with_tax ?? 0,
+  reconcilePreviewRowDispute(reconcileChainRow.value || {})?.hasAmount
+    ? reconcilePreviewRowDispute(reconcileChainRow.value || {}).originalAmount
+    : reconcilePreviewRowAmount(reconcileChainRow.value || {}),
   reconcilePreviewCurrency(reconcileChainRow.value || {})
 ))
 const reconcileChainFlowLabel = computed(() => reconcileChainNodes.value.map(reconcileChainNodeTitle).join(' → '))
@@ -1179,6 +1221,7 @@ const approvalActionDisabled = computed(() => (
   detailLoading.value ||
   actionLoading.value ||
   detailStale.value ||
+  (isOutsourceApprovalRow(selectedApproval.value || {}) && (!outsourceApprovalPricing.value || outsourceApprovalPricingError.value)) ||
   (approvalVersionRequired.value && !approvalVersion.value) ||
   !canOpenApproval(selectedApproval.value || {})
 ))
@@ -2735,7 +2778,8 @@ function reconcilePreviewRowTitle(row = {}) {
   )
 }
 function reconcilePreviewRowAmount(row = {}) {
-  return Number(row.amountWithTax ?? row.amount_with_tax) || 0
+  return reconcileDetailCurrentAmount(normalizedReconcilePreview.value, row)
+    ?? (Number(row.amountWithTax ?? row.amount_with_tax) || 0)
 }
 function reconcilePreviewRowDispute(row = {}) {
   return reconcileDisputeLineComparison(normalizedReconcilePreview.value, row)
@@ -3362,8 +3406,115 @@ async function loadPurchaseWorkbenchRows() {
     workbenchLoading.value = false
   }
 }
+async function loadManagerExceptionTodos(options = {}) {
+  const silent = options.silent === true
+  if (managerExceptionRefreshing || (silent && managerExceptionSubmittingKey.value && options.force !== true)) return false
+  managerExceptionRefreshing = true
+  if (!silent) managerExceptionLoading.value = true
+  try {
+    const [todoResult, optionResult] = await Promise.allSettled([
+      purchaseAiWorkbenchApi.listProductionExceptionTodos(),
+      purchaseAiWorkbenchApi.listProductionExceptionLaunchOptions()
+    ])
+
+    if (todoResult.status === 'fulfilled' && todoResult.value?.code === API_CODE_SUCCESS) {
+      managerExceptionRows.value = normalizeList(todoResult.value.data?.items)
+      managerExceptionArchivedRows.value = normalizeList(todoResult.value.data?.archivedItems)
+      managerExceptionError.value = ''
+    } else if (!silent) {
+      managerExceptionError.value = todoResult.status === 'rejected'
+        ? (todoResult.reason?.message || '供应商异常待办读取失败，请重试。')
+        : (todoResult.value?.message || '供应商异常待办读取失败，请重试。')
+    }
+
+    if (optionResult.status === 'fulfilled' && optionResult.value?.code === API_CODE_SUCCESS) {
+      managerExceptionLaunchOrders.value = normalizeList(optionResult.value.data?.orders)
+      managerExceptionWarning.value = ''
+    } else {
+      managerExceptionWarning.value = '可调整的供应商/采购单读取失败，当前审批仅可保留原业务绑定。'
+    }
+    return todoResult.status === 'fulfilled' && todoResult.value?.code === API_CODE_SUCCESS
+  } finally {
+    if (!silent) managerExceptionLoading.value = false
+    managerExceptionRefreshing = false
+  }
+}
+
+function managerExceptionConfirmation(card = {}, payload = {}) {
+  const exceptionNo = card.exceptionNo || card.exceptionId || '当前异常'
+  if (payload.approvalDecision === 'reject') {
+    return `确认驳回异常单 ${exceptionNo}？驳回后将返回采购处理阶段。`
+  }
+  const amount = payload.approvedAmount === undefined
+    ? '沿用采购确认金额'
+    : `${card.currency || 'CNY'} ${Number(payload.approvedAmount).toFixed(2)}`
+  return `确认批准异常单 ${exceptionNo}？核准金额：${amount}`
+}
+
+function showManagerExceptionConfirm(content) {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '确认提交异常审批',
+      content,
+      confirmText: '确认提交',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result.confirm)),
+      fail: () => resolve(false)
+    })
+  })
+}
+
+async function submitManagerExceptionApproval({ key, card, payload }) {
+  if (managerExceptionSubmittingKey.value || managerExceptionConfirming) return
+  managerExceptionConfirming = true
+  const confirmed = await showManagerExceptionConfirm(managerExceptionConfirmation(card, payload))
+  managerExceptionConfirming = false
+  if (!confirmed) return
+  managerExceptionSubmittingKey.value = key
+  try {
+    const result = await purchaseAiWorkbenchApi.submitProductionExceptionApproval(payload)
+    if (result.code !== API_CODE_SUCCESS) {
+      const error = new Error(result.message || '供应商异常审批失败')
+      error.statusCode = result.statusCode || result.code
+      throw error
+    }
+    toast.showSuccessToast(payload.approvalDecision === 'reject' ? '异常扣款方案已驳回' : '异常扣款方案已批准')
+    await Promise.all([loadManagerExceptionTodos(), loadRoleTasks()])
+  } catch (error) {
+    const message = error?.message || '供应商异常审批失败，请稍后重试。'
+    if (/版本|状态已变化|没有待处理的内部审批|已处理|expectedVersion/i.test(message)) {
+      toast.showErrorToast('该异常状态已变化，正在刷新最新数据。')
+      await loadManagerExceptionTodos({ silent: true, force: true })
+    } else {
+      toast.showErrorToast(message)
+      if (Number(error?.statusCode) === 403 || /403|无权限|权限|禁止/.test(message)) {
+        await loadManagerExceptionTodos({ silent: true, force: true })
+      }
+    }
+  } finally {
+    managerExceptionSubmittingKey.value = ''
+  }
+}
+
+function stopManagerExceptionPolling() {
+  if (managerExceptionPollTimer) clearInterval(managerExceptionPollTimer)
+  managerExceptionPollTimer = null
+}
+
+function startManagerExceptionPolling() {
+  stopManagerExceptionPolling()
+  if (!managerExceptionPageVisible || !managerExceptionAuthorized || currentMode.value !== PAGE_MODE.TODO) return
+  managerExceptionPollTimer = setInterval(() => {
+    void loadManagerExceptionTodos({ silent: true })
+  }, MANAGER_EXCEPTION_REFRESH_INTERVAL)
+}
 async function refreshTodoPage() {
-  await Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+  await Promise.all([
+    loadManagerExceptionTodos(),
+    loadApprovalInbox(),
+    loadRoleTasks(),
+    refreshReconcilePanel()
+  ])
 }
 async function loadOrders() {
   orderLoading.value = true
@@ -3390,6 +3541,8 @@ async function openApprovalDetail(row) {
   const requestId = firstText(row.requestId, row.request_id, row.businessId, row.business_id, row.businessKey, row.business_key)
   selectedApproval.value = row
   approvalDetail.value = {}
+  outsourceApprovalPricing.value = null
+  outsourceApprovalPricingError.value = ''
   approvalInteraction.value = {}
   approvalComment.value = ''
   approvalIdempotencyKeys.value = {}
@@ -3430,6 +3583,7 @@ async function openApprovalDetail(row) {
       interaction: approvalInteraction.value
     })
     selectedApproval.value = { ...row, actions: detailActions, status: 'pending' }
+    await loadOutsourceApprovalPricing(row)
     if (approvalVersionRequired.value && !approvalVersion.value) {
       actionError.value = 'ERP 重采审批详情缺少当前版本号，已禁止提交。'
     }
@@ -3440,7 +3594,27 @@ async function openApprovalDetail(row) {
     detailLoading.value = false
   }
 }
-function closeApprovalDetail() { approvalPopup.value?.close() }
+function isOutsourceApprovalRow(row = {}) {
+  const businessType = firstText(row.businessType, row.business_type).toLowerCase()
+  const processCode = firstText(row.processCode, row.process_code).toLowerCase()
+  return businessType === 'outsource_order' || businessType === 'outsource_order_approval' || processCode === 'outsource_order_approval'
+}
+async function loadOutsourceApprovalPricing(row = {}) {
+  if (!isOutsourceApprovalRow(row)) return
+  const requestId = Number(firstText(row.requestId, row.request_id))
+  const orderId = Number(firstText(row.orderId, row.order_id, row.businessId, row.business_id, row.businessKey, row.business_key))
+  if (!requestId && !orderId) { outsourceApprovalPricingError.value = '审批数据缺少委外业务 ID'; return }
+  let response = requestId ? await entrustInquiryApi.outsourceApprovalDetailByRequest(requestId) : null
+  if ((!response || response.code !== API_CODE_SUCCESS) && orderId) response = await entrustInquiryApi.orderApprovalDetail(orderId)
+  if (response.code !== API_CODE_SUCCESS) { outsourceApprovalPricingError.value = response.message || '委外价格明细加载失败'; return }
+  outsourceApprovalPricing.value = response.data || null
+}
+function closeApprovalDetail() {
+  approvalPopup.value?.close()
+  approvalMaterialPopup.value?.close()
+  outsourceApprovalPricing.value = null
+  outsourceApprovalPricingError.value = ''
+}
 async function submitApproval(action) {
   if (!selectedApproval.value || actionLoading.value || detailStale.value || !hasApprovalAction(action)) return
   const comment = approvalComment.value.trim()
@@ -3522,7 +3696,19 @@ async function submitApproval(action) {
   }
 }
 function openApprovalFromOrder(row) { const approval = matchingApproval(row); if (approval) { currentMode.value = PAGE_MODE.TODO; openApprovalDetail(approval) } }
-function changeMode(mode) { if (!Object.values(PAGE_MODE).includes(mode)) return; currentMode.value = mode; if (mode === PAGE_MODE.TODO) refreshTodoPage(); if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders(); if (mode === PAGE_MODE.CHAT) startNewChat() }
+function changeMode(mode) {
+  if (!Object.values(PAGE_MODE).includes(mode)) return
+  currentMode.value = mode
+  if (mode === PAGE_MODE.TODO) {
+    void loadManagerExceptionTodos({ silent: true })
+    startManagerExceptionPolling()
+    void Promise.all([loadApprovalInbox(), loadRoleTasks(), refreshReconcilePanel()])
+  } else {
+    stopManagerExceptionPolling()
+  }
+  if (mode === PAGE_MODE.ORDER && !orderAllRows.value.length) loadOrders()
+  if (mode === PAGE_MODE.CHAT) startNewChat()
+}
 function startNewChat() { sessionId.value = ''; messages.value = []; inputText.value = ''; sessionState.value = {}; chatError.value = ''; lastFailedContent.value = ''; clearReconcileConversationDetail() }
 function sendSuggestedPrompt(prompt) {
   currentMode.value = PAGE_MODE.CHAT
@@ -3610,6 +3796,7 @@ function initialize() {
         ['purchase_manager']
       )
       if (!authorized) return false
+      managerExceptionAuthorized = true
       await Promise.all([refreshTodoPage(), loadLocalSessions()])
       return true
     })()
@@ -3619,8 +3806,14 @@ function initialize() {
 
 onLoad(() => { initialize() })
 onShow(async () => {
+  managerExceptionPageVisible = true
+  const wasAuthorized = managerExceptionAuthorized
   const authorized = await initialize()
   if (!authorized) return
+  if (currentMode.value === PAGE_MODE.TODO) {
+    if (wasAuthorized) void loadManagerExceptionTodos({ silent: true })
+    startManagerExceptionPolling()
+  }
   if (lastTodoRefreshAt.value && Date.now() - lastTodoRefreshAt.value > REFRESH_INTERVAL) {
     refreshTodoPage()
   }
@@ -3628,8 +3821,16 @@ onShow(async () => {
     void loadActiveReconcileConversation(true, { background: Boolean(reconcileConversationDetail.value) })
   }
 })
-onHide(() => pauseReconcileConversationPolling())
-onUnload(() => pauseReconcileConversationPolling())
+onHide(() => {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
+})
+onUnload(() => {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
+})
 </script>
 
 <style scoped>
@@ -3654,6 +3855,7 @@ onUnload(() => pauseReconcileConversationPolling())
 .new-chat-home{gap:22rpx;max-width:960rpx;margin:28rpx auto 0}.new-chat-greeting{display:grid;gap:20rpx}.new-chat-title{display:block;color:#0f172a;font-size:42rpx;line-height:1.25;font-weight:900;text-align:center;word-break:break-word}.new-chat-disclaimer{display:block;margin-top:-12rpx;color:#94a3b8;font-size:20rpx;text-align:center}.prompt-panel{display:grid;gap:18rpx}.prompt-group{display:grid;grid-template-columns:150rpx minmax(0,1fr);align-items:flex-start;gap:16rpx;padding-bottom:18rpx;border-bottom:1rpx solid #e2e8f0}.prompt-group:last-child{padding-bottom:0;border-bottom:0}.prompt-group-title{color:#475569;font-size:22rpx;line-height:58rpx;font-weight:800}.prompt-group-title::before{content:'';display:inline-block;width:8rpx;height:8rpx;margin-right:10rpx;border-radius:50%;background:#3b82f6;vertical-align:middle}.prompt-chip-row{min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10rpx}.prompt-chip{width:auto;min-width:0;min-height:58rpx;margin:0;padding:0 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#0f172a;font-size:22rpx;line-height:1.3;text-align:center;white-space:normal;word-break:break-word;display:flex;align-items:center;justify-content:center}.prompt-chip:active{border-color:#bfdbfe;background:#eff6ff}.new-chat-home .composer-card{min-height:232rpx;padding:22rpx 86rpx 22rpx 24rpx;box-shadow:0 14rpx 30rpx rgba(15,23,42,.06)}
 .reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
 .reconcile-dispute-review-note{padding:12rpx;border:2rpx solid #f59e0b;border-radius:10rpx;background:#fffbeb;display:grid;gap:5rpx}.reconcile-dispute-review-note text:first-child{color:#92400e;font-size:21rpx;font-weight:900}.reconcile-dispute-review-note text:nth-child(2){color:#b91c1c;font-size:22rpx;font-weight:900}.reconcile-dispute-review-note text:last-child{color:#78350f;font-size:19rpx;line-height:1.45}
+.outsource-pricing-wrap{margin-bottom:18rpx;padding:16rpx;border:1rpx solid #fed7aa;border-radius:14rpx;background:#fff7ed;display:grid;gap:14rpx}
 .chat-head > .icon-btn {
   flex: 0 0 58rpx;
   display: flex;

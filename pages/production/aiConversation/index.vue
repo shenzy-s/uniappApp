@@ -1131,9 +1131,15 @@
         </view>
         <view class="outsource-batch-submit-panel">
           <view class="outsource-batch-field">
-            <text>计划交期时间</text>
-            <picker mode="date" :value="outsourceBatchDueDate" :disabled="outsourceBatchSaving" @change="changeOutsourceBatchDueDate">
-              <view :class="outsourceBatchDueDate ? 'outsource-batch-select' : 'outsource-batch-select placeholder'">{{ outsourceBatchDueDate || '请选择计划交期' }}</view>
+            <text>计划交期日期</text>
+            <picker mode="date" :value="outsourceBatchDueDate" :start="outsourceBatchMinDate" :disabled="outsourceBatchSaving" @change="changeOutsourceBatchDueDate">
+              <view :class="outsourceBatchDueDate ? 'outsource-batch-select' : 'outsource-batch-select placeholder'">{{ outsourceBatchDueDate || '请选择交期日期' }}</view>
+            </picker>
+          </view>
+          <view class="outsource-batch-field">
+            <text>计划交期小时</text>
+            <picker :range="outsourceBatchDueHourOptions" :value="outsourceBatchDueHourIndex" :disabled="outsourceBatchSaving" @change="changeOutsourceBatchDueHour">
+              <view :class="outsourceBatchDueHour ? 'outsource-batch-select' : 'outsource-batch-select placeholder'">{{ outsourceBatchDueHour ? outsourceBatchDueHour + ':00' : '请选择交期小时' }}</view>
             </picker>
           </view>
           <view class="outsource-batch-field">
@@ -1143,7 +1149,7 @@
         </view>
         <view class="outsource-batch-foot">
           <button class="outsource-batch-cancel" :disabled="outsourceBatchSaving" @click="closeOutsourceBatchDialog">取消</button>
-          <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedLeafKeys.length || !outsourceBatchDueDate" @click="submitOutsourceBatch">
+          <button class="outsource-batch-submit" :disabled="outsourceBatchSaving || outsourceBatchLoading || !outsourceBatchCheckedLeafKeys.length || !outsourceBatchDueDate || !outsourceBatchDueHour" @click="submitOutsourceBatch">
             {{ outsourceBatchSaving ? '提交中...' : '批量委外 ' + outsourceBatchStats.leafCount + ' 项（' + outsourceBatchStats.operationCount + ' 工序）' }}
           </button>
         </view>
@@ -2095,6 +2101,17 @@ const outsourceBatchLoading = ref(false)
 const outsourceBatchSaving = ref(false)
 const outsourceBatchError = ref('')
 const outsourceBatchDueDate = ref('')
+const outsourceBatchDueHour = ref('')
+const outsourceBatchMinDate = computed(() => {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+})
+const outsourceBatchDueHourOptions = computed(() => {
+  const now = new Date()
+  const minimumHour = outsourceBatchDueDate.value === outsourceBatchMinDate.value ? now.getHours() : 0
+  return Array.from({ length: 24 - minimumHour }, (_, index) => `${String(index + minimumHour).padStart(2, '0')}:00`)
+})
+const outsourceBatchDueHourIndex = computed(() => Math.max(0, outsourceBatchDueHourOptions.value.findIndex((item) => item.startsWith(`${outsourceBatchDueHour.value}:`))))
 const outsourceBatchRemark = ref('')
 const outsourceBatchProcessType = ref('')
 const outsourceBatchProcessOptions = ref([])
@@ -5756,6 +5773,7 @@ async function openOutsourceBatchDialog() {
   outsourceBatchError.value = ''
   outsourceBatchRemark.value = ''
   outsourceBatchDueDate.value = ''
+  outsourceBatchDueHour.value = ''
   outsourceBatchProcessType.value = ''
   outsourceBatchProjectNo.value = ''
   outsourceBatchMoldNo.value = ''
@@ -5857,6 +5875,12 @@ async function changeOutsourceBatchProcessType(event) {
 
 function changeOutsourceBatchDueDate(event) {
   outsourceBatchDueDate.value = event?.detail?.value || outsourceBatchDueDate.value
+  if (!outsourceBatchDueHourOptions.value.some((item) => item.startsWith(`${outsourceBatchDueHour.value}:`))) outsourceBatchDueHour.value = ''
+}
+
+function changeOutsourceBatchDueHour(event) {
+  const option = outsourceBatchDueHourOptions.value[Number(event?.detail?.value || 0)] || ''
+  outsourceBatchDueHour.value = option.slice(0, 2)
 }
 
 function getOutsourceBatchConflictMessage(conflicts = []) {
@@ -5879,7 +5903,16 @@ async function submitOutsourceBatch() {
     return
   }
   if (!outsourceBatchDueDate.value) {
-    uni.showToast({ title: '请选择计划交期', icon: 'none' })
+    uni.showToast({ title: '请选择计划交期日期', icon: 'none' })
+    return
+  }
+  if (!outsourceBatchDueHour.value) {
+    uni.showToast({ title: '请选择计划交期小时', icon: 'none' })
+    return
+  }
+  const selectedDue = new Date(`${outsourceBatchDueDate.value}T${outsourceBatchDueHour.value}:00:00`)
+  if (Number.isNaN(selectedDue.getTime()) || selectedDue.getTime() < Date.now() - 60 * 60 * 1000) {
+    uni.showToast({ title: '计划交期不能早于当前小时', icon: 'none' })
     return
   }
   outsourceBatchSaving.value = true
@@ -5888,7 +5921,7 @@ async function submitOutsourceBatch() {
     const payload = {
       outsource_scope: outsourceBatchScope.value,
       selected_keys: [...outsourceBatchCheckedLeafKeys.value],
-      due_date: outsourceBatchDueDate.value,
+      due_date: `${outsourceBatchDueDate.value} ${outsourceBatchDueHour.value}:00:00`,
     }
     const remark = outsourceBatchRemark.value.trim()
     if (remark) payload.remark = remark

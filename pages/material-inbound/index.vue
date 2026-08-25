@@ -56,7 +56,7 @@
               </view>
             </view>
 
-            <view v-if="!isProcessorMode" class="field-block">
+            <view v-if="!isProcessorMode && !isPurchaseOrderMode" class="field-block">
               <text class="label required">入库类型</text>
               <view class="picker-box" @click="openInboundTypePicker">
                 <text class="picker-text">{{ inboundTypeText(inboundForm.inboundType) }}</text>
@@ -78,6 +78,23 @@
                 <view class="picker-box" @click="openDeliveryPicker">
                   <text class="picker-text">{{ textOf(inboundForm.deliveryNo, `请选择${deliveryLabel}`) }}</text>
                   <uni-icons type="right" size="16" color="#94a3b8" />
+                </view>
+              </view>
+            </template>
+
+            <template v-else-if="isPurchaseOrderMode">
+              <view class="field-block">
+                <text class="label required">采购订单</text>
+                <view class="picker-box" @click="openDeliveryPicker">
+                  <text class="picker-text">{{ textOf(inboundForm.orderNo, '请选择采购订单') }}</text>
+                  <uni-icons type="right" size="16" color="#94a3b8" />
+                </view>
+              </view>
+
+              <view class="field-block">
+                <text class="label">供应商</text>
+                <view class="picker-box disabled">
+                  <text class="picker-text">{{ textOf(inboundForm.partnerName, '选择订单后自动带出') }}</text>
                 </view>
               </view>
             </template>
@@ -177,7 +194,7 @@
           <view class="metric-grid">
             <view class="metric-item">
               <text class="metric-value">{{ numText(item.orderQuantity, 3) }}</text>
-              <text class="metric-label">发货</text>
+              <text class="metric-label">{{ sourceQuantityLabel }}</text>
             </view>
             <view class="metric-item">
               <text class="metric-value">{{ numText(item.receivedQuantity, 3) }}</text>
@@ -212,8 +229,29 @@
             </view>
           </view>
 
+          <view v-if="isSupplierMode" class="weight-grid">
+            <view class="weight-item">
+              <text class="info-label">总重量(KG)</text>
+              <text class="weight-value">{{ optionalNumText(item.weight, 3) }}</text>
+            </view>
+            <view class="weight-item">
+              <text class="info-label">入库实际重量(KG)</text>
+              <text :class="item.actualWeight == null ? 'weight-value pending' : 'weight-value'">
+                {{ item.actualWeight == null ? '待填写' : numText(item.actualWeight, 3) }}
+              </text>
+            </view>
+            <view class="weight-item">
+              <text class="info-label">重量差异</text>
+              <text :class="weightDifferenceClass(item)">{{ weightDifferenceText(item) }}</text>
+            </view>
+            <view class="weight-item">
+              <text class="info-label">允许范围</text>
+              <text class="weight-value tolerance">{{ weightToleranceText(item) }}</text>
+            </view>
+          </view>
+
           <view class="detail-footer">
-            <text class="detail-entry">点击修改数量和备注</text>
+            <text class="detail-entry">{{ isSupplierMode ? '点击修改数量、实际重量和备注' : '点击修改数量和备注' }}</text>
             <uni-icons type="right" size="18" color="#2f7df6" />
           </view>
         </view>
@@ -397,7 +435,7 @@
         <view class="popup-head">
           <view class="popup-main">
             <text class="popup-title">选择{{ deliveryLabel }}</text>
-            <text class="popup-subtitle">仅显示当前{{ partnerLabel }}可入库发货单</text>
+            <text class="popup-subtitle">{{ sourcePickerSubtitle }}</text>
           </view>
           <button class="popup-close" @click="closeDeliveryPicker">
             <uni-icons type="closeempty" size="24" color="#64748b" />
@@ -408,7 +446,7 @@
           v-model="deliveryKeyword"
           class="supplier-search"
           radius="18"
-          placeholder="搜索发货单号 / 采购单号"
+          :placeholder="sourceSearchPlaceholder"
           cancel-button="none"
           bg-color="#ffffff"
           @confirm="searchDeliveries"
@@ -418,23 +456,23 @@
         <scroll-view class="supplier-list" scroll-y>
           <view v-if="!filteredDeliveryRows.length" class="supplier-empty">
             <uni-icons type="folder-add" size="28" color="#94a3b8" />
-            <text>暂无可入库发货单</text>
+            <text>暂无可入库{{ deliveryLabel }}</text>
           </view>
           <view
             v-for="item in filteredDeliveryRows"
             :key="item.id"
-            :class="String(item.id) === String(inboundForm.deliveryId) ? 'delivery-card active' : 'delivery-card'"
+            :class="String(item.id) === String(activeSourceId) ? 'delivery-card active' : 'delivery-card'"
             @click="selectDelivery(item)"
           >
             <view class="delivery-main">
               <view class="delivery-head">
-                <text class="delivery-no">{{ textOf(item.deliveryNo) }}</text>
-                <uni-tag :text="`可入 ${numText(item.remainingQty, 3)}`" type="warning" size="small" :circle="true" />
+                <text class="delivery-no">{{ textOf(isPurchaseOrderMode ? item.orderNo : item.deliveryNo) }}</text>
+                <uni-tag v-if="!isPurchaseOrderMode" :text="`可入 ${numText(item.remainingQty, 3)}`" type="warning" size="small" :circle="true" />
               </view>
               <text class="delivery-meta">{{ deliveryMetaText(item) }}</text>
             </view>
             <uni-icons
-              v-if="String(item.id) === String(inboundForm.deliveryId)"
+              v-if="String(item.id) === String(activeSourceId)"
               type="checkmarkempty"
               size="22"
               color="#2f7df6"
@@ -466,6 +504,31 @@
             :styles="easyInputStyles"
           />
         </view>
+
+        <template v-if="isSupplierMode">
+          <view class="weight-preview">
+            <view>
+              <text class="info-label">总重量(KG)</text>
+              <text class="weight-value">{{ optionalNumText(selectedDetail?.weight, 3) }}</text>
+            </view>
+            <view>
+              <text class="info-label">重量差异</text>
+              <text :class="actualWeightDifferenceClass">{{ actualWeightDifferenceText }}</text>
+            </view>
+          </view>
+          <text class="weight-tolerance-tip">允许范围：{{ weightToleranceText(selectedDetail || {}) }}</text>
+
+          <view class="field-block">
+            <text :class="selectedDetail?.weight != null ? 'label required' : 'label'">入库实际重量(KG)</text>
+            <uni-easyinput
+              v-model="actualWeightText"
+              type="digit"
+              placeholder="请输入入库实际重量"
+              :input-border="false"
+              :styles="easyInputStyles"
+            />
+          </view>
+        </template>
 
         <view class="field-block">
           <text class="label">明细备注</text>
@@ -546,6 +609,7 @@ const loadingDetails = ref(false)
 const savingInbound = ref(false)
 const selectedDetail = ref(null)
 const quantityText = ref('')
+const actualWeightText = ref('')
 const detailRemark = ref('')
 const dateYearOptions = ref(buildYearOptions())
 const dateMonthOptions = ref(Array.from({ length: 12 }, (_, index) => index + 1))
@@ -597,11 +661,21 @@ const userInfo = computed(() => userStore.userInfo.value || {})
 const userPartnerId = computed(() => userInfo.value.partnerId ?? userInfo.value.partner_id ?? null)
 const userPartnerName = computed(() => userInfo.value.partnerName ?? userInfo.value.partner_name ?? '')
 const isProcessorMode = computed(() => entryMode.value === 'processor')
-const pageTitle = computed(() => isProcessorMode.value ? '加工商入库' : '采购入库')
-const pageDescription = computed(() => isProcessorMode.value ? '按加工商发货单带出待入库零件' : '先选择供应商，再选择该供应商的待入库发货单并带出明细')
+const isPurchaseOrderMode = computed(() => entryMode.value === 'order')
+const isSupplierMode = computed(() => entryMode.value === 'supplier')
+const pageTitle = computed(() => isProcessorMode.value ? '加工商入库' : isPurchaseOrderMode.value ? '采购订单入库' : '供应商入库')
+const pageDescription = computed(() => isProcessorMode.value
+  ? '按加工商发货单带出待入库零件'
+  : isPurchaseOrderMode.value
+    ? '选择采购订单并带出尚未入库的明细'
+    : '先选择供应商，再选择该供应商的待入库发货单并带出明细')
 const partnerLabel = computed(() => isProcessorMode.value ? '加工商' : '供应商')
-const deliveryLabel = computed(() => isProcessorMode.value ? '加工商发货单' : '供应商发货单')
-const partnerLocked = computed(() => !isProcessorMode.value && userPartnerId.value != null)
+const deliveryLabel = computed(() => isPurchaseOrderMode.value ? '采购订单' : isProcessorMode.value ? '加工商发货单' : '供应商发货单')
+const partnerLocked = computed(() => !isProcessorMode.value && !isPurchaseOrderMode.value && userPartnerId.value != null)
+const activeSourceId = computed(() => isPurchaseOrderMode.value ? inboundForm.orderId : inboundForm.deliveryId)
+const sourcePickerSubtitle = computed(() => isPurchaseOrderMode.value ? '仅显示可办理入库的采购订单' : `仅显示当前${partnerLabel.value}可入库发货单`)
+const sourceSearchPlaceholder = computed(() => isPurchaseOrderMode.value ? '搜索采购订单号 / 模具号' : '搜索发货单号 / 采购单号')
+const sourceQuantityLabel = computed(() => isPurchaseOrderMode.value ? '订购' : '发货')
 const filteredWarehouseRows = computed(() => {
   const keyword = trim(warehouseKeyword.value).toLowerCase()
   if (!keyword) return warehouseRows.value
@@ -641,6 +715,7 @@ const filteredDeliveryRows = computed(() => {
       item.deliveryNo,
       item.purchaseOrderNo,
       item.orderNo,
+      item.moldNo,
       item.partnerName,
       item.remark
     ]
@@ -655,21 +730,36 @@ const dateDayOptions = computed(() => {
   return Array.from({ length: days }, (_, index) => index + 1)
 })
 const detailTipText = computed(() => {
-  if (loadingDetails.value) return '正在按发货单加载明细'
+  if (loadingDetails.value) return `正在按${deliveryLabel.value}加载明细`
+  if (isPurchaseOrderMode.value && !inboundForm.orderId) return '请选择采购订单'
   if (isProcessorMode.value && !inboundForm.deliveryId) return `请选择${partnerLabel.value}和${deliveryLabel.value}`
   if (!isProcessorMode.value && !inboundForm.partnerId) return '请先选择供应商'
   if (!isProcessorMode.value && !inboundForm.deliveryId) return '请选择该供应商的待入库发货单'
-  return `共 ${inboundDetails.value.length} 条，点击明细可修改数量`
+  return `共 ${inboundDetails.value.length} 条，点击明细可修改${isSupplierMode.value ? '数量和实际重量' : '数量'}`
 })
 const emptyDetailHint = computed(() => {
+  if (isPurchaseOrderMode.value) return inboundForm.orderId ? '当前采购订单暂无可入库明细' : '请先选择采购订单'
   if (isProcessorMode.value) return `请选择${partnerLabel.value}和${deliveryLabel.value}`
   if (!inboundForm.partnerId) return '请先选择供应商'
   if (!inboundForm.deliveryId) return '请先选择供应商发货单'
   return '当前发货单暂无可入库明细'
 })
 const detailSourceTagText = computed(() => {
+  if (isPurchaseOrderMode.value) return '采购订单'
   if (isProcessorMode.value) return '加工商发货'
   return '供应商发货'
+})
+const actualWeightDifference = computed(() => {
+  const weight = optionalNumber(selectedDetail.value?.weight, 3)
+  const actualWeight = optionalNumber(actualWeightText.value, 3)
+  if (weight == null || actualWeight == null) return null
+  return Number((actualWeight - weight).toFixed(3))
+})
+const actualWeightDifferenceText = computed(() => {
+  return weightDifferenceText(selectedDetail.value || {}, actualWeightText.value)
+})
+const actualWeightDifferenceClass = computed(() => {
+  return weightDifferenceClass(selectedDetail.value || {}, actualWeightText.value)
 })
 
 function trim(value) {
@@ -752,6 +842,9 @@ function supplierMetaText(item = {}) {
 }
 
 function deliveryMetaText(item = {}) {
+  if (isPurchaseOrderMode.value) {
+    return [item.moldNo ? `模具 ${item.moldNo}` : '', item.partnerName, item.statusLabel].filter(Boolean).join(' / ') || '采购订单'
+  }
   if (isProcessorMode.value) {
     return [
       item.outsourceScope === 'operation' ? '工序委外' : '零件委外',
@@ -777,6 +870,12 @@ function numInput(value) {
   if (!text) return null
   const parsed = Number(text)
   return Number.isNaN(parsed) ? null : parsed
+}
+
+function optionalNumber(value, precision = null) {
+  const parsed = numInput(value)
+  if (parsed == null) return null
+  return precision == null ? parsed : Number(parsed.toFixed(precision))
 }
 
 function numText(value, precision = 2) {
@@ -902,11 +1001,125 @@ function reloadDetailsView() {
 }
 
 async function queryDetails() {
-  if (inboundForm.deliveryId && !loadingDetails.value) {
+  if (activeSourceId.value && !loadingDetails.value) {
     await loadSupplierDeliveryDetails(false)
     return
   }
   completeDetailsView()
+}
+
+function optionalNumText(value, precision = 2, fallback = '-') {
+  const parsed = optionalNumber(value, precision)
+  return parsed == null ? fallback : numText(parsed, precision)
+}
+
+function firstDefined(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== '')
+}
+
+function optionalBoolean(value) {
+  if (value === true || value === 1 || value === '1' || value === 'true') return true
+  if (value === false || value === 0 || value === '0' || value === 'false') return false
+  return undefined
+}
+
+function weightTolerance(item = {}) {
+  const weight = optionalNumber(item.weight, 3)
+  const minusPercent = optionalNumber(firstDefined(
+    item.weightToleranceMinusPercent,
+    item.weight_tolerance_minus_percent,
+    item.weightToleranceMinusPercentSnapshot,
+    item.weight_tolerance_minus_percent_snapshot
+  ), 4)
+  const plusPercent = optionalNumber(firstDefined(
+    item.weightTolerancePlusPercent,
+    item.weight_tolerance_plus_percent,
+    item.weightTolerancePlusPercentSnapshot,
+    item.weight_tolerance_plus_percent_snapshot
+  ), 4)
+  let minusKg = optionalNumber(firstDefined(item.weightToleranceMinusKg, item.weight_tolerance_minus_kg), 3)
+  let plusKg = optionalNumber(firstDefined(item.weightTolerancePlusKg, item.weight_tolerance_plus_kg), 3)
+  if (weight != null && minusKg == null && minusPercent != null) {
+    minusKg = Number((weight * minusPercent / 100).toFixed(3))
+  }
+  if (weight != null && plusKg == null && plusPercent != null) {
+    plusKg = Number((weight * plusPercent / 100).toFixed(3))
+  }
+  return {
+    weight,
+    minusPercent,
+    plusPercent,
+    minusKg,
+    plusKg,
+    available: minusKg != null && plusKg != null
+  }
+}
+
+function weightComparison(item = {}, actualValue = item.actualWeight) {
+  const tolerance = weightTolerance(item)
+  const actualWeight = optionalNumber(actualValue, 3)
+  if (tolerance.weight == null || actualWeight == null) {
+    return { status: 'pending', difference: null, ...tolerance }
+  }
+  const difference = Number((actualWeight - tolerance.weight).toFixed(3))
+  const persistedActualWeight = optionalNumber(item.actualWeight, 3)
+  const serverMismatch = optionalBoolean(firstDefined(item.weightMismatch, item.weight_mismatch))
+  if (serverMismatch !== undefined && persistedActualWeight === actualWeight) {
+    return { status: serverMismatch ? 'mismatch' : 'match', difference, ...tolerance }
+  }
+  if (tolerance.available) {
+    const mismatch = difference < -tolerance.minusKg || difference > tolerance.plusKg
+    return { status: mismatch ? 'preview_mismatch' : 'preview_match', difference, ...tolerance }
+  }
+  if (difference === 0) return { status: 'preview_match', difference, ...tolerance }
+  return { status: 'unknown', difference, ...tolerance }
+}
+
+function signedWeight(value) {
+  const parsed = optionalNumber(value, 3)
+  if (parsed == null) return '-'
+  return `${parsed > 0 ? '+' : ''}${numText(parsed, 3)} KG`
+}
+
+function weightDifferenceText(item = {}, actualValue = item.actualWeight) {
+  const comparison = weightComparison(item, actualValue)
+  if (comparison.difference == null) return '-'
+  if (comparison.status === 'match') return `${signedWeight(comparison.difference)} · 服务端判定公差内`
+  if (comparison.status === 'mismatch') return `${signedWeight(comparison.difference)} · 服务端判定超出公差`
+  if (comparison.status === 'preview_match') return `${signedWeight(comparison.difference)} · 预计公差内（保存以服务端为准）`
+  if (comparison.status === 'preview_mismatch') return `${signedWeight(comparison.difference)} · 预计超差（保存以服务端为准）`
+  return `${signedWeight(comparison.difference)} · 待服务端判定`
+}
+
+function weightDifferenceClass(item = {}, actualValue = item.actualWeight) {
+  const status = weightComparison(item, actualValue).status
+  if (['mismatch', 'preview_mismatch'].includes(status)) return 'weight-result mismatch'
+  if (['match', 'preview_match'].includes(status)) return 'weight-result match'
+  return 'weight-result'
+}
+
+function weightToleranceText(item = {}) {
+  const tolerance = weightTolerance(item)
+  if (tolerance.weight == null) return '-'
+  if (!tolerance.available) return '保存时由服务端判定'
+  const minimum = Math.max(Number((tolerance.weight - tolerance.minusKg).toFixed(3)), 0)
+  const maximum = Number((tolerance.weight + tolerance.plusKg).toFixed(3))
+  const percentText = tolerance.minusPercent != null || tolerance.plusPercent != null
+    ? ` (-${numText(tolerance.minusPercent || 0, 4)}% / +${numText(tolerance.plusPercent || 0, 4)}%)`
+    : ''
+  return `${numText(minimum, 3)} ~ ${numText(maximum, 3)} KG${percentText}`
+}
+
+function normalizePurchaseOrder(item = {}) {
+  return {
+    id: item.id,
+    orderNo: item.orderNo ?? item.order_no ?? '',
+    moldNo: item.moldNo ?? item.mold_no ?? '',
+    partnerId: item.partnerId ?? item.partner_id,
+    partnerName: item.partnerName ?? item.partner_name ?? '',
+    status: item.status,
+    statusLabel: item.statusLabel ?? item.status_label ?? '',
+  }
 }
 
 function normalizeInboundDetails(details = []) {
@@ -922,6 +1135,26 @@ function normalizeInboundDetails(details = []) {
         ? Math.max(orderQuantity - occupiedQuantity, 0)
         : serverRemainingQuantity
       const quantity = Math.min(Math.max(numInput(item.quantityText) ?? remainingQuantity, 0), remainingQuantity)
+      const unitWeight = optionalNumber(item.unitWeight ?? item.unit_weight, 4)
+      const sourceWeight = optionalNumber(item.weight ?? item.totalWeight ?? item.total_weight, 3)
+      const weight = sourceWeight ?? (unitWeight == null ? null : Number((unitWeight * orderQuantity).toFixed(3)))
+      const actualWeight = optionalNumber(item.actualWeight ?? item.actual_weight, 3)
+      const weightToleranceMinusPercent = optionalNumber(firstDefined(
+        item.weightToleranceMinusPercent,
+        item.weight_tolerance_minus_percent,
+        item.weightToleranceMinusPercentSnapshot,
+        item.weight_tolerance_minus_percent_snapshot
+      ), 4)
+      const weightTolerancePlusPercent = optionalNumber(firstDefined(
+        item.weightTolerancePlusPercent,
+        item.weight_tolerance_plus_percent,
+        item.weightTolerancePlusPercentSnapshot,
+        item.weight_tolerance_plus_percent_snapshot
+      ), 4)
+      const weightToleranceMinusKg = optionalNumber(firstDefined(item.weightToleranceMinusKg, item.weight_tolerance_minus_kg), 3)
+        ?? (weight == null || weightToleranceMinusPercent == null ? null : Number((weight * weightToleranceMinusPercent / 100).toFixed(3)))
+      const weightTolerancePlusKg = optionalNumber(firstDefined(item.weightTolerancePlusKg, item.weight_tolerance_plus_kg), 3)
+        ?? (weight == null || weightTolerancePlusPercent == null ? null : Number((weight * weightTolerancePlusPercent / 100).toFixed(3)))
       // 供应商发货明细接口通常以 id 表示明细主键，和 Web 端保持同一来源映射。
       const supplierDeliveryDetailId = item.supplierDeliveryDetailId ?? item.supplier_delivery_detail_id ?? item.id ?? null
       const supplierDeliveryId = item.supplierDeliveryId ?? item.supplier_delivery_id ?? item.deliveryId ?? item.delivery_id ?? inboundForm.deliveryId
@@ -938,8 +1171,21 @@ function normalizeInboundDetails(details = []) {
         materialId: item.materialId ?? item.material_id,
         materialNo: item.materialNo || item.material_no || '',
         materialName: item.materialName || item.material_name || '',
+        materialMark: item.materialMark || item.material_mark || '',
         specification: item.specification || '',
         unit: item.unit || '',
+        length: optionalNumber(item.length, 3),
+        width: optionalNumber(item.width, 3),
+        height: optionalNumber(item.height, 3),
+        unitWeight,
+        weight,
+        actualWeight,
+        weightDifference: weight == null || actualWeight == null ? null : Number((actualWeight - weight).toFixed(3)),
+        weightToleranceMinusPercent,
+        weightTolerancePlusPercent,
+        weightToleranceMinusKg,
+        weightTolerancePlusKg,
+        weightMismatch: optionalBoolean(firstDefined(item.weightMismatch, item.weight_mismatch)),
         partnerId: item.partnerId ?? inboundForm.partnerId,
         supplierName: item.partnerName || item.supplierName || inboundForm.partnerName,
         orderQuantity: orderQuantity || item.deliveryQty || item.delivery_qty || 0,
@@ -955,6 +1201,22 @@ function normalizeInboundDetails(details = []) {
       }
     })
     .filter((item) => item.orderDetailId != null && (numInput(item.quantityText) || 0) > 0)
+}
+
+function normalizePurchaseOrderDetails(details = []) {
+  const sourceRows = (Array.isArray(details) ? details : []).map((item) => ({
+    ...item,
+    orderId: item.orderId ?? item.order_id ?? inboundForm.orderId,
+    orderNo: item.orderNo ?? item.order_no ?? inboundForm.orderNo,
+    orderDetailId: item.orderDetailId ?? item.order_detail_id ?? item.purchaseOrderDetailId ?? item.purchase_order_detail_id ?? item.id,
+  }))
+  return normalizeInboundDetails(sourceRows).map((item, index) => ({
+    ...item,
+    key: `order-${item.orderDetailId ?? index}`,
+    supplierDeliveryId: null,
+    supplierDeliveryDetailId: null,
+    deliveryNo: null,
+  }))
 }
 
 function processorDeliveryDetailIdOf(item = {}) {
@@ -1118,7 +1380,7 @@ async function selectSupplier(partner) {
 }
 
 async function openDeliveryPicker() {
-  if (!inboundForm.partnerId) {
+  if (!isPurchaseOrderMode.value && !inboundForm.partnerId) {
     toast.showToast(`请先选择${partnerLabel.value}`)
     return
   }
@@ -1126,7 +1388,7 @@ async function openDeliveryPicker() {
     await loadSupplierDeliveries(false)
   }
   if (!deliveryRows.value.length) {
-    toast.showToast(`该${partnerLabel.value}暂无可入库发货单`)
+    toast.showToast(isPurchaseOrderMode.value ? '暂无可入库采购订单' : `该${partnerLabel.value}暂无可入库发货单`)
     return
   }
   deliveryKeyword.value = ''
@@ -1142,6 +1404,18 @@ async function searchDeliveries() {
 }
 
 async function selectDelivery(delivery) {
+  if (isPurchaseOrderMode.value) {
+    inboundForm.orderId = delivery?.id ?? null
+    inboundForm.orderNo = delivery?.orderNo || ''
+    inboundForm.partnerId = delivery?.partnerId ?? null
+    inboundForm.partnerName = delivery?.partnerName || ''
+    inboundForm.deliveryId = null
+    inboundForm.deliveryNo = ''
+    clearInboundDetails()
+    closeDeliveryPicker()
+    await loadSupplierDeliveryDetails(true)
+    return
+  }
   inboundForm.deliveryId = delivery?.id ?? null
   inboundForm.deliveryNo = delivery?.deliveryNo || ''
   clearInboundDetails()
@@ -1199,14 +1473,16 @@ async function loadPartners(keyword = '', showTips = true) {
 }
 
 async function loadSupplierDeliveries(showTips = false, keyword = '') {
-  if (!inboundForm.partnerId) {
+  if (!isPurchaseOrderMode.value && !inboundForm.partnerId) {
     if (showTips) toast.showToast(`请先选择${partnerLabel.value}`)
     return
   }
 
-  const res = isProcessorMode.value
-    ? await materialIOApi.listProcessorDeliveries(inboundForm.partnerId)
-    : await materialIOApi.listSupplierDeliveries({
+  const res = isPurchaseOrderMode.value
+    ? await materialIOApi.listPurchaseOrders({ query: keyword, limit: 1000 })
+    : isProcessorMode.value
+      ? await materialIOApi.listProcessorDeliveries(inboundForm.partnerId)
+      : await materialIOApi.listSupplierDeliveries({
         query: keyword,
         partnerId: inboundForm.partnerId,
         limit: 200,
@@ -1217,7 +1493,22 @@ async function loadSupplierDeliveries(showTips = false, keyword = '') {
   }
 
   const rows = Array.isArray(res.data) ? res.data : []
-  deliveryRows.value = isProcessorMode.value ? rows.map((item) => normalizeProcessorDelivery(item)) : rows
+  deliveryRows.value = isPurchaseOrderMode.value
+    ? rows.map(normalizePurchaseOrder).filter((item) => [1, 2, 3].includes(Number(item.status)))
+    : isProcessorMode.value
+      ? rows.map((item) => normalizeProcessorDelivery(item))
+      : rows
+  if (isPurchaseOrderMode.value) {
+    if (inboundForm.orderId && !deliveryRows.value.some((item) => String(item.id) === String(inboundForm.orderId))) {
+      inboundForm.orderId = null
+      inboundForm.orderNo = ''
+      inboundForm.partnerId = null
+      inboundForm.partnerName = ''
+      clearInboundDetails()
+    }
+    if (showTips) toast.showToast(deliveryRows.value.length ? `已加载 ${deliveryRows.value.length} 张可入库采购订单` : '暂无可入库采购订单')
+    return
+  }
   const keepRouteDelivery = routePreset.value.deliveryId && String(routePreset.value.deliveryId) === String(inboundForm.deliveryId)
   if (inboundForm.deliveryId && !deliveryRows.value.some((item) => String(item.id) === String(inboundForm.deliveryId)) && !keepRouteDelivery) {
     inboundForm.deliveryId = null
@@ -1235,22 +1526,34 @@ async function loadSupplierDeliveries(showTips = false, keyword = '') {
 }
 
 async function loadSupplierDeliveryDetails(showTips = false) {
-  if (!inboundForm.deliveryId) {
-    if (showTips) toast.showToast('请先选择发货单')
+  if (!activeSourceId.value) {
+    if (showTips) toast.showToast(`请先选择${deliveryLabel.value}`)
     return
   }
 
   loadingDetails.value = true
   try {
-    const res = isProcessorMode.value
-      ? await materialIOApi.getProcessorDeliveryLines(inboundForm.deliveryId)
-      : await materialIOApi.getSupplierDeliveryDetail(inboundForm.deliveryId)
+    const res = isPurchaseOrderMode.value
+      ? await materialIOApi.getPurchaseOrderDetails(inboundForm.orderId)
+      : isProcessorMode.value
+        ? await materialIOApi.getProcessorDeliveryLines(inboundForm.deliveryId)
+        : await materialIOApi.getSupplierDeliveryDetail(inboundForm.deliveryId)
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '加载发货明细失败')
       return
     }
 
-    const selectedDelivery = deliveryRows.value.find((item) => String(item.id) === String(inboundForm.deliveryId)) || {}
+    const selectedDelivery = deliveryRows.value.find((item) => String(item.id) === String(activeSourceId.value)) || {}
+    if (isPurchaseOrderMode.value) {
+      inboundForm.orderNo = selectedDelivery.orderNo || inboundForm.orderNo
+      inboundForm.partnerId = selectedDelivery.partnerId ?? inboundForm.partnerId
+      inboundForm.partnerName = selectedDelivery.partnerName || inboundForm.partnerName
+      const rows = normalizePurchaseOrderDetails(res.data || [])
+      replaceInboundDetails(rows)
+      completeDetailsView(rows)
+      if (showTips) toast.showToast(rows.length ? `已带出 ${rows.length} 条采购订单明细` : '该采购订单暂无剩余可入库明细')
+      return
+    }
     const delivery = isProcessorMode.value ? selectedDelivery : (res.data || {})
     inboundForm.deliveryNo = delivery.deliveryNo || inboundForm.deliveryNo
     inboundForm.partnerId = delivery.partnerId ?? delivery.partner_id ?? delivery.supplierId ?? delivery.supplier_id ?? inboundForm.partnerId
@@ -1289,6 +1592,7 @@ async function loadSupplierDeliveryDetails(showTips = false) {
 function openQuantityDialog(item) {
   selectedDetail.value = item
   quantityText.value = item.quantityText || ''
+  actualWeightText.value = item.actualWeight == null ? '' : numText(item.actualWeight, 3)
   detailRemark.value = item.remark || ''
   quantityPopup.value?.open?.()
 }
@@ -1301,6 +1605,7 @@ function onQuantityPopupChange(event) {
   if (event.show) return
   selectedDetail.value = null
   quantityText.value = ''
+  actualWeightText.value = ''
   detailRemark.value = ''
 }
 
@@ -1317,6 +1622,15 @@ function confirmQuantity() {
     toast.showToast('入库数量不能超过剩余可入库数量')
     return
   }
+  const actualWeight = optionalNumber(actualWeightText.value, 3)
+  const invalidActualWeight = (
+    (detail.weight != null && actualWeight == null)
+    || (has(actualWeightText.value) && (actualWeight == null || actualWeight < 0))
+  )
+  if (quantity > 0 && isSupplierMode.value && invalidActualWeight) {
+    toast.showToast('请输入正确的入库实际重量')
+    return
+  }
 
   if (quantity === 0) {
     replaceInboundDetails(inboundDetails.value.filter((item) => detailIdentity(item) !== detailIdentity(detail)))
@@ -1324,12 +1638,22 @@ function confirmQuantity() {
     replaceInboundDetails(
       inboundDetails.value.map((item) =>
         detailIdentity(item) === detailIdentity(detail)
-          ? { ...item, quantityText: numText(quantity, 3), remark: trim(detailRemark.value) }
+          ? {
+              ...item,
+              quantityText: numText(quantity, 3),
+              actualWeight,
+              weightDifference: detail.weight == null || actualWeight == null
+                ? null
+                : Number((actualWeight - Number(detail.weight)).toFixed(3)),
+              // The backend recalculates tolerances from the effective price rule on save.
+              weightMismatch: null,
+              remark: trim(detailRemark.value)
+            }
           : item
       )
     )
   }
-  reloadDetailsView()
+  completeDetailsView()
   closeQuantityDialog()
 }
 
@@ -1360,11 +1684,15 @@ function validInbound() {
     toast.showToast('请选择入库类型')
     return false
   }
+  if (isPurchaseOrderMode.value && !inboundForm.orderId) {
+    toast.showToast('请选择采购订单')
+    return false
+  }
   if (!inboundForm.partnerId) {
     toast.showToast(`请选择${partnerLabel.value}`)
     return false
   }
-  if (!inboundForm.deliveryId) {
+  if (!isPurchaseOrderMode.value && !inboundForm.deliveryId) {
     toast.showToast(`请选择${deliveryLabel.value}`)
     return false
   }
@@ -1384,7 +1712,9 @@ function validInbound() {
   const missingSourceDetail = inboundDetails.value.find((item) => (
     isProcessorMode.value
       ? processorDeliveryDetailIdOf(item) == null
-      : item.supplierDeliveryDetailId == null || item.orderDetailId == null
+      : isPurchaseOrderMode.value
+        ? item.orderDetailId == null
+        : item.supplierDeliveryDetailId == null || item.orderDetailId == null
   ))
   if (missingSourceDetail) {
     toast.showErrorToast(`${textOf(missingSourceDetail.materialName)} 缺少发货明细来源，请重新选择${deliveryLabel.value}`)
@@ -1398,6 +1728,14 @@ function validInbound() {
   if (invalidQuantityDetail) {
     toast.showToast(`请检查 ${textOf(invalidQuantityDetail.materialName)} 的入库数量`)
     return false
+  }
+
+  if (isSupplierMode.value) {
+    const missingActualWeight = inboundDetails.value.find((item) => item.weight != null && item.actualWeight == null)
+    if (missingActualWeight) {
+      toast.showToast(`${textOf(missingActualWeight.materialName)} 请填写入库实际重量`)
+      return false
+    }
   }
 
   return true
@@ -1433,12 +1771,17 @@ async function submitInbound() {
       materialMark: item.materialMark || null,
       specification: item.specification || null,
       unit: item.unit || null,
+      length: optionalNumber(item.length, 3),
+      width: optionalNumber(item.width, 3),
+      height: optionalNumber(item.height, 3),
       moldId: item.moldId,
       moldNo: item.moldNo || null,
       partId: item.partId,
       partName: item.partName || null,
       orderQuantity: Number((num(item.orderQuantity) || 0).toFixed(3)),
       inboundQuantity: Number((numInput(item.quantityText) || 0).toFixed(3)),
+      weight: optionalNumber(item.weight, 3),
+      actualWeight: optionalNumber(item.actualWeight, 3),
       unitPrice: Number((numInput(item.unitPriceText) || 0).toFixed(2)),
       remark: trim(item.remark) || null,
     }))
@@ -1450,20 +1793,24 @@ async function submitInbound() {
       inspectResult: 0,
       partnerId: inboundForm.partnerId,
       partnerName: trim(inboundForm.partnerName) || null,
-      orderNo: isProcessorMode.value ? inboundForm.deliveryNo : null,
+      orderNo: isProcessorMode.value ? inboundForm.deliveryNo : inboundForm.orderNo || null,
       remark: trim(inboundForm.remark) || null,
       detailList,
     }
-    const res = isProcessorMode.value
-      ? await materialIOApi.saveInboundConfirmation(payload)
-      : await materialIOApi.saveInbound(payload)
+    // 供应商入库也使用 Web 端正式入库契约，确保实际重量能够落库。
+    const res = await materialIOApi.saveInboundConfirmation(payload)
 
     if (res.code !== API_CODE_SUCCESS) {
       toast.showErrorToast(res.message || '入库单提交失败')
       return
     }
 
-    toast.showSuccessToast(isProcessorMode.value ? '加工商入库已提交并进入待检' : '供应商入库申请已提交')
+    const hasWeightMismatchPreview = isSupplierMode.value && inboundDetails.value.some((item) => weightComparison(item).status === 'preview_mismatch')
+    if (hasWeightMismatchPreview) {
+      toast.showToast('入库已提交；如服务端判定超差，将自动进入异常与品质分发')
+    } else {
+      toast.showSuccessToast(isProcessorMode.value ? '加工商入库已提交并进入待检' : isPurchaseOrderMode.value ? '采购订单入库已提交' : '供应商入库申请已提交')
+    }
     resetInbound()
   } finally {
     savingInbound.value = false
@@ -1471,7 +1818,8 @@ async function submitInbound() {
 }
 
 async function initPage(options = {}) {
-  entryMode.value = routeText(options.mode) === 'processor' ? 'processor' : 'supplier'
+  const requestedMode = routeText(options.mode)
+  entryMode.value = ['processor', 'order'].includes(requestedMode) ? requestedMode : 'supplier'
   const requiredPermissions = isProcessorMode.value
     ? ['material:inbound:add']
     : ['material:inbound:add', 'material:inbound:list', 'supplier:purchaseOrder:list', 'supplier:inbound:list', 'system:warehouse:list']
@@ -1480,13 +1828,15 @@ async function initPage(options = {}) {
   inboundForm.inboundType = isProcessorMode.value ? 3 : 1
   applyRoutePreset(options)
   await userStore.getProfile()
-  await Promise.all([loadWarehouses(), loadPartners()])
+  await Promise.all([loadWarehouses(), isPurchaseOrderMode.value ? loadSupplierDeliveries(false) : loadPartners()])
   applyBoundPartner()
   if (routePreset.value.deliveryId) {
     await loadSupplierDeliveryDetails(false)
     if (inboundForm.partnerId) {
       await loadSupplierDeliveries(false)
     }
+  } else if (isPurchaseOrderMode.value) {
+    if (routePreset.value.orderId) await loadSupplierDeliveryDetails(false)
   } else if (inboundForm.partnerId) {
     await loadSupplierDeliveries(false)
     if (isProcessorMode.value && routePreset.value.deliveryNo) {
@@ -1762,6 +2112,61 @@ onLoad((options = {}) => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10rpx;
+}
+.weight-grid {
+  margin-top: 12rpx;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10rpx;
+}
+.weight-item {
+  min-height: 92rpx;
+  padding: 12rpx 10rpx;
+  border-radius: 16rpx;
+  background: #f8fafc;
+  border: 2rpx solid #edf2f7;
+}
+.weight-value,
+.weight-result {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-all;
+}
+.weight-value.pending,
+.weight-result {
+  color: #94a3b8;
+}
+.weight-value.tolerance {
+  font-size: 21rpx;
+  line-height: 1.45;
+}
+.weight-result.mismatch {
+  color: #ef4444;
+}
+.weight-result.match {
+  color: #16a34a;
+}
+.weight-preview {
+  margin-top: 22rpx;
+  padding: 18rpx;
+  border-radius: 16rpx;
+  background: #f8fafc;
+  border: 2rpx solid #edf2f7;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18rpx;
+}
+.weight-tolerance-tip {
+  display: block;
+  margin-top: 10rpx;
+  color: #64748b;
+  font-size: 21rpx;
+  line-height: 1.5;
+  word-break: break-all;
 }
 .info-item {
   min-height: 82rpx;
@@ -2226,6 +2631,20 @@ button::after {
 
 .info-grid {
   gap: 0;
+}
+
+.weight-grid,
+.weight-preview {
+  gap: 0;
+}
+
+.weight-grid > *:nth-child(even),
+.weight-preview > * + * {
+  margin-left: 10rpx;
+}
+
+.weight-grid > *:nth-child(n + 3) {
+  margin-top: 10rpx;
 }
 
 .info-grid > *:not(:nth-child(2n + 1)) {

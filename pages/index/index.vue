@@ -122,6 +122,12 @@ import DashboardWorkbench from '../../components/dashboard-workbench/dashboard-w
 import { userApi } from '../../api/system/user'
 import { menuApi } from '../../api/system/menu'
 import { navigationCatalogItems } from '../../api/system/menuNavigationProjection'
+import {
+  REPAIR_ENTRY_TYPE,
+  appendRepairRouteQuery,
+  resolveRepairEntryType,
+  resolveRepairMobilePath,
+} from '../../utils/repairNavigation'
 import { messageApi } from '../../api/system/message'
 import { workflowApplicationApi } from '../../api/workflow/application'
 import { workflowTodoApi } from '../../api/workflow/todo'
@@ -744,6 +750,7 @@ export default {
             path: '/pages/exception/repair-order/index',
             permissions: ['system:repair:list'],
             routeKeys: ['abnormal/repair|system/repair|repair|Repair|整修单管理|整修单'],
+            hideFromHome: true,
           },
           {
             name: '设变申请',
@@ -787,6 +794,17 @@ export default {
             path: '/pages/exception/center/index',
             permissions: ['production:exception:list', 'production:exception:query', 'ai:procurementConversation:qualityUser'],
             routeKeys: ['production/exceptionCenter|exception-center|ProductionExceptionCenter|异常中心'],
+          },
+          {
+            name: '品质异常处理',
+            icon: '品',
+            iconBg: '#ecfdf5',
+            iconColor: '#059669',
+            path: '/pages/exception/quality-repair/index',
+            permissions: ['system:repair:list', 'production:exception:list', 'ai:procurementConversation:qualityUser'],
+            routeKeys: ['quality:dispatch'],
+            alwaysShowInHome: true,
+            forceStaticGroup: true,
           },
         ],
       },
@@ -2791,6 +2809,15 @@ export default {
     function resolveAppPath(route = {}, mappedItem = null) {
       const aiPath = resolveAiConversationPath(route)
       if (aiPath) return ensureRegisteredPath(aiPath)
+      const repairCandidates = getRoutePathCandidates(route)
+      const repairQuery = route.query ?? route.meta?.query ?? {}
+      const hasRepairMarker = repairCandidates.some((candidate) => normalizeRoutePath(candidate) === 'abnormal/repair')
+        || [repairQuery.flowType, repairQuery.flow_type, repairQuery.businessType, repairQuery.business_type]
+          .some((value) => [REPAIR_ENTRY_TYPE.QUALITY, REPAIR_ENTRY_TYPE.STANDARD].includes(normalizeText(value)))
+      if (hasRepairMarker) {
+        const target = resolveRepairMobilePath({ path: route.path || route.component, query: repairQuery })
+        return ensureRegisteredPath(target.url)
+      }
       if (mappedItem?.path) return ensureRoleScopedReconcilePath(mappedItem.path)
 
       const candidates = getRoutePathCandidates(route)
@@ -2909,6 +2936,12 @@ export default {
     }
 
     function resolveMappedItem(route = {}) {
+      const repairCandidates = getRoutePathCandidates(route)
+      const hasRepairPath = repairCandidates.some((candidate) => normalizeRoutePath(candidate) === 'abnormal/repair')
+      if (hasRepairPath && resolveRepairEntryType({ path: route.path || route.component, query: route.query ?? route.meta?.query ?? {} }) === REPAIR_ENTRY_TYPE.QUALITY) {
+        const qualityItem = menuItemByRouteKey.value.get('quality:dispatch')
+        if (qualityItem) return qualityItem
+      }
       const matchedKey = getRouteKeyCandidates(route).find((key) => menuItemByRouteKey.value.has(key))
       if (matchedKey) return menuItemByRouteKey.value.get(matchedKey)
       return null
@@ -3139,14 +3172,7 @@ export default {
     }
 
     function appendCatalogQuery(path, query = {}) {
-      const text = normalizeText(path)
-      if (!text || !query || typeof query !== 'object' || Array.isArray(query)) return text
-      const queryText = Object.entries(query)
-        .filter(([, value]) => value !== undefined && value !== null && normalizeText(value) !== '')
-        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
-        .join('&')
-      if (!queryText) return text
-      return `${text}${text.includes('?') ? '&' : '?'}${queryText}`
+      return appendRepairRouteQuery(path, query)
     }
 
     function catalogUnavailableBadge(node = {}) {
@@ -3400,6 +3426,7 @@ export default {
     }
 
     function canDisplayMenuItem(item = {}) {
+      if (item.hideFromHome) return false
       if (item.catalogDriven) {
         return !item.hidden
       }

@@ -238,7 +238,7 @@
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeDetail">关闭</button>
-          <button v-if="canEdit" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
+          <button v-if="canEdit && !isQualityDetail" class="primary-btn action-btn" @click="editFromDetail">编辑</button>
         </view>
       </view>
     </uni-popup>
@@ -282,11 +282,12 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { repairApi } from '../api/quality/repair'
 import { authGuard, hasAnyPermission } from '../router/guard'
 import { useToast } from '../hooks/useToast'
+import { REPAIR_ENTRY_TYPE, resolveRepairMobilePath } from '../../../utils/repairNavigation'
 
 const PAGE_SIZE = 20
 const ACCESS_PERMISSIONS = ['system:repair:list']
@@ -380,6 +381,7 @@ const currentNodeOptions = [
 const canAdd = computed(() => hasAnyPermission(['system:repair:add']))
 const canEdit = computed(() => hasAnyPermission(['system:repair:edit']))
 const canRemove = computed(() => hasAnyPermission(['system:repair:remove']))
+const isQualityDetail = computed(() => detail.value?.flowType === REPAIR_ENTRY_TYPE.QUALITY)
 const selectableRows = computed(() => rows.value.filter((item) => item.id != null))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((item) => selectedIds.value.includes(String(item.id))))
 const showEmpty = computed(() => loaded.value && rows.value.length === 0)
@@ -458,6 +460,7 @@ function normalizeOrder(source = {}) {
     priority: toNumber(source.priority) ?? 2,
     repairLevel: toNumber(source.repairLevel ?? source.repair_level) ?? 1,
     status: toNumber(source.status) ?? 1,
+    flowType: source.flowType ?? source.flow_type ?? '',
     currentNode: source.currentNode ?? source.current_node ?? 'draft',
     responsibleDeptId: toNumber(source.responsibleDeptId ?? source.responsible_dept_id),
     responsibleUserId: toNumber(source.responsibleUserId ?? source.responsible_user_id),
@@ -598,6 +601,7 @@ function buildParams(pageNo, pageSize, options = {}) {
   const params = {
     pageNum: pageNo,
     pageSize,
+    excludeFlowType: REPAIR_ENTRY_TYPE.QUALITY,
     repairNo: queryForm.repairNo,
     abnormalStage: queryForm.abnormalStage,
     currentNode: queryForm.currentNode
@@ -719,11 +723,26 @@ function clearSelection() {
 async function openDetail(row) {
   detail.value = normalizeOrder(row)
   flowActions.value = []
-  detailPopup.value?.open()
-  if (!row?.id) return
+  if (!row?.id) {
+    detailPopup.value?.open()
+    return
+  }
   try {
     const detailRes = await repairApi.get(row.id)
     detail.value = normalizeOrder(detailRes?.data ?? detailRes)
+    if (isQualityDetail.value) {
+      const target = resolveRepairMobilePath({
+        path: '/abnormal/repair',
+        flowType: REPAIR_ENTRY_TYPE.QUALITY,
+        repairId: detail.value.id,
+        repairNo: detail.value.repairNo,
+        autoOpen: 1,
+        from: 'repair-order-guard',
+      })
+      uni.redirectTo({ url: target.url })
+      return
+    }
+    detailPopup.value?.open()
     const flowRes = await repairApi.flow(row.id)
     flowActions.value = normalizeFlow(flowRes)
   } catch (error) {
@@ -855,7 +874,27 @@ function buildPayload() {
   ;['projectId', 'moldId', 'partId', 'responsibleDeptId', 'responsibleUserId', 'id'].forEach((key) => {
     payload[key] = payload[key] === '' ? undefined : payload[key]
   })
+  delete payload.flowType
+  delete payload.flow_type
   return payload
+}
+
+async function resolveStandardRepairByNo(repairNo, allowQuality = false) {
+  const params = {
+    pageNum: 1,
+    pageSize: 20,
+    repairNo,
+  }
+  if (!allowQuality) params.excludeFlowType = REPAIR_ENTRY_TYPE.QUALITY
+  const response = await repairApi.list(params)
+  const matches = normalizeRows(response)
+    .map((item) => normalizeOrder(item))
+    .filter((item) => String(item.repairNo || '') === String(repairNo))
+  if (matches.length !== 1) {
+    toast.error(matches.length ? '整修单号不唯一，请从列表中选择' : `未找到整修单 ${repairNo}`)
+    return null
+  }
+  return matches[0]
 }
 
 async function submitForm() {
@@ -931,6 +970,20 @@ onLoad(async (options = {}) => {
         repairLevel: options.repairLevel
       }
       setTimeout(() => openForm(source), 120)
+      return
+    }
+    const directId = options.repairId || options.repair_order_id || options.id
+    const directNo = options.repairNo || options.repair_no || options.businessNo
+    const directBusinessType = options.businessType || options.business_type
+    await nextTick()
+    if (directId) await openDetail({ id: directId, repairNo: directNo || '' })
+    else if (directNo) {
+      try {
+        const row = await resolveStandardRepairByNo(directNo, !directBusinessType)
+        if (row) await openDetail(row)
+      } catch (error) {
+        toast.error(error.message || '按单号定位整修单失败')
+      }
     }
   }
 })

@@ -213,7 +213,7 @@ async function agentNotificationRequest(path, options = {}) {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   const url = `/api/ai${normalizedPath}`
   const method = String(options.method || 'GET').toUpperCase()
-  const config = { ...(options.timeout ? { timeout: options.timeout } : {}), service: 'agent' }
+  const config = { ...(options.timeout ? { timeout: options.timeout } : {}), service: 'erp' }
   if (method === 'POST') {
     return http.post(url, options.data || null, config)
   }

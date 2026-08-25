@@ -118,6 +118,7 @@
             <view class="card-actions">
               <button class="ghost-btn mini-btn" @click.stop="openDetail(item)">预览</button>
               <button class="primary-soft-btn mini-btn" @click.stop="openDetail(item)">详情</button>
+              <button v-if="isOperationOrder(item)" class="ghost-btn mini-btn" @click.stop="openDispatchTrace(item)">发送轨迹</button>
               <button v-if="canShowSupplyBtn(item)" class="warning-btn mini-btn" @click.stop="openSupply(item)">供料</button>
               <button v-if="item.status === 'open' && item.stage !== 'shipping' && item.stage !== 'delivered'" class="danger-soft-btn mini-btn" @click.stop="openCancel(item)">撤单</button>
               <button v-if="canConfirmReturn(item)" class="primary-btn mini-btn return-mini-btn" :disabled="returnConfirming" @click.stop="confirmReturn(item)">退货到货</button>
@@ -143,6 +144,7 @@
         <view class="field-grid">
           <view class="field-block"><text class="label">工单号</text><uni-easyinput v-model="queryForm.orderNo" placeholder="请输入工单号" :input-border="false" :styles="inputStyles" /></view>
           <view class="field-block"><text class="label">项目编号</text><uni-easyinput v-model="queryForm.projectNo" placeholder="请输入项目编号" :input-border="false" :styles="inputStyles" /></view>
+          <view class="field-block"><text class="label">模具号</text><uni-easyinput v-model="queryForm.moldNo" placeholder="请输入模具号" :input-border="false" :styles="inputStyles" /></view>
         </view>
         <view class="field-block">
           <text class="label">状态</text>
@@ -218,6 +220,7 @@
           <button class="primary-soft-btn action-btn" :disabled="exporting" @click="exportOrder(detail)">
             {{ exporting ? '导出中' : '导出工单' }}
           </button>
+          <button v-if="isOperationOrder(detail)" class="ghost-btn action-btn" @click="openDispatchTrace(detail)">发送轨迹</button>
           <button v-if="canShowSupplyBtn(detail)" class="warning-btn action-btn" @click="openSupply(detail)">供料处理</button>
           <button v-if="detail.status === 'open' && detail.stage !== 'shipping' && detail.stage !== 'delivered'" class="danger-soft-btn action-btn" @click="openCancel(detail)">撤单</button>
           <button v-if="canConfirmReturn(detail)" class="primary-btn action-btn" :disabled="returnConfirming" @click="confirmReturn(detail)">{{ returnConfirming ? '确认中...' : '退货到货' }}</button>
@@ -228,7 +231,7 @@
       <view class="popup-panel detail-panel">
         <view class="popup-head">
           <view class="popup-title-wrap">
-            <text class="popup-title">供料处理</text>
+            <text class="popup-title">{{ isOperationSupplyOrder ? '备料处理' : '供料处理' }}</text>
             <text class="popup-subtitle">{{ supplyOrderNo }} · {{ supplySourceText }}</text>
           </view>
           <button class="popup-close" @click="closeSupply">
@@ -236,12 +239,10 @@
           </button>
         </view>
         <scroll-view scroll-y class="detail-scroll">
-          <view v-if="!supplyReadOnly" class="field-block">
-            <text class="label">供料来源</text>
-            <uni-data-checkbox v-model="supplySourceType" mode="button" :localdata="supplySourceOptions" selected-color="#f97316" @change="autoFillSupply" />
-          </view>
+          <view v-if="isOperationSupplyOrder" class="operation-supply-tip">工序委外仅允许本厂发货；提交发货后，系统同步视为加工方已收货并进入后续生产。</view>
           <view v-if="supplyLoading" class="empty-mini">正在加载供料数据...</view>
-          <view v-else-if="!supplyParts.length" class="empty-mini">当前工单暂无可供料明细</view>
+          <view v-else class="supply-overall"><text>供料总体状态</text><text>{{ supplyOverallStatusText }}</text></view>
+          <view v-if="!supplyLoading && !supplyParts.length" class="empty-mini">当前工单暂无可供料明细</view>
           <view v-for="part in supplyParts" :key="part.id" class="part-card">
             <view class="part-head">
               <view>
@@ -251,31 +252,48 @@
               <text class="qty-text">余 {{ numberText(part.remaining_qty ?? part.remainingQty) }}</text>
             </view>
             <view class="part-meta">
+              <text>需求 {{ numberText(part.order_qty ?? part.orderQty) }}</text>
+              <text>已发 {{ numberText(part.shipped_qty ?? part.shippedQty) }}</text>
+              <text>待发 {{ numberText(part.pending_supply_qty ?? part.pendingSupplyQty ?? part.remaining_qty ?? part.remainingQty) }}</text>
+              <text>缺口 {{ numberText(part.shortage_qty ?? part.shortageQty) }}</text>
               <text>物料库 {{ numberText(part.inventory_qty ?? part.inventoryQty) }}</text>
               <text>半成品 {{ numberText(part.semi_finished_qty ?? part.semiFinishedQty) }}</text>
             </view>
-            <view v-if="!supplyReadOnly" class="field-block compact-field">
-              <text class="label">本次发货量（最多 {{ numberText(supplyMaxQty(part)) }}）</text>
-              <uni-easyinput v-model="part._ship_qty" type="number" placeholder="0" :input-border="false" :styles="inputStyles" />
+          </view>
+          <view v-if="supplyTasks.length" class="supply-section">
+            <view class="supply-section-head"><text>备料任务</text><text>{{ supplyTasks.length }} 条</text></view>
+            <view v-for="task in supplyTasks" :key="task.id" class="supply-record">
+              <view><text>{{ task.partName || task.partNo || '备料任务' }}</text><text>{{ task.partNo || '-' }} · {{ sourceText(task.sourceType) }} · 数量 {{ numberText(task.qty) }}</text></view>
+              <text>{{ supplyTaskStatusText(task.status) }}</text>
             </view>
           </view>
-          <view v-if="!supplyReadOnly" class="field-block">
-            <text class="label">物流公司</text>
-            <uni-easyinput v-model="supplyForm.logisticsCompany" placeholder="可选" :input-border="false" :styles="inputStyles" />
+          <view v-if="supplyShipments.length" class="supply-section">
+            <view class="supply-section-head"><text>发货记录</text><text>{{ supplyShipments.length }} 单</text></view>
+            <view v-for="shipment in supplyShipments" :key="shipment.id || shipment.shipmentNo" class="shipment-card">
+              <view class="supply-record"><view><text>{{ shipment.shipmentNo || '发货单' }}</text><text>{{ sourceText(shipment.sourceType) }} · {{ dateTimeText(shipment.shippedAt) }}</text></view><text>{{ shipmentStatusText(shipment.deliveryStatus) }}</text></view>
+              <text v-if="shipment.logisticsCompany || shipment.trackingNo" class="shipment-logistics">{{ [shipment.logisticsCompany, shipment.trackingNo].filter(Boolean).join(' · ') }}</text>
+              <view v-for="line in shipment.lines" :key="line.id || line.partNo" class="shipment-line"><text>{{ line.partName || line.partNo }}</text><text>{{ numberText(line.qty) }} · {{ receiptStatusText(line.receiptStatus) }}</text></view>
+            </view>
           </view>
-          <view v-if="!supplyReadOnly" class="field-block">
-            <text class="label">运单号</text>
-            <uni-easyinput v-model="supplyForm.trackingNo" placeholder="可选" :input-border="false" :styles="inputStyles" />
-          </view>
-          <view v-if="!supplyReadOnly" class="field-block">
-            <text class="label">备注</text>
-            <uni-easyinput v-model="supplyForm.remark" type="textarea" placeholder="可选" :input-border="false" :styles="inputStyles" />
-          </view>
+          <template v-if="!supplyReadOnly">
+            <view class="supply-section"><view class="supply-section-head"><text>本次发货</text><text>{{ supplySourceText }}</text></view></view>
+            <view class="field-block">
+              <text class="label">供料来源</text>
+              <uni-data-checkbox v-model="supplySourceType" mode="button" :localdata="supplySourceOptions" selected-color="#f97316" @change="autoFillSupply" />
+            </view>
+            <view v-for="part in supplyParts" :key="`ship-${part.id}`" class="field-block compact-field">
+              <text class="label">{{ displayText(part.part_no || part.partNo) }} 本次发货量（最多 {{ numberText(supplyMaxQty(part)) }}）</text>
+              <uni-easyinput v-model="part._ship_qty" type="number" placeholder="0" :input-border="false" :styles="inputStyles" />
+            </view>
+            <view class="field-block"><text class="label">物流公司</text><uni-easyinput v-model="supplyForm.logisticsCompany" placeholder="可选" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">运单号</text><uni-easyinput v-model="supplyForm.trackingNo" placeholder="可选" :input-border="false" :styles="inputStyles" /></view>
+            <view class="field-block"><text class="label">备注</text><uni-easyinput v-model="supplyForm.remark" type="textarea" placeholder="可选" :input-border="false" :styles="inputStyles" /></view>
+          </template>
         </scroll-view>
         <view class="form-actions">
           <button class="ghost-btn action-btn" @click="closeSupply">关闭</button>
           <button v-if="supplyData.order?.status === 'open'" class="primary-soft-btn action-btn" :disabled="supplyReconciling || supplySubmitting" @click="reconcileSupply">{{ supplyReconciling ? '匹配中...' : '重新匹配并通知' }}</button>
-          <button v-if="!supplyReadOnly" class="warning-btn action-btn" :disabled="supplySubmitting || supplyReconciling || !hasValidSupplyLines" @click="submitSupply">{{ supplySubmitting ? '提交中...' : '确认供料' }}</button>
+          <button v-if="!supplyReadOnly" class="warning-btn action-btn" :disabled="supplySubmitting || supplyReconciling || !hasValidSupplyLines" @click="submitSupply">{{ supplySubmitting ? '提交中...' : (isOperationSupplyOrder ? '备料完成并通知取货' : '确认供料') }}</button>
         </view>
       </view>
     </uni-popup>
@@ -302,6 +320,14 @@
         </view>
       </view>
     </uni-popup>
+    <uni-popup ref="dispatchPopup" type="bottom" background-color="transparent" :is-mask-click="false">
+      <OperationDispatchTimeline
+        v-if="dispatchOrder.id"
+        :order-id="dispatchOrder.id"
+        :order-no="dispatchOrder.orderNo"
+        @close="closeDispatchTrace"
+      />
+    </uni-popup>
   </view>
 </template>
 
@@ -311,7 +337,9 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { API_CODE_SUCCESS } from '../constants/app'
 import { authGuard } from '../router/guard'
-import { entrustMyOrderApi } from '../api/entrust/myOrder'
+import { entrustMyOrderApi } from '@/api/entrust/myOrder'
+import OperationDispatchTimeline from '@/components/entrust/OperationDispatchTimeline.vue'
+import { normalizeShipments, normalizeSupplyTasks } from '@/utils/entrustSupply'
 import { useToast } from '../hooks/useToast'
 import { displayText, formatNumberText, trimText } from '../utils/processorShared'
 
@@ -322,6 +350,7 @@ const filterPopup = ref(null)
 const detailPopup = ref(null)
 const supplyPopup = ref(null)
 const cancelPopup = ref(null)
+const dispatchPopup = ref(null)
 const pagingRows = ref([])
 const rows = ref([])
 const total = ref(0)
@@ -343,8 +372,9 @@ const supplySourceType = ref('material_stock')
 const cancelRow = ref({})
 const cancelInfo = ref({})
 const cancelReason = ref('')
+const dispatchOrder = ref({})
 
-const queryForm = reactive({ status: '', stage: '', orderNo: '', projectNo: '' })
+const queryForm = reactive({ status: '', stage: '', orderNo: '', projectNo: '', moldNo: '' })
 const supplyForm = reactive({ logisticsCompany: '', trackingNo: '', remark: '' })
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
 const statusOptions = [
@@ -377,8 +407,17 @@ const filterButtonText = computed(() => activeFilterCount.value ? `筛选(${acti
 const listTipText = computed(() => `共 ${total.value || rows.value.length} 张委外工单`)
 const showEmpty = computed(() => loaded.value && !loading.value && rows.value.length === 0)
 const supplyParts = computed(() => Array.isArray(supplyData.value.parts) ? supplyData.value.parts : [])
+const supplyTasks = computed(() => normalizeSupplyTasks(supplyData.value.supply_tasks ?? supplyData.value.supplyTasks))
+const supplyShipments = computed(() => normalizeShipments(supplyData.value.shipments))
 const supplyOrderNo = computed(() => supplyData.value.order?.order_no || supplyData.value.order?.orderNo || '-')
 const supplySourceText = computed(() => sourceText(supplySourceType.value))
+const supplyOverallStatusText = computed(() => ({
+  not_generated: '未生成备料任务',
+  pending_ship: '待发货',
+  partial_shipped: '部分发货',
+  material_shipped: isOperationSupplyOrder.value ? '备料完成，待加工商取货' : '已完成供料',
+})[supplyData.value.material_supply_status ?? supplyData.value.materialSupplyStatus] || displayText(supplyData.value.material_supply_status ?? supplyData.value.materialSupplyStatus))
+const isOperationSupplyOrder = computed(() => isOperationOrder(supplyData.value.order || {}))
 const supplyReadOnly = computed(() => supplyData.value.order?.status !== 'open')
 const supplySourceOptions = computed(() => {
   const sources = new Set()
@@ -402,6 +441,13 @@ const hasValidSupplyLines = computed(() => {
 })
 
 function hasText(value) { return trimText(value).length > 0 }
+function isOperationOrder(order = {}) { return String(order.outsourceType ?? order.outsource_type ?? '').trim().toLowerCase() === 'operation' }
+function openDispatchTrace(order = {}) {
+  if (!isOperationOrder(order) || !order.id) return
+  dispatchOrder.value = normalizeOrder(order)
+  dispatchPopup.value?.open?.('bottom')
+}
+function closeDispatchTrace() { dispatchPopup.value?.close?.(); dispatchOrder.value = {} }
 function pick(row, keys, fallback = '') {
   for (const key of keys) {
     const value = row?.[key]
@@ -451,6 +497,7 @@ function buildQuery(pageNo, pageSize) {
   if (hasText(stage)) query.stage = stage
   if (hasText(queryForm.orderNo)) query.orderNo = queryForm.orderNo
   if (hasText(queryForm.projectNo)) query.projectNo = queryForm.projectNo
+  if (hasText(queryForm.moldNo)) query.moldNo = queryForm.moldNo
   return query
 }
 async function queryRows(pageNo = 1, pageSize = PAGE_SIZE) {
@@ -502,7 +549,7 @@ function confirmFilter() { selectedStage.value = queryForm.stage; closeFilter();
 function resetFilter() {
   keyword.value = ''
   selectedStage.value = ''
-  Object.assign(queryForm, { status: '', stage: '', orderNo: '', projectNo: '' })
+  Object.assign(queryForm, { status: '', stage: '', orderNo: '', projectNo: '', moldNo: '' })
   closeFilter()
   refreshList()
 }
@@ -612,7 +659,10 @@ async function openSupply(order = {}) {
     supplyData.value = response.data || {}
     supplyParts.value.forEach((part) => { part._ship_qty = 0 })
     const first = supplyParts.value.find((part) => part.default_source_type || part.defaultSourceType)
-    supplySourceType.value = first?.default_source_type || first?.defaultSourceType || supplySourceOptions.value[0]?.value || 'material_stock'
+    const preferredSource = first?.default_source_type || first?.defaultSourceType
+    supplySourceType.value = supplySourceOptions.value.some((item) => item.value === preferredSource)
+      ? preferredSource
+      : supplySourceOptions.value[0]?.value || 'material_stock'
     autoFillSupply()
   } finally {
     supplyLoading.value = false
@@ -655,7 +705,8 @@ async function submitSupply() {
       toast.showErrorToast(response.message || '供料发货失败')
       return
     }
-    toast.showSuccessToast(response.message && response.message !== 'success' ? response.message : '供料发货成功')
+    const successMessage = isOperationSupplyOrder.value ? '备料完成，已通知加工商取货' : '供料发货成功'
+    toast.showSuccessToast(isOperationSupplyOrder.value ? successMessage : (response.message && response.message !== 'success' ? response.message : successMessage))
     closeSupply()
     closeDetail()
     refreshList()
@@ -663,6 +714,9 @@ async function submitSupply() {
     supplySubmitting.value = false
   }
 }
+function supplyTaskStatusText(value) { return ({ pending: '待备料', preparing: '备料中', ready: '待取货', shipped: '已发货', completed: '已完成' })[value] || displayText(value) }
+function shipmentStatusText(value) { return ({ pending: '待发货', shipped: '已发货', delivered: '已送达', received: '已收货' })[value] || displayText(value) }
+function receiptStatusText(value) { return ({ pending: '待收货', received: '已收货', problem: '收货异常' })[value] || displayText(value) }
 async function reconcileSupply() {
   const orderId = supplyData.value.order?.id
   if (!orderId || supplyReconciling.value) return
@@ -686,7 +740,10 @@ async function reconcileSupply() {
       supplyData.value = infoResponse.data || {}
       supplyParts.value.forEach((part) => { part._ship_qty = 0 })
       const first = supplyParts.value.find((part) => part.default_source_type || part.defaultSourceType)
-      supplySourceType.value = first?.default_source_type || first?.defaultSourceType || supplySourceOptions.value[0]?.value || 'material_stock'
+      const preferredSource = first?.default_source_type || first?.defaultSourceType
+      supplySourceType.value = supplySourceOptions.value.some((item) => item.value === preferredSource)
+        ? preferredSource
+        : supplySourceOptions.value[0]?.value || 'material_stock'
       autoFillSupply()
     }
     refreshList()
@@ -816,6 +873,7 @@ onLoad(async (options = {}) => {
   if (!initialized.value) return
   if (options.stage) { selectedStage.value = String(options.stage); queryForm.stage = selectedStage.value }
   if (options.orderNo || options.order_no) { queryForm.orderNo = String(options.orderNo || options.order_no) }
+  if (options.moldNo || options.mold_no) { queryForm.moldNo = String(options.moldNo || options.mold_no) }
   refreshList()
 })
 onShow(() => { if (initialized.value && loaded.value) refreshList() })
@@ -911,6 +969,22 @@ button::after { border:0; }
 .qty-text { flex-shrink:0; color:#2563eb; font-size:24rpx; font-weight:900; }
 .part-meta { display:grid; grid-template-columns:1fr 1fr; gap:12rpx; margin-top:12rpx; }
 .part-meta text { min-width:0; padding:12rpx; border-radius:12rpx; background:#f8fafc; color:#334155; font-size:22rpx; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.operation-supply-tip { margin-bottom:16rpx; padding:16rpx; border-radius:14rpx; background:#eff6ff; border:2rpx solid #bfdbfe; color:#1d4ed8; font-size:23rpx; line-height:1.5; }
+.supply-overall { margin-bottom:14rpx; padding:16rpx; border-radius:14rpx; background:#f0fdf4; border:2rpx solid #bbf7d0; display:flex; align-items:center; justify-content:space-between; gap:14rpx; }
+.supply-overall text:first-child { color:#166534; font-size:22rpx; }
+.supply-overall text:last-child { color:#15803d; font-size:23rpx; font-weight:900; }
+.supply-section { margin-top:22rpx; padding-top:16rpx; border-top:2rpx solid #e2e8f0; }
+.supply-section-head,.supply-record { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
+.supply-section-head text:first-child { color:#0f172a; font-size:27rpx; font-weight:900; }
+.supply-section-head text:last-child { color:#64748b; font-size:21rpx; }
+.supply-record,.shipment-card { margin-top:12rpx; padding:15rpx; border-radius:13rpx; border:2rpx solid #e2e8f0; background:#fff; }
+.supply-record > view { min-width:0; display:grid; gap:5rpx; }
+.supply-record > view text:first-child { color:#0f172a; font-size:23rpx; font-weight:900; }
+.supply-record > view text:last-child,.shipment-logistics { color:#64748b; font-size:20rpx; }
+.supply-record > text { flex-shrink:0; color:#2563eb; font-size:21rpx; font-weight:900; }
+.shipment-card .supply-record { margin:0; padding:0; border:0; }
+.shipment-logistics { display:block; margin-top:10rpx; }
+.shipment-line { margin-top:9rpx; padding-top:9rpx; border-top:2rpx solid #f1f5f9; display:flex; justify-content:space-between; gap:12rpx; color:#475569; font-size:21rpx; }
 .page-bottom-space { height:120rpx; }
 
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }

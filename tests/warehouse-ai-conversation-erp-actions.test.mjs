@@ -17,18 +17,20 @@ test('仓库待办汇总在移动端保持一行三列', () => {
   assert.doesNotMatch(mobileStyles, /\.summary-card view[^}]*border-right: 0/)
 })
 
-test('仓库待办卡片默认折叠且摘要只展示模具、入库类型和业务方', () => {
+test('仓库待办按业务折叠，精简卡片点击后在弹层展示明细和操作', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
-  const summaryTemplate = page.slice(page.indexOf('<button class="task-summary"'), page.indexOf('<view v-if="warehouseTaskExpanded(task)"'))
-  const metaFunction = page.slice(page.indexOf('function warehouseTaskMeta'), page.indexOf('function warehouseTaskExpanded'))
+  const compactTemplate = page.slice(page.indexOf('<view v-if="warehouseOperationalTasks.length"'), page.indexOf('<view v-if="warehouseOutsourceSupplyTasks.length"'))
+  const dialogTemplate = page.slice(page.indexOf('<uni-popup ref="warehouseTaskPopup"'), page.indexOf('<uni-popup ref="inventoryQueryPopup"'))
 
-  assert.match(summaryTemplate, /warehouseTaskMeta\(task\)/)
-  assert.doesNotMatch(summaryTemplate, /warehouseTaskTitle|warehouseTaskBadge|task-time|ERP 操作/)
-  assert.match(page, /<view v-if="warehouseTaskExpanded\(task\)" class="task-expanded-body">/)
-  assert.match(page, /toggleWarehouseTask\(task\)/)
-  assert.match(metaFunction, /label: '模具号'/)
-  assert.match(metaFunction, /label: '入库类型'/)
-  assert.match(metaFunction, /label: isProcessor \? '加工商' : '供应商'/)
+  assert.match(page, /const warehousePrimaryOpen = ref\(false\)/)
+  assert.match(page, /const warehouseOutsourceOpen = ref\(false\)/)
+  assert.match(compactTemplate, /仓库待处理/)
+  assert.match(compactTemplate, /warehouseCompactMeta\(task\)/)
+  assert.match(compactTemplate, /openWarehouseTaskDetail\(task\)/)
+  assert.doesNotMatch(compactTemplate, /detail-table|ERP 操作/)
+  assert.match(dialogTemplate, /warehouseTaskDetails\(activeWarehouseTask\)/)
+  assert.match(dialogTemplate, /submitWarehouseTask\(activeWarehouseTask\)/)
+  assert.match(dialogTemplate, /warehouseTaskActionLabel\(activeWarehouseTask\)/)
 })
 
 test('仓库 Agent 待办动作直接调用 ERP，不通过 Agent 写接口', () => {
@@ -81,7 +83,7 @@ test('工序委外允许仓库人员切换半成品或成品入库目标', () =>
 
   assert.match(page, /const processorTargetOptions = \[[\s\S]*semi_finished[\s\S]*finished/)
   assert.match(page, /canChooseProcessorTarget\(task = \{\}\)[\s\S]*!taskOutsourceScopes\(task\)\.has\('part'\)/)
-  assert.match(page, /@change="changeProcessorTarget\(task, \$event\)"/)
+  assert.match(page, /@change="changeProcessorTarget\(activeWarehouseTask, \$event\)"/)
 })
 
 test('供应商入库明细展示剩余可入库和状态并阻止零余额重复入库', () => {
@@ -107,8 +109,8 @@ test('加工商成品待入库使用 Web 待办的发货单、明细和数量口
 
   assert.match(page, /kind === 'processorInbound'[\s\S]*payload\.deliveryNo[\s\S]*payload\.shipmentNo/)
   assert.match(page, /加工商成品待入库/)
-  assert.match(page, /processorInboundPrimaryMeta\(task\)/)
-  assert.match(page, /processorInboundFacts\(task\)/)
+  assert.match(page, /processorInboundPrimaryMeta\(activeWarehouseTask\)/)
+  assert.match(page, /processorInboundFacts\(activeWarehouseTask\)/)
   assert.match(page, /function warehouseTaskUsesInboundColumns[\s\S]*=== 'supplierInbound'/)
   assert.match(page, /function warehouseTaskUsesInboundColumns\(task = \{\}\) \{\s*return warehouseTaskActionKind\(task\) === 'supplierInbound'\s*\}/)
 })
@@ -125,23 +127,30 @@ test('仓库对账确认不再误识别为原料入库', () => {
   assert.match(page, /reconcile_statement_warehouse_confirm/)
   assert.match(page, /仓库确认/)
   assert.match(page, /对账审批/)
-  assert.match(page, /在 ERP 继续/)
+  assert.match(page, /warehouseReconcileTasks/)
+  assert.match(page, /openReconcilePreview\(task\)/)
   assert.match(page, /\/pages\/workflow\/todo\/index/)
 })
 
-test('仓库品质分发待办与设计人员页面一致默认折叠', () => {
+test('仓库待办不再常驻展示品质分发工作台', () => {
   const page = read('pages/warehouse/aiConversation/index.vue')
-  const qualityTemplate = page.slice(
-    page.indexOf('<view class="quality-dispatch-panel">'),
-    page.indexOf('<view class="summary-card">')
-  )
 
-  assert.match(page, /const expandedQualityDispatchItems = ref\(\{\}\)/)
-  assert.match(qualityTemplate, /@click="toggleQualityDispatchItem\(item\)"/)
-  assert.match(qualityTemplate, /v-if="qualityDispatchItemExpanded\(item\)" class="quality-dispatch-detail"/)
-  assert.match(qualityTemplate, /\{\{ qualityDispatchMoldPart\(item\) \}\}/)
-  assert.match(qualityTemplate, /\{\{ qualityDispatchReporter\(item\) \}\}/)
-  assert.match(qualityTemplate, /qualityDispatchDetailMeta\(item\)/)
-  assert.match(qualityTemplate, /class="quality-dispatch-action"[^>]*>进入处理<\/button>/)
-  assert.doesNotMatch(qualityTemplate, /<button v-for="item in qualityDispatchRows"[^>]*class="quality-dispatch-card"/)
+  assert.doesNotMatch(page, /品质分发待办/)
+  assert.doesNotMatch(page, /qualityDispatchRows/)
+  assert.doesNotMatch(page, /loadQualityDispatchTodos/)
+  assert.match(page, /<agent-notification-bell role-resident="warehouse_user" \/>/)
+  assert.match(page, /async function loadTodoPage\(\) \{\s*await loadRoleQueue\(\)\s*\}/)
+})
+
+test('委外详情弹层按 Web 规则区分备料完成与确认发货', () => {
+  const page = read('pages/warehouse/aiConversation/index.vue')
+
+  assert.match(page, /function isOperationPrepTask\(task = \{\}\)/)
+  assert.match(page, /outsourceType === 'operation' && sourceType !== 'purchase_direct'/)
+  assert.match(page, /isOperationPrepTask\(task\) \? '备料完成' : '确认发货并生成发货单'/)
+  assert.match(page, /备料完成即视为发货\/收货交接，并通知加工商取货/)
+  assert.match(page, /v-if="!isOperationPrepTask\(activeWarehouseTask\)" class="shipment-form-grid"/)
+  assert.match(page, /logisticsCompany: isOperationPrepTask\(task\) \? null/)
+  assert.match(page, /trackingNo: isOperationPrepTask\(task\) \? null/)
+  assert.match(page, /remark: shipmentRemark\.value \|\| null/)
 })
