@@ -1,6 +1,7 @@
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
 
 const FALLBACK_PAGE = '/pages/index/index'
+export const AI_LANDING_STACK_TARGET_KEY = 'ai_landing_stack_target'
 
 const ROLE_PAGE_MAP = Object.freeze({
   mold_manager: '/pages/design/moldManagerAiConversation/index',
@@ -59,6 +60,8 @@ const ROLE_PRIORITY = Object.freeze([
   'processor',
 ])
 
+const AI_LANDING_PAGE_SET = new Set(Object.values(ROLE_PAGE_MAP))
+
 function toArray(value) {
   return Array.isArray(value) ? value : value ? [value] : []
 }
@@ -113,6 +116,22 @@ function pickPreferredRole(roles = []) {
   return ROLE_PRIORITY.find((role) => unique.has(role)) || ''
 }
 
+function normalizeLandingPath(value = '') {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  const queryIndex = text.indexOf('?')
+  const rawPath = queryIndex >= 0 ? text.slice(0, queryIndex) : text
+  const rawQuery = queryIndex >= 0 ? text.slice(queryIndex) : ''
+  const path = rawPath.replace(/^\/+/, '')
+  return path ? `/${path}${rawQuery}` : ''
+}
+
+export function isAiLandingPage(path = '') {
+  const normalized = normalizeLandingPath(path)
+  const [pagePath] = normalized.split('?')
+  return AI_LANDING_PAGE_SET.has(pagePath)
+}
+
 export function resolveDefaultAiConversationPage(userInfo = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}) {
   const role = pickPreferredRole([
     ...roleCandidatesOf(userInfo),
@@ -134,4 +153,14 @@ export function syncAiLandingRoleState(path = '') {
 
 export function resolveLoginLandingPage(userInfo = uni.getStorageSync(STORAGE_KEY_USER_INFO) || {}, priorityUrl = '') {
   return priorityUrl || resolveDefaultAiConversationPage(userInfo)
+}
+
+export function resolveStackedLoginLandingPage(targetUrl = '') {
+  const target = normalizeLandingPath(targetUrl) || FALLBACK_PAGE
+  if (isAiLandingPage(target)) {
+    uni.setStorageSync(AI_LANDING_STACK_TARGET_KEY, target)
+    return FALLBACK_PAGE
+  }
+  uni.removeStorageSync(AI_LANDING_STACK_TARGET_KEY)
+  return target
 }

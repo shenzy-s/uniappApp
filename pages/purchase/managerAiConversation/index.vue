@@ -3,7 +3,6 @@
     <workbench-reminder />
 
     <view class="chat-head">
-      <button class="icon-btn back-btn" @click="goBack"><uni-icons type="left" size="22" color="#334155" /></button>
       <button class="icon-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
       <view class="chat-title-wrap">
         <text class="chat-title">{{ pageTitle }}</text>
@@ -3533,14 +3532,6 @@ async function sendMessage() { const content = inputText.value.trim(); if (!cont
 function retrySendMessage() { const content = lastFailedContent.value; if (!content || sending.value) return; const last = messages.value[messages.value.length - 1]; if (last?.role === 'user' && last.content === content) messages.value.pop(); inputText.value = content; sendMessage() }
 
 function openSessionDrawer() { loadLocalSessions(); loadProjectTree(); sessionDrawer.value?.open() }
-function goBack() {
-  const pages = getCurrentPages?.() || []
-  if (pages.length > 1) {
-    uni.navigateBack({ delta: 1 })
-    return
-  }
-  uni.reLaunch({ url: '/pages/index/index' })
-}
 function normalizeSession(session = {}) { const normalized = normalizeManagerSession(session); return { ...normalized, updatedAtLabel: formatDate(normalized.updatedAt) } }
 async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).filter((item) => !isProcurementProjectSessionSummary(item)).map(normalizeSession).filter(isPurchaseManagerSession).filter((item) => !isReconcileConversationSession(item)).sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || ''))) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
 async function openReconcileStatementSession(payload = {}) {
@@ -3664,49 +3655,25 @@ onUnload(() => pauseReconcileConversationPolling())
 .reconcile-preview-dispute-summary{margin:14rpx;padding:14rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2;display:grid;gap:8rpx}.reconcile-preview-dispute-summary>view:first-child{display:flex;align-items:center;justify-content:space-between;gap:10rpx}.reconcile-preview-dispute-summary>view:first-child text:first-child{font-size:23rpx;font-weight:900;color:#991b1b}.reconcile-preview-dispute-summary>view:first-child text:last-child{padding:4rpx 9rpx;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:18rpx;font-weight:900}.reconcile-preview-dispute-summary>view:nth-child(2){padding:10rpx;border-radius:8rpx;background:#fff;display:flex;align-items:center;justify-content:center;gap:9rpx;color:#b91c1c;font-size:20rpx;font-weight:900}.reconcile-preview-dispute-summary>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-preview-row--disputed{border:2rpx solid #ef4444;background:#fff1f2}.reconcile-preview-row-dispute{padding:11rpx;border:1rpx solid #fecaca;border-radius:8rpx;background:#fff;display:grid;gap:5rpx}.reconcile-preview-row-dispute>view{display:flex;align-items:center;justify-content:space-between;gap:9rpx}.reconcile-preview-row-dispute>view text:first-child{color:#991b1b;font-size:20rpx;font-weight:900}.reconcile-preview-row-dispute>view text:last-child{color:#b91c1c;font-size:18rpx;font-weight:800}.reconcile-preview-row-dispute>text{color:#7f1d1d;font-size:19rpx;line-height:1.45}.reconcile-chain-summary--disputed{padding:10rpx;border:2rpx solid #ef4444;border-radius:11rpx;background:#fff1f2}.reconcile-chain-summary--disputed>view:nth-child(n+3) text:last-child{color:#b91c1c}
 .reconcile-dispute-review-note{padding:12rpx;border:2rpx solid #f59e0b;border-radius:10rpx;background:#fffbeb;display:grid;gap:5rpx}.reconcile-dispute-review-note text:first-child{color:#92400e;font-size:21rpx;font-weight:900}.reconcile-dispute-review-note text:nth-child(2){color:#b91c1c;font-size:22rpx;font-weight:900}.reconcile-dispute-review-note text:last-child{color:#78350f;font-size:19rpx;line-height:1.45}
 .chat-head > .icon-btn {
+  flex: 0 0 58rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
   box-sizing: border-box;
   overflow: visible;
+}
+.chat-head :deep(.agent-notification-bell) {
+  margin-left: 0;
+}
+.chat-title-wrap {
+  min-width: 0;
 }
 .chat-head > .icon-btn::after {
   border: 0;
 }
 .chat-head > .icon-btn :deep(uni-icons),
 .chat-head > .icon-btn :deep(.uni-icons) {
-  display: block;
-  line-height: 1;
-}
-.back-btn {
-  position: fixed;
-  left: 16rpx;
-  top: 16rpx;
-  z-index: 1000;
-  width: 58rpx;
-  height: 58rpx;
-  min-width: 58rpx;
-  min-height: 58rpx;
-  margin: 0;
-  padding: 0;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  box-sizing: border-box;
-  overflow: visible;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.back-btn::after {
-  border: 0;
-}
-.back-btn :deep(uni-icons) {
   display: block;
   line-height: 1;
 }

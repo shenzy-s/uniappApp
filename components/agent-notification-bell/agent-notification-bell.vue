@@ -61,7 +61,7 @@ import { agentNotificationApi } from '../../api/common/agentNotification'
 
 const props = defineProps({
   roleResident: { type: String, required: true },
-  roleNotifications: { type: Array, default: () => [] },
+  roleNotifications: { type: Array, default: null },
   markRoleNotificationRead: { type: Function, default: null },
   clearRoleNotificationList: { type: Function, default: null },
   refreshRoleNotificationList: { type: Function, default: null }
@@ -76,7 +76,7 @@ const errorMessage = ref('')
 const markingId = ref('')
 let timer = null
 
-const normalizedRoleNotifications = computed(() => props.roleNotifications.map((notification, index) => ({
+const normalizedRoleNotifications = computed(() => (Array.isArray(props.roleNotifications) ? props.roleNotifications : []).map((notification, index) => ({
   ...notification,
   id: roleNotificationId(notification, index),
   notificationType: text(notification.topic || notification.notificationType || notification.notification_type, 'role_notification'),
@@ -91,7 +91,7 @@ const notifications = computed(() => [
   ...normalizedRoleNotifications.value
 ].sort((left, right) => notificationTimestamp(right) - notificationTimestamp(left)))
 const usesRoleNotificationSource = computed(() => (
-  normalizedRoleNotifications.value.length > 0 ||
+  props.roleNotifications !== null ||
   typeof props.refreshRoleNotificationList === 'function' ||
   typeof props.markRoleNotificationRead === 'function' ||
   typeof props.clearRoleNotificationList === 'function'
