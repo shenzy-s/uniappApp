@@ -77,38 +77,6 @@
       </view>
 
       <view v-else>
-        <view class="process-table-wrap">
-          <scroll-view scroll-x class="process-table-scroll" :show-scrollbar="true">
-            <view class="process-table">
-              <view class="process-table-row process-table-head">
-                <text class="process-cell process-no">工艺编号</text>
-                <text class="process-cell process-name">工艺名称</text>
-                <text class="process-cell process-route">工艺路线</text>
-                <text class="process-cell version">版本</text>
-                <text class="process-cell hours">总工时(小时)</text>
-                <text class="process-cell type">工艺类型</text>
-                <text class="process-cell time">创建时间</text>
-                <text class="process-cell time">更新时间</text>
-                <text class="process-cell action">操作</text>
-              </view>
-              <view v-for="(item, index) in processRows" :key="`table-${rowKey(item, index)}`" class="process-table-row" @click="openDetail(item)">
-                <text class="process-cell process-no">{{ displayText(item.processNo) }}</text>
-                <text class="process-cell process-name">{{ displayText(item.processName) }}</text>
-                <text class="process-cell process-route">{{ routeText(item.operations) || '-' }}</text>
-                <text class="process-cell version">{{ displayText(item.version) }}</text>
-                <text class="process-cell hours">{{ numberText(item.totalHours) }}</text>
-                <view class="process-cell type"><view :class="item.isStandard === 1 ? 'mini-tag success' : 'mini-tag muted'"><text>{{ standardText(item.isStandard) }}</text></view></view>
-                <text class="process-cell time">{{ dateText(item.createdAt) }}</text>
-                <text class="process-cell time">{{ dateText(item.updatedAt) }}</text>
-                <view class="process-cell action table-actions">
-                  <text v-if="canEdit" @click.stop="openForm(item)">修改</text>
-                  <text v-if="canRemove" class="danger-link" @click.stop="handleDelete(item)">删除</text>
-                </view>
-              </view>
-            </view>
-          </scroll-view>
-        </view>
-
         <view class="process-list">
           <view v-for="(item, index) in processRows" :key="rowKey(item, index)" class="process-card" @click="openDetail(item)">
           <view class="process-head">
@@ -604,30 +572,7 @@ button::after { border:0; }
 .section-title { display:block; font-size:32rpx; line-height:1.3; font-weight:900; color:#0f172a; }
 .section-tip,.empty-desc,.popup-subtitle { display:block; margin-top:8rpx; font-size:23rpx; line-height:1.45; color:#64748b; }
 .add-btn { width:128rpx; height:64rpx; border-radius:16rpx; background:#7c3aed; display:flex; align-items:center; justify-content:center; gap:8rpx; color:#fff; font-size:24rpx; font-weight:900; }
-.process-table-wrap { padding:0 24rpx 16rpx; }
-.process-table-scroll { width:100%; border-radius:16rpx; background:#fff; border:2rpx solid #dbe5f1; box-sizing:border-box; }
-.process-table { min-width:1840rpx; background:#fff; }
-.process-table-row { min-height:72rpx; display:flex; align-items:center; border-bottom:2rpx solid #e8edf5; box-sizing:border-box; }
-.process-table-row:last-child { border-bottom:0; }
-.process-table-head { min-height:74rpx; background:#f8fafc; }
-.process-cell { flex-shrink:0; padding:0 14rpx; color:#334155; font-size:23rpx; line-height:1.35; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.process-table-head .process-cell { color:#0f172a; font-weight:900; }
-.process-cell.process-no { width:230rpx; }
-.process-cell.process-name { width:300rpx; }
-.process-cell.process-route { width:460rpx; }
-.process-cell.version { width:100rpx; text-align:center; }
-.process-cell.hours { width:150rpx; text-align:right; }
-.process-cell.type { width:170rpx; display:flex; align-items:center; justify-content:center; }
-.process-cell.time { width:180rpx; text-align:center; }
-.process-cell.action { width:170rpx; }
-.table-actions { display:flex; align-items:center; justify-content:center; gap:18rpx; }
-.table-actions text { color:#2563eb; font-size:23rpx; font-weight:900; }
-.table-actions .danger-link { color:#ef4444; }
-.mini-tag { max-width:146rpx; height:44rpx; padding:0 12rpx; border-radius:999rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid transparent; box-sizing:border-box; }
-.mini-tag text { font-size:21rpx; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mini-tag.success { background:#ecfdf5; border-color:#bbf7d0; color:#16a34a; }
-.mini-tag.muted { background:#f8fafc; border-color:#e2e8f0; color:#64748b; }
-.process-list { padding:0 24rpx; display:flex; flex-direction:column; gap:16rpx; }
+.process-list { padding:4rpx 24rpx 0; display:flex; flex-direction:column; gap:16rpx; }
 .process-card { padding:22rpx; }
 .process-head { align-items:center; gap:12rpx; }
 .process-badge { flex-shrink:0; width:58rpx; height:58rpx; border-radius:18rpx; background:#f8fafc; color:#64748b; display:flex; align-items:center; justify-content:center; font-size:25rpx; font-weight:900; }

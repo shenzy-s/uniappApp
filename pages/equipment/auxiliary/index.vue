@@ -450,7 +450,7 @@ button::after { border:0; }
 .danger-soft-btn { background:#fef2f2; color:#dc2626; border:2rpx solid #fecaca; }
 .mini-btn { width:92rpx; height:56rpx; font-size:22rpx; }
 .action-btn { flex:1; }
-.empty-card { min-height:360rpx; margin:80rpx 40rpx; padding:40rpx 24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+.empty-card { min-height:360rpx; margin:18rpx 24rpx 0; padding:40rpx 24rpx; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; box-sizing:border-box; }
 .empty-title { margin-top:16rpx; }
 .popup-panel { max-height:88vh; padding:26rpx 24rpx calc(30rpx + env(safe-area-inset-bottom)); border-radius:28rpx 28rpx 0 0; box-sizing:border-box; }
 .popup-head { align-items:flex-start; justify-content:space-between; gap:16rpx; margin-bottom:22rpx; }

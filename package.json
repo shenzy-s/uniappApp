@@ -23,7 +23,8 @@
     "exceljs": "^4.4.0",
     "qrcode": "^1.5.4",
     "qrcode-generator": "^1.4.4",
-    "three": "^0.161.0"
+    "three": "^0.161.0",
+    "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
     "sass": "^1.101.0"

@@ -1,6 +1,7 @@
 import { useUserStore } from '../store/user'
 import { STORAGE_KEY_USER_INFO } from '../constants/app'
 import { normalizeReconcileRoleKey } from '../utils/reconcileRole'
+import { resolveHomePageUrl } from '../utils/roleHome'
 
 function toArray(value) {
   return Array.isArray(value) ? value : []
@@ -82,7 +83,7 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
   }
   if (!hasAnyPermission(requiredPermissions) || !hasAnyRole(requiredRoles)) {
     uni.showToast({ title: '无权访问该页面', icon: 'none' })
-    reLaunchOnce('/pages/index/index')
+    reLaunchOnce(resolveHomePageUrl(getUserInfo()))
     return false
   }
   return true
@@ -91,14 +92,19 @@ export async function authGuard(requiredPermissions = [], requiredRoles = []) {
 export async function guestGuard() {
   const userStore = useUserStore()
   if (userStore.isLoggedIn.value) {
-    uni.redirectTo({ url: '/pages/index/index' })
+    uni.redirectTo({ url: resolveHomePageUrl(userStore.userInfo.value || getUserInfo()) })
     return false
   }
   return true
 }
 
 export function switchTab(url) {
-  uni.switchTab({ url })
+  const targetUrl = url === '/pages/index/index' ? resolveHomePageUrl(getUserInfo()) : url
+  if (targetUrl === '/pages/index/index' || targetUrl === '/pages/profile/index') {
+    uni.switchTab({ url: targetUrl })
+    return
+  }
+  uni.reLaunch({ url: targetUrl })
 }
 
 export function navigateTo(url, params = {}) {

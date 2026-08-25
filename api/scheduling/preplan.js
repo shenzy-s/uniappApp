@@ -45,15 +45,23 @@ async function execute(requester, message, fallback = {}) {
 export const schedulingPreplanApi = {
   orders(query = {}) {
     return execute(
-      () => schedulingHttp.get('/scheduling/api/order-scheduling/orders/', cleanQuery({ ...query, only_preplan: 1 })),
+      () => schedulingHttp.get('/scheduling/api/order-scheduling/orders/', cleanQuery({
+        include_preplans: 1,
+        page: 1,
+        page_size: 500,
+        ...query,
+      })),
       '加载预排产工单失败',
       { orders: [] }
     )
   },
 
-  parts(orderName) {
+  parts(orderName, expandSameMold = false) {
     return execute(
-      () => schedulingHttp.get('/scheduling/api/order-scheduling/parts/', cleanQuery({ order: orderName })),
+      () => schedulingHttp.get('/scheduling/api/order-scheduling/parts/', cleanQuery({
+        order: orderName,
+        expand_same_mold: expandSameMold ? 1 : 0,
+      })),
       '加载零件失败',
       { parts: [] }
     )

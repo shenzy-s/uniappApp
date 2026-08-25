@@ -10,14 +10,14 @@
       :auto="false"
       :default-page-size="20"
       :refresher-enabled="true"
+      :safe-area-inset-bottom="true"
       :show-refresher-when-reload="true"
       :hide-empty-view="true"
       loading-more-no-more-text="没有更多工单了"
       loading-more-default-text="上拉加载更多"
       @query="queryRows"
     >
-      <template #top>
-        <view class="top-panel">
+      <view class="top-panel">
           <view class="summary-card">
             <view class="summary-main">
               <text class="page-title">生产工单</text>
@@ -81,8 +81,7 @@
               </button>
             </view>
           </view>
-        </view>
-      </template>
+      </view>
 
       <view v-if="showEmpty" class="state-card empty-card">
         <uni-icons type="calendar" size="32" color="#94a3b8" />
@@ -1418,8 +1417,7 @@ button::after { border:0; }
 .generate-actions { padding-top:16rpx; margin-top:0; border-top:2rpx solid #eef2f7; }
 .generate-actions .action-btn { min-width:0; font-size:23rpx; }
 .generate-actions .primary-btn[disabled] { background:#93c5fd; color:#eff6ff; }
-.page-bottom-space { height:120rpx; }
-
 .page { height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); min-height:0; }
 .page-paging { height:100%; min-height:0; }
+.page-bottom-space { height:calc(42rpx + env(safe-area-inset-bottom)); }
 </style>
