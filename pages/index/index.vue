@@ -143,6 +143,7 @@ import { authGuard, hasAnyPermission, hasAnyRole } from '../../router/guard'
 import { isPressCollectionUser } from '../../utils/roleHome'
 import { PROCEDURE_WORK_REPORT_ACCESS_PERMISSIONS, WORK_ORDER_REPORT_ACCESS_PERMISSIONS } from '../../constants/workReport'
 import { hideNativeTabBarSafely } from '../../utils/tabBar'
+import { AI_LANDING_STACK_TARGET_KEY, isAiLandingPage } from '../../utils/aiLandingPage'
 import {
   RECONCILE_PROCESSOR_ROLE_KEYS,
   RECONCILE_SUPPLIER_ROLE_KEYS,
@@ -294,6 +295,7 @@ export default {
     const expandedMenuParents = ref([])
     const pressCollectionMode = ref('mold')
     let homeBadgeCountPromise = null
+    let pendingAiLandingOpening = false
     const statusBarHeight = ref(0)
 
     const userInfo = computed(() => userStore.userInfo.value || {})
@@ -3894,6 +3896,38 @@ export default {
       uni.navigateTo({ url: target })
     }
 
+    function consumePendingAiLandingTarget() {
+      if (pendingAiLandingOpening) return
+      let pendingTarget = ''
+      try {
+        pendingTarget = normalizeText(uni.getStorageSync(AI_LANDING_STACK_TARGET_KEY))
+      } catch (error) {
+        pendingTarget = ''
+      }
+      if (!pendingTarget) return
+
+      const target = ensureRegisteredPath(pendingTarget)
+      if (!target || !isAiLandingPage(target)) {
+        try {
+          uni.removeStorageSync(AI_LANDING_STACK_TARGET_KEY)
+        } catch (error) {}
+        return
+      }
+
+      pendingAiLandingOpening = true
+      try {
+        uni.removeStorageSync(AI_LANDING_STACK_TARGET_KEY)
+      } catch (error) {}
+      setTimeout(() => {
+        uni.navigateTo({
+          url: target,
+          complete: () => {
+            pendingAiLandingOpening = false
+          },
+        })
+      }, 0)
+    }
+
     function openMenuDrawer() {
       syncExpandedMenuGroups()
       drawerVisible.value = true
@@ -3987,6 +4021,7 @@ export default {
       checkAuth()
       loadRouterMenus()
       loadHomeBadgeCounts()
+      consumePendingAiLandingTarget()
     })
 
     onUnmounted(() => {
@@ -3997,6 +4032,7 @@ export default {
       updateStatusBarHeight()
       hideNativeTabBarSafely()
       loadHomeBadgeCounts()
+      consumePendingAiLandingTarget()
     })
 
     return {

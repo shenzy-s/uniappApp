@@ -3,7 +3,6 @@
     <workbench-reminder />
 
     <view class="chat-head">
-      <button class="icon-btn back-btn" @click="goBack"><uni-icons type="left" size="22" color="#334155" /></button>
       <button class="icon-btn" @click="openSessionDrawer"><uni-icons type="bars" size="22" color="#334155" /></button>
       <view class="chat-title-wrap">
         <text class="chat-title">{{ pageTitle }}</text>
@@ -287,6 +286,8 @@
     <view v-if="currentMode === PAGE_MODE.CHAT && (messages.length || activeReconcileConversation)" class="input-bar"><view class="textbox"><textarea v-model="inputText" class="message-input" auto-height :adjust-position="true" maxlength="-1" confirm-type="send" placeholder="输入采购主管相关问题..." @confirm="sendMessage" /></view><button class="send-btn" :disabled="!canSend" @click="sendMessage">发送</button></view>
 
     <procurement-amount-tree-popup ref="amountTreePopup" />
+    <part-status-timeline-popup ref="partStatusPopup" />
+    <procurement-s10-status-popup ref="s10StatusPopup" />
 
     <ai-conversation-drawer ref="sessionDrawer" title="采购主管AI页面" :active-mode="currentMode" :items="modeItems" :sessions="localSessions" :loading="historyLoading" :error="historyError" @change="changeMode" @select-session="openHistorySession" @delete-session="deleteHistorySession">
       <template #business-tree>
@@ -610,6 +611,8 @@ import AiModeTabs from '../../../components/ai/AiModeTabs.vue'
 import AiConversationDrawer from '../../../components/ai/AiConversationDrawer.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
+import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
+import ProcurementS10StatusPopup from '../../../components/ai/ProcurementS10StatusPopup.vue'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
 import PurchaseManagerExceptionWorkbench from '../../../components/purchase-manager-exception-workbench/purchase-manager-exception-workbench.vue'
 import {
@@ -695,6 +698,12 @@ const purchaseManagerPromptGroups = [
   }
 ]
 const REFRESH_INTERVAL = 60 * 1000
+const PURCHASE_WORKBENCH_LIST_PARAMS = Object.freeze({
+  pageNum: 1,
+  pageSize: 100,
+  todoOnly: true
+})
+const PURCHASE_WORKBENCH_MAX_PAGE_COUNT = 10
 const MANAGER_EXCEPTION_REFRESH_INTERVAL = 12 * 1000
 const toast = useToast()
 const {
@@ -810,6 +819,8 @@ const reconcileWorkflowRejectPopup = ref(null)
 const approvalPopup = ref(null)
 const approvalMaterialPopup = ref(null)
 const amountTreePopup = ref(null)
+const partStatusPopup = ref(null)
+const s10StatusPopup = ref(null)
 const selectedApproval = ref(null)
 const approvalDetail = ref({})
 const outsourceApprovalPricing = ref(null)
@@ -1096,43 +1107,38 @@ function reconcileConversationStepDone(step = {}) {
   return ['approved', 'completed', 'done', 'passed'].includes(firstText(step.status).toLowerCase())
 }
 const purchaseWorkbenchGroups = computed(() => {
-  const molds = new Map()
-  workbenchRows.value.forEach((source, index) => {
-    const moldNo = orderMoldNo(source) || '未关联模具'
-    const requestNo = workbenchRequestNo(source, index)
-    const group = molds.get(moldNo) || { key: moldNo, moldNo, rowMap: new Map() }
-    const rowKey = `${moldNo}:${requestNo}`
-    const current = group.rowMap.get(rowKey) || { key: rowKey, requestNo, executionRows: [] }
-    current.executionRows.push(source)
-    group.rowMap.set(rowKey, current)
-    molds.set(moldNo, group)
-  })
-  return Array.from(molds.values()).map((group) => {
-    const rows = Array.from(group.rowMap.values()).map((row) => {
-      const tone = aggregateWorkbenchTone(row.executionRows)
-      return {
-        ...row,
-        tone,
-        status: workbenchStatusLabel(tone),
-        workbenchTypeLabel: workbenchMaterialType(row.executionRows[0] || {})
-      }
+  const groups = new Map()
+  workbenchRows.value.forEach((source) => {
+    const label = workbenchProjectLabel(source)
+    const key = label || 'unknown'
+    const current = groups.get(key) || { key, label: label || '未关联模具', rows: [] }
+    const executions = workbenchFlattenExecutionRows(source)
+    const status = aggregateManagerWorkbenchStatus(executions)
+    current.rows.push({
+      ...source,
+      key: firstText(source.key, source.id, `${key}:${source.workbenchDisplayTitle || source.requestNo || current.rows.length}`),
+      tone: status.tone,
+      status: status.label,
+      workbenchTypeLabel: workbenchMaterialType(executions[0] || source)
     })
-    const tone = aggregateWorkbenchTone(rows.flatMap((row) => row.executionRows))
-    return {
-      key: group.key,
-      label: group.moldNo,
-      moldNo: group.moldNo,
-      rows,
-      tone,
-      status: workbenchStatusLabel(tone),
-      visibleGroupCount: rows.reduce((sum, row) => sum + workbenchVisibleGroupCount(row), 0)
-    }
+    groups.set(key, current)
   })
+  return Array.from(groups.values()).map((group) => {
+    const status = aggregateManagerWorkbenchStatus(group.rows.flatMap(workbenchFlattenExecutionRows))
+    return {
+      ...group,
+      rows: group.rows.sort((left, right) => firstText(left.workbenchDisplayTitle, left.requestNo).localeCompare(firstText(right.workbenchDisplayTitle, right.requestNo), 'zh-CN')),
+      tone: status.tone,
+      status: status.label,
+      visibleGroupCount: group.rows.reduce((sum, row) => sum + workbenchVisibleGroupCount(row), 0)
+    }
+  }).sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'))
 })
-const workbenchRequestCount = computed(() => purchaseWorkbenchGroups.value.length)
+const workbenchExecutionItems = computed(() => purchaseWorkbenchGroups.value.flatMap((group) => group.rows.flatMap((row) => normalizeList(row.executionRows))))
+const workbenchRequestCount = computed(() => workbenchExecutionItems.value.length)
 const workbenchMaterialGroupCount = computed(() => purchaseWorkbenchGroups.value.reduce((sum, group) => sum + group.visibleGroupCount, 0))
-const workbenchPendingCount = computed(() => workbenchRows.value.filter((row) => ['pending', 'exception'].includes(orderGroupKey(row))).length)
-const workbenchTrackingCount = computed(() => workbenchRows.value.filter((row) => orderGroupKey(row) === 'tracking').length)
+const workbenchPendingCount = computed(() => workbenchExecutionItems.value.filter((row) => ['pending', 'active', 'accepting', 'danger'].includes(row.tone || orderGroupKey(row))).length)
+const workbenchTrackingCount = computed(() => workbenchExecutionItems.value.filter((row) => ['tracking', 'done'].includes(row.tone || orderGroupKey(row))).length)
 const orderFilterBaseRows = computed(() => orderAllRows.value.filter(orderMatchesQueryAndDates))
 const orderRows = computed(() => orderFilterBaseRows.value.filter((row) => orderGroup.value === 'all' || orderGroupKey(row) === orderGroup.value))
 const orderMoldCount = computed(() => new Set(orderRows.value.map(orderMoldNo).filter(Boolean)).size)
@@ -1234,7 +1240,27 @@ function taskTitle(task = {}) { return firstText(task.title, task.name, task.bus
 function taskSummary(task = {}) { return firstText(task.summary, task.subtitle, task.description, task.payload?.summary, '点击在对话中继续处理') }
 function formatDate(value) { if (!value) return '-'; const date = new Date(value); if (Number.isNaN(date.getTime())) return String(value); return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` }
 function orderPayload(row = {}) { return record(record(row).payload) }
-function orderNo(row = {}) { const payload = orderPayload(row); return firstText(row.orderNo, row.order_no, row.purchaseOrderNo, row.purchase_order_no, row.requestNo, row.request_no, row.businessNo, payload.orderNo, payload.requestNo, '未命名单据') }
+function orderNo(row = {}) {
+  const payload = orderPayload(row)
+  return procurementDocumentLabel([
+    row.orderNo,
+    row.order_no,
+    row.purchaseOrderNo,
+    row.purchase_order_no,
+    payload.orderNo,
+    payload.order_no,
+    payload.externalOrderNo,
+    payload.external_order_no,
+    payload.purchaseOrderNo,
+    payload.purchase_order_no,
+    row.requestNo,
+    row.request_no,
+    payload.requestNo,
+    payload.request_no,
+    row.businessNo,
+    row.business_no
+  ], '未命名单据')
+}
 function orderMoldNo(row = {}) { const payload = orderPayload(row); return firstText(purchaseOrderMoldNo(row), row.projectNo, row.project_no, payload.projectNo, payload.project_no) }
 function orderStatus(row = {}) { const payload = orderPayload(row); return firstText(row.statusLabel, row.status_label, row.currentStatusLabel, row.status, payload.statusLabel, payload.status, '状态未知') }
 function orderTitle(row = {}) { return firstText(row.title, row.summary, row.description, orderNo(row)) }
@@ -1244,10 +1270,259 @@ function orderKey(row = {}, index = 0) { return firstText(row.traceKey, row.trac
 function orderGroupKey(row = {}) { return purchaseOrderGroupKey(row) }
 function orderUpdatedAt(row = {}) { return purchaseOrderUpdatedAt(row) }
 function orderMatchesQueryAndDates(row = {}) { return purchaseOrderMatchesQueryAndDates(row, { keyword: orderQuery.value, dateFrom: orderDateFrom.value, dateTo: orderDateTo.value }) }
-function workbenchRequestNo(row = {}, index = 0) { const payload = orderPayload(row); return firstText(row.requestNo, row.request_no, payload.requestNo, payload.request_no, row.businessNo, row.business_no, orderNo(row), `采购申请${index + 1}`) }
-function workbenchStatusLabel(tone) { return { pending: '待处理', tracking: '跟单中', exception: '异常', completed: '已完成' }[tone] || '待处理' }
-function aggregateWorkbenchTone(rows = []) { const tones = rows.map(orderGroupKey); if (tones.includes('exception')) return 'exception'; if (tones.includes('pending')) return 'pending'; if (tones.includes('tracking')) return 'tracking'; return 'completed' }
-function workbenchRowMeta(row = {}) { const details = row.executionRows.flatMap(orderDetailRows); if (details.length) return `${details.length}条明细`; const suppliers = new Set(row.executionRows.map(orderSupplier).filter(Boolean)); return suppliers.size ? `${suppliers.size}家供应商` : `${row.executionRows.length}条执行记录` }
+function normalizedProcurementDocumentNo(value) {
+  const text = firstText(value)
+  if (!text || /^\d+$/.test(text)) return ''
+  if (/^(purchase-approval|auto-route|erp-decision-group|erp-purchase-order|debug):/i.test(text)) return ''
+  return text
+}
+function procurementDocumentLabel(values = [], fallback = '') {
+  const labels = values.map(normalizedProcurementDocumentNo).filter(Boolean)
+  return labels.find((value) => /^PO/i.test(value)) ||
+    labels.find((value) => /^PG/i.test(value)) ||
+    labels.find((value) => /^PR/i.test(value)) ||
+    labels.find((value) => /^(OUT-BATCH|OUT-|OO-|ENT-BATCH|ENT-)/i.test(value)) ||
+    fallback
+}
+function workbenchDocumentNumberLabel(value) {
+  const text = firstText(value, '未识别单号')
+  if (/^PG(?=[-_]?\d)/i.test(text)) return `拆单组号：${text}`
+  if (/^PR(?=[-_]?\d)/i.test(text)) return `采购申请号：${text}`
+  if (/^PO(?=[-_]?\d)/i.test(text)) return `采购订单号：${text}`
+  return text
+}
+function workbenchProjectLabel(row = {}) {
+  if (row.workbenchProjectLabel) return row.workbenchProjectLabel
+  return orderMoldNo(row) || extractMoldLabel(firstText(row.title, row.summary, row.description, orderNo(row))) || '未关联模具'
+}
+function extractMoldLabel(value) {
+  const text = firstText(value)
+  const match = text.match(/M\d{4,}(?:[.-]?P\d+)?/i)
+  return match ? match[0] : ''
+}
+function workbenchOrderDisplayLabel(row = {}) {
+  const payload = orderPayload(row)
+  return procurementDocumentLabel([
+    row.orderNo,
+    row.order_no,
+    row.purchaseOrderNo,
+    row.purchase_order_no,
+    payload.orderNo,
+    payload.order_no,
+    payload.externalOrderNo,
+    payload.external_order_no,
+    payload.purchaseOrderNo,
+    payload.purchase_order_no,
+    row.requestNo,
+    row.request_no,
+    payload.requestNo,
+    payload.request_no
+  ], '当前订单')
+}
+function workbenchDesignOrderLabel(row = {}) {
+  const payload = orderPayload(row)
+  const label = firstText(row.requestNo, row.request_no, payload.requestNo, payload.request_no)
+  if (label) return label
+  const orderLabel = workbenchOrderDisplayLabel(row)
+  return /^PR/i.test(orderLabel) ? orderLabel : '未关联设计订单'
+}
+function workbenchOrderIdentity(row = {}, index = 0) {
+  return firstText(workbenchOrderDisplayLabel(row), orderKey(row, index))
+}
+function workbenchRequestNo(row = {}, index = 0) { return firstText(row.workbenchDisplayTitle, workbenchDesignOrderLabel(row), orderNo(row), `采购申请${index + 1}`) }
+function managerRecordHasValues(value = {}) { return value && typeof value === 'object' && Object.keys(value).length > 0 }
+function managerFirstRecordText(records = [], keys = []) {
+  for (const item of records) {
+    const source = record(item)
+    for (const key of keys) {
+      const text = firstText(source[key])
+      if (text) return text
+    }
+  }
+  return ''
+}
+function managerRecordArrayByKeys(records = [], keys = []) {
+  const rows = []
+  records.forEach((item) => {
+    const source = record(item)
+    keys.forEach((key) => {
+      rows.push(...normalizeList(source[key]).map((row) => record(row)).filter(managerRecordHasValues))
+    })
+  })
+  return rows
+}
+function managerFirstPositiveNumber(records = [], keys = []) {
+  for (const item of records) {
+    const source = record(item)
+    for (const key of keys) {
+      const value = Number(source[key])
+      if (Number.isFinite(value) && value > 0) return value
+    }
+  }
+  return 0
+}
+function managerWorkbenchSourceRecords(row = {}) {
+  const children = normalizeList(row.executionRows)
+  if (children.length) return children.flatMap((item) => managerWorkbenchSourceRecords(item))
+  const payload = orderPayload(row)
+  const order = record(payload.order)
+  const nestedOrderPayload = record(order.payload || payload.orderPayload || payload.order_payload)
+  const erpPayload = record(payload.erpPayload || payload.erp_payload || order.erpPayload || order.erp_payload)
+  const erpProgress = record(payload.erpProgress || payload.erp_progress || order.erpProgress || order.erp_progress || erpPayload.erpProgress || erpPayload.erp_progress)
+  const erpItem = record(payload.erpExecutionItem || payload.erp_execution_item || order.erpExecutionItem || order.erp_execution_item || erpPayload.erpExecutionItem || erpPayload.erp_execution_item)
+  const erpDetail = record(payload.erpExecutionDetail || payload.erp_execution_detail || order.erpExecutionDetail || order.erp_execution_detail || erpPayload.erpExecutionDetail || erpPayload.erp_execution_detail)
+  return [row, payload, order, nestedOrderPayload, erpPayload, erpProgress, erpItem, erpDetail, record(erpDetail.item), record(payload.group), record(erpPayload.group)]
+    .filter(managerRecordHasValues)
+}
+function managerWorkbenchStateValues(row = {}) {
+  return managerWorkbenchSourceRecords(row).flatMap((item) => [
+    item.status,
+    item.statusLabel,
+    item.status_label,
+    item.currentStatusLabel,
+    item.current_status_label,
+    item.acceptanceStatus,
+    item.acceptance_status,
+    item.acceptanceStatusLabel,
+    item.acceptance_status_label,
+    item.orderAcceptanceStatus,
+    item.order_acceptance_status,
+    item.orderAcceptanceStatusLabel,
+    item.order_acceptance_status_label,
+    item.acceptStatus,
+    item.accept_status,
+    item.acceptStatusLabel,
+    item.accept_status_label,
+    item.businessStage,
+    item.business_stage,
+    item.stage,
+    item.priceStatus,
+    item.price_status,
+    item.pricingStatus,
+    item.pricing_status,
+    item.routeStatus,
+    item.route_status,
+    item.routeStatusLabel,
+    item.route_status_label,
+    item.supplierReleaseStatus,
+    item.supplier_release_status,
+    item.action,
+    item.actionKey,
+    item.action_key
+  ]).map((value) => firstText(value)).filter(Boolean)
+}
+function normalizedManagerWorkbenchStateValues(row = {}) {
+  return managerWorkbenchStateValues(row).map((value) => value.toLowerCase())
+}
+function managerWorkbenchActionValues(row = {}) {
+  return managerWorkbenchSourceRecords(row).flatMap((item) => normalizeList(item.actions).map((value) => {
+    const action = record(value)
+    return firstText(action.value, action.key, action.type, action.name, action.code, value).toLowerCase()
+  }).filter(Boolean))
+}
+function managerWorkbenchHasState(row = {}, values = []) {
+  const normalized = normalizedManagerWorkbenchStateValues(row)
+  return normalized.some((value) => values.includes(value))
+}
+function managerWorkbenchHasText(row = {}, matcher) {
+  return managerWorkbenchStateValues(row).some((value) => matcher(value.trim()))
+}
+function managerWorkbenchHasPendingAcceptance(row = {}) {
+  return managerWorkbenchHasState(row, [
+    'awaiting_supplier_acceptance',
+    'supplier_acceptance_published',
+    'accept_pending',
+    'pending_acceptance',
+    'pending_supplier_acceptance',
+    'awaiting_acceptance',
+    'waiting_supplier_acceptance',
+    'order_pending_acceptance'
+  ]) || managerWorkbenchHasText(row, (value) => /待接单|待供应商接单|待供应商确认|待确认接单/.test(value))
+}
+function managerWorkbenchHasQuotedCandidate(row = {}) {
+  const records = managerWorkbenchSourceRecords(row)
+  if (managerFirstPositiveNumber(records, ['quotedCount', 'quoted_count', 'replyCount', 'reply_count', 'submittedQuoteCount', 'submitted_quote_count', 'supplierQuotedCount', 'supplier_quoted_count'])) return true
+  if (managerFirstRecordText(records, ['replySummary', 'reply_summary', 'quoteReplySummary', 'quote_reply_summary', 'supplierReplySummary', 'supplier_reply_summary', 'quoteSummary', 'quote_summary'])) return true
+  const candidates = managerRecordArrayByKeys(records, [
+    'quoteReplies',
+    'quote_replies',
+    'replySummaries',
+    'reply_summaries',
+    'quoteSummaryRows',
+    'quote_summary_rows',
+    'quoteResults',
+    'quote_results',
+    'supplierQuotes',
+    'supplier_quotes',
+    'quotes',
+    'candidateSuppliers',
+    'candidate_suppliers',
+    'supplierQueue',
+    'supplier_queue',
+    'assignments',
+    'dispatches'
+  ])
+  return candidates.some((candidate) => {
+    const status = firstText(candidate.status, candidate.statusCode, candidate.status_code).toLowerCase()
+    const price = Number(candidate.totalPrice ?? candidate.total_price ?? candidate.price ?? candidate.quotePrice ?? candidate.quote_price)
+    return ['quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp'].includes(status) ||
+      Number.isFinite(price) && price > 0 ||
+      Boolean(firstText(candidate.quotedAt, candidate.quoted_at, candidate.repliedAt, candidate.replied_at))
+  })
+}
+function managerWorkbenchStatusFromRow(row = {}) {
+  const children = normalizeList(row.executionRows)
+  if (children.length) return aggregateManagerWorkbenchStatus(children)
+  const records = managerWorkbenchSourceRecords(row)
+  const status = managerFirstRecordText(records, ['statusLabel', 'status_label', 'currentStatusLabel', 'current_status_label', 'status'])
+  const normalized = firstText(status).toLowerCase()
+  const priceStatus = managerFirstRecordText(records, ['priceStatus', 'price_status', 'pricingStatus', 'pricing_status']).toLowerCase()
+  const stage = managerFirstRecordText(records, ['businessStage', 'business_stage', 'stage']).toLowerCase()
+  const actions = managerWorkbenchActionValues(row)
+  const hasState = (values) => managerWorkbenchHasState(row, values) || values.includes(normalized) || values.includes(priceStatus)
+
+  if (hasState(['exception', 'exception_reported', 'supplier_exception_reported', 'purchase_exception_reported', 'delivery_exception_reported'])) return { label: '异常', tone: 'danger' }
+  if (hasState(['price_approval_pending', 'pending_price_approval']) || managerWorkbenchHasText(row, (value) => value === '待总经理审批')) return { label: '待审批', tone: 'active' }
+  if (
+    hasState(['price_approval_required', 'price_approval', 'quote_replied', 'quote_submitted', 'quoted', 'submitted_to_erp', 'quote_submitted_to_erp']) ||
+    actions.includes('submit_price_approval') ||
+    managerWorkbenchHasText(row, (value) => /价格待审批|需提交价格审批|待提交价格审批|已报价/.test(value))
+  ) return { label: '价格待审批', tone: 'active' }
+  if (hasState(['quote_pending', 'quote_collecting', 'published', 'awaiting_quote', 'inquiry_sent']) || managerWorkbenchHasText(row, (value) => /待报价|已询价|询价中/.test(value))) return { label: '待报价', tone: 'active' }
+  if (hasState(['requires_quote', 'unpriced']) || managerWorkbenchHasText(row, (value) => value === '待询价')) return { label: '待询价', tone: 'active' }
+  if (managerWorkbenchHasPendingAcceptance(row) || (stage === 'purchase' && !hasState(['accepted', 'order_accepted', 'supplier_order_accepted', 'rejected', 'order_rejected', 'supplier_rejected']))) return { label: '待接单', tone: 'accepting' }
+  if (hasState(['accepted', 'order_accepted', 'supplier_order_accepted', 'delivery_created', 'supplier_delivery_created', 'shipment_created', 'shipping', 'delivering', 'arrival_pending', 'closed', 'completed', 'done']) || managerWorkbenchHasText(row, (value) => /已接单|跟单中|已发货|发货中/.test(value))) return { label: '跟单中', tone: 'done' }
+  if (hasState(['pending_order', 'pending_decision', 'decision_pending', 'route_failed', 'route_partially_failed', 'awaiting_backend_order']) || managerWorkbenchHasText(row, (value) => /待下单|未下单|待决策/.test(value))) return { label: '待下单', tone: 'success' }
+  if (hasState(['pending_split', 'split_pending', 'pending_receive_site', 'split_grouped', 'pending', 'draft', 'created'])) return { label: '待拆单', tone: 'pending' }
+  return { label: status && status !== '待处理' ? status : '待拆单', tone: 'pending' }
+}
+function aggregateManagerWorkbenchStatus(rows = []) {
+  const statuses = rows.map(managerWorkbenchStatusFromRow)
+  if (!statuses.length) return { label: '暂无状态', tone: 'muted' }
+  if (statuses.some((item) => item.tone === 'danger')) return statuses.find((item) => item.tone === 'danger') || { label: '异常', tone: 'danger' }
+  if (statuses.some((item) => item.label === '待拆单')) return { label: '待拆单', tone: 'pending' }
+  const active = statuses.filter((item) => item.tone === 'active')
+  if (active.length) {
+    return active.find((item) => item.label === '待审批') ||
+      active.find((item) => item.label === '价格待审批') ||
+      active.find((item) => item.label === '待报价') ||
+      active.find((item) => item.label === '待询价') ||
+      active[0]
+  }
+  if (statuses.some((item) => item.tone === 'success')) return { label: '待下单', tone: 'success' }
+  if (statuses.some((item) => item.tone === 'accepting')) return { label: '待接单', tone: 'accepting' }
+  if (statuses.every((item) => item.tone === 'done')) return { label: '跟单中', tone: 'done' }
+  return statuses[0]
+}
+function workbenchFlattenExecutionRows(row = {}) {
+  const rows = normalizeList(row.executionRows)
+  if (row.kind === 'purchase_design_order') {
+    return rows.flatMap((item) => workbenchFlattenExecutionRows(item))
+  }
+  if (row.kind === 'purchase_order_summary') return rows.length ? rows.flatMap((item) => workbenchFlattenExecutionRows(item)) : [row]
+  return rows.length ? rows : [row]
+}
+function workbenchRowMeta(row = {}) { const executions = workbenchFlattenExecutionRows(row); const details = executions.flatMap(orderDetailRows); if (details.length) return `${details.length}条明细`; const suppliers = new Set(executions.map(orderSupplier).filter(Boolean)); return suppliers.size ? `${suppliers.size}家供应商` : `${executions.length}条执行记录` }
 function workbenchMaterialType(row = {}) {
   const payload = orderPayload(row)
   return firstText(
@@ -1263,6 +1538,8 @@ function workbenchMaterialType(row = {}) {
   )
 }
 function workbenchVisibleGroupCount(row = {}) {
+  if (row.kind === 'purchase_design_order') return Math.max(normalizeList(row.executionRows).length, 1)
+  if (row.kind === 'purchase_order_summary') return 1
   const groupKeys = row.executionRows.flatMap((execution) => orderDetailRows(execution).map((detail) => firstText(
     detail.groupNo,
     detail.group_no,
@@ -1276,9 +1553,13 @@ function workbenchVisibleGroupCount(row = {}) {
   return Math.max(new Set(groupKeys).size, row.executionRows.length ? 1 : 0)
 }
 function workbenchTone(tone) {
-  return { exception: 'danger', pending: 'pending', tracking: 'tracking', completed: 'success' }[tone] || 'pending'
+  return { exception: 'danger', danger: 'danger', pending: 'pending', active: 'tracking', tracking: 'tracking', accepting: 'tracking', completed: 'success', success: 'success', done: 'success', muted: 'success' }[tone] || 'pending'
 }
-function workbenchGroupProgress(group = {}) { return `${group.rows?.length || 0}个申请` }
+function workbenchGroupProgress(group = {}) {
+  const rows = normalizeList(group.rows)
+  const orderCount = rows.reduce((sum, row) => sum + normalizeList(row.executionRows).length, 0)
+  return `${rows.length}个申请 · ${orderCount}个订单`
+}
 function workbenchGroupExpanded(group = {}) { return expandedWorkbenchGroups.value[firstText(group.key, group)] === true }
 function toggleWorkbenchGroup(group = {}) {
   const key = firstText(group.key, group)
@@ -1288,24 +1569,185 @@ function workbenchRowExpanded(row = {}) { return expandedWorkbenchRows.value[row
 function openOrToggleWorkbenchRow(row = {}) {
   expandedWorkbenchRows.value = { ...expandedWorkbenchRows.value, [row.key]: !workbenchRowExpanded(row) }
 }
-function workbenchExecutionLabel(row = {}, index = 0) { return firstText(row.purchaseOrderNo, row.purchase_order_no, row.orderNo, row.order_no, orderNo(row), `采购订单 ${index + 1}`) }
+function workbenchExecutionLabel(row = {}, index = 0) { return workbenchDocumentNumberLabel(firstText(row.workbenchDisplayTitle, row.purchaseOrderNoDisplay, row.purchaseOrderNo, row.purchase_order_no, row.orderNo, row.order_no, orderNo(row), `采购订单 ${index + 1}`)) }
 function workbenchExecutionMeta(row = {}) { return firstText(orderSupplier(row), orderBusinessType(row), '采购执行') }
 function workbenchExecutionProgress(row = {}) {
   const details = orderDetailRows(row)
   return details.length ? `${details.length}条明细` : formatDate(orderUpdatedAt(row))
 }
+function managerWorkbenchIsQuoteRow(row = {}) {
+  const documentNo = firstText(row.workbenchDisplayTitle, row.purchaseOrderNoDisplay, workbenchOrderDisplayLabel(row))
+  const states = normalizedManagerWorkbenchStateValues(row)
+  return /^PG\d+/i.test(documentNo) || states.some((value) => value.includes('quote') || value.includes('inquiry') || value.includes('报价') || value.includes('询价'))
+}
+function managerWorkbenchInQuoteCompareStage(row = {}) {
+  const states = normalizedManagerWorkbenchStateValues(row)
+  return states.some((value) => (
+    value === 'quote' ||
+    value === 'inquiry' ||
+    [
+      'quote_collecting',
+      'awaiting_backend_order',
+      'quote_expired',
+      'quote_replied',
+      'quote_submitted',
+      'quoted',
+      'submitted_to_erp',
+      'quote_submitted_to_erp',
+      'price_approval_required',
+      'price_approval'
+    ].includes(value) ||
+    value.includes('待报价') ||
+    value.includes('已报价') ||
+    value.includes('询价') ||
+    value.includes('报价')
+  ))
+}
+function managerWorkbenchNeedsPriceApprovalSubmission(row = {}) {
+  const states = normalizedManagerWorkbenchStateValues(row)
+  const actions = managerWorkbenchActionValues(row)
+  return states.includes('price_approval_required') ||
+    states.includes('price_approval') ||
+    states.includes('价格待审批') ||
+    states.includes('待提交价格审批') ||
+    states.includes('需提交价格审批') ||
+    actions.includes('submit_price_approval')
+}
+function managerWorkbenchAwaitingPriceApproval(row = {}) {
+  const states = normalizedManagerWorkbenchStateValues(row)
+  return states.some((value) => ['price_approval_pending', 'pending_price_approval', '待总经理审批', '待审批'].includes(value))
+}
+function managerWorkbenchQuoteReadyForComparison(row = {}) {
+  return managerWorkbenchInQuoteCompareStage(row) && managerWorkbenchHasQuotedCandidate(row)
+}
+function managerWorkbenchActions(row = {}) {
+  const actions = []
+  actions.push({ value: 'detail', label: managerWorkbenchIsQuoteRow(row) ? '报价详情' : '明细' })
+  if (managerWorkbenchAwaitingPriceApproval(row)) return actions
+  if (managerWorkbenchNeedsPriceApprovalSubmission(row)) {
+    actions.push({ value: 'price_approval', label: '提交审批' })
+  } else if (managerWorkbenchQuoteReadyForComparison(row)) {
+    actions.push({ value: 'submit_quotes', label: '比价' })
+  }
+  return actions
+}
 function syncWorkbenchGroupExpansion() { const next = {}; purchaseWorkbenchGroups.value.forEach((group, index) => { next[group.key] = expandedWorkbenchGroups.value[group.key] ?? index === 0 }); expandedWorkbenchGroups.value = next }
+function buildPurchaseWorkbenchRows(orders = []) {
+  const executionRows = orders
+    .map((order, index) => {
+      const payload = orderPayload(order)
+      return {
+        ...order,
+        id: firstText(order.id, payload.id, order.itemKey, order.item_key, payload.itemKey, payload.item_key, `purchase-workbench:${index}`),
+        kind: 'purchase_execution',
+        payload: {
+          ...payload,
+          order
+        }
+      }
+    })
+    .filter((row) => workbenchOrderDisplayLabel(row) || workbenchProjectLabel(row))
+
+  const designNodes = new Map()
+  executionRows.forEach((row) => {
+    const projectLabel = workbenchProjectLabel(row)
+    const designOrderLabel = workbenchDesignOrderLabel(row)
+    const designKey = `${projectLabel}:${designOrderLabel}`
+    const designNode = designNodes.get(designKey) || {
+      id: `purchase-design-order:${designKey}`,
+      key: `purchase-design-order:${designKey}`,
+      kind: 'purchase_design_order',
+      workbenchProjectLabel: projectLabel,
+      workbenchDisplayTitle: designOrderLabel,
+      requestNo: designOrderLabel,
+      purchaseOrderNoDisplay: designOrderLabel,
+      executionRows: []
+    }
+    designNode.executionRows = buildPurchaseOrderTreeRows([
+      ...designNode.executionRows.flatMap((item) => normalizeList(item.executionRows).length ? item.executionRows : [item]),
+      row
+    ], designNode.id)
+    designNodes.set(designKey, designNode)
+  })
+  return Array.from(designNodes.values())
+}
+function buildPurchaseOrderTreeRows(rows = [], requestKey = '') {
+  const summaries = new Map()
+  rows.forEach((row, index) => {
+    const orderLabel = workbenchOrderIdentity(row, index)
+    const key = `${requestKey}:${orderLabel}`
+    const current = summaries.get(key)
+    if (current) {
+      current.executionRows.push(row)
+      const status = aggregateManagerWorkbenchStatus(current.executionRows)
+      current.tone = status.tone
+      current.status = status.label
+      return
+    }
+    const status = aggregateManagerWorkbenchStatus([row])
+    summaries.set(key, {
+      ...row,
+      id: `purchase-order-summary:${key}`,
+      key: `purchase-order-summary:${key}`,
+      kind: 'purchase_order_summary',
+      workbenchProjectLabel: workbenchProjectLabel(row),
+      workbenchDisplayTitle: orderLabel,
+      purchaseOrderNoDisplay: orderLabel,
+      executionRows: [row],
+      tone: status.tone,
+      status: status.label
+    })
+  })
+  return Array.from(summaries.values())
+}
+function purchaseWorkbenchRawOrderKey(order = {}, index = 0) {
+  const payload = orderPayload(order)
+  return firstText(
+    order.id,
+    order.itemKey,
+    order.item_key,
+    payload.id,
+    payload.itemKey,
+    payload.item_key,
+    order.externalOrderId,
+    order.external_order_id,
+    order.orderNo,
+    order.order_no,
+    order.purchaseOrderNo,
+    order.purchase_order_no,
+    order.requestNo,
+    order.request_no,
+    `${index}`
+  )
+}
 function openWorkbenchOrder(row = {}, execution = null) {
-  const target = execution || row.executionRows[0]
+  const executionRows = normalizeList(execution?.executionRows)
+  const target = executionRows[0] || execution || workbenchFlattenExecutionRows(row)[0]
   if (!target) return
-  orderQueryDraft.value = row.requestNo
-  orderQuery.value = row.requestNo
+  const query = firstText(row.workbenchDisplayTitle, row.requestNo, execution?.workbenchDisplayTitle, orderNo(target))
+  orderQueryDraft.value = query
+  orderQuery.value = query
   orderGroup.value = 'all'
   orderDateFrom.value = ''
   orderDateTo.value = ''
-  orderAllRows.value = workbenchRows.value
+  orderAllRows.value = workbenchExecutionItems.value
   currentMode.value = PAGE_MODE.ORDER
-  selectedOrderKey.value = orderKey(target, workbenchRows.value.indexOf(target))
+  selectedOrderKey.value = orderKey(target, orderAllRows.value.indexOf(target))
+}
+function managerWorkbenchActionPrompt(row = {}, action = '') {
+  const documentNo = firstText(row.workbenchDisplayTitle, row.purchaseOrderNoDisplay, workbenchOrderDisplayLabel(row), orderNo(row))
+  if (action === 'price_approval') return `请打开 ${documentNo} 的价格待审批提交审批处理界面`
+  if (action === 'submit_quotes') return `请打开 ${documentNo} 的多供应商比价处理界面`
+  return `请查看 ${documentNo} 的报价详情`
+}
+function handleManagerWorkbenchAction(row = {}, action = '') {
+  if (action === 'detail') {
+    openWorkbenchOrder(row, row)
+    return
+  }
+  inputText.value = managerWorkbenchActionPrompt(row, action)
+  currentMode.value = PAGE_MODE.CHAT
+  nextTick(scrollToBottom)
 }
 function toggleOrderDetail(row, index) { const key = orderKey(row, index); expandedOrderKey.value = expandedOrderKey.value === key ? '' : key }
 function clearOrderDates() { orderDateFrom.value = ''; orderDateTo.value = '' }
@@ -1328,10 +1770,20 @@ function widgetStats(widget = {}) {
   return normalizeList(widget.stats || data.stats).map((item) => ({ label: firstText(item.label, item.name), value: firstText(item.value, item.count, item.text) })).filter((item) => item.label && item.value).slice(0, 6)
 }
 function isProcurementAmountTreeWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.amount.tree' }
-function widgetActionLabel(widget = {}) { return isProcurementAmountTreeWidget(widget) ? '查看明细' : firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
+function isPartStatusTimelineWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 's14.mold_full_chain.part_status' }
+function isProcurementS10StatusWidget(widget = {}) { return firstText(widget.type, widget.widgetType, widget.widget_type).toLowerCase() === 'procurement.s10.status' }
+function widgetActionLabel(widget = {}) { if (isProcurementAmountTreeWidget(widget) || isProcurementS10StatusWidget(widget)) return '查看明细'; if (isPartStatusTimelineWidget(widget)) return '查看流程'; return firstText(widget.actionLabel, widget.action_label, widget.primaryAction?.label, widget.primary_action?.label, widget.action?.label) }
 function handleWidgetAction(widget = {}) {
   if (isProcurementAmountTreeWidget(widget)) {
     amountTreePopup.value?.open(widget)
+    return
+  }
+  if (isPartStatusTimelineWidget(widget)) {
+    partStatusPopup.value?.open(widget)
+    return
+  }
+  if (isProcurementS10StatusWidget(widget)) {
+    s10StatusPopup.value?.open(widget)
     return
   }
   const action = firstText(widget.action?.mode, widget.action?.type, widget.action, widget.type).toLowerCase()
@@ -2916,6 +3368,44 @@ async function generateReconcileSelection() {
   }
 }
 
+async function fetchPurchaseManagerOrderPages(params = {}) {
+  const orders = []
+  const seen = new Set()
+  for (let pageNum = 1; pageNum <= PURCHASE_WORKBENCH_MAX_PAGE_COUNT; pageNum += 1) {
+    const result = await purchaseManagerAiConversationApi.listOrders({
+      ...params,
+      pageNum,
+      pageSize: PURCHASE_WORKBENCH_LIST_PARAMS.pageSize
+    })
+    if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '采购订单读取失败')
+    const pageRows = normalizeList(result.data)
+    pageRows.forEach((order, index) => {
+      const key = purchaseWorkbenchRawOrderKey(order, orders.length + index)
+      if (!key || seen.has(key)) return
+      seen.add(key)
+      orders.push(order)
+    })
+    if (pageRows.length < PURCHASE_WORKBENCH_LIST_PARAMS.pageSize) break
+  }
+  return orders
+}
+async function loadPurchaseWorkbenchRows() {
+  workbenchLoading.value = true
+  workbenchError.value = ''
+  try {
+    const orders = await fetchPurchaseManagerOrderPages(PURCHASE_WORKBENCH_LIST_PARAMS)
+    workbenchRows.value = buildPurchaseWorkbenchRows(orders)
+    orderAllRows.value = orders
+    syncWorkbenchGroupExpansion()
+    return true
+  } catch (error) {
+    workbenchRows.value = []
+    workbenchError.value = error?.message || '采购待办读取失败，请重试。'
+    return false
+  } finally {
+    workbenchLoading.value = false
+  }
+}
 async function loadManagerExceptionTodos(options = {}) {
   const silent = options.silent === true
   if (managerExceptionRefreshing || (silent && managerExceptionSubmittingKey.value && options.force !== true)) return false
@@ -3018,7 +3508,6 @@ function startManagerExceptionPolling() {
     void loadManagerExceptionTodos({ silent: true })
   }, MANAGER_EXCEPTION_REFRESH_INTERVAL)
 }
-
 async function refreshTodoPage() {
   await Promise.all([
     loadManagerExceptionTodos(),
@@ -3027,7 +3516,20 @@ async function refreshTodoPage() {
     refreshReconcilePanel()
   ])
 }
-async function loadOrders() { orderLoading.value = true; orderError.value = ''; try { const result = await purchaseManagerAiConversationApi.listOrders({ keyword: orderQuery.value || undefined }); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '订单中心加载失败'); orderAllRows.value = normalizeList(result.data); return true } catch (error) { orderError.value = error?.message || '订单中心加载失败，请重试。'; return false } finally { orderLoading.value = false } }
+async function loadOrders() {
+  orderLoading.value = true
+  orderError.value = ''
+  try {
+    const rows = await fetchPurchaseManagerOrderPages({ keyword: orderQuery.value || undefined, stage: 'all' })
+    orderAllRows.value = rows
+    return true
+  } catch (error) {
+    orderError.value = error?.message || '订单中心加载失败，请重试。'
+    return false
+  } finally {
+    orderLoading.value = false
+  }
+}
 function applyOrderQuery() { orderQuery.value = orderQueryDraft.value.trim(); loadOrders() }
 
 async function openApprovalDetail(row) {
@@ -3216,14 +3718,6 @@ async function sendMessage() { const content = inputText.value.trim(); if (!cont
 function retrySendMessage() { const content = lastFailedContent.value; if (!content || sending.value) return; const last = messages.value[messages.value.length - 1]; if (last?.role === 'user' && last.content === content) messages.value.pop(); inputText.value = content; sendMessage() }
 
 function openSessionDrawer() { loadLocalSessions(); loadProjectTree(); sessionDrawer.value?.open() }
-function goBack() {
-  const pages = getCurrentPages?.() || []
-  if (pages.length > 1) {
-    uni.navigateBack({ delta: 1 })
-    return
-  }
-  uni.reLaunch({ url: '/pages/index/index' })
-}
 function normalizeSession(session = {}) { const normalized = normalizeManagerSession(session); return { ...normalized, updatedAtLabel: formatDate(normalized.updatedAt) } }
 async function loadLocalSessions() { historyLoading.value = true; historyError.value = ''; try { const result = await purchaseManagerAiConversationApi.listSidebarSessionSummaries(); if (result.code !== API_CODE_SUCCESS) throw new Error(result.message || '历史记录读取失败'); localSessions.value = normalizeList(result.data).filter((item) => !isProcurementProjectSessionSummary(item)).map(normalizeSession).filter(isPurchaseManagerSession).filter((item) => !isReconcileConversationSession(item)).sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || ''))) } catch (error) { historyError.value = error?.message || '历史记录读取失败' } finally { historyLoading.value = false } }
 async function openReconcileStatementSession(payload = {}) {
@@ -3341,7 +3835,7 @@ onUnload(() => {
 
 <style scoped>
 .page{height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));min-height:0;background:#f3f6fb;color:#0f172a;display:flex;flex-direction:column;overflow:hidden}.icon-btn,.icon-refresh,.popup-head button{margin:0;padding:0;border:0;background:transparent}.chat-head{display:flex;align-items:center;gap:14rpx;padding:22rpx 24rpx 16rpx;background:#fff;border-top:1rpx solid #f1f5f9}.icon-btn{width:58rpx;height:58rpx;border-radius:50%;background:#f1f5f9}.chat-title-wrap{display:grid;gap:4rpx;flex:1}.chat-title{font-size:32rpx;font-weight:900}.chat-subtitle,.view-subtitle,.panel-subtitle{display:block;font-size:22rpx;color:#64748b}.content-scroll{flex:1;min-height:0}.content-inner{padding:22rpx 22rpx calc(132rpx + env(safe-area-inset-bottom))}.page-title-row,.panel-head,.card-top,.card-foot,.popup-head{display:flex;align-items:center;justify-content:space-between;gap:14rpx}.page-title-row{margin-bottom:18rpx}.view-title{display:block;font-size:32rpx;font-weight:900}.icon-refresh{width:58rpx;height:58rpx;border-radius:50%;background:#eef2f7}.panel{display:grid;gap:16rpx;margin-bottom:18rpx;padding:20rpx;border:1rpx solid #dbe4ef;border-radius:16rpx;background:#fff}.panel-title{display:block;font-size:28rpx;font-weight:900}.count-pill,.status-pill{padding:6rpx 12rpx;border-radius:999rpx;background:#fef3c7;color:#92400e;font-size:20rpx;white-space:nowrap}.count-pill.ai,.status-pill.ai{background:#dcfce7;color:#166534}.status-pill.order{background:#dbeafe;color:#1d4ed8}.state-card{padding:26rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;color:#64748b;font-size:25rpx}.state-card.error{display:flex;align-items:center;justify-content:space-between;gap:12rpx;border-color:#fecaca;background:#fff1f2;color:#dc2626}.state-card.error button{width:auto;margin:0;padding:8rpx 18rpx;border:0;border-radius:999rpx;background:#fee2e2;color:#b91c1c;font-size:22rpx}.state-card.empty{text-align:center}.card-list{display:grid;gap:14rpx}.business-card{width:100%;margin:0;padding:20rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff;text-align:left;display:grid;gap:12rpx}.business-card.disabled{opacity:.7}.business-no{font-size:27rpx;font-weight:900}.card-title{font-size:25rpx;font-weight:800}.card-summary,.card-foot{color:#64748b;font-size:22rpx}.meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8rpx 14rpx;color:#475569;font-size:21rpx}.order-search{display:flex;align-items:center;gap:12rpx;margin-bottom:16rpx;padding:12rpx 14rpx;border:1rpx solid #dbe4ef;border-radius:14rpx;background:#fff}.order-search input{flex:1;font-size:24rpx}.order-search button,.link-action{width:auto;margin:0;padding:8rpx 18rpx;border:0;border-radius:10rpx;background:#dbeafe;color:#1d4ed8;font-size:22rpx}.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12rpx;margin-bottom:16rpx}.summary-grid view{display:grid;gap:6rpx;padding:18rpx 10rpx;border-radius:14rpx;background:#fff;text-align:center}.summary-grid text:first-child{font-size:31rpx;font-weight:900;color:#2563eb}.summary-grid text:last-child{font-size:21rpx;color:#64748b}.link-action{justify-self:start}.welcome-card{display:grid;gap:10rpx;margin-bottom:18rpx;padding:24rpx;border-radius:16rpx;background:#eaf2ff}.welcome-card text:first-child{font-size:30rpx;font-weight:900}.welcome-card text:last-child{font-size:23rpx;color:#475569;line-height:1.6}.composer-card{position:relative;min-height:190rpx;padding:24rpx 86rpx 24rpx 24rpx;border-radius:18rpx;background:#fff;border:1rpx solid #dbe4ef}.quick-action-row{display:flex;flex-wrap:wrap;gap:10rpx}.quick-action-row button{width:auto;height:54rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#f8fbff;color:#2563eb;font-size:22rpx}.home-input{width:100%;min-height:68rpx;margin-top:16rpx;padding:0;border:0;font-size:27rpx}.round-send-btn{position:absolute;right:22rpx;bottom:22rpx;width:58rpx;height:58rpx;margin:0;padding:0;border:0;border-radius:50%;background:#111827}.message-row{display:flex;align-items:flex-start;margin-bottom:24rpx}.message-row.is-user{flex-direction:row-reverse}.avatar{width:56rpx;height:56rpx;border-radius:50%;background:#3f7d6d;color:#fff;font-size:22rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.message-main{max-width:84%;min-width:0;margin-left:12rpx}.is-user .message-main{margin:0 12rpx 0 0}.message-meta{display:flex;gap:8rpx;margin-bottom:6rpx;color:#64748b;font-size:20rpx}.bubble{padding:18rpx 20rpx;border-radius:14rpx;font-size:26rpx;line-height:1.55}.ai-bubble{background:#fff}.user-bubble{background:#2563eb;color:#fff}.widget-card{display:grid;gap:8rpx;margin-top:12rpx;padding:14rpx;border-radius:10rpx;background:#f8fafc;color:#0f172a}.input-bar{display:flex;gap:14rpx;padding:18rpx 20rpx calc(18rpx + env(safe-area-inset-bottom));border-top:1rpx solid #dbe4ef;background:#f8fafc}.textbox{flex:1;min-height:40px;padding:10rpx 16rpx;border-radius:14rpx;background:#fff}.message-input{width:100%;min-height:24px;padding:0;border:0;font-size:26rpx}.send-btn{width:132rpx;height:40px;margin:0;border:0;border-radius:14rpx;background:#2563eb;color:#fff;font-size:26rpx;font-weight:900}.send-btn[disabled],.round-send-btn[disabled]{background:#e5e7eb}.detail-popup{height:78vh;padding:24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));border-radius:24rpx 24rpx 0 0;background:#f8fafc;box-sizing:border-box;display:flex;flex-direction:column}.popup-head{padding-bottom:18rpx;border-bottom:1rpx solid #dbe4ef}.popup-head>view{min-width:0;flex:1;display:grid;gap:4rpx}.popup-head text:first-child{font-size:30rpx;font-weight:900}.popup-head text:last-child{font-size:22rpx;color:#64748b}.popup-head button{flex:0 0 56rpx;width:56rpx;min-width:56rpx;height:56rpx;min-height:56rpx;line-height:1;border:1rpx solid #e2e8f0;border-radius:10rpx;background:#fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:visible}.popup-head button::after{border:0}.detail-scroll{flex:1;min-height:0;padding:18rpx 0}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12rpx}.detail-grid view{display:grid;gap:6rpx;padding:14rpx;border:1rpx solid #e2e8f0;border-radius:12rpx;background:#fff}.detail-grid text:first-child{font-size:20rpx;color:#64748b}.detail-grid text:last-child{font-size:23rpx;font-weight:800;word-break:break-all}.detail-rows{display:grid;gap:10rpx;margin-top:18rpx}.detail-section-title{font-size:26rpx;font-weight:900}.detail-row{padding:14rpx;border-radius:10rpx;background:#fff;font-size:22rpx;color:#334155}.approval-comment{width:100%;min-height:110rpx;margin-top:18rpx;padding:16rpx;box-sizing:border-box;border:1rpx solid #cbd5e1;border-radius:12rpx;background:#fff;font-size:24rpx}.approval-actions{display:flex;gap:14rpx;padding-top:16rpx}.approval-actions button{flex:1;height:76rpx;margin:0;border:0;border-radius:12rpx;font-size:27rpx;font-weight:900}.reject-btn{background:#fee2e2;color:#b91c1c}.approve-btn{background:#2563eb;color:#fff}.approval-actions button[disabled]{opacity:.5}
-.compact-panel{overflow:hidden;padding:0}.compact-panel .state-card{margin:18rpx 22rpx}.no-border{border-bottom:0}.panel-head-main{display:flex;align-items:center;gap:14rpx}.panel-icon{width:58rpx;height:58rpx;border-radius:12rpx;background:#eff6ff;display:flex;align-items:center;justify-content:center}.workbench-tree{padding:0 22rpx 22rpx;display:grid;gap:14rpx}.workbench-group{overflow:hidden;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff}.workbench-group-head,.workbench-row{width:100%;min-height:82rpx;margin:0;padding:14rpx 16rpx;border:0;background:#fff;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12rpx;text-align:left;box-sizing:border-box}.workbench-group-head{border-bottom:1rpx solid #edf2f7}.workbench-group-title,.workbench-row-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:27rpx;font-weight:900}.workbench-row-title{font-size:26rpx}.workbench-group-progress,.workbench-row-progress{color:#475569;font-size:21rpx;white-space:nowrap}.workbench-rows{padding:12rpx 12rpx 14rpx 28rpx;display:grid;gap:10rpx;background:#fbfdff}.workbench-row-card{display:grid;gap:8rpx}.workbench-row{min-height:76rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;grid-template-columns:auto minmax(0,1fr) auto auto auto}.workbench-row-type{padding:4rpx 10rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#475569;font-size:19rpx;font-weight:800;white-space:nowrap}.workbench-execution-list{padding:0 0 0 20rpx;display:grid;gap:8rpx}.workbench-execution-card{padding:10rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.workbench-execution-row{width:100%;min-height:62rpx;margin:0;padding:8rpx;border:0;background:transparent;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.workbench-execution-row>text:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#334155;font-size:22rpx;font-weight:900}.workbench-execution-row>text:nth-child(2){grid-column:1;color:#64748b;font-size:20rpx;white-space:nowrap}.workbench-execution-row>text:nth-child(3){grid-column:2;grid-row:1/span 2;color:#64748b;font-size:20rpx;white-space:nowrap}.workbench-execution-row>text:nth-child(4){grid-column:3;grid-row:1/span 2}.status-pill.tone-pending{background:#fff7ed;color:#c2410c}.status-pill.tone-tracking{background:#eff6ff;color:#1d4ed8}.status-pill.tone-success{background:#f0fdf4;color:#15803d}.status-pill.tone-danger{background:#fff1f2;color:#b91c1c}
+.compact-panel{overflow:hidden;padding:0}.compact-panel .state-card{margin:18rpx 22rpx}.no-border{border-bottom:0}.panel-head-main{display:flex;align-items:center;gap:14rpx}.panel-icon{width:58rpx;height:58rpx;border-radius:12rpx;background:#eff6ff;display:flex;align-items:center;justify-content:center}.workbench-tree{padding:0 22rpx 22rpx;display:grid;gap:14rpx}.workbench-group{overflow:hidden;border:1rpx solid #d6e1ee;border-radius:12rpx;background:#fff}.workbench-group-head,.workbench-row{width:100%;min-height:82rpx;margin:0;padding:14rpx 16rpx;border:0;background:#fff;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12rpx;text-align:left;box-sizing:border-box}.workbench-group-head{border-bottom:1rpx solid #edf2f7}.workbench-group-title,.workbench-row-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:27rpx;font-weight:900}.workbench-row-title{font-size:26rpx}.workbench-group-progress,.workbench-row-progress{color:#475569;font-size:21rpx;white-space:nowrap}.workbench-rows{padding:12rpx 12rpx 14rpx 28rpx;display:grid;gap:10rpx;background:#fbfdff}.workbench-row-card{display:grid;gap:8rpx}.workbench-row{min-height:76rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;grid-template-columns:auto minmax(0,1fr) auto auto auto}.workbench-row-type{padding:4rpx 10rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#f8fafc;color:#475569;font-size:19rpx;font-weight:800;white-space:nowrap}.workbench-execution-list{padding:0 0 0 20rpx;display:grid;gap:8rpx}.workbench-execution-card{padding:10rpx;border:1rpx dashed #cbd5e1;border-radius:10rpx;background:#f8fafc;display:grid;gap:8rpx}.workbench-execution-row{width:100%;min-height:62rpx;margin:0;padding:8rpx;border:0;background:transparent;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10rpx;text-align:left;box-sizing:border-box}.workbench-execution-row>text:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#334155;font-size:22rpx;font-weight:900}.workbench-execution-row>text:nth-child(2){grid-column:1;color:#64748b;font-size:20rpx;white-space:nowrap}.workbench-execution-row>text:nth-child(3){grid-column:2;grid-row:1/span 2;color:#64748b;font-size:20rpx;white-space:nowrap}.workbench-execution-row>text:nth-child(4){grid-column:3;grid-row:1/span 2}.workbench-execution-actions{display:flex;flex-wrap:wrap;gap:10rpx;padding:0 8rpx 4rpx}.workbench-execution-actions button{width:auto;height:50rpx;margin:0;padding:0 16rpx;border:1rpx solid #bfdbfe;border-radius:999rpx;background:#eff6ff;color:#2563eb;font-size:21rpx;font-weight:800}.workbench-execution-actions button::after{border:0}.status-pill.tone-pending{background:#fff7ed;color:#c2410c}.status-pill.tone-tracking{background:#eff6ff;color:#1d4ed8}.status-pill.tone-success{background:#f0fdf4;color:#15803d}.status-pill.tone-danger{background:#fff1f2;color:#b91c1c}
 .order-group-tabs{width:100%;margin-bottom:12rpx;white-space:nowrap}.order-group-row{display:inline-flex;gap:10rpx}.order-group-chip{width:auto;margin:0;padding:10rpx 18rpx;border:1rpx solid #dbe4ef;border-radius:999rpx;background:#fff;color:#475569;font-size:22rpx}.order-group-chip.active{border-color:#93c5fd;background:#dbeafe;color:#1d4ed8}.date-filter-row{display:flex;align-items:center;gap:10rpx;margin-bottom:16rpx}.date-filter{padding:12rpx 16rpx;border:1rpx solid #dbe4ef;border-radius:10rpx;background:#fff;color:#475569;font-size:21rpx}.date-filter-row button{width:auto;margin:0;padding:10rpx 14rpx;border:0;border-radius:10rpx;background:#eef2f7;color:#475569;font-size:21rpx}.order-detail{display:grid;gap:8rpx;padding:14rpx;border-radius:10rpx;background:#f8fafc;color:#475569;font-size:21rpx}.order-detail>text>text{font-weight:800;color:#334155}
 .approval-card{position:relative;overflow:hidden;padding:0;gap:0;border-color:#d8e2ef;border-left:6rpx solid #2563eb;border-radius:18rpx;background:#fff;box-shadow:0 8rpx 24rpx rgba(15,23,42,.07);text-align:left}.approval-card::after{border:0}.approval-card:active{transform:translateY(1rpx);box-shadow:0 4rpx 14rpx rgba(15,23,42,.08)}.approval-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16rpx;padding:18rpx 20rpx 12rpx}.approval-no-wrap{display:grid;min-width:0;gap:3rpx}.approval-card-eyebrow{font-size:18rpx;font-weight:800;letter-spacing:1rpx;color:#2563eb}.approval-card .business-no{overflow:hidden;font-size:27rpx;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.approval-card .status-pill{margin-top:2rpx;padding:7rpx 13rpx;background:#fff3d6;color:#b45309;font-weight:800}.approval-title-block{display:flex;align-items:center;gap:13rpx;padding:4rpx 20rpx 18rpx}.approval-title-block>view:last-child{display:grid;min-width:0;gap:4rpx}.approval-mark{flex:0 0 54rpx;width:54rpx;height:54rpx;border-radius:15rpx;background:linear-gradient(145deg,#dbeafe,#eff6ff);color:#2563eb;font-size:24rpx;font-weight:900;display:flex;align-items:center;justify-content:center}.approval-card .card-title{overflow:hidden;font-size:27rpx;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.approval-subtitle{font-size:20rpx;color:#64748b}.approval-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10rpx;margin:0 20rpx 18rpx}.approval-meta-grid>view{display:grid;gap:4rpx;padding:11rpx 13rpx;border-radius:11rpx;background:#f7f9fc}.approval-meta-grid>view:last-child{grid-column:1/-1}.approval-meta-grid text:first-child{font-size:18rpx;color:#94a3b8}.approval-meta-grid text:last-child{overflow:hidden;font-size:22rpx;font-weight:700;color:#334155;text-overflow:ellipsis;white-space:nowrap}.approval-card-foot{padding:13rpx 20rpx;border-top:1rpx solid #e8eef6;background:#f8fbff;color:#2563eb;font-size:22rpx;font-weight:800}.approval-arrow{width:38rpx;height:38rpx;border-radius:50%;background:#e8f1ff;display:flex;align-items:center;justify-content:center}.workflow-detail-row{display:grid;gap:9rpx}.workflow-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.workflow-detail-head>text:first-child{font-size:24rpx;font-weight:800;color:#0f172a}.flow-status{padding:4rpx 10rpx;border-radius:999rpx;font-size:19rpx;white-space:nowrap}.flow-status.done{background:#dcfce7;color:#166534}.flow-status.pending{background:#fef3c7;color:#92400e}.flow-status.waiting{background:#e2e8f0;color:#475569}.flow-status.rejected{background:#fee2e2;color:#b91c1c}.workflow-detail-meta{font-size:21rpx;color:#64748b}.workflow-comment{padding-top:8rpx;border-top:1rpx solid #f1f5f9;font-size:22rpx;color:#334155;line-height:1.5}
 .approval-card{grid-template-columns:minmax(0,1fr);justify-content:stretch;align-items:stretch}
@@ -3363,49 +3857,25 @@ onUnload(() => {
 .reconcile-dispute-review-note{padding:12rpx;border:2rpx solid #f59e0b;border-radius:10rpx;background:#fffbeb;display:grid;gap:5rpx}.reconcile-dispute-review-note text:first-child{color:#92400e;font-size:21rpx;font-weight:900}.reconcile-dispute-review-note text:nth-child(2){color:#b91c1c;font-size:22rpx;font-weight:900}.reconcile-dispute-review-note text:last-child{color:#78350f;font-size:19rpx;line-height:1.45}
 .outsource-pricing-wrap{margin-bottom:18rpx;padding:16rpx;border:1rpx solid #fed7aa;border-radius:14rpx;background:#fff7ed;display:grid;gap:14rpx}
 .chat-head > .icon-btn {
+  flex: 0 0 58rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
   box-sizing: border-box;
   overflow: visible;
+}
+.chat-head :deep(.agent-notification-bell) {
+  margin-left: 0;
+}
+.chat-title-wrap {
+  min-width: 0;
 }
 .chat-head > .icon-btn::after {
   border: 0;
 }
 .chat-head > .icon-btn :deep(uni-icons),
 .chat-head > .icon-btn :deep(.uni-icons) {
-  display: block;
-  line-height: 1;
-}
-.back-btn {
-  position: fixed;
-  left: 16rpx;
-  top: 16rpx;
-  z-index: 1000;
-  width: 58rpx;
-  height: 58rpx;
-  min-width: 58rpx;
-  min-height: 58rpx;
-  margin: 0;
-  padding: 0;
-  border: 1rpx solid #dbe4ef;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 6rpx 18rpx rgba(15, 23, 42, .12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  box-sizing: border-box;
-  overflow: visible;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.back-btn::after {
-  border: 0;
-}
-.back-btn :deep(uni-icons) {
   display: block;
   line-height: 1;
 }

@@ -271,7 +271,7 @@ export const supplierApi = {
   downloadPurchaseOrder(id) {
     const orderId = normalizeSupplierPurchaseOrderId(id)
     if (!orderId) throw new Error('缺少采购订单标识，无法导出')
-    return downloadFile(supplierPurchaseOrderPath(orderId, '/export'), {
+    return downloadFile(`${supplierPurchaseOrderPath(orderId, '/export')}?_t=${Date.now()}`, {
       method: 'GET',
       fileName: `供应商订单_${orderId}_${Date.now()}.xlsx`
     })

@@ -150,7 +150,16 @@ function normalizeState(response = {}) {
 }
 
 function normalizeList(response = {}) {
-  return Array.isArray(response) ? response : response?.data || response?.items || response?.tasks || []
+  if (Array.isArray(response)) return response
+  let current = response
+  for (let depth = 0; depth < 3 && current && typeof current === 'object'; depth += 1) {
+    for (const key of ['items', 'tasks', 'rows', 'records', 'list', 'results']) {
+      if (Array.isArray(current[key])) return current[key]
+    }
+    if (Array.isArray(current.data)) return current.data
+    current = current.data
+  }
+  return []
 }
 
 function recordRows(value) {
@@ -528,9 +537,14 @@ export const purchaseAiWorkbenchApi = {
   },
 
   async listPurchaseOrders(params = {}, options = {}) {
+    return this.listProcurementPurchaseOrders(params, options)
+  },
+
+  async listProcurementPurchaseOrders(params = {}, options = {}) {
     try {
       const data = await caigouRequest({
         url: `/api/procurement/purchase-orders${buildQuery(params)}`,
+        activeRoleKey: 'purchase_user',
         timeout: options.timeout || TIMEOUT
       })
       return success(normalizeList(data))
@@ -845,10 +859,13 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
-  async getPurchaseOrder(purchaseOrderId) {
+  async getPurchaseOrder(purchaseOrderId, options = {}) {
     try {
+      const query = buildQuery({
+        includeAuthoritative: options.includeAuthoritative
+      })
       const data = await caigouRequest({
-        url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}`,
+        url: `/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}${query}`,
         activeRoleKey: 'purchase_user',
         timeout: 120000
       })

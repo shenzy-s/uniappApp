@@ -266,7 +266,7 @@ export default {
                     ? resolvePostLoginUrl(userInfo)
                     : resolveLoginLandingPage(userInfo));
             syncAiLandingRoleState(targetUrl);
-            uni.reLaunch({ url: targetUrl });
+            uni.reLaunch({ url: resolveStackedLoginLandingPage(targetUrl) });
         };
 
         const redirectIfLoggedIn = async () => {

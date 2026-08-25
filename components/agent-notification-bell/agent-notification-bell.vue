@@ -93,6 +93,33 @@ const TEXT = {
 }
 
 const TYPE_LABELS = {
+  purchase_quote_pending: '采购待报价',
+  processor_inquiry_received: '加工询价',
+  processor_inquiry_tax_prompt: '报价含税确认',
+  processor_inquiry_delivery_prompt: '承诺交期确认',
+  processor_delivery_review_rejected: '交期协商',
+  processor_inquiry_needed: '加工询价',
+  processor_formal_quote_urge: '正式报价提醒',
+  processor_quote_time_closed: '报价截止',
+  processor_order_pending_accept: '待接单',
+  processor_order_accepted: '已接单',
+  processor_order_rejected: '订单已拒绝',
+  processor_order_cancelled: '订单已取消',
+  processor_quote_submitted: '报价已提交',
+  processor_material_shipped: '来料待确认',
+  processor_material_receipt_confirmed: '来料已确认',
+  processor_followup_remind: '进度跟进',
+  processor_task_received: '加工任务',
+  processor_delivery_risk: '交付风险',
+  processor_exception_reported: '加工异常',
+  processor_drawing_anomaly_reported: '图纸型号异常',
+  processor_progress_reported: '进度上报',
+  mold_repair_drawing_changed: '图纸变更',
+  rejected: '驳回',
+  delete: '删除',
+  deleted: '删除',
+  follow: '跟进',
+  follow_up: '跟进',
   production_material_handoff_batch: '\u7269\u6599\u51c6\u5907\u5f85\u529e',
   material_handoff_pending: '\u7269\u6599\u51c6\u5907\u5f85\u529e',
   material_handoff_reminder: '\u7269\u6599\u51c6\u5907\u5f85\u529e',
@@ -107,7 +134,7 @@ const TYPE_LABELS = {
 
 const props = defineProps({
   roleResident: { type: String, required: true },
-  roleNotifications: { type: Array, default: () => [] },
+  roleNotifications: { type: Array, default: null },
   markRoleNotificationRead: { type: Function, default: null },
   clearRoleNotificationList: { type: Function, default: null },
   refreshRoleNotificationList: { type: Function, default: null },
@@ -125,7 +152,7 @@ let timer = null
 
 const hasOpenHandler = computed(() => Boolean(instance?.vnode?.props?.onOpen))
 
-const normalizedRoleNotifications = computed(() => props.roleNotifications.map((notification, index) => ({
+const normalizedRoleNotifications = computed(() => (Array.isArray(props.roleNotifications) ? props.roleNotifications : []).map((notification, index) => ({
   ...notification,
   id: roleNotificationId(notification, index),
   notificationType: text(notification.topic || notification.notificationType || notification.notification_type, 'role_notification'),
@@ -141,6 +168,12 @@ const notifications = computed(() => [
   ...erpNotifications.value.map((notification) => ({ ...notification, __notificationSource: 'erp' })),
   ...normalizedRoleNotifications.value
 ].sort((left, right) => notificationTimestamp(right) - notificationTimestamp(left)))
+const usesRoleNotificationSource = computed(() => (
+  props.roleNotifications !== null ||
+  typeof props.refreshRoleNotificationList === 'function' ||
+  typeof props.markRoleNotificationRead === 'function' ||
+  typeof props.clearRoleNotificationList === 'function'
+))
 
 const unreadCount = computed(() => notifications.value.length)
 const countLabel = computed(() => unreadCount.value > 99 ? '99+' : String(unreadCount.value))
@@ -237,6 +270,11 @@ function formatTime(value) {
 
 async function loadNotifications() {
   if (loading.value || !props.roleResident) return
+  if (usesRoleNotificationSource.value) {
+    erpNotifications.value = []
+    errorMessage.value = ''
+    return
+  }
   loading.value = true
   errorMessage.value = ''
   try {

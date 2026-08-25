@@ -271,7 +271,7 @@ export const supplierApi = {
   downloadPurchaseOrder(id) {
     const orderId = normalizeSupplierPurchaseOrderId(id)
     if (!orderId) throw new Error('缺少采购订单标识，无法导出')
-    return downloadFile(supplierPurchaseOrderPath(orderId, '/export'), {
+    return downloadFile(`${supplierPurchaseOrderPath(orderId, '/export')}?_t=${Date.now()}`, {
       method: 'GET',
       fileName: `供应商订单_${orderId}_${Date.now()}.xlsx`
     })
@@ -364,6 +364,21 @@ export const supplierApi = {
     return executeRequest(
       () => http.post('/supplier/delivery', data),
       'add supplier delivery failed'
+    )
+  },
+
+  reportSupplierOrderException(orderSupplierId, data = {}) {
+    if (!hasText(orderSupplierId)) {
+      return Promise.resolve(failureResponse('缺少供应商订单绑定，无法提交异常上报'))
+    }
+    return executeRequest(
+      () => caigouRequest({
+        url: `/api/procurement/supplier-orders/${encodeURIComponent(orderSupplierId)}/exceptions`,
+        method: 'POST',
+        data,
+        timeout: 120000
+      }),
+      '采购异常上报失败'
     )
   },
 
