@@ -8,6 +8,7 @@
       :fixed="true"
       :refresher-enabled="true"
       :safe-area-inset-bottom="true"
+      :auto-scroll-to-top-when-reload="false"
       :hide-empty-view="listLoading"
       empty-view-text="暂无排产工单"
       empty-view-reload-text="请调整筛选条件后重试"
@@ -136,8 +137,8 @@
           </view>
 
           <view v-if="isMoldGroupExpanded(group.key)" class="mold-order-list">
-            <view v-for="item in group.rows" :key="item.key" class="mold-order-item" @tap="openDetail(item.raw)">
-              <view class="mold-order-top">
+            <view v-for="item in group.rows" :key="item.key" class="mold-order-item">
+              <view class="mold-order-top" @tap.stop.prevent="openDetail(item.raw)">
                 <view class="mold-order-index">{{ item.seq }}</view>
                 <view class="mold-order-title-wrap">
                   <view class="mold-order-title-line">
@@ -146,7 +147,9 @@
                   </view>
                   <text v-if="item.referenceMeta" class="reference-meta">{{ item.referenceMeta }}</text>
                 </view>
-                <text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text>
+                <view class="mold-order-side">
+                  <text :class="['status-pill', item.statusClass]">{{ item.statusText }}</text>
+                </view>
               </view>
 
               <view class="mold-order-fields">
@@ -704,6 +707,7 @@ export default {
     const outsourceBatchProcessOptions = ref([])
     const listLoading = ref(false)
     const pagingScrollTop = ref(0)
+    const shouldAutoExpandMoldGroups = ref(true)
     const pageSize = 10
     let initialized = false
 
@@ -1190,7 +1194,8 @@ export default {
       }
     }
 
-    function reload() {
+    function reload({ autoExpandMoldGroups = true } = {}) {
+      shouldAutoExpandMoldGroups.value = autoExpandMoldGroups
       nextTick(() => pagingRef.value?.reload())
     }
 
@@ -1215,7 +1220,9 @@ export default {
       })
     }
 
-    async function refreshCurrentList() {
+    async function refreshCurrentList({ preserveScroll = true } = {}) {
+      const scrollTop = preserveScroll ? pagingScrollTop.value : 0
+      const loadedPageSize = Math.max(pageSize, orderList.value.length || 0)
       listLoading.value = true
       try {
         await loadOverview()
@@ -1225,7 +1232,7 @@ export default {
           mold_business_type: orderMoldBusinessType.value,
           search: orderSearchText.value.trim(),
           page: 1,
-          page_size: pageSize,
+          page_size: loadedPageSize,
         })
         if (res.code !== API_CODE_SUCCESS) {
           toast.showErrorToast(res.msg || '加载排产工单失败')
@@ -1234,6 +1241,7 @@ export default {
         const rows = normalizeRows(res.data).map(normalizeOrder)
         totalCount.value = Number(res.data?.total || rows.length || 0)
         orderList.value = rows
+        if (preserveScroll) restorePagingScroll(scrollTop)
       } finally {
         listLoading.value = false
       }
@@ -1482,7 +1490,7 @@ export default {
         toast.showSuccessToast(successText)
         applyOrderActionResult(row, 'outsource', data)
         cancelOutsource(true)
-        await loadOverview()
+        await refreshCurrentList()
       } finally {
         outsourceSaving.value = false
         actionLoading.value = { ...actionLoading.value, [row.reference]: '' }
@@ -1505,7 +1513,7 @@ export default {
         }
         toast.showSuccessToast(res.data?.message || `${ACTION_LABELS[action]}成功`)
         applyOrderActionResult(record, action, res.data || {})
-        await loadOverview()
+        await refreshCurrentList()
       } finally {
         actionLoading.value = { ...actionLoading.value, [reference]: '' }
       }
@@ -1525,7 +1533,12 @@ export default {
       }
       const availableKeys = new Set(groups.map((group) => group.key))
       const retainedKeys = expandedMoldGroupKeys.value.filter((key) => availableKeys.has(key))
-      expandedMoldGroupKeys.value = retainedKeys.length ? retainedKeys : [groups[0].key]
+      if (retainedKeys.length || !shouldAutoExpandMoldGroups.value) {
+        expandedMoldGroupKeys.value = retainedKeys
+      } else {
+        expandedMoldGroupKeys.value = [groups[0].key]
+      }
+      shouldAutoExpandMoldGroups.value = false
     }, { immediate: true })
 
     onMounted(start)
@@ -2443,83 +2456,6 @@ export default {
   border: 1rpx solid #e2e8f0;
   border-radius: 14rpx;
   background: #fff;
-}
-
-.mold-order-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 12rpx;
-}
-
-.mold-order-index {
-  display: flex;
-  width: 44rpx;
-  height: 44rpx;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  border-radius: 12rpx;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 22rpx;
-  font-weight: 900;
-}
-
-.mold-order-title-wrap {
-  min-width: 0;
-  flex: 1;
-}
-
-.mold-order-title-line {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8rpx;
-}
-
-.mold-order-title-line .link-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mold-order-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10rpx;
-  margin-top: 16rpx;
-}
-
-.mold-order-field {
-  min-width: 0;
-  padding: 12rpx;
-  border: 1rpx solid #e2e8f0;
-  border-radius: 10rpx;
-  background: #f8fafc;
-}
-
-.mold-order-field text {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mold-order-field text:first-child {
-  color: #64748b;
-  font-size: 20rpx;
-  font-weight: 700;
-}
-
-.mold-order-field text:last-child {
-  margin-top: 6rpx;
-  color: #0f172a;
-  font-size: 23rpx;
-  font-weight: 800;
-  white-space: normal;
-  word-break: break-all;
 }
 
 .mold-order-actions {
