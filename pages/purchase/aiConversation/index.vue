@@ -377,7 +377,7 @@
             </view>
           </view>
 
-          <view class="panel purchase-todo-lite-panel">
+          <view v-if="false" class="panel purchase-todo-lite-panel">
             <view class="panel-head no-border purchase-todo-lite-head">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -458,7 +458,7 @@
             <view v-else class="state-card dashed">没有符合当前筛选条件的采购待办。</view>
           </view>
 
-          <view v-if="false" class="panel compact-panel">
+          <view class="panel compact-panel">
             <view class="panel-head no-border">
               <view class="panel-head-main">
                 <view class="panel-icon">
@@ -10876,7 +10876,7 @@ async function refreshPurchaseWorkbench() {
       loadDrawingAnomalyTodos(),
       isPurchaseManager.value ? loadApprovalInbox() : Promise.resolve()
     ])
-    erpTodoRows.value = rows.filter((item) => item.todoVisible !== false)
+    erpTodoRows.value = rows
     syncWorkbenchGroupExpansion(groupPurchaseWorkbenchRows(erpTodoRows.value))
     todoError.value = ''
   } catch (error) {
