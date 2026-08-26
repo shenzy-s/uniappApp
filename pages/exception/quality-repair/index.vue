@@ -42,9 +42,9 @@
         <view v-else-if="loadError" class="state-card error"><text>{{ loadError }}</text><button @click="loadPending">重新加载</button></view>
         <view v-else-if="!pendingRows.length" class="state-card"><text>当前没有可见的品质处理记录</text></view>
         <view v-else class="pending-list">
-          <view v-for="item in pendingRows" :key="item.repairOrderId || item.id" class="pending-card" @click="openPending(item)">
+          <view v-for="item in pendingRows" :key="item.repairOrderId || item.id || `exception-${item.exceptionId}`" class="pending-card" @click="openPending(item)">
             <view class="pending-head">
-              <text>{{ item.repairNo || `品质单 #${item.repairOrderId || item.id}` }}</text>
+              <text>{{ item.repairNo || (item.pendingSource === 'exception' ? `异常 #${item.exceptionId}` : `品质单 #${item.repairOrderId || item.id}`) }}</text>
               <text :class="['status-pill', `status-${repairStatusTag(item)}`]">{{ repairStatusLabel(item) }}</text>
             </view>
             <text class="pending-desc">{{ item.abnormalDesc || '未填写异常描述' }}</text>
@@ -57,8 +57,7 @@
             </view>
           </view>
           <view class="load-more-state">
-            <text v-if="loadingMore">正在加载更多...</text>
-            <text v-else-if="qualityHasMore">上拉加载更多</text>
+            <text v-if="qualityLimitReached">服务端待办接口最多返回 100 条，请使用筛选缩小范围</text>
             <text v-else>已加载全部 {{ pendingRows.length }} 条</text>
           </view>
         </view>
@@ -278,7 +277,12 @@ import {
   normalizeChosenFiles
 } from '../../../utils/filePickerCompat'
 
-const KNOWN_NODES = ['pending_quality_dispatch', 'pending_solution', 'pending_parallel_processing', 'pending_supplier_collaboration', 'pending_reporter_confirm', 'pending_quality_archive', 'archive', 'archived', 'closed']
+const KNOWN_NODES = [
+  'pending_quality_dispatch', 'pending_solution', 'pending_parallel_processing',
+  'pending_supplier_collaboration', 'pending_supplier_reply', 'pending_buyer_confirmation',
+  'pending_supplier_ack', 'pending_procurement_review', 'pending_procurement_archive',
+  'pending_reporter_confirm', 'pending_quality_archive', 'archive', 'archived', 'closed',
+]
 const QUALITY_ROLES = ['quality_user', 'quality', 'qc', 'qc_user', 'inspector', 'entrust_quality_user', 'admin']
 const QUALITY_ACTIONS = ['quality_dispatch', 'quality_remind_confirm', 'quality_archive', 'quality_direct_close']
 const deptOptions = [
@@ -316,6 +320,7 @@ const loading = ref(false)
 const refreshing = ref(false)
 const submitting = ref(false)
 const uploading = ref(false)
+const ensuringExceptionId = ref('')
 const loadError = ref('')
 const initialized = ref(false)
 const pendingRows = ref([])
@@ -323,6 +328,7 @@ const qualityTotal = ref(0)
 const qualityPageNum = ref(1)
 const qualityPageSize = 20
 const qualityHasMore = ref(true)
+const qualityLimitReached = ref(false)
 const loadingMore = ref(false)
 const qualityFilters = reactive({ abnormalStage: '', status: '' })
 const flow = reactive({ repairOrder: {}, actions: [], availableActions: [], hasAllowedActions: false })
@@ -414,11 +420,13 @@ function nodeLabel(value) {
 }
 function abnormalStageLabel(value) { return ({ 1: '设计异常', 2: '采购异常', 3: '加工异常', 4: '装配异常', 5: '试模异常', 6: '工艺改善', 7: '委外异常' })[Number(value)] || '-' }
 function repairStatusLabel(item = {}) {
+  if (item.pendingSource === 'exception') return '待品质分发'
   const status = Number(item.status)
   if (Number.isFinite(status) && status > 0) return ({ 1: '草稿', 2: '待审批', 3: '整改中', 4: '待验收', 5: '已完成', 6: '已关闭' })[status] || String(item.status)
   return ({ pending_dispatch: '整改中', processing: '整改中', archived: '已完成' })[item.processStatus] || '-'
 }
 function repairStatusTag(item = {}) {
+  if (item.pendingSource === 'exception') return 'warning'
   return ({ 1: 'info', 2: 'warning', 3: 'primary', 4: 'warning', 5: 'success', 6: 'danger' })[Number(item.status)] || 'info'
 }
 function actionLabel(value) { return ({ quality_dispatch: '品质分发', quality_solution: '提交解决方法', quality_reporter_confirm: '方案确认', quality_remind_confirm: '提醒确认', quality_archive: '品质归档', quality_direct_close: '品质关单' })[value] || value || '处理记录' }
@@ -447,62 +455,35 @@ async function refreshPage() {
 }
 
 async function loadPending(reset = true) {
-  if (!reset && (loading.value || loadingMore.value || !qualityHasMore.value)) return
+  if (!reset || loading.value) return
   const requestSeed = ++qualityListRequestSeed
-  const pageNum = reset ? 1 : qualityPageNum.value + 1
-  if (reset) {
-    loading.value = true
-    loadError.value = ''
-  } else {
-    loadingMore.value = true
-  }
+  loading.value = true
+  loadError.value = ''
+  qualityLimitReached.value = false
   try {
-    const listResponse = await repairApi.list({
-      pageNum,
-      pageSize: qualityPageSize,
-      flowType: REPAIR_ENTRY_TYPE.QUALITY,
+    const listResponse = await qualityRepairApi.listPending({
+      limit: 100,
+      includeArchived: false,
       abnormalStage: qualityFilters.abnormalStage || undefined,
       status: qualityFilters.status || undefined,
     })
-    const rows = responseRows(listResponse).map(normalizeQualityOrder)
     if (requestSeed !== qualityListRequestSeed) return
+    const rows = responseRows(listResponse).map(normalizeQualityOrder)
+    const filteredRows = rows.filter(qualityRowMatchesFilters)
+    pendingMetadataById = new Map(rows
+      .filter((row) => row.repairOrderId || row.id)
+      .map((row) => [String(row.repairOrderId || row.id), row]))
     qualityTotal.value = responseTotal(listResponse, rows)
-    if (reset) {
-      try {
-        const pendingResult = await qualityRepairApi.listPending({ limit: 100, includeArchived: false })
-        if (requestSeed !== qualityListRequestSeed) return
-        pendingMetadataById = new Map((pendingResult.rows || []).map((row) => [String(row.repairOrderId || row.id || ''), row]))
-      } catch (error) {
-        console.warn('Quality pending enrichment skipped:', error)
-        if (requestSeed === qualityListRequestSeed) pendingMetadataById = new Map()
-      }
-      if (requestSeed !== qualityListRequestSeed) return
-    }
-    const enrichedRows = rows.map((metadata) => {
-      const pending = pendingMetadataById.get(String(metadata.repairOrderId || metadata.id || '')) || {}
-      return normalizeQualityOrder({
-        ...metadata,
-        ...pending,
-        abnormalStage: metadata.abnormalStage ?? pending.abnormalStage,
-        status: metadata.status ?? pending.status,
-        currentNode: metadata.currentNode || pending.currentNode || pending.stage,
-        responsibleDeptName: pending.responsibleDeptName || metadata.responsibleDeptName,
-        responsibleUserName: pending.responsibleUserName || metadata.responsibleUserName,
-      })
-    })
-    pendingRows.value = reset ? enrichedRows : mergeQualityRows(pendingRows.value, enrichedRows)
-    qualityPageNum.value = pageNum
-    qualityHasMore.value = pendingRows.value.length < qualityTotal.value && rows.length >= qualityPageSize
+    pendingRows.value = filteredRows
+    qualityPageNum.value = 1
+    qualityHasMore.value = false
+    qualityLimitReached.value = rows.length >= 100
   } catch (error) {
     if (requestSeed !== qualityListRequestSeed) return
-    if (reset) {
-      qualityTotal.value = 0
-      pendingRows.value = []
-      qualityHasMore.value = false
-      loadError.value = error?.message || '加载品质处理单失败'
-    } else {
-      toast.showErrorToast(error?.message || '加载更多失败，请稍后重试')
-    }
+    qualityTotal.value = 0
+    pendingRows.value = []
+    qualityHasMore.value = false
+    loadError.value = error?.message || '加载品质处理单失败'
   } finally {
     if (requestSeed === qualityListRequestSeed) {
       loading.value = false
@@ -525,7 +506,38 @@ function mergeQualityRows(currentRows, nextRows) {
 }
 
 function handleScrollToLower() {
-  if (!repairId.value) loadPending(false)
+  if (!repairId.value && qualityHasMore.value) loadPending(false)
+}
+
+function qualityRowMatchesFilters(item = {}) {
+  const selectedStage = Number(qualityFilters.abnormalStage || 0)
+  if (selectedStage > 0 && qualityAbnormalStage(item) !== selectedStage) return false
+  const selectedStatus = Number(qualityFilters.status || 0)
+  return !(selectedStatus > 0 && qualityStatusCode(item) !== selectedStatus)
+}
+
+function qualityAbnormalStage(item = {}) {
+  const explicit = Number(item.abnormalStage ?? item.abnormal_stage)
+  if (Number.isInteger(explicit) && explicit > 0) return explicit
+  const source = `${item.sourceModule || item.source_module || ''} ${item.sourceType || item.source_type || ''} ${item.exceptionType || item.exception_type || ''}`.toLowerCase()
+  if (source.includes('design')) return 1
+  if (source.includes('purchase') || source.includes('material') || source.includes('warehouse')) return 2
+  if (source.includes('machining') || source.includes('process')) return 3
+  if (source.includes('assembly')) return 4
+  if (source.includes('trial')) return 5
+  if (source.includes('improvement')) return 6
+  if (source.includes('outsource') || source.includes('entrust')) return 7
+  return 0
+}
+
+function qualityStatusCode(item = {}) {
+  const explicit = Number(item.status)
+  if (Number.isInteger(explicit) && explicit > 0) return explicit
+  const node = String(item.currentNode || item.stage || '').trim()
+  if (node === 'closed') return 6
+  if (['archive', 'archived', 'pending_quality_archive'].includes(node)) return 5
+  if (node) return 3
+  return 0
 }
 
 function responseRows(response = {}) {
@@ -545,7 +557,7 @@ async function resolveRepairIdByNo() {
   try {
     const response = await repairApi.list({
       pageNum: 1,
-      pageSize: 20,
+      pageSize: qualityPageSize,
       repairNo: repairNo.value,
       flowType: REPAIR_ENTRY_TYPE.QUALITY,
     })
@@ -564,8 +576,24 @@ async function resolveRepairIdByNo() {
   }
 }
 
-function openPending(item) {
-  const id = item.repairOrderId || item.id
+async function openPending(item = {}) {
+  let id = item.repairOrderId || item.id
+  if (!id && item.exceptionId) {
+    if (ensuringExceptionId.value) return
+    ensuringExceptionId.value = String(item.exceptionId)
+    try {
+      const response = await exceptionApi.ensureQualityDispatch(item.exceptionId)
+      const result = response?.data ?? response?.result ?? response ?? {}
+      id = result.repairOrderId ?? result.repair_order_id
+      if (!id) throw new Error('接口未返回品质处理单 ID，请刷新后重试')
+      await loadPending(true)
+    } catch (error) {
+      toast.showErrorToast(error?.message || '生成品质异常处理单失败')
+      return
+    } finally {
+      ensuringExceptionId.value = ''
+    }
+  }
   if (!id) return toast.showErrorToast('该记录缺少整修单 ID')
   const target = resolveRepairMobilePath({
     flowType: REPAIR_ENTRY_TYPE.QUALITY,

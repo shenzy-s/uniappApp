@@ -43,6 +43,12 @@ function parsePayload(data) {
   }
 }
 
+function transportErrorMessage(statusCode, fallbackMessage) {
+  if (Number(statusCode) === 502) return '业务系统暂时无法连接'
+  if (Number(statusCode) === 504) return '业务系统请求超时'
+  return fallbackMessage
+}
+
 function responseFilename(headers = {}, fallback = '') {
   const disposition = headers?.get?.('content-disposition')
     || headers?.['content-disposition']
@@ -77,20 +83,27 @@ function downloadFile(path, options = {}) {
           const tempFilePath = URL.createObjectURL(xhr.response)
           resolve({
             tempFilePath,
-            fileName: responseFilename({ 'content-disposition': xhr.getResponseHeader('content-disposition') }, options.fileName) || `statement_export_${Date.now()}.xlsx`,
+            fileName: responseFilename({ 'content-disposition': xhr.getResponseHeader('content-disposition') }, options.fileName)
+              || `statement_export_${Date.now()}.xlsx`,
             isObjectUrl: true,
           })
           return
         }
-        let message = `file export failed (${xhr.status || 'unknown'})`
+        let message = transportErrorMessage(xhr.status, `file export failed (${xhr.status || 'unknown'})`)
         try {
           const text = await xhr.response.text()
           const payload = parsePayload(text)
           message = payload?.msg || payload?.message || message
         } catch (error) {}
-        reject(new Error(message))
+        const error = new Error(message)
+        error.statusCode = Number(xhr.status) || 0
+        reject(error)
       }
-      xhr.onerror = () => reject(new Error('file export failed'))
+      xhr.onerror = () => {
+        const error = new Error('file export failed')
+        error.statusCode = 0
+        reject(error)
+      }
       xhr.send(method === 'POST' ? (jsonBody ? JSON.stringify(data) : formBody(data)) : undefined)
     })
   }
@@ -106,12 +119,24 @@ function downloadFile(path, options = {}) {
       timeout: TIMEOUT,
       success: (res) => {
         if (Number(res.statusCode) >= 200 && Number(res.statusCode) < 300 && res.data) {
-          resolve({ data: res.data, fileName: responseFilename(res.header, options.fileName) || `statement_export_${Date.now()}.xlsx` })
+          resolve({
+            data: res.data,
+            fileName: responseFilename(res.header, options.fileName) || `statement_export_${Date.now()}.xlsx`,
+          })
           return
         }
-        reject(new Error(`file export failed (${res.statusCode || 'unknown'})`))
+        const error = new Error(transportErrorMessage(res.statusCode, `file export failed (${res.statusCode || 'unknown'})`))
+        error.statusCode = Number(res.statusCode) || 0
+        reject(error)
       },
-      fail: (error) => reject(new Error(error?.errMsg || 'file export failed'))
+      fail: (error) => {
+        const message = /timeout|超时/i.test(String(error?.errMsg || ''))
+          ? '业务系统请求超时'
+          : (error?.errMsg || 'file export failed')
+        const next = new Error(message)
+        next.statusCode = /timeout|超时/i.test(String(error?.errMsg || '')) ? 504 : 0
+        reject(next)
+      }
     })
   })
 }
@@ -135,9 +160,19 @@ function uploadFile(path, filePath, fileName = '') {
           }
           return
         }
-        reject(new Error(payload?.msg || payload?.message || `附件上传失败 (${res.statusCode || 'unknown'})`))
+        const error = new Error(transportErrorMessage(
+          res.statusCode,
+          payload?.msg || payload?.message || `附件上传失败 (${res.statusCode || 'unknown'})`
+        ))
+        error.statusCode = Number(res.statusCode) || 0
+        reject(error)
       },
-      fail: (error) => reject(new Error(error?.errMsg || '附件上传失败'))
+      fail: (error) => {
+        const message = /timeout|超时/i.test(String(error?.errMsg || '')) ? '业务系统请求超时' : (error?.errMsg || '附件上传失败')
+        const next = new Error(message)
+        next.statusCode = /timeout|超时/i.test(String(error?.errMsg || '')) ? 504 : 0
+        reject(next)
+      }
     })
   })
 }
@@ -192,20 +227,12 @@ export const reconcileStatementApi = {
     )
   },
 
-  async candidates(params = {}) {
-    return ensureSuccess(await http.get('/reconcile/statement/candidates', cleanQuery(params)), '加载未对账明细失败')
-  },
-
-  async candidateMonths(params = {}) {
-    return ensureSuccess(await http.get('/reconcile/statement/candidate-months', cleanQuery(params)), '加载可对账月份失败')
-  },
-
-  async candidateCompanies() {
-    return ensureSuccess(await http.get('/reconcile/statement/candidate-companies'), '加载对账单位失败')
-  },
-
-  async launchBootstrap(params = {}) {
-    return ensureSuccess(await http.get('/reconcile/statement/launch-bootstrap', cleanQuery(params)), '加载对账发起数据失败')
+  async ledgerDocumentChains(ledgerIds = []) {
+    const ids = [...new Set((Array.isArray(ledgerIds) ? ledgerIds : [ledgerIds])
+      .map(Number)
+      .filter((id) => Number.isInteger(id) && id > 0))]
+    if (!ids.length) return []
+    return Promise.all(ids.map((ledgerId) => this.ledgerDocumentChain(ledgerId)))
   },
 
   async scrapUsageRecords(params = {}) {
@@ -219,6 +246,25 @@ export const reconcileStatementApi = {
     return ensureSuccess(
       await http.get(`/material/scrap/usage-record/${encodeURIComponent(decisionId || '')}`),
       '加载闲置料使用追溯失败'
+    )
+  },
+
+  async candidates(params = {}) {
+    return ensureSuccess(await http.get('/reconcile/statement/candidates', cleanQuery(params)), '加载未对账明细失败')
+  },
+
+  async candidateMonths(params = {}) {
+    return ensureSuccess(await http.get('/reconcile/statement/candidate-months', cleanQuery(params)), '加载可对账月份失败')
+  },
+
+  async candidateCompanies() {
+    return ensureSuccess(await http.get('/reconcile/statement/candidate-companies'), '加载对账单位失败')
+  },
+
+  async launchBootstrap(params = {}) {
+    return ensureSuccess(
+      await http.get('/reconcile/statement/launch-bootstrap', cleanQuery(params)),
+      '加载对账发起数据失败'
     )
   },
 

@@ -220,35 +220,43 @@
             <view v-else-if="qualityDispatchLoading" class="state-card">正在读取待办...</view>
           </view>
 
-          <view v-if="managerRoleKey === 'mold_manager' || roleQueueError || visibleRoleTasks.length" class="task-panel">
-            <view class="panel-head">
-              <view>
-                <text class="panel-title">当前待办任务</text>
-                <text class="panel-subtitle">{{ visibleRoleTasks.length ? `${visibleRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
-              </view>
-              <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
-                <uni-icons type="refreshempty" size="15" color="#334155" />
-                <text>刷新</text>
-              </button>
-            </view>
-            <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
-            <view v-else-if="roleQueueLoading && !visibleRoleTasks.length" class="state-card">正在读取当前待办...</view>
-            <view v-else-if="!visibleRoleTasks.length" class="empty-card">
-              <uni-icons type="list" size="19" color="#64748b" />
-              <view>
-                <text>暂无待办任务</text>
-                <text>当前没有需要审批的设计单，设计审批通知请查看右上角铃铛。</text>
-              </view>
-            </view>
-            <view v-else class="task-list">
-              <button v-for="task in visibleRoleTasks" :key="taskKey(task)" class="task-card" @click="openRoleQueueTask(task)">
+          <view v-if="managerRoleKey === 'mold_manager' || roleQueueError || visibleRoleTasks.length" class="erp-panel">
+            <view class="task-panel">
+              <view class="panel-head">
                 <view>
-                  <text>{{ displayValue(firstText(task.title, task.name, approvalRequestNo(task)), '设计主管任务') }}</text>
-                  <text>{{ displayValue(firstText(task.summary, task.description, approvalTitle(task)), '待处理') }}</text>
+                  <text class="panel-title">当前待办任务</text>
+                  <text class="panel-subtitle">{{ visibleRoleTasks.length ? `${visibleRoleTasks.length} 项需要处理` : '没有需要处理的任务卡' }}</text>
                 </view>
-                <text v-if="isAttachedOrderCostingTask(task)" class="task-action-label">进入核价</text>
-                <uni-icons type="right" size="15" color="#94a3b8" />
-              </button>
+                <view class="panel-actions">
+                  <button class="small-btn" :disabled="erpTodoLoading" @click="loadErpRoleTodos">
+                    <uni-icons type="refreshempty" size="15" color="#334155" />
+                    <text>ERP刷新</text>
+                  </button>
+                  <button class="small-btn" :disabled="roleQueueLoading" @click="loadRoleQueue">
+                    <uni-icons type="refreshempty" size="15" color="#334155" />
+                    <text>刷新</text>
+                  </button>
+                </view>
+              </view>
+              <view v-if="roleQueueError" class="state-card error">{{ roleQueueError }}</view>
+              <view v-else-if="roleQueueLoading && !visibleRoleTasks.length" class="state-card">正在读取当前待办...</view>
+              <view v-else-if="!visibleRoleTasks.length" class="empty-card">
+                <uni-icons type="list" size="19" color="#64748b" />
+                <view>
+                  <text>暂无待办任务</text>
+                  <text>当前没有需要审批的设计单，设计审批通知请查看右上角铃铛。</text>
+                </view>
+              </view>
+              <view v-else class="task-list">
+                <button v-for="task in visibleRoleTasks" :key="taskKey(task)" class="task-card" @click="openRoleQueueTask(task)">
+                  <view>
+                    <text>{{ displayValue(firstText(task.title, task.name, approvalRequestNo(task)), '设计主管任务') }}</text>
+                    <text>{{ displayValue(firstText(task.summary, task.description, approvalTitle(task)), '待处理') }}</text>
+                  </view>
+                  <text v-if="isAttachedOrderCostingTask(task)" class="task-action-label">进入核价</text>
+                  <uni-icons type="right" size="15" color="#94a3b8" />
+                </button>
+              </view>
             </view>
           </view>
 
@@ -3542,11 +3550,11 @@ function loadTodoPage() {
 
   todoLoadPromise = (async () => {
     const isMoldManager = managerRoleKey.value === 'mold_manager'
-    await Promise.all([
-      loadErpRoleTodos(),
-      loadApprovalInbox(),
-      ...(isMoldManager ? [] : [loadQualityDispatchTodos()])
-    ])
+    if (isMoldManager) {
+      await Promise.all([loadErpRoleTodos(), loadApprovalInbox()])
+    } else {
+      await Promise.all([loadQualityDispatchTodos(), loadErpRoleTodos(), loadApprovalInbox()])
+    }
     if (!isMoldManager) await loadDrawingAnomalyTodos()
     await loadRoleQueue()
   })()
@@ -5811,12 +5819,18 @@ async function submitApproval(action) {
       approvalInstanceIdFromSource(resolvedRow),
       detailMatches ? approvalInstanceIdFromSource(detail) : ''
     )
+    const approvalDefaults = {
+      idempotencyKey: `design-manager-approval-${taskId || requestId}-${action}-${Date.now()}`
+    }
+    if (managerRoleKey.value === 'mold_manager') {
+      approvalDefaults.idempotencyKey = `mold-manager-approval-${taskId || requestId}-${action}-${Date.now()}`
+    }
     const idempotencyKey = firstText(
       values.idempotencyKey,
       values.idempotency_key,
       approvalIdempotencyKeyFromSource(resolvedRow),
       detailMatches ? approvalIdempotencyKeyFromSource(detail) : '',
-      `${managerRoleKey.value}-approval-${taskId || requestId}-${action}-${Date.now()}`
+      approvalDefaults.idempotencyKey
     )
     const id = await ensureResidentSession()
     if (!id) throw new Error('缺少设计主管会话')
@@ -5834,6 +5848,7 @@ async function submitApproval(action) {
       ...(processCode ? { processCode } : {}),
       ...(businessType ? { businessType } : {}),
       ...(businessVersion ? { approvalVersion: businessVersion } : {}),
+      ...approvalDefaults,
       idempotencyKey
     })
     if (res.code !== API_CODE_SUCCESS) throw new Error(res.message || '审批提交失败')
@@ -5937,12 +5952,9 @@ onLoad(async (options = {}) => {
 })
 onShow(() => {
   if (!initialized.value) return
-  if (currentMode.value === 'todo') {
-    loadTodoPage()
-    return
-  }
-  if (currentMode.value === 'orderCenter') loadDesignOrders()
-  if (currentMode.value === 'chat' && sessionId.value) {
+  if (currentMode.value === 'todo') loadTodoPage()
+  else if (currentMode.value === 'orderCenter') loadDesignOrders()
+  else if (currentMode.value === 'chat' && sessionId.value) {
     resumeDesignUploadProgressTimer()
     designManagerAiConversationApi.getSession(sessionId.value).then((res) => {
       if (res.code !== API_CODE_SUCCESS) return

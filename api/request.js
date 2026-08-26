@@ -72,6 +72,23 @@ function responseErrorMessage(payload, fallback) {
   return payload?.msg || payload?.message || detail || fallback
 }
 
+function httpStatusMessage(statusCode, fallback) {
+  if (Number(statusCode) === 502) return '业务系统暂时无法连接'
+  if (Number(statusCode) === 504) return '业务系统请求超时'
+  return fallback
+}
+
+function createResponseError(statusCode, payload, fallback) {
+  const fallbackMessage = httpStatusMessage(statusCode, fallback)
+  const message = [502, 504].includes(Number(statusCode))
+    ? fallbackMessage
+    : responseErrorMessage(payload, fallbackMessage)
+  const error = new Error(message)
+  error.statusCode = Number(statusCode) || 0
+  error.response = payload
+  return error
+}
+
 export async function request(config) {
   const url = config.url
   const method = String(config.method || 'GET').toUpperCase()
@@ -113,8 +130,9 @@ export async function request(config) {
           reject(new Error('Token expired'))
           return
         }
-        const errorMessage = responseErrorMessage(res.data, `Request failed (${res.statusCode})`)
-        reject(new Error(`${errorMessage}: ${targetUrl}`))
+        const error = createResponseError(res.statusCode, res.data, `Request failed (${res.statusCode})`)
+        error.message = `${error.message}: ${targetUrl}`
+        reject(error)
       },
       fail: (err) => {
         const nextBaseUrl = markServiceNetworkFailure(service, targetUrl)
@@ -122,7 +140,13 @@ export async function request(config) {
           requestOnce(resolveServiceUrl(service, url), false).then(resolve, reject)
           return
         }
-        reject(new Error(`${err.errMsg || 'Network error'}: ${targetUrl}`))
+        const rawMessage = String(err?.errMsg || '')
+        const isTimeout = /timeout|超时/i.test(rawMessage)
+        const error = new Error(isTimeout ? '业务系统请求超时' : (rawMessage || 'Network error'))
+        error.statusCode = isTimeout ? 504 : 0
+        error.response = err
+        error.message = `${error.message}: ${targetUrl}`
+        reject(error)
       }
     })
   })

@@ -18,9 +18,9 @@ function success(data, message = 'success') {
   }
 }
 
-function failure(message) {
+function failure(message, code = 500) {
   return {
-    code: 500,
+    code: Number(code) || 500,
     message,
     data: null
   }
@@ -282,6 +282,28 @@ export const materialIOApi = {
       return success(res?.data || {}, 'success')
     } catch (error) {
       return failure(messageText(error?.message, '加载入库详情失败'))
+    }
+  },
+
+  async getSupplierReturnSummary(inboundId) {
+    try {
+      const res = await http.get(`/purchase/supplier-return/inbound/${encodeURIComponent(inboundId)}/summary`)
+      return success(res?.data || res || {}, messageText(res?.msg || res?.message, 'success'))
+    } catch (error) {
+      return failure(messageText(error?.message, '加载供应商退货摘要失败'), error?.statusCode)
+    }
+  },
+
+  async createSupplierReturn(inboundId, payload = {}) {
+    try {
+      const res = await http.post(`/purchase/supplier-return/inbound/${encodeURIComponent(inboundId)}`, payload)
+      return {
+        code: res?.code ?? API_CODE_SUCCESS,
+        message: messageText(res?.msg || res?.message, '供应商退货已提交'),
+        data: res?.data || res
+      }
+    } catch (error) {
+      return failure(messageText(error?.message, '提交供应商退货失败'), error?.statusCode)
     }
   },
 

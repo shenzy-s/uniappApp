@@ -13,6 +13,9 @@ test('merged ERP candidates submit every unique related ledger id', () => {
 
   assert.deepEqual(model.candidateLedgerIds(rows[0]), [11, 12, 13])
   assert.deepEqual(model.selectedCandidateLedgerIds(rows), [11, 12, 13, 21, 22])
+  assert.deepEqual(model.candidateLedgerIds({ ledger_ids: '[31, 30, 31]' }), [30, 31])
+  assert.deepEqual(model.candidateLedgerIds({ ledger_id: '41', primary_ledger_id: 42 }), [41, 42])
+  assert.deepEqual(model.candidateLedgerIds({ primaryLedgerId: '52' }), [52])
 })
 
 test('whole-statement final amount validation preserves reason-only disputes and rejects malformed values', () => {

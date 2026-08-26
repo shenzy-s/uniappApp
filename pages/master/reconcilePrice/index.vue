@@ -32,6 +32,31 @@
               @clear="reload"
             />
           </view>
+          <view v-if="isConfigMode && autoEventId" class="auto-event-card">
+            <view class="auto-event-head">
+              <view class="auto-event-main">
+                <view class="auto-event-title-row">
+                  <text class="auto-event-title">组装事件自动对账</text>
+                  <text v-if="autoEvent" :class="autoEventStatusClass(autoEvent.status)">{{ autoEventStatusText(autoEvent.status) }}</text>
+                </view>
+                <text v-if="autoEventLoading" class="auto-event-meta">正在加载事件...</text>
+                <template v-else-if="autoEvent">
+                  <text class="auto-event-meta">组装单 {{ displayText(autoEvent.assemblyNo || autoEvent.assemblyId) }} · 模具 {{ displayText(autoEvent.moldNo || autoEvent.moldId) }}</text>
+                  <text class="auto-event-meta">已尝试 {{ Number(autoEvent.attemptCount || 0) }} 次 · 下次重试 {{ dateTimeText(autoEvent.nextRetryAt) }}</text>
+                  <text v-if="hasText(autoEvent.lastError)" class="auto-event-error">{{ trimText(autoEvent.lastError) }}</text>
+                </template>
+                <text v-else-if="autoEventError" class="auto-event-error">{{ autoEventError }}</text>
+              </view>
+              <button
+                v-if="autoEvent && canRetryAutoEvent && autoEventRetryable(autoEvent.status)"
+                class="action-btn auto-event-retry"
+                :disabled="autoEventRetrying"
+                @click="retryAutoReconcileEvent"
+              >
+                {{ autoEventRetrying ? '重试中' : '立即重试' }}
+              </button>
+            </view>
+          </view>
         </view>
       </template>
 
@@ -72,6 +97,14 @@
               <view class="config-item">
                 <text>触发方式</text>
                 <text>{{ triggerText(item.triggerMode) }}</text>
+              </view>
+              <view class="config-item wide">
+                <text>有效期</text>
+                <text>{{ effectivePeriodText(item) }}</text>
+              </view>
+              <view class="config-item wide">
+                <text>业务时区</text>
+                <text>{{ configTimezoneText(item) }}</text>
               </view>
             </view>
 
@@ -228,7 +261,7 @@
 
           <view v-if="editingId && (hasText(form.lastRunAt) || hasText(form.lastSuccessScopeKey) || hasText(form.lastError))" class="runtime-box">
             <text>最近运行：{{ displayText(form.lastRunAt) }}</text>
-            <text>最近成功范围：{{ displayText(form.lastSuccessScopeKey) }}</text>
+            <text>最近成功范围：{{ reconcileSuccessScopeText(form.lastSuccessScopeKey, form) }}</text>
             <text :class="hasText(form.lastError) ? 'runtime-error' : ''">最近错误：{{ displayText(form.lastError) }}</text>
           </view>
 
@@ -290,7 +323,7 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import ZPaging from '../../../uni_modules/z-paging/components/z-paging/z-paging.vue'
 import { reconcilePriceApi as api } from '../api/master/reconcilePrice'
-import { authGuard, hasAnyPermission } from '../router/guard'
+import { authGuard, hasAnyPermission, hasAnyRole } from '../router/guard'
 import { useToast } from '../hooks/useToast'
 import { API_CODE_SUCCESS } from '../constants/app'
 
@@ -309,6 +342,11 @@ const submitting = ref(false)
 const togglingId = ref(null)
 const editingId = ref(null)
 const formError = ref('')
+const autoEventId = ref(null)
+const autoEvent = ref(null)
+const autoEventLoading = ref(false)
+const autoEventRetrying = ref(false)
+const autoEventError = ref('')
 const partnerKeyword = ref('')
 const partnerOptions = ref([])
 const partnersLoading = ref(false)
@@ -347,6 +385,7 @@ const fields = computed(() => current.value.fields.map(([label, key]) => ({ labe
 const isConfigMode = computed(() => type.value === 'config')
 const canAdd = computed(() => hasAnyPermission(['master:supplierReconciliationConfig:add']))
 const canEdit = computed(() => hasAnyPermission(['master:supplierReconciliationConfig:edit']))
+const canRetryAutoEvent = computed(() => hasAnyRole(['purchase_manager', 'admin']))
 const formTitle = computed(() => editingId.value ? '编辑供应商对账配置' : '新增供应商对账配置')
 const inputStyles = { backgroundColor: '#f8fafc', borderColor: '#dbe5f1', color: '#0f172a' }
 const executeDayLabels = Array.from({ length: 31 }, (_, index) => `${index + 1} 日`)
@@ -430,6 +469,10 @@ function enabledFlag(value) { return value === true || Number(value) === 1 }
 function enabledText(value) { return enabledFlag(value) ? '已启用' : '未启用' }
 function value(row, key) { return displayText(row?.[key]) }
 function dataOf(response) { return response?.data ?? response ?? {} }
+function dateTimeText(value) {
+  const text = trimText(value).replace('T', ' ')
+  return text ? text.slice(0, 19) : '暂无'
+}
 function formalConfig(row) { return FORMAL_BIZ_TYPES.includes(trimText(row?.bizType)) }
 function isOutsourceBizType(value) { return ['part_outsource', 'process_outsource'].includes(trimText(value)) }
 
@@ -467,7 +510,161 @@ function scheduleText(row = {}) {
   if (row.reconcileScopeType === 'mold_batch') return triggerText(row.triggerMode)
   const day = row.executeDay ? `每月 ${row.executeDay} 日` : '日期未配置'
   const time = hasText(row.executeTime) ? trimText(row.executeTime).slice(0, 8) : '时间未配置'
-  return `${day} ${time}（${displayText(row.timezone, '时区未配置')}）`
+  return `${day} ${time}（${configTimezoneText(row, '时区未配置')}）`
+}
+function configDateText(value, fallback = '未配置') {
+  const text = trimText(value).replace('T', ' ')
+  return text ? text.slice(0, 10) : fallback
+}
+function effectivePeriodText(row = {}) {
+  const start = configDateText(row.effectiveDate ?? row.effective_date)
+  const end = configDateText(row.expireDate ?? row.expire_date, '长期有效')
+  if (start === '未配置' && end === '长期有效') return '未配置'
+  return `${start} 至 ${end}`
+}
+function configTimezoneText(row = {}, fallback = '未配置') {
+  return displayText(row.timezone ?? row.time_zone, fallback)
+}
+
+const RECONCILE_BIZ_TYPE_LABELS = {
+  material: '原材',
+  steel: '原材',
+  steel_plate: '原材',
+  hardware: '五金',
+  outsource: '委外',
+  part_outsource: '零件委外',
+  process_outsource: '工序委外',
+  purchase_direct: '直接采购',
+  direct_purchase: '直接采购',
+}
+
+function reconcileMonthText(value) {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(trimText(value))
+  return match ? `${match[1]}年${Number(match[2])}月` : ''
+}
+
+function reconcilePositiveIdText(label, value) {
+  const id = Number(value)
+  return Number.isInteger(id) && id > 0 ? `${label} ${id}` : ''
+}
+
+function reconcileSuccessScopeText(scopeKey, config = {}) {
+  const raw = trimText(scopeKey)
+  if (!raw) return '-'
+  const parts = raw.split(':')
+  const partnerName = trimText(config.partnerName ?? config.partner_name)
+  const bizType = trimText(config.bizType ?? config.biz_type)
+  const result = [partnerName, RECONCILE_BIZ_TYPE_LABELS[bizType] || '采购业务'].filter(Boolean)
+  if (parts.length === 8 && parts[0] === 'v1') {
+    const statementMonth = reconcileMonthText(parts[5])
+    if (statementMonth) result.push(statementMonth)
+    if (parts[4] === 'partner_month') {
+      result.push('供应商月结')
+      return result.join(' · ')
+    }
+    if (parts[4] === 'mold_batch') {
+      result.push('模具批次')
+      result.push(reconcilePositiveIdText('模具', parts[6]), reconcilePositiveIdText('组装单', parts[7]))
+      return result.filter(Boolean).join(' · ')
+    }
+  }
+  if (parts.length === 3 && parts[0] === 'partner_month') {
+    const statementMonth = reconcileMonthText(parts[2])
+    if (statementMonth) result.push(statementMonth)
+    result.push('供应商月结')
+    return result.join(' · ')
+  }
+  return '已成功（历史范围）'
+}
+
+function autoEventStatusText(value) {
+  return ({
+    pending: '待处理',
+    processing: '处理中',
+    failed: '等待重试',
+    dead: '重试失败',
+    succeeded: '已成功',
+  })[trimText(value)] || displayText(value, '未知')
+}
+
+function autoEventStatusClass(value) {
+  return ['succeeded'].includes(trimText(value)) ? 'event-status success' : ['failed', 'dead'].includes(trimText(value)) ? 'event-status danger' : 'event-status'
+}
+
+function autoEventRetryable(value) {
+  return !['succeeded', 'processing'].includes(trimText(value))
+}
+
+function normalizeAutoEvent(source = {}) {
+  const item = { ...source }
+  const aliases = {
+    eventType: 'event_type',
+    assemblyId: 'assembly_id',
+    assemblyNo: 'assembly_no',
+    moldId: 'mold_id',
+    moldNo: 'mold_no',
+    attemptCount: 'attempt_count',
+    nextRetryAt: 'next_retry_at',
+    lastError: 'last_error',
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+    processedAt: 'processed_at',
+  }
+  Object.keys(aliases).forEach((key) => {
+    if (item[key] === undefined && item[aliases[key]] !== undefined) item[key] = item[aliases[key]]
+    delete item[aliases[key]]
+  })
+  return item
+}
+
+async function loadAutoReconcileEvent(eventId = autoEventId.value) {
+  if (!eventId) return
+  autoEventLoading.value = true
+  autoEventError.value = ''
+  try {
+    const response = await api.getAutoReconcileEvent(eventId)
+    if (response.code !== API_CODE_SUCCESS) {
+      autoEvent.value = null
+      autoEventError.value = response.message || '加载自动对账事件失败'
+      toast.showErrorToast(autoEventError.value)
+      return
+    }
+    const data = dataOf(response)
+    autoEvent.value = data && typeof data === 'object' ? normalizeAutoEvent(data) : null
+    if (!autoEvent.value) autoEventError.value = '自动对账事件不存在'
+  } finally {
+    autoEventLoading.value = false
+  }
+}
+
+async function retryAutoReconcileEvent() {
+  const eventId = autoEvent.value?.id || autoEventId.value
+  if (!eventId || !canRetryAutoEvent.value || autoEventRetrying.value || !autoEventRetryable(autoEvent.value?.status)) return
+  const confirmed = await new Promise((resolve) => {
+    uni.showModal({
+      title: '重试自动对账',
+      content: '确认立即重试该组装事件的自动对账吗？',
+      confirmText: '重试',
+      cancelText: '取消',
+      success: (result) => resolve(Boolean(result?.confirm)),
+      fail: () => resolve(false),
+    })
+  })
+  if (!confirmed) return
+  autoEventRetrying.value = true
+  try {
+    const response = await api.retryAutoReconcileEvent(eventId)
+    if (response.code !== API_CODE_SUCCESS) {
+      toast.showErrorToast(response.message || '重试自动对账事件失败')
+      return
+    }
+    const result = dataOf(response)
+    toast.showSuccessToast(Number(result.failed || 0) > 0 ? '重试已提交，后台将继续处理' : '自动对账重试成功')
+    await loadAutoReconcileEvent(eventId)
+    reload()
+  } finally {
+    autoEventRetrying.value = false
+  }
 }
 
 function buildQuery(pageNum, pageSize) {
@@ -529,6 +726,7 @@ function normalizePartner(item = {}) {
 function normalizeConfig(item = {}) {
   const value = { ...item }
   const aliases = {
+    configCode: 'config_code',
     configName: 'config_name',
     bizType: 'biz_type',
     sourceOrderType: 'source_order_type',
@@ -554,11 +752,18 @@ function normalizeConfig(item = {}) {
     autoGenerateEnabled: 'auto_generate_enabled',
     executeDay: 'execute_day',
     executeTime: 'execute_time',
+    timezone: 'time_zone',
     unitConversions: 'unit_conversions',
     lastRunAt: 'last_run_at',
     lastSuccessScopeKey: 'last_success_scope_key',
     lastError: 'last_error',
     effectiveStatus: 'effective_status',
+    effectiveDate: 'effective_date',
+    expireDate: 'expire_date',
+    createdBy: 'created_by',
+    createdAt: 'created_at',
+    updatedBy: 'updated_by',
+    updatedAt: 'updated_at',
   }
   Object.keys(aliases).forEach((key) => {
     if (value[key] === undefined && value[aliases[key]] !== undefined) value[key] = value[aliases[key]]
@@ -783,10 +988,13 @@ function confirmToggle(row = {}) {
 
 onLoad(async (options = {}) => {
   type.value = configs[options.type] ? options.type : 'approval'
+  const parsedAutoEventId = Number(options.autoEventId || options.auto_event_id || 0)
+  autoEventId.value = Number.isInteger(parsedAutoEventId) && parsedAutoEventId > 0 ? parsedAutoEventId : null
   uni.setNavigationBarTitle({ title: title.value })
   initialized.value = await authGuard([current.value.permission])
   if (!initialized.value) return
   if (isConfigMode.value) await loadConfigMetadata()
+  if (isConfigMode.value && autoEventId.value) await loadAutoReconcileEvent()
   reload()
 })
 </script>
@@ -804,6 +1012,18 @@ onLoad(async (options = {}) => {
 .summary-badge text:first-child { font-size:30rpx; line-height:1; font-weight:900; }
 .summary-badge text:last-child { margin-top:5rpx; font-size:20rpx; font-weight:800; }
 .query-toolbar { margin-top:14rpx; }
+.auto-event-card { margin-top:14rpx; padding:18rpx; border:2rpx solid #fed7aa; border-radius:16rpx; background:#fffaf2; }
+.auto-event-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14rpx; }
+.auto-event-main { flex:1; min-width:0; }
+.auto-event-title-row { display:flex; align-items:center; gap:10rpx; }
+.auto-event-title { color:#9a3412; font-size:24rpx; font-weight:900; }
+.event-status { flex-shrink:0; min-height:40rpx; padding:0 10rpx; border-radius:10rpx; background:#ffedd5; color:#c2410c; font-size:20rpx; line-height:40rpx; font-weight:800; }
+.event-status.success { background:#dcfce7; color:#15803d; }
+.event-status.danger { background:#fee2e2; color:#b91c1c; }
+.auto-event-meta,.auto-event-error { display:block; margin-top:7rpx; font-size:21rpx; line-height:1.4; word-break:break-all; }
+.auto-event-meta { color:#7c2d12; }
+.auto-event-error { color:#b91c1c; }
+.auto-event-retry { flex:0 0 auto; min-width:112rpx; background:#ea580c; color:#fff; }
 .search-bar,.selector-search { padding:0 !important; }
 .search-bar :deep(.uni-searchbar),.selector-search :deep(.uni-searchbar) { padding:0 !important; }
 .search-bar :deep(.uni-searchbar__box),.selector-search :deep(.uni-searchbar__box) { height:74rpx; border:2rpx solid #dbe5f1; box-sizing:border-box; }

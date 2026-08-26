@@ -516,6 +516,18 @@ export const purchaseAiWorkbenchApi = {
     }
   },
 
+  async reopenProductionExceptionNegotiation(payload = {}) {
+    try {
+      return await submitProductionExceptionAction(
+        '/api/agent/procurement/actions/production-exception-negotiation/reopen',
+        payload,
+        '重开供应商异常失败'
+      )
+    } catch (error) {
+      return failure(error, '重开供应商异常失败')
+    }
+  },
+
   async listPendingQualityDispatch(limit = 50) {
     try {
       const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50)
