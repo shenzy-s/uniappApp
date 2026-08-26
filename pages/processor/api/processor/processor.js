@@ -110,6 +110,17 @@ export const processorApi = {
     )
   },
 
+  getOrderAcceptContext(query = {}) {
+    return executeRequest(
+      () => http.get('/entrust/inquiry/order/accept-context', cleanQuery({
+        orderId: query.orderId || query.order_id,
+        orderNo: query.orderNo || query.order_no,
+      })),
+      'load processor order accept context failed',
+      { data: null }
+    )
+  },
+
   listOrderRejectReasons() {
     return executeRequest(
       () => http.get('/entrust/inquiry/order/options/reject-reasons'),

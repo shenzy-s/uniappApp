@@ -33,8 +33,8 @@
 
           <view class="highlight-grid">
             <view>
-              <text>金额</text>
-              <text class="price">{{ formatMoney(currentOrder.unit_price) }}</text>
+              <text>{{ isOperationOutsource ? '采购报价' : '金额' }}</text>
+              <text class="price">{{ moneyText(orderDisplayAmount) }}</text>
             </view>
             <view>
               <text>交期</text>
@@ -70,14 +70,15 @@
             <view v-for="(line, index) in orderLines" :key="lineKey(line, index)" class="line-card">
               <view class="line-head">
                 <view>
-                  <text class="line-title">{{ displayText(line.part_no || line.part_code) }}</text>
-                  <text class="line-subtitle">{{ displayText(line.part_name) }} / {{ displayText(line.material) }}</text>
+                  <text class="line-title">{{ displayText(line.part_no || line.partNo || line.part_code || line.partCode) }}</text>
+                  <text class="line-subtitle">{{ displayText(line.part_name || line.partName) }} / {{ displayText(line.material) }}</text>
                 </view>
-                <text class="line-qty">x{{ quantityText(line.qty) }}</text>
+                <text class="line-qty">x{{ quantityText(line.qty ?? line.quantity) }}</text>
               </view>
               <view class="line-meta">
-                <text>规格：{{ displayText(line.spec) }}</text>
+                <text>规格：{{ displayText(line.spec || line.specification) }}</text>
                 <text>工艺：{{ processText(line.processes) }}</text>
+                <text v-if="isOperationOutsource" class="line-price">采购报价：{{ moneyText(lineAccountingAmount(line)) }}</text>
               </view>
             </view>
           </view>
@@ -153,11 +154,59 @@ const confirmingAccept = ref(false)
 let loadSequence = 0
 
 const todoTitle = computed(() => trimText(currentTodo.value?.title))
-const orderLines = computed(() => Array.isArray(currentOrder.value.scope_json) ? currentOrder.value.scope_json : [])
+const orderLines = computed(() => {
+  if (Array.isArray(currentOrder.value.parts)) return currentOrder.value.parts
+  return Array.isArray(currentOrder.value.scope_json) ? currentOrder.value.scope_json : []
+})
 const firstPart = computed(() => firstPartFromScope(orderLines.value))
+const priceView = computed(() => record(currentOrder.value.price_view || currentOrder.value.priceView))
+const isOperationOutsource = computed(() => (
+  trimText(currentOrder.value.outsource_type || currentOrder.value.outsourceType).toLowerCase() === 'operation' ||
+  trimText(priceView.value.mode).toLowerCase() === 'operation_accounting'
+))
+const orderDisplayAmount = computed(() => isOperationOutsource.value
+  ? firstNumber(
+      priceView.value.accountingAmount,
+      priceView.value.accounting_amount,
+      currentOrder.value.accountingAmount,
+      currentOrder.value.accounting_amount
+    )
+  : firstNumber(
+      priceView.value.dealAmount,
+      priceView.value.deal_amount,
+      priceView.value.processorQuoteAmount,
+      priceView.value.processor_quote_amount,
+      currentOrder.value.total_amount,
+      currentOrder.value.totalAmount,
+      currentOrder.value.unit_price,
+      currentOrder.value.unitPrice
+    ))
 
 function record(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+}
+
+function firstNumber(...values) {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') continue
+    const number = Number(value)
+    if (Number.isFinite(number)) return number
+  }
+  return null
+}
+
+function moneyText(value) {
+  const number = firstNumber(value)
+  return number === null ? '—' : formatMoney(number)
+}
+
+function lineAccountingAmount(line = {}) {
+  return firstNumber(
+    line.accountingAmount,
+    line.accounting_amount,
+    line.referenceTotalAmount,
+    line.reference_total_amount
+  )
 }
 
 function todoPayload(todo = {}) {
@@ -174,15 +223,6 @@ function targetOrderNo(todo = {}) {
   return payload.orderNo || payload.order_no || todo.orderNo || todo.order_no || ''
 }
 
-function findOrder(rows, todo) {
-  const orderId = targetOrderId(todo)
-  const orderNo = targetOrderNo(todo)
-  return rows.find((item) =>
-    (orderId && String(item.id) === String(orderId)) ||
-    (orderNo && String(item.order_no || item.orderNo) === String(orderNo))
-  ) || null
-}
-
 function isPendingAccept(order = {}) {
   return order.status === 'open' && order.stage === 'pending_accept'
 }
@@ -191,15 +231,20 @@ async function loadOrder(todo, sequence) {
   loading.value = true
   loadError.value = ''
   try {
-    const response = await processorApi.listOrders()
+    const orderId = targetOrderId(todo)
+    const orderNo = targetOrderNo(todo)
+    if (!orderId && !orderNo) {
+      loadError.value = '待办缺少工单编号，请刷新待办后重试'
+      return
+    }
+    const response = await processorApi.getOrderAcceptContext({ orderId, orderNo })
     if (sequence !== loadSequence) return
     if (response.code !== API_CODE_SUCCESS) {
       loadError.value = response.message || '加载工单失败'
       return
     }
-    const rows = Array.isArray(response.data) ? response.data : []
-    const order = findOrder(rows, todo)
-    if (!order) {
+    const order = record(response.data)
+    if (!Object.keys(order).length) {
       loadError.value = '未找到这张工单，请刷新待办后重试'
       return
     }
@@ -249,11 +294,12 @@ function quantityText(value) {
 }
 
 function processText(value) {
-  return Array.isArray(value) && value.length ? value.join('、') : '-'
+  if (Array.isArray(value) && value.length) return value.join('、')
+  return displayText(value)
 }
 
 function lineKey(line, index) {
-  return `${line.part_no || line.part_code || 'line'}-${index}`
+  return `${line.part_no || line.partNo || line.part_code || line.partCode || 'line'}-${index}`
 }
 
 async function startReject() {
@@ -365,6 +411,7 @@ async function submitReject() {
 .line-qty { flex:none; color:#2f7df6; font-size:22rpx; font-weight:800; }
 .line-meta { margin-top:10rpx; display:grid; gap:5rpx; }
 .line-meta text { color:#64748b; font-size:21rpx; line-height:1.4; }
+.line-meta .line-price { margin-top:3rpx; color:#dc2626; font-size:23rpx; font-weight:900; }
 .line-empty { padding:36rpx 0 20rpx; color:#94a3b8; font-size:23rpx; text-align:center; }
 .reject-block { margin-top:18rpx; padding:18rpx; border:2rpx solid #fecaca; border-radius:14rpx; background:#fff; }
 .field-label { display:block; margin-bottom:10rpx; color:#334155; font-size:24rpx; font-weight:800; }

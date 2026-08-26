@@ -20,7 +20,7 @@ test("processor order-accept todo opens an inline dialog instead of the ERP orde
 
 test("inline order dialog resolves the target order from todo payload and supports both decisions", () => {
   assert.match(dialogSource, /payload\.orderId \|\| payload\.order_id/);
-  assert.match(dialogSource, /processorApi\.listOrders\(\)/);
+  assert.match(dialogSource, /processorApi\.getOrderAcceptContext\(\{ orderId, orderNo \}\)/);
   assert.match(dialogSource, /processorApi\.acceptOrder\(currentOrder\.value\.id\)/);
   assert.match(dialogSource, /processorApi\.rejectOrder\(currentOrder\.value\.id,/);
   assert.match(dialogSource, /确认接单/);
@@ -38,4 +38,18 @@ test("inline order dialog shows the ERP order details before processing", () => 
   assert.doesNotMatch(dialogSource, /popup\.value\?\.open|props\.openRequest/);
   assert.doesNotMatch(dialogSource, /<scroll-view/);
   assert.match(dialogSource, /\.sheet-scroll \{[^}]*overflow-y:auto/);
+});
+
+test("operation outsource order dialog shows the same total and line purchase prices as web", () => {
+  const apiSource = readFileSync(new URL("../api/processor/processor.js", import.meta.url), "utf8");
+
+  assert.match(apiSource, /getOrderAcceptContext\(query = \{\}\)/);
+  assert.match(apiSource, /\/entrust\/inquiry\/order\/accept-context/);
+  assert.match(dialogSource, /price_view \|\| currentOrder\.value\.priceView/);
+  assert.match(dialogSource, /operation_accounting/);
+  assert.match(dialogSource, /priceView\.value\.accountingAmount/);
+  assert.match(dialogSource, /line\.accountingAmount/);
+  assert.match(dialogSource, /采购报价：\{\{ moneyText\(lineAccountingAmount\(line\)\) \}\}/);
+  assert.match(dialogSource, /line\.part_no \|\| line\.partNo/);
+  assert.match(dialogSource, /line\.qty \?\? line\.quantity/);
 });
