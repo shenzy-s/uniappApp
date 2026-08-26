@@ -16,6 +16,10 @@ test('采购端具备填报价、选加工商和发询价完整待办', () => {
   assert.match(sheet, /sendInquiry/)
   assert.match(sheet, /selectedSupplierIds/)
   assert.match(sheet, /inquiryStatus/)
+
+  const manifest = JSON.parse(read('manifest.json'))
+  const ignoredFiles = manifest['mp-weixin'].packOptions.ignore.map((item) => item.value)
+  assert.equal(ignoredFiles.includes('api/entrust/project.js'), false)
 })
 
 test('采购价格归一化兼容蛇形字段且空金额保持 null', async () => {

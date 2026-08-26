@@ -758,7 +758,7 @@
           <view v-if="priceApprovalDetailLoading" class="plain-state">正在读取 ERP 审批详情...</view>
           <view v-else-if="priceApprovalDetailError" class="plain-state error-state">{{ priceApprovalDetailError }}</view>
           <view v-else class="price-approval-detail-content">
-            <view class="price-approval-detail-hero">
+            <view v-if="isPriceApprovalTodoDetail" class="price-approval-detail-hero">
               <view>
                 <text>{{ normalizedPriceApprovalDetail.summary.title || 'ERP审批' }}</text>
                 <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
@@ -770,31 +770,10 @@
               <view><text>候选供应商</text><text>{{ normalizedPriceApprovalDetail.summary.quotedSupplierCount || 0 }} 家</text></view>
               <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '总经理价格审批' }}</text></view>
             </view>
-            <view v-else class="price-approval-summary-grid">
-              <view><text>流程名称</text><text>{{ normalizedPriceApprovalDetail.summary.processName || '-' }}</text></view>
-              <view><text>当前节点</text><text>{{ normalizedPriceApprovalDetail.summary.nodeName || '-' }}</text></view>
-              <view><text>发起人</text><text>{{ normalizedPriceApprovalDetail.summary.initiatorName || '-' }}</text></view>
-              <view><text>发起时间</text><text>{{ formatApprovalTime(normalizedPriceApprovalDetail.summary.startTime) }}</text></view>
-            </view>
-
-            <view v-if="!isPriceApprovalTodoDetail" class="erp-approval-flow-section">
-              <text class="price-approval-section-title">审批流程</text>
-              <view v-if="!erpApprovalWorkflowRows.length" class="plain-state">暂未返回审批流程。</view>
-              <view v-else class="erp-approval-flow">
-                <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" :class="['erp-approval-flow-node', approvalWorkflowTone(node)]">
-                  <view class="erp-approval-flow-rail"><view></view></view>
-                  <view class="erp-approval-flow-content">
-                    <view class="erp-approval-flow-head">
-                      <view><text>{{ approvalWorkflowTitle(node) }}</text><text>{{ approvalWorkflowStatus(node) }}</text></view>
-                      <text>{{ formatApprovalTime(approvalWorkflowTime(node)) }}</text>
-                    </view>
-                    <view v-if="approvalWorkflowPeople(node)" class="erp-approval-flow-person">
-                      <text>{{ approvalPersonInitial(approvalWorkflowPeople(node)) }}</text>
-                      <view><text>{{ approvalWorkflowPeople(node) }}</text><text>{{ approvalWorkflowActorStatus(node) }}</text></view>
-                    </view>
-                    <text v-if="approvalWorkflowComment(node)" class="erp-approval-flow-comment">意见：{{ approvalWorkflowComment(node) }}</text>
-                  </view>
-                </view>
+            <view v-else class="erp-approval-overview-grid">
+              <view v-for="entry in erpApprovalOverviewEntries" :key="entry.key">
+                <text>{{ entry.label }}</text>
+                <text>{{ entry.value }}</text>
               </view>
             </view>
 
@@ -854,36 +833,84 @@
             </view>
 
             <template v-else>
-              <view v-for="(section, sectionIndex) in erpApprovalDetailSections" :key="approvalDetailSectionKey(section, sectionIndex)" class="price-approval-detail-list">
-                <view class="erp-approval-section-head">
-                  <text class="price-approval-section-title">{{ approvalDetailSectionTitle(section) }}</text>
-                  <text>{{ approvalDetailSectionRows(section).length }} 条</text>
+              <button class="erp-approval-detail-entry" @click="openPriceApprovalMaterialPopup">
+                <view class="erp-approval-detail-entry-icon"><uni-icons type="list" size="19" color="#2563eb" /></view>
+                <view class="erp-approval-detail-entry-copy">
+                  <text>{{ erpApprovalDetailTitle }}</text>
+                  <text>{{ erpApprovalDetailCount ? `共 ${erpApprovalDetailCount} 条，点击查看` : '点击查看审批明细' }}</text>
                 </view>
-                <view v-if="!approvalDetailSectionRows(section).length" class="plain-state">{{ section.emptyText || '暂无明细。' }}</view>
-                <view v-for="(row, index) in approvalDetailSectionRows(section)" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
-                  <view class="price-approval-detail-row-head">
-                    <text>{{ approvalDetailPrimaryText(row, index) }}</text>
-                    <text>{{ approvalDetailStatus(row) }}</text>
+                <uni-icons type="right" size="17" color="#94a3b8" />
+              </button>
+
+              <view v-if="erpApprovalWorkflowRows.length" class="erp-approval-card-section">
+                <text class="price-approval-section-title">流程节点</text>
+                <view v-for="(node, index) in erpApprovalWorkflowRows" :key="approvalWorkflowKey(node, index)" class="erp-approval-workflow-card">
+                  <view class="erp-approval-workflow-card-head">
+                    <text>{{ approvalWorkflowTitle(node) }}</text>
+                    <text :class="['erp-flow-status', approvalWorkflowTone(node)]">{{ approvalWorkflowStatus(node) }}</text>
                   </view>
-                  <view class="erp-approval-detail-grid">
-                    <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
-                      <text>{{ field.label }}</text>
-                      <text>{{ field.value }}</text>
-                    </view>
+                  <text class="erp-approval-workflow-meta">{{ approvalWorkflowMeta(node) }}</text>
+                </view>
+              </view>
+
+              <view v-if="erpApprovalHistoryRows.length" class="erp-approval-card-section">
+                <text class="price-approval-section-title">审批历史</text>
+                <view v-for="(history, index) in erpApprovalHistoryRows" :key="`approval-history-${index}`" class="erp-approval-workflow-card">
+                  <view class="erp-approval-workflow-card-head">
+                    <text>{{ approvalWorkflowTitle(history) }}</text>
+                    <text :class="['erp-flow-status', approvalWorkflowTone(history)]">{{ approvalWorkflowStatus(history) }}</text>
                   </view>
+                  <text class="erp-approval-workflow-meta">{{ approvalWorkflowMeta(history) }}</text>
+                  <text v-if="approvalWorkflowComment(history)" class="erp-approval-workflow-comment">意见：{{ approvalWorkflowComment(history) }}</text>
                 </view>
               </view>
             </template>
-            <view class="price-approval-comment">
-              <text>审批意见</text>
-              <textarea v-model="priceApprovalComment" maxlength="500" placeholder="请输入审批意见（选填）" placeholder-class="price-approval-comment-placeholder" />
-            </view>
+            <textarea v-if="canRejectErpApproval || canApproveErpApproval" v-model="priceApprovalComment" class="erp-approval-comment" maxlength="500" placeholder="请输入审批意见（选填）" placeholder-class="price-approval-comment-placeholder" />
           </view>
         </scroll-view>
         <view v-if="canRejectErpApproval || canApproveErpApproval" class="price-approval-actions">
           <button v-if="canRejectErpApproval" class="price-approval-reject-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('reject')">驳回</button>
           <button v-if="canApproveErpApproval" class="price-approval-approve-btn" :disabled="!canSubmitPriceApproval" @click="submitPriceApproval('approve')">{{ priceApprovalActionLoading ? '提交中...' : '通过' }}</button>
         </view>
+      </view>
+    </uni-popup>
+
+    <uni-popup ref="priceApprovalMaterialPopup" type="bottom">
+      <view class="erp-approval-material-popup">
+        <view class="price-approval-popup-head">
+          <view>
+            <text>{{ erpApprovalDetailTitle }}</text>
+            <text>{{ normalizedPriceApprovalDetail.summary.businessNo || '-' }}</text>
+          </view>
+          <button @click="closePriceApprovalMaterialPopup"><uni-icons type="closeempty" size="22" color="#64748b" /></button>
+        </view>
+        <scroll-view scroll-y class="erp-approval-material-scroll">
+          <view v-if="isOutsourceOrderApprovalDetail" class="outsource-pricing-wrap">
+            <text class="price-approval-section-title">委外价格审批依据（内部可见）</text>
+            <OutsourcePricingDetail :data="priceApprovalDetail" />
+          </view>
+          <view v-else-if="!erpApprovalDetailCount" class="plain-state">当前审批单暂未返回明细。</view>
+          <template v-else>
+            <view v-for="(section, sectionIndex) in erpApprovalDetailSections" :key="approvalDetailSectionKey(section, sectionIndex)" class="price-approval-detail-list erp-approval-material-section">
+              <view class="erp-approval-section-head">
+                <text class="price-approval-section-title">{{ approvalDetailSectionTitle(section) }}</text>
+                <text>{{ approvalDetailSectionRows(section).length }} 条</text>
+              </view>
+              <view v-for="(row, index) in approvalDetailSectionRows(section)" :key="priceApprovalDetailKey(row, index)" class="price-approval-detail-row">
+                <view class="price-approval-detail-row-head">
+                  <text>{{ approvalDetailPrimaryText(row, index) }}</text>
+                  <text>{{ approvalDetailStatus(row) }}</text>
+                </view>
+                <view class="erp-approval-detail-grid">
+                  <view v-for="field in approvalDetailFields(section, row)" :key="field.key">
+                    <text>{{ field.label }}</text>
+                    <text>{{ field.value }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </template>
+        </scroll-view>
       </view>
     </uni-popup>
 
@@ -996,6 +1023,7 @@ import {
   reconcileStatementReferenceKey
 } from '../../../api/reconcile/conversationNavigation'
 import ReconcileStatementDrawer from '../../../components/ai/reconcile-statement-drawer.vue'
+import OutsourcePricingDetail from '../../../components/entrust/OutsourcePricingDetail.vue'
 import {
   RECONCILE_CONVERSATION_POLL_INTERVAL,
   reconcileConversationIsTerminal,
@@ -1061,6 +1089,7 @@ let generalManagerReconcileConversationPollTimer = null
 let generalManagerReconcileConversationPolling = false
 let generalManagerReconcileConversationProgressKey = ''
 const priceApprovalPopup = ref(null)
+const priceApprovalMaterialPopup = ref(null)
 const priceApprovalLoading = ref(false)
 const priceApprovalError = ref('')
 const priceApprovalState = ref({})
@@ -1110,6 +1139,9 @@ const canSend = computed(() => inputText.value.trim().length > 0 && !sending.val
 const priceApprovalRows = computed(() => priceApprovalRowsFromState(priceApprovalState.value))
 const normalizedPriceApprovalDetail = computed(() => normalizePriceApprovalDetail(priceApprovalDetail.value))
 const priceApprovalDetailRows = computed(() => normalizedPriceApprovalDetail.value.rows)
+const isOutsourceOrderApprovalDetail = computed(() => (
+  ['outsource_order', 'outsource_order_approval'].includes(normalizedPriceApprovalDetail.value.businessType)
+))
 const isPriceApprovalTodoDetail = computed(() => (
   isGeneralManagerPriceApprovalTodo(selectedPriceApproval.value)
   && Object.keys(record(record(priceApprovalDetail.value).todo)).length > 0
@@ -1121,7 +1153,13 @@ const priceApprovalTodoPending = computed(() => (
   ).toLowerCase() === 'pending'
 ))
 const erpApprovalWorkflowRows = computed(() => approvalWorkflowRows(priceApprovalDetail.value))
+const erpApprovalHistoryRows = computed(() => approvalHistoryRows(priceApprovalDetail.value))
 const erpApprovalDetailSections = computed(() => approvalBusinessDetailSections(priceApprovalDetail.value, priceApprovalDetailRows.value))
+const erpApprovalDetailCount = computed(() => erpApprovalDetailSections.value.reduce((total, section) => (
+  total + approvalDetailSectionRows(section).length
+), 0))
+const erpApprovalDetailTitle = computed(() => isOutsourceOrderApprovalDetail.value ? '委外明细' : '审批明细')
+const erpApprovalOverviewEntries = computed(() => approvalOverviewEntries(priceApprovalDetail.value))
 const erpApprovalActions = computed(() => normalizedPriceApprovalDetail.value.actions)
 const outsourceApprovalPricingReady = computed(() => {
   if (normalizedPriceApprovalDetail.value.businessType !== 'outsource_order') return true
@@ -2278,13 +2316,11 @@ function approvalWorkflowRows(detail = {}) {
   const workflow = record(source.workflow || data.workflow)
   const progress = record(source.progress || data.progress)
   const nodes = normalizeList(source.nodes || data.nodes || workflow.nodes || progress.nodes)
+  if (nodes.length) return nodes
   const widgetSection = normalizeList(approvalDetailWidget(detail).sections).find(isApprovalWorkflowSection)
   const widgetRows = normalizeList(widgetSection?.rows)
   if (widgetRows.length) {
-    return widgetRows.map((row) => {
-      const rawNode = nodes.find((node) => firstText(node.nodeName, node.node_name) === firstText(row.nodeName, row.node_name)) || {}
-      return { ...rawNode, ...row }
-    })
+    return widgetRows.filter((row) => firstText(row.source).toLowerCase() !== 'record')
   }
   const records = normalizeList(source.records || data.records || workflow.records || progress.records)
   const submitRecord = records.find((item) => {
@@ -2304,6 +2340,51 @@ function approvalWorkflowRows(detail = {}) {
       }]
     : []
   return [...submitRow, ...nodes]
+}
+
+function approvalHistoryRows(detail = {}) {
+  const source = record(detail)
+  const data = record(source.data)
+  const workflow = record(source.workflow || data.workflow)
+  const progress = record(source.progress || data.progress)
+  return normalizeList(source.records || data.records || workflow.records || progress.records)
+}
+
+function approvalOverviewValue(detail = {}, ...keys) {
+  const source = record(detail)
+  const data = record(source.data)
+  const roots = [
+    source,
+    data,
+    record(source.summary || data.summary),
+    record(source.request || data.request),
+    record(source.task || data.task),
+    record(source.header || data.header),
+    record(source.order || data.order),
+    record(source.totals || data.totals)
+  ]
+  for (const root of roots) {
+    for (const key of keys) {
+      const value = root[key]
+      if (value !== undefined && value !== null && String(value).trim() !== '') return value
+    }
+  }
+  return ''
+}
+
+function approvalOverviewEntries(detail = {}) {
+  const normalized = normalizedPriceApprovalDetail.value
+  const amount = approvalOverviewValue(detail, 'totalAmount', 'total_amount', 'amount', 'finalDealAmount', 'final_deal_amount', 'quoteTotalPrice', 'quote_total_price')
+  return [
+    { key: 'businessNo', label: '申请单号', value: normalized.summary.businessNo || '-' },
+    { key: 'amount', label: '金额', value: displayApprovalValue(amount) },
+    { key: 'businessType', label: '业务类型', value: approvalBusinessTypeLabel({ businessType: normalized.businessType }) },
+    { key: 'processName', label: '审批流程', value: normalized.summary.processName || '-' },
+    { key: 'nodeName', label: '当前节点', value: normalized.summary.nodeName || '-' },
+    { key: 'status', label: '状态', value: approvalStatusText(normalized.summary.status) },
+    { key: 'initiatorName', label: '发起人', value: normalized.summary.initiatorName || '-' },
+    { key: 'startTime', label: '发起时间', value: formatApprovalTime(normalized.summary.startTime) }
+  ].filter((entry) => entry.value && entry.value !== '-')
 }
 
 function approvalDetailSectionKey(section = {}, index = 0) {
@@ -2383,10 +2464,13 @@ function approvalStatusText(value) {
     pending: '审批中',
     waiting: '待流转',
     approved: '已通过',
+    approve: '已通过',
     completed: '已完成',
     rejected: '已驳回',
+    reject: '已驳回',
     cancelled: '已撤销',
-    submitted: '已提交'
+    submitted: '已提交',
+    submit: '已提交'
   }[normalized] || raw
 }
 
@@ -2439,6 +2523,16 @@ function approvalWorkflowComment(node = {}) {
 
 function approvalWorkflowTime(node = {}) {
   return firstText(node.completedAt, node.completed_at, node.startedAt, node.started_at, node.updatedAt, node.updated_at, node.actionTime, node.action_time)
+}
+
+function approvalWorkflowMeta(node = {}) {
+  const parts = []
+  const people = approvalWorkflowPeople(node)
+  const time = approvalWorkflowTime(node)
+  if (people) parts.push(`处理人：${people}`)
+  if (time) parts.push(`时间：${formatApprovalTime(time)}`)
+  if (parts.length) return parts.join(' · ')
+  return approvalWorkflowTone(node) === 'waiting' ? '等待前序节点完成' : '暂无更多信息'
 }
 
 function approvalPersonInitial(value = '') {
@@ -2624,6 +2718,7 @@ function approvalBusinessTypeLabel(row = {}) {
   return {
     design_order: '设计订单审批',
     outsource_order: '委外下单审批',
+    outsource_order_approval: '委外下单审批',
     purchase_price_approval: '价格审批'
   }[type] || 'ERP审批'
 }
@@ -3449,14 +3544,26 @@ function resetPriceApprovalDetail() {
   priceApprovalLineDecisions.value = []
 }
 
+function openPriceApprovalMaterialPopup() {
+  priceApprovalMaterialPopup.value?.open('bottom')
+}
+
+function closePriceApprovalMaterialPopup() {
+  priceApprovalMaterialPopup.value?.close()
+}
+
 function closePriceApprovalPopup() {
   if (priceApprovalActionLoading.value) return
+  closePriceApprovalMaterialPopup()
   priceApprovalPopup.value?.close()
   resetPriceApprovalDetail()
 }
 
 function handlePriceApprovalPopupChange(event = {}) {
-  if (!event.show && !priceApprovalActionLoading.value) resetPriceApprovalDetail()
+  if (!event.show && !priceApprovalActionLoading.value) {
+    closePriceApprovalMaterialPopup()
+    resetPriceApprovalDetail()
+  }
 }
 
 function confirmPriceApproval(action) {
@@ -4814,6 +4921,188 @@ onUnload(() => pauseGeneralManagerReconcileConversationPolling())
 .back-btn :deep(uni-icons) {
   display: block;
   line-height: 1;
+}
+
+/* ERP 审批弹窗与采购主管审批页保持一致 */
+.price-approval-detail-popup {
+  height: 78vh;
+  max-height: 78vh;
+  padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: #f8fafc;
+}
+.price-approval-popup-head {
+  min-height: auto;
+  padding: 0 0 18rpx;
+  background: transparent;
+}
+.price-approval-popup-head button {
+  flex: 0 0 56rpx;
+  width: 56rpx;
+  min-width: 56rpx;
+  height: 56rpx;
+  min-height: 56rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 10rpx;
+  background: #fff;
+  box-sizing: border-box;
+}
+.price-approval-popup-head button::after,
+.erp-approval-detail-entry::after {
+  border: 0;
+}
+.price-approval-detail-scroll {
+  padding: 18rpx 0;
+  box-sizing: border-box;
+}
+.price-approval-detail-content {
+  padding: 0;
+}
+.erp-approval-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12rpx;
+}
+.erp-approval-overview-grid > view {
+  min-width: 0;
+  padding: 14rpx;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 12rpx;
+  background: #fff;
+  display: grid;
+  gap: 6rpx;
+}
+.erp-approval-overview-grid text:first-child {
+  color: #64748b;
+  font-size: 20rpx;
+}
+.erp-approval-overview-grid text:last-child {
+  color: #0f172a;
+  font-size: 23rpx;
+  font-weight: 800;
+  line-height: 1.4;
+  word-break: break-all;
+}
+.erp-approval-detail-entry {
+  width: 100%;
+  margin: 0;
+  padding: 18rpx;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 14rpx;
+  background: #eff6ff;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+.erp-approval-detail-entry-icon {
+  flex: 0 0 58rpx;
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 14rpx;
+  background: #dbeafe;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.erp-approval-detail-entry-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5rpx;
+}
+.erp-approval-detail-entry-copy text:first-child {
+  color: #1e3a8a;
+  font-size: 26rpx;
+  font-weight: 900;
+}
+.erp-approval-detail-entry-copy text:last-child {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.erp-approval-card-section {
+  display: grid;
+  gap: 10rpx;
+}
+.erp-approval-workflow-card {
+  padding: 14rpx;
+  border-radius: 10rpx;
+  background: #fff;
+  color: #334155;
+  display: grid;
+  gap: 9rpx;
+}
+.erp-approval-workflow-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.erp-approval-workflow-card-head > text:first-child {
+  color: #0f172a;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.erp-flow-status {
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  font-size: 19rpx;
+  white-space: nowrap;
+}
+.erp-flow-status.done { background: #dcfce7; color: #166534; }
+.erp-flow-status.current { background: #fef3c7; color: #92400e; }
+.erp-flow-status.waiting { background: #e2e8f0; color: #475569; }
+.erp-flow-status.rejected { background: #fee2e2; color: #b91c1c; }
+.erp-approval-workflow-meta {
+  color: #64748b;
+  font-size: 21rpx;
+}
+.erp-approval-workflow-comment {
+  padding-top: 8rpx;
+  border-top: 1rpx solid #f1f5f9;
+  color: #334155;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+.erp-approval-comment {
+  width: 100%;
+  min-height: 110rpx;
+  padding: 16rpx;
+  border: 1rpx solid #cbd5e1;
+  border-radius: 12rpx;
+  background: #fff;
+  box-sizing: border-box;
+  font-size: 24rpx;
+}
+.price-approval-actions {
+  padding: 16rpx 0 0;
+  border-top: 0;
+  background: transparent;
+}
+.erp-approval-material-popup {
+  width: 100vw;
+  max-width: 960rpx;
+  height: 88vh;
+  margin: 0 auto;
+  padding: 24rpx 22rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: #f4f7fb;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.erp-approval-material-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 18rpx 0;
+  box-sizing: border-box;
+}
+.outsource-pricing-wrap > .price-approval-section-title {
+  display: block;
+  margin-bottom: 14rpx;
+}
+.erp-approval-material-section + .erp-approval-material-section {
+  margin-top: 22rpx;
 }
 </style>
 

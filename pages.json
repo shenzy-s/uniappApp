@@ -33,6 +33,12 @@
       }
     },
     {
+      "path": "pages/profile/info",
+      "style": {
+        "navigationBarTitleText": "个人信息"
+      }
+    },
+    {
       "path": "pages/profile/edit",
       "style": {
         "navigationBarTitleText": "修改基本资料"
@@ -215,6 +221,15 @@
           "path": "aiConversation/index",
           "style": {
             "navigationBarTitleText": "排产人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        },
+        {
+          "path": "teamLeaderAiConversation/index",
+          "style": {
+            "navigationBarTitleText": "班组长AI对话",
             "app-plus": {
               "softinputMode": "adjustResize"
             }
@@ -837,6 +852,20 @@
       ]
     },
     {
+      "root": "pages/material",
+      "pages": [
+        {
+          "path": "aiConversation/index",
+          "style": {
+            "navigationBarTitleText": "物料人员AI对话",
+            "app-plus": {
+              "softinputMode": "adjustResize"
+            }
+          }
+        }
+      ]
+    },
+    {
       "root": "pages/quality",
       "pages": [
         {
@@ -1123,6 +1152,25 @@
             "navigationBarTextStyle": "white",
             "navigationBarBackgroundColor": "#020712",
             "backgroundColor": "#020712"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/press-collection",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "首页",
+            "backgroundColor": "#f3f4f6"
+          }
+        },
+        {
+          "path": "alarm",
+          "style": {
+            "navigationBarTitleText": "设备报警上报",
+            "backgroundColor": "#f3f4f6"
           }
         }
       ]

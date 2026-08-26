@@ -24,6 +24,26 @@ test("warehouse AI todo cards show the web task fields", () => {
   assert.match(pageSource, /row\.sourceLabel/, "warehouse todo detail source should be visible");
 });
 
+test("warehouse task detail defines its source label formatter", () => {
+  assert.match(pageSource, /function sourceLabel\(task = \{\}, payload = \{\}\)/);
+  assert.match(pageSource, /warehouseTaskActionKind\(task\) === 'processorInbound'/);
+  assert.match(pageSource, /firstText\(payload\.sourceLabel, payload\.source_label, '供应商入库'\)/);
+});
+
+test("warehouse compact cards show the counterparty name and inbound type", () => {
+  const compactMeta = pageSource.slice(
+    pageSource.indexOf("function warehouseCompactMeta"),
+    pageSource.indexOf("\nfunction warehouseTaskStatusLabel"),
+  );
+
+  assert.match(compactMeta, /warehouseTaskPartyMeta\(task\)/);
+  assert.match(compactMeta, /entry\.label === '入库类型'/);
+  assert.match(pageSource, /label:\s*isProcessor \? '加工商名称' : '供应商名称'/);
+  assert.doesNotMatch(compactMeta, /warehouseTaskQuantityMeta/);
+  assert.match(pageSource, /compact-task-meta inbound-meta/);
+  assert.match(pageSource, /\.compact-task-meta\.inbound-meta \{ grid-template-columns: repeat\(2,minmax\(0,1fr\)\); \}/);
+});
+
 test("warehouse AI separates and handles reconciliation tasks like the web role queue", () => {
   assert.match(pageSource, /const warehouseReconcileTasks = computed\(\(\) => primaryActiveTasks\.value\.filter\(isWarehouseReconcileTask\)\)/);
   assert.match(pageSource, /const warehouseOperationalTasks = computed\(\(\) => primaryActiveTasks\.value\.filter\(\(item\) => !isWarehouseReconcileTask\(item\)\)\)/);

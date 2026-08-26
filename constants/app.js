@@ -4,10 +4,18 @@ export const ACTIVE_ENV = 'test'
 const ENV_CONFIG = Object.freeze({
   test: Object.freeze({
     protocol: 'http',
-    host: '192.168.3.21',
+    host: '192.168.3.56',
     ports: Object.freeze({
       erpApi: 9099,
       caigouApi: 19080
+    }),
+    services: Object.freeze({
+      pressCollectionApi: Object.freeze({
+        protocol: 'http',
+        host: '58.56.142.254',
+        port: 8713,
+        basePath: '/api'
+      })
     })
   }),
   production: Object.freeze({
@@ -25,6 +33,14 @@ const ENV_CONFIG = Object.freeze({
       ports: Object.freeze({
         erpApi: 9099,
         caigouApi: 19080
+      })
+    }),
+    services: Object.freeze({
+      pressCollectionApi: Object.freeze({
+        protocol: 'https',
+        host: 'www.2007rlj.com',
+        port: 8713,
+        basePath: '/api'
       })
     })
   })
@@ -48,11 +64,23 @@ function createServiceEndpoints(config) {
   }
 }
 
+function createExternalServiceUrl(service) {
+  if (!service) return ''
+  const port = service.port ? `:${service.port}` : ''
+  const basePath = service.basePath || ''
+  return `${service.protocol}://${service.host}${port}${basePath}`
+}
+
 // ERP and Agent select their fallback independently after a network failure.
 export const SERVICE_ENDPOINTS = Object.freeze(createServiceEndpoints(activeConfig))
 export const BASE_URL = SERVICE_ENDPOINTS.erp[0] || ''
 export const SCHEDULING_API_URL = BASE_URL
 export const CAIGOU_API_URL = SERVICE_ENDPOINTS.agent[0] || ''
+export const PRESS_COLLECTION_API_URL = createExternalServiceUrl(
+  activeConfig.services && activeConfig.services.pressCollectionApi
+)
+export const PRESS_COLLECTION_REPORT_API_URL = `${PRESS_COLLECTION_API_URL}/mold-reports/batch`
+export const PRESS_COLLECTION_ALARM_API_URL = `${PRESS_COLLECTION_API_URL}/alarms`
 
 // Web frontends are separate from backend services and currently exist in production only.
 export const ERP_WEB_URL = createServiceUrl(activeConfig.ports.erpWeb)

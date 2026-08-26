@@ -25,6 +25,16 @@
       </view>
 
       <view class="menu-panel">
+        <view class="menu-item" @click="goProfileInfo">
+          <view class="menu-icon">
+            <uni-icons type="contact-filled" size="20" color="#2f7df6" />
+          </view>
+          <view class="menu-copy">
+            <text class="menu-title">个人信息</text>
+            <text class="menu-desc">查看账号、部门、岗位和角色</text>
+          </view>
+          <uni-icons type="right" size="18" color="#b3bdcc" />
+        </view>
         <view class="menu-item" @click="goEditProfile">
           <view class="menu-icon">
             <uni-icons type="person-filled" size="20" color="#2f7df6" />
@@ -157,6 +167,10 @@ export default {
       uni.navigateTo({ url: '/pages/profile/edit' })
     }
 
+    function goProfileInfo() {
+      uni.navigateTo({ url: '/pages/profile/info' })
+    }
+
     function goChangePassword() {
       uni.navigateTo({ url: '/pages/profile/password' })
     }
@@ -197,6 +211,7 @@ export default {
       displayName,
       goChangePassword,
       goEditProfile,
+      goProfileInfo,
       handleLogout,
       closeLogoutConfirm,
       logoutPopupRef,

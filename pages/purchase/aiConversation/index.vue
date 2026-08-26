@@ -965,6 +965,7 @@
             collector
             :enabled="outsourceOperationsEnabled && !procurementContextError"
             @completed="handleOutsourceTodoCompleted"
+            @open-row="openOutsourceQuoteSheet"
             @rows-change="handleOutsourcePendingRows"
           />
 
@@ -1096,18 +1097,21 @@
         </view>
 
         <view v-else-if="currentMode === 'orderCenter'" class="order-page">
+          <outsource-order-center v-if="isOutsourceOnlyBuyer" :role-key="roleKey" />
+
+          <template v-else>
           <view class="order-search">
             <uni-icons type="search" size="17" color="#2563eb" />
             <input
               v-model="traceQueryDraft"
               confirm-type="search"
-              :placeholder="isOutsourceOnlyBuyer ? '查询项目号、模号、项目名称或委外工单' : '查询设计单、模号、采购申请、订单、零件、供应商'"
+              placeholder="查询设计单、模号、采购申请、订单、零件、供应商"
               @confirm="applyTraceQuery"
             />
             <button class="query-btn" :disabled="traceLoading" @click="applyTraceQuery">查询</button>
           </view>
 
-          <view v-if="!isOutsourceOnlyBuyer" class="trace-filters">
+          <view class="trace-filters">
             <view class="filter-row">
               <button
                 v-for="option in traceViewOptions"
@@ -1133,7 +1137,7 @@
           <view class="trace-panel">
             <view class="trace-title-row">
               <view>
-                <text class="panel-title">{{ isOutsourceOnlyBuyer ? '委外流程追踪' : '订单流程追踪' }}</text>
+                <text class="panel-title">订单流程追踪</text>
                 <text class="panel-subtitle">{{ traceSummaryText }}</text>
               </view>
               <button class="icon-refresh" :disabled="traceLoading" @click="loadTraces">
@@ -1231,6 +1235,7 @@
               </view>
             </view>
           </view>
+          </template>
         </view>
 
         <view v-else class="chat-page">
@@ -1823,6 +1828,26 @@
       </view>
     </uni-popup>
 
+    <view v-if="activeOutsourceQuoteRow" class="outsource-quote-layer" @touchmove.stop.prevent>
+      <view class="outsource-quote-mask"></view>
+      <view class="outsource-quote-content">
+        <outsource-final-price-sheet
+          v-if="activeOutsourceQuoteRow.mode === 'final_price'"
+          :inquiry-id="activeOutsourceQuoteRow.inquiryId"
+          @close="closeOutsourceQuoteSheet"
+          @completed="handleOutsourceFinalPriceCompleted"
+        />
+        <outsource-buyer-quote-sheet
+          v-else
+          :inquiry-id="activeOutsourceQuoteRow.inquiryId"
+          :project-id="activeOutsourceQuoteRow.projectId"
+          :initial-mode="activeOutsourceQuoteRow.mode"
+          @close="closeOutsourceQuoteSheet"
+          @completed="handleOutsourceQuoteSheetCompleted"
+        />
+      </view>
+    </view>
+
     <purchase-manual-dispatch-sheet
       :order-id="manualDispatchTargetOrderId"
       :open-request="manualDispatchOpenRequest"
@@ -1861,6 +1886,9 @@ import {
 import OutsourceInteractionPanel from '../../../components/purchase/OutsourceInteractionPanel.vue'
 import OutsourceAwardTodoPanel from '../../../components/purchase/OutsourceAwardTodoPanel.vue'
 import OutsourceBuyerQuoteTodoPanel from '../../../components/purchase/OutsourceBuyerQuoteTodoPanel.vue'
+import OutsourceOrderCenter from '../../../components/purchase/OutsourceOrderCenter.vue'
+import OutsourceBuyerQuoteSheet from '../../../components/entrust/OutsourceBuyerQuoteSheet.vue'
+import OutsourceFinalPriceSheet from '../../../components/entrust/OutsourceFinalPriceSheet.vue'
 import ProcurementProjectTree from '../../../components/ai/ProcurementProjectTree.vue'
 import ProcurementAmountTreePopup from '../../../components/ai/ProcurementAmountTreePopup.vue'
 import PartStatusTimelinePopup from '../../../components/ai/PartStatusTimelinePopup.vue'
@@ -2094,6 +2122,7 @@ const todoLoading = ref(false)
 const awardTodoPanel = ref(null)
 const buyerQuoteTodoPanel = ref(null)
 const purchaseTodoDetailPopup = ref(null)
+const activeOutsourceQuoteRow = ref(null)
 const purchaseTodoQuery = ref('')
 const purchaseTodoDomain = ref('all')
 const purchaseTodoResponsibility = ref('all')
@@ -5824,6 +5853,24 @@ async function handleOutsourceTodoCompleted(event = {}) {
   closePurchaseTodoDetail()
   await loadTodoPage({ preserveExpansion: true })
   return event
+}
+
+function openOutsourceQuoteSheet(row = {}) {
+  activeOutsourceQuoteRow.value = row
+}
+
+function closeOutsourceQuoteSheet() {
+  activeOutsourceQuoteRow.value = null
+}
+
+async function handleOutsourceQuoteSheetCompleted(event = {}) {
+  await handleOutsourceTodoCompleted(event)
+  if (event.action === 'inquiry_sent') closeOutsourceQuoteSheet()
+}
+
+async function handleOutsourceFinalPriceCompleted(event = {}) {
+  await handleOutsourceTodoCompleted(event)
+  closeOutsourceQuoteSheet()
 }
 
 async function handleOutsourceAwardCompleted(event = {}) {
@@ -11215,7 +11262,7 @@ function openOrderCenter() {
   currentMode.value = 'orderCenter'
   sessionId.value = ''
   messages.value = []
-  if (!traceRows.value.length) loadTraces()
+  if (!isOutsourceOnlyBuyer.value && !traceRows.value.length) loadTraces()
 }
 
 function startNewChat() {
@@ -15843,6 +15890,34 @@ onUnload(() => {
 .purchase-todo-lite-panel {
   overflow: hidden;
 }
+.outsource-quote-layer {
+  position: fixed;
+  z-index: 10000;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-end;
+}
+.outsource-quote-mask {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(0, 0, 0, .4);
+}
+.outsource-quote-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  animation: outsource-quote-slide-up .24s ease-out;
+}
+@keyframes outsource-quote-slide-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
 .purchase-todo-lite-head {
   padding-bottom: 12rpx;
 }
@@ -15931,6 +16006,7 @@ onUnload(() => {
 }
 .purchase-todo-lite-card {
   position: relative;
+  display: block;
   width: 100%;
   margin: 0;
   padding: 18rpx;

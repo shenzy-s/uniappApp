@@ -59,6 +59,13 @@ export const workerConfigApi = {
     )
   },
 
+  update(type, payload = {}) {
+    return execute(
+      () => schedulingHttp.put(endpoint(type), payload),
+      'Update scheduling configuration failed'
+    )
+  },
+
   remove(type, payload = {}) {
     return execute(
       () => schedulingHttp.delete(endpoint(type), payload),
