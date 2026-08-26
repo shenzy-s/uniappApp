@@ -1054,6 +1054,11 @@ function pauseReconcileConversationPolling() {
   reconcileConversationLoadToken += 1
   reconcileConversationLoading.value = false
 }
+function pausePurchaseManagerReconcileConversationPolling() {
+  managerExceptionPageVisible = false
+  stopManagerExceptionPolling()
+  pauseReconcileConversationPolling()
+}
 function scheduleReconcileConversationPoll(detail = reconcileConversationDetail.value) {
   clearReconcileConversationPollTimer()
   if (
@@ -3821,16 +3826,8 @@ onShow(async () => {
     void loadActiveReconcileConversation(true, { background: Boolean(reconcileConversationDetail.value) })
   }
 })
-onHide(() => {
-  managerExceptionPageVisible = false
-  stopManagerExceptionPolling()
-  pauseReconcileConversationPolling()
-})
-onUnload(() => {
-  managerExceptionPageVisible = false
-  stopManagerExceptionPolling()
-  pauseReconcileConversationPolling()
-})
+onHide(() => pausePurchaseManagerReconcileConversationPolling())
+onUnload(() => pausePurchaseManagerReconcileConversationPolling())
 </script>
 
 <style scoped>

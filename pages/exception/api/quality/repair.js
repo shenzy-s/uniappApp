@@ -71,6 +71,60 @@ function normalizeAssignees(value) {
   }))
 }
 
+function normalizeDispatchPlan(value) {
+  const parsed = parseStructured(value, {})
+  if (!parsed || Array.isArray(parsed)) return {}
+  const plan = { ...parsed }
+  const aliases = {
+    executionMode: 'execution_mode',
+    internalRequired: 'internal_required',
+    internalCompleted: 'internal_completed',
+    supplierRequired: 'supplier_required',
+    supplierCompleted: 'supplier_completed',
+    supplierActivated: 'supplier_activated',
+    internalAssignees: 'internal_assignees',
+    supplierCollaborations: 'supplier_collaborations',
+  }
+  Object.keys(aliases).forEach((key) => {
+    if (plan[key] === undefined && plan[aliases[key]] !== undefined) plan[key] = plan[aliases[key]]
+  })
+  if (plan.internalAssignees !== undefined) plan.internalAssignees = normalizeAssignees(plan.internalAssignees)
+  if (plan.assignees !== undefined) plan.assignees = normalizeAssignees(plan.assignees)
+  if (plan.supplierCollaborations !== undefined) {
+    const rows = parseStructured(plan.supplierCollaborations, [])
+    plan.supplierCollaborations = (Array.isArray(rows) ? rows : []).map(normalizeSupplierCollaboration)
+  }
+  return plan
+}
+
+function normalizeSupplierCollaboration(value) {
+  const source = value && typeof value === 'object' ? value : {}
+  const detailIds = parseStructured(source.purchaseOrderDetailIds ?? source.purchase_order_detail_ids, [])
+  return {
+    ...source,
+    supplierId: numberValue(source.supplierId ?? source.supplier_id),
+    supplierName: source.supplierName ?? source.supplier_name ?? '',
+    orderNo: source.orderNo ?? source.order_no ?? '',
+    stage: source.stage ?? source.currentStage ?? source.current_stage ?? '',
+    status: source.status ?? '',
+    purchaseOrderId: numberValue(source.purchaseOrderId ?? source.purchase_order_id),
+    purchaseOrderDetailIds: (Array.isArray(detailIds) ? detailIds : [])
+      .map(numberValue)
+      .filter((id) => id > 0),
+  }
+}
+
+function normalizeWorkflowEvents(value) {
+  const rows = parseStructured(value, [])
+  return (Array.isArray(rows) ? rows : []).map((item = {}) => ({
+    ...item,
+    stage: item.stage ?? item.workflowStage ?? item.workflow_stage ?? '',
+    eventName: item.eventName ?? item.event_name ?? '',
+    eventTime: item.eventTime ?? item.event_time ?? item.createdAt ?? item.created_at ?? '',
+    operatorName: item.operatorName ?? item.operator_name ?? '',
+  }))
+}
+
 const SELECTABLE_INSPECTION_RESULTS = ['qualified', 'partial', 'unqualified']
 
 export function qualityLineHasReportedException(line = {}) {
@@ -139,14 +193,17 @@ function normalizeSupplierOrders(value) {
 }
 
 export function normalizeQualityOrder(source = {}) {
-  const currentNode = source.currentNode ?? source.current_node ?? ''
+  const currentNode = source.currentNode ?? source.current_node ?? source.stage ?? source.subStatus ?? source.sub_status ?? ''
   return {
     ...source,
     id: numberValue(source.id ?? source.repairOrderId ?? source.repair_order_id),
     repairOrderId: numberValue(source.repairOrderId ?? source.repair_order_id ?? source.id),
     repairNo: source.repairNo ?? source.repair_no ?? '',
+    pendingSource: source.pendingSource ?? source.pending_source ?? '',
     exceptionId: numberValue(source.exceptionId ?? source.exception_id ?? source.sourceId ?? source.source_id),
     flowType: source.flowType ?? source.flow_type ?? '',
+    workflowType: source.workflowType ?? source.workflow_type ?? '',
+    stage: source.stage ?? source.workflowStage ?? source.workflow_stage ?? currentNode,
     currentNode,
     status: numberValue(source.status),
     abnormalStage: numberValue(source.abnormalStage ?? source.abnormal_stage),
@@ -162,8 +219,18 @@ export function normalizeQualityOrder(source = {}) {
     responsibleUserName: source.responsibleUserName ?? source.responsible_user_name ?? '',
     responsibleDeptName: source.responsibleDeptName ?? source.responsible_dept_name ?? '',
     dispatchAssignees: normalizeAssignees(source.dispatchAssignees ?? source.dispatch_assignees),
-    dispatchPlan: parseStructured(source.dispatchPlan ?? source.dispatch_plan, {}),
-    supplierCollaboration: source.supplierCollaboration ?? source.supplier_collaboration ?? null,
+    dispatchPlan: normalizeDispatchPlan(source.dispatchPlan ?? source.dispatch_plan),
+    supplierCollaboration: source.supplierCollaboration || source.supplier_collaboration
+      ? normalizeSupplierCollaboration(source.supplierCollaboration ?? source.supplier_collaboration)
+      : null,
+    workflowEvents: normalizeWorkflowEvents(source.workflowEvents ?? source.workflow_events),
+    solutionSubmittedCount: numberValue(source.solutionSubmittedCount ?? source.solution_submitted_count),
+    solutionTotalCount: numberValue(source.solutionTotalCount ?? source.solution_total_count),
+    solutionPendingNames: parseStructured(source.solutionPendingNames ?? source.solution_pending_names, []),
+    solutionAllSubmitted: source.solutionAllSubmitted ?? source.solution_all_submitted,
+    reportedAt: source.reportedAt ?? source.reported_at ?? '',
+    createdAt: source.createdAt ?? source.created_at ?? '',
+    updatedAt: source.updatedAt ?? source.updated_at ?? '',
     solutionContent: source.solutionContent ?? source.solution_content ?? '',
     handlingResult: source.handlingResult ?? source.handling_result ?? '',
     impactAmount: source.impactAmount ?? source.impact_amount,
@@ -211,7 +278,7 @@ export function normalizeQualityContext(source = {}) {
     ...order,
     supplierOrders: normalizeSupplierOrders(source.supplierOrders ?? source.supplier_orders),
     dispatchAssignees: normalizeAssignees(source.dispatchAssignees ?? source.dispatch_assignees),
-    dispatchPlan: parseStructured(source.dispatchPlan ?? source.dispatch_plan, {}),
+    dispatchPlan: normalizeDispatchPlan(source.dispatchPlan ?? source.dispatch_plan),
     attachments: normalizeAttachments(source.attachments),
   }
 }
@@ -288,11 +355,11 @@ export const qualityRepairApi = {
       await http.get('/system/repair/quality/pending', sanitizeQuery(params)),
       '加载品质待办失败'
     )
-    const rows = data.rows ?? data.data ?? []
+    const rows = Array.isArray(data) ? data : data.rows ?? data.data ?? data.list ?? []
     const list = Array.isArray(rows) ? rows : []
     return {
       rows: list.map(normalizeQualityOrder),
-      total: Number(data.total ?? list.length),
+      total: Number(Array.isArray(data) ? list.length : data.total ?? list.length),
     }
   },
 
@@ -343,6 +410,52 @@ export const qualityRepairApi = {
     return unwrapData(
       await http.post(`/system/repair/${encodeURIComponent(repairId)}/quality/close`, payload),
       '品质关单失败'
+    )
+  },
+
+  async getSupplierReturnSummary(inboundId) {
+    return unwrapData(
+      await http.get(`/purchase/supplier-return/inbound/${encodeURIComponent(inboundId)}/summary`),
+      '加载供应商退货摘要失败'
+    )
+  },
+
+  async createSupplierReturn(inboundId, payload = {}) {
+    return unwrapData(
+      await http.post(`/purchase/supplier-return/inbound/${encodeURIComponent(inboundId)}`, payload),
+      '提交供应商退货失败'
+    )
+  },
+
+  async listSettlementAdjustments(exceptionId) {
+    return unwrapData(
+      await http.get(`/production/exception/${encodeURIComponent(exceptionId)}/settlement-adjustments`),
+      '加载结算差额失败'
+    )
+  },
+
+  async createSettlementAdjustment(exceptionId, payload = {}) {
+    return unwrapData(
+      await http.post(`/production/exception/${encodeURIComponent(exceptionId)}/settlement-adjustments`, payload),
+      '记录结算差额失败'
+    )
+  },
+
+  async reverseSettlementAdjustment(exceptionId, adjustmentId, payload = {}) {
+    return unwrapData(
+      await http.post(`/production/exception/${encodeURIComponent(exceptionId)}/settlement-adjustments/${encodeURIComponent(adjustmentId)}/reverse`, payload),
+      '冲销结算差额失败'
+    )
+  },
+
+  async reopenProductionException(payload = {}) {
+    const idempotencyKey = String(payload.idempotencyKey ?? payload.idempotency_key ?? '').trim()
+    return unwrapData(
+      await http.post('/api/agent/procurement/actions/production-exception-negotiation/reopen', payload, {
+        timeout: 120000,
+        header: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      }),
+      '重开供应商异常失败'
     )
   },
 }

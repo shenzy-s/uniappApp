@@ -27,7 +27,21 @@ async function executeRequest(executor, fallback, defaults = {}) {
   try {
     return normalizeResponse(await executor(), defaults)
   } catch (error) {
-    return { code: 500, message: messageText(error?.message, fallback), ...defaults }
+    const statusCode = Number(error?.statusCode)
+    if (!Number.isFinite(statusCode) || statusCode <= 0) {
+      return {
+        code: 500,
+        statusCode: 500,
+        message: messageText(error?.message, fallback),
+        ...defaults,
+      }
+    }
+    return {
+      code: statusCode,
+      statusCode,
+      message: messageText(error?.message, fallback),
+      ...defaults,
+    }
   }
 }
 
@@ -80,6 +94,22 @@ export const reconcilePriceApi = {
     return executeRequest(
       () => http.put(`/master/reconcile-config/${id}/toggle/${status}`),
       '更新供应商对账配置状态失败'
+    )
+  },
+
+  getAutoReconcileEvent(id) {
+    return executeRequest(
+      () => http.get(`/master/reconcile-config/auto-event/${encodeURIComponent(id)}`),
+      '加载自动对账事件失败',
+      { data: null }
+    )
+  },
+
+  retryAutoReconcileEvent(id) {
+    return executeRequest(
+      () => http.post(`/master/reconcile-config/auto-event/${encodeURIComponent(id)}/retry`),
+      '重试自动对账事件失败',
+      { data: null }
     )
   },
 
