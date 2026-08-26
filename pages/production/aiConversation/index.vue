@@ -2295,7 +2295,7 @@
         </view>
         <view class="preplan-mini-footer">
           <button @click="clearPreplanScheduleTrigger">立即执行</button>
-          <button class="active" @click="savePreplanScheduleTrigger">确认时间</button>
+          <button class="active" @click="savePreplanScheduleTrigger">确认预约</button>
         </view>
       </view>
     </uni-popup>
@@ -11133,6 +11133,7 @@ function costSheetPreplanSections(result = {}) {
   const suggested = approvals.filter((row) => normalizeList(row.outsourceItems || row.outsource_items).length > 0).length
   const approvalItemCount = approvals.reduce((total, row) => total + costSheetOutsourceItems(row).length, 0) || approvals.length
   const generatedCount = costSheetOptionalCount(summary, 'generatedPreplanCount', 'generated_preplan_count') ?? generated.length
+  const defaultApprovalDueDate = costSheetDefaultApprovalDueDate(result, approvals)
   const sections = [
     { title: '预排产明细', rows: generated, count: generated.length || generatedCount, actionText: '打开弹窗', emptyText: '暂无预排产明细', variant: 'preplan' },
     { title: '完整预排结果', rows: sessions, count: sessionCount, actionText: '读取权威会话', emptyText: '暂无完整预排结果', variant: 'session' },
@@ -11147,7 +11148,8 @@ function costSheetPreplanSections(result = {}) {
       emptyText: '暂无可审批转正式排产的工单',
       variant: 'approval',
       batchId: firstText(result.batchId, result.batch_id),
-      generatedPreplanCount: generatedCount
+      generatedPreplanCount: generatedCount,
+      defaultDueDate: defaultApprovalDueDate
     },
     { title: '跳过原因', rows: skipped, count: skipped.length, actionText: '打开弹窗', emptyText: '暂无跳过原因', variant: 'skipped' }
   ]
@@ -11159,7 +11161,7 @@ function openPreplanDialog(section = {}) {
     rows: normalizeList(section.rows)
   }
   preplanDueOpen.value = section.variant === 'approval'
-  preplanDefaultDueDate.value = ''
+  preplanDefaultDueDate.value = normalizeDateText(firstText(section.defaultDueDate, section.default_due_date))
   preplanDueDateMap.value = {}
   preplanOperationSelectionMap.value = {}
   preplanAddOpen.value = false
@@ -11173,16 +11175,18 @@ function openPreplanDialog(section = {}) {
   preplanSessionResult.value = null
   preplanSessionError.value = ''
   if (section.variant === 'approval') {
+    const approvalRows = normalizeList(section.rows)
     loadPreplanMaterialReminderTime()
+    setPreplanScheduleTrigger(costSheetSuggestedFormalScheduleTrigger(approvalRows))
     const nextDueMap = {}
-    normalizeList(section.rows).forEach((row) => {
+    approvalRows.forEach((row) => {
       const key = costSheetPreplanRowKey(row)
       if (!key) return
       const dueDate = costSheetApprovalDueDate(row)
       if (dueDate) nextDueMap[key] = dueDate
     })
     preplanDueDateMap.value = nextDueMap
-    preplanOperationSelectionMap.value = buildPreplanOperationSelectionMap(normalizeList(section.rows))
+    preplanOperationSelectionMap.value = buildPreplanOperationSelectionMap(approvalRows)
   }
   if (section.variant === 'session') {
     selectedPreplanSessionId.value = costSheetPreplanSessionRowId(normalizeList(section.rows)[0] || {})
@@ -11410,6 +11414,53 @@ function costSheetApprovalDueDate(row = {}) {
   if (direct) return normalizeDateText(direct)
   const item = costSheetOutsourceItems(row).find((entry) => firstText(entry.plannedDueDate, entry.planned_due_date, entry.plannedDueTime, entry.planned_due_time, entry.requiredReceiveDate, entry.required_receive_date, entry.dueDate, entry.due_date))
   return normalizeDateText(firstText(item?.plannedDueDate, item?.planned_due_date, item?.plannedDueTime, item?.planned_due_time, item?.requiredReceiveDate, item?.required_receive_date, item?.dueDate, item?.due_date))
+}
+function costSheetDefaultApprovalDueDate(result = {}, rows = []) {
+  const dueKeys = [
+    'plannedDueTime',
+    'planned_due_time',
+    'plannedDueDate',
+    'planned_due_date',
+    'requiredReceiveDate',
+    'required_receive_date',
+    'dueDate',
+    'due_date'
+  ]
+  const sources = [
+    record(result),
+    record(result.summary),
+    record(result.preplanSummary),
+    record(result.preplan_summary),
+    record(result.data)
+  ]
+  for (const source of sources) {
+    const dueDate = normalizeDateText(firstText(...dueKeys.map((key) => source?.[key])))
+    if (dueDate) return dueDate
+  }
+  const rowDueDates = Array.from(new Set(normalizeList(rows).map((row) => costSheetApprovalDueDate(row)).filter(Boolean)))
+  return rowDueDates.length === 1 ? rowDueDates[0] : ''
+}
+function costSheetSuggestedFormalScheduleTrigger(rows = []) {
+  const candidates = normalizeList(rows)
+    .filter((row) => firstText(row.materialStatus, row.material_status).toLowerCase() !== 'arrived')
+    .map((row) => firstText(
+      row.suggestedFormalScheduleTriggerAt,
+      row.suggested_formal_schedule_trigger_at,
+      row.latestMaterialTime,
+      row.latest_material_time
+    ))
+    .map((value) => firstText(value).replace(' ', 'T').slice(0, 16))
+    .filter((value) => Number.isFinite(new Date(value).getTime()) && new Date(value).getTime() > Date.now())
+    .sort()
+  return candidates[candidates.length - 1] || ''
+}
+function setPreplanScheduleTrigger(value = '') {
+  const trigger = firstText(value).replace(' ', 'T').slice(0, 16)
+  if (!trigger || !Number.isFinite(new Date(trigger).getTime()) || new Date(trigger).getTime() <= Date.now()) return
+  const [date, time] = trigger.split('T')
+  if (!date || !time) return
+  preplanScheduleTriggerDate.value = normalizeDateText(date)
+  preplanScheduleTriggerTime.value = time
 }
 function preplanDueDateForRow(row = {}) {
   const key = costSheetPreplanRowKey(row)
@@ -11812,7 +11863,9 @@ function changePreplanMaterialReminderDraft(event) {
 async function loadPreplanMaterialReminderTime() {
   const res = await productionPlannerAiConversationApi.getMaterialHandoffReminderConfig()
   if (res.code !== API_CODE_SUCCESS && res.code !== 200) return
-  const value = firstText(record(res.data)?.reminderTime, record(res.data)?.reminder_time, '18:00')
+  const data = record(res.data) || {}
+  const nestedData = record(data.data) || {}
+  const value = firstText(data.reminderTime, data.reminder_time, nestedData.reminderTime, nestedData.reminder_time, '18:00')
   preplanMaterialReminderTime.value = value
   preplanMaterialReminderDraft.value = value
 }
@@ -11826,7 +11879,9 @@ async function savePreplanMaterialReminderTime() {
   try {
     const res = await productionPlannerAiConversationApi.updateMaterialHandoffReminderConfig(reminderTime)
     if (res.code !== API_CODE_SUCCESS && res.code !== 200) throw new Error(res.message || '保存失败')
-    const value = firstText(record(res.data)?.reminderTime, record(res.data)?.reminder_time, reminderTime)
+    const data = record(res.data) || {}
+    const nestedData = record(data.data) || {}
+    const value = firstText(data.reminderTime, data.reminder_time, nestedData.reminderTime, nestedData.reminder_time, reminderTime)
     preplanMaterialReminderTime.value = value
     preplanMaterialReminderDraft.value = value
     closePreplanMaterialReminderEditor()
